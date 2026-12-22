@@ -165,7 +165,7 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
   const visibleEvents=events.filter(item=>item.title.toLowerCase().includes(query.trim().toLowerCase()));
   return <div className="celebration-live space-y-4" {...(selected?{"data-clarion-immersive":""}:{})}>
     {!selected&&<>
-      <section className="celebration-hero celebration-live-hero"><div className="celebration-hero-copy"><Cake aria-hidden size={32}/><h2>Make the moment count</h2><p>Bring your loved ones together for the occasions that matter. Invite privately, collect wishes and manage your guests.</p></div><button className="ph-primary" type="button" onClick={()=>setCreating(true)}>Create celebration</button></section>
+      <section className="celebration-hero celebration-live-hero"><div className="celebration-hero-copy"><Cake aria-hidden size={32}/><h2>Make the moment count</h2><p>Bring your loved ones together for the occasions that matter. Invite privately, collect wishes and manage your guests.</p></div>{web&&<button className="ph-primary" type="button" onClick={()=>setCreating(true)}>Create celebration</button>}</section>
       <ClarionBirthdayReminders/>
       <p className="clr-meta">Private invitations · Phone verification · Optional gifts</p>
     </>}
@@ -195,7 +195,7 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
       </div>
       
       {detail.event.status==="draft"&&web&&<button type="button" className="clr-btn clr-btn--gold" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/publish`,"POST");await loadDetail(selected);await load();setNotice("Published privately. No invitations sent.");})}>Publish privately</button>}
-      {detail.event.status!=="cancelled" && <><button className="clr-btn" type="button" onClick={()=>setInviteOpen(true)}>Prepare invite</button><BottomDrawer isOpen={inviteOpen} onClose={()=>setInviteOpen(false)} title="Prepare guest invite"><form onSubmit={invite} className="space-y-2" aria-label="Prepare guest invite">
+      {detail.event.status!=="cancelled" && <>{(web||detail.event.status==="draft")&&<button className="clr-btn" type="button" onClick={()=>setInviteOpen(true)}>Prepare invite</button>}<BottomDrawer isOpen={inviteOpen} onClose={()=>setInviteOpen(false)} title="Prepare guest invite"><form onSubmit={invite} className="space-y-2" aria-label="Prepare guest invite">
         <h3 className="clr-h3">Prepare invite</h3>
         <label className="block">Guest name<input name="name" className="clr-field w-full" required /></label>
         <label className="block">Invited phone<input name="phone" type="tel" className="clr-field w-full" required /></label>
@@ -211,7 +211,7 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
         {detail.checkInStaff?.map(person=><div key={person.id} className="flex gap-2 items-center justify-between"><span>{person.name}</span><button type="button" className="clr-btn" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/staff`,"POST",{userId:person.id,allow:false});await loadDetail(selected);})}>Remove</button></div>)}
         {error&&<p role="alert">{error}</p>}
       </BottomDrawer>
-      {detail.event.status==="published" && <><h3 className="clr-h3">Staff check-in</h3><button type="button" className="clr-btn clr-btn--gold" disabled={busy} onClick={()=>{setScanError("");setScannerOpen(true);}}>Scan guest pass</button>
+      {detail.event.status==="published" && <><h3 className="clr-h3">Staff check-in</h3>{(web||detail.owner)&&<button type="button" className="clr-btn" disabled={busy} onClick={()=>{setScanError("");setScannerOpen(true);}}>Scan guest pass</button>}
       <BottomDrawer isOpen={scannerOpen} onClose={()=>setScannerOpen(false)} title="Scan guest pass"><video ref={videoRef} className="w-full rounded-xl bg-black" playsInline muted aria-label="Guest pass camera"/><p>Point your camera at the guest’s Peebee pass. An online check is required.</p>{scanError&&<p role="alert">{scanError}</p>}</BottomDrawer>
       <form onSubmit={checkIn} className="space-y-2"><label className="block">Scan result or pass text<input name="pass" className="clr-field w-full" required /></label><button className="clr-btn" disabled={busy}>Check pass online</button></form>
       <p className="clr-meta">If the camera fails, staff can confirm the guest’s name and admit from this live roster. Offline admission is not supported.</p></>}

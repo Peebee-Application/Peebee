@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+// This exercises the production UI route against an isolated in-browser fixture.
+// No request is allowed to reach a payment provider, SMS sender, or real API.
+const origin=process.env.CELEBRATION_URL??'http://127.0.0.1:3119';
+if(!['127.0.0.1','localhost'].includes(new URL(origin).hostname)) throw Error('Use a local build; never run against production.');
+const browser=await chromium.launch(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{});
+const event={id:'test-celebration',template:'birthday',title:'Sample birthday',starts_at:'2027-01-09T09:00:00Z',venue:'Private test venue',status:'draft'};
+const invite='test-fixture-invite-not-real';
+const user={id:'test-owner',name:'Test organizer',phone:'+256700000000',role:'customer',phoneVerifiedAt:'2026-01-01T00:00:00Z',emailVerifiedAt:null};
+let created=false, guests=[], wish=null, rsvp='invited', comments=[], updates=[];
+const detail=()=>({owner:true,event,guests,profile:{occasion:'birthday',story:'A private occasion'},preview:{title:'Private invitation',venue:null,attendees:null,guestState:'private'},contentReady:true,wishes:wish?[{name:'Sample guest',text:wish}]:[],giftsReady:true,giftsEnabled:false,gifts:[],birthdayReminderReady:true,birthdayReminderEnabled:false,checkInStaff:[]});
+const view=()=>({template:'birthday',occasion:'birthday',title:event.title,story:'A private occasion',startsAt:event.starts_at,venue:rsvp==='yes'?event.venue:null,guestName:'Sample guest',rsvp,admitted:false,pass:rsvp==='yes'?'fixture-pass':null,passSeconds:90,wish,birthdayReminderAvailable:false,gift:null});
+const context=await browser.newContext({viewport:{width:390,height:844},storageState:{cookies:[],origins:[{origin,localStorage:[{name:'peebee_customer_token',value:'fixture-token'},{name:'peebee_customer_user',value:JSON.stringify(user)}]}]}});
+await context.route('**/*',async route=>{
+ const u=new URL(route.request().url());if(u.origin===origin&&!u.pathname.startsWith('/v1/'))return route.continue();
+ const p=u.pathname;const method=route.request().method();let body={};try{body=route.request().postDataJSON()??{}}catch{}
+ const reply=(json,status=200)=>route.fulfill({status,json,headers:{'access-control-allow-origin':origin,'access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'}});
+ if(method==='OPTIONS')return reply({});
+ if(p==='/v1/clarion/celebrations'&&method==='GET')return reply({events:created?[event]:[],profilesReady:true});
+ if(p==='/v1/clarion/celebrations'&&method==='POST'){assert.equal(body.title,event.title);assert.equal(body.startsAt,event.starts_at.replace('Z','.000Z'));created=true;return reply({id:event.id});}
+ if(p===`/v1/clarion/celebrations/${event.id}`)return reply(detail());
+ if(p===`/v1/clarion/celebrations/${event.id}/publish`){event.status='published';return reply({});}
+ if(p===`/v1/clarion/celebrations/${event.id}/invites`){guests=[{id:'sample-guest',name:body.name,status:'invited',checked_in_at:null,invite_version:1}];return reply({link:`/guest/celebration?event=${event.id}&invite=${invite}`});}
+ if(p===`/v1/clarion/celebrations/${event.id}/updates`){updates.push({id:'update-1',kind:'update',text:body.text,name:null,hidden:0});return reply({});}
+ if(p===`/v1/clarion/celebrations/${event.id}/content`)return reply({entries:[...updates,...comments],wishes:wish?[{guest_id:'sample-guest',name:'Sample guest',text:wish,hidden:0}]:[]});
+ if(p===`/v1/guest/celebration/${event.id}/code`){assert.equal(body.invite,invite);return reply({challenge:'fixture-challenge'});}
+ if(p==='/v1/public/phone-proof/verify'){assert.equal(body.code,'123456');return reply({proof:'fixture-proof'});}
+ if(p===`/v1/guest/celebration/${event.id}/view`){assert.equal(body.proof,'fixture-proof');return reply(view());}
+ if(p===`/v1/guest/celebration/${event.id}/wish`){wish=body.text;return reply({});}
+ if(p===`/v1/guest/celebration/${event.id}/rsvp`){rsvp=body.answer;return reply({});}
+ if(p===`/v1/guest/celebration/${event.id}/comments`){comments.push({id:'comment-1',kind:'comment',text:body.text,name:'Sample guest'});return reply({});}
+ if(p===`/v1/guest/celebration/${event.id}/content`)return reply({entries:[...updates,...comments],wishes:wish?[{name:'Sample guest',text:wish,updated_at:'2026-01-01'}]:[]});
+ if(p.includes('birthday-reminders'))return reply({reminders:[]});
+ if(p==='/v1/settings')return reply({settings:{platformEnvironment:'live',practiceModeEnabled:false,modules:{available:{},notices:{},display:'hide'}}});
+ if(p==='/v1/channels/config')return reply({enabled:true});
+ // Ignore unrelated shell services, never allow actual HTTP or payment.
+ return reply({});
+});
+const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+try {
+ await page.goto(`${origin}/clarion/celebrations`,{timeout:60000});
+ await page.getByRole('heading',{name:'Make the moment count'}).waitFor({timeout:60000});
+ const create=page.getByRole('button',{name:/Create celebration/i}).first();await create.click();
+ const form=page.getByRole('dialog',{name:'Create private Celebration'});await form.getByLabel('Title').fill(event.title);await form.getByLabel('Date and time (Uganda)').fill('2027-01-09T12:00');await form.getByLabel('Exact venue').fill(event.venue);await form.getByRole('button',{name:'Create draft'}).click();
+ await page.getByRole('heading',{name:event.title,exact:true}).waitFor();
+ await page.getByRole('button',{name:/Publish privately/i}).first().click();
+ await page.getByRole('button',{name:/Prepare invite/i}).first().click();
+ const invites=page.getByRole('dialog',{name:'Prepare guest invite'});await invites.getByLabel('Guest name').fill('Sample guest');await invites.getByLabel('Invited phone').fill('+256700000001');await invites.getByRole('button',{name:'Create invite link'}).click();
+ await page.getByText('Invite link ready. It has not been sent.').waitFor();assert.equal(guests.length,1);
+ await page.getByRole('button',{name:'Updates',exact:true}).click();const updatesPanel=page.getByRole('dialog',{name:'Updates'});await updatesPanel.getByLabel('New update').fill('Bring your good wishes');await updatesPanel.getByRole('button',{name:'Post update'}).click();await updatesPanel.getByText('Bring your good wishes').waitFor();await updatesPanel.getByRole('button',{name:'Close sheet'}).click();
+ // Signed-out guest page can open independently. No private venue before OTP/RSVP.
+ await page.evaluate(()=>{localStorage.removeItem('peebee_customer_token');localStorage.removeItem('peebee_customer_user');});await page.goto(`${origin}/guest/celebration?event=${event.id}&invite=${invite}`);await page.getByRole('heading',{name:'Private invitation'}).waitFor({timeout:60000});assert.equal(await page.getByText(event.venue,{exact:true}).count(),0);
+ await page.getByLabel('Invited phone number').fill('+256700000001');await page.getByRole('button',{name:'Send verification code'}).click();await page.getByLabel('Six digit code').fill('123456');await page.getByRole('button',{name:'Verify and open invitation'}).click();await page.getByRole('heading',{name:event.title}).waitFor();
+ assert.equal(await page.getByText(event.venue,{exact:true}).count(),0);await page.locator('.celebration-guest-dock').getByRole('button',{name:'Write a birthday wish'}).click();const wishPanel=page.getByRole('dialog',{name:'Leave a wish'});await wishPanel.getByLabel('Write a birthday wish').fill('Happy birthday!');await wishPanel.getByRole('button',{name:'Save wish'}).click();
+ await page.locator('.celebration-guest-dock').getByRole('button',{name:'RSVP',exact:true}).click();await page.getByRole('dialog',{name:'Respond to invitation'}).getByRole('button',{name:'RSVP yes'}).click();await page.getByText(event.venue,{exact:true}).waitFor();assert.equal(rsvp,'yes');assert.equal(wish,'Happy birthday!');
+ await page.getByRole('button',{name:'Updates',exact:true}).click();await page.getByRole('dialog',{name:'Updates'}).getByText('Bring your good wishes').waitFor();
+ await page.getByRole('button',{name:'Close sheet'}).click();
+ for(const width of [320,390,1024]){await page.setViewportSize({width,height:844});assert.equal(await page.locator('.celebration-guest-dock').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,`dock overflows on ${width}`);}
+ assert.deepEqual(errors,[]); console.log('Celebrations organizer and guest browser fixture passed: create, publish, invite, update, verify, wish, RSVP, privacy and responsive actions.');
+} finally {await browser.close();}
