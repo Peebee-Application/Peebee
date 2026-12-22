@@ -1,3 +1,4 @@
+import type { StageOfflineBootstrap,StageOfflineFlags,StageOfflineIntent,StageOfflineReceipt,StageOfflineInvitation } from "./rsla-offline.js";
 import type { HostStayListing, StayBlock, StayBlockInput, StayCheckoutRequest, StayCheckoutTarget, StayListing, StayListingInput, StayQuote, StaySelection } from "./stay.js";
 import {persistSecuritySession} from './security-session.js';
 import {providerWorkspaceHeaders} from './provider-path.js';
@@ -4057,6 +4058,13 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async confirmStageRepayment(repaymentId: string) {
       return request<{ ok: true; awaitingReview?: boolean }>(`/v1/stages/repayments/${repaymentId}/confirm`, { method: "POST" });
     },
+    async getStageOfflineBootstrap(stageId:string){return request<StageOfflineBootstrap>(`/v1/stages/${stageId}/finance/offline/bootstrap`);},
+    async syncStageOfflineIntent(stageId:string,intent:StageOfflineIntent){return request<StageOfflineReceipt>(`/v1/stages/${stageId}/finance/offline/sync`,{method:"POST",body:JSON.stringify(intent)});},
+    async reviewStageOfflineProspect(stageId:string,id:string,input:{decision:"invite"|"reject";identityReviewed:boolean;reference:string}){return request<{state:string}>(`/v1/stages/${stageId}/finance/offline/prospects/${id}/review`,{method:"POST",body:JSON.stringify(input)});},
+    async getStageOfflineInvitations(){return request<{invites:StageOfflineInvitation[]}>("/v1/stages/offline/invitations");},
+    async respondStageOfflineInvitation(id:string,input:{accept:boolean;stageId:string;cycleSnapshot:string}){return request<{state:string}>(`/v1/stages/offline/invitations/${id}/respond`,{method:"POST",body:JSON.stringify(input)});},
+    async adminGetStageOfflineSettings(){return request<{available:boolean;sandbox:boolean;flags:StageOfflineFlags}>("/v1/admin/stages/offline/settings");},
+    async adminSetStageOfflineSettings(flags:StageOfflineFlags){return request<{available:boolean;sandbox:boolean;flags:StageOfflineFlags}>("/v1/admin/stages/offline/settings",{method:"PUT",body:JSON.stringify(flags)});},
     async getStageCloseout(stageId:string) {
       return request<{
         available:boolean; canManage?:boolean; cycleId?:string|null;

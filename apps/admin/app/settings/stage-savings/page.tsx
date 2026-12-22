@@ -1,5 +1,6 @@
 "use client";
 
+import { StageOfflineSettings } from "../../../components/stages/StageOfflineSettings";
 import { Fold } from "../../../components/Fold";
 import { Switch } from "../../../components/ui/Switch";
 import { Select } from "../../../components/ui/Select";
@@ -305,6 +306,7 @@ export default function StageSavingsSettingsPage() {
 
         <SettingsSaveBar busy={busy} error={error} saved={saved} />
       </form>
+      {canManagePayments&&<StageOfflineSettings/>}
 
       {adminLedgerVisibility === "read_only_all" && (
         <Link href="/stages" className="mt-5 block text-center text-sm font-bold text-gold">

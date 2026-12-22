@@ -35,6 +35,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const riderReady = riderLoaded && riderForId === (user?.id ?? null);
 
   useEffect(() => {
+    let active=true;
+    void Promise.resolve().then(()=>{
+    if(!active)return;
     try {
       const raw = window.localStorage.getItem(USER_KEY);
       if (raw) setUser(JSON.parse(raw) as AuthUser);
@@ -43,6 +46,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setReady(true);
     }
+    });
+    return()=>{active=false;};
   }, []);
 
   const refreshRider = useCallback(async () => {
@@ -60,8 +65,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [user]);
 
   useEffect(() => {
-    setRiderReady(false);
-    void refreshRider();
+    let active=true;
+    void Promise.resolve().then(()=>{if(active){setRiderReady(false);void refreshRider().catch(()=>{});}});
+    return()=>{active=false;};
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 

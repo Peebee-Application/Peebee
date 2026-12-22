@@ -2675,6 +2675,7 @@ export type StageDetail = {
   cycle: StageCycle | null;
   approvalWorkflow: StageLoanApprovalWorkflowRow[];
   financeReviewAvailable?: boolean;
+  offlineAvailable?: boolean;
   pot: number;
   outOnLoan: number;
 };
@@ -2724,7 +2725,7 @@ export type StageContribution = {
 
 export type StageCashReviewLine = {
   id: string; member_id: string; member_name: string; amount: number;
-  method: "cash" | "momo"; created_at: string; has_proof: number;
+  method: "cash" | "momo"; created_at: string; has_proof: number; offlineReference?:string|null;
 };
 export type StageCashReview = {
   contributions: StageCashReviewLine[];

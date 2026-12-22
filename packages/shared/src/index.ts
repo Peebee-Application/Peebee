@@ -420,3 +420,5 @@ export * from "./carpool-time.js";
 export * from "./talent-dates.js";
 
 export * from "./learn-catalog-request.js";
+
+export type {StageOfflineKind,StageOfflineFlags,StageOfflineCycle,StageOfflineBootstrap,StageOfflineIntent,StageOfflineReceipt,StageOfflineInvitation} from "./rsla-offline.js";
