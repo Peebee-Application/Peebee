@@ -152,6 +152,7 @@ const adminConfigSchema = z
     jitsiDomain: z.string().trim().max(120).optional(),
     jitsiAppId: z.string().trim().max(160).optional(),
     jitsiKeyId: z.string().trim().max(160).optional(),
+    jitsiPrivateKey: z.string().min(1).max(16000).nullable().optional(),
     jitsiRoomPrefix: z.string().trim().max(40).optional(),
   })
   .strict();
@@ -571,8 +572,9 @@ clarionCirclesRoutes.put("/admin/clarion/circle-meetings/config", ...adminManage
     return c.json({ error: "Invalid Circle meetings settings", issues: parsed.error.issues }, 400);
   }
 
+  const { jitsiPrivateKey, ...policy } = parsed.data;
   const patch = {
-    ...parsed.data,
+    ...policy,
     ...(parsed.data.reminderChannels
       ? {
           reminderChannels: {
@@ -583,9 +585,15 @@ clarionCirclesRoutes.put("/admin/clarion/circle-meetings/config", ...adminManage
       : {}),
   };
 
-  const { before, after } = await saveClarionCircleMeetingsConfig(
-    patch as Parameters<typeof saveClarionCircleMeetingsConfig>[0],
-  );
+  let change;
+  try {
+    change = await saveClarionCircleMeetingsConfig(
+      patch as Parameters<typeof saveClarionCircleMeetingsConfig>[0], jitsiPrivateKey,
+    );
+  } catch {
+    return c.json({ error: "invalid_circles_credentials", message: "Could not save Circles credentials. Use an unencrypted RSA PEM (2048–8192 bits), complete domain/App ID/Key ID, and configure server credential encryption." }, 400);
+  }
+  const { before, after } = change;
   const readiness = await getCircleMeetingsReadiness(after);
   const actor = c.get("user");
 
@@ -596,7 +604,7 @@ clarionCirclesRoutes.put("/admin/clarion/circle-meetings/config", ...adminManage
     entityId: "clarion_circle_meetings_config",
     summary: `Updated Clarion Circle meetings policy (enabled=${after.enabled}, offsets=${after.reminderOffsetsMinutes.join("/")})`,
     before,
-    after,
+    after: { ...after, privateKeyAction: jitsiPrivateKey === undefined ? "unchanged" : jitsiPrivateKey === null ? "removed" : "saved_or_rotated" },
     ip: clientIp(c),
   });
 

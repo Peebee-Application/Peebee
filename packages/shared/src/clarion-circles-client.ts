@@ -239,7 +239,7 @@ export function clarionCirclesMethods(request: Req) {
         };
       }>("/v1/admin/clarion/circle-meetings/config");
     },
-    adminSaveClarionCircleMeetingsConfig(patch: Partial<ClarionCircleMeetingsConfig>) {
+    adminSaveClarionCircleMeetingsConfig(patch: Partial<ClarionCircleMeetingsConfig> & { jitsiPrivateKey?: string | null }) {
       return request<{
         config: ClarionCircleMeetingsConfig;
         readiness: ClarionCircleMeetingsReadiness;

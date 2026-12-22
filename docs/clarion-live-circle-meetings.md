@@ -4,19 +4,27 @@
 
 Peebee already integrates **8x8 JaaS (Jitsi as a Service)** in `apps/api/src/education/jitsi.ts` (`8x8.vc`, RS256 JWT signing via `jose`, CSP + `Permissions-Policy` in `packages/shared/security-headers.mjs`, and Android `RECORD_AUDIO` / `MODIFY_AUDIO_SETTINGS` + iOS `NSMicrophoneUsageDescription` in `apps/customer-mobile`).
 
-Live Clarion Circle meetings **reuse** this 8x8 JaaS integration with:
+Live Clarion Circle meetings use the same 8x8 JaaS protocol with **separate credentials from Learn classrooms**:
 - Unguessable per-meeting server secrets (`room_secret`, 128-bit random hex, cleared on meeting end).
 - Short-lived RS256 JWTs (default **15 minutes**, configurable in Admin) scoped to the exact Circle, meeting, member, and `moderator` role (`"true"` for Circle admins & meeting-scoped hosts; `"false"` for members).
 - Recording, livestreaming, transcription, and outbound calling disabled by default.
-- **Fail-closed security**: if `enabled` is OFF or any JaaS signing credential is absent, the API returns `audioReady: false` and `media: null` (never falls back to unsigned public Jitsi rooms).
+- **Fail-closed security**: if `enabled` is OFF or any dedicated JaaS signing credential is absent, invalid or mismatched, the API returns `audioReady: false` and `media: null` (never falls back to unsigned public Jitsi rooms).
 
 ### What Inno needs to provide / configure before enabling live audio
-1. **8x8 JaaS App ID**: Already defaulted in `learn_jitsi_app_id` (`vpaas-magic-cookie-e7c5b882c5f24682aeedb7f9f4ccc39a`) or override in **Peebee Admin → Clarion → Circles Meetings**.
-2. **8x8 JaaS Key ID**: Configure in **Peebee Admin → Settings → Peebee Learn** (`learn_jitsi_key_id`) or override in **Peebee Admin → Clarion → Circles Meetings**.
-3. **8x8 JaaS RS256 PKCS#8 Private Key (`.pk`)**: Either upload via **Peebee Admin → Settings → Peebee Learn** (encrypted at rest using `CREDENTIALS_ENCRYPTION_KEY`) **or** set Cloudflare Worker secret `JITSI_JAAS_PRIVATE_KEY` (`wrangler secret put JITSI_JAAS_PRIVATE_KEY`).
-4. **Web Push VAPID Private Key** (for 15/10/5-minute push reminders): Verify `VAPID_PRIVATE_KEY` Worker secret is set (`VAPID_PUBLIC_KEY` is already in `apps/api/wrangler.jsonc`).
+1. Keep **Enable live Clarion Circle meetings OFF** until Inno approves rollout. Do not change the existing Learn key, App ID, Key ID or `JITSI_JAAS_PRIVATE_KEY` secret.
+2. In **Peebee Admin → Settings → Clarion → Circles Meetings** (`/settings/clarion/circles-meetings`), Inno enters the Circles **domain** (e.g. `8x8.vc`, hostname only), **App ID**, **Key ID** and uploads his matching **JaaS Private Key (.pk / PEM)**. A full Key ID must start with the same App ID followed by `/`; a bare Key ID is prefixed when signing.
+3. The upload accepts unencrypted RSA PKCS#8 (`BEGIN PRIVATE KEY`) or PKCS#1 (`BEGIN RSA PRIVATE KEY`) PEM, 2048–8192 bits, at most 16,000 characters/bytes in the upload UI. PKCS#1 is normalized to PKCS#8. Public, encrypted, malformed, concatenated and non-RSA keys are rejected without echoing parser errors.
+4. The API must already have **`CREDENTIALS_ENCRYPTION_KEY`** configured to save an upload. It uses the existing Learn/payment AES-256-GCM security mechanism, with a **separate** `clarion_jaas_private_key_enc` setting. The encrypted envelope binds the key to the Circles domain/App ID/Key ID. Neither PEM nor encrypted envelope is returned by the settings API or written to the activity log. Do not put PEM in issues, chat, shell command arguments, deployment vars, screenshots, or logs.
+5. The optional, dedicated **Worker secret `CLARION_JAAS_PRIVATE_KEY`** is used only when no Admin Circles key has ever been saved or removed. The domain/App ID/Key ID must still be configured explicitly on the Circles screen. Operators must provision the matching Circles pair together; the secret never reads `JITSI_JAAS_PRIVATE_KEY` or Learn settings. Prefer Inno's secure Admin upload. Do not provision an actual key as part of this code rollout.
+6. **Save / rotate / remove:** `settings.manage` is required by the API. Upload a matching replacement key and updated IDs/domain, then Save settings; the pair and configuration are stored in one atomic database batch. An ID/domain edit without a replacement key invalidates the stored binding and fails closed until re-upload. Remove key + Save stores a removal marker that also disables Worker fallback. A subsequent authorized upload restores signing. A corrupt ciphertext, missing encryption key or invalid key fails closed with no Worker fallback. Rotation/removal affects newly issued tokens; existing JWTs expire on their configured TTL. Ending a meeting clears its room secret and stops refreshes, but provider-side revocation/eviction may be required for already-connected clients.
+7. The readiness panel says **Local signing configured** only after the complete identity and RSA key validate. `credentialsConfigured` and the backward-compatible `audioReady` mean local signing configuration only. **Provider connectivity remains `unverified`**: no local parser can prove the public key is registered under that Key ID at 8x8, that the tenant is active, or that audio works. Inno must approve a controlled real-provider test before enabling live calls; use two devices to confirm audio, host moderation and reconnection. A wrong provider registration may still pass local validation.
+8. **Web Push VAPID keys** are separate prerequisites for reminders. Verify `VAPID_PRIVATE_KEY` and `VAPID_PUBLIC_KEY` in the target environment; nonempty values alone do not prove push delivery. Check migration 0226 status as below.
 
-> No new paid provider subscription is required if the existing 8x8 JaaS tenant is active.
+### Upgrading the merged #841/#842 implementation
+
+There is **no new schema migration** for credential separation: the new setting uses the existing `settings` table and is created on the first authorized upload/removal. Existing `clarion_circle_meetings_config` policy/IDs are retained, but **Learn inheritance is removed immediately**. Blank Circles fields or a missing dedicated key therefore disable Circles signing even if Learn is fully configured. There is no automatic key copy or rotation and no change to Learn classrooms.
+
+Merge the API/Admin/shared change through review, then deploy from clean `main` matching `origin/main` using the normal scripts and `scripts/preflight-deploy.mjs`. Stage and verify the dedicated route before asking Inno to enter the real key. Keep live meetings OFF during deployment and credential entry. Verify target encryption configuration, migration 0226, VAPID and the authorized two-device provider test before rollout. No production credentials or live meetings are needed for local verification; tests generate disposable RSA pairs.
 
 ---
 
@@ -49,7 +57,7 @@ Tables added (strictly additive):
 
 - **Default state**: `clarion_circle_meetings_config.enabled = false` (safe default OFF).
 - **Admin UI**: **Peebee Admin → Clarion → Circles Meetings** (`/settings/clarion/circles-meetings`).
-- **Permissions**: View requires `channels.view` or `settings.manage`; edits require `settings.manage` and are recorded in `admin_activity_log` (`clarion.circle_meetings.config.update`).
+- **Permissions**: View requires an admin account with `channels.view`; edits require an admin account with `settings.manage` and are recorded in `admin_activity_log` (`clarion.circle_meetings.config.update`).
 - **Centralized Reminder Policy**: Default offsets `15, 10, 5` minutes before scheduled start, dispatched by the 2-minute Cloudflare Worker cron (`sweepClarionCircleMeetings` in `apps/api/src/worker.ts`). Ordinary members and Circle admins cannot override these offsets.
 - **Practice isolation**: Practice mode (`CircleMeetingPractice.tsx`, `DsLaPractice.tsx`) remains completely isolated with no microphone access, no live push reminders, and no real money movement.
 
