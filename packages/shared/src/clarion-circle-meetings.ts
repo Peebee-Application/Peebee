@@ -171,6 +171,7 @@ export interface ClarionCircleMeetingsReadiness {
   providerConnectivity: "unverified";
   /** Backward-compatible local signing readiness; not proof of provider connectivity. */
   audioReady: boolean;
+  /** VAPID configuration presence only; push delivery is not verified. */
   pushReady: boolean;
   missing: string[];
 }

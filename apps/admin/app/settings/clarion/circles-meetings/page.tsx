@@ -125,7 +125,7 @@ export default function AdminClarionCirclesMeetingsPage() {
               {readiness?.credentialsConfigured ? `Local signing configured (${readiness.domain})` : "Circles credentials incomplete or invalid"}
             </Pill>
             <Pill tone={readiness?.pushReady ? "green" : "gold"}>
-              {readiness?.pushReady ? "Web Push VAPID ready" : "Web Push VAPID missing"}
+              {readiness?.pushReady ? "Web Push VAPID configured" : "Web Push VAPID missing"}
             </Pill>
             <Pill tone={config.enabled ? "green" : "grey"}>
               {config.enabled ? "Live meetings ON" : "Live meetings OFF (safe default)"}
