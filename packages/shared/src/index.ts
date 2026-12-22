@@ -202,6 +202,8 @@ export type {
   CheckoutDeliveryLeg,
   CheckoutDelivery,
   CheckoutBreakdown,
+  ReceiptFeeLine,
+  ReceiptFeeBreakdown,
   OrderRating,
   CreateListBody,
   CreateListResponse,
