@@ -40,6 +40,7 @@ export * from "./relay.js";
 export * from "./receipt.js";
 export * from "./taxipress.js";
 export * from "./demo-marketplace.js";
+export * from "./clarion-circle-meetings.js";
 export type { UgandaDistrict } from "./uganda-locations.js";
 export {
   detectMobileMoneyNetwork,

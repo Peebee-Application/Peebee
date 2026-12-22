@@ -370,6 +370,14 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: "clarion calls causes fundraising donations milestones circles attachments review",
         visible: (r) => hasPermission(r, "channels.view") || hasPermission(r, "settings.manage"),
       },
+      {
+        href: "/settings/clarion/circles-meetings",
+        label: "Circles Meetings",
+        icon: Users,
+        hint: "Live private audio policy, 15/10/5m system reminders, and JaaS readiness",
+        keywords: "clarion circles meetings audio reminders 15 10 5 minutes jitsi jaas host",
+        visible: (r) => hasPermission(r, "channels.view") || hasPermission(r, "settings.manage"),
+      },
     ],
   },
   {

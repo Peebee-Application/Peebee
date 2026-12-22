@@ -51,33 +51,68 @@ async function sendOne(sub: PushSubscriptionRow, payload: PushPayload, keys: App
   }
 }
 
+export type PushDeliveryResult = {
+  status: "dispatched" | "no_subscriptions" | "disabled" | "unconfigured" | "failed";
+  deliveredCount: number;
+  failedCount: number;
+};
+
+/**
+ * Fan-out to every subscribed device for a user and report honest delivery
+ * outcome (never claims receipt merely because a job was queued).
+ */
+export async function sendPushToUser(userId: string, payload: PushPayload): Promise<PushDeliveryResult> {
+  const settings = await getCustomerTools();
+  if (!settings.pushEnabled) return { status: "disabled", deliveredCount: 0, failedCount: 0 };
+  if (await hasTable("account_preferences")) {
+    const row = (await db.execute({ sql: "SELECT push_json FROM account_preferences WHERE user_id=?", args: [userId] })).rows[0];
+    let prefs = DEFAULT_PUSH;
+    try {
+      if (row) prefs = { ...prefs, ...JSON.parse(String(row.push_json)) };
+    } catch {
+      /* Safe existing defaults. */
+    }
+    const category = payload.tag.startsWith("wallet")
+      ? "wallet"
+      : payload.tag.startsWith("call")
+        ? "calls"
+        : /chat|message/.test(payload.tag)
+          ? "messages"
+          : /offer|promo|marketing/.test(payload.tag)
+            ? "marketing"
+            : "journeys";
+    if (!prefs.enabled || !prefs[category]) {
+      return { status: "disabled", deliveredCount: 0, failedCount: 0 };
+    }
+  }
+  const keys = await getVapidKeys();
+  if (!keys) return { status: "unconfigured", deliveredCount: 0, failedCount: 0 };
+
+  const sessionAware = await hasColumn("push_subscriptions", "session_jti");
+  const res = await db.execute({
+    sql: `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?${sessionAware ? " AND NOT EXISTS(SELECT 1 FROM revoked_sessions r WHERE r.jti=push_subscriptions.session_jti)" : ""}`,
+    args: [userId],
+  });
+  const subs = res.rows as unknown as PushSubscriptionRow[];
+  if (subs.length === 0) return { status: "no_subscriptions", deliveredCount: 0, failedCount: 0 };
+
+  const results = await Promise.all(subs.map((sub) => sendOne(sub, { ...payload, accountId: userId } as PushPayload, keys)));
+  const goneIds = subs.filter((_, i) => results[i] === "gone").map((s) => s.id);
+  await Promise.all(
+    goneIds.map((id) => db.execute({ sql: "DELETE FROM push_subscriptions WHERE id = ?", args: [id] })),
+  );
+  const deliveredCount = results.filter((r) => r === "ok").length;
+  const failedCount = results.filter((r) => r === "error").length;
+  if (deliveredCount > 0) return { status: "dispatched", deliveredCount, failedCount };
+  if (failedCount > 0) return { status: "failed", deliveredCount: 0, failedCount };
+  return { status: "no_subscriptions", deliveredCount: 0, failedCount: 0 };
+}
+
 /**
  * Best-effort fan-out to every device a user has subscribed from. Silently
  * does nothing if VAPID keys aren't configured (e.g. local dev) or the user
  * has no subscriptions. Prunes subscriptions the browser itself dropped.
  */
 export async function notifyUser(userId: string, payload: PushPayload): Promise<void> {
-  const settings=await getCustomerTools();if(!settings.pushEnabled)return;
-  if(await hasTable('account_preferences')){
-    const row=(await db.execute({sql:'SELECT push_json FROM account_preferences WHERE user_id=?',args:[userId]})).rows[0];
-    let prefs=DEFAULT_PUSH;try{if(row)prefs={...prefs,...JSON.parse(String(row.push_json))};}catch{/* Safe existing defaults. */}
-    const category=payload.tag.startsWith('wallet')?'wallet':payload.tag.startsWith('call')?'calls':/chat|message/.test(payload.tag)?'messages':/offer|promo|marketing/.test(payload.tag)?'marketing':'journeys';
-    if(!prefs.enabled||!prefs[category])return;
-  }
-  const keys = await getVapidKeys();
-  if (!keys) return;
-
-  const sessionAware=await hasColumn('push_subscriptions','session_jti');
-  const res = await db.execute({
-    sql: `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?${sessionAware?' AND NOT EXISTS(SELECT 1 FROM revoked_sessions r WHERE r.jti=push_subscriptions.session_jti)':''}`,
-    args: [userId],
-  });
-  const subs = res.rows as unknown as PushSubscriptionRow[];
-  if (subs.length === 0) return;
-
-  const results = await Promise.all(subs.map((sub) => sendOne(sub, {...payload,accountId:userId} as PushPayload, keys)));
-  const goneIds = subs.filter((_, i) => results[i] === "gone").map((s) => s.id);
-  await Promise.all(
-    goneIds.map((id) => db.execute({ sql: "DELETE FROM push_subscriptions WHERE id = ?", args: [id] })),
-  );
+  await sendPushToUser(userId, payload);
 }
