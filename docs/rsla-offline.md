@@ -1,0 +1,11 @@
+# Rider Stage Savings: offline requests and prospective enrollment
+
+Three independent administrator-controlled switches default **off**: cash contribution, cash repayment and prospective enrollment. All new flows are sandbox-only with synthetic rider IDs and stages. They are not the browser Practice fixture. Ordinary stage savings remains unchanged.
+
+First open the stage online to authorize the rider and cache its current cycle terms. The loaded application can save an account/stage/environment-scoped device outbox. No loan, receipt, collected funds or stage membership results from device capture alone. A request retains a UUID across reloads and uncertain network responses; the server accepts a matching request only once. An independent officer reviews each canonical pending cash claim online through the existing cash controls. The sender and receiver remain outside Peebee; no wallet transfer or payment-provider call occurs.
+
+A stage administrator may queue a shared Peebee account code for a prospective verified rider. The current independent eligible officer must verify identity and stage eligibility online, then the intended recipient must accept the exact current stage/cycle terms from their own private inbox online. Neither offline submission nor review creates membership; the server checks canonical stage identity, active status, current terms and independent actor separation atomically. No SMS, email or push invitation is sent.
+
+Only the submitting account receives its outbox. Cached authorization excludes prospect names; pending request content is minimized and removed from local storage after server receipt. Local storage is not an encrypted vault and clearing app data can lose unsent requests, so do not record ID or phone data in receipt references. The in-app queue does not promise OS background synchronization; full cold-start PWA/offline boot and physical-device connectivity are separate checks.
+
+Turning off an optional action prevents new syncs. Existing canonical pending records and invitation obligations can still be reviewed or resolved. Existing receipts, entries and audit records remain unchanged. Mandatory approvals, idempotency, privacy and financial controls have no disable switch.

@@ -1,9 +1,10 @@
 "use client";
 
 import { providerHosted } from "@peebee/shared/provider-path";
-import { isRiderProfileComplete, isUserVerified } from "@peebee/shared";
+import { isRiderProfileComplete, isUserVerified, isSandboxDemo, isPracticeMode, isServerPractice } from "@peebee/shared";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { cachedRslaBootstrap } from "../lib/rsla-offline-store";
 import { useAuth } from "../lib/auth-context";
 
 const PUBLIC_PATHS = ["/login", "/forgot-password"];
@@ -24,12 +25,16 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const needsVerification = !!user && !isUserVerified(user) && pathname !== "/verify";
   // Verification comes first — profile completion is checked only once
   // they're through it, so /account doesn't fire ahead of /verify.
+  const offlineStage=/^\/savings\/([^/]+)\/offline$/.exec(pathname)?.[1];
+  // Local outbox only. Any online action still needs renewed server checks.
+  const cachedOfflineOnly=!!(typeof window!=="undefined"&&user?.role==="rider"&&offlineStage&&!navigator.onLine&&isSandboxDemo()&&!isPracticeMode()&&!isServerPractice()&&cachedRslaBootstrap(window.localStorage,user.id,offlineStage));
   const needsProfile =
     !!user &&
     user.role === "rider" &&
     isUserVerified(user) &&
     riderReady &&
     !isRiderProfileComplete(rider) &&
+    !cachedOfflineOnly &&
     !ALWAYS_ALLOWED_PATHS.includes(pathname);
   const verifiedButOnVerifyPage = !!user && isUserVerified(user) && pathname === "/verify";
 

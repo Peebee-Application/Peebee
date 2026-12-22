@@ -20,6 +20,7 @@ export default function SavingsIndexPage() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [requiresPro, setRequiresPro] = useState(false);
+  const [sandbox,setSandbox]=useState(false);
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
 
   function loadAll() {
@@ -37,7 +38,7 @@ export default function SavingsIndexPage() {
     loadAll();
     api
       .getSettings()
-      .then(({ settings }) => setRequiresPro(settings.vslaRequiresPro))
+      .then(({ settings }) => {setRequiresPro(settings.vslaRequiresPro);setSandbox(settings.platformEnvironment==="sandbox");})
       .catch(() => {});
   }, []);
 
@@ -87,6 +88,7 @@ export default function SavingsIndexPage() {
     <div className="space-y-5 px-4 pb-6 pt-4">
       <h1 className="text-xl font-bold text-ink">RSLA</h1>
       <Link href="/savings/history" className="block rounded-full border border-[var(--border-faint)] px-4 py-3 text-center text-sm font-bold text-ink">My savings history</Link>
+      {sandbox&&<Link href="/savings/invitations" className="block rounded-full border border-[var(--border-faint)] px-4 py-3 text-center text-sm font-bold text-ink">Private stage invitations</Link>}
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {pendingNotice && <p className="rounded-lg bg-gold/10 px-3 py-2 text-sm text-ink">{pendingNotice}</p>}
 

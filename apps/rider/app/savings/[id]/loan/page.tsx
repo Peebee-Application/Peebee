@@ -1,6 +1,6 @@
 "use client";
 
-import type { StageDetail, StageLoan } from "@peebee/shared";
+import type { StageDetail, StageLoan,StageInstallmentTerms,StageInstallmentFlags,StageReminderPreview } from "@peebee/shared";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { rslaIntentKey, clearRslaIntentKey } from "../../../../lib/rsla-intent";
@@ -28,6 +28,12 @@ export default function StageLoanPage() {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [flags,setFlags]=useState<StageInstallmentFlags>({schedule:false,reminders:false});
+  const [count,setCount]=useState("1"),[preview,setPreview]=useState<{terms:StageInstallmentTerms;consent:string}|null>(null),[consented,setConsented]=useState(false),[useSchedule,setUseSchedule]=useState(false);
+  const [reminder,setReminder]=useState<StageReminderPreview|null>(null),[reminderEnabled,setReminderEnabled]=useState(false),[leadDays,setLeadDays]=useState("3");
+  useEffect(()=>{let active=true;api.getStageInstallmentOptions(stageId).then(v=>{if(active)setFlags(v.flags);return api.getStageReminderPreview(stageId);}).then(v=>{if(active&&v){setReminder(v);setReminderEnabled(v.enabled&&v.available);setLeadDays(String(v.leadDays));}}).catch(()=>{});return()=>{active=false;};},[stageId,user?.id]);
+  async function getPreview(){setError(null);try{const v=await api.previewStageInstallments(stageId,{amount:Number(amount),count:Number(count)});setPreview(v);setConsented(false);}catch(e){setError(errorMessage(e));}}
+  async function saveReminder(){try{await api.setStageReminderPreview(stageId,{enabled:reminderEnabled,leadDays:Number(leadDays)});setReminder(await api.getStageReminderPreview(stageId));}catch(e){setError(errorMessage(e));}}
 
   const load=useCallback(async()=>{
     const [d,l]=await Promise.all([api.getStage(stageId),api.getStageLoans(stageId)]);
@@ -55,11 +61,12 @@ export default function StageLoanPage() {
     setError(null);
     try {
       const scope = `loan:${user?.id}:${stageId}`;
-      const payload = { amount:value,reason:reason.trim()||undefined };
+      if(useSchedule&&(!preview||!consented||preview.terms.principal!==value||preview.terms.count!==Number(count))){setError("Review and accept the exact schedule first.");return;}
+      const payload = { amount:value,reason:reason.trim()||undefined,...(useSchedule&&preview?{numberOfInstallments:preview.terms.count,scheduleConsent:preview.consent}:{}) };
       await api.requestStageLoan(stageId,{...payload,idempotencyKey:rslaIntentKey(scope,payload)});
       clearRslaIntentKey(scope);
       setAmount("");
-      setReason("");
+      setReason("");setPreview(null);setConsented(false);setUseSchedule(false);
       await load();
     } catch (err) {
       setError(errorMessage(err));
@@ -101,7 +108,7 @@ export default function StageLoanPage() {
         <input
           inputMode="numeric"
           value={amount}
-          onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ""))}
+          onChange={(e) => {setAmount(e.target.value.replace(/[^\d]/g, ""));setPreview(null);setConsented(false);}}
           placeholder="Amount (UGX)"
           className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold"
         />
@@ -116,15 +123,17 @@ export default function StageLoanPage() {
             Max up to your savings × {detail.cycle.loanable_contribution_multiple}, interest {detail.cycle.interest_rate}%.
           </p>
         )}
+        {flags.schedule&&<div className="space-y-2"><label className="flex gap-2 text-sm"><input type="checkbox" checked={useSchedule} onChange={e=>{setUseSchedule(e.target.checked);setPreview(null);setConsented(false);}}/>Request an agreed installment schedule</label>{useSchedule&&<><label className="block text-xs">Number of installments<input aria-label="Number of installments" inputMode="numeric" value={count} onChange={e=>{setCount(e.target.value.replace(/[^\d]/g,""));setPreview(null);setConsented(false);}} className="w-full rounded-xl border p-2"/></label><button type="button" className="rounded-full border px-3 py-2 text-sm" onClick={()=>void getPreview()}>Preview exact terms</button>{preview&&<div className="space-y-1 text-xs"><p>Principal {formatUgx(preview.terms.principal)} · Total {formatUgx(preview.terms.total)} · {preview.terms.interestRate}% interest</p><p>Due dates are counted from actual confirmed receipt, not your request date.</p>{preview.terms.items.map(i=><p key={i.month}>Month {i.month}: {formatUgx(i.amount)}</p>)}<label className="flex gap-2"><input type="checkbox" checked={consented} onChange={e=>setConsented(e.target.checked)}/>I accept these exact repayment terms and oldest-installment-first allocation.</label></div>}</>}</div>}
         <button
           type="submit"
-          disabled={busy || !amount}
+          disabled={busy || !amount || (useSchedule&&(!preview||!consented))}
           className="min-h-11 w-full rounded-full bg-gold px-4 text-sm font-bold text-ink-gold disabled:opacity-60"
         >
           {busy ? "Sending…" : "Request loan"}
         </button>
       </form>
 
+      {reminder&&<section className="home-card space-y-2"><h2 className="text-sm font-bold">My private reminder preview</h2><p className="text-xs">In-app preview only. No messages are sent.</p>{!reminder.available&&<p className="text-xs">New reminder previews are disabled by Admin.</p>}<label className="flex gap-2 text-xs"><input type="checkbox" checked={reminderEnabled} disabled={!reminder.available&&!reminderEnabled} onChange={e=>setReminderEnabled(e.target.checked)}/>Enable my reminder preview</label><label className="block text-xs">Days before due<input aria-label="Days before due" inputMode="numeric" value={leadDays} onChange={e=>setLeadDays(e.target.value)} className="w-full rounded-xl border p-2"/></label><button className="rounded-full border px-3 py-2 text-xs" onClick={()=>void saveReminder()}>Save reminder preference</button>{reminder.preview.map(r=><p className="text-xs" key={r.loanId}>{r.due} · {formatUgx(r.remaining)} remaining · {r.state}</p>)}</section>}
       <div className="space-y-2">
         {loans.map((loan) => (
           <div key={loan.id} className="home-card space-y-2 !py-3">
@@ -135,6 +144,8 @@ export default function StageLoanPage() {
               </span>
             </div>
             <p className="text-lg font-extrabold text-ink">{formatUgx(loan.amount)}</p>
+            {loan.confirmed_repaid!==undefined&&["disbursed","defaulted","repaid"].includes(loan.status)&&<p className="text-xs">Confirmed repayments {formatUgx(loan.confirmed_repaid)} · Amount remaining {formatUgx(Math.max(0,loan.total_repayment-loan.confirmed_repaid))}</p>}
+            {loan.installmentSchedule&&<section className="space-y-1 text-xs"><p className="font-bold">Agreed installment schedule</p>{loan.installmentSchedule.items.map(i=><div key={i.month} className="flex justify-between gap-2"><span>{i.due??"Month "+i.month} · {i.state.replaceAll("_"," ")}</span><span>{formatUgx(i.remaining)} remaining</span></div>)}</section>}
             {loan.reason && <p className="text-xs text-ink-500">{loan.reason}</p>}
 
             {loan.status === "pending" && canVote && loan.member_id !== user?.id && (
