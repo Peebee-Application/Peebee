@@ -112,6 +112,15 @@ test("Projects: private family, group school resources, public road observation 
   const revokedIssuerLink=(await result(await post(p+"/expenses/"+expense+"/supplier-link","manager",{}),201)).token;
   await result(await post(p+"/revoke","owner",{userId:"manager"}),200);await result(await call(p,"GET","manager"),404);await result(await call(p+"/documents/"+doc,"GET","manager"),404);await result(await post("/supplier-confirm/view","outsider",{token:revokedIssuerLink}),404);
   await result(await post(p+"/state","owner",{status:"completed",reason:"Finished and checked",assetOwner:"Family custodian",maintenance:"Annual roofing inspection"}),200);
+  await result(await call(p+"/report"),404);
+  await result(await call(p+"/report?audience=members","GET","outsider"),404);
+  const report=await result(await call(p+"/report?audience=members","GET","owner"),200);
+  assert.equal(report.financial.mode,"reported outside Peebee");assert.equal(report.milestones.length,2);
+  const portfolio=await result(await call("/portfolio","GET","owner"),200);assert.ok(portfolio.items.some((x:{id:string;status:string})=>x.id===family&&x.status==="completed"));
+  assert.ok(!(await result(await call("/portfolio","GET","manager"),200)).items.some((x:{id:string})=>x.id===family));
+  await result(await post(p+"/reuse","manager",{title:"Unauthorised copy",objective:"Other",includeMilestones:true,confirm:true}),404);
+  const clone=(await result(await post(p+"/reuse","owner",{title:"Another family home",objective:"A new plan",includeMilestones:true,confirm:true}),201)).id;
+  const copied=await result(await call("/"+clone,"GET","owner"),200);assert.equal(copied.project.audience,"private");assert.equal(copied.project.finance_mode,"none");assert.equal(copied.project.status,"draft");assert.equal(copied.members.length,0);assert.equal(copied.expenses.length,0);assert.equal(copied.links.length,0);assert.equal(copied.updates.length,0);assert.equal(copied.milestones.length,2);assert.ok(copied.milestones.every((x:{status:string;evidence:string;due_date:string|null})=>x.status==="planned"&&x.evidence===""&&x.due_date===null));assert.ok(copied.milestones.some((x:{depends_on:string|null})=>x.depends_on&&x.depends_on!==walls));
   await result(await post(p+"/expenses","owner",{purpose:"After closure",category:"x",supplier:"x",amountUgx:5}),409);
   const pooled=(await result(await post("","owner",{title:"Pooled wedding draft",objective:"Plan wedding",template:"events",financeMode:"pooled",seedMilestones:true}),201)).id;
   assert.ok((await result(await call("/"+pooled,"GET","owner"),200)).milestones.length>0);
@@ -147,6 +156,8 @@ test("Projects: private family, group school resources, public road observation 
   await result(await post(r+"/observations/"+obs+"/review","outsider",{publish:true,reason:"Forbidden"}),404);
   await result(await post(r+"/observations/"+obs+"/review","owner",{publish:true,reason:"Safe public observation"}),200);
   publicView=await result(await call(r),200);assert.equal(publicView.updates[0].kind,"observation");assert.equal(publicView.updates.length,1);
+  const publicReport=await result(await call(r+"/report"),200);assert.equal(publicReport.summary.objective,"Monitor road repairs");assert.equal(publicReport.financial,null);assert.equal(publicReport.milestones.length,0);assert.equal(publicReport.updates.length,1);assert.ok(!JSON.stringify(publicReport).includes("PRIVATE progress"));
+  await result(await call(r+"/report?audience=members"),404);
   assert.deepEqual((await result(await call(""),200)).projects.map((x:{id:string})=>x.id),[road]);
   assert.equal(Number((await client.execute("SELECT COUNT(*) n FROM clarion_project_audit")).rows[0].n)>20,true);
  }finally{setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();client.close();}
