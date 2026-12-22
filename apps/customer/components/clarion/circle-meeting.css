@@ -105,3 +105,11 @@
   .clr-meeting-frame{display:block!important;height:auto!important;max-width:100%!important}
   .clr-meeting-scroll{overflow:visible!important;padding:0!important}
 }
+
+/* Keep the Practice room dock within small handset widths, including the host's fifth action. */
+.clm-practice-dock{gap:6px}
+.clm-practice-dock .clm-dock-pill{min-width:0;padding:0 10px!important;gap:4px}
+.clm-practice-dock .clm-dock-pill svg{flex:none}
+.clm-practice-dock .clm-icon-btn{flex:none}
+.clm-practice-dock .clm-dock-pill--grow{min-width:40px}
+@media(max-width:360px){.clm-practice-dock{gap:4px;padding:8px}.clm-practice-dock .clm-dock-pill{padding:0 7px!important}.clm-practice-dock .clm-icon-btn{width:36px!important;height:36px!important;min-height:36px!important}}

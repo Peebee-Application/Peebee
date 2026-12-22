@@ -180,8 +180,7 @@ function GroupView({ group: g, back, act, meeting, updateMeeting, initiallyOpen 
         </div>
       )}
 
-      <CircleMeetingPractice key={`${g.id}:${g.cycle}`} group={g} admin={admin} meeting={meeting} update={updateMeeting} initiallyOpen={initiallyOpen}
-        onContribute={canBuy ? shares => send({ type: "buy-shares", shares }) : undefined} />
+      <CircleMeetingPractice key={`${g.id}:${g.cycle}`} group={g} admin={admin} meeting={meeting} update={updateMeeting} initiallyOpen={initiallyOpen} />
 
       <BottomDrawer isOpen={sheet === "shares" && canBuy} onClose={() => setSheet(null)} title="Buy Circle shares">
         <p>One share costs <strong>{ugx(g.rules.sharePrice)}</strong>. This is Practice; no money moves.</p>
