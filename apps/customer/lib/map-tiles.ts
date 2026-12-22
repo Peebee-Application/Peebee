@@ -4,16 +4,27 @@ import { isCustomerUiPractice } from "./practice/mode";
 
 const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
-export type Tiles = { url: string; attribution: string; jawg?: { accessToken: string; adminLightStyle: JawgLightStyle } };
+export type Tiles = {
+  url: string;
+  attribution: string;
+  jawg?: { accessToken: string; adminLightStyle: JawgLightStyle };
+  /** Present when Admin selected Google Maps and configured an API key.
+   * `url`/`attribution` still hold OSM tiles so any map can fall back cleanly. */
+  google?: { apiKey: string };
+};
 
 export const OSM_TILES: Tiles = { get url() { return isCustomerUiPractice() ? "/practice-map.svg" : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"; }, attribution: OSM_ATTR };
 
-/** Same provider choice as LocationMapPicker. Google and Mapbox need their
- * own SDKs for an interactive map, so these maps use plain OpenStreetMap
- * tiles for those two rather than loading either. */
+/** Same provider choice as LocationMapPicker. When Google Maps is active and
+ * configured, `google.apiKey` is populated while `url`/`attribution` remain
+ * OSM tiles for automatic fallback if the Google SDK fails to load. */
 export function tilesFromSettings(s: Awaited<ReturnType<typeof api.getSettings>>["settings"]): Tiles {
+  if (isCustomerUiPractice()) return OSM_TILES;
   const enc = encodeURIComponent;
   switch (s.mapsActiveProvider) {
+    case "google":
+      if (s.mapsGoogleApiKey) return { ...OSM_TILES, google: { apiKey: s.mapsGoogleApiKey } };
+      break;
     case "maptiler":
       if (s.mapsMaptilerApiKey)
         return { url: `https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=${enc(s.mapsMaptilerApiKey)}`, attribution: `${OSM_ATTR} &copy; MapTiler` };
@@ -49,4 +60,10 @@ export function loadMapTiles(): Promise<Tiles> {
     .catch(() => OSM_TILES);
   tilesPromise = { at: Date.now(), promise };
   return promise;
+}
+
+/** Returns the active Google Maps browser API key when Admin has selected Google Maps, or null otherwise. */
+export async function getActiveGoogleMapsKey(): Promise<string | null> {
+  const tiles = await loadMapTiles();
+  return tiles.google?.apiKey ?? null;
 }
