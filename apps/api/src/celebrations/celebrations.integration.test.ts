@@ -11,6 +11,10 @@ import { invalidateSettingsCache } from "../lib/settings.js";
 import { setSmsSenderForTests } from "../lib/sms-gateway.js";
 import { redeemChallenge } from "../lib/phone-proof.js";
 import { saveChannelsConfig } from "../channels/settings.js";
+import { setPlatformEnvironment } from "../lib/settings.js";
+import { sweepBirthdayReminders,birthdayReminders } from "./reminders.js";
+import { getWalletCap } from "../wallet/service.js";
+import { walletRoutes } from "../wallet/routes.js";
 import { celebrationRoutes } from "./routes.js";
 
 test("private Celebration: verified RSVP, pass reopen, staffed admission and denials", async () => {
@@ -23,6 +27,7 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
   // The additive migration can be applied twice to a disposable database.
   for (const sql of splitSqlStatements(readFileSync(new URL("0227_clarion_celebration_guests.sql", folder), "utf8"))) await client.execute(sql);
   for (const sql of splitSqlStatements(readFileSync(new URL("0231_clarion_celebration_content.sql", folder), "utf8"))) await client.execute(sql);
+  for (const file of ["0233_clarion_celebration_gifts.sql","0234_clarion_birthday_reminders.sql"]) for(const sql of splitSqlStatements(readFileSync(new URL(file,folder),"utf8"))) await client.execute(sql);
   setD1Binding({
     prepare(sql: string) {
       return { bind(...args: unknown[]) { return { sql, args, async all() {
@@ -41,7 +46,11 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
   const owner = await signToken({ sub: "owner", role: "customer" });
   const staff = await signToken({ sub: "staff", role: "customer" });
   const other = await signToken({ sub: "other", role: "customer" });
-  const app = new Hono().route("/v1", celebrationRoutes);
+  await client.execute("INSERT INTO users(id,phone,name,password_hash,role,wallet_balance_sandbox) VALUES ('payer','+256700000004','Synthetic Payer','h','customer',50000)");
+  await client.execute("INSERT INTO personal_wallets(user_id) VALUES ('payer'),('owner')");
+  const payer=await signToken({sub:"payer",role:"customer"});
+  await setPlatformEnvironment("sandbox");
+  const app = new Hono().route("/v1", celebrationRoutes).route("/v1",walletRoutes);
   const call = (path: string, method = "GET", token?: string, body?: unknown) => app.request("/v1" + path, {
     method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "Content-Type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -80,6 +89,34 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     const beforeData = await before.json();
     assert.equal(beforeData.pass, null);
     assert.equal(beforeData.venue, null);
+    const giftBody={amount:10000,idempotencyKey:"cgift_test_1234567890",celebrationGift:{eventId,...auth}};
+    assert.equal((await call("/wallet/transfer","POST",payer,giftBody)).status,404,"gifts default off");
+    await saveChannelsConfig({celebrations:{giftsEnabled:true}});
+    assert.equal((await call(`/clarion/celebrations/${eventId}/gifts/settings`,"POST",other,{enabled:true})).status,404);
+    assert.equal((await call(`/clarion/celebrations/${eventId}/gifts/settings`,"POST",owner,{enabled:true})).status,200);
+    assert.equal((await (await call(`/guest/celebration/${eventId}/view`,"POST",undefined,auth)).json()).gift.recipientName,"Owner");
+    assert.equal((await call("/wallet/transfer","POST",undefined,giftBody)).status,401);
+    assert.equal((await call("/wallet/transfer","POST",other,giftBody)).status,409,"inactive payer wallet is denied");
+    const gifts=await Promise.all([call("/wallet/transfer","POST",payer,giftBody),call("/wallet/transfer","POST",payer,giftBody)]);
+    assert.deepEqual(gifts.map(r=>r.status).sort(),[200,201],"same reference cannot debit twice");
+    const giftResults=await Promise.all(gifts.map(r=>r.json()));
+    assert.equal(giftResults[0].giftId,giftResults[1].giftId);
+    assert.equal((await call("/wallet/transfer","POST",payer,{...giftBody,amount:20000})).status,409);
+    assert.equal((await call("/wallet/transfer","POST",payer,{...giftBody,amount:90000,idempotencyKey:"cgift_test_insufficient"})).status,409);
+    const amounts=await client.execute("SELECT id,wallet_balance,wallet_balance_sandbox FROM users WHERE id IN ('payer','owner') ORDER BY id");
+    assert.deepEqual(amounts.rows.map(row=>[row.id,Number(row.wallet_balance),Number(row.wallet_balance_sandbox)]),[["owner",0,10000],["payer",0,40000]]);
+    const giftLedger=await client.execute({sql:"SELECT COUNT(*) AS n FROM wallet_ledger WHERE idempotency_key=?",args:["celebration:"+giftResults[0].giftId]});
+    assert.equal(Number(giftLedger.rows[0].n),2);
+    const otherKey={...giftBody,idempotencyKey:"cgift_test_frozen_wallet"};
+    await client.execute("UPDATE users SET primary_wallet_frozen_at=CURRENT_TIMESTAMP WHERE id='payer'");
+    assert.equal((await call("/wallet/transfer","POST",payer,otherKey)).status,409);
+    await client.execute("UPDATE users SET primary_wallet_frozen_at=NULL WHERE id='payer'");
+    const {cap}=await getWalletCap("owner");
+    await client.execute({sql:"UPDATE users SET wallet_balance_sandbox=? WHERE id='owner'",args:[cap-500]});
+    assert.equal((await call("/wallet/transfer","POST",payer,{...giftBody,idempotencyKey:"cgift_test_recipient_cap"})).status,409);
+    await client.execute("UPDATE users SET wallet_balance_sandbox=10000 WHERE id='owner'");
+    const giftRecords=await client.execute("SELECT COUNT(*) AS n FROM clarion_celebration_gifts");
+    assert.equal(Number(giftRecords.rows[0].n),1);
     const yes = await call(`/guest/celebration/${eventId}/rsvp`, "POST", undefined, { ...auth, answer: "yes" });
     assert.equal(yes.status, 200);
     const reopened = await call(`/guest/celebration/${eventId}/view`, "POST", undefined, auth);
@@ -88,6 +125,7 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     const pass = reopenedData.pass as string;
     assert.ok(pass);
     assert.equal((await call(`/clarion/celebrations/${eventId}/check-in`, "POST", other, { pass })).status, 404);
+    assert.equal((await call(`/clarion/celebrations/${eventId}/staff`, "POST", owner, { userId: "missing", allow: true })).status,400);
     await call(`/clarion/celebrations/${eventId}/staff`, "POST", owner, { userId: "staff", allow: true });
     const scans = await Promise.all([
       call(`/clarion/celebrations/${eventId}/check-in`, "POST", staff, { pass }),
@@ -164,6 +202,27 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     const birthdayProof = await redeemChallenge((await birthdayCode.json()).challenge, sentCode);
     if (!birthdayProof.ok) throw new Error("birthday proof failed");
     const birthdayAuth = { invite: birthdayToken, phone: "+256700000007", proof: birthdayProof.proof };
+    await client.execute("INSERT INTO users(id,phone,name,password_hash,role) VALUES ('birthday_guest','+256700000007','Birthday guest','h','customer')");
+    const birthdayGuest=await signToken({sub:"birthday_guest",role:"customer"});
+    await saveChannelsConfig({celebrations:{birthdayRemindersEnabled:true,birthdayRemindersPush:true,birthdayReminderHour:8}});
+    assert.equal((await call(`/guest/celebration/${birthdayId}/reminder`,"POST",birthdayGuest,{...birthdayAuth,enabled:true,push:true})).status,404,"organizer has not opted in");
+    assert.equal((await call(`/clarion/celebrations/${birthdayId}/birthday-reminder/settings`,"POST",owner,{enabled:true})).status,200);
+    assert.equal((await call(`/guest/celebration/${birthdayId}/reminder`,"POST",other,{...birthdayAuth,enabled:true,push:true})).status,404,"unrelated account cannot subscribe");
+    assert.equal((await call(`/guest/celebration/${birthdayId}/reminder`,"POST",birthdayGuest,{...birthdayAuth,enabled:true,push:true})).status,200);
+    assert.equal((await birthdayReminders("birthday_guest",new Date("2030-02-01T05:00:00Z"))).length,1);
+    assert.equal((await birthdayReminders("other",new Date("2030-02-01T05:00:00Z"))).length,0);
+    const delivered:string[]=[];
+    const sender=async (userId:string,payload:{title:string;body:string;url:string})=>{assert.ok(!payload.title.includes("Synthetic birthday"));assert.equal(payload.url,"/clarion/celebrations");delivered.push(userId);return {status:"dispatched" as const,deliveredCount:1,failedCount:0};};
+    await setPlatformEnvironment("live"); // disposable fixture and fake push transport only
+    assert.equal((await sweepBirthdayReminders({now:new Date("2030-02-01T04:59:00Z"),sender})).dispatched,0);
+    assert.equal((await sweepBirthdayReminders({now:new Date("2030-02-01T05:00:00Z"),sender})).dispatched,1);
+    assert.equal((await sweepBirthdayReminders({now:new Date("2030-02-01T05:10:00Z"),sender})).dispatched,0);
+    assert.deepEqual(delivered,["birthday_guest"]);
+    await setPlatformEnvironment("sandbox");
+    assert.equal((await call(`/clarion/celebrations/birthday-reminders/${birthdayId}/wish`,"POST",other,{text:"unauthorized"})).status,404);
+    assert.equal((await call(`/clarion/celebrations/birthday-reminders/${birthdayId}/disable`,"POST",birthdayGuest)).status,200);
+    assert.equal((await birthdayReminders("birthday_guest",new Date("2030-02-01T05:00:00Z"))).length,0);
+
     assert.equal((await call(`/guest/celebration/${birthdayId}/rsvp`, "POST", undefined, { ...birthdayAuth, answer: "yes" })).status, 409);
     assert.equal((await call(`/guest/celebration/${birthdayId}/wish`, "POST", undefined, { ...birthdayAuth, text: "Happy birthday!" })).status, 200);
     assert.equal((await call(`/guest/celebration/${birthdayId}/rsvp`, "POST", undefined, { ...birthdayAuth, answer: "yes" })).status, 200);
@@ -175,6 +234,11 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     const wishId=(await rosterBirthday.json()).wishes[0].guest_id;
     assert.equal((await call(`/clarion/celebrations/${birthdayId}/content/moderate`,"POST",owner,{kind:"wish",id:wishId,hidden:true})).status,200);
     assert.equal((await (await call(`/guest/celebration/${birthdayId}/content`,"POST",undefined,birthdayAuth)).json()).wishes.length,0);
+    assert.equal((await call(`/guest/celebration/${birthdayId}/reminder`,"POST",birthdayGuest,{...birthdayAuth,enabled:true,push:false})).status,200);
+    const birthdayDetail=await call(`/clarion/celebrations/${birthdayId}`,"GET",owner);
+    const birthdayGuestId=(await birthdayDetail.json()).guests[0].id;
+    assert.equal((await call(`/clarion/celebrations/${birthdayId}/guests/${birthdayGuestId}/reissue`,"POST",owner)).status,200);
+    assert.equal((await birthdayReminders("birthday_guest",new Date("2030-02-01T05:00:00Z"))).length,0,"reissue requires fresh reminder consent");
     assert.equal((await call(`/clarion/celebrations/${birthdayId}/cancel`,"POST",other)).status,404);
     assert.equal((await call(`/clarion/celebrations/${birthdayId}/cancel`,"POST",owner)).status,200);
     assert.equal((await call(`/guest/celebration/${birthdayId}/view`,"POST",undefined,birthdayAuth)).status,404);

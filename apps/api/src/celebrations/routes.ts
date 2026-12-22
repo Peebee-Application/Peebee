@@ -1,6 +1,12 @@
+import { inPractice } from "../db/practice-context.js";
 import { Hono, type Context, type Handler } from "hono";
 import { SignJWT, jwtVerify } from "jose";
 import { z } from "zod";
+import { birthdayReminderReady,birthdayReminderEventEnabled,birthdayReminders,permittedBirthdayGuest } from "./reminders.js";
+import { celebrationGiftsReady,giftRecipient } from "./gifts.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
+import { personalWalletIsActive } from "../wallet/personal-wallet.js";
+import { findActiveUserWithRoleById } from "../auth/roles.js";
 import { requireAuth } from "../auth/middleware.js";
 import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { getChannelsConfig } from "../channels/settings.js";
@@ -28,7 +34,7 @@ const hash = async (token: string) => Array.from(new Uint8Array(await crypto.sub
 const unavailable = () => new ChannelsError("celebration_unavailable", "This celebration is unavailable.", 404);
 async function ready() {
   const config = await getChannelsConfig();
-  if (!config.celebrations.enabled || !(await hasTable("clarion_celebrations")) || !(await hasTable("clarion_celebration_guests"))) throw unavailable();
+  if (inPractice() || !config.celebrations.enabled || !(await hasTable("clarion_celebrations")) || !(await hasTable("clarion_celebration_guests"))) throw unavailable();
   return config;
 }
 async function event(eventId: string): Promise<EventRow> {
@@ -99,6 +105,23 @@ celebrationRoutes.post("/clarion/celebrations", requireAuth, guarded(async c => 
   ]);
   return c.json({ id: eventId, status: "draft" }, 201);
 }));
+celebrationRoutes.get("/clarion/celebrations/birthday-reminders",requireAuth,guarded(async c=>c.json({reminders:await birthdayReminders(c.get("user").sub)})));
+celebrationRoutes.post("/clarion/celebrations/birthday-reminders/:eventId/disable",requireAuth,guarded(async c=>{
+  if(!await hasTable("clarion_birthday_reminders"))throw unavailable();
+  await db.execute({sql:"UPDATE clarion_birthday_reminders SET enabled=0,allow_push=0 WHERE event_id=? AND user_id=?",args:[c.req.param("eventId")!,c.get("user").sub]});
+  return c.json({ok:true});
+}));
+celebrationRoutes.post("/clarion/celebrations/birthday-reminders/:eventId/wish",requireAuth,guarded(async c=>{
+  const parsed=z.object({text:z.string().trim().min(1).max(1000)}).strict().safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json({error:"invalid_wish"},400);
+  const eventId=c.req.param("eventId")!,actor=c.get("user").sub;
+  const guest=await permittedBirthdayGuest(eventId,actor);
+  if(!guest)throw unavailable();
+  const changed=await db.execute({sql:"INSERT INTO clarion_celebration_wishes(guest_id,event_id,text) SELECT g.id,g.event_id,? FROM clarion_celebration_guests g JOIN clarion_birthday_reminders r ON r.guest_id=g.id AND r.event_id=g.event_id JOIN clarion_birthday_reminder_settings s ON s.event_id=g.event_id JOIN clarion_celebrations e ON e.id=g.event_id JOIN users u ON u.id=r.user_id WHERE g.id=? AND r.user_id=? AND r.enabled=1 AND s.enabled=1 AND g.status!='revoked' AND r.invite_hash=g.invite_hash AND e.status='published' AND u.status='active' AND u.phone=g.phone ON CONFLICT(guest_id) DO UPDATE SET text=excluded.text,updated_at=CURRENT_TIMESTAMP",args:[parsed.data.text,String(guest.id),actor]});
+  if(!changed.rowsAffected)throw unavailable();
+  await audit(eventId,String(guest.id),actor,"wish_saved_from_reminder");
+  return c.json({ok:true});
+}));
 celebrationRoutes.get("/clarion/celebrations/:eventId", requireAuth, guarded(async c => {
   const e = await event(c.req.param("eventId")!);
   const userId = c.get("user").sub;
@@ -106,7 +129,11 @@ celebrationRoutes.get("/clarion/celebrations/:eventId", requireAuth, guarded(asy
   const guests = (await db.execute({ sql: "SELECT id,name,status,invite_version,checked_in_at FROM clarion_celebration_guests WHERE event_id=? ORDER BY created_at", args: [e.id] })).rows;
   const wishes = e.owner_id === userId ? (await db.execute({ sql: "SELECT g.name,w.text,w.updated_at FROM clarion_celebration_wishes w JOIN clarion_celebration_guests g ON g.id=w.guest_id WHERE w.event_id=? ORDER BY w.updated_at DESC LIMIT 100", args: [e.id] })).rows : [];
   const owner = e.owner_id === userId;
-  return c.json({ event: owner ? e : { id:e.id,template:e.template,title:e.title,starts_at:e.starts_at,status:e.status,venue:null }, owner, guests, wishes, profile:owner?await profile(e):null, contentReady: await contentReady(), preview: { template: e.template, title: e.title, guestState: "unverified", venue: null, attendees: null } });
+  const checkInStaff=owner?(await db.execute({sql:"SELECT u.id,u.name FROM clarion_celebration_staff s JOIN users u ON u.id=s.user_id WHERE s.event_id=? AND u.status='active' ORDER BY u.name",args:[e.id]})).rows:[];
+  const giftsReady=owner && await celebrationGiftsReady();
+  const giftSettings=owner && await hasTable("clarion_celebration_gift_settings") ? (await db.execute({sql:"SELECT enabled FROM clarion_celebration_gift_settings WHERE event_id=?",args:[e.id]})).rows[0]:null;
+  const giftRows=owner && await hasTable("clarion_celebration_gifts") ? (await db.execute({sql:"SELECT x.id,g.name,x.amount_ugx,x.created_at FROM clarion_celebration_gifts x JOIN clarion_celebration_guests g ON g.id=x.guest_id WHERE x.event_id=? AND x.environment=? ORDER BY x.created_at DESC LIMIT 100",args:[e.id,await getPlatformEnvironment()]})).rows:[];
+  return c.json({ checkInStaff,birthdayReminderReady:owner&&e.template==="birthday"&&await birthdayReminderReady(),birthdayReminderEnabled:owner&&await birthdayReminderEventEnabled(e.id),giftsReady,giftsEnabled:!!giftSettings?.enabled,gifts:giftRows,event: owner ? e : { id:e.id,template:e.template,title:e.title,starts_at:e.starts_at,status:e.status,venue:null }, owner, guests, wishes, profile:owner?await profile(e):null, contentReady: await contentReady(), preview: { template: e.template, title: e.title, guestState: "unverified", venue: null, attendees: null } });
 }));
 celebrationRoutes.post("/clarion/celebrations/:eventId/publish", requireAuth, guarded(async c => {
   const e = await event(c.req.param("eventId")!);
@@ -142,6 +169,7 @@ celebrationRoutes.post("/clarion/celebrations/:eventId/staff", requireAuth, guar
   if (e.owner_id !== c.get("user").sub) throw unavailable();
   const parsed = z.object({ userId: id, allow: z.boolean() }).strict().safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_staff" }, 400);
+  if (parsed.data.allow && (e.status==="cancelled"||parsed.data.userId===e.owner_id||!(await findActiveUserWithRoleById(parsed.data.userId,"customer")))) return c.json({error:"invalid_staff"},400);
   if (parsed.data.allow) await db.execute({ sql: "INSERT OR IGNORE INTO clarion_celebration_staff(event_id,user_id) VALUES(?,?)", args: [e.id, parsed.data.userId] });
   else await db.execute({ sql: "DELETE FROM clarion_celebration_staff WHERE event_id=? AND user_id=?", args: [e.id, parsed.data.userId] });
   await audit(e.id, null, c.get("user").sub, parsed.data.allow ? "staff_added" : "staff_removed");
@@ -243,6 +271,40 @@ celebrationRoutes.post("/guest/celebration/:eventId/comments", guarded(async c =
   if (!changed.rowsAffected) return c.json({error:"state_changed"},409);
   return c.json({id:entryId},201);
 }));
+celebrationRoutes.post("/clarion/celebrations/:eventId/gifts/settings",requireAuth,guarded(async c=>{
+  const actor=c.get("user").sub;
+  const e=await ownerEvent(c.req.param("eventId")!,actor);
+  const parsed=z.object({enabled:z.boolean()}).strict().safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json({error:"invalid_setting"},400);
+  if(!(await hasTable("clarion_celebration_gift_settings")))return c.json({error:"gifts_unavailable"},503);
+  if(parsed.data.enabled && (!(await celebrationGiftsReady())||e.status==="cancelled"||!(await findActiveUserWithRoleById(actor,"customer"))||!(await personalWalletIsActive(actor))))return c.json({error:"gifts_unavailable"},409);
+  await executeBatch([
+    {sql:"INSERT INTO clarion_celebration_gift_settings(event_id,enabled) VALUES(?,?) ON CONFLICT(event_id) DO UPDATE SET enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP",args:[e.id,parsed.data.enabled?1:0]},
+    {sql:"INSERT INTO clarion_celebration_audit(id,event_id,actor_id,action) VALUES(?,?,?,?)",args:[newId("caudit"),e.id,actor,parsed.data.enabled?"gifts_enabled":"gifts_disabled"]},
+  ]);
+  return c.json({enabled:parsed.data.enabled});
+}));
+celebrationRoutes.post("/clarion/celebrations/:eventId/birthday-reminder/settings",requireAuth,guarded(async c=>{
+  const actor=c.get("user").sub,e=await ownerEvent(c.req.param("eventId")!,actor);
+  const parsed=z.object({enabled:z.boolean()}).strict().safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json({error:"invalid_setting"},400);
+  if(!await birthdayReminderReady()||e.template!=="birthday"||e.status!=="published")throw unavailable();
+  await executeBatch([
+    {sql:"INSERT INTO clarion_birthday_reminder_settings(event_id,enabled) VALUES(?,?) ON CONFLICT(event_id) DO UPDATE SET enabled=excluded.enabled",args:[e.id,parsed.data.enabled?1:0]},
+    {sql:"INSERT INTO clarion_celebration_audit(id,event_id,actor_id,action) VALUES(?,?,?,?)",args:[newId("caudit"),e.id,actor,parsed.data.enabled?"birthday_reminders_enabled":"birthday_reminders_disabled"]},
+  ]);
+  return c.json({enabled:parsed.data.enabled});
+}));
+celebrationRoutes.post("/guest/celebration/:eventId/reminder",requireAuth,guarded(async c=>{
+  const parsed=guestAuth.extend({enabled:z.boolean(),push:z.boolean()}).safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json({error:"invalid_request"},400);
+  const {guest,e}=await verifiedGuest(c.req.param("eventId")!,parsed.data);
+  const actor=c.get("user").sub,person=await findActiveUserWithRoleById(actor,"customer");
+  if(!person||normalizePhone(person.phone??"")!==guest.phone||e.template!=="birthday"||!(await birthdayReminderReady()))throw unavailable();
+  if(parsed.data.enabled&&!(await birthdayReminderEventEnabled(e.id)))throw unavailable();
+  await db.execute({sql:"INSERT INTO clarion_birthday_reminders(event_id,user_id,guest_id,invite_hash,enabled,allow_push) VALUES(?,?,?,?,?,?) ON CONFLICT(event_id,user_id) DO UPDATE SET invite_hash=excluded.invite_hash,enabled=excluded.enabled,allow_push=excluded.allow_push",args:[e.id,actor,guest.id,guest.invite_hash,parsed.data.enabled?1:0,parsed.data.enabled&&parsed.data.push?1:0]});
+  return c.json({enabled:parsed.data.enabled});
+}));
 celebrationRoutes.post("/guest/celebration/:eventId/code", guarded(async c => {
   const parsed = z.object({ invite: z.string().min(20).max(200), phone: z.string().min(6).max(30) }).strict().safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
@@ -266,7 +328,8 @@ celebrationRoutes.post("/guest/celebration/:eventId/view", guarded(async c => {
   const ttl = policy.passSeconds;
   const wish = (await db.execute({ sql: "SELECT text FROM clarion_celebration_wishes WHERE guest_id=?", args: [guest.id] })).rows[0]?.text ?? null;
   const pass = guest.status === "yes" ? await new SignJWT({ version: guest.invite_version }).setProtectedHeader({ alg: "HS256" }).setIssuer("peebee-celebration-pass").setAudience(e.id).setSubject(guest.id).setExpirationTime(Math.floor(Date.now() / 1000) + ttl).sign(passSecret()) : null;
-  return c.json({ template: e.template, ...(await profile(e)), title: e.title, startsAt: e.starts_at, venue: !policy.venueAfterRsvp || guest.status === "yes" ? e.venue : null, guestName: guest.name, rsvp: guest.status, admitted: !!guest.checked_in_at, pass, passSeconds: ttl, wish });
+  const beneficiary=await giftRecipient(e.id);
+  return c.json({ birthdayReminderAvailable:await birthdayReminderEventEnabled(e.id),gift:beneficiary?{recipientName:beneficiary.name}:null,template: e.template, ...(await profile(e)), title: e.title, startsAt: e.starts_at, venue: !policy.venueAfterRsvp || guest.status === "yes" ? e.venue : null, guestName: guest.name, rsvp: guest.status, admitted: !!guest.checked_in_at, pass, passSeconds: ttl, wish });
 }));
 celebrationRoutes.post("/guest/celebration/:eventId/wish", guarded(async c => {
   const parsed = guestAuth.extend({ text: z.string().trim().min(1).max(1000) }).safeParse(await c.req.json().catch(() => null));

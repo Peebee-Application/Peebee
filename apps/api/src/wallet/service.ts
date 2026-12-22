@@ -634,6 +634,8 @@ async function runAtomicWalletTransfer(input: {
   toWalletId?: string;
   actorId?: string;
   idempotencyKey?: string;
+  /** Optional caller-owned guards included in the same atomic wallet transaction. */
+  beforeTransfer?: readonly DbStatement[];
 }): Promise<{ fromBalance: number; toBalance: number } | null> {
   assertPositiveWholeAmount(input.amount, "Wallet transfer");
   if (!(await personalWalletIsActive(input.fromUserId))) return null;
@@ -669,6 +671,7 @@ async function runAtomicWalletTransfer(input: {
 
   try {
     await executeBatch([
+      ...(input.beforeTransfer ?? []),
       debitStmt,
       requireChangedRow,
       ledgerInsertFromAccountStatement({
@@ -729,6 +732,8 @@ export async function transferWallet(input: {
   /** Set when the sender is spending an account someone shared with them. */
   actorId?: string;
   idempotencyKey?: string;
+  /** Optional caller-owned guards included in the same atomic wallet transaction. */
+  beforeTransfer?: readonly DbStatement[];
 }): Promise<{ fromBalance: number; toBalance: number } | null> {
   const moved = await runAtomicWalletTransfer(input);
   if (!moved) return null;

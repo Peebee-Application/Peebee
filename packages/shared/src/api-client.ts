@@ -2451,6 +2451,21 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         body: JSON.stringify(input),
       });
     },
+    async setCelebrationBirthdayReminder(eventId:string,input:{invite:string;phone:string;proof:string;enabled:boolean;push:boolean}) {
+      return request<{enabled:boolean}>(`/v1/guest/celebration/${encodeURIComponent(eventId)}/reminder`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async getCelebrationBirthdayReminders() {
+      return request<{reminders:{event_id:string;title:string;starts_at:string;today:number}[]}>("/v1/clarion/celebrations/birthday-reminders");
+    },
+    async disableCelebrationBirthdayReminder(eventId:string) {
+      return request<{ok:boolean}>(`/v1/clarion/celebrations/birthday-reminders/${encodeURIComponent(eventId)}/disable`,{method:"POST"});
+    },
+    async writeBirthdayReminderWish(eventId:string,text:string) {
+      return request<{ok:boolean}>(`/v1/clarion/celebrations/birthday-reminders/${encodeURIComponent(eventId)}/wish`,{method:"POST",body:JSON.stringify({text})});
+    },
+    async payCelebrationGift(input:{amount:number;idempotencyKey:string;celebrationGift:{eventId:string;invite:string;phone:string;proof:string}}) {
+      return request<{giftId:string;status:"successful";amountUgx:number;replay?:boolean}>("/v1/wallet/transfer",{method:"POST",body:JSON.stringify(input)});
+    },
     async lookupRecipient(q: string) {
       return request<import("./domain.js").RecipientLookup>(`/v1/wallet/lookup?q=${encodeURIComponent(q)}`);
     },
