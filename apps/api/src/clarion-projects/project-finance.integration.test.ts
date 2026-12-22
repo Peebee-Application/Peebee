@@ -10,6 +10,7 @@ import { resetSchemaCache } from "../lib/schema.js";
 import { invalidateSettingsCache,setPlatformEnvironment } from "../lib/settings.js";
 import { saveChannelsConfig } from "../channels/settings.js";
 import { clarionProjectsRoutes } from "./routes.js";
+import { getPaymentAdapter } from "../payments/service.js";
 import { projectFinanceRoutes } from "./finance-routes.js";
 
 test("Pooled synthetic wallet project: consent, restricted funds, reservations, two independent votes, dispute, payment and proportional refund",async()=>{
@@ -20,7 +21,7 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   prepare(sql:string){return{bind(...args:unknown[]){return{sql,args,async all(){const r=await db.execute({sql,args:args as InArgs});return{results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:0}};}}}}},
   async batch(statements:{sql:string;args:InArgs}[]){const rows=await db.batch(statements,"write");return rows.map(r=>({results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:0}}));}
  } as unknown as D1Database);
- resetSchemaCache();invalidateSettingsCache();const users=["owner","manager","app1","app2","payer1","payer2","supplier","outsider"],tokens:Record<string,string>={};
+ resetSchemaCache();invalidateSettingsCache();const users=["owner","manager","app1","app2","payer1","payer2","supplier","outsider","inspector"],tokens:Record<string,string>={};
  for(const [i,u] of users.entries()){await db.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role,wallet_balance_sandbox,wallet_balance) VALUES(?,?,?,?,?,100000,0)",args:[u,"+25670076500"+i,u,"h","customer"]});await db.execute({sql:"INSERT INTO personal_wallets(user_id,activated_by) VALUES(?,?)",args:[u,u]});tokens[u]=await signToken({sub:u,role:"customer"});}
  const app=new Hono().route("/v1",clarionProjectsRoutes).route("/v1",projectFinanceRoutes);
  const call=(path:string,user:string,body?:unknown)=>app.request("/v1/clarion/projects"+path,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+tokens[user],"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -30,7 +31,7 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   await setPlatformEnvironment("sandbox");await saveChannelsConfig({projects:{sandboxEnabled:true,sandboxWalletEnabled:false}});
   const p="/"+(await result(await call("","owner",{title:"Family roof construction",objective:"Finish safe roof",audience:"private",financeMode:"pooled",complexity:"advanced"}),201)).id, f=p+"/finance";
   assert.equal((await call(f,"owner")).status,404);await saveChannelsConfig({projects:{sandboxWalletEnabled:true}});
-  for(const [u,role] of [["manager","manager"],["app1","approver"],["app2","approver"],["payer1","member"],["payer2","member"]]){
+  for(const [u,role] of [["manager","manager"],["app1","approver"],["app2","approver"],["payer1","member"],["payer2","member"],["inspector","inspector"]]){
    await result(await call(p+"/invite","owner",{userId:u,role}),200);await result(await call(p+"/invite/accept",u,{}),200);
   }
   await result(await call(f,"outsider"),404);
@@ -38,6 +39,8 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   await result(await call(f+"/open","owner",{}),409);
   for(const u of ["manager","app1","app2","payer1","payer2"])await result(await call(f+"/accept",u,{ruleId:config.id,confirmed:true}),200);
   await result(await call(f+"/open","owner",{}),200);
+  const inspected=(await result(await call(p+"/milestones","manager",{title:"Roof installation"}),201)).id;
+  await result(await call(p+"/milestones/"+inspected,"manager",{status:"done",evidence:"Synthetic installer evidence"}),200);
   await result(await call(p+"/invite","owner",{userId:"outsider",role:"approver"}),409);
   await result(await call(p+"/revoke","owner",{userId:"app1"}),409);
   const snap=await result(await call(f,"owner"),200),roof=snap.budgets.find((x:{label:string})=>x.label==="Roof").id,furniture=snap.budgets.find((x:{label:string})=>x.label==="Furniture").id;
@@ -51,7 +54,7 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   await result(await call(f+"/contribute","payer2",{...contribution,amount:8000,requestKey:"roof-two",pledgeId:null}),201);
   assert.equal(await balance("payer2"),92000);
   assert.equal((await result(await call(f,"owner"),200)).available,20000);
-  const request={purpose:"Buy roofing materials",categoryId:roof,restriction:roof,amount:8000,payee:"supplier",requestType:"supplier",disclosure:"No disclosed relationship",requestKey:"spend-one"};
+  const request={purpose:"Buy roofing materials",categoryId:roof,restriction:roof,amount:8000,payee:"supplier",requestType:"supplier",disclosure:"No disclosed relationship",requestKey:"spend-one",milestoneId:inspected,requiresInspection:true};
   await result(await call(f+"/spending","manager",{...request,categoryId:furniture}),400);
   const spend=(await result(await call(f+"/spending","manager",request),201)).id,sp=f+"/spending/"+spend;
   assert.equal((await result(await call(f+"/spending","manager",request),200)).id,spend);
@@ -68,6 +71,8 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   await result(await call(sp+"/dispute","app1",{action:"open",reason:"Review supplier"}),200);
   await result(await call(sp+"/pay","owner",{confirm:true}),409);
   await result(await call(sp+"/dispute","app2",{action:"resolve",reason:"Synthetic verification complete"}),200);
+  await result(await call(sp+"/pay","owner",{confirm:true}),409);
+  await result(await call(p+"/milestones/"+inspected+"/inspect","inspector",{result:"accepted",evidence:"Independent synthetic inspection"}),201);
   await result(await call(sp+"/pay","owner",{confirm:true}),200);
   await result(await call(sp+"/pay","owner",{confirm:true}),200);
   assert.equal(await balance("supplier"),108000);
@@ -85,6 +90,37 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   report=await result(await call(f,"owner"),200);assert.equal(report.available,0);assert.equal(report.refunded,12000);assert.equal(report.balanced,true);assert.equal(report.ledger,0);assert.equal(await balance("payer1"),95200);assert.equal(await balance("payer2"),96800);
   assert.equal(Number((await db.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n),0);
   assert.equal(Number((await db.execute("SELECT SUM(amount) n FROM ledger_entries")).rows[0].n),0);
+  // Separate mock-provider project, no mobile dispatch/network. Proof inquiry controls availability and duplicate attempts.
+  await saveChannelsConfig({projects:{sandboxProviderEnabled:true}});
+  const p2="/"+(await result(await call("","owner",{title:"Mock wedding payment",objective:"Venue booking",audience:"private",financeMode:"pooled",template:"events"}),201)).id,f2=p2+"/finance";
+  for(const [u,role] of [["app1","approver"],["app2","approver"],["payer1","member"]]){
+   await result(await call(p2+"/invite","owner",{userId:u,role}),200);await result(await call(p2+"/invite/accept",u,{}),200);
+  }
+  const rr=(await result(await call(f2+"/rules","owner",{terms:"Mock mobile-money payment only, synthetic return to Peebee sandbox wallet.",thresholdUgx:1000,disposition:"proportional_return",categories:[{label:"Venue",cap:100000}],allowMockProvider:true}),201)).id;
+  for(const u of ["app1","app2","payer1"])await result(await call(f2+"/accept",u,{ruleId:rr,confirmed:true}),200);
+  await result(await call(f2+"/open","owner",{}),200);
+  const providerBody={amount:2000,restriction:"",ruleId:rr,requestKey:"mock-collection-1",method:"mobile_money",msisdn:"+256770000001",confirm:true};
+  const external=await result(await call(f2+"/provider-collections","payer1",providerBody),201);
+  assert.equal(external.status,"pending");assert.ok(external.provider.endsWith("_mock"));
+  assert.equal((await result(await call(f2+"/provider-collections","payer1",providerBody),200)).id,external.id);
+  await result(await call(f2+"/provider-collections","payer1",{...providerBody,requestKey:"mock-collection-2"}),409);
+  await result(await call(f2+"/contribute","payer1",{amount:2000,restriction:"",ruleId:rr,requestKey:providerBody.requestKey,method:"wallet",confirm:true}),409);
+  assert.equal((await result(await call(f2,"owner"),200)).available,0);
+  await result(await call(f2+"/close-vote","app1",{outcome:"completed"}),409);
+  const adapter=getPaymentAdapter(external.provider)!;
+  const check=adapter.checkStatus;
+  try{
+   adapter.checkStatus=async()=>{throw Error("Synthetic unavailable");};
+   assert.equal((await result(await call(f2+"/provider-collections/"+external.id+"/check","payer1",{}),200)).status,"review");
+   assert.equal((await result(await call(f2,"owner"),200)).available,0);
+   adapter.checkStatus=async ref=>({status:"SUCCEEDED",transactionReference:ref});
+   assert.equal((await result(await call(f2+"/provider-collections/"+external.id+"/check","owner",{}),200)).status,"settled");
+   assert.equal((await result(await call(f2+"/provider-collections/"+external.id+"/check","payer1",{}),200)).status,"settled");
+   const settled=await result(await call(f2,"owner"),200);
+   assert.equal(settled.available,2000);assert.equal(settled.balanced,true);assert.equal(await balance("payer1"),95200,"Mock provider collection is not also a wallet debit");
+   assert.equal(Number((await db.execute({sql:"SELECT COUNT(*) n FROM clarion_project_finance_journal WHERE project_id=?",args:[p2.slice(1)]})).rows[0].n),1);
+   await result(await call(f2+"/contribute","payer1",{amount:2000,restriction:"",ruleId:rr,requestKey:providerBody.requestKey,method:"wallet",confirm:true}),409);
+  }finally{adapter.checkStatus=check;}
   await setPlatformEnvironment("live");assert.equal((await call(f,"owner")).status,404);
  }finally{setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();db.close();}
 });

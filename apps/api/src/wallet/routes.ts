@@ -1,4 +1,5 @@
 import { celebrationGiftAccessSchema,payCelebrationGift } from "../celebrations/gifts.js";
+import { groupMembershipAccessSchema,payGroupMembership } from "../clarion-groups/billing.js";
 import { providerReturnUrl } from "../providers/scope.js";
 import { Hono } from "hono";
 import { getCreditBalance } from "../offers/credit.js";
@@ -193,13 +194,14 @@ walletRoutes.get("/wallet/topups/:id/refresh", requireAuth, requireRole("custome
 
 const transferSchema = z.object({
   celebrationGift:celebrationGiftAccessSchema.optional(),
+  groupMembership:groupMembershipAccessSchema.optional(),
   recipient: z.string().min(3).max(200).optional(),
   recipientId: z.string().min(3).max(80).optional(),
   amount: z.number().int().positive(),
   note: z.string().max(140).optional(),
   fromWalletId: z.string().min(1).optional(),
   idempotencyKey: z.string().min(8).max(80).optional(),
-}).refine((d) => d.celebrationGift ? !d.recipient&&!d.recipientId&&!d.fromWalletId&&!!d.idempotencyKey : !!(d.recipient || d.recipientId), { message: "recipient" });
+}).refine((d) => !(d.celebrationGift && d.groupMembership) && ((d.celebrationGift || d.groupMembership) ? !d.recipient && !d.recipientId && !d.fromWalletId && !!d.idempotencyKey : !!(d.recipient || d.recipientId)), { message: "recipient" });
 
 walletRoutes.post("/wallet/transfer", requireAuth, requireRole("customer"), requireActivePersonalWallet, async (c) => {
   const user = c.get("user");
@@ -215,6 +217,11 @@ walletRoutes.post("/wallet/transfer", requireAuth, requireRole("customer"), requ
   if (!quota.allowed) return tooManyRequests(c, quota, "Too many transfers just now. Please try again later.");
   if (parsed.data.celebrationGift) {
     const result=await payCelebrationGift({payerId:user.sub,amount,requestKey:idempotencyKey!,access:parsed.data.celebrationGift});
+    return c.json(result.body,result.status as 200);
+  }
+
+  if(parsed.data.groupMembership){
+    const result=await payGroupMembership({payerId:user.sub,amount,requestKey:idempotencyKey!,access:parsed.data.groupMembership});
     return c.json(result.body,result.status as 200);
   }
 

@@ -1,7 +1,10 @@
 import { Hono, type Context, type Handler } from "hono";
 import { z } from "zod";
 import { db,executeBatch,requireChangedRow,type DbStatement } from "../db/client.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn,hasTable } from "../lib/schema.js";
+import { normalizeUgandaMsisdn } from "@peebee/shared";
+import { prepareWalletDispatch,checkPaymentStatus } from "../payments/service.js";
+import { getWalletSettings } from "../lib/settings.js";
 import { getChannelsConfig } from "../channels/settings.js";
 import { newId } from "../lib/ids.js";
 import { ledgerBalance,postLedgerTransaction,type LedgerAccountRef } from "../ledger/service.js";
@@ -16,9 +19,9 @@ const id=z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const restriction=z.string().regex(/^[a-zA-Z0-9_-]{0,100}$/);
 const text=(max:number)=>z.string().trim().min(1).max(max);
 const amount=z.number().int().positive().max(1000000000);
-const financeTables=["clarion_project_finance_rules","clarion_project_finance_acceptance","clarion_project_budget_categories","clarion_project_funding_buckets","clarion_project_pledges","clarion_project_contributions","clarion_project_spending_requests","clarion_project_spending_votes","clarion_project_close_votes","clarion_project_refunds","clarion_project_finance_journal"];
-type Rule={id:string;project_id:string;terms:string;threshold_ugx:number;status:string;disposition:string};
-type Spend={id:string;project_id:string;requester:string;payee:string;purpose:string;category_id:string;restriction:string;amount:number;request_type:string;required_approvals:number;status:string;disputed:number;milestone_id:string|null;rule_id:string};
+const financeTables=["clarion_project_finance_rules","clarion_project_finance_acceptance","clarion_project_budget_categories","clarion_project_funding_buckets","clarion_project_pledges","clarion_project_contributions","clarion_project_spending_requests","clarion_project_spending_votes","clarion_project_close_votes","clarion_project_refunds","clarion_project_finance_journal","clarion_project_provider_collections","clarion_project_provider_checks"];
+type Rule={id:string;project_id:string;terms:string;threshold_ugx:number;status:string;disposition:string;allow_mock_provider:number};
+type Spend={id:string;project_id:string;requester:string;payee:string;purpose:string;category_id:string;restriction:string;amount:number;request_type:string;required_approvals:number;status:string;disputed:number;milestone_id:string|null;rule_id:string;requires_inspection:number};
 const stmt=(sql:string,...args:(string|number|null)[]):DbStatement=>({sql,args});
 const pool=(p:string):LedgerAccountRef=>({ownerType:"platform",ownerId:"platform",purpose:"clarion-project:"+p,environment:"sandbox"});
 const wallet=(u:string):LedgerAccountRef=>({ownerType:"customer",ownerId:u,purpose:"wallet_payable",environment:"sandbox"});
@@ -33,6 +36,7 @@ function need(a:Access,roles:string[]){if(!a.role||!roles.includes(a.role))throw
 async function gate(c:Context){
  const cfg=await getChannelsConfig();if(!cfg.projects.sandboxWalletEnabled)throw unavailable();
  for(const t of financeTables)if(!await hasTable(t))throw unavailable();
+ if(!await hasColumn("clarion_project_finance_rules","allow_mock_provider")||!await hasColumn("clarion_project_spending_requests","requires_inspection"))throw unavailable();
  const a=await project(c);
  // First pilot is an individually controlled invitation-only pooled project.
  // Group/campaign/investment allocation require additional governing authority and distinct integration.
@@ -68,24 +72,27 @@ async function totals(p:string){
 }
 projectFinanceRoutes.get(base,...customer,financial(async(c,a)=>{
  const r=await get<Rule>("SELECT * FROM clarion_project_finance_rules WHERE project_id=?",[a.p.id]);const u=actor(c),p=a.p.id,scope=["owner","manager","treasurer","approver"].includes(a.role!);
- if(!r)return c.json({rule:null,sandbox:true,role:a.role,userId:u});
- const [summary,budgets,pledges,contributions,spends,refunds,journalRows]=await Promise.all([
+ const providerAvailable=(await getChannelsConfig()).projects.sandboxProviderEnabled;
+ if(!r)return c.json({rule:null,sandbox:true,role:a.role,userId:u,providerAvailable});
+ const [summary,budgets,pledges,contributions,spends,refunds,journalRows,providerCollections]=await Promise.all([
   totals(p),db.execute({sql:"SELECT id,label,cap,committed,spent FROM clarion_project_budget_categories WHERE project_id=?",args:[p]}),
   db.execute({sql:"SELECT id,restriction,amount,status FROM clarion_project_pledges WHERE project_id=? AND user_id=?",args:[p,u]}),
   db.execute({sql:"SELECT id,restriction,amount,method,created_at FROM clarion_project_contributions WHERE project_id=? AND user_id=?",args:[p,u]}),
   scope?db.execute({sql:"SELECT s.*,payee.name AS payee_name,requester.name AS requester_name FROM clarion_project_spending_requests s JOIN users payee ON payee.id=s.payee JOIN users requester ON requester.id=s.requester WHERE s.project_id=? ORDER BY s.created_at DESC",args:[p]}):db.execute({sql:"SELECT id,purpose,category_id,restriction,amount,request_type,required_approvals,status,disputed FROM clarion_project_spending_requests WHERE project_id=? ORDER BY created_at DESC",args:[p]}),
-  db.execute({sql:`SELECT id,amount,restriction,status ${scope?",recipient":""} FROM clarion_project_refunds WHERE project_id=? AND (recipient=? OR ?=1)`,args:[p,u,scope?1:0]}),
-  ["owner","treasurer"].includes(a.role!)?db.execute({sql:"SELECT kind,reference,restriction,amount,created_at FROM clarion_project_finance_journal WHERE project_id=? ORDER BY created_at,id",args:[p]}):Promise.resolve({rows:[]})
+  db.execute({sql:`SELECT r.id,r.amount,r.restriction,r.status,c.method AS source_method ${scope?",r.recipient":""} FROM clarion_project_refunds r JOIN clarion_project_contributions c ON c.id=r.contribution_id WHERE r.project_id=? AND (r.recipient=? OR ?=1)`,args:[p,u,scope?1:0]}),
+  ["owner","treasurer"].includes(a.role!)?db.execute({sql:"SELECT kind,reference,restriction,amount,created_at FROM clarion_project_finance_journal WHERE project_id=? ORDER BY created_at,id",args:[p]}):Promise.resolve({rows:[]}),
+  db.execute({sql:"SELECT id,restriction,amount,provider,status,created_at FROM clarion_project_provider_collections WHERE project_id=? AND (user_id=? OR ?=1) ORDER BY created_at DESC",args:[p,u,["owner","treasurer"].includes(a.role!)?1:0]})
  ]);
  const final=await project(c);if(final.role!==a.role)throw unavailable();
- return c.json({rule:r,role:a.role,userId:u,accepted:!!await get("SELECT 1 FROM clarion_project_finance_acceptance WHERE rule_id=? AND user_id=?",[r.id,u]),...summary,budgets:budgets.rows,pledges:pledges.rows,contributions:contributions.rows,spending:spends.rows,refunds:refunds.rows,journalRows:journalRows.rows,sandbox:true});
+ return c.json({rule:r,role:a.role,userId:u,accepted:!!await get("SELECT 1 FROM clarion_project_finance_acceptance WHERE rule_id=? AND user_id=?",[r.id,u]),...summary,budgets:budgets.rows,pledges:pledges.rows,contributions:contributions.rows,spending:spends.rows,refunds:refunds.rows,journalRows:journalRows.rows,providerCollections:providerCollections.rows,providerAvailable:providerAvailable&&!!r.allow_mock_provider,sandbox:true});
 }));
 projectFinanceRoutes.post(base+"/rules",...customer,financial(async(c,a)=>{
  owner(a);if(a.p.status!=="draft")throw conflict("Rules are configured before launch.");
- const b=await body(c,z.object({terms:text(2000),thresholdUgx:amount,categories:z.array(z.object({label:text(80),cap:amount}).strict()).min(1).max(30),disposition:z.literal("proportional_return")}).strict());
+ const b=await body(c,z.object({terms:text(2000),thresholdUgx:amount,categories:z.array(z.object({label:text(80),cap:amount}).strict()).min(1).max(30),disposition:z.literal("proportional_return"),allowMockProvider:z.boolean().default(false)}).strict());
+ if(b.allowMockProvider&&!(await getChannelsConfig()).projects.sandboxProviderEnabled)throw conflict("Mock provider checkout is not enabled.");
  if(new Set(b.categories.map(x=>x.label.toLowerCase())).size!==b.categories.length)throw invalid("Budget category labels must be distinct.");
  const p=a.p.id,u=actor(c),rid=newId("pfr"),categories=b.categories.map(x=>({...x,id:newId("pbc")}));
- await batchChange([memberGuard(p,u,["owner"]),guardSql("(SELECT COUNT(*) FROM clarion_project_members WHERE project_id=? AND role='approver' AND status='active')>=2",p),stmt("INSERT INTO clarion_project_finance_rules(project_id,id,configured_by,terms,threshold_ugx,disposition,status) VALUES(?,?,?,?,?,?,'proposed')",p,rid,u,b.terms,b.thresholdUgx,b.disposition),
+ await batchChange([memberGuard(p,u,["owner"]),guardSql("(SELECT COUNT(*) FROM clarion_project_members WHERE project_id=? AND role='approver' AND status='active')>=2",p),stmt("INSERT INTO clarion_project_finance_rules(project_id,id,configured_by,terms,threshold_ugx,disposition,status,allow_mock_provider) VALUES(?,?,?,?,?,?,'proposed',?)",p,rid,u,b.terms,b.thresholdUgx,b.disposition,b.allowMockProvider?1:0),
   stmt("INSERT INTO clarion_project_finance_acceptance(rule_id,user_id) VALUES(?,?)",rid,u),
   ...categories.flatMap(x=>[stmt("INSERT INTO clarion_project_budget_categories(id,project_id,label,cap) VALUES(?,?,?,?)",x.id,p,x.label,x.cap),stmt("INSERT INTO clarion_project_funding_buckets(project_id,restriction) VALUES(?,?)",p,x.id)]),
   stmt("INSERT INTO clarion_project_funding_buckets(project_id,restriction) VALUES(?,'')",p),audit(p,u,"finance_rules_proposed",rid)]);
@@ -113,35 +120,80 @@ projectFinanceRoutes.post(base+"/pledges",...customer,financial(async(c,a)=>{
 }));
 projectFinanceRoutes.post(base+"/pledges/:pledgeId/cancel",...customer,financial(async(c,a)=>{
  const r=await rule(a,"open"),u=actor(c),p=a.p.id;
- await batchChange([memberGuard(p,u),ruleGuard(r,"open"),stmt("UPDATE clarion_project_pledges SET status='cancelled' WHERE id=? AND project_id=? AND user_id=? AND status='pledged'",c.req.param("pledgeId")!,p,u),requireChangedRow,audit(p,u,"pledge_cancelled",c.req.param("pledgeId")!)]);
+ await batchChange([memberGuard(p,u),ruleGuard(r,"open"),stmt("UPDATE clarion_project_pledges SET status='cancelled' WHERE id=? AND project_id=? AND user_id=? AND status='pledged' AND NOT EXISTS(SELECT 1 FROM clarion_project_provider_collections WHERE pledge_id=clarion_project_pledges.id AND status IN ('pending','review'))",c.req.param("pledgeId")!,p,u),requireChangedRow,audit(p,u,"pledge_cancelled",c.req.param("pledgeId")!)]);
  return c.json({ok:true});
 }));
 projectFinanceRoutes.post(base+"/contribute",...customer,financial(async(c,a)=>{
  const p=a.p.id,u=actor(c),r=await rule(a),b=await body(c,z.object({amount,restriction,ruleId:id,requestKey:id,method:z.literal("wallet"),confirm:z.literal(true),pledgeId:id.nullable().default(null)}).strict());
- const prior=await get<{id:string;amount:number;restriction:string;rule_id:string;pledge_id:string|null}>("SELECT id,amount,restriction,rule_id,pledge_id FROM clarion_project_contributions WHERE project_id=? AND user_id=? AND request_key=?",[p,u,b.requestKey]);
- if(prior){if(Number(prior.amount)!==b.amount||prior.restriction!==b.restriction||prior.rule_id!==b.ruleId||prior.pledge_id!==b.pledgeId)throw conflict("Request key is already used.");return c.json({id:prior.id,status:"settled"});}
+ const prior=await get<{id:string;amount:number;restriction:string;rule_id:string;pledge_id:string|null;method:string}>("SELECT id,amount,restriction,rule_id,pledge_id,method FROM clarion_project_contributions WHERE project_id=? AND user_id=? AND request_key=?",[p,u,b.requestKey]);
+ if(prior){if(prior.method!=="sandbox_wallet"||Number(prior.amount)!==b.amount||prior.restriction!==b.restriction||prior.rule_id!==b.ruleId||prior.pledge_id!==b.pledgeId)throw conflict("Request key is already used.");return c.json({id:prior.id,status:"settled"});}
  if(r.status!=="open"||r.id!==b.ruleId)throw conflict("Contribution rules are not open.");await accepted(r,u);
  const contributionId=newId("pfc"),key="project:contribution:"+p+":"+u+":"+b.requestKey;
  const debit=await primaryWalletMovementStatements({userId:u,amount:b.amount,environment:"sandbox",type:"order_payment",note:"Sandbox project contribution "+p,idempotencyKey:key});if(!debit)throw conflict("Activate the sandbox wallet.");
  await move(p,u,"contribution",contributionId,u,b.amount,key,b.restriction,[
-  memberGuard(p,u),ruleGuard(r,"open"),acceptanceGuard(r,u),guardSql("EXISTS(SELECT 1 FROM personal_wallets WHERE user_id=?)",u),
+  memberGuard(p,u),ruleGuard(r,"open"),acceptanceGuard(r,u),guardSql("EXISTS(SELECT 1 FROM personal_wallets WHERE user_id=?)",u),guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_provider_collections WHERE project_id=? AND user_id=? AND (request_key=? OR (? IS NOT NULL AND pledge_id=? AND status IN ('pending','review'))))",p,u,b.requestKey,b.pledgeId,b.pledgeId),
   ...(b.pledgeId?[stmt("UPDATE clarion_project_pledges SET status='fulfilled' WHERE id=? AND project_id=? AND user_id=? AND status='pledged' AND restriction=? AND amount=?",b.pledgeId,p,u,b.restriction,b.amount),requireChangedRow]:[]),
   stmt("INSERT INTO clarion_project_contributions(id,project_id,user_id,restriction,amount,request_key,method,pledge_id,rule_id) VALUES(?,?,?,?,?,?,'sandbox_wallet',?,?)",contributionId,p,u,b.restriction,b.amount,b.requestKey,b.pledgeId,r.id),
   stmt("UPDATE clarion_project_funding_buckets SET confirmed=confirmed+?,available=available+? WHERE project_id=? AND restriction=?",b.amount,b.amount,p,b.restriction),requireChangedRow,...debit,audit(p,u,"contribution_settled",contributionId)
  ]);
- const saved=await get<{id:string;amount:number;restriction:string;rule_id:string;pledge_id:string|null}>("SELECT id,amount,restriction,rule_id,pledge_id FROM clarion_project_contributions WHERE project_id=? AND user_id=? AND request_key=?",[p,u,b.requestKey]);if(!saved)throw conflict("Contribution outcome is uncertain. Do not retry with a new key.");if(Number(saved.amount)!==b.amount||saved.restriction!==b.restriction||saved.rule_id!==b.ruleId||saved.pledge_id!==b.pledgeId)throw conflict("Request key is already used by a different contribution.");
+ const saved=await get<{id:string;amount:number;restriction:string;rule_id:string;pledge_id:string|null;method:string}>("SELECT id,amount,restriction,rule_id,pledge_id,method FROM clarion_project_contributions WHERE project_id=? AND user_id=? AND request_key=?",[p,u,b.requestKey]);if(!saved)throw conflict("Contribution outcome is uncertain. Do not retry with a new key.");if(saved.method!=="sandbox_wallet"||Number(saved.amount)!==b.amount||saved.restriction!==b.restriction||saved.rule_id!==b.ruleId||saved.pledge_id!==b.pledgeId)throw conflict("Request key is already used by a different contribution.");
  return c.json({id:saved.id,status:"settled"},201);
+}));
+type ProviderCollection={id:string;project_id:string;user_id:string;request_key:string;rule_id:string;restriction:string;amount:number;pledge_id:string|null;provider:string;provider_ref:string|null;status:string;created_at:string};
+function safeCollection(row:ProviderCollection){return {id:row.id,status:row.status,amount:Number(row.amount),restriction:row.restriction,provider:row.provider};}
+async function providerRow(p:string,id:string){const row=await get<ProviderCollection>("SELECT * FROM clarion_project_provider_collections WHERE id=? AND project_id=?",[id,p]);if(!row)throw unavailable();return row;}
+projectFinanceRoutes.post(base+"/provider-collections",...customer,financial(async(c,a)=>{
+ const p=a.p.id,u=actor(c),r=await rule(a,"open");await accepted(r,u);
+ if(!r.allow_mock_provider||!(await getChannelsConfig()).projects.sandboxProviderEnabled)throw unavailable();
+ const b=await body(c,z.object({amount,restriction,ruleId:id,requestKey:id,method:z.literal("mobile_money"),msisdn:z.string().trim().min(9).max(18),confirm:z.literal(true),pledgeId:id.nullable().default(null)}).strict());
+ if(r.id!==b.ruleId)throw conflict("Funding rules changed.");
+ const prior=await get<ProviderCollection>("SELECT * FROM clarion_project_provider_collections WHERE project_id=? AND user_id=? AND request_key=?",[p,u,b.requestKey]);
+ if(prior){if(Number(prior.amount)!==b.amount||prior.restriction!==b.restriction||prior.pledge_id!==b.pledgeId||prior.rule_id!==r.id)throw conflict("Provider reference already used.");return c.json(safeCollection(prior));}
+ const msisdn=normalizeUgandaMsisdn(b.msisdn);if(!msisdn)throw invalid("Enter a valid synthetic Ugandan mobile number.");
+ if(b.amount>(await getWalletSettings()).maxTopup)throw invalid("Amount exceeds the configured checkout payment limit.");
+ if(!await get("SELECT 1 FROM clarion_project_funding_buckets WHERE project_id=? AND restriction=?",[p,b.restriction]))throw unavailable();
+ const collectionId=newId("pprov");
+ let dispatch;try{dispatch=await prepareWalletDispatch("collection",{referenceId:collectionId,amount:b.amount,currency:"UGX",msisdn,forceMock:true,method:"mobile_money",narrative:"Synthetic Peebee project contribution"});}catch{throw conflict("No suitable configured mock collection method is available.");}
+ if(!dispatch.provider.endsWith("_mock"))throw unavailable();
+ await batchChange([memberGuard(p,u),ruleGuard(r,"open"),acceptanceGuard(r,u),
+  guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_contributions WHERE project_id=? AND user_id=? AND request_key=?)",p,u,b.requestKey),
+  ...(b.pledgeId?[guardSql("EXISTS(SELECT 1 FROM clarion_project_pledges WHERE id=? AND project_id=? AND user_id=? AND status='pledged' AND restriction=? AND amount=?)",b.pledgeId,p,u,b.restriction,b.amount)]:[]),
+  stmt("INSERT INTO clarion_project_provider_collections(id,project_id,user_id,rule_id,request_key,restriction,amount,pledge_id,provider,status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",collectionId,p,u,r.id,b.requestKey,b.restriction,b.amount,b.pledgeId,dispatch.provider),audit(p,u,"mock_provider_reserved",collectionId)]);
+ // Persist the only returned reference after the actual mock dispatch. Never synthesize success from an unstarted row.
+ try{const started=await dispatch.start();if(!started.providerRef||started.provider!==dispatch.provider)throw Error("No confirmed mock reference");await db.execute({sql:"UPDATE clarion_project_provider_collections SET provider_ref=? WHERE id=? AND status='pending'",args:[started.providerRef,collectionId]});}
+ catch{await db.execute({sql:"UPDATE clarion_project_provider_collections SET status='review' WHERE id=? AND status='pending'",args:[collectionId]});}
+ return c.json(safeCollection(await providerRow(p,collectionId)),201);
+}));
+projectFinanceRoutes.post(base+"/provider-collections/:collectionId/check",...customer,financial(async(c,a)=>{
+ const p=a.p.id,u=actor(c),r=await rule(a,"open"),row=await providerRow(p,c.req.param("collectionId")!);
+ if(row.user_id!==u&&!["owner","treasurer"].includes(a.role!))throw unavailable();
+ if(row.status==="settled"||row.status==="failed")return c.json(safeCollection(row));
+ if(!row.provider.endsWith("_mock")||!row.provider_ref)throw conflict("No confirmed mock dispatch reference; keep this request in review and do not resend.");
+ let outcome:"pending"|"successful"|"failed"|"unknown"|"unavailable"="unavailable";
+ try{outcome=await checkPaymentStatus({provider:row.provider,provider_ref:row.provider_ref,created_at:row.created_at,type:"collection",expectedAmount:Number(row.amount),expectedCurrency:"UGX",walletExternalReference:row.id});}catch{/* Preserve the unresolved collection. */}
+ await db.execute({sql:"INSERT INTO clarion_project_provider_checks(id,project_id,collection_id,checked_by,provider,lookup_reference,expected_amount,currency,outcome,evidence_kind) VALUES(?,?,?,?,?,?,?,'UGX',?,'sandbox_mock')",args:[newId("pcp"),p,row.id,u,row.provider,row.provider_ref,Number(row.amount),outcome]});
+ if(outcome==="successful"){
+  const n=Number(row.amount),source:LedgerAccountRef={ownerType:"platform",ownerId:"platform",purpose:"collections:"+row.provider,environment:"sandbox"},key="project:provider:"+row.id;
+  try{await postLedgerTransaction({kind:"clarion_project_mock_collection",idempotencyKey:key,environment:"sandbox",referenceType:"clarion_project",referenceId:p,actorId:u,postings:[{...pool(p),amount:n},{...source,amount:-n}],additionalStatements:[memberGuard(p,u),ruleGuard(r,"open"),
+   stmt("UPDATE clarion_project_provider_collections SET status='settled' WHERE id=? AND project_id=? AND status IN ('pending','review') AND provider_ref=?",row.id,p,row.provider_ref),requireChangedRow,
+   ...(row.pledge_id?[stmt("UPDATE clarion_project_pledges SET status='fulfilled' WHERE id=? AND project_id=? AND user_id=? AND status='pledged' AND amount=? AND restriction=?",row.pledge_id,p,row.user_id,n,row.restriction),requireChangedRow]:[]),
+   stmt("INSERT INTO clarion_project_contributions(id,project_id,user_id,restriction,amount,request_key,method,pledge_id,rule_id) VALUES(?,?,?,?,?,?,'sandbox_mobile_money',?,?)",row.id,p,row.user_id,row.restriction,n,row.request_key,row.pledge_id,r.id),
+   stmt("UPDATE clarion_project_funding_buckets SET confirmed=confirmed+?,available=available+? WHERE project_id=? AND restriction=?",n,n,p,row.restriction),requireChangedRow,
+   journal(p,u,"mock_collection",row.id,row.restriction,n),audit(p,u,"mock_provider_settled",row.id)]});}catch{await db.execute({sql:"UPDATE clarion_project_provider_collections SET status='review' WHERE id=? AND status IN ('pending','review')",args:[row.id]});throw conflict("Mock settlement requires review. Do not retry as a new contribution.");}
+ }else if(outcome==="failed"||outcome==="unknown"||outcome==="unavailable")await db.execute({sql:"UPDATE clarion_project_provider_collections SET status=? WHERE id=? AND status IN ('pending','review')",args:[outcome==="failed"?"failed":"review",row.id]});
+ return c.json(safeCollection(await providerRow(p,row.id)));
 }));
 projectFinanceRoutes.post(base+"/spending",...customer,financial(async(c,a)=>{
  need(a,editorRoles);const p=a.p.id,u=actor(c),r=await rule(a,"open");await accepted(r,u);
- const b=await body(c,z.object({purpose:text(200),categoryId:id,restriction,amount,payee:id,requestType:z.enum(["supplier","reimbursement"]),disclosure:text(500),milestoneId:id.nullable().default(null),requestKey:id}).strict());
+ const b=await body(c,z.object({purpose:text(200),categoryId:id,restriction,amount,payee:id,requestType:z.enum(["supplier","reimbursement"]),disclosure:text(500),milestoneId:id.nullable().default(null),requiresInspection:z.boolean().default(false),requestKey:id}).strict());
  if(b.restriction&&b.restriction!==b.categoryId)throw invalid("Restricted money can only fund its own budget category.");
  if(b.requestType==="supplier"&&b.payee===u)throw invalid("A payment to yourself must be independently reviewed as reimbursement.");
  if(!await findActiveUserWithRoleById(b.payee,"customer")||!await get("SELECT id FROM clarion_project_budget_categories WHERE id=? AND project_id=?",[b.categoryId,p]))throw unavailable();
+ if(b.requiresInspection&&!b.milestoneId)throw invalid("An inspection condition requires a linked milestone.");
  if(b.milestoneId&&!await get("SELECT id FROM clarion_project_milestones WHERE id=? AND project_id=?",[b.milestoneId,p]))throw unavailable();
- const existing=await get<Spend&{disclosure:string}>("SELECT * FROM clarion_project_spending_requests WHERE project_id=? AND requester=? AND request_key=?",[p,u,b.requestKey]);if(existing){if(existing.purpose!==b.purpose||existing.category_id!==b.categoryId||existing.restriction!==b.restriction||Number(existing.amount)!==b.amount||existing.payee!==b.payee||existing.request_type!==b.requestType||existing.disclosure!==b.disclosure||existing.milestone_id!==b.milestoneId)throw conflict("Request key is already used.");return c.json({id:existing.id,requiredApprovals:existing.required_approvals});}
+ const existing=await get<Spend&{disclosure:string}>("SELECT * FROM clarion_project_spending_requests WHERE project_id=? AND requester=? AND request_key=?",[p,u,b.requestKey]);if(existing){if(existing.purpose!==b.purpose||existing.category_id!==b.categoryId||existing.restriction!==b.restriction||Number(existing.amount)!==b.amount||existing.payee!==b.payee||existing.request_type!==b.requestType||existing.disclosure!==b.disclosure||existing.milestone_id!==b.milestoneId||!!existing.requires_inspection!==b.requiresInspection)throw conflict("Request key is already used.");return c.json({id:existing.id,requiredApprovals:existing.required_approvals});}
  const s=newId("pspend"),needed=b.requestType==="reimbursement"||b.amount>=Number(r.threshold_ugx)?2:1;
- await batchChange([memberGuard(p,u,editorRoles),ruleGuard(r,"open"),acceptanceGuard(r,u),stmt("INSERT INTO clarion_project_spending_requests(id,project_id,requester,payee,purpose,request_key,category_id,restriction,amount,request_type,disclosure,required_approvals,rule_id,milestone_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'requested')",s,p,u,b.payee,b.purpose,b.requestKey,b.categoryId,b.restriction,b.amount,b.requestType,b.disclosure,needed,r.id,b.milestoneId),audit(p,u,"spending_requested",s)]);
+ await batchChange([memberGuard(p,u,editorRoles),ruleGuard(r,"open"),acceptanceGuard(r,u),stmt("INSERT INTO clarion_project_spending_requests(id,project_id,requester,payee,purpose,request_key,category_id,restriction,amount,request_type,disclosure,required_approvals,rule_id,milestone_id,requires_inspection,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'requested')",s,p,u,b.payee,b.purpose,b.requestKey,b.categoryId,b.restriction,b.amount,b.requestType,b.disclosure,needed,r.id,b.milestoneId,b.requiresInspection?1:0),audit(p,u,"spending_requested",s)]);
  return c.json({id:s,requiredApprovals:needed},201);
 }));
 projectFinanceRoutes.post(base+"/spending/:requestId/vote",...customer,financial(async(c,a)=>{
@@ -171,7 +223,7 @@ projectFinanceRoutes.post(base+"/spending/:requestId/pay",...customer,financial(
  const b=await body(c,z.object({confirm:z.literal(true)}).strict());void b;
  const n=Number(s.amount),key="project:payment:"+s.id,credit=await primaryWalletMovementStatements({userId:s.payee,amount:n,environment:"sandbox",type:"adjustment",note:"Sandbox project approved payment "+p,idempotencyKey:key});
  await move(p,u,"payment",s.id,s.payee,-n,key,s.restriction,[memberGuard(p,u,settleRoles),ruleGuard(r,"open"),...await creditGuards(s.payee,n),
-  stmt(`UPDATE clarion_project_spending_requests AS s SET status='paid' WHERE id=? AND project_id=? AND status='approved' AND disputed=0 AND ${voteCountSql()}>=required_approvals AND (milestone_id IS NULL OR EXISTS(SELECT 1 FROM clarion_project_milestones m WHERE m.id=s.milestone_id AND m.project_id=s.project_id AND m.status='done'))`,s.id,p),requireChangedRow,
+  stmt(`UPDATE clarion_project_spending_requests AS s SET status='paid' WHERE id=? AND project_id=? AND status='approved' AND disputed=0 AND ${voteCountSql()}>=required_approvals AND (milestone_id IS NULL OR EXISTS(SELECT 1 FROM clarion_project_milestones m WHERE m.id=s.milestone_id AND m.project_id=s.project_id AND m.status='done')) AND (requires_inspection=0 OR EXISTS(SELECT 1 FROM clarion_project_inspections i JOIN clarion_project_members im ON im.project_id=i.project_id AND im.user_id=i.inspector_id AND im.role='inspector' AND im.status='active' WHERE i.id=(SELECT ii.id FROM clarion_project_inspections ii WHERE ii.project_id=s.project_id AND ii.milestone_id=s.milestone_id ORDER BY ii.created_at DESC,ii.rowid DESC LIMIT 1) AND i.result='accepted' AND i.inspector_id NOT IN (s.requester,s.payee)))`,s.id,p),requireChangedRow,
   stmt("UPDATE clarion_project_funding_buckets SET committed=committed-?,spent=spent+? WHERE project_id=? AND restriction=? AND committed>=?",n,n,p,s.restriction,n),requireChangedRow,
   stmt("UPDATE clarion_project_budget_categories SET committed=committed-?,spent=spent+? WHERE project_id=? AND id=? AND committed>=?",n,n,p,s.category_id,n),requireChangedRow,...(credit??[]),audit(p,u,"spending_paid",s.id)]);
  return c.json({status:(await readSpend(p,s.id)).status});
@@ -194,7 +246,7 @@ projectFinanceRoutes.post(base+"/spending/:requestId/cancel",...customer,financi
 const journalCount=async(p:string)=>Number((await get<{n:number}>("SELECT COUNT(*) n FROM clarion_project_finance_journal WHERE project_id=?",[p]))?.n??0);
 async function closeReady(p:string,outcome:string){
  const summary=await totals(p);
- if(!summary.balanced||summary.committed!==0||await get("SELECT id FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1) LIMIT 1",[p])||await get("SELECT id FROM clarion_project_resources WHERE project_id=? AND committed>0 LIMIT 1",[p]))throw conflict("Resolve reservations, requests, disputes and reconcile the balance before closeout.");
+ if(!summary.balanced||summary.committed!==0||await get("SELECT id FROM clarion_project_provider_collections WHERE project_id=? AND status IN ('pending','review') LIMIT 1",[p])||await get("SELECT id FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1) LIMIT 1",[p])||await get("SELECT id FROM clarion_project_resources WHERE project_id=? AND committed>0 LIMIT 1",[p]))throw conflict("Resolve reservations, requests, disputes and reconcile the balance before closeout.");
  if(outcome==="completed"&&await get("SELECT id FROM clarion_project_milestones WHERE project_id=? AND status!='done' LIMIT 1",[p]))throw conflict("Resolve outstanding milestones before completion.");
  return summary;
 }
@@ -218,7 +270,7 @@ projectFinanceRoutes.post(base+"/prepare-close",...customer,financial(async(c,a)
  }
  await batchChange([memberGuard(p,u,["owner"]),ruleGuard(r,"open"),guardSql("(SELECT COUNT(*) FROM clarion_project_finance_journal WHERE project_id=?)=?",p,count),
   guardSql(`(SELECT COUNT(*) FROM clarion_project_close_votes v JOIN clarion_projects p ON p.id=v.project_id LEFT JOIN clarion_project_members m ON m.project_id=p.id AND m.user_id=v.approver AND m.status='active' JOIN clarion_project_finance_acceptance f ON f.user_id=v.approver AND f.rule_id=? WHERE v.project_id=? AND v.journal_count=? AND v.outcome=? AND m.role='approver')>=2`,r.id,p,count,b.outcome),
-  guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1)) AND NOT EXISTS(SELECT 1 FROM clarion_project_resources WHERE project_id=? AND committed>0)",p,p),
+  guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1)) AND NOT EXISTS(SELECT 1 FROM clarion_project_resources WHERE project_id=? AND committed>0) AND NOT EXISTS(SELECT 1 FROM clarion_project_provider_collections WHERE project_id=? AND status IN ('pending','review'))",p,p,p),
   ...(b.outcome==="completed"?[guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_milestones WHERE project_id=? AND status!='done')",p)]:[]),
   stmt("UPDATE clarion_project_finance_rules SET status='closing' WHERE id=? AND status='open'",r.id),requireChangedRow,
   stmt("UPDATE clarion_projects SET status='paused',closeout_note=?,asset_owner=?,maintenance_note=? WHERE id=? AND status='active'",b.reason,b.assetOwner||null,b.maintenance||null,p),requireChangedRow,

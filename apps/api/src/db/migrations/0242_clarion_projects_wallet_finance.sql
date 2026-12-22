@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS clarion_project_pledges (
 );
 CREATE TABLE IF NOT EXISTS clarion_project_contributions (
  id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES clarion_projects(id), user_id TEXT NOT NULL REFERENCES users(id), restriction TEXT NOT NULL,
- amount INTEGER NOT NULL CHECK(amount>0), request_key TEXT NOT NULL, method TEXT NOT NULL CHECK(method='sandbox_wallet'),
+ amount INTEGER NOT NULL CHECK(amount>0), request_key TEXT NOT NULL, method TEXT NOT NULL CHECK(method IN ('sandbox_wallet','sandbox_mobile_money')),
  pledge_id TEXT REFERENCES clarion_project_pledges(id), rule_id TEXT NOT NULL REFERENCES clarion_project_finance_rules(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  UNIQUE(project_id,user_id,request_key), UNIQUE(pledge_id)
 );

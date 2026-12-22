@@ -20,9 +20,9 @@ export function clarionWebsiteUrl(raw: unknown): string {
 }
 
 export type ChannelsConfig = {
-  projects: { sandboxEnabled: boolean; sandboxWalletEnabled:boolean };
+  projects: { sandboxEnabled: boolean; sandboxWalletEnabled:boolean; sandboxProviderEnabled:boolean; supplierConfirmMinutes:number };
   celebrations: { enabled: boolean; giftsEnabled:boolean; birthdayRemindersEnabled:boolean; birthdayRemindersPush:boolean; birthdayReminderHour:number; passSeconds: number; venueAfterRsvp: boolean };
-  groups: { enabled: boolean; chatPerMinute:number; reportsPerHour:number; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
+  groups: { enabled: boolean; paidEnabled:boolean; allowComplimentaryTiers:boolean; maxTierPriceUgx:number; minTierPeriodDays:number; maxTierPeriodDays:number; chatPerMinute:number; reportsPerHour:number; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
   website: ClarionWebsiteLinks;
   enabled: boolean;
   general: {
@@ -260,9 +260,16 @@ export const CHANNELS_FIELDS: ChannelsField[] = [
   N("causes","celebrations.birthdayReminderHour","Birthday reminder hour (EAT)","Earliest local hour on the birthday for push delivery.",8,0,23,"hour"),
   N("causes", "celebrations.passSeconds", "Guest pass lifetime", "Seconds before a guest must reopen their pass.", 60, 15, 300, "seconds"),
   B("causes", "celebrations.venueAfterRsvp", "Show venue after RSVP yes", "Verified guests see the exact venue after confirming attendance.", true),
+  N("causes", "projects.supplierConfirmMinutes", "Project supplier confirmation expiry", "Lifetime of a single-use supplier link (sandbox only).",1440,15,10080,"minutes"),
+  B("causes", "projects.sandboxProviderEnabled", "Clarion Projects simulated mobile-money", "Use only existing configured mock payment adapters, without network collections. Require specific project rule consent.", false),
   B("causes", "projects.sandboxWalletEnabled", "Clarion Projects sandbox wallet", "Synthetic sandbox wallet payment and refund tests only. No live funds or external provider dispatch.", false),
   B("causes", "projects.sandboxEnabled", "Clarion Projects sandbox", "Allows persistent synthetic delivery planning in the sandbox only. Pooled payments remain inactive.", false),
   B("causes", "groups.enabled", "Free Clarion Groups pilot", "Persistent free membership, chat, posts, polls and reservations. Paid tiers remain unavailable.", false),
+  B("causes","groups.paidEnabled","Paid Clarion Groups","Enable prepaid paid memberships only after verified checkout/receipt and operating checks.",false),
+  B("causes","groups.allowComplimentaryTiers","Complimentary Group tiers","Allow owners to grant a Standard or VIP tier without charging.",false),
+  N("causes","groups.maxTierPriceUgx","Group tier maximum price","Maximum membership period price in UGX.",100000,1000,1000000,"UGX"),
+  N("causes","groups.minTierPeriodDays","Minimum Group tier period","Minimum prepaid membership term.",7,1,365,"days"),
+  N("causes","groups.maxTierPeriodDays","Maximum Group tier period","Maximum prepaid membership term.",90,1,365,"days"),
   N("causes", "groups.chatPerMinute","Group chat rate limit","Messages allowed per member per minute.",30,1,120,"messages"),
   N("causes","groups.reportsPerHour","Group reports rate limit","Reports allowed per member per hour.",20,1,100,"reports"),
   N("causes", "groups.maxOfferQuantity", "Largest Group offer", "Maximum number of items in a pinned free offer.", 100, 1, 10000, "items"),

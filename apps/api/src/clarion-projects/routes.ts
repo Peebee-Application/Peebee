@@ -1,3 +1,4 @@
+import { createHash,randomBytes } from "node:crypto";
 import { Hono, type Context, type Handler } from "hono";
 import { z } from "zod";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
@@ -27,12 +28,12 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(s=>{const value = ne
 const audience = z.enum(["private","members","public"]);
 const money = z.number().int().positive().max(1_000_000_000);
 const qty = z.number().int().positive().max(100_000);
-const tables = ["clarion_projects","clarion_project_members","clarion_project_milestones","clarion_project_updates","clarion_project_resources","clarion_project_resource_offers","clarion_project_expenses","clarion_project_links","clarion_project_audit"];
+const tables = ["clarion_projects","clarion_project_members","clarion_project_milestones","clarion_project_updates","clarion_project_resources","clarion_project_resource_offers","clarion_project_expenses","clarion_project_links","clarion_project_audit","clarion_project_supplier_invites","clarion_project_supplier_responses","clarion_project_inspections"];
 async function ready(){
   const cfg=await getChannelsConfig();
   if(inPractice()||!cfg.projects.sandboxEnabled||await getPlatformEnvironment()!=="sandbox") throw unavailable();
   for(const table of tables) if(!await hasTable(table))throw unavailable();
-  if(!await hasColumn("clarion_projects","complexity")||!await hasColumn("clarion_project_expenses","expense_date"))throw unavailable();
+  if(!await hasColumn("clarion_projects","complexity")||!await hasColumn("clarion_project_expenses","expense_date")||!await hasColumn("clarion_project_links","active"))throw unavailable();
 }
 function protectedRoute(fn:(c:Context)=>Promise<Response>): Handler {
   return async c=>{c.header("Cache-Control","private, no-store");try{await ready();return await fn(c);}catch(e){return fail(c,e);}};
@@ -112,20 +113,22 @@ clarionProjectsRoutes.post(base+"/:projectId/draft",...customer,protectedRoute(a
 clarionProjectsRoutes.get(base+"/:projectId",protectedRoute(async c=>{
   const u=await auth(c),a=await access(c.req.param("projectId")!,u);if(!canRead(a))throw unavailable();
   const p=a.p,inside=!!a.role;
-  const [milestones,updates,resources,expenses,offers,members,links]=await Promise.all([
+  const [milestones,updates,resources,expenses,offers,members,links,supplierResponses,inspections]=await Promise.all([
     inside?db.execute({sql:"SELECT id,title,workstream,due_date,depends_on,status,evidence FROM clarion_project_milestones WHERE project_id=? ORDER BY created_at,id",args:[p.id]}):Promise.resolve({rows:[]}),
     db.execute({sql:"SELECT id,kind,body,observed_on,location_label,review,reply_to,created_at FROM clarion_project_updates WHERE project_id=? AND (review='published' OR (?=1 AND review='pending')) AND (audience='public' OR ?=1) ORDER BY created_at DESC,id DESC LIMIT 100",args:[p.id,a.role==="owner"||a.role==="manager"?1:0,inside?1:0]}),
     db.execute({sql:"SELECT id,title,unit,target,committed,delivered FROM clarion_project_resources WHERE project_id=? AND (audience='public' OR ?=1)",args:[p.id,inside?1:0]}),
-    inside&&p.finance_mode!=="none"?db.execute({sql:"SELECT id,purpose,category,supplier,amount_ugx,receipt_reference,milestone_id,review,delivery,requester_id,quantity,unit_price_ugx,expense_date FROM clarion_project_expenses WHERE project_id=? ORDER BY created_at DESC LIMIT 100",args:[p.id]}):Promise.resolve({rows:[]}),
+    inside&&p.finance_mode!=="none"?db.execute({sql:"SELECT id,purpose,category,supplier,amount_ugx,receipt_reference,milestone_id,review,delivery,requester_id,quantity,unit_price_ugx,expense_date,duplicate_reference_flag FROM clarion_project_expenses WHERE project_id=? ORDER BY created_at DESC LIMIT 100",args:[p.id]}):Promise.resolve({rows:[]}),
     u?db.execute({sql:`SELECT o.id,o.resource_id,o.quantity,o.delivered,o.status FROM clarion_project_resource_offers o JOIN clarion_project_resources r ON r.id=o.resource_id WHERE r.project_id=? AND (r.audience='public' OR ?=1) AND (o.user_id=? OR ?=1)`,args:[p.id,inside?1:0,u,a.role==="owner"||a.role==="manager"?1:0]}):Promise.resolve({rows:[]}),
     a.role==="owner"?db.execute({sql:"SELECT user_id,role,status FROM clarion_project_members WHERE project_id=? AND status!='revoked'",args:[p.id]}):Promise.resolve({rows:[]}),
-    db.execute({sql:`SELECT l.kind,l.target_id AS targetId,c.slug,c.title FROM clarion_project_links l JOIN causes c ON c.id=l.target_id
-      WHERE l.project_id=? AND l.kind='campaign' AND c.environment='sandbox' AND c.status='live' AND (l.audience='public' OR ?=1)`,args:[p.id,inside?1:0]}),
+    db.execute({sql:`SELECT l.kind,l.target_id AS targetId,c.slug,c.title,l.audience,l.preview_title,l.preview_summary FROM clarion_project_links l JOIN causes c ON c.id=l.target_id
+      WHERE l.project_id=? AND l.kind='campaign' AND l.active=1 AND c.environment='sandbox' AND c.status='live' AND (l.audience='public' OR ?=1)`,args:[p.id,inside?1:0]}),
+    inside?db.execute({sql:`SELECT r.id,r.expense_id,r.identity_kind,r.actual_amount,r.actual_quantity,r.actual_unit_price,r.actual_date,r.transaction_reference,r.mismatch,r.created_at FROM clarion_project_supplier_responses r JOIN clarion_project_expenses e ON e.id=r.expense_id WHERE e.project_id=?`,args:[p.id]}):Promise.resolve({rows:[]}),
+    inside?db.execute({sql:`SELECT i.id,i.milestone_id,i.result,i.evidence,i.created_at,u.name AS inspector_name FROM clarion_project_inspections i JOIN users u ON u.id=i.inspector_id WHERE i.project_id=? ORDER BY i.created_at DESC,i.id DESC`,args:[p.id]}):Promise.resolve({rows:[]}),
   ]);
   // Re-evaluate revocation/visibility after potentially sensitive reads.
   const ownership=inside?(p.group_id?await get<{name:string}>("SELECT name FROM clarion_groups WHERE id=?",[p.group_id]):await get<{name:string}>("SELECT name FROM users WHERE id=?",[p.owner_id])):null;
   const final=await access(p.id,u);if(!canRead(final)||final.role!==a.role||final.p.audience!==p.audience||final.p.status!==p.status)throw unavailable();
-  return c.json({project:inside?{...personalSummary(a),description:p.description,owner_label:ownership?.name??null,group_id:a.role==="owner"?p.group_id:null,public_summary:p.public_summary,closeout_note:p.closeout_note,asset_owner:p.asset_owner,maintenance_note:p.maintenance_note}:publicSummary(p),milestones:milestones.rows,updates:updates.rows,resources:resources.rows,expenses:expenses.rows,offers:offers.rows,members:members.rows,links:links.rows,sandbox:true});
+  return c.json({project:inside?{...personalSummary(a),description:p.description,owner_label:ownership?.name??null,group_id:a.role==="owner"?p.group_id:null,public_summary:p.public_summary,closeout_note:p.closeout_note,asset_owner:p.asset_owner,maintenance_note:p.maintenance_note}:publicSummary(p),milestones:milestones.rows,updates:updates.rows,resources:resources.rows,expenses:expenses.rows,offers:offers.rows,members:members.rows,links:links.rows,supplierResponses:supplierResponses.rows,inspections:inspections.rows,sandbox:true});
 }));
 clarionProjectsRoutes.post(base+"/:projectId/state",...customer,protectedRoute(async c=>{
   const a=await project(c),u=actor(c);owner(a);
@@ -160,7 +163,7 @@ clarionProjectsRoutes.post(base+"/:projectId/invite/accept",...customer,protecte
 clarionProjectsRoutes.post(base+"/:projectId/revoke",...customer,protectedRoute(async c=>{
   const a=await project(c);owner(a);editor(a);const b=await body(c,z.object({userId:id}).strict());
   if(a.p.finance_mode==="pooled"&&await hasTable("clarion_project_finance_rules")&&await get("SELECT project_id FROM clarion_project_finance_rules WHERE project_id=? AND status IN ('open','closing')",[a.p.id]))throw conflict("Active pooled rules require a governed membership change; no unilateral removal.");
-  await batchChange([{sql:"UPDATE clarion_project_members SET status='revoked' WHERE project_id=? AND user_id=? AND status!='revoked'",args:[a.p.id,b.userId]},requireChangedRow,audit(a.p.id,actor(c),"revoked",b.userId)]);
+  await batchChange([{sql:"UPDATE clarion_project_members SET status='revoked' WHERE project_id=? AND user_id=? AND status!='revoked'",args:[a.p.id,b.userId]},requireChangedRow,{sql:"UPDATE clarion_project_supplier_invites SET revoked_at=datetime('now') WHERE project_id=? AND issuer_id=? AND used_at IS NULL AND revoked_at IS NULL",args:[a.p.id,b.userId]},audit(a.p.id,actor(c),"revoked",b.userId)]);
   return c.json({ok:true});
 }));
 clarionProjectsRoutes.post(base+"/:projectId/milestones",...customer,protectedRoute(async c=>{
@@ -225,7 +228,9 @@ clarionProjectsRoutes.post(base+"/:projectId/expenses",...customer,protectedRout
   const b=await body(c,z.object({purpose:text(200),category:text(100),supplier:text(120),amountUgx:money,receiptReference:z.string().trim().max(160).nullable().default(null),milestoneId:id.nullable().default(null),quantity:qty.nullable().default(null),unitPriceUgx:money.nullable().default(null),expenseDate:date.nullable().default(null)}).strict());
   if((b.quantity===null)!==(b.unitPriceUgx===null)||b.quantity!==null&&b.unitPriceUgx!==null&&b.quantity*b.unitPriceUgx!==b.amountUgx)throw invalid("Quantity times unit price must match the reported expense total.");
   if(b.milestoneId&&!await get("SELECT id FROM clarion_project_milestones WHERE id=? AND project_id=?",[b.milestoneId,a.p.id]))throw unavailable();
-  const r=newId("pexp");await executeBatch([{sql:"INSERT INTO clarion_project_expenses(id,project_id,requester_id,purpose,category,supplier,amount_ugx,receipt_reference,milestone_id,review,quantity,unit_price_ugx,expense_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",args:[r,a.p.id,actor(c),b.purpose,b.category,b.supplier,b.amountUgx,b.receiptReference,b.milestoneId,b.receiptReference?"evidence_recorded":"reported",b.quantity,b.unitPriceUgx,b.expenseDate]},audit(a.p.id,actor(c),"expense_reported",r)]);
+  const r=newId("pexp");await executeBatch([{sql:`INSERT INTO clarion_project_expenses(id,project_id,requester_id,purpose,category,supplier,amount_ugx,receipt_reference,milestone_id,review,quantity,unit_price_ugx,expense_date,duplicate_reference_flag)
+  VALUES(?,?,?,?,?,?,?,?,?,CASE WHEN ? IS NOT NULL AND EXISTS(SELECT 1 FROM clarion_project_expenses e WHERE e.project_id=? AND lower(trim(e.supplier))=lower(trim(?)) AND lower(trim(e.receipt_reference))=lower(trim(?))) THEN 'disputed' ELSE ? END,?,?,?,CASE WHEN ? IS NOT NULL AND EXISTS(SELECT 1 FROM clarion_project_expenses e WHERE e.project_id=? AND lower(trim(e.supplier))=lower(trim(?)) AND lower(trim(e.receipt_reference))=lower(trim(?))) THEN 1 ELSE 0 END)`,
+  args:[r,a.p.id,actor(c),b.purpose,b.category,b.supplier,b.amountUgx,b.receiptReference,b.milestoneId,b.receiptReference,a.p.id,b.supplier,b.receiptReference,b.receiptReference?"evidence_recorded":"reported",b.quantity,b.unitPriceUgx,b.expenseDate,b.receiptReference,a.p.id,b.supplier,b.receiptReference]},audit(a.p.id,actor(c),"expense_reported",r)]);
   return c.json({id:r},201);
 }));
 clarionProjectsRoutes.post(base+"/:projectId/expenses/:expenseId/review",...customer,protectedRoute(async c=>{
@@ -241,12 +246,95 @@ clarionProjectsRoutes.post(base+"/:projectId/expenses/:expenseId/review",...cust
   await batchChange([{sql:"UPDATE clarion_project_expenses SET review=?,delivery=? WHERE id=? AND project_id=? AND review=? AND delivery=?",args:[next,b.action==="delivery"?"confirmed":e.delivery,c.req.param("expenseId")!,a.p.id,e.review,e.delivery]},requireChangedRow,audit(a.p.id,actor(c),"expense_"+b.action,c.req.param("expenseId")!,b.reason)]);
   return c.json({ok:true});
 }));
+const tokenSchema=z.string().regex(/^[a-f0-9]{64}$/);
+const hash=(token:string)=>createHash("sha256").update(token).digest("hex");
+type SupplierInvite={id:string;project_id:string;expense_id:string;bound_supplier_id:string|null;issuer_id:string;expires_at:string;used_at:string|null;revoked_at:string|null};
+async function supplierInvite(token:string){
+ const v=await get<SupplierInvite>(`SELECT i.id,i.project_id,i.expense_id,i.bound_supplier_id,i.issuer_id,i.expires_at,i.used_at,i.revoked_at FROM clarion_project_supplier_invites i JOIN clarion_projects p ON p.id=i.project_id JOIN clarion_project_expenses e ON e.id=i.expense_id AND e.project_id=p.id WHERE i.token_hash=? AND p.environment='sandbox' AND p.status='active' AND i.expires_at>datetime('now') AND i.revoked_at IS NULL AND i.used_at IS NULL`,[hash(token)]);
+ if(!v)throw unavailable();const issuer=await access(v.project_id,v.issuer_id);if(!issuer.role||!["owner","manager"].includes(issuer.role))throw unavailable();return v;
+}
+clarionProjectsRoutes.post(base+"/:projectId/expenses/:expenseId/supplier-link",...customer,protectedRoute(async c=>{
+ const a=await project(c);editor(a);active(a);
+ if(a.p.finance_mode!=="external"&&a.p.finance_mode!=="self")throw unavailable();
+ const b=await body(c,z.object({supplierUserId:id.nullable().default(null)}).strict()),e=c.req.param("expenseId")!,u=actor(c);
+ if(!await get("SELECT id FROM clarion_project_expenses WHERE id=? AND project_id=?",[e,a.p.id]))throw unavailable();
+ if(b.supplierUserId&&(!await findActiveUserWithRoleById(b.supplierUserId,"customer")||b.supplierUserId===u||b.supplierUserId===a.p.owner_id))throw unavailable();
+ const cfg=await getChannelsConfig(),linkId=newId("pslink"),token=randomBytes(32).toString("hex"),expiry=cfg.projects.supplierConfirmMinutes;
+ await executeBatch([{sql:"UPDATE clarion_project_supplier_invites SET revoked_at=datetime('now') WHERE expense_id=? AND project_id=? AND revoked_at IS NULL AND used_at IS NULL",args:[e,a.p.id]},
+ {sql:"INSERT INTO clarion_project_supplier_invites(id,project_id,expense_id,issuer_id,bound_supplier_id,token_hash,expires_at) VALUES(?,?,?,?,?,?,datetime('now','+'||?||' minutes'))",args:[linkId,a.p.id,e,u,b.supplierUserId,hash(token),expiry]},audit(a.p.id,u,"supplier_link_created",e,linkId)]);
+ return c.json({id:linkId,token,expiresInMinutes:expiry},201);
+}));
+clarionProjectsRoutes.post(base+"/:projectId/supplier-links/:linkId/revoke",...customer,protectedRoute(async c=>{
+ const a=await project(c);editor(a);
+ await batchChange([{sql:"UPDATE clarion_project_supplier_invites SET revoked_at=datetime('now') WHERE id=? AND project_id=? AND revoked_at IS NULL AND used_at IS NULL",args:[c.req.param("linkId")!,a.p.id]},requireChangedRow,audit(a.p.id,actor(c),"supplier_link_revoked",c.req.param("linkId")!)]);
+ return c.json({ok:true});
+}));
+clarionProjectsRoutes.post(base+"/supplier-confirm/view",protectedRoute(async c=>{
+ const b=await body(c,z.object({token:tokenSchema}).strict()),invite=await supplierInvite(b.token),u=await auth(c);
+ if(invite.bound_supplier_id&&u!==invite.bound_supplier_id)throw unavailable();
+ // Deliberately do not reveal the project's ID, claims, receipts, location, finances or participant identities.
+ const expense=await get<{supplier:string}>("SELECT supplier FROM clarion_project_expenses WHERE id=? AND project_id=?",[invite.expense_id,invite.project_id]);if(!expense)throw unavailable();
+ return c.json({supplier:expense.supplier,authenticated:!!invite.bound_supplier_id,sandbox:true});
+}));
+clarionProjectsRoutes.post(base+"/supplier-confirm/submit",protectedRoute(async c=>{
+ const b=await body(c,z.object({token:tokenSchema,actualAmount:money,actualQuantity:qty.nullable().default(null),actualUnitPrice:money.nullable().default(null),actualDate:date,transactionReference:z.string().trim().max(160).nullable().default(null)}).strict()),invite=await supplierInvite(b.token),u=await auth(c);
+ if(invite.bound_supplier_id&&u!==invite.bound_supplier_id)throw unavailable();
+ if((b.actualQuantity===null)!==(b.actualUnitPrice===null)||b.actualQuantity!==null&&b.actualUnitPrice!==null&&b.actualQuantity*b.actualUnitPrice!==b.actualAmount)throw invalid("Quantity and unit price must match the actual total.");
+ const e=await get<{amount_ugx:number;quantity:number|null;unit_price_ugx:number|null;expense_date:string|null;receipt_reference:string|null}>("SELECT amount_ugx,quantity,unit_price_ugx,expense_date,receipt_reference FROM clarion_project_expenses WHERE id=? AND project_id=?",[invite.expense_id,invite.project_id]);if(!e)throw unavailable();
+ const mismatch=Number(e.amount_ugx)!==b.actualAmount||e.quantity!==null&&Number(e.quantity)!==b.actualQuantity||e.unit_price_ugx!==null&&Number(e.unit_price_ugx)!==b.actualUnitPrice||!!e.expense_date&&e.expense_date!==b.actualDate||!!e.receipt_reference&&e.receipt_reference!==b.transactionReference;
+ const response=newId("psresp");await batchChange([
+ {sql:"UPDATE clarion_project_supplier_invites SET used_at=datetime('now') WHERE id=? AND token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>datetime('now') AND EXISTS(SELECT 1 FROM clarion_projects p WHERE p.id=clarion_project_supplier_invites.project_id AND p.status='active' AND p.environment='sandbox')",args:[invite.id,hash(b.token)]},requireChangedRow,
+ {sql:"INSERT INTO clarion_project_supplier_responses(id,invite_id,expense_id,responder_id,identity_kind,actual_amount,actual_quantity,actual_unit_price,actual_date,transaction_reference,mismatch) VALUES(?,?,?,?,?,?,?,?,?,?,?)",args:[response,invite.id,invite.expense_id,invite.bound_supplier_id?u:null,invite.bound_supplier_id?"authenticated_supplier":"capability_only",b.actualAmount,b.actualQuantity,b.actualUnitPrice,b.actualDate,b.transactionReference,mismatch?1:0]},
+ {sql:"UPDATE clarion_project_expenses SET review=CASE WHEN ?=1 THEN 'disputed' WHEN review='reported' THEN 'evidence_recorded' ELSE review END WHERE id=? AND project_id=?",args:[mismatch?1:0,invite.expense_id,invite.project_id]},requireChangedRow,
+ ...(invite.bound_supplier_id&&u?[audit(invite.project_id,u,"authenticated_supplier_response",invite.expense_id,response)]:[])
+ ]);
+ return c.json({recorded:true,mismatch,identityVerified:!!invite.bound_supplier_id},201);
+}));
+clarionProjectsRoutes.post(base+"/:projectId/milestones/:milestoneId/inspect",...customer,protectedRoute(async c=>{
+ const a=await project(c);active(a);if(a.role!=="inspector")throw unavailable();
+ const b=await body(c,z.object({result:z.enum(["accepted","rejected"]),evidence:text(1000)}).strict()),m=c.req.param("milestoneId")!,u=actor(c);
+ if(!await get("SELECT id FROM clarion_project_milestones WHERE id=? AND project_id=? AND status='done'",[m,a.p.id]))throw conflict("Record milestone completion before independent inspection.");
+ const i=newId("pinspect");await executeBatch([{sql:"INSERT INTO clarion_project_inspections(id,project_id,milestone_id,inspector_id,result,evidence) VALUES(?,?,?,?,?,?)",args:[i,a.p.id,m,u,b.result,b.evidence]},audit(a.p.id,u,"inspection_"+b.result,m,b.evidence)]);
+ return c.json({id:i},201);
+}));
+// Bidirectional, audience-aware navigation. A private project can expose only an explicitly approved preview, never its ID.
+clarionProjectsRoutes.get(base+"/linked/:kind/:targetId",protectedRoute(async c=>{
+  const kind=c.req.param("kind"),target=c.req.param("targetId")!,u=await auth(c);
+  if(!id.safeParse(target).success||!["campaign","group"].includes(kind!))throw unavailable();
+  const found=[];
+  if(kind==="group"){
+    if(!u||!await groupRole(target,u))throw unavailable();
+    const rows=(await db.execute({sql:"SELECT id FROM clarion_projects WHERE group_id=? AND environment='sandbox' ORDER BY created_at DESC LIMIT 100",args:[target]})).rows;
+    for(const row of rows){const a=await access(String(row.id),u);if(canRead(a))found.push({title:a.p.title,summary:a.role?a.p.objective:a.p.public_summary,id:a.p.id,status:a.p.status,previewOnly:false});}
+    if(!await groupRole(target,u))throw unavailable();
+  }else{
+    if(!await get("SELECT id FROM causes WHERE id=? AND environment='sandbox' AND status='live'",[target]))throw unavailable();
+    const links=(await db.execute({sql:"SELECT project_id,audience,preview_title,preview_summary FROM clarion_project_links WHERE kind='campaign' AND target_id=? AND active=1",args:[target]})).rows;
+    for(const link of links){
+      const a=await access(String(link.project_id),u);
+      if(a.role){found.push({title:a.p.title,summary:a.p.objective,id:a.p.id,status:a.p.status,previewOnly:false});continue;}
+      if(link.audience!=="public")continue;
+      if(a.p.audience==="public"&&a.p.status!=="draft"){found.push({title:a.p.title,summary:a.p.public_summary,id:a.p.id,status:a.p.status,previewOnly:false});continue;}
+      if(a.p.status!=="draft"&&link.preview_title&&link.preview_summary)found.push({title:link.preview_title,summary:link.preview_summary,previewOnly:true});
+    }
+  }
+  return c.json({projects:found});
+}));
 clarionProjectsRoutes.post(base+"/:projectId/link-campaign",...customer,protectedRoute(async c=>{
-  const a=await project(c);owner(a);editor(a);const b=await body(c,z.object({causeId:id,audience:z.enum(["members","public"])}).strict());
-  // Existing legacy causes keep their own independent financial accounts. Do not pretend this link moves funds.
+  const a=await project(c);owner(a);editor(a);const b=await body(c,z.object({causeId:id,audience:z.enum(["members","public"]),previewTitle:z.string().trim().max(120).nullable().default(null),previewSummary:z.string().trim().max(500).nullable().default(null),confirmPublic:z.boolean().default(false)}).strict());
+  // Existing legacy causes keep independent accounts; this informational link never moves funds.
   if(!await get("SELECT id FROM causes WHERE id=? AND owner_id=? AND environment='sandbox' AND status='live'",[b.causeId,actor(c)]))throw unavailable();
-  if(b.audience==="public"&&(a.p.audience!=="public"||a.p.status==="draft"))throw unavailable();
-  await batchChange([{sql:"INSERT INTO clarion_project_links(project_id,kind,target_id,audience) VALUES(?,'campaign',?,?)",args:[a.p.id,b.causeId,b.audience]},requireChangedRow,audit(a.p.id,actor(c),"campaign_linked",b.causeId)]);
+  if(b.audience==="public"){
+    if(a.p.status==="draft"||!b.confirmPublic)throw invalid("Review and explicitly approve the public preview first.");
+    if(a.p.audience!=="public"&&(!b.previewTitle||!b.previewSummary))throw invalid("A private project requires a separately approved public preview without internal details.");
+  }
+  const title=b.audience==="public"&&a.p.audience!=="public"?b.previewTitle:null,summary=b.audience==="public"&&a.p.audience!=="public"?b.previewSummary:null;
+  await batchChange([{sql:"INSERT INTO clarion_project_links(project_id,kind,target_id,audience,preview_title,preview_summary,active) VALUES(?,'campaign',?,?,?,?,1) ON CONFLICT(project_id,kind,target_id) DO UPDATE SET audience=excluded.audience,preview_title=excluded.preview_title,preview_summary=excluded.preview_summary,active=1 WHERE clarion_project_links.active=0",args:[a.p.id,b.causeId,b.audience,title,summary]},requireChangedRow,audit(a.p.id,actor(c),"campaign_linked",b.causeId,JSON.stringify({audience:b.audience,title,summary}))]);
+  return c.json({ok:true});
+}));
+clarionProjectsRoutes.post(base+"/:projectId/unlink-campaign",...customer,protectedRoute(async c=>{
+  const a=await project(c);owner(a);const b=await body(c,z.object({causeId:id,reason:text(400)}).strict());
+  await batchChange([{sql:"UPDATE clarion_project_links SET active=0 WHERE project_id=? AND kind='campaign' AND target_id=? AND active=1",args:[a.p.id,b.causeId]},requireChangedRow,audit(a.p.id,actor(c),"campaign_unlinked",b.causeId,b.reason)]);
   return c.json({ok:true});
 }));
 
