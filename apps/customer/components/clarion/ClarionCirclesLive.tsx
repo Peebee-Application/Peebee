@@ -12,6 +12,7 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { CircleInvitationInbox,CircleInviteManager } from "./CircleInvitations";
+import { CircleElections } from "./CircleElections";
 import { CircleFinanceLive, type FinancePanel } from "./CircleFinanceLive";
 import { CircleMeetingLive, formatCountdown, formatLocalDateTime } from "./CircleMeetingLive";
 import { CircleCashStatement } from "./CircleCashRecords";
@@ -460,6 +461,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
           )}
         </section>
 
+        {!openMeetingId&&<CircleElections key={selectedCircle.id+":"+user.id} circleId={selectedCircle.id} userId={user.id} admin={selectedCircle.myRole==="admin"}/>}
         {!openMeetingId&&selectedCircle.myRole==="admin"&&<CircleInviteManager circleId={selectedCircle.id}/>}
         {/* Active Members (never exposes phone numbers) */}
         <section className="clm-panel" aria-label="Circle members">
