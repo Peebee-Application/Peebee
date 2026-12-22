@@ -369,8 +369,11 @@ function GeneralSettings() {
         <Toggle label="Ride packs can be bought from the wallet" checked={draft.packsPurchasable} onChange={(v) => setDraft({ ...draft, packsPurchasable: v })} />
       </Card>
       <Card title="Invitations" hint="Customers and riders get a code to invite friends. The invited customer gets your “Referral” offer on their first ride.">
-        <Toggle label="Invitations are on" checked={draft.referral.enabled} onChange={(v) => setDraft({ ...draft, referral: { ...draft.referral, enabled: v } })} />
-        <NumberField label="Credit for the friend who invited" suffix="UGX" value={draft.referral.referrerCreditUgx} onChange={(v) => setDraft({ ...draft, referral: { ...draft.referral, referrerCreditUgx: v } })} hint="Added as wallet credit when the invited customer completes their first ride. 0 = none." />
+        <Toggle label="Invite rewards enabled (pending review only)" checked={draft.referral.rewardsEnabled} onChange={(v) => setDraft({ ...draft, referral: { ...draft.referral, rewardsEnabled: v } })} />
+        <NumberField label="Monthly reward budget" suffix="UGX" value={draft.referral.monthlyBudgetUgx} onChange={v=>setDraft({...draft,referral:{...draft.referral,monthlyBudgetUgx:v}})} hint="Zero stops new point awards; sharing remains available." />
+        <NumberField label="Value of one point" suffix="UGX" value={draft.referral.pointValueUgx} onChange={v=>setDraft({...draft,referral:{...draft.referral,pointValueUgx:v}})} />
+        <NumberField label="Minimum paid qualifying ride" suffix="UGX" value={draft.referral.minimumQualifyingUgx} onChange={v=>setDraft({...draft,referral:{...draft.referral,minimumQualifyingUgx:v}})} />
+        <NumberField label="Credit for the friend who invited" suffix="UGX" value={draft.referral.referrerCreditUgx} onChange={(v) => setDraft({ ...draft, referral: { ...draft.referral, referrerCreditUgx: v } })} hint="Maximum value of pending points after a qualifying paid ride. Not withdrawable; release and refund review required." />
       </Card>
       <Card title="Loyalty tiers" hint="Customers move up by the number of rides they have taken. Loyalty offers can target a tier.">
         {draft.loyaltyTiers.map((t: { id: string; label: string; minRides: number }, i: number) => (

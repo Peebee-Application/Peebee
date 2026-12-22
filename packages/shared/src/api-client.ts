@@ -1389,7 +1389,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       }>("/v1/offers/mine");
     },
     async getReferral() {
-      return request<{ enabled: boolean; code: string | null; invited?: number; creditForFriend?: number }>("/v1/offers/referral");
+      return request<{ enabled: boolean; code: string | null; invited?: number; creditForFriend?: number; rewardsEnabled?:boolean; pendingPoints?:number; pointValueUgx?:number }>("/v1/offers/referral");
     },
     async applyReferral(code: string) {
       return request<{ ok: true }>("/v1/offers/referral/apply", { method: "POST", body: JSON.stringify({ code }) });

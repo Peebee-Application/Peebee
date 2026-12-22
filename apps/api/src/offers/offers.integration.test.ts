@@ -355,7 +355,8 @@ test("customer endpoints: referral code, applying it, previewing a code and list
   const call = (who: "cust" | "friend", method: string, path: string, body?: unknown) =>
     app.request(`/v1${path}`, { method, headers: { Authorization: `Bearer ${tok[who]}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const code = ((await (await call("friend", "GET", "/offers/referral")).json()) as any).code as string;
-  assert.match(code, /^[A-Z0-9]{6}$/);
+  assert.match(code, /^[A-Z0-9]{12}$/);
+  await client.execute("UPDATE users SET phone_verified_at=datetime('now') WHERE id='cust'");
   assert.equal(((await (await call("friend", "GET", "/offers/referral")).json()) as any).code, code, "stable");
   assert.equal((await call("cust", "POST", "/offers/referral/apply", { code: "ZZZZZZ" })).status, 404);
   assert.equal((await call("friend", "POST", "/offers/referral/apply", { code })).status, 400, "not your own code");
@@ -374,11 +375,17 @@ test("customer endpoints: referral code, applying it, previewing a code and list
   assert.equal(((await (await call("cust", "GET", "/offers/mine")).json()) as any).offers.length, 0);
 });
 
-test("the referrer is rewarded with credit when the invited customer's first ride settles, once", async () => {
-  const client = await freshDb();
-  await client.execute("INSERT INTO customer_offer_profiles (user_id, referred_by) VALUES ('cust', 'friend')");
-  const order = await makeOrder(client, "o1", { stage: "Settle" });
+test("invite reward remains off by default, then one paid ride creates a held entitlement only",async()=>{
+  const client=await freshDb();
+  await client.execute("UPDATE users SET phone_verified_at=datetime('now') WHERE id='cust'");
+  await client.execute("INSERT INTO customer_offer_profiles (user_id,referred_by) VALUES ('cust','friend')");
+  const order=await makeOrder(client,"o1",{stage:"Settle"});
   await afterRideSettled(order);
-  await afterRideSettled(order);
-  assert.equal(await getCreditBalance("friend", "live"), 2000);
+  assert.equal((await client.execute("SELECT COUNT(*) n FROM invite_reward_holds")).rows[0].n,0);
+  const config=await getOffersConfig();
+  await saveConfig("offers",{...config,referral:{...config.referral,rewardsEnabled:true,monthlyBudgetUgx:5000}});
+  await client.execute("INSERT INTO payments(id,order_id,type,amount,status) VALUES ('p1','o1','collection',12000,'successful')");
+  await afterRideSettled(order);await afterRideSettled(order);
+  assert.equal((await client.execute("SELECT COUNT(*) n FROM invite_reward_holds")).rows[0].n,1);
+  assert.equal(await getCreditBalance("friend","live"),0,"held reward is not a wallet credit");
 });

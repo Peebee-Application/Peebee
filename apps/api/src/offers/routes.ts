@@ -98,13 +98,13 @@ offersRoutes.get("/offers/packs", requireAuth, async (c) => {
 
 function newReferralCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  return Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), value => alphabet[value % alphabet.length]).join("");
 }
 
 offersRoutes.get("/offers/referral", requireAuth, async (c) => {
   const user = c.get("user");
   const cfg = await getOffersConfig();
-  if (!cfg.enabled || !cfg.referral.enabled || !(await hasTable("customer_offer_profiles"))) return c.json({ enabled: false, code: null });
+  if (!(await hasTable("customer_offer_profiles"))) return c.json({ enabled: false, code: null, rewardsEnabled:false });
   let row = (await db.execute({ sql: "SELECT referral_code FROM customer_offer_profiles WHERE user_id = ?", args: [user.sub] })).rows[0] as Row | undefined;
   if (!row?.referral_code) {
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -122,13 +122,15 @@ offersRoutes.get("/offers/referral", requireAuth, async (c) => {
     row = (await db.execute({ sql: "SELECT referral_code FROM customer_offer_profiles WHERE user_id = ?", args: [user.sub] })).rows[0] as Row | undefined;
   }
   const invited = await db.execute({ sql: "SELECT COUNT(*) AS n FROM customer_offer_profiles WHERE referred_by = ?", args: [user.sub] });
-  return c.json({ enabled: true, code: row?.referral_code ?? null, invited: Number((invited.rows[0] as Row).n), creditForFriend: cfg.referral.referrerCreditUgx });
+  const rewardsEnabled=!!cfg.referral.rewardsEnabled && cfg.enabled && cfg.referral.monthlyBudgetUgx>0 && await hasTable("invite_reward_holds");
+  const pending=await hasTable("invite_reward_holds") ? (await db.execute({sql:"SELECT COALESCE(SUM(h.points),0) n FROM invite_reward_holds h JOIN orders o ON o.id=h.order_id WHERE h.referrer_id=? AND h.environment=? AND h.state='pending' AND o.stage='Settle' AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=o.id AND type='refund' AND status IN ('pending','successful'))",args:[user.sub,await getPlatformEnvironment()]})).rows[0]?.n : 0;
+  return c.json({ enabled: true, code: row?.referral_code ?? null, invited: Number((invited.rows[0] as Row).n), rewardsEnabled, pendingPoints:Number(pending??0), pointValueUgx:cfg.referral.pointValueUgx, creditForFriend: rewardsEnabled?cfg.referral.referrerCreditUgx:0 });
 });
 
 offersRoutes.post("/offers/referral/apply", requireAuth, async (c) => {
   const user = c.get("user");
   const cfg = await getOffersConfig();
-  if (!cfg.enabled || !cfg.referral.enabled || !(await hasTable("customer_offer_profiles"))) return c.json({ error: "not_available" }, 409);
+  if (!(await hasTable("customer_offer_profiles"))) return c.json({ error: "not_available" }, 409);
   const parsed = z.object({ code: z.string().trim().min(4).max(12) }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
   const owner = (await db.execute({ sql: "SELECT user_id FROM customer_offer_profiles WHERE referral_code = ?", args: [parsed.data.code.toUpperCase()] })).rows[0] as Row | undefined;
@@ -139,11 +141,16 @@ offersRoutes.post("/offers/referral/apply", requireAuth, async (c) => {
   // An invitation only counts for someone who has not ridden or worked yet.
   const done = await db.execute({ sql: "SELECT 1 FROM orders WHERE (customer_id = ? OR rider_id = ?) AND stage = 'Settle' LIMIT 1", args: [user.sub, user.sub] });
   if (done.rows.length > 0) return c.json({ error: "too_late", message: "Invitations are for new members." }, 409);
-  await db.execute({
-    sql: `INSERT INTO customer_offer_profiles (user_id, referred_by) VALUES (?, ?)
-          ON CONFLICT(user_id) DO UPDATE SET referred_by = excluded.referred_by, updated_at = datetime('now')`,
-    args: [user.sub, String(owner.user_id)],
+  const result=await db.execute({
+    sql:`INSERT INTO customer_offer_profiles (user_id,referred_by)
+      SELECT u.id,? FROM users u WHERE u.id=? AND u.status='active'
+       AND (u.phone_verified_at IS NOT NULL OR u.email_verified_at IS NOT NULL)
+       AND datetime(u.created_at)>=datetime('now','-7 days')
+       AND NOT EXISTS(SELECT 1 FROM orders WHERE (customer_id=u.id OR rider_id=u.id) AND stage='Settle')
+      ON CONFLICT(user_id) DO UPDATE SET referred_by=excluded.referred_by,updated_at=datetime('now') WHERE customer_offer_profiles.referred_by IS NULL`,
+    args:[String(owner.user_id),user.sub],
   });
+  if(!result.rowsAffected)return c.json({error:"not_eligible",message:"Only a new verified member may use an invitation, once."},409);
   return c.json({ ok: true });
 });
 

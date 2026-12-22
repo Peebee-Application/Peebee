@@ -389,6 +389,10 @@ export type OffersConfig = {
     enabled: boolean;
     /** Wallet credit the inviting customer receives when the invited customer completes their first ride. 0 = none. */
     referrerCreditUgx: number;
+    rewardsEnabled: boolean;
+    monthlyBudgetUgx: number;
+    pointValueUgx: number;
+    minimumQualifyingUgx: number;
   };
 };
 
@@ -406,7 +410,7 @@ export const DEFAULT_OFFERS_CONFIG: OffersConfig = {
     { id: "platinum", label: "Platinum", minRides: 100 },
   ],
   packsPurchasable: true,
-  referral: { enabled: true, referrerCreditUgx: 2_000 },
+  referral: { enabled: true, referrerCreditUgx: 2_000, rewardsEnabled:false,monthlyBudgetUgx:0,pointValueUgx:100,minimumQualifyingUgx:5000 },
 };
 
 // ---------------------------------------------------------------------------

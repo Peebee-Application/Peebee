@@ -41,7 +41,7 @@ export const offersConfigSchema = z.object({
   tzOffsetMinutes: z.number().int().min(-720).max(840),
   loyaltyTiers: z.array(z.object({ id: z.string().trim().min(1).max(30).regex(/^[a-z0-9_-]+$/), label: z.string().trim().min(1).max(40), minRides: money })).min(1).max(10),
   packsPurchasable: z.boolean(),
-  referral: z.object({ enabled: z.boolean(), referrerCreditUgx: money }),
+  referral: z.object({ enabled:z.boolean(),referrerCreditUgx:money,rewardsEnabled:z.boolean().default(false),monthlyBudgetUgx:money.default(0),pointValueUgx:z.number().int().min(1).max(1_000_000).default(100),minimumQualifyingUgx:money.default(5000) }),
 });
 
 export const discountWalletConfigSchema = z.object({
