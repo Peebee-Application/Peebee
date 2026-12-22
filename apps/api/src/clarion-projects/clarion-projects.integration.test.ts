@@ -47,11 +47,14 @@ test("Projects: private family, group school resources, public road observation 
   const walls=(await result(await post(p+"/milestones","manager",{title:"Build walls"}),201)).id;
   const roof=(await result(await post(p+"/milestones","manager",{title:"Roofing",dependsOn:walls}),201)).id;
   await result(await post(p+"/state","manager",{status:"active",reason:"Not manager authority"}),404);
+  await result(await post(p+"/draft","owner",{title:"Private family house",objective:"Safe house for mother",description:"Revised private description",template:"construction",audience:"private",financeMode:"external",complexity:"advanced",groupId:null}),200);
+  assert.equal((await result(await call(p,"GET","owner"),200)).milestones.length,2);
   await result(await post(p+"/state","owner",{status:"active",reason:"Ready"}),200);
+  await result(await post(p+"/draft","owner",{title:"Attempt public switch",objective:"No",audience:"public",publicSummary:"No"}),409);
   await result(await post(p+"/milestones/"+roof,"manager",{status:"done",evidence:"Roof evidence"}),409);
   await result(await post(p+"/milestones/"+walls,"manager",{status:"done",evidence:"Wall inspection"}),200);
   await result(await post(p+"/milestones/"+roof,"manager",{status:"done",evidence:"Roof evidence"}),200);
-  const expense=(await result(await post(p+"/expenses","manager",{purpose:"Cement",category:"Materials",supplier:"Synthetic vendor",amountUgx:50000,receiptReference:"TEST-001",milestoneId:walls}),201)).id;
+  const expense=(await result(await post(p+"/expenses","manager",{purpose:"Cement",category:"Materials",supplier:"Synthetic vendor",amountUgx:50000,receiptReference:"TEST-001",milestoneId:walls,quantity:5,unitPriceUgx:10000,expenseDate:"2026-12-22"}),201)).id;
   await result(await post(p+"/expenses/"+expense+"/review","manager",{action:"confirm",reason:"Not independent"}),404);
   await result(await post(p+"/expenses/"+expense+"/review","approver",{action:"confirm",reason:"Matched reported receipt"}),200);
   await result(await post(p+"/expenses/"+expense+"/review","inspector",{action:"delivery",reason:"Inspected delivery"}),200);
@@ -59,11 +62,12 @@ test("Projects: private family, group school resources, public road observation 
   await result(await post(p+"/state","owner",{status:"completed",reason:"Potential dispute"}),409);
   await result(await post(p+"/expenses/"+expense+"/review","owner",{action:"resolve",reason:"Reconciled evidence"}),200);
   const detail=await result(await call(p,"GET","owner"),200);
-  assert.equal(detail.expenses[0].review,"resolved");assert.equal(detail.expenses[0].delivery,"confirmed");
+  assert.equal(detail.project.complexity,"advanced");assert.equal(detail.expenses[0].quantity,5);assert.equal(detail.expenses[0].unit_price_ugx,10000);assert.equal(detail.expenses[0].review,"resolved");assert.equal(detail.expenses[0].delivery,"confirmed");
   await result(await post(p+"/revoke","owner",{userId:"manager"}),200);await result(await call(p,"GET","manager"),404);
   await result(await post(p+"/state","owner",{status:"completed",reason:"Finished and checked",assetOwner:"Family custodian",maintenance:"Annual roofing inspection"}),200);
   await result(await post(p+"/expenses","owner",{purpose:"After closure",category:"x",supplier:"x",amountUgx:5}),409);
-  const pooled=(await result(await post("","owner",{title:"Pooled wedding draft",objective:"Plan wedding",template:"events",financeMode:"pooled"}),201)).id;
+  const pooled=(await result(await post("","owner",{title:"Pooled wedding draft",objective:"Plan wedding",template:"events",financeMode:"pooled",seedMilestones:true}),201)).id;
+  assert.ok((await result(await call("/"+pooled,"GET","owner"),200)).milestones.length>0);
   await result(await post("/"+pooled+"/state","owner",{status:"active",reason:"Do not enable money"}),409);
 
   // Group-owned private education project, nonfinancial resource delivery and membership boundary.

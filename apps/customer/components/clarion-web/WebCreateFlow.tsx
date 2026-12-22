@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { createOptions, type CreateKind } from "./create-options";
+import { ClarionProjectsLive } from "../clarion/ClarionProjectsLive";
 import { WebCampaignEditor } from "./WebCampaignEditor";
 
 const icons = { campaign:Megaphone,project:FolderHeart,celebration:Cake,petition:ScrollText,group:UsersRound,circle:PiggyBank };
@@ -45,11 +46,12 @@ export function WebCreateFlow({ selected }: { selected?: CreateKind }) {
     } catch { setError("The example couldn’t be saved in this session. Your preview is still here."); }
   }
   if (selected === "campaign") return <><Link className="cw-choice-back" href={"/clarion-web/create" + (practice ? "?practice=ui" : "")}>Choose another type</Link><WebCampaignEditor view="new" /></>;
+  if (selected === "project" && practice === false) return <><Link className="cw-choice-back" href="/clarion-web/create">Choose another type</Link><ClarionProjectsLive desktop fallback={<section className="cw-empty"><h2>Project workspace is not activated</h2><p>Explore the fictional walkthrough in Practice.</p><Link className="cw-button" href="/clarion-web/create?type=project&practice=ui">Open Practice</Link></section>} /></>;
   if (!selected || !choice) return <section className="cw-create">
     <h1 className="page-title">What would you like to create?</h1><p>Choose a starting point. You’ll review it before anything is published.</p>
     <div className="cw-create-choices">{createOptions.map(option => { const Icon = icons[option.id]; return <Link key={option.id} href={"/clarion-web/create?type=" + option.id + suffix}>
       <span className="cw-create-icon"><Icon size={25} aria-hidden /></span><div><h2>{option.label}</h2><p>{option.description}</p></div>
-      {(option.id !== "campaign" || practice) && <span className="cw-create-tag">Practice</span>}<ArrowRight className="cw-create-arrow" size={18} aria-hidden />
+      {((option.id !== "campaign" && option.id !== "project") || practice) && <span className="cw-create-tag">Practice</span>}<ArrowRight className="cw-create-arrow" size={18} aria-hidden />
     </Link>; })}</div>
   </section>;
   const hints = fields[selected];
