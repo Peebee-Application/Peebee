@@ -223,6 +223,60 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   const former=await result(await call(gp+"/my-funding-receipt","payer1"),200);assert.equal(former.contributions[0].refund_status,"settled");assert.equal(former.contributions[0].refund_amount,4000);
   assert.equal((await result(await call(gf,"owner"),200)).balanced,true);
   assert.equal(Number((await db.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n),0);
+  // Explicit restriction reassignment: pristine source and destination; all members
+  // and affected contributors approve; immutable receipts retain original source.
+  const rp="/"+(await result(await call("","owner",{title:"Synthetic budget change",objective:"Roof or furniture",financeMode:"pooled",complexity:"advanced"}),201)).id,rf=rp+"/finance",rd=rf+"/restriction-changes";
+  for(const [u,role] of [["manager","manager"],["app1","approver"],["app2","approver"],["payer1","member"],["payer2","member"]]){await result(await call(rp+"/invite","owner",{userId:u,role}),200);await result(await call(rp+"/invite/accept",u,{}),200);}
+  const rrRule=(await result(await call(rf+"/rules","owner",{terms:"Synthetic purpose restrictions; any redirection needs consent",thresholdUgx:3000,disposition:"proportional_return",categories:[{label:"Roof",cap:6000},{label:"Furniture",cap:10000}]}),201)).id;
+  for(const u of ["manager","app1","app2","payer1","payer2"])await result(await call(rf+"/accept",u,{ruleId:rrRule,confirmed:true}),200);await result(await call(rf+"/open","owner",{}),200);
+  const rb=(await result(await call(rf,"owner"),200)).budgets,rs=rb.find((x:{label:string})=>x.label==="Roof").id,rt=rb.find((x:{label:string})=>x.label==="Furniture").id;
+  const rec1=(await result(await call(rf+"/contribute","payer1",{amount:4000,restriction:rs,ruleId:rrRule,requestKey:"redirect-source",method:"wallet",confirm:true}),201)).id;
+  await result(await call(rf+"/contribute","payer2",{amount:2000,restriction:rt,ruleId:rrRule,requestKey:"redirect-target",method:"wallet",confirm:true}),201);
+  const proposal={sourceCategory:rs,targetCategory:rt,reason:"Roof paid externally; redirect only if all consent",confirmAffectedDisclosure:true};
+  const decline=(await result(await call(rd,"owner",proposal),201)).id;await result(await call(rd+"/"+decline+"/apply","owner",{}),409);
+  await result(await call("/restriction-decision/"+decline+"/vote","payer1",{decision:"decline",confirmExactPurpose:true}),200);
+  await result(await call(rd+"/"+decline+"/apply","owner",{}),404);
+  const redirect=(await result(await call(rd,"owner",proposal),201)).id;
+  await result(await call("/restriction-decision/"+redirect+"/vote","outsider",{decision:"approve",confirmExactPurpose:true}),404);
+  assert.ok((await result(await call("/my-restriction-decisions/list","payer1"),200)).decisions.some((x:{id:string;affected_amount:number})=>x.id===redirect&&x.affected_amount===4000));
+  for(const u of ["owner","manager","app1","app2","payer1","payer2"])await result(await call("/restriction-decision/"+redirect+"/vote",u,{decision:"approve",confirmExactPurpose:true}),200);
+  await result(await call(rd+"/"+redirect+"/apply","owner",{}),200);
+  let afterRedirect=await result(await call(rf,"payer1"),200);assert.equal(afterRedirect.available,6000);assert.equal(afterRedirect.balanced,true);assert.equal(afterRedirect.contributions[0].restriction,rs);assert.equal(afterRedirect.contributions[0].effective_restriction,rt);
+  assert.equal((await db.execute({sql:"SELECT restriction FROM clarion_project_contributions WHERE id=?",args:[rec1]})).rows[0].restriction,rs);
+  assert.equal(Number((await db.execute("SELECT COUNT(*) n FROM clarion_project_allocation_history")).rows[0].n),1);
+  const redirectedSpend=(await result(await call(rf+"/spending","manager",{purpose:"Furniture",categoryId:rt,restriction:rt,amount:2000,payee:"supplier",requestType:"supplier",disclosure:"None",requestKey:"redirected-spend"}),201)).id;
+  await result(await call(rf+"/spending/"+redirectedSpend+"/vote","app1",vote),200);await result(await call(rf+"/spending/"+redirectedSpend+"/pay","owner",{confirm:true}),200);
+  await result(await call(rd,"owner",{...proposal,sourceCategory:rt,targetCategory:rs}),409);
+  for(const u of ["app1","app2"])await result(await call(rf+"/close-vote",u,{outcome:"completed"}),200);
+  await result(await call(rf+"/prepare-close","owner",{outcome:"completed",reason:"Done"}),200);
+  const redirectedRefunds=(await result(await call(rf,"owner"),200)).refunds;assert.deepEqual(redirectedRefunds.map((x:{amount:number})=>x.amount).sort((a:number,b:number)=>a-b),[1333,2667]);
+  for(const x of redirectedRefunds)await result(await call(rf+"/refunds/"+x.id+"/settle","owner",{confirm:true}),200);await result(await call(rf+"/finish-close","owner",{}),200);
+  assert.equal((await result(await call(rf,"owner"),200)).balanced,true);
+  // Current group voters alone cannot redirect a departed contributor's purpose.
+  await db.execute("INSERT INTO clarion_groups(id,owner_id,name,admission,publish_role,member_list_visible) VALUES('redirect-group','owner','Synthetic redirect alumni','private','owner',0)");
+  await db.execute("INSERT INTO clarion_group_profiles(group_id,environment) VALUES('redirect-group','sandbox')");
+  await db.execute("INSERT INTO clarion_group_members(group_id,user_id,role,tier,status) VALUES('redirect-group','owner','owner','free','active'),('redirect-group','app1','member','free','active'),('redirect-group','app2','member','free','active'),('redirect-group','manager','member','free','active'),('redirect-group','payer1','member','free','active')");
+  const rg="/"+(await result(await call("","owner",{title:"Group restricted resources",objective:"Equipment",financeMode:"pooled",audience:"members",groupId:"redirect-group",complexity:"advanced"}),201)).id,rgf=rg+"/finance",rgm=rg+"/group-mandate";
+  const rgTerms={purpose:"New voluntary resources",fundingCapUgx:8000,thresholdUgx:3000,categories:[{label:"Books",cap:4000},{label:"Furniture",cap:4000}],terms:"Only project-specific voluntary funds; exact redirection needs every affected contributor's consent.",roleAssignments:[{userId:"app1",role:"approver"},{userId:"app2",role:"approver"},{userId:"manager",role:"manager"}],confirmGroupDisclosure:true,confirmNoExistingFunds:true};
+  async function bindMandate(members:string[]){const m=(await result(await call(rgm,"owner",rgTerms),201)).id;for(const u of members)await result(await call(rgm+"/"+m+"/vote",u,{decision:"approve",confirmVoluntaryOnly:true}),200);await result(await call(rgm+"/"+m+"/finalize","owner",{}),200);await result(await call(rgm+"/"+m+"/bind-sandbox","owner",{confirmVoluntaryOnly:true,confirmSandbox:true}),200);}
+  await bindMandate(["owner","app1","app2","manager","payer1"]);const rgRule=(await result(await call(rgf,"owner"),200)).rule.id;
+  for(const u of ["app1","app2","manager","payer1"])await result(await call(rgf+"/accept",u,{ruleId:rgRule,confirmed:true}),200);await result(await call(rgf+"/open","owner",{}),200);
+  const rgBudget=(await result(await call(rgf,"owner"),200)).budgets,rgSource=rgBudget.find((x:{label:string})=>x.label==="Books").id,rgTarget=rgBudget.find((x:{label:string})=>x.label==="Furniture").id;
+  await result(await call(rgf+"/contribute","payer1",{amount:3000,restriction:rgSource,ruleId:rgRule,requestKey:"former-redirect-source",method:"wallet",confirm:true}),201);
+  await db.execute("UPDATE clarion_group_members SET status='removed' WHERE group_id='redirect-group' AND user_id='payer1'");
+  await result(await call(rgf,"owner"),404);await bindMandate(["owner","app1","app2","manager"]);
+  const groupRedirect=(await result(await call(rgf+"/restriction-changes","owner",{sourceCategory:rgSource,targetCategory:rgTarget,reason:"Books donated; allow furniture",confirmAffectedDisclosure:true}),201)).id;
+  for(const u of ["owner","app1","app2","manager"])await result(await call("/restriction-decision/"+groupRedirect+"/vote",u,{decision:"approve",confirmExactPurpose:true}),200);
+  await result(await call(rgf+"/restriction-changes/"+groupRedirect+"/apply","owner",{}),409);
+  const formerDecisions=(await result(await call("/my-restriction-decisions/list","payer1"),200)).decisions;assert.equal(formerDecisions.find((x:{id:string})=>x.id===groupRedirect).affected_amount,3000);
+  await result(await call("/restriction-decision/"+groupRedirect+"/vote","payer1",{decision:"approve",confirmExactPurpose:true}),200);
+  await result(await call(rgf+"/restriction-changes/"+groupRedirect+"/apply","owner",{}),200);
+  const groupFormer=(await result(await call(rg+"/my-funding-receipt","payer1"),200)).contributions[0];assert.equal(groupFormer.restriction,rgSource);assert.equal(groupFormer.effective_restriction,rgTarget);
+  await result(await call(rgf,"payer1"),404);
+  for(const u of ["app1","app2"])await result(await call(rgf+"/close-vote",u,{outcome:"completed"}),200);
+  await result(await call(rgf+"/prepare-close","owner",{outcome:"completed",reason:"All unused returned"}),200);
+  const rgRefund=(await result(await call(rgf,"owner"),200)).refunds[0];assert.equal(rgRefund.recipient,"payer1");assert.equal(rgRefund.amount,3000);assert.equal(rgRefund.restriction,rgTarget);
+  await result(await call(rgf+"/refunds/"+rgRefund.id+"/settle","owner",{confirm:true}),200);await result(await call(rgf+"/finish-close","owner",{}),200);
   await setPlatformEnvironment("live");assert.equal((await call(f,"owner")).status,404);
  }finally{setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();db.close();}
 });

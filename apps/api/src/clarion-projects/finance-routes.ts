@@ -19,7 +19,7 @@ const id=z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const restriction=z.string().regex(/^[a-zA-Z0-9_-]{0,100}$/);
 const text=(max:number)=>z.string().trim().min(1).max(max);
 const amount=z.number().int().positive().max(1000000000);
-const financeTables=["clarion_project_finance_rules","clarion_project_finance_acceptance","clarion_project_budget_categories","clarion_project_funding_buckets","clarion_project_pledges","clarion_project_contributions","clarion_project_spending_requests","clarion_project_spending_votes","clarion_project_close_votes","clarion_project_refunds","clarion_project_finance_journal","clarion_project_provider_collections","clarion_project_provider_checks","clarion_project_revisions","clarion_project_supplier_contracts","clarion_project_supplier_installments","clarion_project_supplier_installment_requests","clarion_project_supplier_cancel_votes","clarion_project_group_finance_bindings","clarion_project_group_mandates","clarion_project_group_mandate_voters"];
+const financeTables=["clarion_project_finance_rules","clarion_project_finance_acceptance","clarion_project_budget_categories","clarion_project_funding_buckets","clarion_project_pledges","clarion_project_contributions","clarion_project_spending_requests","clarion_project_spending_votes","clarion_project_close_votes","clarion_project_refunds","clarion_project_finance_journal","clarion_project_provider_collections","clarion_project_provider_checks","clarion_project_revisions","clarion_project_supplier_contracts","clarion_project_supplier_installments","clarion_project_supplier_installment_requests","clarion_project_supplier_cancel_votes","clarion_project_group_finance_bindings","clarion_project_group_mandates","clarion_project_group_mandate_voters","clarion_project_restriction_changes","clarion_project_restriction_votes","clarion_project_contribution_allocations","clarion_project_allocation_history"];
 type Rule={id:string;project_id:string;terms:string;threshold_ugx:number;status:string;disposition:string;allow_mock_provider:number};
 type Spend={id:string;project_id:string;requester:string;payee:string;purpose:string;category_id:string;restriction:string;amount:number;request_type:string;required_approvals:number;status:string;disputed:number;milestone_id:string|null;rule_id:string;requires_inspection:number;group_mandate_id:string|null};
 const stmt=(sql:string,...args:(string|number|null)[]):DbStatement=>({sql,args});
@@ -79,7 +79,7 @@ projectFinanceRoutes.get(base,...customer,financial(async(c,a)=>{
  const [summary,budgets,pledges,contributions,spends,refunds,journalRows,providerCollections]=await Promise.all([
   totals(p),db.execute({sql:"SELECT id,label,cap,committed,spent FROM clarion_project_budget_categories WHERE project_id=?",args:[p]}),
   db.execute({sql:"SELECT id,restriction,amount,status FROM clarion_project_pledges WHERE project_id=? AND user_id=?",args:[p,u]}),
-  db.execute({sql:"SELECT id,restriction,amount,method,created_at FROM clarion_project_contributions WHERE project_id=? AND user_id=?",args:[p,u]}),
+  db.execute({sql:"SELECT c.id,c.restriction,COALESCE(a.restriction,c.restriction) AS effective_restriction,c.amount,c.method,c.created_at FROM clarion_project_contributions c LEFT JOIN clarion_project_contribution_allocations a ON a.contribution_id=c.id WHERE c.project_id=? AND c.user_id=?",args:[p,u]}),
   scope?db.execute({sql:"SELECT s.*,CASE WHEN s.group_mandate_id IS NOT NULL AND s.group_mandate_id!=(SELECT mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=s.project_id) THEN 1 ELSE 0 END AS stale_authority,payee.name AS payee_name,requester.name AS requester_name FROM clarion_project_spending_requests s JOIN users payee ON payee.id=s.payee JOIN users requester ON requester.id=s.requester WHERE s.project_id=? ORDER BY s.created_at DESC",args:[p]}):db.execute({sql:"SELECT id,purpose,category_id,restriction,amount,request_type,required_approvals,status,disputed FROM clarion_project_spending_requests WHERE project_id=? ORDER BY created_at DESC",args:[p]}),
   db.execute({sql:`SELECT r.id,r.amount,r.restriction,r.status,c.method AS source_method ${scope?",r.recipient":""} FROM clarion_project_refunds r JOIN clarion_project_contributions c ON c.id=r.contribution_id WHERE r.project_id=? AND (r.recipient=? OR ?=1)`,args:[p,u,scope?1:0]}),
   ["owner","treasurer"].includes(a.role!)?db.execute({sql:"SELECT kind,reference,restriction,amount,created_at FROM clarion_project_finance_journal WHERE project_id=? ORDER BY created_at,id",args:[p]}):Promise.resolve({rows:[]}),
@@ -250,7 +250,7 @@ projectFinanceRoutes.post(base+"/spending/:requestId/cancel",...customer,financi
 const journalCount=async(p:string)=>Number((await get<{n:number}>("SELECT COUNT(*) n FROM clarion_project_finance_journal WHERE project_id=?",[p]))?.n??0);
 async function closeReady(p:string,outcome:string){
  const summary=await totals(p);
- if(await get("SELECT 1 WHERE EXISTS(SELECT 1 FROM clarion_project_supplier_contracts c JOIN clarion_project_supplier_installments i ON i.contract_id=c.id WHERE c.project_id=? AND c.cancelled_at IS NULL AND NOT EXISTS(SELECT 1 FROM clarion_project_supplier_installment_requests ir JOIN clarion_project_spending_requests s ON s.id=ir.request_id WHERE ir.installment_id=i.id AND s.status='paid' AND s.disputed=0))",[p])||await get("SELECT id FROM clarion_project_revisions WHERE project_id=? AND status='pending'",[p])||!summary.balanced||summary.committed!==0||await get("SELECT id FROM clarion_project_provider_collections WHERE project_id=? AND status IN ('pending','review') LIMIT 1",[p])||await get("SELECT id FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1) LIMIT 1",[p])||await get("SELECT id FROM clarion_project_resources WHERE project_id=? AND committed>0 LIMIT 1",[p]))throw conflict("Resolve reservations, requests, disputes and reconcile the balance before closeout.");
+ if(await get("SELECT id FROM clarion_project_restriction_changes WHERE project_id=? AND state='pending'",[p])||await get("SELECT 1 WHERE EXISTS(SELECT 1 FROM clarion_project_supplier_contracts c JOIN clarion_project_supplier_installments i ON i.contract_id=c.id WHERE c.project_id=? AND c.cancelled_at IS NULL AND NOT EXISTS(SELECT 1 FROM clarion_project_supplier_installment_requests ir JOIN clarion_project_spending_requests s ON s.id=ir.request_id WHERE ir.installment_id=i.id AND s.status='paid' AND s.disputed=0))",[p])||await get("SELECT id FROM clarion_project_revisions WHERE project_id=? AND status='pending'",[p])||!summary.balanced||summary.committed!==0||await get("SELECT id FROM clarion_project_provider_collections WHERE project_id=? AND status IN ('pending','review') LIMIT 1",[p])||await get("SELECT id FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1) LIMIT 1",[p])||await get("SELECT id FROM clarion_project_resources WHERE project_id=? AND committed>0 LIMIT 1",[p]))throw conflict("Resolve reservations, requests, disputes and reconcile the balance before closeout.");
  if(outcome==="completed"&&await get("SELECT id FROM clarion_project_milestones WHERE project_id=? AND status!='done' LIMIT 1",[p]))throw conflict("Resolve outstanding milestones before completion.");
  return summary;
 }
@@ -266,7 +266,7 @@ projectFinanceRoutes.post(base+"/prepare-close",...customer,financial(async(c,a)
  const refunds:DbStatement[]=[];
  for(const bucket of summary.buckets){
   const remaining=Number(bucket.available);if(!remaining)continue;
-  const contributions=(await db.execute({sql:"SELECT id,user_id,amount FROM clarion_project_contributions WHERE project_id=? AND restriction=? ORDER BY id",args:[p,String(bucket.restriction)]})).rows;
+  const contributions=(await db.execute({sql:"SELECT c.id,c.user_id,c.amount FROM clarion_project_contributions c LEFT JOIN clarion_project_contribution_allocations a ON a.contribution_id=c.id WHERE c.project_id=? AND COALESCE(a.restriction,c.restriction)=? ORDER BY c.id",args:[p,String(bucket.restriction)]})).rows;
   const total=contributions.reduce((n,row)=>n+BigInt(Number(row.amount)),0n);if(total===0n)throw conflict("No eligible funding source.");
   const parts=contributions.map(row=>({row,amount:BigInt(remaining)*BigInt(Number(row.amount))/total,remainder:BigInt(remaining)*BigInt(Number(row.amount))%total}));
   let residual=BigInt(remaining)-parts.reduce((n,x)=>n+x.amount,0n);parts.sort((a,b)=>a.remainder===b.remainder?String(a.row.id).localeCompare(String(b.row.id)):a.remainder>b.remainder?-1:1);
@@ -274,7 +274,7 @@ projectFinanceRoutes.post(base+"/prepare-close",...customer,financial(async(c,a)
  }
  await batchChange([memberGuard(p,u,["owner"]),ruleGuard(r,"open"),guardSql("(SELECT COUNT(*) FROM clarion_project_finance_journal WHERE project_id=?)=?",p,count),
   guardSql(`(SELECT COUNT(*) FROM clarion_project_close_votes v JOIN clarion_projects p ON p.id=v.project_id LEFT JOIN clarion_project_members m ON m.project_id=p.id AND m.user_id=v.approver AND m.status='active' JOIN clarion_project_finance_acceptance f ON f.user_id=v.approver AND f.rule_id=? WHERE v.project_id=? AND v.journal_count=? AND v.outcome=? AND m.role='approver')>=2`,r.id,p,count,b.outcome),
-  guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1)) AND NOT EXISTS(SELECT 1 FROM clarion_project_resources WHERE project_id=? AND committed>0) AND NOT EXISTS(SELECT 1 FROM clarion_project_provider_collections WHERE project_id=? AND status IN ('pending','review')) AND NOT EXISTS(SELECT 1 FROM clarion_project_revisions WHERE project_id=? AND status='pending') AND NOT EXISTS(SELECT 1 FROM clarion_project_supplier_contracts c JOIN clarion_project_supplier_installments i ON i.contract_id=c.id WHERE c.project_id=? AND c.cancelled_at IS NULL AND NOT EXISTS(SELECT 1 FROM clarion_project_supplier_installment_requests ir JOIN clarion_project_spending_requests s ON s.id=ir.request_id WHERE ir.installment_id=i.id AND s.status='paid' AND s.disputed=0))",p,p,p,p,p),
+  guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1)) AND NOT EXISTS(SELECT 1 FROM clarion_project_resources WHERE project_id=? AND committed>0) AND NOT EXISTS(SELECT 1 FROM clarion_project_provider_collections WHERE project_id=? AND status IN ('pending','review')) AND NOT EXISTS(SELECT 1 FROM clarion_project_revisions WHERE project_id=? AND status='pending') AND NOT EXISTS(SELECT 1 FROM clarion_project_restriction_changes WHERE project_id=? AND state='pending') AND NOT EXISTS(SELECT 1 FROM clarion_project_supplier_contracts c JOIN clarion_project_supplier_installments i ON i.contract_id=c.id WHERE c.project_id=? AND c.cancelled_at IS NULL AND NOT EXISTS(SELECT 1 FROM clarion_project_supplier_installment_requests ir JOIN clarion_project_spending_requests s ON s.id=ir.request_id WHERE ir.installment_id=i.id AND s.status='paid' AND s.disputed=0))",p,p,p,p,p,p),
   ...(b.outcome==="completed"?[guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_milestones WHERE project_id=? AND status!='done')",p)]:[]),
   stmt("UPDATE clarion_project_finance_rules SET status='closing' WHERE id=? AND status='open'",r.id),requireChangedRow,
   stmt("UPDATE clarion_projects SET status='paused',closeout_note=?,asset_owner=?,maintenance_note=? WHERE id=? AND status='active'",b.reason,b.assetOwner||null,b.maintenance||null,p),requireChangedRow,
@@ -296,4 +296,84 @@ projectFinanceRoutes.post(base+"/finish-close",...customer,financial(async(c,a)=
  const status=row?.details==="cancelled"?"cancelled":"completed";
  await batchChange([memberGuard(p,u,["owner"]),ruleGuard(r,"closing"),guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_refunds WHERE project_id=? AND status='pending') AND NOT EXISTS(SELECT 1 FROM clarion_project_funding_buckets WHERE project_id=? AND (available!=0 OR committed!=0))",p,p),stmt("UPDATE clarion_project_finance_rules SET status='closed' WHERE id=? AND status='closing'",r.id),requireChangedRow,stmt("UPDATE clarion_projects SET status=? WHERE id=? AND status='paused'",status,p),requireChangedRow,audit(p,u,"finance_closed",r.id,status)]);
  return c.json({status});
+}));
+
+// Restriction change is a transfer of allocation only within the same project pool.
+// Both categories must be pristine (no spending, reservations, refunds or pending
+// provider outcomes); explicitly approved by all members and affected contributors.
+const redirectPath=base+"/restriction-changes";
+type Redirect={id:string;source_category:string;target_category:string;amount:number;state:string;journal_count:number;group_mandate_id:string|null;source_label:string;target_label:string;reason:string};
+const effective="COALESCE(a.restriction,c.restriction)";
+async function redirectPreflight(p:string,source:string,target:string){
+ if(source===target)throw invalid("Select two different designated budget categories.");
+ const sourceRow=await get<{label:string;available:number;confirmed:number;committed:number;spent:number;refunded:number;cap:number}>("SELECT cat.label,cat.cap,b.available,b.confirmed,b.committed,b.spent,b.refunded FROM clarion_project_budget_categories cat JOIN clarion_project_funding_buckets b ON b.project_id=cat.project_id AND b.restriction=cat.id WHERE cat.project_id=? AND cat.id=?",[p,source]);
+ const targetRow=await get<{label:string;available:number;confirmed:number;committed:number;spent:number;refunded:number;cap:number}>("SELECT cat.label,cat.cap,b.available,b.confirmed,b.committed,b.spent,b.refunded FROM clarion_project_budget_categories cat JOIN clarion_project_funding_buckets b ON b.project_id=cat.project_id AND b.restriction=cat.id WHERE cat.project_id=? AND cat.id=?",[p,target]);
+ if(!sourceRow||!targetRow)throw unavailable();
+ for(const row of [sourceRow,targetRow])if(Number(row.committed)||Number(row.spent)||Number(row.refunded)||Number(row.available)!==Number(row.confirmed))throw conflict("Both restriction buckets must be untouched by spending or refunds.");
+ if(!sourceRow.available||Number(sourceRow.available)+Number(targetRow.available)>Number(targetRow.cap))throw conflict("Redirected money must fit in the destination category cap.");
+ if(await get("SELECT id FROM clarion_project_spending_requests WHERE project_id=? AND (category_id IN (?,?) OR restriction IN (?,?)) AND (status IN ('requested','approved') OR disputed=1)",[p,source,target,source,target]))throw conflict("Resolve pending spending and disputes first.");
+ if(await get("SELECT id FROM clarion_project_provider_collections WHERE project_id=? AND restriction IN (?,?) AND status IN ('pending','review')",[p,source,target]))throw conflict("Resolve provider outcome first.");
+ if(await get("SELECT c.id FROM clarion_project_contributions c LEFT JOIN clarion_project_contribution_allocations a ON a.contribution_id=c.id WHERE c.project_id=? AND "+effective+" IN (?,?) AND c.method!='sandbox_wallet'",[p,source,target]))throw conflict("Only original sandbox wallet contributions are supported in this redirection.");
+ return {sourceRow,targetRow};
+}
+projectFinanceRoutes.get(redirectPath,...customer,financial(async(c,a)=>{
+ const p=a.p.id,u=actor(c),rows=(await db.execute({sql:`SELECT r.id,r.source_label,r.target_label,r.amount,r.reason,r.state,r.created_at,
+ (SELECT COUNT(*) FROM clarion_project_restriction_votes v WHERE v.change_id=r.id) total,
+ (SELECT COUNT(*) FROM clarion_project_restriction_votes v WHERE v.change_id=r.id AND v.decision='approve') approved,
+ (SELECT decision FROM clarion_project_restriction_votes v WHERE v.change_id=r.id AND v.user_id=?) my_vote
+ FROM clarion_project_restriction_changes r WHERE r.project_id=? ORDER BY r.created_at DESC`,args:[u,p]})).rows;
+ return c.json({changes:rows});
+}));
+projectFinanceRoutes.post(redirectPath,...customer,financial(async(c,a)=>{
+ owner(a);const p=a.p.id,u=actor(c),r=await rule(a,"open");
+ const b=await body(c,z.object({sourceCategory:id,targetCategory:id,reason:text(600),confirmAffectedDisclosure:z.literal(true)}).strict());
+ const {sourceRow,targetRow}=await redirectPreflight(p,b.sourceCategory,b.targetCategory),count=await journalCount(p),change=newId("predir"),n=Number(sourceRow.available);
+ const binding=await get<{mandate_id:string}>("SELECT mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=?",[p]);
+ await batchChange([memberGuard(p,u,["owner"]),ruleGuard(r,"open"),guardSql("(SELECT COUNT(*) FROM clarion_project_finance_journal WHERE project_id=?)=?",p,count),
+ stmt("INSERT INTO clarion_project_restriction_changes(id,project_id,proposed_by,source_category,target_category,source_label,target_label,amount,reason,journal_count,group_mandate_id,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending')",change,p,u,b.sourceCategory,b.targetCategory,sourceRow.label,targetRow.label,n,b.reason,count,binding?.mandate_id??null),
+ stmt("INSERT INTO clarion_project_restriction_votes(change_id,user_id,role_snapshot) SELECT ?,user_id,role FROM clarion_project_members WHERE project_id=? AND status='active'",change,p),
+ stmt("INSERT INTO clarion_project_restriction_votes(change_id,user_id,role_snapshot) VALUES(?,?,'owner')",change,u),
+ stmt(`INSERT INTO clarion_project_restriction_votes(change_id,user_id,role_snapshot,affected_amount) SELECT ?,c.user_id,'contributor',SUM(c.amount) FROM clarion_project_contributions c LEFT JOIN clarion_project_contribution_allocations a ON a.contribution_id=c.id WHERE c.project_id=? AND ${effective} IN (?,?) GROUP BY c.user_id ON CONFLICT(change_id,user_id) DO UPDATE SET affected_amount=excluded.affected_amount`,change,p,b.sourceCategory,b.targetCategory),audit(p,u,"restriction_change_proposed",change)]);
+ return c.json({id:change},201);
+}));
+// An affected former group member can consent or decline without opening the
+// private project. This is deliberately a separate self-only decision inbox.
+projectFinanceRoutes.get("/clarion/projects/my-restriction-decisions/list",...customer,protectedRoute(async c=>{
+ if(!await hasTable("clarion_project_restriction_votes"))throw unavailable();
+ const rows=(await db.execute({sql:`SELECT r.id,r.source_label,r.target_label,r.reason,r.state,v.affected_amount,v.decision FROM clarion_project_restriction_votes v JOIN clarion_project_restriction_changes r ON r.id=v.change_id JOIN clarion_projects p ON p.id=r.project_id WHERE v.user_id=? AND p.environment='sandbox' ORDER BY r.created_at DESC LIMIT 100`,args:[actor(c)]})).rows;
+ return c.json({decisions:rows,sandbox:true});
+}));
+projectFinanceRoutes.post("/clarion/projects/restriction-decision/:changeId/vote",...customer,protectedRoute(async c=>{
+ if(!await hasTable("clarion_project_restriction_votes"))throw unavailable();const u=actor(c),r=c.req.param("changeId")!,b=await body(c,z.object({decision:z.enum(["approve","decline"]),confirmExactPurpose:z.literal(true)}).strict());
+ const row=await get<{project_id:string}>("SELECT r.project_id FROM clarion_project_restriction_changes r JOIN clarion_project_restriction_votes v ON v.change_id=r.id AND v.user_id=? JOIN clarion_projects p ON p.id=r.project_id AND p.environment='sandbox' WHERE r.id=? AND r.state='pending'",[u,r]);if(!row)throw unavailable();
+ await batchChange([stmt("UPDATE clarion_project_restriction_votes SET decision=?,voted_at=datetime('now') WHERE change_id=? AND user_id=? AND decision IS NULL AND EXISTS(SELECT 1 FROM clarion_project_restriction_changes WHERE id=? AND state='pending')",b.decision,r,u,r),requireChangedRow,
+ ...(b.decision==="decline"?[stmt("UPDATE clarion_project_restriction_changes SET state='declined',resolved_at=datetime('now') WHERE id=? AND state='pending'",r),requireChangedRow]:[]),audit(row.project_id,u,"restriction_change_"+b.decision,r)]);
+ return c.json({ok:true});
+}));
+projectFinanceRoutes.post(redirectPath+"/:changeId/apply",...customer,financial(async(c,a)=>{
+ owner(a);const p=a.p.id,u=actor(c),r=await rule(a,"open"),change=c.req.param("changeId")!;
+ const v=await get<Redirect>("SELECT * FROM clarion_project_restriction_changes WHERE id=? AND project_id=? AND state='pending'",[change,p]);if(!v)throw unavailable();
+ const {sourceRow,targetRow}=await redirectPreflight(p,v.source_category,v.target_category),n=Number(v.amount),source=v.source_category,target=v.target_category;
+ if(Number(sourceRow.available)!==n)throw conflict("The original restricted balance changed; cancel and repropose.");
+ const oldCount=Number(v.journal_count);
+ await batchChange([memberGuard(p,u,["owner"]),ruleGuard(r,"open"),guardSql("(SELECT COUNT(*) FROM clarion_project_finance_journal WHERE project_id=?)=?",p,oldCount),
+ guardSql("COALESCE((SELECT mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=?),'')=COALESCE(?, '')",p,v.group_mandate_id),
+ guardSql(`NOT EXISTS(SELECT 1 FROM clarion_project_restriction_votes WHERE change_id=? AND (decision IS NULL OR decision!='approve'))
+ AND EXISTS(SELECT 1 FROM clarion_project_restriction_votes WHERE change_id=? AND user_id=? AND role_snapshot='owner')
+ AND NOT EXISTS(SELECT 1 FROM clarion_project_members m WHERE m.project_id=? AND m.status='active' AND NOT EXISTS(SELECT 1 FROM clarion_project_restriction_votes v WHERE v.change_id=? AND v.user_id=m.user_id AND v.role_snapshot=m.role))
+ AND NOT EXISTS(SELECT 1 FROM clarion_project_restriction_votes v WHERE v.change_id=? AND v.role_snapshot NOT IN ('owner','contributor') AND NOT EXISTS(SELECT 1 FROM clarion_project_members m WHERE m.project_id=? AND m.user_id=v.user_id AND m.status='active' AND m.role=v.role_snapshot))`,change,change,u,p,change,change,p),
+ guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_spending_requests WHERE project_id=? AND (category_id IN (?,?) OR restriction IN (?,?)) AND (status IN ('requested','approved') OR disputed=1)) AND NOT EXISTS(SELECT 1 FROM clarion_project_provider_collections WHERE project_id=? AND restriction IN (?,?) AND status IN ('pending','review'))",p,source,target,source,target,p,source,target),
+ guardSql(`(SELECT COALESCE(SUM(c.amount),0) FROM clarion_project_contributions c LEFT JOIN clarion_project_contribution_allocations a ON a.contribution_id=c.id WHERE c.project_id=? AND ${effective}=?)=? AND (SELECT COALESCE(SUM(c.amount),0) FROM clarion_project_contributions c LEFT JOIN clarion_project_contribution_allocations a ON a.contribution_id=c.id WHERE c.project_id=? AND ${effective}=?)=?`,p,source,n,p,target,Number(targetRow.available)),
+ stmt("UPDATE clarion_project_restriction_changes SET state='applied',resolved_at=datetime('now') WHERE id=? AND project_id=? AND state='pending'",change,p),requireChangedRow,
+ stmt("UPDATE clarion_project_funding_buckets SET confirmed=confirmed+?,available=available+? WHERE project_id=? AND restriction=? AND spent=0 AND committed=0 AND refunded=0 AND available=confirmed AND available=? AND available+? <= (SELECT cap FROM clarion_project_budget_categories WHERE id=? AND project_id=?)",n,n,p,target,Number(targetRow.available),n,target,p),requireChangedRow,
+ stmt("UPDATE clarion_project_funding_buckets SET confirmed=0,available=0 WHERE project_id=? AND restriction=? AND available=? AND confirmed=? AND committed=0 AND spent=0 AND refunded=0",p,source,n,n),requireChangedRow,
+ stmt(`INSERT INTO clarion_project_allocation_history(change_id,contribution_id,old_restriction,new_restriction,amount) SELECT ?,c.id,?,?,c.amount FROM clarion_project_contributions c LEFT JOIN clarion_project_contribution_allocations a ON a.contribution_id=c.id WHERE c.project_id=? AND ${effective}=?`,change,source,target,p,source),
+ stmt("INSERT INTO clarion_project_contribution_allocations(contribution_id,restriction,change_id) SELECT contribution_id,new_restriction,change_id FROM clarion_project_allocation_history WHERE change_id=? ON CONFLICT(contribution_id) DO UPDATE SET restriction=excluded.restriction,change_id=excluded.change_id",change),
+ journal(p,u,"restriction_redirect",change,source,0),audit(p,u,"restriction_change_applied",change)]);
+ return c.json({ok:true});
+}));
+projectFinanceRoutes.post(redirectPath+"/:changeId/cancel",...customer,financial(async(c,a)=>{
+ owner(a);const p=a.p.id,u=actor(c),r=c.req.param("changeId")!,b=await body(c,z.object({reason:text(600)}).strict());
+ await batchChange([memberGuard(p,u,["owner"]),stmt("UPDATE clarion_project_restriction_changes SET state='cancelled',resolved_at=datetime('now') WHERE id=? AND project_id=? AND state='pending'",r,p),requireChangedRow,audit(p,u,"restriction_change_cancelled",r,b.reason)]);
+ return c.json({ok:true});
 }));
