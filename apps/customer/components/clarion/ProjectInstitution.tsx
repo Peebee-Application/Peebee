@@ -1,0 +1,19 @@
+"use client";
+import {useState,type FormEvent} from "react";
+import {api,errorMessage} from "../../lib/api";
+type Data={claim:{id:string;organization_label:string;public_reference:string;state:string;review_reason:string|null}|null;reports:{id:string;organization_label:string;report_date:string;body:string;public_reference:string;authority_state:string}[]};
+const v=(f:FormData,n:string)=>String(f.get(n)??"").trim();
+export function ProjectInstitution({projectId,role,active}:{projectId:string;role?:string|null;active:boolean}){
+ const [data,setData]=useState<Data|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const path="/"+encodeURIComponent(projectId)+"/institution",owner=role==="owner";
+ async function load(){setData(await api.clarionProjects<Data>(path));}
+ async function run(fn:()=>Promise<void>){if(busy)return;setBusy(true);setError("");try{await fn();await load();}catch(e){setError(errorMessage(e));}finally{setBusy(false);}}
+ function form(fn:(f:FormData)=>Promise<void>){return(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);void run(()=>fn(f));};}
+ return <section className="clr-inset space-y-2"><h2 className="clr-h3">Institution reports and community accountability</h2><p>Institution submissions below are a synthetic sandbox review, never actual government verification. Resident observations remain separate and unverified.</p>{error&&<p role="alert">{error}</p>}
+ {!data?<button className="clr-btn" disabled={busy} onClick={()=>void run(load)}>Review institution reports</button>:<>
+ {owner&&(!data.claim||["declined","revoked"].includes(data.claim.state))&&<form className="space-y-2" onSubmit={form(async f=>{await api.clarionProjects(path,"POST",{organizationLabel:v(f,"name"),publicReference:v(f,"reference"),authorityExplanation:v(f,"authority"),confirmSimulation:f.get("simulation")==="on"});})}><label>Synthetic institution label<input className="clr-field w-full" name="name" required/></label><label>Public reference (HTTPS)<input className="clr-field w-full" type="url" name="reference" required/></label><label>Explain the proposed reporting authority<textarea name="authority" required className="clr-field w-full"/></label><label><input type="checkbox" name="simulation" required/> Synthetic test, not real institution verification</label><button disabled={busy} className="clr-btn">Request sandbox institution review</button></form>}
+ {owner&&data.claim&&<article className="clr-card p-3"><p>{data.claim.organization_label} · {data.claim.state.replaceAll("_"," ")}</p>{data.claim.review_reason&&<p>{data.claim.review_reason}</p>}</article>}
+ {owner&&active&&data.claim?.state==="sandbox_approved"&&<form className="space-y-2" onSubmit={form(async f=>{await api.clarionProjects(path+"/reports","POST",{reportDate:v(f,"date"),body:v(f,"report"),publicReference:v(f,"reference"),confirmPublic:f.get("public")==="on"});})}><label>Report date<input className="clr-field w-full" type="date" name="date" required/></label><label>Synthetic institution progress report<textarea name="report" required className="clr-field w-full"/></label><label>Public supporting reference<input className="clr-field w-full" name="reference" type="url" required/></label><label><input type="checkbox" name="public" required/> Publish this test report and reference publicly in sandbox</label><button className="clr-btn" disabled={busy}>Publish synthetic institution report</button></form>}
+ {data.reports.length===0&&<p>No sandbox institution reports published.</p>}{data.reports.map(r=><article className="clr-card p-3 space-y-1" key={r.id}><strong>{r.organization_label} · {r.authority_state==="revoked"?"Synthetic authority withdrawn":"Sandbox institution submission"}</strong><p>{r.report_date}</p><p>{r.body}</p><p className="break-words">Declared public source: {r.public_reference}</p><p>Not verified real-world authority.</p></article>)}</>}
+ </section>;
+}

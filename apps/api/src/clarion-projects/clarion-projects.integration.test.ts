@@ -28,6 +28,7 @@ test("Projects: private family, group school resources, public road observation 
  const users=["owner","manager","approver","inspector","outsider","other"];
  const tokens:Record<string,string>={};
  for(const [i,u] of users.entries()){await client.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role) VALUES(?,?,?,?,?)",args:[u,"+25670012300"+i,u,"h","customer"]});tokens[u]=await signToken({sub:u,role:"customer"});}
+ await client.execute("INSERT INTO users(id,phone,name,password_hash,role,admin_role) VALUES('admin-test','+256700999123','Synthetic Admin','h','admin','super_admin')");tokens["admin-test"]=await signToken({sub:"admin-test",role:"admin"});
  const app=new Hono().route("/v1",clarionProjectsRoutes).route("/v1",projectFinanceRoutes);
  const call=(path:string,method="GET",user?:string,body?:unknown)=>app.request("/v1/clarion/projects"+path,{method,headers:{...(user?{Authorization:"Bearer "+tokens[user]}:{}),"Content-Type":"application/json"},...(body!==undefined?{body:JSON.stringify(body)}:{})});
  const post=(path:string,user:string,body:unknown)=>call(path,"POST",user,body);
@@ -110,6 +111,40 @@ test("Projects: private family, group school resources, public road observation 
   assert.equal((await result(await post(p+"/documents","manager",fixture),200)).id,doc);
   await result(await call(p+"/documents/"+doc,"GET","outsider"),404);
   const download=await result(await call(p+"/documents/"+doc,"GET","approver"),200);assert.equal(download.base64,fixture.base64);assert.equal(download.storage_key,undefined);
+  // Related source environment isolation and exact order ownership; no ledger copy.
+  const ap=p+"/associations";
+  await client.execute("INSERT INTO clarion_celebrations(id,owner_id,template,title,starts_at,venue,status) VALUES('legacy-event','owner','wedding','Private legacy title','2027-01-01','PRIVATE venue','published')");
+  await result(await post(ap,"owner",{kind:"celebration",label:"Wedding preparation",purpose:"Coordinate catering",sourceId:"legacy-event",confirmMembersOnly:true}),409);
+  const planned=(await result(await post(ap,"owner",{kind:"celebration",label:"Wedding preparation",purpose:"Coordinate catering",confirmMembersOnly:true}),201));assert.equal(planned.verified,false);
+  assert.equal((await result(await call(ap,"GET","owner"),200)).sourceAvailability.celebration,false);
+  await result(await call("/source-related/celebration/legacy-event","GET","owner"),404);
+  // Future marker behavior simulated in local DB ONLY. Existing unmarked records default live.
+  await client.execute("ALTER TABLE clarion_celebrations ADD COLUMN environment TEXT NOT NULL DEFAULT 'live'");
+  await client.execute("ALTER TABLE clarion_circles ADD COLUMN environment TEXT NOT NULL DEFAULT 'live'");resetSchemaCache();
+  await client.execute("INSERT INTO clarion_celebrations(id,owner_id,template,title,starts_at,venue,status,environment) VALUES('safe-event','owner','wedding','Synthetic wedding','2027-01-01','SYNTHETIC private venue','published','sandbox'),('other-event','outsider','wedding','Other wedding','2027-01-01','PRIVATE','published','sandbox')");
+  await result(await post(ap,"owner",{kind:"celebration",label:"Legacy not sandbox",purpose:"Reject",sourceId:"legacy-event",confirmMembersOnly:true}),409);
+  await result(await post(ap,"owner",{kind:"celebration",label:"Other",purpose:"Reject",sourceId:"other-event",confirmMembersOnly:true}),409);
+  const actual=(await result(await post(ap,"owner",{kind:"celebration",label:"Approved private wedding link",purpose:"Catering",sourceId:"safe-event",confirmMembersOnly:true}),201));assert.equal(actual.verified,true);
+  await result(await call("/source-related/celebration/safe-event","GET","outsider"),404);assert.equal((await result(await call("/source-related/celebration/safe-event","GET","owner"),200)).projects[0].id,family);
+  await client.execute("INSERT INTO clarion_circles(id,name,created_by,environment) VALUES('safe-circle','Synthetic circle','owner','sandbox')");
+  await client.execute("INSERT INTO clarion_circle_members(id,circle_id,user_id,role,status) VALUES('cm1','safe-circle','owner','admin','active')");
+  const circle=(await result(await post(ap,"owner",{kind:"circle",label:"Community Circle",purpose:"Project-only link",sourceId:"safe-circle",confirmMembersOnly:true}),201)).id;
+  assert.equal((await result(await call("/source-related/circle/safe-circle","GET","owner"),200)).projects[0].id,family);
+  await client.execute("UPDATE clarion_circle_members SET status='removed' WHERE id='cm1'");
+  await result(await call("/source-related/circle/safe-circle","GET","owner"),404);
+  assert.equal((await result(await call(ap,"GET","owner"),200)).plans.find((x:{id:string})=>x.id===circle).state,"source_unavailable");
+  await client.execute("INSERT INTO lists(id,customer_id,title,environment) VALUES('own-list','manager','PRIVATE item list','sandbox'),('live-list','manager','Live list','live'),('other-list','outsider','Other list','sandbox')");
+  await client.execute("INSERT INTO orders(id,list_id,customer_id,type,stage,environment,destination_address,final_total) VALUES('own-order','own-list','manager','shopping','Handover','sandbox','PRIVATE address',50000),('live-order','live-list','manager','shopping','Handover','live','PRIVATE address',50000),('other-order','other-list','outsider','shopping','Handover','sandbox','PRIVATE address',50000)");
+  await client.execute("INSERT INTO payments(id,order_id,type,provider,amount,currency,status,msisdn,raw_payload) VALUES('collection-proof','own-order','collection','wallet',50000,'UGX','successful','PRIVATE phone','PRIVATE payload'),('return-proof','own-order','refund','wallet',2000,'UGX','successful',NULL,NULL)");
+  await result(await post(ap+"/order","manager",{orderId:"live-order",purpose:"Block live",confirmMembersOnly:true}),409);
+  await result(await post(ap+"/order","manager",{orderId:"other-order",purpose:"Block nonowner",confirmMembersOnly:true}),409);
+  const orderEvidence=(await result(await post(ap+"/order","manager",{orderId:"own-order",purpose:"Cement purchase",confirmMembersOnly:true}),201)).id;
+  await result(await post(ap+"/order","manager",{orderId:"own-order",purpose:"Duplicate",confirmMembersOnly:true}),409);
+  const evidenceView=await result(await call(ap,"GET","owner"),200);assert.equal(evidenceView.orders[0].collected,50000);assert.equal(evidenceView.orders[0].returned,2000);assert.equal(evidenceView.orders[0].orderId,null);assert.ok(!JSON.stringify(evidenceView).includes("PRIVATE address"));assert.ok(!JSON.stringify(evidenceView).includes("PRIVATE phone"));assert.ok(!JSON.stringify(evidenceView).includes("PRIVATE payload"));
+  assert.equal((await result(await call(ap,"GET","manager"),200)).orders[0].orderId,"own-order");
+  await result(await call(ap,"GET","outsider"),404);
+  await result(await post(ap+"/order/"+orderEvidence+"/withdraw","manager",{reason:"Remove from project evidence"}),200);
+  assert.equal((await result(await call(ap,"GET","owner"),200)).orders.length,0);
   const revokedIssuerLink=(await result(await post(p+"/expenses/"+expense+"/supplier-link","manager",{}),201)).token;
   await result(await post(p+"/revoke","owner",{userId:"manager"}),200);await result(await call(p,"GET","manager"),404);await result(await call(p+"/documents/"+doc,"GET","manager"),404);await result(await post("/supplier-confirm/view","outsider",{token:revokedIssuerLink}),404);
   await result(await post(p+"/state","owner",{status:"completed",reason:"Finished and checked",assetOwner:"Family custodian",maintenance:"Annual roofing inspection"}),200);
@@ -186,6 +221,22 @@ test("Projects: private family, group school resources, public road observation 
   publicView=await result(await call(r),200);assert.equal(publicView.updates[0].kind,"observation");assert.equal(publicView.updates.length,1);
   const publicReport=await result(await call(r+"/report"),200);assert.equal(publicReport.summary.objective,"Monitor road repairs");assert.equal(publicReport.financial,null);assert.equal(publicReport.milestones.length,0);assert.equal(publicReport.updates.length,1);assert.ok(!JSON.stringify(publicReport).includes("PRIVATE progress"));
   await result(await call(r+"/report?audience=members"),404);
+  const inst=r+"/institution",queue="/institution-admin";
+  const claim={organizationLabel:"Synthetic roads office",publicReference:"https://example.invalid/road",authorityExplanation:"Synthetic authority fixture, not real government",confirmSimulation:true};
+  await result(await post(inst,"outsider",claim),404);
+  const claimId=(await result(await post(inst,"owner",claim),201)).id;
+  const official={reportDate:"2026-12-22",body:"Synthetic road contract status",publicReference:"https://example.invalid/report",confirmPublic:true};
+  await result(await post(inst+"/reports","owner",official),409);
+  await result(await call(queue+"/queue","GET","owner"),403);
+  assert.equal((await result(await call(queue+"/queue","GET","admin-test"),200)).claims[0].id,claimId);
+  await result(await post(queue+"/"+claimId+"/review","admin-test",{decision:"sandbox_approved",reason:"Verified synthetic test fixture",confirmSyntheticOnly:true}),200);
+  await result(await post(inst+"/reports","owner",official),201);
+  const instPublic=await result(await call(inst),200);assert.equal(instPublic.realAuthorityVerified,false);assert.equal(instPublic.claim,null);assert.equal(instPublic.reports[0].authority_state,"sandbox_approved");assert.equal(instPublic.reports[0].organization_label,"Synthetic roads office");assert.ok(!JSON.stringify(instPublic).includes("Synthetic authority fixture"));
+  publicView=await result(await call(r),200);assert.equal(publicView.updates.length,1);assert.equal(publicView.updates[0].kind,"observation");
+  const instReport=await result(await call(r+"/report"),200);assert.equal(instReport.institutionReports[0].body,"Synthetic road contract status");assert.equal(instReport.updates[0].kind,"observation");
+  await result(await post(queue+"/"+claimId+"/review","admin-test",{decision:"revoked",reason:"Synthetic authority expired",confirmSyntheticOnly:true}),200);
+  await result(await post(inst+"/reports","owner",official),409);
+  assert.equal((await result(await call(inst),200)).reports[0].authority_state,"revoked");
   assert.deepEqual((await result(await call(""),200)).projects.map((x:{id:string})=>x.id),[road]);
   assert.equal(Number((await client.execute("SELECT COUNT(*) n FROM clarion_project_audit")).rows[0].n)>20,true);
  }finally{setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();client.close();}
