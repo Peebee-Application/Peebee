@@ -1,10 +1,10 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
 import { ClarionGroupRoom } from "./ClarionGroupRoom";
 import { ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, Clock, HandHeart, Heart, MapPin, MessageCircle, Plus, Send, Share2, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { CLARION_SECTIONS, type ClarionSection } from "../../lib/clarion-nav";
@@ -48,7 +48,7 @@ export function ListingCard({ listing, onOpen, signed }: { listing: DemoListing;
   }
 }
 
-export function ClarionPractice({ section, onHome, query, projectFilter }: { section: ClarionSection; onHome: boolean; query: string; projectFilter: string }) {
+export function ClarionPractice({ section, onHome, query, projectFilter, initialOpen }: { section: ClarionSection; onHome: boolean; query: string; projectFilter: string; initialOpen?: string }) {
   const router = useRouter();
   const [responses, setResponses] = useState<Responses>({});
   const [published, setPublished] = useState<DemoListing[]>([]);
@@ -56,7 +56,7 @@ export function ClarionPractice({ section, onHome, query, projectFilter }: { sec
   const [pending, setPending] = useState<Pending>(null);
   // An item attached to a stream links here with ?open=<id>, straight to its detail.
   const params = useSearchParams();
-  const openParam = params.get("open");
+  const openParam = initialOpen ?? params.get("open");
   const startParam = params.get("start") === "1" && !onHome && section === "projects";
   const [seenOpen, setSeenOpen] = useState<string | null>(null);
   if (openParam !== seenOpen) {

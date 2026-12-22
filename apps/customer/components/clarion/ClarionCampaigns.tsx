@@ -1,10 +1,9 @@
 "use client";
 
+import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
 import { CLARION_DEFAULT_MILESTONES, type CauseView, type ClarionMilestones } from "@peebee/shared";
 import { friendlyErrorMessage } from "@peebee/shared";
 import { CalendarClock, Check, ChevronRight, HandCoins, ImagePlus, Megaphone, ShieldCheck, UsersRound } from "lucide-react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { uploadPicture } from "../../lib/channels";

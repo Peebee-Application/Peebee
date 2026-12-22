@@ -86,7 +86,7 @@ function FieldControl({
         <Field id={id} label={field.label} hint={field.hint}>
           <input
             id={id}
-            type="text"
+            type={field.path.startsWith("website.") ? "url" : "text"}
             disabled={disabled}
             maxLength={field.maxLength}
             value={String(value)}
@@ -236,6 +236,11 @@ export default function ClarionSettingsPage() {
                 <p>Clarion settings saved.</p>
               </div>
             )}
+
+            <section className={CARD}>
+              <SectionHead icon={<Megaphone className="h-5 w-5" />} title="Clarion website footer" hint="Set the official social profiles and store listings. Empty links keep the icons visible without opening a destination." />
+              {CHANNELS_FIELDS.filter(f => f.section === "website").map(f => <FieldControl key={f.path} field={f} value={getAt(config, f.path)} disabled={!canManage || saving} onChange={v => setConfig(setAt(config, f.path, v))} />)}
+            </section>
 
             <section className={CARD}>
               <SectionHead

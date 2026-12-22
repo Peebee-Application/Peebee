@@ -69,8 +69,10 @@ patch("tailwind.config.ts", "../../packages/shared/", "../../../packages/shared/
 }
 
 // 2. Server-only routes and web-crawler metadata files cannot exist in a static
-//    export. The demo clips become plain files at the same URL (step 6).
-for (const serverOnly of ["app/demo-video", "app/robots.ts", "app/sitemap.ts"]) {
+//    export. Clarion’s standalone website keeps its request-time previews on
+//    the web; the installed app continues to use its own Clarion and Give routes.
+//    The demo clips become plain files at the same URL (step 6).
+for (const serverOnly of ["app/clarion-web", "app/demo-video", "app/robots.ts", "app/sitemap.ts"]) {
   fs.rmSync(path.join(stage, serverOnly), { recursive: true, force: true });
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
+import { ClarionLink as Link } from "../../lib/clarion-web-surface";
 import { ArrowRight, Cake, Check, ChevronDown, FolderHeart, HandHeart, MapPin, Megaphone, PiggyBank, ScrollText, UsersRound, X } from "lucide-react";
-import Link from "next/link";
 import { useId, useRef, type ReactNode } from "react";
 import type { ClarionSection } from "../../lib/clarion-nav";
 import "./clarion-landing.css";

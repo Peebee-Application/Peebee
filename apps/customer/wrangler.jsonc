@@ -9,6 +9,7 @@
   // next.config.ts redirects it to app.peebee.online.
   "routes": [
     { "pattern": "app.peebee.online", "custom_domain": true },
+    { "pattern": "clarion.peebee.online", "custom_domain": true },
     { "pattern": "customer.peebee.online", "custom_domain": true }
   ],
   "assets": {

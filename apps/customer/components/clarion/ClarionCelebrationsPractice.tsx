@@ -1,9 +1,9 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
 import { CalendarDays, Cake, Gift, Heart, MapPin, MessageCircle, ScrollText, Share2 } from "lucide-react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { BottomDrawer } from "../BottomDrawer";
@@ -63,12 +63,13 @@ function CelebrationCards({ query = "", horizontal = false }: { query?: string; 
 export function ClarionCelebrationsUnavailable() {
   return <section className="home-card space-y-3">
     <p>Celebrations are available to try in Clarion Practice. No real invitations or gifts are sent.</p>
-    <button type="button" className="rounded-full border border-[var(--border-faint)] px-4 py-2 font-semibold" onClick={() => openCustomerPractice(PATH)}>Try Celebrations in Practice</button>
+    <button type="button" className="rounded-full border border-[var(--border-faint)] px-4 py-2 font-semibold" onClick={() => openCustomerPractice(window.location.pathname.startsWith("/clarion-web") ? "/clarion-web/celebrations" : PATH)}>Try Celebrations in Practice</button>
   </section>;
 }
 
-export function ClarionCelebrationsPractice({ query }: { query: string }) {
-  const open = useSearchParams().get("open");
+export function ClarionCelebrationsPractice({ query, initialOpen }: { query: string; initialOpen?: string }) {
+  const queryOpen = useSearchParams().get("open");
+  const open = initialOpen ?? queryOpen;
   const kind = open === "birthday" || open === "wedding" ? open : null;
   const router = useRouter();
   useClarionSingleView(!!kind);

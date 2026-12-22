@@ -15,6 +15,7 @@ export type PublisherView = { type: PublisherType; id: string; name: string; han
 
 /** What the app needs to know about the current rules. A trimmed copy of the Admin settings. */
 export type ChannelsPublicConfig = {
+  website?: ChannelsConfig["website"];
   enabled: boolean;
   channelsOpen?: boolean;
   ageDeclarationRequired?: boolean;

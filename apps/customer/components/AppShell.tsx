@@ -12,6 +12,10 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "../lib/auth-context";
 import { AuthGate } from "./AuthGate";
 import { BottomNav } from "./BottomNav";
+import { getWebPracticeExample } from "./clarion-web/practice-examples";
+import { isCustomerUiPractice } from "../lib/practice/mode";
+import { useClarionPhone } from "../lib/clarion-web-surface";
+import { isClarionWeb } from "./clarion-web/sections";
 import { CustomerChrome } from "./CustomerChrome";
 import { HeaderDrawerProvider } from "../lib/header-drawer";
 import { ChatDrawerShell } from "../lib/chat-drawer";
@@ -35,6 +39,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const orderGroup = orderNav?.path === pathname ? orderNav.group : null;
   useEffect(() => { noteModuleVisit(pathname, orderGroup); }, [pathname, orderGroup]);
   const navigationOverlayOpen = useSyncExternalStore(subscribeToNavigationOverlay, isNavigationOverlayOpen, () => false);
+  const phone = useClarionPhone();
+  const detail = /^\/clarion-web\/(campaigns|projects|celebrations|groups|petitions)\/([a-z-]+)\/?$/.exec(pathname);
+  const sample = phone && detail && isCustomerUiPractice()
+    ? getWebPracticeExample(detail[1] as Parameters<typeof getWebPracticeExample>[0], detail[2])
+    : null;
+  const mobileClarion = phone && (
+    /^\/clarion-web(?:\/(?:campaigns|projects|celebrations|groups|petitions|circles))?\/?$/.test(pathname)
+    || Boolean(sample?.listing || (sample && detail?.[1] === "celebrations"))
+  );
+  if (isClarionWeb(pathname) && !mobileClarion) return gated;
+  // A standalone visitor can always browse public discovery without an account.
+  const Access = mobileClarion ? PublicClarionAccess : AuthGate;
   const foodBusinessId=/^\/restaurants\/([^/]+)(?:\/items\/[^/]+)?$/.exec(pathname)?.[1];
   const isFoodDetail=/^\/restaurants\/[^/]+\/items\/[^/]+$/.test(pathname);
   // A shared channel, cause or post link: signed out, it is a clean public page with its own top bar.
@@ -62,11 +78,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const showHeader = !isAuthPage && !isChatThread && !isFoodDetail && !isImmersiveFullscreen && !isSpotlight;
   const showNav = !isAuthPage && !isChatThread && !isFoodDetail && !navigationOverlayOpen && !isImmersiveFullscreen;
   const page = foodBusinessId ? <FoodBusinessTheme key={foodBusinessId} id={foodBusinessId}>{gated}</FoodBusinessTheme> : gated;
-  const navigation = showNav && <BottomNav />;
+  const navigation = showNav && <BottomNav clarionWeb={mobileClarion} />;
 
   return (
     <GuestAccessProvider>
-    <AuthGate>
+    <Access>
       <ExploreWelcomeExperience />
       <ChatDrawerShell>
 
@@ -85,10 +101,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </>}
       </HeaderDrawerProvider>
       </ChatDrawerShell>
-    </AuthGate>
+    </Access>
     </GuestAccessProvider>
   );
 }
+
+function PublicClarionAccess({ children }: { children: React.ReactNode }) { return children; }
 
 function ViewportScrollEdges({ hasNav }: { hasNav: boolean }) {
   const topRef = useRef<HTMLDivElement>(null);

@@ -40,3 +40,12 @@ test("channels config: patches merge, clamp and cannot contradict themselves", (
 test("channels config: the gift menu parses leniently", () => {
   assert.deepEqual(parseGiftOptions("Rose:1000, Star:5000,Bad,Free:0,Crown:abc"), [{ name: "Rose", priceUgx: 1000 }, { name: "Star", priceUgx: 5000 }]);
 });
+
+
+test("Clarion website destinations are empty by default and accept only credential-free HTTPS", () => {
+  assert.equal(DEFAULT_CHANNELS_CONFIG.website.facebookUrl, "");
+  const cfg = sanitizeChannelsConfig({ website: { facebookUrl: " https://www.facebook.com/example ", instagramUrl: "data:text/html,bad", youtubeUrl: "https://user:pass@example.com", playStoreUrl: "http://example.com", appStoreUrl: "https://apps.apple.com/app/example/id123" } });
+  assert.equal(cfg.website.facebookUrl, "https://www.facebook.com/example");
+  assert.equal(cfg.website.instagramUrl, ""); assert.equal(cfg.website.youtubeUrl, ""); assert.equal(cfg.website.playStoreUrl, "");
+  assert.equal(cfg.website.appStoreUrl, "https://apps.apple.com/app/example/id123");
+});

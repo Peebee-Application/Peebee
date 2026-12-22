@@ -1,12 +1,11 @@
 "use client";
 
+import { ClarionLink as Link, useClarionPathname as usePathname, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
 import { Cake } from "lucide-react";
 import { ClarionLanding, ClarionDiscoveryHeading } from "./ClarionLanding";
 import { ClarionPracticeCelebrationsEntry, ClarionCelebrationsPractice, ClarionCelebrationsUnavailable } from "./ClarionCelebrationsPractice";
 import type { CauseView } from "@peebee/shared";
 import { ArrowUpRight, HandHeart, LayoutGrid, Plus } from "lucide-react";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../../lib/api";
 import { useChannelsConfig } from "../../lib/channels";
@@ -34,8 +33,9 @@ const TABS = [
   { id: "celebrations", label: "Celebrations", icon: <Cake aria-hidden /> },
 ];
 
-export function ClarionHome() {
-  const pathname = usePathname();
+export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
+  const currentPath = usePathname();
+  const pathname = initialOpen ? currentPath.split("/").slice(0, 3).join("/") : currentPath;
   const router = useRouter();
   // On /clarion itself no section is chosen, even though the path helper falls back to Projects.
   const section = clarionSectionForPath(pathname);
@@ -109,7 +109,7 @@ export function ClarionHome() {
           {workspace.kind === "new" ? <ClarionCampaignCreate /> : workspace.kind === "mine" ? <ClarionMyCampaigns /> : <ClarionManageCampaign key={workspace.id} id={workspace.id} />}
         </>
       ) : practice ? (
-        <ClarionPracticeReviewProvider>{introduction}{celebrations ? <ClarionCelebrationsPractice query={query} /> : <ClarionPractice section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</ClarionPracticeReviewProvider>
+        <ClarionPracticeReviewProvider>{introduction}{celebrations ? <ClarionCelebrationsPractice query={query} initialOpen={initialOpen} /> : <ClarionPractice initialOpen={initialOpen} section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</ClarionPracticeReviewProvider>
       ) : (
         <>{introduction}{practice === null ? null : celebrations ? <ClarionCelebrationsUnavailable /> : <ClarionLive section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</>
       )}
