@@ -1,3 +1,4 @@
+import {sweepBirthdayReminders} from "./celebrations/reminders.js";
 import {sweepSpaces} from "./spaces/scheduled.js";
 import { cleanIdentity } from "./identity/routes.js";
 import app from "./app.js";
@@ -113,6 +114,7 @@ function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
     { name: "Peebee Work sweep", lane: "rotating", run: () => runOrBackoff("Peebee Work sweep failed:", () => sweepWork(), (result) => console.log("Peebee Work sweep:", JSON.stringify(result))) },
     { name: "Peebee Hire sweep", lane: "rotating", run: () => runOrBackoff("Peebee Hire sweep failed:", () => sweepTalent(), (result) => console.log("Peebee Hire sweep:", JSON.stringify(result))) },
     { name: "Channels sweep", lane: "rotating", run: () => runOrBackoff("Channels sweep failed:", () => sweepChannels(), (result) => console.log("Channels sweep:", JSON.stringify(result))) },
+    { name: "Clarion opted-in birthday reminders", lane: "rotating", run: () => runOrBackoff("Clarion birthday reminders failed:", () => sweepBirthdayReminders()) },
     { name: "Clarion Circle meetings sweep", lane: "every", run: () => runOrBackoff("Clarion Circle meetings sweep failed:", () => sweepClarionCircleMeetings(), (result) => { const r = result as { autoStarted: number; remindersDispatched: number; remindersFailed: number }; if (r.autoStarted > 0 || r.remindersDispatched > 0 || r.remindersFailed > 0) console.log("Clarion Circle meetings sweep:", JSON.stringify(result)); }) },
     { name: "Support chat sweep", lane: "rotating", run: () => runOrBackoff("Support chat sweep failed:", () => sweepSupportChats(), (result) => { const row = result as { reminded: number }; if (row.reminded > 0) console.log("Support chat reminders:", row.reminded); }) },
     { name: "Fuel voucher expiry sweep", lane: "rotating", run: () => runOrBackoff("Fuel voucher expiry sweep failed:", () => expireStaleVouchers(), (n) => console.log("Fuel voucher expiry sweep:", n)) },
