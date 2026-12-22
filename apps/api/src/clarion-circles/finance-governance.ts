@@ -31,7 +31,9 @@ async function enrollmentRule(invitationId:string){
  const e=await first(`SELECT e.cycle_id,e.status,e.reviewed_by,cy.status cycle_status,cy.environment,cy.name,cy.share_price,cy.max_loan_multiple,cy.reserve_amount,cy.interest_bps,cy.loan_term_days FROM clarion_circle_offline_enrollments e JOIN clarion_circle_cycles cy ON cy.id=e.cycle_id WHERE e.invitation_id=?`,[invitationId]);
  if(!e)return null;
  const p=await hasTable("clarion_circle_cycle_loan_policy")?await first("SELECT approval_count,require_leadership FROM clarion_circle_cycle_loan_policy WHERE cycle_id=?",[e.cycle_id]):undefined;
- return {cycleId:String(e.cycle_id),available:e.status==="invited"&&!!e.reviewed_by&&e.cycle_status==="open"&&e.environment==="sandbox"&&await getPlatformEnvironment()==="sandbox",name:String(e.name),sharePrice:Number(e.share_price),maxLoanMultiple:Number(e.max_loan_multiple),reserveAmount:Number(e.reserve_amount),interestBps:Number(e.interest_bps),loanTermDays:Number(e.loan_term_days),approvalCount:Number(p?.approval_count??2),requireLeadership:p?.require_leadership===1};
+ const schedule=await hasTable("clarion_circle_cycle_installment_policy")?await first("SELECT max_installments FROM clarion_circle_cycle_installment_policy WHERE cycle_id=?",[e.cycle_id]):undefined;
+ const fineRules=await hasTable("clarion_circle_fine_rules")?await query("SELECT id,label,amount_ugx FROM clarion_circle_fine_rules WHERE cycle_id=? ORDER BY label",[e.cycle_id]):[];
+ return {fineRules,maxInstallments:Number(schedule?.max_installments??1),cycleId:String(e.cycle_id),available:e.status==="invited"&&!!e.reviewed_by&&e.cycle_status==="open"&&e.environment==="sandbox"&&await getPlatformEnvironment()==="sandbox",name:String(e.name),sharePrice:Number(e.share_price),maxLoanMultiple:Number(e.max_loan_multiple),reserveAmount:Number(e.reserve_amount),interestBps:Number(e.interest_bps),loanTermDays:Number(e.loan_term_days),approvalCount:Number(p?.approval_count??2),requireLeadership:p?.require_leadership===1};
 }
 export async function inbox(userId:string){
  if(!await available())return {enabled:false,invitations:[]};
