@@ -51,11 +51,20 @@ export default function CustomerWalletSettingsPage() {
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [settingsReady, setSettingsReady] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
+    if (!canManagePayments) { setSettingsReady(false); setLoading(false); return; }
+    let current = true;
+    setLoading(true);
+    setSettingsReady(false);
+    setError(null);
     api.getSettings().then(({ settings }) => {
+        if (!current) return;
+        setSettingsReady(true);
       setWalletUnverifiedCap(String(settings.walletUnverifiedCap));
       setWalletVerifiedCap(String(settings.walletVerifiedCap));
       setWalletMaxTopup(String(settings.walletMaxTopup));
@@ -69,11 +78,13 @@ export default function CustomerWalletSettingsPage() {
         on[`${key}Received`] = Boolean(settings[`${key}Received` as keyof typeof settings]);
       }
       setFlags(on);
-    }).catch((err) => setError(errorMessage(err))).finally(() => setLoading(false));
-  }, []);
+    }).catch((err) => { if (current) setError(errorMessage(err)); }).finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [canManagePayments, loadAttempt]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!canManagePayments || !settingsReady || loading || busy) return;
     setBusy(true);
     setError(null);
     setSaved(false);
@@ -131,6 +142,15 @@ export default function CustomerWalletSettingsPage() {
         <p className="text-sm text-ink-500">You don&apos;t have permission to manage this.</p>
       </SettingsPageShell>
     );
+  }
+
+  if (!loading && !settingsReady) {
+    return <SettingsPageShell title="Customer wallet limits" loading={false}>
+      <div className="home-card space-y-3">
+        <p role="alert" className="text-sm text-ink">Current settings couldn’t be loaded. No changes can be made until they load.</p>
+        <button type="button" className="admin-btn-gold px-4 py-2" onClick={() => { setLoading(true); setLoadAttempt(count => count + 1); }}>Try again</button>
+      </div>
+    </SettingsPageShell>;
   }
 
   return (
