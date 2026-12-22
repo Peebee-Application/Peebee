@@ -169,6 +169,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings/monetization", label: "Monetization", icon: Banknote, hint: "Commissions, fees, Rider Pro", visible: can("payments.manage"), keywords: "commission subscription pro" },
       { href: "/settings/payments", label: "Payments", icon: CreditCard, hint: "MTN / Airtel aggregators", visible: can("payments.manage") },
       { href: "/settings/merchant-payments", label: "Merchant payments", icon: Store, hint: "Custody gate and payouts", visible: can("merchant_finance.manage") },
+      { href: "/settings/fuel-payouts", label: "Fuel station payouts", icon: Banknote, hint: "Review station withdrawal requests and record outcomes", visible: can("merchant_finance.manage") },
       { href: "/refund-reconciliation", label: "Refund reconciliation", icon: ClipboardList, hint: "Historical digital refunds and payment evidence", visible: can("merchant_finance.manage") },
       { href: "/settings/transaction-receipts", label: "Transaction receipts", icon: Mail, hint: "Automated receipt emails", keywords: "receipt email invoice successful pending abandoned unsuccessful failed", visible: can("payments.manage") },
       { href: "/settings/customer-wallet", label: "Customer wallet", icon: Wallet, hint: "Caps, accounts, requests", visible: can("payments.manage") },

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { setModuleFlags } from "../lib/modules.js";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -186,6 +187,14 @@ test("gas: sandbox sales pay out as simulated withdrawals that never reach the a
   assert.equal((await call("/manager/withdrawals", { token: manager })).json.withdrawals.length, 0, "the live list shows no sandbox payouts");
   const liveWd = await call("/manager/withdrawals", { token: manager, body: { amountUgx: 20000, destinationType: "momo", destinationDetails: details } });
   assert.equal(liveWd.json.withdrawal.status, "pending", "a live request waits for an admin to pay it");
+  await setSetting("platform_environment", "sandbox");
+  const sandboxOutcome = await call(`/admin/withdrawals/${liveWd.json.withdrawal.id}/complete`, {
+    token: admin, body: { providerRef: "FIXTURE-REF" },
+  });
+  assert.equal(sandboxOutcome.json.error, "sandbox_locked");
+  await setSetting("platform_environment", "live");
+  const pending = await call("/admin/withdrawals?status=pending", { token: admin });
+  assert.equal(pending.json.withdrawals[0].id, liveWd.json.withdrawal.id);
 });
 
 test("gas: nothing sensitive works without a real signed-in session", async () => {
@@ -339,6 +348,17 @@ test("gas: vouchers — wallet, replacement, cancel, expiry and limits", async (
   await setSetting("gas_rider_daily_limit_ugx", "30000");
   const limited = await call("/rider/generate-code", { token: rider, body: { vehiclePlate: "UFE 2B", amountUgx: 40000 } });
   assert.equal(limited.json.error, "daily_limit_exceeded");
+  await setSetting("gas_rider_daily_limit_ugx", "0");
+  const status = await call("/status");
+  assert.equal(status.json.settings.dailyLimitUgx, 0);
+  const withoutDailyCap = await call("/rider/generate-code", { token: rider, body: { vehiclePlate: "UFE 2B", amountUgx: 70000 } });
+  assert.equal(withoutDailyCap.status, 200);
+  assert.equal((await call("/rider/cancel-code", { token: rider, body: {} })).status, 200);
+
+  await setModuleFlags({ live: { buy: false } });
+  assert.equal((await call("/status")).json.settings.enabled, false);
+  assert.equal((await call("/rider/generate-code", { token: rider, body: { vehiclePlate: "UFE 2B", amountUgx: 5000 } })).status, 503);
+  await setModuleFlags({ live: { buy: true } });
 
   // The admin's switch turns fuel payments off.
   await setSetting("service_gas_enabled", "0");

@@ -52,29 +52,55 @@ export function RxSheet({
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const sending = useRef(false);
+
+  function close() {
+    if (sending.current) return;
+    setFile(null);
+    setPreview(null);
+    onClose();
+  }
 
   useEffect(() => setPortalReady(true), []);
 
   // Fresh start each time it opens.
   useEffect(() => {
     if (!open) return;
+    let current = true;
     setStep("photo");
+    setFile(null);
+    setPreview(null);
+    setAge("");
+    setPatient("female");
+    setAddressOpen(false);
     setError(null);
     setNotes(medicine ? `For: ${medicine}` : "");
     setAddress(defaultAddress ?? "");
+    setPharmacies(null);
+    setPharmacyId("");
     setPharmaciesError(null);
     api
       .getPharmacies()
       .then(({ pharmacies: list }) => {
+        if (!current) return;
         setPharmacies(list);
-        setPharmacyId((current) => current || (preferredPharmacyId && list.some((p) => p.id === preferredPharmacyId) ? preferredPharmacyId : list[0]?.id ?? ""));
+        setPharmacyId(list.find((p) => p.id === preferredPharmacyId)?.id ?? list[0]?.id ?? "");
       })
-      .catch((err) => { setPharmacies([]); setPharmaciesError(errorMessage(err)); });
+      .catch((err) => {
+        if (!current) return;
+        setPharmacies([]);
+        setPharmaciesError(errorMessage(err));
+      });
     document.documentElement.classList.add("pharmacy-rx-open");
     const t = window.setTimeout(() => closeRef.current?.focus({ preventScroll: true }), 80);
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     window.addEventListener("keydown", onKey);
-    return () => { window.clearTimeout(t); window.removeEventListener("keydown", onKey); document.documentElement.classList.remove("pharmacy-rx-open"); };
+    return () => {
+      current = false;
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+      document.documentElement.classList.remove("pharmacy-rx-open");
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -91,7 +117,8 @@ export function RxSheet({
   }
 
   async function send() {
-    if (!file || !pharmacyId) return;
+    if (sending.current || !file || !pharmacies?.some((p) => p.id === pharmacyId)) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -115,13 +142,18 @@ export function RxSheet({
     } catch (err) {
       setError(errorMessage(err));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
 
   const unavailable = pharmacies !== null && pharmacies.length === 0;
 
-  useRegisterNavBack(open, () => (step === "details" ? setStep("photo") : onClose()), 3);
+  useRegisterNavBack(open, () => {
+    if (sending.current) return;
+    if (step === "details") setStep("photo");
+    else close();
+  }, 3);
   useRegisterNavPrimaryAction(
     !open
       ? null
@@ -129,7 +161,7 @@ export function RxSheet({
         ? { tone: "step", label: "Details", sublabel: file ? "Photo ready" : "Add photo first", disabled: !file, onClick: () => setStep("details") }
         : step === "details"
           ? { tone: "gold", label: busy ? "Sending…" : "Send prescription", disabled: busy || !pharmacyId || unavailable, busy, onClick: () => void send() }
-          : { tone: "step", label: "Done", onClick: onClose },
+          : { tone: "step", label: "Done", onClick: close },
     3,
   );
 
@@ -137,7 +169,7 @@ export function RxSheet({
 
   return createPortal(
     <div className={`rx-layer ${open ? "is-open" : ""}`} aria-hidden={!open}>
-      <button type="button" className="rx-layer-backdrop" aria-label="Close prescription" tabIndex={-1} onClick={onClose} />
+      <button type="button" className="rx-layer-backdrop" aria-label="Close prescription" tabIndex={-1} onClick={close} disabled={busy} />
       <section role="dialog" aria-modal="true" aria-labelledby="rx-sheet-title" className="rx-sheet" inert={!open}>
         <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-5">
           <div className="min-w-0">
@@ -154,7 +186,7 @@ export function RxSheet({
               {step === "photo" ? "A clear photo with the medicine names and signature." : step === "details" ? "A pharmacist prices it before anything is charged." : "You'll see the quote here once it's priced."}
             </p>
           </div>
-          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink-500 transition active:scale-95">
+          <button ref={closeRef} type="button" onClick={close} disabled={busy} aria-label="Close" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink-500 transition active:scale-95 disabled:opacity-50">
             <X className="h-4 w-4" />
           </button>
         </div>

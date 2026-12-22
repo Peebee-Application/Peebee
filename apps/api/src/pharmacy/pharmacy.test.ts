@@ -8,6 +8,7 @@ import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
+import { setModuleFlags } from "../lib/modules.js";
 import { setSetting } from "../lib/settings.js";
 import { setR2Binding, type R2Bucket } from "../storage/r2.js";
 
@@ -117,6 +118,36 @@ async function setup() {
 
   return { client, call, upload, submit, customer, other, vine, vineCashier, first, objects, admin };
 }
+
+test("pharmacy lists customer, provider and Admin records for the active environment", async () => {
+  const { client, call, submit, customer, vine, first, admin } = await setup();
+  await client.execute({ sql: "UPDATE stores SET environment = 'sandbox' WHERE id = ?", args: [FIRST] });
+  await client.execute({ sql: "UPDATE merchants SET environment = 'sandbox' WHERE id = ?", args: [`${FIRST}-merchant`] });
+  const live = await submit(customer, VINE);
+  assert.equal(live.status, 201);
+
+  await setSetting("platform_environment", "sandbox");
+  const sandbox = await submit(customer, FIRST);
+  assert.equal(sandbox.status, 201);
+  const mine = await call("/prescriptions", { token: customer });
+  assert.deepEqual(mine.json.prescriptions.map((rx: Json) => rx.id), [sandbox.json.prescription.id]);
+  const workspace = await call("/me", { token: first });
+  assert.equal(workspace.json.pharmacy.id, FIRST);
+  const inbox = await call("/pharmacist/prescriptions", { token: first });
+  assert.deepEqual(inbox.json.prescriptions.map((rx: Json) => rx.id), [sandbox.json.prescription.id]);
+  const approvals = await call("/admin/pharmacies", { token: admin });
+  assert.deepEqual(approvals.json.pharmacies.map((store: Json) => store.id), [FIRST]);
+
+  await setSetting("platform_environment", "live");
+  const liveMine = await call("/prescriptions", { token: customer });
+  assert.deepEqual(liveMine.json.prescriptions.map((rx: Json) => rx.id), [live.json.prescription.id]);
+  const liveInbox = await call("/pharmacist/prescriptions", { token: vine });
+  assert.deepEqual(liveInbox.json.prescriptions.map((rx: Json) => rx.id), [live.json.prescription.id]);
+  await client.execute({ sql: "UPDATE merchants SET status = 'suspended' WHERE id = ?", args: [`${VINE}-merchant`] });
+  assert.deepEqual((await call("/pharmacies", { token: customer })).json.pharmacies, []);
+  await setModuleFlags({ live: { buy: false } });
+  assert.equal((await call("/pharmacies", { token: customer })).status, 503);
+});
 
 test("pharmacy: prescription lifecycle with a server-computed quote and an audit trail", async () => {
   const { client, call, submit, customer, other, vine } = await setup();

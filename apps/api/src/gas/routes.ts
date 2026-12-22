@@ -3,21 +3,21 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { db } from "../db/client.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
-import { getGasSettings } from "../lib/settings.js";
+import { getGasSettings, getPlatformEnvironment } from "../lib/settings.js";
+import { isModuleAvailableForRequest } from "../lib/modules.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { requirePermission } from "../admin/permissions.js";
 import { logActivity } from "../admin/activity.js";
 import { executeBatch, requireChangedRow } from "../db/client.js";
 import { consume } from "../lib/ratelimit.js";
 import { randomInt } from "../lib/random.js";
-import { getPlatformEnvironment } from "../lib/settings.js";
 import { generatePin, hashPin, pinAttemptGuard, pinMatches, requireAttendant, requireManager, signGasToken, validatePinFormat } from "./auth.js";
 import { burnPinCheck } from "./auth.js";
 import { closeVoucher, expireStaleVouchers, findVoucher, holdForVoucher, normalizeVoucherCode, refundToRider, settleVoucherRefund, voucherRefundsReady, vouchersReady, voucherEnvironment } from "./vouchers.js";
 
 export const gasRoutes = new Hono();
 gasRoutes.use("*", async (c, next) => {
-  if (/\/gas\/(?:me|dispenses|shift\/|rider\/|manager\/)/.test(c.req.path)) {
+  if (/\/gas\/(?:me|dispenses|shift\/|rider\/|manager\/|admin\/)/.test(c.req.path)) {
     c.header("Cache-Control", "private, no-store");
   }
   await next();
@@ -385,7 +385,9 @@ gasRoutes.use("*", async (_c, next) => {
 const SWITCHED_OFF_ROUTES = ["/rider/generate-code", "/verify-code", "/dispense"];
 gasRoutes.use("*", async (c, next) => {
   if (c.req.method === "POST" && SWITCHED_OFF_ROUTES.some((p) => c.req.path.endsWith(p))) {
-    const { enabled } = await getGasSettings();
+    const enabled = c.req.path.endsWith("/rider/generate-code")
+      ? await isModuleAvailableForRequest("buy.gas")
+      : (await getGasSettings()).enabled;
     if (!enabled) return c.json({ error: "service_disabled", message: "Fuel payments are switched off right now." }, 503);
   }
   await next();
@@ -400,7 +402,7 @@ gasRoutes.get("/status", async (c) => {
   return c.json({
     ok: true,
     settings: {
-      enabled: s.enabled,
+      enabled: await isModuleAvailableForRequest("buy.gas"),
       dailyLimitUgx: s.dailyLimitUgx,
       voucherExpiryMinutes: s.voucherExpiryMinutes,
       platformDiscountPercent: s.platformDiscountPercent,
@@ -1581,6 +1583,7 @@ gasRoutes.get("/admin/withdrawals", requirePermission("merchant_finance.manage")
   // Only live withdrawals are real money to pay out; sandbox ones are listed only when asked for.
   const environment = c.req.query("environment") === "sandbox" ? "sandbox" : "live";
   const byEnv = await withdrawalEnvReady();
+  if (!byEnv && environment === "sandbox") return c.json({ ok: true, withdrawals: [] });
   const res = await db.execute({
     sql: `SELECT w.*, o.name AS outlet_name FROM fuel_station_withdrawals w JOIN fuel_station_outlets o ON o.id = w.outlet_id
           WHERE w.status = ?${byEnv ? " AND w.environment = ?" : ""} ORDER BY w.created_at ASC LIMIT 100`,
@@ -1591,17 +1594,24 @@ gasRoutes.get("/admin/withdrawals", requirePermission("merchant_finance.manage")
 
 /** pending/processing -> completed or failed, once. A failed request frees the money back to the station's balance. */
 async function settleWithdrawal(c: any, to: "completed" | "failed") {
+  if (await getPlatformEnvironment() !== "live") {
+    return c.json({ error: "sandbox_locked", message: "Switch Admin to Live to record a station payout outcome." }, 409);
+  }
   const user = c.get("user");
   const id = idParam(c);
   const body = (await c.req.json().catch(() => ({}))) as Row;
-  const hasAudit = await hasColumn("fuel_station_withdrawals", "processed_by");
+  const [hasAudit, byEnv] = await Promise.all([
+    hasColumn("fuel_station_withdrawals", "processed_by"),
+    withdrawalEnvReady(),
+  ]);
+  const pending = "WHERE id = ? AND status IN ('pending', 'processing')" + (byEnv ? " AND environment = 'live'" : "");
   const note = String(body.providerRef ?? body.reason ?? "").slice(0, 120);
   const sql = hasAudit
     ? `UPDATE fuel_station_withdrawals SET status = ?, processed_by = ?, processed_at = datetime('now'),
          provider_ref = CASE WHEN ? = 'completed' THEN ? ELSE provider_ref END,
          failure_reason = CASE WHEN ? = 'failed' THEN ? ELSE failure_reason END
-       WHERE id = ? AND status IN ('pending', 'processing')`
-    : "UPDATE fuel_station_withdrawals SET status = ? WHERE id = ? AND status IN ('pending', 'processing')";
+       ${pending}`
+    : `UPDATE fuel_station_withdrawals SET status = ? ${pending}`;
   const args = hasAudit ? [to, user.sub, to, note, to, note, id] : [to, id];
   const res = await db.execute({ sql, args });
   if ((res.rowsAffected ?? 0) !== 1) return c.json({ error: "not_pending", message: "That withdrawal isn't waiting to be processed." }, 409);
