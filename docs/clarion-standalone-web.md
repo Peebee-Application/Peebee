@@ -36,3 +36,9 @@ The footer has four columns: About Clarion, Explore Clarion, Peebee services, an
 All five fields default to empty. Icons and badges remain visible without links until Admin supplies a destination. URLs are trimmed and must use HTTPS without credentials. Validation runs through the shared config sanitizer on the server and again before the website renders an anchor. Partial changes preserve the other settings. No real profile URL or store listing is invented.
 
 The Cloudflare bot link on PR #818 points to the marketing Worker, which returns 404 for `/clarion-web`. Use a Customer app preview at the exact `/clarion-web?practice=ui` route. Hosted authentication verification remains subject to the existing approval gate; local browser verification uses the same Customer route.
+
+## Production hostname
+
+`clarion.peebee.online` is a custom domain of the existing `peebee-customer` Worker. Its root redirects to `/clarion-web` on that same host, retaining query parameters. All standalone routes remain available directly. Clarion metadata uses this public origin; the existing app/customer host behavior is preserved. The shared API allows this exact origin in its CORS list. There is no wildcard origin change and no separate backend or database.
+
+Release through PR #818 into clean, current main, then use the existing Deploy to Cloudflare workflow. The Customer deploy attaches the custom domain and provisions Cloudflare-managed DNS/TLS. The API deploy applies the origin and public footer config; the Admin deploy publishes its footer controls. Each deploy retains `scripts/preflight-deploy.mjs`.

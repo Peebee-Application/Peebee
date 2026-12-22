@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
   // Peebee Jobs is now Peebee Hire; links already sent (notifications, bookmarks) keep working.
   async redirects() {
     return [
+      // The standalone Clarion domain enters its own website, preserving query parameters.
+      { source: "/", has: [{ type: "host", value: "clarion.peebee.online" }], destination: "/clarion-web", permanent: false },
       // The customer app moved from customer.peebee.online to app.peebee.online. Same path and query, so every old
       // link still works. Temporary (307) until the move has settled; switch to permanent after that.
       // /sw.js is left alone on purpose: browsers refuse to update a service worker whose script is behind a redirect,

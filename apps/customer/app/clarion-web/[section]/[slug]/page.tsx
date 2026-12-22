@@ -8,7 +8,8 @@ import { getWebPracticeExample } from "../../../../components/clarion-web/practi
 import { WebCelebrationExample } from "../../../../components/clarion-web/WebCelebrationExample";
 import { WebCampaignEditor } from "../../../../components/clarion-web/WebCampaignEditor";
 import { sections } from "../../../../components/clarion-web/sections";
-import { clipText, fetchPublicCause, siteUrl } from "../../../../lib/public-channels";
+import { clipText, fetchPublicCause } from "../../../../lib/public-channels";
+import { clarionWebUrl } from "../../../../lib/clarion-web-origin";
 import { absoluteImage } from "../../../../lib/public-share";
 
 type Props = { params: Promise<{ section: string; slug: string }>; searchParams: Promise<{ practice?: string }> };
@@ -18,7 +19,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const result = await fetchPublicCause(slug);
   if (!result || !["live","ended","closed"].includes(result.cause.status)) return { title:"Clarion | Peebee", robots:{index:false} };
   const c = result.cause, path = "/clarion-web/" + section + "/" + encodeURIComponent(slug);
-  return { title:c.title + " | Clarion", description:clipText(c.story, 180), alternates:{canonical:siteUrl(path)}, openGraph:{ title:c.title, description:clipText(c.story,180), url:siteUrl(path), images:[absoluteImage(c.coverUrl)] } };
+  return { title:c.title + " | Clarion", description:clipText(c.story, 180), alternates:{canonical:clarionWebUrl(path)}, openGraph:{ title:c.title, description:clipText(c.story,180), url:clarionWebUrl(path), images:[absoluteImage(c.coverUrl)] } };
 }
 
 export default async function Page({ params, searchParams }: Props) {
