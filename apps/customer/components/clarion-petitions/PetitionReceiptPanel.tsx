@@ -1,0 +1,346 @@
+"use client";
+
+import {
+  friendlyErrorMessage,
+  type SignerReceiptView,
+  type StructuredUgandaAddress,
+} from "@peebee/shared";
+import { CheckCircle2, FileCheck2, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { api } from "../../lib/api";
+import { UgandaAddressFields } from "./UgandaAddressFields";
+
+interface Props {
+  initialReceipt?: SignerReceiptView | null;
+  onChanged?: () => void;
+}
+
+export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
+  const [receipt, setReceipt] = useState<SignerReceiptView | null>(initialReceipt ?? null);
+  const [lookupRef, setLookupRef] = useState(initialReceipt?.signerRef ?? "");
+  const [lookupCode, setLookupCode] = useState(initialReceipt?.receiptCode ?? "");
+
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState(initialReceipt?.legalName ?? "");
+  const [editAddr, setEditAddr] = useState<StructuredUgandaAddress>(
+    initialReceipt?.address ?? { districtCode: "UG-WKS", districtName: "Wakiso" },
+  );
+  const [reason, setReason] = useState("");
+  const [appealReason, setAppealReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const activeCode = lookupCode.trim() || receipt?.receiptCode || "";
+
+  async function handleLookup(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await api.clarionPetitionLookupReceipt(lookupRef.trim(), lookupCode.trim());
+      setReceipt({ ...res.receipt, receiptCode: lookupCode.trim() });
+      setEditName(res.receipt.legalName);
+      setEditAddr(res.receipt.address);
+      setMessage("Private receipt verified and loaded.");
+    } catch (err) {
+      setError(friendlyErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCorrect(e: React.FormEvent) {
+    e.preventDefault();
+    if (!receipt || !activeCode) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await api.clarionPetitionUpdateReceipt(receipt.signerRef, {
+        receiptCode: activeCode,
+        legalName: editName.trim(),
+        address: editAddr,
+        reason: reason.trim() || undefined,
+      });
+      setReceipt({ ...res.receipt, receiptCode: activeCode });
+      setEditing(false);
+      setReason("");
+      setMessage(
+        res.receipt.canEditOrWithdrawDirectly
+          ? "Details updated and eligibility recomputed."
+          : "Dated correction addendum recorded and linked to the original submitted package.",
+      );
+      onChanged?.();
+    } catch (err) {
+      setError(friendlyErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleWithdraw() {
+    if (!receipt || !activeCode) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await api.clarionPetitionWithdrawReceipt(receipt.signerRef, {
+        receiptCode: activeCode,
+        reason: reason.trim() || "Withdrawn by signer",
+      });
+      setReceipt({ ...res.receipt, receiptCode: activeCode });
+      setMessage(
+        res.receipt.canEditOrWithdrawDirectly
+          ? "Signature withdrawn and petition counts recomputed."
+          : "Dated withdrawal addendum recorded for the receiving authority. Copies already handed over cannot be physically erased.",
+      );
+      onChanged?.();
+    } catch (err) {
+      setError(friendlyErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReconsent() {
+    if (!receipt || !activeCode) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.clarionPetitionReconsentReceipt(receipt.signerRef, { receiptCode: activeCode });
+      setReceipt({ ...res.receipt, receiptCode: activeCode });
+      setMessage("Renewed consent recorded for the updated petition version.");
+      onChanged?.();
+    } catch (err) {
+      setError(friendlyErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAppeal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!receipt || !activeCode || appealReason.trim().length < 5) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.clarionPetitionAppealReceipt(receipt.signerRef, {
+        receiptCode: activeCode,
+        reason: appealReason.trim(),
+      });
+      setReceipt({ ...res.receipt, receiptCode: activeCode });
+      setAppealReason("");
+      setMessage(`Appeal submitted for audited review (Ref: ${res.reviewId}).`);
+    } catch (err) {
+      setError(friendlyErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <form onSubmit={handleLookup} className="cp-pet-card">
+        <h3 className="flex items-center gap-2 text-base font-extrabold text-ink">
+          <FileCheck2 size={18} aria-hidden /> Reopen private signer receipt
+        </h3>
+        <p className="text-xs text-ink-500">
+          Reopen your receipt on any device using your Signer Reference and secret Receipt Code to check status,
+          correct details, re-consent, appeal, or withdraw.
+        </p>
+        <div className="cp-pet-field-grid cp-pet-field-grid--2">
+          <label className="cp-pet-label" htmlFor="rcpt-ref">
+            Signer reference
+            <input
+              id="rcpt-ref"
+              placeholder="e.g. CLR-A1B2C3D4"
+              value={lookupRef}
+              onChange={(e) => setLookupRef(e.target.value)}
+            />
+          </label>
+          <label className="cp-pet-label" htmlFor="rcpt-code">
+            Private receipt code
+            <input
+              id="rcpt-code"
+              placeholder="12-character code"
+              value={lookupCode}
+              onChange={(e) => setLookupCode(e.target.value)}
+            />
+          </label>
+        </div>
+        <button type="submit" className="cp-pet-btn cp-pet-btn--ink" disabled={busy || !lookupRef.trim() || !lookupCode.trim()}>
+          {busy ? "Checking…" : "Load private receipt"}
+        </button>
+      </form>
+
+      {message && (
+        <div className="cp-pet-alert cp-pet-alert--ok" role="status">
+          {message}
+        </div>
+      )}
+      {error && (
+        <div className="cp-pet-alert cp-pet-alert--error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {receipt && (
+        <section className="cp-pet-card" aria-label="Your durable private receipt">
+          <div className="cp-pet-pills">
+            <span className="cp-pet-pill cp-pet-pill--gold">
+              <CheckCircle2 size={14} aria-hidden /> State: {receipt.signatureState.replace(/_/g, " ")}
+            </span>
+            <span className="cp-pet-pill">Ref: {receipt.signerRef}</span>
+            {receipt.receiptCode && (
+              <span className="cp-pet-pill">
+                Save secret code: <span className="cp-pet-code">{receipt.receiptCode}</span>
+              </span>
+            )}
+          </div>
+
+          <h4 className="text-base font-extrabold text-ink">{receipt.petitionTitle}</h4>
+
+          <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+            <div>
+              <strong>Legal name:</strong> {receipt.legalName}
+            </div>
+            <div>
+              <strong>Phone:</strong> {receipt.phoneMasked} ({receipt.phoneStatus.replace(/_/g, " ")})
+            </div>
+            <div className="sm:col-span-2">
+              <strong>Structured address:</strong> {receipt.formattedAddress}
+            </div>
+            <div>
+              <strong>Residency tier:</strong> {receipt.residencyStatus.replace(/_/g, " ")}
+            </div>
+            <div>
+              <strong>Identity tier:</strong> {receipt.identityStatus.replace(/_/g, " ")}
+            </div>
+            <div>
+              <strong>Petition version:</strong> v{receipt.versionNumber} (
+              <span className="cp-pet-code">{receipt.versionHash.slice(0, 12)}</span>)
+            </div>
+            <div>
+              <strong>Signed at:</strong> {receipt.signedAt}
+            </div>
+            <div className="sm:col-span-2">
+              <strong>Intended recipient snapshot:</strong> {receipt.recipientSnapshot}
+            </div>
+          </div>
+
+          {receipt.duplicateReason && (
+            <div className="cp-pet-banner cp-pet-banner--warn">
+              <strong>Review notice:</strong> {receipt.duplicateReason}
+            </div>
+          )}
+
+          {receipt.postSubmissionNote && (
+            <div className="cp-pet-banner cp-pet-banner--warn">
+              <strong>Post-submission notice:</strong> {receipt.postSubmissionNote}
+            </div>
+          )}
+
+          {receipt.signatureState === "superseded_reconsent_required" && (
+            <div className="cp-pet-banner cp-pet-banner--warn">
+              <div>
+                <strong>Renewed consent needed:</strong> The petition wording or receiving authority changed after you
+                signed. Review the updated petition and confirm renewed consent if you still support it.
+              </div>
+              <button type="button" className="cp-pet-btn cp-pet-btn--gold" disabled={busy} onClick={() => void handleReconsent()}>
+                <RefreshCw size={15} aria-hidden /> Confirm renewed consent
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            {receipt.signatureState !== "withdrawn" && (
+              <>
+                <button
+                  type="button"
+                  className="cp-pet-btn cp-pet-btn--muted"
+                  onClick={() => {
+                    setEditName(receipt.legalName);
+                    setEditAddr(receipt.address);
+                    setEditing((v) => !v);
+                  }}
+                >
+                  {editing ? "Cancel edit" : receipt.canEditOrWithdrawDirectly ? "Correct my details" : "File post-submission correction"}
+                </button>
+                <button
+                  type="button"
+                  className="cp-pet-btn cp-pet-btn--muted"
+                  disabled={busy}
+                  onClick={() => void handleWithdraw()}
+                >
+                  {receipt.canEditOrWithdrawDirectly ? "Withdraw signature" : "Record withdrawal addendum"}
+                </button>
+              </>
+            )}
+          </div>
+
+          {editing && (
+            <form onSubmit={handleCorrect} className="space-y-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-4">
+              <label className="cp-pet-label" htmlFor="edit-legal-name">
+                Corrected legal name
+                <input
+                  id="edit-legal-name"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                />
+              </label>
+              <UgandaAddressFields value={editAddr} onChange={setEditAddr} idPrefix="edit-addr" />
+              <label className="cp-pet-label" htmlFor="edit-reason">
+                Reason for correction
+                <input
+                  id="edit-reason"
+                  placeholder="e.g. Fixed spelling of village name"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              </label>
+              <button type="submit" className="cp-pet-btn cp-pet-btn--gold" disabled={busy}>
+                Save correction
+              </button>
+            </form>
+          )}
+
+          {(receipt.signatureState === "pending_review" || receipt.signatureState === "ineligible") && (
+            <form onSubmit={handleAppeal} className="space-y-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-4">
+              <label className="cp-pet-label" htmlFor="appeal-reason">
+                Request review / appeal
+                <input
+                  id="appeal-reason"
+                  placeholder="Explain your residency or shared-phone household context"
+                  value={appealReason}
+                  onChange={(e) => setAppealReason(e.target.value)}
+                />
+              </label>
+              <button type="submit" className="cp-pet-btn cp-pet-btn--ink" disabled={busy || appealReason.trim().length < 5}>
+                Submit appeal
+              </button>
+            </form>
+          )}
+
+          {receipt.amendments.length > 0 && (
+            <div className="space-y-1 pt-2">
+              <p className="text-xs font-bold text-ink">Receipt history &amp; addenda</p>
+              <div className="cp-pet-timeline">
+                {receipt.amendments.map((a) => (
+                  <div key={a.id} className="cp-pet-timeline-item">
+                    <strong>
+                      {a.kind.toUpperCase()} {a.postSubmission ? "(Post-submission addendum)" : "(Pre-submission)"}
+                    </strong>
+                    {a.reason && <span>{a.reason}</span>}
+                    <time>{a.createdAt}</time>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

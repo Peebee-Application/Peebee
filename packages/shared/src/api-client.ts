@@ -22,6 +22,7 @@ import { learnStudioMethods } from "./learn-studio-client.js";
 import { videoAdsMethods } from "./video-ads-client.js";
 import { channelsMethods, type LiveHostView, type LiveStoreItems } from "./channels-client.js";
 import { clarionCirclesMethods } from "./clarion-circles-client.js";
+import { clarionPetitionsMethods } from "./clarion-petitions-client.js";
 import type { PracticeRole } from "./practice.js";
 import type { StoreDetailsData } from "./store-hours.js";
 import type {
@@ -4273,6 +4274,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     ...videoAdsMethods(request),
     ...channelsMethods(request),
     ...clarionCirclesMethods(request),
+    ...clarionPetitionsMethods(request),
     /** A job photo as a Blob (private: the request carries the sign-in header, so it can't be a plain image URL). */
     async workVoiceBlob(jobId: string): Promise<Blob> {
       const res = await f(`${root}/v1/work/fix/jobs/${encodeURIComponent(jobId)}/voice-note`, { headers: authHeaders() });

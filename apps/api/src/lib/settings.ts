@@ -195,6 +195,7 @@ const DEFAULTS = {
    * token TTL, auto-start and JaaS overrides. JSON, read through ../clarion-circles/settings.ts.
    * Disabled by default until provider credentials are configured and Admin enables it. */
   clarion_circle_meetings_config: "{}",
+  clarion_petitions_config: "{}",
   /** Creator video: which providers are on offer and the limits on uploads. JSON, read through
    * ../video/settings.ts, which clamps every field. Off until an admin turns it on. */
   video_config: "{}",
