@@ -17,6 +17,7 @@ import { MobileNumberPicker } from "../../../../components/MobileNumberPicker";
 import { CarpoolSeatSummary, useCarpoolSeatHold } from "../../../../components/CarpoolSeatSummary";
 import { MoveBookingSummary, VipBookingSummary } from "../../../../components/ride/RideTripCard";
 import { OrderBreakdown } from "../../../../components/OrderBreakdown";
+import { PaperReceipt } from "../../../../components/PaperReceipt";
 import { api, errorMessage } from "../../../../lib/api";
 import { formatUgx } from "../../../../lib/order-display";
 import { useLivePolling } from "../../../../lib/use-live-polling";
@@ -345,9 +346,14 @@ function OrderPaymentPage({ id }: { id: string }) {
         )}
         {method !== "cash" && <p className="rounded-xl bg-gold/10 p-3 text-sm leading-6 text-ink">Your money is held safely in the app. Your rider receives it only after your delivery or ride is completed.</p>}
       </section>
-      <section className="home-card space-y-2" aria-live="polite">
+      <PaperReceipt
+        eyebrow="Payment summary"
+        title={detail?.order.restaurant_name || detail?.order.store_name || (isRide ? "Peebee Ride" : "Peebee Order")}
+        meta={`#${id.slice(-6).toUpperCase()}`}
+        stamp={pending ? { label: "PENDING", tone: "pending" } : null}
+        aria-live="polite"
+      >
         {!isRide && quote?.delivery && quote.items && quote.itemsSubtotal != null ? (
-          // Items, their subtotal, a faint line, the delivery and its breakdown, then the total.
           <OrderBreakdown
             items={quote.items}
             itemsSubtotal={quote.itemsSubtotal}
@@ -357,15 +363,33 @@ function OrderPaymentPage({ id }: { id: string }) {
             deliveryLabel={detail?.order.is_ride ? "Fare" : undefined}
           />
         ) : (
-          <>
-            {quote && amount != null && amount > quote.baseAmount && <>
-              <div className="flex justify-between text-sm text-ink-500"><span>{isRide ? "Fare" : "Order amount"}</span><span>{formatUgx(quote.baseAmount)}</span></div>
-              <div className="flex justify-between text-sm text-ink-500"><span>Payment and service fees</span><span>{formatUgx(amount - quote.baseAmount)}</span></div>
-            </>}
-            <div className="flex justify-between gap-3 text-lg font-bold text-ink"><span>{isRide ? "Total fare" : "Total"}</span><span>{amount == null ? "Loading…" : formatUgx(amount)}</span></div>
-          </>
+          <div className="space-y-2">
+            {quote && amount != null && amount > quote.baseAmount && (
+              <>
+                <div className="flex items-baseline justify-between gap-2 text-xs text-ink-500">
+                  <span>{isRide ? "Fare" : "Order amount"}</span>
+                  <span className="receipt-leader" aria-hidden />
+                  <span className="font-mono tabular-nums text-ink">{formatUgx(quote.baseAmount)}</span>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 text-xs text-ink-500">
+                  <span>Payment and service fees</span>
+                  <span className="receipt-leader" aria-hidden />
+                  <span className="font-mono tabular-nums text-ink">{formatUgx(amount - quote.baseAmount)}</span>
+                </div>
+                <div className="receipt-rule" aria-hidden />
+              </>
+            )}
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-ink">
+                {isRide ? "Total fare" : "Total"}
+              </span>
+              <span className="font-mono text-xl font-black tabular-nums text-ink">
+                {amount == null ? "Loading…" : formatUgx(amount)}
+              </span>
+            </div>
+          </div>
         )}
-      </section>
+      </PaperReceipt>
       {detail && !detail.order.rider_id && !payFirst && (
         <section className="home-card">
           {detail.order.matching_mode === "customer_selects" ? <ApplicantPicker orderId={id} onSelected={() => void load()} /> :

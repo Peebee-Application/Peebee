@@ -4,6 +4,7 @@ import type { PublicReceipt } from "@peebee/shared";
 import { BadgeCheck, ShieldAlert } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { PaperReceipt, ReceiptRow } from "../../../components/PaperReceipt";
 import { api, errorMessage } from "../../../lib/api";
 
 const ugx = (n: number) => `UGX ${n.toLocaleString("en-UG")}`;
@@ -25,37 +26,56 @@ export default function ReceiptVerifyPage() {
     return () => { live = false; };
   }, [reference]);
 
+  const issuedLabel = receipt
+    ? new Date(receipt.issuedAt.includes("T") ? receipt.issuedAt : `${receipt.issuedAt.replace(" ", "T")}Z`).toLocaleString("en-UG")
+    : "";
+
   return (
-    <main className="mx-auto max-w-md space-y-4 px-4 pb-10 pt-6">
+    <main className="mx-auto max-w-md space-y-5 px-4 pb-10 pt-6">
+      <h1 className="page-title">{receipt ? "Payment receipt" : "Receipt check"}</h1>
+
       {!loaded ? (
         <p className="text-sm text-ink-500" role="status">Checking this receipt…</p>
       ) : receipt ? (
-        <>
-          <section className="home-card space-y-2 border border-green/30 bg-green/10 p-5 text-center">
-            <BadgeCheck className="mx-auto h-10 w-10 text-green" aria-hidden />
-            <h1 className="page-title">Genuine Peebee receipt</h1>
-            <p className="text-sm text-ink-500">{receipt.title}{receipt.demo ? " · practice money, not real" : ""}</p>
-          </section>
-          <section className="home-card space-y-2 p-5 text-sm">
-            <p className="text-center text-3xl font-black text-ink">{ugx(receipt.amountUgx)}</p>
-            <p className="text-center text-xs text-ink-500">{new Date(receipt.issuedAt.includes("T") ? receipt.issuedAt : `${receipt.issuedAt.replace(" ", "T")}Z`).toLocaleString("en-UG")}</p>
-            <div className="space-y-1.5 pt-2">
-              {receipt.lines.map((line) => (
-                <div key={line.label} className="flex items-start justify-between gap-3">
-                  <span className="text-ink-500">{line.label}</span>
-                  <span className="text-right font-bold text-ink">{line.value}</span>
-                </div>
-              ))}
+        <PaperReceipt
+          stamp={{ label: "PAID", tone: "paid" }}
+          referenceCode={reference.toUpperCase()}
+          footerNote={receipt.demo ? "PRACTICE RECEIPT · NOT REAL MONEY" : "ISSUED BY PEEBEE UGANDA · VERIFIED"}
+          hero={
+            <div className="space-y-2 pb-1 pt-1 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green/15 text-green">
+                <BadgeCheck className="h-6 w-6" aria-hidden />
+              </div>
+              <p className="font-mono text-3xl font-black tabular-nums tracking-tight text-ink">
+                {ugx(receipt.amountUgx)}
+              </p>
+              <p className="text-xs font-semibold text-ink-500">
+                {receipt.title}
+                {receipt.demo ? " · practice money, not real" : ""}
+              </p>
+              <p className="font-mono text-[11px] text-ink-500">{issuedLabel}</p>
             </div>
-          </section>
-        </>
+          }
+        >
+          <div className="space-y-2.5">
+            {receipt.lines.map((line) => (
+              <ReceiptRow key={line.label} label={line.label} value={line.value} />
+            ))}
+          </div>
+        </PaperReceipt>
       ) : (
-        <section className="home-card space-y-2 border border-red-300 bg-red-50 p-5 text-center dark:border-red-900 dark:bg-red-950/30" role="alert">
-          <ShieldAlert className="mx-auto h-10 w-10 text-red-600" aria-hidden />
-          <h1 className="page-title">Not a Peebee receipt</h1>
-          <p className="text-sm text-ink-500">{error || "No Peebee receipt has this reference."}</p>
-          <p className="break-all font-mono text-xs text-ink-500">{reference}</p>
-        </section>
+        <PaperReceipt
+          eyebrow="Verification failed"
+          title="Not a Peebee receipt"
+          meta={reference}
+          stamp={{ label: "INVALID", tone: "cancelled" }}
+          footerNote="UNVERIFIED REFERENCE"
+        >
+          <div className="space-y-2 text-center" role="alert">
+            <ShieldAlert className="mx-auto h-9 w-9 text-danger" aria-hidden />
+            <p className="text-sm text-ink-500">{error || "No Peebee receipt has this reference."}</p>
+          </div>
+        </PaperReceipt>
       )}
     </main>
   );
