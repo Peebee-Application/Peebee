@@ -1,5 +1,7 @@
 "use client";
 
+import { isPracticeMode } from "@peebee/shared";
+import { isCustomerUiPractice } from "../../lib/practice/mode";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -12,6 +14,11 @@ type Group = { id: string; name: string; admission: string; my_role: string; my_
 const groups = () => api.clarionGroups<{ groups: Group[] }>();
 
 export function Privacy() {
+  if (isCustomerUiPractice() || isPracticeMode()) return null;
+  return <LivePrivacy />;
+}
+
+function LivePrivacy() {
   const [settings, set] = useState<DiscoverySettings>();
   const [busy, lock] = useState(false);
   const [error, report] = useState("");
@@ -98,6 +105,11 @@ export function Avatar({ profile }: { profile: DiscoverableProfile }) {
 }
 
 export function Inbox() {
+  if (isCustomerUiPractice() || isPracticeMode()) return null;
+  return <LiveInbox />;
+}
+
+function LiveInbox() {
   const [messages, set] = useState<PeopleMessage[]>([]);
   const [pending, update] = useState<Group[]>([]);
   const [error, report] = useState("");
