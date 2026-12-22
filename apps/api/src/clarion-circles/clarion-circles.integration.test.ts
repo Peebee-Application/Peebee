@@ -6,6 +6,11 @@ import { createClient, type InArgs } from "@libsql/client/node";
 import { Hono } from "hono";
 import { importSPKI, jwtVerify } from "jose";
 
+import { DEFAULT_LEARN_SETTINGS, type ClarionCircleMeetingsConfig } from "@peebee/shared";
+import { buildClassroomMeeting, saveJitsiPrivateKey } from "../education/jitsi.js";
+import { getCircleMeetingsReadiness, getClarionCircleMeetingsConfig, issueCircleMeetingCredentials } from "./settings.js";
+import { runInPractice } from "../db/practice-context.js";
+import { decryptSecret } from "../lib/crypto.js";
 import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
@@ -97,7 +102,7 @@ async function setupTestDb() {
 
 test("Clarion Circle meetings: lifecycle, isolation, JaaS JWT scoping, moderation, delegation, and durable history", async () => {
   const { client, call, tokens } = await setupTestDb();
-  const prevKey = process.env.JITSI_JAAS_PRIVATE_KEY;
+  const prevKey = process.env.CLARION_JAAS_PRIVATE_KEY;
 
   // Generate ephemeral test RSA-2048 keypair for RS256 JaaS JWT verification
   const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", {
@@ -206,12 +211,13 @@ test("Clarion Circle meetings: lifecycle, isolation, JaaS JWT scoping, moderatio
       (await call("/admin/clarion/circle-meetings/config", "PUT", tokens.tAdmin, { enabled: true })).status,
       403,
     );
-    process.env.JITSI_JAAS_PRIVATE_KEY = privateKey;
-    await setSetting("learn_jitsi_app_id", "vpaas-magic-cookie-testapp");
-    await setSetting("learn_jitsi_key_id", "test-key-1");
+    process.env.CLARION_JAAS_PRIVATE_KEY = privateKey;
 
     const adminSaveRes = await call("/admin/clarion/circle-meetings/config", "PUT", tokens.tPlatformAdmin, {
       enabled: true,
+      jitsiDomain: "8x8.vc",
+      jitsiAppId: "vpaas-magic-cookie-testapp",
+      jitsiKeyId: "test-key-1",
       tokenTtlMinutes: 15,
       reminderOffsetsMinutes: [15, 10, 5],
     });
@@ -470,8 +476,8 @@ test("Clarion Circle meetings: lifecycle, isolation, JaaS JWT scoping, moderatio
     assert.equal(reloaded.meeting.minutes.followUps[0]?.assigneeUserId, "u_host");
     assert.equal(reloaded.meeting.minutes.followUps[0]?.agendaRef, "ag-2");
   } finally {
-    if (prevKey === undefined) delete process.env.JITSI_JAAS_PRIVATE_KEY;
-    else process.env.JITSI_JAAS_PRIVATE_KEY = prevKey;
+    if (prevKey === undefined) delete process.env.CLARION_JAAS_PRIVATE_KEY;
+    else process.env.CLARION_JAAS_PRIVATE_KEY = prevKey;
     client.close();
   }
 });
@@ -618,6 +624,132 @@ test("Clarion Circle meetings scheduler: 15/10/5m fake-clock reminders, retries,
     };
     assert.equal(m2After.meeting.status, "concluded");
   } finally {
+    client.close();
+  }
+});
+
+
+test("Circles credentials: isolated RSA pairs, encrypted write-only uploads, permissions, rotation, removal and fail-closed readiness", async () => {
+  const { client, call, tokens } = await setupTestDb();
+  const names = ["JITSI_JAAS_PRIVATE_KEY", "CLARION_JAAS_PRIVATE_KEY", "CREDENTIALS_ENCRYPTION_KEY"] as const;
+  const previous = names.map((name) => process.env[name]);
+  const pair = () => crypto.generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    publicKeyEncoding: { type: "spki", format: "pem" },
+  });
+  const learnPair = pair();
+  const circlesPair = pair();
+  const endpoint = "/admin/clarion/circle-meetings/config";
+  const save = (body: unknown) => call(endpoint, "PUT", tokens.tPlatformAdmin, body);
+  const issue = (config: ClarionCircleMeetingsConfig) => issueCircleMeetingCredentials({
+    config, circleId: "circle", meetingId: "meeting", roomSecret: "unguessable-room-secret-12345",
+    userId: "u_member", displayName: "Member", moderator: false,
+  });
+  try {
+    delete process.env.CLARION_JAAS_PRIVATE_KEY;
+    process.env.CREDENTIALS_ENCRYPTION_KEY = "ephemeral-test-encryption-key";
+    process.env.JITSI_JAAS_PRIVATE_KEY = learnPair.privateKey;
+    await saveJitsiPrivateKey(learnPair.privateKey);
+    await setSetting("learn_jitsi_app_id", "learn-app");
+    await setSetting("learn_jitsi_key_id", "learn-key");
+    await setSetting("learn_jitsi_domain", "learn.example.com");
+    const learnStored = await client.execute("SELECT value FROM settings WHERE key = 'learn_jitsi_private_key_enc'");
+
+    assert.equal((await call(endpoint)).status, 401);
+    assert.equal((await call(endpoint, "PUT", tokens.tAdmin, { jitsiPrivateKey: circlesPair.privateKey })).status, 403);
+    await client.execute("INSERT INTO users (id, phone, name, password_hash, role, admin_role) VALUES ('viewer', '+256700000088', 'Viewer', 'h', 'admin', 'support_manager')");
+    const viewer = await signToken({ sub: "viewer", role: "admin" });
+    assert.equal((await call(endpoint, "GET", viewer)).status, 200);
+    for (const body of [{ jitsiPrivateKey: circlesPair.privateKey }, { jitsiPrivateKey: null }, { jitsiKeyId: "rotated" }]) {
+      assert.equal((await call(endpoint, "PUT", viewer, body)).status, 403);
+    }
+
+    // Learn credentials alone must not make Circles ready, even with an override Key ID.
+    await save({ enabled: true, jitsiKeyId: "circles-key" });
+    assert.equal((await getCircleMeetingsReadiness()).credentialsConfigured, false);
+    assert.equal((await issue(await getClarionCircleMeetingsConfig())).credentials, null);
+    assert.equal((await save({ jitsiPrivateKey: circlesPair.privateKey })).status, 400);
+
+    const config = { jitsiDomain: "8x8.vc", jitsiAppId: "circles-app", jitsiKeyId: "circles-key" };
+    const saved = await save({ ...config, jitsiPrivateKey: circlesPair.privateKey });
+    assert.equal(saved.status, 200);
+    const savedText = await saved.text();
+    assert.ok(!savedText.includes("PRIVATE KEY") && !savedText.includes(circlesPair.privateKey.split("\n")[1]));
+    assert.equal("jitsiPrivateKey" in JSON.parse(savedText).config, false);
+    const ready = JSON.parse(savedText).readiness;
+    assert.equal(ready.privateKeyValid, true);
+    assert.equal(ready.credentialsConfigured, true);
+    assert.equal(ready.providerConnectivity, "unverified");
+    assert.equal(ready.privateKeySource, "admin");
+    const encrypted = String((await client.execute("SELECT value FROM settings WHERE key = 'clarion_jaas_private_key_enc'")).rows[0].value);
+    assert.ok(!encrypted.includes("PRIVATE KEY"));
+    assert.ok(JSON.parse(await decryptSecret(encrypted)).pem.includes("PRIVATE KEY"));
+    const fetchedText = await (await call(endpoint, "GET", viewer)).text();
+    assert.ok(!fetchedText.includes("PRIVATE KEY") && !fetchedText.includes(encrypted));
+
+    const circleMedia = (await issue(await getClarionCircleMeetingsConfig())).credentials!;
+    const learnMedia = await buildClassroomMeeting({ ...DEFAULT_LEARN_SETTINGS, jitsiEnabled: true,
+      jitsiDomain: "learn.example.com", jitsiAppId: "learn-app", jitsiKeyId: "learn-key" }, "session", { sub: "u_member" });
+    assert.ok(circleMedia?.jwt && learnMedia?.jwt);
+    const circlesPublic = await importSPKI(circlesPair.publicKey, "RS256");
+    const learnPublic = await importSPKI(learnPair.publicKey, "RS256");
+    assert.equal((await jwtVerify(circleMedia.jwt, circlesPublic)).protectedHeader.kid, "circles-app/circles-key");
+    assert.equal((await jwtVerify(learnMedia.jwt, learnPublic)).protectedHeader.kid, "learn-app/learn-key");
+    await assert.rejects(jwtVerify(circleMedia.jwt, learnPublic));
+    await assert.rejects(jwtVerify(learnMedia.jwt, circlesPublic));
+
+    // Identity edits cannot reuse a previously uploaded pair, even if env has a valid key.
+    process.env.CLARION_JAAS_PRIVATE_KEY = circlesPair.privateKey;
+    for (const patch of [{ jitsiKeyId: "other-key" }, { jitsiAppId: "other-app" }, { jitsiDomain: "other.example.com" }, { jitsiDomain: "" }, { jitsiKeyId: "wrong-app/key" }]) {
+      const cfg = { ...await getClarionCircleMeetingsConfig(), ...patch };
+      assert.equal((await getCircleMeetingsReadiness(cfg)).credentialsConfigured, false);
+      assert.equal((await issue(cfg)).credentials, null);
+    }
+    const malformed = "-----BEGIN PRIVATE KEY-----\nnot-a-key\n-----END PRIVATE KEY-----";
+    const ec = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1", privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+    const weak = crypto.generateKeyPairSync("rsa", { modulusLength: 1024, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+    for (const invalid of [malformed, ec.privateKey, weak.privateKey, circlesPair.privateKey + learnPair.privateKey, " ", "x".repeat(16001)]) {
+      const rejected = await save({ jitsiPrivateKey: invalid });
+      assert.equal(rejected.status, 400);
+      assert.ok(!(await rejected.text()).includes(invalid.trim() || "never-match"));
+    }
+    assert.equal((await getCircleMeetingsReadiness()).credentialsConfigured, true, "Failed uploads preserve existing key");
+    delete process.env.CREDENTIALS_ENCRYPTION_KEY;
+    assert.equal((await save({ jitsiPrivateKey: circlesPair.privateKey })).status, 400);
+    assert.equal((await getCircleMeetingsReadiness()).privateKeyValid, false, "No decrypt key must not fall back to Worker secret");
+    process.env.CREDENTIALS_ENCRYPTION_KEY = "ephemeral-test-encryption-key";
+
+    // Explicit removal disables env fallback; rotation stores and binds a replacement atomically.
+    assert.equal((await save({ jitsiPrivateKey: null })).status, 200);
+    assert.equal((await getCircleMeetingsReadiness()).hasPrivateKey, false);
+    assert.equal((await issue(await getClarionCircleMeetingsConfig())).credentials, null);
+    const pkcs1 = crypto.createPrivateKey(circlesPair.privateKey).export({ type: "pkcs1", format: "pem" }).toString();
+    assert.equal((await save({ jitsiPrivateKey: pkcs1, jitsiKeyId: "rotated-key" })).status, 200);
+    const rotated = (await issue(await getClarionCircleMeetingsConfig())).credentials!;
+    assert.equal((await jwtVerify(rotated.jwt, circlesPublic)).protectedHeader.kid, "circles-app/rotated-key");
+    const practice = await runInPractice(() => issue({ ...JSON.parse(savedText).config, enabled: true }));
+    assert.equal(practice.credentials, null);
+    assert.equal(practice.unavailableReason, "practice_mode");
+    assert.equal((await runInPractice(() => save({ jitsiPrivateKey: null }))).status, 400);
+    assert.equal((await getCircleMeetingsReadiness()).credentialsConfigured, true);
+
+    await setSetting("clarion_jaas_private_key_enc", "corrupt");
+    assert.equal((await getCircleMeetingsReadiness()).privateKeyValid, false);
+    assert.equal((await issue(await getClarionCircleMeetingsConfig())).credentials, null);
+    await setSetting("clarion_jaas_private_key_enc", "");
+    process.env.CLARION_JAAS_PRIVATE_KEY = malformed;
+    assert.equal((await getCircleMeetingsReadiness()).credentialsConfigured, false);
+    assert.equal((await issue(await getClarionCircleMeetingsConfig())).credentials, null);
+    process.env.CLARION_JAAS_PRIVATE_KEY = circlesPair.privateKey;
+    assert.equal((await getCircleMeetingsReadiness()).privateKeySource, "worker");
+    assert.equal((await getCircleMeetingsReadiness()).credentialsConfigured, true);
+    const logs = JSON.stringify((await client.execute("SELECT * FROM admin_activity_log")).rows);
+    for (const secret of [circlesPair.privateKey, learnPair.privateKey, encrypted, circlesPair.privateKey.split("\n")[1]]) assert.ok(!logs.includes(secret));
+    assert.ok(logs.includes("saved_or_rotated") && logs.includes("removed"));
+    assert.equal((await client.execute("SELECT value FROM settings WHERE key = 'learn_jitsi_private_key_enc'")).rows[0].value, learnStored.rows[0].value);
+  } finally {
+    names.forEach((name, i) => { if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i]; });
     client.close();
   }
 });

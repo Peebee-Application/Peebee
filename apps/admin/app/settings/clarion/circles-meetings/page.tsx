@@ -8,7 +8,6 @@ import {
   type ClarionCircleMeetingsReadiness,
 } from "@peebee/shared";
 import { Bell, Radio, ShieldCheck, Users } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { CARD, Field, Pill, SectionHead, SwitchRow } from "../../../../components/channels/ui";
 import { SettingsPageShell, SettingsSaveBar } from "../../../../components/SettingsPageShell";
@@ -36,6 +35,8 @@ export default function AdminClarionCirclesMeetingsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [privateKeyDraft, setPrivateKeyDraft] = useState("");
+  const [removePrivateKey, setRemovePrivateKey] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -82,8 +83,9 @@ export default function AdminClarionCirclesMeetingsPage() {
     setError(null);
     setSaved(false);
     try {
-      const payload: ClarionCircleMeetingsConfig = {
+      const payload: ClarionCircleMeetingsConfig & { jitsiPrivateKey?: string | null } = {
         ...config,
+        ...(removePrivateKey ? { jitsiPrivateKey: null } : privateKeyDraft.trim() ? { jitsiPrivateKey: privateKeyDraft.trim() } : {}),
         reminderOffsetsMinutes: parseOffsetsInput(offsetsText),
       };
       const res = await api.adminSaveClarionCircleMeetingsConfig(payload);
@@ -91,6 +93,8 @@ export default function AdminClarionCirclesMeetingsPage() {
       setConfig(clean);
       setOffsetsText(clean.reminderOffsetsMinutes.join(", "));
       setReadiness(res.readiness);
+      setPrivateKeyDraft("");
+      setRemovePrivateKey(false);
       setSaved(true);
     } catch (e) {
       setError(errorMessage(e));
@@ -111,22 +115,23 @@ export default function AdminClarionCirclesMeetingsPage() {
           <SectionHead
             icon={<Radio className="h-5 w-5" aria-hidden />}
             title="Calling Provider & Rollout Readiness"
-            hint="Reuses Peebee's existing 8x8 JaaS RS256 signing integration and Web Push (VAPID) infrastructure. Fails closed if signing credentials are absent."
+            hint="Circles uses dedicated credentials. Local validation checks RSA parsing and complete configuration; it does not verify the key registration or a real call at 8x8."
           />
           <div className="flex flex-wrap gap-2">
             <Pill tone={schemaReady ? "green" : "red"}>
               {schemaReady ? "Migration 0226 ready" : "Migration 0226 pending"}
             </Pill>
             <Pill tone={readiness?.audioReady ? "green" : "gold"}>
-              {readiness?.audioReady ? `8x8 JaaS ready (${readiness.domain})` : "8x8 JaaS credentials incomplete"}
+              {readiness?.credentialsConfigured ? `Local signing configured (${readiness.domain})` : "Circles credentials incomplete or invalid"}
             </Pill>
             <Pill tone={readiness?.pushReady ? "green" : "gold"}>
-              {readiness?.pushReady ? "Web Push VAPID ready" : "Web Push VAPID missing"}
+              {readiness?.pushReady ? "Web Push VAPID configured" : "Web Push VAPID missing"}
             </Pill>
             <Pill tone={config.enabled ? "green" : "grey"}>
               {config.enabled ? "Live meetings ON" : "Live meetings OFF (safe default)"}
             </Pill>
           </div>
+          <p className="text-xs text-ink-500">Provider connectivity: unverified. A successful authorized test call is required before rollout.</p>
 
           {readiness && readiness.missing.length > 0 && (
             <div className="rounded-xl border border-gold/30 bg-gold/10 p-3 text-xs text-ink">
@@ -136,13 +141,7 @@ export default function AdminClarionCirclesMeetingsPage() {
                   <li key={item}>{item}</li>
                 ))}
               </ul>
-              <p className="mt-2 text-ink-500">
-                Manage the encrypted 8x8 JaaS private key in{" "}
-                <Link href="/settings/learn" className="font-semibold text-ink underline">
-                  Settings → Peebee Learn
-                </Link>{" "}
-                or set Worker secret <code>JITSI_JAAS_PRIVATE_KEY</code>.
-              </p>
+              <p className="mt-2 text-ink-500">Upload the dedicated Circles key below. Learn classroom credentials are managed separately.</p>
             </div>
           )}
 
@@ -175,14 +174,14 @@ export default function AdminClarionCirclesMeetingsPage() {
             title="Enable live Clarion Circle meetings"
             hint="When off, no live room tokens are issued and scheduled reminders do not fire."
             on={config.enabled}
-            disabled={!canEdit}
+            disabled={!canEdit || saving}
             onChange={(v) => updateConfig((c) => ({ ...c, enabled: v }))}
           />
           <SwitchRow
             title="Allow automatic room start at scheduled time"
             hint="Circle admins can opt a scheduled meeting into auto-start. Auto-start opens the room only; it never auto-joins members or opens microphones."
             on={config.autoStartAllowed}
-            disabled={!canEdit}
+            disabled={!canEdit || saving}
             onChange={(v) => updateConfig((c) => ({ ...c, autoStartAllowed: v }))}
           />
           <div className="grid gap-4 sm:grid-cols-2">
@@ -196,7 +195,7 @@ export default function AdminClarionCirclesMeetingsPage() {
                 type="number"
                 min={5}
                 max={240}
-                disabled={!canEdit}
+                disabled={!canEdit || saving}
                 value={config.noShowExpiryMinutes}
                 onChange={(e) => updateConfig((c) => ({ ...c, noShowExpiryMinutes: Number(e.target.value) }))}
                 className="w-full text-sm text-ink outline-none"
@@ -212,7 +211,7 @@ export default function AdminClarionCirclesMeetingsPage() {
                 type="number"
                 min={15}
                 max={480}
-                disabled={!canEdit}
+                disabled={!canEdit || saving}
                 value={config.maxDurationMinutes}
                 onChange={(e) => updateConfig((c) => ({ ...c, maxDurationMinutes: Number(e.target.value) }))}
                 className="w-full text-sm text-ink outline-none"
@@ -228,7 +227,7 @@ export default function AdminClarionCirclesMeetingsPage() {
                 type="number"
                 min={5}
                 max={60}
-                disabled={!canEdit}
+                disabled={!canEdit || saving}
                 value={config.tokenTtlMinutes}
                 onChange={(e) => updateConfig((c) => ({ ...c, tokenTtlMinutes: Number(e.target.value) }))}
                 className="w-full text-sm text-ink outline-none"
@@ -244,7 +243,7 @@ export default function AdminClarionCirclesMeetingsPage() {
                 type="number"
                 min={15}
                 max={300}
-                disabled={!canEdit}
+                disabled={!canEdit || saving}
                 value={config.presenceTimeoutSeconds}
                 onChange={(e) => updateConfig((c) => ({ ...c, presenceTimeoutSeconds: Number(e.target.value) }))}
                 className="w-full text-sm text-ink outline-none"
@@ -264,7 +263,7 @@ export default function AdminClarionCirclesMeetingsPage() {
             title="Enable automated pre-meeting reminders"
             hint="Dispatches distinct idempotent system notifications to active Circle members ahead of scheduled meetings."
             on={config.remindersEnabled}
-            disabled={!canEdit}
+            disabled={!canEdit || saving}
             onChange={(v) => updateConfig((c) => ({ ...c, remindersEnabled: v }))}
           />
           <Field
@@ -275,7 +274,7 @@ export default function AdminClarionCirclesMeetingsPage() {
             <input
               id="reminder-offsets"
               type="text"
-              disabled={!canEdit}
+              disabled={!canEdit || saving}
               value={offsetsText}
               onChange={(e) => {
                 const next = e.target.value;
@@ -290,32 +289,32 @@ export default function AdminClarionCirclesMeetingsPage() {
               title="Web Push notifications"
               hint="Minimal lock-screen copy with deep link to the private Circle room."
               on={config.reminderChannels.push}
-              disabled={!canEdit}
+              disabled={!canEdit || saving}
               onChange={(v) => updateConfig((c) => ({ ...c, reminderChannels: { ...c.reminderChannels, push: v } }))}
             />
             <SwitchRow
               title="In-app meeting reminders"
               hint="Shows active upcoming reminder banners inside Clarion Circles."
               on={config.reminderChannels.inApp}
-              disabled={!canEdit}
+              disabled={!canEdit || saving}
               onChange={(v) => updateConfig((c) => ({ ...c, reminderChannels: { ...c.reminderChannels, inApp: v } }))}
             />
           </div>
         </section>
 
-        {/* Optional JaaS Provider Overrides */}
+        {/* Dedicated JaaS Provider Credentials */}
         <section className={CARD}>
           <SectionHead
             icon={<ShieldCheck className="h-5 w-5" aria-hidden />}
-            title="8x8 JaaS Provider Overrides (Optional)"
-            hint="Leave Domain, App ID, and Key ID blank to reuse Peebee Learn's configured 8x8 JaaS tenant and private key."
+            title="Circles 8x8 JaaS Credentials"
+            hint="Enter the dedicated Circles domain, App ID, Key ID and private key together. Nothing is inherited from Learn. Changing the domain or IDs requires re-uploading the matching key."
           />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="jitsi-domain" label="JaaS Domain override" hint="Blank inherits learn_jitsi_domain (default 8x8.vc).">
+            <Field id="jitsi-domain" label="JaaS Domain" hint="Required hostname, for example 8x8.vc (without https://).">
               <input
                 id="jitsi-domain"
                 type="text"
-                disabled={!canEdit}
+                disabled={!canEdit || saving}
                 placeholder="8x8.vc"
                 value={config.jitsiDomain}
                 onChange={(e) => updateConfig((c) => ({ ...c, jitsiDomain: e.target.value }))}
@@ -326,34 +325,74 @@ export default function AdminClarionCirclesMeetingsPage() {
               <input
                 id="jitsi-prefix"
                 type="text"
-                disabled={!canEdit}
+                disabled={!canEdit || saving}
                 value={config.jitsiRoomPrefix}
                 onChange={(e) => updateConfig((c) => ({ ...c, jitsiRoomPrefix: e.target.value }))}
                 className="w-full text-sm text-ink outline-none"
               />
             </Field>
-            <Field id="jitsi-app-id" label="JaaS App ID override" hint="Blank inherits learn_jitsi_app_id.">
+            <Field id="jitsi-app-id" label="JaaS App ID" hint="Dedicated Circles App ID from the 8x8 JaaS Console.">
               <input
                 id="jitsi-app-id"
                 type="text"
-                disabled={!canEdit}
+                disabled={!canEdit || saving}
                 placeholder="vpaas-magic-cookie-…"
                 value={config.jitsiAppId}
                 onChange={(e) => updateConfig((c) => ({ ...c, jitsiAppId: e.target.value }))}
                 className="w-full text-sm text-ink outline-none"
               />
             </Field>
-            <Field id="jitsi-key-id" label="JaaS Key ID override" hint="Blank inherits learn_jitsi_key_id.">
+            <Field id="jitsi-key-id" label="JaaS Key ID" hint="ID next to the Circles public key in 8x8. Must match the uploaded private key.">
               <input
                 id="jitsi-key-id"
                 type="text"
-                disabled={!canEdit}
+                disabled={!canEdit || saving}
                 placeholder="vpaas-magic-cookie-…/key-id"
                 value={config.jitsiKeyId}
                 onChange={(e) => updateConfig((c) => ({ ...c, jitsiKeyId: e.target.value }))}
                 className="w-full text-sm text-ink outline-none"
               />
             </Field>
+          </div>
+          <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <label htmlFor="circles-private-key" className="block text-xs font-bold text-ink">JaaS Private Key (.pk / PEM)</label>
+                <p className="text-xs text-ink-500">Stored AES-256-GCM encrypted at rest and never returned. Unencrypted RSA PEM, 2048–8192 bits; maximum 16 KB.</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {readiness?.hasPrivateKey && !removePrivateKey && <span className="text-xs text-ink-500">Key configured ({readiness.privateKeySource === "worker" ? "Worker secret" : "Admin upload"})</span>}
+                <label className="cursor-pointer rounded-full bg-gold px-3 py-1 text-xs font-bold text-ink-gold">
+                  {readiness?.hasPrivateKey ? "Upload replacement .pk file" : "Upload .pk file"}
+                  <input type="file" accept=".pk,.pem,.key,text/plain" disabled={!canEdit || saving} className="sr-only"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      setSaved(false);
+                      if (file.size > 16000) { setError("Private key files must be at most 16 KB."); return; }
+                      try {
+                        setPrivateKeyDraft((await file.text()).trim());
+                        setRemovePrivateKey(false);
+                        setError(null);
+                      } catch { setError("Could not read the private key file."); }
+                    }} />
+                </label>
+                {(readiness?.hasPrivateKey || removePrivateKey) && <button type="button" disabled={!canEdit || saving}
+                  onClick={() => { setRemovePrivateKey((v) => !v); setPrivateKeyDraft(""); setSaved(false); }}
+                  className="rounded-full border border-[var(--border-faint)] px-3 py-1 text-xs font-semibold text-ink-500">
+                  {removePrivateKey ? "Undo remove" : "Remove key"}
+                </button>}
+              </div>
+            </div>
+            <Field id="circles-private-key" label="Paste PEM or upload a file" hint="Save settings to apply the upload, replacement or removal. Removal also disables Worker secret fallback.">
+              <textarea id="circles-private-key" rows={3} maxLength={16000} autoComplete="off" spellCheck={false}
+                disabled={!canEdit || saving || removePrivateKey} value={privateKeyDraft}
+                onChange={(e) => { setPrivateKeyDraft(e.target.value); setSaved(false); }}
+                placeholder={removePrivateKey ? "Private key will be removed when you save." : readiness?.hasPrivateKey ? "Key stored. Upload or paste the matching key to rotate it." : "-----BEGIN PRIVATE KEY-----"}
+                className="w-full font-mono text-xs text-ink outline-none" />
+            </Field>
+            {privateKeyDraft && <p role="status" className="text-xs text-ink-500">New key pending. The draft clears after a successful save.</p>}
           </div>
         </section>
 

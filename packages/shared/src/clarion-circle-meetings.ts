@@ -43,7 +43,7 @@ export interface ClarionCircleMeetingsConfig {
   tokenTtlMinutes: number;
   /** Seconds without heartbeat before a connected participant transitions to reconnecting/left. */
   presenceTimeoutSeconds: number;
-  /** Optional Jitsi/JaaS overrides; empty string inherits Peebee Learn's JaaS settings. */
+  /** Dedicated Circles JaaS configuration. Never inherits Learn credentials. */
   jitsiDomain: string;
   jitsiAppId: string;
   jitsiKeyId: string;
@@ -164,7 +164,14 @@ export interface ClarionCircleMeetingsReadiness {
   hasAppId: boolean;
   hasKeyId: boolean;
   hasPrivateKey: boolean;
+  privateKeyValid: boolean;
+  privateKeySource: "admin" | "worker" | "none";
+  credentialsConfigured: boolean;
+  /** Local parsing does not verify the key registration at 8x8. */
+  providerConnectivity: "unverified";
+  /** Backward-compatible local signing readiness; not proof of provider connectivity. */
   audioReady: boolean;
+  /** VAPID configuration presence only; push delivery is not verified. */
   pushReady: boolean;
   missing: string[];
 }
