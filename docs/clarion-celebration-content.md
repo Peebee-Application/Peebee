@@ -1,0 +1,7 @@
+# Private Celebration content and invitation lifecycle
+This extends the already deployed default-off Celebration guest core (#844), without changing Practice data.
+- Organizer: private event draft/publish, verified guest links, revoke/reissue, explicit sharing, cancellation, separate Updates, Comments, Guestbook sheets, hide/restore.
+- Guest: verified no-install browser invitations, RSVP and reopenable single-admission pass, comments, guestbook, organizer updates. Staff roster is scoped to delegated events and does not disclose exact venue or organizer fields.
+- Reopening a link after phone proof expiry requires verification again. No external invitations are sent by link creation/reissue. Sharing completes locally; delivery is not represented as confirmed.
+- Migration 0227 must already exist; manually apply additive `0231_clarion_celebration_content.sql` after review. Missing content tables fail closed without taking the original guest core offline. The existing private Celebration switch remains default-off. Do not discard audit history or remove tables on rollback.
+- Remaining production gates: real SMS test with consenting users, physical Android/TalkBack, WhatsApp browser handoff and camera/weak-network testing; no offline admission guarantee. Optional gifts must use the existing payments and receipts rails with privacy and settlement checks, not a public fundraiser masquerading as a private event. Birthday reminder opt-in/discovery and additional occasion templates need separate implementation.

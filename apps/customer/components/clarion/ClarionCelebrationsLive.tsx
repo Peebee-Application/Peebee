@@ -1,10 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { BottomDrawer } from "../BottomDrawer";
+import { shareLink } from "../../lib/channels";
 import { getStoredToken } from "../../lib/api";
 
 type EventSummary = { id: string; template: "birthday" | "wedding"; title: string; starts_at: string; status: string };
-type EventDetail = { event: EventSummary & { venue: string }; guests: { id: string; name: string; status: string; invite_version: number; checked_in_at: string | null }[]; wishes: { name: string; text: string }[]; preview: { title: string; venue: null; attendees: null; guestState: string } };
+type Content = { entries: {id:string;kind:"update"|"comment";text:string;hidden:number;name:string|null}[]; wishes: {guest_id:string;name:string;text:string;hidden:number}[] };
+const OCCASIONS = {birthday:"Birthday",wedding:"Wedding",anniversary:"Anniversary",graduation:"Graduation",baby_shower:"Baby shower",retirement:"Retirement",memorial:"Remembrance",other:"Other celebration"} as const;
+type Occasion=keyof typeof OCCASIONS;
+type EventDetail = { profile:{occasion:Occasion;story:string}|null; owner: boolean; contentReady:boolean; event: EventSummary & { venue: string|null }; guests: { id: string; name: string; status: string; invite_version: number; checked_in_at: string | null }[]; wishes: { name: string; text: string }[]; preview: { title: string; venue: null; attendees: null; guestState: string } };
 async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const token = getStoredToken();
   if (!token) throw new Error("Sign in to manage a Celebration.");
@@ -18,24 +23,31 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
 
 export function ClarionCelebrationsLive() {
   const [events, setEvents] = useState<EventSummary[]>([]);
+  const [profilesReady,setProfilesReady]=useState(false);
   const [selected, setSelected] = useState("");
+  const detailRequest = useRef(0);
   const [detail, setDetail] = useState<EventDetail | null>(null);
   const [link, setLink] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [wishesOpen, setWishesOpen] = useState(false);
+  const [panel, setPanel] = useState<"Guestbook"|"Comments"|"Updates"|null>(null);
+  const [content, setContent] = useState<Content|null>(null);
+  const [kind,setKind] = useState<Occasion>("birthday");
+  const [confirmCancel,setConfirmCancel] = useState(false);
   const load = useCallback(async () => {
-    try { setEvents((await request<{ events: EventSummary[] }>("/clarion/celebrations")).events); }
+    try { const result=await request<{ events: EventSummary[]; profilesReady:boolean }>("/clarion/celebrations");setEvents(result.events);setProfilesReady(result.profilesReady); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not load Celebrations."); }
   }, []);
   const loadDetail = useCallback(async (eventId: string) => {
-    setDetail(await request<EventDetail>(`/clarion/celebrations/${encodeURIComponent(eventId)}`));
+    const generation=++detailRequest.current;
+    const next=await request<EventDetail>(`/clarion/celebrations/${encodeURIComponent(eventId)}`);
+    if (generation===detailRequest.current) setDetail(next);
   }, []);
   useEffect(() => {
     let active = true;
-    void request<{ events: EventSummary[] }>("/clarion/celebrations")
-      .then(result => { if (active) setEvents(result.events); })
+    void request<{ events: EventSummary[];profilesReady:boolean }>("/clarion/celebrations")
+      .then(result => { if (active) {setEvents(result.events);setProfilesReady(result.profilesReady);} })
       .catch(e => { if (active) setError(e instanceof Error ? e.message : "Could not load Celebrations."); });
     return () => { active = false; };
   }, []);
@@ -50,7 +62,7 @@ export function ClarionCelebrationsLive() {
     const data = new FormData(form);
     await run(async () => {
       const result = await request<{ id: string }>("/clarion/celebrations", "POST", {
-        template: data.get("template"), title: data.get("title"),
+        template: kind==="birthday"?"birthday":"wedding", occasion:kind, ...(profilesReady?{story:data.get("story")} : {}), title: data.get("title"),
         startsAt: new Date(String(data.get("startsAt"))).toISOString(), venue: data.get("venue"),
       });
       form.reset(); await load(); setSelected(result.id); await loadDetail(result.id); setNotice("Draft created. Add guests, then publish.");
@@ -66,6 +78,24 @@ export function ClarionCelebrationsLive() {
       setNotice("Invite link ready. It has not been sent.");
       form.reset(); await loadDetail(selected);
     });
+  }
+  async function loadContent(eventId: string) {
+    setContent(await request<Content>(`/clarion/celebrations/${eventId}/content`));
+  }
+  async function openContent(next: "Guestbook"|"Comments"|"Updates") {
+    setContent(null); setPanel(next);
+    await run(async()=>loadContent(selected));
+  }
+  async function reissue(guestId:string) {
+    await run(async()=>{
+      const result = await request<{link:string}>(`/clarion/celebrations/${selected}/guests/${guestId}/reissue`,"POST");
+      setLink(new URL(result.link,window.location.origin).toString());
+      await loadDetail(selected); setNotice("New link ready. The previous link and pass no longer work.");
+    });
+  }
+  async function shareInvite() {
+    const result=await shareLink("Private Peebee invitation",new URL(link).pathname+new URL(link).search);
+    setNotice(result==="shared"?"Share completed on this device. Delivery is not confirmed.":result==="copied"?"Link copied. Invitation has not been sent.":"Sharing was cancelled or unavailable.");
   }
   async function copyLink() {
     await run(async () => {
@@ -91,39 +121,48 @@ export function ClarionCelebrationsLive() {
     });
   }
   return <div className="space-y-5">
-    <p className="clr-meta">Private Celebrations · Guest access requires phone verification. No gifts or messages are sent here.</p>
+    <p className="clr-meta">Private Celebrations · Guest access requires phone verification. Invitations are shared explicitly; giving is not yet available.</p>
     <form onSubmit={create} className="clr-inset space-y-3" aria-label="Create private Celebration">
       <h2 className="clr-h3">Create private Celebration</h2>
-      <label className="block">Kind<select name="template" className="clr-field w-full"><option value="birthday">Birthday</option><option value="wedding">Wedding</option></select></label>
+      <fieldset><legend>Occasion</legend><div className="filter-bar flex flex-wrap gap-2">{(Object.keys(OCCASIONS) as Occasion[]).filter(value=>profilesReady||value==="birthday"||value==="wedding").map(value=><button key={value} type="button" className="clr-btn" aria-pressed={kind===value} onClick={()=>setKind(value)}>{OCCASIONS[value]}</button>)}</div></fieldset>
       <label className="block">Title<input name="title" className="clr-field w-full" required maxLength={120} /></label>
+      {profilesReady && <label className="block">Invitation story<textarea name="story" className="clr-field w-full" maxLength={2000}/></label>}
       <label className="block">Date and time<input name="startsAt" type="datetime-local" className="clr-field w-full" required /></label>
       <label className="block">Exact venue<input name="venue" className="clr-field w-full" required maxLength={240} /></label>
       <button className="clr-btn clr-btn--gold" disabled={busy}>Create draft</button>
     </form>
     <section className="space-y-2" aria-label="Your Celebrations">
       <h2 className="clr-h3">Your Celebrations</h2>
-      {events.map(item => <button key={item.id} type="button" className="clr-btn block w-full text-left" onClick={() => { setSelected(item.id); setLink(""); void loadDetail(item.id).catch(e => setError(String(e))); }}>{item.title} · {item.status}</button>)}
+      {events.map(item => <button key={item.id} type="button" className="clr-btn block w-full text-left" disabled={busy} onClick={() => { setSelected(item.id); setDetail(null); setLink(""); setPanel(null); setConfirmCancel(false); void loadDetail(item.id).catch(e => setError(String(e))); }}>{item.title} · {item.status}</button>)}
     </section>
     {detail && selected && <section className="clr-inset space-y-4" aria-label="Manage Celebration">
       <h2 className="clr-h3">{detail.event.title}</h2>
-      <p>{detail.event.status} · {new Date(detail.event.starts_at).toLocaleString()} · {detail.event.venue}</p>
-      <div className="clr-inset" aria-label="Organizer guest-view preview">
+      <p>{detail.profile?OCCASIONS[detail.profile.occasion]+" · ":""}{detail.event.status} · {new Date(detail.event.starts_at).toLocaleString()} · {detail.event.venue}</p>
+      {detail.profile?.story && <p>{detail.profile.story}</p>}
+      {detail.owner && <><div className="clr-inset" aria-label="Organizer guest-view preview">
         <strong>Guest-view preview before verification</strong>
-        <p>{detail.preview.title}</p><p>Venue and attendees hidden until the invited guest verifies.</p>
+        <p>{detail.preview.title}</p><p>Venue and attendees hidden before verification. The exact venue follows the configured RSVP policy.</p>
       </div>
       {detail.event.status === "draft" && <button type="button" className="clr-btn clr-btn--gold" disabled={busy} onClick={() => run(async () => { await request(`/clarion/celebrations/${selected}/publish`, "POST"); await loadDetail(selected); await load(); setNotice("Published privately. No invitations sent."); })}>Publish privately</button>}
-      <form onSubmit={invite} className="space-y-2" aria-label="Prepare guest invite">
+      {detail.event.status!=="cancelled" && <form onSubmit={invite} className="space-y-2" aria-label="Prepare guest invite">
         <h3 className="clr-h3">Prepare invite</h3>
         <label className="block">Guest name<input name="name" className="clr-field w-full" required /></label>
         <label className="block">Invited phone<input name="phone" type="tel" className="clr-field w-full" required /></label>
         <button className="clr-btn" disabled={busy}>Create invite link</button>
-      </form>
-      {link && <div className="space-y-2"><p className="break-all">{link}</p><button className="clr-btn" type="button" onClick={copyLink}>Copy link</button></div>}
-      <h3 className="clr-h3">Staff check-in</h3>
+      </form>}
+      {link && <div className="space-y-2"><p className="break-all">{link}</p><button className="clr-btn" type="button" onClick={copyLink}>Copy link</button><button type="button" className="clr-btn" onClick={shareInvite}>Share invitation</button></div>}{detail.event.status!=="cancelled" && <button type="button" className="clr-btn" onClick={()=>setConfirmCancel(true)}>Cancel celebration</button>}</>}
+      {detail.event.status==="published" && <><h3 className="clr-h3">Staff check-in</h3>
       <form onSubmit={checkIn} className="space-y-2"><label className="block">Scan result or pass text<input name="pass" className="clr-field w-full" required /></label><button className="clr-btn" disabled={busy}>Check pass online</button></form>
-      <p className="clr-meta">If the camera fails, staff can confirm the guest’s name and admit from this live roster. Offline admission is not supported.</p>
-      <ul className="space-y-2">{detail.guests.map(g => <li className="clr-inset" key={g.id}><span>{g.name} · {g.checked_in_at ? "Admitted" : g.status === "yes" ? "RSVP yes" : g.status === "no" ? "RSVP no" : "Invite ready"}</span>{g.status === "yes" && !g.checked_in_at && <button className="clr-btn ml-2" type="button" disabled={busy} onClick={() => manual(g.id, g.invite_version)}>Admit at desk</button>}</li>)}</ul>
-      {detail.event.template === "birthday" && <><button className="clr-btn" type="button" aria-expanded={wishesOpen} onClick={() => setWishesOpen(v => !v)}>Guestbook · {detail.wishes.length} wishes</button>{wishesOpen && <section className="clr-inset space-y-2" aria-label="Private guestbook"><h3 className="clr-h3">Guestbook</h3>{detail.wishes.length ? detail.wishes.map((wish, i) => <p key={i}><strong>{wish.name}:</strong> {wish.text}</p>) : <p>No wishes yet.</p>}</section>}</>}
+      <p className="clr-meta">If the camera fails, staff can confirm the guest’s name and admit from this live roster. Offline admission is not supported.</p></>}
+      <ul className="space-y-2">{detail.guests.map(g => <li className="clr-inset" key={g.id}><span>{g.name} · {g.checked_in_at ? "Admitted" : g.status === "yes" ? "RSVP yes" : g.status === "no" ? "RSVP no" : g.status==="revoked"?"Revoked":"Invite ready"}</span>{detail.event.status==="published" && g.status === "yes" && !g.checked_in_at && <button className="clr-btn ml-2" type="button" disabled={busy} onClick={() => manual(g.id, g.invite_version)}>Admit at desk</button>}{detail.owner && detail.event.status!=="cancelled" && !g.checked_in_at && <div className="flex flex-wrap gap-2 mt-2"><button type="button" className="clr-btn" disabled={busy} onClick={()=>reissue(g.id)}>Reissue link</button>{g.status!=="revoked" && <button type="button" className="clr-btn" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/guests/${g.id}/revoke`,"POST");await loadDetail(selected);setNotice("Invitation revoked.");})}>Revoke</button>}</div>}</li>)}</ul>
+      {detail.owner && detail.contentReady && <div className="flex flex-wrap gap-2">{(["Guestbook","Comments","Updates"] as const).map(name=><button key={name} type="button" className="clr-btn" onClick={()=>openContent(name)} aria-haspopup="dialog">{name}</button>)}</div>}
+      {detail.owner && !detail.contentReady && detail.wishes.length>0 && <p className="clr-meta">Guestbook management is awaiting the content upgrade.</p>}
+      <BottomDrawer isOpen={confirmCancel} onClose={()=>setConfirmCancel(false)} title="Cancel this celebration?"><p>All existing invitation links and passes will stop working. Records remain available to the organizer.</p><button type="button" className="clr-btn clr-btn--gold" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/cancel`,"POST");setConfirmCancel(false);setLink("");await loadDetail(selected);await load();setNotice("Celebration cancelled.");})}>Confirm cancellation</button></BottomDrawer>
+      <BottomDrawer isOpen={!!panel} onClose={()=>setPanel(null)} title={panel??""}>
+        {panel==="Updates" && detail.event.status==="published" && <form onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const text=new FormData(form).get("text");void run(async()=>{await request(`/clarion/celebrations/${selected}/updates`,"POST",{text});form.reset();await loadContent(selected);});}} className="space-y-2"><label className="block">New update<textarea name="text" required maxLength={2000} className="clr-field w-full"/></label><button className="clr-btn clr-btn--gold" disabled={busy}>Post update</button></form>}
+        {!content ? <p>Loading content…</p> : panel==="Guestbook" ? content.wishes.length ? content.wishes.map(row=><article className="clr-inset" key={row.guest_id}><strong>{row.name}</strong><p>{row.text}</p><button type="button" className="clr-btn" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/content/moderate`,"POST",{kind:"wish",id:row.guest_id,hidden:!row.hidden});await loadContent(selected);})}>{row.hidden?"Restore":"Hide"}</button></article>):<p>No wishes yet.</p> : content.entries.filter(row=>row.kind===(panel==="Updates"?"update":"comment")).map(row=><article className="clr-inset" key={row.id}><strong>{row.name??"Organizer"}</strong><p>{row.text}</p><button type="button" className="clr-btn" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/content/moderate`,"POST",{kind:"entry",id:row.id,hidden:!row.hidden});await loadContent(selected);})}>{row.hidden?"Restore":"Hide"}</button></article>)}
+        {error && <p role="alert">{error}</p>}
+      </BottomDrawer>
     </section>}
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}

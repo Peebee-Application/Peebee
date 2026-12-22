@@ -22,6 +22,7 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
   }
   // The additive migration can be applied twice to a disposable database.
   for (const sql of splitSqlStatements(readFileSync(new URL("0227_clarion_celebration_guests.sql", folder), "utf8"))) await client.execute(sql);
+  for (const sql of splitSqlStatements(readFileSync(new URL("0231_clarion_celebration_content.sql", folder), "utf8"))) await client.execute(sql);
   setD1Binding({
     prepare(sql: string) {
       return { bind(...args: unknown[]) { return { sql, args, async all() {
@@ -116,6 +117,24 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     assert.equal((await call(`/clarion/celebrations/${eventId}/guests/${revoked.guestId}/revoke`, "POST", owner)).status, 200);
     assert.equal((await (await call(`/clarion/celebrations/${eventId}/check-in`, "POST", staff, { pass: revoked.pass })).json()).result, "invalid");
     assert.equal((await call(`/guest/celebration/${eventId}/view`, "POST", undefined, revoked.guestAuth)).status, 404);
+    const rev = await call(`/clarion/celebrations/${eventId}/guests/${revoked.guestId}/reissue`, "POST", owner);
+    assert.equal(rev.status, 200);
+    assert.equal((await call(`/guest/celebration/${eventId}/view`, "POST", undefined, revoked.guestAuth)).status,404,"old link invalid");
+    assert.equal((await call(`/clarion/celebrations/${eventId}/guests/${revoked.guestId}/reissue`, "POST", other)).status,404);
+    const updated = await call(`/clarion/celebrations/${eventId}/updates`, "POST", owner,{text:"Time unchanged."});
+    assert.equal(updated.status,201);
+    assert.equal((await call(`/clarion/celebrations/${eventId}/updates`, "POST", staff,{text:"No."})).status,404);
+    const comment=await call(`/guest/celebration/${eventId}/comments`,"POST",undefined,{...auth,text:"Thank you!"});
+    assert.equal(comment.status,201);
+    const commentId=(await comment.json()).id;
+    const guestContent=()=>call(`/guest/celebration/${eventId}/content`,"POST",undefined,auth);
+    assert.equal((await (await guestContent()).json()).entries.length,2);
+    assert.equal((await call(`/guest/celebration/${eventId}/content`,"POST",undefined,revoked.guestAuth)).status,404);
+    assert.equal((await call(`/clarion/celebrations/${eventId}/content`,"GET",staff)).status,404);
+    assert.equal((await call(`/clarion/celebrations/${eventId}/content/moderate`,"POST",owner,{kind:"entry",id:commentId,hidden:true})).status,200);
+    assert.equal((await (await guestContent()).json()).entries.length,1);
+    assert.equal((await call(`/clarion/celebrations/${eventId}/content/moderate`,"POST",owner,{kind:"entry",id:commentId,hidden:false})).status,200);
+    assert.equal((await (await guestContent()).json()).entries.length,2);
     const fallback = await anotherGuest("Desk Guest", "+256700000006");
     const detail = await call(`/clarion/celebrations/${eventId}`, "GET", owner);
     const roster = (await detail.json()).guests as { id: string; invite_version: number }[];
@@ -130,6 +149,12 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     assert.equal((await call(`/clarion/celebrations/${eventId}`, "GET", owner)).status, 404, "kill switch hides existing data without dropping it");
     await saveChannelsConfig({ celebrations: { enabled: true } });
     assert.equal((await call(`/clarion/celebrations/${eventId}`, "GET", owner)).status, 200);
+    const graduation=await call("/clarion/celebrations","POST",owner,{template:"wedding",occasion:"graduation",story:"A private graduation.",title:"Synthetic graduation",startsAt:"2030-02-01T12:00:00.000Z",venue:"Private place"});
+    assert.equal(graduation.status,201);
+    const graduationId=(await graduation.json()).id;
+    const graduationDetail=await call(`/clarion/celebrations/${graduationId}`,"GET",owner);
+    assert.equal((await graduationDetail.json()).profile.occasion,"graduation");
+    assert.equal((await call("/clarion/celebrations","POST",owner,{template:"birthday",occasion:"graduation",title:"Invalid",startsAt:"2030-02-01T12:00:00.000Z",venue:"Private place"})).status,400);
     const birthday = await call("/clarion/celebrations", "POST", owner, { template: "birthday", title: "Synthetic birthday", startsAt: "2030-02-01T12:00:00.000Z", venue: "Birthday venue" });
     const birthdayId = (await birthday.json()).id as string;
     await call(`/clarion/celebrations/${birthdayId}/publish`, "POST", owner);
@@ -146,6 +171,15 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     assert.equal((await birthdayView.json()).wish, "Happy birthday!");
     const birthdayOwner = await call(`/clarion/celebrations/${birthdayId}`, "GET", owner);
     assert.equal((await birthdayOwner.json()).wishes.length, 1);
+    const rosterBirthday=await call(`/clarion/celebrations/${birthdayId}/content`,"GET",owner);
+    const wishId=(await rosterBirthday.json()).wishes[0].guest_id;
+    assert.equal((await call(`/clarion/celebrations/${birthdayId}/content/moderate`,"POST",owner,{kind:"wish",id:wishId,hidden:true})).status,200);
+    assert.equal((await (await call(`/guest/celebration/${birthdayId}/content`,"POST",undefined,birthdayAuth)).json()).wishes.length,0);
+    assert.equal((await call(`/clarion/celebrations/${birthdayId}/cancel`,"POST",other)).status,404);
+    assert.equal((await call(`/clarion/celebrations/${birthdayId}/cancel`,"POST",owner)).status,200);
+    assert.equal((await call(`/guest/celebration/${birthdayId}/view`,"POST",undefined,birthdayAuth)).status,404);
+    assert.equal((await call(`/clarion/celebrations/${birthdayId}/publish`,"POST",owner)).status,404);
+
   } finally {
     setSmsSenderForTests(null);
     setD1Binding(undefined);
