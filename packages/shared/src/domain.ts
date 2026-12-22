@@ -2674,6 +2674,7 @@ export type StageDetail = {
   isGroupAdmin: boolean;
   cycle: StageCycle | null;
   approvalWorkflow: StageLoanApprovalWorkflowRow[];
+  financeReviewAvailable?: boolean;
   pot: number;
   outOnLoan: number;
 };
@@ -2721,6 +2722,23 @@ export type StageContribution = {
   cancelled_at: string | null;
 };
 
+export type StageCashReviewLine = {
+  id: string; member_id: string; member_name: string; amount: number;
+  method: "cash" | "momo"; created_at: string; has_proof: number;
+};
+export type StageCashReview = {
+  contributions: StageCashReviewLine[];
+  repayments: StageCashReviewLine[];
+  reviewed: {kind: "contribution" | "repayment"; record_id: string}[];
+  doubleCheckRequired: boolean;
+  canReviewCash: boolean;
+};
+export type StageFinanceAdjustment = {
+  id: string; stage_id: string; cycle_id: string; proposer_id: string; proposer_name: string;
+  member_id: string | null; type: "fine" | "expense"; amount: number; narrative: string;
+  status: "pending" | "approved" | "rejected"; reviewer_id: string | null; created_at: string; reviewed_at: string | null;
+};
+
 export type StageLoanStatus = "pending" | "approved" | "rejected" | "disbursed" | "repaid" | "defaulted";
 
 export type StageLoan = {
@@ -2739,6 +2757,7 @@ export type StageLoan = {
   requested_at: string;
   decided_at: string | null;
   disbursement_confirmed_at: string | null;
+  handover_recorded?: number;
 };
 
 export type StageTransaction = {

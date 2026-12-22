@@ -4,7 +4,9 @@ import { Select } from "@peebee/shared/select";
 
 import type { StageDetail, StageTransaction } from "@peebee/shared";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { rslaIntentKey, clearRslaIntentKey } from "../../../../lib/rsla-intent";
+import { useAuth } from "../../../../lib/auth-context";
 import { api, errorMessage } from "../../../../lib/api";
 import { formatUgx } from "../../../../lib/order-display";
 
@@ -19,35 +21,36 @@ const TYPE_LABEL: Record<StageTransaction["type"], string> = {
   expense: "Expense",
 };
 
-const RECONCILE_TYPES = ["contribution", "loan_disbursement", "repayment", "share_out", "fine", "expense"] as const;
+const RECONCILE_TYPES = ["fine", "expense"] as const;
 
 export default function StageLedgerPage() {
   const params = useParams<{ id: string }>();
   const stageId = params.id;
   const router = useRouter();
+  const {user}=useAuth();
   const [detail, setDetail] = useState<StageDetail | null>(null);
   const [transactions, setTransactions] = useState<StageTransaction[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showReconcile, setShowReconcile] = useState(false);
-  const [reconcileType, setReconcileType] = useState<StageTransaction["type"]>("contribution");
+  const [reconcileType, setReconcileType] = useState<StageTransaction["type"]>("expense");
   const [reconcileAmount, setReconcileAmount] = useState("");
   const [reconcileMemberId, setReconcileMemberId] = useState("");
   const [reconcileNarrative, setReconcileNarrative] = useState("");
   const [reconcileBusy, setReconcileBusy] = useState(false);
 
-  function load() {
+  const load=useCallback(()=>{
     api
       .getStageLedger(stageId)
       .then((res) => setTransactions(res.transactions))
       .catch((err) => setError(errorMessage(err)));
     api.getStage(stageId).then(setDetail).catch(() => {});
-  }
+  },[stageId]);
 
   useEffect(() => {
     load();
-  }, [stageId]);
+  }, [load]);
 
-  const canManage = detail ? detail.isGroupAdmin || (OFFICER_ROLES as readonly string[]).includes(detail.myRole) : false;
+  const canManage = detail ? (OFFICER_ROLES as readonly string[]).includes(detail.myRole) && detail.financeReviewAvailable : false;
 
   async function reconcile(e: React.FormEvent) {
     e.preventDefault();
@@ -56,15 +59,14 @@ export default function StageLedgerPage() {
     setError(null);
     try {
       const signed = reconcileType === "loan_disbursement" || reconcileType === "expense" ? -Math.abs(Number(reconcileAmount)) : Math.abs(Number(reconcileAmount));
-      await api.createStageTransaction(stageId, {
-        type: reconcileType,
-        amount: signed,
-        memberId: reconcileMemberId || null,
-        narrative: reconcileNarrative.trim(),
-      });
+      const payload={type:reconcileType,amount:signed,memberId:reconcileMemberId||null,narrative:reconcileNarrative.trim()};
+      const scope=`adjustment:${user?.id}:${stageId}`;
+      await api.createStageTransaction(stageId,{...payload,idempotencyKey:rslaIntentKey(scope,payload)});
+      clearRslaIntentKey(scope);
       setReconcileAmount("");
       setReconcileNarrative("");
       setShowReconcile(false);
+      router.push(`/savings/${stageId}/review`);
       load();
     } catch (err) {
       setError(errorMessage(err));
@@ -86,7 +88,7 @@ export default function StageLedgerPage() {
           {transactions.map((t) => (
             <li key={t.id} className="home-card space-y-1 !rounded-2xl !py-3">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-ink">{TYPE_LABEL[t.type]}</span>
+                <span className="text-sm font-semibold text-ink">{t.type === "fine" && !t.related_id?.startsWith("rslaadj_") ? "Fine assessed (not cash)" : TYPE_LABEL[t.type]}</span>
                 <span className={`text-sm font-bold ${t.amount >= 0 ? "text-green" : "text-red-600"}`}>
                   {t.amount >= 0 ? "+" : ""}
                   {formatUgx(t.amount)}
@@ -108,15 +110,14 @@ export default function StageLedgerPage() {
             <p className="text-xs font-bold uppercase tracking-wide text-ink-500">Manual reconciliation</p>
             {!showReconcile && (
               <button type="button" onClick={() => setShowReconcile(true)} className="text-xs font-bold text-gold">
-                Add a missed transaction
+                Propose an adjustment
               </button>
             )}
           </div>
           {showReconcile && (
             <form onSubmit={reconcile} className="space-y-2">
               <p className="text-xs text-ink-500">
-                For a transaction that actually happened but was never recorded — e.g. a contribution the treasurer
-                forgot to confirm.
+                Record an actual paid fine or expense. A different officer must confirm before it enters the ledger. For contributions and repayments use the original receipt workflow.
               </p>
               <Select aria-label="Adjustment type"
                 value={reconcileType}
