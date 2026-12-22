@@ -14,6 +14,8 @@ export function CelebrationInviteContact({busy}:{busy:boolean}) {
   const [picking,setPicking]=useState(false);
   const [name,setName]=useState("");
   const [phone,setPhone]=useState("");
+  const [email,setEmail]=useState("");
+  const [addressType,setAddressType]=useState<"phone"|"email">("phone");
   const [notice,setNotice]=useState("");
   const [query,setQuery]=useState("");
   const [contacts,setContacts]=useState<WalletContact[]>([]);
@@ -42,16 +44,16 @@ export function CelebrationInviteContact({busy}:{busy:boolean}) {
       const person=await pickGuestContact();
       if(current!==generation.current)return;
       if(!person){setNotice("No contact selected. You can enter the details manually.");return;}
-      setSelected(null);setName(person.name);setPhone(person.phone);
-      if(!person.phone)setNotice("This contact has no phone number. Enter it manually.");
+      setSelected(null);setName(person.name);setPhone(person.phone);setEmail(person.email);setAddressType(!person.phone&&person.email?"email":"phone");
+      if(!person.phone&&!person.email)setNotice("This contact has no phone or email. Enter it manually.");
       else setNotice("Contact selected. Review the invitation details before creating a link.");
       nameInput.current?.focus();
     }catch{if(current===generation.current)setNotice("Could not open the phone book. You can enter the details manually.");}
     finally{if(current===generation.current)setPicking(false);}
   }
-  function manual(){setSelected(null);setName("");setPhone("");setNotice("");nameInput.current?.focus();}
+  function manual(){setSelected(null);setName("");setPhone("");setEmail("");setAddressType("phone");setNotice("");nameInput.current?.focus();}
   function choose(person:WalletContact) {
-    setSelected(person);setName(person.nickname||person.name);setPhone("");
+    setSelected(person);setName(person.nickname||person.name);setPhone("");setEmail("");setAddressType("phone");
     setNotice("Saved contact selected. Review the guest name before creating a link.");
     nameInput.current?.focus();
   }
@@ -82,7 +84,10 @@ export function CelebrationInviteContact({busy}:{busy:boolean}) {
     </div>
     <div className="space-y-2">
       <label className="block">Guest name<input ref={nameInput} name="name" className="clr-field w-full" required maxLength={80} value={name} onChange={e=>setName(e.target.value)} /></label>
-      {selected?<><input type="hidden" name="savedContactId" value={selected.recipientId}/><p className="clr-meta">Invited phone: {selected.maskedPhone} (saved contact)</p><button type="button" className="clr-btn" onClick={manual} disabled={busy}>Enter a different phone</button></>:<label className="block">Invited phone<input name="phone" type="tel" className="clr-field w-full" required maxLength={30} value={phone} onChange={e=>setPhone(e.target.value)} /></label>}
+      {selected?<><input type="hidden" name="savedContactId" value={selected.recipientId}/><p className="clr-meta">Saved contact: {selected.maskedPhone || 'email on file'}</p><button type="button" className="clr-btn" onClick={manual} disabled={busy}>Enter a different phone or email</button></>:<><fieldset className="space-y-1"><legend className="text-sm font-bold">Invite using</legend><div className="grid grid-cols-2 gap-2">
+        <label className="celebration-choice"><input type="radio" name="inviteAddressType" checked={addressType==="phone"} onChange={()=>setAddressType("phone")}/><span>Phone</span></label>
+        <label className="celebration-choice"><input type="radio" name="inviteAddressType" checked={addressType==="email"} onChange={()=>setAddressType("email")}/><span>Email</span></label>
+      </div></fieldset>{addressType==="phone"?<label className="block">Invited phone<input name="phone" type="tel" className="clr-field w-full" required minLength={6} maxLength={30} autoComplete="tel" value={phone} onChange={e=>setPhone(e.target.value)} /></label>:<label className="block">Invited email<input name="email" type="email" className="clr-field w-full" required maxLength={254} autoComplete="email" autoCapitalize="none" value={email} onChange={e=>setEmail(e.target.value)}/></label>}</>}
     </div>
     {notice&&<p role="status" className="clr-meta">{notice}</p>}
     <p className="clr-meta">Creating a link does not send an invitation. You choose when to share it.</p>

@@ -44,7 +44,7 @@ phoneProofRoutes.post("/public/phone-proof/verify", async (c) => {
   if (!result.ok) {
     return c.json({ error: result.reason === "expired" ? "code_expired" : "wrong_code", message: result.reason === "expired" ? "That code has expired. Request a new one." : "That code isn't right." }, 400);
   }
-  return c.json({ proof: result.proof, phone: result.phone, expiresInSeconds: result.expiresInSeconds });
+  return c.json({ proof: result.proof, ...(result.phone.includes("@")?{email:result.phone}:{phone:result.phone}), expiresInSeconds: result.expiresInSeconds });
 });
 
 async function smsIsReady(): Promise<boolean> {

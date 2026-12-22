@@ -1,4 +1,5 @@
 import { randomInt } from "./random.js";
+import { z } from "zod";
 import { normalizePhone } from "./validation.js";
 
 /**
@@ -12,7 +13,10 @@ import { normalizePhone } from "./validation.js";
  * an online attempt per guess (which the routes rate limit per challenge).
  */
 
-export type ProofPurpose = "service_booking" | "b2b_inquiry" | "digital_access" | "merchant_portal" | "celebration_guest";
+export type ProofPurpose = "service_booking" | "b2b_inquiry" | "digital_access" | "merchant_portal" | "celebration_guest" | "celebration_guest_email";
+
+export const normalizeGuestEmail = (value:string) => {const normalized=value.trim().toLowerCase();return z.string().email().max(254).safeParse(normalized).success ? normalized : null;};
+const normalizeIdentity=(value:string,purpose:ProofPurpose)=>purpose==="celebration_guest_email"?normalizeGuestEmail(value):normalizePhone(value);
 
 const CHALLENGE_SECONDS = 10 * 60;
 const PROOF_SECONDS = 30 * 60;
@@ -36,8 +40,8 @@ type Challenge = { p: string; u: ProofPurpose; e: number; s: string; m: string }
 function readChallenge(value: string): Challenge | null {
   try {
     const d = JSON.parse(unb64(value));
-    if (typeof d?.p !== "string" || normalizePhone(d.p) !== d.p ||
-        !["service_booking", "b2b_inquiry", "digital_access", "merchant_portal", "celebration_guest"].includes(d.u) ||
+    if (typeof d?.p !== "string" || normalizeIdentity(d.p,d.u) !== d.p ||
+        !["service_booking", "b2b_inquiry", "digital_access", "merchant_portal", "celebration_guest", "celebration_guest_email"].includes(d.u) ||
         !Number.isSafeInteger(d.e) || typeof d.s !== "string" || !/^[a-f0-9]{16}$/.test(d.s) ||
         typeof d.m !== "string" || !/^[a-f0-9]{64}$/.test(d.m)) return null;
     return { p: d.p, u: d.u, e: d.e, s: d.s, m: d.m };
@@ -63,7 +67,7 @@ export function newCode(): string {
 }
 
 export async function makeChallenge(phone: string, purpose: ProofPurpose, code: string): Promise<{ challenge: string; expiresInSeconds: number }> {
-  const p = normalizePhone(phone);
+  const p = normalizeIdentity(phone,purpose);
   if (!p) throw new Error("invalid phone");
   const exp = Math.floor(Date.now() / 1000) + CHALLENGE_SECONDS;
   const salt = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
@@ -86,7 +90,7 @@ export async function redeemChallenge(challenge: string, code: string): Promise<
 /** Is this proof valid for exactly this phone and purpose right now? */
 export async function proofIsValid(proof: string | undefined | null, phone: string, purpose: ProofPurpose): Promise<boolean> {
   if (!proof) return false;
-  const p = normalizePhone(phone);
+  const p = normalizeIdentity(phone,purpose);
   if (!p) return false;
   try {
     const data = JSON.parse(unb64(proof)) as { p: string; u: string; e: number; m: string };

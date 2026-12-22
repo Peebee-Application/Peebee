@@ -9,6 +9,7 @@ import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { invalidateSettingsCache } from "../lib/settings.js";
 import { setSmsSenderForTests } from "../lib/sms-gateway.js";
+import { setEmailSenderForTests } from "../lib/email-gateway.js";
 import { redeemChallenge } from "../lib/phone-proof.js";
 import { saveChannelsConfig } from "../channels/settings.js";
 import { setPlatformEnvironment } from "../lib/settings.js";
@@ -214,6 +215,39 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     assert.ok(!savedInviteBody.link.includes("+256700000002"));
     assert.equal((await client.execute({sql:"SELECT phone FROM clarion_celebration_guests WHERE id=?",args:[savedInviteBody.guestId]})).rows[0]?.phone,"+256700000002");
     assert.equal((await call(savedContactInvitePath,"POST",owner,{name:"Duplicate",savedContactId:"staff"})).status,409);
+    // Email delivery uses Peebee's configured transactional gateway. Neither the
+    // link nor the roster exposes the private address; no real email is sent.
+    let deliveredEmail="",emailCode="";
+    setEmailSenderForTests(async(to,_subject,text)=>{deliveredEmail=to;emailCode=text.match(/\b\d{6}\b/)?.[0]??"";});
+    try{
+      const emailInvite=await call(savedContactInvitePath,"POST",owner,{name:"Email guest",email:"Guest@example.test"});
+      assert.equal(emailInvite.status,201);
+      const emailInviteBody=await emailInvite.json() as {link:string;guestId:string};
+      assert.ok(!emailInviteBody.link.includes("example.test"));
+      assert.equal(deliveredEmail,"","preparing a link does not send any email");
+      assert.equal((await call(savedContactInvitePath,"POST",owner,{name:"Duplicate email",email:"guest@example.test"})).status,409);
+      const token=new URL(emailInviteBody.link,"https://example.test").searchParams.get("invite");
+      await call(`/clarion/celebrations/${graduationId}/publish`,"POST",owner);
+      const emailPath=`/guest/celebration/${graduationId}`;
+      assert.equal((await call(emailPath+"/code","POST",undefined,{invite:token,email:"wrong@example.test"})).status,404);
+      assert.equal((await call(emailPath+"/code","POST",undefined,{invite:token,phone:"+256700000002"})).status,404);
+      const codeResponse=await call(emailPath+"/code","POST",undefined,{invite:token,email:"Guest@example.test"});
+      assert.equal(codeResponse.status,200);
+      assert.equal(deliveredEmail,"guest@example.test");
+      const challenge=(await codeResponse.json()).challenge;
+      assert.equal((await redeemChallenge(challenge,emailCode==="000000"?"111111":"000000")).ok,false);
+      const verified=await redeemChallenge(challenge,emailCode);
+      assert.ok(verified.ok);
+      if(!verified.ok)throw Error("Email proof not redeemed");
+      const auth={invite:token,email:"guest@example.test",proof:verified.proof};
+      const view=await call(emailPath+"/view","POST",undefined,auth);assert.equal(view.status,200);
+      assert.equal((await view.json()).guestName,"Email guest");
+      assert.equal((await call(emailPath+"/view","POST",undefined,{...auth,email:"other@example.test"})).status,404);
+      assert.equal((await call(emailPath+"/rsvp","POST",undefined,{...auth,answer:"yes"})).status,200);
+      const rsvp=await (await call(emailPath+"/view","POST",undefined,auth)).json();
+      assert.equal(rsvp.venue,"Private place");assert.ok(rsvp.pass);
+    }finally{setEmailSenderForTests(null);}
+
 
 
     assert.equal((await call("/clarion/celebrations","POST",owner,{template:"birthday",occasion:"graduation",title:"Invalid",startsAt:"2030-02-01T12:00:00.000Z",venue:"Private place"})).status,400);

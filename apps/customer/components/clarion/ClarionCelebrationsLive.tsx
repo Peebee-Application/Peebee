@@ -110,7 +110,7 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
     const form = e.currentTarget;
     const data = new FormData(form);
     await run(async () => {
-      const result = await request<{ link: string }>(`/clarion/celebrations/${selected}/invites`, "POST", { name: data.get("name"), ...(data.get("savedContactId") ? {savedContactId:data.get("savedContactId")} : {phone:data.get("phone")}) });
+      const result = await request<{ link: string }>(`/clarion/celebrations/${selected}/invites`, "POST", { name: data.get("name"), ...(data.get("savedContactId") ? {savedContactId:data.get("savedContactId")} : data.get("email") ? {email:data.get("email")} : {phone:data.get("phone")}) });
       setLink(new URL(result.link, window.location.origin).toString());
       setNotice("Invite link ready. It has not been sent."); setInviteOpen(false);
       form.reset(); await loadDetail(selected);
@@ -175,7 +175,7 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
     {!selected&&<>
       <section className="celebration-hero celebration-live-hero"><div className="celebration-hero-copy"><Cake aria-hidden size={32}/><h2>Make the moment count</h2><p>Bring your loved ones together for the occasions that matter. Invite privately, collect wishes and manage your guests.</p></div>{web&&<button className="ph-primary" type="button" onClick={openCreate}>Create celebration</button>}</section>
       <ClarionBirthdayReminders/>
-      <p className="clr-meta">Private invitations · Phone verification · Optional gifts</p>
+      <p className="clr-meta">Private invitations · Phone or email verification · Optional gifts</p>
     </>}
     <BottomDrawer isOpen={creating} onClose={()=>setCreating(false)} title="Create private Celebration">
     <form onSubmit={create} className="space-y-3" aria-label="Create private Celebration">
