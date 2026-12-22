@@ -110,7 +110,7 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
     const form = e.currentTarget;
     const data = new FormData(form);
     await run(async () => {
-      const result = await request<{ link: string }>(`/clarion/celebrations/${selected}/invites`, "POST", { name: data.get("name"), phone: data.get("phone") });
+      const result = await request<{ link: string }>(`/clarion/celebrations/${selected}/invites`, "POST", { name: data.get("name"), ...(data.get("savedContactId") ? {savedContactId:data.get("savedContactId")} : {phone:data.get("phone")}) });
       setLink(new URL(result.link, window.location.origin).toString());
       setNotice("Invite link ready. It has not been sent."); setInviteOpen(false);
       form.reset(); await loadDetail(selected);

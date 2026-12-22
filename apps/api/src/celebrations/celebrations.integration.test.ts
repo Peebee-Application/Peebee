@@ -201,6 +201,20 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     assert.equal(thumbnailRecord?.venue,undefined);
     const otherList=await (await call("/clarion/celebrations","GET",other)).json() as {events:{id:string}[]};
     assert.equal(otherList.events.some(row=>row.id===graduationId),false);
+    const savedContactInvitePath=`/clarion/celebrations/${graduationId}/invites`;
+    // A caller cannot use an arbitrary Peebee user ID, even if they know it.
+    assert.equal((await call(savedContactInvitePath,"POST",owner,{name:"Saved guest",savedContactId:"staff"})).status,400);
+    await client.execute("INSERT INTO wallet_contacts(id,owner_id,contact_user_id) VALUES ('contact-owner-staff','owner','staff')");
+    assert.equal((await call(savedContactInvitePath,"POST",owner,{name:"Saved guest",savedContactId:"staff",phone:"+256700000099"})).status,400);
+    const savedInvite=await call(savedContactInvitePath,"POST",owner,{name:"Saved guest",savedContactId:"staff"});
+    assert.equal(savedInvite.status,201);
+    const savedInviteBody=await savedInvite.json() as {guestId:string;link:string;delivery:string;phone?:string};
+    assert.equal(savedInviteBody.delivery,"link_ready");
+    assert.equal(savedInviteBody.phone,undefined);
+    assert.ok(!savedInviteBody.link.includes("+256700000002"));
+    assert.equal((await client.execute({sql:"SELECT phone FROM clarion_celebration_guests WHERE id=?",args:[savedInviteBody.guestId]})).rows[0]?.phone,"+256700000002");
+    assert.equal((await call(savedContactInvitePath,"POST",owner,{name:"Duplicate",savedContactId:"staff"})).status,409);
+
 
     assert.equal((await call("/clarion/celebrations","POST",owner,{template:"birthday",occasion:"graduation",title:"Invalid",startsAt:"2030-02-01T12:00:00.000Z",venue:"Private place"})).status,400);
     const birthday = await call("/clarion/celebrations", "POST", owner, { template: "birthday", title: "Synthetic birthday", startsAt: "2030-02-01T12:00:00.000Z", venue: "Birthday venue" });

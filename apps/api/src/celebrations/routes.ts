@@ -24,7 +24,7 @@ type GuestRow = { id: string; event_id: string; name: string; phone: string; inv
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const occasion = z.enum(["birthday","wedding","anniversary","graduation","baby_shower","retirement","memorial","other"]);
 const create = z.object({ occasion:occasion.optional(),story:z.string().trim().max(2000).optional(), template: z.enum(["birthday", "wedding"]), title: z.string().trim().min(2).max(120), startsAt: z.string().datetime(), venue: z.string().trim().min(2).max(240) }).strict();
-const invite = z.object({ name: z.string().trim().min(1).max(80), phone: z.string().min(6).max(30) }).strict();
+const invite = z.object({ name: z.string().trim().min(1).max(80), phone: z.string().min(6).max(30).optional(), savedContactId:id.optional() }).strict().refine(value=>Boolean(value.phone)!==Boolean(value.savedContactId));
 const guestAuth = z.object({ invite: z.string().min(20).max(200), phone: z.string().min(6).max(30), proof: z.string().min(10).max(1500) }).strict();
 const passSecret = () => {
   if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is required for guest passes");
@@ -151,8 +151,16 @@ celebrationRoutes.post("/clarion/celebrations/:eventId/invites", requireAuth, gu
   const e = await event(c.req.param("eventId")!);
   if (e.owner_id !== c.get("user").sub || e.status === "cancelled") throw unavailable();
   const parsed = invite.safeParse(await c.req.json().catch(() => null));
-  const phone = parsed.success ? normalizePhone(parsed.data.phone) : null;
-  if (!parsed.success || !phone) return c.json({ error: "invalid_guest" }, 400);
+  if (!parsed.success) return c.json({ error: "invalid_guest" }, 400);
+  let phone = parsed.data.phone ? normalizePhone(parsed.data.phone) : null;
+  if (parsed.data.savedContactId) {
+    // Resolve the selected Wallet contact on the server, only for this organizer.
+    // Do not return or expose the contact's unmasked number to the caller.
+    if (!(await hasTable("wallet_contacts"))) return c.json({error:"invalid_guest"},400);
+    const saved=(await db.execute({sql:"SELECT u.phone FROM wallet_contacts wc JOIN users u ON u.id=wc.contact_user_id WHERE wc.owner_id=? AND wc.contact_user_id=? AND u.status='active'",args:[c.get("user").sub,parsed.data.savedContactId]})).rows[0];
+    phone=typeof saved?.phone==="string"?normalizePhone(saved.phone):null;
+  }
+  if (!phone) return c.json({ error: "invalid_guest" }, 400);
   const token = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
   const guestId = newId("cguest");
   try {
