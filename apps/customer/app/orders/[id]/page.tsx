@@ -839,10 +839,10 @@ export default function OrderDetailPage() {
           order.stage === "Handover" ||
           detail.payments.some((p) => p.type === "collection" && p.status === "successful");
         const receiptStamp = isCancelledOrder
-          ? ({ label: order.stage === "Expired" ? "EXPIRED" : "CANCELLED", tone: "cancelled" } as const)
+          ? ({ label: "CANCELLED", tone: "cancelled" } as const)
           : isPaidOrder
             ? ({ label: "PAID", tone: "paid" } as const)
-            : null;
+            : ({ label: "PENDING", tone: "pending" } as const);
         const receiptTitle = order.restaurant_name || order.store_name || orderTitle(order);
         const receiptCode = `PB-RCP-${order.id.slice(-6).toUpperCase()}`;
         const receiptMeta = `#${order.id.slice(-6).toUpperCase()} · ${formatDateTime(order.created_at)}`;

@@ -350,7 +350,7 @@ function OrderPaymentPage({ id }: { id: string }) {
         eyebrow="Payment summary"
         title={detail?.order.restaurant_name || detail?.order.store_name || (isRide ? "Peebee Ride" : "Peebee Order")}
         meta={`#${id.slice(-6).toUpperCase()}`}
-        stamp={pending ? { label: "PENDING", tone: "pending" } : null}
+        stamp={{ label: "PENDING", tone: "pending" }}
         aria-live="polite"
       >
         {!isRide && quote?.delivery && quote.items && quote.itemsSubtotal != null ? (

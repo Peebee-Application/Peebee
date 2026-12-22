@@ -148,7 +148,7 @@ export default function TaxipressTicketPage() {
                 ? { label: "CANCELLED", tone: "cancelled" }
                 : booking.paymentStatus === "paid" || booking.status === "boarded" || booking.status === "completed"
                   ? { label: "PAID", tone: "paid" }
-                  : null
+                  : { label: "PENDING", tone: "pending" }
             }
             referenceCode={booking.receiptRef ? booking.receiptRef.toUpperCase() : undefined}
           >

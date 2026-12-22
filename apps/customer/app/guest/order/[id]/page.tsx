@@ -222,7 +222,7 @@ export default function GuestOrderPage() {
             eyebrow="Payment summary"
             title={order?.restaurant_name || order?.store_name || "Peebee Delivery"}
             meta={`#${id.slice(-6).toUpperCase()}`}
-            stamp={pending ? { label: "PENDING", tone: "pending" } : null}
+            stamp={{ label: "PENDING", tone: "pending" }}
           >
             {quote?.delivery && quote.items && quote.itemsSubtotal != null ? (
               <OrderBreakdown items={quote.items} itemsSubtotal={quote.itemsSubtotal} delivery={quote.delivery} fees={amount != null ? amount - quote.baseAmount : 0} total={amount} />

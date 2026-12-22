@@ -5,6 +5,15 @@ export type ReceiptStamp = {
   tone: "paid" | "cancelled" | "pending";
 };
 
+const STAMP_IMAGES: Record<
+  ReceiptStamp["tone"],
+  { src: string; width: number; height: number; defaultLabel: string }
+> = {
+  paid: { src: "/stamps/paid.webp", width: 260, height: 146, defaultLabel: "PAID" },
+  pending: { src: "/stamps/pending.webp", width: 260, height: 146, defaultLabel: "PENDING" },
+  cancelled: { src: "/stamps/cancelled.webp", width: 260, height: 127, defaultLabel: "CANCELLED" },
+};
+
 function stampColorClass(tone: ReceiptStamp["tone"]): string {
   if (tone === "paid") return "text-green";
   if (tone === "cancelled") return "text-danger";
@@ -39,19 +48,36 @@ export function PaperReceipt({
   "aria-label"?: string;
   "aria-live"?: "polite" | "assertive" | "off";
 }) {
+  const stampImage = stamp ? STAMP_IMAGES[stamp.tone] : null;
+  const useStampImage = Boolean(
+    stamp && stampImage && stamp.label.toUpperCase() === stampImage.defaultLabel,
+  );
+
   return (
     <section className="receipt-shell" aria-label={ariaLabel} aria-live={ariaLive}>
       {/* Upper Header Section (curves inward at bottom-left & bottom-right) */}
       <div className="receipt-top px-5 pb-4 pt-5">
         <div className="absolute left-6 right-6 top-0 h-[3px] rounded-b-full bg-gold" aria-hidden />
-        {stamp && (
-          <span
-            className={`receipt-stamp receipt-stamp-overlay ${stampColorClass(stamp.tone)}`}
-            aria-label={stamp.label}
-          >
-            {stamp.label}
-          </span>
-        )}
+        {stamp &&
+          (useStampImage && stampImage ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src={stampImage.src}
+              alt={stamp.label}
+              width={stampImage.width}
+              height={stampImage.height}
+              decoding="async"
+              draggable={false}
+              className="receipt-stamp-img receipt-stamp-img-overlay"
+            />
+          ) : (
+            <span
+              className={`receipt-stamp receipt-stamp-overlay ${stampColorClass(stamp.tone)}`}
+              aria-label={stamp.label}
+            >
+              {stamp.label}
+            </span>
+          ))}
         {hero ? (
           hero
         ) : (

@@ -2618,6 +2618,30 @@ html[data-theme="dark"] .customer-drawer {
   z-index: 2;
 }
 
+.receipt-stamp-img {
+  width: 118px;
+  height: auto;
+  opacity: 0.88;
+  pointer-events: none;
+  user-select: none;
+}
+:root:not([data-theme="dark"]) .receipt-stamp-img {
+  mix-blend-mode: multiply;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .receipt-stamp-img {
+    opacity: 0.92;
+    mix-blend-mode: normal;
+  }
+}
+
+.receipt-stamp-img-overlay {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 2;
+}
+
 .receipt-leader {
   flex: 1;
   border-bottom: 1px dotted rgb(var(--color-ink) / 0.18);
