@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, ChevronRight, KeyRound, Pencil, Settings2, X } from "lucide-react";
 import type { AuthUser } from "@peebee/shared";
+import { AccountUsernameSettings } from "@peebee/shared/account-username-settings";
 import type { ProviderProfile, ProviderProfileAccount } from "@peebee/shared/provider-profile";
 import type { ProviderDirectory, ProviderType } from "@peebee/shared/provider-workspaces";
 import { api, TOKEN_KEY } from "../../lib/api";
@@ -95,6 +96,7 @@ export function ProfileCard({ user, profile, onChanged }: { user: AuthUser; prof
         <button type="button" className="pv-button pv-button--quiet" onClick={() => setEditing(null)}><X size={16} aria-hidden />Cancel</button>
       </div>
     </form>}
+    <AccountUsernameSettings key={user.id} api={api} className="pv-profile-form pv-field" inputClassName="w-full" buttonClassName="pv-button pv-button--primary" />
     {editing === "password" && <form className="pv-profile-form" onSubmit={savePassword}>
       <label className="pv-field"><span>Current password</span><input type="password" value={current} onChange={event => setCurrent(event.target.value)} required autoComplete="current-password" /></label>
       <label className="pv-field"><span>New password</span><input type="password" value={next} onChange={event => setNext(event.target.value)} required minLength={8} autoComplete="new-password" /></label>

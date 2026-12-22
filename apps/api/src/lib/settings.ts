@@ -19,6 +19,7 @@ const DEFAULTS = {
   client_read_timeout_seconds: String(DEFAULT_CLIENT_READ_TIMEOUT_SECONDS),
   security_policy: "{}",
   customer_tools: "{}",
+  account_username_policy: "{}",
   travel_corporate_enabled: '0',
   travel_vouchers_enabled: '0',
   travel_voucher_max_ugx: '0',

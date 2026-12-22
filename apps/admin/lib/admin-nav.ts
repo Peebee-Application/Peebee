@@ -2,6 +2,7 @@ import { hasPermission, type AdminRole } from "@peebee/shared";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
+  AtSign,
   Banknote,
   BookOpen,
   Briefcase,
@@ -202,6 +203,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings/home-templates", label: "Home templates & cities", icon: Home, hint: "City maps, coverage, designs and timing", keywords: "cities city radius map coordinates coverage artwork skyline random rotation sticky notes diary ticket", visible: can("settings.manage") },
       { href: "/settings/guest", label: "Guest access", icon: UserRound, hint: "Browsing, shared links and alerts" },
       { href: "/settings/account-deletion", label: "Account deletion", icon: ShieldCheck, hint: "Customer self-delete rules", visible: can("settings.manage") },
+      { href: "/settings/account-usernames", label: "Account usernames", icon: AtSign, hint: "Username rollout, length and reserved names", visible: can("settings.manage") },
       { href: "/settings/loading", label: "App loading", icon: Activity, hint: "Customer read timeout", visible: can("settings.manage") },
       { href: "/settings/voice", label: "Voice notes", icon: Mic, hint: "Max duration" },
       { href: "/settings/luganda-audio", label: "Luganda reading", icon: Languages, hint: "Audio voices" },
