@@ -56,6 +56,9 @@ test("Rider installment consent is prospective, immutable, private and reconcile
   assert.equal(preview.status,200,JSON.stringify(preview));assert.deepEqual(preview.body.terms.items,[{month:1,amount:367},{month:2,amount:367},{month:3,amount:366}]);
   const req={amount:1000,numberOfInstallments:3,idempotencyKey:"installment-loan-0001",scheduleConsent:preview.body.consent};
   assert.equal((await call("prac_member",path+"/loans","POST",{...req,amount:1100})).status,409);
+  await client.execute({sql:"UPDATE stages SET status='archived' WHERE id=?",args:[stage]});
+  assert.equal((await call("prac_member",path+"/loans","POST",req)).status,409);
+  await client.execute({sql:"UPDATE stages SET status='active' WHERE id=?",args:[stage]});
   const loan=await call("prac_member",path+"/loans","POST",req);assert.equal(loan.status,200,JSON.stringify(loan));const id=loan.body.loanId;
   assert.equal((await call("prac_member",path+"/loans","POST",req)).body.loanId,id);
   assert.equal((await call("prac_member",path+"/loans","POST",{...req,scheduleConsent:undefined})).status,409);

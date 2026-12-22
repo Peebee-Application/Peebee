@@ -1502,7 +1502,7 @@ stageRoutes.post("/stages/:id/loans", async (c) => {
       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${scheduleReady?",?":""}
       FROM stage_cycles c WHERE c.id = ? AND c.status = 'active'
       AND c.interest_rate = ? AND c.max_loan_duration_months = ?
-      ${requestedConsent?"AND EXISTS(SELECT 1 FROM settings WHERE key='vsla_installment_schedule_enabled' AND value='1') AND EXISTS(SELECT 1 FROM settings WHERE key='platform_environment' AND value='sandbox') AND EXISTS(SELECT 1 FROM riders r JOIN users u ON u.id=r.user_id WHERE r.user_id=? AND r.verified=1 AND u.status='active')":""}
+      ${requestedConsent?"AND EXISTS(SELECT 1 FROM settings WHERE key='vsla_installment_schedule_enabled' AND value='1') AND EXISTS(SELECT 1 FROM settings WHERE key='platform_environment' AND value='sandbox') AND EXISTS(SELECT 1 FROM riders r JOIN users u ON u.id=r.user_id WHERE r.user_id=? AND r.verified=1 AND u.status='active') AND EXISTS(SELECT 1 FROM stages s WHERE s.id=c.stage_id AND s.status='active' AND s.approval_status='approved' AND s.rsla_launched_at IS NOT NULL)":""}
       AND EXISTS (SELECT 1 FROM stage_members m WHERE m.stage_id = c.stage_id AND m.rider_id = ? AND m.status = 'active')
       AND NOT EXISTS (SELECT 1 FROM stage_loans l WHERE l.member_id = ? AND l.cycle_id = c.id AND l.status IN ('pending','approved','disbursed'))
       AND ? <= c.loanable_contribution_multiple * COALESCE((SELECT SUM(amount) FROM stage_contributions WHERE cycle_id = c.id AND member_id = ? AND status = 'confirmed'), 0)
