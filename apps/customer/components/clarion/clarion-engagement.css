@@ -26,7 +26,7 @@
 
 .clr-eng-sheet {
   position: fixed; z-index: 181; left: 0; right: 0; bottom: 0;
-  top: max(84px, calc(env(safe-area-inset-top) + 64px));
+  max-height: calc(100dvh - max(84px, calc(env(safe-area-inset-top) + 64px)));
   margin: 0 auto; max-width: 560px;
   display: flex; flex-direction: column;
   border-radius: 32px 32px 0 0;
