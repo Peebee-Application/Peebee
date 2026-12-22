@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { hasTable } from "../lib/schema.js";
 import { registerInstallmentRoutes,registerInstallmentAdmin,installmentModelsReady,installmentAvailability,makeTerms,parseSchedule,dueMonth,scheduleView } from "./installments.js";
+import { registerStageDisputes,disputesReady,blockedDispute,blockedRecord,noDisputedFundsSql } from "./disputes.js";
 import { registerStageCloseout } from "./closeout.js";
 import { registerStageOffline,registerStageOfflineAdmin } from "./offline.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
@@ -54,6 +55,7 @@ stageRoutes.use("/stages/*", async(c,next)=>{
 });
 registerStageCloseout(stageRoutes);
 registerStageOffline(stageRoutes);
+registerStageDisputes(stageRoutes);
 registerInstallmentRoutes(stageRoutes);
 
 const OFFICER_ROLES = ["chairman", "vice_chairman", "secretary", "treasurer", "money_counter", "mobilizer"] as const;
@@ -242,7 +244,7 @@ async function recomputeLoanStatus(loanId: string) {
   const approved = rejected.rowsAffected ? null : await db.execute({
     sql: `UPDATE stage_loans SET status = 'approved', decided_at = datetime('now')
           WHERE id = ? AND status = 'pending' AND ${hasApprovalSql(snapshot)} AND ${activeBorrowerSql} AND ${activeCycleSql}
-            AND amount <= ${verifiedPotSql("stage_loans.cycle_id")} - ${reservedSql("stage_loans.cycle_id")}`,
+            AND ${await noDisputedFundsSql("stage_loans.cycle_id")} AND amount <= ${verifiedPotSql("stage_loans.cycle_id")} - ${reservedSql("stage_loans.cycle_id")}`,
     args: [loanId],
   });
   if (!rejected.rowsAffected && !approved?.rowsAffected) return;
@@ -323,7 +325,7 @@ async function canReviewCash(stageId: string, officerId: string): Promise<boolea
 /** A guarded write and its ledger journal commit together or neither does. */
 async function commitFinancialWrite(update: DbStatement, ...journal: DbStatement[]): Promise<boolean> {
   try { await executeBatch([update, requireChangedRow, ...journal]); return true; }
-  catch (err) { if (!String(err).includes("abort_atomic_write") && !String(err).includes("JSON path")) throw err; return false; }
+  catch (err) { if (!String(err).includes("abort_atomic_write") && !String(err).includes("JSON path") && !String(err).includes("stage_dispute_blocked")) throw err; return false; }
 }
 
 /** Every active member whose role is named in this cycle's approval
@@ -558,6 +560,7 @@ stageRoutes.get("/stages/:id", async (c) => {
     isGroupAdmin: groupAdminId === user.sub,
     approvalWorkflow,
     financeReviewAvailable: await hasTable("stage_finance_cash_reviews"),
+    disputeReviewAvailable: !inPractice()&&(await getPlatformEnvironment())==="sandbox"&&stageId.startsWith("prac_")&&await disputesReady(),
     offlineAvailable: !inPractice() && (await stageWorldIsSandbox()) && await hasTable("stage_offline_cash_intents"),
   });
 });
@@ -1339,6 +1342,8 @@ stageRoutes.post("/stages/contributions/:id/proof", async (c) => {
   if (!contribution) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
   if (contribution.member_id !== user.sub || contribution.status !== "pending" || !(await getMembership(contribution.stage_id, user.sub))) return c.json({ error: "forbidden", message: "Only your own pending contribution can be updated." }, 403);
 
+  const disputeSchema=await disputesReady();
+  if(disputeSchema&&(await db.execute({sql:"SELECT 1 FROM stage_cash_disputes WHERE kind='contribution' AND record_id=?",args:[id]})).rows.length)return c.json({error:"receipt_locked",message:"This receipt is retained as private dispute evidence."},409);
   const form = await c.req.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File)) return c.json({ error: "missing_file", message: "Choose a photo to upload." }, 400);
@@ -1351,7 +1356,8 @@ stageRoutes.post("/stages/contributions/:id/proof", async (c) => {
   const locked=await hasTable("stage_finance_cash_reviews");
   const changed=await db.execute({
     sql: `UPDATE stage_contributions SET proof_photo_key = ?, proof_reminder_dismissed = 1 WHERE id = ? AND status='pending'
-      ${locked ? "AND NOT EXISTS(SELECT 1 FROM stage_finance_cash_reviews WHERE kind='contribution' AND record_id=stage_contributions.id)" : ""}`,
+      ${locked ? "AND NOT EXISTS(SELECT 1 FROM stage_finance_cash_reviews WHERE kind='contribution' AND record_id=stage_contributions.id)" : ""}
+      ${disputeSchema?"AND NOT EXISTS(SELECT 1 FROM stage_cash_disputes d WHERE d.kind='contribution' AND d.record_id=stage_contributions.id)":""}`,
     args:[key,id],
   });
   if(!changed.rowsAffected){await getR2Bucket().delete(key).catch(()=>{});return c.json({error:"receipt_locked",message:"This receipt has entered independent review and cannot be replaced."},409);}
@@ -1371,6 +1377,7 @@ stageRoutes.post("/stages/contributions/:id/confirm", async (c) => {
   if (contribution.member_id === user.sub || !(await canReviewCash(contribution.stage_id, user.sub))) return c.json({ error: "forbidden", message: "Another eligible officer must verify the contribution." }, 403);
   if (contribution.status === "confirmed") return c.json({ ok: true });
   if (contribution.status !== "pending") return c.json({ error: "not_pending", message: "This has already been handled." }, 400);
+  if(await blockedRecord("contribution",id))return c.json({error:"private_dispute_open",message:"An independent private review is required before this record can be confirmed."},409);
   const review = await recordCashReview("contribution", id, contribution.stage_id, contribution.member_id, user.sub);
   if (review === "missing_schema") return c.json({ error: "review_unavailable", message: "Independent review is not set up yet." }, 503);
   if (review === "waiting") return c.json({ ok: true, awaitingReview: true });
@@ -1404,8 +1411,9 @@ stageRoutes.post("/stages/contributions/:id/cancel", async (c) => {
   if (!contribution) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
   if (contribution.member_id !== user.sub) return c.json({ error: "forbidden", message: "You don't have permission to do that." }, 403);
   if (contribution.status !== "pending") return c.json({ error: "not_pending", message: "This has already been handled." }, 400);
+  if(await blockedRecord("contribution",id))return c.json({error:"private_dispute_open"},409);
   const cancelled = await db.execute({
-    sql: "UPDATE stage_contributions SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ? AND status = 'pending' AND member_id = ?",
+    sql: `UPDATE stage_contributions SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ? AND status = 'pending' AND member_id = ? ${await disputesReady()?"AND NOT EXISTS(SELECT 1 FROM stage_cash_dispute_blockers d WHERE d.kind='contribution' AND d.record_id=stage_contributions.id)":""}`,
     args: [id, user.sub],
   });
   return cancelled.rowsAffected ? c.json({ ok: true }) : c.json({ error: "record_changed" }, 409);
@@ -1461,6 +1469,7 @@ stageRoutes.post("/stages/:id/loans", async (c) => {
     const terms=makeTerms(cycle,parsed.data.amount,parsed.data.numberOfInstallments);
     if(!scheduleReady||!availability.schedule||!terms||JSON.stringify(terms)!==requestedConsent)return c.json({error:"schedule_changed",message:"Review and consent to current installment terms before requesting."},409);
   }
+  if(await blockedDispute(cycle.id,true))return c.json({error:"stage_reconciliation_required",message:"New commitments are paused while the stage reconciles a disputed confirmed cash record."},409);
   const existingLoan = await db.execute({
     sql: "SELECT 1 FROM stage_loans WHERE member_id = ? AND cycle_id = ? AND status IN ('pending', 'approved', 'disbursed')",
     args: [user.sub, cycle.id],
@@ -1502,6 +1511,7 @@ stageRoutes.post("/stages/:id/loans", async (c) => {
       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${scheduleReady?",?":""}
       FROM stage_cycles c WHERE c.id = ? AND c.status = 'active'
       AND c.interest_rate = ? AND c.max_loan_duration_months = ?
+      AND ${await noDisputedFundsSql("c.id")}
       ${requestedConsent?"AND EXISTS(SELECT 1 FROM settings WHERE key='vsla_installment_schedule_enabled' AND value='1') AND EXISTS(SELECT 1 FROM settings WHERE key='platform_environment' AND value='sandbox') AND EXISTS(SELECT 1 FROM riders r JOIN users u ON u.id=r.user_id WHERE r.user_id=? AND r.verified=1 AND u.status='active') AND EXISTS(SELECT 1 FROM stages s WHERE s.id=c.stage_id AND s.status='active' AND s.approval_status='approved' AND s.rsla_launched_at IS NOT NULL)":""}
       AND EXISTS (SELECT 1 FROM stage_members m WHERE m.stage_id = c.stage_id AND m.rider_id = ? AND m.status = 'active')
       AND NOT EXISTS (SELECT 1 FROM stage_loans l WHERE l.member_id = ? AND l.cycle_id = c.id AND l.status IN ('pending','approved','disbursed'))
@@ -1582,6 +1592,7 @@ stageRoutes.post("/stages/loans/:id/handover", async(c)=>{
       SELECT stage_loans.id,m.rider_id,m.role,m.joined_at FROM stage_loans JOIN stage_members m ON m.stage_id=stage_loans.stage_id
       WHERE stage_loans.id=? AND stage_loans.status='approved' AND m.rider_id=? AND m.status='active' AND m.rider_id<>stage_loans.member_id
       AND ${allOfficerSql} AND ${hasApprovalSql(snapshot)} AND ${activeBorrowerSql} AND ${activeCycleSql}
+      AND ${await noDisputedFundsSql("stage_loans.cycle_id")}
       AND stage_loans.amount <= ${verifiedPotSql("stage_loans.cycle_id")} - ${reservedSql("stage_loans.cycle_id")} + stage_loans.amount
       ON CONFLICT(loan_id) DO NOTHING`,
     args:[id,user.sub],
@@ -1703,6 +1714,8 @@ stageRoutes.post("/stages/repayments/:id/proof", async (c) => {
   if (!repayment) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
   if (repayment.member_id !== user.sub || repayment.status !== "pending") return c.json({ error: "forbidden", message: "Only your own pending repayment can be updated." }, 403);
 
+  const disputeSchema=await disputesReady();
+  if(disputeSchema&&(await db.execute({sql:"SELECT 1 FROM stage_cash_disputes WHERE kind='repayment' AND record_id=?",args:[id]})).rows.length)return c.json({error:"receipt_locked",message:"This receipt is retained as private dispute evidence."},409);
   const form = await c.req.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File)) return c.json({ error: "missing_file", message: "Choose a photo to upload." }, 400);
@@ -1715,7 +1728,8 @@ stageRoutes.post("/stages/repayments/:id/proof", async (c) => {
   const locked=await hasTable("stage_finance_cash_reviews");
   const changed=await db.execute({
     sql: `UPDATE stage_repayments SET proof_photo_key = ?, proof_reminder_dismissed = 1 WHERE id = ? AND status='pending'
-      ${locked ? "AND NOT EXISTS(SELECT 1 FROM stage_finance_cash_reviews WHERE kind='repayment' AND record_id=stage_repayments.id)" : ""}`,
+      ${locked ? "AND NOT EXISTS(SELECT 1 FROM stage_finance_cash_reviews WHERE kind='repayment' AND record_id=stage_repayments.id)" : ""}
+      ${disputeSchema?"AND NOT EXISTS(SELECT 1 FROM stage_cash_disputes d WHERE d.kind='repayment' AND d.record_id=stage_repayments.id)":""}`,
     args:[key,id],
   });
   if(!changed.rowsAffected){await getR2Bucket().delete(key).catch(()=>{});return c.json({error:"receipt_locked",message:"This receipt has entered independent review and cannot be replaced."},409);}
@@ -1739,6 +1753,7 @@ stageRoutes.post("/stages/repayments/:id/confirm", async (c) => {
   if (repayment.member_id === user.sub || !(await canReviewCash(repayment.stage_id, user.sub))) return c.json({ error: "forbidden", message: "Another eligible officer must verify the repayment." }, 403);
   if (repayment.status === "confirmed") return c.json({ ok: true });
   if (repayment.status !== "pending") return c.json({ error: "not_pending", message: "This has already been handled." }, 400);
+  if(await blockedRecord("repayment",id))return c.json({error:"private_dispute_open",message:"An independent private review is required before this record can be confirmed."},409);
   const review = await recordCashReview("repayment", id, repayment.stage_id, repayment.member_id, user.sub);
   if (review === "missing_schema") return c.json({ error: "review_unavailable", message: "Independent review is not set up yet." }, 503);
   if (review === "waiting") return c.json({ ok: true, awaitingReview: true });

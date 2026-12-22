@@ -4025,6 +4025,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getStageContributions(stageId: string) {
       return request<{ contributions: StageContribution[] }>(`/v1/stages/${stageId}/contributions`);
     },
+    async getStageCashDisputes(stageId:string){return request<{available:boolean;cases:{id:string;kind:"contribution"|"repayment";record_id:string;owner_id:string;original_status:"pending"|"confirmed";original_amount:number;reason:string;evidence_reference:string;state:string;can_review:boolean;reviews:{id:string;decision:string;evidence_reference:string;revoked:number}[]}[];records:{id:string;kind:"contribution"|"repayment";amount:number;status:string}[]}>(`/v1/stages/${stageId}/finance/disputes`);},
+    async openStageCashDispute(stageId:string,input:{kind:"contribution"|"repayment";recordId:string;uuid:string;reason:"wrong_amount"|"duplicate"|"not_received"|"other";reference:string}){return request<{id:string;replay:boolean}>(`/v1/stages/${stageId}/finance/disputes`,{method:"POST",body:JSON.stringify(input)});},
+    async reviewStageCashDispute(stageId:string,caseId:string,input:{decision:"upheld"|"reject_pending"|"correction_required";reference:string}){return request<{state:string;matchingApprovals?:number}>(`/v1/stages/${stageId}/finance/disputes/${caseId}/review`,{method:"POST",body:JSON.stringify(input)});},
     async getStageInstallmentOptions(stageId:string){return request<{flags:StageInstallmentFlags}>(`/v1/stages/${stageId}/installments/options`);},
     async previewStageInstallments(stageId:string,input:{amount:number;count:number}){return request<{terms:StageInstallmentTerms;consent:string}>(`/v1/stages/${stageId}/installments/preview`,{method:"POST",body:JSON.stringify(input)});},
     async getStageReminderPreview(stageId:string){return request<StageReminderPreview>(`/v1/stages/${stageId}/installments/reminder-preview`);},

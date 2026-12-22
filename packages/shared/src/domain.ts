@@ -2675,6 +2675,7 @@ export type StageDetail = {
   cycle: StageCycle | null;
   approvalWorkflow: StageLoanApprovalWorkflowRow[];
   financeReviewAvailable?: boolean;
+  disputeReviewAvailable?: boolean;
   offlineAvailable?: boolean;
   pot: number;
   outOnLoan: number;
