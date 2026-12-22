@@ -77,7 +77,7 @@ async function ensureSchemaReady(): Promise<void> {
   if (!(await isPetitionsSchemaReady())) {
     throw new PetitionError(
       "schema_not_ready",
-      "Clarion Petitions database migration (0237_clarion_petitions.sql) has not been applied yet.",
+      "Clarion Petitions database migration (0246_clarion_petitions.sql) has not been applied yet.",
       503,
     );
   }

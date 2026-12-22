@@ -147,7 +147,7 @@ export default function ClarionPetitionsAdminPage() {
         <div className="mb-4 flex items-center gap-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
           <AlertCircle className="h-5 w-5 shrink-0" />
           <p>
-            Database migration <code>0237_clarion_petitions.sql</code> has not been applied to this database yet.
+            Database migration <code>0246_clarion_petitions.sql</code> has not been applied to this database yet.
             Settings can be saved, and petition tables will activate automatically once the migration is applied.
           </p>
         </div>

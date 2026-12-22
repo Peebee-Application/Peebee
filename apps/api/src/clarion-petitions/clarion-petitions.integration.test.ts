@@ -16,7 +16,7 @@ test("Uganda synthetic pilot: isolated OTP, consent, idempotent receipt, restric
  const client=createClient({url:"file::memory:"});
  const folder=new URL("../db/migrations/",import.meta.url);
  for(const file of readdirSync(folder).filter(f=>f.endsWith(".sql")).sort()) for(const sql of splitSqlStatements(readFileSync(new URL(file,folder),"utf8"))) await client.execute(sql);
- for(const sql of splitSqlStatements(readFileSync(new URL("0237_clarion_petitions.sql",folder),"utf8"))) await client.execute(sql);
+ for(const sql of splitSqlStatements(readFileSync(new URL("0246_clarion_petitions.sql",folder),"utf8"))) await client.execute(sql);
  setD1Binding({prepare(sql:string){return {bind(...args:unknown[]){return {sql,args,async all(){const r=await client.execute({sql,args:args as InArgs});return {results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:0}};}};}};},async batch(statements:{sql:string;args:InArgs}[]){return(await client.batch(statements,"write")).map(r=>({results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:0}}));}} as unknown as D1Database);
  resetSchemaCache();invalidateSettingsCache();
  const app=new Hono().route("/v1",clarionPetitionsRoutes),path="/v1/clarion/petitions/streetlights-for-nakiwogo";
