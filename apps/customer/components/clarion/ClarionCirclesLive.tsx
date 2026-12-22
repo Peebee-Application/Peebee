@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { CircleFinanceLive, type FinancePanel } from "./CircleFinanceLive";
 import { CircleMeetingLive, formatCountdown, formatLocalDateTime } from "./CircleMeetingLive";
 import "./circle-meeting.css";
 
@@ -56,7 +57,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
   const [schedAutoStart, setSchedAutoStart] = useState(true);
   const [schedHostId, setSchedHostId] = useState("");
   const [schedAgendaText, setSchedAgendaText] = useState("");
-  const [financeNotice, setFinanceNotice] = useState<string | null>(null);
+  const [financePanel, setFinancePanel] = useState<FinancePanel>("summary");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -163,11 +164,11 @@ export function ClarionCirclesLive({ query }: { query: string }) {
           tone: "gold",
           label: "Buy shares",
           onClick: () =>
-            setFinanceNotice("Buy shares stays in your Circle home finance flow, outside the meeting room."),
+            setFinancePanel("shares"),
           companion: {
             label: "Request loan",
             onClick: () =>
-              setFinanceNotice("Request loan stays in your Circle home finance flow, outside the meeting room."),
+              setFinancePanel("loan"),
           },
         }
       : null,
@@ -266,7 +267,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
             onClick={() => {
               setSelectedCircleId(null);
               setOpenMeetingId(null);
-              setFinanceNotice(null);
+              setFinancePanel("summary");
             }}
           >
             <ChevronLeft size={18} aria-hidden />
@@ -277,12 +278,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
           </span>
         </div>
 
-        {financeNotice && (
-          <div className="clm-banner" role="status">
-            <span>{financeNotice}</span>
-            <button type="button" onClick={() => setFinanceNotice(null)}>OK</button>
-          </div>
-        )}
+        {!openMeetingId && <CircleFinanceLive key={selectedCircle.id} circleId={selectedCircle.id} userId={user.id} members={members} panel={financePanel} onPanel={setFinancePanel}/>}
 
         {error && (
           <div className="clm-banner clm-banner--warn" role="alert">
