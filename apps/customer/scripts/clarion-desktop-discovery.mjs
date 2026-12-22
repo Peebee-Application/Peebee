@@ -31,6 +31,10 @@ try {
   const heading = await feature.getByRole("heading", {level:2}).boundingBox();
   assert(brand.x < art.x && brand.y < heading.y, "logo and navigation above copy on left");
   assert.match(await page.locator(".cw-announcement").innerText(), /No real payments, signatures or invitations/);
+  assert.equal(await feature.locator(".cw-announcement").count(), 0, "announcement is outside the white card");
+  const announcementBounds = await page.locator(".cw-announcement").boundingBox();
+  assert(announcementBounds.y + announcementBounds.height <= heroBounds.y, "announcement sits above the hero");
+  assert.equal(await page.locator(".cw-hero-surround").evaluate(n => getComputedStyle(n).backgroundColor), "rgb(250, 248, 239)", "app cream surrounds the hero");
   const indicators = feature.locator(".cw-feature-indicator");
   assert.equal(await indicators.count(), 6);
   for (let i = 0; i < names.length; i++) {

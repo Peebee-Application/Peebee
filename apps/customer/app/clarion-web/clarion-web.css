@@ -105,11 +105,12 @@ html[data-theme=dark] .cw-card--wedding{background:#e9d8ad;color:#261b0a}
 @media (min-width:768px) {
   .cw--desktop-home{--cw-bg:#14130f;--cw-panel:#25231c;--cw-ink:#faf7ed;--cw-muted:#c6bda9;--cw-border:#3f3b30;--cw-soft:#343026;background:var(--cw-bg);color:var(--cw-ink)}
   .cw--desktop-home .cw-frame--home{max-width:none;display:block}
-  .cw--desktop-home .cw-main{padding:24px 0 0}
-  .cw .cw-feature-stage{--cw-bg:#faf7ee;--cw-panel:#fffdfa;--cw-ink:#171610;--cw-muted:#625d51;--cw-border:#e7dfd0;--cw-soft:#f0e9dc;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:26px clamp(28px,4vw,64px);min-height:0;max-width:1320px;margin:0 auto 32px;width:calc(100% - 72px);border:1px solid var(--cw-border);border-radius:32px;background:var(--cw-panel);color:var(--cw-ink);padding:16px clamp(28px,4vw,56px) 40px;align-items:stretch;overflow:hidden}
+  .cw--desktop-home .cw-main{padding:0}
+  .cw-hero-surround{--color-cream:250 248 239;background:rgb(var(--color-cream));padding:12px 0 32px}
+  .cw .cw-feature-stage{--cw-bg:#faf7ee;--cw-panel:#fffdfa;--cw-ink:#171610;--cw-muted:#625d51;--cw-border:#e7dfd0;--cw-soft:#f0e9dc;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:26px clamp(28px,4vw,64px);min-height:0;max-width:1320px;margin:0 auto;width:calc(100% - 72px);border:1px solid var(--cw-border);border-radius:32px;background:var(--cw-panel);color:var(--cw-ink);padding:40px clamp(28px,4vw,56px);align-items:stretch;overflow:hidden}
   .cw .cw-feature-stage:after{display:none}
-  .cw-announcement{grid-column:1/-1;text-align:center;padding:0 0 4px;color:var(--cw-muted);font-size:13px}
-  .cw-announcement a{color:var(--cw-ink);text-decoration:underline;margin-left:10px;white-space:nowrap}
+  .cw-announcement{text-align:center;padding:0 24px 12px;color:#625d51;font-size:13px}
+  .cw-announcement a{color:#171610;text-decoration:underline;margin-left:10px;white-space:nowrap}
   .cw-hero-nav{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:8px 18px;margin-bottom:30px;min-height:52px}
   .cw-hero-nav>a:not(.cw-brand){display:inline-flex;align-items:center;min-height:44px;font-size:14px;font-weight:700}
   .cw-hero-nav>a:hover{text-decoration:underline;text-underline-offset:4px}

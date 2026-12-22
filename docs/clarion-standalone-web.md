@@ -23,7 +23,7 @@ The desktop homepage starts with Campaigns, then rotates through Projects, Celeb
 
 ## Desktop revision
 
-The hero is a contained light card. Its Clarion logo and Projects/Campaigns navigation sit at the top left, above the animated copy; the image stretches to match the full copy column, including its CTAs and labeled dot/bar controls. The Practice announcement stays clear. Manual selection pauses rotation and keeps focus; reduced motion disables autoplay and entry animation.
+The hero is a contained white card on the app’s cream background. The slim announcement sits outside and above the card on that cream background. Its Clarion logo and Projects/Campaigns navigation sit at the top left, above the animated copy; the image stretches to match the full copy column, including its CTAs and labeled dot/bar controls. The Practice announcement stays clear. Manual selection pauses rotation and keeps focus; reduced motion disables autoplay and entry animation.
 
 The base and footer remain edge-to-edge black with soft gold glows. Category tabs have their own dark enclosure on the left, separated by open space from the standalone search field at the right. Category details and View all sit on the left of a horizontal row showing three light app cards. More than three matches are retained and page horizontally in groups of three. A final partial page keeps empty space rather than stretching its cards. Up to three results do not scroll or show paging controls. Desktop archives retain three-column grids. Phones keep the actual Clarion app screens and styles.
 

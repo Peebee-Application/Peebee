@@ -150,10 +150,11 @@ function DesktopDiscover({ practice, catalogue, create, retry, links }: { practi
   const found = cards.filter(card => [card.title, card.label, card.area, card.description].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const destination = category === "celebrations" ? web(category, practice) : web(category, examples);
   return <>
+    <div className="cw-hero-surround">
+      <p className="cw-announcement">{practice ? "Practice · Fictional examples. No real payments, signatures or invitations." : "Bring people together. Help a good idea grow."} <a href={web("home", !practice)} data-practice-exit={practice ? "true" : undefined}>{practice ? "Exit Practice" : "Try Practice"}</a></p>
     <section className="cw-hero cw-feature-stage" aria-label="Explore Clarion features"
       onPointerEnter={() => setHovering(true)} onPointerLeave={() => setHovering(false)}
       onFocusCapture={() => setFocused(true)} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
-      <p className="cw-announcement">{practice ? "Practice · Fictional examples. No real payments, signatures or invitations." : "Bring people together. Help a good idea grow."} <a href={web("home", !practice)} data-practice-exit={practice ? "true" : undefined}>{practice ? "Exit Practice" : "Try Practice"}</a></p>
       <div className="cw-feature-copy">
       <nav className="cw-hero-nav" aria-label="Featured sections">
         <Link className="cw-brand" href={web("home", practice)} aria-label="Clarion home"><img src="/brand/peebee-logo-light.png" alt="" width="42" height="42" /><span><strong>Clarion</strong><small>by Peebee</small></span></Link>
@@ -174,6 +175,7 @@ function DesktopDiscover({ practice, catalogue, create, retry, links }: { practi
         <div className="cw-feature-overlay"><span><HeroIcon size={36} /></span><strong>{lookup(f.id).title}</strong><small>{f.caption}</small></div>
       </div>
     </section>
+    </div>
     <div className="cw-home-bottom"><section className="cw-discovery" aria-label="Browse Clarion">
       <div className="cw-discovery-filter">
         <div className="filter-bar cw-discovery-tabs" aria-label="Filter Clarion" role="group">{featured.map(({ id }) => <button key={id} type="button" aria-pressed={category === id} onClick={() => { setCategory(id); setQuery(""); }}>{lookup(id).title}</button>)}</div>
