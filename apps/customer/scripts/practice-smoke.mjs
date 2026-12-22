@@ -328,6 +328,19 @@ try {
     assert.ok(pane && Math.abs(pane.x) < 2 && Math.abs(pane.y) < 2 &&
       Math.abs(pane.width - viewport.width) < 2 && Math.abs(pane.height - viewport.height) < 2,
     `${detail} should fill the viewport`);
+    const grid = page.locator(".clr--single");
+    await grid.waitFor();
+    const inset = await grid.evaluate(element => {
+      const style = getComputedStyle(element);
+      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .celebration-image");
+      const gridBox = element.getBoundingClientRect();
+      const coverBox = cover?.getBoundingClientRect();
+      return { left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight), top: parseFloat(style.paddingTop), bottom: parseFloat(style.paddingBottom), coverLeft: coverBox ? coverBox.left - gridBox.left : null, coverTop: coverBox ? coverBox.top - gridBox.top : null };
+    });
+    assert.equal(inset.left, 25, `${detail} needs a 25px left inset`);
+    assert.equal(inset.right, 25, `${detail} needs a 25px right inset`);
+    assert.ok(inset.top >= 25 && inset.bottom >= 25, `${detail} needs 25px top and bottom insets`);
+    assert.ok(inset.coverLeft >= 25 && inset.coverTop >= 25, `${detail} cover should not bleed into the top corners`);
   }
   const covers = [];
   for (const tab of ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]) {
@@ -352,12 +365,7 @@ try {
       await card.click();
       const detail = `${tab} detail ${i + 1}`;
       await expectBar(detail, false);
-      if (["Campaigns", "Projects", "Petitions"].includes(tab)) {
-        await expectImmersiveDetail(detail);
-      } else {
-        await page.locator(".customer-header").waitFor({ state: "visible" });
-        assert.equal(await dock.isVisible(), true, detail + " should keep the dock");
-      }
+      await expectImmersiveDetail(detail);
       if (lakeside || schoolKits) {
         await page.getByRole("heading", { name: lakeside ? "Saturday Lakeside Cleanup" : "School kits for 60 learners", exact: true }).filter({ visible: true }).first().waitFor();
       }
@@ -725,6 +733,7 @@ try {
   await page.setViewportSize({ width: 320, height: 800 });
   await open("/clarion/celebrations?open=birthday");
   await page.getByRole("heading", { name: "Amina’s garden birthday", exact: true }).waitFor();
+  await expectImmersiveDetail("Birthday detail");
   await dock.getByRole("button", { name: "Write a birthday wish", exact: true }).click();
   await page.waitForFunction(() => document.activeElement?.id === "practice-wish");
   assert.equal(await page.locator(".customer-header").isVisible(), false);
@@ -757,6 +766,7 @@ try {
 
   await open("/clarion/celebrations?open=wedding");
   await page.getByRole("heading", { name: "Maya and Daniel’s garden wedding", exact: true }).waitFor();
+  await expectImmersiveDetail("Wedding detail");
   await page.locator(".customer-header").waitFor({ state: "hidden" });
   assert.equal(await page.getByRole("button", { name: "Back", exact: true }).count(), 1);
   await dock.getByRole("button", { name: "RSVP to the wedding", exact: true }).click();
