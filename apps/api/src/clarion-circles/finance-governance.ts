@@ -32,7 +32,8 @@ async function enrollmentRule(invitationId:string){
  if(!e)return null;
  const p=await hasTable("clarion_circle_cycle_loan_policy")?await first("SELECT approval_count,require_leadership FROM clarion_circle_cycle_loan_policy WHERE cycle_id=?",[e.cycle_id]):undefined;
  const schedule=await hasTable("clarion_circle_cycle_installment_policy")?await first("SELECT max_installments FROM clarion_circle_cycle_installment_policy WHERE cycle_id=?",[e.cycle_id]):undefined;
- return {maxInstallments:Number(schedule?.max_installments??1),cycleId:String(e.cycle_id),available:e.status==="invited"&&!!e.reviewed_by&&e.cycle_status==="open"&&e.environment==="sandbox"&&await getPlatformEnvironment()==="sandbox",name:String(e.name),sharePrice:Number(e.share_price),maxLoanMultiple:Number(e.max_loan_multiple),reserveAmount:Number(e.reserve_amount),interestBps:Number(e.interest_bps),loanTermDays:Number(e.loan_term_days),approvalCount:Number(p?.approval_count??2),requireLeadership:p?.require_leadership===1};
+ const fineRules=await hasTable("clarion_circle_fine_rules")?await query("SELECT id,label,amount_ugx FROM clarion_circle_fine_rules WHERE cycle_id=? ORDER BY label",[e.cycle_id]):[];
+ return {fineRules,maxInstallments:Number(schedule?.max_installments??1),cycleId:String(e.cycle_id),available:e.status==="invited"&&!!e.reviewed_by&&e.cycle_status==="open"&&e.environment==="sandbox"&&await getPlatformEnvironment()==="sandbox",name:String(e.name),sharePrice:Number(e.share_price),maxLoanMultiple:Number(e.max_loan_multiple),reserveAmount:Number(e.reserve_amount),interestBps:Number(e.interest_bps),loanTermDays:Number(e.loan_term_days),approvalCount:Number(p?.approval_count??2),requireLeadership:p?.require_leadership===1};
 }
 export async function inbox(userId:string){
  if(!await available())return {enabled:false,invitations:[]};
