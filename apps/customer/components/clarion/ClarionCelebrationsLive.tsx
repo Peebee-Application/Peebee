@@ -6,6 +6,8 @@ import { useRegisterNavPrimaryAction, useRegisterNavBack } from "../../lib/nav-p
 import { ClarionWebSurface } from "../../lib/clarion-web-surface";
 import { useClarionSingleView } from "./clarion-single-view";
 import "./clarion-celebrations.css";
+import { CelebrationCover } from "./CelebrationCover";
+import { CelebrationInviteContact } from "./CelebrationInviteContact";
 import { ClarionBirthdayReminders } from "./ClarionBirthdayReminders";
 import { BottomDrawer } from "../BottomDrawer";
 import { BookingDateTimePicker } from "../places/BookingDateTimePicker";
@@ -14,7 +16,7 @@ import { startQrCamera,type QrCameraHandle } from "@peebee/shared/qr";
 import { shareLink } from "../../lib/channels";
 import { api,getStoredToken } from "../../lib/api";
 
-type EventSummary = { id: string; template: "birthday" | "wedding"; title: string; starts_at: string; status: string };
+type EventSummary = { id: string; template: "birthday" | "wedding"; title: string; starts_at: string; status: string; occasion?: Occasion };
 type Content = { entries: {id:string;kind:"update"|"comment";text:string;hidden:number;name:string|null}[]; wishes: {guest_id:string;name:string;text:string;hidden:number}[] };
 const OCCASIONS = {birthday:"Birthday",wedding:"Wedding",anniversary:"Anniversary",graduation:"Graduation",baby_shower:"Baby shower",retirement:"Retirement",memorial:"Remembrance",other:"Other celebration"} as const;
 type Occasion=keyof typeof OCCASIONS;
@@ -188,12 +190,12 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
     {!selected&&<section className="space-y-3" aria-label="Your Celebrations">
       <h2 className="clr-h3">Your Celebrations</h2>
       {loading?<p role="status">Loading your celebrations…</p>:!error&&!visibleEvents.length?<p className="clr-empty">{events.length?"No matching celebrations.":"Your celebrations will appear here."}</p>:null}
-      <div className="celebration-grid">{visibleEvents.map(item => <button key={item.id} type="button" className="celebration-event-card" disabled={busy} onClick={() => { setSelected(item.id); setDetail(null); setLink(""); setPanel(null); setError("");setNotice("");setConfirmCancel(false); void loadDetail(item.id).catch(e => setError(String(e))); }}><div className="celebration-event-icon">{item.template==="birthday"?<Cake aria-hidden/>:<Heart aria-hidden/>}</div><div className="celebration-event-text"><strong>{item.title}</strong><span>{new Date(item.starts_at).toLocaleString("en-UG",{timeZone:"Africa/Kampala"})} · {item.status}</span></div><ChevronRight aria-hidden/></button>)}</div>
+      <div className="celebration-grid">{visibleEvents.map(item => <button key={item.id} type="button" className="celebration-event-card" disabled={busy} onClick={() => { setSelected(item.id); setDetail(null); setLink(""); setPanel(null); setError("");setNotice("");setConfirmCancel(false); void loadDetail(item.id).catch(e => setError(String(e))); }}><CelebrationCover occasion={item.occasion??item.template}/><div className="celebration-event-body"><div className="celebration-event-text"><span className="celebration-card-meta">{OCCASIONS[item.occasion??item.template]} <span className="celebration-status">{item.status}</span></span><strong>{item.title}</strong><span>{new Date(item.starts_at).toLocaleString("en-UG",{timeZone:"Africa/Kampala"})}</span></div><ChevronRight aria-hidden/></div></button>)}</div>
       {error&&<button className="clr-btn" type="button" onClick={()=>{setError("");setLoading(true);void load();}}>Try again</button>}
     </section>}
     {selected&&!detail&&<div className="clr-inset">{error?<button className="clr-btn" onClick={()=>{setError("");void loadDetail(selected).catch(e=>setError(String(e)));}}>Try again</button>:<p role="status">Opening celebration…</p>}</div>}
     {detail && selected && <section className="celebration-page space-y-4" aria-label="Manage Celebration">
-      {web&&<button type="button" className="clr-btn" onClick={back} disabled={busy}>Back to celebrations</button>}<header className="celebration-detail-head"><span className="celebration-kind">{detail.profile?OCCASIONS[detail.profile.occasion]:OCCASIONS[detail.event.template]} · {detail.event.status}</span><h2>{detail.event.title}</h2><p><CalendarDays aria-hidden size={18}/> {new Date(detail.event.starts_at).toLocaleString()}</p>{detail.event.venue&&<p>{detail.event.venue}</p>}{detail.profile?.story && <p className="celebration-story">{detail.profile.story}</p>}</header>
+      {web&&<button type="button" className="clr-btn" onClick={back} disabled={busy}>Back to celebrations</button>}<header className="celebration-detail-head"><CelebrationCover occasion={detail.profile?.occasion??detail.event.occasion??detail.event.template}/><span className="celebration-kind">{detail.profile?OCCASIONS[detail.profile.occasion]:OCCASIONS[detail.event.template]} · {detail.event.status}</span><h2>{detail.event.title}</h2><p><CalendarDays aria-hidden size={18}/> {new Date(detail.event.starts_at).toLocaleString()}</p>{detail.event.venue&&<p>{detail.event.venue}</p>}{detail.profile?.story && <p className="celebration-story">{detail.profile.story}</p>}</header>
       <div className="celebration-statgrid"><div><UsersRound aria-hidden/><strong>{detail.guests.length}</strong><span>Guests</span></div><div><Heart aria-hidden/><strong>{detail.guests.filter(g=>g.status==="yes").length}</strong><span>RSVP yes</span></div><div><TicketCheck aria-hidden/><strong>{detail.guests.filter(g=>g.checked_in_at).length}</strong><span>Admitted</span></div></div>
       {detail.owner && <><div className="clr-inset" aria-label="Organizer guest-view preview">
         <strong>Guest-view preview before verification</strong>
@@ -203,8 +205,7 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
       {detail.event.status==="draft"&&web&&<button type="button" className="clr-btn clr-btn--gold" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/publish`,"POST");await loadDetail(selected);await load();setNotice("Published privately. No invitations sent.");})}>Publish privately</button>}
       {detail.event.status!=="cancelled" && <>{(web||detail.event.status==="draft")&&<button className="clr-btn" type="button" onClick={()=>setInviteOpen(true)}>Prepare invite</button>}<BottomDrawer isOpen={inviteOpen} onClose={()=>setInviteOpen(false)} title="Prepare guest invite"><form onSubmit={invite} className="space-y-2" aria-label="Prepare guest invite">
         <h3 className="clr-h3">Prepare invite</h3>
-        <label className="block">Guest name<input name="name" className="clr-field w-full" required /></label>
-        <label className="block">Invited phone<input name="phone" type="tel" className="clr-field w-full" required /></label>
+        {inviteOpen&&<CelebrationInviteContact busy={busy}/>}
         <button className="clr-btn clr-btn--gold" disabled={busy}>Create invite link</button>
       </form></BottomDrawer></>}
       {link && <div className="space-y-2"><p className="break-all">{link}</p><button className="clr-btn" type="button" onClick={copyLink}>Copy link</button><button type="button" className="clr-btn" onClick={shareInvite}>Share invitation</button></div>}{detail.event.status!=="cancelled" && <button type="button" className="clr-btn" onClick={()=>setConfirmCancel(true)}>Cancel celebration</button>}</>}

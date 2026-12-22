@@ -109,3 +109,28 @@
 .celebration-live input[type="range"]::-webkit-slider-thumb,.celebration-guest input[type="range"]::-webkit-slider-thumb{appearance:none;width:22px;height:22px;background:rgb(var(--color-gold));border:2px solid rgb(var(--surface-card));box-shadow:0 1px 6px #0003;border-radius:50%;cursor:pointer}
 .celebration-live input[type="range"]::-moz-range-thumb,.celebration-guest input[type="range"]::-moz-range-thumb{width:20px;height:20px;background:rgb(var(--color-gold));border:2px solid rgb(var(--surface-card));box-shadow:0 1px 6px #0003;border-radius:50%;cursor:pointer}
 @media(max-width:360px){.celebration-quicklinks{gap:4px}.celebration-quicklinks button{flex-direction:column}.celebration-guest-dock{gap:4px;padding-inline:8px}.celebration-guest-dock button{font-size:.78rem;padding-inline:6px}.celebration-statgrid>div{padding-inline:4px}.celebration-select{font-size:.86rem}}
+
+/* Occasion thumbnails use generic artwork, never private guest imagery. */
+.celebration-event-card{display:grid;gap:0;padding:0;overflow:hidden;align-items:stretch}
+.celebration-event-body{display:flex;align-items:center;gap:12px;padding:15px 16px 17px}
+.celebration-event-body>svg{width:18px;height:18px;flex:none;color:rgb(var(--color-ink-500))}
+.celebration-event-text strong{font-size:clamp(1rem,3vw,1.2rem);line-height:1.25;font-weight:760}
+.celebration-event-text .celebration-card-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.77rem;font-weight:650}
+.celebration-status{padding:3px 8px;border-radius:999px;background:rgb(var(--surface-muted));text-transform:capitalize}
+.celebration-cover{position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;aspect-ratio:16/8;min-width:0;background:linear-gradient(135deg,var(--cover-a,#5c3644),var(--cover-b,#c28a76));color:#fff}
+.celebration-cover::before,.celebration-cover::after{content:"";position:absolute;z-index:-1;inset:auto;border:1px solid rgb(255 255 255/.22);pointer-events:none;width:65%;aspect-ratio:1;border-radius:50%;transform:rotate(-24deg);left:-12%;top:-57%}
+.celebration-cover::after{left:auto;right:-13%;top:auto;bottom:-60%;width:69%;background:rgb(255 255 255/.08)}
+.celebration-cover-art{position:relative;display:grid;place-items:center;width:45%;max-width:160px;aspect-ratio:1;border-radius:50%;background:rgb(255 255 255/.13);border:1px solid rgb(255 255 255/.25);box-shadow:0 15px 40px rgb(0 0 0/.14)}
+.celebration-cover-icon{width:45%;height:45%;filter:drop-shadow(0 2px 8px rgb(0 0 0/.17))}
+.celebration-cover-spark{position:absolute;top:12%;right:8%;width:20%;height:20%;opacity:.78}
+.celebration-cover[data-occasion=birthday]{background:linear-gradient(90deg,#2e1c1866,#2e1c1815),url('/clarion/practice-birthday-cover.webp') center 46%/cover}
+.celebration-cover[data-occasion=wedding]{background:linear-gradient(90deg,#25181155,#25181111),url('/clarion/practice-wedding-cover.webp') center 40%/cover}
+.celebration-cover:is([data-occasion=birthday],[data-occasion=wedding]) .celebration-cover-art,.celebration-cover:is([data-occasion=birthday],[data-occasion=wedding])::before,.celebration-cover:is([data-occasion=birthday],[data-occasion=wedding])::after{display:none}
+.celebration-cover[data-occasion=anniversary]{--cover-a:#702b36;--cover-b:#bc806c}
+.celebration-cover[data-occasion=graduation]{--cover-a:#183c47;--cover-b:#5f8684}
+.celebration-cover[data-occasion=baby_shower]{--cover-a:#947c9c;--cover-b:#d5a39e}
+.celebration-cover[data-occasion=retirement]{--cover-a:#63532a;--cover-b:#c6a66e}
+.celebration-cover[data-occasion=memorial]{--cover-a:#4e5550;--cover-b:#8b9890}
+.celebration-cover[data-occasion=memorial] .celebration-cover-spark{display:none}
+.celebration-cover[data-occasion=other]{--cover-a:#554171;--cover-b:#ad84a7}
+.celebration-detail-head>.celebration-cover{aspect-ratio:16/8;border-radius:18px;max-height:320px;margin-bottom:2px}

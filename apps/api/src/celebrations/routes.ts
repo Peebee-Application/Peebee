@@ -86,8 +86,9 @@ function guarded(handler: (c: Context<any>) => Promise<Response>): Handler<any> 
 }
 
 celebrationRoutes.get("/clarion/celebrations", requireAuth, guarded(async c => {
-  const rows = await db.execute({ sql: "SELECT e.id,e.template,e.title,e.starts_at,e.status FROM clarion_celebrations e WHERE e.owner_id=? OR EXISTS (SELECT 1 FROM clarion_celebration_staff s WHERE s.event_id=e.id AND s.user_id=?) ORDER BY e.created_at DESC LIMIT 100", args: [c.get("user").sub,c.get("user").sub] });
-  return c.json({ events: rows.rows, profilesReady:await hasTable("clarion_celebration_profiles") });
+  const profilesReady = await hasTable("clarion_celebration_profiles");
+  const rows = await db.execute({ sql: `SELECT e.id,e.template,e.title,e.starts_at,e.status,${profilesReady ? "COALESCE(p.occasion,e.template)" : "e.template"} AS occasion FROM clarion_celebrations e ${profilesReady ? "LEFT JOIN clarion_celebration_profiles p ON p.event_id=e.id" : ""} WHERE e.owner_id=? OR EXISTS (SELECT 1 FROM clarion_celebration_staff s WHERE s.event_id=e.id AND s.user_id=?) ORDER BY e.created_at DESC LIMIT 100`, args: [c.get("user").sub,c.get("user").sub] });
+  return c.json({ events: rows.rows, profilesReady });
 }));
 celebrationRoutes.post("/clarion/celebrations", requireAuth, guarded(async c => {
   const parsed = create.safeParse(await c.req.json().catch(() => null));
@@ -133,7 +134,8 @@ celebrationRoutes.get("/clarion/celebrations/:eventId", requireAuth, guarded(asy
   const giftsReady=owner && await celebrationGiftsReady();
   const giftSettings=owner && await hasTable("clarion_celebration_gift_settings") ? (await db.execute({sql:"SELECT enabled FROM clarion_celebration_gift_settings WHERE event_id=?",args:[e.id]})).rows[0]:null;
   const giftRows=owner && await hasTable("clarion_celebration_gifts") ? (await db.execute({sql:"SELECT x.id,g.name,x.amount_ugx,x.created_at FROM clarion_celebration_gifts x JOIN clarion_celebration_guests g ON g.id=x.guest_id WHERE x.event_id=? AND x.environment=? ORDER BY x.created_at DESC LIMIT 100",args:[e.id,await getPlatformEnvironment()]})).rows:[];
-  return c.json({ checkInStaff,birthdayReminderReady:owner&&e.template==="birthday"&&await birthdayReminderReady(),birthdayReminderEnabled:owner&&await birthdayReminderEventEnabled(e.id),giftsReady,giftsEnabled:!!giftSettings?.enabled,gifts:giftRows,event: owner ? e : { id:e.id,template:e.template,title:e.title,starts_at:e.starts_at,status:e.status,venue:null }, owner, guests, wishes, profile:owner?await profile(e):null, contentReady: await contentReady(), preview: { template: e.template, title: e.title, guestState: "unverified", venue: null, attendees: null } });
+  const occasionProfile=await profile(e);
+  return c.json({ checkInStaff,birthdayReminderReady:owner&&e.template==="birthday"&&await birthdayReminderReady(),birthdayReminderEnabled:owner&&await birthdayReminderEventEnabled(e.id),giftsReady,giftsEnabled:!!giftSettings?.enabled,gifts:giftRows,event: owner ? e : { id:e.id,template:e.template,title:e.title,starts_at:e.starts_at,status:e.status,venue:null,occasion:occasionProfile.occasion }, owner, guests, wishes, profile:owner?occasionProfile:null, contentReady: await contentReady(), preview: { template: e.template, title: e.title, guestState: "unverified", venue: null, attendees: null } });
 }));
 celebrationRoutes.post("/clarion/celebrations/:eventId/publish", requireAuth, guarded(async c => {
   const e = await event(c.req.param("eventId")!);

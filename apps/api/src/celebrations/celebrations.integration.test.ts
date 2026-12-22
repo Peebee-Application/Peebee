@@ -194,6 +194,14 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     const graduationId=(await graduation.json()).id;
     const graduationDetail=await call(`/clarion/celebrations/${graduationId}`,"GET",owner);
     assert.equal((await graduationDetail.json()).profile.occasion,"graduation");
+    const ownerList=await (await call("/clarion/celebrations","GET",owner)).json() as {events:{id:string;occasion:string;story?:string;venue?:string}[]};
+    const thumbnailRecord=ownerList.events.find(row=>row.id===graduationId);
+    assert.equal(thumbnailRecord?.occasion,"graduation");
+    assert.equal(thumbnailRecord?.story,undefined);
+    assert.equal(thumbnailRecord?.venue,undefined);
+    const otherList=await (await call("/clarion/celebrations","GET",other)).json() as {events:{id:string}[]};
+    assert.equal(otherList.events.some(row=>row.id===graduationId),false);
+
     assert.equal((await call("/clarion/celebrations","POST",owner,{template:"birthday",occasion:"graduation",title:"Invalid",startsAt:"2030-02-01T12:00:00.000Z",venue:"Private place"})).status,400);
     const birthday = await call("/clarion/celebrations", "POST", owner, { template: "birthday", title: "Synthetic birthday", startsAt: "2030-02-01T12:00:00.000Z", venue: "Birthday venue" });
     const birthdayId = (await birthday.json()).id as string;

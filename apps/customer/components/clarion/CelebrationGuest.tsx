@@ -7,6 +7,7 @@ import { CHECKOUT_METHODS,CheckoutMethodCards,type CheckoutMethod } from "../Che
 import { BottomDrawer } from "../BottomDrawer";
 import { CalendarDays, Gift, Heart, LockKeyhole, MapPin, MessageCircle } from "lucide-react";
 import "./clarion-celebrations.css";
+import { CelebrationCover } from "./CelebrationCover";
 import { CodeQr } from "../CodeQr";
 
 type GuestContent = {entries:{id:string;kind:"update"|"comment";text:string;name:string|null}[];wishes:{name:string;text:string;updated_at:string}[]};
@@ -141,7 +142,7 @@ export function CelebrationGuest() {
         <button className="clr-btn clr-btn--gold" type="submit" disabled={busy}>Verify and open invitation</button>
       </form>}
     </> : <section className="space-y-4" aria-label="Your invitation">
-      <header className="celebration-detail-head"><span className="celebration-kind">{labels[view.occasion??view.template]??"Celebration"}</span><h1>{view.title}</h1>{view.story&&<p className="celebration-story">{view.story}</p>}<p><CalendarDays size={18} aria-hidden/> {new Date(view.startsAt).toLocaleString("en-UG",{timeZone:"Africa/Kampala"})}</p><p><MapPin size={18} aria-hidden/> {view.venue??"Venue shown after RSVP yes"}</p></header>
+      <header className="celebration-detail-head"><CelebrationCover occasion={view.occasion??view.template}/><span className="celebration-kind">{labels[view.occasion??view.template]??"Celebration"}</span><h1>{view.title}</h1>{view.story&&<p className="celebration-story">{view.story}</p>}<p><CalendarDays size={18} aria-hidden/> {new Date(view.startsAt).toLocaleString("en-UG",{timeZone:"Africa/Kampala"})}</p><p><MapPin size={18} aria-hidden/> {view.venue??"Venue shown after RSVP yes"}</p></header>
       <div className="clr-inset"><strong>Invited guest: {view.guestName}</strong><p role="status">{view.admitted?"Admitted":view.rsvp==="yes"?"RSVP yes · not admitted":view.rsvp==="no"?"RSVP no":"Invitation opened · RSVP pending"}</p></div>
       <div className="celebration-quicklinks">{(["Guestbook","Comments","Updates"] as const).map(name=><button type="button" key={name} className="clr-btn" aria-haspopup="dialog" onClick={()=>openContent(name)}>{name==="Guestbook"?<Heart size={18} aria-hidden/>:<MessageCircle size={18} aria-hidden/>}{name}</button>)}</div>
       {(view.template==="birthday"||view.rsvp!=="invited")&&<button className="clr-btn" type="button" onClick={()=>{setWishDraft(view.wish??"");setPanel("Wish");}}>{view.wish?"Edit wish":"Write a wish"}</button>}

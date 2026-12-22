@@ -29,17 +29,19 @@ const browser=await chromium.launch(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{exec
 const fixtureDay=new Date(Date.now()+3*3600e3+2*86400e3).toISOString().slice(0,10);
 const event={id:'test-celebration',template:'birthday',title:'Sample birthday',starts_at:`${fixtureDay}T09:00:00Z`,venue:'Private test venue',status:'draft'};
 const invite='test-fixture-invite-not-real';
+const existingOccasions=['wedding','anniversary','graduation','baby_shower','retirement','memorial','other'].map(occasion=>({id:'sample-'+occasion,template:'wedding',occasion,title:'Sample '+occasion,starts_at:event.starts_at,status:'draft'}));
 const user={id:'test-owner',name:'Test organizer',phone:'+256700000000',role:'customer',phoneVerifiedAt:'2026-01-01T00:00:00Z',emailVerifiedAt:null};
 let created=false, guests=[], wish=null, rsvp='invited', comments=[], updates=[];
 const detail=()=>({owner:true,event,guests,profile:{occasion:'birthday',story:'A private occasion'},preview:{title:'Private invitation',venue:null,attendees:null,guestState:'private'},contentReady:true,wishes:wish?[{name:'Sample guest',text:wish}]:[],giftsReady:true,giftsEnabled:false,gifts:[],birthdayReminderReady:true,birthdayReminderEnabled:false,checkInStaff:[]});
 const view=()=>({template:'birthday',occasion:'birthday',title:event.title,story:'A private occasion',startsAt:event.starts_at,venue:rsvp==='yes'?event.venue:null,guestName:'Sample guest',rsvp,admitted:false,pass:rsvp==='yes'?'fixture-pass':null,passSeconds:90,wish,birthdayReminderAvailable:false,gift:null});
 const context=await browser.newContext({viewport:{width:390,height:844},storageState:{cookies:[],origins:[{origin,localStorage:[{name:'peebee_customer_token',value:'fixture-token'},{name:'peebee_customer_user',value:JSON.stringify(user)}]}]}});
+await context.addInitScript(()=>{let attempt=0;Object.defineProperty(window,'ContactsManager',{value:function(){}});Object.defineProperty(navigator,'contacts',{value:{select:async(props,options)=>{if(JSON.stringify(props)!==JSON.stringify(['name','tel'])||options.multiple!==false)throw Error('Unexpected contact scope');return ++attempt===1?[]:[{name:['Sample guest'],tel:['+256700000001']}]}}});});
 await context.route('**/*',async route=>{
  const u=new URL(route.request().url());if(u.origin===origin&&!u.pathname.startsWith('/v1/'))return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><html data-theme=\"light\"><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head><body><div id=\"root\"></div></body></html>'});
  const p=u.pathname;const method=route.request().method();let body={};try{body=route.request().postDataJSON()??{}}catch{}
  const reply=(json,status=200)=>route.fulfill({status,json,headers:{'access-control-allow-origin':origin,'access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'authorization,content-type'}});
  if(method==='OPTIONS')return reply({});
- if(p==='/v1/clarion/celebrations'&&method==='GET')return reply({events:created?[event]:[],profilesReady:true});
+ if(p==='/v1/clarion/celebrations'&&method==='GET')return reply({events:created?[event,...existingOccasions]:existingOccasions,profilesReady:true});
  if(p==='/v1/clarion/celebrations'&&method==='POST'){assert.equal(body.title,event.title);assert.equal(body.startsAt,event.starts_at.replace('Z','.000Z'));created=true;return reply({id:event.id});}
  if(p===`/v1/clarion/celebrations/${event.id}`)return reply(detail());
  if(p===`/v1/clarion/celebrations/${event.id}/publish`){event.status='published';return reply({});}
@@ -64,6 +66,9 @@ const open=async path=>{await page.goto(origin+path,{timeout:60000});await page.
 try {
  await open('/clarion/celebrations');
  await page.getByRole('heading',{name:'Make the moment count'}).waitFor({timeout:60000});
+ for(const example of existingOccasions){await page.locator('.celebration-event-card').filter({hasText:example.title}).locator('.celebration-cover[data-occasion="'+example.occasion+'"]').waitFor();}
+ for(const width of [320,390,1024]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('.celebration-event-card').first().evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+ await page.setViewportSize({width:390,height:844});
  const create=page.getByRole('button',{name:/Create celebration/i}).first();await create.click();
  const form=page.getByRole('dialog',{name:'Create private Celebration'});await form.getByLabel('Title').fill(event.title);
  await form.getByRole('combobox',{name:'Occasion'}).click();await page.getByRole('option',{name:'Wedding',exact:true}).click();
@@ -79,15 +84,15 @@ try {
  await form.getByRole('button',{name:/^Hour:/}).click();await form.getByRole('group',{name:'Hour'}).getByRole('button',{name:'12',exact:true}).click();
  await form.getByRole('button',{name:/^Minute:/}).click();await form.getByRole('group',{name:'Minute'}).getByRole('button',{name:'00',exact:true}).click();await form.getByRole('button',{name:'Use this time'}).click();
  await form.getByLabel('Exact venue').fill(event.venue);await form.getByRole('button',{name:'Create draft'}).click();
- await page.getByRole('heading',{name:event.title,exact:true}).waitFor();
+ await page.getByRole('heading',{name:event.title,exact:true}).waitFor();await page.locator('.celebration-detail-head .celebration-cover[data-occasion=birthday]').waitFor();
  await page.getByRole('button',{name:/Publish privately/i}).first().click();
  await page.getByRole('button',{name:/Prepare invite/i}).first().click();
- const invites=page.getByRole('dialog',{name:'Prepare guest invite'});await invites.getByLabel('Guest name').fill('Sample guest');await invites.getByLabel('Invited phone').fill('+256700000001');await invites.getByRole('button',{name:'Create invite link'}).click();
+ const invites=page.getByRole('dialog',{name:'Prepare guest invite'});await invites.getByRole('button',{name:'Choose from phone book'}).click();await invites.getByText(/No contact selected/).waitFor();assert.equal(guests.length,0);await invites.getByRole('button',{name:'Choose from phone book'}).click();await invites.getByText(/Contact selected/).waitFor();assert.equal(await invites.getByLabel('Guest name').inputValue(),'Sample guest');assert.equal(await invites.getByLabel('Invited phone').inputValue(),'+256700000001');assert.equal(guests.length,0);await invites.getByLabel('Guest name').fill('Sample guest reviewed');await invites.getByLabel('Guest name').fill('Sample guest');await invites.getByRole('button',{name:'Create invite link'}).click();
  await page.getByText('Invite link ready. It has not been sent.').waitFor();assert.equal(guests.length,1);
  await page.getByRole('button',{name:'Updates',exact:true}).click();const updatesPanel=page.getByRole('dialog',{name:'Updates'});await updatesPanel.getByLabel('New update').fill('Bring your good wishes');await updatesPanel.getByRole('button',{name:'Post update'}).click();await updatesPanel.getByText('Bring your good wishes').waitFor();await updatesPanel.getByRole('button',{name:'Close sheet'}).click();
  // Signed-out guest page can open independently. No private venue before OTP/RSVP.
- await page.evaluate(()=>{localStorage.removeItem('peebee_customer_token');localStorage.removeItem('peebee_customer_user');});await open(`/guest/celebration?event=${event.id}&invite=${invite}`);await page.getByRole('heading',{name:'Private invitation'}).waitFor({timeout:60000});assert.equal(await page.getByText(event.venue,{exact:true}).count(),0);
- await page.getByLabel('Invited phone number').fill('+256700000001');await page.getByRole('button',{name:'Send verification code'}).click();await page.getByLabel('Six digit code').fill('123456');await page.getByRole('button',{name:'Verify and open invitation'}).click();await page.getByRole('heading',{name:event.title}).waitFor();
+ await page.evaluate(()=>{localStorage.removeItem('peebee_customer_token');localStorage.removeItem('peebee_customer_user');});await open(`/guest/celebration?event=${event.id}&invite=${invite}`);await page.getByRole('heading',{name:'Private invitation'}).waitFor({timeout:60000});assert.equal(await page.getByText(event.venue,{exact:true}).count(),0);assert.equal(await page.locator('.celebration-cover').count(),0);
+ await page.getByLabel('Invited phone number').fill('+256700000001');await page.getByRole('button',{name:'Send verification code'}).click();await page.getByLabel('Six digit code').fill('123456');await page.getByRole('button',{name:'Verify and open invitation'}).click();await page.getByRole('heading',{name:event.title}).waitFor();await page.locator('.celebration-detail-head .celebration-cover[data-occasion=birthday]').waitFor();
  assert.equal(await page.getByText(event.venue,{exact:true}).count(),0);await page.locator('.celebration-guest-dock').getByRole('button',{name:'Write a birthday wish'}).click();const wishPanel=page.getByRole('dialog',{name:'Leave a wish'});await wishPanel.getByLabel('Write a birthday wish').fill('Happy birthday!');await wishPanel.getByRole('button',{name:'Save wish'}).click();
  await page.locator('.celebration-guest-dock').getByRole('button',{name:'RSVP',exact:true}).click();await page.getByRole('dialog',{name:'Respond to invitation'}).getByRole('button',{name:'RSVP yes'}).click();await page.getByText(event.venue,{exact:true}).waitFor();assert.equal(rsvp,'yes');assert.equal(wish,'Happy birthday!');
  await page.getByRole('button',{name:'Updates',exact:true}).click();await page.getByRole('dialog',{name:'Updates'}).getByText('Bring your good wishes').waitFor();
