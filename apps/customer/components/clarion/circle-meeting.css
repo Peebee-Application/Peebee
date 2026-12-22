@@ -6,7 +6,7 @@
 .clr-meeting-card-copy{display:grid;gap:2px;min-width:0}.clr-meeting-card-copy small,.clr-meeting-card-copy>span{color:rgb(var(--color-ink-500));font-size:.8rem}.clr-meeting-card-copy strong{font-size:1rem}
 .clr-meeting-room{position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;height:100dvh;max-width:none;max-height:none;overflow:hidden;color:rgb(var(--color-ink));background:rgb(var(--color-cream))}
 .clr-meeting-room::backdrop{background:rgb(var(--color-cream))}
-.clr-meeting-frame{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-width:62rem;margin:auto}
+.clr-meeting-frame{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-width:62rem;margin:auto;position:relative}
 .clr-meeting-header,.clr-meeting-controls{display:flex;align-items:center;gap:10px;padding:14px clamp(14px,4vw,32px)}
 .clr-meeting-header{justify-content:space-between;border-bottom:1px solid var(--border-faint);padding-top:max(14px,env(safe-area-inset-top,0px))}
 .clr-meeting-header h2{font-weight:760;font-size:clamp(1.12rem,4vw,1.65rem);line-height:1.15;margin:4px 0 0}
@@ -16,7 +16,7 @@
 .clr-meeting-muted{margin:10px 0 13px;color:rgb(var(--color-ink-500));font-size:.82rem}
 .clr-meeting-room button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--border-faint);padding:7px 12px;border-radius:13px;font-size:.84rem;font-weight:650;background:rgb(var(--surface-muted));color:rgb(var(--color-ink))}
 .clr-meeting-room button:disabled{opacity:.5}.clr-meeting-room button:focus-visible,.clr-meeting-card:focus-visible{outline:3px solid rgb(var(--color-gold));outline-offset:2px}
-.clr-meeting-room .clr-meeting-close{width:44px;padding:0;flex:none}
+.clr-meeting-room .clr-meeting-close{width:44px;padding:0;flex:none;border-radius:999px}
 .clr-meeting-tabs button[aria-pressed=true],.clr-meeting-room .clr-meeting-primary{color:rgb(var(--color-ink-gold));background:rgb(var(--color-gold));border-color:rgb(var(--color-gold))}
 .clr-meeting-stage,.clr-meeting-notes,.clr-meeting-summary{margin-top:14px;border-radius:20px;background:rgb(var(--surface-card));padding:clamp(13px,3vw,23px)}
 .clr-meeting-stage{display:grid;gap:14px}
@@ -31,3 +31,77 @@
 .clr-meeting-notes textarea,.clr-meeting-notes input{color:rgb(var(--color-ink));background:rgb(var(--surface-input));border:1px solid var(--border-faint);border-radius:9px;min-height:44px;padding:8px;max-width:100%}
 .clr-meeting-controls{flex-wrap:wrap;border-top:1px solid var(--border-faint);padding-bottom:max(14px,env(safe-area-inset-bottom,0px))}
 .clr-meeting-mode{display:inline-flex;align-items:center;gap:4px;font-size:.8rem;color:rgb(var(--color-ink))}
+
+/* ── Live Clarion Circle Meetings (Peebee Home UI Room-First Design) ── */
+.clm-room-dialog{background-color:rgb(var(--color-cream));background-image:radial-gradient(78% 36% at 92% 3%,rgb(var(--color-gold) / .18),transparent 72%);background-repeat:no-repeat}
+.clm-stack{display:grid;gap:14px}
+.clm-hero{position:relative;overflow:hidden;border-radius:28px;padding:20px;background:linear-gradient(145deg,#1E1D19 0%,#101010 68%,#090909 100%);border:1px solid rgb(var(--color-gold) / .3);color:#fff;box-shadow:var(--shadow-card);display:grid;gap:14px}
+.clm-hero::before{content:"";position:absolute;inset:0;background:radial-gradient(75% 70% at 95% 0%,rgb(var(--color-gold) / .26),transparent 65%);pointer-events:none}
+.clm-hero--closed{border-color:rgb(255 255 255 / .12)}
+.clm-hero--closed::before{background:radial-gradient(75% 70% at 95% 0%,rgb(255 255 255 / .06),transparent 65%)}
+.clm-hero>*{position:relative;z-index:1}
+.clm-hero-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.clm-glass-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 11px;border-radius:999px;background:rgb(255 255 255 / .12);border:1px solid rgb(255 255 255 / .16);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#fff;font-size:.76rem;font-weight:700}
+.clm-live-dot{width:8px;height:8px;border-radius:999px;background:rgb(var(--color-gold));box-shadow:0 0 0 3px rgb(var(--color-gold) / .3);display:inline-block}
+.clm-panel{background:rgb(var(--surface-card));border:1px solid var(--border-faint);border-radius:24px;padding:18px;box-shadow:var(--shadow-card);display:grid;gap:12px}
+.clm-metrics-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.clm-metric-box{border-radius:16px;padding:10px 12px;background:rgb(255 255 255 / .08);border:1px solid rgb(255 255 255 / .12);text-align:left;color:#fff}
+.clm-metric-box small{display:block;font-size:.66rem;font-weight:750;letter-spacing:.06em;text-transform:uppercase;opacity:.65}
+.clm-metric-box strong{display:block;font-size:1rem;font-weight:800;margin-top:2px}
+.clm-icon-btn{width:40px!important;height:40px!important;min-height:40px!important;padding:0!important;border-radius:999px!important;flex:none}
+.clm-icon-btn--gold{background:rgb(var(--color-gold))!important;color:rgb(var(--color-ink-gold))!important;border-color:transparent!important}
+.clm-icon-btn--glass{background:rgb(255 255 255 / .14)!important;color:#fff!important;border-color:rgb(255 255 255 / .16)!important}
+.clm-icon-btn--danger{background:rgb(220 38 38 / .92)!important;color:#fff!important;border-color:transparent!important}
+.clm-icon-btn--ghost{background:transparent!important;border-color:transparent!important;color:rgb(var(--color-ink-500))!important;width:32px!important;height:32px!important;min-height:32px!important}
+.clm-speak-stage{display:grid;justify-items:center;text-align:center;gap:8px;padding:12px 0}
+.clm-speak-avatar{position:relative;width:76px;height:76px;border-radius:999px;display:grid;place-items:center;font-size:1.5rem;font-weight:850;background:rgb(var(--color-gold) / .22);color:rgb(var(--color-gold));border:2px solid rgb(var(--color-gold) / .55)}
+@keyframes clmPulse{0%{transform:scale(.96);opacity:.72}70%{transform:scale(1.18);opacity:0}100%{transform:scale(1.18);opacity:0}}
+.clm-speak-avatar[data-speaking=true]::after{content:"";position:absolute;inset:-6px;border-radius:999px;border:2.5px solid rgb(var(--color-gold));animation:clmPulse 1.9s cubic-bezier(.2,.7,.3,1) infinite;pointer-events:none}
+.clm-people-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.clm-person-tile{width:100%;display:grid!important;justify-items:center;gap:5px;padding:12px 8px!important;border-radius:18px!important;background:rgb(var(--surface-muted))!important;border:1.5px solid transparent!important;text-align:center}
+.clm-person-tile[data-speaking=true]{border-color:rgb(var(--color-gold))!important}
+.clm-person-avatar{width:40px;height:40px;border-radius:999px;display:grid;place-items:center;font-size:.82rem;font-weight:800;background:rgb(var(--color-gold) / .2);color:rgb(var(--color-ink))}
+.clm-dock-wrap{padding:8px clamp(14px,4vw,32px) max(14px,env(safe-area-inset-bottom,0px))}
+.clm-dock{border-radius:26px;padding:10px;background:#141414;display:flex;align-items:center;justify-content:space-between;gap:8px;box-shadow:0 10px 28px rgb(0 0 0 / .32)}
+.clm-dock-pill{height:48px!important;min-height:48px!important;border-radius:999px!important;padding:0 14px!important;border:0!important;font-weight:750!important}
+.clm-dock-pill--grow{flex:1}
+.clm-dock-pill--dark{background:rgb(255 255 255 / .12)!important;color:#fff!important}
+.clm-dock-pill--gold{background:rgb(var(--color-gold))!important;color:rgb(var(--color-ink-gold))!important}
+.clm-sheet-backdrop{position:fixed;inset:0;background:rgb(0 0 0 / .52);backdrop-filter:blur(4px);display:flex;flex-direction:column;justify-content:flex-end;z-index:40}
+.clm-sheet{background:rgb(var(--surface-card));color:rgb(var(--color-ink));border-radius:28px 28px 0 0;border-top:1px solid var(--border-faint);padding:14px 20px max(22px,env(safe-area-inset-bottom,0px));max-height:78dvh;overflow-y:auto;max-width:44rem;width:100%;margin:0 auto;display:grid;gap:12px}
+.clm-sheet-handle{width:40px;height:4px;border-radius:999px;background:rgb(var(--color-ink-500));opacity:.35;margin:0 auto 2px}
+.clm-agenda-card{border-radius:18px;padding:13px 14px;background:rgb(var(--surface-muted));display:grid;gap:10px}
+.clm-agenda-top{display:flex;align-items:flex-start;gap:10px}
+.clm-check-btn{width:26px!important;height:26px!important;min-height:26px!important;padding:0!important;border-radius:8px!important;flex:none;margin-top:1px}
+.clm-check-btn[aria-pressed=true]{background:rgb(var(--color-gold))!important;color:rgb(var(--color-ink-gold))!important;border-color:rgb(var(--color-gold))!important}
+.clm-agenda-actions{display:flex;align-items:center;gap:10px;margin-top:4px}
+.clm-link-btn{min-height:30px!important;padding:2px 8px!important;border-radius:999px!important;background:transparent!important;border:0!important;font-size:.76rem!important;font-weight:700!important}
+.clm-link-btn--gold{color:rgb(var(--color-gold))!important}
+.clm-comment-row{display:flex;align-items:flex-start;gap:9px;padding-left:18px}
+.clm-comment-bubble{flex:1;min-width:0;border-radius:16px;padding:8px 12px;background:rgb(var(--surface-card));border:1px solid var(--border-faint);display:grid;gap:2px}
+.clm-comment-bubble header{display:flex;justify-content:space-between;gap:8px;font-size:.7rem;color:rgb(var(--color-ink-500))}
+.clm-comment-bubble header strong{color:rgb(var(--color-ink));font-size:.75rem}
+.clm-comment-bubble p{margin:0;font-size:.78rem;line-height:1.4}
+/* Single-solid-colour pill input with integrated submit icon (follows AGENTS.md field-box rule) */
+.clm-pill-box{display:flex;align-items:center;gap:6px;min-height:42px;border-radius:999px;padding:0 6px 0 14px;background:rgb(var(--surface-card));border:1px solid var(--border-faint)}
+.clm-pill-box--muted{background:rgb(var(--surface-muted))}
+.clm-pill-box input{flex:1;min-width:0;min-height:38px!important;padding:0!important;border:0!important;background:transparent!important;color:rgb(var(--color-ink));font-size:.82rem;outline:none}
+.clm-pill-box button{width:34px!important;height:34px!important;min-height:34px!important;padding:0!important;border:0!important;border-radius:999px!important;background:transparent!important;color:rgb(var(--color-gold))!important;flex:none}
+.clm-ref-wrap{min-width:0;max-width:100%}
+.clm-ref-pill{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;padding:3px 10px;border-radius:999px;background:rgb(var(--color-gold) / .2);color:rgb(var(--color-ink));font-size:.7rem;font-weight:800}
+.clm-summary-quote{padding-left:14px;border-left:3px solid rgb(var(--color-gold));font-size:.9rem;line-height:1.5;margin:0}
+.clm-num-badge{width:24px;height:24px;border-radius:999px;display:grid;place-items:center;background:rgb(var(--color-gold));color:rgb(var(--color-ink-gold));font-size:.74rem;font-weight:850;flex:none}
+.clm-banner{padding:10px 14px;border-radius:16px;background:rgb(var(--color-gold) / .16);border:1px solid rgb(var(--color-gold) / .38);font-size:.8rem;font-weight:650;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.clm-banner--warn{background:rgb(var(--surface-muted));border-color:var(--border-faint)}
+.clm-field-grid{display:grid;gap:10px;width:100%}
+.clm-field-grid label{display:grid;gap:5px;font-size:.8rem;font-weight:700}
+.clm-field-grid input,.clm-field-grid select,.clm-field-grid textarea{width:100%;min-height:46px;padding:10px 14px;border-radius:16px;background:rgb(var(--surface-muted));border:1px solid var(--border-faint);color:rgb(var(--color-ink));font-size:.86rem}
+.clm-field-grid textarea{min-height:84px;resize:vertical}
+.clm-check-row{display:flex!important;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:16px;background:rgb(var(--surface-muted));cursor:pointer}
+.clm-check-row input{width:20px!important;height:20px!important;min-height:20px!important;padding:0!important;flex:none}
+@media print{
+  .clm-no-print{display:none!important}
+  .clr-meeting-room{position:static!important;height:auto!important;overflow:visible!important;background:#fff!important;color:#000!important}
+  .clr-meeting-frame{display:block!important;height:auto!important;max-width:100%!important}
+  .clr-meeting-scroll{overflow:visible!important;padding:0!important}
+}
