@@ -21,7 +21,7 @@ const id=z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const restriction=z.string().regex(/^[a-zA-Z0-9_-]{0,100}$/);
 const text=(max:number)=>z.string().trim().min(1).max(max);
 const amount=z.number().int().positive().max(1000000000);
-const financeTables=["clarion_project_finance_rules","clarion_project_finance_acceptance","clarion_project_budget_categories","clarion_project_funding_buckets","clarion_project_pledges","clarion_project_contributions","clarion_project_spending_requests","clarion_project_spending_votes","clarion_project_close_votes","clarion_project_refunds","clarion_project_finance_journal","clarion_project_provider_collections","clarion_project_provider_checks","clarion_project_revisions","clarion_project_supplier_contracts","clarion_project_supplier_installments","clarion_project_supplier_installment_requests","clarion_project_supplier_cancel_votes","clarion_project_group_finance_bindings","clarion_project_group_mandates","clarion_project_group_mandate_voters","clarion_project_restriction_changes","clarion_project_restriction_votes","clarion_project_contribution_allocations","clarion_project_allocation_history"];
+const financeTables=["clarion_project_finance_rules","clarion_project_finance_acceptance","clarion_project_budget_categories","clarion_project_funding_buckets","clarion_project_pledges","clarion_project_contributions","clarion_project_spending_requests","clarion_project_spending_votes","clarion_project_close_votes","clarion_project_refunds","clarion_project_finance_journal","clarion_project_provider_collections","clarion_project_provider_checks","clarion_project_revisions","clarion_project_supplier_contracts","clarion_project_supplier_installments","clarion_project_supplier_installment_requests","clarion_project_supplier_cancel_votes","clarion_project_group_finance_bindings","clarion_project_group_mandates","clarion_project_group_mandate_voters","clarion_project_restriction_changes","clarion_project_restriction_votes","clarion_project_contribution_allocations","clarion_project_allocation_history","clarion_project_appeals","clarion_project_appeal_invites"];
 type Rule={id:string;project_id:string;terms:string;threshold_ugx:number;status:string;disposition:string;allow_mock_provider:number};
 type Spend={id:string;project_id:string;requester:string;payee:string;purpose:string;category_id:string;restriction:string;amount:number;request_type:string;required_approvals:number;status:string;disputed:number;milestone_id:string|null;rule_id:string;requires_inspection:number;group_mandate_id:string|null};
 const stmt=(sql:string,...args:(string|number|null)[]):DbStatement=>({sql,args});
@@ -39,7 +39,7 @@ function need(a:Access,roles:string[]){if(!a.role||!roles.includes(a.role))throw
 async function gate(c:Context){
  const cfg=await getChannelsConfig();if(!cfg.projects.sandboxWalletEnabled)throw unavailable();
  for(const t of financeTables)if(!await hasTable(t))throw unavailable();
- if(!await hasColumn("clarion_project_finance_rules","allow_mock_provider")||!await hasColumn("clarion_project_spending_requests","requires_inspection")||!await hasColumn("clarion_project_spending_requests","group_mandate_id"))throw unavailable();
+ if(!await hasColumn("clarion_project_finance_rules","allow_mock_provider")||!await hasColumn("clarion_project_spending_requests","requires_inspection")||!await hasColumn("clarion_project_spending_requests","group_mandate_id")||!await hasColumn("clarion_project_contributions","appeal_id"))throw unavailable();
  const a=await project(c);
  // First pilot is an individually controlled invitation-only pooled project.
  // Group/campaign/investment allocation require additional governing authority and distinct integration.
@@ -81,7 +81,7 @@ projectFinanceRoutes.get(base,...customer,financial(async(c,a)=>{
  const [summary,budgets,pledges,contributions,spends,refunds,journalRows,providerCollections]=await Promise.all([
   totals(p),db.execute({sql:"SELECT id,label,cap,committed,spent FROM clarion_project_budget_categories WHERE project_id=?",args:[p]}),
   db.execute({sql:"SELECT id,restriction,amount,status FROM clarion_project_pledges WHERE project_id=? AND user_id=?",args:[p,u]}),
-  db.execute({sql:"SELECT c.id,c.restriction,COALESCE(a.restriction,c.restriction) AS effective_restriction,c.amount,c.method,c.created_at FROM clarion_project_contributions c LEFT JOIN clarion_project_contribution_allocations a ON a.contribution_id=c.id WHERE c.project_id=? AND c.user_id=?",args:[p,u]}),
+  db.execute({sql:"SELECT c.id,c.restriction,COALESCE(a.restriction,c.restriction) AS effective_restriction,c.amount,c.method,c.created_at,c.appeal_id FROM clarion_project_contributions c LEFT JOIN clarion_project_contribution_allocations a ON a.contribution_id=c.id WHERE c.project_id=? AND c.user_id=?",args:[p,u]}),
   scope?db.execute({sql:"SELECT s.*,CASE WHEN s.group_mandate_id IS NOT NULL AND s.group_mandate_id!=(SELECT mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=s.project_id) THEN 1 ELSE 0 END AS stale_authority,payee.name AS payee_name,requester.name AS requester_name FROM clarion_project_spending_requests s JOIN users payee ON payee.id=s.payee JOIN users requester ON requester.id=s.requester WHERE s.project_id=? ORDER BY s.created_at DESC",args:[p]}):db.execute({sql:"SELECT id,purpose,category_id,restriction,amount,request_type,required_approvals,status,disputed FROM clarion_project_spending_requests WHERE project_id=? ORDER BY created_at DESC",args:[p]}),
   db.execute({sql:`SELECT r.id,r.amount,r.restriction,r.status,c.method AS source_method ${scope?",r.recipient":""} FROM clarion_project_refunds r JOIN clarion_project_contributions c ON c.id=r.contribution_id WHERE r.project_id=? AND (r.recipient=? OR ?=1)`,args:[p,u,scope?1:0]}),
   ["owner","treasurer"].includes(a.role!)?db.execute({sql:"SELECT kind,reference,restriction,amount,created_at FROM clarion_project_finance_journal WHERE project_id=? ORDER BY created_at,id",args:[p]}):Promise.resolve({rows:[]}),
@@ -128,19 +128,22 @@ projectFinanceRoutes.post(base+"/pledges/:pledgeId/cancel",...customer,financial
  return c.json({ok:true});
 }));
 projectFinanceRoutes.post(base+"/contribute",...customer,financial(async(c,a)=>{
- const p=a.p.id,u=actor(c),r=await rule(a),b=await body(c,z.object({amount,restriction,ruleId:id,requestKey:id,method:z.literal("wallet"),confirm:z.literal(true),pledgeId:id.nullable().default(null)}).strict());
- const prior=await get<{id:string;amount:number;restriction:string;rule_id:string;pledge_id:string|null;method:string}>("SELECT id,amount,restriction,rule_id,pledge_id,method FROM clarion_project_contributions WHERE project_id=? AND user_id=? AND request_key=?",[p,u,b.requestKey]);
- if(prior){if(prior.method!=="sandbox_wallet"||Number(prior.amount)!==b.amount||prior.restriction!==b.restriction||prior.rule_id!==b.ruleId||prior.pledge_id!==b.pledgeId)throw conflict("Request key is already used.");return c.json({id:prior.id,status:"settled"});}
+ const p=a.p.id,u=actor(c),r=await rule(a),b=await body(c,z.object({amount,restriction,ruleId:id,requestKey:id,method:z.literal("wallet"),confirm:z.literal(true),pledgeId:id.nullable().default(null),appealId:id.nullable().default(null)}).strict());
+ const prior=await get<{id:string;amount:number;restriction:string;rule_id:string;pledge_id:string|null;method:string;appeal_id:string|null}>("SELECT id,amount,restriction,rule_id,pledge_id,method,appeal_id FROM clarion_project_contributions WHERE project_id=? AND user_id=? AND request_key=?",[p,u,b.requestKey]);
+ if(prior){if(prior.method!=="sandbox_wallet"||Number(prior.amount)!==b.amount||prior.restriction!==b.restriction||prior.rule_id!==b.ruleId||prior.pledge_id!==b.pledgeId||prior.appeal_id!==b.appealId)throw conflict("Request key is already used.");return c.json({id:prior.id,status:"settled"});}
  if(r.status!=="open"||r.id!==b.ruleId)throw conflict("Contribution rules are not open.");await accepted(r,u);
+ if(b.appealId&&b.pledgeId)throw invalid("Use either a pledge or an invited appeal reference, not both.");
+ if(b.appealId&&!await get("SELECT a.id FROM clarion_project_appeals a JOIN clarion_project_appeal_invites i ON i.appeal_id=a.id AND i.user_id=? AND i.revoked_at IS NULL WHERE a.id=? AND a.project_id=? AND a.status='active' AND a.rule_id=? AND a.restriction=? AND COALESCE(a.group_mandate_id,'')=COALESCE((SELECT mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=a.project_id),'')",[u,b.appealId,p,r.id,b.restriction]))throw unavailable();
  const contributionId=newId("pfc"),key="project:contribution:"+p+":"+u+":"+b.requestKey;
  const debit=await primaryWalletMovementStatements({userId:u,amount:b.amount,environment:"sandbox",type:"order_payment",note:"Sandbox project contribution "+p,idempotencyKey:key});if(!debit)throw conflict("Activate the sandbox wallet.");
  await move(p,u,"contribution",contributionId,u,b.amount,key,b.restriction,[
   memberGuard(p,u),ruleGuard(r,"open"),acceptanceGuard(r,u),guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_group_finance_bindings b JOIN clarion_project_group_mandates m ON m.id=b.initial_mandate_id WHERE b.project_id=? AND COALESCE((SELECT SUM(amount) FROM clarion_project_contributions WHERE project_id=?),0)+?>m.funding_cap_ugx)",p,p,b.amount),guardSql("EXISTS(SELECT 1 FROM personal_wallets WHERE user_id=?)",u),guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_provider_collections WHERE project_id=? AND user_id=? AND (request_key=? OR (? IS NOT NULL AND pledge_id=? AND status IN ('pending','review'))))",p,u,b.requestKey,b.pledgeId,b.pledgeId),
   ...(b.pledgeId?[stmt("UPDATE clarion_project_pledges SET status='fulfilled' WHERE id=? AND project_id=? AND user_id=? AND status='pledged' AND restriction=? AND amount=?",b.pledgeId,p,u,b.restriction,b.amount),requireChangedRow]:[]),
-  stmt("INSERT INTO clarion_project_contributions(id,project_id,user_id,restriction,amount,request_key,method,pledge_id,rule_id) VALUES(?,?,?,?,?,?,'sandbox_wallet',?,?)",contributionId,p,u,b.restriction,b.amount,b.requestKey,b.pledgeId,r.id),
+  ...(b.appealId?[guardSql(`EXISTS(SELECT 1 FROM clarion_project_appeals a JOIN clarion_project_appeal_invites i ON i.appeal_id=a.id AND i.user_id=? AND i.revoked_at IS NULL JOIN clarion_projects p ON p.id=a.project_id AND p.status='active' AND p.owner_id=a.owner_id JOIN users owner ON owner.id=a.owner_id AND owner.status='active' WHERE a.id=? AND a.project_id=? AND a.rule_id=? AND a.restriction=? AND COALESCE(a.group_mandate_id,'')=COALESCE((SELECT mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=a.project_id),'') AND a.status='active' AND (SELECT COALESCE(SUM(c.amount),0) FROM clarion_project_contributions c WHERE c.appeal_id=a.id)+?<=a.target_ugx)`,u,b.appealId,p,r.id,b.restriction,b.amount)]:[]),
+  stmt("INSERT INTO clarion_project_contributions(id,project_id,user_id,restriction,amount,request_key,method,pledge_id,rule_id,appeal_id) VALUES(?,?,?,?,?,?,'sandbox_wallet',?,?,?)",contributionId,p,u,b.restriction,b.amount,b.requestKey,b.pledgeId,r.id,b.appealId),
   stmt("UPDATE clarion_project_funding_buckets SET confirmed=confirmed+?,available=available+? WHERE project_id=? AND restriction=?",b.amount,b.amount,p,b.restriction),requireChangedRow,...debit,audit(p,u,"contribution_settled",contributionId)
  ]);
- const saved=await get<{id:string;amount:number;restriction:string;rule_id:string;pledge_id:string|null;method:string}>("SELECT id,amount,restriction,rule_id,pledge_id,method FROM clarion_project_contributions WHERE project_id=? AND user_id=? AND request_key=?",[p,u,b.requestKey]);if(!saved)throw conflict("Contribution outcome is uncertain. Do not retry with a new key.");if(saved.method!=="sandbox_wallet"||Number(saved.amount)!==b.amount||saved.restriction!==b.restriction||saved.rule_id!==b.ruleId||saved.pledge_id!==b.pledgeId)throw conflict("Request key is already used by a different contribution.");
+ const saved=await get<{id:string;amount:number;restriction:string;rule_id:string;pledge_id:string|null;method:string;appeal_id:string|null}>("SELECT id,amount,restriction,rule_id,pledge_id,method,appeal_id FROM clarion_project_contributions WHERE project_id=? AND user_id=? AND request_key=?",[p,u,b.requestKey]);if(!saved)throw conflict("Contribution outcome is uncertain. Do not retry with a new key.");if(saved.method!=="sandbox_wallet"||Number(saved.amount)!==b.amount||saved.restriction!==b.restriction||saved.rule_id!==b.ruleId||saved.pledge_id!==b.pledgeId||saved.appeal_id!==b.appealId)throw conflict("Request key is already used by a different contribution.");
  return c.json({id:saved.id,status:"settled"},201);
 }));
 type ProviderCollection={id:string;project_id:string;user_id:string;request_key:string;rule_id:string;restriction:string;amount:number;pledge_id:string|null;provider:string;provider_ref:string|null;status:string;created_at:string};
@@ -434,4 +437,46 @@ projectFinanceRoutes.post(recoveryBase+"/:caseId/review",...recoveryReview,prote
  await batchChange([stmt(`UPDATE clarion_project_recovery_cases SET state=? WHERE id=? AND state=? ${resolved?`AND EXISTS(SELECT 1 FROM (${recoveryQuery}) f WHERE f.project_id=clarion_project_recovery_cases.project_id AND f.claimant_id=clarion_project_recovery_cases.claimant_id AND (f.authority_valid=1 OR f.settled_closed=1) AND f.balanced=1 AND f.pending=0 AND f.refunded>=clarion_project_recovery_cases.original_refunded+clarion_project_recovery_cases.original_pending)`:""}`,b.state,key,k.state),requireChangedRow,
  stmt("INSERT INTO clarion_project_recovery_events(id,case_id,reviewer_id,state,reason) VALUES(?,?,?,?,?)",newId("prcevent"),key,u,b.state,b.reason),audit(k.project_id,u,"recovery_case_reviewed",key,b.state)]);
  return c.json({ok:true,sandbox:true});
+}));
+
+// Private Project appeals are not native public Causes. They expose a curated
+// invitation to accepted project participants and attach attribution to the
+// canonical wallet contribution in the same transaction; no second debit,
+// donation/escrow record, or cause-raised counter is created.
+const appealPath=base+"/appeals";
+async function appealRead(p:string,u:string,ownerView:boolean){
+ const rows=(await db.execute({sql:`SELECT a.id,a.title,a.summary,a.restriction,a.target_ugx,CASE WHEN COALESCE(a.group_mandate_id,'')=COALESCE((SELECT mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=a.project_id),'') THEN a.status ELSE 'authority_changed' END AS status,a.created_at,
+ (SELECT COALESCE(SUM(c.amount),0) FROM clarion_project_contributions c WHERE c.appeal_id=a.id AND c.user_id=?) own_contributed,
+ CASE WHEN ?=1 THEN (SELECT COALESCE(SUM(c.amount),0) FROM clarion_project_contributions c WHERE c.appeal_id=a.id) ELSE NULL END AS confirmed_total
+ FROM clarion_project_appeals a WHERE a.project_id=? AND (?=1 OR EXISTS(SELECT 1 FROM clarion_project_appeal_invites i WHERE i.appeal_id=a.id AND i.user_id=? AND i.revoked_at IS NULL)) ORDER BY a.created_at DESC LIMIT 100`,args:[u,ownerView?1:0,p,ownerView?1:0,u]})).rows;
+ const invites=ownerView?(await db.execute({sql:"SELECT i.appeal_id,i.user_id,i.revoked_at FROM clarion_project_appeal_invites i JOIN clarion_project_appeals a ON a.id=i.appeal_id WHERE a.project_id=?",args:[p]})).rows:[];
+ return {appeals:rows,invites,sandbox:true,nativeCampaign:false};
+}
+projectFinanceRoutes.get(appealPath,...customer,financial(async(c,a)=>{
+ const r=await rule(a),u=actor(c);await accepted(r,u);return c.json(await appealRead(a.p.id,u,a.role==="owner"));
+}));
+projectFinanceRoutes.post(appealPath,...customer,financial(async(c,a)=>{
+ owner(a);const r=await rule(a,"open"),p=a.p.id,u=actor(c),b=await body(c,z.object({title:text(120),summary:text(500),restriction,targetUgx:amount,confirmInviteOnly:z.literal(true),confirmCanonicalProjectFunding:z.literal(true)}).strict()),appeal=newId("pap");
+ if(a.p.status!=="active")throw conflict("The project is not active.");
+ if(!await get("SELECT restriction FROM clarion_project_funding_buckets WHERE project_id=? AND restriction=?",[p,b.restriction]))throw invalid("Choose an existing approved funding restriction.");
+ await batchChange([memberGuard(p,u,["owner"]),ruleGuard(r,"open"),guardSql("EXISTS(SELECT 1 FROM clarion_projects p WHERE p.id=? AND p.owner_id=? AND p.status='active')",p,u),
+ stmt("INSERT INTO clarion_project_appeals(id,project_id,owner_id,rule_id,title,summary,restriction,target_ugx,group_mandate_id) VALUES(?,?,?,?,?,?,?,?,(SELECT mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=?))",appeal,p,u,r.id,b.title,b.summary,b.restriction,b.targetUgx,p),audit(p,u,"private_project_appeal_created",appeal)]);
+ return c.json({id:appeal,nativeCampaign:false},201);
+}));
+projectFinanceRoutes.post(appealPath+"/:appealId/invite",...customer,financial(async(c,a)=>{
+ owner(a);const r=await rule(a,"open"),p=a.p.id,u=actor(c),appeal=c.req.param("appealId")!,b=await body(c,z.object({userId:id,confirmPreviewAudience:z.literal(true)}).strict());
+ await batchChange([memberGuard(p,u,["owner"]),ruleGuard(r,"open"),guardSql(`EXISTS(SELECT 1 FROM clarion_project_appeals a JOIN clarion_projects p ON p.id=a.project_id AND p.owner_id=a.owner_id AND p.status='active' WHERE a.id=? AND a.project_id=? AND a.owner_id=? AND a.status='active' AND a.rule_id=? AND COALESCE(a.group_mandate_id,'')=COALESCE((SELECT mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=a.project_id),''))`,appeal,p,u,r.id),
+ guardSql(`EXISTS(SELECT 1 FROM clarion_project_members m JOIN users usr ON usr.id=m.user_id AND usr.status='active' JOIN clarion_project_finance_acceptance f ON f.rule_id=? AND f.user_id=m.user_id WHERE m.project_id=? AND m.user_id=? AND m.status='active')`,r.id,p,b.userId),
+ stmt("INSERT INTO clarion_project_appeal_invites(appeal_id,user_id) VALUES(?,?) ON CONFLICT(appeal_id,user_id) DO UPDATE SET revoked_at=NULL,invited_at=datetime('now') WHERE clarion_project_appeal_invites.revoked_at IS NOT NULL",appeal,b.userId),audit(p,u,"private_appeal_invited",appeal,b.userId)]);
+ return c.json({ok:true});
+}));
+projectFinanceRoutes.post(appealPath+"/:appealId/revoke",...customer,financial(async(c,a)=>{
+ owner(a);const p=a.p.id,u=actor(c),appeal=c.req.param("appealId")!,b=await body(c,z.object({userId:id}).strict());
+ await batchChange([memberGuard(p,u,["owner"]),stmt("UPDATE clarion_project_appeal_invites SET revoked_at=datetime('now') WHERE appeal_id=? AND user_id=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM clarion_project_appeals a WHERE a.id=? AND a.project_id=? AND a.owner_id=?)",appeal,b.userId,appeal,p,u),requireChangedRow,audit(p,u,"private_appeal_invite_revoked",appeal,b.userId)]);
+ return c.json({ok:true});
+}));
+projectFinanceRoutes.post(appealPath+"/:appealId/close",...customer,financial(async(c,a)=>{
+ owner(a);const p=a.p.id,u=actor(c),appeal=c.req.param("appealId")!;
+ await body(c,z.object({confirm:z.literal(true)}).strict());await batchChange([memberGuard(p,u,["owner"]),stmt("UPDATE clarion_project_appeals SET status='closed',closed_at=datetime('now') WHERE id=? AND project_id=? AND owner_id=? AND status='active'",appeal,p,u),requireChangedRow,audit(p,u,"private_appeal_closed",appeal)]);
+ return c.json({ok:true});
 }));
