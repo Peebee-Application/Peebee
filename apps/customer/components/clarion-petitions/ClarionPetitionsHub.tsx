@@ -2,6 +2,7 @@
 
 import {
   friendlyErrorMessage,
+  isSandboxDemo,isServerPractice,
   PETITION_CATEGORIES,
   type PetitionEnvironment,
   type PublicPetitionView,
@@ -27,13 +28,15 @@ interface Props {
 type HubView = "browse" | "create" | "receipt" | "mine" | "notices";
 
 export function ClarionPetitionsHub({
-  environment,
+  environment:requestedEnvironment,
   query = "",
   initialOpenSlug,
   initialCreating = false,
   webShareBasePath = "/clarion-web/petitions",
 }: Props) {
   const { user } = useAuth();
+  const [environment,setEnvironment]=useState<PetitionEnvironment|null>(null);
+  useEffect(()=>{setEnvironment(requestedEnvironment==="practice"||isSandboxDemo()||isServerPractice()?"practice":"live");},[requestedEnvironment]);
   const [view, setView] = useState<HubView>(initialCreating ? "create" : "browse");
   const [openSlug, setOpenSlug] = useState<string | null>(initialOpenSlug ?? null);
   const [petitions, setPetitions] = useState<PublicPetitionView[]>([]);
@@ -44,6 +47,7 @@ export function ClarionPetitionsHub({
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if(!environment)return;
     setLoading(true);
     setError(null);
     try {
@@ -69,6 +73,7 @@ export function ClarionPetitionsHub({
     void load();
   }, [load]);
 
+  if(!environment)return <p role="status" className="text-sm text-ink-500">Loading petition environment…</p>;
   if (openSlug) {
     return (
       <PetitionDetailView

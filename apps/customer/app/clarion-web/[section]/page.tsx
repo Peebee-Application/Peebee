@@ -28,7 +28,9 @@ export default async function Page({
             <ClarionPetitionsHub environment={env} webShareBasePath="/clarion-web/petitions" />
           </WebDetailFrame>
         }
-      />
+      >
+        {practice === "server" ? <div className="px-4 pb-10 pt-4"><h1 className="page-title mb-4">Petitions</h1><ClarionPetitionsHub environment="practice" webShareBasePath="/clarion-web/petitions" /></div> : undefined}
+      </PhoneClarion>
     );
   }
   return <PhoneClarion desktop={<ClarionWeb key={item.id} section={item.id} />} />;
