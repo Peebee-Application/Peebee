@@ -323,6 +323,9 @@ export function channelsMethods(request: Request) {
       return method === "GET" ? request<T>(url) : send<T>("POST", url, body);
     },
 
+    payClarionGroupMembership(input:{amount:number;idempotencyKey:string;groupMembership:{groupId:string;tier:"standard"|"vip";periodDays:number}}) {
+      return send<{membershipId:string;status:"successful";amountUgx:number;currentPeriodEnd:string;replay?:boolean}>("POST","/v1/wallet/transfer",input);
+    },
     // --- Admin
     adminChannelsOverview() { return request<ChannelsAdminOverview>("/v1/admin/channels"); },
     adminChannelsConfig() { return request<{ config: ChannelsConfig; fields: unknown[]; sections: unknown[] }>("/v1/admin/channels/config"); },
