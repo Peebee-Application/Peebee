@@ -129,6 +129,7 @@ jobs:
           pnpm --filter customer exec node scripts/ride-boda-smoke.mjs
           pnpm --filter customer test:practice
           pnpm --filter customer test:practice-delivery
+          CELEBRATION_URL=http://localhost:3110 pnpm --filter customer exec node scripts/celebration-live-smoke.mjs
 
   taxibee:
     runs-on: ubuntu-latest

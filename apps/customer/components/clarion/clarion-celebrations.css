@@ -38,3 +38,74 @@
 .celebration-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 @media(min-width:640px){.celebration-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:650px){.celebration-engagement{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+/* Authenticated organizer workspace and no-install invitation share the app's card language. */
+.celebration-live{max-width:960px;margin:0 auto;min-width:0}
+.celebration-live-hero{min-height:210px;background:radial-gradient(ellipse at 95% 10%,rgb(var(--color-gold)/.35),transparent 50%),rgb(var(--color-black-700))}
+.celebration-live-hero h1{font-size:clamp(1.5rem,5vw,2rem);font-weight:780;margin:10px 0 0;color:white}
+.celebration-event-card{min-width:0;display:flex;align-items:center;gap:12px;padding:16px;width:100%;text-align:left;background:rgb(var(--surface-card));border-radius:22px;border:1px solid rgb(var(--color-ink-500)/.14);box-shadow:var(--shadow-card);color:rgb(var(--color-ink))}
+.celebration-event-icon{display:grid;place-items:center;width:48px;height:48px;flex:none;border-radius:16px;background:rgb(var(--color-gold)/.18);color:rgb(var(--color-ink))}
+.celebration-event-text{flex:1;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}.celebration-event-text span{font-size:.82rem;color:rgb(var(--color-ink-500))}
+.celebration-detail-head{display:grid;gap:10px;background:rgb(var(--surface-card));border:1px solid rgb(var(--color-ink-500)/.14);border-radius:26px;padding:clamp(18px,4vw,28px);box-shadow:var(--shadow-card);overflow-wrap:anywhere}
+.celebration-detail-head h1,.celebration-detail-head h2{font-size:clamp(1.45rem,5vw,2rem);font-weight:780;line-height:1.16;margin:0}
+.celebration-detail-head p{display:flex;gap:8px;align-items:center;margin:0;color:rgb(var(--color-ink-500))}
+.celebration-detail-head svg{flex:none}.celebration-story{white-space:pre-wrap}
+.celebration-detail-head .celebration-kind{justify-self:start}
+.celebration-statgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.celebration-statgrid>div{min-width:0;display:grid;gap:4px;padding:12px;text-align:center;justify-items:center;border-radius:18px;background:rgb(var(--surface-card));border:1px solid rgb(var(--color-ink-500)/.14)}
+.celebration-statgrid strong{font-size:1.2rem}.celebration-statgrid span{font-size:.76rem;color:rgb(var(--color-ink-500))}
+.celebration-guest{display:grid;max-width:640px;margin:0 auto;gap:16px;padding:clamp(12px,4vw,24px);padding-bottom:calc(120px + env(safe-area-inset-bottom));min-width:0}
+.celebration-guest form{background:rgb(var(--surface-card));border-radius:20px;padding:16px;border:1px solid rgb(var(--color-ink-500)/.14)}
+.celebration-quicklinks{display:flex;gap:6px;flex-wrap:wrap}.celebration-quicklinks button{flex:1;min-width:90px}
+.celebration-guest-dock{position:fixed;z-index:20;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,640px);display:flex;align-items:center;gap:8px;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:rgb(var(--surface-card));border-top:1px solid rgb(var(--color-ink-500)/.16);box-shadow:0 -5px 18px #0001}
+.celebration-guest-dock .clr-btn--gold{flex:1;min-width:0}.celebration-live button:focus-visible,.celebration-guest button:focus-visible{outline:2px solid rgb(var(--color-gold));outline-offset:2px}
+
+/* Celebration forms use the shared Peebee Select / booking picker and themed,
+   keyboard-native radio/checkbox semantics with custom visual controls. */
+.celebration-live form label.block,.celebration-guest form label.block,.celebration-field{display:grid;gap:7px;font-weight:650;font-size:.88rem;color:rgb(var(--color-ink))}
+.celebration-field small{font-weight:400;color:rgb(var(--color-ink-500));line-height:1.45}
+.celebration-select{width:100%;min-height:48px;border-radius:16px}
+.celebration-live .clr-field,.celebration-guest .clr-field{border-radius:16px;min-height:48px;background:rgb(var(--surface-card));border:1px solid rgb(var(--color-ink-500)/.24);transition:border-color .16s,box-shadow .16s}
+.celebration-live textarea.clr-field,.celebration-guest textarea.clr-field{min-height:96px;resize:vertical}
+.celebration-live .clr-field:focus,.celebration-guest .clr-field:focus{outline:none;border-color:rgb(var(--color-gold));box-shadow:0 0 0 3px rgb(var(--color-gold)/.16)}
+.celebration-choice{display:flex;align-items:center;gap:12px;min-height:48px;padding:10px 14px;border:1px solid rgb(var(--color-ink-500)/.22);border-radius:16px;background:rgb(var(--surface-card));color:rgb(var(--color-ink));font-size:.88rem;font-weight:650;cursor:pointer}
+.celebration-choice:has(input:checked){background:rgb(var(--color-gold)/.12);border-color:rgb(var(--color-gold))}
+.celebration-choice input:is([type="checkbox"],[type="radio"]){appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:22px;height:22px;border-radius:6px;border:1.5px solid rgb(var(--color-ink-500)/.65);background:rgb(var(--surface-card));margin:0;cursor:pointer}
+.celebration-choice input[type="radio"]{border-radius:50%}
+.celebration-choice input:checked{background:rgb(var(--color-gold));border-color:rgb(var(--color-gold))}
+.celebration-choice input[type="checkbox"]:checked::before{content:"";width:6px;height:11px;border-right:2px solid rgb(var(--color-ink-gold));border-bottom:2px solid rgb(var(--color-ink-gold));transform:rotate(45deg) translateY(-1px)}
+.celebration-choice input[type="radio"]:checked::before{content:"";width:9px;height:9px;background:rgb(var(--color-ink-gold));border-radius:50%}
+.celebration-choice input:focus-visible,.celebration-toggle:focus-visible{outline:2px solid rgb(var(--color-gold));outline-offset:3px}
+.celebration-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:12px 14px;min-height:50px;border-radius:16px;border:1px solid rgb(var(--color-ink-500)/.22);background:rgb(var(--surface-card));font-weight:650;text-align:left;color:rgb(var(--color-ink));}
+.celebration-toggle::after{content:"";flex:none;width:44px;height:25px;border-radius:99px;background:radial-gradient(circle at 12px center,#fff 0 8px,transparent 8.5px),rgb(var(--color-ink-500)/.38);transition:background .16s}
+.celebration-toggle[aria-checked="true"]::after{background:radial-gradient(circle at 32px center,rgb(var(--color-ink-gold)) 0 8px,transparent 8.5px),rgb(var(--color-gold))}
+.celebration-toggle:disabled{opacity:.5;cursor:not-allowed}
+.celebration-amount[aria-pressed="true"]{background:rgb(var(--color-gold)/.16);border-color:rgb(var(--color-gold));font-weight:750;color:rgb(var(--color-ink))}
+@media(prefers-reduced-motion:reduce){.celebration-toggle::after,.celebration-live .clr-field,.celebration-guest .clr-field{transition:none}}
+
+/* Responsive home-style hierarchy: balanced typography, common icon wells,
+   evenly spaced calendar/choice controls and equal-size quick links. */
+.celebration-live > .celebration-live-hero{background-image:linear-gradient(90deg,rgb(12 10 9/.94),rgb(12 10 9/.70) 56%,rgb(12 10 9/.25)),url('/clarion/practice-wedding-cover.webp');background-size:cover;background-position:center 40%;justify-content:flex-end;min-height:220px}
+.celebration-hero-copy>svg{width:30px;height:30px;margin-bottom:12px;stroke-width:1.65}
+.celebration-hero-copy h2,.celebration-detail-head h1,.celebration-detail-head h2{font-family:var(--font-page-title),sans-serif;letter-spacing:-.025em;text-wrap:balance}
+.celebration-hero-copy h2{font-size:clamp(1.65rem,5vw,2.2rem)}
+.celebration-detail-head p{align-items:flex-start;font-size:.9rem;line-height:1.5}
+.celebration-detail-head p>svg{width:18px;height:18px;stroke-width:1.8;margin-top:2px}
+.celebration-statgrid>div{grid-template-rows:24px minmax(24px,auto) auto;align-content:start;min-height:98px}
+.celebration-statgrid svg,.celebration-event-icon svg{width:22px;height:22px;stroke-width:1.8}
+.celebration-statgrid strong{font-variant-numeric:tabular-nums;line-height:1.2}
+.celebration-event-card>svg{width:18px;height:18px;flex:none;color:rgb(var(--color-ink-500))}
+.celebration-event-card:hover{border-color:rgb(var(--color-gold)/.65)}
+.celebration-quicklinks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.celebration-quicklinks button{display:flex;justify-content:center;align-items:center;gap:5px;min-width:0;min-height:46px;padding:8px 4px;font-size:clamp(.73rem,2.6vw,.9rem);white-space:normal;line-height:1.2;text-align:center}
+.celebration-quicklinks svg{width:17px;height:17px;flex:none;stroke-width:1.8}
+.celebration-guest-dock button{min-width:0;min-height:46px;white-space:normal;line-height:1.15;padding-inline:10px;font-size:.84rem}
+.celebration-field .booking-picker-body{gap:12px;padding:0 10px 12px}
+.celebration-field .booking-calendar-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.celebration-field .booking-calendar-grid button{min-width:0;min-height:42px;font-variant-numeric:tabular-nums}
+.celebration-field .booking-clock{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.celebration-field .booking-select-trigger,.celebration-field .booking-time-apply{min-height:48px}
+.celebration-live input[type="range"],.celebration-guest input[type="range"]{appearance:none;width:100%;height:6px;border-radius:99px;background:rgb(var(--surface-muted));accent-color:rgb(var(--color-gold))}
+.celebration-live input[type="range"]::-webkit-slider-thumb,.celebration-guest input[type="range"]::-webkit-slider-thumb{appearance:none;width:22px;height:22px;background:rgb(var(--color-gold));border:2px solid rgb(var(--surface-card));box-shadow:0 1px 6px #0003;border-radius:50%;cursor:pointer}
+.celebration-live input[type="range"]::-moz-range-thumb,.celebration-guest input[type="range"]::-moz-range-thumb{width:20px;height:20px;background:rgb(var(--color-gold));border:2px solid rgb(var(--surface-card));box-shadow:0 1px 6px #0003;border-radius:50%;cursor:pointer}
+@media(max-width:360px){.celebration-quicklinks{gap:4px}.celebration-quicklinks button{flex-direction:column}.celebration-guest-dock{gap:4px;padding-inline:8px}.celebration-guest-dock button{font-size:.78rem;padding-inline:6px}.celebration-statgrid>div{padding-inline:4px}.celebration-select{font-size:.86rem}}

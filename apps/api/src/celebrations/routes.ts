@@ -346,6 +346,8 @@ celebrationRoutes.post("/guest/celebration/:eventId/rsvp", guarded(async c => {
   const { guest, e } = await verifiedGuest(c.req.param("eventId")!, parsed.data);
   if (guest.checked_in_at) return c.json({ error: "already_admitted" }, 409);
   if (e.template === "birthday" && parsed.data.answer === "yes" && !(await db.execute({ sql: "SELECT 1 FROM clarion_celebration_wishes WHERE guest_id=?", args: [guest.id] })).rows.length) return c.json({ error: "wish_first" }, 409);
+  // Retrying an already accepted answer must not invalidate a valid pass.
+  if (guest.status === parsed.data.answer) return c.json({ rsvp: parsed.data.answer });
   const result = await db.execute({ sql: "UPDATE clarion_celebration_guests SET status=?,invite_version=invite_version+1 WHERE id=? AND invite_version=? AND checked_in_at IS NULL AND status!='revoked' AND EXISTS (SELECT 1 FROM clarion_celebrations WHERE id=? AND status='published')", args: [parsed.data.answer, guest.id, guest.invite_version,e.id] });
   if (!result.rowsAffected) return c.json({ error: "state_changed" }, 409);
   await audit(e.id, guest.id, null, `rsvp_${parsed.data.answer}`);
