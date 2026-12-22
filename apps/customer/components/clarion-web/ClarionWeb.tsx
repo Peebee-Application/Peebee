@@ -1,4 +1,5 @@
 "use client";
+import { ClarionProjectsLive } from "../clarion/ClarionProjectsLive";
 
 import { clarionWebsiteUrl, type ClarionWebsiteLinks, type CauseView } from "@peebee/shared";
 import { ArrowRight, Cake, CalendarClock, ChevronLeft, ChevronRight, Compass, Facebook, FolderHeart, HandHeart, Heart, Instagram, LockKeyhole, MapPin, Megaphone, Pause, PiggyBank, Play, Plus, ScrollText, Search, Share2, ShieldCheck, UsersRound, Youtube } from "lucide-react";
@@ -297,7 +298,7 @@ export function ClarionWeb({ section }: { section: "home" | WebSection }) {
       <main id="clarion-main" className="cw-main">
         <h1 className={section === "home" ? "sr-only" : "page-title"}>{currentTitle}</h1>
         {inPractice && section !== "home" && <p className="cw-practice"><ShieldCheck size={17} aria-hidden /> <strong>Practice mode.</strong> Fictional examples. No real payments, signatures or invitations.</p>}
-        {section === "home" ? <DesktopDiscover practice={inPractice} catalogue={catalogue} create={create} links={config?.website} retry={() => { setCatalogue({ status:"loading" }); retry(n => n + 1); }} /> : <>
+        {section === "home" ? <DesktopDiscover practice={inPractice} catalogue={catalogue} create={create} links={config?.website} retry={() => { setCatalogue({ status:"loading" }); retry(n => n + 1); }} /> : section === "projects" && practice === false ? <ClarionProjectsLive desktop fallback={<><p className="cw-helper">The project workspace is not active. Existing fundraising appeals remain available under Campaigns.</p>{loading ? <p role="status">Loading…</p> : found.length ? <ul className="cw-list" aria-label="Legacy appeals">{found.map(item => <li key={item.id}><SharedDiscoveryCard item={item} /></li>)}</ul> : <p>No projects available.</p>}</>} /> : <>
           <p className="cw-intro">{activeSection?.description}</p>
           {liveSection && !inPractice && <p className="cw-helper">Projects and campaigns currently share the published fundraiser catalogue. Verified location filters aren’t available yet.</p>}
           {section === "campaigns" && <div className="cw-workspace">{start && <Link className="cw-button" href={newCampaign}><Plus size={18} aria-hidden /> Start a campaign</Link>}<Link href={"/clarion-web/campaigns/mine" + (inPractice ? "?practice=ui" : "")}>My campaigns</Link></div>}

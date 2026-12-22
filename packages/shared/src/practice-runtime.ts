@@ -2290,7 +2290,7 @@ function rememberPlatformEnvironment(environment: unknown) {
 }
 
 /** Everything the Channels feature serves. */
-const CHANNELS_PATHS = /^\/v1\/(channels|posts|comments|spotlight\/feed|public\/(channels|causes|donations|media)|creator|live|airings|subscriptions|tiers|ads|video|admin\/(channels|video|ads))(\/|$|\?)/;
+const CHANNELS_PATHS = /^\/v1\/(clarion\/projects|channels|posts|comments|spotlight\/feed|public\/(channels|causes|donations|media)|creator|live|airings|subscriptions|tiers|ads|video|admin\/(channels|video|ads))(\/|$|\?)/;
 
 const TAXIPRESS_STAFF_SETTINGS = [
   "luggageEnabled", "luggageTypes", "luggagePrices", "assistanceEnabled", "languageEnabled", "languages", "bookForOthersEnabled", "ticketSharingEnabled", "maxLapChildren", "childSeatFarePercent",
@@ -2346,6 +2346,12 @@ export function createPracticeFetch(role: PracticeRole, realFetch: typeof fetch 
       if (url.pathname === "/v1/channels/config") return jsonResponse({ enabled: false });
       if (method === "GET") return jsonResponse({ error: "channels_unavailable", message: "Channels are not part of practice mode." }, 503);
       return jsonResponse({ error: "channels_unavailable", message: "Channels are not part of practice mode." }, 503);
+    }
+    // Actual platform Sandbox uses the authenticated Circle API for durable
+    // finance and member workflow. Browser-local/UI Practice remains isolated.
+    // Match only Circle APIs, not unrelated Clarion modules or similar names.
+    if (role === "customer" && sandbox && /^\/v1\/clarion\/(?:circles(?:\/|$)|circle-invitations(?:\/|$)|circle-finance\/former$)/.test(url.pathname)) {
+      return realFetch(input, init);
     }
     // Order photos: practice keeps them on the phone. Uploads "succeed" without leaving the device.
     if (url.pathname === "/v1/order-photos/config") return jsonResponse({ available: true, maxPhotos: 4, maxMb: 6, noteMax: 80 });
