@@ -15,7 +15,7 @@ test("platform Sandbox forwards only Circle routes, while local/UI Practice neve
   return new Response(JSON.stringify({server:true}),{headers:{"Content-Type":"application/json"}});
  }) as typeof fetch;
  const origin="https://customer.test";
- const paths=["/v1/clarion/circles","/v1/clarion/circles/c1/meetings","/v1/clarion/circles/c1/finance","/v1/clarion/circles/c1/finance/cy1/collections","/v1/clarion/circle-invitations","/v1/clarion/circle-finance/former"];
+ const paths=["/v1/clarion/circles","/v1/clarion/circles/c1/meetings","/v1/clarion/circles/c1/finance","/v1/clarion/circles/c1/finance/cy1/collections","/v1/clarion/circle-invitations","/v1/clarion/circle-finance/former","/v1/clarion/circle-cash/former","/v1/clarion/circles/c1/cash/records"];
  try{
   const customer=createPracticeFetch("customer",real);
   for(const path of paths){const r=await customer(origin+path,{method:path.endsWith("/collections")?"POST":"GET"});assert.equal((await r.json()).server,true,path);}

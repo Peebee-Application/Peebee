@@ -1,3 +1,4 @@
+import type { CircleCashConfig,CircleCashRecordInput,CircleCashCorrectionInput,CircleCashEntry,CircleCashStatement,CircleCashSnapshot,CircleCashReceipt } from "./clarion-circle-cash.js";
 import type { CircleFinanceCycle,CircleFinanceDetail,CircleFinanceCollection,CircleFinanceCollectionInput,CircleFinanceLoan } from "./clarion-circle-finance.js";
 import type {
   CircleMeetingJoinMode,
@@ -22,9 +23,20 @@ import type {
 type Req = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 export function clarionCirclesMethods(request: Req) {
+  const cash=(id:string)=>"/v1/clarion/circles/"+encodeURIComponent(id)+"/cash";
   const finance=(id:string,cycle?:string)=>"/v1/clarion/circles/"+encodeURIComponent(id)+"/finance"+(cycle?"/"+encodeURIComponent(cycle):"");
   const post=<T>(path:string,body:unknown={})=>request<T>(path,{method:"POST",body:JSON.stringify(body)});
   return {
+    circleCashFormerList(){return request<{circles:{id:string;name:string;membership_status:string}[]}>("/v1/clarion/circle-cash/former");},
+    circleCashStatement(id:string){return request<CircleCashStatement>(cash(id)+"/statement");},
+    circleCashRecord(id:string,input:CircleCashRecordInput){return post<CircleCashReceipt>(cash(id)+"/records",input);},
+    circleCashCorrection(id:string,input:CircleCashCorrectionInput){return post<CircleCashReceipt>(cash(id)+"/corrections",input);},
+    circleCashReviewQueue(id:string){return request<{entries:CircleCashEntry[]}>(cash(id)+"/review-queue");},
+    circleCashReview(id:string,entry:string,input:{decision:"confirmed"|"rejected";note:string}){return post<CircleCashReceipt>(cash(id)+"/entries/"+encodeURIComponent(entry)+"/review",input);},
+    circleCashSnapshots(id:string){return request<{snapshots:CircleCashSnapshot[]}>(cash(id)+"/reconciliation");},
+    circleCashSnapshot(id:string,input:{period:string;countedCashUgx:number;note:string}){return post<{snapshot:CircleCashSnapshot}>(cash(id)+"/reconciliation",input);},
+    adminCircleCashConfig(){return request<{config:CircleCashConfig;schemaReady:boolean;environment:"live"|"sandbox";liveEnabled:boolean;legacyUnscopedCount:number}>("/v1/admin/clarion/circle-cash/config");},
+    adminSaveCircleCashConfig(config:CircleCashConfig){return request<{config:CircleCashConfig}>("/v1/admin/clarion/circle-cash/config",{method:"PUT",body:JSON.stringify(config)});},
     circleFormerFinanceList(){return request<{circles:{id:string;name:string;membership_status:string}[]}>("/v1/clarion/circle-finance/former");},
     circleFinanceList(id:string){return request<{cycles:CircleFinanceCycle[];role:"admin"|"member";former:boolean}>(finance(id));},
     circleFinanceCreate(id:string,input:{name:string;sharePrice:number;maxLoanMultiple:number;reserveAmount:number;interestBps?:number;loanTermDays?:number}){return post<CircleFinanceCycle>(finance(id),input);},
