@@ -19,7 +19,11 @@ export interface UsernameDiscoveryPolicy {
   requestsPerMinute: number;
 }
 
+export interface DiscoverySettings { discoverable: boolean; showPhoto: boolean }
+export interface PeopleMessage { id: number; username: string; mine: boolean; body: string; campaign: string | null; created_at: string }
 export interface DiscoverableProfile {
+  id: string;
+  hasPhoto: boolean;
   username: string;
   displayName: string | null;
 }

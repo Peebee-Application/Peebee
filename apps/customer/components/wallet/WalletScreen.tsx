@@ -5,7 +5,7 @@ import type { CardInput, CustomerWallet, CustomerWalletSummary, PaymentNextActio
 import { ApiError } from "@peebee/shared";
 import { ArrowDown, ArrowDownToLine, ArrowLeftRight, BookUser, Briefcase, Check, ChevronDown, ChevronRight, ChevronsUpDown, Eye, EyeOff, Gift, HandHeart, Plus, Search, Send, Snowflake, Trash2, UserRoundPlus, Wallet, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
 import { walletDeckIndex } from "../../lib/home-wallet";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { contactInputError, contactPicker, firstContact, type PickedContact } from "../../lib/wallet-contact";
@@ -25,7 +25,7 @@ import { Select } from "@peebee/shared/select";
 
 type Tab = WalletTab;
 type Sheet = null | "more" | "send" | "request" | "topup" | "cashout" | "move" | "rewards" | "tx" | "settings" | "contact" | "recipient" | "new" | "from" | "payreq";
-type Person = { recipientId: string; name: string; maskedPhone: string };
+type Person = { handle?: string; recipientId: string; name: string; maskedPhone: string };
 type Result = null | { kind: "processing" | "success" | "failed"; title: string; detail?: string; amount?: number; account?: string };
 
 const ERR: Record<string, TranslationKey> = {
@@ -576,6 +576,7 @@ export function WalletScreen() {
   // All card balances are hidden by default until explicitly revealed via the eye button
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [settingsFor, setSettingsFor] = useState<string>("primary");
+  const [profileError, setProfileError] = useState("");
   const [person, setPerson] = useState<Person | null>(null);
   const [fromId, setFromId] = useState("primary");
   const [expr, setExpr] = useState<Expr>(emptyExpr());
@@ -803,6 +804,17 @@ export function WalletScreen() {
   useEffect(() => {
     setWalletTab(parseWalletTab(search.get("tab")));
   }, [search]);
+  const openProfileTransfer = useEffectEvent((recipient: Person) => openSend(recipient));
+  useEffect(() => {
+    const handle = search.get("to");
+    if (!handle || loading) return;
+    let active = true;
+    api.accountProfileByUsername(handle).then(({profile}) => {
+      if (profile.id !== search.get("peer")) throw new Error("This profile has changed.");
+      if (active) openProfileTransfer({handle:profile.username, recipientId: profile.id, name: "@"+profile.username, maskedPhone: ""});
+    }).catch(cause => { if (active) setProfileError(errorMessage(cause)); });
+    return () => { active = false; };
+  }, [search, loading]);
   useEffect(() => {
     // Home's account links open the existing detail/move sheets, never a new payment flow.
     const accountId = search.get("account");
@@ -916,6 +928,10 @@ export function WalletScreen() {
     setSheet(null);
     const key = idemKey || newKey();
     try {
+      if (person.handle && !payRequest) {
+        const current = await api.accountProfileByUsername(person.handle);
+        if (current.profile.id !== person.recipientId) throw new Error("This profile has changed.");
+      }
       const body = { recipientId: person.recipientId, amount, note: note.trim() || undefined, fromWalletId: fromId, idempotencyKey: key };
       const res = payRequest ? await api.payWalletRequest(payRequest.id, { fromWalletId: fromId, idempotencyKey: key }) : await api.transferWallet(body);
       setResult({ kind: "success", title: t("wallet_sent_to", { name: res.recipientName ?? person.name }), amount, account: accountLabel(from?.name ?? "", !!from?.isPrimary, t), detail: res.balance != null ? whole(res.balance) : undefined });
@@ -1002,6 +1018,7 @@ export function WalletScreen() {
 
   return (
     <div className="wallet-root w-canvas relative pb-4">
+      {profileError && <p role="alert" className="p-4">{profileError}</p>}
       {tab === "central" && (
         <div className="w-pop pt-3">
           {/* Compact Total Balance Bar + Stacked 3D Account Deck */}

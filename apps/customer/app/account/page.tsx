@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ChannelEntryCard } from "../../components/channels/ChannelEntryCard";
 import { AccountProfileDetails } from "@peebee/shared/account-profile-details";
 import { AccountUsernameSettings } from "@peebee/shared/account-username-settings";
+import { Privacy } from "../people/People";
 import { ProfilePhoto } from "../../components/ProfilePhoto";
 import { PracticeModeCard } from "../../components/PracticeMode";
 import { SavedLocations } from "../../components/SavedLocations";
@@ -48,6 +49,7 @@ export default function AccountPage() {
         <ChevronRight className="h-4 w-4 text-ink-500" aria-hidden />
       </Link>}
 
+      {user && <Privacy key={user.id} />}
       {user && <AccountProfileDetails key={user.id} user={user} api={api} onUpdated={updateUser} recoveryHref="/forgot-password"
         className="home-card space-y-4" inputClassName="w-full rounded-xl px-3 py-2.5"
         buttonClassName="rounded-full bg-gold px-4 py-2 text-sm font-semibold text-ink disabled:opacity-50" />}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Avatar, Inbox } from "./People";
 import Link from "next/link";
 import { Search, ChevronRight } from "lucide-react";
 import { normalizeUsername, USERNAME_PATTERN, type DiscoverableProfile } from "@peebee/shared/account-username";
@@ -67,9 +68,7 @@ function PeopleSearch() {
     {!!result?.profiles.length && <ul className="space-y-2" aria-label="Matching profiles">
       {result.profiles.map(profile => <li key={profile.username}>
         <Link href={`/people/@${profile.username}`} className="home-card flex items-center gap-3 !py-3 text-ink">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gold/15 font-semibold" aria-hidden>
-            {(profile.displayName || profile.username).slice(0, 1).toUpperCase()}
-          </span>
+          <Avatar profile={profile} />
           <span className="min-w-0 flex-1 break-words">
             {profile.displayName && <span className="block font-semibold">{profile.displayName}</span>}
             <span className="block text-sm text-ink-500">@{profile.username}</span>
@@ -78,5 +77,6 @@ function PeopleSearch() {
         </Link>
       </li>)}
     </ul>}
+    <Inbox />
   </>;
 }
