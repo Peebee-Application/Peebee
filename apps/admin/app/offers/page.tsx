@@ -369,7 +369,10 @@ function GeneralSettings() {
         <Toggle label="Ride packs can be bought from the wallet" checked={draft.packsPurchasable} onChange={(v) => setDraft({ ...draft, packsPurchasable: v })} />
       </Card>
       <Card title="Invitations" hint="Customers and riders get a code to invite friends. The invited customer gets your “Referral” offer on their first ride.">
-        <Toggle label="Invite rewards enabled (pending review only)" checked={draft.referral.rewardsEnabled} onChange={(v) => setDraft({ ...draft, referral: { ...draft.referral, rewardsEnabled: v } })} />
+        <Toggle label="Invite rewards enabled" checked={draft.referral.rewardsEnabled} onChange={(v) => setDraft({ ...draft, referral: { ...draft.referral, rewardsEnabled: v } })} />
+        <Toggle label="Release matured points as non-withdrawable credit" checked={draft.referral.releaseEnabled} onChange={v=>setDraft({...draft,referral:{...draft.referral,releaseEnabled:v}})} />
+        <NumberField label="Review hold" suffix="days" value={draft.referral.holdDays} onChange={v=>setDraft({...draft,referral:{...draft.referral,holdDays:v}})} />
+        <NumberField label="Credit expiry" suffix="days" value={draft.referral.expiryDays} onChange={v=>setDraft({...draft,referral:{...draft.referral,expiryDays:v}})} />
         <NumberField label="Monthly reward budget" suffix="UGX" value={draft.referral.monthlyBudgetUgx} onChange={v=>setDraft({...draft,referral:{...draft.referral,monthlyBudgetUgx:v}})} hint="Zero stops new point awards; sharing remains available." />
         <NumberField label="Value of one point" suffix="UGX" value={draft.referral.pointValueUgx} onChange={v=>setDraft({...draft,referral:{...draft.referral,pointValueUgx:v}})} />
         <NumberField label="Minimum paid qualifying ride" suffix="UGX" value={draft.referral.minimumQualifyingUgx} onChange={v=>setDraft({...draft,referral:{...draft.referral,minimumQualifyingUgx:v}})} />

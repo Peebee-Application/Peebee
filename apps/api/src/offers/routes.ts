@@ -124,12 +124,12 @@ offersRoutes.get("/offers/referral", requireAuth, async (c) => {
   const invited = await db.execute({ sql: "SELECT COUNT(*) AS n FROM customer_offer_profiles WHERE referred_by = ?", args: [user.sub] });
   const rewardsEnabled=!!cfg.referral.rewardsEnabled && cfg.enabled && cfg.referral.monthlyBudgetUgx>0 && await hasTable("invite_reward_holds");
   const pending=await hasTable("invite_reward_holds") ? (await db.execute({sql:"SELECT COALESCE(SUM(h.points),0) n FROM invite_reward_holds h JOIN orders o ON o.id=h.order_id WHERE h.referrer_id=? AND h.environment=? AND h.state='pending' AND o.stage='Settle' AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=o.id AND type='refund' AND status IN ('pending','successful'))",args:[user.sub,await getPlatformEnvironment()]})).rows[0]?.n : 0;
-  return c.json({ enabled: true, code: row?.referral_code ?? null, invited: Number((invited.rows[0] as Row).n), rewardsEnabled, pendingPoints:Number(pending??0), pointValueUgx:cfg.referral.pointValueUgx, creditForFriend: rewardsEnabled?cfg.referral.referrerCreditUgx:0 });
+  const earned=await hasTable("invite_reward_holds") ? (await db.execute({sql:"SELECT COALESCE(SUM(points),0) n FROM invite_reward_holds WHERE referrer_id=? AND environment=? AND state='released'",args:[user.sub,await getPlatformEnvironment()]})).rows[0]?.n : 0;
+  return c.json({ enabled: true, code: row?.referral_code ?? null, invited: Number((invited.rows[0] as Row).n), rewardsEnabled, pendingPoints:Number(pending??0), earnedPoints:Number(earned??0), pointValueUgx:cfg.referral.pointValueUgx, creditForFriend: rewardsEnabled?cfg.referral.referrerCreditUgx:0 });
 });
 
 offersRoutes.post("/offers/referral/apply", requireAuth, async (c) => {
   const user = c.get("user");
-  const cfg = await getOffersConfig();
   if (!(await hasTable("customer_offer_profiles"))) return c.json({ error: "not_available" }, 409);
   const parsed = z.object({ code: z.string().trim().min(4).max(12) }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);

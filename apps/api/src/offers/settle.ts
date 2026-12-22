@@ -109,20 +109,20 @@ async function rewardReferrer(order: Row): Promise<void> {
   const amount=points*r.pointValueUgx;
   if(points<=0)return;
   const env:PlatformEnvironment=order.environment==="sandbox"?"sandbox":"live";
-  // One durable pending entitlement per new invitee. No spendable credit is
-  // granted before the separate refund/reconciliation release gate is built.
+  // One durable pending entitlement per new invitee, released only by the maturity sweep.
   await db.execute({
-    sql:`INSERT OR IGNORE INTO invite_reward_holds(invitee_id,referrer_id,order_id,environment,points,point_value_ugx,amount_ugx)
-     SELECT p.user_id,p.referred_by,o.id,o.environment,?,?,?
+    sql:`INSERT OR IGNORE INTO invite_reward_holds(invitee_id,referrer_id,order_id,environment,points,point_value_ugx,amount_ugx,release_after,expires_days)
+     SELECT p.user_id,p.referred_by,o.id,o.environment,?,?,?,datetime('now',?),?
       FROM customer_offer_profiles p JOIN users u ON u.id=p.user_id JOIN users ref ON ref.id=p.referred_by
       JOIN orders o ON o.id=? AND o.customer_id=p.user_id AND o.environment=?
      WHERE p.user_id=? AND p.referred_by<>p.user_id AND p.referral_rewarded_at IS NULL
        AND o.stage='Settle' AND o.is_ride=1 AND u.status='active' AND ref.status='active'
        AND (u.email_verified_at IS NOT NULL OR u.phone_verified_at IS NOT NULL)
        AND datetime(u.created_at)>=datetime('now','-30 days')
+       AND NOT EXISTS(SELECT 1 FROM invite_reward_holds h WHERE h.referrer_id=p.referred_by AND h.environment=o.environment AND h.reversed_spent_ugx>0)
        AND (SELECT COALESCE(SUM(amount),0) FROM payments WHERE order_id=o.id AND type='collection' AND status='successful')>=?
        AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=o.id AND type='refund' AND status IN ('pending','successful'))
        AND (SELECT COALESCE(SUM(amount_ugx),0) FROM invite_reward_holds WHERE environment=o.environment AND created_at>=datetime('now','start of month') AND state<>'void')+?<=?`,
-    args:[points,r.pointValueUgx,amount,String(order.id),env,String(order.customer_id),r.minimumQualifyingUgx,amount,r.monthlyBudgetUgx],
+    args:[points,r.pointValueUgx,amount,'+'+r.holdDays+' days',r.expiryDays,String(order.id),env,String(order.customer_id),r.minimumQualifyingUgx,amount,r.monthlyBudgetUgx],
   });
 }

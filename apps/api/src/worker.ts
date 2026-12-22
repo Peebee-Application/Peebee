@@ -35,6 +35,7 @@ import {closeExpired as closeExpiredTravelVouchers} from './travel-credit/servic
 import { applyRounding } from "./costing/config.js";
 import { sweepStaleReservations } from "./offers/service.js";
 import { expireCredit } from "./offers/credit.js";
+import { sweepInviteRewards } from "./offers/invite-rewards.js";
 import { sweepDiscountWallets } from "./offers/discount-wallet.js";
 import { sweepIncentives } from "./offers/incentives.js";
 import { sweepStageEscalations, sweepStageFines, sweepElectionSessions } from "./stages/escalation.js";
@@ -124,7 +125,7 @@ function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
     { name: "Self-drive request sweep", lane: "rotating", run: () => runOrBackoff("Self-drive request sweep failed:", () => sweepRentalRequests(), (n) => console.log("Self-drive request sweep:", n)) },
     { name: "Stage election sweep", lane: "rotating", run: () => runOrBackoff("Stage election sweep failed:", () => sweepElectionSessions(), (result) => console.log("Stage election sweep:", JSON.stringify(result))) },
     // Offers: release reservations that never got paid, expire old credit, clear rider discount wallets, pay period incentives.
-    { name: "Offers sweep", lane: "rotating", run: () => runOrBackoff("Offers sweep failed:", () => Promise.all([sweepStaleReservations(), expireCredit(), sweepDiscountWallets(), sweepIncentives()]), (result) => console.log("Offers sweep:", JSON.stringify(result))) },
+    { name: "Offers sweep", lane: "rotating", run: () => runOrBackoff("Offers sweep failed:", () => Promise.all([sweepStaleReservations(), expireCredit(), sweepDiscountWallets(), sweepIncentives(), sweepInviteRewards()]), (result) => console.log("Offers sweep:", JSON.stringify(result))) },
     // Downloads stay on the free GitHub-hosted runner. This only asks that runner to start, then fails imports it never claims.
     { name: "Stream import queue", lane: "rotating", run: () => runOrBackoff("Stream import queue failed:", async () => {
       const result = await sweepImportQueue();

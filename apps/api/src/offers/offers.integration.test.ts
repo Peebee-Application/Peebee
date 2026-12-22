@@ -18,6 +18,7 @@ import { applyDepositBonus } from "./deposit-bonus.js";
 import { accrueDiscount, clearIfDue, discountBalance, offsetCommission, sweepDiscountWallets } from "./discount-wallet.js";
 import { awardRider, sweepIncentives, trackOnline } from "./incentives.js";
 import { releaseOffers, reserveOffers, resolveOrderOffer, sweepStaleReservations } from "./service.js";
+import { sweepInviteRewards } from "./invite-rewards.js";
 import { afterRideSettled, settleOffersForOrder } from "./settle.js";
 
 function bind(client: Client) {
@@ -388,4 +389,21 @@ test("invite reward remains off by default, then one paid ride creates a held en
   await afterRideSettled(order);await afterRideSettled(order);
   assert.equal((await client.execute("SELECT COUNT(*) n FROM invite_reward_holds")).rows[0].n,1);
   assert.equal(await getCreditBalance("friend","live"),0,"held reward is not a wallet credit");
+  assert.equal((await sweepInviteRewards()).released,0,"default redemption gate off");
+  const enabled=await getOffersConfig();
+  await saveConfig("offers",{...enabled,referral:{...enabled.referral,rewardsEnabled:false,releaseEnabled:true}});
+  assert.equal((await sweepInviteRewards()).released,0,"not mature");
+  await client.execute("UPDATE invite_reward_holds SET release_after=datetime('now','-1 day')");
+  assert.equal((await sweepInviteRewards()).released,1,"earning off does not block valid earned credit");
+  assert.equal((await sweepInviteRewards()).released,0,"same entitlement cannot credit twice");
+  assert.equal(await getCreditBalance("friend","live"),2000);
+  await makeOrder(client,"purchase",{stage:"Match",total:5000});
+  await client.execute("UPDATE orders SET customer_id='friend' WHERE id='purchase'");
+  const payment=await payFromWalletWithCredit({userId:"friend",amount:5000,orderId:"purchase",environment:"live",creditModule:"ride_boda"});
+  assert.ok(payment);
+  assert.equal(await getCreditBalance("friend","live"),0);
+  await client.execute("INSERT INTO payments(id,order_id,type,amount,status) VALUES ('p2','o1','refund',12000,'successful')");
+  assert.equal((await sweepInviteRewards()).reversed,1);
+  assert.equal((await sweepInviteRewards()).reversed,0);
+  assert.equal((await client.execute("SELECT reversed_spent_ugx n FROM invite_reward_holds")).rows[0].n,2000);
 });
