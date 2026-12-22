@@ -210,6 +210,7 @@ export function SettingsListContent({
               { id: "all", label: "All areas" },
               { id: "functional", label: "Functional" },
               { id: "modules", label: "Modules" },
+              { id: "settings", label: "Settings" },
             ] as const
           ).map((tab) => {
             const active = zoneTab === tab.id;
