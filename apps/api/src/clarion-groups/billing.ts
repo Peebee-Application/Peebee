@@ -35,6 +35,13 @@ async function billingMember(groupId:string,actor:string){
  if(!row)throw absent();
  return {row,env};
 }
+/** Payer-only financial history survives leaving/removal and disabling Groups. Never return group or recipient profile data. */
+export async function listOwnGroupReceipts(actor:string){
+ if(!await billingSchemaReady())return {receipts:[]};
+ const env=await getPlatformEnvironment();
+ const result=await db.execute({sql:"SELECT id,group_id,tier,price_ugx,period_days,starts_at,current_period_end,cancelled_at FROM clarion_group_paid_memberships WHERE payer_id=? AND environment=? ORDER BY starts_at DESC LIMIT 100",args:[actor,env]});
+ return {receipts:result.rows};
+}
 export async function readGroupBilling(groupId:string,actor:string){
  const {row,env}=await billingMember(groupId,actor);
  const receiver=await findActiveUserWithRoleById(String(row.owner_id),"customer");

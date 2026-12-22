@@ -181,7 +181,17 @@ test("Groups: admission, roles, chat, posts, votes, stock and prepaid membership
     assert.equal((await (await call(billPath,"GET","free1")).json()).me.tier,"free");
     assert.equal((await call(billPath+"/posts/"+gatedId+"/comments","POST","free1",{body:"Expired"})).status,404);
     assert.equal((await call(billPath+"/messages","POST","free1",{body:"Free chat continues"})).status,201);
+    assert.equal((await call(billPath+"/members/free1","POST","owner",{action:"remove"})).status,200);
+    assert.equal((await call(billPath,"GET","free1")).status,404);
+    assert.equal((await call(billPath+"/billing","GET","free1")).status,404);
+    assert.equal((await (await call("/clarion/groups/receipts","GET","free1")).json()).receipts[0].id,paid[0].membershipId);
+    assert.equal((await (await call("/clarion/groups/receipts","GET","free2")).json()).receipts.length,0);
+    assert.equal((await call("/clarion/groups/receipts")).status,401);
+    await saveChannelsConfig({groups:{enabled:false}});
+    assert.equal((await (await call("/clarion/groups/receipts","GET","free1")).json()).receipts.length,1);
+    await saveChannelsConfig({groups:{enabled:true}});
     await setPlatformEnvironment("live");
+    assert.equal((await (await call("/clarion/groups/receipts","GET","free1")).json()).receipts.length,0);
     assert.equal((await call("/clarion/groups/"+sandboxId,"GET","owner")).status,404,"sandbox groups are not visible in live");
     await saveChannelsConfig({ groups: { enabled: false } });
     assert.equal((await call(path, "GET", "owner")).status, 404);

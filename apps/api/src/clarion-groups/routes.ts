@@ -1,4 +1,4 @@
-import { billingSchemaReady,paidGroupsReady,groupTierSql,readGroupBilling,saveGroupPlan,cancelGroupMembership } from "./billing.js";
+import { billingSchemaReady,paidGroupsReady,groupTierSql,readGroupBilling,saveGroupPlan,cancelGroupMembership,listOwnGroupReceipts } from "./billing.js";
 import { Hono, type Context, type Handler } from "hono";
 import { z } from "zod";
 import { inPractice } from "../db/practice-context.js";
@@ -99,6 +99,12 @@ clarionGroupsRoutes.post("/clarion/groups", requireAuth, guarded(async c => {
   ]);
   return c.json({ id: groupId }, 201);
 }));
+// History is private to its payer and remains available even if group access is revoked or paused.
+clarionGroupsRoutes.get("/clarion/groups/receipts",requireAuth,requireRole("customer"),async c=>{
+ c.header("Cache-Control","private, no-store");
+ if(inPractice())return c.json({receipts:[]});
+ try{return c.json(await listOwnGroupReceipts(c.get("user").sub));}catch(error){return fail(c,error);}
+});
 clarionGroupsRoutes.get("/clarion/groups/:groupId", requireAuth, guarded(async c => {
   const userId = c.get("user").sub, groupId = c.req.param("groupId")!;
   const { g, m } = await active(groupId, userId);

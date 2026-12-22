@@ -1,5 +1,6 @@
 "use client";
 import { useCallback,useEffect,useState } from "react";
+import { ApiError } from "@peebee/shared";
 import { api,errorMessage } from "../../lib/api";
 import { CHECKOUT_METHODS, CheckoutMethodCards,type CheckoutMethod } from "../CheckoutMethodCards";
 type Tier="standard"|"vip";
@@ -30,7 +31,7 @@ export function ClarionGroupBilling({groupId,userId,refresh}:{groupId:string;use
  function store(next:Review|null){if(next)sessionStorage.setItem(storageKey,JSON.stringify(next));else sessionStorage.removeItem(storageKey);setReview(next);}
  async function run(fn:()=>Promise<void>){setBusy(true);setError("");try{await fn();}catch(e){setError(errorMessage(e));}finally{setBusy(false);}}
  function begin(p:Plan){try{store({tier:p.tier,amount:p.price_ugx,periodDays:p.period_days,reference:"gmem_"+crypto.randomUUID().replace(/-/g,""),attempted:false});setMethod("wallet");}catch{setError("Checkout could not be saved securely.");}}
- async function pay(){if(!review||review.receipt||busy)return;await run(async()=>{const submitted={...review,attempted:true};store(submitted);const result=await api.payClarionGroupMembership({amount:submitted.amount,idempotencyKey:submitted.reference,groupMembership:{groupId,tier:submitted.tier,periodDays:submitted.periodDays}});store({...submitted,receipt:result});await load();await refresh();});}
+ async function pay(){if(!review||review.receipt||busy)return;await run(async()=>{const submitted={...review,attempted:true};store(submitted);let result;try{result=await api.payClarionGroupMembership({amount:submitted.amount,idempotencyKey:submitted.reference,groupMembership:{groupId,tier:submitted.tier,periodDays:submitted.periodDays}});}catch(e){if(e instanceof ApiError&&e.code==="membership_price_changed"){store(null);await load();}throw e;}store({...submitted,receipt:result});await load();await refresh();});}
  async function save(body:unknown){await run(async()=>{await api.clarionGroups(path+"/plan","POST",body);await load();await refresh();});}
  const activeReceipt=billing?.receipts.find(x=>!!x.is_active);
  return <div className="space-y-3">
@@ -42,7 +43,7 @@ export function ClarionGroupBilling({groupId,userId,refresh}:{groupId:string;use
      {review&&<section aria-label="Membership checkout" className="clr-inset space-y-3">
        {review.receipt?<><h3 role="status" className="clr-h3">Membership paid</h3><p>{fmt(review.receipt.amountUgx)} · {title(review.tier)}</p><p>Access until {new Date(review.receipt.currentPeriodEnd).toLocaleDateString("en-UG")}.</p><p className="clr-meta">Receipt {review.receipt.membershipId}</p><button type="button" className="clr-btn" onClick={()=>store(null)}>Done</button></>:<>
          <h3 className="clr-h3">Confirm {title(review.tier)} membership</h3>
-         <p>Pay {fmt(review.amount)} to {billing.recipientName??"the group owner"} for {review.periodDays} days. No recurring charge.</p>
+         <p>Pay {fmt(review.amount)} to {billing.recipientName??"the group owner"} for {review.periodDays} days. No recurring charge. Cancellation keeps access until expiry; a refund is not automatic. Billing disputes can be filed through <a href="/help" className="font-semibold underline">Peebee Help &amp; Support</a>.</p>
          <p className="clr-meta">Wallet balance: {balance===null?"Unknown":fmt(balance)}</p>
          {<CheckoutMethodCards methods={CHECKOUT_METHODS.filter(x=>x.id==="wallet"||x.id==="mobile_money"||(x.id==="card"&&card))} method={method} onChange={setMethod}/>}
          {balance!==null&&balance<review.amount&&method!=="wallet"&&<a className="clr-btn clr-btn--gold block text-center" target="_blank" rel="noreferrer" href={"/wallet?"+new URLSearchParams({tab:"topup",amount:String(review.amount-balance),method,gift:"1"})}>Continue to {method==="card"?"card":"Mobile Money"} checkout</a>}
@@ -57,5 +58,15 @@ export function ClarionGroupBilling({groupId,userId,refresh}:{groupId:string;use
    </>}
    </>}
    {error&&<p role="alert" className="clr-inset">{error}</p>}
+ </div>;
+}
+
+export function ClarionGroupReceiptHistory(){
+ const [receipts,setReceipts]=useState<(Receipt&{group_id:string})[]|null>(null),[error,setError]=useState("");
+ useEffect(()=>{let active=true;void api.clarionGroups<{receipts:(Receipt&{group_id:string})[]}>("/receipts").then(r=>{if(active)setReceipts(r.receipts);}).catch(e=>{if(active)setError(errorMessage(e));});return()=>{active=false;};},[]);
+ return <div className="space-y-3">
+   <p>These are your own membership payments, even after leaving a group. For a billing dispute or refund request, use <a href="/help" className="font-semibold underline">Peebee Help &amp; Support</a> and include the receipt number below. Cancellation keeps access until expiry; it does not automatically refund a prepaid period.</p>
+   {!receipts&&!error&&<p role="status">Loading receipts…</p>}{error&&<p role="alert">{error}</p>}{receipts?.length===0&&<p>No membership payments yet.</p>}
+   {receipts?.map(r=><article className="clr-inset space-y-1" key={r.id}><strong>{title(r.tier)} · {fmt(r.price_ugx)}</strong><p>Paid {new Date(r.starts_at).toLocaleDateString("en-UG")} · through {new Date(r.current_period_end).toLocaleDateString("en-UG")}</p><p className="break-all">Receipt {r.id}</p><p className="clr-meta break-all">Group reference {r.group_id}</p></article>)}
  </div>;
 }
