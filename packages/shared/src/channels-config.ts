@@ -21,6 +21,7 @@ export function clarionWebsiteUrl(raw: unknown): string {
 
 export type ChannelsConfig = {
   celebrations: { enabled: boolean; passSeconds: number; venueAfterRsvp: boolean };
+  groups: { enabled: boolean; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
   website: ClarionWebsiteLinks;
   enabled: boolean;
   general: {
@@ -254,6 +255,12 @@ export const CHANNELS_FIELDS: ChannelsField[] = [
   B("causes", "celebrations.enabled", "Private Celebrations", "Private guest RSVP and staffed admission. Keep off until invitation and device rollout is approved.", false),
   N("causes", "celebrations.passSeconds", "Guest pass lifetime", "Seconds before a guest must reopen their pass.", 60, 15, 300, "seconds"),
   B("causes", "celebrations.venueAfterRsvp", "Show venue after RSVP yes", "Verified guests see the exact venue after confirming attendance.", true),
+  B("causes", "groups.enabled", "Free Clarion Groups pilot", "Persistent free membership, chat, posts, polls and reservations. Paid tiers remain unavailable.", false),
+  N("causes", "groups.maxOfferQuantity", "Largest Group offer", "Maximum number of items in a pinned free offer.", 100, 1, 10000, "items"),
+  { section: "causes", path: "groups.allowedAdmissions", label: "Group admission modes", hint: "Which modes a Group owner may choose.", kind: "multi", default: ["open", "approval", "private"], options: [{ value: "open", label: "Open" }, { value: "approval", label: "Approval" }, { value: "private", label: "Private" }] },
+  { section: "causes", path: "groups.allowedPublishRoles", label: "Group publishing rules", hint: "Which minimum roles an owner may choose.", kind: "multi", default: ["owner", "moderator", "publisher", "member"], options: [{ value: "owner", label: "Owner" }, { value: "moderator", label: "Moderator" }, { value: "publisher", label: "Publisher" }, { value: "member", label: "Member" }] },
+  B("causes", "groups.allowMemberListVisible", "Allow visible Group member lists", "Off keeps member lists private except to moderators.", false),
+  B("causes", "groups.allowComments", "Allow Group post comments", "Off keeps new Group posts read-only.", true),
   ...([ ["facebookUrl", "Facebook profile URL"], ["instagramUrl", "Instagram profile URL"], ["youtubeUrl", "YouTube channel URL"], ["playStoreUrl", "Google Play listing URL"], ["appStoreUrl", "App Store listing URL"] ] as const).map(([key, label]): ChannelsField => ({ section: "website", path: `website.${key}`, label, hint: "Official HTTPS URL. Leave empty to show the icon or badge without a link.", kind: "text", default: "", maxLength: 2000 })),
   B("master", "enabled", "Channels", "The master switch. When off, channels, creator posts and everything below are hidden. Store and other module posts in the Spotlight are not affected.", false),
 

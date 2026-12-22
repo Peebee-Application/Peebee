@@ -21,6 +21,7 @@ import { ChevronRight, Megaphone } from "lucide-react";
 import { ClarionPracticeReviewProvider } from "./ClarionPracticeReview";
 import { ClarionCirclesLive } from "./ClarionCirclesLive";
 import { ClarionCelebrationsLive } from "./ClarionCelebrationsLive";
+import { ClarionGroupsLive } from "./ClarionGroupsLive";
 import { ClarionSingleViewContext } from "./clarion-single-view";
 
 type Projects = { status: "loading" | "unavailable" } | { status: "ready"; causes: CauseView[] };
@@ -90,7 +91,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
           ariaLabel="Project filters"
           searchAriaLabel="Search projects"
         /> : <FilterSearchBar
-          tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects" || tab.id === "dsla" || tab.id === "celebrations")}
+          tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects" || tab.id === "dsla" || tab.id === "celebrations" || tab.id === "groups")}
           activeId={celebrations ? "celebrations" : section}
           onSelect={id => router.push(id === "all" ? "/clarion" : id === "celebrations" ? (practice ? "/clarion/celebrations?practice=ui" : "/clarion/celebrations") : CLARION_SECTIONS.find(item => item.id === id)!.href)}
           query={query}
@@ -155,6 +156,7 @@ function ClarionLive({ section, onHome, query, projectFilter }: { section: Clari
 
   if (campaignsTab) return <ClarionLiveCampaigns query={query} />;
   if (circlesTab) return <ClarionCirclesLive query={query} />;
+  if (!onHome && section === "groups") return <ClarionGroupsLive />;
   if (!onHome && section !== "projects") {
     const { icon: Icon } = CLARION_SECTIONS.find(item => item.id === section)!;
     return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Icon size={24} aria-hidden /></span>This section is available in Practice only.</p>;
