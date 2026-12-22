@@ -141,6 +141,7 @@ accountDeletionRoutes.post("/users/me/delete", requireAuth, async (c) => {
     "sessions_valid_from = datetime('now')", "updated_at = datetime('now')",
   ];
   if ("password_set_at" in row) sets.push("password_set_at = NULL");
+  if ("username" in row) sets.push("username = NULL");
   const personal = ["push_subscriptions", "saved_locations", "account_sessions", "account_preferences", "account_contact_changes"];
   try {
     await executeBatch([

@@ -42,7 +42,7 @@ test("Customer closure is discoverable, blocks commitments, and only closes the 
 
   const hash = await bcrypt.hash("fixture-password", 5);
   await client.execute({
-    sql: "UPDATE users SET password_hash=?, password_set_at=datetime('now'), profile_photo_key='fixture-photo', phone_verified_at=datetime('now') WHERE id='closure-customer'",
+    sql: "UPDATE users SET password_hash=?, password_set_at=datetime('now'), profile_photo_key='fixture-photo', phone_verified_at=datetime('now'), username='closure_handle' WHERE id='closure-customer'",
     args: [hash],
   });
   await bucket.put("fixture-photo", "image fixture");
@@ -58,9 +58,9 @@ test("Customer closure is discoverable, blocks commitments, and only closes the 
 
   const result = await close({ confirm: "DELETE", password: "fixture-password" });
   assert.equal(result.status, 200, result.text);
-  const row = (await client.execute("SELECT name,phone,email,status,profile_photo_key,phone_verified_at FROM users WHERE id='closure-customer'")).rows[0];
-  assert.deepEqual([row.name, row.phone, row.email, row.status, row.profile_photo_key, row.phone_verified_at],
-    ["Deleted account", null, null, "suspended", null, null]);
+  const row = (await client.execute("SELECT name,phone,email,status,profile_photo_key,phone_verified_at,username FROM users WHERE id='closure-customer'")).rows[0];
+  assert.deepEqual([row.name, row.phone, row.email, row.status, row.profile_photo_key, row.phone_verified_at, row.username],
+    ["Deleted account", null, null, "suspended", null, null, null]);
   assert.equal(await count("saved_locations"), 1, "the other account keeps its place");
   assert.equal(await count("account_contact_changes"), 0);
   assert.equal(await bucket.get("fixture-photo"), null);

@@ -33,6 +33,7 @@ import Link from "next/link";
 import { exitCustomerPractice, isCustomerUiPractice, openCustomerPractice } from "../../lib/practice/mode";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+import { AccountUsernameSettings } from "@peebee/shared/account-username-settings";
 import { useAuth } from "../../lib/auth-context";
 import { useChannelsConfig } from "../../lib/channels";
 import { useHeaderDrawer } from "../../lib/header-drawer";
@@ -510,6 +511,7 @@ export function ProfileExpanded() {
         {user?.accountCode && <span className="d-hero-id">Peebee ID · {user.accountCode}</span>}
         <DrawerEditProfile />
       </section>
+      {user && <AccountUsernameSettings key={user.id} api={api} className="d-card d-form" inputClassName="d-field" buttonClassName="d-btn d-btn-gold" />}
       <div className="d-card">
         <button type="button" className="d-row" onClick={() => drawer.openSection("wallet")}>
           <span className="d-ico"><Wallet size={18} strokeWidth={2} aria-hidden /></span>

@@ -63,6 +63,8 @@
     "./account-login": "./src/AccountLogin.tsx",
     "./account-auth-ui": "./src/AccountAuthUi.tsx",
     "./account-id": "./src/account-id.ts",
+    "./account-username": "./src/account-username.ts",
+    "./account-username-settings": "./src/AccountUsernameSettings.tsx",
     "./auth-notice": "./src/auth-notice.ts",
     "./account-google": "./src/AccountGoogleButton.tsx",
     "./account-auth.css": "./account-auth.css",

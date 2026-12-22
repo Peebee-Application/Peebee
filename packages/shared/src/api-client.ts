@@ -699,6 +699,18 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
 
     /** Whether the signed-in customer can delete their account now, and if not, why. */
+    async accountUsername() {
+      return request<import("./account-username.js").AccountUsername>("/v1/users/me/username");
+    },
+    async saveAccountUsername(username: string) {
+      return request<{ username: string }>("/v1/users/me/username", { method: "PATCH", body: JSON.stringify({ username }) });
+    },
+    async adminAccountUsernamePolicy() {
+      return request<{ settings: import("./account-username.js").UsernamePolicy }>("/v1/admin/account-usernames");
+    },
+    async adminSetAccountUsernamePolicy(settings: import("./account-username.js").UsernamePolicy) {
+      return request<{ settings: import("./account-username.js").UsernamePolicy }>("/v1/admin/account-usernames", { method: "PUT", body: JSON.stringify(settings) });
+    },
     async accountDeletionStatus() {
       return request<{ enabled: boolean; blocker: string | null }>("/v1/users/me/deletion");
     },
