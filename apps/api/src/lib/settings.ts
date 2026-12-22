@@ -199,6 +199,11 @@ const DEFAULTS = {
    * Disabled by default until provider credentials are configured and Admin enables it. */
   clarion_circle_meetings_config: "{}",
   clarion_circle_finance_enabled: "0",
+  clarion_circle_elections_enabled: "0",
+  clarion_circle_loan_policy_enabled: "0",
+  clarion_circle_offline_contribution_enabled: "0",
+  clarion_circle_offline_repayment_enabled: "0",
+  clarion_circle_offline_enrollment_enabled: "0",
   clarion_circle_invites_enabled: "0",
   clarion_circle_finance_live_enabled: "0",
   clarion_jaas_private_key_enc: "",

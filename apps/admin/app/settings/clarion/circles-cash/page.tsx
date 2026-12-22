@@ -1,6 +1,6 @@
 "use client";
 
-import { hasPermission, type CircleCashConfig } from "@peebee/shared";
+import { hasPermission, type CircleCashConfig,type CircleOfflineFeature,type CircleOfflineFlags } from "@peebee/shared";
 import { useEffect, useState, type FormEvent } from "react";
 import { SettingsPageShell, SettingsSaveBar } from "../../../../components/SettingsPageShell";
 import { CARD } from "../../../../components/channels/ui";
@@ -17,6 +17,11 @@ export default function CircleCashSettingsPage() {
   const [environment,setEnvironment]=useState<"live"|"sandbox">("live");
   const [legacyCount,setLegacyCount]=useState(0);
   const [liveEnabled,setLiveEnabled]=useState(false);
+  const [offline,setOffline]=useState<{schemaReady:boolean;environment:"sandbox"|"live";flags:CircleOfflineFlags}|null>(null);
+  const [offlineBusy,setOfflineBusy]=useState(false);
+  const labels:Record<CircleOfflineFeature,string>={cash_contribution:"Offline physical cash contributions",cash_repayment:"Offline physical cash repayment claims",enrollment:"Offline prospective enrollment"};
+  async function toggleOffline(feature:CircleOfflineFeature){if(!offline)return;setOfflineBusy(true);setError(null);try{await api.adminCircleOfflineToggle(feature,!offline.flags[feature]);setOffline(await api.adminCircleOfflineConfig());}catch(e){setError(errorMessage(e));}finally{setOfflineBusy(false);}}
+  useEffect(()=>{void api.adminCircleOfflineConfig().then(setOffline).catch(()=>{});},[]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -52,6 +57,11 @@ export default function CircleCashSettingsPage() {
         <h2 className="text-lg font-bold">Record policy</h2>
         <label className="mt-4 block">Largest single cash record (UGX)<input className="mt-2 w-full" type="number" min="1" max="100000000" value={config.maxCashUgx} disabled={!canEdit} onChange={e => setConfig(v => ({ ...v, maxCashUgx: Number(e.target.value) }))} /></label>
         <label className="mt-4 flex items-center gap-3"><input type="checkbox" checked={config.allowCorrections} disabled={!canEdit} onChange={e => setConfig(v => ({ ...v, allowCorrections: e.target.checked }))} /> Allow append-only corrections</label>
+      </section>
+      <section className={CARD}><h2 className="text-lg font-bold">Optional offline requests</h2>
+        <p className="text-sm">Migration 0268: {offline?.schemaReady?"ready":"not applied"}. Each control is independent and sandbox-only. Device drafts cannot confirm money, lend, approve a loan or enroll a new member while offline.</p>
+        {offline&&(Object.keys(labels) as CircleOfflineFeature[]).map(k=><label key={k} className="mt-4 flex items-center gap-3"><input type="checkbox" checked={offline.flags[k]} disabled={!canEdit||offlineBusy||(!offline.flags[k]&&(!offline.schemaReady||offline.environment!=="sandbox"))} onChange={()=>void toggleOffline(k)}/>{labels[k]}</label>)}
+        <p className="text-sm">Switching off prevents new uploads. Previously received cash records require independent review; prospective invitations require online identity review and recipient consent. Neither ever changes a digital loan or wallet balance.</p>
       </section>
       {canEdit && <SettingsSaveBar busy={saving} error={error} saved={saved} />}
       {!canEdit && error && <p role="alert">{error}</p>}

@@ -26,6 +26,7 @@ export function CircleCashStatement({circleId,currentUserId,members=[]}:{circleI
   if(view.officer){const [review,rec]=await Promise.all([api.circleCashReviewQueue(circleId),api.circleCashSnapshots(circleId)]);setQueue(review.entries);setSnapshots(rec.snapshots);}
   else{setQueue([]);setSnapshots([]);}
  },[circleId]);
+ useEffect(()=>{const reload=()=>void hydrate().catch(()=>{});window.addEventListener("peebee:circle-offline-synced",reload);return()=>window.removeEventListener("peebee:circle-offline-synced",reload);},[hydrate]);
  useEffect(()=>{let active=true;void Promise.resolve().then(()=>active?hydrate():undefined).catch(e=>{if(active&&!(e instanceof Error&&e.message.includes("unavailable")))setError(errorMessage(e));});return()=>{active=false;};},[hydrate]);
  useEffect(()=>{let active=true;void Promise.resolve().then(()=>{if(!active||!key)return;try{const saved=sessionStorage.getItem(key);setPending(saved?JSON.parse(saved):null);}catch{setPending(null);}});return()=>{active=false;};},[key]);
  async function run(fn:()=>Promise<void>){setBusy(true);setError("");setNotice("");try{await fn();}catch(e){setError(errorMessage(e));}finally{setBusy(false);}}

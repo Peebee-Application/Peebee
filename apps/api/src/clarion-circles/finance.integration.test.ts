@@ -1,99 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync,readdirSync } from "node:fs";
 import test from "node:test";
-import { createClient,type InArgs } from "@libsql/client/node";
-import { Hono } from "hono";
-import { signToken } from "../auth/jwt.js";
-import { setD1Binding,type D1Database } from "../db/client.js";
+import { setD1Binding } from "../db/client.js";
 import { runInPractice } from "../db/practice-context.js";
-import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { invalidateSettingsCache,setSetting } from "../lib/settings.js";
-import { clarionCirclesRoutes } from "./routes.js";
 import { getPaymentAdapter,checkPaymentStatus } from "../payments/service.js";
-import { circleFinanceRoutes } from "./finance-routes.js";
 
-async function setupTestDb() {
-  process.env.JWT_SECRET = "test-clarion-circle-meetings-jwt-secret";
-  const client = createClient({ url: "file::memory:" });
-  const folder = new URL("../db/migrations/", import.meta.url);
-  for (const file of readdirSync(folder)
-    .filter((f) => f.endsWith(".sql"))
-    .sort()) {
-    for (const sql of splitSqlStatements(readFileSync(new URL(file, folder), "utf8"))) {
-      await client.execute(sql);
-    }
-  }
-
-  setD1Binding({
-    prepare(sql: string) {
-      return {
-        bind(...args: unknown[]) {
-          return {
-            sql,
-            args,
-            async all() {
-              const result = await client.execute({ sql, args: args as InArgs });
-              return {
-                results: result.rows,
-                success: true,
-                meta: { changes: result.rowsAffected, last_row_id: 0 },
-              };
-            },
-          };
-        },
-      };
-    },
-    async batch(statements: { sql: string; args: InArgs }[]) {
-      const results = await client.batch(statements, "write");
-      return results.map((result) => ({
-        results: result.rows,
-        success: true,
-        meta: { changes: result.rowsAffected, last_row_id: 0 },
-      }));
-    },
-  } as unknown as D1Database);
-
-  resetSchemaCache();
-  invalidateSettingsCache();
-
-  await client.execute(
-    `INSERT INTO users (id, phone, name, password_hash, role, admin_role) VALUES
-      ('u_admin', '+256700000001', 'Amina Admin', 'h', 'customer', NULL),
-      ('u_host', '+256700000002', 'Grace Host', 'h', 'customer', NULL),
-      ('u_member', '+256700000003', 'Peter Member', 'h', 'customer', NULL),
-      ('u_outsider', '+256700000004', 'External User', 'h', 'customer', NULL),
-      ('u_removed', '+256700000005', 'Removed Member', 'h', 'customer', NULL),
-      ('u_platform_admin', '+256700000099', 'Platform Admin', 'h', 'admin', 'super_admin')`,
-  );
-
-  await client.execute("UPDATE users SET account_code='PB-'||upper(id)");
-  const [tAdmin, tHost, tMember, tOutsider, tRemoved, tPlatformAdmin] = await Promise.all([
-    signToken({ sub: "u_admin", role: "customer" }),
-    signToken({ sub: "u_host", role: "customer" }),
-    signToken({ sub: "u_member", role: "customer" }),
-    signToken({ sub: "u_outsider", role: "customer" }),
-    signToken({ sub: "u_removed", role: "customer" }),
-    signToken({ sub: "u_platform_admin", role: "admin" }),
-  ]);
-
-  const app = new Hono().route("/v1", clarionCirclesRoutes).route("/v1",circleFinanceRoutes);
-  const call = (path: string, method = "GET", token?: string, body?: unknown) =>
-    app.request(`/v1${path}`, {
-      method,
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        "Content-Type": "application/json",
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-
-  return {
-    client,
-    call,
-    tokens: { tAdmin, tHost, tMember, tOutsider, tRemoved, tPlatformAdmin },
-  };
-}
+import { setupTestDb } from "./finance-test-fixture.js";
 
 
 test("SACCO wallet lifecycle is atomic, private, isolated, and idempotent",async()=>{
@@ -236,7 +149,7 @@ test("provider proof mismatch never becomes a successful collection",async()=>{
 });
 
 test("former members retain only personal entitlements and repayment; provider exceptions and sandbox wallet returns close safely",async()=>{
- const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider,tRemoved}}=await setupTestDb();
+ const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider,tRemoved,tPlatformAdmin}}=await setupTestDb();
  type Adapter=NonNullable<ReturnType<typeof getPaymentAdapter>>;let adapter:Adapter|undefined,originalLookup:Adapter["checkStatus"]|undefined,originalWithdraw:Adapter["withdrawFunds"]|undefined;
  try{
  await setSetting("platform_environment","sandbox");await setSetting("clarion_circle_finance_enabled","1");await setSetting("clarion_circle_invites_enabled","1");
@@ -292,4 +205,113 @@ test("former members retain only personal entitlements and repayment; provider e
  const formerClosed=await (await call(cycle,"GET",tMember)).json();assert.equal(formerClosed.cycle.status,"closed");assert.equal(formerClosed.payouts[0].amount,10000);assert.ok(formerClosed.payouts[0].paid_at);assert.equal(formerClosed.holdings[0].shares,10);
  const balances=await client.execute("SELECT wallet_balance_sandbox,wallet_balance FROM users WHERE id='u_member'");assert.equal(balances.rows[0].wallet_balance_sandbox,102000);assert.equal(balances.rows[0].wallet_balance,0);
  }finally{if(adapter&&originalLookup)adapter.checkStatus=originalLookup;if(adapter&&originalWithdraw)adapter.withdrawFunds=originalWithdraw;setD1Binding(undefined);client.close();invalidateSettingsCache();resetSchemaCache();}
+});
+
+test("RSLA-inspired election is private, roster-bound and never grants finance authority; stricter loan rules are enforced",async()=>{
+ const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider,tRemoved,tPlatformAdmin}}=await setupTestDb();
+ const ok=async(p:Response|Promise<Response>)=>{const r=await p;assert.ok(r.ok,await r.clone().text());return r.json();};
+ try{
+  await setSetting("platform_environment","sandbox");await setSetting("clarion_circle_finance_enabled","1");await setSetting("clarion_circle_invites_enabled","1");
+  await client.execute("UPDATE users SET wallet_balance_sandbox=100000 WHERE id IN ('u_member','u_admin','u_host','u_removed')");
+  await client.execute("INSERT INTO personal_wallets(user_id,activated_by) VALUES ('u_member','u_member'),('u_admin','u_admin'),('u_host','u_host'),('u_removed','u_removed')");
+  const circle=(await ok(call("/clarion/circles","POST",tAdmin,{name:"Elected finance leadership"}))).circle.id;
+  const cp="/clarion/circles/"+circle,elections=cp+"/elections",finance=cp+"/finance";
+  await ok(call(cp+"/members","POST",tAdmin,{userId:"u_member"}));
+  const invite=(await ok(call(cp+"/private-invitations","POST",tAdmin,{accountCode:"PB-U_HOST",role:"admin"}))).id;
+  await ok(call("/clarion/circle-invitations/"+invite+"/respond","POST",tHost,{accept:true}));
+  const invite2=(await ok(call(cp+"/private-invitations","POST",tAdmin,{accountCode:"PB-U_REMOVED",role:"admin"}))).id;
+  await ok(call(cp+"/private-invitations/"+invite2+"/approve","POST",tHost));
+  await ok(call("/clarion/circle-invitations/"+invite2+"/respond","POST",tRemoved,{accept:true}));
+  const gov="/admin/clarion/circle-finance/governance";
+  assert.equal((await ok(call("/admin/clarion/circle-finance/config","GET",tPlatformAdmin))).electionsEnabled,false);
+  assert.equal((await call(elections,"POST",tAdmin,{office:"chair"})).status,503);
+  assert.equal((await call(gov,"PUT",tMember,{feature:"elections",enabled:true})).status,403);
+  await ok(call(gov,"PUT",tPlatformAdmin,{feature:"elections",enabled:true}));
+  await ok(call(gov,"PUT",tPlatformAdmin,{feature:"loan_policy",enabled:true}));
+  assert.equal((await call(elections,"GET",tOutsider)).status,403);
+  assert.equal((await runInPractice(()=>call(elections,"GET",tMember))).status,503);
+  assert.equal((await call(elections,"POST",tMember,{office:"chair"})).status,403);
+  const proposal={name:"Role-bound cycle",sharePrice:1000,maxLoanMultiple:3,reserveAmount:1000,loanApprovalCount:3,requireLeadership:true};
+  assert.equal((await call(finance,"POST",tAdmin,proposal)).status,409);
+  assert.equal((await call(finance,"POST",tAdmin,{...proposal,loanApprovalCount:1})).status,400);
+  const firstElection=elections+"/"+(await ok(call(elections,"POST",tAdmin,{office:"chair"}))).id;
+  await ok(call(firstElection+"/nominate","POST",tHost,{statement:"I will coordinate review."}));
+  await ok(call(firstElection+"/nominate","POST",tMember,{statement:"I can convene meetings."}));
+  assert.equal((await call(firstElection+"/nominate","POST",tOutsider,{statement:"Not a member"})).status,403);
+  assert.equal((await call(firstElection+"/vote","POST",tMember,{candidateId:"u_host"})).status,409);
+  await ok(call(firstElection+"/start","POST",tAdmin));
+  await ok(call(gov,"PUT",tPlatformAdmin,{feature:"elections",enabled:false}));
+  assert.equal((await call(firstElection+"/finish","POST",tMember)).status,409);
+  for(const token of [tAdmin,tHost,tMember])await ok(call(firstElection+"/vote","POST",token,{candidateId:"u_host"}));
+  await ok(call(firstElection+"/vote","POST",tMember,{candidateId:"u_host"}));
+  assert.equal((await call(firstElection+"/vote","POST",tMember,{candidateId:"u_member"})).status,409);
+  const voting=await ok(call(elections,"GET",tAdmin));
+  assert.equal(voting.election.cast,3);
+  assert.equal(voting.election.electorate,4);
+  assert.equal(voting.election.candidates.some((c:Record<string,unknown>)=>"votes" in c),false);
+  assert.equal("ballots" in voting.election,false);
+  assert.equal((await ok(call(firstElection+"/finish","POST",tMember))).winnerId,"u_host");
+  assert.equal((await ok(call(elections,"GET",tMember))).offices[0].user_id,"u_host");
+  assert.equal((await call(elections,"POST",tAdmin,{office:"secretary"})).status,503);
+  await ok(call(gov,"PUT",tPlatformAdmin,{feature:"elections",enabled:true}));
+  // Elect a member to a social role; their financial role must remain member.
+  const secretary=elections+"/"+(await ok(call(elections,"POST",tAdmin,{office:"secretary"}))).id;
+  await ok(call(secretary+"/nominate","POST",tMember,{statement:"I maintain minutes."}));
+  assert.equal((await call(secretary+"/nominate","POST",tHost,{statement:"Already holds office"})).status,409);
+  await ok(call(secretary+"/start","POST",tAdmin));
+  for(const token of [tAdmin,tHost,tMember])await ok(call(secretary+"/vote","POST",token,{candidateId:"u_member"}));
+  await ok(call(secretary+"/finish","POST",tRemoved));
+  assert.equal((await ok(call(finance,"GET",tMember))).role,"member");
+  // Frozen electorate invalidates upon membership change, including a late join.
+  const invalid=elections+"/"+(await ok(call(elections,"POST",tAdmin,{office:"mobilizer"}))).id;
+  await ok(call(invalid+"/nominate","POST",tRemoved,{statement:"Mobilize members."}));
+  await ok(call(cp+"/members","POST",tAdmin,{userId:"u_outsider"}));
+  assert.equal((await call(invalid+"/start","POST",tAdmin)).status,409);
+  assert.ok((await ok(call(elections,"GET",tAdmin))).history.some((h:Record<string,unknown>)=>h.status==="invalidated"));
+  await ok(call(cp+"/members/u_outsider","DELETE",tAdmin));
+  const extraMandate=(await ok(call(cp+"/private-invitations","POST",tAdmin,{accountCode:"PB-U_OUTSIDER",role:"admin"}))).id;
+  await ok(call(cp+"/private-invitations/"+extraMandate+"/approve","POST",tHost));
+  await ok(call("/clarion/circle-invitations/"+extraMandate+"/respond","POST",tOutsider,{accept:true}));
+  const cycleId=(await ok(call(finance,"POST",tAdmin,proposal))).id,cy=finance+"/"+cycleId;
+  assert.equal((await call(cy+"/open/vote","POST",tMember)).status,403);
+  await ok(call(cy+"/open/vote","POST",tAdmin));await ok(call(cy+"/open/vote","POST",tHost));await ok(call(cy+"/open","POST",tAdmin));
+  await ok(call(gov,"PUT",tPlatformAdmin,{feature:"loan_policy",enabled:false}));
+  assert.equal((await ok(call(finance,"GET",tAdmin))).loanPolicyAvailable,false);
+  const policy=(await ok(call(cy,"GET",tMember))).loanPolicy;assert.deepEqual(policy,{approvalCount:3,requireLeadership:true});
+  await assert.rejects(client.execute({sql:"UPDATE clarion_circle_cycle_loan_policy SET approval_count=2 WHERE cycle_id=?",args:[cycleId]}));
+  for(const t of [tMember,tAdmin]){await ok(call(cy+"/accept","POST",t));await ok(call(cy+"/collections","POST",t,{kind:"shares",shares:10,method:"wallet",requestKey:"elected_shares_001"}));}
+  const firstLoan=(await ok(call(cy+"/loans","POST",tMember,{amount:5000,reason:"Synthetic loan",requestKey:"elected_loan_001"}))).id;
+  const lp=cy+"/loans/"+firstLoan;
+  await ok(call(lp+"/vote","POST",tAdmin,{decision:"approve"}));
+  await ok(call(lp+"/vote","POST",tRemoved,{decision:"approve"}));
+  assert.equal((await call(lp+"/release","POST",tAdmin)).status,409);
+  // Reaching the numeric quorum is not sufficient without the role rule.
+  await ok(call(lp+"/vote","POST",tOutsider,{decision:"approve"}));
+  assert.equal((await call(lp+"/release","POST",tAdmin)).status,409);
+  await ok(call(lp+"/vote","POST",tHost,{decision:"approve"}));
+  await ok(call(cp+"/members/u_host","DELETE",tAdmin));
+  const reinvite=(await ok(call(cp+"/private-invitations","POST",tAdmin,{accountCode:"PB-U_HOST",role:"admin"}))).id;
+  await ok(call(cp+"/private-invitations/"+reinvite+"/approve","POST",tRemoved));
+  await ok(call("/clarion/circle-invitations/"+reinvite+"/respond","POST",tHost,{accept:true}));
+  assert.equal((await call(lp+"/vote","POST",tHost,{decision:"approve"})).status,409);
+  assert.equal((await call(lp+"/release","POST",tAdmin)).status,409);
+  // A fresh election reinstates the social office, not the old financial vote.
+  const nextElection=elections+"/"+(await ok(call(elections,"POST",tAdmin,{office:"chair"}))).id;
+  await ok(call(nextElection+"/nominate","POST",tHost,{statement:"Fresh term."}));
+  await ok(call(nextElection+"/start","POST",tAdmin));
+  for(const token of [tAdmin,tHost,tMember])await ok(call(nextElection+"/vote","POST",token,{candidateId:"u_host"}));
+  await ok(call(nextElection+"/finish","POST",tMember));
+  assert.equal((await call(lp+"/release","POST",tAdmin)).status,409);
+  await ok(call(lp+"/withdraw","POST",tMember));
+  const nextLoan=(await ok(call(cy+"/loans","POST",tMember,{amount:5000,reason:"Fresh request",requestKey:"elected_loan_002"}))).id;
+  const np=cy+"/loans/"+nextLoan;
+  for(const t of [tHost,tAdmin,tRemoved])await ok(call(np+"/vote","POST",t,{decision:"approve"}));
+  await ok(call(np+"/release","POST",tAdmin));await ok(call(np+"/release","POST",tAdmin));
+  assert.equal(Number((await client.execute("SELECT wallet_balance_sandbox FROM users WHERE id='u_member'")).rows[0].wallet_balance_sandbox),95000);
+  await client.execute({sql:"UPDATE clarion_circle_loans SET due_at='2000-01-01 00:00:00' WHERE id=?",args:[nextLoan]});
+  assert.equal((await ok(call(cy,"GET",tMember))).overdueLoans,1);
+  assert.equal((await client.execute("SELECT SUM(wallet_balance) s FROM users")).rows[0].s,0);
+  await setSetting("platform_environment","live");
+  assert.equal((await call(elections,"GET",tMember)).status,503);
+ }finally{setD1Binding(undefined);client.close();invalidateSettingsCache();resetSchemaCache();}
 });

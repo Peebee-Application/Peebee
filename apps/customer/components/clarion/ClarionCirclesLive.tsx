@@ -12,6 +12,8 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { CircleInvitationInbox,CircleInviteManager } from "./CircleInvitations";
+import { CircleElections } from "./CircleElections";
+import { CircleOfflineOutbox,CircleOfflineSaved } from "./CircleOfflineOutbox";
 import { CircleFinanceLive, type FinancePanel } from "./CircleFinanceLive";
 import { CircleMeetingLive, formatCountdown, formatLocalDateTime } from "./CircleMeetingLive";
 import { CircleCashStatement } from "./CircleCashRecords";
@@ -293,6 +295,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
 
         {!openMeetingId&&<div className="clm-panel">{leaveReview?<><strong>Leave this Circle?</strong><p>You lose meeting access and cannot buy new shares or request loans. Existing savings, loan repayments and share-out entitlement remain on your private statement.</p><div className="clm-hero-row"><button className="clr-btn" disabled={busy} onClick={()=>{setLeaveReview(false);}}>Stay</button><button className="clr-btn" disabled={busy} onClick={()=>{setBusy(true);void api.clarionCircleLeave(selectedCircle.id).then(async()=>{setSelectedCircleId(null);setLeaveReview(false);await loadCircles();}).catch(e=>setError(e instanceof Error?e.message:"Could not leave Circle.")).finally(()=>setBusy(false));}}>Confirm leave</button></div></>:<button className="clr-btn" type="button" onClick={()=>setLeaveReview(true)}>Leave Circle</button>}</div>}
         {!openMeetingId && <CircleFinanceLive key={selectedCircle.id+":"+user.id} circleId={selectedCircle.id} userId={user.id} members={members} panel={financePanel} onPanel={setFinancePanel}/>}
+        {!openMeetingId&&<CircleOfflineOutbox key={"offline:"+selectedCircle.id+":"+user.id} circleId={selectedCircle.id} userId={user.id}/>}
         {!openMeetingId&&<CircleCashStatement key={"cash:"+selectedCircle.id+":"+user.id} circleId={selectedCircle.id} currentUserId={user.id} members={members}/>}
 
         {error && (
@@ -460,6 +463,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
           )}
         </section>
 
+        {!openMeetingId&&<CircleElections key={selectedCircle.id+":"+user.id} circleId={selectedCircle.id} userId={user.id} admin={selectedCircle.myRole==="admin"}/>}
         {!openMeetingId&&selectedCircle.myRole==="admin"&&<CircleInviteManager circleId={selectedCircle.id}/>}
         {/* Active Members (never exposes phone numbers) */}
         <section className="clm-panel" aria-label="Circle members">
@@ -497,9 +501,13 @@ export function ClarionCirclesLive({ query }: { query: string }) {
     );
   }
 
+  // A previously cached Circle can retain its device outbox during a failed
+  // network read without presenting cached records as server balances.
+  if(selectedCircleId&&!selectedCircle)return <section className="clm-stack"><button className="clr-btn" onClick={()=>setSelectedCircleId(null)}>Back to Circles</button><p>Circle unavailable from the current server listing. Only previously saved device requests are shown.</p><CircleOfflineOutbox key={"offline:"+selectedCircleId+":"+user.id} circleId={selectedCircleId} userId={user.id}/></section>;
   // Circles List View
   return (
     <section aria-label="Your private Clarion Circles" className="clm-stack" style={{ marginTop: 16 }}>
+      <CircleOfflineSaved userId={user.id} onSelect={setSelectedCircleId}/>
       <CircleInvitationInbox onAccepted={id=>{void loadCircles();setSelectedCircleId(id);}}/>
       {(formerCircles.length>0||formerCashCircles.length>0)&&<section className="clm-panel" aria-label="Former Circle statements"><strong>Former Circles · retained statements</strong>{[...new Map([...formerCircles,...formerCashCircles].map(c=>[c.id,c])).values()].map(c=><button key={c.id} className="clr-btn" onClick={()=>{setFormerSelected(c.id);setFinancePanel("summary");}}>{c.name} · View statement</button>)}</section>}
       {reminders.map((rem) => (
