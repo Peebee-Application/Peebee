@@ -344,6 +344,12 @@ export function channelsMethods(request: Request) {
     adminReports() {
       return request<{ reports: Array<{ id: string; reason: string; details: string | null; status: string; createdAt: string; post: { id: string; caption: string; type: string; status: string; reportCount: number; publisherType: string; publisherId: string } }> }>("/v1/admin/channels/reports");
     },
+    adminGroupRefunds() {
+      return request<{refunds:{membership_id:string;status:string;price_ugx:number;reason:string;payer_id:string;beneficiary_id:string}[]}>("/v1/admin/channels/group-refunds");
+    },
+    adminApproveGroupRefund(id:string,reason:string) {
+      return send<{status:string;amountUgx:number}>("POST",`/v1/admin/channels/group-refunds/${enc(id)}`,{reason});
+    },
     adminGroupReports() {
       return request<{reports:Array<{id:string;kind:string;reason:string;snapshot:string;status:string;created_at:string;group_name:string}>}>("/v1/admin/channels/group-reports");
     },

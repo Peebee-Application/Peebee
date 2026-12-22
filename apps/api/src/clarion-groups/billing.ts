@@ -8,6 +8,7 @@ import { getPlatformEnvironment } from "../lib/settings.js";
 import { findActiveUserWithRoleById } from "../auth/roles.js";
 import { personalWalletIsActive } from "../wallet/personal-wallet.js";
 import { getWalletCap,transferWallet } from "../wallet/service.js";
+import { refundsSchemaReady } from "./refunds.js";
 import { newId } from "../lib/ids.js";
 export const paidTier=z.enum(["standard","vip"]);
 export const groupMembershipAccessSchema=z.object({groupId:z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/),tier:paidTier,periodDays:z.number().int().positive()}).strict();
@@ -25,7 +26,8 @@ export async function paidGroupsReady(){
 /** The paid entitlement is read from durable checkout receipts on every access; expiring it needs no background job. */
 export async function groupTierSql(){
  if(!await billingSchemaReady())return "m.tier";
- const active=(t:string)=>`EXISTS(SELECT 1 FROM clarion_group_paid_memberships x WHERE x.group_id=m.group_id AND x.payer_id=m.user_id AND x.environment=COALESCE((SELECT environment FROM clarion_group_profiles WHERE group_id=m.group_id),'live') AND x.tier='${t}' AND datetime(x.current_period_end)>datetime('now'))`;
+ const refunded=await refundsSchemaReady()?" AND NOT EXISTS(SELECT 1 FROM clarion_group_refunds r WHERE r.membership_id=x.id AND r.status='refunded')":"";
+ const active=(t:string)=>`EXISTS(SELECT 1 FROM clarion_group_paid_memberships x WHERE x.group_id=m.group_id AND x.payer_id=m.user_id AND x.environment=COALESCE((SELECT environment FROM clarion_group_profiles WHERE group_id=m.group_id),'live') AND x.tier='${t}' AND datetime(x.current_period_end)>datetime('now')${refunded})`;
  return `CASE WHEN m.tier='vip' OR ${active("vip")} THEN 'vip' WHEN m.tier='standard' OR ${active("standard")} THEN 'standard' ELSE 'free' END`;
 }
 async function billingMember(groupId:string,actor:string){
@@ -35,12 +37,21 @@ async function billingMember(groupId:string,actor:string){
  if(!row)throw absent();
  return {row,env};
 }
+/** Payer-only financial history survives leaving/removal and disabling Groups. Never return group or recipient profile data. */
+export async function listOwnGroupReceipts(actor:string){
+ if(!await billingSchemaReady())return {receipts:[]};
+ const env=await getPlatformEnvironment();
+ const status=await refundsSchemaReady()?"(SELECT status FROM clarion_group_refunds WHERE membership_id=m.id)":"NULL";
+ const result=await db.execute({sql:`SELECT id,group_id,tier,price_ugx,period_days,starts_at,current_period_end,cancelled_at,${status} AS refund_status FROM clarion_group_paid_memberships m WHERE payer_id=? AND environment=? ORDER BY starts_at DESC LIMIT 100`,args:[actor,env]});
+ return {receipts:result.rows,refundsEnabled:await refundsSchemaReady()&&(await getChannelsConfig()).groups.refundsEnabled};
+}
 export async function readGroupBilling(groupId:string,actor:string){
  const {row,env}=await billingMember(groupId,actor);
  const receiver=await findActiveUserWithRoleById(String(row.owner_id),"customer");
+ const refundStatus=await refundsSchemaReady()?"(SELECT status FROM clarion_group_refunds WHERE membership_id=m.id)":"NULL";
  const [plans,receipts,ready]=await Promise.all([
    db.execute({sql:"SELECT tier,enabled,price_ugx,period_days,benefits FROM clarion_group_tier_plans WHERE group_id=? ORDER BY tier",args:[groupId]}),
-   db.execute({sql:"SELECT id,tier,price_ugx,period_days,starts_at,current_period_end,cancelled_at,datetime(current_period_end)>datetime('now') AS is_active FROM clarion_group_paid_memberships WHERE group_id=? AND payer_id=? AND environment=? ORDER BY starts_at DESC LIMIT 100",args:[groupId,actor,env]}),
+   db.execute({sql:`SELECT id,tier,price_ugx,period_days,starts_at,current_period_end,cancelled_at,${refundStatus} AS refund_status,(datetime(current_period_end)>datetime('now') AND COALESCE(${refundStatus},'')!='refunded') AS is_active FROM clarion_group_paid_memberships m WHERE group_id=? AND payer_id=? AND environment=? ORDER BY starts_at DESC LIMIT 100`,args:[groupId,actor,env]}),
    paidGroupsReady(),
  ]);
  const cfg=(await getChannelsConfig()).groups;
@@ -87,6 +98,7 @@ export async function payGroupMembership(input:{payerId:string;amount:number;req
  if(!plan||Number(plan.price_ugx)!==input.amount||Number(plan.period_days)!==input.access.periodDays||input.amount>cfg.maxTierPriceUgx||Number(plan.period_days)<cfg.minTierPeriodDays||Number(plan.period_days)>Math.max(cfg.minTierPeriodDays,cfg.maxTierPeriodDays))return {status:409,body:{error:"membership_price_changed",message:"Membership price or period changed. Review checkout again."}};
  const {cap}=await getWalletCap(receiver.id),id=newId("gmem");
  const userBalance=env==="sandbox"?"wallet_balance_sandbox":"wallet_balance",namedBalance=env==="sandbox"?"balance_sandbox":"balance";
+ const refunded=await refundsSchemaReady()?" AND NOT EXISTS(SELECT 1 FROM clarion_group_refunds r WHERE r.membership_id=x.id AND r.status='refunded')":"";
  const moved=await transferWallet({fromUserId:input.payerId,toUserId:receiver.id,amount:input.amount,environment:env,note:"Clarion Group membership",idempotencyKey:"group-membership:"+id,beforeTransfer:[
    {sql:`INSERT INTO clarion_group_paid_memberships(id,group_id,payer_id,beneficiary_id,tier,environment,price_ugx,period_days,request_key,starts_at,current_period_end)
          SELECT ?,g.id,m.user_id,g.owner_id,t.tier,?,t.price_ugx,t.period_days,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||t.period_days||' days')
@@ -95,7 +107,7 @@ export async function payGroupMembership(input:{payerId:string;amount:number;req
          WHERE g.id=? AND g.owner_id=? AND g.status='active' AND m.user_id=? AND m.status='active' AND t.tier=? AND t.enabled=1 AND t.price_ugx=? AND t.period_days=?
           AND COALESCE(p.environment,'live')=? AND target.status='active' AND sender.status='active' AND EXISTS(SELECT 1 FROM personal_wallets WHERE user_id=target.id) AND EXISTS(SELECT 1 FROM personal_wallets WHERE user_id=sender.id)
           AND target.${userBalance}+COALESCE((SELECT SUM(${namedBalance}) FROM wallets WHERE owner_id=target.id),0)+?<=?
-          AND NOT EXISTS(SELECT 1 FROM clarion_group_paid_memberships x WHERE x.group_id=g.id AND x.payer_id=m.user_id AND x.environment=? AND datetime(x.current_period_end)>datetime('now'))
+          AND NOT EXISTS(SELECT 1 FROM clarion_group_paid_memberships x WHERE x.group_id=g.id AND x.payer_id=m.user_id AND x.environment=? AND datetime(x.current_period_end)>datetime('now')${refunded})
          ON CONFLICT(payer_id,environment,request_key) DO NOTHING`,
       args:[id,env,input.requestKey,input.access.groupId,receiver.id,input.payerId,input.access.tier,input.amount,Number(plan.period_days),env,input.amount,cap,env]},requireChangedRow,
  ]});
