@@ -8,6 +8,8 @@ import { useClarionSingleView } from "./clarion-single-view";
 import "./clarion-celebrations.css";
 import { ClarionBirthdayReminders } from "./ClarionBirthdayReminders";
 import { BottomDrawer } from "../BottomDrawer";
+import { BookingDateTimePicker } from "../places/BookingDateTimePicker";
+import { Select } from "@peebee/shared/select";
 import { startQrCamera,type QrCameraHandle } from "@peebee/shared/qr";
 import { shareLink } from "../../lib/channels";
 import { api,getStoredToken } from "../../lib/api";
@@ -46,6 +48,9 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
   const [panel, setPanel] = useState<"Guestbook"|"Comments"|"Updates"|null>(null);
   const [content, setContent] = useState<Content|null>(null);
   const [kind,setKind] = useState<Occasion>("birthday");
+  const [startsAt,setStartsAt] = useState<string|null>(null);
+  const [ugandaMinimum,setUgandaMinimum]=useState(()=>new Date(Date.now()+3*60*60*1000+60*1000).toISOString().slice(0,16));
+  const openCreate=()=>{setUgandaMinimum(new Date(Date.now()+3*60*60*1000+60*1000).toISOString().slice(0,16));setCreating(true);};
   const [confirmCancel,setConfirmCancel] = useState(false);
   const [staffOpen,setStaffOpen]=useState(false);
   const [contacts,setContacts]=useState<{recipientId:string;name:string}[]>([]);
@@ -87,14 +92,15 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
   }
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!startsAt) { setError("Choose an event date and time."); return; }
     const form = e.currentTarget;
     const data = new FormData(form);
     await run(async () => {
       const result = await request<{ id: string }>("/clarion/celebrations", "POST", {
         template: kind==="birthday"?"birthday":"wedding", occasion:kind, ...(profilesReady?{story:data.get("story")} : {}), title: data.get("title"),
-        startsAt: new Date(String(data.get("startsAt"))+":00+03:00").toISOString(), venue: data.get("venue"),
+        startsAt: new Date(String(startsAt)+":00+03:00").toISOString(), venue: data.get("venue"),
       });
-      form.reset(); setCreating(false); await load(); setSelected(result.id); await loadDetail(result.id); setNotice("Draft created. Add guests, then publish.");
+      form.reset(); setStartsAt(null); setCreating(false); await load(); setSelected(result.id); await loadDetail(result.id); setNotice("Draft created. Add guests, then publish.");
     });
   }
   async function invite(e: FormEvent<HTMLFormElement>) {
@@ -161,23 +167,23 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
   function back(){if(actionLock.current)return;detailRequest.current++;setSelected("");setDetail(null);setLink("");setPanel(null);setNotice("");setError("");setConfirmCancel(false);setStaffOpen(false);setScannerOpen(false);setInviteOpen(false);}
   useClarionSingleView(!!selected);
   useRegisterNavBack(!!selected,back);
-  useRegisterNavPrimaryAction(web?null:detail && selected ? (detail.event.status==="draft"&&detail.owner?{tone:"gold",label:"Publish privately",icon:Heart,disabled:busy,onClick:()=>run(async()=>{await request(`/clarion/celebrations/${selected}/publish`,"POST");await loadDetail(selected);await load();setNotice("Published privately. No invitations sent.");})}:detail.event.status==="published"?{tone:"gold",label:detail.owner?"Prepare invite":"Scan guest pass",icon:detail.owner?UsersRound:TicketCheck,disabled:busy,onClick:()=>detail.owner?setInviteOpen(true):(setScanError(""),setScannerOpen(true))}:null):!selected?{tone:"gold",label:"Create celebration",icon:Plus,onClick:()=>setCreating(true)}:null);
+  useRegisterNavPrimaryAction(web?null:detail && selected ? (detail.event.status==="draft"&&detail.owner?{tone:"gold",label:"Publish privately",icon:Heart,disabled:busy,onClick:()=>run(async()=>{await request(`/clarion/celebrations/${selected}/publish`,"POST");await loadDetail(selected);await load();setNotice("Published privately. No invitations sent.");})}:detail.event.status==="published"?{tone:"gold",label:detail.owner?"Prepare invite":"Scan guest pass",icon:detail.owner?UsersRound:TicketCheck,disabled:busy,onClick:()=>detail.owner?setInviteOpen(true):(setScanError(""),setScannerOpen(true))}:null):!selected?{tone:"gold",label:"Create celebration",icon:Plus,onClick:openCreate}:null);
   const visibleEvents=events.filter(item=>item.title.toLowerCase().includes(query.trim().toLowerCase()));
   return <div className="celebration-live space-y-4" {...(selected?{"data-clarion-immersive":""}:{})}>
     {!selected&&<>
-      <section className="celebration-hero celebration-live-hero"><div className="celebration-hero-copy"><Cake aria-hidden size={32}/><h2>Make the moment count</h2><p>Bring your loved ones together for the occasions that matter. Invite privately, collect wishes and manage your guests.</p></div>{web&&<button className="ph-primary" type="button" onClick={()=>setCreating(true)}>Create celebration</button>}</section>
+      <section className="celebration-hero celebration-live-hero"><div className="celebration-hero-copy"><Cake aria-hidden size={32}/><h2>Make the moment count</h2><p>Bring your loved ones together for the occasions that matter. Invite privately, collect wishes and manage your guests.</p></div>{web&&<button className="ph-primary" type="button" onClick={openCreate}>Create celebration</button>}</section>
       <ClarionBirthdayReminders/>
       <p className="clr-meta">Private invitations · Phone verification · Optional gifts</p>
     </>}
     <BottomDrawer isOpen={creating} onClose={()=>setCreating(false)} title="Create private Celebration">
     <form onSubmit={create} className="space-y-3" aria-label="Create private Celebration">
       <h2 className="clr-h3">Create private Celebration</h2>
-      <fieldset><legend>Occasion</legend><div className="filter-bar flex flex-wrap gap-2">{(Object.keys(OCCASIONS) as Occasion[]).filter(value=>profilesReady||value==="birthday"||value==="wedding").map(value=><button key={value} type="button" className="clr-btn" aria-pressed={kind===value} onClick={()=>setKind(value)}>{OCCASIONS[value]}</button>)}</div></fieldset>
+      <div className="celebration-field"><span id="celebration-occasion-label">Occasion</span><Select value={kind} onValueChange={(value)=>setKind(value as Occasion)} aria-labelledby="celebration-occasion-label" aria-label="Occasion" sizing="stretch" className="celebration-select">{(Object.keys(OCCASIONS) as Occasion[]).filter(value=>profilesReady||value==="birthday"||value==="wedding").map(value=><option key={value} value={value}>{OCCASIONS[value]}</option>)}</Select></div>
       <label className="block">Title<input name="title" className="clr-field w-full" required maxLength={120} /></label>
       {profilesReady && <label className="block">Invitation story<textarea name="story" className="clr-field w-full" maxLength={2000}/></label>}
-      <label className="block">Date and time (Uganda)<input name="startsAt" type="datetime-local" className="clr-field w-full" required /></label>
+      <div className="celebration-field"><BookingDateTimePicker label="Date and time (Uganda)" value={startsAt} min={ugandaMinimum} onChange={setStartsAt}/><small>All event times are in East Africa Time (EAT).</small></div>
       <label className="block">Exact venue<input name="venue" className="clr-field w-full" required maxLength={240} /></label>
-      <button className="clr-btn clr-btn--gold" disabled={busy}>Create draft</button>
+      <button className="clr-btn clr-btn--gold" disabled={busy||!startsAt}>Create draft</button>
     </form></BottomDrawer>
     {!selected&&<section className="space-y-3" aria-label="Your Celebrations">
       <h2 className="clr-h3">Your Celebrations</h2>
@@ -205,7 +211,7 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
       {detail.owner && detail.event.status!=="cancelled" && <button type="button" className="clr-btn" onClick={()=>{setStaffOpen(true);void api.getWalletContacts().then(r=>setContacts(r.contacts)).catch(()=>setError("Saved contacts could not load."));}}>Manage check-in staff</button>}
       <BottomDrawer isOpen={staffOpen} onClose={()=>setStaffOpen(false)} title="Check-in staff">
         <p>Choose a saved Peebee contact. Staff can admit invited guests but cannot see gift records or manage the event.</p>
-        {contacts.map(person=><button key={person.recipientId} type="button" className="clr-btn block w-full" aria-pressed={staffId===person.recipientId} onClick={()=>setStaffId(person.recipientId)}>{person.name}</button>)}
+        {contacts.map(person=><label key={person.recipientId} className="celebration-choice"><input type="radio" name="celebration-staff" value={person.recipientId} checked={staffId===person.recipientId} onChange={()=>setStaffId(person.recipientId)}/><span>{person.name}</span></label>)}
         {!contacts.length&&<p>No saved contacts. Add the person in Peebee Wallet first.</p>}
         <button type="button" className="clr-btn clr-btn--gold" disabled={busy||!staffId} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/staff`,"POST",{userId:staffId,allow:true});await loadDetail(selected);setStaffId("");setNotice("Check-in access granted.");})}>Grant check-in access</button>
         {detail.checkInStaff?.map(person=><div key={person.id} className="flex gap-2 items-center justify-between"><span>{person.name}</span><button type="button" className="clr-btn" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/staff`,"POST",{userId:person.id,allow:false});await loadDetail(selected);})}>Remove</button></div>)}
@@ -216,8 +222,8 @@ export function ClarionCelebrationsLive({query=""}: {query?:string} = {}) {
       <form onSubmit={checkIn} className="space-y-2"><label className="block">Scan result or pass text<input name="pass" className="clr-field w-full" required /></label><button className="clr-btn" disabled={busy}>Check pass online</button></form>
       <p className="clr-meta">If the camera fails, staff can confirm the guest’s name and admit from this live roster. Offline admission is not supported.</p></>}
       <ul className="space-y-2">{detail.guests.map(g => <li className="clr-inset" key={g.id}><span>{g.name} · {g.checked_in_at ? "Admitted" : g.status === "yes" ? "RSVP yes" : g.status === "no" ? "RSVP no" : g.status==="revoked"?"Revoked":"Invite ready"}</span>{detail.event.status==="published" && g.status === "yes" && !g.checked_in_at && <button className="clr-btn ml-2" type="button" disabled={busy} onClick={() => manual(g.id, g.invite_version)}>Admit at desk</button>}{detail.owner && detail.event.status!=="cancelled" && !g.checked_in_at && <div className="flex flex-wrap gap-2 mt-2"><button type="button" className="clr-btn" disabled={busy} onClick={()=>reissue(g.id)}>Reissue link</button>{g.status!=="revoked" && <button type="button" className="clr-btn" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/guests/${g.id}/revoke`,"POST");await loadDetail(selected);setNotice("Invitation revoked.");})}>Revoke</button>}</div>}</li>)}</ul>
-      {detail.owner && detail.birthdayReminderReady && detail.event.status==="published" && <section className="clr-inset space-y-2"><h3 className="clr-h3">Birthday reminders</h3><p>Invited guests can choose to receive a reminder on this birthday. It never makes the birthday public.</p><button type="button" className="clr-btn" aria-pressed={detail.birthdayReminderEnabled} disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/birthday-reminder/settings`,"POST",{enabled:!detail.birthdayReminderEnabled});await loadDetail(selected);})}>{detail.birthdayReminderEnabled?"Turn off reminders":"Allow guests to opt in"}</button></section>}
-      {detail.owner && (detail.giftsReady||detail.giftsEnabled||detail.gifts?.length>0) && <section className="clr-inset space-y-2" aria-label="Optional gifts"><h3 className="clr-h3">Optional gifts</h3><p>Gifts go to your own named Peebee wallet. Guests will see your name before confirming; RSVP and entry never require payment.</p>{(detail.giftsReady||detail.giftsEnabled) && detail.event.status!=="cancelled" && <button type="button" className="clr-btn" disabled={busy} aria-pressed={detail.giftsEnabled} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/gifts/settings`,"POST",{enabled:!detail.giftsEnabled});await loadDetail(selected);setNotice("Gift preference saved.");})}>{detail.giftsEnabled?"Stop accepting gifts":"Accept optional gifts"}</button>}{detail.gifts?.map(g=><div className="flex justify-between gap-2" key={g.id}><span>{g.name}</span><strong>UGX {g.amount_ugx.toLocaleString("en-UG")}</strong></div>)}</section>}
+      {detail.owner && detail.birthdayReminderReady && detail.event.status==="published" && <section className="clr-inset space-y-2"><h3 className="clr-h3">Birthday reminders</h3><p>Invited guests can choose to receive a reminder on this birthday. It never makes the birthday public.</p><button type="button" className="celebration-toggle" role="switch" aria-checked={detail.birthdayReminderEnabled} aria-label="Allow guests to opt in to birthday reminders" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/birthday-reminder/settings`,"POST",{enabled:!detail.birthdayReminderEnabled});await loadDetail(selected);})}>{detail.birthdayReminderEnabled?"Turn off reminders":"Allow guests to opt in"}</button></section>}
+      {detail.owner && (detail.giftsReady||detail.giftsEnabled||detail.gifts?.length>0) && <section className="clr-inset space-y-2" aria-label="Optional gifts"><h3 className="clr-h3">Optional gifts</h3><p>Gifts go to your own named Peebee wallet. Guests will see your name before confirming; RSVP and entry never require payment.</p>{(detail.giftsReady||detail.giftsEnabled) && detail.event.status!=="cancelled" && <button type="button" className="celebration-toggle" disabled={busy} role="switch" aria-checked={detail.giftsEnabled} aria-label="Accept optional gifts" onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/gifts/settings`,"POST",{enabled:!detail.giftsEnabled});await loadDetail(selected);setNotice("Gift preference saved.");})}>{detail.giftsEnabled?"Stop accepting gifts":"Accept optional gifts"}</button>}{detail.gifts?.map(g=><div className="flex justify-between gap-2" key={g.id}><span>{g.name}</span><strong>UGX {g.amount_ugx.toLocaleString("en-UG")}</strong></div>)}</section>}
       {detail.owner && detail.contentReady && <div className="flex flex-wrap gap-2">{(["Guestbook","Comments","Updates"] as const).map(name=><button key={name} type="button" className="clr-btn" onClick={()=>openContent(name)} aria-haspopup="dialog">{name}</button>)}</div>}
       {detail.owner && !detail.contentReady && detail.wishes.length>0 && <p className="clr-meta">Guestbook management is awaiting the content upgrade.</p>}
       <BottomDrawer isOpen={confirmCancel} onClose={()=>setConfirmCancel(false)} title="Cancel this celebration?"><p>All existing invitation links and passes will stop working. Records remain available to the organizer.</p><button type="button" className="clr-btn clr-btn--gold" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/cancel`,"POST");setConfirmCancel(false);setLink("");await loadDetail(selected);await load();setNotice("Celebration cancelled.");})}>Confirm cancellation</button></BottomDrawer>
