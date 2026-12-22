@@ -23,6 +23,7 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
  } as unknown as D1Database);
  resetSchemaCache();invalidateSettingsCache();const users=["owner","manager","app1","app2","payer1","payer2","supplier","outsider","inspector"],tokens:Record<string,string>={};
  for(const [i,u] of users.entries()){await db.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role,wallet_balance_sandbox,wallet_balance) VALUES(?,?,?,?,?,100000,0)",args:[u,"+25670076500"+i,u,"h","customer"]});await db.execute({sql:"INSERT INTO personal_wallets(user_id,activated_by) VALUES(?,?)",args:[u,u]});tokens[u]=await signToken({sub:u,role:"customer"});}
+ await db.execute("INSERT INTO users(id,phone,name,password_hash,role,admin_role) VALUES('admin-test','+256700999123','Synthetic Admin','h','admin','super_admin')");tokens["admin-test"]=await signToken({sub:"admin-test",role:"admin"});
  const app=new Hono().route("/v1",clarionProjectsRoutes).route("/v1",projectFinanceRoutes);
  const call=(path:string,user:string,body?:unknown)=>app.request("/v1/clarion/projects"+path,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+tokens[user],"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const result=async(res:Response,status:number)=>{const data=await res.json();assert.equal(res.status,status,JSON.stringify(data));return data;};
@@ -191,17 +192,37 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   const groupSpend={purpose:"Synthetic lab supplies",categoryId:gb,restriction:gb,amount:4000,payee:"supplier",requestType:"supplier",disclosure:"No conflict",requestKey:"group-first"};
   const oldSpend=(await result(await call(gf+"/spending","manager",groupSpend),201)).id;
   for(const u of ["app1","app2"])await result(await call(gf+"/spending/"+oldSpend+"/vote",u,vote),200);
+  // Suspended authority or approver quorum also freezes the group's finance.
+  await db.execute("UPDATE users SET status='suspended' WHERE id='owner'");
+  await result(await call(gf,"manager"),404);
+  await db.execute("UPDATE users SET status='active' WHERE id='owner'");
+  await db.execute("UPDATE users SET status='suspended' WHERE id='app2'");
+  await result(await call(gf+"/spending/"+oldSpend+"/pay","owner",{confirm:true}),404);
+  await db.execute("UPDATE users SET status='active' WHERE id='app2'");
   // Membership churn freezes authority before any payout, without erasing old votes/receipts.
   await db.execute("UPDATE clarion_group_members SET status='removed' WHERE group_id='funding-group' AND user_id IN ('app2','payer1')");
   await result(await call(gf+"/spending/"+oldSpend+"/pay","owner",{confirm:true}),404);
   await result(await call(gf,"payer1"),404);
   const receipt=await result(await call(gp+"/my-funding-receipt","payer1"),200);assert.equal(receipt.contributions[0].amount,6000);assert.equal(receipt.project,undefined);await result(await call(gp+"/my-funding-receipt","outsider"),404);
+  const recovery="/recovery", recoverySubmit=recovery+gp+"/submit";
+  await result(await call(recoverySubmit,"outsider",{reason:"No stake",confirmSyntheticOnly:true}),404);
+  await result(await call(recovery+"/admin-queue","payer1"),403);
+  const eligible=await result(await call(recovery+"/my-cases","payer1"),200);assert.equal(eligible.eligible[0].project_id,gp.slice(1));assert.equal(eligible.eligible[0].authority_valid,undefined);
+  const caseId=(await result(await call(recoverySubmit,"payer1",{reason:"Authority frozen after removal",confirmSyntheticOnly:true}),201)).id;
+  assert.equal((await result(await call(recoverySubmit,"payer1",{reason:"Retry same case",confirmSyntheticOnly:true}),200)).id,caseId);
+  const review=recovery+"/"+caseId+"/review";
+  await result(await call(review,"admin-test",{state:"verified_existing_resolution",reason:"Cannot bypass",confirmSyntheticOnly:true}),409);
+  await result(await call(review,"admin-test",{state:"under_review",reason:"Review only; no payout",confirmSyntheticOnly:true}),200);
+  assert.equal((await result(await call(recovery+"/my-cases","outsider"),200)).cases.length,0);
+  assert.equal(await balance("payer1"),startingBalance-6000);
+  assert.equal((await result(await call(recovery+"/admin-queue","admin-test"),200)).cases[0].id,caseId);
   const renewed={...mandate,roleAssignments:[{userId:"app1",role:"approver"},{userId:"payer2",role:"approver"},{userId:"manager",role:"manager"}]};
   await result(await call(gm,"owner",{...renewed,fundingCapUgx:7000}),409);
   const renewal=(await result(await call(gm,"owner",renewed),201)).id;
   for(const u of ["owner","app1","payer2","manager"])await result(await call(gm+"/"+renewal+"/vote",u,{decision:"approve",confirmVoluntaryOnly:true}),200);
   await result(await call(gm+"/"+renewal+"/finalize","owner",{}),200);
   await result(await call(gm+"/"+renewal+"/bind-sandbox","owner",{confirmVoluntaryOnly:true,confirmSandbox:true}),200);
+  await result(await call(review,"admin-test",{state:"verified_existing_resolution",reason:"Existing authority restored through member mandate; no payout",confirmSyntheticOnly:true}),200);
   const held=await result(await call(gf,"owner"),200);assert.equal(held.spending.find((x:{id:string})=>x.id===oldSpend).stale_authority,1);
   await result(await call(gf+"/spending/"+oldSpend+"/pay","owner",{confirm:true}),409);
   await result(await call(gf+"/spending/"+oldSpend+"/cancel","owner",{reason:"Recreate under new authority"}),200);
@@ -215,9 +236,12 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   await result(await call(gf+"/refunds/"+groupRefund.id+"/settle","owner",{confirm:true}),409);
   assert.equal((await result(await call(gp+"/my-funding-receipt","payer1"),200)).contributions[0].refund_status,"pending");
   await result(await call(gf+"/finish-close","owner",{}),409);
+  const pendingCase=(await result(await call(recoverySubmit,"payer1",{reason:"Refund waiting",confirmSyntheticOnly:true}),201)).id;
+  await result(await call(recovery+"/"+pendingCase+"/review","admin-test",{state:"verified_existing_resolution",reason:"Still pending",confirmSyntheticOnly:true}),409);
   await db.execute("UPDATE users SET primary_wallet_frozen_at=NULL WHERE id='payer1'");
   await result(await call(gf+"/refunds/"+groupRefund.id+"/settle","owner",{confirm:true}),200);
   await result(await call(gf+"/finish-close","owner",{}),200);
+  await result(await call(recovery+"/"+pendingCase+"/review","admin-test",{state:"verified_existing_resolution",reason:"Original independently settled refund verified",confirmSyntheticOnly:true}),200);
   assert.equal(await balance("payer1"),startingBalance-2000);
   const receiptList=await result(await call("/my-group-funding","payer1"),200);assert.ok(receiptList.receipts.some((x:{projectReference:string;refund_status:string})=>x.projectReference===gp.slice(1)&&x.refund_status==="settled"));assert.equal((await result(await call("/my-group-funding","outsider"),200)).receipts.length,0);
   const former=await result(await call(gp+"/my-funding-receipt","payer1"),200);assert.equal(former.contributions[0].refund_status,"settled");assert.equal(former.contributions[0].refund_amount,4000);

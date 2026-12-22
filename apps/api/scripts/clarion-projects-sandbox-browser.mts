@@ -204,6 +204,23 @@ try{
  await page.getByText("Synthetic institution progress",{exact:true}).waitFor();
  await page.getByText("Not verified real-world authority.",{exact:true}).waitFor();
  assert.equal(await page.getByText("Private internal note",{exact:true}).count(),0);
+ await db.execute("UPDATE clarion_group_members SET status='removed' WHERE group_id='synthetic-alumni' AND user_id IN ('payer','app2')");
+ await page.setViewportSize({width:390,height:844});
+ await page.goto(origin+"/clarion/projects",{waitUntil:"domcontentloaded",timeout:120000});
+ await page.getByRole("button",{name:"Show recovery options"}).click({timeout:30000});
+ await page.getByText("Your contribution: UGX 1,000 · Pending return: UGX 0",{exact:true}).waitFor();
+ await page.getByLabel("What needs review?").fill("Synthetic contributor requests review of lost quorum");
+ await page.getByLabel("Synthetic sandbox case only").check();
+ await page.getByRole("button",{name:"Submit recovery case"}).click();
+ await page.getByText("submitted",{exact:true}).waitFor();
+ assert.equal(await balance(),98000);
+ assert.equal(Number((await db.execute("SELECT COUNT(*) n FROM clarion_project_recovery_cases")).rows[0].n),1);
+ const stored=(await db.execute("SELECT id FROM clarion_project_recovery_cases")).rows[0].id;
+ await call("/recovery/"+stored+"/review","admin-test",{state:"awaiting_authority",reason:"Synthetic review, no funds moved",confirmSyntheticOnly:true});
+ await page.getByRole("button",{name:"Show recovery options"}).click();
+ await page.getByText("awaiting authority",{exact:true}).waitFor();
+ assert.equal(await page.getByText("Synthetic alumni project",{exact:true}).count(),0);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  // Distinguish outgoing sandbox reads (the previous document can still be alive
  // until navigation commits) from requests initiated by the Practice document.
  // This directly exercises the transition, and then independently tests a
@@ -229,5 +246,5 @@ try{
  assert.equal(pendingProjectRequests,0);
  assert.equal(await balance(),98000);
  assert.deepEqual(errors,[]);
- console.log("PASS real migrated sandbox database: private and group mobile/web checkout each confirmed once, restricted-purpose consent, institution report privacy, partner invitation/resource contribution, zero live movement; direct Practice transition no writes or Practice-document reads, clean Practice request count unchanged; no browser errors or overflow.");
+ console.log("PASS real migrated sandbox database: private and group mobile/web checkout each confirmed once, restricted-purpose consent, institution report privacy, partner invitation/resource contribution, supervised former-contributor recovery, zero live movement; direct Practice transition no writes or Practice-document reads, clean Practice request count unchanged; no browser errors or overflow.");
 }finally{await browser?.close();setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();db.close();}

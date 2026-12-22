@@ -1,4 +1,6 @@
 import { Hono, type Context, type Handler } from "hono";
+import { requireAuth,requireRole } from "../auth/middleware.js";
+import { requirePermission } from "../admin/permissions.js";
 import { z } from "zod";
 import { db,executeBatch,requireChangedRow,type DbStatement } from "../db/client.js";
 import { hasColumn,hasTable } from "../lib/schema.js";
@@ -26,7 +28,7 @@ const stmt=(sql:string,...args:(string|number|null)[]):DbStatement=>({sql,args})
 const pool=(p:string):LedgerAccountRef=>({ownerType:"platform",ownerId:"platform",purpose:"clarion-project:"+p,environment:"sandbox"});
 const wallet=(u:string):LedgerAccountRef=>({ownerType:"customer",ownerId:u,purpose:"wallet_payable",environment:"sandbox"});
 function guardSql(condition:string,...args:(string|number|null)[]){return stmt("SELECT CASE WHEN "+condition+" THEN 1 ELSE json_extract('{}','abort_atomic_write') END",...args);}
-const boundGroupSql=`EXISTS(SELECT 1 FROM clarion_project_group_finance_bindings b JOIN clarion_project_group_mandates ON clarion_project_group_mandates.id=b.mandate_id WHERE b.project_id=p.id AND clarion_project_group_mandates.status='approved' AND clarion_project_group_mandates.group_id=p.group_id AND clarion_project_group_mandates.owner_id=p.owner_id AND ${mandateRosterSql})`;
+export const boundGroupSql=`EXISTS(SELECT 1 FROM clarion_project_group_finance_bindings b JOIN clarion_project_group_mandates ON clarion_project_group_mandates.id=b.mandate_id WHERE b.project_id=p.id AND clarion_project_group_mandates.status='approved' AND clarion_project_group_mandates.group_id=p.group_id AND clarion_project_group_mandates.owner_id=p.owner_id AND ${mandateRosterSql}) AND EXISTS(SELECT 1 FROM users u WHERE u.id=p.owner_id AND u.status='active') AND (SELECT COUNT(*) FROM clarion_project_members m JOIN users u ON u.id=m.user_id AND u.status='active' JOIN clarion_group_members gm ON gm.group_id=p.group_id AND gm.user_id=m.user_id AND gm.status='active' WHERE m.project_id=p.id AND m.role='approver' AND m.status='active')>=2`;
 function memberGuard(p:string,u:string,roles?:string[]){
  const placeholders=roles?.map(()=>"?").join(",");
  return guardSql(`EXISTS(SELECT 1 FROM clarion_projects p WHERE p.id=? AND p.environment='sandbox' AND (p.group_id IS NULL OR ${boundGroupSql}) AND p.finance_mode='pooled' AND p.audience!='public'
@@ -64,7 +66,7 @@ async function creditGuards(u:string,n:number){
 }
 const readSpend=async(p:string,s:string)=>{const r=await get<Spend>("SELECT * FROM clarion_project_spending_requests WHERE id=? AND project_id=?",[s,p]);if(!r)throw unavailable();return r;};
 function voteCountSql(){return `(SELECT COUNT(*) FROM clarion_project_spending_votes v JOIN clarion_projects p ON p.id=s.project_id LEFT JOIN clarion_project_members m ON m.project_id=p.id AND m.user_id=v.approver AND m.status='active'
- JOIN clarion_project_finance_acceptance a ON a.rule_id=s.rule_id AND a.user_id=v.approver
+ JOIN users voter ON voter.id=v.approver AND voter.status='active' JOIN clarion_project_finance_acceptance a ON a.rule_id=s.rule_id AND a.user_id=v.approver
  WHERE v.request_id=s.id AND v.decision='approve' AND v.approver!=s.requester AND v.approver!=s.payee AND (v.approver=p.owner_id OR m.role='approver'))`;}
 async function totals(p:string){
  const b=(await db.execute({sql:"SELECT restriction,confirmed,available,committed,spent,refunded FROM clarion_project_funding_buckets WHERE project_id=? ORDER BY restriction",args:[p]})).rows;
@@ -273,7 +275,7 @@ projectFinanceRoutes.post(base+"/prepare-close",...customer,financial(async(c,a)
   for(const part of parts){if(residual>0n){part.amount++;residual--;}if(part.amount>0n)refunds.push(stmt("INSERT INTO clarion_project_refunds(id,project_id,contribution_id,recipient,restriction,amount,status) VALUES(?,?,?,?,?,?,'pending')",newId("pref"),p,String(part.row.id),String(part.row.user_id),String(bucket.restriction),Number(part.amount)));}
  }
  await batchChange([memberGuard(p,u,["owner"]),ruleGuard(r,"open"),guardSql("(SELECT COUNT(*) FROM clarion_project_finance_journal WHERE project_id=?)=?",p,count),
-  guardSql(`(SELECT COUNT(*) FROM clarion_project_close_votes v JOIN clarion_projects p ON p.id=v.project_id LEFT JOIN clarion_project_members m ON m.project_id=p.id AND m.user_id=v.approver AND m.status='active' JOIN clarion_project_finance_acceptance f ON f.user_id=v.approver AND f.rule_id=? WHERE v.project_id=? AND v.journal_count=? AND v.outcome=? AND m.role='approver')>=2`,r.id,p,count,b.outcome),
+  guardSql(`(SELECT COUNT(*) FROM clarion_project_close_votes v JOIN clarion_projects p ON p.id=v.project_id LEFT JOIN clarion_project_members m ON m.project_id=p.id AND m.user_id=v.approver AND m.status='active' JOIN users voter ON voter.id=v.approver AND voter.status='active' JOIN clarion_project_finance_acceptance f ON f.user_id=v.approver AND f.rule_id=? WHERE v.project_id=? AND v.journal_count=? AND v.outcome=? AND m.role='approver')>=2`,r.id,p,count,b.outcome),
   guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1)) AND NOT EXISTS(SELECT 1 FROM clarion_project_resources WHERE project_id=? AND committed>0) AND NOT EXISTS(SELECT 1 FROM clarion_project_provider_collections WHERE project_id=? AND status IN ('pending','review')) AND NOT EXISTS(SELECT 1 FROM clarion_project_revisions WHERE project_id=? AND status='pending') AND NOT EXISTS(SELECT 1 FROM clarion_project_restriction_changes WHERE project_id=? AND state='pending') AND NOT EXISTS(SELECT 1 FROM clarion_project_supplier_contracts c JOIN clarion_project_supplier_installments i ON i.contract_id=c.id WHERE c.project_id=? AND c.cancelled_at IS NULL AND NOT EXISTS(SELECT 1 FROM clarion_project_supplier_installment_requests ir JOIN clarion_project_spending_requests s ON s.id=ir.request_id WHERE ir.installment_id=i.id AND s.status='paid' AND s.disputed=0))",p,p,p,p,p,p),
   ...(b.outcome==="completed"?[guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_milestones WHERE project_id=? AND status!='done')",p)]:[]),
   stmt("UPDATE clarion_project_finance_rules SET status='closing' WHERE id=? AND status='open'",r.id),requireChangedRow,
@@ -376,4 +378,60 @@ projectFinanceRoutes.post(redirectPath+"/:changeId/cancel",...customer,financial
  owner(a);const p=a.p.id,u=actor(c),r=c.req.param("changeId")!,b=await body(c,z.object({reason:text(600)}).strict());
  await batchChange([memberGuard(p,u,["owner"]),stmt("UPDATE clarion_project_restriction_changes SET state='cancelled',resolved_at=datetime('now') WHERE id=? AND project_id=? AND state='pending'",r,p),requireChangedRow,audit(p,u,"restriction_change_cancelled",r,b.reason)]);
  return c.json({ok:true});
+}));
+
+// A supervised case is a durable request for review, never a payment or
+// authority override. Current membership is deliberately not required to
+// preserve original contributors' private receipt and recovery rights.
+const recoveryBase="/clarion/projects/recovery";
+async function recoveryReady(){for(const t of ["clarion_project_recovery_cases","clarion_project_recovery_events",...financeTables])if(!await hasTable(t))throw unavailable();}
+const recoveryQuery=`SELECT p.id AS project_id,c.user_id AS claimant_id,
+ SUM(c.amount) AS contributed,
+ COALESCE(SUM(CASE WHEN f.status='settled' THEN f.amount ELSE 0 END),0) AS refunded,
+ COALESCE(SUM(CASE WHEN f.status='pending' THEN f.amount ELSE 0 END),0) AS pending,
+ CASE WHEN (${boundGroupSql}) THEN 1 ELSE 0 END AS authority_valid,
+ CASE WHEN EXISTS(SELECT 1 FROM clarion_project_finance_rules r WHERE r.project_id=p.id AND r.status='closed') AND NOT EXISTS(SELECT 1 FROM clarion_project_funding_buckets f WHERE f.project_id=p.id AND (f.available!=0 OR f.committed!=0)) AND NOT EXISTS(SELECT 1 FROM clarion_project_refunds f WHERE f.project_id=p.id AND f.status='pending') THEN 1 ELSE 0 END AS settled_closed,
+ CASE WHEN
+ (SELECT COALESCE(SUM(available+committed),0) FROM clarion_project_funding_buckets WHERE project_id=p.id)=
+ (SELECT COALESCE(SUM(amount),0) FROM clarion_project_finance_journal WHERE project_id=p.id)
+ AND (SELECT COALESCE(SUM(amount),0) FROM clarion_project_finance_journal WHERE project_id=p.id)=
+ (SELECT COALESCE(SUM(e.amount),0) FROM ledger_accounts a LEFT JOIN ledger_entries e ON e.account_id=a.id WHERE a.owner_type='platform' AND a.purpose='clarion-project:'||p.id AND a.environment='sandbox' AND a.currency='UGX')
+ THEN 1 ELSE 0 END AS balanced
+ FROM clarion_projects p JOIN clarion_project_group_finance_bindings b ON b.project_id=p.id
+ JOIN clarion_project_contributions c ON c.project_id=p.id
+ LEFT JOIN clarion_project_refunds f ON f.contribution_id=c.id AND f.recipient=c.user_id
+ WHERE p.environment='sandbox' AND p.group_id IS NOT NULL GROUP BY p.id,c.user_id`;
+type RecoveryFacts={project_id:string;claimant_id:string;contributed:number;refunded:number;pending:number;authority_valid:number;balanced:number};
+const facts=(p:string,u:string)=>get<RecoveryFacts>("SELECT * FROM ("+recoveryQuery+") WHERE project_id=? AND claimant_id=?",[p,u]);
+const blockedRecovery="((authority_valid=0 AND NOT settled_closed) OR balanced=0 OR pending>0)";
+projectFinanceRoutes.get(recoveryBase+"/my-cases",...customer,protectedRoute(async c=>{
+ await recoveryReady();const u=actor(c);
+ const cases=(await db.execute({sql:"SELECT id,project_id,reason,original_contributed,original_refunded,original_pending,state,created_at FROM clarion_project_recovery_cases WHERE claimant_id=? ORDER BY created_at DESC LIMIT 100",args:[u]})).rows;
+ const eligible=(await db.execute({sql:"SELECT project_id,contributed,refunded,pending FROM ("+recoveryQuery+") WHERE claimant_id=? AND "+blockedRecovery+" LIMIT 100",args:[u]})).rows;
+ const events=(await db.execute({sql:"SELECT e.case_id,e.state,e.reason,e.created_at FROM clarion_project_recovery_events e JOIN clarion_project_recovery_cases k ON k.id=e.case_id WHERE k.claimant_id=? ORDER BY e.created_at,e.id LIMIT 200",args:[u]})).rows;
+ return c.json({cases,eligible,events,sandbox:true});
+}));
+projectFinanceRoutes.post(recoveryBase+"/:projectId/submit",...customer,protectedRoute(async c=>{
+ await recoveryReady();const p=c.req.param("projectId")!,u=actor(c),b=await body(c,z.object({reason:text(800),confirmSyntheticOnly:z.literal(true)}).strict());
+ const snapshot=await facts(p,u);if(!snapshot)throw unavailable();
+ const existing=await get<{id:string}>("SELECT id FROM clarion_project_recovery_cases WHERE project_id=? AND claimant_id=? AND state!='verified_existing_resolution'",[p,u]);
+ if(existing)return c.json({id:existing.id},200);
+ const key=newId("prcase");
+ await batchChange([stmt(`INSERT INTO clarion_project_recovery_cases(id,project_id,claimant_id,reason,original_contributed,original_refunded,original_pending,original_authority_valid,original_balanced)
+ SELECT ?,project_id,claimant_id,?,contributed,refunded,pending,authority_valid,balanced FROM (${recoveryQuery}) WHERE project_id=? AND claimant_id=? AND ${blockedRecovery}`,key,b.reason,p,u),requireChangedRow,audit(p,u,"recovery_case_submitted",key)]);
+ return c.json({id:key},201);
+}));
+const recoveryReview=[requireAuth,requireRole("admin"),requirePermission("payments.manage")] as const;
+projectFinanceRoutes.get(recoveryBase+"/admin-queue",...recoveryReview,protectedRoute(async c=>{
+ await recoveryReady();const rows=(await db.execute({sql:`SELECT k.id,k.project_id,k.claimant_id,k.reason,k.original_contributed,k.original_refunded,k.original_pending,k.original_authority_valid,k.original_balanced,k.state,k.created_at,f.authority_valid,f.balanced,f.refunded,f.pending FROM clarion_project_recovery_cases k LEFT JOIN (${recoveryQuery}) f ON f.project_id=k.project_id AND f.claimant_id=k.claimant_id ORDER BY k.created_at DESC LIMIT 100`,args:[]})).rows;
+ return c.json({cases:rows,sandbox:true});
+}));
+projectFinanceRoutes.post(recoveryBase+"/:caseId/review",...recoveryReview,protectedRoute(async c=>{
+ await recoveryReady();const key=c.req.param("caseId")!,u=actor(c),b=await body(c,z.object({state:z.enum(["under_review","awaiting_authority","referred","verified_existing_resolution"]),reason:text(800),confirmSyntheticOnly:z.literal(true)}).strict());
+ const k=await get<{project_id:string;claimant_id:string;state:string;original_refunded:number;original_pending:number}>("SELECT * FROM clarion_project_recovery_cases WHERE id=?",[key]);if(!k)throw unavailable();
+ if(k.state==="verified_existing_resolution")throw conflict("Resolved cases retain their review history.");
+ const resolved=b.state==="verified_existing_resolution";
+ await batchChange([stmt(`UPDATE clarion_project_recovery_cases SET state=? WHERE id=? AND state=? ${resolved?`AND EXISTS(SELECT 1 FROM (${recoveryQuery}) f WHERE f.project_id=clarion_project_recovery_cases.project_id AND f.claimant_id=clarion_project_recovery_cases.claimant_id AND (f.authority_valid=1 OR f.settled_closed=1) AND f.balanced=1 AND f.pending=0 AND f.refunded>=clarion_project_recovery_cases.original_refunded+clarion_project_recovery_cases.original_pending)`:""}`,b.state,key,k.state),requireChangedRow,
+ stmt("INSERT INTO clarion_project_recovery_events(id,case_id,reviewer_id,state,reason) VALUES(?,?,?,?,?)",newId("prcevent"),key,u,b.state,b.reason),audit(k.project_id,u,"recovery_case_reviewed",key,b.state)]);
+ return c.json({ok:true,sandbox:true});
 }));

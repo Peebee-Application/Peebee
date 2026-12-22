@@ -11,6 +11,7 @@ import { AlertCircle, CheckCircle2, ClipboardCheck, Megaphone } from "lucide-rea
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ProjectInstitutionReview } from "../../../components/channels/ProjectInstitutionReview";
+import { ProjectRecoveryReview } from "../../../components/channels/ProjectRecoveryReview";
 import { AttachmentRulesPanel } from "../../../components/channels/AttachmentRulesPanel";
 import { CARD, Field, Pill, SectionHead, SwitchRow } from "../../../components/channels/ui";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
@@ -225,6 +226,7 @@ export default function ClarionSettingsPage() {
           )}
 
           {hasPermission(user?.adminRole ?? null, "channels.kyc")&&<ProjectInstitutionReview/>}
+          {hasPermission(user?.adminRole ?? null, "payments.manage")&&<ProjectRecoveryReview/>}
           <form onSubmit={save} className="space-y-6 pb-12">
             {error && (
               <div className="flex items-center gap-3 rounded-2xl bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
