@@ -7,11 +7,12 @@ import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
-import { invalidateSettingsCache } from "../lib/settings.js";
+import { invalidateSettingsCache,setPlatformEnvironment } from "../lib/settings.js";
 import { saveChannelsConfig } from "../channels/settings.js";
+import { walletRoutes } from "../wallet/routes.js";
 import { clarionGroupsRoutes } from "./routes.js";
 
-test("free Groups: admission, role boundaries, chat, articles, polls, offer stock and removal", async () => {
+test("Groups: admission, roles, chat, posts, votes, stock and prepaid membership", async () => {
   process.env.JWT_SECRET = "synthetic-groups-secret";
   const client = createClient({ url: "file::memory:" });
   const folder = new URL("../db/migrations/", import.meta.url);
@@ -19,6 +20,7 @@ test("free Groups: admission, role boundaries, chat, articles, polls, offer stoc
     for (const sql of splitSqlStatements(readFileSync(new URL(file, folder), "utf8"))) await client.execute(sql);
   }
   for (const sql of splitSqlStatements(readFileSync(new URL("0228_clarion_groups_free.sql", folder), "utf8"))) await client.execute(sql);
+  for(const sql of splitSqlStatements(readFileSync(new URL("0236_clarion_groups_operations.sql",folder),"utf8")))await client.execute(sql);
   setD1Binding({
     prepare(sql: string) { return { bind(...args: unknown[]) { return { sql, args, async all() {
       const r = await client.execute({ sql, args: args as InArgs });
@@ -33,7 +35,7 @@ test("free Groups: admission, role boundaries, chat, articles, polls, offer stoc
   await client.execute("INSERT INTO users(id,phone,name,password_hash,role) VALUES ('owner','+256700000001','Owner','h','customer'),('free1','+256700000002','Free One','h','customer'),('free2','+256700000003','Free Two','h','customer'),('pending','+256700000004','Pending','h','customer'),('other','+256700000005','Other','h','customer')");
   const tokens: Record<string, string> = {};
   for (const user of ["owner", "free1", "free2", "pending", "other"]) tokens[user] = await signToken({ sub: user, role: "customer" });
-  const app = new Hono().route("/v1", clarionGroupsRoutes);
+  const app = new Hono().route("/v1", clarionGroupsRoutes).route("/v1",walletRoutes);
   const call = (path: string, method = "GET", user?: string, body?: unknown) => app.request("/v1" + path, {
     method, headers: { ...(user ? { Authorization: `Bearer ${tokens[user]}` } : {}), "Content-Type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -56,6 +58,17 @@ test("free Groups: admission, role boundaries, chat, articles, polls, offer stoc
     assert.equal((await detail.json()).members.length, 0, "member list private by default");
     const chat = await call(path + "/messages", "POST", "free1", { body: "Are the seed packs ready?" });
     assert.equal(chat.status, 201, "approved free members can chat");
+    const repeatBody={body:"Retry-safe message",requestId:"stable_req_123456"};
+    const repeated=await Promise.all([call(path+"/messages","POST","free1",repeatBody),call(path+"/messages","POST","free1",repeatBody)]);
+    assert.deepEqual(repeated.map(r=>r.status).sort((a,b)=>a-b),[200,201]);
+    const receipts=await Promise.all(repeated.map(r=>r.json()));assert.equal(receipts[0].id,receipts[1].id);
+    const report={kind:"message",targetId:receipts[0].id,scope:"group",reason:"Synthetic concern"};
+    assert.equal((await call(path+"/report","POST","other",report)).status,404);
+    assert.equal((await call(path+"/report","POST","free1",report)).status,200);
+    assert.equal((await call(path+"/reports","GET","free1")).status,404);
+    const queue=await call(path+"/reports","GET","owner");assert.equal(queue.status,200);
+    const reportId=(await queue.json()).reports[0].id;
+    assert.equal((await call(path+"/reports/"+reportId,"POST","owner",{action:"hide"})).status,200);
     assert.equal((await call(path + "/posts", "POST", "free1", { kind: "article", title: "Article", body: "Body" })).status, 404, "publish role enforced");
     assert.equal((await call(path + "/posts", "POST", "owner", { kind: "article", title: "VIP offer", body: "Paid not on", visibilityTier: "vip" })).status, 409);
     const article = await call(path + "/posts", "POST", "owner", { kind: "article", title: "Growing notes", body: "Text article", thumbnail: "/clarion/garden.webp" });
@@ -103,6 +116,14 @@ test("free Groups: admission, role boundaries, chat, articles, polls, offer stoc
     const privateGroup = await call("/clarion/groups", "POST", "owner", { name: "Private group", admission: "private" });
     const privateId = (await privateGroup.json()).id as string;
     assert.equal((await call(`/clarion/groups/${privateId}/join`, "POST", "other")).status, 404);
+    assert.equal((await call(`/clarion/groups/${privateId}/members/other`, "POST", "owner", {action:"add_private"})).status,200);
+    assert.equal((await call(`/clarion/groups/${privateId}`,"GET","other")).status,404,"pending invited member can't see private data");
+    const invitedList=await call("/clarion/groups","GET","other");
+    assert.equal((await invitedList.json()).groups.some((g:{id:string;my_status:string})=>g.id===privateId&&g.my_status==="pending"),true);
+    assert.equal((await call(`/clarion/groups/${privateId}/join`,"POST","other")).status,200,"invited member explicitly accepts");
+    assert.equal((await call(`/clarion/groups/${privateId}`,"GET","other")).status,200);
+    assert.equal((await call(`/clarion/groups/${privateId}/leave`,"POST","other")).status,200);
+    assert.equal((await call(`/clarion/groups/${privateId}`,"GET","other")).status,404);
     const otherList = await call("/clarion/groups", "GET", "other");
     assert.equal(((await otherList.json()) as { groups: { id: string }[] }).groups.some(g => g.id === privateId), false);
     await client.execute({ sql: "INSERT INTO clarion_group_posts(id,group_id,author_id,kind,title,body,visibility_tier,comment_tier) VALUES('vip_fixture',?,'owner','article','VIP notes','Synthetic only','vip','vip')", args: [groupId] });
@@ -116,6 +137,52 @@ test("free Groups: admission, role boundaries, chat, articles, polls, offer stoc
     assert.equal(Number(afterRemoval.rows[0]?.offer_reserved), 0, "removal releases a held offer");
     assert.equal((await call(path, "GET", loser)).status, 404, "old direct link denied");
     assert.equal((await call(path + `/posts/${pollId}/vote`, "POST", loser, { option: 0 })).status, 404, "old notification action denied");
+    assert.equal((await call(path+"/settings","POST","free1",{name:"Bad update",admission:"open"})).status,404);
+    assert.equal((await call(path+"/settings","POST","owner",{name:"Updated growers",admission:"open",publishRole:"publisher"})).status,200);
+    await setPlatformEnvironment("sandbox");
+    assert.equal((await call(path,"GET","owner")).status,404,"live groups are not visible in sandbox");
+    const sandbox=await call("/clarion/groups","POST","owner",{name:"Sandbox group",admission:"open"});
+    assert.equal(sandbox.status,201);
+    const sandboxId=(await sandbox.json()).id;
+    // Real authenticated checkout with a wholly synthetic sandbox wallet.
+    const billPath="/clarion/groups/"+sandboxId;
+    await client.execute("INSERT INTO personal_wallets(user_id,activated_by) VALUES ('owner','owner'),('free1','free1'),('free2','free2')");
+    await client.execute("UPDATE users SET wallet_balance_sandbox=50000 WHERE id='free1'");
+    assert.equal((await call(billPath+"/join","POST","free1")).status,200);
+    assert.equal((await call(billPath+"/join","POST","free2")).status,200);
+    const plan={tier:"vip",enabled:true,priceUgx:10000,periodDays:30,benefits:"Early workshop access"};
+    const pay={groupMembership:{groupId:sandboxId,tier:"vip",periodDays:30},amount:10000,idempotencyKey:"gmem_synthetic_reference_1"};
+    assert.equal((await call(billPath+"/billing/plan","POST","owner",plan)).status,404);
+    assert.equal((await call("/wallet/transfer","POST","free1",pay)).status,404);
+    await saveChannelsConfig({groups:{paidEnabled:true}});
+    assert.equal((await call(billPath+"/billing/plan","POST","owner",plan)).status,200);
+    assert.equal((await call(billPath+"/billing/plan","POST","free1",plan)).status,404);
+    assert.equal((await call("/wallet/transfer","POST","free1",{...pay,celebrationGift:{eventId:"synthetic",invite:"x".repeat(20),phone:"+256700000002",proof:"x".repeat(10)}})).status,400,"payment variants are mutually exclusive");
+    assert.equal((await call("/wallet/transfer","POST","free1",{...pay,amount:9999})).status,409);
+    assert.equal((await call("/wallet/transfer","POST","free1",{...pay,groupMembership:{...pay.groupMembership,periodDays:31}})).status,409);
+    assert.equal((await call("/wallet/transfer","POST","free2",{...pay,idempotencyKey:"gmem_synthetic_no_balance"})).status,409);
+    const checkout=await Promise.all([call("/wallet/transfer","POST","free1",pay),call("/wallet/transfer","POST","free1",pay)]);
+    assert.deepEqual(checkout.map(r=>r.status).sort((a,b)=>a-b),[200,201]);
+    const paid=await Promise.all(checkout.map(r=>r.json()));assert.equal(paid[0].membershipId,paid[1].membershipId);
+    assert.equal((await call("/wallet/transfer","POST","free1",{...pay,amount:11000})).status,409);
+    assert.equal((await call("/wallet/transfer","POST","free1",{...pay,idempotencyKey:"gmem_synthetic_reference_2"})).status,409);
+    const bills=await client.execute("SELECT COUNT(*) AS n FROM clarion_group_paid_memberships");assert.equal(Number(bills.rows[0].n),1);
+    const balance=await client.execute("SELECT id,wallet_balance,wallet_balance_sandbox FROM users WHERE id IN ('owner','free1') ORDER BY id");
+    assert.deepEqual(balance.rows.map(r=>[r.id,Number(r.wallet_balance),Number(r.wallet_balance_sandbox)]),[["free1",0,40000],["owner",0,10000]]);
+    const ledger=await client.execute("SELECT COUNT(*) AS n FROM wallet_ledger WHERE environment='sandbox' AND note='Clarion Group membership'");assert.equal(Number(ledger.rows[0].n),2);
+    const gated=await call(billPath+"/posts","POST","owner",{kind:"poll",title:"VIP workshop",body:"Which day?",options:["Mon","Tue"],visibilityTier:"vip",commentTier:"vip"});
+    assert.equal(gated.status,201);const gatedId=(await gated.json()).id;
+    assert.equal((await (await call(billPath,"GET","free1")).json()).me.tier,"vip");
+    assert.equal((await (await call(billPath,"GET","free2")).json()).posts.some((p:{id:string})=>p.id===gatedId),false);
+    assert.equal((await call(billPath+"/posts/"+gatedId+"/vote","POST","free1",{option:0})).status,200);
+    assert.equal((await call(billPath+"/billing/"+paid[0].membershipId+"/cancel","POST","free1")).status,200);
+    assert.equal((await (await call(billPath,"GET","free1")).json()).me.tier,"vip");
+    await client.execute("UPDATE clarion_group_paid_memberships SET current_period_end='2000-01-01T00:00:00Z'");
+    assert.equal((await (await call(billPath,"GET","free1")).json()).me.tier,"free");
+    assert.equal((await call(billPath+"/posts/"+gatedId+"/comments","POST","free1",{body:"Expired"})).status,404);
+    assert.equal((await call(billPath+"/messages","POST","free1",{body:"Free chat continues"})).status,201);
+    await setPlatformEnvironment("live");
+    assert.equal((await call("/clarion/groups/"+sandboxId,"GET","owner")).status,404,"sandbox groups are not visible in live");
     await saveChannelsConfig({ groups: { enabled: false } });
     assert.equal((await call(path, "GET", "owner")).status, 404);
   } finally {

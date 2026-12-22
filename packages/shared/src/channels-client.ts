@@ -317,6 +317,15 @@ export function channelsMethods(request: Request) {
     reactToClarion(targetType: "update" | "media", targetId: string, emoji: string) { return send<{ reacted: boolean; reactions: ClarionReactionCount[]; mine: string[] }>("POST", "/v1/clarion/reactions", { targetType, targetId, emoji }); },
     donationStatus(code: string) { return request<{ code: string; status: string; amountUgx: number; tipUgx: number; causeTitle: string; causeSlug: string; createdAt: string }>(`/v1/public/donations/${enc(code)}`); },
 
+    // --- Private Clarion Groups (authenticated, shared API error/retry handling)
+    clarionGroups<T>(path = "", method: "GET" | "POST" = "GET", body?: unknown) {
+      const url = "/v1/clarion/groups" + path;
+      return method === "GET" ? request<T>(url) : send<T>("POST", url, body);
+    },
+
+    payClarionGroupMembership(input:{amount:number;idempotencyKey:string;groupMembership:{groupId:string;tier:"standard"|"vip";periodDays:number}}) {
+      return send<{membershipId:string;status:"successful";amountUgx:number;currentPeriodEnd:string;replay?:boolean}>("POST","/v1/wallet/transfer",input);
+    },
     // --- Admin
     adminChannelsOverview() { return request<ChannelsAdminOverview>("/v1/admin/channels"); },
     adminChannelsConfig() { return request<{ config: ChannelsConfig; fields: unknown[]; sections: unknown[] }>("/v1/admin/channels/config"); },
@@ -329,6 +338,12 @@ export function channelsMethods(request: Request) {
     adminModeratePost(id: string, action: "approve" | "remove", reason?: string) { return send<{ ok: true }>("POST", `/v1/admin/channels/posts/${enc(id)}/moderate`, { action, reason }); },
     adminReports() {
       return request<{ reports: Array<{ id: string; reason: string; details: string | null; status: string; createdAt: string; post: { id: string; caption: string; type: string; status: string; reportCount: number; publisherType: string; publisherId: string } }> }>("/v1/admin/channels/reports");
+    },
+    adminGroupReports() {
+      return request<{reports:Array<{id:string;kind:string;reason:string;snapshot:string;status:string;created_at:string;group_name:string}>}>("/v1/admin/channels/group-reports");
+    },
+    adminResolveGroupReport(id:string,action:"hide"|"dismiss") {
+      return send<{ok:true}>("POST",`/v1/admin/channels/group-reports/${enc(id)}`,{action});
     },
     adminCauseReports() {
       return request<{ reports: Array<{ id: string; reason: string; details: string | null; createdAt: string; cause: { id: string; slug: string; title: string; status: string } }> }>("/v1/admin/channels/cause-reports");
