@@ -81,5 +81,21 @@ try {
   await member.page.reload({waitUntil:"domcontentloaded"});
   await member.page.getByRole("heading",{name:"Log a contribution"}).waitFor();
   assert.equal(requests.filter(r=>r.method==="POST"&&r.path.endsWith("/contributions")).length,1);
-  console.log("RSLA browser: 390px member contribution + 390px independent officer + 1280px treasurer, one journal and no wallet debit");
+  // The same browser sessions complete the snapshot-bound external share-out.
+  await first.page.goto(origin+"/savings/stage/closeout",{waitUntil:"domcontentloaded"});
+  await first.page.getByRole("button",{name:"Propose share-out"}).click({timeout:120000});
+  await first.page.getByText("Awaiting independent approval").waitFor();
+  await second.page.goto(origin+"/savings/stage/closeout",{waitUntil:"domcontentloaded"});
+  await second.page.getByRole("button",{name:"Approve share-out"}).click({timeout:120000});
+  await second.page.getByText("Share-out in progress").waitFor();
+  await second.page.getByRole("button",{name:"Record actual handover"}).click();
+  await second.page.getByText("Awaiting recipient receipt").waitFor();
+  await member.page.goto(origin+"/savings/stage/closeout",{waitUntil:"domcontentloaded"});
+  await member.page.getByRole("button",{name:"Confirm I received the cash"}).click({timeout:120000});
+  await member.page.getByText("Cycle closed").waitFor();
+  assert.equal(Number((await client.execute("SELECT COUNT(*) n FROM stage_share_outs")).rows[0].n),1);
+  assert.equal(Number((await client.execute("SELECT SUM(amount) n FROM stage_transactions")).rows[0].n),0);
+  assert.equal(Number((await client.execute("SELECT wallet_balance n FROM riders WHERE user_id='buyer'")).rows[0].n),100000);
+
+  console.log("RSLA browser: 390px member + 390px independent officer + 1280px treasurer, contribution and full cash share-out, one receipt each, no wallet movement");
 }finally{await browser.close();setD1Binding(undefined);resetSchemaCache();client.close();}

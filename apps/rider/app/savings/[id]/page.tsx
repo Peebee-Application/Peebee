@@ -214,6 +214,8 @@ export default function StageDetailPage() {
         </div>
       )}
 
+      {detail.financeReviewAvailable && <Link href={`/savings/${stageId}/closeout`} className="block rounded-full border border-[var(--border-faint)] px-4 py-3 text-center text-sm font-bold text-ink">Cycle &amp; share-out</Link>}
+
       {(OFFICER_ROLES as readonly string[]).includes(detail.myRole) && (
         <Link href={`/savings/${stageId}/review`} className="block rounded-full border border-[var(--border-faint)] px-4 py-3 text-center text-sm font-bold text-ink">Review cash records</Link>
       )}

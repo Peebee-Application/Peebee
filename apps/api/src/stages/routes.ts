@@ -1,9 +1,11 @@
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { demoPeopleFilter, visibleInWorld } from "../practice/people.js";
+import { demoPeopleFilter, visibleInWorld, isDemoUserId } from "../practice/people.js";
+import { inPractice } from "../db/practice-context.js";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { hasTable } from "../lib/schema.js";
+import { registerStageCloseout } from "./closeout.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { requirePermission } from "../admin/permissions.js";
 import { newId } from "../lib/ids.js";
@@ -26,6 +28,29 @@ import { findActiveUserWithRoleByIdentifier } from "../auth/roles.js";
 export const stageRoutes = new Hono();
 stageRoutes.use("/stages/*", requireAuth, requireRole("rider"));
 stageRoutes.use("/stages/*", async (c,next)=>{await next();c.header("Cache-Control","private, no-store");});
+// Stage ledgers are non-custodial but persistent. A shared-world Practice
+// or platform Sandbox request must not mutate a live stage or change a live
+// rider's canonical stage. Existing synthetic stage IDs use the prac_ prefix.
+const stageIsSynthetic=(id:string)=>id.startsWith("prac_");
+async function stageWorldIsSandbox(){return inPractice() || (await getPlatformEnvironment())==="sandbox";}
+const stageWorldPredicate=(sandbox:boolean,alias:string)=>sandbox ? `${alias}.id GLOB 'prac_*'` : `${alias}.id NOT GLOB 'prac_*'`;
+stageRoutes.use("/stages/*", async(c,next)=>{
+  const user=c.get("user"), sandbox=await stageWorldIsSandbox();
+  if(sandbox!==isDemoUserId(user.sub))return c.json({error:"stage_world_mismatch",message:"Use a synthetic rider account for sandbox Stage Savings; live rider records are not writable there."},403);
+  const parts=c.req.path.split("/").filter(Boolean);
+  const stagesIndex=parts.indexOf("stages"),kind=parts[stagesIndex+1],id=parts[stagesIndex+2];
+  let target:string|null=null;
+  if(kind&&!(["mine","discover","finance"].includes(kind))){
+    if(kind==="contributions"&&id)target=String((await db.execute({sql:"SELECT stage_id FROM stage_contributions WHERE id=?",args:[id]})).rows[0]?.stage_id??"");
+    else if(kind==="loans"&&id)target=String((await db.execute({sql:"SELECT stage_id FROM stage_loans WHERE id=?",args:[id]})).rows[0]?.stage_id??"");
+    else if(kind==="repayments"&&id)target=String((await db.execute({sql:"SELECT l.stage_id FROM stage_repayments r JOIN stage_loans l ON l.id=r.loan_id WHERE r.id=?",args:[id]})).rows[0]?.stage_id??"");
+    else if(kind==="elections"&&id)target=String((await db.execute({sql:"SELECT stage_id FROM stage_officer_elections WHERE id=?",args:[id]})).rows[0]?.stage_id??"");
+    else target=kind;
+  }
+  if(target&&stageIsSynthetic(target)!==sandbox)return c.json({error:"stage_world_mismatch"},403);
+  await next();
+});
+registerStageCloseout(stageRoutes);
 
 const OFFICER_ROLES = ["chairman", "vice_chairman", "secretary", "treasurer", "money_counter", "mobilizer"] as const;
 type OfficerRole = (typeof OFFICER_ROLES)[number];
@@ -104,10 +129,16 @@ async function canManageStage(stageId: string, riderId: string): Promise<boolean
  * (a rider belongs to one canonical stage; switching stages is a separate,
  * deliberate action, not a side effect of joining a second circle). */
 async function linkRiderToStage(riderId: string, stageId: string): Promise<void> {
+  if (stageIsSynthetic(stageId)!==isDemoUserId(riderId))return;
   await db.execute({
     sql: "UPDATE riders SET stage_id = ? WHERE user_id = ? AND stage_id IS NULL",
     args: [stageId, riderId],
   });
+}
+
+async function cycleSettling(cycleId:string):Promise<boolean> {
+  if(!(await hasTable("stage_finance_closeouts")))return false;
+  return (await db.execute({sql:"SELECT 1 FROM stage_finance_closeouts WHERE cycle_id=? AND status IN ('approved','closed')",args:[cycleId]})).rows.length>0;
 }
 
 async function getActiveCycle(stageId: string) {
@@ -316,16 +347,17 @@ async function getTreasurerIds(stageId: string): Promise<string[]> {
  // records, but does not lose their personal financial history or loan debt.
 stageRoutes.get("/stages/finance/history",async(c)=>{
   const user=c.get("user");
+  const stageScope=stageWorldPredicate(await stageWorldIsSandbox(),"s");
   const [contributions,loans,repayments,journal]=await Promise.all([
     db.execute({sql:`SELECT sc.id,sc.stage_id,s.name AS stage_name,sc.cycle_id,sc.amount,sc.method,sc.status,sc.created_at,sc.confirmed_at
-      FROM stage_contributions sc JOIN stages s ON s.id=sc.stage_id WHERE sc.member_id=? ORDER BY sc.created_at DESC LIMIT 200`,args:[user.sub]}),
+      FROM stage_contributions sc JOIN stages s ON s.id=sc.stage_id WHERE sc.member_id=? AND ${stageScope} ORDER BY sc.created_at DESC LIMIT 200`,args:[user.sub]}),
     db.execute({sql:`SELECT l.id,l.stage_id,s.name AS stage_name,l.cycle_id,l.amount,l.total_repayment,l.status,l.requested_at,l.due_date,
       MAX(0,l.total_repayment-COALESCE((SELECT SUM(r.amount) FROM stage_repayments r WHERE r.loan_id=l.id AND r.status='confirmed'),0)) AS remaining
-      FROM stage_loans l JOIN stages s ON s.id=l.stage_id WHERE l.member_id=? ORDER BY l.requested_at DESC LIMIT 200`,args:[user.sub]}),
+      FROM stage_loans l JOIN stages s ON s.id=l.stage_id WHERE l.member_id=? AND ${stageScope} ORDER BY l.requested_at DESC LIMIT 200`,args:[user.sub]}),
     db.execute({sql:`SELECT r.id,r.loan_id,l.stage_id,s.name AS stage_name,r.amount,r.method,r.status,r.created_at,r.confirmed_at
-      FROM stage_repayments r JOIN stage_loans l ON l.id=r.loan_id JOIN stages s ON s.id=l.stage_id WHERE l.member_id=? ORDER BY r.created_at DESC LIMIT 200`,args:[user.sub]}),
+      FROM stage_repayments r JOIN stage_loans l ON l.id=r.loan_id JOIN stages s ON s.id=l.stage_id WHERE l.member_id=? AND ${stageScope} ORDER BY r.created_at DESC LIMIT 200`,args:[user.sub]}),
     db.execute({sql:`SELECT t.id,t.stage_id,s.name AS stage_name,t.cycle_id,t.type,t.amount,t.created_at,t.narrative
-      FROM stage_transactions t JOIN stages s ON s.id=t.stage_id WHERE t.member_id=? ORDER BY t.created_at DESC LIMIT 200`,args:[user.sub]}),
+      FROM stage_transactions t JOIN stages s ON s.id=t.stage_id WHERE t.member_id=? AND ${stageScope} ORDER BY t.created_at DESC LIMIT 200`,args:[user.sub]}),
   ]);
   return c.json({contributions:contributions.rows,loans:loans.rows,repayments:repayments.rows,journal:journal.rows});
 });
@@ -337,13 +369,14 @@ stageRoutes.get("/stages/finance/history",async(c)=>{
  * trip instead of following up with a per-stage GET /stages/:id. */
 stageRoutes.get("/stages/mine", async (c) => {
   const user = c.get("user");
+  const stageScope=stageWorldPredicate(await stageWorldIsSandbox(),"s");
   const res = await db.execute({
     sql: `SELECT s.*, m.role,
                  (SELECT id FROM stage_cycles WHERE stage_id = s.id AND status = 'active' ORDER BY created_at DESC LIMIT 1) AS active_cycle_id,
                  ${verifiedPotSql("(SELECT id FROM stage_cycles WHERE stage_id = s.id AND status = 'active' ORDER BY created_at DESC LIMIT 1)")} AS pot
           FROM stages s
           JOIN stage_members m ON m.stage_id = s.id
-          WHERE m.rider_id = ? AND m.status = 'active'`,
+          WHERE m.rider_id = ? AND m.status = 'active' AND ${stageScope}`,
     args: [user.sub],
   });
   return c.json({ stages: res.rows });
@@ -357,7 +390,7 @@ stageRoutes.get("/stages/discover", async (c) => {
   const res = await db.execute({
     sql: `SELECT s.*, (SELECT COUNT(*) FROM stage_members m2 WHERE m2.stage_id = s.id AND m2.status = 'active') AS member_count
           FROM stages s
-          WHERE s.status = 'active' AND s.approval_status = 'approved' AND ${visibleInWorld(world, "s.id")}
+          WHERE s.status = 'active' AND s.approval_status = 'approved' AND ${visibleInWorld(world, "s.id")} AND ${stageWorldPredicate(world==='sandbox',"s")}
             AND NOT EXISTS (SELECT 1 FROM stage_members m WHERE m.stage_id = s.id AND m.rider_id = ? AND m.status = 'active')
           ORDER BY s.created_at DESC LIMIT 100`,
     args: [user.sub],
@@ -395,7 +428,7 @@ stageRoutes.post("/stages", async (c) => {
     return c.json({ error: "stage_exists", message: "A stage with that name already exists — join it instead.", stageId: existingStage.id }, 409);
   }
 
-  const id = newId("stage");
+  const id = newId((await stageWorldIsSandbox())?"prac_stage":"stage");
   await db.execute({
     sql: `INSERT INTO stages (id, name, area, address, description, created_by, group_admin_id, approval_status)
           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
@@ -603,7 +636,7 @@ stageRoutes.post("/stages/:id/invite", async (c) => {
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
 
   const rider = await findActiveUserWithRoleByIdentifier(parsed.data.phone, "rider");
-  if (!rider) return c.json({ error: "not_found", message: "No active rider found with that phone number." }, 404);
+  if (!rider||isDemoUserId(rider.id)!==(await stageWorldIsSandbox())) return c.json({ error: "not_found", message: "No active rider found with that phone number in this environment." }, 404);
 
   const existing = await db.execute({ sql: "SELECT status FROM stage_members WHERE stage_id = ? AND rider_id = ?", args: [stageId, rider.id] });
   if ((existing.rows[0] as unknown as { status: string } | undefined)?.status === "active") {
@@ -1044,10 +1077,10 @@ stageRoutes.post("/stages/:id/cycles", async (c) => {
   end.setMonth(end.getMonth() + months);
 
   const id = newId("cycle");
-  await db.execute({
+  const createdCycle=await db.execute({
     sql: `INSERT INTO stage_cycles
             (id, stage_id, start_date, end_date, interest_rate, loanable_contribution_multiple, max_loan_duration_months, share_price)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS(SELECT 1 FROM stage_cycles WHERE stage_id=? AND status='active')`,
     args: [
       id,
       stageId,
@@ -1057,8 +1090,10 @@ stageRoutes.post("/stages/:id/cycles", async (c) => {
       parsed.data.loanableContributionMultiple ?? settings.defaultLoanableMultiple,
       parsed.data.maxLoanDurationMonths ?? settings.defaultMaxLoanMonths,
       parsed.data.sharePrice ?? settings.defaultSharePrice,
+      stageId,
     ],
   });
+  if(!createdCycle.rowsAffected)return c.json({error:"cycle_already_active"},409);
   await ensureDefaultLoanWorkflow(id);
   await postSystemMessage(stageId, user.sub, "cycle_started", "A new savings cycle has started.", id);
   const sessionId = parsed.data.election ? await openElectionSession(stageId, user.sub, parsed.data.election) : undefined;
@@ -1242,6 +1277,7 @@ stageRoutes.post("/stages/:id/contributions", async (c) => {
   if (!membership) return c.json({ error: "not_a_member", message: "You're not a member of this stage circle." }, 403);
   const cycle = await getActiveCycle(stageId);
   if (!cycle) return c.json({ error: "no_active_cycle", message: "This circle hasn't started a savings cycle yet." }, 400);
+  if(await cycleSettling(cycle.id))return c.json({error:"cycle_settling",message:"The approved share-out is in progress. No new financial commitments are allowed."},409);
 
   const parsed = contributionSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
@@ -1399,6 +1435,7 @@ stageRoutes.post("/stages/:id/loans", async (c) => {
   if (!membership) return c.json({ error: "not_a_member", message: "You're not a member of this stage circle." }, 403);
   const cycle = await getActiveCycle(stageId);
   if (!cycle) return c.json({ error: "no_active_cycle", message: "This circle hasn't started a savings cycle yet." }, 400);
+  if(await cycleSettling(cycle.id))return c.json({error:"cycle_settling",message:"The approved share-out is in progress. No new financial commitments are allowed."},409);
 
   const parsed = requestLoanSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
@@ -1791,6 +1828,7 @@ stageRoutes.post("/stages/:id/transactions", async (c) => {
   }
   const cycle = await getActiveCycle(stageId);
   if (!cycle) return c.json({ error: "no_active_cycle", message: "This circle hasn't started a savings cycle yet." }, 400);
+  if(await cycleSettling(cycle.id))return c.json({error:"cycle_settling",message:"The approved share-out is in progress. No new financial commitments are allowed."},409);
 
   const parsed = reconcileTransactionSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);

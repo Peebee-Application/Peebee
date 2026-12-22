@@ -17,7 +17,7 @@ export default function MySavingsHistory(){
   {data&&<>
    <section className="space-y-2"><h2 className="text-sm font-bold">Contributions</h2>
     {!data.contributions.length&&<p className="text-sm text-ink-500">No contributions.</p>}
-    {data.contributions.map(c=><article className="home-card" key={c.id}><p className="font-bold">{c.stage_name} · {formatUgx(c.amount)}</p><p className="text-sm capitalize text-ink-500">{c.status} · {c.method==="cash"?"Cash":"External mobile money"}</p></article>)}
+    {data.contributions.map(c=><article className="home-card" key={c.id}><p className="font-bold">{c.stage_name} · {formatUgx(c.amount)}</p><p className="text-sm capitalize text-ink-500">{c.status} · {c.method==="cash"?"Cash":"External mobile money"}</p><Link href={`/savings/${c.stage_id}/closeout`} className="text-xs font-bold text-gold">View my share-out</Link></article>)}
    </section>
    <section className="space-y-2"><h2 className="text-sm font-bold">Loans</h2>
     {!data.loans.length&&<p className="text-sm text-ink-500">No loans.</p>}

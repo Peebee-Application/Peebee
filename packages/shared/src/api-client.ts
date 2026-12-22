@@ -4046,6 +4046,23 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async confirmStageRepayment(repaymentId: string) {
       return request<{ ok: true; awaitingReview?: boolean }>(`/v1/stages/repayments/${repaymentId}/confirm`, { method: "POST" });
     },
+    async getStageCloseout(stageId:string) {
+      return request<{
+        available:boolean; canManage?:boolean; cycleId?:string|null;
+        preview?:{blockers:string[];verifiedBalance:number;accruedFines:number;payoutCount:number}|null;
+        closeout?:{id:string;cycle_id:string;status:"proposed"|"approved"|"closed";proposer_id:string|null;approved_by:string|null;amount:number|null;accrued_fines:number|null}|null;
+        lines?:{id:string;member_id:string;member_name:string;contributed:number;amount:number;status:"pending"|"handed_over"|"confirmed"|"zero";handover_by:string|null}[];
+      }>(`/v1/stages/${stageId}/finance/closeout`);
+    },
+    async proposeStageCloseout(stageId:string){
+      return request<{id:string;status:string}>(`/v1/stages/${stageId}/finance/closeout`,{method:"POST"});
+    },
+    async decideStageCloseout(stageId:string,id:string,approve:boolean){
+      return request<{ok:boolean;status:string}>(`/v1/stages/${stageId}/finance/closeout/${id}/decision`,{method:"POST",body:JSON.stringify({approve})});
+    },
+    async recordStageShareOut(stageId:string,id:string,lineId:string,action:"handover"|"receipt"){
+      return request<{ok:boolean}>(`/v1/stages/${stageId}/finance/closeout/${id}/lines/${lineId}/${action}`,{method:"POST"});
+    },
     async getMyStageFinanceHistory() {
       type Base={id:string;stage_id:string;stage_name:string;amount:number;status:string};
       return request<{

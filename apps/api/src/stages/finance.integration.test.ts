@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
+import { runInPractice } from "../db/practice-context.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { stageRoutes } from "./routes.js";
 
@@ -55,6 +56,20 @@ test("RSLA: independent review, current quorum, reserved funds and private recor
     const amount=async(sql:string)=>Number((await client.execute(sql)).rows[0]?.n);
     assert.equal((await call("customer","/stages/stage/contributions")).status,403);
     assert.equal((await call("outsider","/stages/stage/finance/review")).status,403);
+    assert.equal((await runInPractice(()=>call("alice","/stages/stage/contributions","POST",{shares:1,method:"cash"}))).status,403);
+    assert.equal(await amount("SELECT COUNT(*) n FROM stage_contributions"),0);
+    await client.execute("INSERT INTO users(id,phone,name,password_hash,role) VALUES('prac_buyer','0772999901','Synthetic Rider','x','rider')");
+    await client.execute("INSERT INTO riders(user_id,verified) VALUES('prac_buyer',1)");
+    await client.execute("INSERT INTO stages(id,name,approval_status,rsla_launched_at) VALUES('prac_stage_finance','Demo Stage','approved',datetime('now'))");
+    await client.execute("INSERT INTO stage_members(id,stage_id,rider_id,role) VALUES('demo_member','prac_stage_finance','prac_buyer','member')");
+    await client.execute("INSERT INTO stage_cycles(id,stage_id,start_date,end_date,share_price) VALUES('demo_cycle','prac_stage_finance','2026-01-01','2027-01-01',1000)");
+    tokens.set("prac_buyer",await signToken({sub:"prac_buyer",role:"rider"}));
+    assert.equal((await runInPractice(()=>call("prac_buyer","/stages/stage/join","POST"))).status,403);
+    assert.equal((await runInPractice(()=>call("prac_buyer","/stages/prac_stage_finance/contributions","POST",{shares:1,method:"cash"}))).status,200);
+    assert.equal((await call("prac_buyer","/stages/prac_stage_finance")).status,403);
+    assert.equal((await call("alice","/stages/prac_stage_finance")).status,403);
+
+
     const create=await call("alice","/stages/stage/contributions","POST",{shares:5,method:"cash",idempotencyKey:"synthetic-request-0001"});
     assert.equal(create.status,200,JSON.stringify(create.body));const ca=String(create.body.contributionId);
     const retried=await call("alice","/stages/stage/contributions","POST",{shares:5,method:"cash",idempotencyKey:"synthetic-request-0001"});
@@ -136,6 +151,64 @@ test("RSLA: independent review, current quorum, reserved funds and private recor
     assert.equal((history.body.loans as unknown[]).length,1);
     assert.equal((history.body.repayments as unknown[]).length,1);
     assert(!JSON.stringify(history.body).includes("Synthetic Treasurer"));
+    // Legacy unmatched positive entries cannot pass a verified closeout.
+    const legacy=await call("chair","/stages/stage/finance/closeout");
+    assert.equal(legacy.status,200,JSON.stringify(legacy));
+    assert.match(JSON.stringify(legacy.body.preview),/Historical journal references/);
+    assert.equal((await call("chair","/stages/stage/finance/closeout","POST")).status,409);
+
+    // Fresh stage: exact proportional share-out, stale snapshot refusal,
+    // no new commitments while settling, former rider's private receipt,
+    // and cycle closure only after every actual handover is acknowledged.
+    await client.execute("INSERT INTO stages(id,name,approval_status,rsla_launched_at,group_admin_id) VALUES('stage2','Synthetic Clean Stage','approved',datetime('now'),'chair')");
+    await client.execute("INSERT INTO stage_members(id,stage_id,rider_id,role) VALUES ('a2','stage2','alice','member'),('b2','stage2','bob','member'),('c2','stage2','chair','chairman'),('t2','stage2','treasurer','treasurer')");
+    await client.execute("INSERT INTO stage_cycles(id,stage_id,start_date,end_date,share_price) VALUES('cycle2','stage2','2026-01-01','2026-12-31',1000)");
+    const first2=await call("alice","/stages/stage2/contributions","POST",{shares:3,method:"cash"});
+    const second2=await call("bob","/stages/stage2/contributions","POST",{shares:2,method:"cash"});
+    for(const record of [first2.body.contributionId,second2.body.contributionId]){
+      assert.equal((await call("chair",`/stages/contributions/${record}/confirm`,"POST")).body.awaitingReview,true);
+      assert.equal((await call("treasurer",`/stages/contributions/${record}/confirm`,"POST")).status,200);
+    }
+    const e2=await call("chair","/stages/stage2/transactions","POST",{type:"expense",amount:-1,narrative:"Actual shilling adjustment"});
+    assert.equal((await call("treasurer",`/stages/stage2/finance/adjustments/${e2.body.transactionId}/decision`,"POST",{approve:true})).status,200);
+    const view2=await call("chair","/stages/stage2/finance/closeout");
+    assert.equal(view2.status,200,JSON.stringify(view2));
+    assert.equal((view2.body.preview as {verifiedBalance:number}).verifiedBalance,4999);
+    const p1=await call("chair","/stages/stage2/finance/closeout","POST");
+    assert.equal(p1.status,201,JSON.stringify(p1));
+    assert.equal((await call("chair",`/stages/stage2/finance/closeout/${p1.body.id}/decision`,"POST",{approve:true})).status,403);
+    const pending=await call("bob","/stages/stage2/contributions","POST",{shares:1,method:"cash"});
+    assert.equal((await call("treasurer",`/stages/stage2/finance/closeout/${p1.body.id}/decision`,"POST",{approve:true})).status,409);
+    assert.equal((await call("bob",`/stages/contributions/${pending.body.contributionId}/cancel`,"POST")).status,200);
+    assert.equal((await call("chair",`/stages/stage2/finance/closeout/${p1.body.id}/decision`,"POST",{approve:false})).status,200);
+    const p2=await call("chair","/stages/stage2/finance/closeout","POST");
+    assert.equal(p2.status,201,JSON.stringify(p2));
+    const cid=String(p2.body.id);
+    assert.equal((await call("treasurer",`/stages/stage2/finance/closeout/${cid}/decision`,"POST",{approve:true})).status,200);
+    assert.equal((await call("alice","/stages/stage2/contributions","POST",{shares:1,method:"cash"})).status,409);
+    assert.equal((await client.execute("SELECT status FROM stage_cycles WHERE id='cycle2'")).rows[0].status,"active");
+    const plan2=await call("chair","/stages/stage2/finance/closeout");
+    const lines=plan2.body.lines as {id:string;member_id:string;amount:number;status:string}[];
+    assert.equal(lines.length,2);
+    const a2=lines.find(l=>l.member_id==="alice")!,b2=lines.find(l=>l.member_id==="bob")!;
+    assert.equal(a2.amount,2999);assert.equal(b2.amount,2000);
+    assert.equal((await call("alice",`/stages/stage2/finance/closeout/${cid}/lines/${a2.id}/receipt`,"POST")).status,409);
+    assert.equal((await call("alice",`/stages/stage2/finance/closeout/${cid}/lines/${a2.id}/handover`,"POST")).status,403);
+    assert.equal((await call("chair",`/stages/stage2/finance/closeout/${cid}/lines/${a2.id}/handover`,"POST")).status,200);
+    await client.execute("UPDATE stage_members SET status='left' WHERE rider_id='alice' AND stage_id='stage2'");
+    const former=await call("alice","/stages/stage2/finance/closeout");
+    assert.equal(former.status,200);assert.equal((former.body.lines as unknown[]).length,1);
+    assert.equal((former.body.closeout as {amount:number|null}).amount,null);
+    assert.equal((await call("alice",`/stages/stage2/finance/closeout/${cid}/lines/${a2.id}/receipt`,"POST")).status,200);
+    assert.equal((await call("alice",`/stages/stage2/finance/closeout/${cid}/lines/${a2.id}/receipt`,"POST")).status,200);
+    assert.equal((await client.execute("SELECT status FROM stage_cycles WHERE id='cycle2'")).rows[0].status,"active");
+    assert.equal((await call("treasurer",`/stages/stage2/finance/closeout/${cid}/lines/${b2.id}/handover`,"POST")).status,200);
+    assert.equal((await call("bob",`/stages/stage2/finance/closeout/${cid}/lines/${b2.id}/receipt`,"POST")).status,200);
+    assert.equal((await client.execute("SELECT status FROM stage_cycles WHERE id='cycle2'")).rows[0].status,"closed");
+    assert.equal(await amount("SELECT COUNT(*) n FROM stage_share_outs WHERE cycle_id='cycle2'"),2);
+    assert.equal(await amount("SELECT SUM(amount) n FROM stage_transactions WHERE cycle_id='cycle2'"),0);
+    assert.equal(await amount("SELECT wallet_balance n FROM riders WHERE user_id='alice'"),44000);
+
 
   } finally {setD1Binding(undefined); resetSchemaCache();client.close();}
 });
