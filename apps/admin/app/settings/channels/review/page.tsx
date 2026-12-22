@@ -10,10 +10,10 @@ import { SettingsPageShell } from "../../../../components/SettingsPageShell";
 import { api, errorMessage, getStoredToken } from "../../../../lib/api";
 import { useAuth } from "../../../../lib/auth-context";
 
-type Tab = "posts" | "reports" | "kyc" | "causes" | "channels" | "payouts" | "rates";
+type Tab = "posts" | "reports" | "kyc" | "causes" | "channels" | "payouts" | "rates" | "group-refunds";
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "posts", label: "Posts" }, { id: "reports", label: "Reports" }, { id: "kyc", label: "Verification" }, { id: "causes", label: "Causes" },
-  { id: "channels", label: "Channels" }, { id: "payouts", label: "Payouts" }, { id: "rates", label: "Reward rate" },
+  { id: "channels", label: "Channels" }, { id: "payouts", label: "Payouts" }, { id: "rates", label: "Reward rate" }, {id:"group-refunds",label:"Group refunds"},
 ];
 
 /** A decision button that asks for a reason when one is required, then reloads the list. */
@@ -414,6 +414,14 @@ function RatesTab({ canManage }: { canManage: boolean }) {
   );
 }
 
+function GroupRefunds(){
+ const load=useCallback(async()=>(await api.adminGroupRefunds()).refunds,[]);
+ const {rows,failed,reload}=useReviewRows(load);
+ if(failed)return <ReviewLoadError message="Group refunds are disabled or could not load." retry={reload}/>;
+ if(rows===null)return <Empty text="Loading group refunds…"/>;
+ if(!rows.length)return <Empty text="No Group refund requests."/>;
+ return <div className="space-y-3">{rows.map(r=><article className={CARD} key={r.membership_id}><p className="font-bold">{ugx(r.price_ugx)} · {r.status}</p><p>{r.reason}</p><p className="text-xs">Receipt {r.membership_id} · debit {r.beneficiary_id} · credit {r.payer_id}</p>{r.status==="consented"&&<Act label="Approve full refund" tone="red" needsReason="Document the refund decision and verified owner consent" onRun={reason=>api.adminApproveGroupRefund(r.membership_id,reason??"")} done={reload}/>}</article>)}</div>;
+}
 function Review() {
   const { user } = useAuth();
   const role = user?.adminRole ?? null;
@@ -437,6 +445,7 @@ function Review() {
         {tab === "causes" && <CausesTab canReview={hasPermission(role, "channels.causes")} />}
         {tab === "channels" && <ChannelsTab canModerate={hasPermission(role, "channels.moderate")} />}
         {tab === "payouts" && <PayoutsTab />}
+        {tab === "group-refunds" && (hasPermission(role,"payments.manage")?<GroupRefunds/>:<Empty text="Finance permission required."/>)}
         {tab === "rates" && <RatesTab canManage={hasPermission(role, "settings.manage")} />}
       </section>
     </SettingsPageShell>

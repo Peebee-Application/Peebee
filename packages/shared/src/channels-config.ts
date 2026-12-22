@@ -22,7 +22,7 @@ export function clarionWebsiteUrl(raw: unknown): string {
 export type ChannelsConfig = {
   projects: { sandboxEnabled: boolean; sandboxWalletEnabled:boolean; sandboxProviderEnabled:boolean; supplierConfirmMinutes:number };
   celebrations: { enabled: boolean; giftsEnabled:boolean; birthdayRemindersEnabled:boolean; birthdayRemindersPush:boolean; birthdayReminderHour:number; passSeconds: number; venueAfterRsvp: boolean };
-  groups: { enabled: boolean; paidEnabled:boolean; allowComplimentaryTiers:boolean; maxTierPriceUgx:number; minTierPeriodDays:number; maxTierPeriodDays:number; chatPerMinute:number; reportsPerHour:number; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
+  groups: { enabled: boolean; paidEnabled:boolean; refundsEnabled:boolean; allowComplimentaryTiers:boolean; maxTierPriceUgx:number; minTierPeriodDays:number; maxTierPeriodDays:number; chatPerMinute:number; reportsPerHour:number; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
   website: ClarionWebsiteLinks;
   enabled: boolean;
   general: {
@@ -266,6 +266,7 @@ export const CHANNELS_FIELDS: ChannelsField[] = [
   B("causes", "projects.sandboxEnabled", "Clarion Projects sandbox", "Allows persistent synthetic delivery planning in the sandbox only. Pooled payments remain inactive.", false),
   B("causes", "groups.enabled", "Free Clarion Groups pilot", "Persistent free membership, chat, posts, polls and reservations. Paid tiers remain unavailable.", false),
   B("causes","groups.paidEnabled","Paid Clarion Groups","Enable prepaid paid memberships only after verified checkout/receipt and operating checks.",false),
+  B("causes","groups.refundsEnabled","Group membership refunds","Enable full refunds only with payer request, owner consent and finance review.",false),
   B("causes","groups.allowComplimentaryTiers","Complimentary Group tiers","Allow owners to grant a Standard or VIP tier without charging.",false),
   N("causes","groups.maxTierPriceUgx","Group tier maximum price","Maximum membership period price in UGX.",100000,1000,1000000,"UGX"),
   N("causes","groups.minTierPeriodDays","Minimum Group tier period","Minimum prepaid membership term.",7,1,365,"days"),

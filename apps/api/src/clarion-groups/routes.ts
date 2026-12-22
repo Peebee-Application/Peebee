@@ -1,3 +1,4 @@
+import { listRefunds,requestRefund,consentRefund,executeGroupRefund } from "./refunds.js";
 import { billingSchemaReady,paidGroupsReady,groupTierSql,readGroupBilling,saveGroupPlan,cancelGroupMembership,listOwnGroupReceipts } from "./billing.js";
 import { Hono, type Context, type Handler } from "hono";
 import { z } from "zod";
@@ -105,6 +106,12 @@ clarionGroupsRoutes.get("/clarion/groups/receipts",requireAuth,requireRole("cust
  if(inPractice())return c.json({receipts:[]});
  try{return c.json(await listOwnGroupReceipts(c.get("user").sub));}catch(error){return fail(c,error);}
 });
+const refundReason=z.object({reason:z.string().trim().min(8).max(600)}).strict();
+clarionGroupsRoutes.get("/clarion/groups/refunds",requireAuth,requireRole("customer"),async c=>{c.header("Cache-Control","private, no-store");try{return c.json(await listRefunds(c.get("user").sub));}catch(e){return fail(c,e);}});
+clarionGroupsRoutes.post("/clarion/groups/refunds/:id/request",requireAuth,requireRole("customer"),async c=>{try{const p=refundReason.safeParse(await c.req.json());if(!p.success)return c.json({error:"invalid_reason"},400);return c.json(await requestRefund(c.get("user").sub,c.req.param("id")!,p.data.reason));}catch(e){return fail(c,e);}});
+clarionGroupsRoutes.post("/clarion/groups/refunds/:id/consent",requireAuth,requireRole("customer"),async c=>{try{const p=z.object({amountUgx:z.number().int().positive(),confirm:z.literal(true)}).strict().safeParse(await c.req.json());if(!p.success)return c.json({error:"explicit_consent_required"},400);return c.json(await consentRefund(c.get("user").sub,c.req.param("id")!,p.data.amountUgx));}catch(e){return fail(c,e);}});
+clarionGroupsRoutes.get("/admin/channels/group-refunds",requireAuth,requireRole("admin"),requirePermission("payments.manage"),async c=>{c.header("Cache-Control","private, no-store");try{return c.json(await listRefunds(null));}catch(e){return fail(c,e);}});
+clarionGroupsRoutes.post("/admin/channels/group-refunds/:id",requireAuth,requireRole("admin"),requirePermission("payments.manage"),async c=>{try{const p=refundReason.safeParse(await c.req.json());if(!p.success)return c.json({error:"invalid_reason"},400);return c.json(await executeGroupRefund(c.get("user").sub,c.req.param("id")!,p.data.reason));}catch(e){return fail(c,e);}});
 clarionGroupsRoutes.get("/clarion/groups/:groupId", requireAuth, guarded(async c => {
   const userId = c.get("user").sub, groupId = c.req.param("groupId")!;
   const { g, m } = await active(groupId, userId);

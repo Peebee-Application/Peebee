@@ -15,6 +15,7 @@ function paymentPath(path: string) {
     /^\/v1\/(merchants\/[^/]+\/(settlements|settlement-accounts)|travel-credit\/vouchers|travel-credit\/accounts\/[^/]+\/repay|gas\/manager\/(payout-accounts|withdrawals)|car\/wallet\/withdraw)$/.test(
       path,
     ) ||
+    /^\/v1\/(clarion\/groups\/refunds\/[^/]+\/consent|admin\/channels\/group-refunds\/[^/]+)$/.test(path) ||
     /^\/v1\/(wallet\/(transfer|withdraw|shares|provider-transfers)|wallets\/transfer|wallet\/requests\/[^/]+\/pay|riders\/me\/wallet\/withdraw|creator\/withdrawals|creator\/payout-accounts|orders\/[^/]+\/fund|travel-credit\/orders\/[^/]+\/fund)$/.test(
       path,
     )
