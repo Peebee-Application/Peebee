@@ -9,6 +9,7 @@ import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { invalidateSettingsCache,setPlatformEnvironment } from "../lib/settings.js";
 import { saveChannelsConfig } from "../channels/settings.js";
+import { setR2Binding,type R2Bucket } from "../storage/r2.js";
 import { clarionProjectsRoutes } from "./routes.js";
 
 test("Projects: private family, group school resources, public road observation and financial isolation", async () => {
@@ -91,8 +92,25 @@ test("Projects: private family, group school resources, public road observation 
   await result(await post(p+"/expenses/"+dup+"/review","owner",{action:"resolve",reason:"Reviewed duplicate reference; external report only"}),200);
   const detail=await result(await call(p,"GET","owner"),200);
   assert.equal(detail.project.complexity,"advanced");assert.equal(detail.inspections.length,1);assert.equal(detail.supplierResponses[0].actual_amount,40000);const original=detail.expenses.find((x:{id:string})=>x.id===expense);assert.equal(original.quantity,5);assert.equal(original.unit_price_ugx,10000);assert.equal(original.review,"resolved");assert.equal(original.delivery,"confirmed");
+  // Procurement and protected receipt lifecycle, using synthetic R2 binding.
+  const objects=new Map<string,Uint8Array>();
+  setR2Binding({put:async(key:string,value:Uint8Array)=>{objects.set(key,value);},get:async(key:string)=>{const v=objects.get(key);return v?{body:new Blob([Buffer.from(v)]).stream()}:null;},delete:async(key:string)=>{objects.delete(key);}} as unknown as R2Bucket);
+  const proc=(await result(await post(p+"/procurement","manager",{purpose:"Roofing sheets",quantity:10,unit:"sheets",milestoneId:roof}),201)).id;
+  const q1=(await result(await post(p+"/procurement/"+proc+"/quotes","manager",{supplier:"A",unitPriceUgx:20000,validUntil:"2099-12-31",terms:"Delivery included"}),201)).id;
+  const q2=(await result(await post(p+"/procurement/"+proc+"/quotes","manager",{supplier:"B",unitPriceUgx:18000,validUntil:"2099-12-31",terms:"Collect at store"}),201)).id;
+  const view=await result(await call(p+"/procurement","GET","approver"),200);assert.equal(view.quotes[0].id,q2);assert.equal(view.quotes[0].total_ugx,180000);
+  await result(await call(p+"/procurement","GET","outsider"),404);
+  await result(await post(p+"/procurement/"+proc+"/select","manager",{quoteId:q1,reason:"Choose own quote",noConflict:true}),404);
+  await result(await post(p+"/procurement/"+proc+"/select","approver",{quoteId:q1,reason:"Delivery included",noConflict:true}),200);
+  await result(await post(p+"/procurement/"+proc+"/select","owner",{quoteId:q2,reason:"Cannot overwrite",noConflict:true}),409);
+  const fixture={subjectKind:"expense",subjectId:expense,name:"synthetic.pdf",base64:Buffer.from("%PDF-1.7 synthetic").toString("base64")};
+  await result(await post(p+"/documents","manager",{...fixture,base64:Buffer.from("<script>bad</script>").toString("base64")}),400);
+  const doc=(await result(await post(p+"/documents","manager",fixture),201)).id;
+  assert.equal((await result(await post(p+"/documents","manager",fixture),200)).id,doc);
+  await result(await call(p+"/documents/"+doc,"GET","outsider"),404);
+  const download=await result(await call(p+"/documents/"+doc,"GET","approver"),200);assert.equal(download.base64,fixture.base64);assert.equal(download.storage_key,undefined);
   const revokedIssuerLink=(await result(await post(p+"/expenses/"+expense+"/supplier-link","manager",{}),201)).token;
-  await result(await post(p+"/revoke","owner",{userId:"manager"}),200);await result(await call(p,"GET","manager"),404);await result(await post("/supplier-confirm/view","outsider",{token:revokedIssuerLink}),404);
+  await result(await post(p+"/revoke","owner",{userId:"manager"}),200);await result(await call(p,"GET","manager"),404);await result(await call(p+"/documents/"+doc,"GET","manager"),404);await result(await post("/supplier-confirm/view","outsider",{token:revokedIssuerLink}),404);
   await result(await post(p+"/state","owner",{status:"completed",reason:"Finished and checked",assetOwner:"Family custodian",maintenance:"Annual roofing inspection"}),200);
   await result(await post(p+"/expenses","owner",{purpose:"After closure",category:"x",supplier:"x",amountUgx:5}),409);
   const pooled=(await result(await post("","owner",{title:"Pooled wedding draft",objective:"Plan wedding",template:"events",financeMode:"pooled",seedMilestones:true}),201)).id;

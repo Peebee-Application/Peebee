@@ -9,6 +9,7 @@ import { inPractice } from "../db/practice-context.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { newId } from "../lib/ids.js";
+import { getR2Bucket, r2IsReady } from "../storage/r2.js";
 import { findActiveUserWithRoleById } from "../auth/roles.js";
 
 export const clarionProjectsRoutes = new Hono();
@@ -340,3 +341,131 @@ clarionProjectsRoutes.post(base+"/:projectId/unlink-campaign",...customer,protec
 
 export { protectedRoute, project, actor, customer, body, owner, editor, unavailable, invalid, conflict, audit, get, batchChange };
 export type { Access };
+
+// Procurement records are decisions, not payment instructions. Selection never releases money.
+async function procurementReady(){for(const t of ["clarion_project_procurements","clarion_project_quotes","clarion_project_documents"])if(!await hasTable(t))throw unavailable();}
+const procurementPath=base+"/:projectId/procurement";
+clarionProjectsRoutes.get(procurementPath,...customer,protectedRoute(async c=>{
+ await procurementReady();const a=await project(c);if(!a.role)throw unavailable();
+ const [items,quotes,documents]=await Promise.all([
+ db.execute({sql:"SELECT * FROM clarion_project_procurements WHERE project_id=? ORDER BY created_at DESC,id",args:[a.p.id]}),
+ db.execute({sql:"SELECT q.* FROM clarion_project_quotes q JOIN clarion_project_procurements p ON p.id=q.procurement_id WHERE p.project_id=? ORDER BY q.total_ugx,q.id",args:[a.p.id]}),
+ db.execute({sql:"SELECT id,subject_kind,subject_id,name,mime,size_bytes,created_at FROM clarion_project_documents WHERE project_id=? ORDER BY created_at DESC,id",args:[a.p.id]})]);
+ if((await project(c)).role!==a.role)throw unavailable();
+ return c.json({items:items.rows,quotes:quotes.rows,documents:documents.rows});
+}));
+clarionProjectsRoutes.post(procurementPath,...customer,protectedRoute(async c=>{
+ await procurementReady();const a=await project(c);editor(a);active(a);
+ const b=await body(c,z.object({purpose:text(200),quantity:qty,unit:text(40),milestoneId:id.nullable().default(null)}).strict());
+ if(b.milestoneId&&!await get("SELECT id FROM clarion_project_milestones WHERE project_id=? AND id=?",[a.p.id,b.milestoneId]))throw unavailable();
+ const r=newId("porder");await executeBatch([{sql:"INSERT INTO clarion_project_procurements(id,project_id,requester_id,purpose,quantity,unit,milestone_id) VALUES(?,?,?,?,?,?,?)",args:[r,a.p.id,actor(c),b.purpose,b.quantity,b.unit,b.milestoneId]},audit(a.p.id,actor(c),"procurement_created",r)]);
+ return c.json({id:r},201);
+}));
+clarionProjectsRoutes.post(procurementPath+"/:itemId/quotes",...customer,protectedRoute(async c=>{
+ await procurementReady();const a=await project(c);editor(a);active(a);
+ const b=await body(c,z.object({supplier:text(120),unitPriceUgx:money,validUntil:date,deliveryDate:date.nullable().default(null),terms:text(600)}).strict());
+ const item=await get<{id:string;quantity:number;selected_quote_id:string|null}>("SELECT id,quantity,selected_quote_id FROM clarion_project_procurements WHERE id=? AND project_id=?",[c.req.param("itemId")!,a.p.id]);
+ if(!item)throw unavailable();if(item.selected_quote_id)throw conflict("Selection is final; start a new procurement for revised terms.");
+ const total=item.quantity*b.unitPriceUgx;if(total>1_000_000_000)throw invalid("Quote total is too large.");
+ const q=newId("pquote");await batchChange([{sql:"INSERT INTO clarion_project_quotes(id,procurement_id,supplier,unit_price_ugx,total_ugx,valid_until,delivery_date,terms,submitted_by) SELECT ?,id,?,?,?,?,?,?,? FROM clarion_project_procurements WHERE id=? AND project_id=? AND selected_quote_id IS NULL",args:[q,b.supplier,b.unitPriceUgx,total,b.validUntil,b.deliveryDate,b.terms,actor(c),item.id,a.p.id]},requireChangedRow,audit(a.p.id,actor(c),"quote_recorded",q)]);
+ return c.json({id:q,totalUgx:total},201);
+}));
+clarionProjectsRoutes.post(procurementPath+"/:itemId/select",...customer,protectedRoute(async c=>{
+ await procurementReady();const a=await project(c);active(a);
+ const u=actor(c),b=await body(c,z.object({quoteId:id,reason:text(600),noConflict:z.literal(true)}).strict());
+ if(a.role!=="owner"&&a.role!=="approver")throw unavailable();
+ const solo=a.p.finance_mode==="self"&&!a.p.group_id&&!await get("SELECT user_id FROM clarion_project_members WHERE project_id=? AND status='active'",[a.p.id]);
+ await batchChange([{sql:`UPDATE clarion_project_procurements SET selected_quote_id=?,selection_reason=?,selected_by=?,selected_at=datetime('now') WHERE id=? AND project_id=? AND selected_quote_id IS NULL AND (?=1 OR requester_id!=?) AND EXISTS(SELECT 1 FROM clarion_project_quotes q WHERE q.id=? AND q.procurement_id=clarion_project_procurements.id AND q.valid_until>=date('now') AND (?=1 OR q.submitted_by!=?))`,args:[b.quoteId,b.reason,u,c.req.param("itemId")!,a.p.id,solo?1:0,u,b.quoteId,solo?1:0,u]},requireChangedRow,audit(a.p.id,u,"quote_selected",b.quoteId,b.reason)]);
+ return c.json({ok:true});
+}));
+// R2 uses the existing protected bucket. No storage address is exposed or accepted.
+// Safe size cap is structural, not an operational limit; raw document blobs are never served inline.
+const documentPath=base+"/:projectId/documents";
+const documentKinds=z.enum(["expense","milestone","quote"]);
+async function documentSubject(projectId:string,kind:string,subject:string){
+ const sql=kind==="expense"?"SELECT id FROM clarion_project_expenses WHERE project_id=? AND id=?":kind==="milestone"?"SELECT id FROM clarion_project_milestones WHERE project_id=? AND id=?":"SELECT q.id FROM clarion_project_quotes q JOIN clarion_project_procurements p ON p.id=q.procurement_id WHERE p.project_id=? AND q.id=?";
+ if(!await get(sql,[projectId,subject]))throw unavailable();
+}
+function documentMime(bytes:Buffer){if(bytes.subarray(0,5).toString()==="%PDF-")return "application/pdf";if(bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return "image/png";if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return "image/jpeg";return null;}
+clarionProjectsRoutes.post(documentPath,...customer,protectedRoute(async c=>{
+ await procurementReady();const a=await project(c);editor(a);active(a);
+ if(!r2IsReady())throw conflict("Private document storage is unavailable.");
+ const b=await body(c,z.object({subjectKind:documentKinds,subjectId:id,name:text(120),base64:z.string().min(4).max(2_800_000).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict());
+ await documentSubject(a.p.id,b.subjectKind,b.subjectId);
+ const bytes=Buffer.from(b.base64,"base64"),mime=documentMime(bytes);
+ if(!mime||bytes.length>2_000_000||bytes.toString("base64")!==b.base64)throw invalid("Use a valid PDF, PNG or JPEG (maximum 2 MB).");
+ const sha=createHash("sha256").update(bytes).digest("hex"),fileId=newId("pdoc"),key="sandbox/clarion-project-documents/"+a.p.id+"/"+fileId;
+ const old=await get<{id:string}>("SELECT id FROM clarion_project_documents WHERE project_id=? AND subject_kind=? AND subject_id=? AND sha256=?",[a.p.id,b.subjectKind,b.subjectId,sha]);if(old)return c.json({id:old.id,replay:true});
+ const bucket=getR2Bucket();await bucket.put(key,bytes,{httpMetadata:{contentType:mime}});
+ try{const renewed=await project(c);editor(renewed);active(renewed);await executeBatch([{sql:"INSERT INTO clarion_project_documents(id,project_id,subject_kind,subject_id,uploaded_by,name,mime,size_bytes,sha256,storage_key) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[fileId,a.p.id,b.subjectKind,b.subjectId,actor(c),b.name.replace(/[\\/\r\n]/g,"_"),mime,bytes.length,sha,key]},audit(a.p.id,actor(c),"document_uploaded",fileId)]);}
+ catch(e){await bucket.delete(key).catch(()=>undefined);throw e;}
+ return c.json({id:fileId},201);
+}));
+clarionProjectsRoutes.get(documentPath+"/:documentId",...customer,protectedRoute(async c=>{
+ await procurementReady();const a=await project(c);if(!a.role||!r2IsReady())throw unavailable();
+ const d=await get<{name:string;mime:string;storage_key:string;sha256:string;size_bytes:number}>("SELECT name,mime,storage_key,sha256,size_bytes FROM clarion_project_documents WHERE id=? AND project_id=?",[c.req.param("documentId")!,a.p.id]);if(!d||!d.storage_key.startsWith("sandbox/clarion-project-documents/"+a.p.id+"/"))throw unavailable();
+ const obj=await getR2Bucket().get(d.storage_key);if(!obj)throw unavailable();
+ const bytes=Buffer.from(await new Response(obj.body).arrayBuffer());
+ if(bytes.length!==d.size_bytes||createHash("sha256").update(bytes).digest("hex")!==d.sha256||documentMime(bytes)!==d.mime)throw unavailable();
+ if((await project(c)).role!==a.role)throw unavailable();
+ return c.json({name:d.name,mime:d.mime,base64:bytes.toString("base64")});
+}));
+
+// Pooled budget/role changes use an immutable proposal and unanimous current active members.
+// No change to category purpose, contributor restriction, terms, thresholds or payout destination.
+const revisionPath=base+"/:projectId/revisions";
+type Revision={id:string;project_id:string;kind:string;target_id:string;old_value:string;new_value:string;status:string};
+async function revisionReady(a:Access){await procurementReady();if(!await hasTable("clarion_project_revisions")||!await hasTable("clarion_project_revision_votes")||!await hasTable("clarion_project_finance_rules"))throw unavailable();if(!a.role||a.p.group_id||a.p.finance_mode!=="pooled"||!(await getChannelsConfig()).projects.sandboxWalletEnabled)throw unavailable();}
+clarionProjectsRoutes.get(revisionPath,...customer,protectedRoute(async c=>{
+ const a=await project(c);await revisionReady(a);
+ const [revisions,votes,budgets,members]=await Promise.all([
+ db.execute({sql:"SELECT * FROM clarion_project_revisions WHERE project_id=? ORDER BY created_at DESC,id",args:[a.p.id]}),
+ db.execute({sql:"SELECT v.revision_id,v.user_id,v.role_snapshot,v.decision FROM clarion_project_revision_votes v JOIN clarion_project_revisions r ON r.id=v.revision_id WHERE r.project_id=?",args:[a.p.id]}),
+ db.execute({sql:"SELECT id,label,cap,spent,committed FROM clarion_project_budget_categories WHERE project_id=?",args:[a.p.id]}),
+ db.execute({sql:"SELECT user_id,role FROM clarion_project_members WHERE project_id=? AND status='active'",args:[a.p.id]})]);
+ if((await project(c)).role!==a.role)throw unavailable();return c.json({revisions:revisions.rows,votes:votes.rows,budgets:budgets.rows,members:members.rows,userId:actor(c)});
+}));
+clarionProjectsRoutes.post(revisionPath,...customer,protectedRoute(async c=>{
+ const a=await project(c);await revisionReady(a);owner(a);active(a);
+ const b=await body(c,z.discriminatedUnion("kind",[z.object({kind:z.literal("budget_cap"),targetId:id,cap:money,reason:text(600)}).strict(),z.object({kind:z.literal("member_role"),targetId:id,role:z.enum(roles),reason:text(600)}).strict()]));
+ const p=a.p.id,u=actor(c),r=newId("prev");
+ if(!await get("SELECT id FROM clarion_project_finance_rules WHERE project_id=? AND status='open'",[p]))throw conflict("Funding terms are not open.");
+ let oldValue:string,newValue:string;
+ if(b.kind==="budget_cap"){const cat=await get<{cap:number;committed:number;spent:number}>("SELECT cap,committed,spent FROM clarion_project_budget_categories WHERE project_id=? AND id=?",[p,b.targetId]);if(!cat)throw unavailable();if(b.cap<cat.committed+cat.spent)throw conflict("Cap cannot be below existing commitment and spending.");oldValue=String(cat.cap);newValue=String(b.cap);}
+ else {const m=await get<{role:string}>("SELECT role FROM clarion_project_members WHERE project_id=? AND user_id=? AND status='active'",[p,b.targetId]);if(!m)throw unavailable();oldValue=m.role;newValue=b.role;}
+ if(oldValue===newValue)throw invalid("There is no change to approve.");
+ await batchChange([{sql:"INSERT INTO clarion_project_revisions(id,project_id,proposed_by,kind,target_id,old_value,new_value,reason,status) VALUES(?,?,?,?,?,?,?,?,'pending')",args:[r,p,u,b.kind,b.targetId,oldValue,newValue,b.reason]},
+ {sql:"INSERT INTO clarion_project_revision_votes(revision_id,user_id,role_snapshot) SELECT ?,user_id,role FROM clarion_project_members WHERE project_id=? AND status='active'",args:[r,p]},
+ {sql:"INSERT INTO clarion_project_revision_votes(revision_id,user_id,role_snapshot) VALUES(?,?,'owner')",args:[r,u]},audit(p,u,"revision_proposed",r,b.reason)]);
+ return c.json({id:r},201);
+}));
+clarionProjectsRoutes.post(revisionPath+"/:revisionId/vote",...customer,protectedRoute(async c=>{
+ const a=await project(c);await revisionReady(a);active(a);const u=actor(c),r=c.req.param("revisionId")!;
+ const b=await body(c,z.object({decision:z.enum(["approve","decline"])}).strict());
+ await batchChange([{sql:"UPDATE clarion_project_revision_votes SET decision=?,decided_at=datetime('now') WHERE revision_id=? AND user_id=? AND role_snapshot=? AND decision IS NULL AND EXISTS(SELECT 1 FROM clarion_project_revisions WHERE id=? AND project_id=? AND status='pending')",args:[b.decision,r,u,a.role!,r,a.p.id]},requireChangedRow,
+ ...(b.decision==="decline"?[{sql:"UPDATE clarion_project_revisions SET status='declined',resolved_at=datetime('now') WHERE id=? AND project_id=? AND status='pending'",args:[r,a.p.id]},requireChangedRow]:[]),audit(a.p.id,u,"revision_"+b.decision,r)]);
+ return c.json({ok:true});
+}));
+clarionProjectsRoutes.post(revisionPath+"/:revisionId/apply",...customer,protectedRoute(async c=>{
+ const a=await project(c);await revisionReady(a);owner(a);active(a);const p=a.p.id,u=actor(c),r=c.req.param("revisionId")!;
+ const v=await get<Revision>("SELECT * FROM clarion_project_revisions WHERE id=? AND project_id=? AND status='pending'",[r,p]);if(!v)throw unavailable();
+ // Mark applied only when all current active signatories approved the exact old/new values.
+ // Block unsettled obligations before changing authorities.
+ const guard={sql:`UPDATE clarion_project_revisions SET status='applied',resolved_at=datetime('now') WHERE id=? AND project_id=? AND status='pending'
+ AND EXISTS(SELECT 1 FROM clarion_projects WHERE id=? AND owner_id=? AND status='active' AND environment='sandbox')
+ AND EXISTS(SELECT 1 FROM clarion_project_finance_rules WHERE project_id=? AND status='open')
+ AND NOT EXISTS(SELECT 1 FROM clarion_project_revision_votes WHERE revision_id=? AND (decision IS NULL OR decision!='approve'))
+ AND NOT EXISTS(SELECT 1 FROM clarion_project_members m WHERE m.project_id=? AND m.status='active' AND NOT EXISTS(SELECT 1 FROM clarion_project_revision_votes v WHERE v.revision_id=? AND v.user_id=m.user_id AND v.role_snapshot=m.role))
+ AND (SELECT COUNT(*) FROM clarion_project_revision_votes WHERE revision_id=?)=1+(SELECT COUNT(*) FROM clarion_project_members WHERE project_id=? AND status='active')
+ AND EXISTS(SELECT 1 FROM clarion_project_revision_votes WHERE revision_id=? AND user_id=? AND role_snapshot='owner')`,args:[r,p,p,u,p,r,p,r,r,p,r,u]};
+ const change=v.kind==="budget_cap"?{sql:"UPDATE clarion_project_budget_categories SET cap=? WHERE project_id=? AND id=? AND cap=? AND spent+committed<=?",args:[Number(v.new_value),p,v.target_id,Number(v.old_value),Number(v.new_value)]}:{sql:`UPDATE clarion_project_members SET role=? WHERE project_id=? AND user_id=? AND role=? AND status='active'
+ AND NOT EXISTS(SELECT 1 FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1))
+ AND (SELECT COUNT(*) FROM clarion_project_members WHERE project_id=? AND status='active' AND user_id!=? AND role='approver')+CASE WHEN ?='approver' THEN 1 ELSE 0 END>=2`,args:[v.new_value,p,v.target_id,v.old_value,p,p,v.target_id,v.new_value]};
+ await batchChange([guard,requireChangedRow,change,requireChangedRow,{sql:"DELETE FROM clarion_project_close_votes WHERE project_id=?",args:[p]},audit(p,u,"revision_applied",r)]);
+ return c.json({ok:true});
+}));
+clarionProjectsRoutes.post(revisionPath+"/:revisionId/cancel",...customer,protectedRoute(async c=>{
+ const a=await project(c);await revisionReady(a);owner(a);const r=c.req.param("revisionId")!;
+ await batchChange([{sql:"UPDATE clarion_project_revisions SET status='cancelled',resolved_at=datetime('now') WHERE id=? AND project_id=? AND status='pending'",args:[r,a.p.id]},requireChangedRow,audit(a.p.id,actor(c),"revision_cancelled",r)]);
+ return c.json({ok:true});
+}));

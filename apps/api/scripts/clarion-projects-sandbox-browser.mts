@@ -37,6 +37,12 @@ try{
  const rule=await call(finance+"/rules","owner",{terms:"Synthetic voluntary contributions; proportional unused returns.",thresholdUgx:5000,disposition:"proportional_return",categories:[{label:"Roof",cap:10000}]});
  for(const u of ["app1","app2","payer"])await call(finance+"/accept",u,{ruleId:rule.id,confirmed:true});
  await call(finance+"/open","owner",{});
+ const budget=(await call(finance,"owner")).budgets[0];
+ const rev=await call(root+"/revisions","owner",{kind:"budget_cap",targetId:budget.id,cap:11000,reason:"Need more roofing materials"});
+ const purchase=await call(root+"/procurement","owner",{purpose:"Roof sheets",quantity:10,unit:"sheets"});
+ await call(root+"/procurement/"+purchase.id+"/quotes","owner",{supplier:"Synthetic A",unitPriceUgx:2000,validUntil:"2099-12-31",terms:"Delivery included"});
+ await call(root+"/procurement/"+purchase.id+"/quotes","owner",{supplier:"Synthetic B",unitPriceUgx:1800,validUntil:"2099-12-31",terms:"Collect at store"});
+
  browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]});
  const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"});
  const user={id:"payer",name:"Synthetic payer",phone:"+256700123103",phoneVerifiedAt:"2026-12-22",emailVerifiedAt:null,role:"customer",status:"active",passwordSet:true,forcePasswordChange:false,hasProfilePhoto:false};
@@ -59,6 +65,14 @@ try{
  await page.getByRole("heading",{name:"Synthetic family roof",exact:true}).waitFor({timeout:30000});
  await page.getByRole("button",{name:"Expenses",exact:true}).click();
  await page.getByRole("heading",{name:"Project funds — sandbox only"}).waitFor();
+ await page.getByRole("button",{name:"Open procurement and documents"}).click();
+ await page.getByText(/Synthetic B · UGX 18,000/).waitFor();
+ await page.getByRole("button",{name:"Open change decisions"}).click();
+ await page.getByText("Need more roofing materials").waitFor();
+ await page.getByRole("button",{name:"Approve this change"}).click();
+ await page.getByText(/1 of 4 approved/).waitFor();
+ assert.equal((await call(root+"/revisions","payer")).votes.find((v:{revision_id:string;user_id:string})=>v.revision_id===rev.id&&v.user_id==="payer").decision,"approve");
+
  await page.getByRole("button",{name:"Contribute",exact:true}).click();
  await page.getByLabel("Contribution amount (UGX)").fill("1000");
  await page.getByRole("button",{name:"Review contribution"}).click();

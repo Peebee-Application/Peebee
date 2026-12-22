@@ -19,7 +19,7 @@ const id=z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const restriction=z.string().regex(/^[a-zA-Z0-9_-]{0,100}$/);
 const text=(max:number)=>z.string().trim().min(1).max(max);
 const amount=z.number().int().positive().max(1000000000);
-const financeTables=["clarion_project_finance_rules","clarion_project_finance_acceptance","clarion_project_budget_categories","clarion_project_funding_buckets","clarion_project_pledges","clarion_project_contributions","clarion_project_spending_requests","clarion_project_spending_votes","clarion_project_close_votes","clarion_project_refunds","clarion_project_finance_journal","clarion_project_provider_collections","clarion_project_provider_checks"];
+const financeTables=["clarion_project_finance_rules","clarion_project_finance_acceptance","clarion_project_budget_categories","clarion_project_funding_buckets","clarion_project_pledges","clarion_project_contributions","clarion_project_spending_requests","clarion_project_spending_votes","clarion_project_close_votes","clarion_project_refunds","clarion_project_finance_journal","clarion_project_provider_collections","clarion_project_provider_checks","clarion_project_revisions"];
 type Rule={id:string;project_id:string;terms:string;threshold_ugx:number;status:string;disposition:string;allow_mock_provider:number};
 type Spend={id:string;project_id:string;requester:string;payee:string;purpose:string;category_id:string;restriction:string;amount:number;request_type:string;required_approvals:number;status:string;disputed:number;milestone_id:string|null;rule_id:string;requires_inspection:number};
 const stmt=(sql:string,...args:(string|number|null)[]):DbStatement=>({sql,args});
@@ -246,7 +246,7 @@ projectFinanceRoutes.post(base+"/spending/:requestId/cancel",...customer,financi
 const journalCount=async(p:string)=>Number((await get<{n:number}>("SELECT COUNT(*) n FROM clarion_project_finance_journal WHERE project_id=?",[p]))?.n??0);
 async function closeReady(p:string,outcome:string){
  const summary=await totals(p);
- if(!summary.balanced||summary.committed!==0||await get("SELECT id FROM clarion_project_provider_collections WHERE project_id=? AND status IN ('pending','review') LIMIT 1",[p])||await get("SELECT id FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1) LIMIT 1",[p])||await get("SELECT id FROM clarion_project_resources WHERE project_id=? AND committed>0 LIMIT 1",[p]))throw conflict("Resolve reservations, requests, disputes and reconcile the balance before closeout.");
+ if(await get("SELECT id FROM clarion_project_revisions WHERE project_id=? AND status='pending'",[p])||!summary.balanced||summary.committed!==0||await get("SELECT id FROM clarion_project_provider_collections WHERE project_id=? AND status IN ('pending','review') LIMIT 1",[p])||await get("SELECT id FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1) LIMIT 1",[p])||await get("SELECT id FROM clarion_project_resources WHERE project_id=? AND committed>0 LIMIT 1",[p]))throw conflict("Resolve reservations, requests, disputes and reconcile the balance before closeout.");
  if(outcome==="completed"&&await get("SELECT id FROM clarion_project_milestones WHERE project_id=? AND status!='done' LIMIT 1",[p]))throw conflict("Resolve outstanding milestones before completion.");
  return summary;
 }
@@ -270,7 +270,7 @@ projectFinanceRoutes.post(base+"/prepare-close",...customer,financial(async(c,a)
  }
  await batchChange([memberGuard(p,u,["owner"]),ruleGuard(r,"open"),guardSql("(SELECT COUNT(*) FROM clarion_project_finance_journal WHERE project_id=?)=?",p,count),
   guardSql(`(SELECT COUNT(*) FROM clarion_project_close_votes v JOIN clarion_projects p ON p.id=v.project_id LEFT JOIN clarion_project_members m ON m.project_id=p.id AND m.user_id=v.approver AND m.status='active' JOIN clarion_project_finance_acceptance f ON f.user_id=v.approver AND f.rule_id=? WHERE v.project_id=? AND v.journal_count=? AND v.outcome=? AND m.role='approver')>=2`,r.id,p,count,b.outcome),
-  guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1)) AND NOT EXISTS(SELECT 1 FROM clarion_project_resources WHERE project_id=? AND committed>0) AND NOT EXISTS(SELECT 1 FROM clarion_project_provider_collections WHERE project_id=? AND status IN ('pending','review'))",p,p,p),
+  guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_spending_requests WHERE project_id=? AND (status IN ('requested','approved') OR disputed=1)) AND NOT EXISTS(SELECT 1 FROM clarion_project_resources WHERE project_id=? AND committed>0) AND NOT EXISTS(SELECT 1 FROM clarion_project_provider_collections WHERE project_id=? AND status IN ('pending','review')) AND NOT EXISTS(SELECT 1 FROM clarion_project_revisions WHERE project_id=? AND status='pending')",p,p,p,p),
   ...(b.outcome==="completed"?[guardSql("NOT EXISTS(SELECT 1 FROM clarion_project_milestones WHERE project_id=? AND status!='done')",p)]:[]),
   stmt("UPDATE clarion_project_finance_rules SET status='closing' WHERE id=? AND status='open'",r.id),requireChangedRow,
   stmt("UPDATE clarion_projects SET status='paused',closeout_note=?,asset_owner=?,maintenance_note=? WHERE id=? AND status='active'",b.reason,b.assetOwner||null,b.maintenance||null,p),requireChangedRow,
