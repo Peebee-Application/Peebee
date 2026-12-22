@@ -79,6 +79,20 @@ try {
     await page.getByRole("status").filter({ hasText: "Selected: disposable.pk." }).waitFor();
     assert.ok((await draft.inputValue()) === privateKey.trim(), "Only the selected fixture key is queued");
     assert.equal(writes.length, 0, "Choosing a key must not save or enable meetings");
+    for (const [selector, invalid, message, valid] of [
+      ["#jitsi-domain", "", "placeholder is not a saved value", "8x8.vc"],
+      ["#jitsi-domain", "https://8x8.vc", "without https:// or a path", "8x8.vc"],
+      ["#jitsi-app-id", "", "Enter the dedicated Circles JaaS App ID", "fixture-app"],
+      ["#jitsi-key-id", "other-app/key", "must start with the Circles App ID", "fixture-key"],
+    ]) {
+      await page.locator(selector).fill(invalid);
+      await save.click();
+      await page.getByText(message, { exact: false }).first().waitFor();
+      assert.equal(writes.length, 0, "Invalid identity must not submit the private key");
+      assert.ok((await draft.inputValue()) === privateKey.trim(), "Correcting public fields preserves the unsaved key");
+      await assertShell();
+      await page.locator(selector).fill(valid);
+    }
     await save.click();
     await page.getByText("Local signing configured (8x8.vc)", { exact: true }).waitFor();
     assert.equal(await draft.inputValue(), "");

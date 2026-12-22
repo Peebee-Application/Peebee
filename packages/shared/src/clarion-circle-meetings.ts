@@ -158,6 +158,21 @@ export function sanitizeClarionCircleMeetingsConfig(raw: unknown): ClarionCircle
   };
 }
 
+/** Safe, value-free validation messages shared by the Admin form and signing service. */
+export function clarionJaasIdentityIssue(config: Pick<ClarionCircleMeetingsConfig, "jitsiDomain" | "jitsiAppId" | "jitsiKeyId">): {
+  field: "jitsiDomain" | "jitsiAppId" | "jitsiKeyId"; message: string;
+} | null {
+  const domain = config.jitsiDomain.trim(), appId = config.jitsiAppId.trim(), keyId = config.jitsiKeyId.trim();
+  if (!domain) return { field: "jitsiDomain", message: "Enter the Circles JaaS Domain, for example 8x8.vc. The placeholder is not a saved value." };
+  if (!/^(?=.{1,120}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/.test(domain)) return { field: "jitsiDomain", message: "Enter a JaaS hostname such as 8x8.vc, without https:// or a path." };
+  if (!appId) return { field: "jitsiAppId", message: "Enter the dedicated Circles JaaS App ID." };
+  if (!/^[a-zA-Z0-9_-]+$/.test(appId)) return { field: "jitsiAppId", message: "The Circles JaaS App ID contains unsupported characters." };
+  if (!keyId) return { field: "jitsiKeyId", message: "Enter the Circles JaaS Key ID shown next to its public key in the 8x8 console." };
+  if (!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(keyId)) return { field: "jitsiKeyId", message: "Enter a bare JaaS Key ID or the full App ID/Key ID, without spaces." };
+  if (keyId.includes("/") && !keyId.startsWith(`${appId}/`)) return { field: "jitsiKeyId", message: "The full Circles Key ID must start with the Circles App ID followed by /. Check that both IDs belong to the same JaaS app." };
+  return null;
+}
+
 export interface ClarionCircleMeetingsReadiness {
   provider: "jitsi_jaas";
   domain: string;

@@ -34,6 +34,7 @@ import {
   updateMeetingAgenda,
 } from "./service.js";
 import {
+  CircleCredentialError,
   getClarionCircleMeetingsConfig,
   getCircleMeetingsReadiness,
   saveClarionCircleMeetingsConfig,
@@ -590,8 +591,10 @@ clarionCirclesRoutes.put("/admin/clarion/circle-meetings/config", ...adminManage
     change = await saveClarionCircleMeetingsConfig(
       patch as Parameters<typeof saveClarionCircleMeetingsConfig>[0], jitsiPrivateKey,
     );
-  } catch {
-    return c.json({ error: "invalid_circles_credentials", message: "Could not save Circles credentials. Use an unencrypted RSA PEM (2048–8192 bits), complete domain/App ID/Key ID, and configure server credential encryption." }, 400);
+  } catch (error) {
+    if (error instanceof CircleCredentialError) return c.json({ error: error.code, message: error.message, ...(error.field ? { field: error.field } : {}) }, error.status);
+    // Never return or log arbitrary crypto/database errors: they may contain input.
+    return c.json({ error: "circles_settings_unavailable", message: "Circles settings could not be stored. Please try again or contact the API administrator." }, 503);
   }
   const { before, after } = change;
   const readiness = await getCircleMeetingsReadiness(after);
