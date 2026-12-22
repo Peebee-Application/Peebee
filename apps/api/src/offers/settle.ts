@@ -105,11 +105,12 @@ export async function afterRideSettled(order: Row): Promise<void> {
 async function rewardReferrer(order: Row): Promise<void> {
   if (inPractice() || !(await hasTable("customer_offer_profiles")) || !(await hasTable("invite_reward_holds"))) return;
   const cfg=await getOffersConfig(),r=cfg.referral;
-  if(!cfg.enabled||!r.rewardsEnabled||!r.monthlyBudgetUgx||!r.pointValueUgx||!r.referrerCreditUgx)return;
-  const points=Math.floor(r.referrerCreditUgx/r.pointValueUgx);
+  if(!cfg.enabled||!r.rewardsEnabled||!r.monthlyBudgetUgx||!r.monthlyReferrerCapUgx||!r.pointValueUgx||!r.referrerCreditUgx)return;
+  const env:PlatformEnvironment=order.environment==="sandbox"?"sandbox":"live";
+  const signup=(await db.execute({sql:"SELECT invite_signup_points FROM customer_offer_profiles WHERE user_id=? AND invite_signup_environment=?",args:[String(order.customer_id),env]})).rows[0];
+  const points=Math.floor(r.referrerCreditUgx/r.pointValueUgx)+Number(signup?.invite_signup_points??0);
   const amount=points*r.pointValueUgx;
   if(points<=0)return;
-  const env:PlatformEnvironment=order.environment==="sandbox"?"sandbox":"live";
   // One durable pending entitlement per new invitee, released only by the maturity sweep.
   await db.execute({
     sql:`INSERT OR IGNORE INTO invite_reward_holds(invitee_id,referrer_id,order_id,environment,points,point_value_ugx,amount_ugx,release_after,expires_days)
@@ -124,7 +125,8 @@ async function rewardReferrer(order: Row): Promise<void> {
        AND NOT EXISTS(SELECT 1 FROM invite_reward_holds h WHERE h.referrer_id=p.referred_by AND h.environment=o.environment AND h.reversed_spent_ugx>0)
        AND (SELECT COALESCE(SUM(amount),0) FROM payments WHERE order_id=o.id AND type='collection' AND status='successful')>=?
        AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=o.id AND type='refund' AND status IN ('pending','successful'))
-       AND (SELECT COALESCE(SUM(amount_ugx),0) FROM invite_reward_holds WHERE environment=o.environment AND created_at>=datetime('now','start of month') AND state<>'void')+?<=?`,
-    args:[points,r.pointValueUgx,amount,'+'+r.holdDays+' days',r.expiryDays,String(order.id),env,String(order.customer_id),r.minimumQualifyingUgx,amount,r.monthlyBudgetUgx],
+       AND (SELECT COALESCE(SUM(amount_ugx),0) FROM invite_reward_holds WHERE environment=o.environment AND created_at>=datetime('now','start of month') AND state<>'void')+?<=?
+       AND (SELECT COALESCE(SUM(amount_ugx),0) FROM invite_reward_holds WHERE referrer_id=p.referred_by AND environment=o.environment AND created_at>=datetime('now','start of month') AND state<>'void')+?<=?`,
+    args:[points,r.pointValueUgx,amount,'+'+r.holdDays+' days',r.expiryDays,String(order.id),env,String(order.customer_id),r.minimumQualifyingUgx,amount,r.monthlyBudgetUgx,amount,r.monthlyReferrerCapUgx],
   });
 }

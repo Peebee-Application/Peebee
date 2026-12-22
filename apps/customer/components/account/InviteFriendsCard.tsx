@@ -16,7 +16,7 @@ export function InviteFriendsCard(){
   return <section className="home-card space-y-3"><h2 className="text-lg font-bold flex gap-2 items-center"><Share2 size={20} aria-hidden/>Invite Friends</h2>
   {!data?<p>Loading invitations…</p>:!data.enabled||!url?<p>Invitations are unavailable.</p>:<>
   <p>{data.rewardsEnabled?"Eligible rewards remain pending for review.":"New rewards are currently off. You can still invite friends and use credit already released."}</p>
-  <p className="font-semibold">{data.invited??0} joined · {data.pendingPoints??0} pending points · {data.earnedPoints??0} released points</p><div className="flex justify-center"><CodeQr value={url} size={144}/></div>
+  <p className="font-semibold">{data.invited??0} joined · {data.signupPoints??0} conditional signup points · {data.pendingPoints??0} held points · {data.earnedPoints??0} released points</p><div className="flex justify-center"><CodeQr value={url} size={144}/></div>
   <p className="font-mono break-all">{data.code}</p><div className="flex flex-wrap gap-2"><button type="button" className="rounded-full bg-gold px-4 py-2" onClick={()=>void navigator.clipboard.writeText(url).then(()=>setNotice("Link copied.")).catch(()=>setNotice("Copy unavailable."))}>Copy link</button>
   {canShare&&<button type="button" className="rounded-full border px-4 py-2" onClick={()=>void navigator.share({title:"Invite to Peebee",text:"Join me on Peebee",url}).catch(()=>{})}>Share</button>}
   <a className="rounded-full border px-4 py-2" href={"https://wa.me/?text="+encodeURIComponent(message)} target="_blank" rel="noreferrer">WhatsApp</a>

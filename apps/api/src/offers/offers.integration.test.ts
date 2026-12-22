@@ -13,7 +13,7 @@ import { refundToWallet, payFromWalletWithCredit } from "../wallet/service.js";
 import { offersAdminRoutes } from "./admin-routes.js";
 import { offersRoutes } from "./routes.js";
 import { saveConfig, getCreditConfig, getOffersConfig, getIncentiveConfig } from "./config.js";
-import { expireCredit, getCreditBalance, grantCredit, spendCredit } from "./credit.js";
+import { expireCredit, getCreditBalance, grantCredit, spendCredit, restoreCreditForOrder } from "./credit.js";
 import { applyDepositBonus } from "./deposit-bonus.js";
 import { accrueDiscount, clearIfDue, discountBalance, offsetCommission, sweepDiscountWallets } from "./discount-wallet.js";
 import { awardRider, sweepIncentives, trackOnline } from "./incentives.js";
@@ -378,7 +378,7 @@ test("customer endpoints: referral code, applying it, previewing a code and list
 
 test("invite reward remains off by default, then one paid ride creates a held entitlement only",async()=>{
   const client=await freshDb();
-  await client.execute("UPDATE users SET phone_verified_at=datetime('now') WHERE id='cust'");
+  await client.execute("UPDATE users SET phone_verified_at=datetime('now') WHERE id IN ('cust','friend')");
   await client.execute("INSERT INTO customer_offer_profiles (user_id,referred_by) VALUES ('cust','friend')");
   const order=await makeOrder(client,"o1",{stage:"Settle"});
   await afterRideSettled(order);
@@ -397,13 +397,45 @@ test("invite reward remains off by default, then one paid ride creates a held en
   assert.equal((await sweepInviteRewards()).released,1,"earning off does not block valid earned credit");
   assert.equal((await sweepInviteRewards()).released,0,"same entitlement cannot credit twice");
   assert.equal(await getCreditBalance("friend","live"),2000);
+  await client.execute("INSERT INTO personal_wallets (user_id) VALUES ('friend')");
   await makeOrder(client,"purchase",{stage:"Match",total:5000});
   await client.execute("UPDATE orders SET customer_id='friend' WHERE id='purchase'");
   const payment=await payFromWalletWithCredit({userId:"friend",amount:5000,orderId:"purchase",environment:"live",creditModule:"ride_boda"});
   assert.ok(payment);
   assert.equal(await getCreditBalance("friend","live"),0);
+  // A restored descendant must retain the reward campaign and be reversed, not become cash.
+  await restoreCreditForOrder({userId:"friend",amount:500,env:"live",orderId:"purchase"});
+  assert.equal(await getCreditBalance("friend","live"),500);
   await client.execute("INSERT INTO payments(id,order_id,type,amount,status) VALUES ('p2','o1','refund',12000,'successful')");
   assert.equal((await sweepInviteRewards()).reversed,1);
   assert.equal((await sweepInviteRewards()).reversed,0);
-  assert.equal((await client.execute("SELECT reversed_spent_ugx n FROM invite_reward_holds")).rows[0].n,2000);
+  assert.equal((await client.execute("SELECT reversed_spent_ugx n FROM invite_reward_holds")).rows[0].n,1500);
+  assert.equal(await getCreditBalance("friend","live"),0,"restored descendant is clawed back");
+  await restoreCreditForOrder({userId:"friend",amount:1500,env:"live",orderId:"purchase"});
+  assert.equal(await getCreditBalance("friend","live"),0,"late restoration of reversed reward is never spendable");
+  assert.equal((await client.execute("SELECT reversed_spent_ugx n FROM invite_reward_holds")).rows[0].n,0);
+});
+
+test("verified signup is conditional and per-referrer cap applies to the combined reward",async()=>{
+ const client=await freshDb();
+ await client.execute("UPDATE users SET phone_verified_at=datetime('now') WHERE id IN ('cust','friend')");
+ const config=await getOffersConfig();
+ await saveConfig("offers",{...config,referral:{...config.referral,rewardsEnabled:true,monthlyBudgetUgx:10000,monthlyReferrerCapUgx:2000,signupPoints:2}});
+ const app=new Hono().route("/v1",offersRoutes);
+ const caller=async(id:string,path:string,body?:unknown)=>app.request("/v1"+path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+await signToken({sub:id,role:"customer"}),"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+ const code=(await (await caller("friend","/offers/referral")).json() as {code:string}).code;
+ assert.equal((await caller("cust","/offers/referral/apply",{code})).status,200);
+ const summary=await (await caller("friend","/offers/referral")).json() as {signupPoints:number;pendingPoints:number};
+ assert.equal(summary.signupPoints,2);assert.equal(summary.pendingPoints,0);
+ assert.equal(await getCreditBalance("friend","live"),0);
+ const order=await makeOrder(client,"o1",{stage:"Settle"});
+ await client.execute("INSERT INTO payments(id,order_id,type,amount,status) VALUES ('p1','o1','collection',12000,'successful')");
+ await afterRideSettled(order);
+ assert.equal((await client.execute("SELECT COUNT(*) n FROM invite_reward_holds")).rows[0].n,0,"combined reward cannot exceed referrer cap");
+ const updated=await getOffersConfig();
+ await saveConfig("offers",{...updated,referral:{...updated.referral,monthlyReferrerCapUgx:2500}});
+ await afterRideSettled(order);
+ assert.equal((await client.execute("SELECT amount_ugx n FROM invite_reward_holds")).rows[0].n,2200);
+ const held=await (await caller("friend","/offers/referral")).json() as {signupPoints:number;pendingPoints:number};
+ assert.equal(held.signupPoints,0);assert.equal(held.pendingPoints,22);
 });

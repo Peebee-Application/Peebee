@@ -6,7 +6,7 @@
  * soonest-to-expire is spent first and an expiry sweep knows what is left) with users.credit_balance as the running total.
  */
 import { splitWalletPayment, creditAllowedAmount, type CreditModule } from "@peebee/shared";
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
@@ -156,11 +156,42 @@ export async function restoreCreditForOrder(input: {
   })).rows as Row[];
   let left = target;
   let restored = 0;
+  const hasInviteSources=sources.some(s=>String(s.campaign??"").startsWith("invite_reward:"));
   for (const s of sources) {
     if (left <= 0) break;
     const part = Math.min(left, Math.max(0, Number(s.spent ?? 0)));
     if (part <= 0) continue;
     const lotId = newId("clot");
+    if(String(s.campaign??"").startsWith("invite_reward:")){
+      // Preserve the exact reward lineage. A reversed reward's refund is accounted for
+      // but cannot restore spendable credit. Recheck the current state inside the batch.
+      const original=String(s.campaign).slice("invite_reward:".length);
+      const source=String(s.id);
+      for(let attempt=0;attempt<2;attempt++){
+        const hold=(await db.execute({sql:"SELECT invitee_id,state FROM invite_reward_holds WHERE ('invite_'||environment||'_'||invitee_id)=? AND referrer_id=? AND environment=?",args:[original,input.userId,input.env]})).rows[0];
+        if(!hold||!["released","reversed"].includes(String(hold.state)))throw new Error("Invite credit source unavailable");
+        const already=Number((await db.execute({sql:"SELECT COALESCE(SUM(amount),0) n FROM credit_ledger WHERE order_id=? AND type='refund' AND restored_from_lot_id=? AND user_id=? AND environment=?",args:[input.orderId,source,input.userId,input.env]})).rows[0]?.n??0);
+        const n=Math.min(left,Math.max(0,Number(s.spent)-already));
+        if(!n)break;
+        const reversed=hold.state==="reversed",balanceCol=column(input.env);
+        try{
+          await executeBatch([
+            {sql:`INSERT INTO credit_lots(id,user_id,amount,remaining,source,partner_id,campaign,environment,expires_at)
+              SELECT ?,?,?,?,'refund',?,?,?,? WHERE EXISTS(SELECT 1 FROM invite_reward_holds WHERE invitee_id=? AND environment=? AND referrer_id=? AND state=?)
+              AND (SELECT COALESCE(SUM(amount),0) FROM credit_ledger WHERE order_id=? AND type='refund' AND restored_from_lot_id=? AND user_id=? AND environment=?)=?`,
+              args:[lotId,input.userId,n,reversed?0:n,s.partner_id?String(s.partner_id):null,String(s.campaign),input.env,s.expires_at?String(s.expires_at):null,String(hold.invitee_id),input.env,input.userId,String(hold.state),input.orderId,source,input.userId,input.env,already]},requireChangedRow,
+            {sql:`UPDATE users SET ${balanceCol}=${balanceCol}+? WHERE id=?`,args:[reversed?0:n,input.userId]},requireChangedRow,
+            {sql:`INSERT INTO credit_ledger(id,user_id,type,amount,balance_after,lot_id,order_id,note,environment,restored_from_lot_id) SELECT ?,id,'refund',?,${balanceCol},?,?,?,?,? FROM users WHERE id=?`,args:[newId("cl"),n,lotId,input.orderId,note,input.env,source,input.userId]},
+            ...(reversed?[
+              {sql:`INSERT INTO credit_ledger(id,user_id,type,amount,balance_after,lot_id,order_id,note,environment) SELECT ?,id,'clawback',-?,${balanceCol},?,?,'Reversed invite reward refund',? FROM users WHERE id=?`,args:[newId("cl"),n,lotId,input.orderId,input.env,input.userId]},
+              {sql:"UPDATE invite_reward_holds SET reversed_spent_ugx=MAX(0,reversed_spent_ugx-?) WHERE invitee_id=? AND environment=? AND state='reversed'",args:[n,String(hold.invitee_id),input.env]},requireChangedRow,
+            ]:[]),
+          ]);
+          left-=n;restored+=n;break;
+        }catch(error){if(attempt===1)throw error;}
+      }
+      continue;
+    }
     await db.execute({
       sql: `INSERT INTO credit_lots (id, user_id, amount, remaining, source, partner_id, campaign, environment, expires_at)
             VALUES (?, ?, ?, ?, 'refund', ?, ?, ?, ?)`,
@@ -193,7 +224,7 @@ export async function restoreCreditForOrder(input: {
     restored += part;
   }
   // Fallback for legacy spend rows recorded before lot_id was populated on spend entries.
-  if (left > 0) {
+  if (left > 0 && !hasInviteSources) {
     await grantCredit({ userId: input.userId, amount: left, kind: "refund", env: input.env, orderId: input.orderId, note });
     restored += left;
   }

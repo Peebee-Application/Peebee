@@ -391,6 +391,8 @@ export type OffersConfig = {
     referrerCreditUgx: number;
     rewardsEnabled: boolean;
     monthlyBudgetUgx: number;
+    monthlyReferrerCapUgx:number;
+    signupPoints:number;
     pointValueUgx: number;
     minimumQualifyingUgx: number;
     releaseEnabled:boolean;
@@ -413,7 +415,7 @@ export const DEFAULT_OFFERS_CONFIG: OffersConfig = {
     { id: "platinum", label: "Platinum", minRides: 100 },
   ],
   packsPurchasable: true,
-  referral: { enabled: true, referrerCreditUgx: 2_000, rewardsEnabled:false,monthlyBudgetUgx:0,pointValueUgx:100,minimumQualifyingUgx:5000,releaseEnabled:false,holdDays:14,expiryDays:90 },
+  referral: { enabled: true, referrerCreditUgx: 2_000, rewardsEnabled:false,monthlyBudgetUgx:0,monthlyReferrerCapUgx:10000,signupPoints:0,pointValueUgx:100,minimumQualifyingUgx:5000,releaseEnabled:false,holdDays:14,expiryDays:90 },
 };
 
 // ---------------------------------------------------------------------------
