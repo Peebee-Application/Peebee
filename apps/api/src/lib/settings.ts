@@ -418,6 +418,8 @@ const DEFAULTS = {
   vsla_offline_contribution_enabled: "0",
   vsla_offline_repayment_enabled: "0",
   vsla_offline_enrollment_enabled: "0",
+  vsla_installment_schedule_enabled: "0",
+  vsla_installment_reminder_preview_enabled: "0",
   vsla_admin_ledger_visibility: "read_only_all", // "read_only_all" | "private_per_stage"
   vsla_unconfirmed_intent_escalation_hours: "6",
   vsla_feature_placement: "home_card_and_screen", // "home_card_and_screen" | "bottom_nav_tab" | "account_only"

@@ -5,6 +5,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { hasTable } from "../lib/schema.js";
+import { registerInstallmentRoutes,registerInstallmentAdmin,installmentModelsReady,installmentAvailability,makeTerms,parseSchedule,dueMonth,scheduleView } from "./installments.js";
 import { registerStageCloseout } from "./closeout.js";
 import { registerStageOffline,registerStageOfflineAdmin } from "./offline.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
@@ -53,6 +54,7 @@ stageRoutes.use("/stages/*", async(c,next)=>{
 });
 registerStageCloseout(stageRoutes);
 registerStageOffline(stageRoutes);
+registerInstallmentRoutes(stageRoutes);
 
 const OFFICER_ROLES = ["chairman", "vice_chairman", "secretary", "treasurer", "money_counter", "mobilizer"] as const;
 type OfficerRole = (typeof OFFICER_ROLES)[number];
@@ -248,6 +250,7 @@ async function recomputeLoanStatus(loanId: string) {
   // Loan details and amounts belong to the applicant and reviewers, not a general chat.
   const isApproved = loan.status === "approved";
   await postSystemMessage(loan.stage_id, "system", isApproved ? "loan_approved" : "loan_rejected", isApproved ? "A loan request was approved." : "A loan request was rejected.", loanId);
+  if(await installmentModelsReady()&&(await db.execute({sql:"SELECT schedule_consent FROM stage_loans WHERE id=?",args:[loanId]})).rows[0]?.schedule_consent)return;
   await notifyUser(loan.member_id, {
     title: isApproved ? "Loan approved" : "Loan request declined",
     body: isApproved ? "Coordinate with your treasurer to receive it." : "Your loan request wasn't approved this time.",
@@ -1430,6 +1433,7 @@ const requestLoanSchema = z.object({
   amount: z.number().int().positive(),
   reason: z.string().trim().optional(),
   numberOfInstallments: z.number().int().positive().default(1),
+  scheduleConsent: z.string().max(4096).optional(),
 });
 
 stageRoutes.post("/stages/:id/loans", async (c) => {
@@ -1444,10 +1448,18 @@ stageRoutes.post("/stages/:id/loans", async (c) => {
   const parsed = requestLoanSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
   const id = await scopedRecordId("sloan",user.sub,stageId,parsed.data.idempotencyKey);
-  const replay = (await db.execute({sql:"SELECT amount,reason,number_of_installments FROM stage_loans WHERE id=? AND stage_id=? AND member_id=?",args:[id,stageId,user.sub]})).rows[0];
+  const scheduleReady=await installmentModelsReady();
+  const scheduleCol=scheduleReady?",schedule_consent":"";
+  const requestedConsent=parsed.data.scheduleConsent??null;
+  const replay = (await db.execute({sql:`SELECT amount,reason,number_of_installments${scheduleCol} FROM stage_loans WHERE id=? AND stage_id=? AND member_id=?`,args:[id,stageId,user.sub]})).rows[0];
   if (replay) {
-    if (Number(replay.amount) !== parsed.data.amount || (replay.reason ?? null) !== (parsed.data.reason ?? null) || Number(replay.number_of_installments) !== parsed.data.numberOfInstallments) return c.json({error:"idempotency_conflict"},409);
+    if (Number(replay.amount) !== parsed.data.amount || (replay.reason ?? null) !== (parsed.data.reason ?? null) || Number(replay.number_of_installments) !== parsed.data.numberOfInstallments || (replay.schedule_consent??null)!==requestedConsent) return c.json({error:"idempotency_conflict"},409);
     return c.json({loanId:id,alreadyRecorded:true});
+  }
+  if(requestedConsent){
+    const availability=await installmentAvailability(stageId,user.sub);
+    const terms=makeTerms(cycle,parsed.data.amount,parsed.data.numberOfInstallments);
+    if(!scheduleReady||!availability.schedule||!terms||JSON.stringify(terms)!==requestedConsent)return c.json({error:"schedule_changed",message:"Review and consent to current installment terms before requesting."},409);
   }
   const existingLoan = await db.execute({
     sql: "SELECT 1 FROM stage_loans WHERE member_id = ? AND cycle_id = ? AND status IN ('pending', 'approved', 'disbursed')",
@@ -1486,24 +1498,25 @@ stageRoutes.post("/stages/:id/loans", async (c) => {
 
   if (!Number.isSafeInteger(totalRepayment)) return c.json({ error: "invalid_amount" }, 400);
   const requested = await db.execute({
-    sql: `INSERT INTO stage_loans (id, stage_id, cycle_id, member_id, amount, interest_rate, number_of_installments, total_repayment, reason, due_date)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    sql: `INSERT INTO stage_loans (id, stage_id, cycle_id, member_id, amount, interest_rate, number_of_installments, total_repayment, reason, due_date${scheduleCol})
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${scheduleReady?",?":""}
       FROM stage_cycles c WHERE c.id = ? AND c.status = 'active'
       AND c.interest_rate = ? AND c.max_loan_duration_months = ?
+      ${requestedConsent?"AND EXISTS(SELECT 1 FROM settings WHERE key='vsla_installment_schedule_enabled' AND value='1') AND EXISTS(SELECT 1 FROM settings WHERE key='platform_environment' AND value='sandbox') AND EXISTS(SELECT 1 FROM riders r JOIN users u ON u.id=r.user_id WHERE r.user_id=? AND r.verified=1 AND u.status='active')":""}
       AND EXISTS (SELECT 1 FROM stage_members m WHERE m.stage_id = c.stage_id AND m.rider_id = ? AND m.status = 'active')
       AND NOT EXISTS (SELECT 1 FROM stage_loans l WHERE l.member_id = ? AND l.cycle_id = c.id AND l.status IN ('pending','approved','disbursed'))
       AND ? <= c.loanable_contribution_multiple * COALESCE((SELECT SUM(amount) FROM stage_contributions WHERE cycle_id = c.id AND member_id = ? AND status = 'confirmed'), 0)
       AND ? <= ${verifiedPotSql("c.id")} - ${reservedSql("c.id")} ON CONFLICT(id) DO NOTHING`,
-    args: [id, stageId, cycle.id, user.sub, parsed.data.amount, cycle.interest_rate, parsed.data.numberOfInstallments, totalRepayment, parsed.data.reason ?? null, due.toISOString().slice(0, 10), cycle.id, cycle.interest_rate, cycle.max_loan_duration_months, user.sub, user.sub, parsed.data.amount, user.sub, parsed.data.amount],
+    args: [id, stageId, cycle.id, user.sub, parsed.data.amount, cycle.interest_rate, parsed.data.numberOfInstallments, totalRepayment, parsed.data.reason ?? null, requestedConsent?null:due.toISOString().slice(0, 10), ...(scheduleReady?[requestedConsent]:[]), cycle.id, cycle.interest_rate, cycle.max_loan_duration_months, ...(requestedConsent?[user.sub]:[]), user.sub, user.sub, parsed.data.amount, user.sub, parsed.data.amount],
   });
   if (!requested.rowsAffected) {
-    const existing = (await db.execute({sql:"SELECT amount,reason,number_of_installments FROM stage_loans WHERE id=? AND stage_id=? AND member_id=?",args:[id,stageId,user.sub]})).rows[0];
-    if (existing && Number(existing.amount) === parsed.data.amount && (existing.reason ?? null) === (parsed.data.reason ?? null) && Number(existing.number_of_installments) === parsed.data.numberOfInstallments) return c.json({loanId:id,alreadyRecorded:true});
+    const existing = (await db.execute({sql:`SELECT amount,reason,number_of_installments${scheduleCol} FROM stage_loans WHERE id=? AND stage_id=? AND member_id=?`,args:[id,stageId,user.sub]})).rows[0];
+    if (existing && Number(existing.amount) === parsed.data.amount && (existing.reason ?? null) === (parsed.data.reason ?? null) && Number(existing.number_of_installments) === parsed.data.numberOfInstallments && (existing.schedule_consent??null)===requestedConsent) return c.json({loanId:id,alreadyRecorded:true});
     return c.json({ error: "loan_capacity_changed", message: "Available funds, membership or cycle settings changed. Please reload." }, 409);
   }
   await postSystemMessage(stageId, user.sub, "loan_requested", "A loan request was submitted.", id);
 
-  const approverIds = await getEligibleApproverIds(stageId, cycle.id);
+  const approverIds = requestedConsent?[]:await getEligibleApproverIds(stageId, cycle.id);
   for (const approverId of approverIds) {
     if (approverId === user.sub) continue;
     await notifyUser(approverId, {
@@ -1513,7 +1526,7 @@ stageRoutes.post("/stages/:id/loans", async (c) => {
       tag: `stage-loan-vote-${id}`,
     }).catch(() => {});
   }
-  for (const treasurerId of await getTreasurerIds(stageId)) {
+  for (const treasurerId of requestedConsent?[]:await getTreasurerIds(stageId)) {
     if (approverIds.includes(treasurerId) || treasurerId === user.sub) continue;
     await notifyUser(treasurerId, {
       title: "Loan requested",
@@ -1593,11 +1606,14 @@ stageRoutes.post("/stages/loans/:id/disbursement-confirm", async (c) => {
   const snapshot=await hasTable("stage_finance_loan_vote_roles");
   const handoverRequired=await hasTable("stage_finance_loan_handovers");
   const handoverGuard=handoverRequired? "EXISTS(SELECT 1 FROM stage_finance_loan_handovers h WHERE h.loan_id=stage_loans.id AND h.officer_id<>stage_loans.member_id)" : "1";
+  const terms=parseSchedule(loanRes.rows[0]?.schedule_consent);
+  const receiptTime=new Date().toISOString();
+  const receiptDay=receiptTime.slice(0,10);
   const recorded = await commitFinancialWrite({
-    sql: `UPDATE stage_loans SET status = 'disbursed', disbursement_confirmed_at = datetime('now')
+    sql: `UPDATE stage_loans SET status = 'disbursed', disbursement_confirmed_at = ${terms?"datetime(?)":"datetime('now')"}${terms?", due_date=?":""}
       WHERE id = ? AND member_id = ? AND status = 'approved' AND ${activeCycleSql}
         AND ${handoverRequired ? handoverGuard : `(${activeBorrowerSql} AND ${hasApprovalSql(snapshot)})`} AND amount <= ${verifiedPotSql("stage_loans.cycle_id")} - ${reservedSql("stage_loans.cycle_id")} + amount`,
-    args: [id, user.sub],
+    args: [...(terms?[receiptTime,dueMonth(receiptDay,terms.months)]:[]),id, user.sub],
   }, {
     sql: `INSERT INTO stage_transactions (id, stage_id, cycle_id, member_id, type, amount, narrative, related_id)
           SELECT ?, stage_id, cycle_id, member_id, 'loan_disbursement', -amount, 'Loan handover confirmed by recipient', id FROM stage_loans WHERE id = ?`,
@@ -1622,12 +1638,12 @@ stageRoutes.get("/stages/:id/loans", async (c) => {
   const reviewer = await canSeeFinance(stageId, user.sub, membership);
   const handoverRequired=await hasTable("stage_finance_loan_handovers");
   const res = await db.execute({
-    sql: `SELECT l.*, u.name AS member_name, ${handoverRequired ? "EXISTS(SELECT 1 FROM stage_finance_loan_handovers h WHERE h.loan_id=l.id) AS handover_recorded" : "1 AS handover_recorded"} FROM stage_loans l JOIN users u ON u.id = l.member_id
+    sql: `SELECT l.*, u.name AS member_name, COALESCE((SELECT SUM(r.amount) FROM stage_repayments r WHERE r.loan_id=l.id AND r.status='confirmed'),0) AS confirmed_repaid, ${handoverRequired ? "EXISTS(SELECT 1 FROM stage_finance_loan_handovers h WHERE h.loan_id=l.id) AS handover_recorded" : "1 AS handover_recorded"} FROM stage_loans l JOIN users u ON u.id = l.member_id
           WHERE l.stage_id = ? AND (l.member_id = ? OR ? OR (l.status = 'pending' AND EXISTS (SELECT 1 FROM stage_loan_approval_workflow w WHERE w.cycle_id = l.cycle_id AND w.role = ?)))
           ORDER BY l.requested_at DESC LIMIT 200`,
     args: [stageId, user.sub, reviewer ? 1 : 0, membership.role],
   });
-  return c.json({ loans: res.rows });
+  return c.json({ loans: res.rows.map(l=>{const {schedule_consent,...row}=l;return {...row,installmentSchedule:scheduleView(schedule_consent,l.disbursement_confirmed_at,Number(l.confirmed_repaid))};}) });
 });
 
 // ---- Repayments (same intent -> confirm pattern) --------------------------
@@ -1953,16 +1969,12 @@ stageRoutes.get("/stages/:id/reports", async (c) => {
     args: [stageId],
   });
 
-  const outstandingRes = await db.execute({
-    sql: `SELECT COALESCE(SUM(total_repayment), 0) AS total,
-                 (SELECT COALESCE(SUM(r.amount), 0) FROM stage_repayments r
-                  JOIN stage_loans l2 ON l2.id = r.loan_id WHERE l2.stage_id = ? AND r.status = 'confirmed') AS repaid
-          FROM stage_loans WHERE stage_id = ? AND status = 'disbursed'`,
-    args: [stageId, stageId],
-  });
-  const outstandingTotal = Number(outstandingRes.rows[0]?.total) || 0;
-  const outstandingRepaid = Number(outstandingRes.rows[0]?.repaid) || 0;
-
+  const portfolio=(await db.execute({sql:`SELECT COALESCE(SUM(amount),0) principal,COALESCE(SUM(total_repayment-amount),0) agreed_interest,
+  COALESCE(SUM(paid),0) repaid,
+  COALESCE(SUM(CASE WHEN status IN ('disbursed','defaulted') THEN MAX(total_repayment-paid,0) ELSE 0 END),0) outstanding,
+  COALESCE(SUM(CASE WHEN status='defaulted' THEN MAX(total_repayment-paid,0) ELSE 0 END),0) defaulted
+  FROM (SELECT l.*,COALESCE((SELECT SUM(r.amount) FROM stage_repayments r WHERE r.loan_id=l.id AND r.status='confirmed'),0) paid FROM stage_loans l
+  WHERE l.stage_id=? AND l.status IN ('disbursed','defaulted','repaid') AND (? IS NULL OR l.cycle_id=?))`,args:[stageId,cycle?.id??null,cycle?.id??null]})).rows[0];
   const memberCountRes = await db.execute({
     sql: "SELECT COUNT(*) AS n FROM stage_members WHERE stage_id = ? AND status = 'active'",
     args: [stageId],
@@ -2041,7 +2053,8 @@ stageRoutes.get("/stages/:id/reports", async (c) => {
     totalDisbursed,
     totalRepaid,
     totalInterestEarned,
-    outstandingLoans: Math.max(0, outstandingTotal - outstandingRepaid),
+    outstandingLoans: Number(portfolio?.outstanding)||0,
+    loanPortfolio:{principal:Number(portfolio?.principal)||0,agreedInterest:Number(portfolio?.agreed_interest)||0,confirmedRepaid:Number(portfolio?.repaid)||0,outstanding:Number(portfolio?.outstanding)||0,defaultedOutstanding:Number(portfolio?.defaulted)||0},
     loansCount,
     topSavers: topSaversRes.rows.map((r) => {
       const row = r as unknown as { rider_id: string; name: string; saved: number; shares: number };
@@ -2114,6 +2127,7 @@ stageRoutes.post("/stages/:id/messages", async (c) => {
 export const stageAdminRoutes = new Hono();
 stageAdminRoutes.use("/admin/stages/*", requireAuth, requireRole("admin"), requirePermission("riders.view"));
 registerStageOfflineAdmin(stageAdminRoutes);
+registerInstallmentAdmin(stageAdminRoutes);
 
 async function assertAdminLedgerVisible(c: Context) {
   const settings = await getVslaSettings();

@@ -18,8 +18,8 @@ export function StageOfflineSettings(){
   <h2 className="text-sm font-bold text-ink">Rider offline requests</h2>
   <p className="text-xs text-ink-500">Three independent default-off Sandbox options. Mandatory officer checks and existing online workflows do not change.</p>
   {(!available||!sandbox)&&<p className="text-xs text-ink-500">To enable, enter actual Sandbox after migration. Existing Sandbox requests can still be reviewed when a switch is off.</p>}
-  {choices.map(choice=><label key={choice.key} className="flex items-start gap-2.5"><Switch checked={flags[choice.key]} disabled={!loaded||busy||(!flags[choice.key]&&(!available||!sandbox))} onChange={checked=>setFlags(v=>({...v,[choice.key]:checked}))}/><span><span className="block text-sm font-semibold text-ink">{choice.label}</span><span className="block text-xs text-ink-500">{choice.detail}</span></span></label>)}
-  <button disabled={busy||!loaded} onClick={save} className="min-h-11 w-full rounded-full bg-gold text-sm font-bold text-ink-gold disabled:opacity-50">Save offline settings</button>
+  {choices.map(choice=><label key={choice.key} className="flex items-start gap-2.5"><Switch checked={flags[choice.key]} disabled={!loaded||busy||(!flags[choice.key]&&(!available||!sandbox))} onChange={e=>{const checked=e.target.checked;setFlags(v=>({...v,[choice.key]:checked}));}}/><span><span className="block text-sm font-semibold text-ink">{choice.label}</span><span className="block text-xs text-ink-500">{choice.detail}</span></span></label>)}
+  <button type="button" disabled={busy||!loaded} onClick={save} className="min-h-11 w-full rounded-full bg-gold text-sm font-bold text-ink-gold disabled:opacity-50">Save offline settings</button>
   {notice&&<p role="status" className="text-xs text-ink-500">{notice}</p>}{error&&<p role="alert" className="text-xs text-red-700">{error}</p>}
  </section>;
 }
