@@ -221,7 +221,31 @@ try{
  await page.getByText("awaiting authority",{exact:true}).waitFor();
  assert.equal(await page.getByText("Synthetic alumni project",{exact:true}).count(),0);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
- // Distinguish outgoing sandbox reads (the previous document can still be alive
+ const assetProject=await call("","payer",{title:"Synthetic completed rental asset",objective:"Build a rental asset",template:"business",financeMode:"external",audience:"private",complexity:"advanced"}),assetPath="/"+assetProject.id;
+ await page.goto(origin+"/clarion/projects?open="+assetProject.id,{waitUntil:"domcontentloaded",timeout:120000});
+ await page.getByRole("heading",{name:"Synthetic completed rental asset",exact:true}).waitFor({timeout:30000});
+ await page.getByRole("button",{name:"Review asset plans"}).click();
+ await page.getByRole("button",{name:"Add proposed asset plan version"}).click();
+ await page.getByLabel("Proposed capital cap (UGX)").fill("5000");
+ for(const [label,value] of [["Asset name","Synthetic rental units"],["Proposed funding source and authorization still needed","No verified mandate"],["Proposed ownership and custodian","Declared external owner"],["Maintenance and responsibilities","External maintenance"],["Risks and conflicts of interest","No claims"],["Liquidity and protection of existing savings","No SACCO funds"],["Proposed income and return allocation","External only"],["Losses, exits and residual asset ownership","Separate owner rules"],["Reason for this plan version","Synthetic fixture"]])await page.getByLabel(label,{exact:true}).fill(value);
+ await page.getByLabel("I understand this is a proposal only, not a mandate or authorization.").check();
+ await page.getByRole("button",{name:"Save planning version"}).click();
+ await page.getByText("Synthetic rental units · Version 1",{exact:true}).waitFor();
+ await call(assetPath+"/state","payer",{status:"active",reason:"Synthetic work"});
+ await call(assetPath+"/state","payer",{status:"completed",reason:"Synthetic handover",assetOwner:"External declarant",maintenance:"External"});
+ await page.reload({waitUntil:"domcontentloaded",timeout:120000});
+ await page.getByRole("button",{name:"Review asset plans"}).click({timeout:30000});
+ await page.getByLabel("Period start").fill("2026-01-01");
+ await page.getByLabel("Period end").fill("2026-01-31");
+ await page.getByLabel("Reported income (UGX)").fill("2000");
+ await page.getByLabel("Reported cost (UGX)").fill("1000");
+ await page.getByLabel("External evidence and explanation").fill("Synthetic outside rent statement");
+ await page.getByLabel("This reports external activity only, not confirmed Peebee funds.").check();
+ await page.getByRole("button",{name:"Save external report"}).click();
+ await page.getByText("Income UGX 2,000 · Cost UGX 1,000 · Net UGX 1,000",{exact:true}).waitFor();
+ assert.equal(await balance(),98000);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  // Distinguish outgoing sandbox reads (the previous document can still be alive
  // until navigation commits) from requests initiated by the Practice document.
  // This directly exercises the transition, and then independently tests a
  // clean Practice document with the original strict request-count assertion.
@@ -246,5 +270,5 @@ try{
  assert.equal(pendingProjectRequests,0);
  assert.equal(await balance(),98000);
  assert.deepEqual(errors,[]);
- console.log("PASS real migrated sandbox database: private and group mobile/web checkout each confirmed once, restricted-purpose consent, institution report privacy, partner invitation/resource contribution, supervised former-contributor recovery, zero live movement; direct Practice transition no writes or Practice-document reads, clean Practice request count unchanged; no browser errors or overflow.");
+ console.log("PASS real migrated sandbox database: private and group mobile/web checkout each confirmed once, restricted-purpose consent, institution report privacy, partner invitation/resource contribution, supervised former-contributor recovery, external asset plan and performance, zero live movement; direct Practice transition no writes or Practice-document reads, clean Practice request count unchanged; no browser errors or overflow.");
 }finally{await browser?.close();setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();db.close();}

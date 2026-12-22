@@ -16,6 +16,7 @@ import { ProjectAssociations } from "./ProjectAssociations";
 import { ProjectGroupMandate } from "./ProjectGroupMandate";
 import { GroupFundingReceipts,ProjectPortfolio,ProjectReports } from "./ProjectReports";
 import { ProjectRecovery } from "./ProjectRecovery";
+import { ProjectAssets } from "./ProjectAssets";
 import { ProjectContracts } from "./ProjectContracts";
 import { ProjectGovernance } from "./ProjectGovernance";
 import { ProjectProcurement } from "./ProjectProcurement";
@@ -121,6 +122,7 @@ export function ClarionProjectsLive({query="",fallback=null,desktop=false,filter
   {(p.complexity!=="simple"||showPlanning||detail.links.length>0)&&<section className="clr-inset"><h2 className="clr-h3">Linked campaigns</h2><p>Campaigns have their own records. Linking does not transfer or count money in the project.</p>{detail.links.map(l=><article key={l.targetId} className="clr-card p-2"><a className="underline" href={"/give/"+encodeURIComponent(l.slug)}>{l.title}</a><p>Link visible to: {human(l.audience)}</p>{l.preview_title&&<p>Approved external preview: {l.preview_title} · {l.preview_summary}</p>}{owner&&<button className="clr-btn" onClick={()=>{setReviewId(l.targetId);setSheet("unlink");}}>Unlink campaign</button>}</article>)}{owner&&<button className="clr-btn" onClick={()=>setSheet("campaign")}>Link campaign</button>}</section>}</>}
   {tab==="progress"&&owner&&(p.complexity!=="simple"||showPlanning)&&<ProjectPartnerships key={"partners:"+p.id} projectId={p.id} active={active}/> }
   {tab==="progress"&&p.role&&(p.complexity!=="simple"||showPlanning)&&<ProjectAssociations key={"associations:"+p.id} projectId={p.id} role={p.role} active={active}/> }
+  {tab==="progress"&&p.role&&(p.complexity!=="simple"||showPlanning)&&<ProjectAssets key={"assets:"+p.id} projectId={p.id} role={p.role} status={p.status??""} groupOwned={!!p.group_owned}/> }
   {tab==="expenses"&&p.finance_mode==="pooled"&&p.group_owned&&p.audience==="members"&&<ProjectGroupMandate key={"mandate:"+p.id} projectId={p.id} draft={p.status==="draft"} onMoneyEnabled={setGroupMoneyEnabled}/> }
   {tab==="expenses"&&p.finance_mode==="pooled"&&p.role&&active&&(!p.group_owned||groupMoneyEnabled)&&<ProjectRestrictionChanges key={"restrictions:"+p.id} projectId={p.id} owner={owner} onApply={()=>setFinanceVersion(v=>v+1)}/> }
   {tab==="expenses"&&p.finance_mode==="pooled"&&(!p.group_owned||groupMoneyEnabled)&&<ProjectFinanceSandbox key={p.id+":"+financeVersion} projectId={p.id} title={p.title} desktop={desktop} onStateChange={()=>refresh(selected)} milestones={detail.milestones}/>}

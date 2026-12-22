@@ -869,3 +869,47 @@ clarionProjectsRoutes.post(base+"/my-partner-offers/:offerId/cancel",...customer
  const v=await get<{resource_id:string;project_id:string;quantity:number}>(`SELECT o.resource_id,l.project_id,o.quantity FROM clarion_project_resource_offers o JOIN clarion_project_partner_offers po ON po.offer_id=o.id JOIN clarion_project_partnerships l ON l.id=po.partnership_id JOIN clarion_projects p ON p.id=l.project_id AND p.environment='sandbox' WHERE o.id=? AND o.user_id=? AND o.status='pledged' AND p.status NOT IN ('completed','cancelled')`,[o,u]);if(!v)throw unavailable();
  await batchChange([{sql:"UPDATE clarion_project_resource_offers SET status='cancelled' WHERE id=? AND user_id=? AND status='pledged'",args:[o,u]},requireChangedRow,{sql:"UPDATE clarion_project_resources SET committed=committed-? WHERE id=? AND project_id=? AND committed>=?",args:[Number(v.quantity),v.resource_id,v.project_id,Number(v.quantity)]},requireChangedRow,audit(v.project_id,u,"partner_resource_cancelled",o)]);return c.json({ok:true});
 }));
+
+// Asset plans preserve the proposed source, mandate gaps and future ownership
+// rules. They never reference a Circle balance, create a financial authorization,
+// or amend the project ledger. Operations after close are separately reported
+// external observations, with append-only corrections and independent reviews.
+const assetPath=base+"/:projectId/assets";
+async function assetReady(){for(const t of ["clarion_project_asset_plans","clarion_project_asset_reports","clarion_project_asset_report_reviews"])if(!await hasTable(t))throw unavailable();}
+const assetSource=z.enum(["own_external","external_sponsor","group_proposed","circle_proposed"]);
+const assetPlanInput=z.object({assetLabel:text(120),sourceKind:assetSource,sourceNote:text(500),proposedCapUgx:z.number().int().min(0).max(1_000_000_000),ownership:text(500),maintenance:text(500),riskNote:text(700),liquidityNote:text(500),returnsNote:text(500),lossExitNote:text(500),changeReason:text(400),confirmPlanningOnly:z.literal(true)}).strict();
+const assetOwnerSql=`p.environment='sandbox' AND p.owner_id=? AND EXISTS(SELECT 1 FROM users u WHERE u.id=p.owner_id AND u.status='active') AND (p.group_id IS NULL OR ${partnerOwnerSql("p.group_id","p.owner_id")})`;
+clarionProjectsRoutes.get(assetPath,...customer,protectedRoute(async c=>{
+ await assetReady();const a=await project(c);if(!a.role)throw unavailable();const p=a.p.id;
+ const plans=(await db.execute({sql:"SELECT id,version,asset_label,source_kind,source_note,proposed_cap_ugx,ownership,maintenance,risk_note,liquidity_note,returns_note,loss_exit_note,change_reason,created_at FROM clarion_project_asset_plans WHERE project_id=? ORDER BY version DESC LIMIT 30",args:[p]})).rows;
+ const reports=(await db.execute({sql:`SELECT r.id,r.plan_id,r.period_start,r.period_end,r.reported_income,r.reported_cost,r.evidence_note,r.previous_report_id,r.created_at,EXISTS(SELECT 1 FROM clarion_project_asset_reports n WHERE n.previous_report_id=r.id) AS superseded FROM clarion_project_asset_reports r WHERE r.project_id=? ORDER BY r.period_end DESC,r.created_at DESC LIMIT 100`,args:[p]})).rows;
+ const reviews=(await db.execute({sql:"SELECT v.report_id,v.disposition,v.reason,v.created_at FROM clarion_project_asset_report_reviews v JOIN clarion_project_asset_reports r ON r.id=v.report_id WHERE r.project_id=? ORDER BY v.created_at DESC LIMIT 100",args:[p]})).rows;
+ if((await project(c)).role!==a.role)throw unavailable();
+ return c.json({plans,reports,reviews,sandbox:true,investmentAuthorized:false,paymentsEnabled:false});
+}));
+clarionProjectsRoutes.post(assetPath+"/plan",...customer,protectedRoute(async c=>{
+ await assetReady();const a=await project(c);owner(a);editor(a);
+ const u=actor(c),b=await body(c,assetPlanInput),key=newId("paplan");
+ if(b.sourceKind==="group_proposed"&&!a.p.group_id)throw invalid("A Group proposal needs a Group-owned project; even then no investment authority is granted.");
+ await batchChange([{sql:`INSERT INTO clarion_project_asset_plans(id,project_id,version,author_id,asset_label,source_kind,source_note,proposed_cap_ugx,ownership,maintenance,risk_note,liquidity_note,returns_note,loss_exit_note,change_reason)
+ SELECT ?,p.id,COALESCE((SELECT MAX(version) FROM clarion_project_asset_plans WHERE project_id=p.id),0)+1,?,?,?,?,?,?,?,?,?,?,?,? FROM clarion_projects p WHERE p.id=? AND ${assetOwnerSql} AND p.status IN ('draft','active','paused','blocked')`,args:[key,u,b.assetLabel,b.sourceKind,b.sourceNote,b.proposedCapUgx,b.ownership,b.maintenance,b.riskNote,b.liquidityNote,b.returnsNote,b.lossExitNote,b.changeReason,a.p.id,u]},requireChangedRow,audit(a.p.id,u,"asset_plan_recorded_no_authority",key)]);
+ return c.json({id:key,investmentAuthorized:false,paymentsEnabled:false},201);
+}));
+clarionProjectsRoutes.post(assetPath+"/report",...customer,protectedRoute(async c=>{
+ await assetReady();const a=await project(c);owner(a);if(a.p.status!=="completed")throw conflict("Record operating performance after completed project handover.");
+ const u=actor(c),b=await body(c,z.object({periodStart:date,periodEnd:date,reportedIncome:z.number().int().min(0).max(1_000_000_000),reportedCost:z.number().int().min(0).max(1_000_000_000),evidenceNote:text(800),previousReportId:id.nullable().default(null),confirmExternalReport:z.literal(true)}).strict()),key=newId("pareport");
+ if(b.periodEnd<b.periodStart||b.periodEnd>new Date().toISOString().slice(0,10))throw invalid("Enter an ended reporting period.");
+ const plan=await get<{id:string}>("SELECT id FROM clarion_project_asset_plans WHERE project_id=? ORDER BY version DESC LIMIT 1",[a.p.id]);if(!plan)throw conflict("A recorded asset plan is required.");
+ // Distinct non-overlapping periods; append a replacement to the precise
+ // original period rather than rewriting the old observation or reviews.
+ const guard=b.previousReportId?{sql:"AND EXISTS(SELECT 1 FROM clarion_project_asset_reports old WHERE old.id=? AND old.project_id=p.id AND old.period_start=? AND old.period_end=? AND NOT EXISTS(SELECT 1 FROM clarion_project_asset_reports n WHERE n.previous_report_id=old.id))",args:[b.previousReportId,b.periodStart,b.periodEnd]}:{sql:"AND NOT EXISTS(SELECT 1 FROM clarion_project_asset_reports old WHERE old.project_id=p.id AND old.period_start<=? AND old.period_end>=?)",args:[b.periodEnd,b.periodStart]};
+ await batchChange([{sql:`INSERT INTO clarion_project_asset_reports(id,project_id,plan_id,author_id,period_start,period_end,reported_income,reported_cost,evidence_note,previous_report_id)
+ SELECT ?,p.id,?,?,?,?,?,?,?,? FROM clarion_projects p WHERE p.id=? AND ${assetOwnerSql} AND p.status='completed' ${guard.sql}`,args:[key,plan.id,u,b.periodStart,b.periodEnd,b.reportedIncome,b.reportedCost,b.evidenceNote,b.previousReportId,a.p.id,u,...guard.args]},requireChangedRow,audit(a.p.id,u,"asset_external_report_recorded",key)]);
+ return c.json({id:key,externalReport:true,paymentsEnabled:false},201);
+}));
+clarionProjectsRoutes.post(assetPath+"/report/:reportId/review",...customer,protectedRoute(async c=>{
+ await assetReady();const a=await project(c);if(a.role!=="inspector"||a.p.status!=="completed")throw unavailable();const u=actor(c),r=c.req.param("reportId")!,b=await body(c,z.object({disposition:z.enum(["evidence_reviewed","disputed"]),reason:text(500),confirmNoSettlement:z.literal(true)}).strict());
+ await batchChange([{sql:`INSERT INTO clarion_project_asset_report_reviews(id,report_id,reviewer_id,disposition,reason)
+ SELECT ?,r.id,?,?,? FROM clarion_project_asset_reports r JOIN clarion_projects p ON p.id=r.project_id JOIN clarion_project_members m ON m.project_id=p.id AND m.user_id=? AND m.role='inspector' AND m.status='active' WHERE r.id=? AND p.id=? AND p.environment='sandbox' AND p.status='completed' AND r.author_id!=m.user_id AND NOT EXISTS(SELECT 1 FROM clarion_project_asset_reports n WHERE n.previous_report_id=r.id) AND (p.group_id IS NULL OR EXISTS(SELECT 1 FROM clarion_group_members gm JOIN clarion_group_profiles gp ON gp.group_id=gm.group_id AND gp.environment='sandbox' JOIN clarion_groups g ON g.id=gm.group_id AND g.status='active' WHERE gm.group_id=p.group_id AND gm.user_id=m.user_id AND gm.status='active'))`,args:[newId("pareview"),u,b.disposition,b.reason,u,r,a.p.id]},requireChangedRow,audit(a.p.id,u,"asset_external_evidence_reviewed",r,b.disposition)]);
+ return c.json({ok:true,financiallyVerified:false});
+}));
