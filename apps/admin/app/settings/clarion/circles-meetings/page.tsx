@@ -41,6 +41,12 @@ export default function AdminClarionCirclesMeetingsPage() {
   const [readingPrivateKey, setReadingPrivateKey] = useState(false);
   const privateKeyRead = useRef(0);
   const privateKeyInput = useRef<HTMLInputElement>(null);
+  const [finance,setFinance]=useState<{enabled:boolean;liveEnabled:boolean;invitesEnabled:boolean;environment:"sandbox"|"live";schemaReady:boolean}|null>(null);
+  const [financeError,setFinanceError]=useState("");
+  const [financeBusy,setFinanceBusy]=useState(false);
+  useEffect(()=>{void api.adminCircleFinanceConfig().then(setFinance).catch(e=>setFinanceError(errorMessage(e)));},[]);
+  async function toggleFinance(){if(!finance)return;setFinanceBusy(true);setFinanceError("");try{await api.adminSaveCircleFinanceConfig(!finance.enabled);setFinance(await api.adminCircleFinanceConfig());}catch(e){setFinanceError(errorMessage(e));}finally{setFinanceBusy(false);}}
+  async function toggleInvites(){if(!finance)return;setFinanceBusy(true);setFinanceError("");try{await api.adminCircleInvitesConfig(!finance.invitesEnabled);setFinance(await api.adminCircleFinanceConfig());}catch(e){setFinanceError(errorMessage(e));}finally{setFinanceBusy(false);}}
   const [privateKeyFilename, setPrivateKeyFilename] = useState("");
 
   useEffect(() => {
@@ -155,6 +161,11 @@ export default function AdminClarionCirclesMeetingsPage() {
       description="Centralized reminder policy (15/10/5 min), live audio feature flag, and 8x8 JaaS readiness for private Clarion Circles."
       loading={loading}
     >
+      <section className={CARD}>
+        <SectionHead icon={<ShieldCheck className="h-5 w-5"/>} title="SACCO financial operations" hint="Independent sandbox gate for the persistent savings and loan lifecycle. Does not enable live funds or change meeting credentials."/>
+        {finance?<><p className="text-sm">Environment: {finance.environment}. Finance migration 0232: {finance.schemaReady?"ready":"not applied"}. Sandbox finance: {finance.enabled?"enabled":"off"}. Live finance: {finance.liveEnabled?"enabled":"off"}.</p><button type="button" className="rounded-lg border border-ink-200 px-3 py-2" disabled={!canEdit||financeBusy||(!finance.enabled&&(!finance.schemaReady||finance.environment!=="sandbox"))} onClick={()=>void toggleFinance()}>{finance.enabled?"Disable sandbox finance":"Enable controlled sandbox finance"}</button><p className="text-sm">Private account-code invitations: {finance.invitesEnabled?"enabled":"off"}. Invitations require recipient consent and do not authorize payments.</p><button type="button" className="rounded-lg border border-ink-200 px-3 py-2" disabled={!canEdit||financeBusy||(!finance.invitesEnabled&&!finance.schemaReady)} onClick={()=>void toggleInvites()}>{finance.invitesEnabled?"Disable invitations":"Enable private invitations"}</button></>:<p className="text-sm">Finance readiness unavailable.</p>}
+        {financeError&&<p role="alert">{financeError}</p>}
+      </section>
       <form onSubmit={onSubmit} className="space-y-5">
         {/* Readiness & Stats */}
         <section className={CARD}>

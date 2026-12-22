@@ -1,0 +1,81 @@
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import { requireAuth, requireRole } from "../auth/middleware.js";
+import { requirePermission } from "../admin/permissions.js";
+import { logActivity } from "../admin/activity.js";
+import { getPlatformEnvironment,getSetting,setSetting } from "../lib/settings.js";
+import { hasTable } from "../lib/schema.js";
+import { CircleMeetingError } from "./service.js";
+import * as finance from "./finance.js";
+import * as governance from "./finance-governance.js";
+export const circleFinanceRoutes = new Hono();
+const base="/clarion/circles/:circleId/finance";
+const cycle=base+"/:cycleId";
+const amount=z.number().int().positive().max(1_000_000_000);
+const requestKey=z.string().trim().min(8).max(100);
+const create=z.object({name:z.string().trim().min(2).max(100),sharePrice:amount,maxLoanMultiple:z.number().int().min(1).max(10),reserveAmount:z.number().int().min(0).max(1_000_000_000),interestBps:z.number().int().min(0).max(10000).optional(),loanTermDays:z.number().int().min(1).max(365).optional()}).strict();
+const collection=z.discriminatedUnion("kind",[
+ z.object({kind:z.literal("shares"),shares:amount,requestKey,method:z.enum(["wallet","mobile_money"]),msisdn:z.string().trim().min(9).max(18).optional()}).strict(),
+ z.object({kind:z.literal("repayment"),amount,loanId:z.string().min(1),requestKey,method:z.enum(["wallet","mobile_money"]),msisdn:z.string().trim().min(9).max(18).optional()}).strict(),
+]);
+const loan=z.object({amount,requestKey,reason:z.string().trim().min(1).max(300)}).strict();
+const vote=z.object({decision:z.enum(["approve","decline"])}).strict();
+const user=(c:Context)=>c.get("user").sub as string;
+const cid=(c:Context)=>c.req.param("circleId")!;
+const cy=(c:Context)=>c.req.param("cycleId")!;
+const wrap=(fn:(c:Context)=>Promise<unknown>)=>async(c:Context)=>{
+ try{return c.json(await fn(c) as never);}catch(e){if(e instanceof CircleMeetingError)return c.json({error:e.message,code:e.code},e.status);if(e instanceof z.ZodError)return c.json({error:"Invalid request"},400);throw e;}
+};
+async function body<S extends z.ZodType>(c:Context,schema:S):Promise<z.infer<S>>{return schema.parse(await c.req.json().catch(()=>({})));}
+circleFinanceRoutes.get("/clarion/circle-finance/former",requireAuth,wrap(c=>finance.formerCircles(user(c))));
+circleFinanceRoutes.get(base,requireAuth,wrap(c=>finance.listFinance(cid(c),user(c))));
+circleFinanceRoutes.post(base,requireAuth,wrap(async c=>finance.createCycle(cid(c),user(c),await body(c,create))));
+circleFinanceRoutes.get(cycle,requireAuth,wrap(c=>finance.cycleDetail(cid(c),cy(c),user(c))));
+circleFinanceRoutes.post(cycle+"/cancel-proposal",requireAuth,wrap(c=>finance.cancelProposedCycle(cid(c),cy(c),user(c))));
+circleFinanceRoutes.post(cycle+"/open/vote",requireAuth,wrap(c=>finance.voteOpen(cid(c),cy(c),user(c))));
+circleFinanceRoutes.post(cycle+"/open",requireAuth,wrap(c=>finance.openCycle(cid(c),cy(c),user(c))));
+circleFinanceRoutes.post(cycle+"/accept",requireAuth,wrap(c=>finance.acceptCycle(cid(c),cy(c),user(c))));
+circleFinanceRoutes.post(cycle+"/collections",requireAuth,wrap(async c=>finance.startCollection(cid(c),cy(c),user(c),await body(c,collection))));
+circleFinanceRoutes.post(cycle+"/collections/:collectionId/reconcile",requireAuth,wrap(c=>finance.reconcileCollection(cid(c),cy(c),user(c),c.req.param("collectionId")!)));
+circleFinanceRoutes.post(cycle+"/collections/:collectionId/check",requireAuth,wrap(c=>finance.collectionStatus(cid(c),cy(c),user(c),c.req.param("collectionId")!)));
+circleFinanceRoutes.post(cycle+"/loans",requireAuth,wrap(async c=>finance.requestLoan(cid(c),cy(c),user(c),await body(c,loan))));
+circleFinanceRoutes.post(cycle+"/loans/:loanId/withdraw",requireAuth,wrap(c=>finance.withdrawLoan(cid(c),cy(c),user(c),c.req.param("loanId")!)));
+circleFinanceRoutes.post(cycle+"/loans/:loanId/vote",requireAuth,wrap(async c=>finance.voteLoan(cid(c),cy(c),user(c),c.req.param("loanId")!,(await body(c,vote)).decision)));
+circleFinanceRoutes.post(cycle+"/loans/:loanId/release",requireAuth,wrap(c=>finance.releaseLoan(cid(c),cy(c),user(c),c.req.param("loanId")!)));
+circleFinanceRoutes.post(cycle+"/close/vote",requireAuth,wrap(c=>finance.voteClose(cid(c),cy(c),user(c))));
+circleFinanceRoutes.post(cycle+"/close",requireAuth,wrap(c=>finance.closeCycle(cid(c),cy(c),user(c))));
+circleFinanceRoutes.post(cycle+"/payouts/:memberId/release",requireAuth,wrap(c=>finance.releaseShareout(cid(c),cy(c),user(c),c.req.param("memberId")!)));
+circleFinanceRoutes.post(cycle+"/reconciliation",requireAuth,wrap(async c=>{const input=await body(c,z.object({period:z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),note:z.string().trim().max(500)}).strict());return finance.reconciliationReport(cid(c),cy(c),user(c),input.period,input.note);}));
+circleFinanceRoutes.post(cycle+"/corrections",requireAuth,wrap(async c=>{const input=await body(c,z.object({referenceId:z.string().min(1).max(100),note:z.string().trim().min(3).max(500)}).strict());return finance.reportCorrection(cid(c),cy(c),user(c),input.referenceId,input.note);}));
+circleFinanceRoutes.post(cycle+"/corrections/:id/resolve",requireAuth,wrap(async c=>{const input=await body(c,z.object({note:z.string().trim().min(3).max(500)}).strict());return finance.resolveCorrection(cid(c),cy(c),user(c),c.req.param("id")!,input.note);}));
+circleFinanceRoutes.post(cycle+"/corrections/:id/adjustment",requireAuth,wrap(async c=>finance.proposeAdjustment(cid(c),cy(c),user(c),c.req.param("id")!,(await body(c,z.object({reason:z.string().trim().min(3).max(500)}).strict())).reason)));
+circleFinanceRoutes.post(cycle+"/adjustments/:id/cancel",requireAuth,wrap(c=>finance.cancelAdjustment(cid(c),cy(c),user(c),c.req.param("id")!)));
+circleFinanceRoutes.post(cycle+"/adjustments/:id/vote",requireAuth,wrap(c=>finance.voteAdjustment(cid(c),cy(c),user(c),c.req.param("id")!)));
+circleFinanceRoutes.post(cycle+"/adjustments/:id/release",requireAuth,wrap(c=>finance.releaseAdjustment(cid(c),cy(c),user(c),c.req.param("id")!)));
+circleFinanceRoutes.get("/clarion/circle-invitations",requireAuth,wrap(c=>governance.inbox(user(c))));
+circleFinanceRoutes.post("/clarion/circle-invitations/:id/respond",requireAuth,wrap(async c=>governance.respondInvite(c.req.param("id")!,user(c),(await body(c,z.object({accept:z.boolean()}).strict())).accept)));
+circleFinanceRoutes.get("/clarion/circles/:circleId/private-invitations",requireAuth,wrap(c=>governance.listInvites(cid(c),user(c))));
+circleFinanceRoutes.post("/clarion/circles/:circleId/private-invitations",requireAuth,wrap(async c=>{const input=await body(c,z.object({accountCode:z.string().trim().min(3).max(80),role:z.enum(["member","admin"])}).strict());return governance.invite(cid(c),user(c),input.accountCode,input.role);}));
+circleFinanceRoutes.post("/clarion/circles/:circleId/private-invitations/:id/approve",requireAuth,wrap(c=>governance.approveInvite(cid(c),c.req.param("id")!,user(c))));
+circleFinanceRoutes.post("/clarion/circles/:circleId/private-invitations/:id/revoke",requireAuth,wrap(c=>governance.revokeInvite(cid(c),c.req.param("id")!,user(c))));
+const adminGate=[requireAuth,requireRole("admin"),requirePermission("settings.manage")] as const;
+circleFinanceRoutes.get("/admin/clarion/circle-finance/config",...adminGate,async c=>c.json({enabled:await getSetting("clarion_circle_finance_enabled")==="1",liveEnabled:await getSetting("clarion_circle_finance_live_enabled")==="1",invitesEnabled:await getSetting("clarion_circle_invites_enabled")==="1",environment:await getPlatformEnvironment(),schemaReady:await hasTable("clarion_circle_cycles")}));
+circleFinanceRoutes.put("/admin/clarion/circle-finance/config",...adminGate,wrap(async c=>{
+ const {enabled}=await body(c,z.object({enabled:z.boolean()}).strict());
+ // The initial reviewed slice permits sandbox only. Live activation needs a separate reviewed release.
+ if(await getPlatformEnvironment()!=="sandbox" && enabled)throw new CircleMeetingError(409,"sandbox_required","Switch to sandbox for controlled testing. Live finance remains off.");
+ if(enabled&&!(await hasTable("clarion_circle_cycles")))throw new CircleMeetingError(503,"schema_missing","Apply reviewed finance migration first.");
+ const before=await getSetting("clarion_circle_finance_enabled")==="1";
+ await setSetting("clarion_circle_finance_enabled",enabled?"1":"0");
+ await logActivity({actor:c.get("user"),action:"clarion_circle_finance_config",summary:"Update Circle finance gate",before:{enabled:before},after:{enabled}});
+ return {enabled};
+}));
+
+circleFinanceRoutes.put("/admin/clarion/circle-finance/invites",...adminGate,wrap(async c=>{
+ const {enabled}=await body(c,z.object({enabled:z.boolean()}).strict());
+ if(enabled&&!(await hasTable("clarion_circle_member_invitations")))throw new CircleMeetingError(503,"schema_missing","Apply reviewed finance migration first.");
+ const before=await getSetting("clarion_circle_invites_enabled")==="1";
+ await setSetting("clarion_circle_invites_enabled",enabled?"1":"0");
+ await logActivity({actor:c.get("user"),action:"clarion_circle_invites_config",summary:"Update private Circle invitation gate",before:{enabled:before},after:{enabled}});
+ return {enabled};
+}));

@@ -125,7 +125,7 @@ export async function primaryWalletMovementStatements(input: {
   environment: PlatformEnvironment;
   type: "order_payment" | "adjustment";
   note: string;
-  counterpartyId: string;
+  counterpartyId?: string;
   idempotencyKey: string;
 }): Promise<DbStatement[] | null> {
   const debit = input.type === "order_payment";
