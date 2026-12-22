@@ -3,7 +3,7 @@
 import { ClarionLink as Link, useClarionPathname as usePathname, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
 import { Cake } from "lucide-react";
 import { ClarionLanding, ClarionDiscoveryHeading } from "./ClarionLanding";
-import { ClarionPracticeCelebrationsEntry, ClarionCelebrationsPractice, ClarionCelebrationsUnavailable } from "./ClarionCelebrationsPractice";
+import { ClarionPracticeCelebrationsEntry, ClarionCelebrationsPractice } from "./ClarionCelebrationsPractice";
 import type { CauseView } from "@peebee/shared";
 import { ArrowUpRight, HandHeart, LayoutGrid, Plus } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -20,6 +20,7 @@ import { CAMPAIGN_MINE, CAMPAIGN_NEW, campaignScreenForPath, ClarionCampaignCrea
 import { ChevronRight, Megaphone } from "lucide-react";
 import { ClarionPracticeReviewProvider } from "./ClarionPracticeReview";
 import { ClarionCirclesLive } from "./ClarionCirclesLive";
+import { ClarionCelebrationsLive } from "./ClarionCelebrationsLive";
 import { ClarionSingleViewContext } from "./clarion-single-view";
 
 type Projects = { status: "loading" | "unavailable" } | { status: "ready"; causes: CauseView[] };
@@ -89,9 +90,9 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
           ariaLabel="Project filters"
           searchAriaLabel="Search projects"
         /> : <FilterSearchBar
-          tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects" || tab.id === "dsla")}
+          tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects" || tab.id === "dsla" || tab.id === "celebrations")}
           activeId={celebrations ? "celebrations" : section}
-          onSelect={id => router.push(id === "all" ? "/clarion" : id === "celebrations" ? "/clarion/celebrations?practice=ui" : CLARION_SECTIONS.find(item => item.id === id)!.href)}
+          onSelect={id => router.push(id === "all" ? "/clarion" : id === "celebrations" ? (practice ? "/clarion/celebrations?practice=ui" : "/clarion/celebrations") : CLARION_SECTIONS.find(item => item.id === id)!.href)}
           query={query}
           onQueryChange={setQuery}
           maxLength={60}
@@ -112,7 +113,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
       ) : practice ? (
         <ClarionPracticeReviewProvider>{introduction}{celebrations ? <ClarionCelebrationsPractice query={query} initialOpen={initialOpen} /> : <ClarionPractice initialOpen={initialOpen} section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</ClarionPracticeReviewProvider>
       ) : (
-        <>{introduction}{practice === null ? null : celebrations ? <ClarionCelebrationsUnavailable /> : <ClarionLive section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</>
+        <>{introduction}{practice === null ? null : celebrations ? <ClarionCelebrationsLive /> : <ClarionLive section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</>
       )}
       </ClarionSingleViewContext.Provider>
     </div>

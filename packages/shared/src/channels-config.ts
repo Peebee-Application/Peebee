@@ -20,6 +20,7 @@ export function clarionWebsiteUrl(raw: unknown): string {
 }
 
 export type ChannelsConfig = {
+  celebrations: { enabled: boolean; passSeconds: number; venueAfterRsvp: boolean };
   website: ClarionWebsiteLinks;
   enabled: boolean;
   general: {
@@ -250,6 +251,9 @@ const B = (section: ChannelsField["section"], path: ChannelsConfigPath, label: s
 const N = (section: ChannelsField["section"], path: ChannelsConfigPath, label: string, hint: string, def: number, min: number, max: number, unit?: string, step?: number): ChannelsField => ({ section, path, label, hint, kind: "int", default: def, min, max, unit, step });
 
 export const CHANNELS_FIELDS: ChannelsField[] = [
+  B("causes", "celebrations.enabled", "Private Celebrations", "Private guest RSVP and staffed admission. Keep off until invitation and device rollout is approved.", false),
+  N("causes", "celebrations.passSeconds", "Guest pass lifetime", "Seconds before a guest must reopen their pass.", 60, 15, 300, "seconds"),
+  B("causes", "celebrations.venueAfterRsvp", "Show venue after RSVP yes", "Verified guests see the exact venue after confirming attendance.", true),
   ...([ ["facebookUrl", "Facebook profile URL"], ["instagramUrl", "Instagram profile URL"], ["youtubeUrl", "YouTube channel URL"], ["playStoreUrl", "Google Play listing URL"], ["appStoreUrl", "App Store listing URL"] ] as const).map(([key, label]): ChannelsField => ({ section: "website", path: `website.${key}`, label, hint: "Official HTTPS URL. Leave empty to show the icon or badge without a link.", kind: "text", default: "", maxLength: 2000 })),
   B("master", "enabled", "Channels", "The master switch. When off, channels, creator posts and everything below are hidden. Store and other module posts in the Spotlight are not affected.", false),
 
