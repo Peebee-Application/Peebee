@@ -124,6 +124,8 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     assert.equal(reopenedData.venue, "Private venue");
     const pass = reopenedData.pass as string;
     assert.ok(pass);
+    // Retrying an RSVP after its response was lost must preserve an already issued pass.
+    assert.equal((await call(`/guest/celebration/${eventId}/rsvp`, "POST", undefined, { ...auth, answer: "yes" })).status, 200);
     assert.equal((await call(`/clarion/celebrations/${eventId}/check-in`, "POST", other, { pass })).status, 404);
     assert.equal((await call(`/clarion/celebrations/${eventId}/staff`, "POST", owner, { userId: "missing", allow: true })).status,400);
     await call(`/clarion/celebrations/${eventId}/staff`, "POST", owner, { userId: "staff", allow: true });

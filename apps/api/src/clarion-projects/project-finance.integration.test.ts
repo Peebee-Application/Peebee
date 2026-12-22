@@ -105,6 +105,40 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   report=await result(await call(f,"owner"),200);assert.equal(report.available,0);assert.equal(report.refunded,12000);assert.equal(report.balanced,true);assert.equal(report.ledger,0);assert.equal(await balance("payer1"),95200);assert.equal(await balance("payer2"),96800);
   assert.equal(Number((await db.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n),0);
   assert.equal(Number((await db.execute("SELECT SUM(amount) n FROM ledger_entries")).rows[0].n),0);
+  // Staged supplier contract: approved quote, exact installment binding, contract-level threshold and sequential payments.
+  const stageRoot="/"+(await result(await call("","owner",{title:"Synthetic staged house",objective:"Roof delivery",financeMode:"pooled",complexity:"advanced"}),201)).id, sf=stageRoot+"/finance";
+  for(const [u,role] of [["manager","manager"],["app1","approver"],["app2","approver"],["inspector","inspector"],["payer1","member"]]){await result(await call(stageRoot+"/invite","owner",{userId:u,role}),200);await result(await call(stageRoot+"/invite/accept",u,{}),200);}
+  const stageRules=(await result(await call(sf+"/rules","owner",{terms:"Synthetic staged supplier agreement",thresholdUgx:5000,disposition:"proportional_return",categories:[{label:"Roof",cap:9000}]}),201)).id;
+  for(const u of ["manager","app1","app2","payer1"])await result(await call(sf+"/accept",u,{ruleId:stageRules,confirmed:true}),200);
+  await result(await call(sf+"/open","owner",{}),200);
+  const stageBudget=(await result(await call(sf,"owner"),200)).budgets[0].id;
+  const milestone=(await result(await call(stageRoot+"/milestones","manager",{title:"Install roof"}),201)).id;
+  const purchase=(await result(await call(stageRoot+"/procurement","manager",{purpose:"Roof",quantity:2,unit:"sections"}),201)).id;
+  const quote=(await result(await call(stageRoot+"/procurement/"+purchase+"/quotes","manager",{supplier:"Synthetic roofer",unitPriceUgx:4000,validUntil:"2099-12-31",terms:"Deposit and balance"}),201)).id;
+  await result(await call(stageRoot+"/procurement/"+purchase+"/select","owner",{quoteId:quote,reason:"Fair quote",noConflict:true}),200);
+  const contract={procurementId:purchase,payeeId:"supplier",categoryId:stageBudget,restriction:stageBudget,terms:"Deposit and completion",conflictFree:true,installments:[{label:"Deposit",amount:4000},{label:"Final",amount:4000,milestoneId:milestone,requiresInspection:true}]};
+  await result(await call(stageRoot+"/contracts","manager",contract),404);
+  await result(await call(stageRoot+"/contracts","owner",{...contract,installments:[{label:"Wrong total",amount:1}]}),400);
+  const contractId=(await result(await call(stageRoot+"/contracts","owner",contract),201)).id;
+  await result(await call(stageRoot+"/contracts/"+contractId+"/cancel","owner",{reason:"No votes yet"}),409);
+  await result(await call(sf+"/close-vote","app1",{outcome:"cancelled"}),409);
+  const stages=(await result(await call(stageRoot+"/contracts","manager"),200)).stages;
+  await result(await call(sf+"/contribute","payer1",{amount:8000,restriction:stageBudget,ruleId:stageRules,requestKey:"staged-funding",method:"wallet",confirm:true}),201);
+  const stageSpend=(i:number)=>({purpose:stages[i].label,categoryId:stageBudget,restriction:stageBudget,amount:4000,payee:"supplier",requestType:"supplier",disclosure:"No relationship",requestKey:"stage-"+i,milestoneId:stages[i].milestone_id,requiresInspection:!!stages[i].requires_inspection,installmentId:stages[i].id});
+  await result(await call(sf+"/spending","manager",{...stageSpend(0),payee:"outsider"}),409);
+  const first=await result(await call(sf+"/spending","manager",stageSpend(0)),201),last=await result(await call(sf+"/spending","manager",stageSpend(1)),201);
+  assert.equal(first.requiredApprovals,2);assert.equal(last.requiredApprovals,2,"Installments cannot evade whole contract threshold");
+  await result(await call(sf+"/spending","manager",{...stageSpend(0),requestKey:"new-duplicate"}),409);
+  for(const stage of [first,last])for(const u of ["app1","app2"])await result(await call(sf+"/spending/"+stage.id+"/vote",u,vote),200);
+  await result(await call(stageRoot+"/milestones/"+milestone,"manager",{status:"done",evidence:"Synthetic roof"}),200);
+  await result(await call(stageRoot+"/milestones/"+milestone+"/inspect","inspector",{result:"accepted",evidence:"Independent synthetic inspection"}),201);
+  await result(await call(sf+"/spending/"+last.id+"/pay","owner",{confirm:true}),409);
+  for(const u of ["app1","app2"])await result(await call(stageRoot+"/contracts/"+contractId+"/cancel-vote",u,{reason:"Review cancellation",noConflict:true}),409);
+  await result(await call(stageRoot+"/contracts/"+contractId+"/cancel","owner",{reason:"Pending obligations prevent cancellation"}),409);
+  await result(await call(sf+"/spending/"+first.id+"/pay","owner",{confirm:true}),200);
+  await result(await call(sf+"/spending/"+last.id+"/pay","owner",{confirm:true}),200);
+  assert.equal((await result(await call(sf,"owner"),200)).spent,8000);
+  assert.equal((await result(await call(stageRoot+"/contracts","payer1"),200)).contracts[0].payee_id,null);
   // Separate mock-provider project, no mobile dispatch/network. Proof inquiry controls availability and duplicate attempts.
   await saveChannelsConfig({projects:{sandboxProviderEnabled:true}});
   const p2="/"+(await result(await call("","owner",{title:"Mock wedding payment",objective:"Venue booking",audience:"private",financeMode:"pooled",template:"events"}),201)).id,f2=p2+"/finance";
@@ -114,6 +148,7 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   const rr=(await result(await call(f2+"/rules","owner",{terms:"Mock mobile-money payment only, synthetic return to Peebee sandbox wallet.",thresholdUgx:1000,disposition:"proportional_return",categories:[{label:"Venue",cap:100000}],allowMockProvider:true}),201)).id;
   for(const u of ["app1","app2","payer1"])await result(await call(f2+"/accept",u,{ruleId:rr,confirmed:true}),200);
   await result(await call(f2+"/open","owner",{}),200);
+  const beforeMock=await balance("payer1");
   const providerBody={amount:2000,restriction:"",ruleId:rr,requestKey:"mock-collection-1",method:"mobile_money",msisdn:"+256770000001",confirm:true};
   const external=await result(await call(f2+"/provider-collections","payer1",providerBody),201);
   assert.equal(external.status,"pending");assert.ok(external.provider.endsWith("_mock"));
@@ -132,7 +167,7 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
    assert.equal((await result(await call(f2+"/provider-collections/"+external.id+"/check","owner",{}),200)).status,"settled");
    assert.equal((await result(await call(f2+"/provider-collections/"+external.id+"/check","payer1",{}),200)).status,"settled");
    const settled=await result(await call(f2,"owner"),200);
-   assert.equal(settled.available,2000);assert.equal(settled.balanced,true);assert.equal(await balance("payer1"),95200,"Mock provider collection is not also a wallet debit");
+   assert.equal(settled.available,2000);assert.equal(settled.balanced,true);assert.equal(await balance("payer1"),beforeMock,"Mock provider collection is not also a wallet debit");
    assert.equal(Number((await db.execute({sql:"SELECT COUNT(*) n FROM clarion_project_finance_journal WHERE project_id=?",args:[p2.slice(1)]})).rows[0].n),1);
    await result(await call(f2+"/contribute","payer1",{amount:2000,restriction:"",ruleId:rr,requestKey:providerBody.requestKey,method:"wallet",confirm:true}),409);
   }finally{adapter.checkStatus=check;}

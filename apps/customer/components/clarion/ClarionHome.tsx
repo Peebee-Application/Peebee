@@ -117,7 +117,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
       ) : practice ? (
         <ClarionPracticeReviewProvider>{introduction}{celebrations ? <ClarionCelebrationsPractice query={query} initialOpen={initialOpen} /> : <ClarionPractice initialOpen={initialOpen} section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</ClarionPracticeReviewProvider>
       ) : (
-        <>{introduction}{practice === null ? null : celebrations ? <ClarionCelebrationsLive /> : <ClarionLive section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</>
+        <>{introduction}{practice === null ? null : celebrations ? <ClarionCelebrationsLive query={query} /> : <ClarionLive section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</>
       )}
       </ClarionSingleViewContext.Provider>
     </div>
