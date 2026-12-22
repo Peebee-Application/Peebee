@@ -19,6 +19,7 @@ publicMapsRoutes.get("/maps/public", async (c) => {
       const token = await getMapsCredential(provider, "accessToken");
       return c.json({ provider, key: token?.startsWith("pk.") ? token : null });
     }
+    case "google":
     case "maptiler":
     case "stadia":
     case "thunderforest":

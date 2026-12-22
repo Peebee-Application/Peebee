@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { setModuleFlags } from "../lib/modules.js";
 import { setup, type Json } from "./test-harness.js";
 
 /** A store owner and a shopper, with Channels and going live switched on, and a store on Pro Live with two items. */
@@ -41,6 +42,11 @@ test("store live: needs Pro Live or Elite, then goes live from the camera into t
   assert.equal((await w.call("/merchants/me/store/live/camera/start", { token: w.owner, body: {} })).status, 403);
 
   await proLive(w);
+  await setModuleFlags({ live: { buy: false } });
+  assert.equal((await w.call("/merchants/me/store/live/camera", { token: w.owner })).json.reason, "live_disabled");
+  assert.equal((await w.call("/merchants/me/store/live/camera/start", { token: w.owner, body: {} })).status, 403);
+  assert.equal((await w.call("/merchants/me/store/live/start", { token: w.owner, body: {} })).status, 403);
+  await setModuleFlags({ live: { buy: true } });
   assert.equal((await w.call("/merchants/me/store/live/camera", { token: w.owner })).json.available, true);
 
   const start = await w.call("/merchants/me/store/live/camera/start", { token: w.owner, body: { title: "New sneakers just in", productIds: [w.a, "not-mine"] } });
@@ -80,6 +86,10 @@ test("store live: needs Pro Live or Elite, then goes live from the camera into t
   const resumed = await w.call("/merchants/me/store/live/camera", { token: w.owner });
   assert.equal(resumed.json.live.id, id, "a reopened app can pick the stream up");
   assert.deepEqual(resumed.json.productIds, [w.b]);
+  await setModuleFlags({ live: { buy: false } });
+  assert.deepEqual((await w.call(`/marketplace/live/${id}/items`)).json.items, []);
+  assert.equal((await w.call("/merchants/me/store/live/camera", { token: w.owner })).json.existingLiveId, id);
+  await setModuleFlags({ live: { buy: true } });
 
   await w.client.execute({ sql: "UPDATE stores SET pro_tier='free',pro_expires_at=NULL,elite_tier=0,plan_legacy=0 WHERE id=?", args: [w.store] });
   const expired = await w.call("/merchants/me/store/live/camera", { token: w.owner });

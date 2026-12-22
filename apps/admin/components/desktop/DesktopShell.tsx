@@ -12,6 +12,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Search,
+  Settings,
   Sun,
 } from "lucide-react";
 import Link from "next/link";
@@ -34,6 +35,7 @@ const RAIL_ZONES: { id: NavZone; label: string; icon: typeof LayoutDashboard }[]
   { id: "overview", label: "Home", icon: LayoutDashboard },
   { id: "functional", label: "Core", icon: Layers },
   { id: "modules", label: "Modules", icon: LayoutGrid },
+  { id: "settings", label: "Settings", icon: Settings },
 ];
 
 export type DesktopShellState = {
@@ -288,6 +290,7 @@ export function DesktopContextDrawer({
   if (!state.drawerOpen) return null;
 
   const isOverview = state.activeZone === "overview";
+  const isSettings = state.activeZone === "settings";
   const isModules = state.activeZone === "modules";
 
   return (
@@ -306,7 +309,11 @@ export function DesktopContextDrawer({
           </h2>
         </div>
         <span className="rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-2.5 py-0.5 text-[11px] font-bold text-ink-500">
-          {isOverview ? `${groups[0]?.items.length ?? 0} views` : `${groups.length} ${isModules ? "modules" : "areas"}`}
+          {isOverview
+            ? `${groups[0]?.items.length ?? 0} views`
+            : isSettings
+              ? `${groups[0]?.items.length ?? 0} settings`
+              : `${groups.length} ${isModules ? "modules" : "areas"}`}
         </span>
       </div>
 
@@ -325,7 +332,7 @@ export function DesktopContextDrawer({
 
       {/* Scrollable Accordion Navigation */}
       <nav className="desktop-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 py-2">
-        {isOverview ? (
+        {isOverview || isSettings ? (
           <>
             <ul className="space-y-1">
               {(groups[0]?.items ?? []).map((item) => {
@@ -348,34 +355,47 @@ export function DesktopContextDrawer({
               })}
             </ul>
 
-            {/* Quick Zone Shortcuts inside Overview */}
-            <div className="mt-4 space-y-1.5 rounded-[20px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3.5">
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-ink-500">
-                Switch Workspace
-              </p>
-              <button
-                type="button"
-                onClick={() => state.setActiveZone("functional")}
-                className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-bold text-ink transition hover:bg-[var(--admin-hover)]"
-              >
-                <span className="flex items-center gap-2">
-                  <Layers className="h-3.5 w-3.5 text-gold" aria-hidden />
-                  Functional Core
-                </span>
-                <ChevronRight className="h-3.5 w-3.5 text-ink-500" aria-hidden />
-              </button>
-              <button
-                type="button"
-                onClick={() => state.setActiveZone("modules")}
-                className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-bold text-ink transition hover:bg-[var(--admin-hover)]"
-              >
-                <span className="flex items-center gap-2">
-                  <LayoutGrid className="h-3.5 w-3.5 text-gold" aria-hidden />
-                  Product Modules
-                </span>
-                <ChevronRight className="h-3.5 w-3.5 text-ink-500" aria-hidden />
-              </button>
-            </div>
+            {isOverview && (
+              /* Quick Zone Shortcuts inside Overview */
+              <div className="mt-4 space-y-1.5 rounded-[20px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3.5">
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-ink-500">
+                  Switch Workspace
+                </p>
+                <button
+                  type="button"
+                  onClick={() => state.setActiveZone("functional")}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-bold text-ink transition hover:bg-[var(--admin-hover)]"
+                >
+                  <span className="flex items-center gap-2">
+                    <Layers className="h-3.5 w-3.5 text-gold" aria-hidden />
+                    Functional Core
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 text-ink-500" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => state.setActiveZone("modules")}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-bold text-ink transition hover:bg-[var(--admin-hover)]"
+                >
+                  <span className="flex items-center gap-2">
+                    <LayoutGrid className="h-3.5 w-3.5 text-gold" aria-hidden />
+                    Product Modules
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 text-ink-500" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => state.setActiveZone("settings")}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-bold text-ink transition hover:bg-[var(--admin-hover)]"
+                >
+                  <span className="flex items-center gap-2">
+                    <Settings className="h-3.5 w-3.5 text-gold" aria-hidden />
+                    Settings
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 text-ink-500" aria-hidden />
+                </button>
+              </div>
+            )}
           </>
         ) : (
           groups.map((g) => {

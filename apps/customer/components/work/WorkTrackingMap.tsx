@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { MapContainer, Marker, TileLayer, useMap } from "react-leaflet";
 import { jawgTileUrl, useJawgStyle } from "../../lib/mapStyle";
 import { OSM_TILES, loadMapTiles, type Tiles } from "../../lib/map-tiles";
+import { GoogleMapCanvas, type GoogleCanvasMarker } from "../maps/GoogleMapCanvas";
 import { destinationIcon, pickupIcon } from "../maps/map-icons";
 
 type Point = { lat: number; lng: number };
@@ -26,6 +27,7 @@ function Fit({ points }: { points: Point[] }) {
 export default function WorkTrackingMap({ provider, destination }: { provider: Point; destination: Point | null }) {
   const [tiles, setTiles] = useState<Tiles>(OSM_TILES);
   const [ready, setReady] = useState(false);
+  const [googleFailed, setGoogleFailed] = useState(false);
   const jawgStyle = useJawgStyle(tiles.jawg?.adminLightStyle ?? "normal");
   const tileUrl = tiles.jawg ? jawgTileUrl(jawgStyle, tiles.jawg.accessToken) : tiles.url;
 
@@ -40,6 +42,25 @@ export default function WorkTrackingMap({ provider, destination }: { provider: P
   }, []);
 
   if (!ready) return <div className="h-full w-full bg-[rgb(var(--surface-muted))]" aria-hidden />;
+
+  if (tiles.google && !googleFailed) {
+    const pts = destination ? [provider, destination] : [provider];
+    const markers: GoogleCanvasMarker[] = [
+      { key: "provider", lat: provider.lat, lng: provider.lng, kind: "pickup" },
+      ...(destination ? [{ key: "destination", lat: destination.lat, lng: destination.lng, kind: "destination" as const }] : []),
+    ];
+    return (
+      <GoogleMapCanvas
+        apiKey={tiles.google.apiKey}
+        center={provider}
+        zoom={15}
+        markers={markers}
+        fitBounds={{ points: pts, padding: 40, maxZoom: 16, fitKey: pts.map((p) => `${p.lat},${p.lng}`).join("|") }}
+        onFallback={() => setGoogleFailed(true)}
+      />
+    );
+  }
+
   return (
     <MapContainer center={[provider.lat, provider.lng]} zoom={15} zoomControl={false} className={`peebee-map h-full w-full${tiles.jawg ? " peebee-map-native" : ""}`}>
       <TileLayer key={tileUrl} url={tileUrl} attribution={tiles.attribution} />

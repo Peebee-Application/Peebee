@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { googleReverseGeocode } from "./google-maps";
+import { getActiveGoogleMapsKey } from "./map-tiles";
 
 const CACHE_KEY = "peebee-location-label";
 const CACHE_MAX_AGE_MS = 30 * 60 * 1000;
@@ -45,10 +47,9 @@ function pickCity(address: NominatimAddress | undefined): string | null {
 }
 
 /** Resolves a short "village/town, city" label for the visitor's current
- * position — used by the header's location pill. Reverse-geocodes via the
- * same free OSM Nominatim endpoint the map picker uses, caches the result
- * for 30 minutes so we don't refetch on every page, and falls back to a
- * generic label if geolocation is denied or unavailable. */
+ * position — used by the header's location pill. Uses Google Geocoder when
+ * Admin selects Google Maps, and falls back to OSM Nominatim otherwise.
+ * Caches the result for 30 minutes so we don't refetch on every page. */
 export function useLocationLabel(enabled = true) {
   const [label, setLabel] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "locating" | "done" | "error">("idle");
@@ -70,6 +71,18 @@ export function useLocationLabel(enabled = true) {
       async (pos) => {
         const { latitude: lat, longitude: lng } = pos.coords;
         try {
+          const googleKey = await getActiveGoogleMapsKey().catch(() => null);
+          if (googleKey) {
+            const g = await googleReverseGeocode(googleKey, lat, lng);
+            if (g) {
+              const parts = [g.area, g.city && g.city !== g.area ? g.city : null].filter(Boolean);
+              const resolved = parts.join(", ") || g.label || "Your area";
+              writeCache({ city: g.city ?? undefined, label: resolved, lat, lng, at: Date.now() });
+              setLabel(resolved);
+              setStatus("done");
+              return;
+            }
+          }
           const res = await fetch(
             `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&addressdetails=1`,
           );
@@ -77,7 +90,7 @@ export function useLocationLabel(enabled = true) {
           const area = pickArea(data?.address);
           const city = pickCity(data?.address);
           const resolved = [area, city].filter(Boolean).join(", ") || area || city || "Your area";
-          writeCache({ city:data?.address?.city || data?.address?.town, label: resolved, lat, lng, at: Date.now() });
+          writeCache({ city: data?.address?.city || data?.address?.town, label: resolved, lat, lng, at: Date.now() });
           setLabel(resolved);
           setStatus("done");
         } catch {

@@ -4238,6 +4238,19 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       const q = outletId ? `?outletId=${encodeURIComponent(outletId)}` : "";
       return request<{ ok: true; withdrawals: FuelStationWithdrawal[] }>(`/v1/gas/manager/withdrawals${q}`);
     },
+    adminFuelWithdrawals(status: "pending" | "processing") {
+      return request<{ withdrawals: Array<Omit<FuelStationWithdrawal, "destination_details"> & {
+        outlet_name: string;
+        destination_details: FuelStationWithdrawal["destination_details"] | string;
+      }> }>(`/v1/gas/admin/withdrawals?status=${status}`);
+    },
+    adminRecordFuelWithdrawal(id: string, outcome: "complete" | "fail", evidence: string) {
+      const body = outcome === "complete" ? { providerRef: evidence } : { reason: evidence };
+      return request<{ ok: true }>(`/v1/gas/admin/withdrawals/${encodeURIComponent(id)}/${outcome}`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+    },
     async gasManagerRequestWithdrawal(data: {
       outletId: string;
       amountUgx: number;

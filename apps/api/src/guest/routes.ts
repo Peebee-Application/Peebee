@@ -8,6 +8,7 @@ import { issueSessionToken as signToken } from "../security/tokens.js";
 import { toAuthUser } from "../auth/serialize.js";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
+import { isModuleAvailableForRequest } from "../lib/modules.js";
 import { ensureAccountCode } from "../lib/profile-codes.js";
 import { clientIp, consume, hashKey, tooManyRequests } from "../lib/ratelimit.js";
 import { hasTable } from "../lib/schema.js";
@@ -25,7 +26,8 @@ type Row = Record<string, unknown>;
 /** Cheap, indexed checks the whole feature stands on: the switch and the migration. */
 async function guestReady(): Promise<{ ok: true } | { ok: false; error: string; message: string }> {
   if (!(await hasTable("guest_orders"))) return { ok: false, error: "guest_unavailable", message: "Guest checkout is being enabled. Please try again shortly." };
-  if (!(await getGuestSettings()).enabled) return { ok: false, error: "guest_disabled", message: "Guest checkout is switched off. Please sign in to order." };
+  if (!(await isModuleAvailableForRequest("buy.guest"))) return { ok: false, error: "guest_disabled", message: "Guest checkout is switched off right now." };
+  if (!(await isModuleAvailableForRequest("buy.marketplace"))) return { ok: false, error: "marketplace_disabled", message: "The marketplace is closed right now." };
   return { ok: true };
 }
 

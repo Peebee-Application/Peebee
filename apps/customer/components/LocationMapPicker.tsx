@@ -108,7 +108,7 @@ export function LocationMapPicker(props: MapPickerProps) {
     );
   } else switch (provider.kind) {
     case "google":
-      content = <GoogleMapPicker {...props} apiKey={provider.apiKey} />; break;
+      content = <GoogleMapPicker {...props} apiKey={provider.apiKey} onFallback={() => setProvider({ kind: "streetmaps" })} />; break;
     case "mapbox":
       content = <MapboxMapPicker {...props} accessToken={provider.accessToken} />; break;
     case "maptiler":
