@@ -1,8 +1,11 @@
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { demoPeopleFilter, visibleInWorld } from "../practice/people.js";
+import { demoPeopleFilter, visibleInWorld, isDemoUserId } from "../practice/people.js";
+import { inPractice } from "../db/practice-context.js";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
+import { hasTable } from "../lib/schema.js";
+import { registerStageCloseout } from "./closeout.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { requirePermission } from "../admin/permissions.js";
 import { newId } from "../lib/ids.js";
@@ -24,6 +27,30 @@ import { findActiveUserWithRoleByIdentifier } from "../auth/roles.js";
 
 export const stageRoutes = new Hono();
 stageRoutes.use("/stages/*", requireAuth, requireRole("rider"));
+stageRoutes.use("/stages/*", async (c,next)=>{await next();c.header("Cache-Control","private, no-store");});
+// Stage ledgers are non-custodial but persistent. A shared-world Practice
+// or platform Sandbox request must not mutate a live stage or change a live
+// rider's canonical stage. Existing synthetic stage IDs use the prac_ prefix.
+const stageIsSynthetic=(id:string)=>id.startsWith("prac_");
+async function stageWorldIsSandbox(){return inPractice() || (await getPlatformEnvironment())==="sandbox";}
+const stageWorldPredicate=(sandbox:boolean,alias:string)=>sandbox ? `${alias}.id GLOB 'prac_*'` : `${alias}.id NOT GLOB 'prac_*'`;
+stageRoutes.use("/stages/*", async(c,next)=>{
+  const user=c.get("user"), sandbox=await stageWorldIsSandbox();
+  if(sandbox!==isDemoUserId(user.sub))return c.json({error:"stage_world_mismatch",message:"Use a synthetic rider account for sandbox Stage Savings; live rider records are not writable there."},403);
+  const parts=c.req.path.split("/").filter(Boolean);
+  const stagesIndex=parts.indexOf("stages"),kind=parts[stagesIndex+1],id=parts[stagesIndex+2];
+  let target:string|null=null;
+  if(kind&&!(["mine","discover","finance"].includes(kind))){
+    if(kind==="contributions"&&id)target=String((await db.execute({sql:"SELECT stage_id FROM stage_contributions WHERE id=?",args:[id]})).rows[0]?.stage_id??"");
+    else if(kind==="loans"&&id)target=String((await db.execute({sql:"SELECT stage_id FROM stage_loans WHERE id=?",args:[id]})).rows[0]?.stage_id??"");
+    else if(kind==="repayments"&&id)target=String((await db.execute({sql:"SELECT l.stage_id FROM stage_repayments r JOIN stage_loans l ON l.id=r.loan_id WHERE r.id=?",args:[id]})).rows[0]?.stage_id??"");
+    else if(kind==="elections"&&id)target=String((await db.execute({sql:"SELECT stage_id FROM stage_officer_elections WHERE id=?",args:[id]})).rows[0]?.stage_id??"");
+    else target=kind;
+  }
+  if(target&&stageIsSynthetic(target)!==sandbox)return c.json({error:"stage_world_mismatch"},403);
+  await next();
+});
+registerStageCloseout(stageRoutes);
 
 const OFFICER_ROLES = ["chairman", "vice_chairman", "secretary", "treasurer", "money_counter", "mobilizer"] as const;
 type OfficerRole = (typeof OFFICER_ROLES)[number];
@@ -102,10 +129,16 @@ async function canManageStage(stageId: string, riderId: string): Promise<boolean
  * (a rider belongs to one canonical stage; switching stages is a separate,
  * deliberate action, not a side effect of joining a second circle). */
 async function linkRiderToStage(riderId: string, stageId: string): Promise<void> {
+  if (stageIsSynthetic(stageId)!==isDemoUserId(riderId))return;
   await db.execute({
     sql: "UPDATE riders SET stage_id = ? WHERE user_id = ? AND stage_id IS NULL",
     args: [stageId, riderId],
   });
+}
+
+async function cycleSettling(cycleId:string):Promise<boolean> {
+  if(!(await hasTable("stage_finance_closeouts")))return false;
+  return (await db.execute({sql:"SELECT 1 FROM stage_finance_closeouts WHERE cycle_id=? AND status IN ('approved','closed')",args:[cycleId]})).rows.length>0;
 }
 
 async function getActiveCycle(stageId: string) {
@@ -126,13 +159,6 @@ async function getActiveCycle(stageId: string) {
         status: string;
       }
     | undefined;
-}
-
-/** "momo" is the internal/schema value (matches the MTN MoMo API this
- * mirrors) — never shown to a user as-is, since "Mobile Money" also covers
- * Airtel Money and any other network, not just MTN's own product. */
-function methodLabel(method: "cash" | "momo"): string {
-  return method === "momo" ? "mobile money" : "cash";
 }
 
 /** Every stage financial event also lands in the group chat as a system
@@ -167,70 +193,132 @@ async function ensureDefaultLoanWorkflow(cycleId: string) {
   }
 }
 
+// Financial amounts here are acknowledgements of funds already exchanged
+// outside Peebee. Never use a scheduled fine or an unverified positive
+// manual ledger entry as spendable cash.
+const verifiedPotSql = (cycle: string) => `(
+  COALESCE((SELECT SUM(contribution_row.amount) FROM stage_contributions contribution_row WHERE contribution_row.cycle_id = ${cycle} AND contribution_row.status = 'confirmed' AND EXISTS (SELECT 1 FROM stage_transactions entry WHERE entry.cycle_id=contribution_row.cycle_id AND entry.stage_id=contribution_row.stage_id AND entry.member_id=contribution_row.member_id AND entry.related_id=contribution_row.id AND entry.type='contribution' AND entry.amount=contribution_row.amount)), 0)
+  + COALESCE((SELECT SUM(repay_row.amount) FROM stage_repayments repay_row JOIN stage_loans loan_row ON loan_row.id = repay_row.loan_id WHERE loan_row.cycle_id = ${cycle} AND repay_row.status = 'confirmed' AND EXISTS (SELECT 1 FROM stage_transactions entry WHERE entry.cycle_id=loan_row.cycle_id AND entry.stage_id=loan_row.stage_id AND entry.member_id=loan_row.member_id AND entry.related_id=repay_row.id AND entry.type='repayment' AND entry.amount=repay_row.amount)), 0)
+  + COALESCE((SELECT SUM(amount) FROM stage_transactions WHERE cycle_id = ${cycle} AND (amount < 0 OR (type = 'fine' AND related_id GLOB 'rslaadj_*'))), 0)
+)`;
+const reservedSql = (cycle: string) => `COALESCE((SELECT SUM(amount) FROM stage_loans WHERE cycle_id = ${cycle} AND status = 'approved'), 0)`;
+
+// All configured role thresholds must be satisfied by distinct, currently
+// active riders. A borrower never votes on their own request; two
+// independent affirmative votes is the minimum structural safety rail.
+const voteCount = (status: "approved" | "rejected", role: boolean, snapshot: boolean) => `(
+  SELECT COUNT(DISTINCT v.member_id) FROM stage_loan_votes v
+  JOIN stage_members m ON m.rider_id = v.member_id AND m.stage_id = stage_loans.stage_id
+  JOIN users u ON u.id = m.rider_id AND u.status = 'active'
+  JOIN riders rider ON rider.user_id = m.rider_id
+  ${snapshot ? "JOIN stage_finance_loan_vote_roles vrole ON vrole.loan_id=v.loan_id AND vrole.reviewer_id=v.member_id AND vrole.reviewer_role=m.role AND vrole.joined_at=m.joined_at AND vrole.revoked_at IS NULL" : ""}
+  WHERE v.loan_id = stage_loans.id AND m.status = 'active' AND v.member_id <> stage_loans.member_id
+    AND v.status = '${status}'
+    ${role ? "AND m.role = w.role" : "AND EXISTS (SELECT 1 FROM stage_loan_approval_workflow q WHERE q.cycle_id = stage_loans.cycle_id AND q.role = m.role)"}
+)`;
+const hasRejectionSql = (snapshot: boolean) => `EXISTS (
+  SELECT 1 FROM stage_loan_approval_workflow w WHERE w.cycle_id = stage_loans.cycle_id
+    AND ${voteCount("rejected", true, snapshot)} >= w.rejections_required
+)`;
+const hasApprovalSql = (snapshot: boolean) => `(
+  ${voteCount("approved", false, snapshot)} >= 2
+  AND EXISTS (SELECT 1 FROM stage_loan_approval_workflow w WHERE w.cycle_id = stage_loans.cycle_id)
+  AND NOT EXISTS (SELECT 1 FROM stage_loan_approval_workflow w WHERE w.cycle_id = stage_loans.cycle_id AND ${voteCount("approved", true, snapshot)} < w.approvals_required)
+  AND NOT ${hasRejectionSql(snapshot)}
+)`;
+const activeBorrowerSql = `EXISTS (SELECT 1 FROM stage_members m WHERE m.stage_id = stage_loans.stage_id AND m.rider_id = stage_loans.member_id AND m.status = 'active')`;
+const activeCycleSql = `EXISTS (SELECT 1 FROM stage_cycles c WHERE c.id = stage_loans.cycle_id AND c.stage_id = stage_loans.stage_id AND c.status = 'active')`;
+
 async function recomputeLoanStatus(loanId: string) {
-  const loanRes = await db.execute({ sql: "SELECT * FROM stage_loans WHERE id = ?", args: [loanId] });
-  const loan = loanRes.rows[0] as unknown as { id: string; stage_id: string; cycle_id: string; member_id: string; amount: number; status: string } | undefined;
-  if (!loan || loan.status !== "pending") return;
-
-  const workflowRes = await db.execute({
-    sql: "SELECT role, approvals_required, rejections_required FROM stage_loan_approval_workflow WHERE cycle_id = ?",
-    args: [loan.cycle_id],
+  const snapshot=await hasTable("stage_finance_loan_vote_roles");
+  const rejected = await db.execute({
+    sql: `UPDATE stage_loans SET status = 'rejected', decided_at = datetime('now') WHERE id = ? AND status = 'pending' AND ${hasRejectionSql(snapshot)}`,
+    args: [loanId],
   });
-  const workflow = workflowRes.rows as unknown as { role: string; approvals_required: number; rejections_required: number }[];
-  if (workflow.length === 0) return;
-
-  let rejected = false;
-  let allApproved = true;
-  for (const w of workflow) {
-    const tally = await db.execute({
-      sql: `SELECT
-              SUM(CASE WHEN v.status = 'approved' THEN 1 ELSE 0 END) AS approvals,
-              SUM(CASE WHEN v.status = 'rejected' THEN 1 ELSE 0 END) AS rejections
-            FROM stage_loan_votes v
-            JOIN stage_members m ON m.rider_id = v.member_id AND m.stage_id = (SELECT stage_id FROM stage_loans WHERE id = ?)
-            WHERE v.loan_id = ? AND m.role = ?`,
-      args: [loanId, loanId, w.role],
-    });
-    const row = tally.rows[0] as unknown as { approvals: number | null; rejections: number | null };
-    const approvals = Number(row.approvals) || 0;
-    const rejections = Number(row.rejections) || 0;
-    if (rejections >= w.rejections_required) rejected = true;
-    if (approvals < w.approvals_required) allApproved = false;
+  const approved = rejected.rowsAffected ? null : await db.execute({
+    sql: `UPDATE stage_loans SET status = 'approved', decided_at = datetime('now')
+          WHERE id = ? AND status = 'pending' AND ${hasApprovalSql(snapshot)} AND ${activeBorrowerSql} AND ${activeCycleSql}
+            AND amount <= ${verifiedPotSql("stage_loans.cycle_id")} - ${reservedSql("stage_loans.cycle_id")}`,
+    args: [loanId],
+  });
+  if (!rejected.rowsAffected && !approved?.rowsAffected) return;
+  const loan = (await db.execute({ sql: "SELECT stage_id, member_id, amount, status FROM stage_loans WHERE id = ?", args: [loanId] })).rows[0] as unknown as { stage_id: string; member_id: string; amount: number; status: string };
+  // Loan details and amounts belong to the applicant and reviewers, not a general chat.
+  const isApproved = loan.status === "approved";
+  await postSystemMessage(loan.stage_id, "system", isApproved ? "loan_approved" : "loan_rejected", isApproved ? "A loan request was approved." : "A loan request was rejected.", loanId);
+  await notifyUser(loan.member_id, {
+    title: isApproved ? "Loan approved" : "Loan request declined",
+    body: isApproved ? "Coordinate with your treasurer to receive it." : "Your loan request wasn't approved this time.",
+    url: `/savings/${loan.stage_id}/loan`, tag: `stage-loan-decided-${loanId}`,
+  }).catch(() => {});
+  if (isApproved) for (const treasurerId of await getTreasurerIds(loan.stage_id)) {
+    if (treasurerId === loan.member_id) continue;
+    await notifyUser(treasurerId, { title: "Loan cleared for handover", body: "Review the approved loan and record the actual handover in RSLA.", url: `/savings/${loan.stage_id}/loan`, tag: `stage-loan-cleared-${loanId}` }).catch(() => {});
   }
+}
 
-  if (rejected) {
-    await db.execute({
-      sql: "UPDATE stage_loans SET status = 'rejected', decided_at = datetime('now') WHERE id = ?",
-      args: [loanId],
-    });
-    await postSystemMessage(loan.stage_id, "system", "loan_rejected", "A loan request was rejected.", loanId);
-    await notifyUser(loan.member_id, {
-      title: "Loan request declined",
-      body: "Your loan request wasn't approved this time.",
-      url: `/savings/${loan.stage_id}/loan`,
-      tag: `stage-loan-decided-${loanId}`,
-    }).catch(() => {});
-  } else if (allApproved) {
-    await db.execute({
-      sql: "UPDATE stage_loans SET status = 'approved', decided_at = datetime('now') WHERE id = ?",
-      args: [loanId],
-    });
-    await postSystemMessage(loan.stage_id, "system", "loan_approved", "A loan request was approved.", loanId);
-    await notifyUser(loan.member_id, {
-      title: "Loan approved",
-      body: "Your loan was approved — coordinate with your treasurer to receive it.",
-      url: `/savings/${loan.stage_id}/loan`,
-      tag: `stage-loan-decided-${loanId}`,
-    }).catch(() => {});
-    for (const treasurerId of await getTreasurerIds(loan.stage_id)) {
-      await notifyUser(treasurerId, {
-        title: "Loan cleared to disburse",
-        body: `A UGX ${loan.amount.toLocaleString("en-UG")} loan was approved — it's ready to send.`,
-        url: `/savings/${loan.stage_id}/loan`,
-        tag: `stage-loan-cleared-${loanId}`,
-      }).catch(() => {});
-    }
-  }
+async function canSeeFinance(_stageId: string, _riderId: string, membership: Membership): Promise<boolean> {
+  return isOfficer(membership);
+}
+
+const allOfficerSql = "m.role IN ('chairman','vice_chairman','secretary','treasurer','money_counter','mobilizer')";
+
+async function activeRecorderSql(): Promise<string> {
+  const settings = await getVslaSettings();
+  return settings.contributionRecorderRole === "treasurer_only" ? "m.role = 'treasurer'" : allOfficerSql;
+}
+
+/** Existing Admin cash-double-check option now has a durable, independent
+ * review. When off, one officer other than the payer remains mandatory. */
+async function recordCashReview(kind: "contribution" | "repayment", recordId: string, stageId: string, payer: string, officer: string): Promise<"ready" | "waiting" | "missing_schema"> {
+  const settings = await getVslaSettings();
+  if (!settings.cashDoubleCheckRequired) return "ready";
+  if (!(await hasTable("stage_finance_cash_reviews"))) return "missing_schema";
+  if (payer === officer) return "waiting";
+  const role = allOfficerSql;
+  const table = kind === "contribution" ? "stage_contributions" : "stage_repayments";
+  await db.execute({
+    sql: `INSERT INTO stage_finance_cash_reviews (kind, record_id, stage_id, reviewer_id, reviewer_role, joined_at)
+          SELECT ?, ?, ?, m.rider_id, m.role, m.joined_at FROM stage_members m WHERE m.stage_id = ? AND m.rider_id = ? AND m.status = 'active' AND ${role}
+            AND EXISTS (SELECT 1 FROM ${table} WHERE id = ? AND status = 'pending')
+          ON CONFLICT(kind, record_id, reviewer_id) DO UPDATE SET reviewer_role=excluded.reviewer_role, joined_at=excluded.joined_at, revoked_at=NULL`,
+    args: [kind, recordId, stageId, stageId, officer, recordId],
+  });
+  const result = await db.execute({
+    sql: `SELECT COUNT(*) AS n FROM stage_finance_cash_reviews r JOIN stage_members m ON m.stage_id = r.stage_id AND m.rider_id = r.reviewer_id
+      WHERE r.kind = ? AND r.record_id = ? AND r.stage_id = ? AND r.reviewer_id <> ? AND m.status = 'active' AND m.role = r.reviewer_role AND m.joined_at = r.joined_at AND r.revoked_at IS NULL AND ${role}`,
+    args: [kind, recordId, stageId, payer],
+  });
+  const currentRecorder = await activeRecorderSql();
+  const authorized = await db.execute({
+    sql: `SELECT 1 FROM stage_finance_cash_reviews r JOIN stage_members m ON m.stage_id = r.stage_id AND m.rider_id = r.reviewer_id
+      WHERE r.kind = ? AND r.record_id = ? AND r.stage_id = ? AND r.reviewer_id <> ? AND m.status = 'active' AND m.role = r.reviewer_role AND m.joined_at = r.joined_at AND r.revoked_at IS NULL AND ${currentRecorder} LIMIT 1`,
+    args: [kind, recordId, stageId, payer],
+  });
+  return Number(result.rows[0]?.n) >= 2 && authorized.rows.length ? "ready" : "waiting";
+}
+
+async function cashReviewGuard(kind: "contribution" | "repayment", record: string, stage: string, payer: string): Promise<string> {
+  const settings = await getVslaSettings();
+  if (!settings.cashDoubleCheckRequired) return "1";
+  if (!(await hasTable("stage_finance_cash_reviews"))) return "0";
+  const where = `FROM stage_finance_cash_reviews r JOIN stage_members m ON m.stage_id = r.stage_id AND m.rider_id = r.reviewer_id
+    WHERE r.kind = '${kind}' AND r.record_id = ${record} AND r.stage_id = ${stage}
+      AND r.reviewer_id <> ${payer} AND m.status = 'active' AND m.role = r.reviewer_role AND m.joined_at = r.joined_at AND r.revoked_at IS NULL`;
+  const recorder = await activeRecorderSql();
+  return `((SELECT COUNT(*) ${where} AND ${allOfficerSql}) >= 2 AND EXISTS (SELECT 1 ${where} AND ${recorder}))`;
+}
+
+async function canReviewCash(stageId: string, officerId: string): Promise<boolean> {
+  return (await getVslaSettings()).cashDoubleCheckRequired
+    ? isOfficer(await getMembership(stageId, officerId))
+    : canRecordCash(stageId, officerId);
+}
+
+/** A guarded write and its ledger journal commit together or neither does. */
+async function commitFinancialWrite(update: DbStatement, ...journal: DbStatement[]): Promise<boolean> {
+  try { await executeBatch([update, requireChangedRow, ...journal]); return true; }
+  catch (err) { if (!String(err).includes("abort_atomic_write") && !String(err).includes("JSON path")) throw err; return false; }
 }
 
 /** Every active member whose role is named in this cycle's approval
@@ -255,6 +343,25 @@ async function getTreasurerIds(stageId: string): Promise<string[]> {
   return (res.rows as unknown as { rider_id: string }[]).map((r) => r.rider_id);
 }
 
+// An exited member loses access to stage meetings, roster and other riders'
+ // records, but does not lose their personal financial history or loan debt.
+stageRoutes.get("/stages/finance/history",async(c)=>{
+  const user=c.get("user");
+  const stageScope=stageWorldPredicate(await stageWorldIsSandbox(),"s");
+  const [contributions,loans,repayments,journal]=await Promise.all([
+    db.execute({sql:`SELECT sc.id,sc.stage_id,s.name AS stage_name,sc.cycle_id,sc.amount,sc.method,sc.status,sc.created_at,sc.confirmed_at
+      FROM stage_contributions sc JOIN stages s ON s.id=sc.stage_id WHERE sc.member_id=? AND ${stageScope} ORDER BY sc.created_at DESC LIMIT 200`,args:[user.sub]}),
+    db.execute({sql:`SELECT l.id,l.stage_id,s.name AS stage_name,l.cycle_id,l.amount,l.total_repayment,l.status,l.requested_at,l.due_date,
+      MAX(0,l.total_repayment-COALESCE((SELECT SUM(r.amount) FROM stage_repayments r WHERE r.loan_id=l.id AND r.status='confirmed'),0)) AS remaining
+      FROM stage_loans l JOIN stages s ON s.id=l.stage_id WHERE l.member_id=? AND ${stageScope} ORDER BY l.requested_at DESC LIMIT 200`,args:[user.sub]}),
+    db.execute({sql:`SELECT r.id,r.loan_id,l.stage_id,s.name AS stage_name,r.amount,r.method,r.status,r.created_at,r.confirmed_at
+      FROM stage_repayments r JOIN stage_loans l ON l.id=r.loan_id JOIN stages s ON s.id=l.stage_id WHERE l.member_id=? AND ${stageScope} ORDER BY r.created_at DESC LIMIT 200`,args:[user.sub]}),
+    db.execute({sql:`SELECT t.id,t.stage_id,s.name AS stage_name,t.cycle_id,t.type,t.amount,t.created_at,t.narrative
+      FROM stage_transactions t JOIN stages s ON s.id=t.stage_id WHERE t.member_id=? AND ${stageScope} ORDER BY t.created_at DESC LIMIT 200`,args:[user.sub]}),
+  ]);
+  return c.json({contributions:contributions.rows,loans:loans.rows,repayments:repayments.rows,journal:journal.rows});
+});
+
 // ---- Stages ----------------------------------------------------------
 
 /** Includes each stage's current pot inline (via its active cycle) so
@@ -262,14 +369,14 @@ async function getTreasurerIds(stageId: string): Promise<string[]> {
  * trip instead of following up with a per-stage GET /stages/:id. */
 stageRoutes.get("/stages/mine", async (c) => {
   const user = c.get("user");
+  const stageScope=stageWorldPredicate(await stageWorldIsSandbox(),"s");
   const res = await db.execute({
     sql: `SELECT s.*, m.role,
                  (SELECT id FROM stage_cycles WHERE stage_id = s.id AND status = 'active' ORDER BY created_at DESC LIMIT 1) AS active_cycle_id,
-                 (SELECT COALESCE(SUM(amount), 0) FROM stage_transactions
-                  WHERE cycle_id = (SELECT id FROM stage_cycles WHERE stage_id = s.id AND status = 'active' ORDER BY created_at DESC LIMIT 1)) AS pot
+                 ${verifiedPotSql("(SELECT id FROM stage_cycles WHERE stage_id = s.id AND status = 'active' ORDER BY created_at DESC LIMIT 1)")} AS pot
           FROM stages s
           JOIN stage_members m ON m.stage_id = s.id
-          WHERE m.rider_id = ? AND m.status = 'active'`,
+          WHERE m.rider_id = ? AND m.status = 'active' AND ${stageScope}`,
     args: [user.sub],
   });
   return c.json({ stages: res.rows });
@@ -283,7 +390,7 @@ stageRoutes.get("/stages/discover", async (c) => {
   const res = await db.execute({
     sql: `SELECT s.*, (SELECT COUNT(*) FROM stage_members m2 WHERE m2.stage_id = s.id AND m2.status = 'active') AS member_count
           FROM stages s
-          WHERE s.status = 'active' AND s.approval_status = 'approved' AND ${visibleInWorld(world, "s.id")}
+          WHERE s.status = 'active' AND s.approval_status = 'approved' AND ${visibleInWorld(world, "s.id")} AND ${stageWorldPredicate(world==='sandbox',"s")}
             AND NOT EXISTS (SELECT 1 FROM stage_members m WHERE m.stage_id = s.id AND m.rider_id = ? AND m.status = 'active')
           ORDER BY s.created_at DESC LIMIT 100`,
     args: [user.sub],
@@ -321,7 +428,7 @@ stageRoutes.post("/stages", async (c) => {
     return c.json({ error: "stage_exists", message: "A stage with that name already exists — join it instead.", stageId: existingStage.id }, 409);
   }
 
-  const id = newId("stage");
+  const id = newId((await stageWorldIsSandbox())?"prac_stage":"stage");
   await db.execute({
     sql: `INSERT INTO stages (id, name, area, address, description, created_by, group_admin_id, approval_status)
           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
@@ -409,15 +516,15 @@ stageRoutes.get("/stages/:id", async (c) => {
   let outOnLoan = 0;
   if (cycle) {
     const potRes = await db.execute({
-      sql: "SELECT COALESCE(SUM(amount), 0) AS pot FROM stage_transactions WHERE cycle_id = ?",
-      args: [cycle.id],
+      sql: `SELECT ${verifiedPotSql("?")} AS pot`,
+      args: [cycle.id, cycle.id, cycle.id],
     });
     pot = Number(potRes.rows[0]?.pot) || 0;
     const loanRes = await db.execute({
       sql: `SELECT COALESCE(SUM(total_repayment), 0) AS total,
                    (SELECT COALESCE(SUM(r.amount), 0) FROM stage_repayments r
-                    JOIN stage_loans l2 ON l2.id = r.loan_id WHERE l2.cycle_id = ? AND r.status = 'confirmed') AS repaid
-            FROM stage_loans WHERE cycle_id = ? AND status IN ('disbursed')`,
+                    JOIN stage_loans l2 ON l2.id = r.loan_id WHERE l2.cycle_id = ? AND l2.status IN ('disbursed','defaulted') AND r.status = 'confirmed') AS repaid
+            FROM stage_loans WHERE cycle_id = ? AND status IN ('disbursed','defaulted')`,
       args: [cycle.id, cycle.id],
     });
     const total = Number(loanRes.rows[0]?.total) || 0;
@@ -445,6 +552,7 @@ stageRoutes.get("/stages/:id", async (c) => {
     groupAdminId,
     isGroupAdmin: groupAdminId === user.sub,
     approvalWorkflow,
+    financeReviewAvailable: await hasTable("stage_finance_cash_reviews"),
   });
 });
 
@@ -461,7 +569,7 @@ stageRoutes.put("/stages/:id/members/:riderId/role", async (c) => {
   const targetRiderId = c.req.param("riderId");
   const user = c.get("user");
   const groupAdminId = await getGroupAdminId(stageId);
-  if (groupAdminId !== user.sub) return c.json({ error: "forbidden", message: "Only the group admin can assign roles." }, 403);
+  if (groupAdminId !== user.sub || !(await getMembership(stageId,user.sub))) return c.json({ error: "forbidden", message: "Only the active group admin can assign roles." }, 403);
 
   const parsed = setMemberRoleSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
@@ -528,7 +636,7 @@ stageRoutes.post("/stages/:id/invite", async (c) => {
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
 
   const rider = await findActiveUserWithRoleByIdentifier(parsed.data.phone, "rider");
-  if (!rider) return c.json({ error: "not_found", message: "No active rider found with that phone number." }, 404);
+  if (!rider||isDemoUserId(rider.id)!==(await stageWorldIsSandbox())) return c.json({ error: "not_found", message: "No active rider found with that phone number in this environment." }, 404);
 
   const existing = await db.execute({ sql: "SELECT status FROM stage_members WHERE stage_id = ? AND rider_id = ?", args: [stageId, rider.id] });
   if ((existing.rows[0] as unknown as { status: string } | undefined)?.status === "active") {
@@ -536,7 +644,7 @@ stageRoutes.post("/stages/:id/invite", async (c) => {
   }
   if (existing.rows.length > 0) {
     await db.execute({
-      sql: "UPDATE stage_members SET status = 'active', joined_at = datetime('now'), left_at = NULL WHERE stage_id = ? AND rider_id = ?",
+      sql: "UPDATE stage_members SET status = 'active', role='member', joined_at = datetime('now'), left_at = NULL WHERE stage_id = ? AND rider_id = ? AND status <> 'active'",
       args: [stageId, rider.id],
     });
   } else {
@@ -561,7 +669,7 @@ stageRoutes.post("/stages/:id/join", async (c) => {
   const existing = await db.execute({ sql: "SELECT 1 FROM stage_members WHERE stage_id = ? AND rider_id = ?", args: [stageId, user.sub] });
   if (existing.rows.length > 0) {
     await db.execute({
-      sql: "UPDATE stage_members SET status = 'active', joined_at = datetime('now'), left_at = NULL WHERE stage_id = ? AND rider_id = ?",
+      sql: "UPDATE stage_members SET status = 'active', role='member', joined_at = datetime('now'), left_at = NULL WHERE stage_id = ? AND rider_id = ? AND status <> 'active'",
       args: [stageId, user.sub],
     });
   } else {
@@ -969,10 +1077,10 @@ stageRoutes.post("/stages/:id/cycles", async (c) => {
   end.setMonth(end.getMonth() + months);
 
   const id = newId("cycle");
-  await db.execute({
+  const createdCycle=await db.execute({
     sql: `INSERT INTO stage_cycles
             (id, stage_id, start_date, end_date, interest_rate, loanable_contribution_multiple, max_loan_duration_months, share_price)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS(SELECT 1 FROM stage_cycles WHERE stage_id=? AND status='active')`,
     args: [
       id,
       stageId,
@@ -982,8 +1090,10 @@ stageRoutes.post("/stages/:id/cycles", async (c) => {
       parsed.data.loanableContributionMultiple ?? settings.defaultLoanableMultiple,
       parsed.data.maxLoanDurationMonths ?? settings.defaultMaxLoanMonths,
       parsed.data.sharePrice ?? settings.defaultSharePrice,
+      stageId,
     ],
   });
+  if(!createdCycle.rowsAffected)return c.json({error:"cycle_already_active"},409);
   await ensureDefaultLoanWorkflow(id);
   await postSystemMessage(stageId, user.sub, "cycle_started", "A new savings cycle has started.", id);
   const sessionId = parsed.data.election ? await openElectionSession(stageId, user.sub, parsed.data.election) : undefined;
@@ -1025,7 +1135,10 @@ stageRoutes.put("/stages/:id/cycles/:cycleId", async (c) => {
   if (parsed.data.sharePrice != null) { sets.push("share_price = ?"); args.push(parsed.data.sharePrice); }
   if (sets.length === 0) return c.json({ ok: true });
 
-  await db.execute({ sql: `UPDATE stage_cycles SET ${sets.join(", ")} WHERE id = ?`, args: [...args, cycleId] });
+  const changed = await db.execute({ sql: `UPDATE stage_cycles SET ${sets.join(", ")} WHERE id = ? AND status = 'active'
+    AND NOT EXISTS (SELECT 1 FROM stage_contributions WHERE cycle_id = stage_cycles.id AND status IN ('pending','confirmed','disputed'))
+    AND NOT EXISTS (SELECT 1 FROM stage_loans WHERE cycle_id = stage_cycles.id)`, args: [...args, cycleId] });
+  if (!changed.rowsAffected) return c.json({ error: "cycle_terms_locked", message: "Cycle rules are locked once a financial commitment exists." }, 409);
   await postSystemMessage(stageId, user.sub, "cycle_updated", "The active cycle's settings were updated.", cycleId);
   return c.json({ ok: true });
 });
@@ -1122,22 +1235,35 @@ stageRoutes.put("/stages/:id/cycles/:cycleId/workflow", async (c) => {
   const parsed = setWorkflowSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
 
-  await db.execute({ sql: "DELETE FROM stage_loan_approval_workflow WHERE cycle_id = ?", args: [cycleId] });
-  for (const row of parsed.data.workflow) {
-    await db.execute({
-      sql: `INSERT INTO stage_loan_approval_workflow (id, cycle_id, role, approvals_required, rejections_required)
-            VALUES (?, ?, ?, ?, ?)`,
-      args: [newId("wf"), cycleId, row.role, row.approvalsRequired, row.rejectionsRequired],
-    });
+  if (new Set(parsed.data.workflow.map((w) => w.role)).size !== parsed.data.workflow.length || parsed.data.workflow.reduce((sum, w) => sum + w.approvalsRequired, 0) < 2) {
+    return c.json({ error: "independent_quorum_required", message: "Choose unique roles and at least two independent approvals." }, 400);
   }
+  const written = await commitFinancialWrite({
+    sql: `UPDATE stage_cycles SET updated_at = datetime('now') WHERE id = ? AND status = 'active'
+          AND NOT EXISTS (SELECT 1 FROM stage_loans WHERE cycle_id = stage_cycles.id AND status IN ('pending','approved'))`,
+    args: [cycleId],
+  }, { sql: "DELETE FROM stage_loan_approval_workflow WHERE cycle_id = ?", args: [cycleId] },
+  ...parsed.data.workflow.map((row) => ({
+    sql: `INSERT INTO stage_loan_approval_workflow (id, cycle_id, role, approvals_required, rejections_required) VALUES (?, ?, ?, ?, ?)`,
+    args: [newId("wf"), cycleId, row.role, row.approvalsRequired, row.rejectionsRequired],
+  })));
+  if (!written) return c.json({ error: "workflow_locked", message: "Resolve outstanding loan decisions before changing the approval workflow." }, 409);
   await postSystemMessage(stageId, user.sub, "workflow_updated", "The loan approval workflow was updated.", cycleId);
   return c.json({ ok: true });
 });
 
+const idempotencyKeySchema = z.string().trim().min(12).max(128).optional();
+async function scopedRecordId(prefix: string, owner: string, scope: string, key: string | undefined): Promise<string> {
+  if (!key) return newId(prefix);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([prefix,owner,scope,key])));
+  return prefix + "_" + Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,"0")).join("");
+}
+
 // ---- Contributions (intent -> confirm) ---------------------------------
 
 const contributionSchema = z.object({
-  shares: z.number().positive(),
+  shares: z.number().int().positive(),
+  idempotencyKey: idempotencyKeySchema,
   method: z.enum(["cash", "momo"]),
 });
 
@@ -1151,10 +1277,12 @@ stageRoutes.post("/stages/:id/contributions", async (c) => {
   if (!membership) return c.json({ error: "not_a_member", message: "You're not a member of this stage circle." }, 403);
   const cycle = await getActiveCycle(stageId);
   if (!cycle) return c.json({ error: "no_active_cycle", message: "This circle hasn't started a savings cycle yet." }, 400);
+  if(await cycleSettling(cycle.id))return c.json({error:"cycle_settling",message:"The approved share-out is in progress. No new financial commitments are allowed."},409);
 
   const parsed = contributionSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
-  const amount = Math.round(parsed.data.shares * cycle.share_price);
+  const amount = parsed.data.shares * cycle.share_price;
+  if (!Number.isSafeInteger(amount) || amount <= 0) return c.json({ error: "invalid_amount", message: "Enter a valid whole share amount." }, 400);
 
   let momoRecipient: string | null = null;
   if (parsed.data.method === "momo") {
@@ -1166,17 +1294,29 @@ stageRoutes.post("/stages/:id/contributions", async (c) => {
     momoRecipient = (treasurerRes.rows[0]?.momo_msisdn as string | null) ?? null;
   }
 
-  const id = newId("scontr");
-  await db.execute({
+  const id = await scopedRecordId("scontr",user.sub,stageId,parsed.data.idempotencyKey);
+  const replay = await db.execute({sql:"SELECT id,amount,shares,method,momo_recipient_msisdn,status FROM stage_contributions WHERE id=? AND member_id=? AND stage_id=?",args:[id,user.sub,stageId]});
+  if (replay.rows[0]) {
+    const existing = replay.rows[0];
+    if (Number(existing.shares) !== parsed.data.shares || existing.method !== parsed.data.method) return c.json({error:"idempotency_conflict"},409);
+    return c.json({ contributionId:id, amount:Number(existing.amount), momoRecipientMsisdn:existing.momo_recipient_msisdn, alreadyRecorded:true });
+  }
+  const declared = await db.execute({
     sql: `INSERT INTO stage_contributions (id, stage_id, cycle_id, member_id, amount, shares, method, momo_recipient_msisdn)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [id, stageId, cycle.id, user.sub, amount, parsed.data.shares, parsed.data.method, momoRecipient],
+          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM stage_cycles WHERE id = ? AND status = 'active' AND share_price = ?)
+          AND EXISTS (SELECT 1 FROM stage_members WHERE stage_id = ? AND rider_id = ? AND status = 'active') ON CONFLICT(id) DO NOTHING`,
+    args: [id, stageId, cycle.id, user.sub, amount, parsed.data.shares, parsed.data.method, momoRecipient, cycle.id, cycle.share_price, stageId, user.sub],
   });
+  if (!declared.rowsAffected) {
+    const existing = (await db.execute({sql:"SELECT shares,method,amount,momo_recipient_msisdn FROM stage_contributions WHERE id=? AND member_id=? AND stage_id=?",args:[id,user.sub,stageId]})).rows[0];
+    if (existing && Number(existing.shares) === parsed.data.shares && existing.method === parsed.data.method) return c.json({contributionId:id,amount:Number(existing.amount),momoRecipientMsisdn:existing.momo_recipient_msisdn,alreadyRecorded:true});
+    return c.json({ error: "cycle_changed", message: "Reload the current cycle and try again." }, 409);
+  }
   await postSystemMessage(
     stageId,
     user.sub,
     "contribution_intent",
-    `${user.name} intends to save UGX ${amount.toLocaleString("en-UG")} (${parsed.data.shares} share${parsed.data.shares === 1 ? "" : "s"}) via ${methodLabel(parsed.data.method)}.`,
+    `A member declared a contribution.`,
     id,
   );
   return c.json({ contributionId: id, amount, momoRecipientMsisdn: momoRecipient });
@@ -1191,7 +1331,7 @@ stageRoutes.post("/stages/contributions/:id/proof", async (c) => {
   const res = await db.execute({ sql: "SELECT * FROM stage_contributions WHERE id = ?", args: [id] });
   const contribution = res.rows[0] as unknown as { id: string; stage_id: string; member_id: string; status: string } | undefined;
   if (!contribution) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
-  if (contribution.member_id !== user.sub) return c.json({ error: "forbidden", message: "You don't have permission to do that." }, 403);
+  if (contribution.member_id !== user.sub || contribution.status !== "pending" || !(await getMembership(contribution.stage_id, user.sub))) return c.json({ error: "forbidden", message: "Only your own pending contribution can be updated." }, 403);
 
   const form = await c.req.formData().catch(() => null);
   const file = form?.get("file");
@@ -1200,17 +1340,16 @@ stageRoutes.post("/stages/contributions/:id/proof", async (c) => {
   if (file.size > MAX_PROOF_BYTES) return c.json({ error: "file_too_large", message: "That image is too large." }, 400);
 
   const ext = extensionForMime(file.type, "jpg");
-  const key = `stages/${contribution.stage_id}/contributions/${id}.${ext}`;
+  const key = `stages/${contribution.stage_id}/contributions/${id}-${newId("proof")}.${ext}`;
   await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
-  await db.execute({
-    sql: "UPDATE stage_contributions SET proof_photo_key = ?, proof_reminder_dismissed = 1 WHERE id = ?",
-    args: [key, id],
+  const locked=await hasTable("stage_finance_cash_reviews");
+  const changed=await db.execute({
+    sql: `UPDATE stage_contributions SET proof_photo_key = ?, proof_reminder_dismissed = 1 WHERE id = ? AND status='pending'
+      ${locked ? "AND NOT EXISTS(SELECT 1 FROM stage_finance_cash_reviews WHERE kind='contribution' AND record_id=stage_contributions.id)" : ""}`,
+    args:[key,id],
   });
-  await db.execute({
-    sql: `INSERT INTO stage_messages (id, stage_id, sender_id, type, media_key, system_event_type, related_id)
-          VALUES (?, ?, ?, 'image', ?, 'contribution_proof', ?)`,
-    args: [newId("smsg"), contribution.stage_id, user.sub, key, id],
-  });
+  if(!changed.rowsAffected){await getR2Bucket().delete(key).catch(()=>{});return c.json({error:"receipt_locked",message:"This receipt has entered independent review and cannot be replaced."},409);}
+  // Keep receipt evidence in the private record, not the stage's general chat.
   return c.json({ ok: true });
 });
 
@@ -1222,18 +1361,30 @@ stageRoutes.post("/stages/contributions/:id/confirm", async (c) => {
     | { id: string; stage_id: string; cycle_id: string; member_id: string; amount: number; status: string }
     | undefined;
   if (!contribution) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
+  if (contribution.member_id === user.sub || !(await canReviewCash(contribution.stage_id, user.sub))) return c.json({ error: "forbidden", message: "Another eligible officer must verify the contribution." }, 403);
+  if (contribution.status === "confirmed") return c.json({ ok: true });
   if (contribution.status !== "pending") return c.json({ error: "not_pending", message: "This has already been handled." }, 400);
-  if (!(await canRecordCash(contribution.stage_id, user.sub))) return c.json({ error: "forbidden", message: "You don't have permission to do that." }, 403);
-
-  await db.execute({
-    sql: "UPDATE stage_contributions SET status = 'confirmed', confirmed_by = ?, confirmed_at = datetime('now') WHERE id = ?",
-    args: [user.sub, id],
-  });
-  await db.execute({
+  const review = await recordCashReview("contribution", id, contribution.stage_id, contribution.member_id, user.sub);
+  if (review === "missing_schema") return c.json({ error: "review_unavailable", message: "Independent review is not set up yet." }, 503);
+  if (review === "waiting") return c.json({ ok: true, awaitingReview: true });
+  const recorder = (await getVslaSettings()).cashDoubleCheckRequired ? allOfficerSql : await activeRecorderSql();
+  const reviewGuard = await cashReviewGuard("contribution", "stage_contributions.id", "stage_contributions.stage_id", "stage_contributions.member_id");
+  const completed = await commitFinancialWrite({
+    sql: `UPDATE stage_contributions SET status = 'confirmed', confirmed_by = ?, confirmed_at = datetime('now')
+      WHERE id = ? AND status = 'pending' AND member_id <> ? AND ${reviewGuard}
+      AND EXISTS (SELECT 1 FROM stage_members m WHERE m.stage_id = stage_contributions.stage_id AND m.rider_id = ? AND m.status = 'active' AND ${recorder})
+      AND EXISTS (SELECT 1 FROM stage_cycles c WHERE c.id = stage_contributions.cycle_id AND c.status = 'active')`,
+    args: [user.sub, id, user.sub, user.sub],
+  }, {
     sql: `INSERT INTO stage_transactions (id, stage_id, cycle_id, member_id, type, amount, narrative, related_id)
-          VALUES (?, ?, ?, ?, 'contribution', ?, 'Confirmed savings contribution', ?)`,
-    args: [newId("stxn"), contribution.stage_id, contribution.cycle_id, contribution.member_id, contribution.amount, id],
+          SELECT ?, stage_id, cycle_id, member_id, 'contribution', amount, 'Confirmed savings contribution', id FROM stage_contributions WHERE id = ?`,
+    args: [newId("stxn"), id],
   });
+  if (!completed) {
+    const current = await db.execute({ sql: "SELECT status FROM stage_contributions WHERE id = ?", args: [id] });
+    if (current.rows[0]?.status === "confirmed") return c.json({ ok: true });
+    return c.json({ error: "record_changed", message: "The contribution changed; refresh and try again." }, 409);
+  }
   await postSystemMessage(contribution.stage_id, user.sub, "contribution_confirmed", "A contribution was confirmed received.", id);
   return c.json({ ok: true });
 });
@@ -1246,11 +1397,11 @@ stageRoutes.post("/stages/contributions/:id/cancel", async (c) => {
   if (!contribution) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
   if (contribution.member_id !== user.sub) return c.json({ error: "forbidden", message: "You don't have permission to do that." }, 403);
   if (contribution.status !== "pending") return c.json({ error: "not_pending", message: "This has already been handled." }, 400);
-  await db.execute({
-    sql: "UPDATE stage_contributions SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?",
-    args: [id],
+  const cancelled = await db.execute({
+    sql: "UPDATE stage_contributions SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ? AND status = 'pending' AND member_id = ?",
+    args: [id, user.sub],
   });
-  return c.json({ ok: true });
+  return cancelled.rowsAffected ? c.json({ ok: true }) : c.json({ error: "record_changed" }, 409);
 });
 
 stageRoutes.get("/stages/:id/contributions", async (c) => {
@@ -1258,18 +1409,20 @@ stageRoutes.get("/stages/:id/contributions", async (c) => {
   const user = c.get("user");
   const membership = await getMembership(stageId, user.sub);
   if (!membership) return c.json({ error: "not_a_member", message: "You're not a member of this stage circle." }, 403);
+  const reviewer = await canSeeFinance(stageId, user.sub, membership);
   const res = await db.execute({
     sql: `SELECT sc.*, u.name AS member_name FROM stage_contributions sc
           JOIN users u ON u.id = sc.member_id
-          WHERE sc.stage_id = ? ORDER BY sc.created_at DESC LIMIT 200`,
-    args: [stageId],
+          WHERE sc.stage_id = ? AND (sc.member_id = ? OR ?) ORDER BY sc.created_at DESC LIMIT 200`,
+    args: [stageId, user.sub, reviewer ? 1 : 0],
   });
-  return c.json({ contributions: res.rows });
+  return c.json({ contributions: res.rows.map((row) => ({ ...row, momo_recipient_msisdn: row.member_id === user.sub ? row.momo_recipient_msisdn : null })) });
 });
 
 // ---- Loans ---------------------------------------------------------------
 
 const requestLoanSchema = z.object({
+  idempotencyKey: idempotencyKeySchema,
   amount: z.number().int().positive(),
   reason: z.string().trim().optional(),
   numberOfInstallments: z.number().int().positive().default(1),
@@ -1282,15 +1435,21 @@ stageRoutes.post("/stages/:id/loans", async (c) => {
   if (!membership) return c.json({ error: "not_a_member", message: "You're not a member of this stage circle." }, 403);
   const cycle = await getActiveCycle(stageId);
   if (!cycle) return c.json({ error: "no_active_cycle", message: "This circle hasn't started a savings cycle yet." }, 400);
+  if(await cycleSettling(cycle.id))return c.json({error:"cycle_settling",message:"The approved share-out is in progress. No new financial commitments are allowed."},409);
 
+  const parsed = requestLoanSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
+  const id = await scopedRecordId("sloan",user.sub,stageId,parsed.data.idempotencyKey);
+  const replay = (await db.execute({sql:"SELECT amount,reason,number_of_installments FROM stage_loans WHERE id=? AND stage_id=? AND member_id=?",args:[id,stageId,user.sub]})).rows[0];
+  if (replay) {
+    if (Number(replay.amount) !== parsed.data.amount || (replay.reason ?? null) !== (parsed.data.reason ?? null) || Number(replay.number_of_installments) !== parsed.data.numberOfInstallments) return c.json({error:"idempotency_conflict"},409);
+    return c.json({loanId:id,alreadyRecorded:true});
+  }
   const existingLoan = await db.execute({
     sql: "SELECT 1 FROM stage_loans WHERE member_id = ? AND cycle_id = ? AND status IN ('pending', 'approved', 'disbursed')",
     args: [user.sub, cycle.id],
   });
   if (existingLoan.rows.length > 0) return c.json({ error: "existing_loan", message: "You already have a loan in progress this cycle." }, 400);
-
-  const parsed = requestLoanSchema.safeParse(await c.req.json().catch(() => ({})));
-  if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
 
   // System pre-check: a member with a defaulted loan on record can't
   // request another until the group's officers sort that out directly —
@@ -1313,7 +1472,7 @@ stageRoutes.post("/stages/:id/loans", async (c) => {
     return c.json({ error: "over_limit", message: `Can borrow up to UGX ${maxLoan.toLocaleString("en-UG")} (savings × ${cycle.loanable_contribution_multiple}).` }, 400);
   }
 
-  const potRes = await db.execute({ sql: "SELECT COALESCE(SUM(amount), 0) AS pot FROM stage_transactions WHERE cycle_id = ?", args: [cycle.id] });
+  const potRes = await db.execute({ sql: `SELECT ${verifiedPotSql("?")} - ${reservedSql("?")} AS pot`, args: [cycle.id, cycle.id, cycle.id, cycle.id] });
   const pot = Number(potRes.rows[0]?.pot) || 0;
   if (parsed.data.amount > pot) return c.json({ error: "insufficient_funds", message: "The circle doesn't have enough saved right now." }, 400);
 
@@ -1321,25 +1480,24 @@ stageRoutes.post("/stages/:id/loans", async (c) => {
   const due = new Date();
   due.setMonth(due.getMonth() + cycle.max_loan_duration_months);
 
-  const id = newId("sloan");
-  await db.execute({
-    sql: `INSERT INTO stage_loans
-            (id, stage_id, cycle_id, member_id, amount, interest_rate, number_of_installments, total_repayment, reason, due_date)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      id,
-      stageId,
-      cycle.id,
-      user.sub,
-      parsed.data.amount,
-      cycle.interest_rate,
-      parsed.data.numberOfInstallments,
-      totalRepayment,
-      parsed.data.reason ?? null,
-      due.toISOString().slice(0, 10),
-    ],
+  if (!Number.isSafeInteger(totalRepayment)) return c.json({ error: "invalid_amount" }, 400);
+  const requested = await db.execute({
+    sql: `INSERT INTO stage_loans (id, stage_id, cycle_id, member_id, amount, interest_rate, number_of_installments, total_repayment, reason, due_date)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      FROM stage_cycles c WHERE c.id = ? AND c.status = 'active'
+      AND c.interest_rate = ? AND c.max_loan_duration_months = ?
+      AND EXISTS (SELECT 1 FROM stage_members m WHERE m.stage_id = c.stage_id AND m.rider_id = ? AND m.status = 'active')
+      AND NOT EXISTS (SELECT 1 FROM stage_loans l WHERE l.member_id = ? AND l.cycle_id = c.id AND l.status IN ('pending','approved','disbursed'))
+      AND ? <= c.loanable_contribution_multiple * COALESCE((SELECT SUM(amount) FROM stage_contributions WHERE cycle_id = c.id AND member_id = ? AND status = 'confirmed'), 0)
+      AND ? <= ${verifiedPotSql("c.id")} - ${reservedSql("c.id")} ON CONFLICT(id) DO NOTHING`,
+    args: [id, stageId, cycle.id, user.sub, parsed.data.amount, cycle.interest_rate, parsed.data.numberOfInstallments, totalRepayment, parsed.data.reason ?? null, due.toISOString().slice(0, 10), cycle.id, cycle.interest_rate, cycle.max_loan_duration_months, user.sub, user.sub, parsed.data.amount, user.sub, parsed.data.amount],
   });
-  await postSystemMessage(stageId, user.sub, "loan_requested", `${user.name} requested a loan of UGX ${parsed.data.amount.toLocaleString("en-UG")}.`, id);
+  if (!requested.rowsAffected) {
+    const existing = (await db.execute({sql:"SELECT amount,reason,number_of_installments FROM stage_loans WHERE id=? AND stage_id=? AND member_id=?",args:[id,stageId,user.sub]})).rows[0];
+    if (existing && Number(existing.amount) === parsed.data.amount && (existing.reason ?? null) === (parsed.data.reason ?? null) && Number(existing.number_of_installments) === parsed.data.numberOfInstallments) return c.json({loanId:id,alreadyRecorded:true});
+    return c.json({ error: "loan_capacity_changed", message: "Available funds, membership or cycle settings changed. Please reload." }, 409);
+  }
+  await postSystemMessage(stageId, user.sub, "loan_requested", "A loan request was submitted.", id);
 
   const approverIds = await getEligibleApproverIds(stageId, cycle.id);
   for (const approverId of approverIds) {
@@ -1369,27 +1527,54 @@ stageRoutes.post("/stages/loans/:id/vote", async (c) => {
   const id = c.req.param("id");
   const user = c.get("user");
   const loanRes = await db.execute({ sql: "SELECT * FROM stage_loans WHERE id = ?", args: [id] });
-  const loan = loanRes.rows[0] as unknown as { id: string; stage_id: string; status: string } | undefined;
+  const loan = loanRes.rows[0] as unknown as { id: string; stage_id: string; cycle_id: string; member_id: string; status: string } | undefined;
   if (!loan) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
   if (loan.status !== "pending") return c.json({ error: "not_pending", message: "This has already been handled." }, 400);
   const membership = await getMembership(loan.stage_id, user.sub);
-  // Whoever the group's workflow names as an approver may vote — not just
-  // elected officers, since a cycle's workflow can also designate a pool of
-  // rank-and-file members (role: "member") as approvers. A vote from
-  // someone whose role isn't in the workflow simply won't count toward any
-  // quorum in recomputeLoanStatus, so this only needs to gate membership.
-  if (!membership) return c.json({ error: "not_a_member", message: "You're not a member of this stage circle." }, 403);
-
+  if (!membership || loan.member_id === user.sub) return c.json({ error: "forbidden", message: "You cannot vote on your own loan." }, 403);
   const parsed = voteLoanSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
-
-  await db.execute({
-    sql: `INSERT INTO stage_loan_votes (id, loan_id, member_id, status, comment) VALUES (?, ?, ?, ?, ?)
-          ON CONFLICT(loan_id, member_id) DO UPDATE SET status = excluded.status, comment = excluded.comment`,
-    args: [newId("svote"), id, user.sub, parsed.data.status, parsed.data.comment ?? null],
-  });
+  const snapshot=await hasTable("stage_finance_loan_vote_roles");
+  const vote = await commitFinancialWrite({
+    sql: `INSERT INTO stage_loan_votes (id, loan_id, member_id, status, comment)
+          SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM stage_loans l JOIN stage_members m ON m.stage_id = l.stage_id
+          JOIN stage_loan_approval_workflow w ON w.cycle_id = l.cycle_id AND w.role = m.role
+          WHERE l.id = ? AND l.status = 'pending' AND m.rider_id = ? AND m.status = 'active' AND l.member_id <> m.rider_id)
+          ON CONFLICT(loan_id, member_id) DO UPDATE SET status = excluded.status, comment = excluded.comment, created_at = datetime('now')`,
+    args: [newId("svote"), id, user.sub, parsed.data.status, parsed.data.comment ?? null, id, user.sub],
+  },...(snapshot ? [{
+    sql: `INSERT INTO stage_finance_loan_vote_roles(loan_id,reviewer_id,reviewer_role,joined_at)
+          SELECT ?,m.rider_id,m.role,m.joined_at FROM stage_members m JOIN stage_loans l ON l.stage_id=m.stage_id
+          WHERE l.id=? AND m.rider_id=? AND m.status='active'
+          ON CONFLICT(loan_id,reviewer_id) DO UPDATE SET reviewer_role=excluded.reviewer_role,joined_at=excluded.joined_at,revoked_at=NULL`,
+    args: [id,id,user.sub],
+  }] : []));
+  if (!vote) return c.json({ error: "not_eligible", message: "Your active role is not eligible to vote on this request." }, 403);
   await recomputeLoanStatus(id);
   return c.json({ ok: true });
+});
+
+stageRoutes.post("/stages/loans/:id/handover", async(c)=>{
+  const id=c.req.param("id"),user=c.get("user");
+  if (!(await hasTable("stage_finance_loan_handovers"))) return c.json({error:"review_unavailable"},503);
+  const loan=(await db.execute({sql:"SELECT stage_id,member_id,status FROM stage_loans WHERE id=?",args:[id]})).rows[0];
+  if(!loan||loan.member_id===user.sub||!isOfficer(await getMembership(String(loan.stage_id),user.sub))) return c.json({error:"forbidden"},403);
+  const snapshot=await hasTable("stage_finance_loan_vote_roles");
+  const recorded=await db.execute({
+    sql:`INSERT INTO stage_finance_loan_handovers(loan_id,officer_id,officer_role,joined_at)
+      SELECT stage_loans.id,m.rider_id,m.role,m.joined_at FROM stage_loans JOIN stage_members m ON m.stage_id=stage_loans.stage_id
+      WHERE stage_loans.id=? AND stage_loans.status='approved' AND m.rider_id=? AND m.status='active' AND m.rider_id<>stage_loans.member_id
+      AND ${allOfficerSql} AND ${hasApprovalSql(snapshot)} AND ${activeBorrowerSql} AND ${activeCycleSql}
+      AND stage_loans.amount <= ${verifiedPotSql("stage_loans.cycle_id")} - ${reservedSql("stage_loans.cycle_id")} + stage_loans.amount
+      ON CONFLICT(loan_id) DO NOTHING`,
+    args:[id,user.sub],
+  });
+  if(!recorded.rowsAffected) {
+    const existing=(await db.execute({sql:"SELECT officer_id FROM stage_finance_loan_handovers WHERE loan_id=?",args:[id]})).rows[0];
+    if(existing?.officer_id===user.sub) return c.json({ok:true});
+    return c.json({error:"handover_not_allowed",message:"Loan approval, officer or available fund requires review."},409);
+  }
+  return c.json({ok:true});
 });
 
 stageRoutes.post("/stages/loans/:id/disbursement-confirm", async (c) => {
@@ -1399,17 +1584,28 @@ stageRoutes.post("/stages/loans/:id/disbursement-confirm", async (c) => {
   const loan = loanRes.rows[0] as unknown as { id: string; stage_id: string; cycle_id: string; member_id: string; amount: number; status: string } | undefined;
   if (!loan) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
   if (loan.member_id !== user.sub) return c.json({ error: "forbidden", message: "You don't have permission to do that." }, 403);
+  if (loan.status === "disbursed" || loan.status === "repaid") return c.json({ ok: true });
   if (loan.status !== "approved") return c.json({ error: "not_approved", message: "This loan hasn't been approved yet." }, 400);
-
-  await db.execute({
-    sql: "UPDATE stage_loans SET status = 'disbursed', disbursement_confirmed_at = datetime('now') WHERE id = ?",
-    args: [id],
-  });
-  await db.execute({
+  const snapshot=await hasTable("stage_finance_loan_vote_roles");
+  const handoverRequired=await hasTable("stage_finance_loan_handovers");
+  const handoverGuard=handoverRequired? "EXISTS(SELECT 1 FROM stage_finance_loan_handovers h WHERE h.loan_id=stage_loans.id AND h.officer_id<>stage_loans.member_id)" : "1";
+  const recorded = await commitFinancialWrite({
+    sql: `UPDATE stage_loans SET status = 'disbursed', disbursement_confirmed_at = datetime('now')
+      WHERE id = ? AND member_id = ? AND status = 'approved' AND ${activeCycleSql}
+        AND ${handoverRequired ? handoverGuard : `(${activeBorrowerSql} AND ${hasApprovalSql(snapshot)})`} AND amount <= ${verifiedPotSql("stage_loans.cycle_id")} - ${reservedSql("stage_loans.cycle_id")} + amount`,
+    args: [id, user.sub],
+  }, {
     sql: `INSERT INTO stage_transactions (id, stage_id, cycle_id, member_id, type, amount, narrative, related_id)
-          VALUES (?, ?, ?, ?, 'loan_disbursement', ?, 'Loan disbursed', ?)`,
-    args: [newId("stxn"), loan.stage_id, loan.cycle_id, loan.member_id, -loan.amount, id],
+          SELECT ?, stage_id, cycle_id, member_id, 'loan_disbursement', -amount, 'Loan handover confirmed by recipient', id FROM stage_loans WHERE id = ?`,
+    args: [newId("stxn"), id],
   });
+  if (!recorded) {
+    const current = await db.execute({ sql: "SELECT status FROM stage_loans WHERE id = ?", args: [id] });
+    if (["disbursed", "repaid"].includes(String(current.rows[0]?.status))) return c.json({ ok: true });
+    // If quorum changed, return to pending and require the active workflow again.
+    await db.execute({ sql: `UPDATE stage_loans SET status = 'pending', decided_at = NULL WHERE id = ? AND status = 'approved' AND NOT ${hasApprovalSql(snapshot)} AND ${handoverRequired ? `NOT ${handoverGuard}` : '1'}`, args: [id] });
+    return c.json({ error: "loan_review_required", message: "The approval or available fund changed. Officers must review the loan again." }, 409);
+  }
   await postSystemMessage(loan.stage_id, user.sub, "loan_disbursed", "A loan payout was confirmed received.", id);
   return c.json({ ok: true });
 });
@@ -1419,17 +1615,20 @@ stageRoutes.get("/stages/:id/loans", async (c) => {
   const user = c.get("user");
   const membership = await getMembership(stageId, user.sub);
   if (!membership) return c.json({ error: "not_a_member", message: "You're not a member of this stage circle." }, 403);
+  const reviewer = await canSeeFinance(stageId, user.sub, membership);
+  const handoverRequired=await hasTable("stage_finance_loan_handovers");
   const res = await db.execute({
-    sql: `SELECT l.*, u.name AS member_name FROM stage_loans l JOIN users u ON u.id = l.member_id
-          WHERE l.stage_id = ? ORDER BY l.requested_at DESC LIMIT 200`,
-    args: [stageId],
+    sql: `SELECT l.*, u.name AS member_name, ${handoverRequired ? "EXISTS(SELECT 1 FROM stage_finance_loan_handovers h WHERE h.loan_id=l.id) AS handover_recorded" : "1 AS handover_recorded"} FROM stage_loans l JOIN users u ON u.id = l.member_id
+          WHERE l.stage_id = ? AND (l.member_id = ? OR ? OR (l.status = 'pending' AND EXISTS (SELECT 1 FROM stage_loan_approval_workflow w WHERE w.cycle_id = l.cycle_id AND w.role = ?)))
+          ORDER BY l.requested_at DESC LIMIT 200`,
+    args: [stageId, user.sub, reviewer ? 1 : 0, membership.role],
   });
   return c.json({ loans: res.rows });
 });
 
 // ---- Repayments (same intent -> confirm pattern) --------------------------
 
-const repaymentSchema = z.object({ amount: z.number().int().positive(), method: z.enum(["cash", "momo"]) });
+const repaymentSchema = z.object({ amount: z.number().int().positive(), idempotencyKey: idempotencyKeySchema, method: z.enum(["cash", "momo"]) });
 
 stageRoutes.post("/stages/loans/:id/repayments", async (c) => {
   const loanId = c.req.param("id");
@@ -1438,11 +1637,16 @@ stageRoutes.post("/stages/loans/:id/repayments", async (c) => {
   const loan = loanRes.rows[0] as unknown as { id: string; stage_id: string; member_id: string; status: string } | undefined;
   if (!loan) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
   if (loan.member_id !== user.sub) return c.json({ error: "forbidden", message: "You don't have permission to do that." }, 403);
-  if (!["disbursed", "defaulted"].includes(loan.status)) return c.json({ error: "not_repayable", message: "This loan isn't in a repayable state." }, 400);
-
   const parsed = repaymentSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
 
+  const id = await scopedRecordId("srepay",user.sub,loanId,parsed.data.idempotencyKey);
+  const existing = (await db.execute({sql:"SELECT amount,method,momo_recipient_msisdn FROM stage_repayments WHERE id=? AND loan_id=?",args:[id,loanId]})).rows[0];
+  if (existing) {
+    if (Number(existing.amount) !== parsed.data.amount || existing.method !== parsed.data.method) return c.json({error:"idempotency_conflict"},409);
+    return c.json({repaymentId:id,momoRecipientMsisdn:existing.momo_recipient_msisdn,alreadyRecorded:true});
+  }
+  if (!["disbursed", "defaulted"].includes(loan.status)) return c.json({ error: "not_repayable", message: "This loan isn't in a repayable state." }, 400);
   let momoRecipient: string | null = null;
   if (parsed.data.method === "momo") {
     const treasurerRes = await db.execute({
@@ -1453,12 +1657,18 @@ stageRoutes.post("/stages/loans/:id/repayments", async (c) => {
     momoRecipient = (treasurerRes.rows[0]?.momo_msisdn as string | null) ?? null;
   }
 
-  const id = newId("srepay");
-  await db.execute({
-    sql: `INSERT INTO stage_repayments (id, loan_id, amount, method, momo_recipient_msisdn) VALUES (?, ?, ?, ?, ?)`,
-    args: [id, loanId, parsed.data.amount, parsed.data.method, momoRecipient],
+  const recorded = await db.execute({
+    sql: `INSERT INTO stage_repayments (id, loan_id, amount, method, momo_recipient_msisdn)
+          SELECT ?, ?, ?, ?, ? FROM stage_loans l WHERE l.id = ? AND l.member_id = ? AND l.status IN ('disbursed','defaulted')
+          AND ? <= l.total_repayment - COALESCE((SELECT SUM(amount) FROM stage_repayments WHERE loan_id = l.id AND status IN ('pending','confirmed')), 0) ON CONFLICT(id) DO NOTHING`,
+    args: [id, loanId, parsed.data.amount, parsed.data.method, momoRecipient, loanId, user.sub, parsed.data.amount],
   });
-  await postSystemMessage(loan.stage_id, user.sub, "repayment_intent", `${user.name} intends to repay UGX ${parsed.data.amount.toLocaleString("en-UG")}.`, id);
+  if (!recorded.rowsAffected) {
+    const replay = (await db.execute({sql:"SELECT amount,method,momo_recipient_msisdn FROM stage_repayments WHERE id=? AND loan_id=?",args:[id,loanId]})).rows[0];
+    if (replay && Number(replay.amount) === parsed.data.amount && replay.method === parsed.data.method) return c.json({repaymentId:id,momoRecipientMsisdn:replay.momo_recipient_msisdn,alreadyRecorded:true});
+    return c.json({ error: "repayment_exceeds_balance", message: "Amount exceeds the remaining repayment after pending receipts." }, 409);
+  }
+  await postSystemMessage(loan.stage_id, user.sub, "repayment_intent", "A member declared a repayment.", id);
   return c.json({ repaymentId: id, momoRecipientMsisdn: momoRecipient });
 });
 
@@ -1469,9 +1679,9 @@ stageRoutes.post("/stages/repayments/:id/proof", async (c) => {
     sql: `SELECT r.*, l.stage_id, l.member_id FROM stage_repayments r JOIN stage_loans l ON l.id = r.loan_id WHERE r.id = ?`,
     args: [id],
   });
-  const repayment = res.rows[0] as unknown as { id: string; stage_id: string; member_id: string } | undefined;
+  const repayment = res.rows[0] as unknown as { id: string; stage_id: string; member_id: string; status: string } | undefined;
   if (!repayment) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
-  if (repayment.member_id !== user.sub) return c.json({ error: "forbidden", message: "You don't have permission to do that." }, 403);
+  if (repayment.member_id !== user.sub || repayment.status !== "pending") return c.json({ error: "forbidden", message: "Only your own pending repayment can be updated." }, 403);
 
   const form = await c.req.formData().catch(() => null);
   const file = form?.get("file");
@@ -1480,17 +1690,16 @@ stageRoutes.post("/stages/repayments/:id/proof", async (c) => {
   if (file.size > MAX_PROOF_BYTES) return c.json({ error: "file_too_large", message: "That image is too large." }, 400);
 
   const ext = extensionForMime(file.type, "jpg");
-  const key = `stages/${repayment.stage_id}/repayments/${id}.${ext}`;
+  const key = `stages/${repayment.stage_id}/repayments/${id}-${newId("proof")}.${ext}`;
   await getR2Bucket().put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
-  await db.execute({
-    sql: "UPDATE stage_repayments SET proof_photo_key = ?, proof_reminder_dismissed = 1 WHERE id = ?",
-    args: [key, id],
+  const locked=await hasTable("stage_finance_cash_reviews");
+  const changed=await db.execute({
+    sql: `UPDATE stage_repayments SET proof_photo_key = ?, proof_reminder_dismissed = 1 WHERE id = ? AND status='pending'
+      ${locked ? "AND NOT EXISTS(SELECT 1 FROM stage_finance_cash_reviews WHERE kind='repayment' AND record_id=stage_repayments.id)" : ""}`,
+    args:[key,id],
   });
-  await db.execute({
-    sql: `INSERT INTO stage_messages (id, stage_id, sender_id, type, media_key, system_event_type, related_id)
-          VALUES (?, ?, ?, 'image', ?, 'repayment_proof', ?)`,
-    args: [newId("smsg"), repayment.stage_id, user.sub, key, id],
-  });
+  if(!changed.rowsAffected){await getR2Bucket().delete(key).catch(()=>{});return c.json({error:"receipt_locked",message:"This receipt has entered independent review and cannot be replaced."},409);}
+  // Keep receipt evidence attached to the financial record.
   return c.json({ ok: true });
 });
 
@@ -1498,36 +1707,86 @@ stageRoutes.post("/stages/repayments/:id/confirm", async (c) => {
   const id = c.req.param("id");
   const user = c.get("user");
   const res = await db.execute({
-    sql: `SELECT r.*, l.stage_id, l.cycle_id, l.total_repayment FROM stage_repayments r
+    sql: `SELECT r.*, l.stage_id, l.cycle_id, l.total_repayment, l.member_id FROM stage_repayments r
           JOIN stage_loans l ON l.id = r.loan_id WHERE r.id = ?`,
     args: [id],
   });
   const repayment = res.rows[0] as unknown as
-    | { id: string; loan_id: string; stage_id: string; cycle_id: string; amount: number; status: string; total_repayment: number }
+    | { id: string; loan_id: string; stage_id: string; cycle_id: string; member_id: string; amount: number; status: string; total_repayment: number }
     | undefined;
   if (!repayment) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
+  if (repayment.member_id === user.sub || !(await canReviewCash(repayment.stage_id, user.sub))) return c.json({ error: "forbidden", message: "Another eligible officer must verify the repayment." }, 403);
+  if (repayment.status === "confirmed") return c.json({ ok: true });
   if (repayment.status !== "pending") return c.json({ error: "not_pending", message: "This has already been handled." }, 400);
-  if (!(await canRecordCash(repayment.stage_id, user.sub))) return c.json({ error: "forbidden", message: "You don't have permission to do that." }, 403);
-
-  await db.execute({
-    sql: "UPDATE stage_repayments SET status = 'confirmed', confirmed_by = ?, confirmed_at = datetime('now') WHERE id = ?",
-    args: [user.sub, id],
-  });
-  await db.execute({
+  const review = await recordCashReview("repayment", id, repayment.stage_id, repayment.member_id, user.sub);
+  if (review === "missing_schema") return c.json({ error: "review_unavailable", message: "Independent review is not set up yet." }, 503);
+  if (review === "waiting") return c.json({ ok: true, awaitingReview: true });
+  const recorder = (await getVslaSettings()).cashDoubleCheckRequired ? allOfficerSql : await activeRecorderSql();
+  const reviewGuard = await cashReviewGuard("repayment", "stage_repayments.id", "l.stage_id", "l.member_id");
+  const recorded = await commitFinancialWrite({
+    sql: `UPDATE stage_repayments SET status = 'confirmed', confirmed_by = ?, confirmed_at = datetime('now')
+          WHERE id = ? AND status = 'pending' AND EXISTS (
+            SELECT 1 FROM stage_loans l JOIN stage_members m ON m.stage_id = l.stage_id
+            WHERE l.id = stage_repayments.loan_id AND l.status IN ('disbursed','defaulted') AND l.member_id <> ? AND ${reviewGuard}
+              AND m.rider_id = ? AND m.status = 'active' AND ${recorder}
+              AND stage_repayments.amount <= l.total_repayment - COALESCE((SELECT SUM(amount) FROM stage_repayments r WHERE r.loan_id = l.id AND r.status='confirmed'), 0)
+          )`,
+    args: [user.sub, id, user.sub, user.sub],
+  }, {
     sql: `INSERT INTO stage_transactions (id, stage_id, cycle_id, member_id, type, amount, narrative, related_id)
-          VALUES (?, ?, ?, (SELECT member_id FROM stage_loans WHERE id = ?), 'repayment', ?, 'Loan repayment received', ?)`,
-    args: [newId("stxn"), repayment.stage_id, repayment.cycle_id, repayment.loan_id, repayment.amount, id],
-  });
-
-  const totalRepaidRes = await db.execute({
-    sql: "SELECT COALESCE(SUM(amount), 0) AS total FROM stage_repayments WHERE loan_id = ? AND status = 'confirmed'",
+          SELECT ?, l.stage_id, l.cycle_id, l.member_id, 'repayment', r.amount, 'Loan repayment received', r.id
+          FROM stage_repayments r JOIN stage_loans l ON l.id = r.loan_id WHERE r.id = ?`,
+    args: [newId("stxn"), id],
+  }, {
+    sql: `UPDATE stage_loans SET status = 'repaid' WHERE id = ? AND status IN ('disbursed','defaulted')
+      AND total_repayment = (SELECT COALESCE(SUM(amount), 0) FROM stage_repayments WHERE loan_id = stage_loans.id AND status = 'confirmed')`,
     args: [repayment.loan_id],
   });
-  if ((Number(totalRepaidRes.rows[0]?.total) || 0) >= repayment.total_repayment) {
-    await db.execute({ sql: "UPDATE stage_loans SET status = 'repaid' WHERE id = ?", args: [repayment.loan_id] });
+  if (!recorded) {
+    const current = await db.execute({ sql: "SELECT status FROM stage_repayments WHERE id = ?", args: [id] });
+    if (current.rows[0]?.status === "confirmed") return c.json({ ok: true });
+    return c.json({ error: "repayment_review_required", message: "Repayment no longer matches the current outstanding loan." }, 409);
   }
   await postSystemMessage(repayment.stage_id, user.sub, "repayment_confirmed", "A loan repayment was confirmed received.", id);
   return c.json({ ok: true });
+});
+
+// Actual officer entry point for outstanding contribution and repayment
+// records. The stage itself remains the authority; globally eligible users
+// cannot read or decide another stage's cash evidence.
+stageRoutes.get("/stages/:id/finance/review", async (c) => {
+  const stageId = c.req.param("id");
+  const user = c.get("user");
+  if (!isOfficer(await getMembership(stageId, user.sub))) return c.json({ error: "forbidden" }, 403);
+  const hasReviews = await hasTable("stage_finance_cash_reviews");
+  const [contributions, repayments] = await Promise.all([
+    db.execute({ sql: `SELECT c.id,c.amount,c.member_id,c.method,c.created_at,c.proof_photo_key IS NOT NULL AS has_proof,u.name AS member_name
+      FROM stage_contributions c JOIN users u ON u.id=c.member_id WHERE c.stage_id=? AND c.status='pending' ORDER BY c.created_at LIMIT 100`, args:[stageId] }),
+    db.execute({ sql: `SELECT r.id,r.amount,l.member_id,r.method,r.created_at,r.proof_photo_key IS NOT NULL AS has_proof,u.name AS member_name
+      FROM stage_repayments r JOIN stage_loans l ON l.id=r.loan_id JOIN users u ON u.id=l.member_id WHERE l.stage_id=? AND r.status='pending' ORDER BY r.created_at LIMIT 100`, args:[stageId] }),
+  ]);
+  const reviewed = hasReviews ? (await db.execute({sql:"SELECT kind,record_id FROM stage_finance_cash_reviews WHERE stage_id=? AND reviewer_id=? AND revoked_at IS NULL",args:[stageId,user.sub]})).rows : [];
+  return c.json({ contributions: contributions.rows, repayments: repayments.rows, reviewed, canReviewCash: await canReviewCash(stageId,user.sub), doubleCheckRequired: (await getVslaSettings()).cashDoubleCheckRequired });
+});
+
+stageRoutes.get("/stages/:stageId/finance/:kind/:recordId/proof", async (c) => {
+  const stageId = c.req.param("stageId"), kind = c.req.param("kind"), recordId = c.req.param("recordId");
+  const user = c.get("user");
+  const membership = await getMembership(stageId, user.sub);
+  if (!membership) return c.json({ error: "forbidden" }, 403);
+  if (kind !== "contribution" && kind !== "repayment") return c.json({ error: "not_found" }, 404);
+  const result = await db.execute(kind === "contribution"
+    ? {sql:"SELECT member_id,proof_photo_key FROM stage_contributions WHERE id=? AND stage_id=?",args:[recordId,stageId]}
+    : {sql:"SELECT l.member_id,r.proof_photo_key FROM stage_repayments r JOIN stage_loans l ON l.id=r.loan_id WHERE r.id=? AND l.stage_id=?",args:[recordId,stageId]});
+  const row = result.rows[0];
+  if (!row || (row.member_id !== user.sub && !(await canSeeFinance(stageId,user.sub,membership)))) return c.json({ error: "not_found" }, 404);
+  if (!row.proof_photo_key) return c.json({ error: "not_found" }, 404);
+  const object = await getR2Bucket().get(String(row.proof_photo_key));
+  if (!object) return c.json({error:"not_found"},404);
+  const headers = new Headers(uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream"));
+  headers.set("Cache-Control","private, no-store");
+  headers.set("X-Content-Type-Options","nosniff");
+  return new Response(object.body,{headers});
 });
 
 // ---- Ledger --------------------------------------------------------------
@@ -1537,16 +1796,18 @@ stageRoutes.get("/stages/:id/ledger", async (c) => {
   const user = c.get("user");
   const membership = await getMembership(stageId, user.sub);
   if (!membership) return c.json({ error: "not_a_member", message: "You're not a member of this stage circle." }, 403);
+  const reviewer = await canSeeFinance(stageId, user.sub, membership);
   const res = await db.execute({
     sql: `SELECT t.*, u.name AS member_name FROM stage_transactions t
           LEFT JOIN users u ON u.id = t.member_id
-          WHERE t.stage_id = ? ORDER BY t.created_at DESC LIMIT 200`,
-    args: [stageId],
+          WHERE t.stage_id = ? AND (t.member_id = ? OR ?) ORDER BY t.created_at DESC LIMIT 200`,
+    args: [stageId, user.sub, reviewer ? 1 : 0],
   });
   return c.json({ transactions: res.rows });
 });
 
 const reconcileTransactionSchema = z.object({
+  idempotencyKey:idempotencyKeySchema,
   type: z.enum(["contribution", "loan_disbursement", "repayment", "share_out", "fine", "expense"]),
   amount: z.number().int(),
   memberId: z.string().nullable().optional(),
@@ -1567,6 +1828,7 @@ stageRoutes.post("/stages/:id/transactions", async (c) => {
   }
   const cycle = await getActiveCycle(stageId);
   if (!cycle) return c.json({ error: "no_active_cycle", message: "This circle hasn't started a savings cycle yet." }, 400);
+  if(await cycleSettling(cycle.id))return c.json({error:"cycle_settling",message:"The approved share-out is in progress. No new financial commitments are allowed."},409);
 
   const parsed = reconcileTransactionSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
@@ -1576,14 +1838,57 @@ stageRoutes.post("/stages/:id/transactions", async (c) => {
     if (!target) return c.json({ error: "not_a_member", message: "That rider isn't an active member of this circle." }, 400);
   }
 
-  const id = newId("stxn");
+  if (!isOfficer(await getMembership(stageId, user.sub))) return c.json({ error: "officers_only", message: "Only elected officers may propose a financial adjustment." }, 403);
+  if (parsed.data.memberId === user.sub) return c.json({ error: "independent_review_required", message: "Another officer must propose an adjustment involving your own record." }, 403);
+  if (parsed.data.type !== "expense" && parsed.data.type !== "fine") return c.json({ error: "canonical_record_required", message: "Use the contribution, loan, or repayment workflow; those cannot be manually credited to the fund." }, 409);
+  if ((parsed.data.type === "expense" && parsed.data.amount >= 0) || (parsed.data.type === "fine" && parsed.data.amount <= 0) || !parsed.data.narrative) return c.json({ error: "invalid_adjustment", message: "Enter a non-zero correctly signed amount and evidence description." }, 400);
+  if (!(await hasTable("stage_finance_adjustments"))) return c.json({ error: "review_unavailable", message: "The independent adjustment review is not set up yet." }, 503);
+  const id=await scopedRecordId("rslaadj",user.sub,stageId,parsed.data.idempotencyKey);
   await db.execute({
-    sql: `INSERT INTO stage_transactions (id, stage_id, cycle_id, member_id, type, amount, narrative, related_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
-    args: [id, stageId, cycle.id, parsed.data.memberId ?? null, parsed.data.type, parsed.data.amount, `Reconciled by ${user.name}: ${parsed.data.narrative}`],
+    sql: `INSERT INTO stage_finance_adjustments (id,stage_id,cycle_id,proposer_id,member_id,type,amount,narrative)
+          VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
+    args: [id,stageId,cycle.id,user.sub,parsed.data.memberId ?? null,parsed.data.type,parsed.data.amount,parsed.data.narrative],
   });
-  await postSystemMessage(stageId, user.sub, "transaction_reconciled", `A ${parsed.data.type.replace("_", " ")} was manually recorded by ${user.name}.`, id);
-  return c.json({ transactionId: id });
+  const result=(await db.execute({sql:"SELECT type,amount,narrative,member_id,status FROM stage_finance_adjustments WHERE id=? AND stage_id=? AND proposer_id=?",args:[id,stageId,user.sub]})).rows[0];
+  if(!result||result.type!==parsed.data.type||Number(result.amount)!==parsed.data.amount||result.narrative!==parsed.data.narrative||(result.member_id??null)!==(parsed.data.memberId??null))return c.json({error:"idempotency_conflict"},409);
+  return c.json({ transactionId: id, awaitingReview: result.status==="pending" });
+
+});
+
+stageRoutes.get("/stages/:id/finance/adjustments", async (c) => {
+  const stageId = c.req.param("id"), user = c.get("user");
+  if (!isOfficer(await getMembership(stageId,user.sub))) return c.json({error:"forbidden"},403);
+  if (!(await hasTable("stage_finance_adjustments"))) return c.json({adjustments:[],available:false});
+  const res = await db.execute({sql:`SELECT a.*,u.name AS proposer_name FROM stage_finance_adjustments a JOIN users u ON u.id=a.proposer_id WHERE a.stage_id=? ORDER BY a.created_at DESC LIMIT 100`,args:[stageId]});
+  return c.json({adjustments:res.rows,available:true});
+});
+stageRoutes.post("/stages/:id/finance/adjustments/:adjustmentId/decision", async (c) => {
+  const stageId = c.req.param("id"), id = c.req.param("adjustmentId"), user = c.get("user");
+  if (!isOfficer(await getMembership(stageId,user.sub))) return c.json({error:"forbidden"},403);
+  if (!(await hasTable("stage_finance_adjustments"))) return c.json({error:"review_unavailable"},503);
+  const input = z.object({approve:z.boolean()}).safeParse(await c.req.json().catch(()=>({})));
+  if (!input.success) return c.json({error:"validation_error"},400);
+  const result = await db.execute({sql:"SELECT * FROM stage_finance_adjustments WHERE id=? AND stage_id=?",args:[id,stageId]});
+  const row = result.rows[0];
+  if (!row || row.proposer_id === user.sub || row.member_id === user.sub) return c.json({error:"forbidden",message:"An independent officer must decide this adjustment."},403);
+  if (row.status !== "pending") return c.json({ok:true});
+  const status = input.data.approve ? "approved" : "rejected";
+  const update = {
+    sql:`UPDATE stage_finance_adjustments SET status=?, reviewer_id=?, reviewed_at=datetime('now') WHERE id=? AND stage_id=? AND status='pending'
+      AND proposer_id<>? AND (member_id IS NULL OR member_id<>?)
+      AND EXISTS (SELECT 1 FROM stage_members m WHERE m.stage_id=stage_finance_adjustments.stage_id AND m.rider_id=? AND m.status='active' AND ${allOfficerSql})
+      AND EXISTS (SELECT 1 FROM stage_members m WHERE m.stage_id=stage_finance_adjustments.stage_id AND m.rider_id=stage_finance_adjustments.proposer_id AND m.status='active' AND ${allOfficerSql})
+      AND EXISTS (SELECT 1 FROM stage_cycles c WHERE c.id=stage_finance_adjustments.cycle_id AND c.status='active')
+      AND (?='rejected' OR amount>0 OR -amount <= ${verifiedPotSql("stage_finance_adjustments.cycle_id")} - ${reservedSql("stage_finance_adjustments.cycle_id")})`,
+    args:[status,user.sub,id,stageId,user.sub,user.sub,user.sub,status],
+  };
+  const recorded = await commitFinancialWrite(update,...(input.data.approve ? [{
+    sql:`INSERT INTO stage_transactions (id,stage_id,cycle_id,member_id,type,amount,narrative,related_id)
+      SELECT ?,stage_id,cycle_id,member_id,type,amount,'Independently reviewed: ' || narrative,id FROM stage_finance_adjustments WHERE id=?`,
+    args:[newId("stxn"),id],
+  }] : []));
+  if (!recorded) return c.json({error:"adjustment_review_required",message:"The proposal, available funds or officer eligibility changed."},409);
+  return c.json({ok:true});
 });
 
 // ---- Reports / analytics --------------------------------------------------
@@ -1625,12 +1930,13 @@ stageRoutes.get("/stages/:id/reports", async (c) => {
     if (row.status in loansCount) loansCount[row.status] = Number(row.n) || 0;
   }
 
+  const reportReviewer = await canSeeFinance(stageId, user.sub, membership);
   const topSaversRes = await db.execute({
     sql: `SELECT sc.member_id AS rider_id, u.name, COALESCE(SUM(sc.amount), 0) AS saved, COALESCE(SUM(sc.shares), 0) AS shares
           FROM stage_contributions sc JOIN users u ON u.id = sc.member_id
-          WHERE sc.stage_id = ? AND sc.status = 'confirmed' AND (? IS NULL OR sc.cycle_id = ?)
+          WHERE sc.stage_id = ? AND sc.status = 'confirmed' AND (? IS NULL OR sc.cycle_id = ?) AND (sc.member_id = ? OR ?)
           GROUP BY sc.member_id ORDER BY saved DESC LIMIT 10`,
-    args: [stageId, cycle?.id ?? null, cycle?.id ?? null],
+    args: [stageId, cycle?.id ?? null, cycle?.id ?? null, user.sub, reportReviewer ? 1 : 0],
   });
 
   const cycleHistoryRes = await db.execute({
@@ -1771,7 +2077,8 @@ stageRoutes.get("/stages/:id/messages", async (c) => {
           args: [stageId],
         },
   );
-  return c.json({ messages: res.rows });
+  const financeEvents = new Set(["contribution_intent","contribution_proof","contribution_confirmed","loan_requested","loan_approved","loan_rejected","loan_disbursed","repayment_intent","repayment_confirmed","repayment_proof","intent_overdue","fine_applied","transaction_reconciled"]);
+  return c.json({ messages: res.rows.filter((row) => !financeEvents.has(String(row.system_event_type))) });
 });
 
 const sendMessageSchema = z.object({ body: z.string().trim().min(1), recipientId: z.string().optional() });

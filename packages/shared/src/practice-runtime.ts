@@ -2353,6 +2353,12 @@ export function createPracticeFetch(role: PracticeRole, realFetch: typeof fetch 
     if (role === "customer" && sandbox && /^\/v1\/clarion\/(?:circles(?:\/|$)|circle-invitations(?:\/|$)|circle-finance\/former$|circle-cash\/former$)/.test(url.pathname)) {
       return realFetch(input, init);
     }
+    // Rider platform Sandbox uses authenticated synthetic stage records.
+    // Browser-local Practice still uses its fixture transport; server
+    // enforces the rider/stage environment and rejects real-stage writes.
+    if (role === "rider" && sandbox && /^\/v1\/stages(?:\/|$)/.test(url.pathname)) {
+      return realFetch(input, init);
+    }
     // Order photos: practice keeps them on the phone. Uploads "succeed" without leaving the device.
     if (url.pathname === "/v1/order-photos/config") return jsonResponse({ available: true, maxPhotos: 4, maxMb: 6, noteMax: 80 });
     if (url.pathname === "/v1/order-photos/uploads" && method === "POST") return jsonResponse({ key: `order-photos/practice/${Math.random().toString(36).slice(2)}.jpg` }, 201);

@@ -2,7 +2,8 @@
 
 import type { StageDetail, StageLoan } from "@peebee/shared";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { rslaIntentKey, clearRslaIntentKey } from "../../../../lib/rsla-intent";
 import { api, errorMessage } from "../../../../lib/api";
 import { formatUgx } from "../../../../lib/order-display";
 import { useAuth } from "../../../../lib/auth-context";
@@ -28,15 +29,18 @@ export default function StageLoanPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function load() {
-    const [d, l] = await Promise.all([api.getStage(stageId), api.getStageLoans(stageId)]);
-    setDetail(d);
-    setLoans(l.loans);
-  }
+  const load=useCallback(async()=>{
+    const [d,l]=await Promise.all([api.getStage(stageId),api.getStageLoans(stageId)]);
+    setDetail(d);setLoans(l.loans);
+  },[stageId]);
 
-  useEffect(() => {
-    load().catch((err) => setError(errorMessage(err)));
-  }, [stageId]);
+  useEffect(()=>{
+    let active=true;
+    Promise.all([api.getStage(stageId),api.getStageLoans(stageId)]).then(([d,l])=>{
+      if(active){setDetail(d);setLoans(l.loans);}
+    }).catch(err=>{if(active)setError(errorMessage(err));});
+    return()=>{active=false;};
+  },[stageId,user?.id]);
 
   // Whether this rider's role is named anywhere in the cycle's approval
   // workflow — covers the officer roles above and, when the group admin has
@@ -50,7 +54,10 @@ export default function StageLoanPage() {
     setBusy(true);
     setError(null);
     try {
-      await api.requestStageLoan(stageId, { amount: value, reason: reason.trim() || undefined });
+      const scope = `loan:${user?.id}:${stageId}`;
+      const payload = { amount:value,reason:reason.trim()||undefined };
+      await api.requestStageLoan(stageId,{...payload,idempotencyKey:rslaIntentKey(scope,payload)});
+      clearRslaIntentKey(scope);
       setAmount("");
       setReason("");
       await load();
@@ -68,6 +75,11 @@ export default function StageLoanPage() {
     } catch (err) {
       setError(errorMessage(err));
     }
+  }
+
+  async function recordHandover(loanId:string) {
+    try { await api.recordStageLoanHandover(loanId); await load(); }
+    catch(err) { setError(errorMessage(err)); }
   }
 
   async function confirmReceived(loanId: string) {
@@ -125,7 +137,7 @@ export default function StageLoanPage() {
             <p className="text-lg font-extrabold text-ink">{formatUgx(loan.amount)}</p>
             {loan.reason && <p className="text-xs text-ink-500">{loan.reason}</p>}
 
-            {loan.status === "pending" && canVote && (
+            {loan.status === "pending" && canVote && loan.member_id !== user?.id && (
               <div className="flex gap-2 pt-1">
                 <button
                   onClick={() => vote(loan.id, "approved")}
@@ -142,7 +154,11 @@ export default function StageLoanPage() {
               </div>
             )}
 
-            {loan.status === "approved" && loan.member_id === user?.id && (
+            {loan.status === "approved" && !loan.handover_recorded && loan.member_id !== user?.id && detail?.financeReviewAvailable && detail.myRole !== "member" && (
+              <button className="min-h-10 w-full rounded-full bg-gold text-xs font-bold text-ink-gold" onClick={()=>recordHandover(loan.id)}>Confirm actual external handover</button>
+            )}
+            {loan.status === "approved" && loan.member_id === user?.id && !loan.handover_recorded && detail?.financeReviewAvailable && <p className="text-xs text-ink-500">An independent officer must record the actual handover before you confirm receipt.</p>}
+            {loan.status === "approved" && loan.member_id === user?.id && (loan.handover_recorded || !detail?.financeReviewAvailable) && (
               <button
                 onClick={() => confirmReceived(loan.id)}
                 className="min-h-10 w-full rounded-full bg-gold text-xs font-bold text-ink-gold"

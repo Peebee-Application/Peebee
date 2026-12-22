@@ -5,9 +5,11 @@ import { providerPath } from "@peebee/shared/provider-path";
 import type { StageContribution } from "@peebee/shared";
 import { Camera, MessageCircle, Phone } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../../../lib/api";
 import { formatUgx } from "../../../../lib/order-display";
+import { rslaIntentKey, clearRslaIntentKey } from "../../../../lib/rsla-intent";
+import { useAuth } from "../../../../lib/auth-context";
 import { useCalls } from "../../../../lib/calls-context";
 
 function hoursSince(iso: string): number {
@@ -19,6 +21,7 @@ export default function ContributePage() {
   const stageId = params.id;
   const router = useRouter();
   const { startCall } = useCalls();
+  const { user } = useAuth();
   const [shares, setShares] = useState("");
   const [sharePrice, setSharePrice] = useState(1000);
   const [method, setMethod] = useState<"cash" | "momo">("cash");
@@ -30,22 +33,30 @@ export default function ContributePage() {
   const [treasurerId, setTreasurerId] = useState<string | null>(null);
   const [escalationHours, setEscalationHours] = useState(6);
 
-  async function loadPending() {
+  const loadPending=useCallback(async()=>{
     const [contributions, stage, settings] = await Promise.all([
       api.getStageContributions(stageId),
       api.getStage(stageId).catch(() => null),
       api.getSettings().catch(() => null),
     ]);
-    setPending(contributions.contributions.filter((c) => c.status === "pending"));
+    setPending(contributions.contributions.filter((c) => c.status === "pending" && c.member_id === user?.id));
     const treasurer = stage?.members.find((m) => m.role === "treasurer");
     setTreasurerId(treasurer?.rider_id ?? null);
     if (stage?.cycle) setSharePrice(stage.cycle.share_price);
     if (settings) setEscalationHours(settings.settings.vslaUnconfirmedIntentEscalationHours);
-  }
+  },[stageId,user?.id]);
 
   useEffect(() => {
-    loadPending().catch(() => {});
-  }, [stageId]);
+    let active=true;
+    Promise.all([api.getStageContributions(stageId),api.getStage(stageId).catch(()=>null),api.getSettings().catch(()=>null)]).then(([contributions,stage,settings])=>{
+      if(!active)return;
+      setPending(contributions.contributions.filter(c=>c.status==="pending"&&c.member_id===user?.id));
+      setTreasurerId(stage?.members.find(m=>m.role==="treasurer")?.rider_id??null);
+      if(stage?.cycle)setSharePrice(stage.cycle.share_price);
+      if(settings)setEscalationHours(settings.settings.vslaUnconfirmedIntentEscalationHours);
+    }).catch(()=>{});
+    return()=>{active=false;};
+  }, [stageId, user?.id]);
 
   const shareCount = Number(shares);
   const previewAmount = shareCount > 0 ? Math.round(shareCount * sharePrice) : 0;
@@ -56,9 +67,11 @@ export default function ContributePage() {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.createStageContribution(stageId, { shares: shareCount, method });
+      const scope = `contribution:${user?.id}:${stageId}`;
+      const res = await api.createStageContribution(stageId, { shares: shareCount, method, idempotencyKey:rslaIntentKey(scope,{shares:shareCount,method}) });
+      clearRslaIntentKey(scope);
       setShares("");
-      if (method === "momo" && res.momoRecipientMsisdn) {
+      if (!res.alreadyRecorded && method === "momo" && res.momoRecipientMsisdn) {
         window.location.href = providerPath(`tel:*165*3*${res.momoRecipientMsisdn}*${res.amount}%23`);
       }
       await loadPending();
