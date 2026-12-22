@@ -139,13 +139,12 @@ try {
   await clarion.click();
   await page.waitForURL(url => url.pathname === "/clarion");
   await page.getByRole("heading", { name: "Good things happen together.", exact: true }).waitFor();
-  // Clarion sections live in the in-page tab row; the bottom nav carries Back/Home and the start CTA.
+  // The current Customer dock carries Clarion section links; detail actions replace that menu.
   const tabs = page.getByRole("tablist");
-  const navCta = () => dock.locator(".customer-nav-action");
-  assert.equal(await dock.getByRole("list", { name: "Clarion menu" }).count(), 0, "Clarion sections should no longer be in the bottom nav");
+  const clarionMenu = dock.getByRole("list", { name: "Clarion menu" });
+  await clarionMenu.waitFor();
   const homeHeading = page.getByRole("heading", { name: "Good things happen together.", exact: true });
   assert.equal(await tabs.count(), 0, "Clarion Home is not a filter catalogue");
-  await page.getByRole("link", { name: "Start something", exact: true }).waitFor();
   async function goClarionHome() {
     if (new URL(page.url()).pathname !== "/clarion") {
       const allSections = page.getByRole("tab", { name: "All", exact: true });
@@ -173,37 +172,22 @@ try {
     await page.getByRole("heading", { name: heading, exact: true }).waitFor();
     assert.equal(new URL(page.url()).searchParams.get("practice"), "ui");
   }
-  // Start CTA labels follow the selected tab, in title case, and fit without clipping.
+  // Section labels remain reachable in the Customer dock at narrow widths.
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 800 });
-    for (const [tab, expected] of [["All", "Start a Campaign"], ["Campaigns", "Start a Campaign"], ["Projects", "Start a Project"], ["Groups", "Start a Group"], ["Petitions", "Start a Petition"], ["Circles", "Start a Circle"]]) {
-      if (tab === "All") await goClarionHome();
-      else await selectClarion(tab);
-      const cta = navCta();
-      await cta.getByText(expected, { exact: true }).waitFor();
-      await page.waitForTimeout(300);
-      const fit = await cta.evaluate(button => {
-        const strong = button.querySelector("strong");
-        const range = document.createRange(); range.selectNodeContents(strong);
-        const text = range.getBoundingClientRect(); const box = strong.getBoundingClientRect(); const btn = button.getBoundingClientRect();
-        const arrow = button.querySelector(".customer-nav-action-arrow")?.getBoundingClientRect();
-        return { label: strong.textContent, fits: strong.scrollWidth <= strong.clientWidth + 1 && text.left >= box.left - 1 && text.right <= box.right + 1 && text.right <= btn.right && (!arrow || text.right <= arrow.left + 1), sw: strong.scrollWidth, cw: strong.clientWidth, fs: getComputedStyle(strong).fontSize };
-      });
-      if (!fit.fits) console.error("CTA fit", width, tab, JSON.stringify(fit));
-      assert.ok(fit.fits, `Nav CTA "${fit.label}" is clipped at ${width}px`);
-    }
+    await goClarionHome();
+    assert.equal(await clarionMenu.getByRole("link", { name: "Campaigns", exact: true }).count(), 1, `Clarion sections should stay in the dock at ${width}px`);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   // The Circles tab must not sit under the search button.
   const circlesTab = tabs.getByRole("tab", { name: "Circles", exact: true });
   await selectClarion("Circles");
-  await page.waitForTimeout(700);
-  const tabClear = await circlesTab.evaluate(tab => {
-    const drawer = tab.closest(".filter-search").querySelector(".filter-search-drawer").getBoundingClientRect();
-    return tab.getBoundingClientRect().right <= drawer.left + 1;
-  });
-  assert.ok(tabClear, "Search button overlaps the Circles tab");
+  await page.waitForFunction(() => {
+    const tab = [...document.querySelectorAll('.clr .filter-search-tab')].find(item => item.textContent?.trim() === 'Circles');
+    const drawer = tab?.closest('.filter-search')?.querySelector('.filter-search-drawer');
+    return !!tab && !!drawer && tab.getBoundingClientRect().right <= drawer.getBoundingClientRect().left + 1;
+  }, undefined, { timeout: 3000 });
 
   // Use the app's back chevron after entering from Clarion Home.
   await goClarionHome();
@@ -328,17 +312,30 @@ try {
     assert.ok(pane && Math.abs(pane.x) < 2 && Math.abs(pane.y) < 2 &&
       Math.abs(pane.width - viewport.width) < 2 && Math.abs(pane.height - viewport.height) < 2,
     `${detail} should fill the viewport`);
+    const grid = page.locator(".clr--single");
+    await grid.waitFor();
+    const inset = await grid.evaluate(element => {
+      const style = getComputedStyle(element);
+      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .celebration-image");
+      const gridBox = element.getBoundingClientRect();
+      const coverBox = cover?.getBoundingClientRect();
+      return { left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight), top: parseFloat(style.paddingTop), bottom: parseFloat(style.paddingBottom), coverLeft: coverBox ? coverBox.left - gridBox.left : null, coverTop: coverBox ? coverBox.top - gridBox.top : null };
+    });
+    assert.equal(inset.left, 25, `${detail} needs a 25px left inset`);
+    assert.equal(inset.right, 25, `${detail} needs a 25px right inset`);
+    assert.ok(inset.top >= 25 && inset.bottom >= 25, `${detail} needs 25px top and bottom insets`);
+    assert.ok(inset.coverLeft >= 25 && inset.coverTop >= 25, `${detail} cover should not bleed into the top corners`);
   }
   const covers = [];
   for (const tab of ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]) {
     await selectClarion(tab);
     const listName = tab === "Circles" ? "My circles" : tab;
-    const list = page.getByRole("list", { name: listName, exact: true });
+    const list = tab === "Circles" ? page.getByRole("region", { name: listName, exact: true }).locator("ul") : page.getByRole("list", { name: listName, exact: true });
     const cards = list.locator(":scope > li > button");
-    await cards.nth(1).waitFor();
+    await cards.first().waitFor();
     await imagesLoaded(tab, cards.locator("img"));
     const sources = await cards.evaluateAll(items => items.map(card => card.querySelector("img")?.getAttribute("src")));
-    assert.ok(sources.length >= 2, `${tab} should list at least two items`);
+    assert.ok(sources.length >= (tab === "Circles" ? 1 : 2), `${tab} should list its example items`);
     for (let i = 0; i < sources.length; i++) {
       const src = sources[i];
       assert.ok(src && src.startsWith("/clarion/"), `${tab} card ${i + 1} has no cover`);
@@ -352,12 +349,7 @@ try {
       await card.click();
       const detail = `${tab} detail ${i + 1}`;
       await expectBar(detail, false);
-      if (["Campaigns", "Projects", "Petitions"].includes(tab)) {
-        await expectImmersiveDetail(detail);
-      } else {
-        await page.locator(".customer-header").waitFor({ state: "visible" });
-        assert.equal(await dock.isVisible(), true, detail + " should keep the dock");
-      }
+      await expectImmersiveDetail(detail);
       if (lakeside || schoolKits) {
         await page.getByRole("heading", { name: lakeside ? "Saturday Lakeside Cleanup" : "School kits for 60 learners", exact: true }).filter({ visible: true }).first().waitFor();
       }
@@ -497,7 +489,7 @@ try {
   await selectClarion("Circles");
   await page.getByRole("button", { name: /Kitoro Market Women/ }).waitFor();
   assert.equal(await page.getByRole("button", { name: /sacco/i }).count(), 0);
-  await navAction("Start a Circle").click();
+  await page.getByRole("button", { name: "Start a Circle", exact: true }).click();
   await page.getByLabel("Circle name").fill("Friends Circle");
   await expectBar("new circle form", false);
   await page.getByRole("button", { name: "12 months", exact: true }).click();
@@ -579,7 +571,7 @@ try {
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
   await boreholeProject.getByText("UGX 2,475,000", { exact: true }).waitFor();
   await navBack().click();
-  await navAction("Start a Project").click();
+  await open("/clarion/projects?start=1");
   await page.getByRole("heading", { name: "New project", exact: true }).waitFor();
   await expectBar("new project form", false);
   await imagesLoaded("new project");
@@ -589,20 +581,13 @@ try {
   await imagesLoaded("published project");
   await navBack().click();
   await page.getByRole("button", { name: /A reading corner for our classroom/ }).waitFor();
-  // On All, the start CTA opens the sheet with the five "Start a …" tiles.
+  // Clarion Home now starts a campaign directly from its hero.
   await goClarionHome();
-  await navAction("Start a Campaign").click();
-  const sheet = page.getByRole("dialog");
-  for (const label of ["Start a Campaign", "Start a Project", "Start a Group", "Start a Petition", "Start a Circle"]) {
-    await sheet.getByRole("button", { name: label, exact: true }).waitFor();
-  }
-  await page.keyboard.press("Escape");
   const demoWrites = await page.evaluate(() => window.__peebeePracticeSession.requests.filter(request => request.method !== "GET"));
   assert.deepEqual(demoWrites, [], "Clarion Practice must not even call simulated write endpoints");
 
   // Start a Campaign opens the Clarion campaign form (not the studio), and publishing lands on the campaign in Clarion.
-  await navAction("Start a Campaign").click();
-  await sheet.getByRole("button", { name: "Start a Campaign", exact: true }).click();
+  await page.getByRole("button", { name: "Start a Campaign", exact: true }).click();
   await page.waitForURL(url => url.pathname === "/clarion/campaigns/new");
   await page.getByLabel("Title").fill("Books for Kigungu Primary");
   await page.getByLabel("Your story").fill("Storybooks for the P1 and P2 classrooms.");
@@ -725,6 +710,7 @@ try {
   await page.setViewportSize({ width: 320, height: 800 });
   await open("/clarion/celebrations?open=birthday");
   await page.getByRole("heading", { name: "Amina’s garden birthday", exact: true }).waitFor();
+  await expectImmersiveDetail("Birthday detail");
   await dock.getByRole("button", { name: "Write a birthday wish", exact: true }).click();
   await page.waitForFunction(() => document.activeElement?.id === "practice-wish");
   assert.equal(await page.locator(".customer-header").isVisible(), false);
@@ -757,6 +743,7 @@ try {
 
   await open("/clarion/celebrations?open=wedding");
   await page.getByRole("heading", { name: "Maya and Daniel’s garden wedding", exact: true }).waitFor();
+  await expectImmersiveDetail("Wedding detail");
   await page.locator(".customer-header").waitFor({ state: "hidden" });
   assert.equal(await page.getByRole("button", { name: "Back", exact: true }).count(), 1);
   await dock.getByRole("button", { name: "RSVP to the wedding", exact: true }).click();

@@ -1,6 +1,6 @@
 .celebration-page{max-width:960px;margin:0 auto;padding:4px 0 20px;display:grid;gap:14px;min-width:0}
 .celebration-header{padding:0;overflow:hidden}
-.celebration-image{aspect-ratio:16/9;max-height:300px;border-radius:0}
+.celebration-image{aspect-ratio:16/9;max-height:300px;border-radius:28px}
 .celebration-image img{object-position:center 42%}
 .celebration-page--wedding .celebration-image img{object-position:center 34%}
 .celebration-identity{display:grid;justify-items:start;gap:6px;padding:clamp(14px,4vw,22px)}
@@ -24,12 +24,8 @@
 .clarion-celebration-sheet .celebration-textarea{min-height:84px;padding:10px 12px;resize:vertical}
 .clarion-celebration-sheet :is(button,a,textarea):focus-visible{outline:2px solid rgb(var(--color-gold));outline-offset:2px}
 .clarion-celebration-sheet .cp-card{box-shadow:none;margin:0}
-.customer-chrome:has([data-clarion-immersive]) .customer-chrome-surface{grid-template-rows:minmax(0,1fr)}
-.customer-chrome:has([data-clarion-immersive]) .customer-chrome-surface>.customer-header{display:none}
-.customer-chrome:has([data-clarion-immersive]) .customer-content-shell{width:100%;margin:0;border-radius:0}
-:root:has([data-clarion-immersive]) .clr:has([data-clarion-immersive]){padding:0 0 24px;background-image:none}
-.celebration-page[data-clarion-immersive]{padding-top:env(safe-area-inset-top)}
-.celebration-page[data-clarion-immersive] .celebration-content{padding-inline:clamp(12px,4vw,24px)}
+.celebration-page[data-clarion-immersive]{padding-top:0}
+.celebration-page[data-clarion-immersive] .celebration-content{padding-inline:0}
 .celebration-page[data-clarion-immersive] .celebration-image{max-height:min(47dvh,400px)}
 .celebration-hero{position:relative;isolation:isolate;min-height:240px;border-radius:28px;overflow:hidden;background:rgb(var(--color-black-700));color:#fff;display:flex;flex-direction:column;justify-content:space-between;gap:20px;padding:24px 20px 20px;border:1px solid rgb(var(--color-gold)/.18);box-shadow:var(--shadow-card)}
 :root[data-theme="dark"] .celebration-hero{background:rgb(var(--surface-card));border-color:rgb(var(--color-gold)/.35)}

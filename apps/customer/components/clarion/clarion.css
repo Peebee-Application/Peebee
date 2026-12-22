@@ -612,10 +612,13 @@ form.clr-panel{margin-top:20px}
 @media (min-width:760px){.clr-group-content{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
 
 /* Full-screen Practice detail: keep the app shell mounted so Back and its actual dock persist. */
-.customer-chrome:has([data-clarion-practice-detail]) .customer-chrome-surface{grid-template-rows:minmax(0,1fr)}
-.customer-chrome:has([data-clarion-practice-detail]) .customer-chrome-surface>.customer-header{display:none}
-.customer-chrome:has([data-clarion-practice-detail]) .customer-content-shell{width:100%;margin:0;border-radius:0}
-.clr:has([data-clarion-practice-detail]){padding:env(safe-area-inset-top) clamp(10px,3vw,24px) 24px;background-image:none}
+.customer-chrome:has(.clr--single) .customer-chrome-surface{grid-template-rows:minmax(0,1fr)}
+.customer-chrome:has(.clr--single) .customer-chrome-surface>.customer-header{display:none}
+.customer-chrome:has(.clr--single) .customer-content-shell{width:100%;margin:0;border-radius:0}
+.clr.clr--single{--clr-pad:25px;padding:calc(env(safe-area-inset-top) + 25px) 25px calc(env(safe-area-inset-bottom) + 25px);background-image:none}
+.clr--single .clr-detail{margin-top:0}
+.clr--single .clr-detail-cover--circle{margin-top:0}
+.clr--single .clr-group-page{padding-top:0}
 .clarion-immersive-detail{max-width:960px;margin-inline:auto;min-width:0}
 .clarion-immersive-detail :is(.cp-cover,.clr-detail-cover){max-height:min(54dvh,460px)}
 .clarion-immersive-detail .cp-practice-share{grid-column:span 3}

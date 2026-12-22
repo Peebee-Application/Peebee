@@ -102,7 +102,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
     </>
   );
   return (
-    <div className="clr">
+    <div className={singleView ? "clr clr--single" : "clr"}>
       <ClarionSingleViewContext.Provider value={setSingleView}>
       {workspace ? (
         <>{introduction}
