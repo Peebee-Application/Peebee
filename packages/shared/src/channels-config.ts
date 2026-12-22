@@ -20,7 +20,7 @@ export function clarionWebsiteUrl(raw: unknown): string {
 }
 
 export type ChannelsConfig = {
-  celebrations: { enabled: boolean; passSeconds: number; venueAfterRsvp: boolean };
+  celebrations: { enabled: boolean; giftsEnabled:boolean; birthdayRemindersEnabled:boolean; birthdayRemindersPush:boolean; birthdayReminderHour:number; passSeconds: number; venueAfterRsvp: boolean };
   groups: { enabled: boolean; chatPerMinute:number; reportsPerHour:number; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
   website: ClarionWebsiteLinks;
   enabled: boolean;
@@ -253,6 +253,10 @@ const N = (section: ChannelsField["section"], path: ChannelsConfigPath, label: s
 
 export const CHANNELS_FIELDS: ChannelsField[] = [
   B("causes", "celebrations.enabled", "Private Celebrations", "Private guest RSVP and staffed admission. Keep off until invitation and device rollout is approved.", false),
+  B("causes","celebrations.giftsEnabled","Celebration wallet gifts","Allow optional gifts to an explicitly enabled organizer wallet after payment rollout checks.",false),
+  B("causes","celebrations.birthdayRemindersEnabled","Birthday reminders","Allow private invitees to opt in individually.",false),
+  B("causes","celebrations.birthdayRemindersPush","Birthday push reminders","Send only to separately opted-in guests who allow messages.",false),
+  N("causes","celebrations.birthdayReminderHour","Birthday reminder hour (EAT)","Earliest local hour on the birthday for push delivery.",8,0,23,"hour"),
   N("causes", "celebrations.passSeconds", "Guest pass lifetime", "Seconds before a guest must reopen their pass.", 60, 15, 300, "seconds"),
   B("causes", "celebrations.venueAfterRsvp", "Show venue after RSVP yes", "Verified guests see the exact venue after confirming attendance.", true),
   B("causes", "groups.enabled", "Free Clarion Groups pilot", "Persistent free membership, chat, posts, polls and reservations. Paid tiers remain unavailable.", false),

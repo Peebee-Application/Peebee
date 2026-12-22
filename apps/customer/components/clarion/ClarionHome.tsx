@@ -20,6 +20,7 @@ import { CAMPAIGN_MINE, CAMPAIGN_NEW, campaignScreenForPath, ClarionCampaignCrea
 import { ChevronRight, Megaphone } from "lucide-react";
 import { ClarionPracticeReviewProvider } from "./ClarionPracticeReview";
 import { ClarionCirclesLive } from "./ClarionCirclesLive";
+import { ClarionBirthdayReminders } from "./ClarionBirthdayReminders";
 import { ClarionCelebrationsLive } from "./ClarionCelebrationsLive";
 import { ClarionGroupsLive } from "./ClarionGroupsLive";
 import { ClarionSingleViewContext } from "./clarion-single-view";
@@ -168,6 +169,7 @@ function ClarionLive({ section, onHome, query, projectFilter }: { section: Clari
   ) : [];
   if (onHome) return <div className="clr-home">
     <ClarionLanding practice={false} canPublish={canStart} />
+    <ClarionBirthdayReminders todayOnly/>
     <ClarionDiscoveryHeading />
     <section aria-label="Community projects">
       <div className="clr-sec"><h2><HandHeart aria-hidden />Community projects</h2><Link href="/clarion/projects">See all <span aria-hidden>›</span></Link></div>

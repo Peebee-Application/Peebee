@@ -1,15 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ClarionBirthdayReminders } from "./ClarionBirthdayReminders";
 import { BottomDrawer } from "../BottomDrawer";
+import { startQrCamera,type QrCameraHandle } from "@peebee/shared/qr";
 import { shareLink } from "../../lib/channels";
-import { getStoredToken } from "../../lib/api";
+import { api,getStoredToken } from "../../lib/api";
 
 type EventSummary = { id: string; template: "birthday" | "wedding"; title: string; starts_at: string; status: string };
 type Content = { entries: {id:string;kind:"update"|"comment";text:string;hidden:number;name:string|null}[]; wishes: {guest_id:string;name:string;text:string;hidden:number}[] };
 const OCCASIONS = {birthday:"Birthday",wedding:"Wedding",anniversary:"Anniversary",graduation:"Graduation",baby_shower:"Baby shower",retirement:"Retirement",memorial:"Remembrance",other:"Other celebration"} as const;
 type Occasion=keyof typeof OCCASIONS;
-type EventDetail = { profile:{occasion:Occasion;story:string}|null; owner: boolean; contentReady:boolean; event: EventSummary & { venue: string|null }; guests: { id: string; name: string; status: string; invite_version: number; checked_in_at: string | null }[]; wishes: { name: string; text: string }[]; preview: { title: string; venue: null; attendees: null; guestState: string } };
+type EventDetail = {checkInStaff?:{id:string;name:string}[];birthdayReminderReady:boolean;birthdayReminderEnabled:boolean;giftsReady:boolean;giftsEnabled:boolean;gifts:{id:string;name:string;amount_ugx:number;created_at:string}[]; profile:{occasion:Occasion;story:string}|null; owner: boolean; contentReady:boolean; event: EventSummary & { venue: string|null }; guests: { id: string; name: string; status: string; invite_version: number; checked_in_at: string | null }[]; wishes: { name: string; text: string }[]; preview: { title: string; venue: null; attendees: null; guestState: string } };
 async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const token = getStoredToken();
   if (!token) throw new Error("Sign in to manage a Celebration.");
@@ -35,6 +37,21 @@ export function ClarionCelebrationsLive() {
   const [content, setContent] = useState<Content|null>(null);
   const [kind,setKind] = useState<Occasion>("birthday");
   const [confirmCancel,setConfirmCancel] = useState(false);
+  const [staffOpen,setStaffOpen]=useState(false);
+  const [contacts,setContacts]=useState<{recipientId:string;name:string}[]>([]);
+  const [staffId,setStaffId]=useState("");
+  const [scannerOpen,setScannerOpen]=useState(false);
+  const [scanError,setScanError]=useState("");
+  const videoRef=useRef<HTMLVideoElement>(null);
+  const scanHandlerRef=useRef<(raw:string)=>void>(()=>{});
+  useEffect(()=>{
+    if(!scannerOpen)return;
+    let disposed=false;
+    let handle:QrCameraHandle|null=null;
+    if(!videoRef.current)return;
+    void startQrCamera(videoRef.current,raw=>{if(!disposed)scanHandlerRef.current(raw);}).then(cam=>{if(disposed)cam.stop();else handle=cam;}).catch(()=>{if(!disposed)setScanError("Camera unavailable. Use the staffed roster instead.");});
+    return()=>{disposed=true;handle?.stop();};
+  },[scannerOpen]);
   const load = useCallback(async () => {
     try { const result=await request<{ events: EventSummary[]; profilesReady:boolean }>("/clarion/celebrations");setEvents(result.events);setProfilesReady(result.profilesReady); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not load Celebrations."); }
@@ -103,15 +120,24 @@ export function ClarionCelebrationsLive() {
       setNotice("Link copied. The invite has not been sent and no RSVP has been received.");
     });
   }
+  async function admitPass(pass:string) {
+    await run(async()=>{
+      const result=await request<{result:string;name?:string}>(`/clarion/celebrations/${selected}/check-in`,"POST",{pass});
+      setNotice(result.result==="admitted"?`${result.name} admitted.`:result.result==="already_admitted"?`${result.name} was already admitted.`:"Pass invalid or expired.");
+      await loadDetail(selected);
+    });
+  }
+  useEffect(()=>{
+    scanHandlerRef.current=(raw:string)=>{
+      setScannerOpen(false);
+      void admitPass(raw.trim());
+    };
+  });
   async function checkIn(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const pass = String(new FormData(form).get("pass") ?? "").trim();
-    await run(async () => {
-      const result = await request<{ result: string; name?: string }>(`/clarion/celebrations/${selected}/check-in`, "POST", { pass });
-      setNotice(result.result === "admitted" ? `${result.name} admitted.` : result.result === "already_admitted" ? `${result.name} was already admitted.` : "Pass invalid or expired.");
-      form.reset(); await loadDetail(selected);
-    });
+    await admitPass(pass);form.reset();
   }
   async function manual(guestId: string, version: number) {
     await run(async () => {
@@ -121,7 +147,8 @@ export function ClarionCelebrationsLive() {
     });
   }
   return <div className="space-y-5">
-    <p className="clr-meta">Private Celebrations · Guest access requires phone verification. Invitations are shared explicitly; giving is not yet available.</p>
+    <ClarionBirthdayReminders/>
+    <p className="clr-meta">Private Celebrations · Guest access requires phone verification. Invitations are shared explicitly. Gifts are always optional.</p>
     <form onSubmit={create} className="clr-inset space-y-3" aria-label="Create private Celebration">
       <h2 className="clr-h3">Create private Celebration</h2>
       <fieldset><legend>Occasion</legend><div className="filter-bar flex flex-wrap gap-2">{(Object.keys(OCCASIONS) as Occasion[]).filter(value=>profilesReady||value==="birthday"||value==="wedding").map(value=><button key={value} type="button" className="clr-btn" aria-pressed={kind===value} onClick={()=>setKind(value)}>{OCCASIONS[value]}</button>)}</div></fieldset>
@@ -151,10 +178,22 @@ export function ClarionCelebrationsLive() {
         <button className="clr-btn" disabled={busy}>Create invite link</button>
       </form>}
       {link && <div className="space-y-2"><p className="break-all">{link}</p><button className="clr-btn" type="button" onClick={copyLink}>Copy link</button><button type="button" className="clr-btn" onClick={shareInvite}>Share invitation</button></div>}{detail.event.status!=="cancelled" && <button type="button" className="clr-btn" onClick={()=>setConfirmCancel(true)}>Cancel celebration</button>}</>}
-      {detail.event.status==="published" && <><h3 className="clr-h3">Staff check-in</h3>
+      {detail.owner && detail.event.status!=="cancelled" && <button type="button" className="clr-btn" onClick={()=>{setStaffOpen(true);void api.getWalletContacts().then(r=>setContacts(r.contacts)).catch(()=>setError("Saved contacts could not load."));}}>Manage check-in staff</button>}
+      <BottomDrawer isOpen={staffOpen} onClose={()=>setStaffOpen(false)} title="Check-in staff">
+        <p>Choose a saved Peebee contact. Staff can admit invited guests but cannot see gift records or manage the event.</p>
+        {contacts.map(person=><button key={person.recipientId} type="button" className="clr-btn block w-full" aria-pressed={staffId===person.recipientId} onClick={()=>setStaffId(person.recipientId)}>{person.name}</button>)}
+        {!contacts.length&&<p>No saved contacts. Add the person in Peebee Wallet first.</p>}
+        <button type="button" className="clr-btn clr-btn--gold" disabled={busy||!staffId} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/staff`,"POST",{userId:staffId,allow:true});await loadDetail(selected);setStaffId("");setNotice("Check-in access granted.");})}>Grant check-in access</button>
+        {detail.checkInStaff?.map(person=><div key={person.id} className="flex gap-2 items-center justify-between"><span>{person.name}</span><button type="button" className="clr-btn" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/staff`,"POST",{userId:person.id,allow:false});await loadDetail(selected);})}>Remove</button></div>)}
+        {error&&<p role="alert">{error}</p>}
+      </BottomDrawer>
+      {detail.event.status==="published" && <><h3 className="clr-h3">Staff check-in</h3><button type="button" className="clr-btn clr-btn--gold" disabled={busy} onClick={()=>{setScanError("");setScannerOpen(true);}}>Scan guest pass</button>
+      <BottomDrawer isOpen={scannerOpen} onClose={()=>setScannerOpen(false)} title="Scan guest pass"><video ref={videoRef} className="w-full rounded-xl bg-black" playsInline muted aria-label="Guest pass camera"/><p>Point your camera at the guest’s Peebee pass. An online check is required.</p>{scanError&&<p role="alert">{scanError}</p>}</BottomDrawer>
       <form onSubmit={checkIn} className="space-y-2"><label className="block">Scan result or pass text<input name="pass" className="clr-field w-full" required /></label><button className="clr-btn" disabled={busy}>Check pass online</button></form>
       <p className="clr-meta">If the camera fails, staff can confirm the guest’s name and admit from this live roster. Offline admission is not supported.</p></>}
       <ul className="space-y-2">{detail.guests.map(g => <li className="clr-inset" key={g.id}><span>{g.name} · {g.checked_in_at ? "Admitted" : g.status === "yes" ? "RSVP yes" : g.status === "no" ? "RSVP no" : g.status==="revoked"?"Revoked":"Invite ready"}</span>{detail.event.status==="published" && g.status === "yes" && !g.checked_in_at && <button className="clr-btn ml-2" type="button" disabled={busy} onClick={() => manual(g.id, g.invite_version)}>Admit at desk</button>}{detail.owner && detail.event.status!=="cancelled" && !g.checked_in_at && <div className="flex flex-wrap gap-2 mt-2"><button type="button" className="clr-btn" disabled={busy} onClick={()=>reissue(g.id)}>Reissue link</button>{g.status!=="revoked" && <button type="button" className="clr-btn" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/guests/${g.id}/revoke`,"POST");await loadDetail(selected);setNotice("Invitation revoked.");})}>Revoke</button>}</div>}</li>)}</ul>
+      {detail.owner && detail.birthdayReminderReady && detail.event.status==="published" && <section className="clr-inset space-y-2"><h3 className="clr-h3">Birthday reminders</h3><p>Invited guests can choose to receive a reminder on this birthday. It never makes the birthday public.</p><button type="button" className="clr-btn" aria-pressed={detail.birthdayReminderEnabled} disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/birthday-reminder/settings`,"POST",{enabled:!detail.birthdayReminderEnabled});await loadDetail(selected);})}>{detail.birthdayReminderEnabled?"Turn off reminders":"Allow guests to opt in"}</button></section>}
+      {detail.owner && (detail.giftsReady||detail.giftsEnabled||detail.gifts?.length>0) && <section className="clr-inset space-y-2" aria-label="Optional gifts"><h3 className="clr-h3">Optional gifts</h3><p>Gifts go to your own named Peebee wallet. Guests will see your name before confirming; RSVP and entry never require payment.</p>{(detail.giftsReady||detail.giftsEnabled) && detail.event.status!=="cancelled" && <button type="button" className="clr-btn" disabled={busy} aria-pressed={detail.giftsEnabled} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/gifts/settings`,"POST",{enabled:!detail.giftsEnabled});await loadDetail(selected);setNotice("Gift preference saved.");})}>{detail.giftsEnabled?"Stop accepting gifts":"Accept optional gifts"}</button>}{detail.gifts?.map(g=><div className="flex justify-between gap-2" key={g.id}><span>{g.name}</span><strong>UGX {g.amount_ugx.toLocaleString("en-UG")}</strong></div>)}</section>}
       {detail.owner && detail.contentReady && <div className="flex flex-wrap gap-2">{(["Guestbook","Comments","Updates"] as const).map(name=><button key={name} type="button" className="clr-btn" onClick={()=>openContent(name)} aria-haspopup="dialog">{name}</button>)}</div>}
       {detail.owner && !detail.contentReady && detail.wishes.length>0 && <p className="clr-meta">Guestbook management is awaiting the content upgrade.</p>}
       <BottomDrawer isOpen={confirmCancel} onClose={()=>setConfirmCancel(false)} title="Cancel this celebration?"><p>All existing invitation links and passes will stop working. Records remain available to the organizer.</p><button type="button" className="clr-btn clr-btn--gold" disabled={busy} onClick={()=>run(async()=>{await request(`/clarion/celebrations/${selected}/cancel`,"POST");setConfirmCancel(false);setLink("");await loadDetail(selected);await load();setNotice("Celebration cancelled.");})}>Confirm cancellation</button></BottomDrawer>

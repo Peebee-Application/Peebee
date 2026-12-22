@@ -725,6 +725,14 @@ export function WalletScreen() {
       setTopMethod(search.get("method") === "card" ? "card" : "mobile_money");
       setSheet("topup");
     }
+    const requestedGift=search.get("gift")==="1" && search.get("tab")==="topup";
+    const giftTopup=search.get("amount")??"";
+    if(requestedGift && /^\d{1,12}$/.test(giftTopup) && Number(giftTopup)>0) {
+      // Prefill only, using the normal Wallet checkout; no automatic debit or redirect.
+      setTopAmount(giftTopup);
+      setTopMethod(search.get("method")==="card"?"card":"mobile_money");
+      setSheet("topup");
+    }
     const id = search.get("topup_return");
     if (!id) return;
     setPendingTopup(id);
@@ -768,9 +776,9 @@ export function WalletScreen() {
 
   useEffect(() => {
     if (!pendingTopup || !online) return;
-    void checkTopup(pendingTopup);
+    const initial = setTimeout(() => { void checkTopup(pendingTopup); }, 0);
     const timer = setInterval(() => { void checkTopup(pendingTopup); }, 3000);
-    return () => clearInterval(timer);
+    return () => { clearTimeout(initial); clearInterval(timer); };
   }, [pendingTopup, online, checkTopup]);
 
   const deckAccounts: CustomerWalletSummary[] = useMemo(() => {
