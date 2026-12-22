@@ -440,6 +440,30 @@ function setAt(obj: Record<string, unknown>, path: string, value: unknown) {
   o[keys[keys.length - 1]!] = value;
 }
 
+export function isClarionSection(section: ChannelsField["section"]) {
+  return section === "website" || section === "causes";
+}
+
+export type ClarionArea = "calls" | "website" | "celebrations" | "projects" | "groups";
+
+export function channelsFieldArea(field: ChannelsField): ClarionArea | "channels" {
+  if (field.path === "attachments.allowPrivateCircles") return "calls";
+  if (!isClarionSection(field.section)) return "channels";
+  if (field.section === "website") return "website";
+  const [group] = field.path.split(".");
+  if (group === "celebrations" || group === "projects" || group === "groups") return group;
+  return "calls";
+}
+
+/** The forms share a record. Never send stale values owned by another page. */
+export function channelsSettingsPatch(config: ChannelsConfig, area: ClarionArea | "channels") {
+  const patch: Record<string, unknown> = {};
+  for (const field of CHANNELS_FIELDS) {
+    if (channelsFieldArea(field) === area) setAt(patch, field.path, getAt(config, field.path));
+  }
+  return patch;
+}
+
 function coerce(field: ChannelsField, raw: unknown): unknown {
   switch (field.kind) {
     case "bool":

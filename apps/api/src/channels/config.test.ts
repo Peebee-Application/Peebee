@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHANNELS_FIELDS, DEFAULT_CHANNELS_CONFIG, mergeChannelsConfig, parseGiftOptions, sanitizeChannelsConfig } from "@peebee/shared";
+import { CHANNELS_FIELDS, channelsSettingsPatch, DEFAULT_CHANNELS_CONFIG, mergeChannelsConfig, parseGiftOptions, sanitizeChannelsConfig } from "@peebee/shared";
 
 test("channels config: defaults are complete, stable and safe", () => {
   assert.deepEqual(sanitizeChannelsConfig(DEFAULT_CHANNELS_CONFIG), DEFAULT_CHANNELS_CONFIG, "sanitising the defaults changes nothing");
@@ -48,4 +48,22 @@ test("Clarion website destinations are empty by default and accept only credenti
   assert.equal(cfg.website.facebookUrl, "https://www.facebook.com/example");
   assert.equal(cfg.website.instagramUrl, ""); assert.equal(cfg.website.youtubeUrl, ""); assert.equal(cfg.website.playStoreUrl, "");
   assert.equal(cfg.website.appStoreUrl, "https://apps.apple.com/app/example/id123");
+});
+
+test("each admin form saves only its own settings", () => {
+  const areas = ["channels", "calls", "celebrations", "projects", "groups", "website"] as const;
+  const patches = areas.map((area) => channelsSettingsPatch(DEFAULT_CHANNELS_CONFIG, area));
+  for (const { path } of CHANNELS_FIELDS) {
+    const [key] = path.split(".");
+    const expected = key === "causes" || path === "attachments.allowPrivateCircles" ? "calls"
+      : ["celebrations", "projects", "groups", "website"].includes(key!) ? key : "channels";
+    const owners = areas.filter((_, i) => path.split(".").reduce<unknown>(
+      (obj, name) => (obj as Record<string, unknown> | undefined)?.[name], patches[i],
+    ) !== undefined);
+    assert.deepEqual(owners, [expected], path);
+  }
+  const current = mergeChannelsConfig(DEFAULT_CHANNELS_CONFIG, {
+    attachments: { allowPrivateCircles: true }, celebrations: { enabled: true },
+  });
+  assert.deepEqual(mergeChannelsConfig(current, patches[0]), current);
 });

@@ -1,10 +1,10 @@
 "use client";
 
 import { Select } from "@peebee/shared/select";
-import { CHANNELS_FIELDS, CHANNELS_SECTIONS, hasPermission, sanitizeChannelsConfig, type ChannelsConfig, type ChannelsField, type ChannelsSectionId } from "@peebee/shared";
+import { CHANNELS_FIELDS, CHANNELS_SECTIONS, isClarionSection, hasPermission, channelsSettingsPatch, sanitizeChannelsConfig, type ChannelsConfig, type ChannelsField, type ChannelsSectionId } from "@peebee/shared";
 import { AlertCircle, CheckCircle2, ClipboardCheck, Clapperboard } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { AttachmentRulesPanel } from "../../../components/channels/AttachmentRulesPanel";
 import { Field, Pill, SectionHead, SwitchRow, CARD } from "../../../components/channels/ui";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
@@ -81,15 +81,18 @@ export default function ChannelsSettingsPage() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    const [c, o] = await Promise.all([api.adminChannelsConfig(), api.adminChannelsOverview()]);
-    setConfig(sanitizeChannelsConfig(c.config));
-    setOverview(o);
-  }, []);
-
   useEffect(() => {
-    load().catch((err) => setError(errorMessage(err))).finally(() => setLoading(false));
-  }, [load]);
+    let active = true;
+    void Promise.all([api.adminChannelsConfig(), api.adminChannelsOverview()])
+      .then(([c, o]) => {
+        if (!active) return;
+        setConfig(sanitizeChannelsConfig(c.config));
+        setOverview(o);
+      })
+      .catch((err) => { if (active) setError(errorMessage(err)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -98,7 +101,7 @@ export default function ChannelsSettingsPage() {
     setSaved(false);
     setError(null);
     try {
-      const res = await api.adminSaveChannelsConfig(config);
+      const res = await api.adminSaveChannelsConfig(channelsSettingsPatch(config, "channels"));
       setConfig(sanitizeChannelsConfig(res.config));
       setSaved(true);
     } catch (err) {
@@ -112,7 +115,7 @@ export default function ChannelsSettingsPage() {
   const masterOn = config?.enabled === true;
 
   return (
-    <SettingsPageShell title="Channels" description="Creator channels, the shared Spotlight, memberships, causes and rewards. Every option here can be switched at will." loading={loading}>
+    <SettingsPageShell title="Channels" description="Creator channels, the shared Spotlight, memberships and rewards. Every option here can be switched at will." loading={loading}>
       {config && (
         <>
           {overview && !overview.migrationApplied && (
@@ -124,14 +127,12 @@ export default function ChannelsSettingsPage() {
           {stats && (
             <section className={CARD}>
               <SectionHead icon={<ClipboardCheck className="h-5 w-5" />} title="At a glance" hint="What needs attention" />
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {([
                   ["Channels", stats.channels, "/settings/channels/review?tab=channels"],
                   ["Posts to review", stats.postsInReview, "/settings/channels/review?tab=posts"],
-                  ["Open reports", stats.openReports, "/settings/channels/review?tab=reports"],
+                  ["Post reports", stats.openPostReports ?? "View", "/settings/channels/review?tab=reports"],
                   ["Verifications waiting", stats.kycPending, "/settings/channels/review?tab=kyc"],
-                  ["Causes waiting", stats.causesWaiting, "/settings/channels/review?tab=causes"],
-                  ["Live causes", stats.liveCauses, "/settings/channels/review?tab=causes"],
                   ["Payouts pending", stats.withdrawalsPending, "/settings/channels/review?tab=payouts"],
                   ["Owed to creators", `UGX ${stats.creatorBalancesUgx.toLocaleString()}`, "/settings/channels/review?tab=payouts"],
                 ] as const).map(([label, value, href]) => (
@@ -155,17 +156,16 @@ export default function ChannelsSettingsPage() {
                 <FieldControl key={f.path} field={f} value={getAt(config, f.path)} disabled={!canManage} onChange={(v) => setConfig((c) => (c ? setAt(c, f.path, v) : c))} />
               ))}
               <p className="text-xs text-ink-500">
-                Money, verification, fundraising and rewards each have their own master switch below and start <strong>off</strong>. Turn them on only when the business holds the licences they need.
+                Money, verification and rewards each have their own master switch below and start <strong>off</strong>. Turn them on only when the business holds the licences they need.
               </p>
               <div className="flex flex-wrap gap-2 text-xs">
                 <Pill tone={config.monetization.enabled ? "green" : "grey"}>Memberships &amp; tips {config.monetization.enabled ? "on" : "off"}</Pill>
                 <Pill tone={config.kyc.withdrawalsEnabled ? "green" : "grey"}>Withdrawals {config.kyc.withdrawalsEnabled ? "on" : "off"}</Pill>
-                <Pill tone={config.causes.enabled ? "green" : "grey"}>Causes {config.causes.enabled ? "on" : "off"}</Pill>
                 <Pill tone={config.rewards.enabled ? "green" : "grey"}>Rewards {config.rewards.enabled ? "on" : "off"}</Pill>
               </div>
             </section>
 
-            {CHANNELS_SECTIONS.map((section) => section.id === "attachments" ? (
+            {CHANNELS_SECTIONS.filter(({ id }) => !isClarionSection(id)).map((section) => section.id === "attachments" ? (
               <AttachmentRulesPanel key={section.id} rules={config.attachments} disabled={!canManage} onChange={(attachments) => setConfig((c) => (c ? { ...c, attachments } : c))} />
             ) : (
               <section key={section.id} className={CARD}>
