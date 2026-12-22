@@ -357,7 +357,7 @@ test("customer endpoints: referral code, applying it, previewing a code and list
     app.request(`/v1${path}`, { method, headers: { Authorization: `Bearer ${tok[who]}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const code = ((await (await call("friend", "GET", "/offers/referral")).json()) as any).code as string;
   assert.match(code, /^[A-Z0-9]{12}$/);
-  await client.execute("UPDATE users SET phone_verified_at=datetime('now') WHERE id='cust'");
+  await client.execute("UPDATE users SET phone_verified_at=datetime('now') WHERE id IN ('cust','friend')");
   assert.equal(((await (await call("friend", "GET", "/offers/referral")).json()) as any).code, code, "stable");
   assert.equal((await call("cust", "POST", "/offers/referral/apply", { code: "ZZZZZZ" })).status, 404);
   assert.equal((await call("friend", "POST", "/offers/referral/apply", { code })).status, 400, "not your own code");

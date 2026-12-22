@@ -119,6 +119,7 @@ async function rewardReferrer(order: Row): Promise<void> {
      WHERE p.user_id=? AND p.referred_by<>p.user_id AND p.referral_rewarded_at IS NULL
        AND o.stage='Settle' AND u.status='active' AND ref.status='active'
        AND (u.email_verified_at IS NOT NULL OR u.phone_verified_at IS NOT NULL)
+       AND (ref.email_verified_at IS NOT NULL OR ref.phone_verified_at IS NOT NULL)
        AND datetime(u.created_at)>=datetime('now','-30 days')
        AND NOT EXISTS(SELECT 1 FROM invite_reward_holds h WHERE h.referrer_id=p.referred_by AND h.environment=o.environment AND h.reversed_spent_ugx>0)
        AND (SELECT COALESCE(SUM(amount),0) FROM payments WHERE order_id=o.id AND type='collection' AND status='successful')>=?

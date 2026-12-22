@@ -37,7 +37,7 @@ export async function sweepInviteRewards(){
     {sql:`UPDATE invite_reward_holds SET state='released',released_at=datetime('now') WHERE invitee_id=? AND environment=? AND state='pending' AND release_after<=datetime('now')
       AND EXISTS(SELECT 1 FROM orders o WHERE o.id=invite_reward_holds.order_id AND o.stage='Settle' AND o.environment=invite_reward_holds.environment)
       AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.order_id=invite_reward_holds.order_id AND p.type='refund' AND p.status IN ('pending','successful'))
-      AND EXISTS(SELECT 1 FROM users WHERE id=invite_reward_holds.referrer_id AND status='active')
+      AND EXISTS(SELECT 1 FROM users WHERE id=invite_reward_holds.referrer_id AND status='active' AND (email_verified_at IS NOT NULL OR phone_verified_at IS NOT NULL))
       AND NOT EXISTS(SELECT 1 FROM invite_reward_holds debt WHERE debt.referrer_id=invite_reward_holds.referrer_id AND debt.environment=invite_reward_holds.environment AND debt.reversed_spent_ugx>0)`,args:[id,env]},requireChangedRow,
     {sql:"INSERT INTO credit_lots(id,user_id,amount,remaining,source,campaign,environment,expires_at) VALUES(?,?,?,?,'offer','invite_reward',?,datetime('now',?))",args:[lot,user,amount,amount,env,"+"+Number(h.expires_days)+" days"]},
     {sql:"UPDATE users SET "+col+"="+col+"+? WHERE id=?",args:[amount,user]},requireChangedRow,
