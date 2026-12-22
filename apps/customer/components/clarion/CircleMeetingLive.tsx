@@ -1817,25 +1817,23 @@ export function CircleMeetingLive({
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 10 }}>
                 <button
                   type="button"
-                  style={{ borderRadius: 999, minHeight: 48 }}
-                  aria-label="Mute participant"
-                  title="Mute participant"
+                  style={{ borderRadius: 999, minHeight: 48, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}
                   disabled={busyAction === `mute-${selectedParticipant.userId}`}
                   onClick={() => handleMuteParticipant(selectedParticipant.userId)}
                 >
                   <MicOff size={18} aria-hidden />
+                  <span>Mute</span>
                 </button>
                 {selectedParticipant.circleRole !== "admin" && (
                   <button
                     type="button"
                     className="clr-meeting-primary"
-                    style={{ borderRadius: 999, minHeight: 48 }}
-                    aria-label={selectedParticipant.isMeetingHost ? "Revoke meeting host" : "Make meeting host"}
-                    title={selectedParticipant.isMeetingHost ? "Revoke meeting host" : "Make meeting host"}
+                    style={{ borderRadius: 999, minHeight: 48, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}
                     disabled={busyAction === `host-${selectedParticipant.userId}`}
                     onClick={() => handleToggleHost(selectedParticipant.userId, !selectedParticipant.isMeetingHost)}
                   >
                     {selectedParticipant.isMeetingHost ? <ShieldOff size={18} aria-hidden /> : <Shield size={18} aria-hidden />}
+                    <span>{selectedParticipant.isMeetingHost ? "Revoke host" : "Make host"}</span>
                   </button>
                 )}
               </div>
