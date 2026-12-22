@@ -1,7 +1,7 @@
 /* Clarion updates: the Updates bottom sheet, gallery pile and lightbox, emoji reactions, milestone cards and setup. */
 .cup-scrim{position:fixed;inset:0;z-index:180;background:rgb(6 14 26/.46);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);animation:cup-fade .2s ease-out}
 :root[data-theme="dark"] .cup-scrim{background:rgb(0 0 0/.55)}
-.cup-sheet{position:fixed;z-index:181;left:0;right:0;bottom:0;top:max(84px,calc(env(safe-area-inset-top) + 64px));margin:0 auto;max-width:560px;display:flex;flex-direction:column;border-radius:32px 32px 0 0;background:#faf8ef;color:rgb(16 38 65);box-shadow:0 -18px 50px rgb(0 0 0/.28);overflow:hidden;animation:cup-up .32s cubic-bezier(.2,.9,.25,1)}
+.cup-sheet{position:fixed;z-index:181;left:0;right:0;bottom:0;max-height:calc(100dvh - max(84px,calc(env(safe-area-inset-top) + 64px)));margin:0 auto;max-width:560px;display:flex;flex-direction:column;border-radius:32px 32px 0 0;background:#faf8ef;color:rgb(16 38 65);box-shadow:0 -18px 50px rgb(0 0 0/.28);overflow:hidden;animation:cup-up .32s cubic-bezier(.2,.9,.25,1)}
 :root[data-theme="dark"] .cup-sheet{background:#0a1a2e;color:rgb(245 245 245);border-top:1px solid rgb(198 213 230/.14)}
 @keyframes cup-up{from{transform:translateY(100%)}to{transform:translateY(0)}}
 @keyframes cup-fade{from{opacity:0}to{opacity:1}}
