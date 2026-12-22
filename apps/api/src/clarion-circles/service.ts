@@ -17,7 +17,7 @@ import type {
   ClarionCircleMemberView,
   ClarionCircleView,
 } from "@peebee/shared";
-import { db, executeBatch, type DbStatement } from "../db/client.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import {
@@ -477,20 +477,34 @@ export async function removeCircleMember(opts: {
   targetUserId: string;
   now?: Date;
 }): Promise<void> {
+  await endCircleMembership(opts,false);
+}
+
+export async function leaveCircleMembership(circleId:string,userId:string):Promise<void>{
+  await endCircleMembership({circleId,actorUserId:userId,targetUserId:userId},true);
+}
+
+async function endCircleMembership(opts:{circleId:string;actorUserId:string;targetUserId:string;now?:Date},self:boolean):Promise<void>{
   await assertSchemaReady();
-  const actor = await requireCircleAdmin(opts.circleId, opts.actorUserId);
-  if (opts.actorUserId === opts.targetUserId) {
-    throw new CircleMeetingError(400, "cannot_remove_self", "Administrators cannot remove themselves here.");
+  const actor = self?await requireActiveMembership(opts.circleId,opts.actorUserId):await requireCircleAdmin(opts.circleId, opts.actorUserId);
+  if (!self && opts.actorUserId === opts.targetUserId) throw new CircleMeetingError(400,"cannot_remove_self","Use leave Circle to exit.");
+  // A group must retain at least one meeting administrator. Financial mandates
+  // are separately revoked by the additive finance migration on membership exit.
+  if(self&&actor.role==="admin"){
+    const other=await db.execute({sql:"SELECT 1 FROM clarion_circle_members WHERE circle_id=? AND user_id<>? AND role='admin' AND status='active' LIMIT 1",args:[opts.circleId,opts.actorUserId]});
+    if(!other.rows.length)throw new CircleMeetingError(409,"admin_handoff_required","Appoint another Circle administrator before leaving.");
   }
   const ts = nowIso(opts.now);
 
-  await executeBatch([
+  try{await executeBatch([
     {
       sql: `UPDATE clarion_circle_members
-            SET status = 'removed', removed_at = ?, removed_by = ?
-            WHERE circle_id = ? AND user_id = ? AND status = 'active'`,
-      args: [ts, actor.userId, opts.circleId, opts.targetUserId],
+            SET status = ?, removed_at = ?, removed_by = ?
+            WHERE circle_id = ? AND user_id = ? AND status = 'active'
+              AND (?=0 OR EXISTS(SELECT 1 FROM clarion_circle_members other WHERE other.circle_id=? AND other.user_id<>? AND other.role='admin' AND other.status='active'))`,
+      args: [self?"left":"removed",ts, actor.userId, opts.circleId, opts.targetUserId,self&&actor.role==="admin"?1:0,opts.circleId,opts.targetUserId],
     },
+    ...(self?[requireChangedRow]:[]),
     // Revoke any meeting-scoped host grants for meetings in this Circle.
     {
       sql: `UPDATE clarion_circle_meeting_hosts
@@ -514,13 +528,13 @@ export async function removeCircleMember(opts: {
             WHERE circle_id = ? AND recipient_user_id = ? AND status IN ('pending', 'queued')`,
       args: [opts.circleId, opts.targetUserId],
     },
-  ]);
+  ]);}catch(err){if(self&&(String(err).includes("abort_atomic_write")||String(err).includes("bad JSON path")))throw new CircleMeetingError(409,"membership_changed","Membership changed; refresh before leaving.");throw err;}
 
   await recordAudit({
     circleId: opts.circleId,
     actorUserId: actor.userId,
     actorName: actor.displayName,
-    action: "member.removed",
+    action: self?"member.left":"member.removed",
     targetUserId: opts.targetUserId,
     now: opts.now,
   });

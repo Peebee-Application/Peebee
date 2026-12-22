@@ -17,6 +17,7 @@ import {
   isCircleMeetingsSchemaReady,
   joinMeeting,
   leaveMeeting,
+  leaveCircleMembership,
   listCircleMeetings,
   listCircleMembers,
   listUserCircles,
@@ -236,6 +237,11 @@ clarionCirclesRoutes.delete("/clarion/circles/:circleId/members/:userId", requir
   } catch (err) {
     return handleCircleError(c, err);
   }
+});
+
+clarionCirclesRoutes.post("/clarion/circles/:circleId/leave",requireAuth,async c=>{
+ try {await leaveCircleMembership(c.req.param("circleId")!,c.get("user").sub);return c.json({ok:true});}
+ catch(err){return handleCircleError(c,err);}
 });
 
 clarionCirclesRoutes.get("/clarion/circles/:circleId/meetings", requireAuth, async (c) => {
