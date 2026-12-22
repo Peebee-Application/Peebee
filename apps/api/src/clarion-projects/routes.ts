@@ -779,3 +779,93 @@ clarionProjectsRoutes.post(institutionAdmin+"/:claimId/review",...institutionRev
  await logActivity({actor:c.get("user"),action:"clarion.institution.sandbox_review",entityType:"clarion_project",entityId:claim.project_id,summary:"Synthetic institution claim reviewed; not real-world verification",before:{state:expected},after:{state:b.decision},ip:clientIp(c)});
  return c.json({ok:true,sandbox:true,realAuthorityVerified:false});
 }));
+
+// Explicit, non-financial cooperation between an existing project owner and a
+// separately governed Group. Only the curated preview and designated resources
+// are shared; partnership never becomes broad project membership or spending authority.
+const partnerTables=["clarion_project_partnerships","clarion_project_partner_resources","clarion_project_partner_offers"];
+async function partnersReady(){for(const t of partnerTables)if(!await hasTable(t))throw unavailable();}
+const partnerOwnerSql=(group:string,user:string)=>`EXISTS(SELECT 1 FROM clarion_groups g JOIN clarion_group_profiles gp ON gp.group_id=g.id JOIN clarion_group_members gm ON gm.group_id=g.id AND gm.user_id=g.owner_id AND gm.role='owner' AND gm.status='active' JOIN users gu ON gu.id=g.owner_id AND gu.status='active' AND gu.role='customer' WHERE g.id=${group} AND g.owner_id=${user} AND g.status='active' AND gp.environment='sandbox')`;
+const projectOwnerSql=(project:string,user:string)=>`EXISTS(SELECT 1 FROM clarion_projects p WHERE p.id=${project} AND p.environment='sandbox' AND p.status NOT IN ('completed','cancelled') AND ((p.group_id IS NULL AND p.owner_id=${user} AND EXISTS(SELECT 1 FROM users pu WHERE pu.id=p.owner_id AND pu.status='active' AND pu.role='customer')) OR (p.group_id IS NOT NULL AND ${partnerOwnerSql('p.group_id',user)})))`;
+const existingPartnerAuthority=`${projectOwnerSql('l.project_id','l.project_owner_id')} AND ${partnerOwnerSql('l.partner_group_id','l.partner_owner_id')}`;
+const activePartnerMember=(user:string)=>`l.state='active' AND ${existingPartnerAuthority} AND EXISTS(SELECT 1 FROM clarion_group_members m WHERE m.group_id=l.partner_group_id AND m.user_id=${user} AND m.status='active')`;
+const tokenInput=z.string().regex(/^[a-f0-9]{64}$/);
+const hashPartnerToken=(value:string)=>createHash("sha256").update(value).digest("hex");
+// Projects needs only the current actor's eligible owning groups, not the
+// general Groups catalogue or any private membership/role list. This narrow
+// read-only Projects transport works in server Sandbox, never UI Practice/live.
+clarionProjectsRoutes.get(base+"/eligible-owning-groups/list",...customer,protectedRoute(async c=>{
+ if(!await hasTable("clarion_group_profiles"))throw unavailable();const u=actor(c);
+ const rows=(await db.execute({sql:"SELECT g.id,g.name FROM clarion_groups g JOIN clarion_group_profiles gp ON gp.group_id=g.id AND gp.environment='sandbox' JOIN clarion_group_members gm ON gm.group_id=g.id AND gm.user_id=g.owner_id AND gm.status='active' AND gm.role='owner' WHERE g.owner_id=? AND g.status='active' ORDER BY g.name,g.id LIMIT 100",args:[u]})).rows;
+ return c.json({groups:rows});
+}));
+const partnerProjectPath=base+"/:projectId/partners";
+clarionProjectsRoutes.get(partnerProjectPath,...customer,protectedRoute(async c=>{
+ await partnersReady();const a=await project(c);owner(a);const p=a.p.id;
+ const rows=(await db.execute({sql:`SELECT l.id,l.scope,l.owner_label,l.preview_title,l.preview_summary,l.responsibilities,l.state,l.created_at,l.resolved_at,
+ CASE WHEN l.partner_group_id IS NOT NULL THEN (SELECT g.name FROM clarion_groups g WHERE g.id=l.partner_group_id) END partner_name,
+ CASE WHEN l.state='active' AND ${existingPartnerAuthority} THEN 1 ELSE 0 END authority_current FROM clarion_project_partnerships l WHERE l.project_id=? ORDER BY l.created_at DESC`,args:[p]})).rows;
+ const resources=(await db.execute({sql:"SELECT id,title,unit,target FROM clarion_project_resources WHERE project_id=?",args:[p]})).rows;
+ const shares=(await db.execute({sql:"SELECT r.partnership_id,r.resource_id FROM clarion_project_partner_resources r JOIN clarion_project_partnerships l ON l.id=r.partnership_id WHERE l.project_id=?",args:[p]})).rows;
+ const totals=(await db.execute({sql:`SELECT po.partnership_id,po.resource_label,po.resource_unit,COALESCE(SUM(CASE WHEN o.status='pledged' THEN o.quantity ELSE 0 END),0) pledged,COALESCE(SUM(o.delivered),0) delivered FROM clarion_project_partner_offers po JOIN clarion_project_resource_offers o ON o.id=po.offer_id JOIN clarion_project_partnerships l ON l.id=po.partnership_id WHERE l.project_id=? GROUP BY po.partnership_id,po.resource_label,po.resource_unit`,args:[p]})).rows;
+ return c.json({partnerships:rows,resources,shares,totals});
+}));
+clarionProjectsRoutes.post(partnerProjectPath,...customer,protectedRoute(async c=>{
+ await partnersReady();const a=await project(c);owner(a);editor(a);const u=actor(c),p=a.p.id;
+ const b=await body(c,z.object({scope:z.enum(["coordination","resources"]),previewTitle:text(120),previewSummary:text(500),responsibilities:text(600),confirmPartnerAudience:z.literal(true),confirmNoFinancialAuthority:z.literal(true)}).strict());
+ const ownership=a.p.group_id?await get<{name:string}>("SELECT name FROM clarion_groups WHERE id=?",[a.p.group_id]):await get<{name:string}>("SELECT name FROM users WHERE id=?",[u]);if(!ownership?.name)throw unavailable();
+ const code=randomBytes(32).toString("hex"),pid=newId("pteam");
+ await batchChange([{sql:`INSERT INTO clarion_project_partnerships(id,project_id,project_owner_id,scope,owner_label,preview_title,preview_summary,responsibilities,invitation_hash,state) SELECT ?,?,?,?,?,?,?,?,?,'offered' WHERE ${projectOwnerSql('?', '?')}`,args:[pid,p,u,b.scope,ownership.name,b.previewTitle,b.previewSummary,b.responsibilities,hashPartnerToken(code),p,u,u]},requireChangedRow,audit(p,u,"partnership_invitation_created",pid)]);
+ return c.json({id:pid,invitationCode:code},201);
+}));
+const claimSchema=z.object({token:tokenInput,groupId:id}).strict();
+async function invitationForGroup(token:string,groupId:string,u:string){
+ const row=await get<{id:string;project_id:string;owner_label:string;preview_title:string;preview_summary:string;responsibilities:string;scope:string}>(`SELECT l.id,l.project_id,l.owner_label,l.preview_title,l.preview_summary,l.responsibilities,l.scope FROM clarion_project_partnerships l JOIN clarion_projects p ON p.id=l.project_id WHERE l.invitation_hash=? AND l.state='offered' AND COALESCE(p.group_id,'')!=? AND l.project_owner_id!=? AND ${projectOwnerSql('l.project_id','l.project_owner_id')} AND ${partnerOwnerSql('?','?')}`, [hashPartnerToken(token),groupId,u,groupId,u]);
+ if(!row)throw unavailable();return row;
+}
+clarionProjectsRoutes.post(base+"/partner-invitation/view",...customer,protectedRoute(async c=>{
+ await partnersReady();const b=await body(c,claimSchema),v=await invitationForGroup(b.token,b.groupId,actor(c));
+ return c.json({ownerLabel:v.owner_label,title:v.preview_title,summary:v.preview_summary,responsibilities:v.responsibilities,scope:v.scope,financialAuthority:false});
+}));
+clarionProjectsRoutes.post(base+"/partner-invitation/request",...customer,protectedRoute(async c=>{
+ await partnersReady();const b=await body(c,claimSchema.extend({confirmExactScope:z.literal(true)}).strict()),u=actor(c),v=await invitationForGroup(b.token,b.groupId,u);
+ await batchChange([{sql:`UPDATE clarion_project_partnerships AS l SET state='requested',partner_group_id=?,partner_owner_id=? WHERE l.id=? AND l.state='offered' AND ${projectOwnerSql('l.project_id','l.project_owner_id')} AND ${partnerOwnerSql('?','?')}`,args:[b.groupId,u,v.id,b.groupId,u]},requireChangedRow,audit(v.project_id,u,"partnership_requested",v.id)]);
+ return c.json({id:v.id,state:"requested"});
+}));
+clarionProjectsRoutes.post(partnerProjectPath+"/:partnershipId/activate",...customer,protectedRoute(async c=>{
+ await partnersReady();const a=await project(c);owner(a);const u=actor(c),partner=c.req.param("partnershipId")!;await body(c,z.object({confirmGroupAndScope:z.literal(true)}).strict());
+ await batchChange([{sql:`UPDATE clarion_project_partnerships AS l SET state='active',resolved_at=datetime('now') WHERE l.id=? AND l.project_id=? AND l.project_owner_id=? AND l.state='requested' AND ${existingPartnerAuthority}`,args:[partner,a.p.id,u]},requireChangedRow,audit(a.p.id,u,"partnership_activated",partner)]);return c.json({ok:true});
+}));
+clarionProjectsRoutes.post(partnerProjectPath+"/:partnershipId/revoke",...customer,protectedRoute(async c=>{
+ await partnersReady();const a=await project(c);owner(a);const partner=c.req.param("partnershipId")!,u=actor(c),b=await body(c,z.object({reason:text(400)}).strict());
+ await batchChange([{sql:`UPDATE clarion_project_partnerships AS l SET state='revoked',resolved_at=datetime('now') WHERE l.id=? AND l.project_id=? AND l.state IN ('offered','requested','active') AND ${projectOwnerSql('l.project_id','?')}`,args:[partner,a.p.id,u,u]},requireChangedRow,audit(a.p.id,u,"partnership_revoked",partner,b.reason)]);return c.json({ok:true});
+}));
+clarionProjectsRoutes.post(base+"/partner-workspaces/:partnershipId/leave",...customer,protectedRoute(async c=>{
+ await partnersReady();const partner=c.req.param("partnershipId")!,u=actor(c),b=await body(c,z.object({reason:text(400)}).strict());
+ const v=await get<{project_id:string}>(`SELECT l.project_id FROM clarion_project_partnerships l WHERE l.id=? AND l.state IN ('requested','active') AND ${partnerOwnerSql('l.partner_group_id','?')}`,[partner,u]);if(!v)throw unavailable();
+ await batchChange([{sql:`UPDATE clarion_project_partnerships AS l SET state='revoked',resolved_at=datetime('now') WHERE l.id=? AND l.state IN ('requested','active') AND ${partnerOwnerSql('l.partner_group_id','?')}`,args:[partner,u]},requireChangedRow,audit(v.project_id,u,"partnership_left",partner,b.reason)]);return c.json({ok:true});
+}));
+clarionProjectsRoutes.post(partnerProjectPath+"/:partnershipId/share-resource",...customer,protectedRoute(async c=>{
+ await partnersReady();const a=await project(c);owner(a);active(a);const u=actor(c),partner=c.req.param("partnershipId")!,b=await body(c,z.object({resourceId:id,confirmAllPartnerMembers:z.literal(true)}).strict());
+ await batchChange([{sql:`INSERT INTO clarion_project_partner_resources(partnership_id,resource_id,shared_by) SELECT l.id,r.id,? FROM clarion_project_partnerships l JOIN clarion_project_resources r ON r.project_id=l.project_id JOIN clarion_projects p ON p.id=l.project_id WHERE l.id=? AND l.project_id=? AND l.project_owner_id=? AND l.scope='resources' AND l.state='active' AND p.status='active' AND r.id=? AND ${existingPartnerAuthority} ON CONFLICT(partnership_id,resource_id) DO NOTHING`,args:[u,partner,a.p.id,u,b.resourceId]},requireChangedRow,audit(a.p.id,u,"partner_resource_shared",b.resourceId,partner)]);return c.json({ok:true});
+}));
+clarionProjectsRoutes.get(base+"/partner-workspaces/list",...customer,protectedRoute(async c=>{
+ await partnersReady();const u=actor(c),rows=(await db.execute({sql:`SELECT l.id,l.owner_label,l.preview_title,l.preview_summary,l.responsibilities,l.scope,l.state,g.name AS partner_name,CASE WHEN g.owner_id=? THEN 1 ELSE 0 END can_leave FROM clarion_project_partnerships l JOIN clarion_groups g ON g.id=l.partner_group_id WHERE ${activePartnerMember('?')} ORDER BY l.created_at DESC LIMIT 100`,args:[u,u]})).rows,workspaces=[];
+ for(const row of rows){const resources=(await db.execute({sql:`SELECT r.id,r.title,r.unit,r.target,r.committed,r.delivered,COALESCE((SELECT SUM(CASE WHEN o.status='pledged' THEN o.quantity ELSE 0 END) FROM clarion_project_partner_offers po JOIN clarion_project_resource_offers o ON o.id=po.offer_id WHERE po.partnership_id=l.id AND o.resource_id=r.id),0) partner_pledged,COALESCE((SELECT SUM(o.delivered) FROM clarion_project_partner_offers po JOIN clarion_project_resource_offers o ON o.id=po.offer_id WHERE po.partnership_id=l.id AND o.resource_id=r.id),0) partner_delivered FROM clarion_project_partnerships l JOIN clarion_project_partner_resources s ON s.partnership_id=l.id JOIN clarion_project_resources r ON r.id=s.resource_id WHERE l.id=? AND ${activePartnerMember('?')}`,args:[String(row.id),u]})).rows;if(await get(`SELECT l.id FROM clarion_project_partnerships l WHERE l.id=? AND ${activePartnerMember('?')}`,[String(row.id),u]))workspaces.push({...row,resources});}
+ const offers=(await db.execute({sql:`SELECT o.id,po.resource_label,po.resource_unit,o.quantity,o.delivered,o.status FROM clarion_project_partner_offers po JOIN clarion_project_resource_offers o ON o.id=po.offer_id JOIN clarion_project_partnerships l ON l.id=po.partnership_id JOIN clarion_projects p ON p.id=l.project_id WHERE o.user_id=? AND p.environment='sandbox' ORDER BY po.created_at DESC LIMIT 100`,args:[u]})).rows;
+ return c.json({workspaces,offers});
+}));
+clarionProjectsRoutes.post(base+"/partner-workspaces/:partnershipId/offer",...customer,protectedRoute(async c=>{
+ await partnersReady();const u=actor(c),partner=c.req.param("partnershipId")!,b=await body(c,z.object({resourceId:id,quantity:qty,requestId:id}).strict());
+ const scope=await get<{project_id:string;partner_group_id:string;title:string;unit:string}>(`SELECT l.project_id,l.partner_group_id,r.title,r.unit FROM clarion_project_partnerships l JOIN clarion_project_partner_resources s ON s.partnership_id=l.id JOIN clarion_project_resources r ON r.id=s.resource_id JOIN clarion_projects p ON p.id=l.project_id WHERE l.id=? AND r.id=? AND l.scope='resources' AND p.status='active' AND ${activePartnerMember('?')}`,[partner,b.resourceId,u]);if(!scope)throw unavailable();
+ const prior=await get<{resource_id:string;user_id:string;quantity:number;partnership_id:string}>("SELECT o.resource_id,o.user_id,o.quantity,p.partnership_id FROM clarion_project_resource_offers o JOIN clarion_project_partner_offers p ON p.offer_id=o.id WHERE o.id=?",[b.requestId]);
+ if(prior){if(prior.resource_id===b.resourceId&&prior.user_id===u&&Number(prior.quantity)===b.quantity&&prior.partnership_id===partner)return c.json({id:b.requestId},200);throw conflict("Request ID already in use.");}
+ await batchChange([{sql:`UPDATE clarion_project_resources SET committed=committed+? WHERE id=? AND project_id=? AND committed+delivered+?<=target AND EXISTS(SELECT 1 FROM clarion_project_partnerships l JOIN clarion_project_partner_resources s ON s.partnership_id=l.id JOIN clarion_projects p ON p.id=l.project_id WHERE l.id=? AND s.resource_id=clarion_project_resources.id AND p.status='active' AND ${activePartnerMember('?')})`,args:[b.quantity,b.resourceId,scope.project_id,b.quantity,partner,u]},requireChangedRow,
+ {sql:"INSERT INTO clarion_project_resource_offers(id,resource_id,user_id,quantity,status) VALUES(?,?,?,?,'pledged')",args:[b.requestId,b.resourceId,u,b.quantity]},
+ {sql:"INSERT INTO clarion_project_partner_offers(offer_id,partnership_id,partner_group_id,resource_label,resource_unit) VALUES(?,?,?,?,?)",args:[b.requestId,partner,scope.partner_group_id,scope.title,scope.unit]},audit(scope.project_id,u,"partner_resource_pledged",b.requestId,partner)]);return c.json({id:b.requestId},201);
+}));
+clarionProjectsRoutes.post(base+"/my-partner-offers/:offerId/cancel",...customer,protectedRoute(async c=>{
+ await partnersReady();const u=actor(c),o=c.req.param("offerId")!;
+ const v=await get<{resource_id:string;project_id:string;quantity:number}>(`SELECT o.resource_id,l.project_id,o.quantity FROM clarion_project_resource_offers o JOIN clarion_project_partner_offers po ON po.offer_id=o.id JOIN clarion_project_partnerships l ON l.id=po.partnership_id JOIN clarion_projects p ON p.id=l.project_id AND p.environment='sandbox' WHERE o.id=? AND o.user_id=? AND o.status='pledged' AND p.status NOT IN ('completed','cancelled')`,[o,u]);if(!v)throw unavailable();
+ await batchChange([{sql:"UPDATE clarion_project_resource_offers SET status='cancelled' WHERE id=? AND user_id=? AND status='pledged'",args:[o,u]},requireChangedRow,{sql:"UPDATE clarion_project_resources SET committed=committed-? WHERE id=? AND project_id=? AND committed>=?",args:[Number(v.quantity),v.resource_id,v.project_id,Number(v.quantity)]},requireChangedRow,audit(v.project_id,u,"partner_resource_cancelled",o)]);return c.json({ok:true});
+}));

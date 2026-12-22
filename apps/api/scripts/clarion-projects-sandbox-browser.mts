@@ -56,6 +56,13 @@ try{
  await call("/institution-admin/"+inst.id+"/review","admin-test",{decision:"sandbox_approved",reason:"Synthetic fixture",confirmSyntheticOnly:true});
  await call(roadPath+"/institution/reports","owner",{reportDate:"2026-12-22",body:"Synthetic institution progress",publicReference:"https://example.invalid/report",confirmPublic:true});
  await call(root+"/associations","owner",{kind:"celebration",label:"Wedding planning only",purpose:"Coordinate ceremony",confirmMembersOnly:true});
+ await db.execute("INSERT INTO clarion_groups(id,owner_id,name,admission,publish_role,member_list_visible) VALUES('partner-browser','payer','Synthetic partner Group','private','owner',0)");
+ await db.execute("INSERT INTO clarion_group_profiles(group_id,environment) VALUES('partner-browser','sandbox')");
+ await db.execute("INSERT INTO clarion_group_members(group_id,user_id,role,tier,status) VALUES('partner-browser','payer','owner','free','active')");
+ const partnerProject=await call("","owner",{title:"Private partner project",objective:"Private work notes",template:"education",audience:"private",financeMode:"none",complexity:"collaborative"}),partnerPath="/"+partnerProject.id;
+ const partnerResource=await call(partnerPath+"/resources","owner",{title:"Partner textbooks",unit:"books",target:5});
+ await call(partnerPath+"/state","owner",{status:"active",reason:"Ready for joint work"});
+ const partnerInvite=await call(partnerPath+"/partners","owner",{scope:"resources",previewTitle:"Joint textbook drive",previewSummary:"Disclosed textbook preview",responsibilities:"Offer books only",confirmPartnerAudience:true,confirmNoFinancialAuthority:true});
  browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]});
  const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"});
  const user={id:"payer",name:"Synthetic payer",phone:"+256700123103",phoneVerifiedAt:"2026-12-22",emailVerifiedAt:null,role:"customer",status:"active",passwordSet:true,forcePasswordChange:false,hasProfilePhoto:false};
@@ -171,6 +178,25 @@ try{
  assert.equal(Number((await db.execute({sql:"SELECT COUNT(*) n FROM clarion_project_contributions WHERE project_id=? AND user_id='payer'",args:[gp.id]})).rows[0].n),1);
  assert.equal((await call(gf,"payer")).available,1000);
  assert.equal(Number((await db.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n),0);
+ await page.setViewportSize({width:390,height:844});
+ await page.goto(origin+"/clarion/projects#partner="+partnerInvite.invitationCode,{waitUntil:"domcontentloaded",timeout:120000});
+ await page.getByRole("button",{name:"Review a partner invitation"}).click({timeout:30000});
+ await page.getByRole("button",{name:"Preview exact partner scope"}).click();
+ await page.getByText("Disclosed textbook preview",{exact:true}).waitFor();
+ assert.equal(await page.getByText("Private work notes",{exact:true}).count(),0);
+ await page.getByRole("button",{name:"Request partnership as Group owner"}).click();
+ await page.getByText(/Requested. The project owner must confirm/).waitFor();
+ await call(partnerPath+"/partners/"+partnerInvite.id+"/activate","owner",{confirmGroupAndScope:true});
+ await call(partnerPath+"/partners/"+partnerInvite.id+"/share-resource","owner",{resourceId:partnerResource.id,confirmAllPartnerMembers:true});
+ await page.getByRole("button",{name:"Show my partner workspaces"}).click();
+ await page.getByText("Partner textbooks",{exact:true}).waitFor();
+ await page.getByLabel("Quantity to offer").fill("2");
+ await page.getByRole("button",{name:"Offer designated resources"}).click();
+ await page.getByText("Your Group: 2 promised, 0 delivered.",{exact:true}).waitFor();
+ assert.equal(Number((await db.execute({sql:"SELECT committed n FROM clarion_project_resources WHERE id=?",args:[partnerResource.id]})).rows[0].n),2);
+ assert.equal(Number((await db.execute("SELECT COUNT(*) n FROM clarion_project_partner_offers")).rows[0].n),1);
+ assert.equal(await balance(),98000);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);
+ await page.setViewportSize({width:1280,height:900});
  await page.goto(origin+"/clarion-web/projects?open="+encodeURIComponent(road.id),{waitUntil:"domcontentloaded",timeout:120000});
  await page.getByRole("heading",{name:"Synthetic community road",exact:true}).waitFor({timeout:30000});
  await page.getByRole("button",{name:"Updates",exact:true}).click();
@@ -203,5 +229,5 @@ try{
  assert.equal(pendingProjectRequests,0);
  assert.equal(await balance(),98000);
  assert.deepEqual(errors,[]);
- console.log("PASS real migrated sandbox database: private and group mobile/web checkout each confirmed once, restricted-purpose consent, institution report privacy, zero live movement; direct Practice transition no writes or Practice-document reads, clean Practice request count unchanged; no browser errors or overflow.");
+ console.log("PASS real migrated sandbox database: private and group mobile/web checkout each confirmed once, restricted-purpose consent, institution report privacy, partner invitation/resource contribution, zero live movement; direct Practice transition no writes or Practice-document reads, clean Practice request count unchanged; no browser errors or overflow.");
 }finally{await browser?.close();setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();db.close();}
