@@ -13,7 +13,7 @@ import { refundToWallet, payFromWalletWithCredit } from "../wallet/service.js";
 import { offersAdminRoutes } from "./admin-routes.js";
 import { offersRoutes } from "./routes.js";
 import { saveConfig, getCreditConfig, getOffersConfig, getIncentiveConfig } from "./config.js";
-import { expireCredit, getCreditBalance, grantCredit, spendCredit, restoreCreditForOrder } from "./credit.js";
+import { expireCredit, getCreditBalance, grantCredit, spendCredit, restoreCreditForOrder, spendableCredit } from "./credit.js";
 import { applyDepositBonus } from "./deposit-bonus.js";
 import { accrueDiscount, clearIfDue, discountBalance, offsetCommission, sweepDiscountWallets } from "./discount-wallet.js";
 import { awardRider, sweepIncentives, trackOnline } from "./incentives.js";
@@ -407,6 +407,8 @@ test("invite reward remains off by default, then one paid ride creates a held en
   await restoreCreditForOrder({userId:"friend",amount:500,env:"live",orderId:"purchase"});
   assert.equal(await getCreditBalance("friend","live"),500);
   await client.execute("INSERT INTO payments(id,order_id,type,amount,status) VALUES ('p2','o1','refund',12000,'successful')");
+  assert.equal(await spendableCredit("friend","live"),0,"refund freezes credit before the sweep");
+  assert.equal(await spendCredit({userId:"friend",amount:500,env:"live",orderId:"purchase"}),0,"direct spend cannot bypass refund freeze");
   assert.equal((await sweepInviteRewards()).reversed,1);
   assert.equal((await sweepInviteRewards()).reversed,0);
   assert.equal((await client.execute("SELECT reversed_spent_ugx n FROM invite_reward_holds")).rows[0].n,1500);

@@ -16,6 +16,12 @@ type Row = Record<string, unknown>;
 export type CreditKind = "bonus" | "fee_cover" | "cashback" | "offer" | "admin" | "refund";
 
 const column = (env: PlatformEnvironment) => (env === "sandbox" ? "credit_balance_sandbox" : "credit_balance");
+// Freeze invite credit as soon as its qualifying transaction becomes uncertain;
+// do not wait for the scheduled reversal sweep before checkout refuses it.
+async function inviteSpendGuard():Promise<string>{
+  if(!(await hasTable("invite_reward_holds")))return "";
+  return " AND (campaign IS NULL OR campaign NOT LIKE 'invite_reward:%' OR EXISTS(SELECT 1 FROM invite_reward_holds h JOIN orders o ON o.id=h.order_id AND o.environment=h.environment WHERE credit_lots.campaign=('invite_reward:invite_'||h.environment||'_'||h.invitee_id) AND h.referrer_id=credit_lots.user_id AND h.environment=credit_lots.environment AND h.state='released' AND o.stage='Settle' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.type='refund' AND p.status IN ('pending','successful'))))";
+}
 
 /** Whether migration 0147's credit tables are applied. Until they are, credit is simply unavailable. */
 export async function creditAvailable(): Promise<boolean> {
@@ -74,9 +80,10 @@ export async function spendCredit(input: { userId: string; amount: number; env: 
   let need = Math.floor(input.amount);
   if (need <= 0 || !(await creditAvailable())) return 0;
   const cfg = await getCreditConfig();
+  const guard=await inviteSpendGuard();
   const lots = await db.execute({
     sql: `SELECT id, remaining, partner_id, source FROM credit_lots
-          WHERE user_id = ? AND environment = ? AND remaining > 0 AND (expires_at IS NULL OR expires_at > datetime('now'))
+          WHERE user_id = ? AND environment = ? AND remaining > 0 AND (expires_at IS NULL OR expires_at > datetime('now'))${guard}
           ORDER BY (expires_at IS NULL), expires_at ASC, created_at ASC`,
     args: [input.userId, input.env],
   });
@@ -89,7 +96,7 @@ export async function spendCredit(input: { userId: string; amount: number; env: 
     // Credit tagged to a partner campaign only pays at that partner (admin can relax this).
     if (lotPartner && cfg.partnerCreditLocked && lotPartner !== (input.partnerId ?? null)) continue;
     const take = Math.min(need, Number(row.remaining));
-    const res = await db.execute({ sql: "UPDATE credit_lots SET remaining = remaining - ? WHERE id = ? AND remaining >= ?", args: [take, String(row.id), take] });
+    const res = await db.execute({ sql: "UPDATE credit_lots SET remaining = remaining - ? WHERE id = ? AND remaining >= ?"+guard, args: [take, String(row.id), take] });
     if (!res.rowsAffected) continue;
     need -= take;
     spent += take;
@@ -109,8 +116,9 @@ export async function spendCredit(input: { userId: string; amount: number; env: 
 export async function spendableCredit(userId: string, env: PlatformEnvironment, partnerId?: string | null, onlySources?: string[]): Promise<number> {
   if (!(await creditAvailable())) return 0;
   const cfg = await getCreditConfig();
+  const guard=await inviteSpendGuard();
   const lots = await db.execute({
-    sql: `SELECT remaining, partner_id, source FROM credit_lots WHERE user_id = ? AND environment = ? AND remaining > 0 AND (expires_at IS NULL OR expires_at > datetime('now'))`,
+    sql: `SELECT remaining, partner_id, source FROM credit_lots WHERE user_id = ? AND environment = ? AND remaining > 0 AND (expires_at IS NULL OR expires_at > datetime('now'))${guard}`,
     args: [userId, env],
   });
   return (lots.rows as Row[]).reduce((sum, r) => {

@@ -6,7 +6,7 @@ import {creditAvailable} from "./credit.js";
 const invalidOrder = "EXISTS(SELECT 1 FROM orders o WHERE o.id=invite_reward_holds.order_id AND o.stage<>'Settle') OR EXISTS(SELECT 1 FROM payments p WHERE p.order_id=invite_reward_holds.order_id AND p.type='refund' AND p.status='successful')";
 export async function sweepInviteRewards(){
  if(!(await hasTable("invite_reward_holds"))||!(await creditAvailable()))return {released:0,reversed:0};
- await db.execute({sql:"UPDATE invite_reward_holds SET state='void' WHERE state='pending' AND ("+invalidOrder+")"});
+ await db.execute({sql:"UPDATE invite_reward_holds SET state='void' WHERE state='pending' AND ("+invalidOrder+" OR NOT EXISTS(SELECT 1 FROM users WHERE id=invite_reward_holds.referrer_id AND status='active') OR NOT EXISTS(SELECT 1 FROM users WHERE id=invite_reward_holds.invitee_id AND status='active'))"});
  let released=0,reversed=0;
  const reversedRows=await db.execute({sql:"SELECT invitee_id,referrer_id,environment,amount_ugx FROM invite_reward_holds WHERE state='released' AND ("+invalidOrder+") LIMIT 100"});
  for(const h of reversedRows.rows){
@@ -20,8 +20,8 @@ export async function sweepInviteRewards(){
   // A spent portion is tracked for manual programme review; never debit cash.
   try{
    await executeBatch([
-    {sql:"UPDATE invite_reward_holds SET state='reversed',reversed_spent_ugx=? WHERE invitee_id=? AND environment=? AND state='released' AND ("+invalidOrder+")",args:[spent,id,env]},requireChangedRow,
-    {sql:"UPDATE credit_lots SET remaining=0 WHERE campaign=? AND user_id=? AND environment=? AND (SELECT COALESCE(SUM(remaining),0) FROM credit_lots WHERE campaign=? AND user_id=? AND environment=?)=?",args:[campaign,user,env,campaign,user,env,left]},requireChangedRow,
+    {sql:"UPDATE invite_reward_holds SET state='reversed',reversed_spent_ugx=? WHERE invitee_id=? AND environment=? AND state='released' AND ("+invalidOrder+") AND (SELECT COUNT(*) FROM credit_lots WHERE campaign=? AND user_id=? AND environment=?)=? AND (SELECT COALESCE(SUM(remaining),0) FROM credit_lots WHERE campaign=? AND user_id=? AND environment=?)=?",args:[spent,id,env,campaign,user,env,rows.length,campaign,user,env,left]},requireChangedRow,
+    ...rows.flatMap(r=>[{sql:"UPDATE credit_lots SET remaining=0 WHERE id=? AND remaining=? AND campaign=? AND user_id=? AND environment=?",args:[String(r.id),Number(r.remaining),campaign,user,env]},requireChangedRow]),
     {sql:"UPDATE users SET "+col+"="+col+"-? WHERE id=? AND "+col+">=?",args:[left,user,left]},requireChangedRow,
     {sql:"INSERT INTO credit_ledger(id,user_id,type,amount,balance_after,lot_id,note,environment) SELECT ?,id,'clawback',-?,"+col+",?,'Invite reward reversed after refund',? FROM users WHERE id=?",args:["invite_reversed_"+env+"_"+id,left,lot,env,user]},
    ]);
