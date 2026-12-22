@@ -4,6 +4,7 @@
  */
 import { commissionWaivePercent, discountCompensation } from "@peebee/shared";
 import { db } from "../db/client.js";
+import { inPractice } from "../db/practice-context.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
 import { getDiscountWalletConfig, getIncentiveConfig, getOffersConfig } from "./config.js";
 import { hasTable } from "../lib/schema.js";
@@ -102,7 +103,7 @@ export async function afterRideSettled(order: Row): Promise<void> {
 }
 
 async function rewardReferrer(order: Row): Promise<void> {
-  if (!(await hasTable("customer_offer_profiles")) || !(await hasTable("invite_reward_holds"))) return;
+  if (inPractice() || !(await hasTable("customer_offer_profiles")) || !(await hasTable("invite_reward_holds"))) return;
   const cfg=await getOffersConfig(),r=cfg.referral;
   if(!cfg.enabled||!r.rewardsEnabled||!r.monthlyBudgetUgx||!r.pointValueUgx||!r.referrerCreditUgx)return;
   const points=Math.floor(r.referrerCreditUgx/r.pointValueUgx);
@@ -116,7 +117,7 @@ async function rewardReferrer(order: Row): Promise<void> {
       FROM customer_offer_profiles p JOIN users u ON u.id=p.user_id JOIN users ref ON ref.id=p.referred_by
       JOIN orders o ON o.id=? AND o.customer_id=p.user_id AND o.environment=?
      WHERE p.user_id=? AND p.referred_by<>p.user_id AND p.referral_rewarded_at IS NULL
-       AND o.stage='Settle' AND o.is_ride=1 AND u.status='active' AND ref.status='active'
+       AND o.stage='Settle' AND u.status='active' AND ref.status='active'
        AND (u.email_verified_at IS NOT NULL OR u.phone_verified_at IS NOT NULL)
        AND datetime(u.created_at)>=datetime('now','-30 days')
        AND NOT EXISTS(SELECT 1 FROM invite_reward_holds h WHERE h.referrer_id=p.referred_by AND h.environment=o.environment AND h.reversed_spent_ugx>0)

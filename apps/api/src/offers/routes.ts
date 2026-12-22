@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
+import { inPractice } from "../db/practice-context.js";
 import { newId } from "../lib/ids.js";
 import { hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
@@ -104,7 +105,7 @@ function newReferralCode(): string {
 offersRoutes.get("/offers/referral", requireAuth, async (c) => {
   const user = c.get("user");
   const cfg = await getOffersConfig();
-  if (!(await hasTable("customer_offer_profiles"))) return c.json({ enabled: false, code: null, rewardsEnabled:false });
+  if (inPractice() || !(await hasTable("customer_offer_profiles"))) return c.json({ enabled: false, code: null, rewardsEnabled:false });
   let row = (await db.execute({ sql: "SELECT referral_code FROM customer_offer_profiles WHERE user_id = ?", args: [user.sub] })).rows[0] as Row | undefined;
   if (!row?.referral_code) {
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -130,7 +131,7 @@ offersRoutes.get("/offers/referral", requireAuth, async (c) => {
 
 offersRoutes.post("/offers/referral/apply", requireAuth, async (c) => {
   const user = c.get("user");
-  if (!(await hasTable("customer_offer_profiles"))) return c.json({ error: "not_available" }, 409);
+  if (inPractice() || !(await hasTable("customer_offer_profiles"))) return c.json({ error: "not_available" }, 409);
   const parsed = z.object({ code: z.string().trim().min(4).max(12) }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
   const owner = (await db.execute({ sql: "SELECT user_id FROM customer_offer_profiles WHERE referral_code = ?", args: [parsed.data.code.toUpperCase()] })).rows[0] as Row | undefined;

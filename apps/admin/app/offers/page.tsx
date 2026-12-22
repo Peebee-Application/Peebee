@@ -375,8 +375,8 @@ function GeneralSettings() {
         <NumberField label="Credit expiry" suffix="days" value={draft.referral.expiryDays} onChange={v=>setDraft({...draft,referral:{...draft.referral,expiryDays:v}})} />
         <NumberField label="Monthly reward budget" suffix="UGX" value={draft.referral.monthlyBudgetUgx} onChange={v=>setDraft({...draft,referral:{...draft.referral,monthlyBudgetUgx:v}})} hint="Zero stops new point awards; sharing remains available." />
         <NumberField label="Value of one point" suffix="UGX" value={draft.referral.pointValueUgx} onChange={v=>setDraft({...draft,referral:{...draft.referral,pointValueUgx:v}})} />
-        <NumberField label="Minimum paid qualifying ride" suffix="UGX" value={draft.referral.minimumQualifyingUgx} onChange={v=>setDraft({...draft,referral:{...draft.referral,minimumQualifyingUgx:v}})} />
-        <NumberField label="Credit for the friend who invited" suffix="UGX" value={draft.referral.referrerCreditUgx} onChange={(v) => setDraft({ ...draft, referral: { ...draft.referral, referrerCreditUgx: v } })} hint="Maximum value of pending points after a qualifying paid ride. Not withdrawable; release and refund review required." />
+        <NumberField label="Minimum paid qualifying settled order" suffix="UGX" value={draft.referral.minimumQualifyingUgx} onChange={v=>setDraft({...draft,referral:{...draft.referral,minimumQualifyingUgx:v}})} />
+        <NumberField label="Credit for the friend who invited" suffix="UGX" value={draft.referral.referrerCreditUgx} onChange={(v) => setDraft({ ...draft, referral: { ...draft.referral, referrerCreditUgx: v } })} hint="Maximum value of pending points after a qualifying paid settled order. Not withdrawable; release and refund review required." />
       </Card>
       <Card title="Loyalty tiers" hint="Customers move up by the number of rides they have taken. Loyalty offers can target a tier.">
         {draft.loyaltyTiers.map((t: { id: string; label: string; minRides: number }, i: number) => (
