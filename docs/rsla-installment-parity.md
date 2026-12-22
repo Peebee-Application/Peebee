@@ -1,0 +1,9 @@
+# Stage loan schedules and reporting (Rider RSLA)
+
+The new member-consented schedule and private reminder preview have independent default-off Admin switches. New schedules are only available in migrated actual Sandbox and to synthetic Rider stages. Previously agreed terms and untemplated legacy loans are not converted or modified.
+
+A member requests a preview of exact current cycle principal, flat interest, total, month offsets and whole-UGX installments; a separate explicit consent is sent with the actual request. The API rebuilds and compares the preview to current cycle terms, validates member and budget rules, and stores the exact immutable consent on the loan. Amounts divide evenly, with any remainder allocated from the first installment. The borrower sees schedule month offsets before the existing independent approval and handover process. Actual borrower-confirmed receipt anchors due dates using calendar months (last valid day if necessary), and fixes maturity; prior approved/cash-received states remain separate. Confirmed repayments allocate oldest unpaid installment first, not pending or disputed cash entries; no additional interest or late fee is inferred.
+
+The portfolio sums principal, agreed interest, confirmed repayments, remaining disbursed/defaulted balances and defaulted outstanding per current cycle. Closed loans' past repayments cannot reduce a different loan's outstanding amount. Existing officer scope protects individual borrower records. Member recovery view reports own outstanding installments without a public defaulter list.
+
+Private reminder preferences preview only the member’s own due or near-due amounts. No SMS, push, email or job is created. Disabling the option stops new previews; unchanged loan schedules and member obligations remain. No money custody, provider or wallet flow changes. Real-world release remains a separate review and activation step.

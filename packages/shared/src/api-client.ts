@@ -202,6 +202,7 @@ import type {
   AdminStageSummary,
   StageElectionSessionDetail,
   StageLoan,
+  StageInstallmentTerms,StageInstallmentFlags,StageReminderPreview,
   StageMemberRole,
   StageMessage,
   StageTransaction,
@@ -4024,7 +4025,13 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getStageContributions(stageId: string) {
       return request<{ contributions: StageContribution[] }>(`/v1/stages/${stageId}/contributions`);
     },
-    async requestStageLoan(stageId: string, input: { amount: number; reason?: string; numberOfInstallments?: number; idempotencyKey?: string }) {
+    async getStageInstallmentOptions(stageId:string){return request<{flags:StageInstallmentFlags}>(`/v1/stages/${stageId}/installments/options`);},
+    async previewStageInstallments(stageId:string,input:{amount:number;count:number}){return request<{terms:StageInstallmentTerms;consent:string}>(`/v1/stages/${stageId}/installments/preview`,{method:"POST",body:JSON.stringify(input)});},
+    async getStageReminderPreview(stageId:string){return request<StageReminderPreview>(`/v1/stages/${stageId}/installments/reminder-preview`);},
+    async setStageReminderPreview(stageId:string,input:{enabled:boolean;leadDays:number}){return request<{ok:boolean}>(`/v1/stages/${stageId}/installments/reminder-preview`,{method:"PUT",body:JSON.stringify(input)});},
+    async adminGetStageInstallmentSettings(){return request<{flags:StageInstallmentFlags;available:boolean;sandbox:boolean}>("/v1/admin/stages/installments/settings");},
+    async adminSetStageInstallmentSettings(input:StageInstallmentFlags){return request<{flags:StageInstallmentFlags;available:boolean;sandbox:boolean}>("/v1/admin/stages/installments/settings",{method:"PUT",body:JSON.stringify(input)});},
+    async requestStageLoan(stageId: string, input: { amount: number; reason?: string; numberOfInstallments?: number; scheduleConsent?:string; idempotencyKey?: string }) {
       return request<{ loanId: string }>(`/v1/stages/${stageId}/loans`, { method: "POST", body: JSON.stringify(input) });
     },
     async voteStageLoan(loanId: string, input: { status: "approved" | "rejected"; comment?: string }) {

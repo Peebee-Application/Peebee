@@ -2691,6 +2691,7 @@ export type StageReports = {
    * principal. Excludes interest still outstanding on active loans. */
   totalInterestEarned: number;
   outstandingLoans: number;
+  loanPortfolio?:{principal:number;agreedInterest:number;confirmedRepaid:number;outstanding:number;defaultedOutstanding:number};
   loansCount: { pending: number; approved: number; disbursed: number; repaid: number; rejected: number; defaulted: number };
   topSavers: { rider_id: string; name: string; saved: number; shares: number }[];
   cycleHistory: { id: string; start_date: string; end_date: string; status: string; totalSaved: number; sharePrice: number }[];
@@ -2740,6 +2741,10 @@ export type StageFinanceAdjustment = {
   status: "pending" | "approved" | "rejected"; reviewer_id: string | null; created_at: string; reviewed_at: string | null;
 };
 
+export type StageInstallmentTerms={version:1;cycleId:string;principal:number;total:number;interestRate:number;months:number;count:number;allocation:"oldest_due_first";anchor:"actual_receipt";items:{month:number;amount:number}[]};
+export type StageInstallmentView={terms:StageInstallmentTerms;items:{month:number;amount:number;due:string|null;paid:number;remaining:number;state:string}[]};
+export type StageInstallmentFlags={schedule:boolean;reminders:boolean};
+export type StageReminderPreview={enabled:boolean;available:boolean;leadDays:number;preview:{loanId:string;due:string;remaining:number;state:string}[];delivery:"none"};
 export type StageLoanStatus = "pending" | "approved" | "rejected" | "disbursed" | "repaid" | "defaulted";
 
 export type StageLoan = {
@@ -2759,6 +2764,8 @@ export type StageLoan = {
   decided_at: string | null;
   disbursement_confirmed_at: string | null;
   handover_recorded?: number;
+  confirmed_repaid?:number;
+  installmentSchedule?:StageInstallmentView|null;
 };
 
 export type StageTransaction = {
