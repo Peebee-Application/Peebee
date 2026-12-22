@@ -14,8 +14,9 @@ import { ChannelsError, fail } from "../channels/common.js";
 import { newId } from "../lib/ids.js";
 import { hasTable } from "../lib/schema.js";
 import { normalizePhone } from "../lib/validation.js";
-import { makeChallenge, newCode, proofIsValid } from "../lib/phone-proof.js";
+import { makeChallenge, newCode, proofIsValid, normalizeGuestEmail } from "../lib/phone-proof.js";
 import { sendSms, smsIsReal } from "../lib/sms-gateway.js";
+import { emailIsReady, sendPlainEmail } from "../lib/email-gateway.js";
 import { publicRateLimit } from "../lib/guards.js";
 
 export const celebrationRoutes = new Hono();
@@ -24,13 +25,24 @@ type GuestRow = { id: string; event_id: string; name: string; phone: string; inv
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const occasion = z.enum(["birthday","wedding","anniversary","graduation","baby_shower","retirement","memorial","other"]);
 const create = z.object({ occasion:occasion.optional(),story:z.string().trim().max(2000).optional(), template: z.enum(["birthday", "wedding"]), title: z.string().trim().min(2).max(120), startsAt: z.string().datetime(), venue: z.string().trim().min(2).max(240) }).strict();
-const invite = z.object({ name: z.string().trim().min(1).max(80), phone: z.string().min(6).max(30) }).strict();
-const guestAuth = z.object({ invite: z.string().min(20).max(200), phone: z.string().min(6).max(30), proof: z.string().min(10).max(1500) }).strict();
+const invite = z.object({ name: z.string().trim().min(1).max(80), phone: z.string().min(6).max(30).optional(), email:z.string().email().max(254).optional(), savedContactId:id.optional() }).strict().refine(value=>[value.phone,value.email,value.savedContactId].filter(Boolean).length===1);
+const guestIdentity = z.object({invite:z.string().min(20).max(200),phone:z.string().min(6).max(30).optional(),email:z.string().email().max(254).optional()}).strict();
+const guestAuth=guestIdentity.extend({proof:z.string().min(10).max(1500)}).strict();
 const passSecret = () => {
   if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is required for guest passes");
   return new TextEncoder().encode(process.env.JWT_SECRET);
 };
 const hash = async (token: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))).map(b => b.toString(16).padStart(2, "0")).join("");
+// The legacy guest phone column is a unique contact key. Email guests store an
+// opaque address digest, never a fabricated phone or plaintext private email.
+// Existing phone, gift and reminder paths cannot match the prefixed key.
+async function emailKey(email:string){return "email:"+await hash(email);}
+async function identity(input:{phone?:string;email?:string}){
+  if(Boolean(input.phone)===Boolean(input.email))return null;
+  const address=input.email?normalizeGuestEmail(input.email):normalizePhone(input.phone??"");
+  if(!address)return null;
+  return {address,key:input.email?await emailKey(address):address,purpose:input.email?"celebration_guest_email" as const:"celebration_guest" as const};
+}
 const unavailable = () => new ChannelsError("celebration_unavailable", "This celebration is unavailable.", 404);
 async function ready() {
   const config = await getChannelsConfig();
@@ -53,8 +65,8 @@ async function guestForToken(eventId: string, token: string): Promise<GuestRow> 
 }
 async function verifiedGuest(eventId: string, input: z.infer<typeof guestAuth>) {
   const guest = await guestForToken(eventId, input.invite);
-  const phone = normalizePhone(input.phone);
-  if (!phone || phone !== guest.phone || !(await proofIsValid(input.proof, phone, "celebration_guest"))) throw unavailable();
+  const contact=await identity(input);
+  if(!contact||contact.key!==guest.phone||!(await proofIsValid(input.proof,contact.address,contact.purpose)))throw unavailable();
   const e = await event(eventId);
   if (e.status !== "published") throw unavailable();
   return { guest, e };
@@ -86,8 +98,9 @@ function guarded(handler: (c: Context<any>) => Promise<Response>): Handler<any> 
 }
 
 celebrationRoutes.get("/clarion/celebrations", requireAuth, guarded(async c => {
-  const rows = await db.execute({ sql: "SELECT e.id,e.template,e.title,e.starts_at,e.status FROM clarion_celebrations e WHERE e.owner_id=? OR EXISTS (SELECT 1 FROM clarion_celebration_staff s WHERE s.event_id=e.id AND s.user_id=?) ORDER BY e.created_at DESC LIMIT 100", args: [c.get("user").sub,c.get("user").sub] });
-  return c.json({ events: rows.rows, profilesReady:await hasTable("clarion_celebration_profiles") });
+  const profilesReady = await hasTable("clarion_celebration_profiles");
+  const rows = await db.execute({ sql: `SELECT e.id,e.template,e.title,e.starts_at,e.status,${profilesReady ? "COALESCE(p.occasion,e.template)" : "e.template"} AS occasion FROM clarion_celebrations e ${profilesReady ? "LEFT JOIN clarion_celebration_profiles p ON p.event_id=e.id" : ""} WHERE e.owner_id=? OR EXISTS (SELECT 1 FROM clarion_celebration_staff s WHERE s.event_id=e.id AND s.user_id=?) ORDER BY e.created_at DESC LIMIT 100`, args: [c.get("user").sub,c.get("user").sub] });
+  return c.json({ events: rows.rows, profilesReady });
 }));
 celebrationRoutes.post("/clarion/celebrations", requireAuth, guarded(async c => {
   const parsed = create.safeParse(await c.req.json().catch(() => null));
@@ -133,7 +146,8 @@ celebrationRoutes.get("/clarion/celebrations/:eventId", requireAuth, guarded(asy
   const giftsReady=owner && await celebrationGiftsReady();
   const giftSettings=owner && await hasTable("clarion_celebration_gift_settings") ? (await db.execute({sql:"SELECT enabled FROM clarion_celebration_gift_settings WHERE event_id=?",args:[e.id]})).rows[0]:null;
   const giftRows=owner && await hasTable("clarion_celebration_gifts") ? (await db.execute({sql:"SELECT x.id,g.name,x.amount_ugx,x.created_at FROM clarion_celebration_gifts x JOIN clarion_celebration_guests g ON g.id=x.guest_id WHERE x.event_id=? AND x.environment=? ORDER BY x.created_at DESC LIMIT 100",args:[e.id,await getPlatformEnvironment()]})).rows:[];
-  return c.json({ checkInStaff,birthdayReminderReady:owner&&e.template==="birthday"&&await birthdayReminderReady(),birthdayReminderEnabled:owner&&await birthdayReminderEventEnabled(e.id),giftsReady,giftsEnabled:!!giftSettings?.enabled,gifts:giftRows,event: owner ? e : { id:e.id,template:e.template,title:e.title,starts_at:e.starts_at,status:e.status,venue:null }, owner, guests, wishes, profile:owner?await profile(e):null, contentReady: await contentReady(), preview: { template: e.template, title: e.title, guestState: "unverified", venue: null, attendees: null } });
+  const occasionProfile=await profile(e);
+  return c.json({ checkInStaff,birthdayReminderReady:owner&&e.template==="birthday"&&await birthdayReminderReady(),birthdayReminderEnabled:owner&&await birthdayReminderEventEnabled(e.id),giftsReady,giftsEnabled:!!giftSettings?.enabled,gifts:giftRows,event: owner ? e : { id:e.id,template:e.template,title:e.title,starts_at:e.starts_at,status:e.status,venue:null,occasion:occasionProfile.occasion }, owner, guests, wishes, profile:owner?occasionProfile:null, contentReady: await contentReady(), preview: { template: e.template, title: e.title, guestState: "unverified", venue: null, attendees: null } });
 }));
 celebrationRoutes.post("/clarion/celebrations/:eventId/publish", requireAuth, guarded(async c => {
   const e = await event(c.req.param("eventId")!);
@@ -149,8 +163,18 @@ celebrationRoutes.post("/clarion/celebrations/:eventId/invites", requireAuth, gu
   const e = await event(c.req.param("eventId")!);
   if (e.owner_id !== c.get("user").sub || e.status === "cancelled") throw unavailable();
   const parsed = invite.safeParse(await c.req.json().catch(() => null));
-  const phone = parsed.success ? normalizePhone(parsed.data.phone) : null;
-  if (!parsed.success || !phone) return c.json({ error: "invalid_guest" }, 400);
+  if (!parsed.success) return c.json({ error: "invalid_guest" }, 400);
+  let phone = parsed.data.phone ? normalizePhone(parsed.data.phone) : null;
+  if(parsed.data.email){const email=normalizeGuestEmail(parsed.data.email);if(email){if(!(await emailIsReady()))return c.json({error:"email_codes_unavailable"},503);phone=await emailKey(email);}}
+  if (parsed.data.savedContactId) {
+    // Resolve the selected Wallet contact on the server, only for this organizer.
+    // Do not return or expose the contact's unmasked number to the caller.
+    if (!(await hasTable("wallet_contacts"))) return c.json({error:"invalid_guest"},400);
+    const saved=(await db.execute({sql:"SELECT u.phone,u.email,u.email_verified_at FROM wallet_contacts wc JOIN users u ON u.id=wc.contact_user_id WHERE wc.owner_id=? AND wc.contact_user_id=? AND u.status='active'",args:[c.get("user").sub,parsed.data.savedContactId]})).rows[0];
+    phone=typeof saved?.phone==="string"?normalizePhone(saved.phone):null;
+    if(!phone&&saved?.email_verified_at&&typeof saved.email==="string"){const email=normalizeGuestEmail(saved.email);if(email&&await emailIsReady())phone=await emailKey(email);}
+  }
+  if (!phone) return c.json({ error: "invalid_guest" }, 400);
   const token = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
   const guestId = newId("cguest");
   try {
@@ -306,19 +330,25 @@ celebrationRoutes.post("/guest/celebration/:eventId/reminder",requireAuth,guarde
   return c.json({enabled:parsed.data.enabled});
 }));
 celebrationRoutes.post("/guest/celebration/:eventId/code", guarded(async c => {
-  const parsed = z.object({ invite: z.string().min(20).max(200), phone: z.string().min(6).max(30) }).strict().safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-  const e = await event(c.req.param("eventId")!);
-  const guest = await guestForToken(e.id, parsed.data.invite);
-  const phone = normalizePhone(parsed.data.phone);
-  if (e.status !== "published" || !phone || phone !== guest.phone) throw unavailable();
-  const limited = await publicRateLimit(c, "celebration-code", phone, "rate_limit_public_inquiry_per_hour", 3600);
-  if (limited) return limited;
-  if (!(await smsIsReal())) return c.json({ error: "phone_codes_unavailable" }, 503);
-  const code = newCode();
-  const sent = await sendSms(phone, `Your Peebee guest code is ${code}. It expires in 10 minutes.`);
-  if (sent.status !== "sent") return c.json({ error: "phone_codes_unavailable" }, 503);
-  return c.json(await makeChallenge(phone, "celebration_guest", code));
+  const parsed=guestIdentity.safeParse(await c.req.json().catch(()=>null));
+  if(!parsed.success)return c.json({error:"invalid_request"},400);
+  const e=await event(c.req.param("eventId")!);
+  const guest=await guestForToken(e.id,parsed.data.invite);
+  const contact=await identity(parsed.data);
+  if(e.status!=="published"||!contact||contact.key!==guest.phone)throw unavailable();
+  const limited=await publicRateLimit(c,"celebration-code",contact.address,"rate_limit_public_inquiry_per_hour",3600);
+  if(limited)return limited;
+  const code=newCode();
+  const message=`Your Peebee guest code is ${code}. It expires in 10 minutes.`;
+  if(contact.purpose==="celebration_guest_email"){
+    if(!(await emailIsReady()))return c.json({error:"email_codes_unavailable"},503);
+    try{await sendPlainEmail(contact.address,"Your Peebee private invitation code",message);}catch{return c.json({error:"email_codes_unavailable"},503);}
+  }else{
+    if(!(await smsIsReal()))return c.json({error:"phone_codes_unavailable"},503);
+    const sent=await sendSms(contact.address,message);
+    if(sent.status!=="sent")return c.json({error:"phone_codes_unavailable"},503);
+  }
+  return c.json(await makeChallenge(contact.address,contact.purpose,code));
 }));
 celebrationRoutes.post("/guest/celebration/:eventId/view", guarded(async c => {
   const parsed = guestAuth.safeParse(await c.req.json().catch(() => null));
@@ -329,7 +359,7 @@ celebrationRoutes.post("/guest/celebration/:eventId/view", guarded(async c => {
   const wish = (await db.execute({ sql: "SELECT text FROM clarion_celebration_wishes WHERE guest_id=?", args: [guest.id] })).rows[0]?.text ?? null;
   const pass = guest.status === "yes" ? await new SignJWT({ version: guest.invite_version }).setProtectedHeader({ alg: "HS256" }).setIssuer("peebee-celebration-pass").setAudience(e.id).setSubject(guest.id).setExpirationTime(Math.floor(Date.now() / 1000) + ttl).sign(passSecret()) : null;
   const beneficiary=await giftRecipient(e.id);
-  return c.json({ birthdayReminderAvailable:await birthdayReminderEventEnabled(e.id),gift:beneficiary?{recipientName:beneficiary.name}:null,template: e.template, ...(await profile(e)), title: e.title, startsAt: e.starts_at, venue: !policy.venueAfterRsvp || guest.status === "yes" ? e.venue : null, guestName: guest.name, rsvp: guest.status, admitted: !!guest.checked_in_at, pass, passSeconds: ttl, wish });
+  return c.json({ birthdayReminderAvailable:!guest.phone.startsWith("email:")&&await birthdayReminderEventEnabled(e.id),gift:beneficiary&&!guest.phone.startsWith("email:")?{recipientName:beneficiary.name}:null,template: e.template, ...(await profile(e)), title: e.title, startsAt: e.starts_at, venue: !policy.venueAfterRsvp || guest.status === "yes" ? e.venue : null, guestName: guest.name, rsvp: guest.status, admitted: !!guest.checked_in_at, pass, passSeconds: ttl, wish });
 }));
 celebrationRoutes.post("/guest/celebration/:eventId/wish", guarded(async c => {
   const parsed = guestAuth.extend({ text: z.string().trim().min(1).max(1000) }).safeParse(await c.req.json().catch(() => null));

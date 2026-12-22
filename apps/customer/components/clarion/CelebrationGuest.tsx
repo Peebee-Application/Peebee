@@ -7,6 +7,7 @@ import { CHECKOUT_METHODS,CheckoutMethodCards,type CheckoutMethod } from "../Che
 import { BottomDrawer } from "../BottomDrawer";
 import { CalendarDays, Gift, Heart, LockKeyhole, MapPin, MessageCircle } from "lucide-react";
 import "./clarion-celebrations.css";
+import { CelebrationCover } from "./CelebrationCover";
 import { CodeQr } from "../CodeQr";
 
 type GuestContent = {entries:{id:string;kind:"update"|"comment";text:string;name:string|null}[];wishes:{name:string;text:string;updated_at:string}[]};
@@ -27,6 +28,8 @@ export function CelebrationGuest() {
   const path = `/guest/celebration/${encodeURIComponent(eventId)}`;
   const lock=useRef(false);
   const [phone, setPhone] = useState("");
+  const [email,setEmail]=useState("");
+  const [addressType,setAddressType]=useState<"phone"|"email">("phone");
   const [challenge, setChallenge] = useState("");
   const [code, setCode] = useState("");
   const [proof, setProof] = useState("");
@@ -48,7 +51,8 @@ export function CelebrationGuest() {
   const [giftCardAvailable,setGiftCardAvailable]=useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const auth = { invite, phone, proof };
+  const address=addressType==="email"?{email}:{phone};
+  const auth = { invite, ...address, proof };
   async function run(action: () => Promise<void>) {
     if(lock.current)return; lock.current=true;
     setBusy(true); setError("");
@@ -58,7 +62,7 @@ export function CelebrationGuest() {
   async function requestCode(e: FormEvent) {
     e.preventDefault();
     await run(async () => {
-      const result = await send<{ challenge: string }>(path + "/code", { invite, phone });
+      const result = await send<{ challenge: string }>(path + "/code", { invite, ...address });
       setChallenge(result.challenge);
     });
   }
@@ -66,7 +70,7 @@ export function CelebrationGuest() {
     e.preventDefault();
     await run(async () => {
       const result = await send<{ proof: string }>("/public/phone-proof/verify", { challenge, code });
-      const next = await send<GuestView>(path + "/view", { invite, phone, proof: result.proof });
+      const next = await send<GuestView>(path + "/view", { invite, ...address, proof: result.proof });
       setProof(result.proof); setView(next);
     });
   }
@@ -90,7 +94,7 @@ export function CelebrationGuest() {
   async function subscribeBirthday(enabled:boolean) {
     if(!getStoredToken()){setBirthdayNotice("Sign in to Peebee in your browser, then return to this invitation.");return;}
     await run(async()=>{
-      await api.setCelebrationBirthdayReminder(eventId,{...auth,enabled,push:birthdayPush});
+      await api.setCelebrationBirthdayReminder(eventId,{invite,phone,proof,enabled,push:birthdayPush});
       setBirthdayNotice(enabled?"Birthday reminder saved.":"Birthday reminder turned off.");
     });
   }
@@ -119,7 +123,7 @@ export function CelebrationGuest() {
       // Persist before the network call so an interrupted response is retried with the same reference.
       sessionStorage.setItem(giftStoreKey,JSON.stringify({amount:giftAmount,reference:giftReference,attempted:true}));
       setGiftAttempted(true);
-      const result=await api.payCelebrationGift({amount:Number(giftAmount),idempotencyKey:giftReference,celebrationGift:{eventId,...auth}});
+      const result=await api.payCelebrationGift({amount:Number(giftAmount),idempotencyKey:giftReference,celebrationGift:{eventId,invite,phone,proof}});
       setGiftReceipt(result);
       try {sessionStorage.setItem(giftStoreKey,JSON.stringify({amount:giftAmount,reference:giftReference,attempted:true,receipt:result}));} catch { /* Receipt is already displayed and remains in Wallet activity. */ }
     } catch(err) {setError(errorMessage(err));}
@@ -130,10 +134,11 @@ export function CelebrationGuest() {
   }
   return <main className="clr celebration-guest text-[rgb(var(--color-ink))]">
     <meta name="referrer" content="no-referrer" />
-    {!view&&<header className="celebration-hero celebration-live-hero"><div className="celebration-hero-copy"><LockKeyhole aria-hidden size={34}/><h1>Private invitation</h1><p>Verify the invited phone number to see the details. No Peebee installation required.</p></div></header>}
+    {!view&&<header className="celebration-hero celebration-live-hero"><div className="celebration-hero-copy"><LockKeyhole aria-hidden size={34}/><h1>Private invitation</h1><p>Verify your invited phone number or email to see the details. No Peebee installation required.</p></div></header>}
     {!eventId || !invite ? <p role="alert">This invitation link is incomplete.</p> : !view ? <>
       <form onSubmit={requestCode} className="space-y-3">
-        <label className="block">Invited phone number<input className="clr-field w-full" type="tel" autoComplete="tel" value={phone} onChange={e => {setPhone(e.target.value);setChallenge("");setCode("");}} required /></label>
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Verification method">{(["phone","email"] as const).map(type=><button key={type} type="button" className="clr-btn celebration-amount" aria-pressed={addressType===type} disabled={busy} onClick={()=>{setAddressType(type);setChallenge("");setCode("");setError("");}}>{type==="phone"?"Phone number":"Email address"}</button>)}</div>
+        {addressType==="email"?<label className="block">Invited email address<input className="clr-field w-full" type="email" autoComplete="email" value={email} onChange={e=>{setEmail(e.target.value);setChallenge("");setCode("");}} required maxLength={254}/></label>:<label className="block">Invited phone number<input className="clr-field w-full" type="tel" autoComplete="tel" value={phone} onChange={e => {setPhone(e.target.value);setChallenge("");setCode("");}} required /></label>}
         <button className="clr-btn clr-btn--gold" type="submit" disabled={busy}>Send verification code</button>
       </form>
       {challenge && <form onSubmit={verify} className="space-y-3">
@@ -141,7 +146,7 @@ export function CelebrationGuest() {
         <button className="clr-btn clr-btn--gold" type="submit" disabled={busy}>Verify and open invitation</button>
       </form>}
     </> : <section className="space-y-4" aria-label="Your invitation">
-      <header className="celebration-detail-head"><span className="celebration-kind">{labels[view.occasion??view.template]??"Celebration"}</span><h1>{view.title}</h1>{view.story&&<p className="celebration-story">{view.story}</p>}<p><CalendarDays size={18} aria-hidden/> {new Date(view.startsAt).toLocaleString("en-UG",{timeZone:"Africa/Kampala"})}</p><p><MapPin size={18} aria-hidden/> {view.venue??"Venue shown after RSVP yes"}</p></header>
+      <header className="celebration-detail-head"><CelebrationCover occasion={view.occasion??view.template}/><span className="celebration-kind">{labels[view.occasion??view.template]??"Celebration"}</span><h1>{view.title}</h1>{view.story&&<p className="celebration-story">{view.story}</p>}<p><CalendarDays size={18} aria-hidden/> {new Date(view.startsAt).toLocaleString("en-UG",{timeZone:"Africa/Kampala"})}</p><p><MapPin size={18} aria-hidden/> {view.venue??"Venue shown after RSVP yes"}</p></header>
       <div className="clr-inset"><strong>Invited guest: {view.guestName}</strong><p role="status">{view.admitted?"Admitted":view.rsvp==="yes"?"RSVP yes · not admitted":view.rsvp==="no"?"RSVP no":"Invitation opened · RSVP pending"}</p></div>
       <div className="celebration-quicklinks">{(["Guestbook","Comments","Updates"] as const).map(name=><button type="button" key={name} className="clr-btn" aria-haspopup="dialog" onClick={()=>openContent(name)}>{name==="Guestbook"?<Heart size={18} aria-hidden/>:<MessageCircle size={18} aria-hidden/>}{name}</button>)}</div>
       {(view.template==="birthday"||view.rsvp!=="invited")&&<button className="clr-btn" type="button" onClick={()=>{setWishDraft(view.wish??"");setPanel("Wish");}}>{view.wish?"Edit wish":"Write a wish"}</button>}
