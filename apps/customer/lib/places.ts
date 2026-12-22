@@ -1,5 +1,7 @@
 import type { SavedLocation } from "@peebee/shared";
 import { api } from "./api";
+import { googleReverseGeocode, googleSearchPlaces } from "./google-maps";
+import { getActiveGoogleMapsKey } from "./map-tiles";
 
 /** One chosen spot — what the order flows turn into pickup/destination fields. */
 export type Place = {
@@ -102,6 +104,13 @@ export function currentLocationPlace(): Place | null {
 }
 
 export async function searchPlaces(query: string, near?: { lat: number; lng: number } | null): Promise<Place[]> {
+  const googleKey = await getActiveGoogleMapsKey().catch(() => null);
+  if (googleKey) {
+    const found = await googleSearchPlaces(googleKey, query, near);
+    if (found) {
+      return found.map((p) => ({ label: p.label, area: p.area, address: p.address, lat: p.lat, lng: p.lng }));
+    }
+  }
   // Bias (not restrict) results toward where the customer is — faster and more relevant.
   const view = near ? `&viewbox=${near.lng - 0.4},${near.lat + 0.4},${near.lng + 0.4},${near.lat - 0.4}` : "";
   const res = await fetch(
@@ -112,6 +121,13 @@ export async function searchPlaces(query: string, near?: { lat: number; lng: num
 }
 
 export async function reverseGeocode(lat: number, lng: number): Promise<Place> {
+  const googleKey = await getActiveGoogleMapsKey().catch(() => null);
+  if (googleKey) {
+    const found = await googleReverseGeocode(googleKey, lat, lng);
+    if (found) {
+      return { label: found.label, area: found.area, address: found.address, lat, lng };
+    }
+  }
   try {
     const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat=${lat}&lon=${lng}`);
     if (res.ok) return { ...placeFromNominatim((await res.json()) as NominatimResult), lat, lng };

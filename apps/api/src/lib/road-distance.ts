@@ -1,14 +1,15 @@
+import { getMapsCredential } from "../maps/credentials.js";
 import { haversineKm } from "./geo.js";
-import { getSetting } from "./settings.js";
+import { getActiveMapsProvider, getSetting } from "./settings.js";
 
 export type Point = { lat: number; lng: number };
 
 /**
- * Road distances for delivery prices. Admin can point the app at a routing
- * server that speaks the OSRM API (self-hosted, or a provider's); its road
- * distances are used when it answers. Otherwise, or when it is slow or down,
- * each straight line is stretched by the admin's road factor (roads wind:
- * about 1.3 times the straight line in town).
+ * Road distances for delivery and ride prices. When Admin selects Google Maps
+ * with a valid API key, Google Directions API is queried first. Otherwise — or
+ * when Google is unavailable or slow — Admin's OSRM routing server is tried,
+ * falling back to straight-line distance stretched by the admin's road factor
+ * (about 1.3x in town).
  */
 export async function getRoadSettings(): Promise<{ factor: number; routingServerUrl: string | null }> {
   const [factor, url] = await Promise.all([getSetting("road_distance_factor"), getSetting("routing_server_url")]);
@@ -20,6 +21,29 @@ export async function getRoadSettings(): Promise<{ factor: number; routingServer
 }
 
 const ROUTING_TIMEOUT_MS = 2500;
+
+async function googleLegsKm(apiKey: string, points: Point[]): Promise<number[] | null> {
+  const origin = `${points[0].lat},${points[0].lng}`;
+  const destination = `${points[points.length - 1].lat},${points[points.length - 1].lng}`;
+  const params = new URLSearchParams({ origin, destination, mode: "driving", key: apiKey });
+  if (points.length > 2) {
+    params.set("waypoints", points.slice(1, -1).map((p) => `${p.lat},${p.lng}`).join("|"));
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ROUTING_TIMEOUT_MS);
+  try {
+    const res = await fetch(`https://maps.googleapis.com/maps/api/directions/json?${params.toString()}`, { signal: controller.signal });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { status?: string; routes?: Array<{ legs?: Array<{ distance?: { value?: number } }> }> };
+    const legs = body.status === "OK" ? body.routes?.[0]?.legs : undefined;
+    if (!legs || legs.length !== points.length - 1 || legs.some((leg) => typeof leg.distance?.value !== "number")) return null;
+    return legs.map((leg) => leg.distance!.value! / 1000);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function osrmLegsKm(baseUrl: string, points: Point[]): Promise<number[] | null> {
   const coords = points.map((p) => `${p.lng},${p.lat}`).join(";");
@@ -42,7 +66,14 @@ async function osrmLegsKm(baseUrl: string, points: Point[]): Promise<number[] | 
 /** The road distance of each leg of a trip through these points, in km (one entry per consecutive pair). */
 export async function roadLegsKm(points: Point[]): Promise<number[]> {
   if (points.length < 2) return [];
-  const { factor, routingServerUrl } = await getRoadSettings();
+  const [provider, { factor, routingServerUrl }] = await Promise.all([getActiveMapsProvider(), getRoadSettings()]);
+  if (provider === "google") {
+    const apiKey = await getMapsCredential("google", "apiKey");
+    if (apiKey) {
+      const legs = await googleLegsKm(apiKey, points);
+      if (legs) return legs;
+    }
+  }
   if (routingServerUrl) {
     const legs = await osrmLegsKm(routingServerUrl, points);
     if (legs) return legs;

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { searchPlaces } from "../lib/places";
 
 export type FoundPlace = { label: string; lat: number; lng: number };
 
-/** A search box that finds Ugandan places (OpenStreetMap) and reports the chosen one. */
+/** A search box that finds Ugandan places (Google Places when active, OpenStreetMap fallback) and reports the chosen one. */
 export function PlaceSearch({ label, value, onPick, lookup }: {
   label: string; value: FoundPlace | null; onPick: (p: FoundPlace | null) => void;
   lookup?: (query: string) => FoundPlace[];
@@ -29,9 +30,19 @@ export function PlaceSearch({ label, value, onPick, lookup }: {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(async () => {
       try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=ug&q=${encodeURIComponent(query)}`);
-        const rows = (await res.json()) as Array<{ display_name: string; lat: string; lon: string }>;
-        if (active) setResults(rows.map((r) => ({ label: r.display_name.split(",").slice(0, 3).join(",").trim(), lat: Number(r.lat), lng: Number(r.lon) })));
+        const found = await searchPlaces(query);
+        if (active) {
+          setResults(
+            found
+              .filter((r) => r.lat != null && r.lng != null)
+              .slice(0, 6)
+              .map((r) => ({
+                label: (r.address ?? r.label).split(",").slice(0, 3).join(",").trim() || r.label,
+                lat: r.lat!,
+                lng: r.lng!,
+              })),
+          );
+        }
       } catch {
         if (active) setResults([]);
       }

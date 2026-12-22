@@ -1,27 +1,30 @@
 import type { DeliverySettings, JawgLightStyle } from "@peebee/shared";
+import { fetchGoogleDrivingRoute } from "./google-maps";
 import { jawgTileUrl } from "./mapStyle";
 
 const OSM_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
-/** Resolves the tile URL/attribution the in-app navigation map should
- * render with, based on the admin's active maps provider — reuses the
- * same OSM-data raster tile styles as the location pickers (see
- * ../components/maps/StyledOsmPickers.tsx) since in-app navigation is
- * rendered with Leaflet regardless of provider. Google and Mapbox don't
- * offer a raster tile URL usable outside their own SDKs/ToS, so in-app
- * navigation falls back to plain OpenStreetMap tiles for those — the
- * provider toggle still controls the location *pickers* fully; this
- * only affects the live navigation map's look. */
+/** Resolves the active map configuration for rider in-app navigation based on
+ * the admin's active maps provider. When Google Maps is active and configured,
+ * `google.apiKey` is populated while `tileUrl`/`attribution` keep OSM tiles
+ * ready as an automatic fallback. */
 export type NavTiles = {
   tileUrl: string;
   /** Set for Jawg — see OsmStyledPicker. */
   jawg?: { accessToken: string; adminLightStyle: JawgLightStyle };
+  /** Set when Admin selected Google Maps and configured an API key. */
+  google?: { apiKey: string };
   attribution: string;
 };
 
 export function resolveNavTiles(settings: DeliverySettings): NavTiles {
   switch (settings.mapsActiveProvider) {
+    case "google":
+      if (settings.mapsGoogleApiKey) {
+        return { tileUrl: OSM_URL, attribution: OSM_ATTR, google: { apiKey: settings.mapsGoogleApiKey } };
+      }
+      break;
     case "maptiler":
       if (settings.mapsMaptilerApiKey) {
         return {
@@ -69,13 +72,17 @@ export function resolveNavTiles(settings: DeliverySettings): NavTiles {
 
 export type OsrmRoute = { coordinates: [number, number][]; distanceMeters: number; durationSeconds: number };
 
-/** Free OSRM demo routing server — OSM road-network data, no API key.
- * Rate-limited for production use, which is fine here since this only
- * fires once per navigation start, not per frame. */
+/** Driving route lookup for rider navigation: tries Google Directions first
+ * when Google Maps is active and configured, and falls back to OSRM otherwise. */
 export async function fetchDrivingRoute(
   from: { lat: number; lng: number },
   to: { lat: number; lng: number },
+  googleApiKey?: string | null,
 ): Promise<OsrmRoute | null> {
+  if (googleApiKey) {
+    const googleRoute = await fetchGoogleDrivingRoute(googleApiKey, from, to);
+    if (googleRoute) return googleRoute;
+  }
   const url = `https://router.project-osrm.org/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
   const res = await fetch(url).catch(() => null);
   if (!res || !res.ok) return null;

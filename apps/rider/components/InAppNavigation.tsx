@@ -7,6 +7,15 @@ import { Check, Loader2, LocateFixed, Navigation, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MapContainer, Marker, Polyline, TileLayer, useMap } from "react-leaflet";
 import { api } from "../lib/api";
+import {
+  googleDestinationIcon,
+  googleRiderIcon,
+  loadGoogleMaps,
+  onGoogleMapsAuthFailure,
+  type GoogleMapInstance,
+  type GoogleMarkerInstance,
+  type GooglePolylineInstance,
+} from "../lib/google-maps";
 import { jawgTileUrl, useJawgStyle } from "../lib/mapStyle";
 import { fetchDrivingRoute, haversineMeters, resolveNavTiles, type NavTiles, type OsrmRoute } from "../lib/navTiles";
 
@@ -39,6 +48,108 @@ function RecenterOnRider({ position, follow }: { position: [number, number]; fol
   return null;
 }
 
+function GoogleNavMap({
+  apiKey,
+  position,
+  destination,
+  route,
+  follow,
+  onFallback,
+}: {
+  apiKey: string;
+  position: [number, number];
+  destination: [number, number];
+  route: OsrmRoute | null;
+  follow: boolean;
+  onFallback: () => void;
+}) {
+  const divRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<GoogleMapInstance | null>(null);
+  const riderRef = useRef<GoogleMarkerInstance | null>(null);
+  const destRef = useRef<GoogleMarkerInstance | null>(null);
+  const polyRef = useRef<GooglePolylineInstance | null>(null);
+  const [ready, setReady] = useState(false);
+  const onFallbackRef = useRef(onFallback);
+  onFallbackRef.current = onFallback;
+
+  useEffect(() => {
+    let cancelled = false;
+    const unsub = onGoogleMapsAuthFailure(() => {
+      if (!cancelled) onFallbackRef.current();
+    });
+    loadGoogleMaps(apiKey).then((maps) => {
+      if (cancelled) return;
+      if (!maps || !divRef.current) {
+        onFallbackRef.current();
+        return;
+      }
+      const map = new maps.Map(divRef.current, {
+        center: { lat: position[0], lng: position[1] },
+        zoom: 16,
+        disableDefaultUI: true,
+        zoomControl: true,
+        clickableIcons: false,
+      });
+      mapRef.current = map;
+      destRef.current = new maps.Marker({
+        position: { lat: destination[0], lng: destination[1] },
+        map,
+        icon: googleDestinationIcon(maps),
+        clickable: false,
+      });
+      riderRef.current = new maps.Marker({
+        position: { lat: position[0], lng: position[1] },
+        map,
+        icon: googleRiderIcon(maps),
+        clickable: false,
+      });
+      polyRef.current = new maps.Polyline({
+        path: [],
+        strokeColor: "#C9A227",
+        strokeWeight: 5,
+        strokeOpacity: 0.85,
+        clickable: false,
+        map,
+      });
+      setReady(true);
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+      riderRef.current?.setMap(null);
+      destRef.current?.setMap(null);
+      polyRef.current?.setMap(null);
+      mapRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiKey]);
+
+  useEffect(() => {
+    if (!ready || !mapRef.current) return;
+    const pos = { lat: position[0], lng: position[1] };
+    riderRef.current?.setPosition(pos);
+    if (follow) {
+      mapRef.current.panTo(pos);
+      const z = mapRef.current.getZoom();
+      if (typeof z === "number" && z < 15) mapRef.current.setZoom(16);
+    }
+  }, [ready, position, follow]);
+
+  useEffect(() => {
+    if (!ready || !destRef.current) return;
+    destRef.current.setPosition({ lat: destination[0], lng: destination[1] });
+  }, [ready, destination]);
+
+  useEffect(() => {
+    if (!ready || !polyRef.current) return;
+    polyRef.current.setPath(
+      route && route.coordinates.length > 1 ? route.coordinates.map(([lat, lng]) => ({ lat, lng })) : [],
+    );
+  }, [ready, route]);
+
+  return <div ref={divRef} className="h-full w-full" />;
+}
+
 function formatDistance(meters: number): string {
   if (meters < 1000) return `${Math.round(meters)} m`;
   return `${(meters / 1000).toFixed(1)} km`;
@@ -52,12 +163,10 @@ function formatDuration(seconds: number): string {
 }
 
 /** Full-screen in-app turn-by-turn-style navigation — used instead of
- * handing the rider off to Google Maps when admin sets nav mode to
+ * handing the rider off to external Maps when admin sets nav mode to
  * "in_app" (see ../lib/settings.ts getNavMode / DeliveryNavigation.tsx).
- * Tracks the rider's live GPS position, draws the driving route from
- * OSRM (free, OSM road data, no API key) once at start, and shows
- * distance/ETA remaining computed live off the rider's position —
- * everything stays on-platform, nothing links out. */
+ * Uses Google Maps + Directions when Admin selects Google Maps, and
+ * automatically falls back to Leaflet + OSRM otherwise. */
 export function InAppNavigation({
   orderId,
   destinationLat,
@@ -75,12 +184,15 @@ export function InAppNavigation({
 }) {
   const [arrivalRadius, setArrivalRadius] = useState(DEFAULT_ATTENTION_SETTINGS.arrivalRadiusMeters);
   const [tiles, setTiles] = useState<NavTiles | null>(null);
+  const [googleFailed, setGoogleFailed] = useState(false);
   const jawgStyle = useJawgStyle(tiles?.jawg?.adminLightStyle ?? "normal");
   const [position, setPosition] = useState<[number, number] | null>(null);
   const [route, setRoute] = useState<OsrmRoute | null>(null);
   const [follow, setFollow] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const routeFetched = useRef(false);
+  const googleKeyRef = useRef<string | null>(null);
+  googleKeyRef.current = tiles?.google?.apiKey ?? null;
   const destination: [number, number] = [destinationLat, destinationLng];
 
   useEffect(() => {
@@ -104,11 +216,13 @@ export function InAppNavigation({
         setPosition(next);
         if (!routeFetched.current) {
           routeFetched.current = true;
-          fetchDrivingRoute({ lat: next[0], lng: next[1] }, { lat: destinationLat, lng: destinationLng }).then(
-            (r) => {
-              if (r) setRoute(r);
-            },
-          );
+          fetchDrivingRoute(
+            { lat: next[0], lng: next[1] },
+            { lat: destinationLat, lng: destinationLng },
+            googleKeyRef.current,
+          ).then((r) => {
+            if (r) setRoute(r);
+          });
         }
         // ActiveJourneyTracking owns customer broadcasts across all screens.
       },
@@ -151,6 +265,15 @@ export function InAppNavigation({
           <div className="flex h-full items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-gold" strokeWidth={2.5} aria-hidden />
           </div>
+        ) : tiles.google && !googleFailed ? (
+          <GoogleNavMap
+            apiKey={tiles.google.apiKey}
+            position={position}
+            destination={destination}
+            route={route}
+            follow={follow}
+            onFallback={() => setGoogleFailed(true)}
+          />
         ) : (
           <MapContainer center={position} zoom={16} className={`peebee-map h-full w-full${tiles.jawg ? " peebee-map-native" : ""}`} attributionControl>
             <TileLayer
