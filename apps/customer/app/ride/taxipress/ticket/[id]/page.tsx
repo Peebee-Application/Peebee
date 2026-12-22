@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CodeQr } from "../../../../../components/CodeQr";
+import { PaperReceipt, ReceiptRow } from "../../../../../components/PaperReceipt";
 import { WhoIsRiding } from "../../../../../components/WhoIsRiding";
 import { api, errorMessage } from "../../../../../lib/api";
 import { setPayReturn } from "../../../../../lib/taxipress-draft";
@@ -138,23 +139,59 @@ export default function TaxipressTicketPage() {
             )}
           </section>
 
-          <section className="home-card space-y-2 border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 text-sm">
-            <Row label="Taxi" value={`${taxi.plate} · ${taxi.seatLayout}-seater`} />
-            <Row label="Driver" value={taxi.driverName ?? "—"} />
-            <Row label="Seats" value={seatsText(booking)} />
-            {!!booking.seatNumbers?.length && <Row label="Seat numbers" value={booking.seatNumbers.join(', ')} />}
-            {!!booking.seatChoiceFee && <Row label="Seat-choice fee (included)" value={ugx(booking.seatChoiceFee)} />}
-            {booking.details?.forSomeoneElse && booking.details.travellerName && <Row label="Passenger" value={`${booking.details.travellerName}${booking.details.travellerPhone ? ` · ${booking.details.travellerPhone}` : ""}`} />}
-            {booking.details?.emergencyPhone && <Row label="Emergency contact" value={booking.details.emergencyPhone} />}
-            {luggageText(booking) && <Row label="Luggage" value={luggageText(booking)!} />}
-            {booking.details?.assistance && booking.details.assistance !== "none" && <Row label="Assistance" value={{ boarding: "Boarding help", priority: "Priority seating", mobility: "Mobility support" }[booking.details.assistance]} />}
-            {booking.details?.language && <Row label="Language" value={({ en: "English", lg: "Luganda", sw: "Swahili" } as Record<string, string>)[booking.details.language] ?? booking.details.language.toUpperCase()} />}
-            <Row label="Total" value={ugx(booking.amount)} />
-            <Row label="Payment" value={booking.status === "boarded" || booking.status === "completed" ? "Settled" : PAYMENT[booking.paymentStatus]} />
-            {!cancelled && booking.status === "booked" && (
-              <Row label="Place in the line" value={taxi.status === "boarding" ? "Boarding now" : taxi.status === "on_road" ? "On the road" : taxi.position ? `${taxi.position}${taxi.position === 1 ? "st" : taxi.position === 2 ? "nd" : taxi.position === 3 ? "rd" : "th"}` : "—"} />
-            )}
-          </section>
+          <PaperReceipt
+            eyebrow="Taxipress Receipt"
+            title={`${taxipressTown(booking.route.fromName)} → ${taxipressTown(booking.route.toName)}`}
+            meta={booking.ticketCode ? `Ticket ${booking.ticketCode}` : `#${booking.id.slice(-6).toUpperCase()}`}
+            stamp={
+              cancelled
+                ? { label: "CANCELLED", tone: "cancelled" }
+                : booking.paymentStatus === "paid" || booking.status === "boarded" || booking.status === "completed"
+                  ? { label: "PAID", tone: "paid" }
+                  : { label: "PENDING", tone: "pending" }
+            }
+            referenceCode={booking.receiptRef ? booking.receiptRef.toUpperCase() : undefined}
+          >
+            <div className="space-y-2">
+              <ReceiptRow label="Taxi" value={`${taxi.plate} · ${taxi.seatLayout}-seater`} />
+              <ReceiptRow label="Driver" value={taxi.driverName ?? "—"} />
+              <ReceiptRow label="Seats" value={seatsText(booking)} />
+              {!!booking.seatNumbers?.length && <ReceiptRow label="Seat numbers" value={booking.seatNumbers.join(", ")} />}
+              {!!booking.seatChoiceFee && <ReceiptRow label="Seat-choice fee" value={ugx(booking.seatChoiceFee)} mono />}
+              {booking.details?.forSomeoneElse && booking.details.travellerName && (
+                <ReceiptRow
+                  label="Passenger"
+                  value={`${booking.details.travellerName}${booking.details.travellerPhone ? ` · ${booking.details.travellerPhone}` : ""}`}
+                />
+              )}
+              {booking.details?.emergencyPhone && <ReceiptRow label="Emergency contact" value={booking.details.emergencyPhone} />}
+              {luggageText(booking) && <ReceiptRow label="Luggage" value={luggageText(booking)!} />}
+              {booking.details?.assistance && booking.details.assistance !== "none" && (
+                <ReceiptRow
+                  label="Assistance"
+                  value={{ boarding: "Boarding help", priority: "Priority seating", mobility: "Mobility support" }[booking.details.assistance]}
+                />
+              )}
+              {booking.details?.language && (
+                <ReceiptRow
+                  label="Language"
+                  value={({ en: "English", lg: "Luganda", sw: "Swahili" } as Record<string, string>)[booking.details.language] ?? booking.details.language.toUpperCase()}
+                />
+              )}
+              <ReceiptRow label="Payment" value={booking.status === "boarded" || booking.status === "completed" ? "Settled" : PAYMENT[booking.paymentStatus]} />
+              {!cancelled && booking.status === "booked" && (
+                <ReceiptRow
+                  label="Place in the line"
+                  value={taxi.status === "boarding" ? "Boarding now" : taxi.status === "on_road" ? "On the road" : taxi.position ? `${taxi.position}${taxi.position === 1 ? "st" : taxi.position === 2 ? "nd" : taxi.position === 3 ? "rd" : "th"}` : "—"}
+                />
+              )}
+              <div className="receipt-rule my-2" aria-hidden />
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-ink">Total</span>
+                <span className="font-mono text-xl font-black tabular-nums text-ink">{ugx(booking.amount)}</span>
+              </div>
+            </div>
+          </PaperReceipt>
 
           {booking.openTicket && booking.status === "booked" && !cancelled && (
             <p className="rounded-2xl bg-gold/15 p-4 text-center text-sm font-semibold text-ink" role="status">
@@ -254,15 +291,6 @@ function cancelQuote(b: TaxipressBooking) {
   if (b.cancel.refund <= 0) return "Cancel this booking and give the seats back?";
   if (b.cancel.fee <= 0) return `Cancel and get ${ugx(b.cancel.refund)} back to your wallet?`;
   return `Cancelling now keeps ${ugx(b.cancel.fee)}. You'll get ${ugx(b.cancel.refund)} back to your wallet.`;
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-ink-500">{label}</span>
-      <span className="text-right font-bold text-ink">{value}</span>
-    </div>
-  );
 }
 
 function seatsText(b: TaxipressBooking) {

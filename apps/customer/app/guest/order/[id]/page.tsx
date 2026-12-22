@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OrderBreakdown } from "../../../../components/OrderBreakdown";
+import { PaperReceipt } from "../../../../components/PaperReceipt";
 import { api, errorMessage } from "../../../../lib/api";
 import { useAuth } from "../../../../lib/auth-context";
 import { enableGuestAlerts, findGuestSession, guestAlertsSupported, guestClient, guestStageText, type GuestSession } from "../../../../lib/guest";
@@ -155,13 +156,56 @@ export default function GuestOrderPage() {
 
       {stage && (
         <section className="home-card space-y-3" aria-live="polite" aria-label="Order status">
-          <p className="text-lg font-bold">{stage.label}</p>
-          <p className="text-sm text-ink-500">{stage.detail}</p>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Live progress</p>
+              <p className="text-base font-extrabold text-ink">{stage.label}</p>
+            </div>
+            {stage.step >= 0 && (
+              <span className="rounded-full bg-[rgb(var(--surface-muted))] px-2.5 py-1 text-[11px] font-bold tabular-nums text-ink">
+                Step {Math.min(stage.step + 1, STEPS.length)} / {STEPS.length}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-ink-500">{stage.detail}</p>
           {stage.step >= 0 && (
-            <ol className="flex gap-1" aria-label="Progress">
-              {STEPS.map((label, i) => (
-                <li key={label} className={`h-1.5 flex-1 rounded-full ${i <= stage.step ? "bg-gold" : "bg-[rgb(var(--surface-muted))]"}`} title={label} />
-              ))}
+            <ol className="space-y-0 pt-1" aria-label="Progress">
+              {STEPS.map((label, i) => {
+                const isDone = i < stage.step || stage.step === STEPS.length - 1;
+                const isCurrent = i === stage.step && stage.step < STEPS.length - 1;
+                const isLast = i === STEPS.length - 1;
+                return (
+                  <li key={label} className="flex items-start gap-3">
+                    <div className="flex flex-col items-center">
+                      {isDone ? (
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-green text-white">
+                          <Check className="h-3 w-3" strokeWidth={2.75} aria-hidden />
+                        </span>
+                      ) : isCurrent ? (
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gold ring-4 ring-gold/20">
+                          <span className="h-1.5 w-1.5 rounded-full bg-ink-gold" />
+                        </span>
+                      ) : (
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-ink-500/60" />
+                        </span>
+                      )}
+                      {!isLast && (
+                        <span
+                          aria-hidden
+                          className={`my-1 h-3.5 w-[2px] rounded-full ${isDone ? "bg-green" : isCurrent ? "bg-gold/50" : "bg-[var(--border-faint)]"}`}
+                        />
+                      )}
+                    </div>
+                    <div className={`flex flex-1 items-baseline justify-between text-xs ${isLast ? "" : "pb-1.5"}`}>
+                      <span className={isCurrent ? "font-extrabold text-ink" : isDone ? "font-bold text-ink" : "font-semibold text-ink-500/70"}>
+                        {label}
+                      </span>
+                      {isCurrent && <span className="text-[11px] font-bold text-gold">Active now</span>}
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
           )}
         </section>
@@ -174,11 +218,21 @@ export default function GuestOrderPage() {
             <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" disabled={busy || pending} className="min-h-12 w-full rounded-xl px-3 text-base font-normal" />
             <span className="block text-xs font-normal text-ink-500">{network ? `${mobileMoneyNetworkLabel(network)} detected.` : "Enter your MTN MoMo or Airtel Money number."}{cardAvailable ? " You can choose card on the next screen." : ""}</span>
           </label>
-          {quote?.delivery && quote.items && quote.itemsSubtotal != null ? (
-            <OrderBreakdown items={quote.items} itemsSubtotal={quote.itemsSubtotal} delivery={quote.delivery} fees={amount != null ? amount - quote.baseAmount : 0} total={amount} />
-          ) : (
-            <div className="flex justify-between text-lg font-bold"><span>Total</span><span>{amount == null ? "Loading…" : formatUgx(amount)}</span></div>
-          )}
+          <PaperReceipt
+            eyebrow="Payment summary"
+            title={order?.restaurant_name || order?.store_name || "Peebee Delivery"}
+            meta={`#${id.slice(-6).toUpperCase()}`}
+            stamp={{ label: "PENDING", tone: "pending" }}
+          >
+            {quote?.delivery && quote.items && quote.itemsSubtotal != null ? (
+              <OrderBreakdown items={quote.items} itemsSubtotal={quote.itemsSubtotal} delivery={quote.delivery} fees={amount != null ? amount - quote.baseAmount : 0} total={amount} />
+            ) : (
+              <div className="flex items-baseline justify-between">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-ink">Total</span>
+                <span className="font-mono text-xl font-black tabular-nums text-ink">{amount == null ? "Loading…" : formatUgx(amount)}</span>
+              </div>
+            )}
+          </PaperReceipt>
           <p className="rounded-xl bg-gold/10 p-3 text-sm leading-6">Your money is held safely in the app. The rider receives it only after your delivery is completed.</p>
           {pending && <p role="status" className="rounded-xl bg-gold/10 p-3 text-sm">Approve the payment request on your phone. We&apos;re waiting for confirmation. You will not be charged again.</p>}
           {failed && !pending && <p role="status" className="text-sm text-ink-500">Your last payment did not complete. You can try again.</p>}

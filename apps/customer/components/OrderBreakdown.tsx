@@ -37,11 +37,11 @@ export function DeliveryLines({ delivery }: { delivery: Pick<CheckoutDelivery, "
   }
   if (!lines.length) return null;
   return (
-    <ul className="space-y-0.5 pl-3 text-xs text-ink-500">
+    <ul className="space-y-1 border-l-2 border-gold/25 pl-2.5 text-[11px] text-ink-500">
       {lines.map((line) => (
-        <li key={line.key} className="flex justify-between gap-3">
+        <li key={line.key} className="flex items-baseline justify-between gap-2">
           <span className="min-w-0">{line.label}</span>
-          {line.fee != null && <span className="shrink-0">{formatUgx(line.fee)}</span>}
+          {line.fee != null && <span className="shrink-0 font-mono tabular-nums">{formatUgx(line.fee)}</span>}
         </li>
       ))}
     </ul>
@@ -53,36 +53,40 @@ export function ItemsBreakdown({ items, itemsSubtotal }: { items: Array<Pick<Che
   const stores = [...new Set(items.map((item) => item.storeName ?? ""))];
   const byStore = stores.length > 1;
   return (
-    <div className="space-y-1.5">
-      <p className="text-sm font-bold text-ink">Items</p>
+    <div className="space-y-2">
+      <p className="text-[10px] font-bold uppercase tracking-wider text-ink-500">Items</p>
       {stores.map((store) => (
-        <div key={store || "items"} className="space-y-1">
+        <div key={store || "items"} className="space-y-1.5">
           {byStore && store && <p className="text-xs font-semibold text-ink-500">{store}</p>}
-          <ul className={`space-y-1 ${byStore ? "pl-3" : ""}`}>
+          <ul className={`space-y-1.5 ${byStore ? "pl-3" : ""}`}>
             {items.filter((item) => (item.storeName ?? "") === store).map((item, i) => (
-              <li key={item.key ?? `${store}-${i}`} className="flex justify-between gap-3 text-sm text-ink">
-                <span className="min-w-0">
-                  {item.name}{item.quantity > 0 ? ` × ${item.quantity}` : ""}
+              <li key={item.key ?? `${store}-${i}`} className="flex items-baseline justify-between gap-1 text-xs text-ink">
+                <span className="min-w-0 font-medium">
+                  {item.name}
+                  {item.quantity > 0 ? <span className="text-ink-500"> × {item.quantity}</span> : ""}
                   {item.detail && <span className="text-ink-500"> · {item.detail}</span>}
-                  {item.note && <span className="block text-xs text-ink-500">{item.note}</span>}
+                  {item.note && <span className="block text-[11px] font-normal text-ink-500">{item.note}</span>}
                 </span>
-                {item.price != null && <span className="shrink-0">{formatUgx(item.price)}</span>}
+                {item.price != null && <span className="receipt-leader" aria-hidden />}
+                {item.price != null && (
+                  <span className="shrink-0 font-mono font-bold tabular-nums text-ink">{formatUgx(item.price)}</span>
+                )}
               </li>
             ))}
           </ul>
         </div>
       ))}
-      <div className="flex justify-between gap-3 text-sm font-semibold text-ink">
+      <div className="flex items-baseline justify-between gap-3 pt-1 text-xs font-bold text-ink">
         <span>Items subtotal</span>
-        <span>{formatUgx(itemsSubtotal)}</span>
+        <span className="font-mono font-extrabold tabular-nums">{formatUgx(itemsSubtotal)}</span>
       </div>
     </div>
   );
 }
 
 /**
- * What the customer pays: the items and their subtotal, a faint line, the
- * delivery with its breakdown (and any payment fees), a faint line, the total.
+ * What the customer pays: the items and their subtotal, a dashed receipt rule, the
+ * delivery with its breakdown (and any payment fees), a dashed receipt rule, the total.
  */
 export function OrderBreakdown({
   items,
@@ -92,6 +96,7 @@ export function OrderBreakdown({
   total,
   deliveryLabel,
   showDeliveryLines = true,
+  paymentSubtitle,
 }: {
   items: CheckoutItem[];
   itemsSubtotal: number;
@@ -104,6 +109,8 @@ export function OrderBreakdown({
   deliveryLabel?: string;
   /** The faint lines under Delivery (each leg, who collects). Off where the delivery was already chosen on its own step. */
   showDeliveryLines?: boolean;
+  /** Optional subtitle under Total (e.g. "Peebee Wallet · UGX"). */
+  paymentSubtitle?: string;
 }) {
   const hasItems = items.length > 0 || itemsSubtotal > 0;
   return (
@@ -111,26 +118,31 @@ export function OrderBreakdown({
       {hasItems && (
         <>
           <ItemsBreakdown items={items} itemsSubtotal={itemsSubtotal} />
-          <hr className="border-[var(--border-faint)]" />
+          <div className="receipt-rule" aria-hidden />
         </>
       )}
-      <div className="space-y-1">
-        <div className="flex justify-between gap-3 text-sm text-ink">
-          <span>{deliveryLabel ?? deliverySectionTitle(delivery)}</span>
-          <span>{formatUgx(delivery.total)}</span>
+      <div className="space-y-1.5">
+        <div className="flex items-baseline justify-between gap-2 text-xs text-ink">
+          <span className="font-bold">{deliveryLabel ?? deliverySectionTitle(delivery)}</span>
+          <span className="font-mono font-bold tabular-nums">{formatUgx(delivery.total)}</span>
         </div>
         {showDeliveryLines && <DeliveryLines delivery={delivery} />}
       </div>
       {fees > 0 && (
-        <div className="flex justify-between gap-3 text-sm text-ink-500">
+        <div className="flex items-baseline justify-between gap-2 text-xs text-ink-500">
           <span>Payment and service fees</span>
-          <span>{formatUgx(fees)}</span>
+          <span className="font-mono tabular-nums">{formatUgx(fees)}</span>
         </div>
       )}
-      <hr className="border-[var(--border-faint)]" />
-      <div className="flex justify-between gap-3 text-lg font-bold text-ink">
-        <span>Total</span>
-        <span>{total == null ? "Loading…" : formatUgx(total)}</span>
+      <div className="receipt-rule" aria-hidden />
+      <div className="flex items-baseline justify-between gap-3">
+        <div>
+          <span className="block text-xs font-extrabold uppercase tracking-wider text-ink">Total</span>
+          {paymentSubtitle && <span className="block text-[11px] text-ink-500">{paymentSubtitle}</span>}
+        </div>
+        <span className="font-mono text-xl font-black tabular-nums text-ink">
+          {total == null ? "Loading…" : formatUgx(total)}
+        </span>
       </div>
     </div>
   );
