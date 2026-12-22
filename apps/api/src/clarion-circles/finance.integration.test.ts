@@ -231,3 +231,62 @@ test("provider proof mismatch never becomes a successful collection",async()=>{
  }finally{adapter.checkStatus=original;}
  }
 });
+
+test("former members retain only personal entitlements and repayment; provider exceptions and sandbox wallet returns close safely",async()=>{
+ const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider,tRemoved}}=await setupTestDb();
+ type Adapter=NonNullable<ReturnType<typeof getPaymentAdapter>>;let adapter:Adapter|undefined,originalLookup:Adapter["checkStatus"]|undefined,originalWithdraw:Adapter["withdrawFunds"]|undefined;
+ try{
+ await setSetting("platform_environment","sandbox");await setSetting("clarion_circle_finance_enabled","1");await setSetting("clarion_circle_invites_enabled","1");
+ await client.execute("UPDATE users SET wallet_balance_sandbox=100000 WHERE id IN ('u_member','u_admin','u_host','u_removed')");
+ await client.execute("INSERT INTO personal_wallets(user_id,activated_by) VALUES ('u_member','u_member'),('u_admin','u_admin'),('u_host','u_host'),('u_removed','u_removed')");
+ const createdCircle=await call("/clarion/circles","POST",tAdmin,{name:"Exit test"});assert.ok(createdCircle.ok);
+ const circle=(await createdCircle.json()).circle.id,root="/clarion/circles/"+circle,base=root+"/finance";
+ for(const userId of ["u_member","u_removed"])assert.ok((await call(root+"/members","POST",tAdmin,{userId})).ok);
+ const invite=await call(root+"/private-invitations","POST",tAdmin,{accountCode:"PB-U_HOST",role:"admin"});assert.ok(invite.ok);assert.ok((await call("/clarion/circle-invitations/"+(await invite.json()).id+"/respond","POST",tHost,{accept:true})).ok);
+ const proposed=await call(base,"POST",tAdmin,{name:"Cycle",sharePrice:1000,maxLoanMultiple:2,reserveAmount:0});assert.ok(proposed.ok,await proposed.clone().text());const cy=(await proposed.json()).id,cycle=base+"/"+cy;
+ for(const token of [tAdmin,tHost])assert.ok((await call(cycle+"/open/vote","POST",token)).ok);
+ assert.ok((await call(cycle+"/open","POST",tAdmin)).ok);
+ for(const token of [tAdmin,tMember,tRemoved])assert.ok((await call(cycle+"/accept","POST",token)).ok);
+ for(const [token,shares,key] of [[tAdmin,10,"admin-shares"],[tMember,10,"member-shares"],[tRemoved,1,"removed-shares"]] as const){
+ const result=await call(cycle+"/collections","POST",token,{kind:"shares",shares,method:"wallet",requestKey:key});assert.ok(result.ok,await result.clone().text());
+ }
+ const pendingLoan=await call(cycle+"/loans","POST",tRemoved,{amount:500,reason:"exit before release",requestKey:"pending-loan"});assert.ok(pendingLoan.ok,await pendingLoan.clone().text());const removedLoan=(await pendingLoan.json()).id;
+ assert.ok((await call(root+"/members/u_removed","DELETE",tAdmin)).ok);
+ assert.equal((await client.execute({sql:"SELECT status FROM clarion_circle_loans WHERE id=?",args:[removedLoan]})).rows[0].status,"withdrawn");
+ const loan=await call(cycle+"/loans","POST",tMember,{amount:4000,reason:"Already authorized before exit",requestKey:"issued-loan"});assert.ok(loan.ok);const loanId=(await loan.json()).id;
+ for(const token of [tAdmin,tHost])assert.ok((await call(cycle+"/loans/"+loanId+"/vote","POST",token,{decision:"approve"})).ok);
+ assert.ok((await call(cycle+"/loans/"+loanId+"/release","POST",tAdmin)).ok);
+ const mobile=await call(cycle+"/collections","POST",tMember,{kind:"shares",shares:2,method:"mobile_money",msisdn:"+256770000001",requestKey:"external-before-exit"});assert.ok(mobile.ok,await mobile.clone().text());const payment=(await mobile.json()).id;
+ const provider=(await client.execute({sql:"SELECT provider,provider_ref FROM clarion_circle_collections WHERE id=?",args:[payment]})).rows[0];assert.ok(String(provider.provider).endsWith("_mock"));
+ adapter=getPaymentAdapter(String(provider.provider))!;originalLookup=adapter.checkStatus;originalWithdraw=adapter.withdrawFunds;
+ let actualDisbursements=0;adapter.withdrawFunds=async()=>{actualDisbursements++;throw Error("No provider disbursement is permitted in this test");};
+ const left=await call(root+"/leave","POST",tMember);assert.ok(left.ok,await left.clone().text());
+ assert.equal((await call(root+"/meetings","GET",tMember)).status,403);
+ assert.equal((await call(cycle+"/collections","POST",tMember,{kind:"shares",shares:1,method:"wallet",requestKey:"after-exit-shares"})).status,403);
+ assert.equal((await call(cycle+"/loans","POST",tMember,{amount:1000,reason:"new loan after exit",requestKey:"after-exit-loan"})).status,403);
+ assert.equal((await call(cycle,"GET",tOutsider)).status,403);
+ const former=await (await call("/clarion/circle-finance/former","GET",tMember)).json();assert.equal(former.circles.length,1);
+ const own=await (await call(cycle,"GET",tMember)).json();assert.equal(own.former,true);assert.equal(own.cycle.pool_balance,null);assert.equal(own.reconciliation.balanced,null);assert.equal(own.holdings.length,1);assert.equal(own.loans.length,1);assert.equal(own.reports.length,0);assert.equal(own.providerChecks.length,0);
+ adapter.checkStatus=async()=>{throw Error("Synthetic provider temporarily unavailable");};
+ let result=await call(cycle+"/collections/"+payment+"/reconcile","POST",tHost);assert.ok(result.ok,await result.clone().text());assert.equal((await result.json()).status,"review");
+ const report=await call(cycle+"/reconciliation","POST",tAdmin,{period:"2026-12",note:"Unsettled exception"});assert.ok(report.ok,await report.clone().text());const r=await report.json();assert.equal(r.review_amount,2000);assert.equal(r.former_member_outstanding,4000);assert.equal(r.former_member_principal,11000);
+ adapter.checkStatus=async()=>({status:"SUCCEEDED",transactionReference:String(provider.provider_ref)});
+ result=await call(cycle+"/collections/"+payment+"/reconcile","POST",tHost);assert.ok(result.ok,await result.clone().text());assert.equal((await result.json()).status,"confirmed");
+ assert.ok((await call(cycle+"/collections/"+payment+"/check","POST",tMember)).ok);
+ const captured=await (await call(cycle,"GET",tMember)).json();assert.equal(captured.holdings[0].shares,12);
+ const repayment=await call(cycle+"/collections","POST",tMember,{kind:"repayment",amount:4000,loanId,method:"wallet",requestKey:"repay-after-exit"});assert.ok(repayment.ok,await repayment.clone().text());
+ const journal=captured.journal.find((j:{reference_id:string})=>j.reference_id===payment);
+ const correction=await call(cycle+"/corrections","POST",tMember,{referenceId:journal.id,note:"Please return synthetic external contribution"});assert.ok(correction.ok,await correction.clone().text());
+ const adjustment=await call(cycle+"/corrections/"+(await correction.json()).id+"/adjustment","POST",tAdmin,{reason:"Sandbox wallet return only"});assert.ok(adjustment.ok,await adjustment.clone().text());const adj=await adjustment.json();assert.equal(adj.method,"sandbox_external_wallet_return");
+ for(const token of [tAdmin,tHost])assert.ok((await call(cycle+"/adjustments/"+adj.id+"/vote","POST",token)).ok);
+ const refund=await call(cycle+"/adjustments/"+adj.id+"/release","POST",tHost);assert.ok(refund.ok,await refund.clone().text());assert.ok((await call(cycle+"/adjustments/"+adj.id+"/release","POST",tHost)).ok);assert.equal(actualDisbursements,0);
+ for(const token of [tAdmin,tHost])assert.ok((await call(cycle+"/close/vote","POST",token)).ok);
+ const noSnapshot=await call(cycle+"/close","POST",tHost);assert.equal(noSnapshot.status,409);assert.equal((await noSnapshot.json()).code,"snapshot_required");
+ const reconciled=await call(cycle+"/reconciliation","POST",tAdmin,{period:"2026-12",note:"Resolved"});assert.ok(reconciled.ok,await reconciled.clone().text());const done=await reconciled.json();assert.equal(done.pool_balance,21000);assert.equal(done.journal_balance,21000);assert.equal(done.ledger_balance,21000);assert.equal(done.review_amount,0);assert.equal(done.former_member_outstanding,0);
+ for(const token of [tAdmin,tHost])assert.ok((await call(cycle+"/close/vote","POST",token)).ok);
+ const close=await call(cycle+"/close","POST",tHost);assert.ok(close.ok,await close.clone().text());
+ for(const userId of ["u_admin","u_member","u_removed"])assert.ok((await call(cycle+"/payouts/"+userId+"/release","POST",tHost)).ok);
+ const formerClosed=await (await call(cycle,"GET",tMember)).json();assert.equal(formerClosed.cycle.status,"closed");assert.equal(formerClosed.payouts[0].amount,10000);assert.ok(formerClosed.payouts[0].paid_at);assert.equal(formerClosed.holdings[0].shares,10);
+ const balances=await client.execute("SELECT wallet_balance_sandbox,wallet_balance FROM users WHERE id='u_member'");assert.equal(balances.rows[0].wallet_balance_sandbox,102000);assert.equal(balances.rows[0].wallet_balance,0);
+ }finally{if(adapter&&originalLookup)adapter.checkStatus=originalLookup;if(adapter&&originalWithdraw)adapter.withdrawFunds=originalWithdraw;setD1Binding(undefined);client.close();invalidateSettingsCache();resetSchemaCache();}
+});

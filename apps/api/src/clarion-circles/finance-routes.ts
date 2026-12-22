@@ -27,6 +27,7 @@ const wrap=(fn:(c:Context)=>Promise<unknown>)=>async(c:Context)=>{
  try{return c.json(await fn(c) as never);}catch(e){if(e instanceof CircleMeetingError)return c.json({error:e.message,code:e.code},e.status);if(e instanceof z.ZodError)return c.json({error:"Invalid request"},400);throw e;}
 };
 async function body<S extends z.ZodType>(c:Context,schema:S):Promise<z.infer<S>>{return schema.parse(await c.req.json().catch(()=>({})));}
+circleFinanceRoutes.get("/clarion/circle-finance/former",requireAuth,wrap(c=>finance.formerCircles(user(c))));
 circleFinanceRoutes.get(base,requireAuth,wrap(c=>finance.listFinance(cid(c),user(c))));
 circleFinanceRoutes.post(base,requireAuth,wrap(async c=>finance.createCycle(cid(c),user(c),await body(c,create))));
 circleFinanceRoutes.get(cycle,requireAuth,wrap(c=>finance.cycleDetail(cid(c),cy(c),user(c))));
@@ -35,6 +36,7 @@ circleFinanceRoutes.post(cycle+"/open/vote",requireAuth,wrap(c=>finance.voteOpen
 circleFinanceRoutes.post(cycle+"/open",requireAuth,wrap(c=>finance.openCycle(cid(c),cy(c),user(c))));
 circleFinanceRoutes.post(cycle+"/accept",requireAuth,wrap(c=>finance.acceptCycle(cid(c),cy(c),user(c))));
 circleFinanceRoutes.post(cycle+"/collections",requireAuth,wrap(async c=>finance.startCollection(cid(c),cy(c),user(c),await body(c,collection))));
+circleFinanceRoutes.post(cycle+"/collections/:collectionId/reconcile",requireAuth,wrap(c=>finance.reconcileCollection(cid(c),cy(c),user(c),c.req.param("collectionId")!)));
 circleFinanceRoutes.post(cycle+"/collections/:collectionId/check",requireAuth,wrap(c=>finance.collectionStatus(cid(c),cy(c),user(c),c.req.param("collectionId")!)));
 circleFinanceRoutes.post(cycle+"/loans",requireAuth,wrap(async c=>finance.requestLoan(cid(c),cy(c),user(c),await body(c,loan))));
 circleFinanceRoutes.post(cycle+"/loans/:loanId/withdraw",requireAuth,wrap(c=>finance.withdrawLoan(cid(c),cy(c),user(c),c.req.param("loanId")!)));

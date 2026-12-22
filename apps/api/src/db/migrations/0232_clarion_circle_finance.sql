@@ -65,8 +65,11 @@ CREATE TABLE IF NOT EXISTS clarion_circle_payouts (
 CREATE TABLE IF NOT EXISTS clarion_circle_reconciliation_reports (
  id TEXT PRIMARY KEY, cycle_id TEXT NOT NULL REFERENCES clarion_circle_cycles(id),
  user_id TEXT NOT NULL REFERENCES users(id), period TEXT NOT NULL, pool_balance INTEGER NOT NULL,
- ledger_balance INTEGER NOT NULL, journal_count INTEGER NOT NULL, pending_collections INTEGER NOT NULL,
- open_loans INTEGER NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT(datetime('now'))
+ ledger_balance INTEGER NOT NULL, journal_count INTEGER NOT NULL, journal_balance INTEGER NOT NULL, pending_collections INTEGER NOT NULL,
+ pending_amount INTEGER NOT NULL, review_amount INTEGER NOT NULL, open_loans INTEGER NOT NULL,
+ outstanding_principal INTEGER NOT NULL, outstanding_interest INTEGER NOT NULL, unpaid_shareout INTEGER NOT NULL,
+ former_member_principal INTEGER NOT NULL, former_member_outstanding INTEGER NOT NULL, unresolved_corrections INTEGER NOT NULL,
+ note TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT(datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS clarion_circle_correction_cases (
  id TEXT PRIMARY KEY, cycle_id TEXT NOT NULL REFERENCES clarion_circle_cycles(id),
@@ -115,6 +118,7 @@ CREATE TABLE IF NOT EXISTS clarion_circle_wallet_adjustments (
  correction_id TEXT NOT NULL UNIQUE REFERENCES clarion_circle_correction_cases(id),
  collection_id TEXT NOT NULL UNIQUE REFERENCES clarion_circle_collections(id),
  beneficiary_id TEXT NOT NULL REFERENCES users(id), amount INTEGER NOT NULL CHECK(amount>0),
+ method TEXT NOT NULL DEFAULT 'wallet_reversal' CHECK(method IN ('wallet_reversal','sandbox_external_wallet_return')),
  proposed_by TEXT NOT NULL REFERENCES users(id), reason TEXT NOT NULL,
  status TEXT NOT NULL DEFAULT 'proposed' CHECK(status IN ('proposed','released','cancelled')),
  created_at TEXT NOT NULL DEFAULT(datetime('now')), released_at TEXT
@@ -143,3 +147,29 @@ CREATE TRIGGER IF NOT EXISTS circle_finance_report_no_delete BEFORE DELETE ON cl
 
 CREATE TRIGGER IF NOT EXISTS circle_cycle_rules_immutable BEFORE UPDATE OF circle_id,environment,name,share_price,max_loan_multiple,reserve_amount,interest_bps,loan_term_days ON clarion_circle_cycles BEGIN SELECT RAISE(ABORT,'proposed cycle rules are immutable'); END;
 CREATE TRIGGER IF NOT EXISTS circle_loan_terms_immutable BEFORE UPDATE OF cycle_id,user_id,amount,interest_amount,term_days ON clarion_circle_loans BEGIN SELECT RAISE(ABORT,'loan terms are immutable'); END;
+
+-- Exiting revokes not-yet-issued borrowing authorization but retains all
+-- settled holdings, receipts, outstanding loans and share-out entitlements.
+CREATE TRIGGER IF NOT EXISTS circle_finance_member_exit
+AFTER UPDATE OF status ON clarion_circle_members
+WHEN OLD.status='active' AND NEW.status<>'active'
+BEGIN
+ UPDATE clarion_circle_loans SET status='withdrawn' WHERE user_id=OLD.user_id AND status='requested' AND cycle_id IN (SELECT id FROM clarion_circle_cycles WHERE circle_id=OLD.circle_id);
+ UPDATE clarion_circle_collections SET status='failed' WHERE user_id=OLD.user_id AND method='wallet' AND kind='shares' AND status='pending' AND cycle_id IN (SELECT id FROM clarion_circle_cycles WHERE circle_id=OLD.circle_id);
+END;
+
+-- Provider status checks are append-only, and never contain phone, tokens,
+-- raw upstream responses or manually editable payment outcome evidence.
+CREATE TABLE IF NOT EXISTS clarion_circle_provider_checks (
+ id TEXT PRIMARY KEY, cycle_id TEXT NOT NULL REFERENCES clarion_circle_cycles(id),
+ collection_id TEXT NOT NULL REFERENCES clarion_circle_collections(id),
+ checked_by TEXT NOT NULL REFERENCES users(id),
+ provider TEXT NOT NULL, lookup_reference TEXT NOT NULL,
+ expected_amount INTEGER NOT NULL CHECK(expected_amount>0), currency TEXT NOT NULL CHECK(currency='UGX'),
+ outcome TEXT NOT NULL CHECK(outcome IN ('pending','successful','failed','unknown','unavailable','unsupported')),
+ evidence_kind TEXT NOT NULL CHECK(evidence_kind IN ('sandbox_mock','live_verification','none')),
+ created_at TEXT NOT NULL DEFAULT(datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS circle_provider_check_lookup ON clarion_circle_provider_checks(collection_id,created_at DESC);
+CREATE TRIGGER IF NOT EXISTS circle_provider_checks_immutable_update BEFORE UPDATE ON clarion_circle_provider_checks BEGIN SELECT RAISE(ABORT,'provider checks are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS circle_provider_checks_immutable_delete BEFORE DELETE ON clarion_circle_provider_checks BEGIN SELECT RAISE(ABORT,'provider checks are append-only'); END;

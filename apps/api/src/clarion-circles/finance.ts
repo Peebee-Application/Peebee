@@ -26,20 +26,42 @@ const active = (cycleId: string, userId: string, admin=false): DbStatement[] => 
 ];
 const circulation = (cycle: Row): LedgerAccountRef => ({ownerType:"platform",ownerId:"platform",purpose:"clarion-circle:"+String(cycle.id),environment:cycle.environment as PlatformEnvironment});
 const wallet = (userId:string, environment:PlatformEnvironment): LedgerAccountRef => ({ownerType:"customer",ownerId:userId,purpose:"wallet_payable",environment});
-async function gate(circleId: string,userId: string) {
-  if (inPractice()) reject(409,"practice_only","Simulated Practice cannot access financial records.");
+// Retained rights and liabilities survive a membership exit; no access to
+// current group finances, meeting rooms, or new participation is conferred.
+const personalHistory=(alias:string="cy")=>`(EXISTS(SELECT 1 FROM clarion_circle_holdings h WHERE h.cycle_id=${alias}.id AND h.user_id=?) OR EXISTS(SELECT 1 FROM clarion_circle_loans l WHERE l.cycle_id=${alias}.id AND l.user_id=?) OR EXISTS(SELECT 1 FROM clarion_circle_collections p WHERE p.cycle_id=${alias}.id AND p.user_id=?) OR EXISTS(SELECT 1 FROM clarion_circle_payouts p WHERE p.cycle_id=${alias}.id AND p.user_id=?))`;
+const historyArgs=(userId:string)=>[userId,userId,userId,userId];
+async function financeEnvironment(){
+  if(inPractice())reject(409,"practice_only","Simulated Practice cannot access financial records.");
   const environment=await getPlatformEnvironment();
-  if (await getSetting(environment==="sandbox"?"clarion_circle_finance_enabled":"clarion_circle_finance_live_enabled") !== "1" || !(await hasTable("clarion_circle_cycles"))) reject(503,"finance_unavailable","Circle finance is not enabled.");
-  const membership=await requireActiveMembership(circleId,userId);
-  const member={...membership,role:await isFinanceOfficer(circleId,userId)?"admin" as const:"member" as const};
-  return {member,environment};
+  if(await getSetting(environment==="sandbox"?"clarion_circle_finance_enabled":"clarion_circle_finance_live_enabled")!=="1"||!(await hasTable("clarion_circle_cycles")))reject(503,"finance_unavailable","Circle finance is not enabled.");
+  return environment;
 }
-async function cycleFor(circleId:string,cycleId:string,userId:string,admin=false) {
-  const context=await gate(circleId,userId);
-  if(admin) await requireFinanceOfficer(circleId,userId);
-  const cycle=await first("SELECT * FROM clarion_circle_cycles WHERE id=? AND circle_id=? AND environment=?", [cycleId,circleId,context.environment]);
-  if(!cycle) return reject(404,"cycle_missing","Cycle not found.");
-  return {...context,cycle};
+async function gate(circleId:string,userId:string,allowFormer=false){
+ const environment=await financeEnvironment();
+ const membership=await first("SELECT m.status,c.status circle_status FROM clarion_circle_members m JOIN clarion_circles c ON c.id=m.circle_id WHERE m.circle_id=? AND m.user_id=?",[circleId,userId]);
+ if(membership?.status==="active"&&membership.circle_status==="active"){
+   const current=await requireActiveMembership(circleId,userId);
+   return {member:{...current,role:await isFinanceOfficer(circleId,userId)?"admin" as const:"member" as const},environment,former:false};
+ }
+ if(allowFormer&&membership&&await first(`SELECT 1 FROM clarion_circle_cycles cy WHERE cy.circle_id=? AND cy.environment=? AND ${personalHistory()}`,[circleId,environment,...historyArgs(userId)])){
+   return {member:{role:"member" as const},environment,former:true};
+ }
+ return reject(403,"circle_membership","No access to this Circle.");
+}
+async function cycleFor(circleId:string,cycleId:string,userId:string,admin=false,allowFormer=false){
+ const context=await gate(circleId,userId,allowFormer&&!admin);
+ if(admin)await requireFinanceOfficer(circleId,userId);
+ const cycle=await first(`SELECT cy.* FROM clarion_circle_cycles cy WHERE cy.id=? AND cy.circle_id=? AND cy.environment=? ${context.former?"AND "+personalHistory():""}`,[cycleId,circleId,context.environment,...(context.former?historyArgs(userId):[])]);
+ if(!cycle)return reject(404,"cycle_missing","Cycle not found.");
+ return {...context,cycle};
+}
+const retained=(cycleId:string,userId:string):DbStatement[]=>[
+ statement(`SELECT CASE WHEN EXISTS(SELECT 1 FROM clarion_circle_members m JOIN clarion_circle_cycles cy ON cy.circle_id=m.circle_id WHERE cy.id=? AND m.user_id=?) THEN 1 ELSE json_extract('{}','abort_atomic_write') END`,cycleId,userId)
+];
+export async function formerCircles(userId:string){
+ const environment=await financeEnvironment();
+ const items=await rows(`SELECT DISTINCT c.id,c.name,m.status membership_status FROM clarion_circle_members m JOIN clarion_circles c ON c.id=m.circle_id JOIN clarion_circle_cycles cy ON cy.circle_id=c.id WHERE m.user_id=? AND (m.status<>'active' OR c.status<>'active') AND cy.environment=? AND ${personalHistory()} ORDER BY c.name`,[userId,environment,...historyArgs(userId)]);
+ return {circles:items};
 }
 function journal(cycleId:string,userId:string,kind:string,referenceId:string,amount:number) {
  return statement("INSERT INTO clarion_circle_finance_journal(id,cycle_id,user_id,kind,reference_id,amount) VALUES(?,?,?,?,?,?)",newId("cfj"),cycleId,userId,kind,referenceId,amount);
@@ -62,9 +84,9 @@ export async function acceptCycle(circleId:string,cycleId:string,userId:string){
  return {accepted:true};
 }
 export async function listFinance(circleId:string,userId:string) {
- const {member,environment}=await gate(circleId,userId);
- const cycles=await rows("SELECT id,name,status,share_price,reserve_amount,max_loan_multiple,interest_bps,loan_term_days,pool_balance,created_at,closed_at FROM clarion_circle_cycles WHERE circle_id=? AND environment=? ORDER BY created_at DESC",[circleId,environment]);
- return {cycles,role:member.role};
+ const {member,environment,former}=await gate(circleId,userId,true);
+ const cycles=await rows(`SELECT id,name,status,share_price,reserve_amount,max_loan_multiple,interest_bps,loan_term_days,${former?"NULL":"pool_balance"} AS pool_balance,created_at,closed_at FROM clarion_circle_cycles cy WHERE circle_id=? AND environment=? ${former?"AND "+personalHistory():""} ORDER BY created_at DESC`,[circleId,environment,...(former?historyArgs(userId):[])]);
+ return {cycles,role:member.role,former};
 }
 export async function createCycle(circleId:string,userId:string,input:{name:string;sharePrice:number;maxLoanMultiple:number;reserveAmount:number;interestBps?:number;loanTermDays?:number}) {
  const {environment}=await gate(circleId,userId); await requireFinanceOfficer(circleId,userId);
@@ -93,7 +115,7 @@ export async function openCycle(circleId:string,cycleId:string,userId:string){
  return first("SELECT * FROM clarion_circle_cycles WHERE id=?",[cycleId]);
 }
 export async function cycleDetail(circleId:string,cycleId:string,userId:string) {
- const {cycle,member}=await cycleFor(circleId,cycleId,userId);
+ const {cycle,member,former}=await cycleFor(circleId,cycleId,userId,false,true);
  const admin=member.role==="admin";
  const [holdings,loans,collections,journalRows,payouts]=await Promise.all([
  rows("SELECT * FROM clarion_circle_holdings WHERE cycle_id=? AND (?=1 OR user_id=?)",[cycleId,admin?1:0,userId]),
@@ -105,10 +127,11 @@ export async function cycleDetail(circleId:string,cycleId:string,userId:string) 
  const balance=await ledgerBalance(circulation(cycle));
  const pending=await first("SELECT COUNT(*) n FROM clarion_circle_collections WHERE cycle_id=? AND status IN ('pending','review')",[cycleId]);
  const corrections=await rows("SELECT * FROM clarion_circle_correction_cases WHERE cycle_id=? AND (?=1 OR user_id=?) ORDER BY created_at DESC",[cycleId,admin?1:0,userId]);
- const reports=await rows("SELECT * FROM clarion_circle_reconciliation_reports WHERE cycle_id=? ORDER BY created_at DESC",[cycleId]);
+ const reports=admin?await rows("SELECT * FROM clarion_circle_reconciliation_reports WHERE cycle_id=? ORDER BY created_at DESC",[cycleId]):[];
  const accepted=!!await first("SELECT 1 FROM clarion_circle_finance_acceptances WHERE cycle_id=? AND user_id=?",[cycleId,userId]);
  const adjustments=await rows("SELECT * FROM clarion_circle_wallet_adjustments WHERE cycle_id=? AND (?=1 OR beneficiary_id=?) ORDER BY created_at DESC",[cycleId,admin?1:0,userId]);
- return {cycle,accepted,holdings,loans,collections,journal:journalRows,payouts,corrections,reports,adjustments,role:member.role,reconciliation:{balanced:balance===Number(cycle.pool_balance),pending:Number(pending?.n||0)}};
+ const providerChecks=admin?await rows("SELECT id,collection_id,provider,expected_amount,currency,outcome,evidence_kind,created_at FROM clarion_circle_provider_checks WHERE cycle_id=? ORDER BY created_at DESC LIMIT 200",[cycleId]):[];
+ return {cycle:former?{id:cycle.id,name:cycle.name,status:cycle.status,share_price:cycle.share_price,reserve_amount:cycle.reserve_amount,max_loan_multiple:cycle.max_loan_multiple,interest_bps:cycle.interest_bps,loan_term_days:cycle.loan_term_days,pool_balance:null,created_at:cycle.created_at,closed_at:cycle.closed_at}:cycle,former,accepted,holdings,loans,collections,journal:journalRows,payouts,corrections,reports,adjustments,providerChecks,role:member.role,reconciliation:{balanced:former?null:balance===Number(cycle.pool_balance),pending:former?collections.filter(c=>c.status==="pending"||c.status==="review").length:Number(pending?.n||0)}};
 }
 async function finishCollection(cycle:Row,collection:Row) {
  const cycleId=String(cycle.id),userId=String(collection.user_id),id=String(collection.id),amount=Number(collection.amount);
@@ -118,7 +141,7 @@ async function finishCollection(cycle:Row,collection:Row) {
  const debits=walletPayment?await primaryWalletMovementStatements({userId,amount,environment,type:"order_payment",note:"Circle "+kind,idempotencyKey:"circle:"+id}):[];
  if(!debits) reject(409,"wallet_inactive","Activate your personal wallet first.");
  const state:DbStatement[]=[
- ...active(cycleId,userId),
+ ...(walletPayment&&kind==="shares"?active(cycleId,userId):retained(cycleId,userId)),
  ...(walletPayment?[statement("SELECT CASE WHEN EXISTS(SELECT 1 FROM personal_wallets WHERE user_id=?) THEN 1 ELSE json_extract('{}','abort_atomic_write') END",userId)]:[]),
  statement("UPDATE clarion_circle_collections SET status='confirmed',confirmed_at=datetime('now') WHERE id=? AND cycle_id=? AND status IN ('pending','review')",id,cycleId),requireChangedRow,
  statement("UPDATE clarion_circle_cycles SET pool_balance=pool_balance+? WHERE id=? AND status='open'",amount,cycleId),requireChangedRow,
@@ -131,7 +154,7 @@ async function finishCollection(cycle:Row,collection:Row) {
  return first("SELECT id,kind,amount,shares,status,confirmed_at FROM clarion_circle_collections WHERE id=?",[id]);
 }
 export async function startCollection(circleId:string,cycleId:string,userId:string,input:{requestKey:string;kind:"shares"|"repayment";shares?:number;loanId?:string;amount?:number;method:"wallet"|"mobile_money";msisdn?:string}) {
- const {cycle,environment}=await cycleFor(circleId,cycleId,userId);
+ const {cycle,environment,former}=await cycleFor(circleId,cycleId,userId,false,input.kind==="repayment");
  await requireAccepted(cycleId,userId);
  const existing=await first("SELECT * FROM clarion_circle_collections WHERE cycle_id=? AND user_id=? AND request_key=?",[cycleId,userId,input.requestKey]);
  const amount=input.kind==="shares"?expectAmount(Number(input.shares)*Number(cycle.share_price)):expectAmount(input.amount);
@@ -151,7 +174,7 @@ export async function startCollection(circleId:string,cycleId:string,userId:stri
  if(dispatch && (environment==="sandbox"?!dispatch.provider.endsWith("_mock"):!["mtn","yo","flutterwave"].includes(dispatch.provider)))reject(409,"provider_unverified","This provider cannot yet verify the collected amount. Use the shared wallet checkout instead.");
  // Reserve each repayment before dispatch so concurrent pushes cannot overcollect.
  const args=[id,cycleId,userId,input.requestKey,input.kind,input.loanId??null,input.shares??0,amount,input.method,dispatch?.provider??null,dispatch?.providerRef??null];
- try{await atomic([...active(cycleId,userId),
+ try{await atomic([...(former&&input.kind==="repayment"?retained(cycleId,userId):active(cycleId,userId)),
  statement(`INSERT INTO clarion_circle_collections(id,cycle_id,user_id,request_key,kind,loan_id,shares,amount,method,status,provider,provider_ref)
  SELECT ?,?,?,?,?,?,?,?,?,'pending',?,? WHERE EXISTS(SELECT 1 FROM clarion_circle_cycles WHERE id=? AND status='open') AND (?='shares' OR EXISTS(SELECT 1 FROM clarion_circle_loans l WHERE l.id=? AND l.cycle_id=? AND l.user_id=? AND l.status='disbursed' AND l.amount+l.interest_amount-l.repaid>=?+COALESCE((SELECT SUM(amount) FROM clarion_circle_collections WHERE loan_id=l.id AND status IN ('pending','review')),0)))`,...args,cycleId,input.kind,input.loanId??null,cycleId,userId,amount),requireChangedRow]);}
  catch(err){const raced=await first("SELECT * FROM clarion_circle_collections WHERE cycle_id=? AND user_id=? AND request_key=?",[cycleId,userId,input.requestKey]);if(raced){if(raced.amount!==amount||raced.kind!==input.kind||raced.method!==input.method||String(raced.loan_id??"")!==String(input.loanId??""))reject(409,"idempotency_conflict","Payment details changed.");return collectionStatus(circleId,cycleId,userId,String(raced.id));} if(String(err).includes("UNIQUE"))reject(409,"payment_pending","Check your existing pending collection before starting another.");throw err;}
@@ -161,21 +184,43 @@ export async function startCollection(circleId:string,cycleId:string,userId:stri
  catch {await db.execute({sql:"UPDATE clarion_circle_collections SET status='review' WHERE id=? AND status='pending'",args:[id]});}
  return collectionStatus(circleId,cycleId,userId,id);
 }
-export async function collectionStatus(circleId:string,cycleId:string,userId:string,id:string) {
- const {cycle}=await cycleFor(circleId,cycleId,userId);
+async function checkCollectionRow(cycle:Row,c:Row,actor:string,officer=false){
+ const id=String(c.id),cycleId=String(cycle.id);
+ if(c.status==="pending"||c.status==="review"){
+  if(c.method==="wallet"){
+   if(!officer)return finishCollection(cycle,c);
+   // Officer reconciliation never initiates a member's wallet debit.
+   return first("SELECT id,kind,amount,shares,status,confirmed_at FROM clarion_circle_collections WHERE id=?",[id]);
+  }
+  const provider=String(c.provider),sandbox=cycle.environment==="sandbox";
+  const permitted=sandbox?provider.endsWith("_mock"):["mtn","yo","flutterwave"].includes(provider);
+  let outcome:"pending"|"successful"|"failed"|"unknown"|"unavailable"|"unsupported"="unsupported";
+  if(permitted){
+   try{outcome=await checkPaymentStatus({provider,provider_ref:c.provider_ref?String(c.provider_ref):null,created_at:String(c.created_at),type:"collection",expectedAmount:Number(c.amount),expectedCurrency:"UGX",walletExternalReference:id});}
+   catch{outcome="unavailable";}
+  }
+  // A failed local audit write blocks application of even a successful lookup.
+  await db.execute({sql:"INSERT INTO clarion_circle_provider_checks(id,cycle_id,collection_id,checked_by,provider,lookup_reference,expected_amount,currency,outcome,evidence_kind) VALUES(?,?,?,?,?,?,?,'UGX',?,?)",args:[newId("cfcheck"),cycleId,id,actor,provider,String(c.provider_ref??id),Number(c.amount),outcome,permitted?(sandbox?"sandbox_mock":"live_verification"):"none"]});
+  if(outcome==="successful"){
+   try{return await finishCollection(cycle,c);}
+   catch(err){await db.execute({sql:"UPDATE clarion_circle_collections SET status='review' WHERE id=? AND status IN ('pending','review')",args:[id]});throw err;}
+  }
+  if(outcome==="failed")await db.execute({sql:"UPDATE clarion_circle_collections SET status='failed' WHERE id=? AND status IN ('pending','review')",args:[id]});
+  else if(outcome!=="pending")await db.execute({sql:"UPDATE clarion_circle_collections SET status='review' WHERE id=? AND status IN ('pending','review')",args:[id]});
+ }
+ return first(`SELECT id,kind,amount,shares,status,${officer?"NULL":"redirect_url"} AS redirect_url,confirmed_at FROM clarion_circle_collections WHERE id=?`,[id]);
+}
+export async function collectionStatus(circleId:string,cycleId:string,userId:string,id:string){
+ const {cycle}=await cycleFor(circleId,cycleId,userId,false,true);
  const c=await first("SELECT * FROM clarion_circle_collections WHERE id=? AND cycle_id=? AND user_id=?",[id,cycleId,userId]);
  if(!c)return reject(404,"collection_missing","Payment not found.");
- if(c.status==="pending"||c.status==="review"){
- if(c.method==="wallet"){return finishCollection(cycle,c);}
- // Airtel does not currently prove amount/currency in the common adapter.
- if(cycle.environment==="sandbox"?!String(c.provider).endsWith("_mock"):!["mtn","yo","flutterwave"].includes(String(c.provider))) {
- await db.execute({sql:"UPDATE clarion_circle_collections SET status='review' WHERE id=? AND status='pending'",args:[id]});
- }else{
- const status=await checkPaymentStatus({provider:String(c.provider),provider_ref:c.provider_ref?String(c.provider_ref):null,created_at:String(c.created_at),type:"collection",expectedAmount:Number(c.amount),expectedCurrency:"UGX",walletExternalReference:id});
- if(status==="successful"){try{return await finishCollection(cycle,c);}catch(err){await db.execute({sql:"UPDATE clarion_circle_collections SET status='review' WHERE id=? AND status IN ('pending','review')",args:[id]});throw err;}}
- if(status==="failed"||status==="unknown")await db.execute({sql:"UPDATE clarion_circle_collections SET status=? WHERE id=? AND status IN ('pending','review')",args:[status==="failed"?"failed":"review",id]});
- }}
- return first("SELECT id,kind,amount,shares,status,redirect_url,confirmed_at FROM clarion_circle_collections WHERE id=?",[id]);
+ return checkCollectionRow(cycle,c,userId);
+}
+export async function reconcileCollection(circleId:string,cycleId:string,actor:string,id:string){
+ const {cycle}=await cycleFor(circleId,cycleId,actor,true);
+ const c=await first("SELECT * FROM clarion_circle_collections WHERE id=? AND cycle_id=?",[id,cycleId]);
+ if(!c)return reject(404,"collection_missing","Payment not found.");
+ return checkCollectionRow(cycle,c,actor,true);
 }
 export async function requestLoan(circleId:string,cycleId:string,userId:string,input:{requestKey:string;amount:number;reason:string}) {
  const {cycle}=await cycleFor(circleId,cycleId,userId);await requireAccepted(cycleId,userId);const amount=expectAmount(input.amount);
@@ -237,7 +282,9 @@ export async function closeCycle(circleId:string,cycleId:string,userId:string) {
  if(cycle.status!=="open")return {status:cycle.status};
  const balance=Number(cycle.pool_balance);
  const version=Number((await first("SELECT COUNT(*) n FROM clarion_circle_finance_journal WHERE cycle_id=?",[cycleId]))?.n||0);
- if(await ledgerBalance(circulation(cycle))!==balance)reject(409,"unreconciled","Resolve ledger differences before closing.");
+ const journalBalance=Number((await first("SELECT COALESCE(SUM(amount),0) sum FROM clarion_circle_finance_journal WHERE cycle_id=?",[cycleId]))?.sum||0);
+ if(await ledgerBalance(circulation(cycle))!==balance||journalBalance!==balance)reject(409,"unreconciled","Resolve ledger and journal differences before closing.");
+ if(!await first("SELECT 1 FROM clarion_circle_reconciliation_reports WHERE cycle_id=? AND pool_balance=? AND ledger_balance=? AND journal_balance=? AND journal_count=? AND pending_collections=0 AND open_loans=0",[cycleId,balance,balance,balance,version]))reject(409,"snapshot_required","Record a current balanced reconciliation snapshot before closure.");
  const shares=await rows("SELECT user_id,shares FROM clarion_circle_holdings WHERE cycle_id=? AND shares>0 ORDER BY user_id",[cycleId]);
  const total=shares.reduce((n,s)=>n+BigInt(Number(s.shares)),0n);
  if(total===0n&&balance>0)reject(409,"no_shares","No eligible holdings.");
@@ -268,15 +315,29 @@ export async function reconciliationReport(circleId:string,cycleId:string,userId
  const ledger=await ledgerBalance(circulation(cycle));
  const count=await first("SELECT COUNT(*) n FROM clarion_circle_finance_journal WHERE cycle_id=?",[cycleId]);
  const id=newId("cfr");
- await atomic([...active(cycleId,userId,true),statement(`INSERT INTO clarion_circle_reconciliation_reports(id,cycle_id,user_id,period,pool_balance,ledger_balance,journal_count,pending_collections,open_loans,note)
- SELECT ?,id,?,?,?,?,?,(SELECT COUNT(*) FROM clarion_circle_collections WHERE cycle_id=? AND status IN ('pending','review')),(SELECT COUNT(*) FROM clarion_circle_loans WHERE cycle_id=? AND status IN ('requested','disbursed')),? FROM clarion_circle_cycles WHERE id=? AND pool_balance=? AND (SELECT COUNT(*) FROM clarion_circle_finance_journal WHERE cycle_id=?)=?`,id,userId,period,Number(cycle.pool_balance),ledger,Number(count?.n||0),cycleId,cycleId,note,cycleId,Number(cycle.pool_balance),cycleId,Number(count?.n||0)),requireChangedRow]);
+ // As-of observation, not retroactive month-end calculation. Principal-first
+ // display allocation never changes contractual total due.
+ await atomic([...active(cycleId,userId,true),statement(`INSERT INTO clarion_circle_reconciliation_reports(id,cycle_id,user_id,period,pool_balance,ledger_balance,journal_count,journal_balance,pending_collections,pending_amount,review_amount,open_loans,outstanding_principal,outstanding_interest,unpaid_shareout,former_member_principal,former_member_outstanding,unresolved_corrections,note)
+ SELECT ?,cy.id,?,?,?,?,?,
+ (SELECT COALESCE(SUM(amount),0) FROM clarion_circle_finance_journal WHERE cycle_id=cy.id),
+ (SELECT COUNT(*) FROM clarion_circle_collections WHERE cycle_id=cy.id AND status IN ('pending','review')),
+ (SELECT COALESCE(SUM(amount),0) FROM clarion_circle_collections WHERE cycle_id=cy.id AND status='pending'),
+ (SELECT COALESCE(SUM(amount),0) FROM clarion_circle_collections WHERE cycle_id=cy.id AND status='review'),
+ (SELECT COUNT(*) FROM clarion_circle_loans WHERE cycle_id=cy.id AND status IN ('requested','disbursed')),
+ (SELECT COALESCE(SUM(MAX(amount-repaid,0)),0) FROM clarion_circle_loans WHERE cycle_id=cy.id AND status='disbursed'),
+ (SELECT COALESCE(SUM(amount+interest_amount-repaid-MAX(amount-repaid,0)),0) FROM clarion_circle_loans WHERE cycle_id=cy.id AND status='disbursed'),
+ (SELECT COALESCE(SUM(amount),0) FROM clarion_circle_payouts WHERE cycle_id=cy.id AND paid_at IS NULL),
+ (SELECT COALESCE(SUM(h.paid),0) FROM clarion_circle_holdings h JOIN clarion_circle_members m ON m.user_id=h.user_id AND m.circle_id=cy.circle_id WHERE h.cycle_id=cy.id AND m.status<>'active'),
+ (SELECT COALESCE(SUM(l.amount+l.interest_amount-l.repaid),0) FROM clarion_circle_loans l JOIN clarion_circle_members m ON m.user_id=l.user_id AND m.circle_id=cy.circle_id WHERE l.cycle_id=cy.id AND l.status='disbursed' AND m.status<>'active'),
+ (SELECT COUNT(*) FROM clarion_circle_correction_cases WHERE cycle_id=cy.id AND status='open'),?
+ FROM clarion_circle_cycles cy WHERE cy.id=? AND cy.pool_balance=? AND (SELECT COUNT(*) FROM clarion_circle_finance_journal WHERE cycle_id=cy.id)=?`,id,userId,period,Number(cycle.pool_balance),ledger,Number(count?.n||0),note,cycleId,Number(cycle.pool_balance),Number(count?.n||0)),requireChangedRow]);
  return first("SELECT * FROM clarion_circle_reconciliation_reports WHERE id=?",[id]);
 }
 export async function reportCorrection(circleId:string,cycleId:string,userId:string,referenceId:string,note:string) {
- const {member}=await cycleFor(circleId,cycleId,userId);
+ const {member,former}=await cycleFor(circleId,cycleId,userId,false,true);
  const original=await first("SELECT * FROM clarion_circle_finance_journal WHERE cycle_id=? AND id=? AND (?=1 OR user_id=?)",[cycleId,referenceId,member.role==="admin"?1:0,userId]);if(!original)reject(404,"journal_missing","Entry not found.");
  const id=newId("cfcorr");
- await atomic([...active(cycleId,userId),statement("INSERT INTO clarion_circle_correction_cases(id,cycle_id,user_id,reference_id,note) VALUES(?,?,?,?,?)",id,cycleId,userId,referenceId,note)]);
+ await atomic([...(former?retained(cycleId,userId):active(cycleId,userId)),statement("INSERT INTO clarion_circle_correction_cases(id,cycle_id,user_id,reference_id,note) VALUES(?,?,?,?,?)",id,cycleId,userId,referenceId,note)]);
  return first("SELECT * FROM clarion_circle_correction_cases WHERE id=?",[id]);
 }
 export async function resolveCorrection(circleId:string,cycleId:string,userId:string,id:string,note:string) {
@@ -296,14 +357,16 @@ export async function proposeAdjustment(circleId:string,cycleId:string,actor:str
  FROM clarion_circle_correction_cases c JOIN clarion_circle_finance_journal j ON j.id=c.reference_id AND j.cycle_id=c.cycle_id
  JOIN clarion_circle_collections pay ON pay.id=j.reference_id AND pay.cycle_id=c.cycle_id
  WHERE c.id=? AND c.cycle_id=?`,[caseId,cycleId]);
- if(!entry||entry.status!=="open"||entry.method!=="wallet"||entry.payment_status!=="confirmed"||!["shares","repayment"].includes(String(entry.kind)))reject(409,"adjustment_ineligible","Only a confirmed wallet contribution or repayment is eligible. External refunds need provider proof.");
+ if(!entry||entry.status!=="open"||entry.payment_status!=="confirmed"||!["shares","repayment"].includes(String(entry.kind)))reject(409,"adjustment_ineligible","Only confirmed contributions or repayments are eligible.");
+ const external=entry!.method==="mobile_money";
+ if(external&&(cycle.environment!=="sandbox"||!await first("SELECT 1 FROM clarion_circle_provider_checks WHERE collection_id=? AND cycle_id=? AND outcome='successful' AND evidence_kind='sandbox_mock' AND expected_amount=? AND currency='UGX'",[entry!.collection_id,cycleId,entry!.amount])))reject(409,"external_refund_review","External returns require verified settlement/refund evidence. Only synthetic wallet-return testing is supported.");
  if(entry!.beneficiary_id===actor)reject(403,"self_adjustment","The beneficiary cannot propose their own refund.");
  const id=newId("cfadj");
- try{await atomic([...active(cycleId,actor,true),sAdjustmentInsert(id,cycleId,caseId,String(entry!.collection_id),String(entry!.beneficiary_id),Number(entry!.amount),actor,reason),requireChangedRow]);}catch(err){if(String(err).includes("UNIQUE"))reject(409,"adjustment_exists","An adjustment already exists for this original collection.");throw err;}
+ try{await atomic([...active(cycleId,actor,true),sAdjustmentInsert(id,cycleId,caseId,String(entry!.collection_id),String(entry!.beneficiary_id),Number(entry!.amount),actor,reason,external?"sandbox_external_wallet_return":"wallet_reversal"),requireChangedRow]);}catch(err){if(String(err).includes("UNIQUE"))reject(409,"adjustment_exists","An adjustment already exists for this original collection.");throw err;}
  return first("SELECT * FROM clarion_circle_wallet_adjustments WHERE id=?",[id]);
 }
-function sAdjustmentInsert(id:string,cycleId:string,caseId:string,collectionId:string,beneficiary:string,amount:number,actor:string,reason:string){return statement(`INSERT INTO clarion_circle_wallet_adjustments(id,cycle_id,correction_id,collection_id,beneficiary_id,amount,proposed_by,reason)
- SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM clarion_circle_correction_cases WHERE id=? AND cycle_id=? AND status='open') AND EXISTS(SELECT 1 FROM clarion_circle_cycles WHERE id=? AND status='open')`,id,cycleId,caseId,collectionId,beneficiary,amount,actor,reason,caseId,cycleId,cycleId);}
+function sAdjustmentInsert(id:string,cycleId:string,caseId:string,collectionId:string,beneficiary:string,amount:number,actor:string,reason:string,method:string){return statement(`INSERT INTO clarion_circle_wallet_adjustments(id,cycle_id,correction_id,collection_id,beneficiary_id,amount,proposed_by,reason,method)
+ SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM clarion_circle_correction_cases WHERE id=? AND cycle_id=? AND status='open') AND EXISTS(SELECT 1 FROM clarion_circle_cycles WHERE id=? AND status='open')`,id,cycleId,caseId,collectionId,beneficiary,amount,actor,reason,method,caseId,cycleId,cycleId);}
 export async function cancelAdjustment(circleId:string,cycleId:string,actor:string,id:string){
  await cycleFor(circleId,cycleId,actor,true);
  await atomic([...active(cycleId,actor,true),statement("UPDATE clarion_circle_wallet_adjustments SET status='cancelled' WHERE id=? AND cycle_id=? AND proposed_by=? AND status='proposed' AND NOT EXISTS(SELECT 1 FROM clarion_circle_adjustment_votes WHERE adjustment_id=?)",id,cycleId,actor,id),requireChangedRow]);
@@ -323,7 +386,9 @@ export async function releaseAdjustment(circleId:string,cycleId:string,actor:str
  const beneficiary=String(adjustment.beneficiary_id),amount=Number(adjustment.amount);
  if(actor===beneficiary)reject(403,"self_adjustment","Beneficiary cannot release their own refund.");
  if(adjustment.status==="released")return adjustment;
- const original=await first("SELECT * FROM clarion_circle_collections WHERE id=? AND cycle_id=? AND user_id=? AND method='wallet' AND status='confirmed'",[adjustment.collection_id,cycleId,beneficiary]);if(!original)return reject(409,"adjustment_ineligible","Original confirmed wallet payment not found.");
+ const external=adjustment.method==="sandbox_external_wallet_return";
+ if(external&&environment!=="sandbox")reject(409,"sandbox_required","External wallet-return simulation is sandbox only.");
+ const original=await first("SELECT * FROM clarion_circle_collections WHERE id=? AND cycle_id=? AND user_id=? AND method=? AND status='confirmed'",[adjustment.collection_id,cycleId,beneficiary,external?"mobile_money":"wallet"]);if(!original)return reject(409,"adjustment_ineligible","Original confirmed wallet payment not found.");
  const transaction=await first("SELECT id FROM ledger_transactions WHERE environment=? AND idempotency_key=?",[environment,"circle:"+String(original.kind)+":"+String(original.id)]);
  if(!transaction)return reject(409,"original_ledger_missing","Original balanced ledger entry not found.");
  const credit=await primaryWalletMovementStatements({userId:beneficiary,amount,environment,type:"adjustment",note:"Circle approved wallet reversal",idempotencyKey:"circle:adjustment:"+id});
@@ -340,6 +405,6 @@ export async function releaseAdjustment(circleId:string,cycleId:string,actor:str
  ...ledgerChanges,
  statement("UPDATE clarion_circle_correction_cases SET status='resolved',resolved_by=?,resolution=?,resolved_at=datetime('now') WHERE id=? AND cycle_id=? AND status='open'",actor,"Approved wallet reversal "+id,adjustment.correction_id,cycleId),requireChangedRow,
  journal(cycleId,beneficiary,"adjustment",id,-amount),...(credit??[])
- ],String(transaction.id));
+ ],external?undefined:String(transaction.id));
  return first("SELECT * FROM clarion_circle_wallet_adjustments WHERE id=?",[id]);
 }
