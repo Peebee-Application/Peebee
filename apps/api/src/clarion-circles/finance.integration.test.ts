@@ -5,6 +5,7 @@ import { createClient,type InArgs } from "@libsql/client/node";
 import { Hono } from "hono";
 import { signToken } from "../auth/jwt.js";
 import { setD1Binding,type D1Database } from "../db/client.js";
+import { runInPractice } from "../db/practice-context.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { invalidateSettingsCache,setSetting } from "../lib/settings.js";
@@ -133,6 +134,8 @@ test("SACCO wallet lifecycle is atomic, private, isolated, and idempotent",async
  assert.ok((await call(cycle+"/open/vote","POST",tHost)).ok);assert.ok((await call(cycle+"/open","POST",tAdmin)).ok);
  assert.equal((await call(cycle+"/collections","POST",tMember,{kind:"shares",shares:1,method:"wallet",requestKey:"before_acceptance"})).status,409);
  for(const token of [tMember,tAdmin,tHost])assert.ok((await call(cycle+"/accept","POST",token)).ok);
+ assert.equal((await runInPractice(()=>call(cycle,"GET",tMember))).status,409);
+ assert.equal((await runInPractice(()=>call(cycle+"/collections","POST",tMember,{kind:"shares",shares:1,method:"wallet",requestKey:"practice-forbidden-charge"}))).status,409);
  const pay={kind:"shares",shares:10,method:"wallet",requestKey:"shares_member_001"};
  const p=await call(cycle+"/collections","POST",tMember,pay);assert.ok(p.ok,await p.clone().text()); assert.equal((await p.json()).status,"confirmed");
  const retry=await call(cycle+"/collections","POST",tMember,pay);assert.ok(retry.ok,await retry.clone().text());
