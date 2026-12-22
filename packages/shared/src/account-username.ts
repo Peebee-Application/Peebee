@@ -9,6 +9,19 @@ export interface UsernamePolicy {
   minLength: number;
   maxLength: number;
   reserved: string[];
+  discovery: UsernameDiscoveryPolicy;
+}
+
+export interface UsernameDiscoveryPolicy {
+  enabled: boolean;
+  minPrefixLength: number;
+  resultLimit: number;
+  requestsPerMinute: number;
+}
+
+export interface DiscoverableProfile {
+  username: string;
+  displayName: string | null;
 }
 
 export interface AccountUsername {

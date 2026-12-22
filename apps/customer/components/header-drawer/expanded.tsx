@@ -24,6 +24,7 @@ import {
   LogOut,
   Map,
   MessageCircle,
+  Search,
   Shield,
   Truck,
   Wallet,
@@ -460,6 +461,11 @@ export function ProfileExpanded() {
           </span>
           <ChevronRight className="d-chev" size={20} strokeWidth={2} aria-hidden />
         </button>
+        {user && <DrawerLink href="/people" className="d-row">
+          <span className="d-ico"><Search size={18} aria-hidden /></span>
+          <span className="d-row-title flex-1">Find people</span>
+          <ChevronRight className="d-chev" size={20} aria-hidden />
+        </DrawerLink>}
         <DrawerChannelRow />
       </div>
       <div className="d-saved">

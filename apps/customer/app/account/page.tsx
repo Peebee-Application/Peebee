@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, LogOut, Settings, Shield, Wallet } from "lucide-react";
+import { ChevronRight, LogOut, Search, Settings, Shield, Wallet } from "lucide-react";
 import Link from "next/link";
 import { ChannelEntryCard } from "../../components/channels/ChannelEntryCard";
 import { AccountProfileDetails } from "@peebee/shared/account-profile-details";
@@ -41,6 +41,12 @@ export default function AccountPage() {
       </Link>
 
       <ChannelEntryCard />
+
+      {user && <Link href="/people" className="home-card flex items-center gap-3 !rounded-2xl !py-3 text-sm font-semibold text-ink">
+        <Search className="h-5 w-5 text-gold" aria-hidden />
+        <span className="flex-1">Find people</span>
+        <ChevronRight className="h-4 w-4 text-ink-500" aria-hidden />
+      </Link>}
 
       {user && <AccountProfileDetails key={user.id} user={user} api={api} onUpdated={updateUser} recoveryHref="/forgot-password"
         className="home-card space-y-4" inputClassName="w-full rounded-xl px-3 py-2.5"
