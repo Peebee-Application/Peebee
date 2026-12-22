@@ -214,6 +214,12 @@ export default function ClarionSettingsPage() {
                   Open Clarion review queue →
                 </Link>
                 <Link
+                  href="/settings/clarion/petitions"
+                  className="inline-block text-sm font-bold text-gold hover:underline"
+                >
+                  Clarion Petitions &amp; review queue →
+                </Link>
+                <Link
                   href="/settings/channels"
                   className="inline-block text-xs font-semibold text-ink-500 hover:text-ink"
                 >

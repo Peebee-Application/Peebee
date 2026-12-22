@@ -11,6 +11,7 @@ import { invalidateSettingsCache,setPlatformEnvironment } from "../lib/settings.
 import { saveChannelsConfig } from "../channels/settings.js";
 import { setR2Binding,type R2Bucket } from "../storage/r2.js";
 import { clarionProjectsRoutes } from "./routes.js";
+import { projectFinanceRoutes } from "./finance-routes.js";
 
 test("Projects: private family, group school resources, public road observation and financial isolation", async () => {
  process.env.JWT_SECRET="synthetic-project-test-secret";
@@ -27,7 +28,7 @@ test("Projects: private family, group school resources, public road observation 
  const users=["owner","manager","approver","inspector","outsider","other"];
  const tokens:Record<string,string>={};
  for(const [i,u] of users.entries()){await client.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role) VALUES(?,?,?,?,?)",args:[u,"+25670012300"+i,u,"h","customer"]});tokens[u]=await signToken({sub:u,role:"customer"});}
- const app=new Hono().route("/v1",clarionProjectsRoutes);
+ const app=new Hono().route("/v1",clarionProjectsRoutes).route("/v1",projectFinanceRoutes);
  const call=(path:string,method="GET",user?:string,body?:unknown)=>app.request("/v1/clarion/projects"+path,{method,headers:{...(user?{Authorization:"Bearer "+tokens[user]}:{}),"Content-Type":"application/json"},...(body!==undefined?{body:JSON.stringify(body)}:{})});
  const post=(path:string,user:string,body:unknown)=>call(path,"POST",user,body);
  const result=async(res:Response,status:number)=>{const data=await res.json();assert.equal(res.status,status,JSON.stringify(data));return data;};
@@ -147,6 +148,33 @@ test("Projects: private family, group school resources, public road observation 
   await client.execute("UPDATE clarion_group_members SET status='removed' WHERE group_id='school' AND user_id='manager'");
   await result(await call(s,"GET","manager"),404);await result(await call("/linked/group/school","GET","manager"),404);
 
+  // Explicit Group project mandate: unanimous active roster, no implicit wallet authority.
+  await client.execute("INSERT INTO clarion_groups(id,owner_id,name,admission,publish_role,member_list_visible) VALUES('alumni-mandate','owner','Synthetic Alumni','private','owner',0)");
+  await client.execute("INSERT INTO clarion_group_profiles(group_id,environment) VALUES('alumni-mandate','sandbox')");
+  await client.execute("INSERT INTO clarion_group_members(group_id,user_id,role,tier,status) VALUES('alumni-mandate','owner','owner','free','active'),('alumni-mandate','manager','member','free','active'),('alumni-mandate','approver','member','free','active')");
+  const gp="/"+(await result(await post("","owner",{title:"Alumni science lab",objective:"Voluntary member funding for lab",template:"education",financeMode:"pooled",audience:"members",groupId:"alumni-mandate",complexity:"advanced"}),201)).id,gm=gp+"/group-mandate";
+  const mandate={purpose:"Voluntary new contributions for science lab",fundingCapUgx:100000,thresholdUgx:10000,categories:[{label:"Lab equipment",cap:100000}],terms:"Return unused contributions proportionately. No transfer of existing membership or SACCO funds.",roleAssignments:[{userId:"manager",role:"approver"},{userId:"approver",role:"approver"}],confirmGroupDisclosure:true,confirmNoExistingFunds:true};
+  await result(await call(gm,"GET","outsider"),404);
+  await result(await post(gm,"manager",mandate),404);
+  await result(await post(gm,"owner",{...mandate,roleAssignments:[{userId:"outsider",role:"approver"},{userId:"manager",role:"approver"}]}),400);
+  const first=(await result(await post(gm,"owner",mandate),201)).id;
+  const mandatePortfolio=await result(await call("/portfolio","GET","manager"),200);assert.ok(mandatePortfolio.items.some((x:{id:string;actions:string[]})=>x.id===gp.slice(1)&&x.actions.includes("Review group funding mandate")));
+  await result(await post(gp+"/draft","owner",{title:"Switch purpose",objective:"New purpose",audience:"members",groupId:"alumni-mandate"}),409);
+  await result(await post(gm+"/"+first+"/finalize","owner",{}),409);
+  await result(await post(gm+"/"+first+"/vote","outsider",{decision:"approve",confirmVoluntaryOnly:true}),404);
+  for(const u of ["owner","manager","approver"])await result(await post(gm+"/"+first+"/vote",u,{decision:"approve",confirmVoluntaryOnly:true}),200);
+  assert.equal((await result(await call(gm,"GET","manager"),200)).roster.length,0,"Private group roster not exposed to member");
+  await result(await post(gm+"/"+first+"/finalize","owner",{}),200);
+  assert.equal((await result(await call(gm,"GET","owner"),200)).moneyEnabled,false);
+  await saveChannelsConfig({projects:{sandboxWalletEnabled:true}});
+  await result(await call(gp+"/finance","GET","owner"),404);
+  await result(await post(gp+"/finance/rules","owner",{terms:"Must not enable group funds",thresholdUgx:1000,disposition:"proportional_return",categories:[{label:"Fake",cap:10000}]}),404);
+  await result(await post(gp+"/state","owner",{status:"active",reason:"Mandate cannot enable checkout"}),409);
+  await client.execute("UPDATE clarion_group_members SET status='removed' WHERE group_id='alumni-mandate' AND user_id='manager'");
+  assert.equal((await result(await call(gm,"GET","owner"),200)).mandate.valid,false);
+  await result(await call(gm,"GET","manager"),404);
+  await result(await post(gm+"/"+first+"/cancel","owner",{reason:"Roster changed"}),200);
+  await result(await post(gm,"owner",{...mandate,roleAssignments:[{userId:"approver",role:"approver"}]}),409);
   const road=(await result(await post("","owner",{title:"Road observation project",objective:"Private organizer working note",publicSummary:"Monitor road repairs",template:"community",audience:"public",communityMonitor:true}),201)).id;
   const r="/"+road;await result(await call(r),404);
   await result(await post(r+"/state","owner",{status:"active",reason:"Public summary checked"}),200);

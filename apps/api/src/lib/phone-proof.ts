@@ -13,7 +13,7 @@ import { normalizePhone } from "./validation.js";
  * an online attempt per guess (which the routes rate limit per challenge).
  */
 
-export type ProofPurpose = "service_booking" | "b2b_inquiry" | "digital_access" | "merchant_portal" | "celebration_guest" | "celebration_guest_email";
+export type ProofPurpose = "service_booking" | "b2b_inquiry" | "digital_access" | "merchant_portal" | "celebration_guest" | "celebration_guest_email" | "clarion_petition" | "clarion_petition_practice";
 
 export const normalizeGuestEmail = (value:string) => {const normalized=value.trim().toLowerCase();return z.string().email().max(254).safeParse(normalized).success ? normalized : null;};
 const normalizeIdentity=(value:string,purpose:ProofPurpose)=>purpose==="celebration_guest_email"?normalizeGuestEmail(value):normalizePhone(value);
@@ -41,7 +41,7 @@ function readChallenge(value: string): Challenge | null {
   try {
     const d = JSON.parse(unb64(value));
     if (typeof d?.p !== "string" || normalizeIdentity(d.p,d.u) !== d.p ||
-        !["service_booking", "b2b_inquiry", "digital_access", "merchant_portal", "celebration_guest", "celebration_guest_email"].includes(d.u) ||
+        !["service_booking", "b2b_inquiry", "digital_access", "merchant_portal", "celebration_guest", "celebration_guest_email", "clarion_petition", "clarion_petition_practice"].includes(d.u) ||
         !Number.isSafeInteger(d.e) || typeof d.s !== "string" || !/^[a-f0-9]{16}$/.test(d.s) ||
         typeof d.m !== "string" || !/^[a-f0-9]{64}$/.test(d.m)) return null;
     return { p: d.p, u: d.u, e: d.e, s: d.s, m: d.m };

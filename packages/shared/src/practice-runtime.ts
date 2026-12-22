@@ -2350,7 +2350,7 @@ export function createPracticeFetch(role: PracticeRole, realFetch: typeof fetch 
     // Actual platform Sandbox uses the authenticated Circle API for durable
     // finance and member workflow. Browser-local/UI Practice remains isolated.
     // Match only Circle APIs, not unrelated Clarion modules or similar names.
-    if (role === "customer" && sandbox && /^\/v1\/clarion\/(?:circles(?:\/|$)|circle-invitations(?:\/|$)|circle-finance\/former$)/.test(url.pathname)) {
+    if (role === "customer" && sandbox && /^\/v1\/clarion\/(?:circles(?:\/|$)|circle-invitations(?:\/|$)|circle-finance\/former$|circle-cash\/former$)/.test(url.pathname)) {
       return realFetch(input, init);
     }
     // Order photos: practice keeps them on the phone. Uploads "succeed" without leaving the device.
