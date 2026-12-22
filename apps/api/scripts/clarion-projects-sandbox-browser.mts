@@ -43,6 +43,12 @@ try{
  await call(root+"/procurement/"+purchase.id+"/quotes","owner",{supplier:"Synthetic A",unitPriceUgx:2000,validUntil:"2099-12-31",terms:"Delivery included"});
  await call(root+"/procurement/"+purchase.id+"/quotes","owner",{supplier:"Synthetic B",unitPriceUgx:1800,validUntil:"2099-12-31",terms:"Collect at store"});
 
+ await db.execute("INSERT INTO clarion_groups(id,owner_id,name,admission,publish_role,member_list_visible) VALUES('synthetic-alumni','owner','Synthetic alumni committee','private','owner',0)");
+ await db.execute("INSERT INTO clarion_group_profiles(group_id,environment) VALUES('synthetic-alumni','sandbox')");
+ await db.execute("INSERT INTO clarion_group_members(group_id,user_id,role,tier,status) VALUES('synthetic-alumni','owner','owner','free','active'),('synthetic-alumni','payer','member','free','active'),('synthetic-alumni','app1','member','free','active'),('synthetic-alumni','app2','member','free','active')");
+ const gp=await call("","owner",{title:"Synthetic alumni project",objective:"Science lab",template:"education",groupId:"synthetic-alumni",financeMode:"pooled",audience:"members",complexity:"advanced"});
+ const gm="/"+gp.id+"/group-mandate";
+ await call(gm,"owner",{purpose:"Voluntary lab funding",fundingCapUgx:100000,thresholdUgx:10000,categories:[{label:"Equipment",cap:100000}],terms:"No existing group balances; proportional refund.",roleAssignments:[{userId:"app1",role:"approver"},{userId:"app2",role:"approver"}],confirmGroupDisclosure:true,confirmNoExistingFunds:true});
  browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]});
  const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"});
  const user={id:"payer",name:"Synthetic payer",phone:"+256700123103",phoneVerifiedAt:"2026-12-22",emailVerifiedAt:null,role:"customer",status:"active",passwordSet:true,forcePasswordChange:false,hasProfilePhoto:false};
@@ -97,6 +103,17 @@ try{
  assert.equal(Number((await db.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n),0);
  assert.equal((await call(finance,"payer")).available,1000);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);
+ await page.setViewportSize({width:390,height:844});
+ await page.goto(origin+"/clarion/projects?open="+encodeURIComponent(gp.id),{waitUntil:"domcontentloaded",timeout:120000});
+ await page.getByRole("heading",{name:"Synthetic alumni project",exact:true}).waitFor({timeout:30000});
+ await page.getByRole("button",{name:"Expenses",exact:true}).click();
+ await page.getByRole("button",{name:"Review group mandate"}).click();
+ await page.getByText("Voluntary lab funding",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Approve voluntary-only mandate"}).click();
+ await page.getByText(/1 of 4 eligible voters approved/).waitFor();
+ assert.equal((await call(gm,"payer")).moneyEnabled,false);
+ assert.equal(await page.getByRole("button",{name:"Contribute",exact:true}).count(),0);
+ assert.equal(await balance(),99000);
  const persistentCalls=requests.length;
  await page.setViewportSize({width:390,height:844});
  await page.goto(origin+"/clarion/projects?practice=ui",{waitUntil:"domcontentloaded",timeout:120000});

@@ -45,3 +45,19 @@ test("signing in and out reach the live API while practice is on, and everything
   assert.match(blocked.message, /live account was not changed/);
   assert.deepEqual(calls, ["/v1/auth/login", "/v1/auth/logout"]);
 });
+
+test("only the server sandbox forwards the exact Petitions namespace; local Practice stays simulated", async()=>{
+ installStorage();
+ window.localStorage.setItem("peebee_platform_environment","sandbox");
+ const calls:string[]=[];
+ const real=(async(input:RequestInfo|URL)=>{calls.push(new URL(String(input),"https://customer.test").pathname);return new Response(JSON.stringify({real:true}));}) as typeof fetch;
+ const f=createCustomerFetch(()=>"synthetic-token",real);
+ await f("https://customer.test/v1/clarion/petitions?environment=practice");
+ await f("https://customer.test/v1/clarion/petitions/example/sign",{method:"POST",body:"{}"});
+ await f("https://customer.test/v1/clarion/petitions-fake");
+ await f("https://customer.test/v1/auth/password/change",{method:"POST",body:"{}"});
+ assert.deepEqual(calls,["/v1/clarion/petitions","/v1/clarion/petitions/example/sign", "/v1/auth/password/change"],"sandbox does not forward similar names");
+ startPracticeMode("customer");
+ await f("https://customer.test/v1/clarion/petitions/example/sign",{method:"POST",body:"{}"});
+ assert.equal(calls.length,3,"legacy local Practice may not write to server");
+});

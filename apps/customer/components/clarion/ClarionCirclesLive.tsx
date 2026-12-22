@@ -14,6 +14,7 @@ import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { CircleInvitationInbox,CircleInviteManager } from "./CircleInvitations";
 import { CircleFinanceLive, type FinancePanel } from "./CircleFinanceLive";
 import { CircleMeetingLive, formatCountdown, formatLocalDateTime } from "./CircleMeetingLive";
+import { CircleCashStatement } from "./CircleCashRecords";
 import "./circle-meeting.css";
 
 function durationLabel(mins: number | null): string {
@@ -58,6 +59,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
   const [schedAutoStart, setSchedAutoStart] = useState(true);
   const [schedHostId, setSchedHostId] = useState("");
   const [schedAgendaText, setSchedAgendaText] = useState("");
+  const [formerCashCircles,setFormerCashCircles]=useState<{id:string;name:string;membership_status:string}[]>([]);
   const [formerCircles,setFormerCircles]=useState<{id:string;name:string;membership_status:string}[]>([]);
   const [formerSelected,setFormerSelected]=useState<string|null>(null);
   const [leaveReview,setLeaveReview]=useState(false);
@@ -77,6 +79,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
     try {
       const res = await api.clarionCirclesList();
       void api.circleFormerFinanceList().then(r=>setFormerCircles(r.circles)).catch(()=>setFormerCircles([]));
+      void api.circleCashFormerList().then(r=>setFormerCashCircles(r.circles)).catch(()=>setFormerCashCircles([]));
       setCircles(res.circles);
       setReminders(res.reminders);
       setLiveMeetingsEnabled(res.liveMeetingsEnabled);
@@ -124,6 +127,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
   }, [authLoading, user]);
 
   useEffect(()=>{let active=true; if(user)void api.circleFormerFinanceList().then(r=>{if(active){setFormerCircles(r.circles);const linked=new URLSearchParams(window.location.search).get("circle");if(linked&&r.circles.some(c=>c.id===linked)){setFormerSelected(linked);setSelectedCircleId(null);}}}).catch(()=>{if(active)setFormerCircles([]);});return()=>{active=false;};},[user]);
+  useEffect(()=>{let active=true;if(user)void api.circleCashFormerList().then(r=>{if(active)setFormerCashCircles(r.circles);}).catch(()=>{if(active)setFormerCashCircles([]);});return()=>{active=false;};},[user]);
   const loadSelectedCircle = useCallback(async (circleId: string) => {
     try {
       const [memRes, mtgRes] = await Promise.all([
@@ -256,7 +260,8 @@ export function ClarionCirclesLive({ query }: { query: string }) {
   const q = query.trim().toLowerCase();
   const visibleCircles = circles.filter((c) => !q || c.name.toLowerCase().includes(q));
 
-  if(formerSelected&&!selectedCircle){const previous=formerCircles.find(c=>c.id===formerSelected);return <section className="clm-stack"><button type="button" className="clr-btn" onClick={()=>{setFormerSelected(null);setFinancePanel("summary");}}>Back to Circles</button><strong>{previous?.name??"Former Circle"} · Your retained statement</strong><CircleFinanceLive key={formerSelected+":"+user.id} circleId={formerSelected} userId={user.id} members={[]} panel={financePanel} onPanel={setFinancePanel}/></section>;}
+  if(formerSelected&&!selectedCircle){const previous=[...formerCircles,...formerCashCircles].find(c=>c.id===formerSelected);return <section className="clm-stack"><button type="button" className="clr-btn" onClick={()=>{setFormerSelected(null);setFinancePanel("summary");}}>Back to Circles</button><strong>{previous?.name??"Former Circle"} · Your retained statement</strong>{formerCircles.some(c=>c.id===formerSelected)&&<CircleFinanceLive key={formerSelected+":"+user.id} circleId={formerSelected} userId={user.id} members={[]} panel={financePanel} onPanel={setFinancePanel}/>}
+ {formerCashCircles.some(c=>c.id===formerSelected)&&<CircleCashStatement key={"cash:"+formerSelected+":"+user.id} circleId={formerSelected} currentUserId={user.id}/>}</section>;}
   // Circle Detail View (Peebee Home style)
   if (selectedCircle) {
     const activeMeeting = meetings.find((m) => m.status === "active") ?? null;
@@ -288,6 +293,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
 
         {!openMeetingId&&<div className="clm-panel">{leaveReview?<><strong>Leave this Circle?</strong><p>You lose meeting access and cannot buy new shares or request loans. Existing savings, loan repayments and share-out entitlement remain on your private statement.</p><div className="clm-hero-row"><button className="clr-btn" disabled={busy} onClick={()=>{setLeaveReview(false);}}>Stay</button><button className="clr-btn" disabled={busy} onClick={()=>{setBusy(true);void api.clarionCircleLeave(selectedCircle.id).then(async()=>{setSelectedCircleId(null);setLeaveReview(false);await loadCircles();}).catch(e=>setError(e instanceof Error?e.message:"Could not leave Circle.")).finally(()=>setBusy(false));}}>Confirm leave</button></div></>:<button className="clr-btn" type="button" onClick={()=>setLeaveReview(true)}>Leave Circle</button>}</div>}
         {!openMeetingId && <CircleFinanceLive key={selectedCircle.id+":"+user.id} circleId={selectedCircle.id} userId={user.id} members={members} panel={financePanel} onPanel={setFinancePanel}/>}
+        {!openMeetingId&&<CircleCashStatement key={"cash:"+selectedCircle.id+":"+user.id} circleId={selectedCircle.id} currentUserId={user.id} members={members}/>}
 
         {error && (
           <div className="clm-banner clm-banner--warn" role="alert">
@@ -418,6 +424,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
           </div>
         )}
 
+
         {/* Past Meetings Archive (Date/time, Duration, Attendees, Minutes) */}
         <section className="clm-stack" style={{ gap: 10 }} aria-label="Meeting archive">
           <div className="clm-hero-row">
@@ -494,7 +501,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
   return (
     <section aria-label="Your private Clarion Circles" className="clm-stack" style={{ marginTop: 16 }}>
       <CircleInvitationInbox onAccepted={id=>{void loadCircles();setSelectedCircleId(id);}}/>
-      {formerCircles.length>0&&<section className="clm-panel" aria-label="Former Circle statements"><strong>Former Circles · retained statements</strong>{formerCircles.map(c=><button key={c.id} className="clr-btn" onClick={()=>{setFormerSelected(c.id);setFinancePanel("summary");}}>{c.name} · View statement</button>)}</section>}
+      {(formerCircles.length>0||formerCashCircles.length>0)&&<section className="clm-panel" aria-label="Former Circle statements"><strong>Former Circles · retained statements</strong>{[...new Map([...formerCircles,...formerCashCircles].map(c=>[c.id,c])).values()].map(c=><button key={c.id} className="clr-btn" onClick={()=>{setFormerSelected(c.id);setFinancePanel("summary");}}>{c.name} · View statement</button>)}</section>}
       {reminders.map((rem) => (
         <button
           key={rem.id}

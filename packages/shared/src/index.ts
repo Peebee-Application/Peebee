@@ -41,6 +41,9 @@ export * from "./receipt.js";
 export * from "./taxipress.js";
 export * from "./demo-marketplace.js";
 export * from "./clarion-circle-meetings.js";
+export * from "./uganda-areas.js";
+export * from "./clarion-petitions.js";
+export * from "./clarion-petitions-client.js";
 export type { UgandaDistrict } from "./uganda-locations.js";
 export {
   detectMobileMoneyNetwork,
@@ -406,6 +409,7 @@ export * from "./store-hours.js";
 export * from "./spaces.js";
 export * from "./clarion-updates.js";
 export * from "./clarion-circle-finance.js";
+export * from "./clarion-circle-cash.js";
 export * from "./ai/providers.js";
 export * from "./learn-studio-client.js";
 export * from "./carpool-time.js";
