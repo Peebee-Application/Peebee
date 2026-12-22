@@ -8,6 +8,8 @@ import { db } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 
 const DEFAULTS = {
+  clarion_circle_cash_config: JSON.stringify({ enabled: false, maxCashUgx: 1000000, allowCorrections: true }),
+  clarion_circle_cash_live_enabled: "0",
   bundle_shortfall_policy: "platform",
   bundle_no_response_action: "return_store",
   bundle_return_fee: "2000",
@@ -200,6 +202,7 @@ const DEFAULTS = {
   clarion_circle_invites_enabled: "0",
   clarion_circle_finance_live_enabled: "0",
   clarion_jaas_private_key_enc: "",
+  clarion_petitions_config: "{}",
   /** Creator video: which providers are on offer and the limits on uploads. JSON, read through
    * ../video/settings.ts, which clamps every field. Off until an admin turns it on. */
   video_config: "{}",

@@ -25,6 +25,8 @@ import { practiceMilestoneUnit, practiceUpdatesFor, PRACTICE_DEFAULT_MILESTONES 
 import type { ClarionCommentPolicy } from "@peebee/shared";
 import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "../../lib/practice/clarion-engagement";
 import { ClarionCommentRules, ClarionCommentsDrawer, ClarionEngagementBar, useClarionEngagement, type ClarionKind } from "./ClarionEngagement";
+import { isCustomerUiPractice } from "../../lib/practice/mode";
+import { ClarionPetitionsHub } from "../clarion-petitions/ClarionPetitionsHub";
 
 const AMOUNTS = [5_000, 10_000, 25_000];
 const money = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
@@ -84,6 +86,13 @@ export function ClarionPractice({ section, onHome, query, projectFilter, initial
         <ClarionPracticeHome {...{ responses, published, groups }} open={(s, id) => go({ section: s, open: id })} start={section => go({ section, create: true })} />
       ) : section === "dsla" ? (
         <DsLaPractice key={`dsla-${take?.open ?? ""}-${take?.create ? 1 : 0}`} groups={groups} setGroups={setGroups} query={query} initialId={take?.open} initialCreating={take?.create} />
+      ) : section === "petitions" && !isCustomerUiPractice() ? (
+        <ClarionPetitionsHub
+          environment="practice"
+          query={query}
+          initialOpenSlug={take?.open === "streetlights" ? "streetlights-for-nakiwogo" : take?.open}
+          initialCreating={Boolean(take?.create)}
+        />
       ) : (
         <PracticeSection key={`${section}-${take?.open ?? ""}-${take?.create || startParam ? 1 : 0}`} {...{ section, responses, setResponses, published, setPublished, query, projectFilter }} initialOpen={take?.open} initialCreating={take?.create || startParam} />
       )}

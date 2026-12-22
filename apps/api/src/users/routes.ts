@@ -15,10 +15,12 @@ import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { inPractice } from "../db/practice-context.js";
 import { hasColumn } from "../lib/schema.js";
 import { getUsernamePolicy } from "./username-settings.js";
+import { discoveryRoutes } from "./discovery.js";
 import { normalizeUsername, USERNAME_PATTERN } from "@peebee/shared/account-username";
 
 export const userRoutes = new Hono();
 userRoutes.use("*", requireAuth);
+userRoutes.route("/", discoveryRoutes);
 
 userRoutes.get("/users/me/username", async (c) => {
   const { sub } = c.get("user");

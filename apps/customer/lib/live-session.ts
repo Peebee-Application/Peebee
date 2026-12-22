@@ -1,4 +1,4 @@
-import { createPracticeFetch, discardPracticeSession } from "@peebee/shared";
+import { createPracticeFetch, discardPracticeSession, isPracticeMode, isSandboxDemo } from "@peebee/shared";
 import { isCustomerUiPractice } from "./practice/mode";
 import { customerPracticeFetch } from "./practice/transport";
 
@@ -28,6 +28,10 @@ export function createCustomerFetch(getToken: () => string | null | undefined, r
     const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
     const signedOut = !getToken();
     if (signedOut || (method === "POST" && LIVE_AUTH_POSTS.has(url.pathname))) return realFetch(input, init);
+    // A staff-selected server sandbox is not the local Practice simulator.
+    // Petitions owns a gated API-backed synthetic world; do not simulate those
+    // routes or expose any other endpoint. Explicit UI/legacy Practice remains local.
+    if (!isPracticeMode() && isSandboxDemo() && (url.pathname === "/v1/clarion/petitions" || url.pathname.startsWith("/v1/clarion/petitions/"))) return realFetch(input, init);
     return practice(input, init);
   }) as typeof fetch;
 }

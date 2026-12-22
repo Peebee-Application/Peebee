@@ -22,6 +22,7 @@ import { learnStudioMethods } from "./learn-studio-client.js";
 import { videoAdsMethods } from "./video-ads-client.js";
 import { channelsMethods, type LiveHostView, type LiveStoreItems } from "./channels-client.js";
 import { clarionCirclesMethods } from "./clarion-circles-client.js";
+import { clarionPetitionsMethods } from "./clarion-petitions-client.js";
 import type { PracticeRole } from "./practice.js";
 import type { StoreDetailsData } from "./store-hours.js";
 import type {
@@ -701,6 +702,16 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     /** Whether the signed-in customer can delete their account now, and if not, why. */
     async accountUsername() {
       return request<import("./account-username.js").AccountUsername>("/v1/users/me/username");
+    },
+    async searchAccountUsernames(username: string) {
+      return request<{ profiles: import("./account-username.js").DiscoverableProfile[]; minPrefixLength: number }>(
+        `/v1/users/discovery/search?q=${encodeURIComponent(username)}`,
+      );
+    },
+    async accountProfileByUsername(username: string) {
+      return request<{ profile: import("./account-username.js").DiscoverableProfile }>(
+        `/v1/users/discovery/profiles/${encodeURIComponent(username)}`,
+      );
     },
     async requestAccountContactChange(channel: "email" | "sms", target: string, password: string) {
       return request<{ id: string; target: string }>("/v1/account-tools/contact/request", {
@@ -4310,6 +4321,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     ...videoAdsMethods(request),
     ...channelsMethods(request),
     ...clarionCirclesMethods(request),
+    ...clarionPetitionsMethods(request),
     /** A job photo as a Blob (private: the request carries the sign-in header, so it can't be a plain image URL). */
     async workVoiceBlob(jobId: string): Promise<Blob> {
       const res = await f(`${root}/v1/work/fix/jobs/${encodeURIComponent(jobId)}/voice-note`, { headers: authHeaders() });
