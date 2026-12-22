@@ -52,7 +52,7 @@ import {
   Wrench,
 } from "lucide-react";
 
-export type NavZone = "overview" | "functional" | "modules";
+export type NavZone = "overview" | "functional" | "modules" | "settings";
 
 export type NavItem = {
   href: string;
@@ -87,13 +87,19 @@ export const ZONE_META: Record<NavZone, { label: string; shortLabel: string; eye
     label: "Functional",
     shortLabel: "Core",
     eyebrow: "Cross-Platform",
-    description: "Operations, people, finance, growth, experience, and system infrastructure",
+    description: "Operations, people, finance, growth, and app experience",
   },
   modules: {
     label: "Modules",
     shortLabel: "Modules",
     eyebrow: "Product Verticals",
     description: "Self-contained Peebee verticals and their dedicated settings",
+  },
+  settings: {
+    label: "Settings",
+    shortLabel: "Settings",
+    eyebrow: "System & Infrastructure",
+    description: "Environment state, module switches, security, maps, AI keys, and OTA",
   },
 };
 
@@ -201,9 +207,10 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings/luganda-audio", label: "Luganda reading", icon: Languages, hint: "Audio voices" },
     ],
   },
+  // ======================== SETTINGS ========================
   {
     id: "system",
-    zone: "functional",
+    zone: "settings",
     label: "System & Infrastructure",
     icon: Sliders,
     description: "Environment state, module switches, security, maps, AI keys, and OTA",
