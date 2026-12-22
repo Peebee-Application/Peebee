@@ -16,7 +16,8 @@ export const celebrationRoutes = new Hono();
 type EventRow = { id: string; owner_id: string; template: "birthday" | "wedding"; title: string; starts_at: string; venue: string; status: string };
 type GuestRow = { id: string; event_id: string; name: string; phone: string; invite_hash: string; invite_version: number; status: string; checked_in_at: string | null };
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
-const create = z.object({ template: z.enum(["birthday", "wedding"]), title: z.string().trim().min(2).max(120), startsAt: z.string().datetime(), venue: z.string().trim().min(2).max(240) }).strict();
+const occasion = z.enum(["birthday","wedding","anniversary","graduation","baby_shower","retirement","memorial","other"]);
+const create = z.object({ occasion:occasion.optional(),story:z.string().trim().max(2000).optional(), template: z.enum(["birthday", "wedding"]), title: z.string().trim().min(2).max(120), startsAt: z.string().datetime(), venue: z.string().trim().min(2).max(240) }).strict();
 const invite = z.object({ name: z.string().trim().min(1).max(80), phone: z.string().min(6).max(30) }).strict();
 const guestAuth = z.object({ invite: z.string().min(20).max(200), phone: z.string().min(6).max(30), proof: z.string().min(10).max(1500) }).strict();
 const passSecret = () => {
@@ -52,6 +53,22 @@ async function verifiedGuest(eventId: string, input: z.infer<typeof guestAuth>) 
   if (e.status !== "published") throw unavailable();
   return { guest, e };
 }
+async function contentReady() {
+  return (await hasTable("clarion_celebration_content")) && (await hasTable("clarion_celebration_hidden_wishes"));
+}
+async function requireContent() {
+  if (!(await contentReady())) throw new ChannelsError("content_not_ready", "Celebration content is not available yet.", 503);
+}
+async function profile(e:EventRow) {
+  if (!await hasTable("clarion_celebration_profiles")) return {occasion:e.template,story:""};
+  const row=(await db.execute({sql:"SELECT occasion,story FROM clarion_celebration_profiles WHERE event_id=?",args:[e.id]})).rows[0];
+  return {occasion:row?.occasion??e.template,story:row?.story??""};
+}
+async function ownerEvent(eventId: string, userId: string) {
+  const e = await event(eventId);
+  if (e.owner_id !== userId) throw unavailable();
+  return e;
+}
 async function audit(eventId: string, guestId: string | null, actorId: string | null, action: string) {
   await db.execute({ sql: "INSERT INTO clarion_celebration_audit(id,event_id,guest_id,actor_id,action) VALUES(?,?,?,?,?)", args: [newId("caudit"), eventId, guestId, actorId, action] });
 }
@@ -63,16 +80,23 @@ function guarded(handler: (c: Context<any>) => Promise<Response>): Handler<any> 
 }
 
 celebrationRoutes.get("/clarion/celebrations", requireAuth, guarded(async c => {
-  const rows = await db.execute({ sql: "SELECT id,template,title,starts_at,status FROM clarion_celebrations WHERE owner_id=? ORDER BY created_at DESC LIMIT 100", args: [c.get("user").sub] });
-  return c.json({ events: rows.rows });
+  const rows = await db.execute({ sql: "SELECT e.id,e.template,e.title,e.starts_at,e.status FROM clarion_celebrations e WHERE e.owner_id=? OR EXISTS (SELECT 1 FROM clarion_celebration_staff s WHERE s.event_id=e.id AND s.user_id=?) ORDER BY e.created_at DESC LIMIT 100", args: [c.get("user").sub,c.get("user").sub] });
+  return c.json({ events: rows.rows, profilesReady:await hasTable("clarion_celebration_profiles") });
 }));
 celebrationRoutes.post("/clarion/celebrations", requireAuth, guarded(async c => {
   const parsed = create.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_event" }, 400);
   const eventId = newId("celebration");
   const b = parsed.data;
-  await db.execute({ sql: "INSERT INTO clarion_celebrations(id,owner_id,template,title,starts_at,venue) VALUES(?,?,?,?,?,?)", args: [eventId, c.get("user").sub, b.template, b.title, b.startsAt, b.venue] });
-  await audit(eventId, null, c.get("user").sub, "created");
+  const selected=b.occasion??b.template;
+  if ((selected==="birthday"?"birthday":"wedding")!==b.template) return c.json({error:"invalid_occasion"},400);
+  const profiles=await hasTable("clarion_celebration_profiles");
+  if (!profiles && (selected!==b.template || b.story)) return c.json({error:"occasion_not_ready"},503);
+  await executeBatch([
+    {sql:"INSERT INTO clarion_celebrations(id,owner_id,template,title,starts_at,venue) VALUES(?,?,?,?,?,?)",args:[eventId,c.get("user").sub,b.template,b.title,b.startsAt,b.venue]},
+    ...(profiles?[{sql:"INSERT INTO clarion_celebration_profiles(event_id,occasion,story) VALUES(?,?,?)",args:[eventId,selected,b.story??""]}]:[]),
+    {sql:"INSERT INTO clarion_celebration_audit(id,event_id,actor_id,action) VALUES(?,?,?,'created')",args:[newId("caudit"),eventId,c.get("user").sub]},
+  ]);
   return c.json({ id: eventId, status: "draft" }, 201);
 }));
 celebrationRoutes.get("/clarion/celebrations/:eventId", requireAuth, guarded(async c => {
@@ -81,13 +105,17 @@ celebrationRoutes.get("/clarion/celebrations/:eventId", requireAuth, guarded(asy
   if (e.owner_id !== userId && !(await staff(e.id, userId))) throw unavailable();
   const guests = (await db.execute({ sql: "SELECT id,name,status,invite_version,checked_in_at FROM clarion_celebration_guests WHERE event_id=? ORDER BY created_at", args: [e.id] })).rows;
   const wishes = e.owner_id === userId ? (await db.execute({ sql: "SELECT g.name,w.text,w.updated_at FROM clarion_celebration_wishes w JOIN clarion_celebration_guests g ON g.id=w.guest_id WHERE w.event_id=? ORDER BY w.updated_at DESC LIMIT 100", args: [e.id] })).rows : [];
-  return c.json({ event: e, guests, wishes, preview: { template: e.template, title: e.title, guestState: "unverified", venue: null, attendees: null } });
+  const owner = e.owner_id === userId;
+  return c.json({ event: owner ? e : { id:e.id,template:e.template,title:e.title,starts_at:e.starts_at,status:e.status,venue:null }, owner, guests, wishes, profile:owner?await profile(e):null, contentReady: await contentReady(), preview: { template: e.template, title: e.title, guestState: "unverified", venue: null, attendees: null } });
 }));
 celebrationRoutes.post("/clarion/celebrations/:eventId/publish", requireAuth, guarded(async c => {
   const e = await event(c.req.param("eventId")!);
   if (e.owner_id !== c.get("user").sub || e.status === "cancelled") throw unavailable();
-  await db.execute({ sql: "UPDATE clarion_celebrations SET status='published' WHERE id=? AND status='draft'", args: [e.id] });
-  await audit(e.id, null, c.get("user").sub, "published");
+  if (e.status === "draft") {
+    const result = await db.execute({ sql: "UPDATE clarion_celebrations SET status='published' WHERE id=? AND status='draft'", args: [e.id] });
+    if (!result.rowsAffected) return c.json({ error: "state_changed" }, 409);
+    await audit(e.id, null, c.get("user").sub, "published");
+  }
   return c.json({ status: "published" });
 }));
 celebrationRoutes.post("/clarion/celebrations/:eventId/invites", requireAuth, guarded(async c => {
@@ -129,6 +157,92 @@ celebrationRoutes.post("/clarion/celebrations/:eventId/guests/:guestId/revoke", 
   await audit(e.id, guestId, c.get("user").sub, "invite_revoked");
   return c.json({ ok: true });
 }));
+// Cancellation and reissue never send an external invitation. Old links and passes become invalid.
+celebrationRoutes.post("/clarion/celebrations/:eventId/cancel", requireAuth, guarded(async c => {
+  const actor = c.get("user").sub;
+  const e = await ownerEvent(c.req.param("eventId")!, actor);
+  if (e.status === "cancelled") return c.json({status:"cancelled"});
+  await executeBatch([
+    {sql:"UPDATE clarion_celebrations SET status='cancelled' WHERE id=? AND status!='cancelled'",args:[e.id]},
+    requireChangedRow,
+    {sql:"INSERT INTO clarion_celebration_audit(id,event_id,actor_id,action) VALUES(?,?,?,'cancelled')",args:[newId("caudit"),e.id,actor]},
+  ]);
+  return c.json({status:"cancelled"});
+}));
+celebrationRoutes.post("/clarion/celebrations/:eventId/guests/:guestId/reissue", requireAuth, guarded(async c => {
+  const actor = c.get("user").sub;
+  const e = await ownerEvent(c.req.param("eventId")!, actor);
+  const guestId = c.req.param("guestId")!;
+  if (!id.safeParse(guestId).success || e.status === "cancelled") throw unavailable();
+  const token = crypto.randomUUID().replace(/-/g,"") + crypto.randomUUID().replace(/-/g,"");
+  await executeBatch([
+    {sql:"UPDATE clarion_celebration_guests SET invite_hash=?,invite_version=invite_version+1,status=CASE WHEN status='revoked' THEN 'invited' ELSE status END WHERE id=? AND event_id=? AND checked_in_at IS NULL AND EXISTS (SELECT 1 FROM clarion_celebrations WHERE id=? AND status!='cancelled')",args:[await hash(token),guestId,e.id,e.id]},
+    requireChangedRow,
+    {sql:"INSERT INTO clarion_celebration_audit(id,event_id,guest_id,actor_id,action) VALUES(?,?,?,?,'invite_reissued')",args:[newId("caudit"),e.id,guestId,actor]},
+  ]);
+  return c.json({guestId,link:`/guest/celebration?event=${encodeURIComponent(e.id)}&invite=${token}`,delivery:"link_ready"});
+}));
+celebrationRoutes.get("/clarion/celebrations/:eventId/content", requireAuth, guarded(async c => {
+  await requireContent();
+  const e = await ownerEvent(c.req.param("eventId")!, c.get("user").sub);
+  const entries = (await db.execute({sql:"SELECT p.id,p.kind,p.text,p.hidden,p.created_at,g.name FROM clarion_celebration_content p LEFT JOIN clarion_celebration_guests g ON g.id=p.guest_id WHERE p.event_id=? ORDER BY p.created_at DESC,p.id LIMIT 100",args:[e.id]})).rows;
+  const wishes = (await db.execute({sql:"SELECT w.guest_id,g.name,w.text,w.updated_at,CASE WHEN h.guest_id IS NULL THEN 0 ELSE 1 END AS hidden FROM clarion_celebration_wishes w JOIN clarion_celebration_guests g ON g.id=w.guest_id LEFT JOIN clarion_celebration_hidden_wishes h ON h.guest_id=w.guest_id WHERE w.event_id=? ORDER BY w.updated_at DESC LIMIT 100",args:[e.id]})).rows;
+  return c.json({entries,wishes});
+}));
+celebrationRoutes.post("/clarion/celebrations/:eventId/updates", requireAuth, guarded(async c => {
+  await requireContent();
+  const actor = c.get("user").sub;
+  const e = await ownerEvent(c.req.param("eventId")!,actor);
+  if (e.status !== "published") throw unavailable();
+  const parsed = z.object({text:z.string().trim().min(1).max(2000)}).strict().safeParse(await c.req.json().catch(()=>null));
+  if (!parsed.success) return c.json({error:"invalid_update"},400);
+  const entryId = newId("cpost");
+  await executeBatch([
+    {sql:"INSERT INTO clarion_celebration_content(id,event_id,kind,text) SELECT ?,id,'update',? FROM clarion_celebrations WHERE id=? AND status='published'",args:[entryId,parsed.data.text,e.id]},requireChangedRow,
+    {sql:"INSERT INTO clarion_celebration_audit(id,event_id,actor_id,action) VALUES(?,?,?,'update_posted')",args:[newId("caudit"),e.id,actor]},
+  ]);
+  return c.json({id:entryId},201);
+}));
+celebrationRoutes.post("/clarion/celebrations/:eventId/content/moderate", requireAuth, guarded(async c => {
+  await requireContent();
+  const actor=c.get("user").sub;
+  const e=await ownerEvent(c.req.param("eventId")!,actor);
+  const parsed=z.object({kind:z.enum(["entry","wish"]),id,hidden:z.boolean()}).strict().safeParse(await c.req.json().catch(()=>null));
+  if (!parsed.success) return c.json({error:"invalid_moderation"},400);
+  const b=parsed.data;
+  if (b.kind==="entry") {
+    const changed=await db.execute({sql:"UPDATE clarion_celebration_content SET hidden=? WHERE id=? AND event_id=?",args:[b.hidden?1:0,b.id,e.id]});
+    if (!changed.rowsAffected) throw unavailable();
+  } else {
+    const exists=(await db.execute({sql:"SELECT 1 FROM clarion_celebration_wishes WHERE guest_id=? AND event_id=?",args:[b.id,e.id]})).rows.length;
+    if (!exists) throw unavailable();
+    if (b.hidden) await db.execute({sql:"INSERT OR IGNORE INTO clarion_celebration_hidden_wishes(guest_id,event_id) VALUES(?,?)",args:[b.id,e.id]});
+    else await db.execute({sql:"DELETE FROM clarion_celebration_hidden_wishes WHERE guest_id=? AND event_id=?",args:[b.id,e.id]});
+  }
+  await audit(e.id,b.kind==="wish"?b.id:null,actor,b.hidden?"content_hidden":"content_restored");
+  return c.json({ok:true});
+}));
+celebrationRoutes.post("/guest/celebration/:eventId/content", guarded(async c => {
+  await requireContent();
+  const parsed=guestAuth.safeParse(await c.req.json().catch(()=>null));
+  if (!parsed.success) return c.json({error:"invalid_request"},400);
+  const {e}=await verifiedGuest(c.req.param("eventId")!,parsed.data);
+  const entries=(await db.execute({sql:"SELECT p.id,p.kind,p.text,p.created_at,g.name FROM clarion_celebration_content p LEFT JOIN clarion_celebration_guests g ON g.id=p.guest_id WHERE p.event_id=? AND p.hidden=0 AND (p.guest_id IS NULL OR g.status!='revoked') ORDER BY p.created_at DESC,p.id LIMIT 100",args:[e.id]})).rows;
+  const wishes=(await db.execute({sql:"SELECT g.name,w.text,w.updated_at FROM clarion_celebration_wishes w JOIN clarion_celebration_guests g ON g.id=w.guest_id LEFT JOIN clarion_celebration_hidden_wishes h ON h.guest_id=w.guest_id WHERE w.event_id=? AND h.guest_id IS NULL AND g.status!='revoked' ORDER BY w.updated_at DESC LIMIT 100",args:[e.id]})).rows;
+  return c.json({entries,wishes});
+}));
+celebrationRoutes.post("/guest/celebration/:eventId/comments", guarded(async c => {
+  await requireContent();
+  const parsed=guestAuth.extend({text:z.string().trim().min(1).max(1000)}).safeParse(await c.req.json().catch(()=>null));
+  if (!parsed.success) return c.json({error:"invalid_comment"},400);
+  const {guest,e}=await verifiedGuest(c.req.param("eventId")!,parsed.data);
+  const limited=await publicRateLimit(c,"celebration-comment",guest.id,"rate_limit_public_inquiry_per_hour",3600);
+  if (limited) return limited;
+  const entryId=newId("cpost");
+  const changed=await db.execute({sql:"INSERT INTO clarion_celebration_content(id,event_id,guest_id,kind,text) SELECT ?,g.event_id,g.id,'comment',? FROM clarion_celebration_guests g JOIN clarion_celebrations e ON e.id=g.event_id WHERE g.id=? AND g.invite_version=? AND g.status!='revoked' AND e.status='published'",args:[entryId,parsed.data.text,guest.id,guest.invite_version]});
+  if (!changed.rowsAffected) return c.json({error:"state_changed"},409);
+  return c.json({id:entryId},201);
+}));
 celebrationRoutes.post("/guest/celebration/:eventId/code", guarded(async c => {
   const parsed = z.object({ invite: z.string().min(20).max(200), phone: z.string().min(6).max(30) }).strict().safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
@@ -150,16 +264,16 @@ celebrationRoutes.post("/guest/celebration/:eventId/view", guarded(async c => {
   const { guest, e } = await verifiedGuest(c.req.param("eventId")!, parsed.data);
   const policy = (await ready()).celebrations;
   const ttl = policy.passSeconds;
-  const wish = e.template === "birthday" ? (await db.execute({ sql: "SELECT text FROM clarion_celebration_wishes WHERE guest_id=?", args: [guest.id] })).rows[0]?.text ?? null : null;
+  const wish = (await db.execute({ sql: "SELECT text FROM clarion_celebration_wishes WHERE guest_id=?", args: [guest.id] })).rows[0]?.text ?? null;
   const pass = guest.status === "yes" ? await new SignJWT({ version: guest.invite_version }).setProtectedHeader({ alg: "HS256" }).setIssuer("peebee-celebration-pass").setAudience(e.id).setSubject(guest.id).setExpirationTime(Math.floor(Date.now() / 1000) + ttl).sign(passSecret()) : null;
-  return c.json({ template: e.template, title: e.title, startsAt: e.starts_at, venue: !policy.venueAfterRsvp || guest.status === "yes" ? e.venue : null, guestName: guest.name, rsvp: guest.status, admitted: !!guest.checked_in_at, pass, passSeconds: ttl, wish });
+  return c.json({ template: e.template, ...(await profile(e)), title: e.title, startsAt: e.starts_at, venue: !policy.venueAfterRsvp || guest.status === "yes" ? e.venue : null, guestName: guest.name, rsvp: guest.status, admitted: !!guest.checked_in_at, pass, passSeconds: ttl, wish });
 }));
 celebrationRoutes.post("/guest/celebration/:eventId/wish", guarded(async c => {
   const parsed = guestAuth.extend({ text: z.string().trim().min(1).max(1000) }).safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_wish" }, 400);
   const { guest, e } = await verifiedGuest(c.req.param("eventId")!, parsed.data);
-  if (e.template !== "birthday") return c.json({ error: "wishes_unavailable" }, 400);
-  await db.execute({ sql: "INSERT INTO clarion_celebration_wishes(guest_id,event_id,text) VALUES(?,?,?) ON CONFLICT(guest_id) DO UPDATE SET text=excluded.text,updated_at=CURRENT_TIMESTAMP", args: [guest.id, e.id, parsed.data.text] });
+  const change = await db.execute({sql:"INSERT INTO clarion_celebration_wishes(guest_id,event_id,text) SELECT g.id,g.event_id,? FROM clarion_celebration_guests g JOIN clarion_celebrations e ON e.id=g.event_id WHERE g.id=? AND g.invite_version=? AND g.status!='revoked' AND e.status='published' ON CONFLICT(guest_id) DO UPDATE SET text=excluded.text,updated_at=CURRENT_TIMESTAMP",args:[parsed.data.text,guest.id,guest.invite_version]});
+  if (!change.rowsAffected) return c.json({error:"state_changed"},409);
   await audit(e.id, guest.id, null, "wish_saved");
   return c.json({ ok: true });
 }));
@@ -169,7 +283,7 @@ celebrationRoutes.post("/guest/celebration/:eventId/rsvp", guarded(async c => {
   const { guest, e } = await verifiedGuest(c.req.param("eventId")!, parsed.data);
   if (guest.checked_in_at) return c.json({ error: "already_admitted" }, 409);
   if (e.template === "birthday" && parsed.data.answer === "yes" && !(await db.execute({ sql: "SELECT 1 FROM clarion_celebration_wishes WHERE guest_id=?", args: [guest.id] })).rows.length) return c.json({ error: "wish_first" }, 409);
-  const result = await db.execute({ sql: "UPDATE clarion_celebration_guests SET status=?,invite_version=invite_version+1 WHERE id=? AND invite_version=? AND checked_in_at IS NULL AND status!='revoked'", args: [parsed.data.answer, guest.id, guest.invite_version] });
+  const result = await db.execute({ sql: "UPDATE clarion_celebration_guests SET status=?,invite_version=invite_version+1 WHERE id=? AND invite_version=? AND checked_in_at IS NULL AND status!='revoked' AND EXISTS (SELECT 1 FROM clarion_celebrations WHERE id=? AND status='published')", args: [parsed.data.answer, guest.id, guest.invite_version,e.id] });
   if (!result.rowsAffected) return c.json({ error: "state_changed" }, 409);
   await audit(e.id, guest.id, null, `rsvp_${parsed.data.answer}`);
   return c.json({ rsvp: parsed.data.answer });
@@ -189,7 +303,7 @@ celebrationRoutes.post("/clarion/celebrations/:eventId/check-in", requireAuth, g
   if (!row || row.status !== "yes" || row.invite_version !== version) return c.json({ result: "invalid" });
   if (row.checked_in_at) return c.json({ result: "already_admitted", name: row.name });
   const changes = await executeBatch([
-    { sql: "UPDATE clarion_celebration_guests SET checked_in_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND status='yes' AND invite_version=? AND checked_in_at IS NULL", args: [guestId, e.id, version] },
+    { sql: "UPDATE clarion_celebration_guests SET checked_in_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND status='yes' AND invite_version=? AND checked_in_at IS NULL AND EXISTS (SELECT 1 FROM clarion_celebrations WHERE id=? AND status='published')", args: [guestId, e.id, version,e.id] },
     requireChangedRow,
     { sql: "INSERT INTO clarion_celebration_audit(id,event_id,guest_id,actor_id,action) VALUES(?,?,?,?,?)", args: [newId("caudit"), e.id, guestId, actor, "admitted"] },
   ]).catch(async error => {
@@ -209,7 +323,7 @@ celebrationRoutes.post("/clarion/celebrations/:eventId/check-in/manual", require
   if (!row || row.status !== "yes" || row.invite_version !== parsed.data.version) return c.json({ result: "invalid" });
   if (row.checked_in_at) return c.json({ result: "already_admitted", name: row.name });
   const changes = await executeBatch([
-    { sql: "UPDATE clarion_celebration_guests SET checked_in_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND status='yes' AND invite_version=? AND checked_in_at IS NULL", args: [parsed.data.guestId, e.id, parsed.data.version] },
+    { sql: "UPDATE clarion_celebration_guests SET checked_in_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND status='yes' AND invite_version=? AND checked_in_at IS NULL AND EXISTS (SELECT 1 FROM clarion_celebrations WHERE id=? AND status='published')", args: [parsed.data.guestId, e.id, parsed.data.version,e.id] },
     requireChangedRow,
     { sql: "INSERT INTO clarion_celebration_audit(id,event_id,guest_id,actor_id,action) VALUES(?,?,?,?,?)", args: [newId("caudit"), e.id, parsed.data.guestId, actor, "admitted_manual"] },
   ]).catch(async error => {
