@@ -189,6 +189,8 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   await result(await call(gf+"/contribute","payer1",{amount:6000,restriction:gb,ruleId:gfRule,requestKey:"group-funding",method:"wallet",confirm:true}),201);
   await result(await call(gf+"/contribute","payer2",{amount:1,restriction:gb,ruleId:gfRule,requestKey:"exceed-group-cap",method:"wallet",confirm:true}),409);
   assert.equal(await balance("payer1"),startingBalance-6000);
+  const staleAppeal=(await result(await call(gf+"/appeals","owner",{title:"Synthetic group appeal",summary:"Current authority only",restriction:gb,targetUgx:1000,confirmInviteOnly:true,confirmCanonicalProjectFunding:true}),201)).id;
+  await result(await call(gf+"/appeals/"+staleAppeal+"/invite","owner",{userId:"payer2",confirmPreviewAudience:true}),200);
   const groupSpend={purpose:"Synthetic lab supplies",categoryId:gb,restriction:gb,amount:4000,payee:"supplier",requestType:"supplier",disclosure:"No conflict",requestKey:"group-first"};
   const oldSpend=(await result(await call(gf+"/spending","manager",groupSpend),201)).id;
   for(const u of ["app1","app2"])await result(await call(gf+"/spending/"+oldSpend+"/vote",u,vote),200);
@@ -223,6 +225,8 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   await result(await call(gm+"/"+renewal+"/finalize","owner",{}),200);
   await result(await call(gm+"/"+renewal+"/bind-sandbox","owner",{confirmVoluntaryOnly:true,confirmSandbox:true}),200);
   await result(await call(review,"admin-test",{state:"verified_existing_resolution",reason:"Existing authority restored through member mandate; no payout",confirmSyntheticOnly:true}),200);
+  assert.equal((await result(await call(gf+"/appeals","owner"),200)).appeals.find((a:{id:string})=>a.id===staleAppeal).status,"authority_changed");
+  await result(await call(gf+"/contribute","payer2",{amount:1000,restriction:gb,ruleId:gfRule,requestKey:"old-appeal-mandate",method:"wallet",confirm:true,appealId:staleAppeal}),404);
   const held=await result(await call(gf,"owner"),200);assert.equal(held.spending.find((x:{id:string})=>x.id===oldSpend).stale_authority,1);
   await result(await call(gf+"/spending/"+oldSpend+"/pay","owner",{confirm:true}),409);
   await result(await call(gf+"/spending/"+oldSpend+"/cancel","owner",{reason:"Recreate under new authority"}),200);
@@ -301,6 +305,40 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
   await result(await call(rgf+"/prepare-close","owner",{outcome:"completed",reason:"All unused returned"}),200);
   const rgRefund=(await result(await call(rgf,"owner"),200)).refunds[0];assert.equal(rgRefund.recipient,"payer1");assert.equal(rgRefund.amount,3000);assert.equal(rgRefund.restriction,rgTarget);
   await result(await call(rgf+"/refunds/"+rgRefund.id+"/settle","owner",{confirm:true}),200);await result(await call(rgf+"/finish-close","owner",{}),200);
+  // Invite-only private project appeal: one canonical contribution, no native
+  // campaign donation or extra ledger movement.
+  const appealProject="/"+(await result(await call("","owner",{title:"Synthetic private wedding",objective:"Prepare wedding",financeMode:"pooled",audience:"private"}),201)).id, af=appealProject+"/finance",aps=af+"/appeals";
+  for(const [u,role] of [["app1","approver"],["app2","approver"],["payer1","member"],["payer2","member"]]){await result(await call(appealProject+"/invite","owner",{userId:u,role}),200);await result(await call(appealProject+"/invite/accept",u,{}),200);}
+  const ar=(await result(await call(af+"/rules","owner",{terms:"Synthetic private wedding contributions",thresholdUgx:5000,disposition:"proportional_return",categories:[{label:"Food",cap:6000}]}),201)).id;
+  for(const u of ["app1","app2","payer1","payer2"])await result(await call(af+"/accept",u,{ruleId:ar,confirmed:true}),200);
+  await result(await call(af+"/open","owner",{}),200);
+  const ab=(await result(await call(af,"owner"),200)).budgets[0].id;
+  const appealBody={title:"Wedding food appeal",summary:"Selected members only; food",restriction:ab,targetUgx:3000,confirmInviteOnly:true,confirmCanonicalProjectFunding:true};
+  const appealId=(await result(await call(aps,"owner",appealBody),201)).id;
+  await result(await call(aps,"outsider"),404);assert.equal((await result(await call(aps,"payer2"),200)).appeals.length,0);
+  await result(await call(aps+"/"+appealId+"/invite","owner",{userId:"outsider",confirmPreviewAudience:true}),409);
+  await result(await call(aps+"/"+appealId+"/invite","owner",{userId:"payer1",confirmPreviewAudience:true}),200);
+  const invited=await result(await call(aps,"payer1"),200);assert.equal(invited.appeals[0].id,appealId);assert.equal(invited.appeals[0].confirmed_total,null);assert.deepEqual(invited.invites,[]);
+  const apPayment={amount:2000,restriction:ab,ruleId:ar,requestKey:"appeal-money",method:"wallet",confirm:true,appealId},beforeAppeal=await balance("payer1"),donationsBefore=Number((await db.execute("SELECT COUNT(*) n FROM donations")).rows[0].n);
+  await result(await call(af+"/contribute","payer2",apPayment),404);
+  await result(await call(af+"/contribute","payer1",{...apPayment,restriction:""}),404);
+  const canonical=(await result(await call(af+"/contribute","payer1",apPayment),201)).id;
+  assert.equal((await result(await call(af+"/contribute","payer1",apPayment),200)).id,canonical);
+  await result(await call(af+"/contribute","payer1",{...apPayment,appealId:null}),409);
+  await result(await call(af+"/contribute","payer1",{...apPayment,requestKey:"appeal-over-cap"}),409);
+  assert.equal(await balance("payer1"),beforeAppeal-2000);
+  const canonicalFinance=await result(await call(af,"payer1"),200);assert.equal(canonicalFinance.available,2000);assert.equal(canonicalFinance.contributions[0].appeal_id,appealId);
+  assert.equal((await result(await call(aps,"owner"),200)).appeals[0].confirmed_total,2000);
+  assert.equal(Number((await db.execute("SELECT COUNT(*) n FROM donations")).rows[0].n),donationsBefore);
+  await result(await call(aps+"/"+appealId+"/revoke","owner",{userId:"payer1"}),200);
+  assert.equal((await result(await call(aps,"payer1"),200)).appeals.length,0);
+  await result(await call(af+"/contribute","payer1",{...apPayment,amount:1000,requestKey:"revoked-appeal"}),404);
+  assert.equal((await result(await call(af+"/contribute","payer1",apPayment),200)).id,canonical);
+  await result(await call(aps+"/"+appealId+"/invite","owner",{userId:"payer1",confirmPreviewAudience:true}),200);
+  await result(await call(aps+"/"+appealId+"/close","owner",{confirm:true}),200);
+  await result(await call(af+"/contribute","payer1",{...apPayment,amount:1000,requestKey:"closed-appeal"}),404);
+  assert.equal(await balance("payer1"),beforeAppeal-2000);
+  assert.equal(Number((await db.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n),0);
   await setPlatformEnvironment("live");assert.equal((await call(f,"owner")).status,404);
  }finally{setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();db.close();}
 });

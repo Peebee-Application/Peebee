@@ -38,6 +38,8 @@ try{
  const rule=await call(finance+"/rules","owner",{terms:"Synthetic voluntary contributions; proportional unused returns.",thresholdUgx:5000,disposition:"proportional_return",categories:[{label:"Roof",cap:10000},{label:"Furniture",cap:10000}]});
  for(const u of ["app1","app2","payer"])await call(finance+"/accept",u,{ruleId:rule.id,confirmed:true});
  await call(finance+"/open","owner",{});
+ const browserAppeal=await call(finance+"/appeals","owner",{title:"Synthetic invitation-only roof appeal",summary:"Selected project members only",restriction:"",targetUgx:1000,confirmInviteOnly:true,confirmCanonicalProjectFunding:true});
+ await call(finance+"/appeals/"+browserAppeal.id+"/invite","owner",{userId:"payer",confirmPreviewAudience:true});
  const budget=(await call(finance,"owner")).budgets[0];
  const rev=await call(root+"/revisions","owner",{kind:"budget_cap",targetId:budget.id,cap:11000,reason:"Need more roofing materials"});
  const purchase=await call(root+"/procurement","owner",{purpose:"Roof sheets",quantity:10,unit:"sheets"});
@@ -109,9 +111,10 @@ try{
  await page.getByText(/1 of 4 approved/).waitFor();
  assert.equal((await call(root+"/revisions","payer")).votes.find((v:{revision_id:string;user_id:string})=>v.revision_id===rev.id&&v.user_id==="payer").decision,"approve");
 
- await page.getByRole("button",{name:"Contribute",exact:true}).click();
- await page.getByLabel("Contribution amount (UGX)").fill("1000");
- await page.getByRole("button",{name:"Review contribution"}).click();
+ await page.getByRole("button",{name:"Review private appeals"}).click();
+ await page.getByText("Synthetic invitation-only roof appeal",{exact:true}).waitFor();
+ await page.getByLabel("Voluntary appeal contribution (UGX)").fill("1000");
+ await page.getByRole("button",{name:"Review appeal contribution"}).click();
  await page.getByRole("heading",{name:"Review sandbox contribution"}).waitFor();
  assert.equal(await balance(),100000);assert.equal(requests.filter(r=>r.path.endsWith("/contribute")&&r.method==="POST").length,0);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -120,11 +123,14 @@ try{
  await page.getByRole("heading",{name:"Synthetic family roof",exact:true}).waitFor({timeout:30000});
  await page.getByRole("button",{name:"Expenses",exact:true}).click();
  await page.getByRole("heading",{name:"Review sandbox contribution"}).waitFor();
+ await page.getByText(/Private appeal: Synthetic invitation-only roof appeal/).waitFor();
  assert.equal(await balance(),100000,"Reload never auto-charges");
  await page.getByRole("button",{name:"Confirm sandbox contribution",exact:true}).click();
  await page.getByText(/Sandbox receipt:/).waitFor();
  assert.equal(await balance(),99000);assert.equal(requests.filter(r=>r.path.endsWith("/contribute")&&r.method==="POST"&&r.status>=200&&r.status<300).length,1);
  assert.equal(Number((await db.execute("SELECT COUNT(*) n FROM clarion_project_contributions")).rows[0].n),1);
+ assert.equal((await db.execute("SELECT appeal_id FROM clarion_project_contributions")).rows[0].appeal_id,browserAppeal.id);
+ assert.equal(Number((await db.execute("SELECT COUNT(*) n FROM donations")).rows[0].n),0);
  assert.equal(Number((await db.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n),0);
  assert.equal((await call(finance,"payer")).available,1000);
  const cats=(await call(finance,"owner")).budgets,source=cats.find((x:{label:string})=>x.label==="Roof").id,target=cats.find((x:{label:string})=>x.label==="Furniture").id;
@@ -270,5 +276,5 @@ try{
  assert.equal(pendingProjectRequests,0);
  assert.equal(await balance(),98000);
  assert.deepEqual(errors,[]);
- console.log("PASS real migrated sandbox database: private and group mobile/web checkout each confirmed once, restricted-purpose consent, institution report privacy, partner invitation/resource contribution, supervised former-contributor recovery, external asset plan and performance, zero live movement; direct Practice transition no writes or Practice-document reads, clean Practice request count unchanged; no browser errors or overflow.");
+ console.log("PASS real migrated sandbox database: private appeal-attributed and group mobile/web checkout each confirmed once, restricted-purpose consent, institution report privacy, partner invitation/resource contribution, supervised former-contributor recovery, external asset plan and performance, zero live movement; direct Practice transition no writes or Practice-document reads, clean Practice request count unchanged; no browser errors or overflow.");
 }finally{await browser?.close();setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();db.close();}
