@@ -1,3 +1,4 @@
+import type { CircleOfflineIntent,CircleOfflineBootstrap,CircleOfflineReceipt,CircleOfflineFeature,CircleOfflineFlags,CircleEnrollmentRules } from "./clarion-circle-offline.js";
 import type { CircleCashConfig,CircleCashRecordInput,CircleCashCorrectionInput,CircleCashEntry,CircleCashStatement,CircleCashSnapshot,CircleCashReceipt } from "./clarion-circle-cash.js";
 import type { CircleFinanceCycle,CircleFinanceDetail,CircleFinanceCollection,CircleFinanceCollectionInput,CircleFinanceLoan,CircleElectionOffice,CircleElectionView } from "./clarion-circle-finance.js";
 import type {
@@ -25,9 +26,15 @@ type Req = <T>(path: string, init?: RequestInit) => Promise<T>;
 export function clarionCirclesMethods(request: Req) {
   const cash=(id:string)=>"/v1/clarion/circles/"+encodeURIComponent(id)+"/cash";
   const finance=(id:string,cycle?:string)=>"/v1/clarion/circles/"+encodeURIComponent(id)+"/finance"+(cycle?"/"+encodeURIComponent(cycle):"");
+  const offline=(id:string)=>"/v1/clarion/circles/"+encodeURIComponent(id)+"/offline";
   const elections=(id:string,election?:string)=>"/v1/clarion/circles/"+encodeURIComponent(id)+"/elections"+(election?"/"+encodeURIComponent(election):"");
   const post=<T>(path:string,body:unknown={})=>request<T>(path,{method:"POST",body:JSON.stringify(body)});
   return {
+    circleOfflineBootstrap(id:string){return request<CircleOfflineBootstrap>(offline(id));},
+    circleOfflineSync(id:string,input:CircleOfflineIntent){return post<CircleOfflineReceipt>(offline(id)+"/sync",input);},
+    circleOfflineReviewEnrollment(id:string,prospect:string,input:{decision:"invite"|"reject";identityReviewed:boolean;note:string}){return post(offline(id)+"/enrollments/"+encodeURIComponent(prospect)+"/review",input);},
+    adminCircleOfflineConfig(){return request<{schemaReady:boolean;environment:"sandbox"|"live";flags:CircleOfflineFlags}>("/v1/admin/clarion/circle-finance/offline");},
+    adminCircleOfflineToggle(feature:CircleOfflineFeature,enabled:boolean){return request("/v1/admin/clarion/circle-finance/offline",{method:"PUT",body:JSON.stringify({feature,enabled})});},
     circleElections(id:string){return request<CircleElectionView>(elections(id));},
     circleElectionCreate(id:string,office:CircleElectionOffice){return post<{id:string}>(elections(id),{office});},
     circleElectionNominate(id:string,election:string,statement:string){return post(elections(id,election)+"/nominate",{statement});},
@@ -70,8 +77,8 @@ export function clarionCirclesMethods(request: Req) {
     circleFinanceVoteAdjustment(id:string,cycle:string,adjustment:string){return post(finance(id,cycle)+"/adjustments/"+encodeURIComponent(adjustment)+"/vote");},
     circleFinanceReleaseAdjustment(id:string,cycle:string,adjustment:string){return post(finance(id,cycle)+"/adjustments/"+encodeURIComponent(adjustment)+"/release");},
     circleFinanceResolve(id:string,cycle:string,correction:string,note:string){return post(finance(id,cycle)+"/corrections/"+encodeURIComponent(correction)+"/resolve",{note});},
-    circleInvitationInbox(){return request<{enabled:boolean;invitations:{id:string;circle_id:string;circle_name:string;role:"member"|"admin";inviter_name:string;created_at:string}[]}>("/v1/clarion/circle-invitations");},
-    circleInvitationRespond(id:string,accept:boolean){return post<{status:string;circleId?:string}>("/v1/clarion/circle-invitations/"+encodeURIComponent(id)+"/respond",{accept});},
+    circleInvitationInbox(){return request<{enabled:boolean;invitations:{id:string;circle_id:string;circle_name:string;role:"member"|"admin";inviter_name:string;created_at:string;enrollmentRules?:CircleEnrollmentRules|null}[]}>("/v1/clarion/circle-invitations");},
+    circleInvitationRespond(id:string,accept:boolean,rulesAccepted?:boolean){return post<{status:string;circleId?:string}>("/v1/clarion/circle-invitations/"+encodeURIComponent(id)+"/respond",{accept,...(rulesAccepted!==undefined?{rulesAccepted}:{})});},
     circleInvitations(id:string){return request<{officer:boolean;invitations:{id:string;role:"member"|"admin";status:string;target_name:string;approvals:number}[]}>("/v1/clarion/circles/"+encodeURIComponent(id)+"/private-invitations");},
     circleInvite(id:string,input:{accountCode:string;role:"member"|"admin"}){return post("/v1/clarion/circles/"+encodeURIComponent(id)+"/private-invitations",input);},
     circleInviteApprove(id:string,invitation:string){return post("/v1/clarion/circles/"+encodeURIComponent(id)+"/private-invitations/"+encodeURIComponent(invitation)+"/approve");},

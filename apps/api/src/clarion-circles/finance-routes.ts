@@ -9,6 +9,7 @@ import { CircleMeetingError } from "./service.js";
 import * as finance from "./finance.js";
 import * as governance from "./finance-governance.js";
 import * as elections from "./elections.js";
+import * as offline from "./offline.js";
 import { circleElectionOffices } from "@peebee/shared";
 export const circleFinanceRoutes = new Hono();
 const base="/clarion/circles/:circleId/finance";
@@ -56,7 +57,7 @@ circleFinanceRoutes.post(cycle+"/adjustments/:id/cancel",requireAuth,wrap(c=>fin
 circleFinanceRoutes.post(cycle+"/adjustments/:id/vote",requireAuth,wrap(c=>finance.voteAdjustment(cid(c),cy(c),user(c),c.req.param("id")!)));
 circleFinanceRoutes.post(cycle+"/adjustments/:id/release",requireAuth,wrap(c=>finance.releaseAdjustment(cid(c),cy(c),user(c),c.req.param("id")!)));
 circleFinanceRoutes.get("/clarion/circle-invitations",requireAuth,wrap(c=>governance.inbox(user(c))));
-circleFinanceRoutes.post("/clarion/circle-invitations/:id/respond",requireAuth,wrap(async c=>governance.respondInvite(c.req.param("id")!,user(c),(await body(c,z.object({accept:z.boolean()}).strict())).accept)));
+circleFinanceRoutes.post("/clarion/circle-invitations/:id/respond",requireAuth,wrap(async c=>{const input=await body(c,z.object({accept:z.boolean(),rulesAccepted:z.boolean().optional()}).strict());return governance.respondInvite(c.req.param("id")!,user(c),input.accept,input.rulesAccepted);}));
 circleFinanceRoutes.get("/clarion/circles/:circleId/private-invitations",requireAuth,wrap(c=>governance.listInvites(cid(c),user(c))));
 circleFinanceRoutes.post("/clarion/circles/:circleId/private-invitations",requireAuth,wrap(async c=>{const input=await body(c,z.object({accountCode:z.string().trim().min(3).max(80),role:z.enum(["member","admin"])}).strict());return governance.invite(cid(c),user(c),input.accountCode,input.role);}));
 circleFinanceRoutes.post("/clarion/circles/:circleId/private-invitations/:id/approve",requireAuth,wrap(c=>governance.approveInvite(cid(c),c.req.param("id")!,user(c))));
@@ -68,6 +69,17 @@ circleFinanceRoutes.post(electionBase+"/:id/start",requireAuth,wrap(c=>elections
 circleFinanceRoutes.post(electionBase+"/:id/vote",requireAuth,wrap(async c=>elections.vote(cid(c),c.req.param("id")!,user(c),(await body(c,z.object({candidateId:z.string().min(1).max(100).nullable()}).strict())).candidateId)));
 circleFinanceRoutes.post(electionBase+"/:id/finish",requireAuth,wrap(c=>elections.finish(cid(c),c.req.param("id")!,user(c))));
 circleFinanceRoutes.post(electionBase+"/:id/cancel",requireAuth,wrap(c=>elections.cancel(cid(c),c.req.param("id")!,user(c))));
+const offlineBase="/clarion/circles/:circleId/offline";
+const offlineScope={uuid:z.string().uuid(),ownerUserId:z.string().min(1).max(100),circleId:z.string().min(1).max(100),cycleId:z.string().min(1).max(100)};
+const cashIntent={amountUgx:amount,handoverReference:z.string().trim().min(3).max(100).transform(v=>v.replace(/\s+/g," ").toUpperCase())};
+const offlineIntent=z.discriminatedUnion("kind",[
+ z.object({...offlineScope,...cashIntent,kind:z.literal("cash_contribution")}).strict(),
+ z.object({...offlineScope,...cashIntent,kind:z.literal("cash_repayment"),loanId:z.string().min(1).max(100)}).strict(),
+ z.object({...offlineScope,kind:z.literal("enrollment"),accountCode:z.string().trim().min(3).max(80).transform(v=>v.toUpperCase())}).strict()
+]);
+circleFinanceRoutes.get(offlineBase,requireAuth,wrap(c=>offline.bootstrap(cid(c),user(c))));
+circleFinanceRoutes.post(offlineBase+"/sync",requireAuth,wrap(async c=>offline.syncIntent(cid(c),user(c),await body(c,offlineIntent))));
+circleFinanceRoutes.post(offlineBase+"/enrollments/:id/review",requireAuth,wrap(async c=>offline.reviewEnrollment(cid(c),c.req.param("id")!,user(c),await body(c,z.object({decision:z.enum(["invite","reject"]),identityReviewed:z.boolean(),note:z.string().trim().min(3).max(200)}).strict()))));
 const adminGate=[requireAuth,requireRole("admin"),requirePermission("settings.manage")] as const;
 circleFinanceRoutes.get("/admin/clarion/circle-finance/config",...adminGate,async c=>c.json({enabled:await getSetting("clarion_circle_finance_enabled")==="1",liveEnabled:await getSetting("clarion_circle_finance_live_enabled")==="1",invitesEnabled:await getSetting("clarion_circle_invites_enabled")==="1",environment:await getPlatformEnvironment(),schemaReady:await hasTable("clarion_circle_cycles"),governanceSchemaReady:await hasTable("clarion_circle_elections")&&await hasTable("clarion_circle_cycle_loan_policy"),electionsEnabled:await getSetting("clarion_circle_elections_enabled")==="1",loanPolicyEnabled:await getSetting("clarion_circle_loan_policy_enabled")==="1"}));
 circleFinanceRoutes.put("/admin/clarion/circle-finance/config",...adminGate,wrap(async c=>{
@@ -99,5 +111,15 @@ circleFinanceRoutes.put("/admin/clarion/circle-finance/governance",...adminGate,
  const before=await getSetting(key)==="1";
  await setSetting(key,enabled?"1":"0");
  await logActivity({actor:c.get("user"),action:"clarion_circle_governance_config",summary:"Update optional Circle governance feature",before:{feature,enabled:before},after:{feature,enabled}});
+ return {feature,enabled};
+}));
+
+circleFinanceRoutes.get("/admin/clarion/circle-finance/offline",...adminGate,wrap(async()=>({schemaReady:await offline.offlineSchemaReady(),environment:await getPlatformEnvironment(),flags:{cash_contribution:await getSetting(offline.offlineSetting.cash_contribution)==="1",cash_repayment:await getSetting(offline.offlineSetting.cash_repayment)==="1",enrollment:await getSetting(offline.offlineSetting.enrollment)==="1"}})));
+circleFinanceRoutes.put("/admin/clarion/circle-finance/offline",...adminGate,wrap(async c=>{
+ const {feature,enabled}=await body(c,z.object({feature:z.enum(["cash_contribution","cash_repayment","enrollment"]),enabled:z.boolean()}).strict());
+ if(enabled&&(await getPlatformEnvironment()!=="sandbox"||!await offline.offlineSchemaReady()))throw new CircleMeetingError(409,"offline_unavailable","Use a migrated Sandbox to enable offline intent collection.");
+ const key=offline.offlineSetting[feature],before=await getSetting(key)==="1";
+ await setSetting(key,enabled?"1":"0");
+ await logActivity({actor:c.get("user"),action:"clarion_circle_offline_config",summary:"Update optional Circle offline feature",before:{feature,enabled:before},after:{feature,enabled}});
  return {feature,enabled};
 }));

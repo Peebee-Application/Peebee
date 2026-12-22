@@ -8,6 +8,7 @@ import { resetSchemaCache } from "../lib/schema.js";
 import { invalidateSettingsCache } from "../lib/settings.js";
 import { clarionCirclesRoutes } from "./routes.js";
 import { circleFinanceRoutes } from "./finance-routes.js";
+import { circleLedgerRoutes } from "../clarion-circle-ledger/routes.js";
 
 export async function setupTestDb() {
   process.env.JWT_SECRET = "test-clarion-circle-meetings-jwt-secret";
@@ -73,7 +74,7 @@ export async function setupTestDb() {
     signToken({ sub: "u_platform_admin", role: "admin" }),
   ]);
 
-  const app = new Hono().route("/v1", clarionCirclesRoutes).route("/v1",circleFinanceRoutes);
+  const app = new Hono().route("/v1", clarionCirclesRoutes).route("/v1",circleFinanceRoutes).route("/v1",circleLedgerRoutes);
   const call = (path: string, method = "GET", token?: string, body?: unknown) =>
     app.request(`/v1${path}`, {
       method,
