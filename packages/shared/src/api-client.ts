@@ -703,6 +703,16 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async accountUsername() {
       return request<import("./account-username.js").AccountUsername>("/v1/users/me/username");
     },
+    async searchAccountUsernames(username: string) {
+      return request<{ profiles: import("./account-username.js").DiscoverableProfile[]; minPrefixLength: number }>(
+        `/v1/users/discovery/search?q=${encodeURIComponent(username)}`,
+      );
+    },
+    async accountProfileByUsername(username: string) {
+      return request<{ profile: import("./account-username.js").DiscoverableProfile }>(
+        `/v1/users/discovery/profiles/${encodeURIComponent(username)}`,
+      );
+    },
     async requestAccountContactChange(channel: "email" | "sms", target: string, password: string) {
       return request<{ id: string; target: string }>("/v1/account-tools/contact/request", {
         method: "POST", body: JSON.stringify({ channel, target, password }),

@@ -1878,17 +1878,18 @@ settingsRoutes.put("/admin/account-usernames", requireAuth, requireRole("admin")
     return c.json({ error: "invalid_body", message: "Check the length range and enter reserved usernames using letters, numbers or underscores." }, 400);
   }
   const before = await getUsernamePolicy();
-  await setSetting("account_username_policy", JSON.stringify(parsed.data));
+  const after = { ...parsed.data, discovery: parsed.data.discovery ?? before.discovery };
+  await setSetting("account_username_policy", JSON.stringify(after));
   await logActivity({
     actor: c.get("user"),
     action: "account.usernames.settings",
     summary: "Updated account username settings",
     entityType: "settings",
     before,
-    after: parsed.data,
+    after,
     ip: clientIp(c),
   });
-  return c.json({ settings: parsed.data });
+  return c.json({ settings: after });
 });
 settingsRoutes.put('/admin/customer-tools',requireAuth,requireRole('admin'),requirePermission('settings.manage'),async c=>{
  const p=customerToolsSchema.safeParse(await c.req.json().catch(()=>null));if(!p.success)return c.json({message:'Invalid customer-tool settings.',issues:p.error.issues},400);
