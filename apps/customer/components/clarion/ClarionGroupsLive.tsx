@@ -1,127 +1,117 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
+/* eslint-disable react-hooks/refs -- request generation refs are only accessed in effects and event handlers; nested mapped button callbacks are not called during render. */
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { getStoredToken } from "../../lib/api";
+import { BarChart3, Flag, LockKeyhole, MessageCircle, Newspaper, Pin, Plus, RefreshCw, Send, Settings, Users } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { api, errorMessage } from "../../lib/api";
+import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { BottomDrawer } from "../BottomDrawer";
+import { useClarionSingleView } from "./clarion-single-view";
 
-type GroupSummary = { id: string; name: string; description: string; admission: "open" | "approval" | "private"; my_status: string | null; my_role: string | null };
-type Post = { id: string; kind: "article" | "announcement" | "poll" | "offer"; title: string; body: string; thumbnail: string | null; options_json: string | null; offer_quantity: number | null; offer_reserved: number; my_vote: number | null; my_reservation: string | null; comment_tier: string };
-type Detail = { group: { id: string; name: string; description: string; admission: string; publishRole: string }; me: { role: string; tier: string }; messages: { id: string; user_id: string; body: string }[]; posts: Post[]; members: { user_id: string; role: string; tier: string; status: string }[] };
-async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const token = getStoredToken();
-  if (!token) throw new Error("Sign in to use Groups.");
-  const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1${path}`, {
-    method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: "no-store",
-  });
-  if (!response.ok) throw new Error(response.status === 404 ? "This Group is unavailable to your membership." : "Could not complete that action.");
-  return response.json() as Promise<T>;
+type Role="owner"|"moderator"|"publisher"|"member";
+type Tier="free"|"standard"|"vip";
+type Admission="open"|"approval"|"private";
+type Policy={allowedAdmissions:string[];allowedPublishRoles:string[];allowMemberListVisible:boolean;allowComments:boolean;profilesReady:boolean;reportsReady:boolean};
+type GroupSummary={id:string;name:string;description:string;cover?:string|null;admission:Admission;my_status:string|null;my_role:Role|null};
+type Post={id:string;kind:"article"|"announcement"|"poll"|"offer";title:string;body:string;thumbnail:string|null;author_name:string;visibility_tier:Tier;options_json:string|null;offer_quantity:number|null;offer_reserved:number;my_vote:number|null;my_reservation:string|null;comment_tier:string;canComment:boolean;poll_results:{option:number;votes:number}[]};
+type Content={id:string;user_id:string;author_name:string;body:string;created_at:string};
+type Member={user_id:string;member_name:string;role:Role;tier:Tier;status:string};
+type Detail={group:{id:string;name:string;description:string;cover:string|null;admission:Admission;publishRole:Role;memberListVisible:boolean};me:{user_id:string;role:Role;tier:Tier};messages:Content[];posts:Post[];members:Member[];policy:Policy};
+type Report={id:string;kind:string;target_id:string;reason:string;snapshot:string;created_at:string};
+type Target={kind:"message"|"post"|"comment";targetId:string};
+type Sheet="create"|"settings"|"publish"|"comments"|"members"|"reports"|"report"|"leave"|null;
+const roleRank:Record<Role,number>={member:1,publisher:2,moderator:3,owner:4};
+const roleLabels:Record<Role,string>={owner:"Owner",moderator:"Moderator",publisher:"Publisher",member:"Member"};
+const tierLabels:Record<Tier,string>={free:"Free",standard:"Standard",vip:"VIP"};
+const admissionLabels:Record<Admission,string>={open:"Open",approval:"Approval",private:"Invite only"};
+const initialPolicy:Policy={allowedAdmissions:["open","approval","private"],allowedPublishRoles:["owner","moderator","publisher","member"],allowMemberListVisible:false,allowComments:true,profilesReady:false,reportsReady:false};
+function Chips<T extends string>({label,choices,value,set}:{label:string;choices:readonly {value:T;label:string}[];value:T;set:(next:T)=>void}){
+  return <div className="space-y-1"><p className="clr-meta">{label}</p><div className="filter-bar flex flex-wrap gap-2" role="group" aria-label={label}>{choices.map(x=><button key={x.value} type="button" className="clr-btn" aria-pressed={value===x.value} onClick={()=>set(x.value)}>{x.label}</button>)}</div></div>;
 }
-const roleRank: Record<string, number> = { member: 1, publisher: 2, moderator: 3, owner: 4 };
+function Cover({cover,name}:{cover?:string|null;name:string}){
+  return cover?<img src={cover} alt="" className="h-32 w-full rounded-2xl object-cover" />:<div className="flex h-24 items-center justify-center rounded-2xl bg-[rgb(var(--surface-muted))] text-2xl font-bold text-ink" aria-hidden>{name.trim().slice(0,2).toUpperCase()}</div>;
+}
+function Form({initial,policy,submit,busy}:{initial?:Detail["group"];policy:Policy;submit:(body:unknown)=>Promise<void>;busy:boolean}){
+  const [admission,setAdmission]=useState<Admission>(initial?.admission??(policy.allowedAdmissions[0] as Admission)??"open");
+  const [publishRole,setRole]=useState<Role>(initial?.publishRole??(policy.allowedPublishRoles[0] as Role)??"owner");
+  const [memberListVisible,setListVisible]=useState(initial?.memberListVisible??false);
+  return <form className="space-y-3" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void submit({name:f.get("name"),description:f.get("description"),cover:String(f.get("cover")??"")||null,admission,publishRole,memberListVisible:policy.allowMemberListVisible&&memberListVisible});}}>
+    <label className="block">Group name<input className="clr-field w-full" name="name" defaultValue={initial?.name} required maxLength={120}/></label>
+    <label className="block">Description<textarea className="clr-field w-full" name="description" defaultValue={initial?.description} maxLength={400}/></label>
+    {policy.profilesReady&&<label className="block">Cover image path (optional)<input className="clr-field w-full" name="cover" defaultValue={initial?.cover??""} placeholder="/clarion/garden.webp"/></label>}
+    <Chips label="Who can join" value={admission} choices={(Object.keys(admissionLabels) as Admission[]).filter(x=>policy.allowedAdmissions.includes(x)).map(value=>({value,label:admissionLabels[value]}))} set={setAdmission}/>
+    <Chips label="Who can publish posts" value={publishRole} choices={(["member","publisher","moderator","owner"] as Role[]).filter(x=>policy.allowedPublishRoles.includes(x)).map(value=>({value,label:roleLabels[value]+(value==="owner"?" only":" and above")}))} set={setRole}/>
+    <p className="clr-meta">Every approved member can chat, regardless of publishing role or membership tier.</p>
+    {policy.allowMemberListVisible&&<label className="flex items-center gap-2"><input type="checkbox" checked={memberListVisible} onChange={e=>setListVisible(e.target.checked)}/>Show member names to other members</label>}
+    <button type="submit" className="clr-btn clr-btn--gold" disabled={busy}>{initial?"Save group settings":"Create group"}</button>
+  </form>;
+}
+function PostForm({owner,allowComments,busy,submit}:{owner:boolean;allowComments:boolean;busy:boolean;submit:(body:unknown)=>Promise<void>}){
+  const [kind,setKind]=useState<Post["kind"]>("article"),[commentTier,setComment]=useState<"free"|"off">(allowComments?"free":"off");
+  return <form className="space-y-3" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void submit({kind,title:f.get("title"),body:f.get("body"),thumbnail:String(f.get("thumbnail")??"")||null,visibilityTier:"free",commentTier:allowComments?commentTier:"off",...(kind==="poll"?{options:String(f.get("options")??"").split(",").map(v=>v.trim()).filter(Boolean)}:{}),...(kind==="offer"?{quantity:Number(f.get("quantity"))}:{})});}}>
+    <Chips label="Post type" value={kind} set={setKind} choices={[{value:"article",label:"Short article"},{value:"announcement",label:"Announcement"},{value:"poll",label:"Poll"},...(owner?[{value:"offer" as const,label:"Pinned offer"}]:[])]}/>
+    <label className="block">Title<input className="clr-field w-full" name="title" required maxLength={120}/></label>
+    <label className="block">Text<textarea className="clr-field w-full" name="body" required maxLength={4000}/></label>
+    <label className="block">Thumbnail (optional)<input className="clr-field w-full" name="thumbnail" placeholder="/clarion/garden.webp"/></label>
+    {kind==="poll"&&<label className="block">Two to six choices, separated by commas<input className="clr-field w-full" name="options" required/></label>}
+    {kind==="offer"&&<label className="block">How many free items are available?<input className="clr-field w-full" name="quantity" type="number" min={1} required/></label>}
+    {allowComments&&<Chips label="Comments" value={commentTier} set={setComment} choices={[{value:"free",label:"Open to all members"},{value:"off",label:"Off"}]}/>}
+    <button className="clr-btn clr-btn--gold" disabled={busy}>Publish post</button>
+  </form>;
+}
 export function ClarionGroupsLive() {
-  const [groups, setGroups] = useState<GroupSummary[]>([]);
-  const [selected, setSelected] = useState("");
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [view, setView] = useState<"chat" | "posts">("chat");
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [comments, setComments] = useState<Record<string, { body: string; user_id: string }[]>>({});
-  const load = useCallback(async () => setGroups((await request<{ groups: GroupSummary[] }>("/clarion/groups")).groups), []);
-  const loadDetail = useCallback(async (groupId: string) => {
-    try { setDetail(await request<Detail>(`/clarion/groups/${groupId}`)); }
-    catch (error) { setDetail(null); throw error; }
-  }, []);
-  useEffect(() => {
-    let active = true;
-    void request<{ groups: GroupSummary[] }>("/clarion/groups")
-      .then(data => { if (active) setGroups(data.groups); })
-      .catch(e => { if (active) setError(e instanceof Error ? e.message : "Groups could not load."); });
-    const directId = new URLSearchParams(window.location.search).get("open");
-    if (directId) {
-      void request<Detail>(`/clarion/groups/${encodeURIComponent(directId)}`)
-        .then(data => { if (active) { setSelected(directId); setDetail(data); } })
-        .catch(e => { if (active) setError(e instanceof Error ? e.message : "This Group is unavailable."); });
-    }
-    return () => { active = false; };
-  }, []);
-  async function run(action: () => Promise<void>) {
-    setBusy(true); setError(""); setNotice("");
-    try { await action(); } catch (e) { setError(e instanceof Error ? e.message : "Please try again."); }
-    finally { setBusy(false); }
-  }
-  async function create(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget, data = new FormData(form);
-    await run(async () => {
-      const result = await request<{ id: string }>("/clarion/groups", "POST", { name: data.get("name"), description: data.get("description"), admission: data.get("admission"), publishRole: data.get("publishRole") });
-      form.reset(); await load(); setSelected(result.id); await loadDetail(result.id);
-      setNotice("Group created. Membership is free in this pilot.");
-    });
-  }
-  async function join(groupId: string) {
-    await run(async () => {
-      const result = await request<{ status: string }>(`/clarion/groups/${groupId}/join`, "POST");
-      await load(); setNotice(result.status === "pending" ? "Membership request pending approval." : "You joined as a free member.");
-      if (result.status === "active") { setSelected(groupId); await loadDetail(groupId); }
-    });
-  }
-  async function postMessage(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget, body = String(new FormData(form).get("message") ?? "");
-    await run(async () => { await request(`/clarion/groups/${selected}/messages`, "POST", { body }); form.reset(); await loadDetail(selected); });
-  }
-  async function createPost(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget, data = new FormData(form), kind = String(data.get("kind"));
-    await run(async () => {
-      await request(`/clarion/groups/${selected}/posts`, "POST", {
-        kind, title: data.get("title"), body: data.get("body"), thumbnail: String(data.get("thumbnail") || "") || null,
-        commentTier: data.get("comments"), visibilityTier: "free",
-        ...(kind === "poll" ? { options: String(data.get("options") ?? "").split(",").map(s => s.trim()) } : {}),
-        ...(kind === "offer" ? { quantity: Number(data.get("quantity")) } : {}),
-      });
-      form.reset(); await loadDetail(selected); setNotice("Published to approved free members.");
-    });
-  }
-  async function act(path: string, body?: unknown) {
-    await run(async () => {
-      const result = await request<{ result?: string; recorded?: boolean }>(path, "POST", body);
-      await loadDetail(selected);
-      setNotice(result.result ?? (result.recorded ? "Vote saved." : "Your vote was already recorded."));
-    });
-  }
-  async function showComments(postId: string) {
-    await run(async () => {
-      const data = await request<{ comments: { body: string; user_id: string }[] }>(`/clarion/groups/${selected}/posts/${postId}/comments`);
-      setComments(previous => ({ ...previous, [postId]: data.comments }));
-    });
-  }
-  return <div className="space-y-5">
-    <p className="clr-meta">Free Groups pilot · Chat, posts and reservations persist. Paid membership is unavailable.</p>
-    <form className="clr-inset space-y-2" onSubmit={create} aria-label="Create Group">
-      <h2 className="clr-h3">Create Group</h2>
-      <label className="block">Group name<input className="clr-field w-full" name="name" required maxLength={120} /></label>
-      <label className="block">Description<textarea className="clr-field w-full" name="description" maxLength={400} /></label>
-      <label className="block">Admission<select className="clr-field w-full" name="admission"><option value="open">Open</option><option value="approval">Approval</option><option value="private">Private</option></select></label>
-      <label className="block">Who can publish<select className="clr-field w-full" name="publishRole"><option value="owner">Owner</option><option value="moderator">Moderators and owner</option><option value="publisher">Publishers and above</option><option value="member">All approved members</option></select></label>
-      <button className="clr-btn clr-btn--gold" disabled={busy}>Create free Group</button>
-    </form>
-    <section className="space-y-2" aria-label="Groups">
-      <h2 className="clr-h3">Groups</h2>
-      {groups.map(g => <div className="clr-inset" key={g.id}><h3 className="clr-h3">{g.name}</h3><p>{g.description}</p><p className="clr-meta">{g.admission} · {g.my_status ?? "not joined"}</p>{g.my_status === "active" ? <button className="clr-btn" onClick={() => run(async () => { setDetail(null); setComments({}); setSelected(g.id); await loadDetail(g.id); })}>Open Group</button> : g.my_status !== "pending" && g.admission !== "private" ? <button className="clr-btn" onClick={() => join(g.id)}>Join free</button> : null}</div>)}
-    </section>
-    {detail && selected && <section className="space-y-3" aria-label="Group room">
-      <h2 className="clr-h3">{detail.group.name}</h2>
-      <p className="clr-meta">Your role: {detail.me.role} · Tier: {detail.me.tier}</p>
-      <div className="flex gap-2"><button className="clr-btn" aria-pressed={view === "chat"} onClick={() => setView("chat")}>Chat</button><button className="clr-btn" aria-pressed={view === "posts"} onClick={() => setView("posts")}>Posts &amp; polls</button></div>
-      {view === "chat" ? <section className="clr-inset space-y-2" aria-label="Group chat"><ul className="space-y-2">{[...detail.messages].reverse().map(m => <li key={m.id}><strong>{m.user_id}</strong>: {m.body}{roleRank[detail.me.role] >= 3 && <button className="clr-btn ml-2" onClick={() => act(`/clarion/groups/${selected}/moderate`, { kind: "message", targetId: m.id })}>Hide</button>}</li>)}</ul><form onSubmit={postMessage}><label className="block">Message<input className="clr-field w-full" name="message" maxLength={400} required /></label><button className="clr-btn clr-btn--gold" disabled={busy}>Send</button></form></section> : <section className="space-y-3" aria-label="Posts and polls">
-        {roleRank[detail.me.role] >= roleRank[detail.group.publishRole] && <form className="clr-inset space-y-2" onSubmit={createPost}><h3 className="clr-h3">Publish</h3><label className="block">Kind<select className="clr-field w-full" name="kind"><option value="article">Text article</option><option value="announcement">Announcement</option><option value="poll">Poll</option>{detail.me.role === "owner" && <option value="offer">Pinned offer</option>}</select></label><label className="block">Title<input className="clr-field w-full" name="title" required maxLength={120} /></label><label className="block">Text<textarea className="clr-field w-full" name="body" required maxLength={4000} /></label><label className="block">Thumbnail path, if available<input className="clr-field w-full" name="thumbnail" placeholder="/clarion/garden.webp" /></label><label className="block">Poll choices, separated by commas<input className="clr-field w-full" name="options" /></label><label className="block">Offer quantity<input className="clr-field w-full" name="quantity" type="number" min="1" /></label><label className="block">Comments<select className="clr-field w-full" name="comments"><option value="free">Approved free members</option><option value="off">Off</option></select></label><button className="clr-btn clr-btn--gold" disabled={busy}>Publish</button></form>}
-        {detail.posts.map(p => <article className="clr-inset space-y-2" key={p.id}><p className="clr-meta">{p.kind}</p>{p.thumbnail && <img src={p.thumbnail} alt="" className="h-28 w-full rounded-xl object-cover" />}<h3 className="clr-h3">{p.title}</h3><p>{p.body}</p>{p.kind === "poll" && <div className="space-y-1">{(JSON.parse(p.options_json ?? "[]") as string[]).map((option, index) => <button key={index} className="clr-btn mr-2" aria-pressed={p.my_vote === index} disabled={p.my_vote !== null || busy} onClick={() => act(`/clarion/groups/${selected}/posts/${p.id}/vote`, { option })}>{option}</button>)}</div>}{p.kind === "offer" && <div><p role="status">{(p.offer_quantity ?? 0) - p.offer_reserved} left · {p.my_reservation === "reserved" ? "Your pack is reserved" : "No reservation"}</p><button className="clr-btn" disabled={busy} onClick={() => act(`/clarion/groups/${selected}/posts/${p.id}/${p.my_reservation === "reserved" ? "cancel-reservation" : "reserve"}`)}>{p.my_reservation === "reserved" ? "Cancel reservation" : "Reserve one"}</button></div>}<button className="clr-btn" onClick={() => showComments(p.id)}>Comments</button>{comments[p.id] && <div className="space-y-2">{comments[p.id].map((comment, i) => <p key={i}>{comment.user_id}: {comment.body}</p>)}{p.comment_tier !== "off" && <form onSubmit={e => { e.preventDefault(); const form = e.currentTarget; const body = String(new FormData(form).get("comment") ?? ""); void run(async () => { await request(`/clarion/groups/${selected}/posts/${p.id}/comments`, "POST", { body }); form.reset(); await showComments(p.id); }); }}><label className="block">Add comment<input className="clr-field w-full" name="comment" required maxLength={500} /></label><button className="clr-btn">Post comment</button></form>}</div>}{roleRank[detail.me.role] >= 3 && <button className="clr-btn" onClick={() => act(`/clarion/groups/${selected}/moderate`, { kind: "post", targetId: p.id })}>Hide post</button>}</article>)}
-      </section>}
-      {roleRank[detail.me.role] >= 3 && <section className="clr-inset space-y-2" aria-label="Membership review"><h3 className="clr-h3">Membership review</h3>{detail.members.map(m => <p key={m.user_id}>{m.user_id} · {m.status} · {m.role}{m.status === "pending" && <button className="clr-btn ml-2" onClick={() => act(`/clarion/groups/${selected}/members/${m.user_id}`, { action: "approve" })}>Approve</button>}{m.status === "active" && m.role !== "owner" && <button className="clr-btn ml-2" onClick={() => act(`/clarion/groups/${selected}/members/${m.user_id}`, { action: "remove" })}>Remove</button>}</p>)}</section>}
-    </section>}
-    {notice && <p role="status">{notice}</p>}
-    {error && <p role="alert">{error}</p>}
+  const [groups,setGroups]=useState<GroupSummary[]>([]),[policy,setPolicy]=useState<Policy>(initialPolicy);
+  const [selected,setSelected]=useState(""),[detail,setDetail]=useState<Detail|null>(null),[view,setView]=useState<"chat"|"posts">("chat");
+  const [sheet,setSheet]=useState<Sheet>(null),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
+  const [search,setSearch]=useState(""),[message,setMessage]=useState(""),[postId,setPostId]=useState(""),[comments,setComments]=useState<Content[]>([]),[canComment,setCanComment]=useState(false),[reportTarget,setReportTarget]=useState<Target|null>(null),[scope,setScope]=useState<"group"|"platform">("group"),[reports,setReports]=useState<Report[]>([]);
+  const [contacts,setContacts]=useState<{recipientId:string;name:string}[]>([]),[contactId,setContactId]=useState("");
+  const current=useRef(""),messageAttempt=useRef<{text:string;key:string}|null>(null),loadVersion=useRef(0);
+  const groupPath=(groupId=selected)=>"/"+encodeURIComponent(groupId);
+  const load=useCallback(async()=>{const result=await api.clarionGroups<{groups:GroupSummary[];policy:Policy}>();setGroups(result.groups);setPolicy(result.policy??initialPolicy);},[]);
+  const refresh=useCallback(async(groupId:string)=>{const version=++loadVersion.current;try{const next=await api.clarionGroups<Detail>("/"+encodeURIComponent(groupId));if(current.current===groupId&&version===loadVersion.current)setDetail(next);}catch(e){if(current.current===groupId&&version===loadVersion.current){setDetail(null);setComments([]);setSheet(null);setError(errorMessage(e));}throw e;}},[]);
+  useEffect(()=>{let active=true;void api.clarionGroups<{groups:GroupSummary[];policy:Policy}>().then(r=>{if(active){setGroups(r.groups);setPolicy(r.policy??initialPolicy);}}).catch(e=>{if(active)setError(errorMessage(e));}).finally(()=>{if(active)setLoading(false);});const open=new URLSearchParams(window.location.search).get("open");if(open){current.current=open;void api.clarionGroups<Detail>("/"+encodeURIComponent(open)).then(r=>{if(active&&current.current===open){setSelected(open);setDetail(r);}}).catch(e=>{if(active)setError(errorMessage(e));});}return()=>{active=false;};},[]);
+  useEffect(()=>{if(!selected)return;const timer=setInterval(()=>{if(document.visibilityState==="visible"&&!busy)void refresh(selected).catch(()=>undefined);},8000);return()=>clearInterval(timer);},[selected,refresh,busy]);
+  function closeRoom(){current.current="";loadVersion.current++;setSelected("");setDetail(null);setComments([]);setSheet(null);setNotice("");setError("");setMessage("");messageAttempt.current=null;void load().catch(()=>undefined);}
+  useClarionSingleView(!!selected&&!!detail);
+  useRegisterNavBack(!!selected||!!sheet,sheet?()=>setSheet(null):closeRoom,3);
+  async function run(action:()=>Promise<void>){setBusy(true);setError("");setNotice("");try{await action();}catch(e){setError(errorMessage(e));}finally{setBusy(false);}}
+  async function openRoom(id:string){current.current=id;setSelected(id);setDetail(null);setSheet(null);setMessage("");messageAttempt.current=null;setView("chat");await refresh(id);}
+  async function create(body:unknown){await run(async()=>{const r=await api.clarionGroups<{id:string}>("","POST",body);setSheet(null);await load();await openRoom(r.id);setNotice("Your group is ready.");});}
+  async function join(id:string){await run(async()=>{const r=await api.clarionGroups<{status:string}>(groupPath(id)+"/join","POST");await load();if(r.status==="active"){await openRoom(id);setNotice("You joined as a free member.");}else setNotice("Request sent. An organizer must approve it.");});}
+  async function sendMessage(){if(!message.trim()||busy)return;const text=message.trim();if(!messageAttempt.current||messageAttempt.current.text!==text)messageAttempt.current={text,key:crypto.randomUUID().replace(/-/g,"")};const requestId=messageAttempt.current.key;await run(async()=>{await api.clarionGroups(groupPath()+"/messages","POST",{body:text,requestId});setMessage("");messageAttempt.current=null;await refresh(selected);});}
+  async function publish(body:unknown){await run(async()=>{await api.clarionGroups(groupPath()+"/posts","POST",body);setSheet(null);await refresh(selected);setView("posts");setNotice("Published.");});}
+  async function action(path:string,body?:unknown){await run(async()=>{const result=await api.clarionGroups<{result?:string;recorded?:boolean}>(groupPath()+path,"POST",body);await refresh(selected);if(sheet==="comments"&&postId)await loadComments(postId);setNotice(result.result==="sold_out"?"All items have been reserved.":result.result==="reserved"?"One item reserved.":result.result==="cancelled"?"Reservation cancelled.":result.recorded===false?"Your vote was already recorded.":"Saved.");});}
+  async function loadComments(id:string){const r=await api.clarionGroups<{comments:Content[];canComment:boolean}>(groupPath()+"/posts/"+encodeURIComponent(id)+"/comments");setComments(r.comments);setCanComment(r.canComment);}
+  async function openComments(id:string){setPostId(id);setComments([]);setCanComment(false);setSheet("comments");await run(()=>loadComments(id));}
+  function prepareReport(target:Target){setReportTarget(target);setScope("group");setSheet("report");}
+  async function openReports(){setSheet("reports");await run(async()=>setReports((await api.clarionGroups<{reports:Report[]}>(groupPath()+"/reports")).reports));}
+  const moderator=!!detail&&roleRank[detail.me.role]>=3,owner=detail?.me.role==="owner",canPublish=!!detail&&roleRank[detail.me.role]>=roleRank[detail.group.publishRole];
+  useRegisterNavPrimaryAction(!sheet?(!selected?{label:"Create group",icon:Plus,onClick:()=>setSheet("create")}:detail&&view==="chat"?{label:"Send message",icon:Send,disabled:!message.trim()||busy,onClick:sendMessage}:detail&&canPublish?{label:"Create post",icon:Plus,onClick:()=>setSheet("publish")}:null):null,3);
+  function contentActions(kind:Target["kind"],id:string):ReactNode{return <div className="flex flex-wrap gap-2">{detail?.policy.reportsReady&&<button type="button" className="clr-btn" aria-label={"Report "+kind} onClick={()=>prepareReport({kind,targetId:id})}><Flag size={14} aria-hidden/>Report</button>}{moderator&&<button type="button" className="clr-btn" disabled={busy} onClick={()=>void action("/moderate",{kind,targetId:id})}>Hide</button>}</div>;}
+  return <div className="space-y-4">
+    {!selected?<><section className="clr-inset space-y-2"><h2 className="clr-h3">Your communities</h2><p>Join a group, have a conversation, find useful posts, vote in polls or reserve shared resources.</p><label className="sr-only" htmlFor="group-live-search">Find groups</label><input className="clr-field w-full" id="group-live-search" placeholder="Find groups" value={search} onChange={e=>setSearch(e.target.value)}/></section>
+      <section className="space-y-3" aria-label="Available groups">
+      {loading&&<p role="status">Loading groups…</p>}{!loading&&!error&&!groups.length&&<p className="clr-meta">No groups yet. Create your first group.</p>}
+      {groups.filter(g=>(g.name+" "+g.description).toLowerCase().includes(search.toLowerCase())).map(g=><article className="clr-card space-y-2 p-3" key={g.id}><Cover name={g.name} cover={g.cover}/><h2 className="clr-h3">{g.name}</h2><p className="break-words">{g.description}</p><p className="clr-meta">{admissionLabels[g.admission]} · {g.my_status==="active"?"Member":g.my_status==="pending"?(g.admission==="private"?"Invitation ready":"Request pending"):g.my_status==="removed"?"Access unavailable":"Free to join"}</p>
+      {g.my_status==="active"?<button className="clr-btn clr-btn--gold" disabled={busy} onClick={()=>run(()=>openRoom(g.id))}>Open group</button>:g.my_status!=="removed"&&(g.my_status!=="pending"||g.admission==="private")?<button className="clr-btn clr-btn--gold" disabled={busy} onClick={()=>join(g.id)}>{g.admission==="private"?"Accept invitation":g.admission==="approval"?"Request to join":"Join free"}</button>:g.my_status==="pending"?<button className="clr-btn" disabled={busy} onClick={()=>run(async()=>{await api.clarionGroups(groupPath(g.id)+"/leave","POST");await load();})}>Withdraw request</button>:null}</article>)}
+      </section>
+    </>:detail?<><section className="clr-card p-3 space-y-2"><Cover cover={detail.group.cover} name={detail.group.name}/><h1 className="page-title">{detail.group.name}</h1><p>{detail.group.description}</p><p className="clr-meta">{tierLabels[detail.me.tier]} member · {roleLabels[detail.me.role]} · {admissionLabels[detail.group.admission]}</p>
+      <div className="flex flex-wrap gap-2"><button className="clr-btn" onClick={()=>void run(()=>refresh(selected))}><RefreshCw size={14} aria-hidden/>Refresh</button>{owner&&<button className="clr-btn" onClick={()=>setSheet("settings")}><Settings size={14} aria-hidden/>Settings</button>}{(moderator||detail.members.length>0)&&<button className="clr-btn" onClick={()=>{setSheet("members");if(owner&&detail.group.admission==="private")void api.getWalletContacts().then(r=>setContacts(r.contacts)).catch(()=>setContacts([]));}}><Users size={14} aria-hidden/>Members</button>}{moderator&&detail.policy.reportsReady&&<button className="clr-btn" onClick={openReports}>Reports</button>}{!owner&&<button className="clr-btn" onClick={()=>setSheet("leave")}>Leave group</button>}</div></section>
+      <div className="filter-bar flex gap-2" role="group" aria-label="Group channels"><button className="clr-btn flex-1" aria-pressed={view==="chat"} onClick={()=>setView("chat")}><MessageCircle size={18} aria-hidden/>Open chat</button><button className="clr-btn flex-1" aria-pressed={view==="posts"} onClick={()=>setView("posts")}><Newspaper size={18} aria-hidden/>Posts &amp; polls</button></div>
+      {detail.posts.filter(p=>p.kind==="offer"&&view==="chat").map(p=><article className="clr-inset space-y-2" key={p.id}><p className="clr-meta"><Pin size={14} aria-hidden/>Pinned offer</p><h3 className="clr-h3">{p.title}</h3><p>{p.body}</p><p role="status">{Math.max(0,(p.offer_quantity??0)-p.offer_reserved)} left · {p.my_reservation==="reserved"?"Reserved for you":"One per member"}</p><button className="clr-btn clr-btn--gold" disabled={busy||p.my_reservation!=="reserved"&&p.offer_reserved>=(p.offer_quantity??0)} onClick={()=>action("/posts/"+p.id+"/"+(p.my_reservation==="reserved"?"cancel-reservation":"reserve"))}>{p.my_reservation==="reserved"?"Cancel reservation":"Reserve one"}</button>{contentActions("post",p.id)}</article>)}
+      {view==="chat"?<section className="clr-inset space-y-3" aria-label="Group chat"><h2 className="clr-h3">Group chat</h2>{!detail.messages.length&&<p className="clr-meta">Start the conversation.</p>}<ul className="space-y-2" aria-live="polite">{[...detail.messages].reverse().map(m=><li key={m.id} className="rounded-xl bg-[rgb(var(--surface-card))] p-3 break-words"><strong>{m.user_id===detail.me.user_id?"You":m.author_name??"Member"}</strong><p className="whitespace-pre-wrap">{m.body}</p>{contentActions("message",m.id)}</li>)}</ul><form onSubmit={e=>{e.preventDefault();void sendMessage();}}><label className="sr-only" htmlFor="group-message">Message the group</label><textarea className="clr-field w-full" placeholder="Message the group" id="group-message" value={message} onChange={e=>setMessage(e.target.value)} maxLength={1000}/></form></section>:<section className="space-y-3" aria-label="Posts and polls">{!detail.posts.length&&<p className="clr-meta">Nothing published yet.</p>}{detail.posts.map(p=><article className="clr-card p-3 space-y-2" key={p.id}><p className="clr-meta">{p.kind==="poll"?<BarChart3 size={14} aria-hidden/>:p.kind==="offer"?<Pin size={14} aria-hidden/>:<Newspaper size={14} aria-hidden/>}{p.kind} · {p.author_name??"Member"} {p.visibility_tier!=="free"&&<LockKeyhole size={14} aria-hidden/>}</p>{p.thumbnail&&<img src={p.thumbnail} alt="" className="h-36 w-full rounded-2xl object-cover"/>}<h3 className="clr-h3">{p.title}</h3><p className="whitespace-pre-wrap break-words">{p.body}</p>
+      {p.kind==="poll"&&<div className="space-y-1">{(JSON.parse(p.options_json??"[]") as string[]).map((option,index)=><button className="clr-btn w-full justify-between" key={index} type="button" aria-pressed={p.my_vote===index} disabled={busy||p.my_vote!==null} onClick={()=>action("/posts/"+p.id+"/vote",{option:index})}>{option}{p.my_vote!==null&&<span>{p.poll_results?.find(x=>x.option===index)?.votes??0} votes</span>}</button>)}{p.my_vote!==null&&<p role="status">Vote recorded.</p>}</div>}
+      {p.kind==="offer"&&<div className="space-y-2"><p>{Math.max(0,(p.offer_quantity??0)-p.offer_reserved)} left</p><button className="clr-btn" disabled={busy||p.my_reservation!=="reserved"&&p.offer_reserved>=(p.offer_quantity??0)} onClick={()=>action("/posts/"+p.id+"/"+(p.my_reservation==="reserved"?"cancel-reservation":"reserve"))}>{p.my_reservation==="reserved"?"Cancel reservation":"Reserve one"}</button></div>}
+      <button className="clr-btn" onClick={()=>openComments(p.id)}>Comments</button>{contentActions("post",p.id)}</article>)}</section>}
+    </>:<p role="status">The group could not be opened. Use Back to return to groups.</p>}
+    <BottomDrawer isOpen={sheet==="create"||sheet==="settings"} onClose={()=>setSheet(null)} title={sheet==="settings"?"Group settings":"Create group"}>{sheet==="create"?<Form policy={policy} submit={create} busy={busy}/>:detail&&<Form initial={detail.group} policy={detail.policy} submit={body=>run(async()=>{await api.clarionGroups(groupPath()+"/settings","POST",body);await refresh(selected);await load();setSheet(null);setNotice("Settings saved.");})} busy={busy}/>}</BottomDrawer>
+    <BottomDrawer isOpen={sheet==="publish"} onClose={()=>setSheet(null)} title="Create post">{detail&&canPublish&&<PostForm owner={owner} allowComments={detail.policy.allowComments} busy={busy} submit={publish}/>}</BottomDrawer>
+    <BottomDrawer isOpen={sheet==="comments"} onClose={()=>setSheet(null)} title="Comments">{comments.map(c=><article className="clr-inset space-y-1 break-words" key={c.id}><strong>{c.author_name??"Member"}</strong><p>{c.body}</p>{contentActions("comment",c.id)}</article>)}{!comments.length&&!error&&<p className="clr-meta">No comments yet.</p>}{canComment&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const body=String(new FormData(form).get("comment")??"");void run(async()=>{await api.clarionGroups(groupPath()+"/posts/"+postId+"/comments","POST",{body});form.reset();await loadComments(postId);});}}><label className="block">Add a comment<input className="clr-field w-full" name="comment" maxLength={500} required/></label><button className="clr-btn clr-btn--gold" disabled={busy}>Post comment</button></form>}</BottomDrawer>
+    <BottomDrawer isOpen={sheet==="members"} onClose={()=>setSheet(null)} title="Members">{detail?.members.map(m=><article className="clr-inset space-y-2" key={m.user_id}><strong>{m.member_name??"Member"}</strong><p className="clr-meta">{m.status} · {roleLabels[m.role]} · {tierLabels[m.tier]}</p>{moderator&&m.role!=="owner"&&(owner||roleRank[m.role]<roleRank[detail.me.role])&&<div className="flex flex-wrap gap-2">{m.status==="pending"&&detail.group.admission!=="private"&&<button className="clr-btn" disabled={busy} onClick={()=>action("/members/"+encodeURIComponent(m.user_id),{action:"approve"})}>Approve</button>}{m.status!=="removed"&&<button className="clr-btn" disabled={busy} onClick={()=>action("/members/"+encodeURIComponent(m.user_id),{action:"remove"})}>Remove</button>}{owner&&m.status==="active"&&(["member","publisher","moderator"] as Role[]).filter(r=>r!==m.role).map(r=><button className="clr-btn" key={r} disabled={busy} onClick={()=>action("/members/"+encodeURIComponent(m.user_id),{action:"set_role",role:r})}>Make {roleLabels[r].toLowerCase()}</button>)}</div>}</article>)}{owner&&detail?.group.admission==="private"&&detail.policy.profilesReady&&<section className="space-y-2"><h3 className="clr-h3">Invite a saved contact</h3><p className="clr-meta">The contact sees an invitation in Peebee, and must accept before entering. No message is sent externally.</p>{contacts.map(c=><button key={c.recipientId} type="button" className="clr-btn w-full" aria-pressed={contactId===c.recipientId} onClick={()=>setContactId(c.recipientId)}>{c.name}</button>)}{contacts.length===0&&<p>Add the person’s saved Peebee contact in Wallet first.</p>}<button type="button" className="clr-btn clr-btn--gold" disabled={busy||!contactId} onClick={()=>action("/members/"+encodeURIComponent(contactId),{action:"add_private"})}>Create invitation</button></section>}</BottomDrawer>
+    <BottomDrawer isOpen={sheet==="reports"} onClose={()=>setSheet(null)} title="Group reports">{!reports.length&&!error&&<p>No open reports.</p>}{reports.map(r=><article className="clr-inset space-y-2" key={r.id}><strong>{r.kind} · {r.reason}</strong><p className="whitespace-pre-wrap break-words">{r.snapshot}</p>{["hide","dismiss"].map(a=><button type="button" key={a} className="clr-btn" disabled={busy} onClick={()=>run(async()=>{await api.clarionGroups(groupPath()+"/reports/"+r.id,"POST",{action:a});setReports((await api.clarionGroups<{reports:Report[]}>(groupPath()+"/reports")).reports);await refresh(selected);})}>{a==="hide"?"Hide content":"Dismiss"}</button>)}</article>)}</BottomDrawer>
+    <BottomDrawer isOpen={sheet==="report"} onClose={()=>setSheet(null)} title="Report content">{reportTarget&&<form className="space-y-3" onSubmit={e=>{e.preventDefault();const reason=String(new FormData(e.currentTarget).get("reason")??"");void run(async()=>{await api.clarionGroups(groupPath()+"/report","POST",{...reportTarget,scope,reason});setSheet(null);setNotice("Report submitted to "+(scope==="group"?"group moderators.":"Peebee moderators."));});}}><Chips value={scope} set={setScope} label="Who should review this" choices={[{value:"group",label:"Group moderators"},{value:"platform",label:"Peebee moderators"}]}/><p className="clr-meta">{scope==="platform"?"Only the reported content and your reason will be shared with Peebee staff, not the entire room.":"The report will be sent to the group moderators."}</p><label className="block">Reason<textarea className="clr-field w-full" name="reason" required minLength={3} maxLength={300}/></label><button className="clr-btn clr-btn--gold" disabled={busy}>Submit report</button></form>}</BottomDrawer>
+    <BottomDrawer isOpen={sheet==="leave"} onClose={()=>setSheet(null)} title="Leave this group?"><p>Your access and held reservations will end. You can request to rejoin a public group later.</p><button className="clr-btn" disabled={busy} onClick={()=>run(async()=>{await api.clarionGroups(groupPath()+"/leave","POST");closeRoom();setNotice("You left the group.");})}>Leave group</button></BottomDrawer>
+    {notice&&<p role="status" className="clr-inset">{notice}</p>}{error&&<p role="alert" className="clr-inset">{error}</p>}
   </div>;
 }
