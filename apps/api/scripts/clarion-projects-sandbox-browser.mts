@@ -58,15 +58,20 @@ try{
   if(/^\/v1\/clarion\/projects(?:\/|$)/.test(url.pathname)){const result=await app.request(url.pathname+url.search,{method:req.method(),headers:req.headers(),body:req.postData()??undefined});requests.push({path:url.pathname,method:req.method(),status:result.status});return route.fulfill({status:result.status,contentType:"application/json",body:await result.text()});}
   return route.fulfill({status:404,json:{error:"synthetic_fixture_unavailable"}});
  });
- const page=await context.newPage();page.on("pageerror",err=>errors.push(err.message));
+ const page=await context.newPage();page.on("pageerror",err=>errors.push(err.message));page.on("console",message=>{if(message.type()==="error"&&message.text().includes("same key"))errors.push(message.text());});
  const full=origin+"/clarion/projects?open="+encodeURIComponent(p.id);
  const balance=async()=>Number((await db.execute("SELECT wallet_balance_sandbox n FROM users WHERE id='payer'")).rows[0].n);
  await page.goto(full,{waitUntil:"domcontentloaded",timeout:120000});
  await page.getByRole("heading",{name:"Synthetic family roof",exact:true}).waitFor({timeout:30000});
+ await page.getByRole("button",{name:"Preview member report"}).click();
+ await page.getByText("Audience: members",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("button",{name:"Preview public report"}).count(),0);
  await page.getByRole("button",{name:"Expenses",exact:true}).click();
  await page.getByRole("heading",{name:"Project funds — sandbox only"}).waitFor();
  await page.getByRole("button",{name:"Open procurement and documents"}).click();
  await page.getByText(/Synthetic B · UGX 18,000/).waitFor();
+ await page.getByRole("button",{name:"Open staged payments"}).click();
+ await page.getByRole("button",{name:"Open staged payments"}).waitFor({state:"hidden"});
  await page.getByRole("button",{name:"Open change decisions"}).click();
  await page.getByText("Need more roofing materials").waitFor();
  await page.getByRole("button",{name:"Approve this change"}).click();
