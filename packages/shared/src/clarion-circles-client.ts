@@ -1,3 +1,4 @@
+import type { CircleShortResponse,CircleShortIntent,CircleSmsTemplate,CircleChannelConfig } from "./clarion-circle-short-menu.js";
 import type { CircleFineView,CircleFineReceipt,CircleFineRuleInput } from "./clarion-circle-fines.js";
 import type { CircleOfflineIntent,CircleOfflineBootstrap,CircleOfflineReceipt,CircleOfflineFeature,CircleOfflineFlags,CircleEnrollmentRules } from "./clarion-circle-offline.js";
 import type { CircleCashConfig,CircleCashRecordInput,CircleCashCorrectionInput,CircleCashEntry,CircleCashStatement,CircleCashSnapshot,CircleCashReceipt } from "./clarion-circle-cash.js";
@@ -27,11 +28,19 @@ type Req = <T>(path: string, init?: RequestInit) => Promise<T>;
 export function clarionCirclesMethods(request: Req) {
   const cash=(id:string)=>"/v1/clarion/circles/"+encodeURIComponent(id)+"/cash";
   const finance=(id:string,cycle?:string)=>"/v1/clarion/circles/"+encodeURIComponent(id)+"/finance"+(cycle?"/"+encodeURIComponent(cycle):"");
+  const shortMenu=(id:string,cycle:string)=>finance(id,cycle)+"/short-menu";
   const fines=(id:string,cycle:string)=>finance(id,cycle)+"/fines";
   const offline=(id:string)=>"/v1/clarion/circles/"+encodeURIComponent(id)+"/offline";
   const elections=(id:string,election?:string)=>"/v1/clarion/circles/"+encodeURIComponent(id)+"/elections"+(election?"/"+encodeURIComponent(election):"");
   const post=<T>(path:string,body:unknown={})=>request<T>(path,{method:"POST",body:JSON.stringify(body)});
   return {
+    circleChannelStatus(id:string,cycle:string){return request<{shortMenuEnabled:boolean;smsPreviewEnabled:boolean;ussdTransportReady:false;smsDeliveryVerified:false}>(shortMenu(id,cycle)+"/status");},
+    circleShortStart(id:string,cycle:string,requestKey:string){return post<CircleShortResponse>(shortMenu(id,cycle),{requestKey});},
+    circleShortStep(id:string,cycle:string,session:string,sequence:number,choice:string){return post<CircleShortResponse>(shortMenu(id,cycle)+"/"+encodeURIComponent(session)+"/step",{sequence,choice});},
+    circleShortIntent(id:string,cycle:string,intent:string){return request<CircleShortIntent>(shortMenu(id,cycle)+"/intents/"+encodeURIComponent(intent));},
+    circleSmsPreview(id:string,cycle:string,template:CircleSmsTemplate){return post<{template:CircleSmsTemplate;text:string;sent:false;delivery:"preview_only"}>(finance(id,cycle)+"/sms-preview",{template});},
+    adminCircleChannelConfig(){return request<CircleChannelConfig>("/v1/admin/clarion/circle-finance/channels");},
+    adminCircleChannelToggle(feature:"short_menu"|"sms_preview",enabled:boolean,ttlSeconds?:number){return request<CircleChannelConfig>("/v1/admin/clarion/circle-finance/channels",{method:"PUT",body:JSON.stringify({feature,enabled,...(ttlSeconds===undefined?{}:{ttlSeconds})})});},
     circleFines(id:string,cycle:string){return request<CircleFineView>(fines(id,cycle));},
     circleFinePropose(id:string,cycle:string,input:{memberId:string;ruleId:string;caseReference:string;evidence:string;requestKey:string}){return post(fines(id,cycle),input);},
     circleFineVote(id:string,cycle:string,fine:string,decision:"approve"|"reject"|"uphold"|"waive"|"refund"|"deny"){return post(fines(id,cycle)+"/"+encodeURIComponent(fine)+"/vote",{decision});},

@@ -87,6 +87,17 @@ export async function post(cycle:Row,userId:string,id:string,kind:string,amount:
 export async function requireAccepted(cycleId:string,userId:string){
  if(!await first("SELECT 1 FROM clarion_circle_finance_acceptances WHERE cycle_id=? AND user_id=?",[cycleId,userId]))reject(409,"rules_not_accepted","Review and accept this cycle's rules before contributing or borrowing.");
 }
+/** A short-menu draft is not a commitment. If deliberately used in the
+ * ordinary checkout, bind its exact immutable terms/owner/expiry to the
+ * existing request key. Existing same-key receipts still replay after TTL. */
+async function preparedMenuGuard(circleId:string,cycleId:string,userId:string,requestKey:string,kind:"shares"|"repayment"|"loan",amount:number,shares=0,loanId?:string):Promise<DbStatement[]>{
+ if(!requestKey.startsWith("menu:"))return [];
+ if(!await hasTable("clarion_circle_short_intents"))reject(409,"prepared_intent_missing","Prepared intent is unavailable.");
+ const id=requestKey.slice(5),params=[id,circleId,cycleId,userId,kind,amount,shares,loanId??null];
+ const condition="id=? AND circle_id=? AND cycle_id=? AND user_id=? AND environment='sandbox' AND kind=? AND amount=? AND shares=? AND loan_id IS ? AND expires_at>CAST(strftime('%s','now') AS INTEGER)";
+ if(!await first("SELECT 1 FROM clarion_circle_short_intents WHERE "+condition,params))reject(409,"prepared_intent_changed","Prepared intent expired, belongs to another account, or its exact terms changed. Prepare a new request.");
+ return [statement("SELECT CASE WHEN EXISTS(SELECT 1 FROM clarion_circle_short_intents WHERE "+condition+") THEN 1 ELSE json_extract('{}','abort_atomic_write') END",...params)];
+}
 export async function acceptCycle(circleId:string,cycleId:string,userId:string){
  const {cycle}=await cycleFor(circleId,cycleId,userId);
  if(cycle.status!=="open")reject(409,"closed","Cycle not open.");
@@ -205,6 +216,7 @@ export async function startCollection(circleId:string,cycleId:string,userId:stri
  const amount=input.kind==="shares"?expectAmount(Number(input.shares)*Number(cycle.share_price)):expectAmount(input.amount);
  if(input.kind==="shares"&&!whole(input.shares))reject(400,"invalid_shares","Choose a whole number of shares.");
  if(existing){if(existing.amount!==amount||existing.kind!==input.kind||existing.method!==input.method||String(existing.loan_id??"")!==String(input.loanId??""))reject(409,"idempotency_conflict","Use a new key for a different payment.");return collectionStatus(circleId,cycleId,userId,String(existing.id));}
+ const preparedGuard=await preparedMenuGuard(circleId,cycleId,userId,input.requestKey,input.kind,amount,input.kind==="shares"?Number(input.shares):0,input.loanId);
  if(cycle.status!=="open")reject(409,"closed","Cycle not open.");
  if(input.kind==="repayment"){
  const loan=await first("SELECT * FROM clarion_circle_loans WHERE id=? AND cycle_id=? AND user_id=? AND status='disbursed'",[input.loanId,cycleId,userId]);
@@ -219,7 +231,7 @@ export async function startCollection(circleId:string,cycleId:string,userId:stri
  if(dispatch && (environment==="sandbox"?!dispatch.provider.endsWith("_mock"):!["mtn","yo","flutterwave"].includes(dispatch.provider)))reject(409,"provider_unverified","This provider cannot yet verify the collected amount. Use the shared wallet checkout instead.");
  // Reserve each repayment before dispatch so concurrent pushes cannot overcollect.
  const args=[id,cycleId,userId,input.requestKey,input.kind,input.loanId??null,input.shares??0,amount,input.method,dispatch?.provider??null,dispatch?.providerRef??null];
- try{await atomic([...(former&&input.kind==="repayment"?retained(cycleId,userId):active(cycleId,userId)),
+ try{await atomic([...(former&&input.kind==="repayment"?retained(cycleId,userId):active(cycleId,userId)),...preparedGuard,
  statement(`INSERT INTO clarion_circle_collections(id,cycle_id,user_id,request_key,kind,loan_id,shares,amount,method,status,provider,provider_ref)
  SELECT ?,?,?,?,?,?,?,?,?,'pending',?,? WHERE EXISTS(SELECT 1 FROM clarion_circle_cycles WHERE id=? AND status='open') AND (?='shares' OR EXISTS(SELECT 1 FROM clarion_circle_loans l WHERE l.id=? AND l.cycle_id=? AND l.user_id=? AND l.status='disbursed' AND l.amount+l.interest_amount-l.repaid>=?+COALESCE((SELECT SUM(amount) FROM clarion_circle_collections WHERE loan_id=l.id AND status IN ('pending','review')),0)))`,...args,cycleId,input.kind,input.loanId??null,cycleId,userId,amount),requireChangedRow]);}
  catch(err){const raced=await first("SELECT * FROM clarion_circle_collections WHERE cycle_id=? AND user_id=? AND request_key=?",[cycleId,userId,input.requestKey]);if(raced){if(raced.amount!==amount||raced.kind!==input.kind||raced.method!==input.method||String(raced.loan_id??"")!==String(input.loanId??""))reject(409,"idempotency_conflict","Payment details changed.");return collectionStatus(circleId,cycleId,userId,String(raced.id));} if(String(err).includes("UNIQUE"))reject(409,"payment_pending","Check your existing pending collection before starting another.");throw err;}
@@ -279,8 +291,8 @@ export async function requestLoan(circleId:string,cycleId:string,userId:string,i
  const previous=installmentSchema?await first("SELECT installment_count FROM clarion_circle_loan_installment_terms WHERE loan_id=?",[existing.id]):undefined;
  if(existing.amount!==amount||existing.reason!==input.reason||Number(previous?.installment_count??1)!==installmentCount)reject(409,"idempotency_conflict","Use a new request key.");return {...existing,installmentCount};
  }
- const id=newId("cfl"),fineHold=await fineReserveSql("c");
- try{await atomic([...active(cycleId,userId),statement(`INSERT INTO clarion_circle_loans(id,cycle_id,user_id,request_key,amount,reason,interest_amount,term_days,status)
+ const id=newId("cfl"),fineHold=await fineReserveSql("c"),preparedGuard=await preparedMenuGuard(circleId,cycleId,userId,input.requestKey,"loan",amount);
+ try{await atomic([...active(cycleId,userId),...preparedGuard,statement(`INSERT INTO clarion_circle_loans(id,cycle_id,user_id,request_key,amount,reason,interest_amount,term_days,status)
  SELECT ?,?,?,?,?,?,?,?,'requested' WHERE EXISTS(SELECT 1 FROM clarion_circle_cycles c JOIN clarion_circle_holdings h ON h.cycle_id=c.id WHERE c.id=? AND c.status='open' AND h.user_id=? AND h.paid*c.max_loan_multiple>=? AND c.pool_balance-c.reserve_amount${fineHold}>=?)`,id,cycleId,userId,input.requestKey,amount,input.reason,interest,term,cycleId,userId,amount,amount),requireChangedRow,...(installmentSchema?[statement("INSERT INTO clarion_circle_loan_installment_terms(loan_id,installment_count) VALUES(?,?)",id,installmentCount)]:[])]);}
  catch(err){if(String(err).includes("UNIQUE"))reject(409,"active_loan","An active loan already exists.");throw err;}
  return {...await first("SELECT * FROM clarion_circle_loans WHERE id=?",[id]),installmentCount};

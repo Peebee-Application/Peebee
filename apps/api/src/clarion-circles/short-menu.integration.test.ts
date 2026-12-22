@@ -1,0 +1,80 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb } from "./finance-test-fixture.js";
+import { setSetting,invalidateSettingsCache } from "../lib/settings.js";
+import { setD1Binding } from "../db/client.js";
+import { resetSchemaCache } from "../lib/schema.js";
+import { setSmsSenderForTests } from "../lib/sms-gateway.js";
+import { runInPractice } from "../db/practice-context.js";
+
+test("authenticated low-bandwidth menu is private, replay-safe and drafts require exact separate checkout confirmation; SMS preview never sends",async()=>{
+ const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider,tPlatformAdmin}}=await setupTestDb();
+ const ok=async(p:Response|Promise<Response>)=>{const r=await p;assert.ok(r.ok,await r.clone().text());return r.json();};
+ let smsSends=0;setSmsSenderForTests(async()=>{smsSends++;throw Error("Preview must never send");});
+ const bal=async()=>Number((await client.execute("SELECT wallet_balance_sandbox n FROM users WHERE id='u_member'")).rows[0].n);
+ try{
+  await setSetting("platform_environment","sandbox");await setSetting("clarion_circle_finance_enabled","1");await setSetting("clarion_circle_invites_enabled","1");
+  await client.execute("UPDATE users SET wallet_balance_sandbox=100000 WHERE id='u_member'");await client.execute("INSERT INTO personal_wallets(user_id,activated_by) VALUES('u_member','u_member')");
+  const circle=(await ok(call("/clarion/circles","POST",tAdmin,{name:"Short menu circle"}))).circle.id,cp="/clarion/circles/"+circle;
+  await ok(call(cp+"/members","POST",tAdmin,{userId:"u_member"}));const inv=(await ok(call(cp+"/private-invitations","POST",tAdmin,{accountCode:"PB-U_HOST",role:"admin"}))).id;await ok(call("/clarion/circle-invitations/"+inv+"/respond","POST",tHost,{accept:true}));
+  const cycle=(await ok(call(cp+"/finance","POST",tAdmin,{name:"Menu cycle",sharePrice:1000,maxLoanMultiple:3,reserveAmount:0}))).id,cy=cp+"/finance/"+cycle,menu=cy+"/short-menu",cfg="/admin/clarion/circle-finance/channels";
+  for(const t of [tAdmin,tHost])await ok(call(cy+"/open/vote","POST",t));await ok(call(cy+"/open","POST",tAdmin));await ok(call(cy+"/accept","POST",tMember));
+  const config=await ok(call(cfg,"GET",tPlatformAdmin));assert.equal(config.shortMenuEnabled,false);assert.equal(config.smsPreviewEnabled,false);assert.equal(config.ussdTransportReady,false);assert.equal(config.smsDeliveryVerified,false);
+  assert.equal((await call(menu,"POST",tMember,{requestKey:crypto.randomUUID()})).status,503);
+  assert.equal((await call(cfg,"PUT",tMember,{feature:"short_menu",enabled:true})).status,403);
+  assert.equal((await call(cfg,"PUT",tPlatformAdmin,{feature:"short_menu",enabled:true,ttlSeconds:1})).status,400);
+  await ok(call(cfg,"PUT",tPlatformAdmin,{feature:"short_menu",enabled:true,ttlSeconds:60}));await ok(call(cfg,"PUT",tPlatformAdmin,{feature:"sms_preview",enabled:true}));
+  assert.equal((await call(menu,"POST",tOutsider,{requestKey:crypto.randomUUID()})).status,403);
+  assert.equal((await call(menu,"POST",tMember,{requestKey:crypto.randomUUID(),phone:"+256700000001"})).status,400);
+  assert.equal((await runInPractice(()=>call(menu,"POST",tMember,{requestKey:crypto.randomUUID()}))).status,409);
+  const key=crypto.randomUUID(),start=await ok(call(menu,"POST",tMember,{requestKey:key})),sid=start.sessionId,path=menu+"/"+sid+"/step";
+  assert.equal(start.nextSequence,1);assert.equal(start.screen.actions.some((a:{choice:string})=>a.choice==="4"),true);
+  assert.equal((await call(path,"POST",tHost,{sequence:1,choice:"1"})).status,404);
+  const response=await ok(call(path,"POST",tMember,{sequence:1,choice:"1"}));assert.match(response.screen.text,/Your Sandbox wallet: UGX 100000/);
+  assert.equal(response.screen.text.includes("+256"),false);
+  assert.deepEqual(await ok(call(path,"POST",tMember,{sequence:1,choice:"1"})),response);
+  assert.deepEqual(await ok(call(menu,"POST",tMember,{requestKey:key})),response);
+  assert.equal((await call(path,"POST",tMember,{sequence:1,choice:"2"})).status,409);
+  assert.equal((await call(path,"POST",tMember,{sequence:9,choice:"0"})).status,409);
+  await ok(call(path,"POST",tMember,{sequence:2,choice:"0"}));await ok(call(path,"POST",tMember,{sequence:3,choice:"4"}));
+  const [prepared,repeat]=await Promise.all([ok(call(path,"POST",tMember,{sequence:4,choice:"2"})),ok(call(path,"POST",tMember,{sequence:4,choice:"2"}))]);assert.deepEqual(prepared,repeat);
+  const id=prepared.screen.intentId;assert.ok(id);assert.match(prepared.screen.text,/No funds moved/);assert.equal(await bal(),100000);
+  assert.equal((await client.execute("SELECT COUNT(*) n FROM clarion_circle_collections")).rows[0].n,0);
+  assert.equal((await call(menu+"/intents/"+id,"GET",tHost)).status,404);
+  const draft=await ok(call(menu+"/intents/"+id,"GET",tMember));assert.equal(draft.amount,2000);assert.equal(draft.shares,2);
+  assert.equal((await call(cy+"/collections","POST",tMember,{kind:"shares",shares:3,method:"wallet",requestKey:draft.requestKey})).status,409);
+  const pay={kind:"shares",shares:2,method:"wallet",requestKey:draft.requestKey};const paid=await ok(call(cy+"/collections","POST",tMember,pay));assert.equal(paid.status,"confirmed");assert.equal((await ok(call(cy+"/collections","POST",tMember,pay))).id,paid.id);assert.equal(await bal(),98000);
+  // Prepare a loan amount within confirmed own savings. No request exists
+  // until normal app review supplies a reason and deliberately submits it.
+  const startLoan=await ok(call(menu,"POST",tMember,{requestKey:crypto.randomUUID()})),lp=menu+"/"+startLoan.sessionId+"/step";
+  assert.equal((await call(path,"POST",tMember,{sequence:5,choice:"0"})).status,409);
+  await ok(call(lp,"POST",tMember,{sequence:1,choice:"6"}));
+  const lprep=await ok(call(lp,"POST",tMember,{sequence:2,choice:"1000"}));const ld=await ok(call(menu+"/intents/"+lprep.screen.intentId,"GET",tMember));
+  assert.equal((await client.execute("SELECT COUNT(*) n FROM clarion_circle_loans")).rows[0].n,0);
+  assert.equal((await call(cy+"/loans","POST",tMember,{amount:1500,reason:"Synthetic loan",requestKey:ld.requestKey})).status,409);
+  const loan=(await ok(call(cy+"/loans","POST",tMember,{amount:1000,reason:"Synthetic loan",requestKey:ld.requestKey}))).id;
+  assert.equal(await bal(),98000);for(const t of [tAdmin,tHost])await ok(call(cy+"/loans/"+loan+"/vote","POST",t,{decision:"approve"}));await ok(call(cy+"/loans/"+loan+"/release","POST",tAdmin));assert.equal(await bal(),99000);
+  const repayment=await ok(call(menu,"POST",tMember,{requestKey:crypto.randomUUID()})),rp=menu+"/"+repayment.sessionId+"/step";
+  await ok(call(rp,"POST",tMember,{sequence:1,choice:"5"}));
+  const pending=await ok(call(rp,"POST",tMember,{sequence:2,choice:"500"}));const rd=await ok(call(menu+"/intents/"+pending.screen.intentId,"GET",tMember));
+  assert.equal(rd.loanId,loan);assert.equal((await ok(call(cy,"GET",tMember))).loans[0].repaid,0);
+  await ok(call(cy+"/collections","POST",tMember,{kind:"repayment",amount:500,loanId:loan,method:"wallet",requestKey:rd.requestKey}));
+  assert.equal((await ok(call(cy,"GET",tMember))).loans[0].repaid,500);assert.equal(await bal(),98500);
+  // Expired fixture cannot view or produce a fresh collection; schema protects TTL rewrite.
+  await client.execute({sql:"INSERT INTO clarion_circle_short_sessions(id,circle_id,cycle_id,user_id,environment,request_key,former,node,expires_at) VALUES('expired-menu',?,?,?,'sandbox','expired-test',0,'root',1)",args:[circle,cycle,"u_member"]});
+  await client.execute({sql:"INSERT INTO clarion_circle_short_intents(id,session_id,sequence,circle_id,cycle_id,user_id,environment,kind,amount,shares,expires_at) VALUES('expired-intent','expired-menu',1,?,?,?,'sandbox','shares',1000,1,1)",args:[circle,cycle,"u_member"]});
+  assert.equal((await call(menu+"/expired-menu/step","POST",tMember,{sequence:1,choice:"1"})).status,409);
+  assert.equal((await call(menu+"/intents/expired-intent","GET",tMember)).status,409);
+  assert.equal((await call(cy+"/collections","POST",tMember,{kind:"shares",shares:1,method:"wallet",requestKey:"menu:expired-intent"})).status,409);
+  await assert.rejects(client.execute("UPDATE clarion_circle_short_sessions SET expires_at=9999999999 WHERE id='expired-menu'"));
+  await ok(call(cp+"/members/u_member","DELETE",tAdmin));
+  assert.equal((await call(rp,"POST",tMember,{sequence:3,choice:"0"})).status,409);
+  const former=await ok(call(menu,"POST",tMember,{requestKey:crypto.randomUUID()}));assert.equal(former.screen.actions.some((a:{choice:string})=>a.choice==="4"||a.choice==="6"),false);
+  assert.equal((await call(menu+"/intents/"+id,"GET",tMember)).status,409);
+  const sms=await ok(call(cy+"/sms-preview","POST",tMember,{template:"loan_update"}));assert.equal(sms.sent,false);assert.equal(sms.delivery,"preview_only");assert.equal(sms.text.includes("UGX"),false);assert.equal(sms.text.includes("loan"),false);
+  assert.equal((await call(cy+"/sms-preview","POST",tOutsider,{template:"loan_update"})).status,403);assert.equal(smsSends,0);
+  await ok(call(cfg,"PUT",tPlatformAdmin,{feature:"short_menu",enabled:false}));
+  assert.equal((await call(menu,"POST",tMember,{requestKey:crypto.randomUUID()})).status,503);
+  assert.equal((await client.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n,0);
+ }finally{setSmsSenderForTests(null);setD1Binding(undefined);client.close();invalidateSettingsCache();resetSchemaCache();}
+});

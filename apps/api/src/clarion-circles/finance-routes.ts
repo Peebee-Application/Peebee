@@ -11,6 +11,7 @@ import * as governance from "./finance-governance.js";
 import * as elections from "./elections.js";
 import * as offline from "./offline.js";
 import * as fines from "./fines.js";
+import * as shortMenu from "./short-menu.js";
 import { circleElectionOffices } from "@peebee/shared";
 export const circleFinanceRoutes = new Hono();
 const base="/clarion/circles/:circleId/finance";
@@ -90,6 +91,12 @@ circleFinanceRoutes.post(fineBase+"/:id/pay",requireAuth,wrap(async c=>fines.pay
 circleFinanceRoutes.post(fineBase+"/payments/:id/check",requireAuth,wrap(c=>fines.checkPayment(cid(c),cy(c),user(c),c.req.param("id")!)));
 circleFinanceRoutes.post(fineBase+"/payments/:id/reconcile",requireAuth,wrap(c=>fines.checkPayment(cid(c),cy(c),user(c),c.req.param("id")!,true)));
 circleFinanceRoutes.post(fineBase+"/:id/refund",requireAuth,wrap(c=>fines.refund(cid(c),cy(c),user(c),c.req.param("id")!)));
+const shortBase=cycle+"/short-menu";
+circleFinanceRoutes.get(shortBase+"/status",requireAuth,wrap(c=>shortMenu.memberStatus(cid(c),cy(c),user(c))));
+circleFinanceRoutes.post(shortBase,requireAuth,wrap(async c=>shortMenu.start(cid(c),cy(c),user(c),(await body(c,z.object({requestKey:z.string().uuid()}).strict())).requestKey)));
+circleFinanceRoutes.post(shortBase+"/:sessionId/step",requireAuth,wrap(async c=>{const input=await body(c,z.object({sequence:z.number().int().min(1).max(10000),choice:z.string().regex(/^\d{1,10}$/)}).strict());return shortMenu.step(cid(c),cy(c),user(c),c.req.param("sessionId")!,input.sequence,input.choice);}));
+circleFinanceRoutes.get(shortBase+"/intents/:id",requireAuth,wrap(c=>shortMenu.intent(cid(c),cy(c),user(c),c.req.param("id")!)));
+circleFinanceRoutes.post(cycle+"/sms-preview",requireAuth,wrap(async c=>shortMenu.smsPreview(cid(c),cy(c),user(c),(await body(c,z.object({template:z.enum(["payment_update","loan_update","meeting_reminder","circle_action"])}).strict())).template)));
 const adminGate=[requireAuth,requireRole("admin"),requirePermission("settings.manage")] as const;
 circleFinanceRoutes.get("/admin/clarion/circle-finance/config",...adminGate,async c=>c.json({enabled:await getSetting("clarion_circle_finance_enabled")==="1",liveEnabled:await getSetting("clarion_circle_finance_live_enabled")==="1",invitesEnabled:await getSetting("clarion_circle_invites_enabled")==="1",environment:await getPlatformEnvironment(),schemaReady:await hasTable("clarion_circle_cycles"),governanceSchemaReady:await hasTable("clarion_circle_elections")&&await hasTable("clarion_circle_cycle_loan_policy"),electionsEnabled:await getSetting("clarion_circle_elections_enabled")==="1",loanPolicyEnabled:await getSetting("clarion_circle_loan_policy_enabled")==="1",installmentSchemaReady:await hasTable("clarion_circle_cycle_installment_policy")&&await hasTable("clarion_circle_loan_installment_terms"),installmentsEnabled:await getSetting("clarion_circle_installments_enabled")==="1",portfolioEnabled:await getSetting("clarion_circle_portfolio_enabled")==="1",fineSchemaReady:await fines.fineSchemaReady(),finesEnabled:await getSetting("clarion_circle_fines_enabled")==="1"}));
 circleFinanceRoutes.put("/admin/clarion/circle-finance/config",...adminGate,wrap(async c=>{
@@ -132,4 +139,16 @@ circleFinanceRoutes.put("/admin/clarion/circle-finance/offline",...adminGate,wra
  await setSetting(key,enabled?"1":"0");
  await logActivity({actor:c.get("user"),action:"clarion_circle_offline_config",summary:"Update optional Circle offline feature",before:{feature,enabled:before},after:{feature,enabled}});
  return {feature,enabled};
+}));
+
+circleFinanceRoutes.get("/admin/clarion/circle-finance/channels",...adminGate,wrap(()=>shortMenu.readiness()));
+circleFinanceRoutes.put("/admin/clarion/circle-finance/channels",...adminGate,wrap(async c=>{
+ const {feature,enabled,ttlSeconds}=await body(c,z.object({feature:z.enum(["short_menu","sms_preview"]),enabled:z.boolean(),ttlSeconds:z.number().int().min(60).max(600).optional()}).strict());
+ if(ttlSeconds!==undefined&&feature!=="short_menu")throw new CircleMeetingError(400,"invalid_channel_config","TTL applies only to short-menu sessions.");
+ if(enabled&&(await getPlatformEnvironment()!=="sandbox"||(feature==="short_menu"&&!await shortMenu.schemaReady())))throw new CircleMeetingError(409,"channel_unavailable","Preview enablement requires Sandbox and required migration.");
+ const key=feature==="short_menu"?"clarion_circle_short_menu_enabled":"clarion_circle_sms_preview_enabled",before=await getSetting(key)==="1";
+ await setSetting(key,enabled?"1":"0");
+ if(ttlSeconds!==undefined)await setSetting("clarion_circle_short_menu_ttl_seconds",String(ttlSeconds));
+ await logActivity({actor:c.get("user"),action:"clarion_circle_channel_preview_config",summary:"Update authenticated Circle channel preview",before:{feature,enabled:before},after:{feature,enabled,ttlSeconds}});
+ return shortMenu.readiness();
 }));
