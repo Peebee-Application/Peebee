@@ -6,6 +6,8 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { createOptions, type CreateKind } from "./create-options";
 import { WebCampaignEditor } from "./WebCampaignEditor";
+import { PetitionCreateWizard } from "../clarion-petitions/PetitionCreateWizard";
+import { useRouter } from "next/navigation";
 
 const icons = { campaign:Megaphone,project:FolderHeart,celebration:Cake,petition:ScrollText,group:UsersRound,circle:PiggyBank };
 const fields = {
@@ -18,6 +20,7 @@ const fields = {
 const subscribe = () => () => {};
 
 export function WebCreateFlow({ selected }: { selected?: CreateKind }) {
+  const router = useRouter();
   const practice = useSyncExternalStore(subscribe, isCustomerUiPractice, () => null);
   const suffix = practice ? "&practice=ui" : "";
   const [stage, setStage] = useState(0);
@@ -29,7 +32,7 @@ export function WebCreateFlow({ selected }: { selected?: CreateKind }) {
   const [error,setError] = useState("");
   const choice = createOptions.find(option => option.id === selected);
   useEffect(() => {
-    if (practice !== true || !selected || selected === "campaign") return;
+    if (practice !== true || !selected || selected === "campaign" || selected === "petition") return;
     try {
       const draft = JSON.parse(sessionStorage.getItem("clarion.web.practice.draft." + selected) ?? "null");
       if (typeof draft?.title !== "string" || typeof draft.basics !== "string" || typeof draft.details !== "string") return;
@@ -45,6 +48,19 @@ export function WebCreateFlow({ selected }: { selected?: CreateKind }) {
     } catch { setError("The example couldn’t be saved in this session. Your preview is still here."); }
   }
   if (selected === "campaign") return <><Link className="cw-choice-back" href={"/clarion-web/create" + (practice ? "?practice=ui" : "")}>Choose another type</Link><WebCampaignEditor view="new" /></>;
+  if (selected === "petition") {
+    return (
+      <section className="cw-create">
+        <Link className="cw-choice-back" href={"/clarion-web/create" + (practice ? "?practice=ui" : "")}>Choose another type</Link>
+        <h1 className="page-title">Create a petition</h1>
+        <PetitionCreateWizard
+          environment={practice ? "practice" : "live"}
+          onCreated={(p) => router.push(`/clarion-web/petitions/${encodeURIComponent(p.slug)}${practice ? "?practice=ui" : ""}`)}
+          onCancel={() => router.push(`/clarion-web/petitions${practice ? "?practice=ui" : ""}`)}
+        />
+      </section>
+    );
+  }
   if (!selected || !choice) return <section className="cw-create">
     <h1 className="page-title">What would you like to create?</h1><p>Choose a starting point. You’ll review it before anything is published.</p>
     <div className="cw-create-choices">{createOptions.map(option => { const Icon = icons[option.id]; return <Link key={option.id} href={"/clarion-web/create?type=" + option.id + suffix}>

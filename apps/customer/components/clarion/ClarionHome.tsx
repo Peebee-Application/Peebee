@@ -20,6 +20,7 @@ import { CAMPAIGN_MINE, CAMPAIGN_NEW, campaignScreenForPath, ClarionCampaignCrea
 import { ChevronRight, Megaphone } from "lucide-react";
 import { ClarionPracticeReviewProvider } from "./ClarionPracticeReview";
 import { ClarionCirclesLive } from "./ClarionCirclesLive";
+import { ClarionPetitionsHub } from "../clarion-petitions/ClarionPetitionsHub";
 import { ClarionSingleViewContext } from "./clarion-single-view";
 
 type Projects = { status: "loading" | "unavailable" } | { status: "ready"; causes: CauseView[] };
@@ -89,7 +90,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
           ariaLabel="Project filters"
           searchAriaLabel="Search projects"
         /> : <FilterSearchBar
-          tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects" || tab.id === "dsla")}
+          tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects" || tab.id === "petitions" || tab.id === "dsla")}
           activeId={celebrations ? "celebrations" : section}
           onSelect={id => router.push(id === "all" ? "/clarion" : id === "celebrations" ? "/clarion/celebrations?practice=ui" : CLARION_SECTIONS.find(item => item.id === id)!.href)}
           query={query}
@@ -150,10 +151,12 @@ function ClarionLive({ section, onHome, query, projectFilter }: { section: Clari
   const canStart = !!(config?.enabled && config.causes?.enabled);
   const campaignsTab = !onHome && section === "campaigns";
   const circlesTab = !onHome && section === "dsla";
+  const petitionsTab = !onHome && section === "petitions";
   useRegisterNavPrimaryAction(null);
 
   if (campaignsTab) return <ClarionLiveCampaigns query={query} />;
   if (circlesTab) return <ClarionCirclesLive query={query} />;
+  if (petitionsTab) return <ClarionPetitionsHub environment="live" query={query} />;
   if (!onHome && section !== "projects") {
     const { icon: Icon } = CLARION_SECTIONS.find(item => item.id === section)!;
     return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Icon size={24} aria-hidden /></span>This section is available in Practice only.</p>;

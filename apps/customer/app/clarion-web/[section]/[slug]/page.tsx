@@ -11,10 +11,18 @@ import { sections } from "../../../../components/clarion-web/sections";
 import { clipText, fetchPublicCause } from "../../../../lib/public-channels";
 import { clarionWebUrl } from "../../../../lib/clarion-web-origin";
 import { absoluteImage } from "../../../../lib/public-share";
+import { PetitionDetailView } from "../../../../components/clarion-petitions/PetitionDetailView";
 
 type Props = { params: Promise<{ section: string; slug: string }>; searchParams: Promise<{ practice?: string }> };
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const [{ section, slug }, { practice }] = await Promise.all([params, searchParams]);
+  if (section === "petitions") {
+    return {
+      title: "Clarion Petition | Peebee",
+      description: "Read the requested action, check eligibility, and add your voice on Clarion.",
+      robots: practice === "ui" ? { index: false, follow: false } : undefined,
+    };
+  }
   if (practice === "ui" || slug === "new" || slug === "mine" || (section !== "campaigns" && section !== "projects")) return { title: "Clarion | Peebee", robots: { index:false, follow:false } };
   const result = await fetchPublicCause(slug);
   if (!result || !["live","ended","closed"].includes(result.cause.status)) return { title:"Clarion | Peebee", robots:{index:false} };
@@ -26,6 +34,23 @@ export default async function Page({ params, searchParams }: Props) {
   const [{ section, slug }, { practice }] = await Promise.all([params, searchParams]);
   const entry = sections.find(item => item.id === section);
   if (!entry) notFound();
+  if (section === "petitions") {
+    const resolvedSlug = slug === "streetlights" ? "streetlights-for-nakiwogo" : slug;
+    return (
+      <PhoneClarion
+        desktop={
+          <WebDetailFrame section="petitions">
+            <PetitionDetailView slugOrId={resolvedSlug} webShareBasePath="/clarion-web/petitions" />
+          </WebDetailFrame>
+        }
+      >
+        <div className="px-4 pb-10 pt-4">
+          <h1 className="page-title mb-4">Petitions</h1>
+          <PetitionDetailView slugOrId={resolvedSlug} webShareBasePath="/clarion-web/petitions" />
+        </div>
+      </PhoneClarion>
+    );
+  }
   if (section === "campaigns" && (slug === "new" || slug === "mine")) return <WebDetailFrame section="campaigns"><WebCampaignEditor view={slug} /></WebDetailFrame>;
   const sample = practice === "ui" ? getWebPracticeExample(entry.id, slug) : null;
   if (sample) {
