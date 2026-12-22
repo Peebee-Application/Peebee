@@ -1,0 +1,579 @@
+"use client";
+
+import {
+  hasPermission,
+  sanitizeClarionPetitionsConfig,
+  type AuthorityDirectoryEntry,
+  type ClarionPetitionsConfig,
+  type PetitionAuditLogEntry,
+  type PetitionRequiredField,
+  type PetitionReviewItemView,
+} from "@peebee/shared";
+import { AlertCircle, CheckCircle2, ClipboardCheck, FileText, ShieldCheck, Users } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { CARD, Field, Pill, SectionHead, SwitchRow } from "../../../../components/channels/ui";
+import { SettingsPageShell, SettingsSaveBar } from "../../../../components/SettingsPageShell";
+import { api, errorMessage } from "../../../../lib/api";
+import { useAuth } from "../../../../lib/auth-context";
+
+type TabId = "policy" | "authorities" | "reviews" | "audit";
+
+const ALL_FIELDS: { value: PetitionRequiredField; label: string }[] = [
+  { value: "legal_name", label: "Legal name" },
+  { value: "district", label: "District" },
+  { value: "municipality", label: "Municipality / Division" },
+  { value: "ward", label: "Ward / Parish" },
+  { value: "village", label: "Village / Cell" },
+  { value: "landmark", label: "Recognizable landmark" },
+  { value: "phone", label: "Phone (control verified)" },
+];
+
+export default function ClarionPetitionsAdminPage() {
+  const { user } = useAuth();
+  const canManage = hasPermission(user?.adminRole ?? null, "settings.manage");
+  const [tab, setTab] = useState<TabId>("policy");
+  const [config, setConfig] = useState<ClarionPetitionsConfig | null>(null);
+  const [schemaReady, setSchemaReady] = useState(true);
+  const [stats, setStats] = useState<{
+    practicePetitions: number;
+    livePetitions: number;
+    pendingReviews: number;
+    pendingEvidence: number;
+    totalEligibleSignatures: number;
+  } | null>(null);
+  const [reviews, setReviews] = useState<PetitionReviewItemView[]>([]);
+  const [auditEntries, setAuditEntries] = useState<PetitionAuditLogEntry[]>([]);
+  const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
+  const [newAuth, setNewAuth] = useState({
+    name: "",
+    office: "",
+    areaCode: "UG-WKS-ENT",
+    areaLabel: "Entebbe Municipality, Wakiso",
+    level: "municipal" as AuthorityDirectoryEntry["level"],
+    confirmationStatus: "unconfirmed" as AuthorityDirectoryEntry["confirmationStatus"],
+    environment: "practice" as AuthorityDirectoryEntry["environment"],
+    notes: "",
+  });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.adminClarionPetitionsConfig();
+      setConfig(sanitizeClarionPetitionsConfig(res.config));
+      setSchemaReady(res.schemaReady);
+      setStats(res.stats);
+      if (res.schemaReady) {
+        const [revRes, audRes] = await Promise.all([
+          api.adminClarionPetitionsReviews(),
+          api.adminClarionPetitionsAuditLog(),
+        ]);
+        setReviews(revRes.reviews);
+        setAuditEntries(audRes.entries);
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function saveConfig(e: React.FormEvent) {
+    e.preventDefault();
+    if (!config || !canManage) return;
+    setSaving(true);
+    setSaved(false);
+    setError(null);
+    try {
+      const res = await api.adminSaveClarionPetitionsConfig(config);
+      setConfig(sanitizeClarionPetitionsConfig(res.config));
+      setSaved(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDecide(reviewId: string, decision: "approved" | "rejected" | "more_info_needed") {
+    const note = (decisionNotes[reviewId] || "").trim() || `Marked ${decision} by admin.`;
+    setError(null);
+    try {
+      await api.adminClarionPetitionsDecideReview(reviewId, { decision, note });
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  function addAuthority() {
+    if (!config || !newAuth.name.trim()) return;
+    const entry: AuthorityDirectoryEntry = {
+      id: `auth-${Date.now().toString(36)}`,
+      name: newAuth.name.trim(),
+      office: newAuth.office.trim(),
+      areaCode: newAuth.areaCode.trim(),
+      areaLabel: newAuth.areaLabel.trim(),
+      level: newAuth.level,
+      confirmationStatus: newAuth.confirmationStatus,
+      acceptedFormatProfileId:
+        newAuth.level === "parliament" ? "ug-parliament-rule31-unconfirmed" : "ug-local-council-unconfirmed",
+      notes: newAuth.notes.trim(),
+      environment: newAuth.environment,
+    };
+    setConfig({ ...config, authoritiesDirectory: [entry, ...config.authoritiesDirectory] });
+    setNewAuth({ ...newAuth, name: "", office: "", notes: "" });
+  }
+
+  return (
+    <SettingsPageShell
+      title="Clarion Petitions"
+      description="Uganda-first petition governance: Practice vs Live feature gates, verified authorities directory, Rule 31 format profiles, review queues, and audited register access."
+      loading={loading}
+    >
+      {!schemaReady && (
+        <div className="mb-4 flex items-center gap-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
+          <AlertCircle className="h-5 w-5 shrink-0" />
+          <p>
+            Database migration <code>0227_clarion_petitions.sql</code> has not been applied to this database yet.
+            Settings can be saved, and petition tables will activate automatically once the migration is applied.
+          </p>
+        </div>
+      )}
+
+      {stats && (
+        <section className={`${CARD} mb-6`}>
+          <SectionHead
+            icon={<ClipboardCheck className="h-5 w-5" />}
+            title="Petitions at a glance"
+            hint="Practice and Live environments stay strictly isolated"
+          />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            {[
+              ["Practice petitions", stats.practicePetitions],
+              ["Live petitions", stats.livePetitions],
+              ["Eligible signatures", stats.totalEligibleSignatures],
+              ["Pending reviews", stats.pendingReviews],
+              ["Pending evidence", stats.pendingEvidence],
+            ].map(([label, value]) => (
+              <div key={String(label)} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3">
+                <p className="text-lg font-extrabold text-ink">{value}</p>
+                <p className="text-xs text-ink-500">{label}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <div className="filter-bar mb-6" role="tablist" aria-label="Clarion Petitions admin sections">
+        {(
+          [
+            ["policy", "Policy & Gates"],
+            ["authorities", "Authorities & Legal Formats"],
+            ["reviews", `Review Queue (${reviews.filter((r) => r.status === "pending").length})`],
+            ["audit", "Register Audit Log"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="mb-4 flex items-center gap-3 rounded-2xl bg-red-50 p-4 text-sm text-red-700">
+          <AlertCircle className="h-5 w-5 shrink-0" />
+          <p>{error}</p>
+        </div>
+      )}
+      {saved && (
+        <div className="mb-4 flex items-center gap-3 rounded-2xl bg-green/10 p-4 text-sm font-semibold text-green">
+          <CheckCircle2 className="h-5 w-5 shrink-0" />
+          <p>Clarion Petitions policy saved and recorded in the activity log.</p>
+        </div>
+      )}
+
+      {config && tab === "policy" && (
+        <form onSubmit={saveConfig} className="space-y-6 pb-12">
+          <section className={CARD}>
+            <SectionHead
+              icon={<ShieldCheck className="h-5 w-5" />}
+              title="Environment & Launch Boundary"
+              hint="Keep Live disabled until receiving authority acceptance (office, eligibility, signature format, acknowledgment) and privacy review are complete."
+            />
+            <div className="flex flex-wrap gap-2 text-xs">
+              <Pill tone={config.practiceEnabled ? "green" : "grey"}>
+                Practice pilot {config.practiceEnabled ? "ON" : "OFF"}
+              </Pill>
+              <Pill tone={config.liveEnabled ? "green" : "grey"}>
+                Live petitions {config.liveEnabled ? "ON" : "OFF (Safe default)"}
+              </Pill>
+            </div>
+            <SwitchRow
+              title="Practice pilot enabled"
+              hint="Allows isolated synthetic Practice petitions (e.g. Streetlights for Nakiwogo) with sample PDFs and simulated acknowledgment."
+              on={config.practiceEnabled}
+              disabled={!canManage}
+              onChange={(v) => setConfig({ ...config, practiceEnabled: v })}
+            />
+            <SwitchRow
+              title="Live petitions master switch"
+              hint="Must remain OFF until Uganda data protection review and authority acceptance prerequisites are signed off."
+              on={config.liveEnabled}
+              disabled={!canManage}
+              onChange={(v) => setConfig({ ...config, liveEnabled: v })}
+            />
+            <SwitchRow
+              title="Live petition creation"
+              hint="Allows organizers to create live petitions when the master switch is ON."
+              on={config.liveCreationEnabled}
+              disabled={!canManage || !config.liveEnabled}
+              onChange={(v) => setConfig({ ...config, liveCreationEnabled: v })}
+            />
+            <SwitchRow
+              title="Live signature collection"
+              hint="Allows real residents to sign live petitions when the master switch is ON."
+              on={config.liveSigningEnabled}
+              disabled={!canManage || !config.liveEnabled}
+              onChange={(v) => setConfig({ ...config, liveSigningEnabled: v })}
+            />
+            <SwitchRow
+              title="Allow guest (no-install) signing"
+              hint="Lets residents open shared WhatsApp links and sign without installing Peebee."
+              on={config.guestSigningEnabled}
+              disabled={!canManage}
+              onChange={(v) => setConfig({ ...config, guestSigningEnabled: v })}
+            />
+            <SwitchRow
+              title="Offer assisted verification for shared phones"
+              hint="Routes residents sharing a phone or without OTP access into fair assisted review rather than rejecting them."
+              on={config.assistedVerificationEnabled}
+              disabled={!canManage}
+              onChange={(v) => setConfig({ ...config, assistedVerificationEnabled: v })}
+            />
+          </section>
+
+          <section className={CARD}>
+            <SectionHead
+              icon={<FileText className="h-5 w-5" />}
+              title="Limits, Privacy Retention & Allowed Fields"
+              hint="Organizers can only choose fields permitted here — never national ID or GPS by default."
+            />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Field id="f-rate-sign" label="Sign rate limit / hour">
+                <input
+                  id="f-rate-sign"
+                  type="number"
+                  min={3}
+                  max={200}
+                  disabled={!canManage}
+                  value={config.rateLimitSignPerHour}
+                  onChange={(e) => setConfig({ ...config, rateLimitSignPerHour: Number(e.target.value) })}
+                  className="w-full text-sm text-ink outline-none"
+                />
+              </Field>
+              <Field id="f-rate-otp" label="OTP requests / hour">
+                <input
+                  id="f-rate-otp"
+                  type="number"
+                  min={2}
+                  max={100}
+                  disabled={!canManage}
+                  value={config.rateLimitOtpPerHour}
+                  onChange={(e) => setConfig({ ...config, rateLimitOtpPerHour: Number(e.target.value) })}
+                  className="w-full text-sm text-ink outline-none"
+                />
+              </Field>
+              <Field id="f-export-ttl" label="Register export link TTL (min)">
+                <input
+                  id="f-export-ttl"
+                  type="number"
+                  min={2}
+                  max={60}
+                  disabled={!canManage}
+                  value={config.registerExportTtlMinutes}
+                  onChange={(e) => setConfig({ ...config, registerExportTtlMinutes: Number(e.target.value) })}
+                  className="w-full text-sm text-ink outline-none"
+                />
+              </Field>
+              <Field id="f-grace" label="Backup handover reminder grace (hrs)">
+                <input
+                  id="f-grace"
+                  type="number"
+                  min={1}
+                  max={168}
+                  disabled={!canManage}
+                  value={config.backupReminderGraceHours}
+                  onChange={(e) => setConfig({ ...config, backupReminderGraceHours: Number(e.target.value) })}
+                  className="w-full text-sm text-ink outline-none"
+                />
+              </Field>
+              <Field id="f-retention" label="Register retention (days)">
+                <input
+                  id="f-retention"
+                  type="number"
+                  min={30}
+                  max={1825}
+                  disabled={!canManage}
+                  value={config.retentionDays}
+                  onChange={(e) => setConfig({ ...config, retentionDays: Number(e.target.value) })}
+                  className="w-full text-sm text-ink outline-none"
+                />
+              </Field>
+              <Field id="f-evidence" label="Max evidence files / petition">
+                <input
+                  id="f-evidence"
+                  type="number"
+                  min={1}
+                  max={15}
+                  disabled={!canManage}
+                  value={config.maxEvidenceFiles}
+                  onChange={(e) => setConfig({ ...config, maxEvidenceFiles: Number(e.target.value) })}
+                  className="w-full text-sm text-ink outline-none"
+                />
+              </Field>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-bold text-ink-500">Allowed organizer-selectable signer fields</p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {ALL_FIELDS.map((f) => {
+                  const on = config.allowedRequiredFields.includes(f.value);
+                  return (
+                    <button
+                      key={f.value}
+                      type="button"
+                      disabled={!canManage}
+                      aria-pressed={on}
+                      onClick={() =>
+                        setConfig({
+                          ...config,
+                          allowedRequiredFields: on
+                            ? config.allowedRequiredFields.filter((v) => v !== f.value)
+                            : [...config.allowedRequiredFields, f.value],
+                        })
+                      }
+                      className="select-card text-left"
+                    >
+                      <span className="select-card__title text-sm text-ink">{f.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {canManage && <SettingsSaveBar busy={saving} error={null} saved={saved} />}
+        </form>
+      )}
+
+      {config && tab === "authorities" && (
+        <form onSubmit={saveConfig} className="space-y-6 pb-12">
+          <section className={CARD}>
+            <SectionHead
+              icon={<Users className="h-5 w-5" />}
+              title="Receiving Authorities Directory"
+              hint="Never mark an authority as verified until the office confirms responsibility and accepted submission format."
+            />
+            <div className="space-y-3">
+              {config.authoritiesDirectory.map((auth, idx) => (
+                <div key={auth.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-ink">{auth.name}</p>
+                      <p className="text-xs text-ink-500">
+                        {auth.office} · {auth.areaLabel} · {auth.environment.toUpperCase()}
+                      </p>
+                    </div>
+                    <select
+                      disabled={!canManage}
+                      value={auth.confirmationStatus}
+                      onChange={(e) => {
+                        const next = [...config.authoritiesDirectory];
+                        next[idx] = {
+                          ...auth,
+                          confirmationStatus: e.target.value as AuthorityDirectoryEntry["confirmationStatus"],
+                        };
+                        setConfig({ ...config, authoritiesDirectory: next });
+                      }}
+                      className="rounded-xl px-3 py-1.5 text-xs font-semibold text-ink"
+                    >
+                      <option value="unconfirmed">Unconfirmed</option>
+                      <option value="verified">Verified</option>
+                      <option value="unresolved">Unresolved</option>
+                    </select>
+                  </div>
+                  {auth.notes && <p className="mt-2 text-xs text-ink-500">{auth.notes}</p>}
+                </div>
+              ))}
+            </div>
+
+            {canManage && (
+              <div className="mt-4 space-y-3 rounded-2xl border border-ink/10 p-4">
+                <p className="text-xs font-bold text-ink">Add authority to directory</p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <input
+                    placeholder="Authority name"
+                    value={newAuth.name}
+                    onChange={(e) => setNewAuth({ ...newAuth, name: e.target.value })}
+                    className="rounded-xl px-3 py-2 text-sm text-ink"
+                  />
+                  <input
+                    placeholder="Responsible office / committee"
+                    value={newAuth.office}
+                    onChange={(e) => setNewAuth({ ...newAuth, office: e.target.value })}
+                    className="rounded-xl px-3 py-2 text-sm text-ink"
+                  />
+                  <input
+                    placeholder="Area label (e.g. Entebbe Municipality)"
+                    value={newAuth.areaLabel}
+                    onChange={(e) => setNewAuth({ ...newAuth, areaLabel: e.target.value })}
+                    className="rounded-xl px-3 py-2 text-sm text-ink"
+                  />
+                  <select
+                    value={newAuth.environment}
+                    onChange={(e) =>
+                      setNewAuth({ ...newAuth, environment: e.target.value as "practice" | "live" })
+                    }
+                    className="rounded-xl px-3 py-2 text-sm text-ink"
+                  >
+                    <option value="practice">Practice directory</option>
+                    <option value="live">Live directory</option>
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={addAuthority}
+                  className="rounded-full bg-gold px-4 py-2 text-xs font-bold text-ink"
+                >
+                  Add authority (save below to persist)
+                </button>
+              </div>
+            )}
+          </section>
+
+          <section className={CARD}>
+            <SectionHead
+              icon={<FileText className="h-5 w-5" />}
+              title="Legal Format Profiles (Rule 31 & Appendix F)"
+              hint="Electronic assent must stay marked unconfirmed until the receiving authority formally confirms acceptance."
+            />
+            <div className="space-y-3">
+              {config.legalFormatProfiles.map((p) => (
+                <div key={p.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-ink">{p.name}</p>
+                    <Pill tone={p.confirmationStatus === "confirmed" ? "green" : "grey"}>
+                      {p.confirmationStatus.toUpperCase()}
+                    </Pill>
+                  </div>
+                  <p className="mt-1 text-xs text-ink-500">{p.disclaimer}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {canManage && <SettingsSaveBar busy={saving} error={null} saved={saved} />}
+        </form>
+      )}
+
+      {tab === "reviews" && (
+        <section className={CARD}>
+          <SectionHead
+            icon={<ShieldCheck className="h-5 w-5" />}
+            title="Shared-Phone, Duplicate, Assisted Verification & Appeal Queue"
+            hint="Pending items never inflate eligible counts until explicitly approved with an audit note."
+          />
+          {reviews.length === 0 ? (
+            <p className="text-sm text-ink-500">No review items right now.</p>
+          ) : (
+            <div className="space-y-3">
+              {reviews.map((r) => (
+                <div key={r.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-ink">
+                      {r.petitionTitle} · <span className="uppercase">{r.kind.replace(/_/g, " ")}</span>
+                    </p>
+                    <Pill tone={r.status === "approved" ? "green" : "grey"}>{r.status}</Pill>
+                  </div>
+                  {r.signerRef && (
+                    <p className="mt-1 text-xs text-ink-500">
+                      Signer: {r.signerName} ({r.signerRef})
+                    </p>
+                  )}
+                  <p className="mt-1 text-xs text-ink">{r.reason}</p>
+                  {r.decisionNote && <p className="mt-1 text-xs text-ink-500">Decision note: {r.decisionNote}</p>}
+                  {r.status === "pending" && canManage && (
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <input
+                        placeholder="Audit reason / decision note"
+                        value={decisionNotes[r.id] ?? ""}
+                        onChange={(e) => setDecisionNotes({ ...decisionNotes, [r.id]: e.target.value })}
+                        className="min-w-[220px] flex-1 rounded-xl px-3 py-1.5 text-xs text-ink"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleDecide(r.id, "approved")}
+                        className="rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-ink"
+                      >
+                        Approve eligible
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDecide(r.id, "rejected")}
+                        className="rounded-full bg-red-600 px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === "audit" && (
+        <section className={CARD}>
+          <SectionHead
+            icon={<ClipboardCheck className="h-5 w-5" />}
+            title="Restricted Register & Export Audit Log"
+            hint="Every register view, PDF generation, download, and moderation decision is logged."
+          />
+          {auditEntries.length === 0 ? (
+            <p className="text-sm text-ink-500">No audit entries yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {auditEntries.map((a) => (
+                <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[rgb(var(--surface-muted))] px-3 py-2 text-xs">
+                  <div>
+                    <span className="font-bold text-ink">{a.action}</span> ·{" "}
+                    <span className="text-ink-500">
+                      {a.actorRole} ({a.actorUserId ?? "public"})
+                    </span>
+                    {a.purpose && <p className="text-ink-500">Purpose: {a.purpose}</p>}
+                  </div>
+                  <span className="text-ink-500">{a.createdAt}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </SettingsPageShell>
+  );
+}

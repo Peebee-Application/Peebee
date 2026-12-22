@@ -196,6 +196,7 @@ const DEFAULTS = {
    * Disabled by default until provider credentials are configured and Admin enables it. */
   clarion_circle_meetings_config: "{}",
   clarion_jaas_private_key_enc: "",
+  clarion_petitions_config: "{}",
   /** Creator video: which providers are on offer and the limits on uploads. JSON, read through
    * ../video/settings.ts, which clamps every field. Off until an admin turns it on. */
   video_config: "{}",

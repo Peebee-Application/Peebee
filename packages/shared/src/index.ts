@@ -41,6 +41,9 @@ export * from "./receipt.js";
 export * from "./taxipress.js";
 export * from "./demo-marketplace.js";
 export * from "./clarion-circle-meetings.js";
+export * from "./uganda-areas.js";
+export * from "./clarion-petitions.js";
+export * from "./clarion-petitions-client.js";
 export type { UgandaDistrict } from "./uganda-locations.js";
 export {
   detectMobileMoneyNetwork,

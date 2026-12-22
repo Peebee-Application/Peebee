@@ -1,0 +1,284 @@
+/* Clarion Petitions — Uganda-first petition lifecycle UI
+ * Uses Peebee's cream, ink, gold, and surface-* tokens.
+ * Fields stay one solid colour edge to edge; multi-part rows use .field-box.
+ */
+
+.cp-pet-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 48px;
+}
+
+.cp-pet-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgb(var(--surface-muted));
+  border: 1px solid rgba(var(--ink), 0.12);
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgb(var(--ink));
+}
+
+.cp-pet-banner--warn {
+  border-color: rgba(212, 160, 23, 0.55);
+  background: rgba(212, 160, 23, 0.12);
+}
+
+.cp-pet-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+@media (min-width: 960px) {
+  .cp-pet-grid--detail {
+    grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+    align-items: start;
+  }
+  .cp-pet-grid--cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cp-pet-card {
+  background: rgb(var(--surface-card, var(--surface)));
+  border: 1px solid rgba(var(--ink), 0.09);
+  border-radius: 20px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cp-pet-card--dark {
+  background: rgb(var(--ink));
+  color: rgb(var(--cream, 250 248 242));
+  border-color: transparent;
+}
+
+.cp-pet-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.cp-pet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgb(var(--surface-muted));
+  color: rgb(var(--ink));
+}
+
+.cp-pet-pill--gold {
+  background: rgb(var(--gold, 212 160 23));
+  color: #141210;
+}
+
+.cp-pet-pill--ink {
+  background: rgb(var(--ink));
+  color: #faf8f2;
+}
+
+.cp-pet-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 520px) {
+  .cp-pet-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.cp-pet-stat {
+  border-radius: 14px;
+  background: rgb(var(--surface-muted));
+  padding: 10px 12px;
+}
+
+.cp-pet-stat strong {
+  display: block;
+  font-size: 18px;
+  font-weight: 800;
+  color: rgb(var(--ink));
+}
+
+.cp-pet-stat span {
+  font-size: 11px;
+  color: rgb(var(--ink-500, 107 101 92));
+}
+
+.cp-pet-field-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .cp-pet-field-grid--2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cp-pet-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(var(--ink));
+}
+
+.cp-pet-label small {
+  font-size: 11px;
+  font-weight: 400;
+  color: rgb(var(--ink-500, 107 101 92));
+}
+
+.cp-pet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: opacity 0.15s ease;
+}
+
+.cp-pet-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cp-pet-btn--gold {
+  background: rgb(var(--gold, 212 160 23));
+  color: #141210;
+}
+
+.cp-pet-btn--ink {
+  background: rgb(var(--ink));
+  color: #faf8f2;
+}
+
+.cp-pet-btn--muted {
+  background: rgb(var(--surface-muted));
+  color: rgb(var(--ink));
+  border-color: rgba(var(--ink), 0.12);
+}
+
+.cp-pet-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgb(var(--surface-muted));
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.cp-pet-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: rgb(var(--ink));
+}
+
+.cp-pet-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-left: 2px solid rgba(var(--ink), 0.14);
+  padding-left: 14px;
+}
+
+.cp-pet-timeline-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.cp-pet-timeline-item time {
+  font-size: 11px;
+  color: rgb(var(--ink-500, 107 101 92));
+}
+
+.cp-pet-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(var(--ink), 0.08);
+}
+
+.cp-pet-alert {
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.cp-pet-alert--error {
+  background: rgba(185, 28, 28, 0.1);
+  color: #991b1b;
+  border: 1px solid rgba(185, 28, 28, 0.25);
+}
+
+.cp-pet-alert--ok {
+  background: rgba(21, 128, 61, 0.1);
+  color: #166534;
+  border: 1px solid rgba(21, 128, 61, 0.25);
+}
+
+.cp-pet-evidence-img {
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 14px;
+}
+
+.cp-pet-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.cp-pet-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.cp-pet-table th,
+.cp-pet-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(var(--ink), 0.08);
+  vertical-align: top;
+}
+
+.cp-pet-table th {
+  font-weight: 700;
+  color: rgb(var(--ink-500, 107 101 92));
+}
