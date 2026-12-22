@@ -35,6 +35,7 @@ import { PublicFrame } from "../../../components/channels/PublicFrame";
 import { ClarionDesktopFooter, ClarionDesktopHeader } from "../../../components/clarion/ClarionDesktopChrome";
 import { ClarionCampaignDesktop, ClarionProjectDesktop } from "../../../components/clarion/ClarionDesktopViews";
 import { ClarionCommentsDrawer, useClarionEngagement } from "../../../components/clarion/ClarionEngagement";
+import { RelatedDeliveryProjects } from "../../../components/clarion/RelatedDeliveryProjects";
 import { ClarionProjectDetail, type ProjectDetailModel } from "../../../components/clarion/ClarionProjectDetail";
 import { ClarionUpdatesSheet, useUpdatesSheet } from "../../../components/clarion/ClarionUpdates";
 import { ConfirmationFooter } from "../../../components/ConfirmationFooter";
@@ -457,6 +458,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
             {receipt && <p role="status">Contribution {receipt.status}. Receipt: {receipt.code}</p>}
           </>}>
           <section><h2>{isProject ? "About the project" : "The campaign story"}</h2><p className="cw-storycopy">{cause.story}</p></section>
+          <RelatedDeliveryProjects kind="campaign" targetId={cause.id} web />
           <section><h2>Organizer and beneficiary</h2><p>{organizerName}{organizerVerified ? " · Verified" : ""}</p>{cause.beneficiary && <p>Beneficiary: {cause.beneficiary}</p>}</section>
           {isProject && projectModel && <section><h2>Funding stages</h2><ol className="cw-stages">{projectModel.stages.map(stage => <li key={stage.n}><strong>{stage.name}</strong><span>{stage.note}</span></li>)}</ol></section>}
           <section><h2>Updates and discussion</h2><div className="cw-actions"><button className="cw-secondary" type="button" onClick={updatesSheet.show}>Updates ({totalUpdates})</button><button className="cw-secondary" type="button" onClick={() => setCommentsOpen(true)}>Comments</button><button className="cw-secondary" type="button" onClick={() => { setReportSent(false); setReportError(null); setReportOpen(true); }}>Report a concern</button></div></section>
@@ -995,6 +997,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
       )}
 
       </>}
+      {!useWebPresentation&&<RelatedDeliveryProjects kind="campaign" targetId={cause.id} web={!!webPath}/>}
       {useWebPresentation && <>
         <ClarionUpdatesSheet open={updatesSheet.open} onClose={updatesSheet.hide} title={cause.title} source={{ mode: "live", entityType: "cause", id: cause.id }} />
         <ClarionCommentsDrawer open={commentsOpen} onClose={() => setCommentsOpen(false)} title={cause.title} kind="campaign" state={engagement} onAction={accepting ? () => (needsSignIn ? signIn() : setGiveOpen(true)) : undefined} onSignIn={signIn} />

@@ -34,7 +34,27 @@ try{
  await page.getByText(/Practice Pilot \(Synthetic Data Only\)/).waitFor({timeout:45000});
  assert.equal(real.filter(x=>x.includes("/sign")).length,writesBefore,"Viewing a shared link does not submit a signature");
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,"mobile web horizontal overflow");
+ await page.setViewportSize({width:1280,height:900});
+ await page.goto(origin+"/clarion-web/create?type=petition",{waitUntil:"domcontentloaded",timeout:120000});
+ await page.getByRole("heading",{name:"Create a petition",exact:true}).waitFor({timeout:45000});
+ await page.getByRole("tab",{name:/Issue & Action/}).waitFor({timeout:45000});
+ // Both modules retain their own web creation branches. In the Petition fixture
+ // project activation is deliberately absent, so desktop must show its actual fallback.
+ await page.goto(origin+"/clarion-web/create?type=project",{waitUntil:"domcontentloaded",timeout:120000});
+ await page.getByRole("heading",{name:"Project workspace is not activated",exact:true}).waitFor({timeout:45000});
  const before=real.length;
+ for (const type of ["petition","project"]) {
+   await page.goto(origin+`/clarion-web/create?type=${type}&practice=ui`,{waitUntil:"domcontentloaded",timeout:120000});
+   await page.getByRole("heading",{name:"Start with the basics",exact:true}).waitFor({timeout:45000});
+   await page.getByLabel("Title",{exact:true}).fill("Synthetic preview");
+   await page.locator("textarea").first().fill("Fictional request only");
+   await page.getByRole("button",{name:"Continue to details"}).click();
+   await page.locator("textarea").first().fill("Fictional local draft");
+   await page.getByRole("button",{name:"Preview",exact:true}).click();
+   await page.getByRole("button",{name:"Save sample draft"}).click();
+   await page.getByText("Sample draft saved in this Practice session. Nothing was published or sent.",{exact:true}).waitFor();
+ }
+ await page.setViewportSize({width:390,height:844});
  await page.goto(origin+"/clarion/petitions?practice=ui",{waitUntil:"domcontentloaded",timeout:120000});
  await page.waitForTimeout(1200);
  assert.equal(real.length,before,"UI-only Practice never reaches Petitions backend");

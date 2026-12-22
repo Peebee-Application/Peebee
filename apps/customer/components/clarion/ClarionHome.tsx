@@ -22,6 +22,7 @@ import { ClarionPracticeReviewProvider } from "./ClarionPracticeReview";
 import { ClarionCirclesLive } from "./ClarionCirclesLive";
 import { ClarionBirthdayReminders } from "./ClarionBirthdayReminders";
 import { ClarionCelebrationsLive } from "./ClarionCelebrationsLive";
+import { ClarionProjectsLive } from "./ClarionProjectsLive";
 import { ClarionGroupsLive } from "./ClarionGroupsLive";
 import { ClarionPetitionsHub } from "../clarion-petitions/ClarionPetitionsHub";
 import { ClarionSingleViewContext } from "./clarion-single-view";
@@ -182,7 +183,7 @@ function ClarionLive({ section, onHome, query, projectFilter }: { section: Clari
     </section>
     <ClarionPracticeCelebrationsEntry />
   </div>;
-  return (
+  return <ClarionProjectsLive query={query} filter={projectFilter} fallback={
     <section aria-label="Projects" className={onHome ? "clr-home" : undefined}>
       {onHome && <div className="clr-sec"><h2><HandHeart aria-hidden />Projects</h2><Link href="/clarion/projects">See all <span aria-hidden>›</span></Link></div>}
       {projects.status === "loading" && <p role="status" className="clr-empty">Loading…</p>}
@@ -191,7 +192,7 @@ function ClarionLive({ section, onHome, query, projectFilter }: { section: Clari
         ? <ul className={onHome ? "clr-rail" : "clr-list"}>{causes.map(cause => <li key={cause.id}><ProjectCard item={causeCard(cause)} href={`/give/${cause.slug}?kind=project`} /></li>)}</ul>
         : <p className="clr-empty">No projects right now</p>)}
     </section>
-  );
+  } />;
 }
 
 /** Live Campaigns tab: the public campaigns, plus a way into the person's own campaigns. */

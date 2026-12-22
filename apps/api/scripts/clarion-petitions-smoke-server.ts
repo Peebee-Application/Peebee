@@ -25,6 +25,8 @@ const app=new Hono();app.use("*",cors({origin:"*",allowHeaders:["content-type","
 app.get("/fixture/session",c=>c.json({user,token}));
 app.get("/fixture/signature-count",async c=>c.json({count:Number((await client.execute("SELECT COUNT(*) AS n FROM clarion_petition_signatures WHERE legal_name='Synthetic Browser Member'")).rows[0].n)}));
 app.get("/v1/settings",c=>c.json({settings}));app.get("/v1/auth/me",c=>c.json({user}));app.route("/v1",clarionPetitionsRoutes);
+app.all("/v1/clarion/projects",c=>c.json({error:"projects_not_configured"},404));
+app.all("/v1/clarion/projects/*",c=>c.json({error:"projects_not_configured"},404));
 app.all("*",c=>c.json({user,enabled:false,available:false,activeOrder:null,pendingFeeProposal:null,history:[],enrollments:[],notifications:[],unread:0,unreadCount:0,threads:[],conversations:[],lists:[],locations:[],places:[],alerts:[],orders:[],calls:[],requests:[],messages:[],message:null,incoming:null,attention:null,categories:[],routes:[],wallets:[],items:[],config:{enabled:false},causes:[]}));
 const port=Number(process.env.PETITION_TEST_API_PORT??19089);
 serve({fetch:app.fetch,port,hostname:"127.0.0.1"},()=>console.log("Petitions synthetic in-memory smoke API ready",port));

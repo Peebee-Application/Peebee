@@ -3,8 +3,10 @@
 import { ArrowRight, Cake, FolderHeart, Megaphone, PiggyBank, ScrollText, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { isSandboxDemo,isServerPractice } from "@peebee/shared";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { createOptions, type CreateKind } from "./create-options";
+import { ClarionProjectsLive } from "../clarion/ClarionProjectsLive";
 import { WebCampaignEditor } from "./WebCampaignEditor";
 import { PetitionCreateWizard } from "../clarion-petitions/PetitionCreateWizard";
 import { useRouter } from "next/navigation";
@@ -32,7 +34,7 @@ export function WebCreateFlow({ selected }: { selected?: CreateKind }) {
   const [error,setError] = useState("");
   const choice = createOptions.find(option => option.id === selected);
   useEffect(() => {
-    if (practice !== true || !selected || selected === "campaign" || selected === "petition") return;
+    if (practice !== true || !selected || selected === "campaign") return;
     try {
       const draft = JSON.parse(sessionStorage.getItem("clarion.web.practice.draft." + selected) ?? "null");
       if (typeof draft?.title !== "string" || typeof draft.basics !== "string" || typeof draft.details !== "string") return;
@@ -48,24 +50,28 @@ export function WebCreateFlow({ selected }: { selected?: CreateKind }) {
     } catch { setError("The example couldn’t be saved in this session. Your preview is still here."); }
   }
   if (selected === "campaign") return <><Link className="cw-choice-back" href={"/clarion-web/create" + (practice ? "?practice=ui" : "")}>Choose another type</Link><WebCampaignEditor view="new" /></>;
-  if (selected === "petition") {
+  if (selected === "project" && practice === false) return <><Link className="cw-choice-back" href="/clarion-web/create">Choose another type</Link><ClarionProjectsLive desktop fallback={<section className="cw-empty"><h2>Project workspace is not activated</h2><p>Explore the fictional walkthrough in Practice.</p><Link className="cw-button" href="/clarion-web/create?type=project&practice=ui">Open Practice</Link></section>} /></>;
+  if (selected === "petition" && practice === false) {
+    const serverPractice = isSandboxDemo() || isServerPractice();
+    const pilotSuffix = serverPractice ? "?practice=server" : "";
     return (
       <section className="cw-create">
-        <Link className="cw-choice-back" href={"/clarion-web/create" + (practice ? "?practice=ui" : "")}>Choose another type</Link>
+        <Link className="cw-choice-back" href="/clarion-web/create">Choose another type</Link>
         <h1 className="page-title">Create a petition</h1>
         <PetitionCreateWizard
-          environment={practice ? "practice" : "live"}
-          onCreated={(p) => router.push(`/clarion-web/petitions/${encodeURIComponent(p.slug)}${practice ? "?practice=ui" : ""}`)}
-          onCancel={() => router.push(`/clarion-web/petitions${practice ? "?practice=ui" : ""}`)}
+          environment={serverPractice ? "practice" : "live"}
+          onCreated={(p) => router.push(`/clarion-web/petitions/${encodeURIComponent(p.slug)}${pilotSuffix}`)}
+          onCancel={() => router.push(`/clarion-web/petitions${pilotSuffix}`)}
         />
       </section>
     );
   }
+
   if (!selected || !choice) return <section className="cw-create">
     <h1 className="page-title">What would you like to create?</h1><p>Choose a starting point. You’ll review it before anything is published.</p>
     <div className="cw-create-choices">{createOptions.map(option => { const Icon = icons[option.id]; return <Link key={option.id} href={"/clarion-web/create?type=" + option.id + suffix}>
       <span className="cw-create-icon"><Icon size={25} aria-hidden /></span><div><h2>{option.label}</h2><p>{option.description}</p></div>
-      {(option.id !== "campaign" || practice) && <span className="cw-create-tag">Practice</span>}<ArrowRight className="cw-create-arrow" size={18} aria-hidden />
+      {((option.id !== "campaign" && option.id !== "project") || practice) && <span className="cw-create-tag">Practice</span>}<ArrowRight className="cw-create-arrow" size={18} aria-hidden />
     </Link>; })}</div>
   </section>;
   const hints = fields[selected];
