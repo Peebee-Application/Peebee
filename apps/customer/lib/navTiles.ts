@@ -1,29 +1,33 @@
 import type { DeliverySettings, JawgLightStyle } from "@peebee/shared";
+import { fetchGoogleDrivingRoute } from "./google-maps";
+import { getActiveGoogleMapsKey } from "./map-tiles";
 import { jawgTileUrl } from "./mapStyle";
 import { isCustomerUiPractice } from "./practice/mode";
 
 const OSM_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
-/** Resolves the tile URL/attribution the in-app navigation map should
- * render with, based on the admin's active maps provider — reuses the
- * same OSM-data raster tile styles as the location pickers (see
- * ../components/maps/StyledOsmPickers.tsx) since in-app navigation is
- * rendered with Leaflet regardless of provider. Google and Mapbox don't
- * offer a raster tile URL usable outside their own SDKs/ToS, so in-app
- * navigation falls back to plain OpenStreetMap tiles for those — the
- * provider toggle still controls the location *pickers* fully; this
- * only affects the live navigation map's look. */
+/** Resolves the active map configuration for live tracking / navigation maps
+ * based on the admin's active maps provider. When Google Maps is active and
+ * configured, `google.apiKey` is populated while `tileUrl`/`attribution` keep
+ * OSM tiles ready as an automatic fallback. */
 export type NavTiles = {
   tileUrl: string;
   /** Set for Jawg — see OsmStyledPicker. */
   jawg?: { accessToken: string; adminLightStyle: JawgLightStyle };
+  /** Set when Admin selected Google Maps and configured an API key. */
+  google?: { apiKey: string };
   attribution: string;
 };
 
 export function resolveNavTiles(settings: DeliverySettings): NavTiles {
   if (isCustomerUiPractice()) return { tileUrl: "/practice-map.svg", attribution: "Practice map" };
   switch (settings.mapsActiveProvider) {
+    case "google":
+      if (settings.mapsGoogleApiKey) {
+        return { tileUrl: OSM_URL, attribution: OSM_ATTR, google: { apiKey: settings.mapsGoogleApiKey } };
+      }
+      break;
     case "maptiler":
       if (settings.mapsMaptilerApiKey) {
         return {
@@ -71,14 +75,22 @@ export function resolveNavTiles(settings: DeliverySettings): NavTiles {
 
 export type OsrmRoute = { coordinates: [number, number][]; distanceMeters: number; durationSeconds: number };
 
-/** Free OSRM demo routing server — OSM road-network data, no API key.
- * Rate-limited for production use, which is fine here since this only
- * fires once per navigation start, not per frame. */
+/** Driving route lookup: uses Google Directions when Admin has Google Maps
+ * active and configured, and automatically falls back to the free OSRM
+ * routing server whenever Google isn't active or returns an error. */
 export async function fetchDrivingRoute(
   from: { lat: number; lng: number },
   to: { lat: number; lng: number },
   signal?: AbortSignal,
 ): Promise<OsrmRoute | null> {
+  if (!isCustomerUiPractice()) {
+    const googleKey = await getActiveGoogleMapsKey().catch(() => null);
+    if (googleKey) {
+      const googleRoute = await fetchGoogleDrivingRoute(googleKey, from, to, signal);
+      if (googleRoute) return googleRoute;
+      if (signal?.aborted) return null;
+    }
+  }
   const url = `https://router.project-osrm.org/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
   const res = await fetch(url, { signal }).catch(() => null);
   if (!res || !res.ok) return null;

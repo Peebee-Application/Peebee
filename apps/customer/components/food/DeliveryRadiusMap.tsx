@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Circle, MapContainer, Marker, TileLayer, useMap } from "react-leaflet";
 import { OSM_TILES, loadMapTiles, type Tiles } from "../../lib/map-tiles";
 import { jawgTileUrl, useJawgStyle } from "../../lib/mapStyle";
+import { GoogleMapCanvas } from "../maps/GoogleMapCanvas";
 
 const GOLD = "#C9A227";
 /** Room around the circle so it keeps a similar size on screen at every distance. */
@@ -35,6 +36,7 @@ function FitCircle({ lat, lng, km }: { lat: number; lng: number; km: number }) {
 export default function DeliveryRadiusMap({ lat, lng, km }: { lat: number; lng: number; km: number }) {
   const [tiles, setTiles] = useState<Tiles>(OSM_TILES);
   const [ready, setReady] = useState(false);
+  const [googleFailed, setGoogleFailed] = useState(false);
   const jawgStyle = useJawgStyle(tiles.jawg?.adminLightStyle ?? "normal");
   const tileUrl = tiles.jawg ? jawgTileUrl(jawgStyle, tiles.jawg.accessToken) : tiles.url;
 
@@ -45,6 +47,19 @@ export default function DeliveryRadiusMap({ lat, lng, km }: { lat: number; lng: 
   }, []);
 
   if (!ready) return <div className="fd-map-wait" aria-hidden />;
+  if (tiles.google && !googleFailed) {
+    return (
+      <GoogleMapCanvas
+        apiKey={tiles.google.apiKey}
+        center={{ lat, lng }}
+        zoom={13}
+        interactive={false}
+        markers={[{ key: "you", lat, lng, kind: "you-blue" }]}
+        circle={{ lat, lng, radiusMeters: km * 1000, color: GOLD, fillOpacity: 0.2, fit: true, padding: 52 }}
+        onFallback={() => setGoogleFailed(true)}
+      />
+    );
+  }
   return (
     <MapContainer
       center={[lat, lng]}

@@ -17,8 +17,8 @@ const PROVIDER_LABELS: Record<MapsProviderIdentity, string> = {
 };
 
 const PROVIDER_DESCRIPTIONS: Record<MapsProviderIdentity, string> = {
-  streetmaps: "Free, no API key needed — plain OpenStreetMap tiles and Nominatim geocoding. Safe default.",
-  google: "Google Maps JavaScript API, Places search, and Geocoding — fully wired, just needs an API key.",
+  streetmaps: "Free, no API key needed — OpenStreetMap tiles, OSRM routing, and Nominatim geocoding. Safe default & automatic fallback.",
+  google: "Google Maps JS API, Directions, Places search, and Geocoding — powers rides, routes, live tracking, navigation, and pickers. Just needs an API key.",
   mapbox: "Mapbox GL JS and its Geocoding API — fully wired, just needs an access token.",
   maptiler: "OpenStreetMap data with MapTiler's custom tile styling — fully wired, just needs an API key.",
   stadia: "OpenStreetMap data with Stadia's custom tile styling — fully wired, just needs an API key.",
@@ -226,8 +226,9 @@ export function MapsSettingsPanel() {
         <h2 className="text-sm font-semibold text-ink">Maps &amp; navigation</h2>
       </div>
       <p className="text-xs text-ink-500">
-        Location pickers and geocoding across every app use this backend. Switch any time as API keys become
-        available — Streetmaps needs nothing and is always available as a fallback.
+        Rides, driving routes, live tracking, rider navigation, location pickers, and place search across every app
+        use this map system. Switch any time between Streetmaps and Google Maps — Streetmaps needs nothing and
+        automatically takes over as a fallback if Google Maps is unavailable.
       </p>
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
