@@ -27,6 +27,7 @@ for(const [i,u] of users.entries()){
  await db.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role,wallet_balance_sandbox,wallet_balance) VALUES(?,?,?,?,?,100000,0)",args:[u,"+25670012310"+i,"Synthetic "+u,"h","customer"]});
  await db.execute({sql:"INSERT INTO personal_wallets(user_id,activated_by) VALUES(?,?)",args:[u,u]});tokens[u]=await signToken({sub:u,role:"customer"});
 }
+await db.execute("INSERT INTO users(id,phone,name,password_hash,role,admin_role) VALUES('admin-test','+256700998773','Synthetic Admin','h','admin','super_admin')");tokens["admin-test"]=await signToken({sub:"admin-test",role:"admin"});
 const app=new Hono().route("/v1",clarionProjectsRoutes).route("/v1",projectFinanceRoutes);
 const call=async(path:string,user:string,body?:unknown)=>{const r=await app.request("/v1/clarion/projects"+path,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+tokens[user],"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});assert.ok(r.ok,await r.clone().text());return r.json();};
 let browser:Awaited<ReturnType<typeof chromium.launch>>|undefined;
@@ -49,6 +50,12 @@ try{
  const gp=await call("","owner",{title:"Synthetic alumni project",objective:"Science lab",template:"education",groupId:"synthetic-alumni",financeMode:"pooled",audience:"members",complexity:"advanced"});
  const gm="/"+gp.id+"/group-mandate";
  const groupVote=await call(gm,"owner",{purpose:"Voluntary lab funding",fundingCapUgx:100000,thresholdUgx:10000,categories:[{label:"Equipment",cap:100000}],terms:"No existing group balances; proportional refund.",roleAssignments:[{userId:"app1",role:"approver"},{userId:"app2",role:"approver"}],confirmGroupDisclosure:true,confirmNoExistingFunds:true});
+ const road=await call("","owner",{title:"Synthetic community road",objective:"Private internal note",publicSummary:"Public road monitoring",audience:"public",communityMonitor:true,template:"community"});
+ const roadPath="/"+road.id;await call(roadPath+"/state","owner",{status:"active",reason:"Publish public summary"});
+ const inst=await call(roadPath+"/institution","owner",{organizationLabel:"Synthetic roads office",publicReference:"https://example.invalid/road",authorityExplanation:"Synthetic review only",confirmSimulation:true});
+ await call("/institution-admin/"+inst.id+"/review","admin-test",{decision:"sandbox_approved",reason:"Synthetic fixture",confirmSyntheticOnly:true});
+ await call(roadPath+"/institution/reports","owner",{reportDate:"2026-12-22",body:"Synthetic institution progress",publicReference:"https://example.invalid/report",confirmPublic:true});
+ await call(root+"/associations","owner",{kind:"celebration",label:"Wedding planning only",purpose:"Coordinate ceremony",confirmMembersOnly:true});
  browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]});
  const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"});
  const user={id:"payer",name:"Synthetic payer",phone:"+256700123103",phoneVerifiedAt:"2026-12-22",emailVerifiedAt:null,role:"customer",status:"active",passwordSet:true,forcePasswordChange:false,hasProfilePhoto:false};
@@ -69,6 +76,9 @@ try{
  const balance=async()=>Number((await db.execute("SELECT wallet_balance_sandbox n FROM users WHERE id='payer'")).rows[0].n);
  await page.goto(full,{waitUntil:"domcontentloaded",timeout:120000});
  await page.getByRole("heading",{name:"Synthetic family roof",exact:true}).waitFor({timeout:30000});
+ await page.getByRole("button",{name:"Review related plans and order evidence"}).click();
+ await page.getByText("Wedding planning only · celebration",{exact:true}).waitFor();
+ await page.getByText("Planning only — not linked",{exact:true}).waitFor();
  await page.getByRole("button",{name:"Preview member report"}).click();
  await page.getByText("Audience: members",{exact:true}).waitFor();
  assert.equal(await page.getByRole("button",{name:"Preview public report"}).count(),0);
@@ -142,6 +152,13 @@ try{
  assert.equal(await balance(),98000);
  assert.equal((await call(gf,"payer")).available,1000);
  assert.equal(Number((await db.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n),0);
+ await page.goto(origin+"/clarion-web/projects?open="+encodeURIComponent(road.id),{waitUntil:"domcontentloaded",timeout:120000});
+ await page.getByRole("heading",{name:"Synthetic community road",exact:true}).waitFor({timeout:30000});
+ await page.getByRole("button",{name:"Updates",exact:true}).click();
+ await page.getByRole("button",{name:"Review institution reports"}).click();
+ await page.getByText("Synthetic institution progress",{exact:true}).waitFor();
+ await page.getByText("Not verified real-world authority.",{exact:true}).waitFor();
+ assert.equal(await page.getByText("Private internal note",{exact:true}).count(),0);
  const persistentCalls=requests.length;
  await page.setViewportSize({width:390,height:844});
  await page.goto(origin+"/clarion/projects?practice=ui",{waitUntil:"domcontentloaded",timeout:120000});
