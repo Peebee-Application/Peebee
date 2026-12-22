@@ -63,6 +63,7 @@ export default function ReviewStageMoney() {
         {rows.map(row=><article key={row.id} className="home-card space-y-2">
           <p className="font-semibold text-ink">{row.member_name} · {formatUgx(row.amount)}</p>
           <p className="text-xs text-ink-500">{row.method==="cash"?"Cash":"External mobile money"} · Waiting for review</p>
+          {row.offlineReference&&<p className="text-xs text-ink-500">Offline receipt reference: {row.offlineReference}. Verify the actual outside-app handover.</p>}
           {!!row.has_proof && <button className="text-sm font-semibold text-gold" onClick={()=>showProof(kind,row.id)}>View private receipt</button>}
           {!review.canReviewCash ? <p className="text-xs text-ink-500">Treasurer confirmation required.</p> : row.member_id===user?.id ? <p className="text-xs text-ink-500">Another officer must confirm your receipt.</p>:review.reviewed.some(r=>r.kind===kind&&r.record_id===row.id)?<p className="text-xs text-ink-500">Your review recorded.</p>:<button disabled={busy||!user?.id} className="min-h-11 w-full rounded-full bg-gold px-4 text-sm font-bold text-ink-gold disabled:opacity-50" onClick={()=>verify(kind,row.id)}>Confirm actual receipt</button>}
         </article>)}
