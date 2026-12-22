@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { hasTable } from "../lib/schema.js";
 import { registerStageCloseout } from "./closeout.js";
+import { registerStageOffline,registerStageOfflineAdmin } from "./offline.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { requirePermission } from "../admin/permissions.js";
 import { newId } from "../lib/ids.js";
@@ -40,7 +41,7 @@ stageRoutes.use("/stages/*", async(c,next)=>{
   const parts=c.req.path.split("/").filter(Boolean);
   const stagesIndex=parts.indexOf("stages"),kind=parts[stagesIndex+1],id=parts[stagesIndex+2];
   let target:string|null=null;
-  if(kind&&!(["mine","discover","finance"].includes(kind))){
+  if(kind&&!(["mine","discover","finance","offline"].includes(kind))){
     if(kind==="contributions"&&id)target=String((await db.execute({sql:"SELECT stage_id FROM stage_contributions WHERE id=?",args:[id]})).rows[0]?.stage_id??"");
     else if(kind==="loans"&&id)target=String((await db.execute({sql:"SELECT stage_id FROM stage_loans WHERE id=?",args:[id]})).rows[0]?.stage_id??"");
     else if(kind==="repayments"&&id)target=String((await db.execute({sql:"SELECT l.stage_id FROM stage_repayments r JOIN stage_loans l ON l.id=r.loan_id WHERE r.id=?",args:[id]})).rows[0]?.stage_id??"");
@@ -51,6 +52,7 @@ stageRoutes.use("/stages/*", async(c,next)=>{
   await next();
 });
 registerStageCloseout(stageRoutes);
+registerStageOffline(stageRoutes);
 
 const OFFICER_ROLES = ["chairman", "vice_chairman", "secretary", "treasurer", "money_counter", "mobilizer"] as const;
 type OfficerRole = (typeof OFFICER_ROLES)[number];
@@ -553,6 +555,7 @@ stageRoutes.get("/stages/:id", async (c) => {
     isGroupAdmin: groupAdminId === user.sub,
     approvalWorkflow,
     financeReviewAvailable: await hasTable("stage_finance_cash_reviews"),
+    offlineAvailable: !inPractice() && (await stageWorldIsSandbox()) && await hasTable("stage_offline_cash_intents"),
   });
 });
 
@@ -1355,6 +1358,7 @@ stageRoutes.post("/stages/contributions/:id/proof", async (c) => {
 
 stageRoutes.post("/stages/contributions/:id/confirm", async (c) => {
   const id = c.req.param("id");
+  if(inPractice()&&await hasTable("stage_offline_cash_intents")&&(await db.execute({sql:"SELECT 1 FROM stage_offline_cash_intents WHERE record_id=?",args:[id]})).rows.length)return c.json({error:"offline_review_unavailable",message:"Review synchronized claims in actual Sandbox, not Practice."},403);
   const user = c.get("user");
   const res = await db.execute({ sql: "SELECT * FROM stage_contributions WHERE id = ?", args: [id] });
   const contribution = res.rows[0] as unknown as
@@ -1660,7 +1664,7 @@ stageRoutes.post("/stages/loans/:id/repayments", async (c) => {
   const recorded = await db.execute({
     sql: `INSERT INTO stage_repayments (id, loan_id, amount, method, momo_recipient_msisdn)
           SELECT ?, ?, ?, ?, ? FROM stage_loans l WHERE l.id = ? AND l.member_id = ? AND l.status IN ('disbursed','defaulted')
-          AND ? <= l.total_repayment - COALESCE((SELECT SUM(amount) FROM stage_repayments WHERE loan_id = l.id AND status IN ('pending','confirmed')), 0) ON CONFLICT(id) DO NOTHING`,
+          AND ? <= l.total_repayment - COALESCE((SELECT SUM(amount) FROM stage_repayments WHERE loan_id = l.id AND status IN ('pending','confirmed','disputed')), 0) ON CONFLICT(id) DO NOTHING`,
     args: [id, loanId, parsed.data.amount, parsed.data.method, momoRecipient, loanId, user.sub, parsed.data.amount],
   });
   if (!recorded.rowsAffected) {
@@ -1705,6 +1709,7 @@ stageRoutes.post("/stages/repayments/:id/proof", async (c) => {
 
 stageRoutes.post("/stages/repayments/:id/confirm", async (c) => {
   const id = c.req.param("id");
+  if(inPractice()&&await hasTable("stage_offline_cash_intents")&&(await db.execute({sql:"SELECT 1 FROM stage_offline_cash_intents WHERE record_id=?",args:[id]})).rows.length)return c.json({error:"offline_review_unavailable",message:"Review synchronized claims in actual Sandbox, not Practice."},403);
   const user = c.get("user");
   const res = await db.execute({
     sql: `SELECT r.*, l.stage_id, l.cycle_id, l.total_repayment, l.member_id FROM stage_repayments r
@@ -1759,10 +1764,12 @@ stageRoutes.get("/stages/:id/finance/review", async (c) => {
   const user = c.get("user");
   if (!isOfficer(await getMembership(stageId, user.sub))) return c.json({ error: "forbidden" }, 403);
   const hasReviews = await hasTable("stage_finance_cash_reviews");
+  const hasOffline=await hasTable("stage_offline_cash_intents");
+  const ref=(kind:string,alias:string)=>hasOffline?`(SELECT handover_reference FROM stage_offline_cash_intents WHERE kind='${kind}' AND record_id=${alias}.id) AS offlineReference`:"NULL AS offlineReference";
   const [contributions, repayments] = await Promise.all([
-    db.execute({ sql: `SELECT c.id,c.amount,c.member_id,c.method,c.created_at,c.proof_photo_key IS NOT NULL AS has_proof,u.name AS member_name
+    db.execute({ sql: `SELECT c.id,c.amount,c.member_id,c.method,c.created_at,c.proof_photo_key IS NOT NULL AS has_proof,u.name AS member_name,${ref("cash_contribution","c")}
       FROM stage_contributions c JOIN users u ON u.id=c.member_id WHERE c.stage_id=? AND c.status='pending' ORDER BY c.created_at LIMIT 100`, args:[stageId] }),
-    db.execute({ sql: `SELECT r.id,r.amount,l.member_id,r.method,r.created_at,r.proof_photo_key IS NOT NULL AS has_proof,u.name AS member_name
+    db.execute({ sql: `SELECT r.id,r.amount,l.member_id,r.method,r.created_at,r.proof_photo_key IS NOT NULL AS has_proof,u.name AS member_name,${ref("cash_repayment","r")}
       FROM stage_repayments r JOIN stage_loans l ON l.id=r.loan_id JOIN users u ON u.id=l.member_id WHERE l.stage_id=? AND r.status='pending' ORDER BY r.created_at LIMIT 100`, args:[stageId] }),
   ]);
   const reviewed = hasReviews ? (await db.execute({sql:"SELECT kind,record_id FROM stage_finance_cash_reviews WHERE stage_id=? AND reviewer_id=? AND revoked_at IS NULL",args:[stageId,user.sub]})).rows : [];
@@ -2106,6 +2113,7 @@ stageRoutes.post("/stages/:id/messages", async (c) => {
 
 export const stageAdminRoutes = new Hono();
 stageAdminRoutes.use("/admin/stages/*", requireAuth, requireRole("admin"), requirePermission("riders.view"));
+registerStageOfflineAdmin(stageAdminRoutes);
 
 async function assertAdminLedgerVisible(c: Context) {
   const settings = await getVslaSettings();
