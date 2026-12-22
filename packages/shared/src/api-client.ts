@@ -1,3 +1,4 @@
+import type { StageOfflineBootstrap,StageOfflineFlags,StageOfflineIntent,StageOfflineReceipt,StageOfflineInvitation } from "./rsla-offline.js";
 import type { HostStayListing, StayBlock, StayBlockInput, StayCheckoutRequest, StayCheckoutTarget, StayListing, StayListingInput, StayQuote, StaySelection } from "./stay.js";
 import {persistSecuritySession} from './security-session.js';
 import {providerWorkspaceHeaders} from './provider-path.js';
@@ -201,6 +202,7 @@ import type {
   AdminStageSummary,
   StageElectionSessionDetail,
   StageLoan,
+  StageInstallmentTerms,StageInstallmentFlags,StageReminderPreview,
   StageMemberRole,
   StageMessage,
   StageTransaction,
@@ -4038,7 +4040,16 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getStageContributions(stageId: string) {
       return request<{ contributions: StageContribution[] }>(`/v1/stages/${stageId}/contributions`);
     },
-    async requestStageLoan(stageId: string, input: { amount: number; reason?: string; numberOfInstallments?: number; idempotencyKey?: string }) {
+    async getStageCashDisputes(stageId:string){return request<{available:boolean;cases:{id:string;kind:"contribution"|"repayment";record_id:string;owner_id:string;original_status:"pending"|"confirmed";original_amount:number;reason:string;evidence_reference:string;state:string;can_review:boolean;reviews:{id:string;decision:string;evidence_reference:string;revoked:number}[]}[];records:{id:string;kind:"contribution"|"repayment";amount:number;status:string}[]}>(`/v1/stages/${stageId}/finance/disputes`);},
+    async openStageCashDispute(stageId:string,input:{kind:"contribution"|"repayment";recordId:string;uuid:string;reason:"wrong_amount"|"duplicate"|"not_received"|"other";reference:string}){return request<{id:string;replay:boolean}>(`/v1/stages/${stageId}/finance/disputes`,{method:"POST",body:JSON.stringify(input)});},
+    async reviewStageCashDispute(stageId:string,caseId:string,input:{decision:"upheld"|"reject_pending"|"correction_required";reference:string}){return request<{state:string;matchingApprovals?:number}>(`/v1/stages/${stageId}/finance/disputes/${caseId}/review`,{method:"POST",body:JSON.stringify(input)});},
+    async getStageInstallmentOptions(stageId:string){return request<{flags:StageInstallmentFlags}>(`/v1/stages/${stageId}/installments/options`);},
+    async previewStageInstallments(stageId:string,input:{amount:number;count:number}){return request<{terms:StageInstallmentTerms;consent:string}>(`/v1/stages/${stageId}/installments/preview`,{method:"POST",body:JSON.stringify(input)});},
+    async getStageReminderPreview(stageId:string){return request<StageReminderPreview>(`/v1/stages/${stageId}/installments/reminder-preview`);},
+    async setStageReminderPreview(stageId:string,input:{enabled:boolean;leadDays:number}){return request<{ok:boolean}>(`/v1/stages/${stageId}/installments/reminder-preview`,{method:"PUT",body:JSON.stringify(input)});},
+    async adminGetStageInstallmentSettings(){return request<{flags:StageInstallmentFlags;available:boolean;sandbox:boolean}>("/v1/admin/stages/installments/settings");},
+    async adminSetStageInstallmentSettings(input:StageInstallmentFlags){return request<{flags:StageInstallmentFlags;available:boolean;sandbox:boolean}>("/v1/admin/stages/installments/settings",{method:"PUT",body:JSON.stringify(input)});},
+    async requestStageLoan(stageId: string, input: { amount: number; reason?: string; numberOfInstallments?: number; scheduleConsent?:string; idempotencyKey?: string }) {
       return request<{ loanId: string }>(`/v1/stages/${stageId}/loans`, { method: "POST", body: JSON.stringify(input) });
     },
     async voteStageLoan(loanId: string, input: { status: "approved" | "rejected"; comment?: string }) {
@@ -4072,6 +4083,13 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async confirmStageRepayment(repaymentId: string) {
       return request<{ ok: true; awaitingReview?: boolean }>(`/v1/stages/repayments/${repaymentId}/confirm`, { method: "POST" });
     },
+    async getStageOfflineBootstrap(stageId:string){return request<StageOfflineBootstrap>(`/v1/stages/${stageId}/finance/offline/bootstrap`);},
+    async syncStageOfflineIntent(stageId:string,intent:StageOfflineIntent){return request<StageOfflineReceipt>(`/v1/stages/${stageId}/finance/offline/sync`,{method:"POST",body:JSON.stringify(intent)});},
+    async reviewStageOfflineProspect(stageId:string,id:string,input:{decision:"invite"|"reject";identityReviewed:boolean;reference:string}){return request<{state:string}>(`/v1/stages/${stageId}/finance/offline/prospects/${id}/review`,{method:"POST",body:JSON.stringify(input)});},
+    async getStageOfflineInvitations(){return request<{invites:StageOfflineInvitation[]}>("/v1/stages/offline/invitations");},
+    async respondStageOfflineInvitation(id:string,input:{accept:boolean;stageId:string;cycleSnapshot:string}){return request<{state:string}>(`/v1/stages/offline/invitations/${id}/respond`,{method:"POST",body:JSON.stringify(input)});},
+    async adminGetStageOfflineSettings(){return request<{available:boolean;sandbox:boolean;flags:StageOfflineFlags}>("/v1/admin/stages/offline/settings");},
+    async adminSetStageOfflineSettings(flags:StageOfflineFlags){return request<{available:boolean;sandbox:boolean;flags:StageOfflineFlags}>("/v1/admin/stages/offline/settings",{method:"PUT",body:JSON.stringify(flags)});},
     async getStageCloseout(stageId:string) {
       return request<{
         available:boolean; canManage?:boolean; cycleId?:string|null;

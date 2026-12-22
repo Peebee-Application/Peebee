@@ -315,6 +315,10 @@ export type {
   StageCashReviewLine,
   StageCashReview,
   StageFinanceAdjustment,
+  StageInstallmentTerms,
+  StageInstallmentView,
+  StageInstallmentFlags,
+  StageReminderPreview,
   StageLoanStatus,
   StageLoan,
   StageTransaction,
@@ -424,3 +428,5 @@ export * from "./clarion-circle-offline.js";
 export * from "./clarion-circle-installments.js";
 export * from "./clarion-circle-fines.js";
 export * from "./clarion-circle-short-menu.js";
+
+export type {StageOfflineKind,StageOfflineFlags,StageOfflineCycle,StageOfflineBootstrap,StageOfflineIntent,StageOfflineReceipt,StageOfflineInvitation} from "./rsla-offline.js";

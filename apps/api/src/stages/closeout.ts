@@ -1,3 +1,4 @@
+import {blockedDispute} from "./disputes.js";
 import type { Hono } from "hono";
 import { db,executeBatch,requireChangedRow,type DbStatement } from "../db/client.js";
 import { tablesExist } from "../lib/schema.js";
@@ -13,7 +14,7 @@ async function officer(stageId:string,userId:string){
 }
 async function batch(update:DbStatement,...rest:DbStatement[]){
   try{await executeBatch([update,requireChangedRow,...rest]);return true;}
-  catch(e){if(/JSON path|abort_atomic_write|UNIQUE constraint/.test(String(e)))return false;throw e;}
+  catch(e){if(/JSON path|abort_atomic_write|UNIQUE constraint|stage_dispute_blocked/.test(String(e)))return false;throw e;}
 }
 
 /** Canonical financial snapshot; exact ordered facts are matched inside the
@@ -52,6 +53,7 @@ async function getPlan(cycleId:string):Promise<Plan>{
   const snapshot=String(result.snapshot);
   const [cycle,contributions,loans,repayments,entries,adjustments,priorPayouts]=JSON.parse(snapshot) as [unknown[],Contribution[],Loan[],Repayment[],Entry[],Adjustment[],unknown[]];
   const blockers:string[]=[];
+  if(await blockedDispute(cycleId))blockers.push("Resolve private cash evidence discrepancies before sharing out.");
   if(cycle[1]!=="active")blockers.push("Cycle is not active.");
   if(contributions.some(c=>["pending","disputed"].includes(c[3])))blockers.push("Resolve pending or disputed contributions.");
   if(loans.some(l=>!["repaid","rejected"].includes(l[4])))blockers.push("Resolve or fully repay every loan.");

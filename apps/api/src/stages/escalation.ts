@@ -1,5 +1,6 @@
 import { db, executeBatch } from "../db/client.js";
 import { newId } from "../lib/ids.js";
+import { hasTable } from "../lib/schema.js";
 import { getVslaSettings } from "../lib/settings.js";
 import { notifyUser } from "../lib/webpush.js";
 
@@ -13,10 +14,12 @@ type Overdue = {
 };
 
 async function findOverdueContributions(hours: number): Promise<Overdue[]> {
+  const offline=await hasTable("stage_offline_cash_intents");
   const res = await db.execute({
     sql: `SELECT c.id, c.stage_id, c.member_id, u.name AS member_name, c.amount
           FROM stage_contributions c JOIN users u ON u.id = c.member_id
           WHERE c.status = 'pending' AND c.escalated_at IS NULL
+            ${offline?"AND NOT EXISTS (SELECT 1 FROM stage_offline_cash_intents WHERE record_id=c.id)":""}
             AND c.created_at <= datetime('now', ?)`,
     args: [`-${hours} hours`],
   });
@@ -24,12 +27,14 @@ async function findOverdueContributions(hours: number): Promise<Overdue[]> {
 }
 
 async function findOverdueRepayments(hours: number): Promise<Overdue[]> {
+  const offline=await hasTable("stage_offline_cash_intents");
   const res = await db.execute({
     sql: `SELECT r.id, l.stage_id, l.member_id, u.name AS member_name, r.amount
           FROM stage_repayments r
           JOIN stage_loans l ON l.id = r.loan_id
           JOIN users u ON u.id = l.member_id
           WHERE r.status = 'pending' AND r.escalated_at IS NULL
+            ${offline?"AND NOT EXISTS (SELECT 1 FROM stage_offline_cash_intents WHERE record_id=r.id)":""}
             AND r.created_at <= datetime('now', ?)`,
     args: [`-${hours} hours`],
   });
