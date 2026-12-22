@@ -669,7 +669,21 @@ test("Circles credentials: isolated RSA pairs, encrypted write-only uploads, per
     await save({ enabled: true, jitsiKeyId: "circles-key" });
     assert.equal((await getCircleMeetingsReadiness()).credentialsConfigured, false);
     assert.equal((await issue(await getClarionCircleMeetingsConfig())).credentials, null);
-    assert.equal((await save({ jitsiPrivateKey: circlesPair.privateKey })).status, 400);
+    const incomplete = await save({ jitsiPrivateKey: circlesPair.privateKey });
+    assert.equal(incomplete.status, 400);
+    assert.equal((await incomplete.json() as { field: string }).field, "jitsiDomain");
+    for (const [patch, field] of [
+      [{ jitsiDomain: "https://8x8.vc" }, "jitsiDomain"],
+      [{ jitsiDomain: "8x8.vc", jitsiAppId: "" }, "jitsiAppId"],
+      [{ jitsiDomain: "8x8.vc", jitsiAppId: "circles-app", jitsiKeyId: "" }, "jitsiKeyId"],
+      [{ jitsiDomain: "8x8.vc", jitsiAppId: "circles-app", jitsiKeyId: "other-app/key" }, "jitsiKeyId"],
+    ] as const) {
+      const rejected = await save({ ...patch, jitsiPrivateKey: circlesPair.privateKey });
+      assert.equal(rejected.status, 400);
+      const body = await rejected.text();
+      assert.equal(JSON.parse(body).field, field);
+      assert.ok(!body.includes(circlesPair.privateKey.split("\n")[1]));
+    }
 
     const config = { jitsiDomain: "8x8.vc", jitsiAppId: "circles-app", jitsiKeyId: "circles-key" };
     const saved = await save({ ...config, jitsiPrivateKey: circlesPair.privateKey });
@@ -716,7 +730,9 @@ test("Circles credentials: isolated RSA pairs, encrypted write-only uploads, per
     }
     assert.equal((await getCircleMeetingsReadiness()).credentialsConfigured, true, "Failed uploads preserve existing key");
     delete process.env.CREDENTIALS_ENCRYPTION_KEY;
-    assert.equal((await save({ jitsiPrivateKey: circlesPair.privateKey })).status, 400);
+    const encryptionUnavailable = await save({ jitsiPrivateKey: circlesPair.privateKey });
+    assert.equal(encryptionUnavailable.status, 503);
+    assert.equal((await encryptionUnavailable.json() as { error: string }).error, "circles_encryption_unavailable");
     assert.equal((await getCircleMeetingsReadiness()).privateKeyValid, false, "No decrypt key must not fall back to Worker secret");
     process.env.CREDENTIALS_ENCRYPTION_KEY = "ephemeral-test-encryption-key";
 
@@ -731,7 +747,7 @@ test("Circles credentials: isolated RSA pairs, encrypted write-only uploads, per
     const practice = await runInPractice(() => issue({ ...JSON.parse(savedText).config, enabled: true }));
     assert.equal(practice.credentials, null);
     assert.equal(practice.unavailableReason, "practice_mode");
-    assert.equal((await runInPractice(() => save({ jitsiPrivateKey: null }))).status, 400);
+    assert.equal((await runInPractice(() => save({ jitsiPrivateKey: null }))).status, 403);
     assert.equal((await getCircleMeetingsReadiness()).credentialsConfigured, true);
 
     await setSetting("clarion_jaas_private_key_enc", "corrupt");

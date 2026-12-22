@@ -2,6 +2,7 @@
 
 import {
   DEFAULT_CLARION_CIRCLE_MEETINGS_CONFIG,
+  clarionJaasIdentityIssue,
   hasPermission,
   sanitizeClarionCircleMeetingsConfig,
   type ClarionCircleMeetingsConfig,
@@ -114,6 +115,15 @@ export default function AdminClarionCirclesMeetingsPage() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!canEdit || readingPrivateKey) return;
+    if (!removePrivateKey && privateKeyDraft.trim()) {
+      const issue = clarionJaasIdentityIssue(config);
+      if (issue) {
+        setError(issue.message);
+        const inputId = { jitsiDomain: "jitsi-domain", jitsiAppId: "jitsi-app-id", jitsiKeyId: "jitsi-key-id" }[issue.field];
+        document.getElementById(inputId)?.focus({ preventScroll: true });
+        return;
+      }
+    }
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -346,7 +356,7 @@ export default function AdminClarionCirclesMeetingsPage() {
             hint="Enter the dedicated Circles domain, App ID, Key ID and private key together. Nothing is inherited from Learn. Changing the domain or IDs requires re-uploading the matching key."
           />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="jitsi-domain" label="JaaS Domain" hint="Required hostname, for example 8x8.vc (without https://).">
+            <Field id="jitsi-domain" label="JaaS Domain" hint="Required: type 8x8.vc or your JaaS hostname here. The placeholder is not saved.">
               <input
                 id="jitsi-domain"
                 type="text"

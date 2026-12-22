@@ -1,5 +1,6 @@
 import {
   sanitizeClarionCircleMeetingsConfig,
+  clarionJaasIdentityIssue,
   type ClarionCircleMeetingMediaCredentials,
   type ClarionCircleMeetingsConfig,
   type ClarionCircleMeetingsReadiness,
@@ -15,6 +16,11 @@ const CONFIG_SETTING_KEY = "clarion_circle_meetings_config" as const;
 const PRIVATE_KEY_SETTING = "clarion_jaas_private_key_enc" as const;
 const REMOVED_KEY = "removed";
 
+/** Only fixed messages from this class may be returned by the credential endpoint. */
+export class CircleCredentialError extends Error {
+  constructor(readonly code: string, message: string, readonly status: 400 | 403 | 503 = 400, readonly field?: string) { super(message); }
+}
+
 // Accept unencrypted PKCS#8 and PKCS#1 RSA only. Never expose parser errors:
 // provider/library errors may include input. Normalize PKCS#1 for jose/Workers.
 function parsePrivateKey(pem: string): string {
@@ -25,15 +31,12 @@ function parsePrivateKey(pem: string): string {
     if (key.asymmetricKeyType !== "rsa" || bits < 2048 || bits > 8192) throw new Error();
     return key.export({ format: "pem", type: "pkcs8" }).toString();
   } catch {
-    throw new Error("Upload an unencrypted RSA private key (.pk / PEM), 2048–8192 bits.");
+    throw new CircleCredentialError("invalid_circles_private_key", "The selected file is not a supported unencrypted RSA private key (.pk / PEM, 2048–8192 bits). Upload the private key file downloaded from 8x8.", 400, "jitsiPrivateKey");
   }
 }
 
 function validIdentity(cfg: Pick<ClarionCircleMeetingsConfig, "jitsiDomain" | "jitsiAppId" | "jitsiKeyId">): boolean {
-  return /^(?=.{1,120}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/.test(cfg.jitsiDomain)
-    && /^[a-zA-Z0-9_-]+$/.test(cfg.jitsiAppId)
-    && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(cfg.jitsiKeyId)
-    && (!cfg.jitsiKeyId.includes("/") || cfg.jitsiKeyId.startsWith(`${cfg.jitsiAppId}/`));
+  return clarionJaasIdentityIssue(cfg) === null;
 }
 
 function identity(cfg: ClarionCircleMeetingsConfig): string {
@@ -54,7 +57,7 @@ export async function saveClarionCircleMeetingsConfig(
   patch: Partial<ClarionCircleMeetingsConfig>,
   privateKey?: string | null,
 ): Promise<{ before: ClarionCircleMeetingsConfig; after: ClarionCircleMeetingsConfig }> {
-  if (inPractice()) throw new Error("Circles credentials cannot be changed in Practice.");
+  if (inPractice()) throw new CircleCredentialError("circles_practice_read_only", "Circles credentials cannot be changed in Practice.", 403);
   const before = await getClarionCircleMeetingsConfig();
   const merged = {
     ...before,
@@ -69,9 +72,10 @@ export async function saveClarionCircleMeetingsConfig(
   if (privateKey !== undefined) {
     let stored = REMOVED_KEY;
     if (privateKey !== null) {
+      const issue = clarionJaasIdentityIssue(after);
+      if (issue) throw new CircleCredentialError("invalid_circles_configuration", issue.message, 400, issue.field);
+      if (!isCredentialsEncryptionConfigured()) throw new CircleCredentialError("circles_encryption_unavailable", "Secure credential storage is unavailable. The API administrator must configure CREDENTIALS_ENCRYPTION_KEY before a private key can be saved.", 503);
       const pem = parsePrivateKey(privateKey);
-      if (!validIdentity(after)) throw new Error("Enter the Circles domain, App ID and matching Key ID together before uploading a private key.");
-      if (!isCredentialsEncryptionConfigured()) throw new Error("CREDENTIALS_ENCRYPTION_KEY is not configured on the API server.");
       stored = await encryptSecret(JSON.stringify({ identity: identity(after), pem }));
     }
     writes.push(settingWrite(PRIVATE_KEY_SETTING, stored));
