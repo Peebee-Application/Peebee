@@ -12,9 +12,53 @@ import { db } from "../db/client.js";
 import { requireAuth } from "../auth/middleware.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { inPractice } from "../db/practice-context.js";
+import { hasColumn } from "../lib/schema.js";
+import { getUsernamePolicy } from "./username-settings.js";
+import { normalizeUsername, USERNAME_PATTERN } from "@peebee/shared/account-username";
 
 export const userRoutes = new Hono();
 userRoutes.use("*", requireAuth);
+
+userRoutes.get("/users/me/username", async (c) => {
+  const { sub } = c.get("user");
+  const { enabled, minLength, maxLength } = await getUsernamePolicy();
+  const supported = !inPractice() && !sub.startsWith("prac_") && await hasColumn("users", "username");
+  const row = supported ? (await db.execute({
+    sql: "SELECT username FROM users WHERE id = ? AND status = 'active'",
+    args: [sub],
+  })).rows[0] : undefined;
+  c.header("Cache-Control", "private, no-store");
+  return c.json({ username: (row?.username as string | null | undefined) ?? null, canEdit: enabled && !!row, minLength, maxLength });
+});
+
+userRoutes.patch("/users/me/username", async (c) => {
+  const { sub } = c.get("user");
+  const policy = await getUsernamePolicy();
+  if (!policy.enabled || inPractice() || sub.startsWith("prac_") || !(await hasColumn("users", "username"))) {
+    return c.json({ error: "username_unavailable", message: "Username editing is currently unavailable." }, 403);
+  }
+  const body = z.object({ username: z.string() }).strict().safeParse(await c.req.json().catch(() => null));
+  const username = body.success ? normalizeUsername(body.data.username) : "";
+  if (!USERNAME_PATTERN.test(username) || username.length < policy.minLength || username.length > policy.maxLength) {
+    return c.json({
+      error: "invalid_username",
+      message: `Use ${policy.minLength}–${policy.maxLength} letters, numbers or underscores.`,
+    }, 400);
+  }
+  if (policy.reserved.includes(username)) {
+    return c.json({ error: "username_unavailable", message: "That username is unavailable." }, 409);
+  }
+  // The unique index makes competing claims atomic, including simultaneous requests.
+  const result = await db.execute({
+    sql: "UPDATE OR IGNORE users SET username = ?, updated_at = datetime('now') WHERE id = ? AND status = 'active'",
+    args: [username, sub],
+  });
+  if (!result.rowsAffected) {
+    return c.json({ error: "username_unavailable", message: "That username is unavailable." }, 409);
+  }
+  return c.json({ username });
+});
 
 userRoutes.patch("/users/me/profile", async (c) => {
   const parsed = z.object({ name: z.string().trim().min(1).max(80) }).safeParse(await c.req.json().catch(() => ({})));

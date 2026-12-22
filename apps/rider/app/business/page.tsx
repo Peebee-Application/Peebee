@@ -21,6 +21,7 @@ import { MobileNumberManager } from "../../components/MobileNumberManager";
 import { ProSubscriptionCard } from "../../components/ProSubscriptionCard";
 import { PracticeModeCard } from "../../components/PracticeMode";
 import { api, errorMessage } from "../../lib/api";
+import { AccountUsernameSettings } from "@peebee/shared/account-username-settings";
 import { useAuth } from "../../lib/auth-context";
 import { compressImage } from "../../lib/image-compress";
 import { useTranslate } from "../../lib/i18n";
@@ -366,6 +367,7 @@ export default function BusinessSettings() {
 
       {activeTab === "profile" && (
         <div className="space-y-5" role="tabpanel" aria-label="Profile">
+      {user && <AccountUsernameSettings key={user.id} api={api} className="home-card space-y-3" inputClassName="w-full rounded-xl px-3 py-2.5" buttonClassName="rounded-full bg-gold px-4 py-2 font-semibold text-ink disabled:opacity-50" />}
       {complete && rider && !rider.verified && (
         <div className="home-card flex items-center gap-3 !border-l-4 !border-l-gold">
           <p className="text-sm text-ink-500">{t("acc_profile_waiting")}</p>

@@ -22,6 +22,7 @@ import { financialAccessKey } from "../admin/financial-access.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db, executeBatch } from "../db/client.js";
 import { clientIp } from "../lib/ratelimit.js";
+import { getUsernamePolicy, usernamePolicySchema } from "../users/username-settings.js";
 import { getModuleSettings, setModuleFlags, unknownModuleKeys } from "../lib/modules.js";
 import {
   getActiveCallProvider,
@@ -1866,6 +1867,29 @@ settingsRoutes.put("/admin/order-attention", requireAuth, requireRole("admin"), 
 });
 
 settingsRoutes.get('/admin/customer-tools',requireAuth,requireRole('admin'),requirePermission('settings.manage'),async c=>c.json({settings:await getCustomerTools()}));
+
+settingsRoutes.get("/admin/account-usernames", requireAuth, requireRole("admin"), requirePermission("settings.manage"), async (c) => {
+  return c.json({ settings: await getUsernamePolicy() });
+});
+
+settingsRoutes.put("/admin/account-usernames", requireAuth, requireRole("admin"), requirePermission("settings.manage"), async (c) => {
+  const parsed = usernamePolicySchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "invalid_body", message: "Check the length range and enter reserved usernames using letters, numbers or underscores." }, 400);
+  }
+  const before = await getUsernamePolicy();
+  await setSetting("account_username_policy", JSON.stringify(parsed.data));
+  await logActivity({
+    actor: c.get("user"),
+    action: "account.usernames.settings",
+    summary: "Updated account username settings",
+    entityType: "settings",
+    before,
+    after: parsed.data,
+    ip: clientIp(c),
+  });
+  return c.json({ settings: parsed.data });
+});
 settingsRoutes.put('/admin/customer-tools',requireAuth,requireRole('admin'),requirePermission('settings.manage'),async c=>{
  const p=customerToolsSchema.safeParse(await c.req.json().catch(()=>null));if(!p.success)return c.json({message:'Invalid customer-tool settings.',issues:p.error.issues},400);
  const before=await getCustomerTools();await setSetting('customer_tools',JSON.stringify(p.data));await logActivity({actor:c.get('user'),action:'customer.tools.settings',summary:'Updated customer account and support tools',entityType:'settings',before,after:p.data,ip:clientIp(c)});return c.json({settings:p.data});

@@ -4,6 +4,7 @@ import { ChevronRight, LogOut, Settings, Shield, Wallet } from "lucide-react";
 import Link from "next/link";
 import { ChannelEntryCard } from "../../components/channels/ChannelEntryCard";
 import { DisplayNameSettings } from "../../components/DisplayNameSettings";
+import { AccountUsernameSettings } from "@peebee/shared/account-username-settings";
 import { ProfilePhoto } from "../../components/ProfilePhoto";
 import { PracticeModeCard } from "../../components/PracticeMode";
 import { SavedLocations } from "../../components/SavedLocations";
@@ -43,6 +44,7 @@ export default function AccountPage() {
       <ChannelEntryCard />
 
       <DisplayNameSettings />
+      {user && <AccountUsernameSettings key={user.id} api={api} className="home-card space-y-3" inputClassName="w-full rounded-xl px-3 py-2.5" buttonClassName="rounded-full bg-gold px-4 py-2 font-semibold text-ink disabled:opacity-50" />}
 
       <PracticeModeCard role="customer" />
 
