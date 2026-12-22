@@ -41,13 +41,13 @@ export default function AdminClarionCirclesMeetingsPage() {
   const [readingPrivateKey, setReadingPrivateKey] = useState(false);
   const privateKeyRead = useRef(0);
   const privateKeyInput = useRef<HTMLInputElement>(null);
-  const [finance,setFinance]=useState<{enabled:boolean;liveEnabled:boolean;invitesEnabled:boolean;environment:"sandbox"|"live";schemaReady:boolean;governanceSchemaReady:boolean;electionsEnabled:boolean;loanPolicyEnabled:boolean}|null>(null);
+  const [finance,setFinance]=useState<{enabled:boolean;liveEnabled:boolean;invitesEnabled:boolean;environment:"sandbox"|"live";schemaReady:boolean;governanceSchemaReady:boolean;electionsEnabled:boolean;loanPolicyEnabled:boolean;installmentSchemaReady:boolean;installmentsEnabled:boolean;portfolioEnabled:boolean}|null>(null);
   const [financeError,setFinanceError]=useState("");
   const [financeBusy,setFinanceBusy]=useState(false);
   useEffect(()=>{void api.adminCircleFinanceConfig().then(setFinance).catch(e=>setFinanceError(errorMessage(e)));},[]);
   async function toggleFinance(){if(!finance)return;setFinanceBusy(true);setFinanceError("");try{await api.adminSaveCircleFinanceConfig(!finance.enabled);setFinance(await api.adminCircleFinanceConfig());}catch(e){setFinanceError(errorMessage(e));}finally{setFinanceBusy(false);}}
   async function toggleInvites(){if(!finance)return;setFinanceBusy(true);setFinanceError("");try{await api.adminCircleInvitesConfig(!finance.invitesEnabled);setFinance(await api.adminCircleFinanceConfig());}catch(e){setFinanceError(errorMessage(e));}finally{setFinanceBusy(false);}}
-  async function toggleGovernance(feature:"elections"|"loan_policy"){if(!finance)return;setFinanceBusy(true);setFinanceError("");try{await api.adminCircleGovernanceConfig(feature,!(feature==="elections"?finance.electionsEnabled:finance.loanPolicyEnabled));setFinance(await api.adminCircleFinanceConfig());}catch(e){setFinanceError(errorMessage(e));}finally{setFinanceBusy(false);}}
+  async function toggleGovernance(feature:"elections"|"loan_policy"|"installments"|"portfolio"){if(!finance)return;setFinanceBusy(true);setFinanceError("");try{await api.adminCircleGovernanceConfig(feature,!({elections:finance.electionsEnabled,loan_policy:finance.loanPolicyEnabled,installments:finance.installmentsEnabled,portfolio:finance.portfolioEnabled}[feature]));setFinance(await api.adminCircleFinanceConfig());}catch(e){setFinanceError(errorMessage(e));}finally{setFinanceBusy(false);}}
   const [privateKeyFilename, setPrivateKeyFilename] = useState("");
 
   useEffect(() => {
@@ -169,7 +169,9 @@ export default function AdminClarionCirclesMeetingsPage() {
         <button type="button" className="rounded-lg border border-ink-200 px-3 py-2" disabled={!canEdit||financeBusy||(!finance.electionsEnabled&&(!finance.governanceSchemaReady||finance.environment!=="sandbox"))} onClick={()=>void toggleGovernance("elections")}>{finance.electionsEnabled?"Disable new officer elections":"Enable officer elections (sandbox)"}</button>
         <p className="text-sm">Disabling stops new elections. Already-open elections can conclude and the roster/history stays available.</p>
         <button type="button" className="rounded-lg border border-ink-200 px-3 py-2" disabled={!canEdit||financeBusy||(!finance.loanPolicyEnabled&&(!finance.governanceSchemaReady||finance.environment!=="sandbox"))} onClick={()=>void toggleGovernance("loan_policy")}>{finance.loanPolicyEnabled?"Disable customized new-cycle loan approvals":"Enable custom loan approvals (sandbox)"}</button>
-        <p className="text-sm">Disabling does not weaken previously accepted cycle rules. Independent approval, no self-approval and ledger verification always apply.</p></>:<p className="text-sm">Finance readiness unavailable.</p>}
+        <p className="text-sm">Disabling does not weaken previously accepted cycle rules. Independent approval, no self-approval and ledger verification always apply.</p><p className="text-sm">Installments and portfolio migration 0270: {finance.installmentSchemaReady?"ready":"not applied"}.</p>
+        <button type="button" className="rounded-lg border border-ink-200 px-3 py-2" disabled={!canEdit||financeBusy||(!finance.installmentsEnabled&&(!finance.installmentSchemaReady||finance.environment!=="sandbox"))} onClick={()=>void toggleGovernance("installments")}>{finance.installmentsEnabled?"Disable installments for new cycles":"Enable installments for new cycles (sandbox)"}</button><p className="text-sm">Existing agreed schedules stay intact. No automatic penalties or loan settlements.</p>
+        <button type="button" className="rounded-lg border border-ink-200 px-3 py-2" disabled={!canEdit||financeBusy||(!finance.portfolioEnabled&&(!finance.installmentSchemaReady||finance.environment!=="sandbox"))} onClick={()=>void toggleGovernance("portfolio")}>{finance.portfolioEnabled?"Disable optional portfolio view":"Enable loan portfolio and CSV (sandbox)"}</button><p className="text-sm">Only active finance officers can view portfolio totals. Required reconciliation reports remain available.</p></>:<p className="text-sm">Finance readiness unavailable.</p>}
         {financeError&&<p role="alert">{financeError}</p>}
       </section>
       <form onSubmit={onSubmit} className="space-y-5">

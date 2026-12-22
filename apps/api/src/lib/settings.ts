@@ -201,6 +201,8 @@ const DEFAULTS = {
   clarion_circle_finance_enabled: "0",
   clarion_circle_elections_enabled: "0",
   clarion_circle_loan_policy_enabled: "0",
+  clarion_circle_installments_enabled: "0",
+  clarion_circle_portfolio_enabled: "0",
   clarion_circle_offline_contribution_enabled: "0",
   clarion_circle_offline_repayment_enabled: "0",
   clarion_circle_offline_enrollment_enabled: "0",
