@@ -813,6 +813,19 @@ try {
     name: "cover.png", mimeType: "image/png",
     buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGPUqnVlIAUwkaR6VMOohiGlAQAFCgEMJKBG3QAAAABJRU5ErkJggg==", "base64"),
   });
+  await page.getByLabel("Zoom photo").press("End");
+  const cropFrame=page.getByRole("group",{name:"Drag photo to reposition"});
+  const cropPreview=page.getByRole("img",{name:"Photo cropping preview"});
+  await cropPreview.waitFor();
+  const cropBefore=await cropPreview.evaluate(img=>img.style.left);
+  const cropBox=await cropFrame.boundingBox();
+  assert.ok(cropBox);
+  await page.mouse.move(cropBox.x+cropBox.width/2,cropBox.y+cropBox.height/2);
+  await page.mouse.down();
+  await page.mouse.move(cropBox.x+cropBox.width/2+25,cropBox.y+cropBox.height/2+10,{steps:4});
+  await page.mouse.up();
+  assert.notEqual(await cropPreview.evaluate(img=>img.style.left),cropBefore,"photo can be repositioned");
+  await page.getByRole("button",{name:"Use photo",exact:true}).click();
   await page.locator('img[alt="Selected group photo"]').waitFor();
   await page.locator('img[alt="Selected group photo"]').evaluate(img=>img.decode());
   for(let i=0;i<3;i++) await dock.getByRole("button", { name: "Next", exact: true }).click();
