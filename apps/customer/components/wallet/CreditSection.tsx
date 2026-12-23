@@ -55,7 +55,7 @@ export function CreditSection({ hideCashout = false }: { hideCashout?: boolean }
     setFriendMessage(null);
     try {
       await api.applyReferral(friendCode.trim());
-      setFriendMessage("Done — your first ride gets a welcome offer.");
+      setFriendMessage("Invitation recorded. Any rewards depend on the current programme.");
       setFriendCode("");
     } catch (err) { setFriendMessage(errorMessage(err)); }
   }
@@ -122,7 +122,7 @@ export function CreditSection({ hideCashout = false }: { hideCashout?: boolean }
       {referral?.enabled && referral.code && (
         <section className="home-card space-y-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Invite a friend</p>
-          <p className="text-sm text-ink-500">Share your code. When your friend takes their first ride{referral.creditForFriend ? `, you get ${formatUgx(referral.creditForFriend)} of credit` : ""}.</p>
+          <p className="text-sm text-ink-500">Share your code. {referral.rewardsEnabled ? "Rewards stay pending until the qualifying transaction is reviewed." : "Rewards are currently off; invitations still work."}</p>
           <div className="flex items-center justify-between gap-3">
             <span className="text-xl font-bold tracking-widest text-ink">{referral.code}</span>
             <button

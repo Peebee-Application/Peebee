@@ -4,6 +4,7 @@
  */
 import { commissionWaivePercent, discountCompensation } from "@peebee/shared";
 import { db } from "../db/client.js";
+import { inPractice } from "../db/practice-context.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
 import { getDiscountWalletConfig, getIncentiveConfig, getOffersConfig } from "./config.js";
 import { hasTable } from "../lib/schema.js";
@@ -102,15 +103,30 @@ export async function afterRideSettled(order: Row): Promise<void> {
 }
 
 async function rewardReferrer(order: Row): Promise<void> {
-  if (!(await hasTable("customer_offer_profiles"))) return;
-  const cfg = await getOffersConfig();
-  if (!cfg.enabled || !cfg.referral.enabled || cfg.referral.referrerCreditUgx <= 0) return;
-  const env: PlatformEnvironment = order.environment === "sandbox" ? "sandbox" : "live";
-  const customerId = String(order.customer_id);
-  const profile = (await db.execute({ sql: "SELECT referred_by, referral_rewarded_at FROM customer_offer_profiles WHERE user_id = ?", args: [customerId] })).rows[0] as Row | undefined;
-  if (!profile?.referred_by || profile.referral_rewarded_at) return;
-  // Claim first, so two settlements can never pay the reward twice.
-  const claimed = await db.execute({ sql: "UPDATE customer_offer_profiles SET referral_rewarded_at = datetime('now') WHERE user_id = ? AND referral_rewarded_at IS NULL", args: [customerId] });
-  if (!claimed.rowsAffected) return;
-  await grantCredit({ userId: String(profile.referred_by), amount: cfg.referral.referrerCreditUgx, kind: "offer", env, orderId: String(order.id), note: "A friend you invited took their first ride" });
+  if (inPractice() || !(await hasTable("customer_offer_profiles")) || !(await hasTable("invite_reward_holds"))) return;
+  const cfg=await getOffersConfig(),r=cfg.referral;
+  if(!cfg.enabled||!r.rewardsEnabled||!r.monthlyBudgetUgx||!r.monthlyReferrerCapUgx||!r.pointValueUgx||!r.referrerCreditUgx)return;
+  const env:PlatformEnvironment=order.environment==="sandbox"?"sandbox":"live";
+  const signup=(await db.execute({sql:"SELECT invite_signup_points FROM customer_offer_profiles WHERE user_id=? AND invite_signup_environment=?",args:[String(order.customer_id),env]})).rows[0];
+  const points=Math.floor(r.referrerCreditUgx/r.pointValueUgx)+Number(signup?.invite_signup_points??0);
+  const amount=points*r.pointValueUgx;
+  if(points<=0)return;
+  // One durable pending entitlement per new invitee, released only by the maturity sweep.
+  await db.execute({
+    sql:`INSERT OR IGNORE INTO invite_reward_holds(invitee_id,referrer_id,order_id,environment,points,point_value_ugx,amount_ugx,release_after,expires_days)
+     SELECT p.user_id,p.referred_by,o.id,o.environment,?,?,?,datetime('now',?),?
+      FROM customer_offer_profiles p JOIN users u ON u.id=p.user_id JOIN users ref ON ref.id=p.referred_by
+      JOIN orders o ON o.id=? AND o.customer_id=p.user_id AND o.environment=?
+     WHERE p.user_id=? AND p.referred_by<>p.user_id AND p.referral_rewarded_at IS NULL
+       AND o.stage='Settle' AND u.status='active' AND ref.status='active'
+       AND (u.email_verified_at IS NOT NULL OR u.phone_verified_at IS NOT NULL)
+       AND (ref.email_verified_at IS NOT NULL OR ref.phone_verified_at IS NOT NULL)
+       AND datetime(u.created_at)>=datetime('now','-30 days')
+       AND NOT EXISTS(SELECT 1 FROM invite_reward_holds h WHERE h.referrer_id=p.referred_by AND h.environment=o.environment AND h.reversed_spent_ugx>0)
+       AND (SELECT COALESCE(SUM(amount),0) FROM payments WHERE order_id=o.id AND type='collection' AND status='successful')>=?
+       AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=o.id AND type='refund' AND status IN ('pending','successful'))
+       AND (SELECT COALESCE(SUM(amount_ugx),0) FROM invite_reward_holds WHERE environment=o.environment AND created_at>=datetime('now','start of month') AND state<>'void')+?<=?
+       AND (SELECT COALESCE(SUM(amount_ugx),0) FROM invite_reward_holds WHERE referrer_id=p.referred_by AND environment=o.environment AND created_at>=datetime('now','start of month') AND state<>'void')+?<=?`,
+    args:[points,r.pointValueUgx,amount,'+'+r.holdDays+' days',r.expiryDays,String(order.id),env,String(order.customer_id),r.minimumQualifyingUgx,amount,r.monthlyBudgetUgx,amount,r.monthlyReferrerCapUgx],
+  });
 }
