@@ -2,6 +2,7 @@
 import { useEffect,useState } from "react";
 import type { CircleShortResponse,CircleShortIntent,CircleSmsTemplate } from "@peebee/shared";
 import { api,errorMessage } from "../../lib/api";
+import { CcNativeSelect, CcNumberInput } from "./circles/native";
 const templates:Record<CircleSmsTemplate,string>={payment_update:"Private payment update",loan_update:"Private Circle update",meeting_reminder:"Private meeting reminder",circle_action:"Private action reminder"};
 export function CircleShortMenu({circleId,cycleId,onDraft}:{circleId:string;cycleId:string;onDraft:(draft:CircleShortIntent)=>void}){
  const [status,setStatus]=useState<Awaited<ReturnType<typeof api.circleChannelStatus>>|null>(null);
@@ -21,12 +22,12 @@ export function CircleShortMenu({circleId,cycleId,onDraft}:{circleId:string;cycl
  {!session||session.screen.terminal?<button className="clr-btn" disabled={busy} onClick={()=>void start(!!session)}>Start short menu</button>:<>
  <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{session.screen.text}</pre>
  {session.screen.intentId&&<button className="clr-btn" disabled={busy} onClick={()=>void review(session.screen.intentId!)}>Review prepared draft in Peebee</button>}
- {session.screen.amountInput&&<form className="clm-stack" onSubmit={e=>{e.preventDefault();void step(choice);}}><label>Enter whole number<input type="number" min="1" max="1000000000" required value={choice} disabled={busy||!!pending} onChange={e=>setChoice(e.target.value)}/></label><button className="clr-btn" disabled={busy||!!pending}>Prepare draft</button></form>}
+ {session.screen.amountInput&&<form className="clm-stack" onSubmit={e=>{e.preventDefault();void step(choice);}}><label>Enter whole number<CcNumberInput min="1" max="1000000000" required value={choice} disabled={busy||!!pending} onChange={e=>setChoice(e.target.value)}/></label><button className="clr-btn" disabled={busy||!!pending}>Prepare draft</button></form>}
  <div className="clm-stack">{session.screen.actions.map(a=><button key={a.choice} className="clr-btn" disabled={busy||!!pending} onClick={()=>void step(a.choice)}>{a.choice}. {a.label}</button>)}</div>
  {pending&&<button className="clr-btn" disabled={busy} onClick={()=>void step(pending.choice)}>Retry same menu step</button>}
  <button className="clr-btn" disabled={busy} onClick={()=>void start(true)}>Restart menu</button>
  </>}
  </section>}
- {status.smsPreviewEnabled&&<section className="clm-stack" aria-label="Private SMS template preview"><strong>SMS template preview (not sent)</strong><label>Template<select value={template} onChange={e=>setTemplate(e.target.value as CircleSmsTemplate)}>{Object.entries(templates).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><button className="clr-btn" disabled={busy} onClick={()=>void preview()}>Preview message only</button>{sms&&<div className="clm-agenda-card"><span>{sms}</span><small>Preview only · no recipient or delivery.</small></div>}</section>}
+ {status.smsPreviewEnabled&&<section className="clm-stack" aria-label="Private SMS template preview"><strong>SMS template preview (not sent)</strong><label>Template<CcNativeSelect value={template} onChange={e=>setTemplate(e.target.value as CircleSmsTemplate)}>{Object.entries(templates).map(([key,label])=><option key={key} value={key}>{label}</option>)}</CcNativeSelect></label><button className="clr-btn" disabled={busy} onClick={()=>void preview()}>Preview message only</button>{sms&&<div className="clm-agenda-card"><span>{sms}</span><small>Preview only · no recipient or delivery.</small></div>}</section>}
  </section>;
 }

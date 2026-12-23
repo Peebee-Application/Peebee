@@ -173,7 +173,7 @@ function ClarionLive({ section, onHome, query, projectFilter }: { section: Clari
   useRegisterNavPrimaryAction(null);
 
   if (campaignsTab) return <div className="space-y-6"><ClarionLiveCampaigns query={query} /><ClarionLivePracticeDiscovery module="campaigns" compact /></div>;
-  if (circlesTab) return <div className="space-y-6"><ClarionCirclesLive query={query} /><ClarionLivePracticeDiscovery module="circles" compact /></div>;
+  if (circlesTab) return <div className="space-y-6"><ClarionCirclesLive query={query} /></div>;
   if (!onHome && section === "groups") return <div className="space-y-6"><ClarionGroupsLive /><ClarionLivePracticeDiscovery module="groups" compact /></div>;
   if (petitionsTab) return <div className="space-y-6"><ClarionPetitionsHub environment="live" query={query} /><ClarionLivePracticeDiscovery module="petitions" compact /></div>;
   if (!onHome && section !== "projects") {

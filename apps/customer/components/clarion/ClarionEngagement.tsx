@@ -198,7 +198,11 @@ function useSheetBodyLock(open: boolean) {
  * The comments bottom sheet: pulls up smoothly from the bottom with scrim and handle, matching ClarionUpdatesSheet.
  * Comments are always readable. A call open to supporters only swaps the composer for its action button.
  */
-export function ClarionCommentsDrawer({ open, onClose, title, kind, state, onAction, onSignIn }: {
+export function ClarionCommentsDrawer({ open, onClose, title, kind, state, onAction, onSignIn, side = false, hideShares = false }: {
+  /** Slide in from the right (Circles), like the dish reviews drawer, instead of rising as a bottom sheet. */
+  side?: boolean;
+  /** Private items are never shared publicly, so the Shares stat is left out. */
+  hideShares?: boolean;
   open: boolean;
   onClose: () => void;
   title: string;
@@ -248,8 +252,8 @@ export function ClarionCommentsDrawer({ open, onClose, title, kind, state, onAct
   return createPortal(
     <>
       <div className="clr-eng-scrim" onClick={onClose} aria-hidden />
-      <aside className="clr-eng-sheet" role="dialog" aria-modal="true" aria-label={`Comments for ${title}`}>
-        <span className="clr-eng-handle" aria-hidden />
+      <aside className={side ? "clr-eng-sheet clr-eng-sheet--side" : "clr-eng-sheet"} role="dialog" aria-modal="true" aria-label={`Comments for ${title}`}>
+        {!side && <span className="clr-eng-handle" aria-hidden />}
         <div className="clr-eng-sheet__head">
           <div className="clr-eng-sheet__tx">
             <div className="clr-eng-titlerow">
@@ -264,10 +268,10 @@ export function ClarionCommentsDrawer({ open, onClose, title, kind, state, onAct
         </div>
         <div className="clr-eng-sheet__scroll">
           {restricted && <span className="clr-eng-rule"><Lock aria-hidden />{meta.rule}</span>}
-          <div className="dish-rv-stats">
+          <div className="dish-rv-stats" style={hideShares ? { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" } : undefined}>
             <div className="dish-rv-stat"><Heart size={20} aria-hidden className="clr-eng-fill" /><b>{count(e?.likes ?? 0)}</b><span>Likes</span></div>
             <div className="dish-rv-stat"><MessageCircle size={20} aria-hidden /><b>{count(e?.comments ?? 0)}</b><span>Comments</span></div>
-            <div className="dish-rv-stat"><Share2 size={20} aria-hidden /><b>{count(e?.shares ?? 0)}</b><span>Shares</span></div>
+            {!hideShares && <div className="dish-rv-stat"><Share2 size={20} aria-hidden /><b>{count(e?.shares ?? 0)}</b><span>Shares</span></div>}
           </div>
           {!comments && !error && <div className="dish-rv-loading" role="status" aria-label="Loading comments"><span /><span /><span /></div>}
           {error && <p className="dish-rv-error" role="alert">{error}<button type="button" onClick={() => void loadComments()}>Retry</button></p>}
@@ -328,7 +332,9 @@ export function ClarionCommentRules({ kind, value, onChange }: { kind: ClarionKi
 }
 
 /** The whole set for one call: the action row plus its drawer. */
-export function ClarionEngagementBar({ type, id, kind, title, share, onAction, onSignIn }: {
+export function ClarionEngagementBar({ type, id, kind, title, share, onAction, onSignIn, side, hideShares }: {
+  side?: boolean;
+  hideShares?: boolean;
   type: ClarionEntityType;
   id: string;
   kind: ClarionKind;
@@ -343,7 +349,7 @@ export function ClarionEngagementBar({ type, id, kind, title, share, onAction, o
   return (
     <>
       <ClarionActionRow state={state} onComments={() => setOpen(true)} onShare={share ? () => void state.share(share) : undefined} onSignIn={onSignIn} />
-      <ClarionCommentsDrawer open={open} onClose={close} title={title} kind={kind} state={state} onAction={onAction} onSignIn={onSignIn} />
+      <ClarionCommentsDrawer open={open} onClose={close} title={title} kind={kind} state={state} onAction={onAction} onSignIn={onSignIn} side={side} hideShares={hideShares} />
     </>
   );
 }

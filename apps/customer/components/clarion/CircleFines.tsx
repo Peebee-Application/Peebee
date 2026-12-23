@@ -3,6 +3,7 @@ import { useCallback,useEffect,useState } from "react";
 import type { CircleFineView,CircleFineCase,CircleFineReceipt,ClarionCircleMemberView } from "@peebee/shared";
 import { api,errorMessage } from "../../lib/api";
 import { CHECKOUT_METHODS,CheckoutMethodCards,type CheckoutMethod } from "../CheckoutMethodCards";
+import { CcNativeSelect } from "./circles/native";
 const methods=CHECKOUT_METHODS.filter(m=>m.id==="wallet"||m.id==="mobile_money");
 const money=(v:number)=>"UGX "+Number(v).toLocaleString("en-UG");
 const decisionLabel={approve:"Approve assessment",reject:"Reject assessment",uphold:"Uphold assessment",waive:"Waive assessment",refund:"Approve refund",deny:"Deny refund"} as const;
@@ -33,8 +34,8 @@ export function CircleFines({circleId,cycleId,userId,members,onChanged}:{circleI
  <h3 className="clr-h3">Agreed fees and fines</h3><p>Only fixed rules accepted for this cycle can be assessed. Two independent finance officers approve assessments and refunds. No automatic debit or late charge. Confirmed net fine income joins the Circle pool for the agreed proportional share-out, without issuing shares.</p>
  {view.rules.map(r=><p key={r.id}>{r.label} · {money(r.amount_ugx)}</p>)}{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
  {view.canPropose&&<form className="clm-stack" onSubmit={e=>{e.preventDefault();const requestKey=proposalKey||crypto.randomUUID();setProposalKey(requestKey);void run(async()=>{await api.circleFinePropose(circleId,cycleId,{memberId:member,ruleId:rule,caseReference:reference,evidence,requestKey});setProposalKey("");setMember("");setRule("");setReference("");setEvidence("");setNotice("Assessment proposed; no funds moved.");});}}>
- <label>Affected member<select required value={member} onChange={e=>setMember(e.target.value)}><option value="">Choose</option>{members.filter(m=>m.userId!==userId).map(m=><option value={m.userId} key={m.userId}>{m.displayName}</option>)}</select></label>
- <label>Agreed fine rule<select required value={rule} onChange={e=>setRule(e.target.value)}><option value="">Choose</option>{view.rules.map(r=><option key={r.id} value={r.id}>{r.label} · {money(r.amount_ugx)}</option>)}</select></label>
+ <label>Affected member<CcNativeSelect required value={member} onChange={e=>setMember(e.target.value)}><option value="">Choose</option>{members.filter(m=>m.userId!==userId).map(m=><option value={m.userId} key={m.userId}>{m.displayName}</option>)}</CcNativeSelect></label>
+ <label>Agreed fine rule<CcNativeSelect required value={rule} onChange={e=>setRule(e.target.value)}><option value="">Choose</option>{view.rules.map(r=><option key={r.id} value={r.id}>{r.label} · {money(r.amount_ugx)}</option>)}</CcNativeSelect></label>
  <label>Unique case reference<input required minLength={3} maxLength={100} value={reference} onChange={e=>setReference(e.target.value)}/></label><label>Reason or evidence<textarea required minLength={3} maxLength={300} value={evidence} onChange={e=>setEvidence(e.target.value)}/></label><button className="clr-btn" disabled={busy}>Propose assessment</button></form>}
  {view.cases.map(f=>{
  const pending=f.payment_status==="pending"||f.payment_status==="review";
