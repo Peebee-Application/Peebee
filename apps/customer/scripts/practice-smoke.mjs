@@ -871,6 +871,15 @@ try {
   }
   await page.setViewportSize({ width: 390, height: 844 });
 
+  await open("/account");
+  const invitation = page.getByRole("region", { name: "Practice invitations" });
+  await invitation.getByText("Practice only · Example referral rewards. No real invitations or earnings.", { exact: true }).waitFor();
+  await invitation.getByRole("button", { name: "Simulate WhatsApp" }).click();
+  await invitation.getByText("Simulated WhatsApp invitation. Nothing was sent or copied.").waitFor();
+  assert.equal(await invitation.locator("a[href]").count(), 0, "Practice must not expose a real invite link");
+  assert.equal(await page.evaluate(() => window.__peebeePracticeSession.requests.some(r => r.path === "/v1/offers/referral")), false);
+  await assertIsolated("simulated invite sharing");
+
   const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/celebrations", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
     await open(route); await assertIsolated(route);

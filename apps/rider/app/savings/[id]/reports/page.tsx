@@ -85,15 +85,14 @@ function ShareOutPie({ topSavers }: { topSavers: StageReports["topSavers"] }) {
   const total = topSavers.reduce((sum, s) => sum + s.saved, 0);
   if (total === 0) return <p className="py-6 text-center text-sm text-ink-500">No savings recorded yet this cycle.</p>;
 
-  let cumulative = 0;
   const radius = 45;
   const cx = 50;
   const cy = 50;
   const slices = topSavers.map((s, i) => {
     const fraction = s.saved / total;
-    const startAngle = cumulative * 2 * Math.PI;
-    cumulative += fraction;
-    const endAngle = cumulative * 2 * Math.PI;
+    const startFraction=topSavers.slice(0,i).reduce((sum,previous)=>sum+previous.saved,0)/total;
+    const startAngle = startFraction * 2 * Math.PI;
+    const endAngle = (startFraction+fraction) * 2 * Math.PI;
     const x1 = cx + radius * Math.sin(startAngle);
     const y1 = cy - radius * Math.cos(startAngle);
     const x2 = cx + radius * Math.sin(endAngle);
@@ -148,6 +147,7 @@ export default function StageReportsPage() {
     <div className="space-y-5 px-4 pb-6 pt-4">
       <h1 className="text-xl font-bold text-ink">Reports</h1>
 
+      {report.loanPortfolio&&<section className="home-card space-y-2 text-xs"><h2 className="text-sm font-bold">Loan portfolio (current cycle)</h2><p>Principal disbursed: {formatUgx(report.loanPortfolio.principal)}</p><p>Agreed interest: {formatUgx(report.loanPortfolio.agreedInterest)}</p><p>Confirmed repaid: {formatUgx(report.loanPortfolio.confirmedRepaid)}</p><p>Outstanding: {formatUgx(report.loanPortfolio.outstanding)}</p><p>Defaulted outstanding: {formatUgx(report.loanPortfolio.defaultedOutstanding)}</p></section>}
       <div className="grid grid-cols-2 gap-2.5">
         <div className="home-card !py-3">
           <p className="text-xs font-bold uppercase tracking-wide text-ink-500">Total members</p>
