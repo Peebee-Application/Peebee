@@ -8,6 +8,7 @@ import {
 } from "@peebee/shared";
 import { Download, LockKeyhole, ShieldAlert } from "lucide-react";
 import { PetitionResults } from "./PetitionResults";
+import { PetitionProgress, PetitionSheet } from "./PetitionUi";
 import { useState } from "react";
 import { api,getStoredToken } from "../../lib/api";
 
@@ -20,6 +21,8 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000";
 
 export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
   const [busy, setBusy] = useState(false);
+  const [tab,setTab]=useState<"overview"|"signers"|"updates"|"comments">("overview");
+  const [confirmClose,setConfirmClose]=useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -64,7 +67,8 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
         </div>
       )}
 
-      <PetitionResults key={petition.id} petition={petition} />
+      <div className="cp-pet-card"><strong>{petition.title}</strong><small>{petition.affectedAreaLabel}</small><PetitionProgress petition={petition}/></div><div className="filter-bar cp-pet-segments" role="tablist" aria-label="Manage petition">{(["overview","signers","updates","comments"] as const).map(t=><button key={t} role="tab" aria-selected={tab===t} onClick={()=>setTab(t)}>{t[0].toUpperCase()+t.slice(1)}</button>)}</div>
+      {tab==="overview"&&<><div className="cp-pet-stats"><div className="cp-pet-stat"><strong>{petition.counts.eligible}</strong><span>Signed</span></div><div className="cp-pet-stat"><strong>{petition.counts.pendingReview}</strong><span>To review</span></div></div><PetitionResults key={petition.id} petition={petition} />
       {/* Draft & Lifecycle Actions */}
       <section className="cp-pet-card">
         <h3 className="text-base font-extrabold text-ink">Organizer controls &amp; lifecycle state</h3>
@@ -111,16 +115,7 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
               type="button"
               className="cp-pet-btn cp-pet-btn--muted"
               disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const res = await api.clarionPetitionSetStatus(petition.id, {
-                    status: "not_submitted",
-                    note: "Closed without submission.",
-                  });
-                  onUpdated(res.petition);
-                  setNotice("Petition closed without submission.");
-                })
-              }
+              onClick={()=>setConfirmClose(true)}
             >
               Close as not submitted
             </button>
@@ -128,6 +123,8 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
         </div>
       </section>
 
+      </>}
+      {tab==="signers"&&<>
       {/* Restricted Register & PDF Package Export */}
       <section className="cp-pet-card">
         <h3 className="flex items-center gap-2 text-base font-extrabold text-ink">
@@ -233,6 +230,8 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
         )}
       </section>
 
+      </>}
+      {tab==="updates"&&<>
       {/* Material Wording Amendment & Evidence */}
       <section className="cp-pet-card">
         <h3 className="flex items-center gap-2 text-base font-extrabold text-ink">
@@ -304,7 +303,7 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
                   title: evTitle.trim(),
                   description: evDesc.trim() || null,
                   kind: "photo",
-                  publicUrl: "/clarion/update-streetlights.webp",
+                  publicUrl: petition.environment==="practice"?"/clarion/update-streetlights.webp":null,
                 });
                 const fresh = await api.clarionPetitionGet(petition.id);
                 onUpdated(fresh.petition);
@@ -317,7 +316,9 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
             Submit evidence for privacy review
           </button>
         </div>
-      </section>
+      </section></>}
+      {tab==="comments"&&<div className="cp-pet-empty"><strong>Comment moderation is not enabled</strong><p>No user comments or signer names are exposed. A separate protected discussion service is needed.</p></div>}
+      {confirmClose&&<PetitionSheet title="Close this petition?" close={()=>setConfirmClose(false)}><p>Signing stops for everyone. This records closure without submission.</p><div className="cp-pet-action-row"><button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>setConfirmClose(false)}>Cancel</button><button type="button" className="cp-pet-btn cp-pet-danger" onClick={()=>{setConfirmClose(false);void run(async()=>{const res=await api.clarionPetitionSetStatus(petition.id,{status:"not_submitted",note:"Closed without submission."});onUpdated(res.petition);setNotice("Petition closed without submission.")})}}>Close</button></div></PetitionSheet>}
     </div>
   );
 }

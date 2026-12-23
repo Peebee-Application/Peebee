@@ -9,23 +9,17 @@ import {
   type PetitionEnvironment,
   type PublicPetitionView,
 } from "@peebee/shared";
-import { ArrowLeft, ArrowRight, CheckCircle2, Eye, Save, Send } from "lucide-react";
+import { Eye } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
+import { PetitionDock, PetitionSteps } from "./PetitionUi";
+import { Lightbulb, GraduationCap, Droplets, Trees, Bus, Stethoscope, Store, Minus, Plus } from "lucide-react";
 
 interface Props {
   environment: PetitionEnvironment;
   onCreated: (petition: PublicPetitionView) => void;
   onCancel?: () => void;
 }
-
-const STEPS = [
-  "Issue & Action",
-  "Authority & Area",
-  "Eligibility & Plan",
-  "Backup Organizer",
-  "Public Preview",
-] as const;
 
 export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props) {
   const [step, setStep] = useState(0);
@@ -153,19 +147,8 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
         )}
       </div>
 
-      <div className="filter-bar" role="tablist" aria-label="Petition creation steps">
-        {STEPS.map((label, idx) => (
-          <button
-            key={label}
-            type="button"
-            role="tab"
-            aria-selected={step === idx}
-            onClick={() => setStep(idx)}
-          >
-            {idx + 1}. {label}
-          </button>
-        ))}
-      </div>
+      <PetitionSteps kind="New petition" step={step+1} total={5}/>
+      <h2>{["What is it about?","What should change?","Who decides?","Signature goal","Preview"][step]}</h2>
 
       {notice && (
         <div className="cp-pet-alert cp-pet-alert--ok" role="status">
@@ -180,17 +163,8 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
 
       {step === 0 && (
         <div className="cp-pet-card">
-          <h3 className="text-base font-extrabold text-ink">1. Define the local concern &amp; requested action</h3>
-          <label className="cp-pet-label" htmlFor="cw-cat">
-            Category *
-            <select id="cw-cat" value={category} onChange={(e) => setCategory(e.target.value)}>
-              {PETITION_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
+
+          <div className="cp-pet-choice-grid">{PETITION_CATEGORIES.map((c,i)=>{const Icon=[Lightbulb,GraduationCap,Droplets,Trees,Bus,Stethoscope,Store][i%7];return <button key={c} type="button" className="cp-pet-choice" data-active={category===c} onClick={()=>setCategory(c)}><span><Icon size={21}/></span>{c}</button>})}</div>
           <label className="cp-pet-label" htmlFor="cw-title">
             Petition title *
             <input
@@ -201,6 +175,11 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
               onChange={(e) => setTitle(e.target.value)}
             />
           </label>
+        </div>
+      )}
+
+      {step === 1 && (
+        <div className="cp-pet-card">
           <label className="cp-pet-label" htmlFor="cw-summary">
             Background &amp; local impact *
             <textarea
@@ -227,9 +206,9 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
         </div>
       )}
 
-      {step === 1 && (
+      {step === 2 && (
         <div className="cp-pet-card">
-          <h3 className="text-base font-extrabold text-ink">2. Intended receiving authority &amp; affected area</h3>
+          <h3>Receiver &amp; area</h3>
           <p className="text-xs text-ink-500">
             Select from the directory or leave unresolved until the responsible office is confirmed. Clarion never claims
             an authority is verified until confirmed.
@@ -303,7 +282,7 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
 
       {step === 2 && (
         <div className="cp-pet-card">
-          <h3 className="text-base font-extrabold text-ink">3. Signing eligibility &amp; submission plan</h3>
+          <h3>Who can sign?</h3>
           <div className="cp-pet-field-grid cp-pet-field-grid--2">
             <label className="cp-pet-label" htmlFor="cw-elig-mode">
               Who is eligible to sign?
@@ -340,17 +319,16 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
             )}
           </div>
 
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="cp-pet-card">
           <div className="cp-pet-field-grid cp-pet-field-grid--2">
             <label className="cp-pet-label" htmlFor="cw-target">
               Optional signature goal
-              <input
-                id="cw-target"
-                type="number"
-                min={1}
-                max={1000000}
-                value={targetSignatures}
-                onChange={(e) => setTargetSignatures(e.target.value)}
-              />
+              <div className="cp-pet-stepper"><button type="button" aria-label="Decrease signature goal" onClick={()=>setTargetSignatures(String(Math.max(1,(Number(targetSignatures)||50)-10)))}><Minus size={22}/></button><input id="cw-target" type="number" min={1} max={1000000} value={targetSignatures} onChange={e=>setTargetSignatures(e.target.value)}/><button type="button" aria-label="Increase signature goal" onClick={()=>setTargetSignatures(String(Math.min(1000000,(Number(targetSignatures)||50)+10)))}><Plus size={22}/></button></div>
+              <input type="range" aria-label="Signature goal slider" min={1} max={Math.max(1000,Number(targetSignatures)||0)} value={Math.max(1,Number(targetSignatures)||1)} onChange={e=>setTargetSignatures(e.target.value)}/>
               <small>Clarion does not invent official minimum thresholds.</small>
             </label>
             <label className="cp-pet-label" htmlFor="cw-handover">
@@ -402,7 +380,7 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
         <div className="cp-pet-card">
           <div className="cp-pet-pills">
             <span className="cp-pet-pill cp-pet-pill--gold">
-              <Eye size={14} aria-hidden /> Exact signed-out public preview
+              <Eye size={14} aria-hidden /> Private draft preview
             </span>
             <span className="cp-pet-pill">{category}</span>
             <span className="cp-pet-pill">{environment.toUpperCase()}</span>
@@ -438,52 +416,8 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          className="cp-pet-btn cp-pet-btn--muted"
-          disabled={step === 0 || busy}
-          onClick={() => setStep((s) => Math.max(0, s - 1))}
-        >
-          <ArrowLeft size={16} aria-hidden /> Back
-        </button>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="cp-pet-btn cp-pet-btn--muted"
-            disabled={busy || title.trim().length < 4 || summary.trim().length < 10 || requestedAction.trim().length < 10}
-            onClick={() => void saveDraft(false)}
-          >
-            <Save size={16} aria-hidden /> Save draft
-          </button>
-
-          {step < STEPS.length - 1 ? (
-            <button
-              type="button"
-              className="cp-pet-btn cp-pet-btn--ink"
-              onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}
-            >
-              Next <ArrowRight size={16} aria-hidden />
-            </button>
-          ) : !draftOnly ? (
-            <button
-              type="button"
-              className="cp-pet-btn cp-pet-btn--gold"
-              disabled={
-                busy ||
-                title.trim().length < 4 ||
-                summary.trim().length < 10 ||
-                requestedAction.trim().length < 10 ||
-                !backupOrganizerName.trim()
-              }
-              onClick={() => void saveDraft(true)}
-            >
-              <Send size={16} aria-hidden /> Publish petition
-            </button>
-          ) : null}
-        </div>
-      </div>
+      {step===4&&<div className="cp-pet-card"><strong>{draftOnly?"Save a private draft":"Review before publication"}</strong><p>Nothing is published or sent until you explicitly choose the permitted action.</p><button type="button" className="cp-pet-btn cp-pet-btn--muted" disabled={busy||title.trim().length<4||summary.trim().length<10||requestedAction.trim().length<10} onClick={()=>void saveDraft(false)}>Save draft</button></div>}
+      <PetitionDock back={step===0?onCancel:()=>setStep(s=>s-1)} action={step<4?()=>setStep(s=>s+1):()=>void saveDraft(!draftOnly)} disabled={busy||(step===0&&title.trim().length<4)||(step===1&&(summary.trim().length<10||requestedAction.trim().length<10))||(step===4&&(title.trim().length<4||summary.trim().length<10||requestedAction.trim().length<10||(!draftOnly&&!backupOrganizerName.trim())))} label={step<4?"Next":draftOnly?"Save private draft":"Publish petition"}/>
     </section>
   );
 }
