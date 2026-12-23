@@ -11,8 +11,9 @@ const require=createRequire(new URL("../../api/node_modules/tsx/package.json",im
 const {build}=require("esbuild");
 const root=fileURLToPath(new URL("..",import.meta.url));
 const mocks={
- "../../lib/api":`export const errorMessage=e=>String(e); const request=async(path,method="GET",body)=>{const res=await fetch("http://fixture-api.invalid/v1"+path,{method,headers:{"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});if(!res.ok)throw Error(await res.text());return res.json();}; export const api={clarionGroups:(path="",method,body)=>request("/clarion/groups"+path,method,body),clarionProjects:path=>request("/clarion/projects"+path),getWalletContacts:async()=>({contacts:[]})};`,
+ "../../lib/api":`export const errorMessage=e=>String(e);export const getStoredToken=()=>"synthetic"; const request=async(path,method="GET",body)=>{const res=await fetch("http://fixture-api.invalid/v1"+path,{method,headers:{"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});if(!res.ok)throw Error(await res.text());return res.json();}; export const api={clarionGroups:(path="",method,body)=>request("/clarion/groups"+path,method,body),clarionProjects:path=>request("/clarion/projects"+path),getWalletContacts:async()=>({contacts:[]})};`,
  "../../lib/clarion-web-surface":`import React from "react";export function ClarionLink(props){return React.createElement("a",props);}`,
+ "../../lib/practice/mode":`export const isCustomerUiPractice=()=>false;`,
  "@peebee/shared":`export class ApiError extends Error{}`,
 };
 const {outputFiles}=await build({stdin:{contents:`import React,{useState} from "react";import {createRoot} from "react-dom/client";import {ClarionGroupsLive} from "./components/clarion/ClarionGroupsLive";import {useNavPrimaryAction,useNavBack} from "./lib/nav-primary-action";import {ClarionSingleViewContext} from "./components/clarion/clarion-single-view";function Host(){const action=useNavPrimaryAction(),back=useNavBack(),[single,setSingle]=useState(false),[query,setQuery]=useState("");return <ClarionSingleViewContext.Provider value={setSingle}><div className="clr">{!single&&<h1 className="page-title">Groups</h1>}<ClarionGroupsLive query={query} onQueryChange={setQuery}/></div><nav aria-label="Primary navigation">{back&&<button onClick={back}>Back</button>}{action&&<button disabled={action.disabled} onClick={action.onClick}>{action.label}</button>}</nav></ClarionSingleViewContext.Provider>}createRoot(document.getElementById("root")).render(<Host/>);`,loader:"tsx",resolveDir:root},bundle:true,write:false,platform:"browser",jsx:"automatic",loader:{".css":"empty"},define:{"process.env.NEXT_PUBLIC_API_URL":JSON.stringify("http://fixture-api.invalid")},plugins:[{name:"groups-fixture",setup(b){b.onResolve({filter:/.*/},args=>mocks[args.path]?{path:args.path,namespace:"fixture"}:undefined);b.onLoad({filter:/.*/,namespace:"fixture"},args=>({contents:mocks[args.path],resolveDir:root}));}}]});
@@ -27,7 +28,7 @@ const groups=[{id:"garden",name:"Entebbe Community Growers",description:"Share l
 const messages=[{id:"m1",user_id:"u2",author_name:"Grace",body:"Are the seed packs the same mix?",created_at:"2026-12-23T12:00:00Z"}];
 const posts=[{id:"p1",kind:"poll",title:"What should we grow next?",body:"Choose a crop",thumbnail:null,author_name:"Grace",visibility_tier:"free",options_json:JSON.stringify(["Tomatoes","Onions"]),offer_quantity:null,offer_reserved:0,my_vote:null,my_reservation:null,comment_tier:"free",canComment:true,poll_results:[]},{id:"p2",kind:"offer",title:"Seed packs",body:"Collect Saturday at the garden",thumbnail:"/clarion/update-garden.webp",author_name:"Grace",visibility_tier:"free",options_json:null,offer_quantity:30,offer_reserved:12,my_vote:null,my_reservation:null,comment_tier:"free",canComment:true,poll_results:[]}];
 const members=[{user_id:"u1",member_name:"Test member",role:"owner",tier:"free",status:"active"},{user_id:"u2",member_name:"Grace",role:"member",tier:"free",status:"active"}];
-const requests=[];
+const requests=[];let rejectCreate=true;const photoPath="/v1/clarion/groups/media/live/u1/fixture.png";const fixtureImage=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=","base64");
 const headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"authorization,content-type"};
 const json=(data,status=200)=>({status,headers,contentType:"application/json",body:JSON.stringify(data)});
 const ctx=await browser.newContext({viewport:{width:390,height:844},colorScheme:"light",storageState:{cookies:[],origins:[{origin,localStorage:[{name:"peebee_customer_token",value:"synthetic"},{name:"peebee_customer_user",value:JSON.stringify(user)}]}]}});
@@ -41,9 +42,11 @@ await ctx.route("**/*",async route=>{
  if(path==="/v1/channels/config")return route.fulfill(json({enabled:true,causes:{enabled:true},practiceDiscovery:{enabled:true,disabledExamples:[]}}));
  if(path==="/v1/public/causes")return route.fulfill(json({causes:[]}));
  if(path.startsWith("/v1/clarion/projects/linked/"))return route.fulfill(json({projects:[]}));
+ if(path==="/v1/clarion/groups/media"&&method==="POST"){assert.match(route.request().headers()["content-type"],/multipart\/form-data/);return route.fulfill(json({path:photoPath},201));}
+ if(path===photoPath)return route.fulfill({status:200,headers,contentType:"image/png",body:fixtureImage});
  if(path==="/v1/clarion/groups"){
    if(method==="GET")return route.fulfill(json({groups,policy}));
-   const data=route.request().postDataJSON();requests.push({path,data});groups.push({id:"new",name:data.name,description:data.description,cover:data.cover,admission:data.admission,my_status:"active",my_role:"owner"});return route.fulfill(json({id:"new"}));
+   const data=route.request().postDataJSON();if(rejectCreate){rejectCreate=false;return route.fulfill(json({message:"Temporary creation error"},503));}requests.push({path,data});groups.push({id:"new",name:data.name,description:data.description,cover:data.cover,admission:data.admission,my_status:"active",my_role:"owner"});return route.fulfill(json({id:"new"}));
  }
  if(path==="/v1/clarion/groups/skills/join"){groups[1].my_status="pending";return route.fulfill(json({status:"pending"}));}
  const match=path.match(/^\/v1\/clarion\/groups\/([^/]+)(.*)$/);
@@ -95,7 +98,21 @@ try{
  await page.evaluate(()=>document.documentElement.setAttribute("data-theme","dark"));
  await page.getByRole("group",{name:"Group channels"}).getByRole("button",{name:"Chat",exact:true}).click();
  await page.screenshot({path:"/tmp/groups-ui-chat-dark.png",fullPage:true});
+ await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("button",{name:"Back",exact:true}).click();
+ await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("button",{name:"Create group",exact:true}).click();
+ const createSheet=page.getByRole("dialog",{name:"Create group",exact:true});
+ await createSheet.getByLabel("Group name").fill("Device photo group");
+ await createSheet.getByRole("button",{name:"Next",exact:true}).click();
+ await createSheet.getByLabel("Upload cover photo").setInputFiles({name:"cover.png",mimeType:"image/png",buffer:fixtureImage});
+ await createSheet.getByRole("img",{name:"Selected group photo"}).waitFor();
+ for(let i=0;i<3;i++)await createSheet.getByRole("button",{name:"Next",exact:true}).click();
+ await createSheet.getByRole("button",{name:"Create group",exact:true}).click();
+ await createSheet.getByRole("alert").waitFor();
+ await createSheet.getByRole("button",{name:"Create group",exact:true}).click();
+ await page.getByRole("dialog",{name:"Group created",exact:true}).getByText("Your group is ready").waitFor();
+ assert.ok(requests.some(x=>x.path==="/v1/clarion/groups"&&x.data.name==="Device photo group"&&x.data.cover===photoPath));
  assert.equal(errors.length,0,errors.join("\n"));
  assert.ok(requests.some(x=>x.path.endsWith("/messages")&&x.data.requestId));
  console.log("Groups UI synthetic browser test passed: discovery, filters, approval, chat, poll confirmation, offer reservation, members and removal cancellation.");
 }catch(error){await page.screenshot({path:"/tmp/groups-ui-failure.png",fullPage:true}).catch(()=>{});throw error;}finally{await browser.close();}
+

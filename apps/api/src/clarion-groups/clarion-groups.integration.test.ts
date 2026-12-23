@@ -11,6 +11,7 @@ import { invalidateSettingsCache,setPlatformEnvironment } from "../lib/settings.
 import { saveChannelsConfig } from "../channels/settings.js";
 import { walletRoutes } from "../wallet/routes.js";
 import { clarionGroupsRoutes } from "./routes.js";
+import { setR2Binding } from "../storage/r2.js";
 
 test("Groups: admission, roles, chat, posts, votes, stock and prepaid membership", async () => {
   process.env.JWT_SECRET = "synthetic-groups-secret";
@@ -32,6 +33,14 @@ test("Groups: admission, roles, chat, posts, votes, stock and prepaid membership
     },
   } as unknown as D1Database);
   resetSchemaCache(); invalidateSettingsCache();
+  const photos=new Map<string,{data:ArrayBuffer;type?:string}>();
+  setR2Binding({
+    async put(key,value,options){photos.set(key,{data:value as ArrayBuffer,type:options?.httpMetadata?.contentType});},
+    async get(key){const photo=photos.get(key);return photo?{body:new Response(photo.data).body!,httpMetadata:{contentType:photo.type}}:null;},
+    async head(key){const photo=photos.get(key);return photo?{size:photo.data.byteLength}:null;},
+    async delete(key){photos.delete(key);},
+  });
+
   await client.execute("INSERT INTO users(id,phone,name,password_hash,role) VALUES ('owner','+256700000001','Owner','h','customer'),('free1','+256700000002','Free One','h','customer'),('free2','+256700000003','Free Two','h','customer'),('pending','+256700000004','Pending','h','customer'),('other','+256700000005','Other','h','customer')");
   const tokens: Record<string, string> = {};
   for (const user of ["owner", "free1", "free2", "pending", "other"]) tokens[user] = await signToken({ sub: user, role: "customer" });
@@ -40,6 +49,10 @@ test("Groups: admission, roles, chat, posts, votes, stock and prepaid membership
     method, headers: { ...(user ? { Authorization: `Bearer ${tokens[user]}` } : {}), "Content-Type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  const uploadPhoto=async(user:string,type="image/png")=>{
+    const fd=new FormData();fd.set("file",new File([new Uint8Array([137,80,78,71,13,10,26,10])],"group.png",{type}));
+    return app.request("/v1/clarion/groups/media",{method:"POST",headers:{Authorization:`Bearer ${tokens[user]}`},body:fd});
+  };
   try {
     assert.equal((await call("/clarion/groups", "GET", "owner")).status, 404);
     await saveChannelsConfig({ groups: { enabled: true } });
@@ -47,6 +60,32 @@ test("Groups: admission, roles, chat, posts, votes, stock and prepaid membership
     assert.equal((await call("/clarion/groups", "POST", "owner", { name: "Not allowed", admission: "private" })).status, 403);
     await saveChannelsConfig({ groups: { allowedAdmissions: ["open", "approval", "private"] } });
     assert.equal((await call("/clarion/groups")).status, 401);
+    const up=await uploadPhoto("owner");assert.equal(up.status,201);
+    const cover=(await up.json()).path as string;
+    assert.match(cover,/^\/v1\/clarion\/groups\/media\//);
+    const photoPath=cover.slice(3);
+    assert.equal((await call(photoPath,"GET","owner")).status,200);
+    assert.equal((await call(photoPath,"GET","other")).status,404,"unattached photo is private to uploader");
+    assert.equal((await call(photoPath)).status,401,"photo is never public");
+    assert.equal((await uploadPhoto("owner","text/html")).status,400);
+    assert.equal((await call("/clarion/groups","POST","other",{name:"Steal photo",admission:"open",cover})).status,404,"cannot attach another member's upload");
+    const privatePhotoGroup=await call("/clarion/groups","POST","owner",{name:"Private photo group",admission:"private",cover});
+    assert.equal(privatePhotoGroup.status,201);
+    const privatePhotoGroupId=(await privatePhotoGroup.json()).id as string;
+    assert.equal((await call(photoPath,"GET","other")).status,404,"private cover is inaccessible before invitation");
+    assert.equal((await call("/clarion/groups/"+privatePhotoGroupId+"/members/other","POST","owner",{action:"add_private"})).status,200);
+    assert.equal((await call(photoPath,"GET","other")).status,200,"verified pending invite can see cover teaser");
+    assert.equal((await call("/clarion/groups/"+privatePhotoGroupId+"/join","POST","other")).status,200);
+    assert.equal((await call(photoPath,"GET","other")).status,200);
+    const postUpload=await uploadPhoto("owner");assert.equal(postUpload.status,201);
+    const thumbnail=(await postUpload.json()).path as string;
+    assert.equal((await call("/clarion/groups/"+privatePhotoGroupId+"/posts","POST","owner",{kind:"article",title:"Private photo",body:"Private post",thumbnail})).status,201);
+    assert.equal((await call(thumbnail.slice(3),"GET","other")).status,200,"active member can access associated post image");
+    assert.equal((await call(thumbnail.slice(3),"GET","free1")).status,404,"nonmember cannot access post image");
+    assert.equal((await call("/clarion/groups/"+privatePhotoGroupId+"/leave","POST","other")).status,200);
+    assert.equal((await call(photoPath,"GET","other")).status,404,"revoked membership cannot fetch cover");
+    assert.equal((await call(thumbnail.slice(3),"GET","other")).status,404,"revoked membership cannot fetch a post image");
+
     const open = await call("/clarion/groups", "POST", "owner", { name: "Synthetic growers", admission: "open", publishRole: "owner" });
     assert.equal(open.status, 201);
     const groupId = (await open.json()).id as string;
@@ -234,6 +273,6 @@ test("Groups: admission, roles, chat, posts, votes, stock and prepaid membership
     await saveChannelsConfig({ groups: { enabled: false } });
     assert.equal((await call(path, "GET", "owner")).status, 404);
   } finally {
-    setD1Binding(undefined); client.close();
+    setR2Binding(undefined); setD1Binding(undefined); client.close();
   }
 });

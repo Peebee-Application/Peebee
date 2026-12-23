@@ -1,6 +1,10 @@
 import { listRefunds,requestRefund,consentRefund,executeGroupRefund } from "./refunds.js";
 import { billingSchemaReady,paidGroupsReady,groupTierSql,readGroupBilling,saveGroupPlan,cancelGroupMembership,listOwnGroupReceipts } from "./billing.js";
 import { Hono, type Context, type Handler } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
+import { takeFile, IMAGE_TYPES } from "../channels/media.js";
+import { extensionForMime } from "../lib/mime.js";
 import { z } from "zod";
 import { inPractice } from "../db/practice-context.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
@@ -71,6 +75,58 @@ function guarded(handler: (c: Context<any>) => Promise<Response>): Handler<any> 
 }
 async function reportsReady() { return await hasTable("clarion_group_reports"); }
 async function policyReady() { return await hasTable("clarion_group_profiles"); }
+// Group covers and post photos are private R2 objects, not public Channels media.
+const GROUP_MEDIA_PREFIX="/v1/clarion/groups/media/";
+const GROUP_MEDIA_PATH=/^\/v1\/clarion\/groups\/media\/(live|sandbox)\/([a-zA-Z0-9_-]{1,100})\/([a-zA-Z0-9_-]{1,100}\.(?:jpeg|jpg|png|webp))$/;
+function groupMediaRef(path:string){const m=GROUP_MEDIA_PATH.exec(path);return m?{environment:m[1],owner:m[2],key:"clarion-group-media/"+m[1]+"/"+m[2]+"/"+m[3]}:null;}
+async function validateGroupMedia(path:string|null|undefined,actor:string){
+  if(!path||!path.startsWith("/v1/"))return;
+  const ref=groupMediaRef(path);
+  if(!ref||ref.owner!==actor||ref.environment!==await getPlatformEnvironment())throw denied();
+  const bucket=getR2Bucket(),found=bucket.head?await bucket.head(ref.key):await bucket.get(ref.key);
+  if(!found)throw new ChannelsError("missing_group_photo","Choose an image to upload.",400);
+}
+clarionGroupsRoutes.post("/clarion/groups/media",requireAuth,bodyLimit({maxSize:26*1024*1024,onError:c=>c.json({error:"file_too_large",message:"That image is too large."},413)}),guarded(async c=>{
+  if(!await policyReady())return c.json({error:"profiles_unavailable"},503);
+  const actor=c.get("user").sub,config=await getChannelsConfig(),env=await getPlatformEnvironment();
+  const limit=await consume(`clarion-group-media:${actor}`,60,3600);
+  if(!limit.allowed)return tooManyRequests(c,limit,"Too many photo uploads. Try again shortly.");
+  const {file,type}=await takeFile(c,IMAGE_TYPES,Math.min(25,config.publishing.maxImageMb));
+  const path=GROUP_MEDIA_PREFIX+env+"/"+actor+"/"+newId("gimg")+"."+extensionForMime(type,"jpg");
+  const ref=groupMediaRef(path);if(!ref)throw denied();
+  await getR2Bucket().put(ref.key,await file.arrayBuffer(),{httpMetadata:{contentType:type}});
+  return c.json({path},201);
+}));
+clarionGroupsRoutes.get("/clarion/groups/media/:environment/:owner/:file",requireAuth,guarded(async c=>{
+  const path=new URL(c.req.url).pathname,ref=groupMediaRef(path),actor=c.get("user").sub,env=await getPlatformEnvironment();
+  if(!ref||ref.environment!==env)throw denied();
+  let allowed=ref.owner===actor;
+  if(!allowed&&await policyReady()){
+    const covers=(await db.execute({sql:"SELECT g.id,g.admission FROM clarion_group_profiles p JOIN clarion_groups g ON g.id=p.group_id WHERE p.cover=? AND p.environment=? AND g.status='active'",args:[path,env]})).rows;
+    for(const cover of covers){
+      if(cover.admission!=="private"){allowed=true;break;}
+      const member=await membership(String(cover.id),actor);
+      if(member?.status==="active"){allowed=true;break;}
+      if(member?.status==="pending"&&await hasTable("clarion_group_invites")){
+        const invite=await db.execute({sql:"SELECT 1 FROM clarion_group_invites WHERE group_id=? AND user_id=? AND status='pending' LIMIT 1",args:[String(cover.id),actor]});
+        if(invite.rows.length){allowed=true;break;}
+      }
+    }
+    if(!allowed){
+      const posts=(await db.execute({sql:"SELECT p.group_id,p.author_id,p.visibility_tier FROM clarion_group_posts p JOIN clarion_group_profiles gp ON gp.group_id=p.group_id JOIN clarion_groups g ON g.id=p.group_id WHERE p.thumbnail=? AND p.status='visible' AND gp.environment=? AND g.status='active'",args:[path,env]})).rows;
+      for(const post of posts){
+        const member=await membership(String(post.group_id),actor);
+        if(member?.status==="active"&&(member.role==="owner"||post.author_id===actor||tierRank[member.tier]>=tierRank[post.visibility_tier as Tier])){allowed=true;break;}
+      }
+    }
+  }
+  if(!allowed)throw denied();
+  const object=await getR2Bucket().get(ref.key);
+  if(!object)throw denied();
+  const mime=object.httpMetadata?.contentType;
+  if(!mime||!IMAGE_TYPES.includes(mime))throw denied();
+  return new Response(object.body,{headers:{...uploadResponseHeaders(mime,"image/jpeg"),"Cache-Control":"private, no-store"}});
+}));
 const safeThumbnail = z.string().regex(/^\/(?!\/)[a-zA-Z0-9/_-]+\.(png|jpe?g|webp)$/).max(500).nullable().default(null);
 const create = z.object({ cover: safeThumbnail.optional(), name: z.string().trim().min(2).max(120), description: z.string().trim().max(400).default(""), admission: z.enum(["open", "approval", "private"]), publishRole: role.default("owner"), memberListVisible: z.boolean().default(false) }).strict();
 clarionGroupsRoutes.get("/clarion/groups", requireAuth, guarded(async c => {
@@ -92,6 +148,7 @@ clarionGroupsRoutes.post("/clarion/groups", requireAuth, guarded(async c => {
   if (!policy.allowedAdmissions.includes(b.admission) || !policy.allowedPublishRoles.includes(b.publishRole) || (b.memberListVisible && !policy.allowMemberListVisible)) return c.json({ error: "group_policy" }, 403);
   const profileReady=await policyReady(),env=await getPlatformEnvironment();
   if ((b.cover||env==="sandbox") && !profileReady) return c.json({error:"profiles_unavailable"},503);
+  await validateGroupMedia(b.cover,userId);
   await executeBatch([
     { sql: "INSERT INTO clarion_groups(id,owner_id,name,description,admission,publish_role,member_list_visible) VALUES(?,?,?,?,?,?,?)", args: [groupId, userId, b.name, b.description, b.admission, b.publishRole, b.memberListVisible ? 1 : 0] },
     ...(profileReady ? [{sql:"INSERT INTO clarion_group_profiles(group_id,cover,environment) VALUES(?,?,?)",args:[groupId,b.cover??null,env]}] : []),
@@ -216,6 +273,7 @@ clarionGroupsRoutes.post("/clarion/groups/:groupId/posts", requireAuth, guarded(
   const parsed = createPost.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_post" }, 400);
   const b = parsed.data;
+  await validateGroupMedia(b.thumbnail,actor);
   if (b.commentTier !== "off" && !(await ready()).allowComments) return c.json({ error: "comments_off" }, 403);
   if ((b.visibilityTier!=="free"||(b.commentTier!=="free"&&b.commentTier!=="off")) && !((await ready()).allowComplimentaryTiers||await paidGroupsReady())) return c.json({error:"paid_tiers_off"},409);
   if (b.kind === "poll" && (!b.options || new Set(b.options.map(s => s.toLowerCase())).size !== b.options.length)) return c.json({ error: "invalid_poll" }, 400);
@@ -325,6 +383,7 @@ clarionGroupsRoutes.post("/clarion/groups/:groupId/settings",requireAuth,guarded
   const b=parsed.data,cfg=await ready(),profiles=await policyReady();
   if(!cfg.allowedAdmissions.includes(b.admission)||!cfg.allowedPublishRoles.includes(b.publishRole)||(b.memberListVisible&&!cfg.allowMemberListVisible))return c.json({error:"group_policy"},403);
   if(b.cover&&!profiles)return c.json({error:"profiles_unavailable"},503);
+  await validateGroupMedia(b.cover,actor);
   await executeBatch([
     {sql:"UPDATE clarion_groups SET name=?,description=?,admission=?,publish_role=?,member_list_visible=? WHERE id=? AND owner_id=? AND status='active'",args:[b.name,b.description,b.admission,b.publishRole,b.memberListVisible?1:0,g.id,actor]},requireChangedRow,
     ...(profiles?[{sql:"INSERT INTO clarion_group_profiles(group_id,cover,environment) VALUES(?,?,?) ON CONFLICT(group_id) DO UPDATE SET cover=excluded.cover",args:[g.id,b.cover??null,await getPlatformEnvironment()]}]:[]),

@@ -755,7 +755,11 @@ try {
   await page.locator(".customer-header").waitFor({ state: "visible" });
   await page.setViewportSize({ width: 390, height: 844 });
 
-  await open("/clarion/groups?open=garden");
+  await open("/clarion/groups");
+  await page.locator('[data-groups-practice-redesign="home"]').waitFor();
+  await page.getByPlaceholder("Search groups").fill("Growers");
+  await page.getByRole("button", { name: "Entebbe Community Growers", exact: true }).click();
+
   await page.getByRole("heading", { name: "Entebbe Community Growers", exact: true }).waitFor();
   await page.getByRole("region", { name: "Group activity", exact: true }).waitFor();
   await page.getByRole("region", { name: "Membership", exact: true }).getByRole("button", { name: "Join group", exact: true }).click();
@@ -803,6 +807,21 @@ try {
   assert.equal(await update.getByText("Bring spare labels.").count(), 0);
   assert.equal(await page.getByRole("button", { name: "Create post", exact: true }).count(), 0);
   await assertIsolated("group activity and free membership");
+
+  await open("/clarion/groups");
+  await dock.getByRole("button", { name: "Create group", exact: true }).click();
+  await page.getByRole("region", { name: "Create Practice group" }).waitFor();
+  await page.getByLabel("Group name", { exact: true }).fill("Practice photo group");
+  await dock.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByLabel("Upload cover photo", { exact: true }).setInputFiles({
+    name: "cover.png", mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=", "base64"),
+  });
+  await page.getByRole("img", { name: "Selected group photo" }).waitFor();
+  for(let i=0;i<3;i++) await dock.getByRole("button", { name: "Next", exact: true }).click();
+  await dock.getByRole("button", { name: "Create group", exact: true }).click();
+  await page.getByRole("heading", { name: "Practice photo group", exact: true }).waitFor();
+  await assertIsolated("practice creation and local photo");
 
   // Exercise desktop CTAs and list scroll restoration on the three immersive sections.
   const scroller = page.locator(".customer-content-pane");
