@@ -281,6 +281,11 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     } else if (kind === "paid") {
       review({ type: "payment", name: opened.title, purpose: "First month of membership", amount: opened.fee ?? 10_000, onConfirm: () => record("paid", 1) });
     } else if (kind === "sign") {
+      if (opened.eligibility && !petitionExtras[opened.id]?.eligibleConfirmed) {
+        setFeedback("Confirm the Practice eligibility criteria before signing.");
+        document.getElementById("practice-petition-eligibility")?.focus();
+        return;
+      }
       review({ type: "signature", name: opened.title, description: opened.summary, onConfirm: () => record("sign", 1) });
     } else record(kind, 1);
   }
@@ -408,7 +413,10 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
           onAction={main ? () => run(main) : undefined}
           signed={!!responses[opened.id]?.sign}
           petitionExtra={petitionExtras[opened.id] ?? {}}
-          onPetitionExtraChange={(next) => setPetitionExtras(prev => ({ ...prev, [opened.id]: next }))}
+          onPetitionExtraChange={(next) => {
+            if (next.eligibleConfirmed !== petitionExtras[opened.id]?.eligibleConfirmed) setFeedback("");
+            setPetitionExtras(prev => ({ ...prev, [opened.id]: next }));
+          }}
           onWithdrawSignature={() => {
             setResponses(current => {
               const entry = { ...(current[opened.id] ?? {}) };

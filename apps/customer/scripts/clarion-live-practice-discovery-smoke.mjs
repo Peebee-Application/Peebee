@@ -199,6 +199,20 @@ try {
   await page.goto(`${origin}/clarion/petitions?practice=ui&open=streetlights`, { waitUntil: "domcontentloaded" });
   await page.getByText(/Authority & signing workflow \(Practice\)/i).waitFor({ timeout: 15000 });
 
+  const eligibility = page.getByRole("checkbox", { name: /I confirm I meet the Practice eligibility/ });
+  const sign = page.getByRole("button", { name: /^Sign petition/ });
+  await sign.click();
+  await page.getByText("Confirm the Practice eligibility criteria before signing.").waitFor();
+  assert.equal(await page.getByRole("region", { name: "Signing" }).count(), 0);
+  await eligibility.check();
+  await sign.click();
+  await page.getByRole("heading", { name: "Review and sign" }).waitFor();
+  await page.getByRole("button", { name: /^Slide to confirm: Sign petition/ }).press("Enter");
+  await page.getByText(/Receipt code:/).waitFor();
+  await page.getByRole("button", { name: "Withdraw Practice signature" }).click();
+  await page.getByText(/Your Practice signature was withdrawn/).waitFor();
+  assert.equal(await eligibility.isChecked(), false);
+
   // 6. Test Approval-based Group request -> reject -> retry -> approve.
   await page.goto(`${origin}/clarion/groups?practice=ui&open=makers`, { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: /Request to join \(Practice\)/i }).click();
