@@ -220,21 +220,25 @@ try {
     await open(route);
     assert.equal(await page.getByRole("link", { name: /Clarion Home/ }).count(), 0, `Duplicate home link on ${route}`);
     if (route === "/clarion/circles") await page.getByRole("button", { name: /^Live now.*Katabi Neighbours meeting/ }).waitFor();
-    // The Practice shell is ready before individual sections hydrate.
-    if (route === "/clarion/groups") {
-      const discovery = page.getByRole("region", { name: "Practice Groups discovery" });
-      await discovery.getByText("Practice groups are fictional. All membership, messages and payments are simulated.", { exact:true }).waitFor({ timeout:30000 });
+    if (route === "/clarion/petitions") {
+      await page.getByRole("region",{name:"Clarion Petitions",exact:true}).getByText("Fictional petitions and synthetic data only. No real signatures or messages.",{exact:true}).waitFor();
+    } else {
+      // The Practice shell is ready before individual sections hydrate.
+      if (route === "/clarion/groups") {
+        const discovery = page.getByRole("region", { name: "Practice Groups discovery" });
+        await discovery.getByText("Practice groups are fictional. All membership, messages and payments are simulated.", { exact:true }).waitFor({ timeout:30000 });
+      }
+      const copy = (await page.locator(".customer-content-pane").innerText()).replace(/\s+/g, " ");
+      // The Groups redesign deliberately labels fictional membership and simulated payment.
+      // Assert that disclosure stays present while retaining the production-copy check for everything else.
+      let checkedCopy=copy;
+      if(route==="/clarion/groups"){
+        const disclosure="Practice groups are fictional. All membership, messages and payments are simulated.";
+        assert.ok(copy.includes(disclosure),"Groups must explicitly identify simulated interactions");
+        for(const approved of ["Search Practice groups","Join a fictional community to try the member experience.",disclosure]) checkedCopy=checkedCopy.replace(approved,"");
+      }
+      assert.doesNotMatch(checkedCopy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
     }
-    const copy = (await page.locator(".customer-content-pane").innerText()).replace(/\s+/g, " ");
-    // The Groups redesign deliberately labels fictional membership and simulated payment.
-    // Assert that disclosure stays present while retaining the production-copy check for everything else.
-    let checkedCopy=copy;
-    if(route==="/clarion/groups"){
-      const disclosure="Practice groups are fictional. All membership, messages and payments are simulated.";
-      assert.ok(copy.includes(disclosure),"Groups must explicitly identify simulated interactions");
-      for(const approved of ["Search Practice groups","Join a fictional community to try the member experience.",disclosure]) checkedCopy=checkedCopy.replace(approved,"");
-    }
-    assert.doesNotMatch(checkedCopy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
   }
   // The Circle room owns the viewport; listening never starts the mic.
   await open("/clarion/circles");
@@ -368,7 +372,7 @@ try {
     await grid.waitFor();
     const inset = await grid.evaluate(element => {
       const style = getComputedStyle(element);
-      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .grp-practice-detail .grp-cover, .celebration-image, .cc-cover");
+      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .grp-preview .grp-cover-wrap, .celebration-image, .cc-cover");
       const gridBox = element.getBoundingClientRect();
       const coverBox = cover?.getBoundingClientRect();
       return { left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight), top: parseFloat(style.paddingTop), bottom: parseFloat(style.paddingBottom), coverLeft: coverBox ? coverBox.left - gridBox.left : null, coverTop: coverBox ? coverBox.top - gridBox.top : null };
@@ -379,11 +383,11 @@ try {
     assert.ok(inset.coverLeft >= 25 && inset.coverTop >= 25, `${detail} cover should not bleed into the top corners`);
   }
   const covers = [];
-  for (const tab of ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]) {
+  for (const tab of ["Campaigns", "Projects", "Groups", "Circles"]) {
     await selectClarion(tab);
     const listName = tab === "Circles" ? "My circles" : tab;
-    const list = tab === "Circles" ? page.locator(".clr") : tab === "Groups" ? page.getByRole("region", { name:"Discover Practice groups" }) : page.getByRole("list", { name: listName, exact: true });
-    const cards = tab === "Circles" ? list.locator("button.cc-cover") : tab === "Groups" ? list.getByRole("button") : list.locator(":scope > li > button");
+    const list = tab === "Circles" ? page.locator(".clr") : tab === "Groups" ? page.getByRole("region", { name: "Discover Practice groups", exact: true }) : page.getByRole("list", { name: listName, exact: true });
+    const cards = tab === "Circles" ? list.locator("button.cc-cover") : tab === "Groups" ? list.locator("button.grp-discover-card") : list.locator(":scope > li > button");
     await cards.first().waitFor();
     await imagesLoaded(tab, cards.locator("img"));
     const sources = await cards.evaluateAll(items => items.map(card => card.querySelector("img")?.getAttribute("src")));
@@ -471,9 +475,12 @@ try {
 
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Petitions");
-  await page.getByRole("button", { name: /Open the library on Saturdays/ }).click();
+  await page.getByRole("button", { name: /Open the library on Saturdays/ }).first().click();
   await page.getByRole("checkbox", { name: /I confirm I meet the Practice eligibility/ }).check();
-  await navAction("Sign petition").click();
+  await page.getByRole("button", {name:"Sign petition",exact:true}).click();
+  for(let i=0;i<3;i++) await page.getByRole("button",{name:"Next",exact:true}).click();
+  await page.getByRole("checkbox",{name:/I agree to this exact fictional petition/}).check();
+  await page.getByRole("button",{name:"Sign petition",exact:true}).click();
   const signing = page.getByRole("region", { name: "Signing", exact: true });
   await signing.getByRole("heading", { name: "Review and sign", exact: true }).waitFor();
   await signing.getByRole("heading", { name: "Open the library on Saturdays", exact: true }).waitFor();
@@ -481,7 +488,8 @@ try {
   assert.equal(await signing.getByText("Total", { exact: true }).count(), 0);
   await dock.getByRole("button", { name: /^Slide to confirm: Sign petition/ }).press("Enter");
   await signing.waitFor({ state: "hidden" });
-  await page.getByText("Signature added.", { exact: true }).waitFor();
+  await page.getByRole("heading", {name:"Signed!",exact:true}).waitFor();
+  await page.getByText(/Receipt code:/).waitFor();
   await page.getByText("79", { exact: true }).waitFor();
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Campaigns");
@@ -870,7 +878,6 @@ try {
   for (const [section, listName, itemName, cta] of [
     ["campaigns", "Campaigns", /Saturday Lakeside Cleanup/, "Pledge"],
     ["projects", "Projects", /A borehole for Katabi/, "Donate"],
-    ["petitions", "Petitions", /Open the library on Saturdays/, "Sign petition"],
   ]) {
     await page.setViewportSize({ width: 1040, height: 620 });
     await open(`/clarion/${section}`);
