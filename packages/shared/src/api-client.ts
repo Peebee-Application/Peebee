@@ -4003,6 +4003,15 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async transferStageAdmin(stageId: string, targetRiderId: string) {
       return request<{ ok: true }>(`/v1/stages/${stageId}/transfer-admin`, { method: "POST", body: JSON.stringify({ targetRiderId }) });
     },
+    async updateStageConstitution(stageId: string, constitution: string | null) {
+      return request<{ ok: true; constitution: string | null }>(`/v1/stages/${stageId}/constitution`, {
+        method: "PUT",
+        body: JSON.stringify({ constitution }),
+      });
+    },
+    async leaveStage(stageId: string) {
+      return request<{ ok: true }>(`/v1/stages/${stageId}/leave`, { method: "POST" });
+    },
     async setStageMemberRole(stageId: string, riderId: string, role: StageMemberRole) {
       return request<{ ok: true }>(`/v1/stages/${stageId}/members/${riderId}/role`, { method: "PUT", body: JSON.stringify({ role }) });
     },

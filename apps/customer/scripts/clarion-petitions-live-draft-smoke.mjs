@@ -17,6 +17,15 @@ try{
  await page.getByRole("button",{name:"Save draft",exact:true}).click();
  await page.getByRole("heading",{name:"Synthetic private browser petition",exact:true}).waitFor({timeout:45000});
  assert.equal(await page.getByRole("button",{name:/Publish|Sign with|Share/}).count(),0);
+ assert.equal(await page.getByLabel("Recipient email").count(),0);
+ const pendingDownload=page.waitForEvent("download");
+ await page.getByRole("button",{name:"Download draft preview PDF"}).click();
+ const report=await pendingDownload;
+ assert.equal(report.suggestedFilename(),"clarion-draft-preview.pdf");
+ const bytes=await (await import("node:fs/promises")).readFile(await report.path());
+ assert.match(bytes.toString(),/^%PDF-1.4/);
+ assert.match(bytes.toString(),/PRIVATE DRAFT/);
+ assert.doesNotMatch(bytes.toString(),/Synthetic Browser Member|petition-browser@example.test/);
  await page.locator("#private-petition-summary").fill("Synthetic revised browser summary");
  await page.getByRole("button",{name:"Save draft",exact:true}).click();
  await page.getByText("Private draft saved.",{exact:true}).waitFor();

@@ -6,6 +6,11 @@ import { api,errorMessage } from "../../lib/api";
 type Intent={kind:"record";input:CircleCashRecordInput}|{kind:"correction";input:CircleCashCorrectionInput};
 const money=(n:number)=>"UGX "+n.toLocaleString("en-UG");
 function receiptStatus(value:string){return value==="confirmed"?"Independently reviewed":value==="rejected"?"Rejected":"Recorded · awaiting independent review";}
+function downloadCsv(filename:string,rows:(string|number|null|undefined)[][]){
+ const escape=(value:string|number|null|undefined)=>{const raw=String(value??"");const safe=typeof value==="string"&&/^[=+@-]/.test(raw)?"'"+raw:raw;return '"'+safe.replace(/"/g,'""')+'"';};
+ const blob=new Blob([rows.map(row=>row.map(escape).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 /** Physical cash is a separate attested record, never spendable Peebee money.
  * Persist exact pending intent before dispatch. Retrying or hard reloading the
  * page does not re-key the handover. Receipt uniqueness also protects lost storage.
@@ -70,6 +75,7 @@ export function CircleCashStatement({circleId,currentUserId,members=[]}:{circleI
  {statement.entries.some(e=>e.decision==="confirmed")&&<button className="clr-btn" type="button" onClick={()=>setShowCorrection(v=>!v)}>{showCorrection?"Cancel correction":"Request correction"}</button>}
  {showCorrection&&<form className="clm-stack" onSubmit={correct}><label>Reviewed entry<select name="reference" required>{statement.entries.filter(e=>e.decision==="confirmed").map(e=><option key={e.id} value={e.id}>{e.handover_reference??"Correction"} · {money(e.delta_ugx)}</option>)}</select></label><label>Adjustment UGX (negative or positive)<input type="number" name="delta" required/></label><label>Reason and evidence note<textarea name="note" required minLength={3} maxLength={500}/></label><button className="clr-btn" disabled={busy}>Request independent correction</button></form>}
  </>}
+ {statement.entries.length>0&&<button className="clr-btn" type="button" onClick={()=>downloadCsv("circle-physical-cash-"+circleId+".csv",[["Date","Kind","Reference","Amount UGX","Review status","Note"],...statement.entries.map(e=>[e.created_at,e.kind,e.handover_reference??"Linked correction",e.delta_ugx,receiptStatus(e.decision??"recorded"),e.note])])}>Download cash statement CSV</button>}
  <ul className="space-y-2">{statement.entries.map(e=><li className="clm-agenda-card" key={e.id}><strong>{e.kind==="record"?"Cash handover":"Correction"} · {money(e.delta_ugx)}</strong><span>{e.handover_reference??"Linked correction"} · {receiptStatus(e.decision??"recorded")}</span><small>{e.note}</small></li>)}</ul>
  {statement.officer&&<section className="space-y-2" aria-label="Independent physical cash review"><h3 className="clr-h3">Finance officer review</h3>
  {queue.length===0&&<p>No pending cash records.</p>}
@@ -77,6 +83,7 @@ export function CircleCashStatement({circleId,currentUserId,members=[]}:{circleI
  <h3 className="clr-h3">Physical count reconciliation</h3><p>This is a dated officer count and discrepancy report. It does not close the digital cycle, prove custody or create spendable funds.</p>
  <form className="clm-stack" onSubmit={e=>{e.preventDefault();void run(async()=>{await api.circleCashSnapshot(circleId,{period,countedCashUgx:Number(counted),note:snapshotNote});setCounted("");setSnapshotNote("");setNotice("Physical cash count recorded; no wallet funds moved.");await hydrate();});}}>
  <label>Month<input type="month" required value={period} onChange={e=>setPeriod(e.target.value)}/></label><label>Physical cash actually counted (UGX)<input type="number" min="0" required value={counted} onChange={e=>setCounted(e.target.value)}/></label><label>Count evidence / discrepancy explanation<textarea required minLength={3} maxLength={500} value={snapshotNote} onChange={e=>setSnapshotNote(e.target.value)}/></label><button className="clr-btn" disabled={busy}>Record physical count</button></form>
+ {snapshots.length>0&&<button className="clr-btn" type="button" onClick={()=>downloadCsv("circle-cash-counts-"+circleId+".csv",[["As of","Period","Counted UGX","Reviewed records UGX","Discrepancy UGX","Pending count","Pending UGX","Note"],...snapshots.map(s=>[s.created_at,s.period,s.counted_ugx,s.confirmed_records_ugx,s.discrepancy_ugx,s.pending_count,s.pending_records_ugx,s.note])])}>Download count reconciliation CSV</button>}
  {snapshots.map(s=><div className="clm-agenda-card" key={s.id}><strong>{s.period} · as of {s.created_at}</strong><span>Counted {money(s.counted_ugx)} / reviewed records {money(s.confirmed_records_ugx)}</span><small>Difference {money(s.discrepancy_ugx)} · {s.pending_count} pending records ({money(s.pending_records_ugx)}) · {s.note}</small></div>)}
  </section>}
  </section>
