@@ -221,7 +221,15 @@ try {
     assert.equal(await page.getByRole("link", { name: /Clarion Home/ }).count(), 0, `Duplicate home link on ${route}`);
     if (route === "/clarion/circles") await page.getByRole("button", { name: /^Live now.*Katabi Neighbours meeting/ }).waitFor();
     const copy = await page.locator(".customer-content-pane").innerText();
-    assert.doesNotMatch(copy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
+    // The Groups redesign deliberately labels fictional membership and simulated payment.
+    // Assert that disclosure stays present while retaining the production-copy check for everything else.
+    let checkedCopy=copy;
+    if(route==="/clarion/groups"){
+      const disclosure="Practice groups are fictional. All membership, messages and payments are simulated.";
+      assert.ok(copy.includes(disclosure),"Groups must explicitly identify simulated interactions");
+      for(const approved of ["Search Practice groups","Join a fictional community to try the member experience.",disclosure]) checkedCopy=checkedCopy.replace(approved,"");
+    }
+    assert.doesNotMatch(checkedCopy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
   }
   // The Circle room owns the viewport; listening never starts the mic.
   await open("/clarion/circles");
