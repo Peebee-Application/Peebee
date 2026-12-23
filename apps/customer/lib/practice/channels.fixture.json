@@ -1,5 +1,12 @@
 {
   "enabled": true,
+  "website": {
+    "facebookUrl": "",
+    "instagramUrl": "",
+    "youtubeUrl": "",
+    "playStoreUrl": "",
+    "appStoreUrl": ""
+  },
   "channelsOpen": true,
   "ageDeclarationRequired": true,
   "minAge": 13,
@@ -41,8 +48,8 @@
     "commentsEnabled": true,
     "helperEnabled": true,
     "maxMinutes": 120,
-    "broadcastsEnabled": true,
-    "premieresEnabled": true,
+    "broadcastsEnabled": false,
+    "premieresEnabled": false,
     "minLeadMinutes": 2,
     "maxLeadDays": 30,
     "maxProgramItems": 12,
@@ -94,7 +101,15 @@
     "maxDonationUgx": 5000000,
     "allowAnonymous": true,
     "allowWalletPayment": true,
-    "allowMobileMoney": true
+    "allowMobileMoney": true,
+    "allowCardPayment": true,
+    "supporterFilters": [
+      "recent",
+      "top",
+      "repeat",
+      "order",
+      "alpha"
+    ]
   },
   "rewards": {
     "enabled": false,
@@ -105,5 +120,9 @@
     "productCtaLabel": "buy",
     "attachableSellerScope": "any",
     "allowPrivateCircles": false
+  },
+  "practiceDiscovery": {
+    "enabled": true,
+    "disabledExamples": []
   }
 }

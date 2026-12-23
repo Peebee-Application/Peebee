@@ -1,4 +1,4 @@
-import { CLARION_CELEBRATE_REACTION, CLARION_DEFAULT_MILESTONES, clarionMilestoneCards, clarionReactionsFor, practiceSpotlightPosts, type CauseView, type ChannelView, type ClarionReactionCount, type ClarionUpdateView, type CommentView, type LiveHostView, type PostView } from "@peebee/shared";
+import { CLARION_CELEBRATE_REACTION, CLARION_DEFAULT_MILESTONES, clarionMilestoneCards, clarionReactionsFor, filterEnabledPracticeDiscovery, practiceSpotlightPosts, type CauseView, type ChannelView, type ClarionReactionCount, type ClarionUpdateView, type CommentView, type LiveHostView, type PostView } from "@peebee/shared";
 import config from "./channels.fixture.json";
 import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "./clarion-engagement";
 import { practiceAttachedItems, practiceRules, resolvePracticeAttachments, searchPracticeAttachables } from "./attachables";
@@ -49,6 +49,15 @@ export function createChannelsSimulation() {
   return (url: URL, method: string, body: Record<string, unknown>): Response | null => {
     const path = url.pathname;
     if (path === "/v1/channels/config") return json(config);
+    if (path === "/v1/public/clarion/practice-discovery") {
+      const mod = url.searchParams.get("module") as "celebrations" | "campaigns" | "projects" | "petitions" | "groups" | "circles" | null;
+      return json({
+        enabled: true,
+        isDemo: true,
+        classification: "practice_example",
+        examples: filterEnabledPracticeDiscovery({ enabled: true, disabledIds: [] }, mod ?? undefined),
+      });
+    }
     if (path === "/v1/creator/attachables") return json(searchPracticeAttachables(rules, url.searchParams.get("q") ?? "", url.searchParams.get("category")));
     const attachMatch = /^\/v1\/(posts|live)\/([^/]+)\/attachments$/.exec(path);
     if (attachMatch && method === "PUT") {

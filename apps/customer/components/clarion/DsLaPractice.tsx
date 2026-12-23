@@ -16,6 +16,10 @@ import { useClarionSingleView } from "./clarion-single-view";
 import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
 import { practiceUpdatesFor } from "./clarion-updates-practice";
 
+import { readClarionPracticeSlice, resetClarionPracticeProgress, writeClarionPracticeSlice } from "../../lib/practice/clarion-session";
+import { PracticeSessionBar } from "./ClarionPracticeExtras";
+import { initialGroups } from "../../lib/dsla-practice";
+
 export function circleCardProps(g: DsLaGroup) {
   return { name: g.name, cover: g.cover, members: g.members.length, faces: g.members.map(name => MEMBER_FACES[name] ?? name), saved: g.balance, meets: g.meets };
 }
@@ -30,7 +34,14 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
 }) {
   const [id, setId] = useState<string | null>(initialId ?? null);
   const [openMeeting, setOpenMeeting] = useState(false);
-  const [meetings, setMeetings] = useState<Record<string, PracticeMeeting>>({});
+  const [meetings, setMeetings] = useState<Record<string, PracticeMeeting>>(() => {
+    const saved = readClarionPracticeSlice<{ meetings?: Record<string, PracticeMeeting> }>("circles");
+    return saved?.meetings ?? {};
+  });
+  useEffect(() => {
+    const prev = readClarionPracticeSlice<Record<string, unknown>>("circles") ?? {};
+    writeClarionPracticeSlice("circles", { ...prev, groups, meetings });
+  }, [groups, meetings]);
   const meetingFor = (g: DsLaGroup) => meetings[g.id + ":" + g.cycle] ?? initialMeeting(g);
   const [creating, setCreating] = useState(!!initialCreating);
   const form = useRef<HTMLFormElement>(null);
@@ -70,9 +81,21 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
     </form>
   );
 
-  if (group) return <GroupView key={group.id} group={group} back={() => { setOpenMeeting(false); setId(null); }}
-    meeting={meetingFor(group)} initiallyOpen={openMeeting}
-    updateMeeting={next => setMeetings(current => ({...current,[group.id + ":" + group.cycle]:next}))} act={(role, action) => setGroups(current => current.map(item => item.id === group.id ? applyAction(item, role, action) : item))} />;
+  const resetCircles = () => {
+    resetClarionPracticeProgress();
+    setGroups(initialGroups());
+    setMeetings({});
+    setOpenMeeting(false);
+  };
+
+  if (group) return (
+    <div className="space-y-3">
+      <PracticeSessionBar onReset={resetCircles} />
+      <GroupView key={group.id} group={group} back={() => { setOpenMeeting(false); setId(null); }}
+        meeting={meetingFor(group)} initiallyOpen={openMeeting}
+        updateMeeting={next => setMeetings(current => ({...current,[group.id + ":" + group.cycle]:next}))} act={(role, action) => setGroups(current => current.map(item => item.id === group.id ? applyAction(item, role, action) : item))} />
+    </div>
+  );
 
   const allMine = groups.filter(g => g.members.includes(ME));
   const totalSaved = allMine.reduce((sum, g) => sum + g.balance, 0);

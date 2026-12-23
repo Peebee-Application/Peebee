@@ -70,7 +70,7 @@ export default function PracticePage() {
                 <span className="block text-xs text-ink-500">On each device (recommended) is free: the app plays the whole journey itself with sample people and screens, and nothing is stored on the platform. The shared world keeps demo people and orders on the server so practising riders, merchants and restaurants see what practising customers do, but a background job reads the database every 2 minutes to keep it busy. It is always on while the whole platform is in sandbox.</span>
               </span>
             </label>
-            <p className="text-xs text-ink-500">Which modules exist in the practice world is set on <Link href="/settings/services" className="font-bold text-ink underline">Services</Link> (Practice tab). A module can be on there while it is still off in Live.</p>
+            <p className="text-xs text-ink-500">Which modules exist in the practice world is set on <Link href="/settings/services" className="font-bold text-ink underline">Services</Link> (Practice tab). A module can be on there while it is still off in Live. Manage which Clarion examples appear on live discovery on <Link href="/settings/clarion#practice-discovery" className="font-bold text-ink underline">Clarion settings</Link>.</p>
           </Fold>
 
           <Fold head={<div>

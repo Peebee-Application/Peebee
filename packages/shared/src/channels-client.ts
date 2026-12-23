@@ -3,6 +3,7 @@
  * money and verification, causes, rewards, and the Admin queues. Mirrors apps/api/src/channels.
  */
 import type { ChannelsConfig } from "./channels-config.js";
+import type { ClarionPracticeModule, PublicClarionPracticeExample } from "./clarion-practice-catalogue.js";
 import type { AttachedItem, AttachmentCategory, AttachmentRef, StreamAttachmentRules } from "./stream-attachments.js";
 import type { ClarionUpdateEntityType, ClarionMilestones, ClarionReactionCount, ClarionUpdateInput, ClarionUpdatesResponse } from "./clarion-updates.js";
 
@@ -16,6 +17,7 @@ export type PublisherView = { type: PublisherType; id: string; name: string; han
 /** What the app needs to know about the current rules. A trimmed copy of the Admin settings. */
 export type ChannelsPublicConfig = {
   website?: ChannelsConfig["website"];
+  practiceDiscovery?: ChannelsConfig["practiceDiscovery"];
   enabled: boolean;
   channelsOpen?: boolean;
   ageDeclarationRequired?: boolean;
@@ -222,6 +224,9 @@ export function channelsMethods(request: Request) {
 
     // --- public config, my channel
     channelsConfig() { return request<ChannelsPublicConfig>("/v1/channels/config"); },
+    clarionPracticeDiscovery(module?: ClarionPracticeModule) {
+      return request<{ enabled: boolean; isDemo: true; classification: "practice_example"; examples: PublicClarionPracticeExample[] }>(`/v1/public/clarion/practice-discovery${q({ module })}`);
+    },
     myChannel() { return request<MyChannelResponse>("/v1/channels/me"); },
     channelHandleAvailable(handle: string) { return request<{ available: boolean; reason: string | null }>(`/v1/channels/handle-available${q({ handle })}`); },
     openChannel(input: { handle: string; displayName: string; bio?: string; category?: string; avatarPath?: string | null; bannerPath?: string | null; links?: Array<{ label?: string; url: string }>; ageConfirmed?: boolean }) {

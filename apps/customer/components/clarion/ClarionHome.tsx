@@ -26,6 +26,8 @@ import { ClarionProjectsLive } from "./ClarionProjectsLive";
 import { ClarionGroupsLive } from "./ClarionGroupsLive";
 import { ClarionPetitionsHub } from "../clarion-petitions/ClarionPetitionsHub";
 import { ClarionSingleViewContext } from "./clarion-single-view";
+import { ClarionLivePracticeDiscovery } from "./ClarionLivePracticeDiscovery";
+import { consumeLiveScrollRestore, restoreContentScrollTop } from "../../lib/practice/clarion-session";
 
 type Projects = { status: "loading" | "unavailable" } | { status: "ready"; causes: CauseView[] };
 
@@ -74,6 +76,13 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
     return () => timers.forEach(timer => window.clearTimeout(timer));
   }, [pathname, practice]);
 
+  // Restore live scroll position when returning from Practice Mode.
+  useEffect(() => {
+    if (practice !== false) return;
+    const saved = consumeLiveScrollRestore(pathname);
+    if (saved != null) restoreContentScrollTop(saved);
+  }, [pathname, practice]);
+
   const workspace = campaignScreenForPath(pathname);
   const introduction = (
     <>
@@ -117,7 +126,12 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
       ) : practice ? (
         <ClarionPracticeReviewProvider>{introduction}{celebrations ? <ClarionCelebrationsPractice query={query} initialOpen={initialOpen} /> : <ClarionPractice initialOpen={initialOpen} section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</ClarionPracticeReviewProvider>
       ) : (
-        <>{introduction}{practice === null ? null : celebrations ? <ClarionCelebrationsLive query={query} /> : <ClarionLive section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</>
+        <>{introduction}{practice === null ? null : celebrations ? (
+          <div className="space-y-6">
+            <ClarionCelebrationsLive query={query} />
+            <ClarionLivePracticeDiscovery module="celebrations" compact />
+          </div>
+        ) : <ClarionLive section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</>
       )}
       </ClarionSingleViewContext.Provider>
     </div>
@@ -158,10 +172,10 @@ function ClarionLive({ section, onHome, query, projectFilter }: { section: Clari
   const petitionsTab = !onHome && section === "petitions";
   useRegisterNavPrimaryAction(null);
 
-  if (campaignsTab) return <ClarionLiveCampaigns query={query} />;
-  if (circlesTab) return <ClarionCirclesLive query={query} />;
-  if (!onHome && section === "groups") return <ClarionGroupsLive />;
-  if (petitionsTab) return <ClarionPetitionsHub environment="live" query={query} />;
+  if (campaignsTab) return <div className="space-y-6"><ClarionLiveCampaigns query={query} /><ClarionLivePracticeDiscovery module="campaigns" compact /></div>;
+  if (circlesTab) return <div className="space-y-6"><ClarionCirclesLive query={query} /><ClarionLivePracticeDiscovery module="circles" compact /></div>;
+  if (!onHome && section === "groups") return <div className="space-y-6"><ClarionGroupsLive /><ClarionLivePracticeDiscovery module="groups" compact /></div>;
+  if (petitionsTab) return <div className="space-y-6"><ClarionPetitionsHub environment="live" query={query} /><ClarionLivePracticeDiscovery module="petitions" compact /></div>;
   if (!onHome && section !== "projects") {
     const { icon: Icon } = CLARION_SECTIONS.find(item => item.id === section)!;
     return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Icon size={24} aria-hidden /></span>This section is available in Practice only.</p>;
@@ -181,18 +195,21 @@ function ClarionLive({ section, onHome, query, projectFilter }: { section: Clari
       {projects.status === "unavailable" && <p className="clr-empty"><span role="status">Projects couldn’t load.</span> <button type="button" className="underline" onClick={retry}>Try again</button></p>}
       {projects.status === "ready" && (causes.length ? <ul className="clr-rail">{causes.map(cause => <li key={cause.id}><ProjectCard item={causeCard(cause)} href={`/give/${cause.slug}?kind=project`} /></li>)}</ul> : <p className="clr-empty">No public projects to show right now.</p>)}
     </section>
-    <ClarionPracticeCelebrationsEntry />
+    <ClarionLivePracticeDiscovery />
   </div>;
-  return <ClarionProjectsLive query={query} filter={projectFilter} fallback={
-    <section aria-label="Projects" className={onHome ? "clr-home" : undefined}>
-      {onHome && <div className="clr-sec"><h2><HandHeart aria-hidden />Projects</h2><Link href="/clarion/projects">See all <span aria-hidden>›</span></Link></div>}
-      {projects.status === "loading" && <p role="status" className="clr-empty">Loading…</p>}
-      {projects.status === "unavailable" && <p className="clr-empty"><span role="status">Projects couldn’t load.</span> <button type="button" className="font-semibold underline" onClick={retry}>Try again</button></p>}
-      {projects.status === "ready" && (causes.length
-        ? <ul className={onHome ? "clr-rail" : "clr-list"}>{causes.map(cause => <li key={cause.id}><ProjectCard item={causeCard(cause)} href={`/give/${cause.slug}?kind=project`} /></li>)}</ul>
-        : <p className="clr-empty">No projects right now</p>)}
-    </section>
-  } />;
+  return <div className="space-y-6">
+    <ClarionProjectsLive query={query} filter={projectFilter} fallback={
+      <section aria-label="Projects" className={onHome ? "clr-home" : undefined}>
+        {onHome && <div className="clr-sec"><h2><HandHeart aria-hidden />Projects</h2><Link href="/clarion/projects">See all <span aria-hidden>›</span></Link></div>}
+        {projects.status === "loading" && <p role="status" className="clr-empty">Loading…</p>}
+        {projects.status === "unavailable" && <p className="clr-empty"><span role="status">Projects couldn’t load.</span> <button type="button" className="font-semibold underline" onClick={retry}>Try again</button></p>}
+        {projects.status === "ready" && (causes.length
+          ? <ul className={onHome ? "clr-rail" : "clr-list"}>{causes.map(cause => <li key={cause.id}><ProjectCard item={causeCard(cause)} href={`/give/${cause.slug}?kind=project`} /></li>)}</ul>
+          : <p className="clr-empty">No projects right now</p>)}
+      </section>
+    } />
+    <ClarionLivePracticeDiscovery module="projects" compact />
+  </div>;
 }
 
 /** Live Campaigns tab: the public campaigns, plus a way into the person's own campaigns. */
