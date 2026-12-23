@@ -7,9 +7,21 @@ const sample = {
   nightlyUgx: 100000, hourlyUgx: 15000, minimumHours: 3, checkIn: "14:00", checkOut: "11:00",
   bufferMinutes: 60, weeklyDiscountPercent: 0, monthlyDiscountPercent: 0, extras: [],
 };
+async function pickHourlyArrival(page) {
+  await page.getByRole("button", { name: "Arrival date" }).click();
+  const calendar = page.getByRole("dialog", { name: "Arrival date" });
+  await calendar.getByRole("button", { name: "Next month" }).click();
+  await calendar.getByRole("button").filter({ hasText: /^15$/ }).click();
+  await page.getByRole("button", { name: "Start time (EAT)" }).click();
+  const clock = page.getByRole("dialog", { name: "Start time (EAT)" });
+  await clock.getByRole("group", { name: "Hour" }).getByRole("button", { name: "12", exact: true }).click();
+  await clock.getByRole("group", { name: "Minute" }).getByRole("button", { name: "30", exact: true }).click();
+  await clock.getByRole("button", { name: "Done" }).click();
+}
+
 const browser = await chromium.launch({ executablePath: process.env.STAY_CHROMIUM, args: ["--no-sandbox"] });
 try {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ serviceWorkers: "block", viewport: { width: 390, height: 844 } });
   let enabled = true, sandboxCheckout = false;
   const id = "staybk_1234567890abcdef1234";
   const stayQuote = { startsAt: 1900000000000, endsAt: 1900010800000, lines: [{ label: "3 hours", amountUgx: 45000 }], totalUgx: 45000 };
@@ -68,8 +80,7 @@ try {
   await page.getByRole("heading", { name: "Stay", exact: true }).waitFor();
   await page.getByRole("button", { name: /Lake Studio/ }).click();
   await page.getByRole("button", { name: "By the hour" }).click();
-  await page.getByLabel("Arrival date").fill("2030-04-05");
-  await page.getByLabel("Start time (EAT)").fill("12:30");
+  await pickHourlyArrival(page);
   await page.getByRole("button", { name: "Check availability and price" }).click();
   await page.getByRole("heading", { name: "Price estimate" }).waitFor();
   await page.getByText("No reservation was made and no payment was taken.").waitFor();
@@ -91,8 +102,7 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: /Lake Studio/ }).click();
   await page.getByRole("button", { name: "By the hour" }).click();
-  await page.getByLabel("Arrival date").fill("2030-04-05");
-  await page.getByLabel("Start time (EAT)").fill("12:30");
+  await pickHourlyArrival(page);
   await page.getByRole("button", { name: "Check availability and price" }).click();
   await page.getByRole("button", { name: "Continue to checkout review" }).click();
   await page.getByRole("heading", { name: "Payment", exact: true }).waitFor();
