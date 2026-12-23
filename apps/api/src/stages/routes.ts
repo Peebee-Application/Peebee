@@ -17,7 +17,7 @@ import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { getVslaSettings } from "../lib/settings.js";
 import { isProSubscriptionCurrent } from "../riders/pro-subscription.js";
 import { notifyUser } from "../lib/webpush.js";
-import { findActiveUserWithRoleByIdentifier } from "../auth/roles.js";
+import { findActiveUserWithRoleByIdentifier, peebeeRolePredicate } from "../auth/roles.js";
 
 /**
  * Rider Stage Savings Circles — a VSLA-style group savings/loans feature,
@@ -65,8 +65,13 @@ type StageRole = "member" | OfficerRole;
 type Membership = { id: string; stage_id: string; rider_id: string; role: StageRole; status: string };
 
 async function getMembership(stageId: string, riderId: string): Promise<Membership | undefined> {
+  const riderRole = await peebeeRolePredicate("u", "rider");
   const res = await db.execute({
-    sql: "SELECT * FROM stage_members WHERE stage_id = ? AND rider_id = ? AND status = 'active'",
+    sql: `SELECT m.* FROM stage_members m JOIN users u ON u.id = m.rider_id
+          JOIN riders r ON r.user_id = m.rider_id
+          WHERE m.stage_id = ? AND m.rider_id = ? AND m.status = 'active'
+            AND u.status = 'active' AND r.verified = 1 AND ${riderRole}
+            AND (r.stage_id IS NULL OR r.stage_id = m.stage_id)`,
     args: [stageId, riderId],
   });
   return res.rows[0] as unknown as Membership | undefined;
@@ -129,17 +134,50 @@ async function canManageStage(stageId: string, riderId: string): Promise<boolean
   return !!membership && groupAdminId === riderId;
 }
 
-/** Sets a rider's canonical stage once they join/register an RSLA —
- * replaces the old free-text riders.stage_name as the source of truth for
- * "what stage is this rider on." Never overwrites an already-set stage_id
- * (a rider belongs to one canonical stage; switching stages is a separate,
- * deliberate action, not a side effect of joining a second circle). */
-async function linkRiderToStage(riderId: string, stageId: string): Promise<void> {
-  if (stageIsSynthetic(stageId)!==isDemoUserId(riderId))return;
-  await db.execute({
-    sql: "UPDATE riders SET stage_id = ? WHERE user_id = ? AND stage_id IS NULL",
-    args: [stageId, riderId],
-  });
+async function unassignedVerifiedRider() {
+  const riderRole = await peebeeRolePredicate("u", "rider");
+  return `SELECT 1 FROM riders r JOIN users u ON u.id = r.user_id
+          WHERE r.user_id = ? AND r.verified = 1 AND u.status = 'active'
+            AND ${riderRole} AND (r.stage_id IS NULL OR r.stage_id = ?)`;
+}
+
+/** Join and canonical stage attachment must commit together. Existing stage
+ * memberships keep their history, including former-member repayment access. */
+async function enrollStageRider(stageId: string, riderId: string, invitingAdmin?: string): Promise<boolean> {
+  const riderRole = await peebeeRolePredicate("u", "rider");
+  const adminRole = invitingAdmin ? await peebeeRolePredicate("au", "rider") : "";
+  const inviteGuard = invitingAdmin ? `AND s.group_admin_id = ? AND EXISTS (
+    SELECT 1 FROM stage_members admin JOIN users au ON au.id = admin.rider_id
+    JOIN riders ar ON ar.user_id = admin.rider_id
+    WHERE admin.stage_id = s.id AND admin.rider_id = s.group_admin_id
+      AND admin.status = 'active' AND au.status = 'active' AND ar.verified = 1 AND ${adminRole}
+      AND (ar.stage_id IS NULL OR ar.stage_id = s.id)
+  )` : "";
+  const [enrolled] = await executeBatch([
+    {
+      sql: `INSERT INTO stage_members (id, stage_id, rider_id)
+            SELECT ?, s.id, r.user_id
+            FROM riders r JOIN users u ON u.id = r.user_id JOIN stages s ON s.id = ?
+            WHERE r.user_id = ? AND r.verified = 1 AND u.status = 'active' AND ${riderRole}
+              AND (r.stage_id IS NULL OR r.stage_id = s.id)
+              AND s.approval_status = 'approved' AND s.status = 'active' ${inviteGuard}
+            ON CONFLICT(stage_id, rider_id) DO UPDATE
+            SET status = 'active', role = 'member', joined_at = datetime('now'), left_at = NULL
+            WHERE stage_members.status = 'left'`,
+      args: [newId("smem"), stageId, riderId, ...(invitingAdmin ? [invitingAdmin] : [])],
+    },
+    {
+      sql: "UPDATE riders SET stage_id = ? WHERE user_id = ? AND stage_id IS NULL AND changes() = 1",
+      args: [stageId, riderId],
+    },
+    ...(!invitingAdmin ? [{
+      // A newly joined rider fills the group-admin slot only if it is vacant.
+      sql: `UPDATE stages SET group_admin_id = ? WHERE id = ? AND group_admin_id IS NULL
+            AND EXISTS (SELECT 1 FROM stage_members WHERE stage_id = ? AND rider_id = ? AND status = 'active')`,
+      args: [riderId, stageId, stageId, riderId],
+    }] : []),
+  ]);
+  return enrolled > 0;
 }
 
 async function cycleSettling(cycleId:string):Promise<boolean> {
@@ -216,7 +254,8 @@ const voteCount = (status: "approved" | "rejected", role: boolean, snapshot: boo
   SELECT COUNT(DISTINCT v.member_id) FROM stage_loan_votes v
   JOIN stage_members m ON m.rider_id = v.member_id AND m.stage_id = stage_loans.stage_id
   JOIN users u ON u.id = m.rider_id AND u.status = 'active'
-  JOIN riders rider ON rider.user_id = m.rider_id
+  JOIN riders rider ON rider.user_id = m.rider_id AND rider.verified = 1
+    AND (rider.stage_id IS NULL OR rider.stage_id = stage_loans.stage_id)
   ${snapshot ? "JOIN stage_finance_loan_vote_roles vrole ON vrole.loan_id=v.loan_id AND vrole.reviewer_id=v.member_id AND vrole.reviewer_role=m.role AND vrole.joined_at=m.joined_at AND vrole.revoked_at IS NULL" : ""}
   WHERE v.loan_id = stage_loans.id AND m.status = 'active' AND v.member_id <> stage_loans.member_id
     AND v.status = '${status}'
@@ -232,7 +271,12 @@ const hasApprovalSql = (snapshot: boolean) => `(
   AND NOT EXISTS (SELECT 1 FROM stage_loan_approval_workflow w WHERE w.cycle_id = stage_loans.cycle_id AND ${voteCount("approved", true, snapshot)} < w.approvals_required)
   AND NOT ${hasRejectionSql(snapshot)}
 )`;
-const activeBorrowerSql = `EXISTS (SELECT 1 FROM stage_members m WHERE m.stage_id = stage_loans.stage_id AND m.rider_id = stage_loans.member_id AND m.status = 'active')`;
+const activeBorrowerSql = `EXISTS (
+  SELECT 1 FROM stage_members m JOIN users u ON u.id = m.rider_id
+  JOIN riders r ON r.user_id = m.rider_id
+  WHERE m.stage_id = stage_loans.stage_id AND m.rider_id = stage_loans.member_id AND m.status = 'active'
+    AND u.status = 'active' AND r.verified = 1 AND (r.stage_id IS NULL OR r.stage_id = m.stage_id)
+)`;
 const activeCycleSql = `EXISTS (SELECT 1 FROM stage_cycles c WHERE c.id = stage_loans.cycle_id AND c.stage_id = stage_loans.stage_id AND c.status = 'active')`;
 
 async function recomputeLoanStatus(loanId: string) {
@@ -436,15 +480,20 @@ stageRoutes.post("/stages", async (c) => {
   }
 
   const id = newId((await stageWorldIsSandbox())?"prac_stage":"stage");
-  await db.execute({
-    sql: `INSERT INTO stages (id, name, area, address, description, created_by, group_admin_id, approval_status)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
-    args: [id, parsed.data.name, parsed.data.area ?? null, parsed.data.address ?? null, parsed.data.description ?? null, user.sub, user.sub],
-  });
-  await db.execute({
-    sql: `INSERT INTO stage_members (id, stage_id, rider_id, role) VALUES (?, ?, ?, 'chairman')`,
-    args: [newId("smem"), id, user.sub],
-  });
+  const [created] = await executeBatch([
+    {
+      sql: `INSERT INTO stages (id, name, area, address, description, created_by, group_admin_id, approval_status)
+            SELECT ?, ?, ?, ?, ?, ?, ?, 'pending' WHERE EXISTS (${await unassignedVerifiedRider()})`,
+      args: [id, parsed.data.name, parsed.data.area ?? null, parsed.data.address ?? null, parsed.data.description ?? null,
+        user.sub, user.sub, user.sub, id],
+    },
+    {
+      sql: `INSERT INTO stage_members (id, stage_id, rider_id, role)
+            SELECT ?, id, ?, 'chairman' FROM stages WHERE id = ?`,
+      args: [newId("smem"), user.sub, id],
+    },
+  ]);
+  if (!created) return c.json({ error: "stage_enrollment_unavailable", message: "A verified rider without a stage assignment is required." }, 409);
   return c.json({ stageId: id, status: "pending" });
 });
 
@@ -631,6 +680,112 @@ stageRoutes.post("/stages/:id/transfer-admin", async (c) => {
   return c.json({ ok: true });
 });
 
+const constitutionSchema = z.object({
+  constitution: z.string().trim().max(8000).nullable(),
+});
+
+/** Saves or clears the stage's written constitution (stages.constitution).
+ * Group-admin-only; readable by every active member via GET /stages/:id. */
+stageRoutes.put("/stages/:id/constitution", async (c) => {
+  const stageId = c.req.param("id");
+  const user = c.get("user");
+  const groupAdminId = await getGroupAdminId(stageId);
+  if (groupAdminId !== user.sub || !(await getMembership(stageId, user.sub))) {
+    return c.json({ error: "forbidden", message: "Only the active group admin can update the constitution." }, 403);
+  }
+  const parsed = constitutionSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
+  const text = parsed.data.constitution && parsed.data.constitution.length > 0 ? parsed.data.constitution : null;
+  await db.execute({
+    sql: "UPDATE stages SET constitution = ?, updated_at = datetime('now') WHERE id = ?",
+    args: [text, stageId],
+  });
+  await postSystemMessage(stageId, user.sub, "constitution_updated", text ? "The stage constitution was updated." : "The stage constitution was cleared.");
+  return c.json({ ok: true, constitution: text });
+});
+
+/** Controlled member exit: marks stage_members.status = 'left' while preserving
+ * historical ledger and share-out rights (accessible via /stages/finance/history).
+ * Blocks exit when the member holds an unresolved financial obligation or is
+ * the group admin with other active members still in the stage. The 0265 DB
+ * trigger automatically revokes any pending officer cash reviews and loan vote
+ * mandates when status transitions to 'left'. */
+stageRoutes.post("/stages/:id/leave", async (c) => {
+  const stageId = c.req.param("id");
+  const user = c.get("user");
+  const membership = await getMembership(stageId, user.sub);
+  if (!membership) return c.json({ error: "not_a_member", message: "You're not an active member of this stage circle." }, 403);
+
+  const [groupAdminId, otherMembersRes, openLoanRes, pendingContributionRes, pendingRepaymentRes, hasOpenDispute] = await Promise.all([
+    getGroupAdminId(stageId),
+    db.execute({ sql: "SELECT COUNT(*) AS n FROM stage_members WHERE stage_id = ? AND status = 'active' AND rider_id <> ?", args: [stageId, user.sub] }),
+    db.execute({
+      sql: `SELECT 1 FROM stage_loans l
+            JOIN stage_cycles c ON c.id = l.cycle_id
+            WHERE c.stage_id = ? AND l.member_id = ? AND l.status IN ('pending', 'approved', 'disbursed')
+            LIMIT 1`,
+      args: [stageId, user.sub],
+    }),
+    db.execute({
+      sql: `SELECT 1 FROM stage_contributions sc
+            JOIN stage_cycles c ON c.id = sc.cycle_id
+            WHERE c.stage_id = ? AND sc.member_id = ? AND sc.status = 'pending'
+            LIMIT 1`,
+      args: [stageId, user.sub],
+    }),
+    db.execute({
+      sql: `SELECT 1 FROM stage_repayments sr
+            JOIN stage_loans l ON l.id = sr.loan_id
+            JOIN stage_cycles c ON c.id = l.cycle_id
+            WHERE c.stage_id = ? AND l.member_id = ? AND sr.status = 'pending'
+            LIMIT 1`,
+      args: [stageId, user.sub],
+    }),
+    hasTable("stage_cash_disputes").then(async (exists): Promise<boolean> => {
+      if (!exists) return false;
+      const res = await db.execute({
+        sql: `SELECT 1 FROM stage_cash_disputes d
+              WHERE d.stage_id = ? AND d.owner_id = ?
+                AND NOT EXISTS (SELECT 1 FROM stage_cash_dispute_outcomes o WHERE o.dispute_id = d.id)
+              LIMIT 1`,
+        args: [stageId, user.sub],
+      });
+      return res.rows.length > 0;
+    }),
+  ]);
+
+  const otherActiveCount = Number(otherMembersRes.rows[0]?.n ?? 0);
+  if (groupAdminId === user.sub && otherActiveCount > 0) {
+    return c.json({ error: "transfer_admin_before_leave", message: "Transfer group admin rights to another active member before leaving." }, 409);
+  }
+  if (openLoanRes.rows.length > 0) {
+    return c.json({ error: "active_loan_blocks_leave", message: "Settle or cancel your active loan before leaving this stage." }, 409);
+  }
+  if (pendingContributionRes.rows.length > 0 || pendingRepaymentRes.rows.length > 0) {
+    return c.json({ error: "pending_cash_blocks_leave", message: "Resolve or cancel your pending cash records before leaving this stage." }, 409);
+  }
+  if (hasOpenDispute) {
+    return c.json({ error: "active_dispute_blocks_leave", message: "Wait for your open cash dispute review to finish before leaving this stage." }, 409);
+  }
+
+  await executeBatch([
+    {
+      sql: "UPDATE stage_members SET status = 'left' WHERE stage_id = ? AND rider_id = ? AND status = 'active'",
+      args: [stageId, user.sub],
+    },
+    requireChangedRow,
+    {
+      sql: "UPDATE riders SET stage_id = NULL WHERE user_id = ? AND stage_id = ?",
+      args: [user.sub, stageId],
+    },
+    ...(groupAdminId === user.sub
+      ? [{ sql: "UPDATE stages SET group_admin_id = NULL, updated_at = datetime('now') WHERE id = ? AND group_admin_id = ?", args: [stageId, user.sub] }]
+      : []),
+  ]);
+
+  return c.json({ ok: true });
+});
+
 const inviteSchema = z.object({ phone: z.string().trim().min(6) });
 
 /** Group-admin-only direct onboarding by phone number, alongside the
@@ -651,15 +806,9 @@ stageRoutes.post("/stages/:id/invite", async (c) => {
   if ((existing.rows[0] as unknown as { status: string } | undefined)?.status === "active") {
     return c.json({ error: "already_member", message: `${rider.name} is already a member of this circle.` }, 400);
   }
-  if (existing.rows.length > 0) {
-    await db.execute({
-      sql: "UPDATE stage_members SET status = 'active', role='member', joined_at = datetime('now'), left_at = NULL WHERE stage_id = ? AND rider_id = ? AND status <> 'active'",
-      args: [stageId, rider.id],
-    });
-  } else {
-    await db.execute({ sql: "INSERT INTO stage_members (id, stage_id, rider_id) VALUES (?, ?, ?)", args: [newId("smem"), stageId, rider.id] });
+  if (!await enrollStageRider(stageId, rider.id, user.sub)) {
+    return c.json({ error: "stage_enrollment_unavailable", message: "Enrollment requires verified riders, an active approved stage, and a matching stage assignment." }, 409);
   }
-  await linkRiderToStage(rider.id, stageId);
   await postSystemMessage(stageId, user.sub, "member_invited", `${rider.name} was added to the circle by the group admin.`);
   return c.json({ ok: true, riderId: rider.id, name: rider.name });
 });
@@ -675,25 +824,11 @@ stageRoutes.post("/stages/:id/join", async (c) => {
   if (stageRow.approval_status !== "approved") {
     return c.json({ error: "not_approved", message: "This stage hasn't been approved yet." }, 403);
   }
-  const existing = await db.execute({ sql: "SELECT 1 FROM stage_members WHERE stage_id = ? AND rider_id = ?", args: [stageId, user.sub] });
-  if (existing.rows.length > 0) {
-    await db.execute({
-      sql: "UPDATE stage_members SET status = 'active', role='member', joined_at = datetime('now'), left_at = NULL WHERE stage_id = ? AND rider_id = ? AND status <> 'active'",
-      args: [stageId, user.sub],
-    });
-  } else {
-    await db.execute({
-      sql: "INSERT INTO stage_members (id, stage_id, rider_id) VALUES (?, ?, ?)",
-      args: [newId("smem"), stageId, user.sub],
-    });
+  if (await getMembership(stageId, user.sub)) return c.json({ ok: true });
+  if (!await enrollStageRider(stageId, user.sub)) {
+    if (await getMembership(stageId, user.sub)) return c.json({ ok: true });
+    return c.json({ error: "stage_enrollment_unavailable", message: "Only verified riders assigned to this stage or without a stage can join an active stage." }, 409);
   }
-  // A stage registered by admin has no group admin yet — the first rider to
-  // join one becomes it, mirroring "usually the first person to open that VSLA."
-  await db.execute({
-    sql: "UPDATE stages SET group_admin_id = ? WHERE id = ? AND group_admin_id IS NULL",
-    args: [user.sub, stageId],
-  });
-  await linkRiderToStage(user.sub, stageId);
   await postSystemMessage(stageId, user.sub, "member_joined", `${user.name} joined the circle.`);
   return c.json({ ok: true });
 });
@@ -2180,10 +2315,8 @@ const adminCreateStageSchema = z.object({
 
 /** Not gated by vslaAdminLedgerVisibility — that setting is about who can
  * *see* a stage's money, not whether admin can register one in the first
- * place. This is the only way to create a stage while
- * vslaStageCreationMode is "admin_only" (the default), since the rider-
- * facing POST /stages is deliberately rider-role-only. */
-stageAdminRoutes.post("/admin/stages", async (c) => {
+ * place. Administrative registration requires stage management permission. */
+stageAdminRoutes.post("/admin/stages", requirePermission("riders.manage"), async (c) => {
   const parsed = adminCreateStageSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
 
@@ -2197,32 +2330,41 @@ stageAdminRoutes.post("/admin/stages", async (c) => {
   }
 
   const id = newId("stage");
-  await db.execute({
-    sql: `INSERT INTO stages (id, name, area, address, description, group_admin_id, approval_status) VALUES (?, ?, ?, ?, ?, ?, 'approved')`,
-    args: [id, parsed.data.name, parsed.data.area ?? null, parsed.data.address ?? null, parsed.data.description ?? null, parsed.data.groupAdminRiderId ?? null],
-  });
-  if (parsed.data.chairmanRiderId) {
-    await db.execute({
-      sql: `INSERT INTO stage_members (id, stage_id, rider_id, role) VALUES (?, ?, ?, 'chairman')`,
-      args: [newId("smem"), id, parsed.data.chairmanRiderId],
-    });
-    await linkRiderToStage(parsed.data.chairmanRiderId, id);
+  const eligible = await unassignedVerifiedRider();
+  const { chairmanRiderId, groupAdminRiderId } = parsed.data;
+  const officers = new Map<string, StageRole>();
+  if (groupAdminRiderId) officers.set(groupAdminRiderId, "member");
+  if (chairmanRiderId) officers.set(chairmanRiderId, "chairman");
+  if ([...officers.keys()].some(isDemoUserId)) {
+    return c.json({ error: "stage_enrollment_unavailable", message: "Choose verified live riders for the founding roles." }, 409);
   }
-  if (parsed.data.groupAdminRiderId && parsed.data.groupAdminRiderId !== parsed.data.chairmanRiderId) {
-    await db.execute({
-      sql: `INSERT INTO stage_members (id, stage_id, rider_id) VALUES (?, ?, ?)
-            ON CONFLICT(stage_id, rider_id) DO NOTHING`,
-      args: [newId("smem"), id, parsed.data.groupAdminRiderId],
-    });
-    await linkRiderToStage(parsed.data.groupAdminRiderId, id);
-  }
+  const guards = [...officers.keys()].map(() => ` AND EXISTS (${eligible})`).join("");
+  const [created] = await executeBatch([
+    {
+      sql: `INSERT INTO stages (id, name, area, address, description, group_admin_id, approval_status)
+            SELECT ?, ?, ?, ?, ?, ?, 'approved' WHERE 1=1 ${guards}`,
+      args: [id, parsed.data.name, parsed.data.area ?? null, parsed.data.address ?? null, parsed.data.description ?? null,
+        groupAdminRiderId ?? null, ...[...officers.keys()].flatMap(riderId => [riderId, id])],
+    },
+    ...[...officers].flatMap(([riderId, role]) => [
+      {
+        sql: "INSERT INTO stage_members (id, stage_id, rider_id, role) SELECT ?, id, ?, ? FROM stages WHERE id = ?",
+        args: [newId("smem"), riderId, role, id],
+      },
+      {
+        sql: "UPDATE riders SET stage_id = ? WHERE user_id = ? AND EXISTS (SELECT 1 FROM stages WHERE id = ?)",
+        args: [id, riderId, id],
+      },
+    ]),
+  ]);
+  if (!created) return c.json({ error: "stage_enrollment_unavailable", message: "Founding roles require verified riders without another stage assignment." }, 409);
   return c.json({ stageId: id });
 });
 
 /** Stages a rider has proposed, awaiting review. Not gated by
  * vslaAdminLedgerVisibility — approval is a distinct concern from ledger
  * visibility, and every admin with riders.view should be able to work this
- * queue regardless of that setting. */
+ * queue regardless of that setting. Decisions require riders.manage. */
 stageAdminRoutes.get("/admin/stages/pending", async (c) => {
   const res = await db.execute({
     sql: `SELECT s.*, u.name AS proposer_name, u.phone AS proposer_phone
@@ -2233,8 +2375,8 @@ stageAdminRoutes.get("/admin/stages/pending", async (c) => {
   return c.json({ stages: res.rows });
 });
 
-stageAdminRoutes.post("/admin/stages/:id/approve", async (c) => {
-  const stageId = c.req.param("id");
+stageAdminRoutes.post("/admin/stages/:id/approve", requirePermission("riders.manage"), async (c) => {
+  const stageId = c.req.param("id")!;
   const admin = c.get("user");
   const stageRes = await db.execute({ sql: "SELECT id, name, created_by, approval_status FROM stages WHERE id = ?", args: [stageId] });
   const stage = stageRes.rows[0] as unknown as { id: string; name: string; created_by: string | null; approval_status: string } | undefined;
@@ -2249,12 +2391,25 @@ stageAdminRoutes.post("/admin/stages/:id/approve", async (c) => {
     return c.json({ error: "stage_exists", message: "A different stage already has this name — reject this one instead." }, 409);
   }
 
-  await db.execute({
-    sql: "UPDATE stages SET approval_status = 'approved', reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ?",
-    args: [admin.sub, stageId],
-  });
+  const eligible = await unassignedVerifiedRider();
+  const founder = stage.created_by;
+  if (founder && stageIsSynthetic(stageId) !== isDemoUserId(founder)) {
+    return c.json({ error: "stage_enrollment_unavailable", message: "Rider and stage must belong to the same environment." }, 409);
+  }
+  const [approved] = await executeBatch([
+    {
+      sql: `UPDATE stages SET approval_status = 'approved', reviewed_by = ?, reviewed_at = datetime('now')
+            WHERE id = ? AND approval_status = 'pending' AND status = 'active'
+              AND (created_by IS NULL OR EXISTS (${eligible}))`,
+      args: [admin.sub, stageId, founder, stageId],
+    },
+    ...(founder ? [{
+      sql: "UPDATE riders SET stage_id = ? WHERE user_id = ? AND changes() = 1",
+      args: [stageId, founder],
+    }] : []),
+  ]);
+  if (!approved) return c.json({ error: "stage_enrollment_unavailable", message: "The stage or its founding rider is no longer eligible." }, 409);
   if (stage.created_by) {
-    await linkRiderToStage(stage.created_by, stageId);
     await notifyUser(stage.created_by, {
       title: "Stage approved",
       body: `${stage.name} has been approved — you can now set up its RSLA.`,
@@ -2267,8 +2422,8 @@ stageAdminRoutes.post("/admin/stages/:id/approve", async (c) => {
 
 const rejectStageSchema = z.object({ reason: z.string().trim().min(1) });
 
-stageAdminRoutes.post("/admin/stages/:id/reject", async (c) => {
-  const stageId = c.req.param("id");
+stageAdminRoutes.post("/admin/stages/:id/reject", requirePermission("riders.manage"), async (c) => {
+  const stageId = c.req.param("id")!;
   const stageRes = await db.execute({ sql: "SELECT id, name, created_by, approval_status FROM stages WHERE id = ?", args: [stageId] });
   const stage = stageRes.rows[0] as unknown as { id: string; name: string; created_by: string | null; approval_status: string } | undefined;
   if (!stage) return c.json({ error: "not_found", message: "That couldn't be found." }, 404);
@@ -2278,10 +2433,11 @@ stageAdminRoutes.post("/admin/stages/:id/reject", async (c) => {
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
   const admin = c.get("user");
 
-  await db.execute({
-    sql: "UPDATE stages SET approval_status = 'rejected', rejection_reason = ?, reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ?",
+  const rejected = await db.execute({
+    sql: "UPDATE stages SET approval_status = 'rejected', rejection_reason = ?, reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ? AND approval_status = 'pending'",
     args: [parsed.data.reason, admin.sub, stageId],
   });
+  if (!rejected.rowsAffected) return c.json({ error: "not_pending", message: "This has already been reviewed." }, 409);
   if (stage.created_by) {
     await notifyUser(stage.created_by, {
       title: "Stage proposal declined",

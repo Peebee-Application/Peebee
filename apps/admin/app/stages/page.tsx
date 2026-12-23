@@ -10,6 +10,7 @@ import { useAuth } from "../../lib/auth-context";
 export default function AdminStagesPage() {
   const { user } = useAuth();
   const canView = hasPermission(user?.adminRole ?? null, "riders.view");
+  const canManage = hasPermission(user?.adminRole ?? null, "riders.manage");
   const [stages, setStages] = useState<AdminStageSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -93,7 +94,7 @@ export default function AdminStagesPage() {
         </ul>
       )}
 
-      {!showCreate ? (
+      {canManage && (!showCreate ? (
         <button
           type="button"
           onClick={() => setShowCreate(true)}
@@ -139,7 +140,7 @@ export default function AdminStagesPage() {
             {busy ? "Creating…" : "Create stage"}
           </button>
         </form>
-      )}
+      ))}
     </div>
   );
 }

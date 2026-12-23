@@ -5,7 +5,7 @@ import { Select } from "@peebee/shared/select";
 import type { StageDetail } from "@peebee/shared";
 import { MessageCircle } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../../lib/api";
 import { formatUgx } from "../../../lib/order-display";
@@ -15,6 +15,7 @@ const OFFICER_ROLES = ["chairman", "vice_chairman", "secretary", "treasurer", "m
 export default function StageDetailPage() {
   const params = useParams<{ id: string }>();
   const stageId = params.id;
+  const router = useRouter();
   const [detail, setDetail] = useState<StageDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [invitePhone, setInvitePhone] = useState("");
@@ -22,13 +23,20 @@ export default function StageDetailPage() {
   const [inviteMessage, setInviteMessage] = useState<string | null>(null);
   const [transferTarget, setTransferTarget] = useState("");
   const [transferBusy, setTransferBusy] = useState(false);
+  const [constitutionDraft, setConstitutionDraft] = useState("");
+  const [constitutionBusy, setConstitutionBusy] = useState(false);
+  const [constitutionMessage, setConstitutionMessage] = useState<string | null>(null);
+  const [leaveBusy, setLeaveBusy] = useState(false);
   const [view, setView] = useState<"member" | "admin">("member");
   const [profileComplete, setProfileComplete] = useState(true);
 
   useEffect(() => {
     api
       .getStage(stageId)
-      .then(setDetail)
+      .then((d) => {
+        setDetail(d);
+        setConstitutionDraft(d.stage.constitution ?? "");
+      })
       .catch((err) => setError(errorMessage(err)));
     api
       .getMyStageMemberProfile(stageId)
@@ -76,6 +84,37 @@ export default function StageDetailPage() {
       setError(errorMessage(err));
     } finally {
       setTransferBusy(false);
+    }
+  }
+
+  async function saveConstitution(e: React.FormEvent) {
+    e.preventDefault();
+    setConstitutionBusy(true);
+    setConstitutionMessage(null);
+    try {
+      const res = await api.updateStageConstitution(stageId, constitutionDraft.trim() || null);
+      setDetail((prev) => (prev ? { ...prev, stage: { ...prev.stage, constitution: res.constitution } } : prev));
+      setConstitutionMessage(res.constitution ? "Constitution saved." : "Constitution cleared.");
+    } catch (err) {
+      setConstitutionMessage(errorMessage(err));
+    } finally {
+      setConstitutionBusy(false);
+    }
+  }
+
+  async function leaveThisStage() {
+    if (!window.confirm("Leave this stage RSLA? Your officer mandates and pending votes will be revoked, while your historical ledger and share-out rights remain preserved under Finance history.")) {
+      return;
+    }
+    setLeaveBusy(true);
+    setError(null);
+    try {
+      await api.leaveStage(stageId);
+      router.push("/savings");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLeaveBusy(false);
     }
   }
 
@@ -332,7 +371,50 @@ export default function StageDetailPage() {
               </button>
             </div>
           </form>
+
+          <form onSubmit={saveConstitution} className="space-y-2">
+            <label className="text-xs font-semibold text-ink-500" htmlFor="stage-constitution">
+              Stage constitution &amp; bylaws
+            </label>
+            <textarea
+              id="stage-constitution"
+              rows={4}
+              maxLength={8000}
+              value={constitutionDraft}
+              onChange={(e) => setConstitutionDraft(e.target.value)}
+              placeholder="Write or paste the stage's agreed constitution rules…"
+              className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm text-ink outline-none focus:border-gold"
+            />
+            <button
+              type="submit"
+              disabled={constitutionBusy}
+              className="rounded-full bg-gold px-4 py-2 text-xs font-bold text-ink-gold disabled:opacity-60"
+            >
+              {constitutionBusy ? "Saving…" : "Save constitution"}
+            </button>
+            {constitutionMessage && <p className="text-xs text-ink-500">{constitutionMessage}</p>}
+          </form>
         </div>
+      )}
+
+      {showMemberView && detail.stage.constitution && (
+        <details className="home-card space-y-2">
+          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wide text-ink-500">
+            Stage constitution &amp; bylaws
+          </summary>
+          <p className="whitespace-pre-wrap text-xs text-ink">{detail.stage.constitution}</p>
+        </details>
+      )}
+
+      {showMemberView && (
+        <button
+          type="button"
+          disabled={leaveBusy}
+          onClick={() => void leaveThisStage()}
+          className="flex min-h-11 w-full items-center justify-center rounded-full border border-[var(--border-faint)] px-4 text-xs font-bold text-ink-500 disabled:opacity-60"
+        >
+          {leaveBusy ? "Leaving…" : "Leave this stage"}
+        </button>
       )}
     </div>
   );

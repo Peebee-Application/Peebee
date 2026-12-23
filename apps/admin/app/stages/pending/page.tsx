@@ -19,6 +19,7 @@ type PendingStage = {
 export default function PendingStagesPage() {
   const { user } = useAuth();
   const canView = hasPermission(user?.adminRole ?? null, "riders.view");
+  const canManage = hasPermission(user?.adminRole ?? null, "riders.manage");
   const [stages, setStages] = useState<PendingStage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -100,7 +101,7 @@ export default function PendingStagesPage() {
                 </p>
               </div>
 
-              {rejectingId === s.id ? (
+              {canManage && (rejectingId === s.id ? (
                 <div className="space-y-2">
                   <input
                     value={reason}
@@ -147,7 +148,7 @@ export default function PendingStagesPage() {
                     {busyId === s.id ? "…" : "Approve"}
                   </button>
                 </div>
-              )}
+              ))}
             </li>
           ))}
         </ul>

@@ -432,6 +432,8 @@ const DEFAULTS = {
   vsla_installment_schedule_enabled: "0",
   vsla_installment_reminder_preview_enabled: "0",
   vsla_admin_ledger_visibility: "read_only_all", // "read_only_all" | "private_per_stage"
+  vsla_cash_reminders_enabled: "0",
+  vsla_scheduled_fines_enabled: "0",
   vsla_unconfirmed_intent_escalation_hours: "6",
   vsla_feature_placement: "home_card_and_screen", // "home_card_and_screen" | "bottom_nav_tab" | "account_only"
   /** Off by default so nothing changes until an admin explicitly opts in.
@@ -2071,6 +2073,8 @@ export type VslaSettings = {
   contributionRecorderRole: VslaContributionRecorderRole;
   cashDoubleCheckRequired: boolean;
   adminLedgerVisibility: VslaAdminLedgerVisibility;
+  cashRemindersEnabled: boolean;
+  scheduledFinesEnabled: boolean;
   unconfirmedIntentEscalationHours: number;
   featurePlacement: VslaFeaturePlacement;
   /** When on, joining or creating a new stage requires an active Pro
@@ -2094,6 +2098,8 @@ export async function getVslaSettings(): Promise<VslaSettings> {
     contributionRecorderRole,
     cashDoubleCheckRequired,
     adminLedgerVisibility,
+    cashRemindersEnabled,
+    scheduledFinesEnabled,
     unconfirmedIntentEscalationHours,
     featurePlacement,
     requiresPro,
@@ -2108,6 +2114,8 @@ export async function getVslaSettings(): Promise<VslaSettings> {
     getSetting("vsla_contribution_recorder_role"),
     getSetting("vsla_cash_double_check_required"),
     getSetting("vsla_admin_ledger_visibility"),
+    getSetting("vsla_cash_reminders_enabled"),
+    getSetting("vsla_scheduled_fines_enabled"),
     getSetting("vsla_unconfirmed_intent_escalation_hours"),
     getSetting("vsla_feature_placement"),
     getSetting("vsla_requires_pro"),
@@ -2123,6 +2131,8 @@ export async function getVslaSettings(): Promise<VslaSettings> {
     contributionRecorderRole: contributionRecorderRole === "treasurer_only" ? "treasurer_only" : "any_officer",
     cashDoubleCheckRequired: cashDoubleCheckRequired === "1",
     adminLedgerVisibility: adminLedgerVisibility === "private_per_stage" ? "private_per_stage" : "read_only_all",
+    cashRemindersEnabled: cashRemindersEnabled === "1",
+    scheduledFinesEnabled: scheduledFinesEnabled === "1",
     unconfirmedIntentEscalationHours: Number(unconfirmedIntentEscalationHours) || 6,
     featurePlacement:
       featurePlacement === "bottom_nav_tab" || featurePlacement === "account_only" || featurePlacement === "wallet_card"
@@ -2155,6 +2165,12 @@ export async function setVslaSettings(input: Partial<VslaSettings>): Promise<voi
   }
   if (input.adminLedgerVisibility != null) {
     writes.push(setSetting("vsla_admin_ledger_visibility", input.adminLedgerVisibility));
+  }
+  if (input.cashRemindersEnabled != null) {
+    writes.push(setSetting("vsla_cash_reminders_enabled", input.cashRemindersEnabled ? "1" : "0"));
+  }
+  if (input.scheduledFinesEnabled != null) {
+    writes.push(setSetting("vsla_scheduled_fines_enabled", input.scheduledFinesEnabled ? "1" : "0"));
   }
   if (input.unconfirmedIntentEscalationHours != null) {
     writes.push(setSetting("vsla_unconfirmed_intent_escalation_hours", String(input.unconfirmedIntentEscalationHours)));
