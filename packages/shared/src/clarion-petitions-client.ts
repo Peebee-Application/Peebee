@@ -69,6 +69,7 @@ export function clarionPetitionsMethods(request: Req) {
         practiceEnabled: boolean;
         liveEnabled: boolean;
         liveCreationEnabled: boolean;
+        livePublicationEnabled: boolean;
         liveSigningEnabled: boolean;
         guestSigningEnabled: boolean;
         assistedVerificationEnabled: boolean;
@@ -357,6 +358,7 @@ export function clarionPetitionsMethods(request: Req) {
       return request<{
         config: ClarionPetitionsConfig;
         schemaReady: boolean;
+        liveOperationsApproved: boolean;
         stats: {
           practicePetitions: number;
           livePetitions: number;

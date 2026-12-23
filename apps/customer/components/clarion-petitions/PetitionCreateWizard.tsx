@@ -31,6 +31,8 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
   const [step, setStep] = useState(0);
   const [authorities, setAuthorities] = useState<AuthorityDirectoryEntry[]>([]);
   const [liveAllowed, setLiveAllowed] = useState(false);
+  const [publishAllowed, setPublishAllowed] = useState(environment === "practice");
+  const draftOnly = environment === "live" && !publishAllowed;
 
   const [category, setCategory] = useState<string>(PETITION_CATEGORIES[0]);
   const [title, setTitle] = useState("");
@@ -64,6 +66,7 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
       .then((cfg) => {
         setAuthorities(cfg.authoritiesDirectory.filter((a) => a.environment === environment));
         setLiveAllowed(cfg.liveEnabled && cfg.liveCreationEnabled);
+        setPublishAllowed(environment === "practice" || cfg.livePublicationEnabled);
       })
       .catch(() => {});
   }, [environment]);
@@ -92,8 +95,8 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
         targetSignatures: targetSignatures.trim() ? Number(targetSignatures) : null,
         deadlineAt: deadlineAt.trim() || null,
         plannedSubmissionAt: plannedSubmissionAt.trim() || null,
-        backupOrganizerName: backupOrganizerName.trim() || null,
-        backupOrganizerUserId: backupOrganizerUserId.trim() || null,
+        backupOrganizerName: draftOnly ? null : backupOrganizerName.trim() || null,
+        backupOrganizerUserId: draftOnly ? null : backupOrganizerUserId.trim() || null,
       };
 
       const res = draftId
@@ -101,11 +104,12 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
         : await api.clarionPetitionCreate(payload);
       setDraftId(res.petition.id);
 
-      if (publishAfter) {
+      if (publishAfter && !draftOnly) {
         const pub = await api.clarionPetitionPublish(res.petition.id);
         onCreated(pub.petition);
       } else {
-        setNotice("Draft saved. You can continue editing or publish when ready.");
+        if (draftOnly) onCreated(res.petition);
+        else setNotice("Draft saved. You can continue editing or publish when ready.");
       }
     } catch (err) {
       setError(friendlyErrorMessage(err));
@@ -140,7 +144,7 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
           <strong>{environment === "practice" ? "Practice Pilot Mode" : "Live Mode"}:</strong>{" "}
           {environment === "practice"
             ? "Use fictional details only. Practice petitions never contact real authorities or collect real resident data."
-            : "Material wording locks once published. Any future change requires renewed signer consent."}
+            : draftOnly ? "Private draft preparation only. Do not include personal signer data. Publication, signatures and invitations are unavailable until review." : "Material wording locks once published. Any future change requires renewed signer consent."}
         </span>
         {onCancel && (
           <button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={onCancel}>
@@ -363,7 +367,8 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
         </div>
       )}
 
-      {step === 3 && (
+      {step === 3 && draftOnly && <div className="cp-pet-card"><strong>Backup organizer invitations are paused</strong><p>Prepare your draft without nominating or contacting anyone.</p></div>}
+      {step === 3 && !draftOnly && (
         <div className="cp-pet-card">
           <h3 className="text-base font-extrabold text-ink">4. Designate a backup organizer</h3>
           <p className="text-xs text-ink-500">
@@ -461,7 +466,7 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
             >
               Next <ArrowRight size={16} aria-hidden />
             </button>
-          ) : (
+          ) : !draftOnly ? (
             <button
               type="button"
               className="cp-pet-btn cp-pet-btn--gold"
@@ -476,7 +481,7 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
             >
               <Send size={16} aria-hidden /> Publish petition
             </button>
-          )}
+          ) : null}
         </div>
       </div>
     </section>
