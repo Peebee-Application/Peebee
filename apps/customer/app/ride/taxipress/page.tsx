@@ -1,5 +1,7 @@
 "use client";
 
+import { PracticeVehiclePhoto, PracticeVehiclePhotoCredits } from "../../../components/PracticeVehiclePhoto";
+
 import { taxipressTown, type TaxipressConfig } from "@peebee/shared";
 import { ArrowRight, ArrowUpDown, ChevronDown, ChevronLeft, ChevronUp, Ticket } from "lucide-react";
 import Link from "next/link";
@@ -58,6 +60,8 @@ export default function TaxipressPage() {
           <Ticket className="h-4 w-4" aria-hidden /> My tickets{active > 0 ? ` (${active})` : ""}
         </Link>
       </header>
+      <PracticeVehiclePhoto name="taxi-kampala" alt="Example Kampala commuter minibus" className="h-40 w-full" />
+      <PracticeVehiclePhotoCredits />
 
       {!taxipress.enabled ? (
         <p className="text-sm text-ink-500" role="status">

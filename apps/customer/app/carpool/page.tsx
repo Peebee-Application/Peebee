@@ -1,5 +1,7 @@
 "use client";
 
+import { PracticeVehiclePhotoCredits } from "../../components/PracticeVehiclePhoto";
+
 import { Select } from "@peebee/shared/select";
 import { DatePicker } from "@peebee/shared/date-time-picker";
 import { formatCarpoolDeparture, type CarpoolSeatHold, type CarpoolTrip } from "@peebee/shared";
@@ -140,6 +142,7 @@ export default function CarpoolPage() {
   return (
     <div className="space-y-4 px-5 pb-4 pt-6">
       <h1 className="page-title">Rideshare</h1>
+      <PracticeVehiclePhotoCredits />
 
       {holds.map((hold) => <section key={hold.orderId} className="home-card space-y-2" aria-label="Rideshare seat hold">
         <h2 className="font-bold text-ink">{hold.originLabel} → {hold.destLabel}</h2>

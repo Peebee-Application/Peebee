@@ -18,6 +18,7 @@ import { placeFields } from "../../lib/places";
 import { RouteSummary } from "./RouteSummary";
 import { RideTimeEstimate } from "./RideTimeEstimate";
 import { HoldToCall } from "../ride/HoldToCall";
+import { PracticeVehiclePhoto, PracticeVehiclePhotoCredits, practiceVehiclePhotoUrl, usePracticeVehiclePhotos } from "../PracticeVehiclePhoto";
 import { SpecialCarServices, specialFare } from "./SpecialCarServices";
 import { WhoIsRiding } from "../WhoIsRiding";
 import { saveSelfDriveRoute } from "../../lib/selfdrive-route";
@@ -89,6 +90,7 @@ export function RideModal({
   const luxuryOn = moduleOn("ride.luxury");
   const ambulanceOn = moduleOn("ride.ambulance");
   const router = useRouter();
+  const practicePhotos = usePracticeVehiclePhotos();
   // The first thing a rider books is where: pickup and destination come
   // from the shared place flow, then this screen just confirms the fare.
   const [route, setRoute] = useState<PlaceResult | null>(initialRoute ?? null);
@@ -490,6 +492,7 @@ export function RideModal({
       <div className="space-y-4">
         {emergencyAction}
         <RouteSummary pickup={route.pickup} destination={route.destination} destinationLabel={t("place_destination")} onChange={() => setChoosing(true)} />
+        {mode === "car" && carSubMode !== "ambulance" && <PracticeVehiclePhotoCredits />}
         {showEstimates && <RideTimeEstimate pickupLat={p?.lat} pickupLng={p?.lng} destinationLat={d?.lat} destinationLng={d?.lng} />}
 
         {forOtherOn && (
@@ -609,6 +612,7 @@ export function RideModal({
                 {navCargoList.map((cat) => {
                   const selected = selectedCargoCatId === cat.id;
                   const catFare = cargoFare(cat);
+                  const photo = ({ "peebee-cargo-van": "toyota-hiace-panel-van", "peebee-cargo-pickup": "isuzu-dmax-pickup", "peebee-cargo-truck-3t": "isuzu-npr-box-truck", "peebee-cargo-truck-7t": "hino-500-truck" } as Record<string, string>)[cat.id];
                   return (
                     <button
                       key={cat.id}
@@ -617,6 +621,7 @@ export function RideModal({
                       onClick={() => setSelectedCargoCatId(cat.id)}
                       className="select-card text-left"
                     >
+                      {photo && <PracticeVehiclePhoto name={photo} alt="" className="mb-2 h-24 w-full" />}
                       <span className="select-card__title text-sm text-ink">{cat.name}</span>
                       <span className="select-card__sub">{cat.size_label ?? "Cargo transport"}</span>
                       <span className="select-card__title mt-2 text-sm text-ink">
@@ -654,7 +659,7 @@ export function RideModal({
               <div role="group" aria-label="Choose car size" className="grid grid-cols-2 gap-2">
                 {(["normal", "large"] as const).map((size) => {
                   const selected = vehicleSize === size;
-                  const image = size === "normal" ? "/images/ride-types/normal-saloon.png" : "/images/ride-types/large-minivan.png";
+                  const image = practicePhotos ? practiceVehiclePhotoUrl(size === "normal" ? "toyota-corolla-axio" : "toyota-wish-2013") : size === "normal" ? "/images/ride-types/normal-saloon.png" : "/images/ride-types/large-minivan.png";
                   return <button key={size} type="button" aria-pressed={selected} onClick={() => setVehicleSize(size)}
                     className="select-card overflow-hidden !p-0 text-left">
                     <span className="block h-[94px] w-full px-2 pt-1">
