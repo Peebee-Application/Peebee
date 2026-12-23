@@ -200,12 +200,13 @@ try {
   await page.getByText(/Authority & signing workflow \(Practice\)/i).waitFor({ timeout: 15000 });
 
   const eligibility = page.getByRole("checkbox", { name: /I confirm I meet the Practice eligibility/ });
-  const sign = page.getByRole("button", { name: /^Sign petition/ });
-  await sign.click();
-  await page.getByText("Confirm the Practice eligibility criteria before signing.").waitFor();
-  assert.equal(await page.getByRole("region", { name: "Signing" }).count(), 0);
+  await page.getByRole("button", { name: "Sign petition", exact: true }).click();
+  for(let i=0;i<2;i++) await page.getByRole("button", { name: "Next", exact: true }).click();
+  assert.equal(await page.getByRole("button", { name: "Next", exact: true }).isDisabled(), true);
   await eligibility.check();
-  await sign.click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await page.getByRole("checkbox", { name: /I agree to this exact fictional petition/ }).check();
+  await page.getByRole("button", { name: "Sign petition", exact: true }).click();
   await page.getByRole("heading", { name: "Review and sign" }).waitFor();
   await page.getByRole("button", { name: /^Slide to confirm: Sign petition/ }).press("Enter");
   await page.getByText(/Receipt code:/).waitFor();
