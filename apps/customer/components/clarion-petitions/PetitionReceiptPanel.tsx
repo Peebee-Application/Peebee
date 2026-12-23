@@ -10,6 +10,7 @@ import { CheckCircle2, FileCheck2, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { UgandaAddressFields } from "./UgandaAddressFields";
+import { PetitionSheet } from "./PetitionUi";
 
 interface Props {
   initialReceipt?: SignerReceiptView | null;
@@ -22,6 +23,8 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
   const [lookupCode, setLookupCode] = useState(initialReceipt?.receiptCode ?? "");
 
   const [editing, setEditing] = useState(false);
+  const [confirmWithdraw,setConfirmWithdraw]=useState(false);
+  const [tab,setTab]=useState<"details"|"history">("details");
   const [editName, setEditName] = useState(initialReceipt?.legalName ?? "");
   const [editAddr, setEditAddr] = useState<StructuredUgandaAddress>(
     initialReceipt?.address ?? { districtCode: "UG-WKS", districtName: "Wakiso" },
@@ -147,7 +150,7 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
 
   return (
     <div className="space-y-4">
-      <form onSubmit={handleLookup} className="cp-pet-card">
+      {!receipt&&<form onSubmit={handleLookup} className="cp-pet-card">
         <h3 className="flex items-center gap-2 text-base font-extrabold text-ink">
           <FileCheck2 size={18} aria-hidden /> Reopen private signer receipt
         </h3>
@@ -178,7 +181,7 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
         <button type="submit" className="cp-pet-btn cp-pet-btn--ink" disabled={busy || !lookupRef.trim() || !lookupCode.trim()}>
           {busy ? "Checking…" : "Load private receipt"}
         </button>
-      </form>
+      </form>}
 
       {message && (
         <div className="cp-pet-alert cp-pet-alert--ok" role="status">
@@ -197,7 +200,7 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
             <span className="cp-pet-pill cp-pet-pill--gold">
               <CheckCircle2 size={14} aria-hidden /> State: {receipt.signatureState.replace(/_/g, " ")}
             </span>
-            <span className="cp-pet-pill">Ref: {receipt.signerRef}</span>
+            <span className="cp-pet-pill">Private receipt</span>
             {receipt.receiptCode && (
               <span className="cp-pet-pill">
                 Save secret code: <span className="cp-pet-code">{receipt.receiptCode}</span>
@@ -205,7 +208,8 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
             )}
           </div>
 
-          <h4 className="text-base font-extrabold text-ink">{receipt.petitionTitle}</h4>
+          <h4 className="text-base font-extrabold text-ink">{receipt.petitionTitle}</h4><strong className="cp-pet-receipt-ref">{receipt.signerRef}</strong><p className="cp-pet-mode">Keep the secret receipt code private. It is required to reopen or change a signature.</p><div className="filter-bar cp-pet-segments" role="tablist" aria-label="Receipt views"><button role="tab" aria-selected={tab==="details"} onClick={()=>setTab("details")}>Details</button><button role="tab" aria-selected={tab==="history"} onClick={()=>setTab("history")}>History</button></div>
+          {tab==="details"&&<>
 
           <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
             <div>
@@ -278,7 +282,7 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
                   type="button"
                   className="cp-pet-btn cp-pet-btn--muted"
                   disabled={busy}
-                  onClick={() => void handleWithdraw()}
+                  onClick={()=>setConfirmWithdraw(true)}
                 >
                   {receipt.canEditOrWithdrawDirectly ? "Withdraw signature" : "Record withdrawal addendum"}
                 </button>
@@ -329,7 +333,9 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
             </form>
           )}
 
-          {receipt.amendments.length > 0 && (
+          </>}
+          {tab==="history"&&receipt.amendments.length===0&&<p>No corrections or withdrawals recorded yet.</p>}
+          {tab==="history"&&receipt.amendments.length > 0 && (
             <div className="space-y-1 pt-2">
               <p className="text-xs font-bold text-ink">Receipt history &amp; addenda</p>
               <div className="cp-pet-timeline">
@@ -347,6 +353,8 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
           )}
         </section>
       )}
+      {confirmWithdraw&&<PetitionSheet title="Withdraw signature?" close={()=>setConfirmWithdraw(false)}><p>{receipt?.canEditOrWithdrawDirectly?"Your signature will be withdrawn and the eligible count recomputed.":"A dated withdrawal addendum will be recorded; previously delivered copies cannot be erased."}</p><div className="cp-pet-action-row"><button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>setConfirmWithdraw(false)}>Keep</button><button type="button" className="cp-pet-btn cp-pet-danger" disabled={busy} onClick={()=>{setConfirmWithdraw(false);void handleWithdraw()}}>Withdraw</button></div></PetitionSheet>}
+      {receipt&&<button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>{setReceipt(null);setLookupCode("");setLookupRef("");setEditing(false)}}>Open another private receipt</button>}
     </div>
   );
 }

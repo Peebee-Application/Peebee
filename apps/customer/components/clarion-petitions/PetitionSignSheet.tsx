@@ -11,6 +11,7 @@ import { CheckCircle2, Phone, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { UgandaAddressFields } from "./UgandaAddressFields";
+import { PetitionDock, PetitionSteps } from "./PetitionUi";
 
 interface Props {
   petition: PublicPetitionView;
@@ -32,6 +33,7 @@ function getStableIdempotencyKey(petitionId: string, versionId: string): string 
 }
 
 export function PetitionSignSheet({ petition, isSignedIn, onSigned }: Props) {
+  const [step,setStep]=useState(1);
   const [legalName, setLegalName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState<StructuredUgandaAddress>({
@@ -106,6 +108,7 @@ export function PetitionSignSheet({ petition, isSignedIn, onSigned }: Props) {
     try {
       const res = await api.clarionPetitionRequestPhoneCode(petition.slug, phone.trim());
       setOtpChallenge(res.challenge);
+      setStep(2);
       setPracticeCodeHint(res.practiceCode ?? null);
       setStatusMsg(
         res.practiceCode
@@ -129,6 +132,7 @@ export function PetitionSignSheet({ petition, isSignedIn, onSigned }: Props) {
     try {
       const res = await api.clarionPetitionVerifyPhoneCode(petition.slug, otpChallenge, otpInput.trim());
       setPhoneProofToken(res.proof);
+      setStep(3);
       setStatusMsg("Phone control confirmed (this verifies control of the phone number, not government ID or residency).");
     } catch (e) {
       setError(friendlyErrorMessage(e));
@@ -139,6 +143,7 @@ export function PetitionSignSheet({ petition, isSignedIn, onSigned }: Props) {
 
   async function submitSignature(e: React.FormEvent) {
     e.preventDefault();
+    if(step!==4 || !canSign)return;
     setError(null);
     setStatusMsg(null);
 
@@ -188,229 +193,41 @@ export function PetitionSignSheet({ petition, isSignedIn, onSigned }: Props) {
 
   const canSign = petition.status === "collecting" || petition.status === "target_reached";
 
-  return (
-    <form onSubmit={submitSignature} className="cp-pet-card" aria-label="Sign this petition">
-      <div className="cp-pet-pills">
-        <span className="cp-pet-pill cp-pet-pill--gold">
-          <ShieldCheck size={14} aria-hidden /> No payment · No app install required
-        </span>
-        <span className="cp-pet-pill">Version v{petition.currentVersionNumber}</span>
-        {loadedProfile && <span className="cp-pet-pill">Filled from your Peebee profile</span>}
-      </div>
-
-      <h3 className="text-lg font-extrabold text-ink">Sign with your legal name &amp; local address</h3>
-
-      {!canSign && (
-        <div className="cp-pet-alert cp-pet-alert--error">
-          This petition is currently <strong>{petition.statusLabel}</strong> and is not accepting new signatures.
-        </div>
-      )}
-
-      <div className="cp-pet-field-grid cp-pet-field-grid--2">
-        <label className="cp-pet-label" htmlFor="sign-legal-name">
-          Full legal name *
-          <input
-            id="sign-legal-name"
-            required
-            disabled={!canSign || busy}
-            placeholder={petition.environment==="practice"?"Synthetic Resident":"e.g. Sarah Namukasa"}
-            value={legalName}
-            onChange={(e) => setLegalName(e.target.value)}
-          />
-        </label>
-
-        <label className="cp-pet-label" htmlFor="sign-phone">
-          Phone number (Uganda) *
-          <input
-            id="sign-phone"
-            required
-            type="tel"
-            disabled={!canSign || busy || Boolean(phoneProofToken)}
-            placeholder={petition.environment==="practice"?"+256700910098":"+256700123456"}
-            value={phone}
-            onChange={(e) => {
-              setPhone(e.target.value);
-              setPhoneProofToken(null);
-            }}
-          />
-          <small>Used to confirm phone control — never displayed publicly.</small>
-        </label>
-      </div>
-
-      <UgandaAddressFields value={address} onChange={setAddress} disabled={!canSign || busy} idPrefix="sign-addr" />
-
-      {!geoCheck.eligible && (
-        <div className="cp-pet-alert cp-pet-alert--error" role="alert">
-          <strong>Outside eligible area:</strong> {geoCheck.reason}
-        </div>
-      )}
-
-      {isSignedIn && petition.environment==="live" && (
-        <label className="cp-pet-check">
-          <input
-            type="checkbox"
-            checked={saveToProfile}
-            onChange={(e) => setSaveToProfile(e.target.checked)}
-          />
-          <span>Save this structured address to my Peebee profile for future petitions (optional; kept private).</span>
-        </label>
-      )}
-
-      {/* Phone control verification or Assisted Verification */}
-      <div className="cp-pet-banner">
-        <div className="space-y-2 w-full">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <strong className="flex items-center gap-1.5 text-sm">
-              <Phone size={15} aria-hidden /> Step 1: Verify phone control
-            </strong>
-            {phoneProofToken && (
-              <span className="cp-pet-pill cp-pet-pill--gold">
-                <CheckCircle2 size={14} aria-hidden /> Phone confirmed
-              </span>
-            )}
-          </div>
-
-          {!phoneProofToken && !assistedVerification && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className="cp-pet-btn cp-pet-btn--ink"
-                disabled={!canSign || otpBusy || !phone.trim()}
-                onClick={() => void requestCode()}
-              >
-                {otpBusy ? "Sending…" : otpChallenge ? "Resend 6-digit code" : "Send 6-digit code"}
-              </button>
-              <button
-                type="button"
-                className="cp-pet-btn cp-pet-btn--muted"
-                disabled={!canSign || otpBusy}
-                onClick={() => setAssistedVerification(true)}
-              >
-                Shared phone / Assisted verification
-              </button>
-            </div>
-          )}
-
-          {otpChallenge && !phoneProofToken && !assistedVerification && (
-            <div className="flex flex-wrap items-end gap-2 pt-1">
-              <label className="cp-pet-label" htmlFor="sign-otp-code">
-                6-digit verification code
-                <input
-                  id="sign-otp-code"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="123456"
-                  value={otpInput}
-                  onChange={(e) => setOtpInput(e.target.value)}
-                />
-              </label>
-              <button
-                type="button"
-                className="cp-pet-btn cp-pet-btn--gold"
-                disabled={otpBusy || otpInput.trim().length !== 6}
-                onClick={() => void verifyCode()}
-              >
-                Confirm code
-              </button>
-              {practiceCodeHint && (
-                <span className="text-xs text-ink-500">
-                  Practice code: <strong className="cp-pet-code">{practiceCodeHint}</strong>
-                </span>
-              )}
-            </div>
-          )}
-
-          {assistedVerification && !phoneProofToken && (
-            <div className="space-y-2 pt-1">
-              <p className="text-xs text-ink-500">
-                Shared phones or inaccessible OTPs are routed to <strong>Assisted Review</strong> rather than rejected.
-                Pending signatures do not inflate the eligible count until reviewed.
-              </p>
-              <label className="cp-pet-label" htmlFor="sign-assisted-note">
-                Note for reviewer (optional)
-                <input
-                  id="sign-assisted-note"
-                  placeholder="e.g. Sharing family phone with spouse in Nakiwogo"
-                  value={assistedNote}
-                  onChange={(e) => setAssistedNote(e.target.value)}
-                />
-              </label>
-              <button
-                type="button"
-                className="cp-pet-btn cp-pet-btn--muted"
-                onClick={() => setAssistedVerification(false)}
-              >
-                Use 6-digit phone code instead
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Explicit Disclosure & Consent */}
-      <div className="cp-pet-banner cp-pet-banner--warn">
-        <div className="space-y-1 text-xs">
-          <p>
-            <strong>What will be attached to the restricted register:</strong> {petition.requiredFields.join(", ")} +
-            recorded digital assent timestamp (v{petition.currentVersionNumber}).
-          </p>
-          <p>
-            <strong>Intended recipient:</strong>{" "}
-            {petition.authorityName
-              ? `${petition.authorityName}${petition.authorityOffice ? ` — ${petition.authorityOffice}` : ""}`
-              : "Unresolved (no data transferred until confirmed)"}{" "}
-            <em>({petition.authorityStatus})</em>
-          </p>
-          <p>{petition.dataDisclosureNotice}</p>
-          <p>{petition.legalFormatProfile.disclaimer}</p>
-        </div>
-      </div>
-
-      <label className="cp-pet-check">
-        <input
-          type="checkbox"
-          checked={consentAssent}
-          disabled={!canSign || busy}
-          onChange={(e) => setConsentAssent(e.target.checked)}
-        />
-        <span>
-          <strong>Explicit digital assent:</strong> I have read version v{petition.currentVersionNumber} of &ldquo;
-          {petition.title}&rdquo; and confirm my support for the requested action. I understand this records digital
-          assent and is not a forged handwritten signature.
-        </span>
-      </label>
-
-      <label className="cp-pet-check">
-        <input
-          type="checkbox"
-          checked={consentDisclosure}
-          disabled={!canSign || busy}
-          onChange={(e) => setConsentDisclosure(e.target.checked)}
-        />
-        <span>
-          <strong>Explicit disclosure consent:</strong> I consent to attach my legal name, structured local address, and
-          assent record to the restricted signer register solely for this petition&apos;s stated recipient and purpose.
-        </span>
-      </label>
-
-      {statusMsg && (
-        <div className="cp-pet-alert cp-pet-alert--ok" role="status">
-          {statusMsg}
-        </div>
-      )}
-      {error && (
-        <div className="cp-pet-alert cp-pet-alert--error" role="alert">
-          {error}
-        </div>
-      )}
-
-      <button
-        type="submit"
-        className="cp-pet-btn cp-pet-btn--gold w-full"
-        disabled={!canSign || busy || !geoCheck.eligible || !consentAssent || !consentDisclosure}
-      >
-        {busy ? "Recording signature…" : "Record my signature & get private receipt"}
-      </button>
-    </form>
-  );
+  return <form onSubmit={submitSignature} className="cp-pet-wrap cp-pet-wizard" aria-label="Sign this petition">
+    <PetitionSteps kind="Sign petition" step={step} total={4}/>
+    <h3>{["Your name & phone","Enter the code","Where you live","Confirm"][step-1]}</h3>
+    {!canSign&&<p className="cp-pet-alert cp-pet-alert--error">This petition is not accepting signatures.</p>}
+    {step===1&&<>
+      <div className="cp-pet-mode"><ShieldCheck size={17}/> No payment · Version {petition.currentVersionNumber}{loadedProfile&&" · Profile details loaded"}</div>
+      <label className="cp-pet-label" htmlFor="sign-legal-name">Full legal name *<input id="sign-legal-name" value={legalName} onChange={e=>setLegalName(e.target.value)} required placeholder={petition.environment==="practice"?"Synthetic Resident":"Full legal name"}/></label>
+      <label className="cp-pet-label" htmlFor="sign-phone">Phone number (Uganda) *<input id="sign-phone" type="tel" value={phone} disabled={Boolean(phoneProofToken)} onChange={e=>{setPhone(e.target.value);setPhoneProofToken(null);setOtpChallenge(null);setOtpInput("")}} required placeholder="+256 700 123456"/><small>Used to confirm phone control, never displayed publicly.</small></label>
+      <button type="button" className="cp-pet-btn cp-pet-btn--muted" disabled={!canSign||otpBusy||!legalName.trim()||!phone.trim()} onClick={()=>{setAssistedVerification(true);setStep(2)}}>Shared phone / Assisted verification</button>
+      <PetitionDock action={()=>{setAssistedVerification(false);if(phoneProofToken)setStep(3);else void requestCode()}} disabled={!canSign||otpBusy||!legalName.trim()||!phone.trim()} label={otpBusy?"Sending…":phoneProofToken?"Next":"Send 6-digit code"}><Phone size={19}/></PetitionDock>
+    </>}
+    {step===2&&<>
+      <p>Verification is for phone control, not government ID or residency.</p>
+      {assistedVerification?<><div className="cp-pet-card"><strong>Assisted verification</strong><p>Shared phone or inaccessible OTP requests stay pending review until independently reviewed.</p><label className="cp-pet-label">Note for reviewer (optional)<input value={assistedNote} onChange={e=>setAssistedNote(e.target.value)}/></label></div><button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>{setAssistedVerification(false);setStep(1)}}>Use phone code instead</button><PetitionDock back={()=>setStep(1)} action={()=>setStep(3)} label="Next"/></>:<>
+      <label className="cp-pet-label" htmlFor="sign-otp-code">6-digit verification code<input className="cp-pet-otp" id="sign-otp-code" autoComplete="one-time-code" inputMode="numeric" maxLength={6} value={otpInput} onChange={e=>setOtpInput(e.target.value.replace(/[^0-9]/g,""))} placeholder="••••••"/></label>
+      {practiceCodeHint&&<span>Practice code: <strong className="cp-pet-code">{practiceCodeHint}</strong></span>}
+      <button type="button" className="cp-pet-btn cp-pet-btn--muted" disabled={otpBusy} onClick={()=>void requestCode()}>Resend 6-digit code</button>
+      <PetitionDock back={()=>setStep(1)} action={()=>void verifyCode()} disabled={otpBusy||otpInput.trim().length!==6} label="Confirm code"/>
+      </>}
+    </>}
+    {step===3&&<>
+      {phoneProofToken&&<span className="cp-pet-pill cp-pet-pill--gold"><CheckCircle2 size={15}/>Phone confirmed</span>}
+      <UgandaAddressFields value={address} onChange={setAddress} disabled={!canSign||busy} idPrefix="sign-addr"/>
+      {!geoCheck.eligible&&<p className="cp-pet-alert cp-pet-alert--error" role="alert">{geoCheck.reason}</p>}
+      {isSignedIn&&petition.environment==="live"&&<label className="cp-pet-check"><input type="checkbox" checked={saveToProfile} onChange={e=>setSaveToProfile(e.target.checked)}/> Save structured address to my Peebee profile (private, optional).</label>}
+      <PetitionDock back={()=>setStep(2)} action={()=>setStep(4)} disabled={!geoCheck.eligible} label="Next"/>
+    </>}
+    {step===4&&<>
+      <div className="cp-pet-card"><strong>{petition.title}</strong><small>Version {petition.currentVersionNumber}</small></div>
+      <label className="cp-pet-check"><input type="checkbox" checked={consentAssent} disabled={!canSign||busy} onChange={e=>setConsentAssent(e.target.checked)}/><span><strong>Explicit digital assent:</strong> I have read version {petition.currentVersionNumber} and support this request. Digital assent is not a forged handwritten signature.</span></label>
+      <label className="cp-pet-check"><input type="checkbox" checked={consentDisclosure} disabled={!canSign||busy} onChange={e=>setConsentDisclosure(e.target.checked)}/><span><strong>Explicit disclosure consent:</strong> I consent to attach my legal name, structured local address and assent record to the restricted register solely for this petition&apos;s stated recipient and purpose.</span></label>
+      <details className="cp-pet-card"><summary>What is shared</summary><p>Restricted register: {petition.requiredFields.join(", ")} and digital assent timestamp.</p><p>Recipient: {petition.authorityName??"Unresolved"} {petition.authorityOffice??""} ({petition.authorityStatus})</p><p>{petition.dataDisclosureNotice}</p><p>{petition.legalFormatProfile.disclaimer}</p></details>
+      <div className="cp-pet-dock"><button type="button" className="cp-pet-dock-back" aria-label="Back" onClick={()=>setStep(3)}>‹</button><button type="submit" className="cp-pet-dock-primary" disabled={!canSign||busy||!geoCheck.eligible||!consentAssent||!consentDisclosure}>{busy?"Recording signature…":"Record my signature & get private receipt"}</button></div>
+    </>}
+    {statusMsg&&<p className="cp-pet-alert cp-pet-alert--ok" role="status">{statusMsg}</p>}
+    {error&&<p className="cp-pet-alert cp-pet-alert--error" role="alert">{error}</p>}
+  </form>;
 }

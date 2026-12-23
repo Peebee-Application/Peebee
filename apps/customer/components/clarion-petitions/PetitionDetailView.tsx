@@ -11,13 +11,13 @@ import {
   Download,
   MapPin,
   Share2,
-  ShieldCheck,
+  ShieldCheck, MessageCircle, Megaphone, Target, Info, PenLine, Link2, FileText, Landmark, QrCode, CheckCircle2, Flag,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { PetitionResults } from "./PetitionResults";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
-import { GoldBar } from "../clarion/ClarionCards";
+import { PetitionDock, PetitionSheet, PetitionProgress, goals } from "./PetitionUi";
 import { PetitionOrganizerPanel } from "./PetitionOrganizerPanel";
 import { PetitionReceiptPanel } from "./PetitionReceiptPanel";
 import { PetitionSignSheet } from "./PetitionSignSheet";
@@ -31,7 +31,7 @@ interface Props {
   webShareBasePath?: string;
 }
 
-type DetailTab = "overview" | "receipt" | "organizer";
+type DetailTab = "overview" | "updates" | "timeline" | "receipt" | "organizer" | "sign";
 
 export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clarion-web/petitions" }: Props) {
   const { user } = useAuth();
@@ -44,6 +44,10 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
   const [pdfBusy, setPdfBusy] = useState(false);
   const [draftSummary, setDraftSummary] = useState("");
   const [draftAction, setDraftAction] = useState("");
+  const [sheet,setSheet]=useState<"share"|"details"|"goals"|"comments"|null>(null);
+  const [qr,setQr]=useState("");
+  const [liveSigningAllowed,setLiveSigningAllowed]=useState(false);
+  useEffect(()=>{void api.clarionPetitionsPublicConfig().then(c=>setLiveSigningAllowed(Boolean(c.liveSigningEnabled))).catch(()=>setLiveSigningAllowed(false));},[]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -60,9 +64,7 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
     }
   }, [slugOrId]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useEffect(() => { const timer=setTimeout(()=>void load(),0); return()=>clearTimeout(timer); }, [load]);
 
   async function copyShareLink() {
     if (!petition) return;
@@ -128,260 +130,35 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
     </section>
   );
 
-  const pct =
-    petition.targetSignatures && petition.targetSignatures > 0
-      ? Math.min(100, Math.round((petition.counts.eligible / petition.targetSignatures) * 100))
-      : 0;
-
-  return (
-    <article className="cp-pet-wrap" aria-label={petition.title}>
-      {petition.viewerIsBackup&&petition.backupOrganizerStatus==="invited"&&<div className="cp-pet-card"><strong>Backup organizer invitation</strong><p>Accept responsibility for follow-through, not automatic access to private signer information.</p><div className="flex gap-2"><button type="button" className="cp-pet-btn cp-pet-btn--gold" onClick={async()=>{try{const res=await api.clarionPetitionBackupRespond(petition.id,true);setPetition(res.petition);}catch(e){setError(friendlyErrorMessage(e));}}}>Accept</button><button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={async()=>{try{const res=await api.clarionPetitionBackupRespond(petition.id,false);setPetition(res.petition);}catch(e){setError(friendlyErrorMessage(e));}}}>Decline</button></div></div>}
-      {petition.environment === "practice" && (
-        <div className="cp-pet-banner cp-pet-banner--warn">
-          <span>
-            <strong>Practice Pilot (Synthetic Data Only):</strong> Fictional Uganda petition for end-to-end testing. No
-            real resident data, signatures, or government communications.
-          </span>
-          {onBack && (
-            <button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={onBack}>
-              All petitions
-            </button>
-          )}
-        </div>
-      )}
-
-      {petition.missedHandover && (
-        <div className="cp-pet-alert cp-pet-alert--error" role="status">
-          <strong className="flex items-center gap-1.5">
-            <AlertTriangle size={16} aria-hidden /> Target reached, not submitted
-          </strong>
-          The agreed handover date passed without a recorded submission. Private reminders have been sent to the
-          organizer and backup organizer. No automatic submission or register transfer occurs.
-        </div>
-      )}
-
-      <div className="filter-bar" role="tablist" aria-label="Petition views">
-        <button type="button" role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")}>
-          Petition &amp; Sign
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "receipt"} onClick={() => setTab("receipt")}>
-          My Private Receipt
-        </button>
-        {petition.viewerCanManage && (
-          <button type="button" role="tab" aria-selected={tab === "organizer"} onClick={() => setTab("organizer")}>
-            Organizer Tools
-          </button>
-        )}
-      </div>
-
-      {tab === "receipt" && (
-        <PetitionReceiptPanel
-          initialReceipt={justSignedReceipt}
-          onChanged={() => {
-            void load();
-          }}
-        />
-      )}
-
-      {tab === "organizer" && petition.viewerCanManage && (
-        <PetitionOrganizerPanel petition={petition} onUpdated={setPetition} />
-      )}
-
-      {tab === "overview" && (
-        <div className="cp-pet-grid cp-pet-grid--detail">
-          <div className="space-y-4">
-            <section className="cp-pet-card">
-              <img src={petition.coverUrl} alt="" className="cp-pet-evidence-img" />
-              <div className="cp-pet-pills">
-                <span className="cp-pet-pill cp-pet-pill--ink">{petition.statusLabel}</span>
-                <span className="cp-pet-pill">{petition.category}</span>
-                <span className="cp-pet-pill">v{petition.currentVersionNumber}</span>
-                <span className="cp-pet-pill">
-                  Authority: {petition.authorityStatus}
-                </span>
-              </div>
-
-              <h2 className="text-2xl font-extrabold text-ink">{petition.title}</h2>
-              <p className="flex items-center gap-1.5 text-xs text-ink-500">
-                <MapPin size={14} aria-hidden />
-                {petition.affectedAreaLabel} · Organized by {petition.organizerDisplayName}
-                {petition.backupOrganizerName ? ` · Backup: ${petition.backupOrganizerName} (${petition.backupOrganizerStatus})` : ""}
-              </p>
-
-              <div className="cp-pet-banner">
-                <div className="space-y-1 text-sm">
-                  <p className="text-xs font-bold uppercase text-ink-500">Requested action / remedy</p>
-                  <p className="font-semibold text-ink">{petition.requestedAction}</p>
-                </div>
-              </div>
-
-              <p className="text-sm leading-relaxed text-ink">{petition.summary}</p>
-
-              <div className="grid grid-cols-1 gap-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-xs sm:grid-cols-2">
-                <div>
-                  <strong>Intended authority:</strong>{" "}
-                  {petition.authorityName ?? "Unresolved — responsible office not yet confirmed"}
-                  {petition.authorityOffice ? ` (${petition.authorityOffice})` : ""}
-                </div>
-                <div>
-                  <strong>Eligibility:</strong> {petition.eligibilityDescription}
-                </div>
-                <div className="sm:col-span-2">
-                  <strong>Legal format profile:</strong> {petition.legalFormatProfile.name} (
-                  {petition.legalFormatProfile.confirmationStatus.toUpperCase()}) —{" "}
-                  {petition.legalFormatProfile.disclaimer}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={() => void copyShareLink()}>
-                  <Share2 size={15} aria-hidden /> Copy WhatsApp / web link
-                </button>
-                <button
-                  type="button"
-                  className="cp-pet-btn cp-pet-btn--muted"
-                  disabled={pdfBusy}
-                  onClick={() => void downloadPublicPdf()}
-                >
-                  <Download size={15} aria-hidden /> {pdfBusy ? "Building PDF…" : "Public Summary PDF"}
-                </button>
-              </div>
-              {shareMsg && (
-                <p role="status" className="text-xs font-semibold text-ink">
-                  {shareMsg}
-                </p>
-              )}
-            </section>
-
-            {/* Aggregate Counts & Separate Verification Tiers (Zero PII) */}
-            <section className="cp-pet-card" aria-label="Petition signature counts">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-base font-extrabold text-ink">
-                  {petition.counts.eligible.toLocaleString("en-UG")} eligible signature
-                  {petition.counts.eligible === 1 ? "" : "s"}
-                  {petition.targetSignatures ? ` of ${petition.targetSignatures.toLocaleString("en-UG")} goal` : ""}
-                </h3>
-                <span className="text-xs text-ink-500">
-                  Private addresses &amp; phones are never shown publicly
-                </span>
-              </div>
-              {petition.targetSignatures && <GoldBar value={pct} label="Eligible signatures progress" />}
-
-              <div className="cp-pet-stats">
-                <div className="cp-pet-stat">
-                  <strong>{petition.counts.eligible}</strong>
-                  <span>Eligible</span>
-                </div>
-                <div className="cp-pet-stat">
-                  <strong>{petition.counts.pendingReview}</strong>
-                  <span>Pending review</span>
-                </div>
-                <div className="cp-pet-stat">
-                  <strong>{petition.counts.withdrawn}</strong>
-                  <span>Withdrawn</span>
-                </div>
-                <div className="cp-pet-stat">
-                  <strong>{petition.counts.reconsentRequired}</strong>
-                  <span>Awaiting re-consent</span>
-                </div>
-              </div>
-
-              <p className="text-xs text-ink-500">
-                <ShieldCheck size={13} className="inline mr-1" aria-hidden />
-                Distinct verification tiers (eligible): Phone confirmed: {petition.counts.phoneConfirmed} · Assisted
-                review: {petition.counts.assistedReview} · Residency self-declared:{" "}
-                {petition.counts.residencySelfDeclared} · Residency independently verified:{" "}
-                {petition.counts.residencyIndependentlyVerified}.
-              </p>
-            </section>
-
-            {/* Approved Public Evidence (Separated from Signer Register) */}
-            {petition.evidence.length > 0 && (
-              <section className="cp-pet-card" aria-label="Supporting evidence">
-                <h3 className="text-base font-extrabold text-ink">Supporting evidence (separate from signer register)</h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {petition.evidence.map((ev) => (
-                    <div key={ev.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3 text-xs space-y-1.5">
-                      {ev.publicUrl && <img src={ev.publicUrl} alt={ev.title} className="cp-pet-evidence-img" />}
-                      <p className="font-bold text-ink">{ev.title}</p>
-                      {ev.description && <p className="text-ink-500">{ev.description}</p>}
-                      <span className="cp-pet-pill">{ev.moderationStatus}</span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* Redacted Public Timeline & Outcome */}
-            <section className="cp-pet-card" aria-label="Petition timeline and outcome">
-              <h3 className="text-base font-extrabold text-ink">Submission &amp; follow-through timeline</h3>
-              {petition.outcomeSummary && (
-                <div className="cp-pet-alert cp-pet-alert--ok">
-                  <strong>Recorded outcome ({petition.statusLabel}):</strong> {petition.outcomeSummary}
-                </div>
-              )}
-              {petition.submissions.length > 0 && (
-                <div className="space-y-2">
-                  {petition.submissions.map((s) => (
-                    <div key={s.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3 text-xs space-y-1">
-                      <p className="font-bold text-ink">
-                        Submitted to {s.recipientAuthorityName} via {s.channel.replace(/_/g, " ")}
-                      </p>
-                      <p className="text-ink-500">
-                        Submitted: {s.submittedAt} · Acknowledgment: <strong>{s.acknowledgmentStatus}</strong>
-                        {s.acknowledgmentReference ? ` (${s.acknowledgmentProofType}: ${s.acknowledgmentReference})` : ""}
-                      </p>
-                      {s.redirectedToAuthority && (
-                        <p className="text-ink">
-                          Redirected to: <strong>{s.redirectedToAuthority}</strong> (renewed signer consent required
-                          before transfer)
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="cp-pet-timeline">
-                {petition.timeline.map((ev) => (
-                  <div key={ev.id} className="cp-pet-timeline-item">
-                    <strong>{ev.title}</strong>
-                    <span className="text-ink-500">{ev.body}</span>
-                    <time>{ev.createdAt}</time>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
-
-          <div>
-            {justSignedReceipt ? (
-              <div className="space-y-3">
-                <div className="cp-pet-alert cp-pet-alert--ok">
-                  <strong>Signature recorded!</strong> Save your reference{" "}
-                  <span className="cp-pet-code">{justSignedReceipt.signerRef}</span> and private code{" "}
-                  <span className="cp-pet-code">{justSignedReceipt.receiptCode}</span> to reopen, correct, or withdraw
-                  across devices.
-                </div>
-                <PetitionReceiptPanel
-                  initialReceipt={justSignedReceipt}
-                  onChanged={() => {
-                    void load();
-                  }}
-                />
-              </div>
-            ) : (
-              <PetitionSignSheet
-                petition={petition}
-                isSignedIn={Boolean(user)}
-                onSigned={(receipt) => {
-                  setJustSignedReceipt(receipt);
-                  void load();
-                }}
-              />
-            )}
-          </div>
-        </div>
-      )}
-    </article>
-  );
+  const pct=petition.targetSignatures?Math.min(100,Math.round(100*petition.counts.eligible/petition.targetSignatures)):0;
+  const collecting=["collecting","target_reached"].includes(petition.status)&&(petition.environment==="practice"||liveSigningAllowed);
+  const shareUrl=()=>new URL(webShareBasePath+"/"+encodeURIComponent(petition.slug)+(petition.environment==="practice"?"?practice=server":""),window.location.origin).href;
+  async function showQr(){try{const q=await import("qrcode");setQr(await q.toDataURL(shareUrl(),{width:240,margin:1}));}catch{setShareMsg("QR code unavailable. Copy the link instead.")}}
+  const target=petition.targetSignatures;
+  const milestones=goals(target);
+  const tile=(label:string,Icon:typeof MessageCircle,fn:()=>void)=><button type="button" className="cp-pet-action-tile" onClick={fn}><span><Icon size={23}/></span><strong>{label}</strong></button>;
+  const openSign=()=>{setSheet(null);setTab("sign")};
+  return <article className="cp-pet-wrap cp-pet-detail" aria-label={petition.title}>
+    {petition.environment==="practice"&&<div className="cp-pet-mode"><strong>Practice Pilot (Synthetic Data Only)</strong><span>No real resident data, signatures, or government communications.</span></div>}
+    {tab==="sign"&&<><PetitionSignSheet petition={petition} isSignedIn={Boolean(user)} onSigned={r=>{setJustSignedReceipt(r);setTab("receipt");void load()}}/><button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>setTab("overview")}>Back to petition</button></>}
+    {tab==="receipt"&&<>{justSignedReceipt&&<div className="cp-pet-success"><span><CheckCircle2 size={42}/></span><h2>{justSignedReceipt.signatureState==="eligible"?"Signed!":"Signature recorded"}</h2><p>Save your private receipt. Never share the private code publicly.</p></div>}<PetitionReceiptPanel initialReceipt={justSignedReceipt} onChanged={()=>void load()}/><PetitionDock action={()=>setTab("overview")} label="Done"/></>}
+    {tab==="organizer"&&petition.viewerCanManage&&<><div className="cp-pet-toolbar"><h2>Manage</h2></div><PetitionOrganizerPanel petition={petition} onUpdated={setPetition}/><PetitionDock action={()=>setTab("overview")} label="Back to petition"/></>}
+    {["overview","updates","timeline"].includes(tab)&&<>
+      {petition.viewerIsBackup&&petition.backupOrganizerStatus==="invited"&&<div className="cp-pet-card"><strong>Backup organizer invitation</strong><p>Accept responsibility for follow-through, not automatic access to private signer information.</p><div className="flex gap-2">{[true,false].map(accept=><button key={String(accept)} type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={async()=>{try{const r=await api.clarionPetitionBackupRespond(petition.id,accept);setPetition(r.petition)}catch(e){setError(friendlyErrorMessage(e))}}}>{accept?"Accept":"Decline"}</button>)}</div></div>}
+      <div className="cp-pet-detail-hero"><img src={petition.coverUrl} alt=""/><div className="cp-pet-card cp-pet-hero-card"><div className="cp-pet-pills"><span className="cp-pet-pill cp-pet-pill--gold">{petition.statusLabel}</span><span className="cp-pet-pill">{petition.category}</span></div><h2>{petition.title}</h2><small><MapPin size={14} className="inline"/> {petition.affectedAreaLabel} · {petition.authorityName??"Authority unresolved"}</small><button type="button" className="cp-pet-plain" onClick={()=>setSheet("goals")} aria-label="Signature goals"><PetitionProgress petition={petition} markers/></button></div></div>
+      <div className="cp-pet-action-row">{tile("Comments",MessageCircle,()=>setSheet("comments"))}{tile("Share",Share2,()=>setSheet("share"))}{tile("Updates",Megaphone,()=>setTab("updates"))}</div>
+      <div className="filter-bar cp-pet-segments" role="tablist" aria-label="Petition views">{([["overview","About"],["updates","Updates"],["timeline","Timeline"]] as const).map(([v,label])=><button key={v} role="tab" aria-selected={tab===v} onClick={()=>setTab(v)}>{label}</button>)}</div>
+      {petition.missedHandover&&<div className="cp-pet-alert cp-pet-alert--error"><AlertTriangle size={18}/>Target reached, not submitted. No automatic handover occurs.</div>}
+      {tab==="overview"&&<><section className="cp-pet-card"><h3>What should change?</h3><p>{petition.requestedAction}</p><h3>About this petition</h3><p>{petition.summary}</p><small>Organized by {petition.organizerDisplayName} · Version {petition.currentVersionNumber}</small><button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>setSheet("details")}><Info size={18}/> Details</button></section><section className="cp-pet-card"><h3>Signature verification</h3><div className="cp-pet-stats">{[["Eligible",petition.counts.eligible],["Pending review",petition.counts.pendingReview],["Withdrawn",petition.counts.withdrawn],["Awaiting re-consent",petition.counts.reconsentRequired]].map(([l,n])=><div key={l} className="cp-pet-stat"><strong>{n}</strong><span>{l}</span></div>)}</div><small><ShieldCheck size={16} className="inline"/> Phone confirmed {petition.counts.phoneConfirmed} · Assisted review {petition.counts.assistedReview} · Residency self-declared {petition.counts.residencySelfDeclared} · Independently verified {petition.counts.residencyIndependentlyVerified}. Signer addresses and phones are never public.</small></section></>}
+      {tab==="updates"&&<section className="cp-pet-card"><h3>Updates & supporting evidence</h3>{!petition.evidence.length&&!petition.timeline.some(e=>e.visibility==="public")&&<p>No public updates yet.</p>}<div className="cp-pet-update-grid">{petition.evidence.filter(e=>e.privacyReviewed&&e.moderationStatus==="approved").map(e=><div key={e.id} className="cp-pet-update">{e.publicUrl&&<img src={e.publicUrl} alt={e.title}/>}<strong>{e.title}</strong><small>{e.description}</small></div>)}</div>{petition.timeline.filter(e=>e.visibility==="public").map(e=><div key={e.id} className="cp-pet-update"><strong>{e.title}</strong><p>{e.body}</p><small>{e.createdAt}</small></div>)}</section>}
+      {tab==="timeline"&&<section className="cp-pet-card"><h3>Timeline</h3>{petition.outcomeSummary&&<div className="cp-pet-alert cp-pet-alert--ok">{petition.outcomeSummary}</div>}<div className="cp-pet-timeline">{petition.timeline.map(e=><div key={e.id} className="cp-pet-timeline-item"><strong>{e.title}</strong><span>{e.body}</span><time>{e.createdAt}</time></div>)}</div>{petition.submissions.map(s=><div className="cp-pet-update" key={s.id}><strong>Submitted to {s.recipientAuthorityName}</strong><p>{s.channel.replace(/_/g," ")} · {s.submittedAt}</p><small>Acknowledgment: {s.acknowledgmentStatus} {s.acknowledgmentReference??""}</small>{s.redirectedToAuthority&&<p>Redirected to {s.redirectedToAuthority}; renewed consent required.</p>}</div>)}</section>}
+      <div className="cp-pet-action-row">{tile("My signature",FileText,()=>setTab("receipt"))}{petition.viewerCanManage&&tile("Manage",Landmark,()=>setTab("organizer"))}</div>
+      <PetitionDock back={onBack} action={collecting?openSign:()=>setSheet("details")} label={collecting?"Sign petition":"Petition details"}>{collecting?<PenLine size={20}/>:<Info size={20}/>}</PetitionDock>
+    </>}
+    {error&&<p className="cp-pet-alert cp-pet-alert--error" role="alert">{error}</p>}
+    {sheet==="share"&&<PetitionSheet title="Share" close={()=>{setSheet(null);setQr("")}}><div className="cp-pet-choice-grid"><button className="cp-pet-choice" type="button" onClick={()=>{window.open("https://wa.me/?text="+encodeURIComponent(shareUrl()),"_blank","noopener,noreferrer")}}><MessageCircle size={20}/> WhatsApp</button><a className="cp-pet-choice" href={"sms:?body="+encodeURIComponent(shareUrl())}><MessageCircle size={20}/> SMS</a><button className="cp-pet-choice" onClick={()=>void copyShareLink()}><Link2 size={20}/> Copy link</button><button className="cp-pet-choice" onClick={()=>void showQr()}><QrCode size={20}/> QR code</button><button className="cp-pet-choice" onClick={()=>void downloadPublicPdf()} disabled={pdfBusy}><Download size={20}/> Summary PDF</button></div>{qr&&<img src={qr} alt="Petition share QR code" className="cp-pet-qr"/>}{shareMsg&&<p role="status">{shareMsg}</p>}<PetitionDock action={()=>window.open("https://wa.me/?text="+encodeURIComponent(shareUrl()),"_blank","noopener,noreferrer")} label="Share on WhatsApp"/></PetitionSheet>}
+    {sheet==="comments"&&<PetitionSheet title="Comments" drawer close={()=>setSheet(null)}><div className="cp-pet-empty"><MessageCircle size={32}/><strong>Comments are not enabled</strong><p>Petition comments and moderation require a verified server workflow. No public signer details are shown.</p></div></PetitionSheet>}
+    {sheet==="details"&&<PetitionSheet title="Details" close={()=>setSheet(null)}><div className="cp-pet-card cp-pet-detail-list"><strong>Who can sign</strong><p>{petition.eligibilityDescription}</p><strong>Privacy</strong><p>{petition.dataDisclosureNotice}</p><strong>Receiver</strong><p>{petition.authorityName??"Unresolved"} {petition.authorityOffice??""} · {petition.authorityStatus}</p><strong>Legal format</strong><p>{petition.legalFormatProfile.name} · {petition.legalFormatProfile.confirmationStatus} — {petition.legalFormatProfile.disclaimer}</p><button className="cp-pet-btn cp-pet-btn--muted" disabled={pdfBusy} onClick={()=>void downloadPublicPdf()}>Summary PDF · Version {petition.currentVersionNumber}</button></div><PetitionDock action={()=>setSheet(null)} label="Done"/></PetitionSheet>}
+    {sheet==="goals"&&<PetitionSheet title="Signature goals" close={()=>setSheet(null)}><div className="cp-pet-goal-summary"><div className="cp-pet-ring" style={{background:"conic-gradient(rgb(var(--gold)) "+pct+"%,rgb(var(--surface-muted)) 0)"}}><span>{pct}%</span></div><PetitionProgress petition={petition}/></div><div className="cp-pet-card">{milestones.length?milestones.map(m=><div className="cp-pet-goal" key={m}>{petition.counts.eligible>=m?<CheckCircle2 size={20}/>:m===target?<Flag size={20}/>:<Target size={20}/>}<strong>{m} signatures</strong><small>{petition.counts.eligible>=m?"Reached":m===target?"Goal":"Upcoming"}</small></div>):<p>No signature target set.</p>}</div><PetitionDock action={collecting?openSign:()=>setSheet(null)} label={collecting?"Sign petition":"Done"}/></PetitionSheet>}
+  </article>;
 }

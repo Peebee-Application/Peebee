@@ -4,7 +4,7 @@ const origin=process.env.PETITION_TEST_URL??"http://127.0.0.1:3097",api=process.
 const session=await (await fetch(api+"/fixture/session")).json();
 const chromiumPath=process.env.PLAYWRIGHT_EXECUTABLE_PATH;
 const browser=await chromium.launch({...(chromiumPath?{executablePath:chromiumPath}:{}),args:["--no-sandbox"]});
-const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"});
+const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block",colorScheme:"light"});
 await context.addInitScript(({user,token})=>{localStorage.setItem("peebee_customer_user",JSON.stringify(user));localStorage.setItem("peebee_customer_token",token);localStorage.setItem("peebee_platform_environment","sandbox");},session);
 const real=[],external=[],errors=[];
 await context.route("**/*",async route=>{const u=new URL(route.request().url());if(u.origin===api){if(u.pathname.startsWith("/v1/clarion/petitions"))real.push(route.request().method()+" "+u.pathname);return route.continue();}if(u.origin===origin)return route.continue();external.push(u.origin);return route.abort();});
@@ -14,8 +14,9 @@ try{
  await page.getByText("Clarion Petitions · Practice Pilot",{exact:true}).waitFor({timeout:45000});
  await page.getByText(/Streetlights for Nakiwogo/i).last().waitFor({timeout:45000});
  assert.ok(real.some(x=>x==="GET /v1/clarion/petitions"),"real server list must be reached");
- await page.getByText(/Streetlights for Nakiwogo/i).last().click();
- await page.getByRole("heading",{name:"Sign with your legal name & local address"}).waitFor({timeout:45000});
+ await page.getByRole("button",{name:/Streetlights for Nakiwogo/i}).first().click();
+ await page.getByRole("button",{name:"Sign petition",exact:true}).click();
+ await page.getByRole("heading",{name:"Your name & phone"}).waitFor({timeout:45000});
  await page.locator("#sign-legal-name").fill("Synthetic Browser Member");
  await page.locator("#sign-phone").fill("+256700910097");
  await page.getByRole("button",{name:"Send 6-digit code"}).click();
@@ -23,6 +24,7 @@ try{
  await page.locator("#sign-otp-code").fill(code);
  await page.getByRole("button",{name:"Confirm code"}).click();
  await page.getByText("Phone confirmed",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Next",exact:true}).click();
  await page.getByText("Explicit digital assent:",{exact:true}).click();
  await page.getByText("Explicit disclosure consent:",{exact:true}).click();
  await page.getByRole("button",{name:"Record my signature & get private receipt"}).click();
@@ -37,7 +39,7 @@ try{
  await page.setViewportSize({width:1280,height:900});
  await page.goto(origin+"/clarion-web/create?type=petition",{waitUntil:"domcontentloaded",timeout:120000});
  await page.getByRole("heading",{name:"Create a petition",exact:true}).waitFor({timeout:45000});
- await page.getByRole("tab",{name:/Issue & Action/}).waitFor({timeout:45000});
+ await page.getByRole("heading",{name:"What is it about?"}).waitFor({timeout:45000});
  // Both modules retain their own web creation branches. In the Petition fixture
  // project activation is deliberately absent, so desktop must show its actual fallback.
  await page.goto(origin+"/clarion-web/create?type=project",{waitUntil:"domcontentloaded",timeout:120000});
@@ -58,14 +60,15 @@ try{
  await page.goto(origin+"/clarion/petitions?practice=ui",{waitUntil:"domcontentloaded",timeout:120000});
  await page.waitForTimeout(1200);
  assert.equal(real.length,before,"UI-only Practice never reaches Petitions backend");
- const guest=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block"});
+ const guest=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:"block",colorScheme:"light"});
  await guest.route("**/*",async route=>{const u=new URL(route.request().url());if(u.origin===api||u.origin===origin)return route.continue();return route.abort();});
  const guestPage=await guest.newPage();guestPage.on("pageerror",e=>errors.push(e.message));
  await guestPage.goto(origin+"/clarion-web/petitions?practice=server",{waitUntil:"domcontentloaded",timeout:120000});
  await guestPage.getByText("Clarion Petitions · Practice Pilot",{exact:true}).waitFor({timeout:45000});
  await guestPage.getByText(/Streetlights for Nakiwogo/i).last().waitFor({timeout:45000});
- await guestPage.getByText(/Streetlights for Nakiwogo/i).last().click();
- await guestPage.getByRole("heading",{name:"Sign with your legal name & local address"}).waitFor({timeout:45000});
+ await guestPage.getByRole("button",{name:/Streetlights for Nakiwogo/i}).first().click();
+ await guestPage.getByRole("button",{name:"Sign petition",exact:true}).click();
+ await guestPage.getByRole("heading",{name:"Your name & phone"}).waitFor({timeout:45000});
  assert.equal(await guestPage.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,"signed-out mobile web horizontal overflow");
  assert.deepEqual(errors,[],"uncaught browser JavaScript errors");
  await guest.close();
