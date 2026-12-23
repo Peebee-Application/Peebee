@@ -241,6 +241,7 @@ carRoutes.patch("/car/vehicles/:id/ride-service", async (c) => {
 /** The owner's view of rides being taken in their vehicles, current first. */
 carRoutes.get("/car/owner/rides", async (c) => {
   const user = c.get("user");
+  const environment = await getPlatformEnvironment();
   const res = await db.execute({
     sql: `SELECT b.id, b.order_id, b.status, b.vehicle_id, v.plate, du.name AS driver_name, o.stage, o.pickup_address, o.destination_address,
                  o.estimated_total, o.final_total, b.owner_amount, b.driver_amount, b.platform_amount, b.pool_amount, b.settled_at, b.created_at
@@ -248,16 +249,16 @@ carRoutes.get("/car/owner/rides", async (c) => {
           JOIN orders o ON o.id = b.order_id
           LEFT JOIN vehicles v ON v.id = b.vehicle_id
           LEFT JOIN users du ON du.id = b.driver_id
-          WHERE b.owner_id = ? ORDER BY (b.status = 'requested') DESC, b.created_at DESC LIMIT 100`,
-    args: [user.sub],
+          WHERE b.owner_id = ? AND b.environment = ? AND o.environment = b.environment ORDER BY (b.status = 'requested') DESC, b.created_at DESC LIMIT 100`,
+    args: [user.sub, environment],
   });
-  const earned = (await db.execute({ sql: "SELECT COALESCE(SUM(owner_amount), 0) AS total FROM car_bookings WHERE owner_id = ? AND status = 'completed'", args: [user.sub] })).rows[0] as Row;
+  const earned = (await db.execute({ sql: "SELECT COALESCE(SUM(owner_amount), 0) AS total FROM car_bookings WHERE owner_id = ? AND environment = ? AND status = 'completed'", args: [user.sub, environment] })).rows[0] as Row;
   // What each of their drivers has earned from rides in the owner's cars.
   const drivers = (await db.execute({
     sql: `SELECT b.driver_id, du.name, COUNT(*) AS rides, COALESCE(SUM(b.driver_amount), 0) AS driver_earned, COALESCE(SUM(b.owner_amount), 0) AS owner_earned
           FROM car_bookings b JOIN users du ON du.id = b.driver_id
-          WHERE b.owner_id = ? AND b.status = 'completed' AND b.driver_id != ? GROUP BY b.driver_id, du.name ORDER BY driver_earned DESC`,
-    args: [user.sub, user.sub],
+          WHERE b.owner_id = ? AND b.environment = ? AND b.status = 'completed' AND b.driver_id != ? GROUP BY b.driver_id, du.name ORDER BY driver_earned DESC`,
+    args: [user.sub, environment, user.sub],
   })).rows as Row[];
   return c.json({
     rides: res.rows,
@@ -402,6 +403,7 @@ carRoutes.get("/car/driver/jobs", async (c) => {
 /** The driver's ride in progress (if any) and their recent finished rides. */
 carRoutes.get("/car/driver/active", async (c) => {
   const user = c.get("user");
+  const environment = await getPlatformEnvironment();
   // A ride booked for someone else: the driver meets the passenger, not the booker.
   const passengerSelect = (await hasColumn("orders", "passenger_name")) ? "o.passenger_name, o.passenger_phone" : "NULL AS passenger_name, NULL AS passenger_phone";
   const notesSelect = (await hasColumn("car_bookings", "trip_note")) ? "b.trip_note, b.hire_hours" : "NULL AS trip_note, NULL AS hire_hours";
@@ -412,16 +414,16 @@ carRoutes.get("/car/driver/active", async (c) => {
                  (SELECT ${activeKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${notesSelect},
                  ${passengerSelect}
           FROM orders o JOIN car_bookings b ON b.order_id = o.id JOIN users cu ON cu.id = o.customer_id
-          WHERE o.rider_id = ? AND o.stage NOT IN ('Settle', 'Cancelled') LIMIT 1`,
-    args: [user.sub],
+          WHERE o.rider_id = ? AND b.environment = ? AND o.environment = b.environment AND o.stage NOT IN ('Settle', 'Cancelled') LIMIT 1`,
+    args: [user.sub, environment],
   });
   const recent = await db.execute({
     sql: `SELECT b.order_id, b.driver_amount, b.settled_at, o.pickup_address, o.destination_address
           FROM car_bookings b JOIN orders o ON o.id = b.order_id
-          WHERE b.driver_id = ? AND b.status = 'completed' ORDER BY b.settled_at DESC LIMIT 20`,
-    args: [user.sub],
+          WHERE b.driver_id = ? AND b.environment = ? AND o.environment = b.environment AND b.status = 'completed' ORDER BY b.settled_at DESC LIMIT 20`,
+    args: [user.sub, environment],
   });
-  const earned = (await db.execute({ sql: "SELECT COALESCE(SUM(driver_amount), 0) AS total FROM car_bookings WHERE driver_id = ? AND status = 'completed'", args: [user.sub] })).rows[0] as Row;
+  const earned = (await db.execute({ sql: "SELECT COALESCE(SUM(driver_amount), 0) AS total FROM car_bookings WHERE driver_id = ? AND environment = ? AND status = 'completed'", args: [user.sub, environment] })).rows[0] as Row;
   return c.json({ active: active.rows[0] ?? null, recent: recent.rows, totalEarned: Number(earned.total) });
 });
 

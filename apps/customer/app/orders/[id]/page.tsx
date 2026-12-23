@@ -528,11 +528,13 @@ export default function OrderDetailPage() {
   // While an order still needs paying, its next step is the bottom nav's right
   // capsule (white in light, grey in dark); the gold Pay is on the pay page.
   // A relay paid before its rider is already paid: it only waits for the rider now.
-  const navPaid = !!detail?.payments.some((p) => p.type === "collection" && p.status === "successful") && detail?.order.stage !== "Fund";
+  const navPaid = carpoolHold?.status === "paid" || (!!detail?.payments.some((p) => p.type === "collection" && p.status === "successful") &&
+    (detail.order.stage !== "Fund" || !!carpoolHold));
+  const holdEnded = carpoolHold?.status === "cancelled" || (carpoolHold?.status === "awaiting_payment" && Date.parse(carpoolHold.payBy) <= Date.now());
   // A ride where the customer picks has nothing to pay until they have picked: its riders are listed on this screen.
   const navChoosing = !!detail && !!detail.order.is_ride && detail.order.matching_mode === "customer_selects" && !detail.order.rider_id;
-  const navAwaitingPayment = !!detail && ["Create", "Match", "Fund"].includes(detail.order.stage) && !navPaid && !navChoosing;
-  const navPendingPayment = !!detail?.payments.find((p) => p.status === "pending");
+  const navAwaitingPayment = !!detail && ["Create", "Match", "Fund"].includes(detail.order.stage) && !navPaid && !holdEnded && !navChoosing;
+  const navPendingPayment = carpoolHold?.status === "payment_pending" || !!detail?.payments.some((p) => ["pending", "unknown"].includes(p.status));
   useRegisterNavPrimaryAction(navAwaitingPayment ? {
     tone: "step",
     label: navPendingPayment ? "Check payment" : "Pay now",
@@ -649,6 +651,7 @@ export default function OrderDetailPage() {
       <>
         <PracticeRiderCall orderId={orderId} stage={order.stage} riderName={order.rider_name ?? null} isRide />
         <RideJourney
+          seat={carpoolHold}
           key={order.id}
           detail={detail}
           busy={busy}

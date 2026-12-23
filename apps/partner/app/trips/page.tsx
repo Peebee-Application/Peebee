@@ -1,7 +1,7 @@
 "use client";
 
 import { DateTimePicker } from "@peebee/shared/date-time-picker";
-import type { CarpoolMyTrip } from "@peebee/shared";
+import { formatCarpoolDeparture, type CarpoolMyTrip } from "@peebee/shared";
 import { Bus, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { TabBar } from "../../components/TabBar";
@@ -65,7 +65,7 @@ export default function TripsPage() {
         destLabel: dest.label,
         destLat: dest.lat,
         destLng: dest.lng,
-        departAt: new Date(departAt).toISOString(),
+        departAt: new Date(`${departAt}+03:00`).toISOString(),
         seats: Number(seats),
         seatPrice: Number(price),
         repeatWeeks: Number(repeat) || undefined,
@@ -102,7 +102,7 @@ export default function TripsPage() {
         <PlaceSearch label="From" value={origin} onPick={setOrigin} />
         <PlaceSearch label="To" value={dest} onPick={setDest} />
         <div className="space-y-1">
-          <label className="text-base font-semibold text-ink-500">Departure</label>
+          <label className="text-base font-semibold text-ink-500">Departure (Kampala time)</label>
           <DateTimePicker required value={departAt} onValueChange={(__val) => setDepartAt(__val)} className={field} />
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -137,14 +137,21 @@ export default function TripsPage() {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xl font-bold text-ink">{t.origin_label} → {t.dest_label}</p>
-              <p className="text-base text-ink-500">{new Date(t.depart_at).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" })} · {t.seats_taken}/{t.seats_total} seats · {ugx(t.seat_price)} each</p>
+              <p className="text-base text-ink-500">{formatCarpoolDeparture(t.depart_at)} Kampala time · {t.seats_taken}/{t.seats_total} seats · {ugx(t.seat_price)} each</p>
             </div>
             <span className="shrink-0 rounded-full bg-gold/15 px-3 py-1 text-sm font-black uppercase text-ink">{t.status}</span>
           </div>
           {t.passengers.map((p) => (
             <div key={p.order_id} className="border-t border-[var(--border-faint)] pt-3">
-              <p className="mb-2 text-base text-ink-500">{p.seats} seat{p.seats === 1 ? "" : "s"}</p>
-              <ActiveRide
+              <p className="mb-2 text-base text-ink-500">{p.seats} seat{p.seats === 1 ? "" : "s"} · {p.booking_status ?? p.stage}{p.driver_amount != null && ` · Driver earnings ${ugx(p.driver_amount)}`}</p>
+              {p.booking_status === "At pickup" && <button type="button" className="min-h-12 font-semibold text-ink"
+                onClick={async () => {
+                  setError("");
+                  try { await api.carpoolReportNoShow(t.id, p.order_id); load(); }
+                  catch (err) { setError(errorMessage(err)); }
+                }}>Report no-show</button>}
+              {p.booking_status === "No-show reported" && <p role="status">Contact support to resolve this booking. No fee or refund was applied by the report.</p>}
+              {p.stage !== "Settle" && <ActiveRide
                 onChange={load}
                 ride={{
                   id: p.order_id,
@@ -159,15 +166,18 @@ export default function TripsPage() {
                   destination_lng: p.destination_lng,
                   customer_name: p.name,
                 }}
-              />
+              />}
             </div>
           ))}
+          {t.status === "departed" && t.passengers.some(p => p.booking_status !== "Settled") && (
+            <p role="status">Finish each passenger’s ride and settlement first. Contact support about unresolved bookings.</p>
+          )}
           <div className="flex gap-2">
             {(t.status === "open" || t.status === "full") && (
               <button type="button" onClick={() => setStatus(t.id, "departed")} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">We&apos;ve left</button>
             )}
             {t.status === "departed" && (
-              <button type="button" onClick={() => setStatus(t.id, "completed")} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Trip finished</button>
+              <button type="button" disabled={t.passengers.some(p => p.booking_status !== "Settled")} onClick={() => setStatus(t.id, "completed")} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Trip finished</button>
             )}
             {(t.status === "open" || t.status === "full") && t.seats_taken === 0 && (
               <button type="button" onClick={() => setStatus(t.id, "cancelled")} className="min-h-14 rounded-full bg-gold/15 px-4 text-lg font-bold text-ink">Cancel trip</button>

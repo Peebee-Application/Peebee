@@ -1,5 +1,7 @@
 "use client";
 
+import type { CarpoolSeatHold } from "@peebee/shared";
+import { CarpoolSeatSummary } from "../CarpoolSeatSummary";
 import { rideArrivalPayment, type OrderDetail, type OrderRating } from "@peebee/shared";
 import { Ambulance, Bike, Car, CheckCircle2, CreditCard, Crown, MapPin, Navigation, ReceiptText, Route, Smartphone, Truck, Wallet } from "lucide-react";
 import Link from "next/link";
@@ -39,6 +41,7 @@ const STEPS: RideMoment[] = ["ready", "onway", "here", "riding", "arrived"];
  * ride on, arrived — with the map, the rider, and the money only at the end.
  */
 export function RideJourney({
+  seat,
   detail,
   busy,
   error,
@@ -50,6 +53,7 @@ export function RideJourney({
   canCancel,
   onConfirmCancelSearch,
 }: {
+  seat?: CarpoolSeatHold | null;
   detail: OrderDetail;
   busy: boolean;
   error: string | null;
@@ -80,10 +84,10 @@ export function RideJourney({
   const fare = order.final_total ?? order.delivery_fee ?? order.estimated_total ?? null;
   const awaitingPay = moment === "finding" && !!order.rider_id && order.stage === "Match" && !cash && !paid;
   // A booking made for later keeps its pickup time; once the rider is moving the live stages take over.
-  const scheduled = moment === "finding" ? trip.car?.scheduledFor ?? null : null;
+  const scheduled = moment === "finding" ? seat?.departAt ?? trip.car?.scheduledFor ?? null : null;
 
   let title: string;
-  let sub: string | null;
+  let sub: string | null = null;
   if (moment === "ready") {
     title = `Your ${Kind} is confirmed`;
     sub = `${firstName ?? "Your rider"} is getting ready to come to you`;
@@ -99,12 +103,16 @@ export function RideJourney({
   } else if (moment === "arrived") {
     title = "You’ve arrived!";
     sub = destination;
+  } else if (seat?.status === "payment_pending") {
+    title = "Checking payment";
+  } else if (seat?.status === "cancelled") {
+    title = "Seat hold ended";
   } else if (awaitingPay) {
     title = group === "ambulance" ? "Crew accepted · payment required" : `Pay to confirm your ${Kind}`;
     sub = group === "ambulance" ? "Acceptance does not mean the ambulance is already on its way." : firstName ? `${firstName} is matched` : "Your rider is matched";
   } else {
     title = scheduled ? "Ride booked" : `Finding your ${Kind}…`;
-    sub = scheduled ? new Date(scheduled).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" }) : paid && !order.rider_id ? "Paid. Waiting for a rider to take it" : "This usually takes a minute";
+    sub = seat ? null : scheduled ? new Date(scheduled).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" }) : paid && !order.rider_id ? "Paid. Waiting for a rider to take it" : "This usually takes a minute";
   }
 
   const at = STEPS.indexOf(moment);
@@ -151,6 +159,7 @@ export function RideJourney({
           </div>
         </div>
       </header>
+      {seat && <CarpoolSeatSummary hold={seat} />}
 
       {moment === "finding" && !order.rider_id && order.matching_mode === "customer_selects" && (
         <RideApplicants orderId={order.id} kind={Kind} onSelected={onChanged} />

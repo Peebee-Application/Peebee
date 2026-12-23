@@ -38,7 +38,9 @@ export default function CarpoolPage() {
   const resultSequence = useRef(0);
   const booking = useRef(false);
   const resultsCurrent = Boolean(appliedSearch) && appliedSearch === searchKey(origin, date) && !originNeedsSelection && !editingOrigin;
-  const [trips, setTrips] = useState<CarpoolTrip[] | null>(null);
+  const [destination, setDestination] = useState("");
+  const [results, setTrips] = useState<CarpoolTrip[] | null>(null);
+  const trips = resultsCurrent && results ? results.filter(t => t.destLabel.toLowerCase().includes(destination.trim().toLowerCase()) && Date.parse(t.departAt) > Date.now()) : null;
   const [visibleTripCount, setVisibleTripCount] = useState(8);
   const [maxSeats, setMaxSeats] = useState(3);
   const [seats, setSeats] = useState<Record<string, number>>({});
@@ -117,8 +119,9 @@ export default function CarpoolPage() {
     setError("");
     try {
       const { order } = await api.carpoolBook(trip.id, count, origin.label, trip.seatPrice);
-      router.push(`/orders/${order.id}/pay`);
+      router.push(`/orders/${order.id}${order.stage === "Match" ? "/pay" : ""}`);
     } catch (err) {
+      setTrips(null);
       setError(errorMessage(err));
       setBusy(null);
       booking.current = false;
@@ -142,8 +145,8 @@ export default function CarpoolPage() {
       {holds.map((hold) => <section key={hold.orderId} className="home-card space-y-2" aria-label="Rideshare seat hold">
         <h2 className="font-bold text-ink">{hold.originLabel} → {hold.destLabel}</h2>
         <p className="text-sm text-ink-500">{formatCarpoolDeparture(hold.departAt)} Kampala time · {hold.seats} seat{hold.seats === 1 ? "" : "s"} · {ugx(hold.amount)}</p>
-        <Link href={`/orders/${encodeURIComponent(hold.orderId)}/pay`} className="inline-flex min-h-11 items-center font-bold text-gold">
-          {hold.status === "payment_pending" ? "Check pending payment" : "Resume payment"}
+        <Link href={`/orders/${encodeURIComponent(hold.orderId)}${hold.status === "awaiting_payment" ? "/pay" : ""}`} className="inline-flex min-h-11 items-center font-bold text-gold">
+          {hold.status === "cash_confirmed" ? "Cash · View booking" : hold.status === "paid" ? "Paid · View booking" : hold.status === "payment_pending" ? "Check payment" : "Resume payment"}
         </Link>
         {hold.status === "awaiting_payment" && <Link href={`/orders/${encodeURIComponent(hold.orderId)}`} className="ml-4 inline-flex min-h-11 items-center text-sm font-semibold text-ink-500">Manage seat hold</Link>}
       </section>)}
@@ -174,6 +177,11 @@ export default function CarpoolPage() {
           </div>
         )}
 
+        <label className="block space-y-1 text-xs font-semibold text-ink-500">
+          Direct destination (optional)
+          <input className={field} value={destination} placeholder="Filter nearby trips by destination"
+            onChange={e => { setDestination(e.target.value); setVisibleTripCount(8); }} />
+        </label>
         <label className="flex items-center gap-2 text-xs font-semibold text-ink-500">
           <CalendarDays className="h-4 w-4" /> Departure date (Kampala time) <span className="font-normal">(optional)</span>
         </label>
@@ -182,11 +190,11 @@ export default function CarpoolPage() {
 
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {busy === "search" && trips === null && <p role="status" className="text-sm text-ink-500">Checking for available trips near you…</p>}
-      {trips && !resultsCurrent && <p role="status" className="text-sm text-ink-500">Search again to book using the updated pickup or date.</p>}
+      {results && !resultsCurrent && <p role="status" className="text-sm text-ink-500">Search again to book using the updated pickup or date.</p>}
       {resultsCurrent && trips && trips.length === 0 && (
         <section className="home-card space-y-1 text-center">
           <p className="font-semibold text-ink">No available trips nearby yet</p>
-          <p className="text-sm text-ink-500">Try another date or pickup area, or check back soon.</p>
+          <p className="text-sm text-ink-500">Try another destination, date or pickup area, or check back soon.</p>
         </section>
       )}
       {trips?.slice(0, visibleTripCount).map((trip) => {

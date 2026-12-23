@@ -463,6 +463,32 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
 
     assert.equal((await call("POST", `/car/carpool/trips/${tripId}/seats`, "cust", { seats: 4 })).status, 400, "above the per-booking limit");
     assert.equal((await call("POST", `/car/carpool/trips/${tripId}/seats`, "drv", { seats: 1 })).status, 409, "not your own trip");
+    const reserve = (id: string, who: string) => call("POST", `/car/carpool/trips/${id}/seats`, who, { seats: 1 });
+    const transition = (id: string, status: string) => call("POST", `/car/carpool/trips/${id}/status`, "drv", { status });
+    await setPlatformEnvironment("sandbox");
+    assert.equal((await json(await call("GET", "/car/carpool/my-trips", "drv"))).trips.length, 0);
+    assert.equal((await transition(tripId, "cancelled")).status, 404);
+    const foreign = (await json(await call("POST", "/car/carpool/trips", "drv", trip))).ids[0];
+    await setPlatformEnvironment("live");
+    assert.equal((await transition(foreign, "cancelled")).status, 404);
+    assert.equal((await reserve(foreign, "cust")).status, 404);
+    await client.execute("UPDATE car_partners SET driver_status='suspended' WHERE user_id='drv'");
+    assert.equal((await reserve(tripId, "cust")).status, 409);
+    assert.equal((await json(await call("GET", `/car/carpool/trips?${q}`, "cust"))).trips.length, 0);
+    await client.execute("UPDATE car_partners SET driver_status='approved' WHERE user_id='drv'");
+    const pair = await Promise.all([reserve(tripId, "cust"), reserve(tripId, "cust")]);
+    assert.deepEqual(pair.map(r => r.status).sort(), [200,201]);
+    const first = (await json(pair[0])).order.id;
+    assert.equal((await json(pair[1])).order.id, first);
+    assert.equal((await transition(tripId, "departed")).status, 409);
+    assert.equal((await call("POST", `/orders/${first}/cancel`, "drv", {})).status, 409, "a driver cannot detach a shared passenger for general dispatch");
+    await setPlatformEnvironment("sandbox");
+    assert.equal((await call("GET", `/orders/${first}`, "cust")).status, 404);
+    assert.equal((await call("POST", `/orders/${first}/fund`, "cust", {paymentMethod:"wallet"})).status, 404);
+    await setPlatformEnvironment("live");
+    await client.execute({sql:"UPDATE orders SET stage='Cancelled' WHERE id=?",args:[first]});
+    assert.equal(await releaseStaleSeats(), 1);
+
     const booked = await call("POST", `/car/carpool/trips/${tripId}/seats`, "cust", { seats: 2 });
     assert.equal(booked.status, 201);
     const bookedOrder = (await json(booked)).order;
@@ -521,19 +547,77 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal(await releaseStaleSeats(), 2);
     assert.equal((await client.execute({ sql: "SELECT seats_taken FROM carpool_trips WHERE id = ?", args: [tripId] })).rows[0].seats_taken, 0);
 
+    const one = (await json(await call("POST", "/car/carpool/trips", "drv", { ...trip, seats: 1 }))).ids[0];
+    const race = await Promise.all([reserve(one,"cust"), reserve(one,"p2")]);
+    assert.deepEqual(race.map(r => r.status).sort(), [201,409]);
+    await client.execute({sql:"UPDATE carpool_trips SET depart_at=datetime('now','-1 minute') WHERE id=?", args:[one]});
+    const missed = (await json(race.find(r => r.status === 201)!)).order;
+    assert.equal((await call("POST", `/orders/${missed.id}/fund`, missed.customer_id, {paymentMethod:"wallet"})).status, 409);
+    assert.equal(await releaseStaleSeats(), 1);
+    assert.equal((await reserve(one,"cust")).status, 409);
+
+    // Drive the trip guard with independent order and ledger snapshots.
+    const shared = ids[1];
+    const riders = await Promise.all(["cust","p2"].map(async who => (await json(await reserve(shared,who))).order.id));
+    for (const id of riders) {
+      await client.execute({sql:"UPDATE orders SET stage='Shop' WHERE id=?",args:[id]});
+      await client.execute({sql:"INSERT INTO payments(id,order_id,type,amount,status) VALUES (?,?,'collection',15000,'successful')",args:["paid-"+id,id]});
+    }
+    const report = (who: string) => call("POST", `/car/carpool/trips/${shared}/seats/${riders[0]}/no-show`, who, {});
+    assert.equal((await report("drv")).status, 409);
+    await client.execute({ sql: "UPDATE carpool_trips SET depart_at=datetime('now','-20 minutes') WHERE id=?", args:[shared] });
+    await client.execute({ sql: "UPDATE orders SET stage='Arrived', rider_arrived_at=datetime('now','-1 day') WHERE id=?", args:[riders[0]] });
+    assert.equal((await report("cust")).status, 409);
+    assert.equal((await report("drv")).status, 200);
+    assert.equal((await report("drv")).status, 409);
+    assert.equal((await transition(shared,"departed")).status, 409);
+    for (const id of riders) {
+      await client.execute({sql:"UPDATE orders SET stage='PickedUp' WHERE id=?",args:[id]});
+    }
+    assert.equal((await transition(shared,"departed")).status,200);
+    assert.equal((await transition(shared,"completed")).status,409);
+    for (const id of riders) {
+      await client.execute({sql:"UPDATE orders SET stage='Settle' WHERE id=?",args:[id]});
+      assert.equal((await transition(shared,"completed")).status,409);
+      await settleCarBooking({id, rider_id:"drv", environment:"live"}, 15000, "drv");
+      await settleCarBooking({id, rider_id:"drv", environment:"live"}, 15000, "drv");
+      assert.equal((await client.execute({sql:"SELECT COUNT(*) AS n FROM provider_wallet_ledger WHERE reference_id=?",args:[id]})).rows[0].n, 2);
+    }
+    assert.equal((await transition(shared,"completed")).status,200);
+
     // A trip with passengers can't just be cancelled; an empty one can.
     assert.equal((await call("POST", `/car/carpool/trips/${tripId}/status`, "drv", { status: "cancelled" })).status, 200);
     assert.equal((await call("POST", `/car/carpool/trips/${tripId}/status`, "drv", { status: "departed" })).status, 409);
 
     await setPlatformEnvironment("sandbox");
     const nearby = await json(await call("GET", "/car/carpool/trips?nearLat=0.3136&nearLng=32.5811&nearLabel=Kampala", "cust"));
-    const localDemo = (nearby.trips as Array<{ id: string; originLabel: string; driverName: string }>).find((row) => row.id.startsWith("demo-rideshare-near-"));
+    const localDemo = (nearby.trips as Array<{ id: string; originLabel: string; driverName: string; seatPrice: number }>).find((row) => row.id.startsWith("demo-rideshare-near-"));
     assert.ok(localDemo, "sandbox search creates nearby trips without requiring a destination");
     assert.match(localDemo.originLabel, /Kampala/);
     assert.doesNotMatch(localDemo.driverName, /demo/i, "demo mode is identified in the app header, not repeated on each driver card");
     const demoBooked = await call("POST", `/car/carpool/trips/${localDemo.id}/seats`, "cust", { seats: 1 });
     assert.equal(demoBooked.status, 201, "sandbox demo trips remain bookable");
-    assert.match(String((await json(demoBooked)).order.rider_id), /^demo-rideshare-driver-/);
+    const demoOrder = (await json(demoBooked)).order;
+    assert.match(String(demoOrder.rider_id), /^demo-rideshare-driver-/);
+    const pay = () => call("POST", `/orders/${demoOrder.id}/fund`, "cust", { paymentMethod: "wallet", useWallet: true });
+    const balance = async () => (await client.execute("SELECT wallet_balance, wallet_balance_sandbox FROM users WHERE id='cust'")).rows[0];
+    const before = await balance();
+    await client.execute("INSERT OR IGNORE INTO personal_wallets (user_id) VALUES ('cust')");
+    await client.execute("UPDATE users SET wallet_balance_sandbox=0 WHERE id='cust'");
+    assert.equal((await json(await pay())).error, "insufficient_wallet_balance");
+    await client.execute("UPDATE users SET wallet_balance_sandbox=100000 WHERE id='cust'");
+    const attempts = await Promise.all([pay(), pay()]);
+    assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409]);
+    assert.equal((await balance()).wallet_balance, before.wallet_balance);
+    assert.equal((await balance()).wallet_balance_sandbox, 100000 - localDemo.seatPrice);
+    const reload = await json(await call("GET", `/car/carpool/my-seats?orderId=${demoOrder.id}`, "cust"));
+    assert.equal(reload.holds[0].status, "paid");
+    assert.equal((await pay()).status, 409);
+    assert.equal((await balance()).wallet_balance_sandbox, 100000 - localDemo.seatPrice);
+    await setPlatformEnvironment("live");
+    assert.equal((await call("GET", `/orders/${demoOrder.id}`, "cust")).status, 404);
+    assert.equal((await pay()).status, 404);
+    await setPlatformEnvironment("sandbox");
   });
 
   await t.test("self-drive: list, request (money held), approve, hand over, return; damage goes to an admin", async () => {
@@ -544,7 +628,7 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     const at = (d: number) => new Date(rentalClock + d * day).toISOString();
     const balance = async (id: string) => Number((await client.execute({ sql: "SELECT wallet_balance AS b FROM users WHERE id = ?", args: [id] })).rows[0].b);
     const carBalance = async (id: string) => Number((await client.execute({ sql: "SELECT balance FROM provider_wallets WHERE provider_type='car' AND environment='live' AND provider_id=?", args: [id] })).rows[0]?.balance ?? 0);
-    await client.execute("INSERT INTO personal_wallets (user_id) VALUES ('cust'), ('p2')");
+    await client.execute("INSERT OR IGNORE INTO personal_wallets (user_id) VALUES ('cust'), ('p2')");
     await client.execute({
       sql: "INSERT INTO selfdrive_renter_kyc (user_id, nin, residential_address, national_id_key, residence_method, status) VALUES ('cust', 'CF901234567890', 'Kampala', 'test-national-id', 'bill', 'approved')",
       args: [],

@@ -3207,7 +3207,7 @@ export type CarpoolTrip = {
 export type CarpoolSeatHold = {
   orderId: string; tripId: string; originLabel: string; destLabel: string;
   departAt: string; seats: number; seatPrice: number; amount: number;
-  payBy: string; status: "awaiting_payment" | "payment_pending" | "paid" | "cancelled";
+  payBy: string; status: "cash_confirmed" | "awaiting_payment" | "payment_pending" | "paid" | "cancelled";
 };
 
 export type CarpoolPublishInput = {
@@ -3242,6 +3242,8 @@ export type CarpoolMyTrip = {
     order_id: string;
     seats: number;
     amount: number;
+    booking_status?: string;
+    driver_amount?: number | null;
     name: string;
     stage: string;
     pickup_address: string | null;

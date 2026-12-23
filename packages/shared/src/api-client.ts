@@ -3498,6 +3498,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async carpoolMyTrips() {
       return request<{ trips: CarpoolMyTrip[] }>("/v1/car/carpool/my-trips");
     },
+    async carpoolReportNoShow(tripId: string, orderId: string) {
+      return request<{ ok: true }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/seats/${encodeURIComponent(orderId)}/no-show`, { method: "POST" });
+    },
     async carpoolSetStatus(tripId: string, status: "departed" | "completed" | "cancelled") {
       return request<{ ok: true }>(`/v1/car/carpool/trips/${tripId}/status`, { method: "POST", body: JSON.stringify({ status }) });
     },

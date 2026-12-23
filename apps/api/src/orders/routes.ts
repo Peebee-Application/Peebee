@@ -7,7 +7,7 @@ import { Hono, type Context } from "hono";
 import { roadKm } from "../lib/road-distance.js";
 import { z } from "zod";
 import type { InArgs } from "@libsql/client";
-import { db, executeBatch, requireChangedRow } from "../db/client.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { decideShoppingSubstitutions, isConcierge, orderTotal, proposeShoppingSubstitutions, settleLegacyShopping, shoppingFunding, ShoppingConflict, validateShoppingTotal } from "./shopping-integrity.js";
 import { releaseLegacyReserve, combinedFare, quoteIssue, resolveIssue, reservedFare } from "./bundle-resolution.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
@@ -22,7 +22,7 @@ import {
   getMatchingSettings,
   getMaxOrderValue,
   getMonetizationSettings,
-  getPlatformEnvironment,
+  getPlatformEnvironment, getCarSettings,
   getRiderReserveSettings,
   getRideExtrasSettings,
   isServiceEnabled,
@@ -110,6 +110,35 @@ function taxipressReturnUrl(bookingId: string, orderId: string): string {
 
 export const orderRoutes = new Hono();
 orderRoutes.use("*", requireAuth);
+
+// Shared order actions (including chat, PIN and settlement) must stay in the
+// same world as the passenger ticket. Individual routes still check the actor.
+orderRoutes.use("/orders/:id/*", async (c, next) => {
+  if (!(await hasTable("carpool_seats"))) return next();
+  const seat = (await db.execute({
+    sql: `SELECT t.environment, t.status AS trip_status, cs.status, cs.passenger_id,
+                 o.customer_id, o.environment AS order_env, b.environment AS booking_env,
+                 b.driver_id, t.driver_id AS host, b.customer_id AS booked_by, b.vehicle_id, t.vehicle_id AS car
+          FROM carpool_seats cs JOIN carpool_trips t ON t.id=cs.trip_id
+          JOIN orders o ON o.id=cs.order_id LEFT JOIN car_bookings b ON b.order_id=o.id
+          WHERE cs.order_id=?`,
+    args: [c.req.param("id")],
+  })).rows[0];
+  if (!seat) return next();
+  if (seat.environment !== await getPlatformEnvironment() || seat.environment !== seat.order_env ||
+      seat.environment !== seat.booking_env || seat.passenger_id !== seat.customer_id ||
+      seat.booked_by !== seat.customer_id || seat.driver_id !== seat.host || seat.vehicle_id !== seat.car) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  if (c.req.path.endsWith("/cancel")) {
+    return c.json({ error: "shared_trip", message: "Use Trips to manage this shared journey. Contact support to cancel a booked trip." }, 409);
+  }
+  if (c.req.path.endsWith("/settle") && (seat.status !== "booked" || seat.trip_status !== "departed")) {
+    return c.json({ error: "trip_not_departed", message: "Resolve boarding and mark the trip departed before settlement." }, 409);
+  }
+  await next();
+});
+
 
 type Row = Record<string, unknown>;
 
@@ -427,7 +456,7 @@ export async function createOrderFromInput(
   d: z.infer<typeof createOrderSchema>,
   /** Set only by the Peebee Car booking route: the category fare replaces the
    * boda ride rate and the order uses the car matching mode. */
-  car?: { fare: number; matchingMode: MatchingMode; matchingDeadlineAt?: string; /** Seat tickets and rides booked for later may sit beside an on-demand ride. */ allowConcurrent?: boolean; /** Keep the order out of rider matching until its service-specific reservation is attached. */ deferredMatching?: boolean; /** Only Move supplies a stable key and booking fields. */ request?: { key: string; extra: ReadonlyArray<string | null> } },
+  car?: { reserveSeats?: (orderId: string) => DbStatement[]; fare: number; matchingMode: MatchingMode; matchingDeadlineAt?: string; /** Seat tickets and rides booked for later may sit beside an on-demand ride. */ allowConcurrent?: boolean; /** Keep the order out of rider matching until its service-specific reservation is attached. */ deferredMatching?: boolean; /** Only Move supplies a stable key and booking fields. */ request?: { key: string; extra: ReadonlyArray<string | null> } },
 ) {
   const user = c.get("user");
   const requestKey = car?.request?.key ?? (!car && c.req.path === "/v1/orders" ? c.req.header("Idempotency-Key")?.trim() : undefined);
@@ -689,7 +718,11 @@ export async function createOrderFromInput(
   };
   let createdOrder: { rowsAffected: number };
   try {
-    if (requestOrderId) {
+    if (car?.reserveSeats) {
+      // The seat, driver assignment and capacity claim must commit with the order.
+      await executeBatch([creation, requireChangedRow, ...car.reserveSeats(orderId)]);
+      createdOrder = { rowsAffected: 1 };
+    } else if (requestOrderId) {
       const reviewedParcel = d.type === "parcel" && !isRide && d.parcelReview != null;
       const reviewedLegs = reviewedParcel && relayPlan ? await relayLegStatements(orderId, relayPlan, relayLastMile, relayMeet) : [];
       const changes = await executeBatch([
@@ -2272,6 +2305,23 @@ orderRoutes.post("/orders/:id/fund", async (c) => {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
     throw e;
   }
+  // Use the same deadline for cash, wallet and provider claims, including
+  // checkout tabs left open across expiry. Pending intents reconcile separately.
+  let seatGuard = "";
+  const seatArgs: (string | number)[] = [];
+  if (order.is_ride && await hasTable("carpool_seats") &&
+      (await db.execute({ sql: "SELECT 1 FROM carpool_seats WHERE order_id=?", args: [id] })).rows.length) {
+    const { carpool } = await getCarSettings();
+    seatGuard = ` AND EXISTS (SELECT 1 FROM carpool_seats cs JOIN carpool_trips t ON t.id=cs.trip_id
+      WHERE cs.order_id=orders.id AND cs.status='booked' AND cs.passenger_id=orders.customer_id
+        AND t.driver_id=orders.rider_id AND t.environment=orders.environment AND t.environment=?
+        AND t.status IN ('open','full') AND t.depart_at > datetime('now')
+        AND cs.created_at > datetime('now', ?) AND cs.amount=COALESCE(orders.final_total,orders.estimated_total))`;
+    seatArgs.push(await getPlatformEnvironment(), `-${carpool.payWithinMinutes} minutes`);
+    if (!(await db.execute({ sql: `SELECT 1 FROM orders WHERE id=?${seatGuard}`, args: [id, ...seatArgs] })).rows.length) {
+      return c.json({ error: "seat_unavailable", message: "This seat hold is no longer payable. Check your booking." }, 409);
+    }
+  }
   // A relay order may be paid as soon as it is placed (admin switch), before any rider:
   const returnBody=await c.req.raw.clone().json().catch(()=>({}));
   const returnParsed=fundSchema.safeParse(returnBody);
@@ -2340,8 +2390,8 @@ orderRoutes.post("/orders/:id/fund", async (c) => {
       return c.json({ error: "amount_changed", message: "The total has changed. Review the updated amount before continuing." }, 409);
     }
     const confirmed = await db.execute({
-      sql: "UPDATE orders SET payment_rail = 'float', stage = 'Shop', updated_at = datetime('now') WHERE id = ? AND stage = 'Match' AND rider_id = ? AND COALESCE(final_total, estimated_total, 0) = ? AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ? AND status IN ('pending', 'unknown', 'successful'))",
-      args: [id, String(order.rider_id), baseAmount, id],
+      sql: "UPDATE orders SET payment_rail = 'float', stage = 'Shop', updated_at = datetime('now') WHERE id = ? AND stage = 'Match' AND rider_id = ? AND COALESCE(final_total, estimated_total, 0) = ? AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ? AND status IN ('pending', 'unknown', 'successful'))" + seatGuard,
+      args: [id, String(order.rider_id), baseAmount, id, ...seatArgs],
     });
     if (!confirmed.rowsAffected) return c.json({ error: "invalid_stage", message: "This order has changed. Refresh before continuing." }, 409);
     await reserveOffers(order, cashOffer);
@@ -2369,8 +2419,8 @@ orderRoutes.post("/orders/:id/fund", async (c) => {
   }
   // Who may hold the order while it is being paid: its matched rider, or (a relay paid
   // first) nobody yet. A paid relay with no rider waits in Match; otherwise shopping starts.
-  const holdWhere = payFirst ? "stage IN ('Create', 'Match') AND rider_id IS NULL" : "stage = 'Match' AND rider_id = ?";
-  const holdArgs = payFirst ? [] : [String(order.rider_id)];
+  const holdWhere = (payFirst ? "stage IN ('Create', 'Match') AND rider_id IS NULL" : "stage = 'Match' AND rider_id = ?") + seatGuard;
+  const holdArgs = payFirst ? seatArgs : [String(order.rider_id), ...seatArgs];
   const startStage = String(order.stage);
   const hasFees = fees.serviceFee > 0 || fees.processingFeeCustomer > 0 || fees.processingFeeRider > 0 || fees.deliveryCommission > 0;
   if (hasFees) {
