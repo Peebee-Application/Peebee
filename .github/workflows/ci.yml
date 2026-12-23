@@ -130,6 +130,14 @@ jobs:
           pnpm --filter customer test:practice
           pnpm --filter customer test:practice-delivery
           CELEBRATION_URL=http://localhost:3110 pnpm --filter customer exec node scripts/celebration-live-smoke.mjs
+          GROUPS_URL=http://localhost:3110 pnpm --filter customer exec node scripts/clarion-groups-ui-smoke.mjs
+      - name: Upload Groups UI screenshots
+        if: always() && matrix.app == 'customer'
+        uses: actions/upload-artifact@v4
+        with:
+          name: clarion-groups-ui-screenshots
+          path: /tmp/groups-ui-*.png
+          if-no-files-found: ignore
 
   taxibee:
     runs-on: ubuntu-latest
