@@ -39,6 +39,8 @@ export function CarpoolSeatSummary({ hold }: { hold: CarpoolSeatHold }) {
       <p className="text-sm text-ink-500">Departs {formatCarpoolDeparture(hold.departAt)} Kampala time</p>
       <p className="text-sm text-ink-500">{hold.seats} seat{hold.seats === 1 ? "" : "s"} × {formatUgx(hold.seatPrice)} · {formatUgx(hold.amount)} before any payment fees</p>
       {hold.status === "awaiting_payment" && <p className="text-sm text-ink-500">Seat hold ends {formatCarpoolDeparture(hold.payBy)} Kampala time.</p>}
+      {hold.status === "cash_confirmed" && <p role="status">Booked · Pay cash to your driver at the end of the ride.</p>}
+      {hold.status === "paid" && <p>Meet your driver at {hold.originLabel}. Use chat to confirm the meeting point.</p>}
       {hold.status === "paid" && <p role="status" className="text-sm font-semibold text-ink">Payment confirmed · seats booked.</p>}
       {hold.status === "payment_pending" && <p role="status" className="text-sm text-ink-500">Payment is still being checked. Do not pay again.</p>}
       {hold.status === "cancelled" && <p role="status" className="text-sm text-ink-500">This seat hold has ended. Search again to book available seats.</p>}

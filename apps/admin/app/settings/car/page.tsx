@@ -321,7 +321,7 @@ export default function CarSettingsPage() {
             ))}
           </div>
           <p className="text-xs text-ink-500">
-            The seat price is set by the driver. Each booked seat is its own paid ride, split between owner, driver and Peebee like any car ride. No-show and late-cancel fees are not enabled yet. Needs migration 0068.
+            The seat price is set by the driver. Each passenger booking has its own payment and split between owner, driver and Peebee. Drivers can report a no-show after departure time and the configured pickup waiting period. A report leaves the booking open for review and applies no automatic charge.
           </p>
         </Fold>
 

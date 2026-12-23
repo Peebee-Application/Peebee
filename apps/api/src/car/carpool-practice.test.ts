@@ -42,6 +42,10 @@ test("Rideshare Practice preserves the route, date and seats, and wallet retries
   assert.equal((await fund()).status, 200);
   assert.equal((await fund()).status, 200);
   assert.equal(practiceWalletBalance(), before - trip.seatPrice * 2);
+  const paid = (await (await get("/car/carpool/my-seats")).json()).holds[0];
+  assert.equal(paid.status, "paid");
+  assert.equal(paid.orderId, order.id);
+  assert.equal(paid.amount, trip.seatPrice * 2);
   const cancel = () => post(`/orders/${order.id}/customer-cancel`, {});
   assert.equal((await cancel()).status, 200);
   assert.equal((await cancel()).status, 200);

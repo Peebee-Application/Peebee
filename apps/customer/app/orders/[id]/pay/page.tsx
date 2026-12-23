@@ -163,6 +163,9 @@ function OrderPaymentPage({ id }: { id: string }) {
   const isRide = !!detail?.order.is_ride;
   const carpoolHold = useCarpoolSeatHold(id, isRide, detail?.order.stage);
   useEffect(() => {
+    if (carpoolHold?.status === "paid" || carpoolHold?.status === "cancelled") router.replace(afterPay(id, ticketId.current));
+  }, [carpoolHold?.status, id, router]);
+  useEffect(() => {
     if (!isRide) return;
     let active = true;
     api.carBookingInfo(id).then((info) => { if (active) setBooking(info); }).catch(() => {});

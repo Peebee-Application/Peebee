@@ -119,8 +119,9 @@ export default function CarpoolPage() {
     setError("");
     try {
       const { order } = await api.carpoolBook(trip.id, count, origin.label, trip.seatPrice);
-      router.push(`/orders/${order.id}/pay`);
+      router.push(`/orders/${order.id}${order.stage === "Match" ? "/pay" : ""}`);
     } catch (err) {
+      setTrips(null);
       setError(errorMessage(err));
       setBusy(null);
       booking.current = false;
@@ -144,8 +145,8 @@ export default function CarpoolPage() {
       {holds.map((hold) => <section key={hold.orderId} className="home-card space-y-2" aria-label="Rideshare seat hold">
         <h2 className="font-bold text-ink">{hold.originLabel} → {hold.destLabel}</h2>
         <p className="text-sm text-ink-500">{formatCarpoolDeparture(hold.departAt)} Kampala time · {hold.seats} seat{hold.seats === 1 ? "" : "s"} · {ugx(hold.amount)}</p>
-        <Link href={`/orders/${encodeURIComponent(hold.orderId)}${hold.status==="paid"?"":"/pay"}`} className="inline-flex min-h-11 items-center font-bold text-gold">
-          {hold.status==="paid"?"View booked trip":hold.status==="payment_pending"?"Check pending payment":"Resume payment"}
+        <Link href={`/orders/${encodeURIComponent(hold.orderId)}${(hold.status==="paid"||hold.status==="cash_confirmed")?"":"/pay"}`} className="inline-flex min-h-11 items-center font-bold text-gold">
+          {(hold.status==="paid"||hold.status==="cash_confirmed")?"View booked trip":hold.status==="payment_pending"?"Check pending payment":"Resume payment"}
         </Link>
         {hold.status === "awaiting_payment" && <Link href={`/orders/${encodeURIComponent(hold.orderId)}`} className="ml-4 inline-flex min-h-11 items-center text-sm font-semibold text-ink-500">Manage seat hold</Link>}
       </section>)}

@@ -1062,7 +1062,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     if (path === "/v1/car/carpool/my-seats") {
       const orderId = query.get("orderId");
       const hold = state.rideshareHold;
-      return jsonResponse({ holds: hold && (orderId ? hold.orderId === orderId : hold.status === "awaiting_payment") ? [hold] : [] });
+      return jsonResponse({ holds: hold && (orderId ? hold.orderId === orderId : hold.status !== "cancelled" && state.stage !== "Settle") ? [hold] : [] });
     }
     if (path === "/v1/car/service-options") {
       const lat1 = Number(query.get("pickupLat")), lng1 = Number(query.get("pickupLng")), lat2 = Number(query.get("destinationLat")), lng2 = Number(query.get("destinationLng"));
@@ -1754,6 +1754,7 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse({ order: orderFor(state) });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/fund`) {
+    if (state.rideshareHold?.status === "paid") return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail });
     if (state.rideshareHold?.status === "cancelled") return practiceError("This practice seat hold has ended.");
     const move = activeMove();
     if (move?.scheduledFor && !state.riderClaimed && state.hasOrder) return jsonResponse({ error: "dispatch_not_open", message: "The scheduled Move will match nearer pickup." }, 409);

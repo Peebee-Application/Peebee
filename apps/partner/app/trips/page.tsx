@@ -146,7 +146,15 @@ export default function TripsPage() {
           {t.passengers.map((p) => (
             <div key={p.order_id} className="border-t border-[var(--border-faint)] pt-3">
               <p className="mb-2 text-base text-ink-500">{p.seats} seat{p.seats === 1 ? "" : "s"} · {ugx(p.amount)} <span className="ml-2 rounded-full bg-gold/15 px-2 py-1 text-xs font-semibold text-ink">{p.payment_status==="paid"?"Paid":p.payment_status==="pending"?"Payment pending":p.payment_status==="unpaid"?"Awaiting payment":p.stage}</span></p>
-              <ActiveRide
+              {p.booking_status === "At pickup" && <button type="button" className="min-h-12 font-semibold text-ink"
+                onClick={async () => {
+                  setError("");
+                  try { await api.carpoolReportNoShow(t.id, p.order_id); load(); }
+                  catch (err) { setError(errorMessage(err)); }
+                }}>Report no-show</button>}
+              {p.booking_status === "No-show reported" && <p role="status">Contact support to resolve this booking. No fee or refund was applied by the report.</p>}
+              <p className="text-sm text-ink-500">{p.booking_status ?? p.stage}{p.driver_amount != null && ` · Driver earnings ${ugx(p.driver_amount)}`}</p>
+              {p.stage !== "Settle" && <ActiveRide
                 onChange={load}
                 ride={{
                   id: p.order_id,
@@ -161,17 +169,18 @@ export default function TripsPage() {
                   destination_lng: p.destination_lng,
                   customer_name: p.name,
                 }}
-              />
+              />}
             </div>
           ))}
+          {(t.status === "open" || t.status === "full") && t.passengers.some(p => p.stage !== "PickedUp") && <p className="text-sm text-ink-500">Board each passenger before departure. Contact support for exceptions.</p>}
           {(t.status==="open"||t.status==="full")&&t.passengers.some(p=>p.payment_status==="pending"||(["Create","Match","Fund"].includes(p.stage)&&p.payment_status==="unpaid"))&&<p className="text-sm text-ink-500">Resolve outstanding passenger payments to depart.</p>}
           {t.status==="departed"&&t.passengers.some(p=>p.payment_status==="pending"||!["Settle","Cancelled"].includes(p.stage))&&<p className="text-sm text-ink-500">Resolve each passenger booking and payment before finishing the trip.</p>}
           <div className="flex gap-2">
             {(t.status === "open" || t.status === "full") && (
-              <button type="button" disabled={busy||t.passengers.some(p=>p.payment_status==="pending"||(["Create","Match","Fund"].includes(p.stage)&&p.payment_status==="unpaid"))} onClick={() => setStatus(t.id, "departed")} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">We&apos;ve left</button>
+              <button type="button" disabled={busy || t.passengers.some(p => p.stage !== "PickedUp" || p.payment_status === "pending")} onClick={() => setStatus(t.id, "departed")} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">We&apos;ve left</button>
             )}
             {t.status === "departed" && (
-              <button type="button" disabled={busy||t.passengers.some(p=>p.payment_status==="pending"||!["Settle","Cancelled"].includes(p.stage))} onClick={() => setStatus(t.id, "completed")} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Trip finished</button>
+              <button type="button" disabled={busy || t.passengers.some(p => p.payment_status === "pending" || p.booking_status !== "Settled")} onClick={() => setStatus(t.id, "completed")} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Trip finished</button>
             )}
             {(t.status === "open" || t.status === "full") && t.seats_taken === 0 && (
               <button type="button" disabled={busy} onClick={() => setStatus(t.id, "cancelled")} className="min-h-14 rounded-full bg-gold/15 px-4 text-lg font-bold text-ink">Cancel trip</button>
