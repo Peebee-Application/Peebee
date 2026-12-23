@@ -543,6 +543,8 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     await client.execute({ sql: "UPDATE carpool_seats SET created_at = datetime('now', '-30 minutes') WHERE order_id = ?", args: [String(bookedOrder.id)] });
     await client.execute({ sql: "INSERT INTO payments (id, order_id, type, amount, status) VALUES ('ride-test-payment', ?, 'collection', 30000, 'pending')", args: [String(bookedOrder.id)] });
     assert.equal(await releaseStaleSeats(), 0, "pending payment must retain the seat hold");
+    assert.equal((await call("POST", `/orders/${bookedOrder.id}/customer-cancel`, "cust", {})).status, 409);
+    assert.equal((await json(await call("GET", `/car/carpool/my-seats?orderId=${bookedOrder.id}`, "cust"))).holds[0].status, "payment_pending");
     await client.execute("UPDATE payments SET status = 'failed' WHERE id = 'ride-test-payment'");
     assert.equal(await releaseStaleSeats(), 2);
     assert.equal((await client.execute({ sql: "SELECT seats_taken FROM carpool_trips WHERE id = ?", args: [tripId] })).rows[0].seats_taken, 0);
@@ -618,6 +620,13 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal((await call("GET", `/orders/${demoOrder.id}`, "cust")).status, 404);
     assert.equal((await pay()).status, 404);
     await setPlatformEnvironment("sandbox");
+    const cancel = () => call("POST", `/orders/${demoOrder.id}/customer-cancel`, "cust", {});
+    assert.equal((await cancel()).status, 200);
+    assert.equal((await cancel()).status, 200);
+    assert.equal(await releaseStaleSeats(), 1);
+    assert.equal((await balance()).wallet_balance_sandbox, 100000);
+    assert.equal((await balance()).wallet_balance, before.wallet_balance);
+    assert.equal((await client.execute({sql:"SELECT status FROM car_bookings WHERE order_id=?", args:[demoOrder.id]})).rows[0].status, "cancelled");
   });
 
   await t.test("self-drive: list, request (money held), approve, hand over, return; damage goes to an admin", async () => {

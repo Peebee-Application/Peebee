@@ -144,7 +144,10 @@ export async function releaseStaleSeats(): Promise<number> {
   }
   const stale = await db.execute({
     sql: `SELECT cs.id, cs.trip_id, cs.seats FROM carpool_seats cs JOIN orders o ON o.id = cs.order_id
-          JOIN carpool_trips t ON t.id = cs.trip_id WHERE t.environment = ? AND o.environment = t.environment AND cs.status = 'booked' AND o.stage = 'Cancelled'`,
+          JOIN carpool_trips t ON t.id = cs.trip_id WHERE t.environment = ? AND o.environment = t.environment AND cs.status = 'booked' AND o.stage = 'Cancelled'
+            AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown'))
+            AND (NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.type='collection' AND p.status='successful')
+              OR EXISTS (SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.type='refund' AND p.status='successful'))`,
     args: [environment],
   });
   let released = 0;
@@ -155,6 +158,9 @@ export async function releaseStaleSeats(): Promise<number> {
       { sql: `UPDATE carpool_trips SET seats_taken = MAX(0, seats_taken - ?),
           status = CASE WHEN status = 'full' THEN 'open' ELSE status END, updated_at = datetime('now')
           WHERE id = ? AND changes() = 1`, args: [Number(row.seats), String(row.trip_id)] },
+      { sql: `UPDATE car_bookings SET status='cancelled', updated_at=datetime('now')
+              WHERE order_id=(SELECT order_id FROM carpool_seats WHERE id=? AND status='cancelled')
+                AND environment=? AND status='requested'`, args: [String(row.id), environment] },
     ]);
     if (flipped) released += Number(row.seats);
   }
@@ -254,7 +260,7 @@ carpoolRoutes.get("/car/carpool/my-trips", async (c) => {
             JOIN car_bookings b ON b.order_id = o.id AND b.environment = o.environment AND b.customer_id = cs.passenger_id
             WHERE cs.trip_id = ? AND cs.status = 'booked' AND o.environment = ? AND o.customer_id = cs.passenger_id
               AND b.driver_id = ? AND o.rider_id = b.driver_id AND b.vehicle_id = ?`,
-      args: [String(t.id), t.environment, user.sub, t.vehicle_id],
+      args: [String(t.id), String(t.environment), user.sub, String(t.vehicle_id)],
     })).rows;
     out.push({ ...t, depart_at: fromDb(String(t.depart_at)).toISOString(), passengers: seats });
   }
@@ -312,7 +318,7 @@ carpoolRoutes.post("/car/carpool/trips/:id/status", async (c) => {
           AND l.amount=b.${role}_amount AND l.reference_id=b.order_id
           AND l.idempotency_key='car-settlement:' || b.order_id || ':${role}'
       ))`).join(" AND ") : "0"}`;
-  const guard = next === "cancelled" ? "seats_taken = 0" : `
+  const guard = next === "cancelled" ? "seats_taken = 0 AND NOT EXISTS (SELECT 1 FROM carpool_seats cs WHERE cs.trip_id=t.id AND cs.status='booked')" : `
     ${next === "departed" ? await eligibleTrip() : "1"}
     AND seats_taken = (SELECT COALESCE(SUM(seats),0) FROM carpool_seats WHERE trip_id=t.id AND status='booked')
     AND NOT EXISTS (
@@ -330,7 +336,7 @@ carpoolRoutes.post("/car/carpool/trips/:id/status", async (c) => {
   const result = await db.execute({
     sql: `UPDATE carpool_trips AS t SET status = ?, updated_at = datetime('now')
           WHERE id = ? AND driver_id = ? AND environment = ? AND status = ? AND ${guard}`,
-    args: [next, id, user.sub, environment, trip.status],
+    args: [next, id, user.sub, environment, String(trip.status)],
   });
   if (!result.rowsAffected) return c.json({ error: "trip_unresolved", message: next === "departed"
     ? "Refresh the trip, check your vehicle and board each passenger. Contact support for missing passengers or unresolved payments."
@@ -448,7 +454,7 @@ carpoolRoutes.post("/car/carpool/trips/:id/seats", async (c) => {
       sql: `SELECT o.*, cs.seats AS held_seats FROM carpool_seats cs JOIN orders o ON o.id = cs.order_id
           WHERE cs.trip_id = ? AND cs.passenger_id = ? AND cs.status = 'booked' AND o.customer_id = cs.passenger_id AND o.environment = ?
           ORDER BY cs.created_at DESC LIMIT 1`,
-      args: [id, user.sub, trip.environment],
+      args: [id, user.sub, String(trip.environment)],
     })).rows[0] as Row | undefined;
     if (!previous) return null;
     if (Number(previous.held_seats) !== seats) return c.json({ error: "seats_already_held", message: "Resume or cancel your current seat hold before changing the number of seats." }, 409);

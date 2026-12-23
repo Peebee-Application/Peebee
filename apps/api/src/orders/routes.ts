@@ -130,6 +130,12 @@ orderRoutes.use("/orders/:id/*", async (c, next) => {
       seat.booked_by !== seat.customer_id || seat.driver_id !== seat.host || seat.vehicle_id !== seat.car) {
     return c.json({ error: "not_found" }, 404);
   }
+  if (c.req.path.endsWith("/customer-cancel") && (await db.execute({
+    sql: "SELECT 1 FROM payments WHERE order_id=? AND status IN ('pending','unknown') LIMIT 1",
+    args: [c.req.param("id")],
+  })).rows.length) {
+    return c.json({ error: "payment_pending", message: "Check the payment before cancelling this booking." }, 409);
+  }
   if (c.req.path.endsWith("/cancel")) {
     return c.json({ error: "shared_trip", message: "Use Trips to manage this shared journey. Contact support to cancel a booked trip." }, 409);
   }
