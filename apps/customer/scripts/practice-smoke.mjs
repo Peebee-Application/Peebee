@@ -203,7 +203,8 @@ try {
     assert.equal(await page.getByRole("link", { name: /Clarion Home/ }).count(), 0, `Duplicate home link on ${route}`);
     if (route === "/clarion/circles") await page.getByRole("button", { name: /^Live now.*Katabi Neighbours meeting/ }).waitFor();
     const copy = await page.locator(".customer-content-pane").innerText();
-    if (route === "/clarion/petitions") assert.match(copy,/Fictional petitions and synthetic data only/);
+    if (route === "/clarion/petitions") await page.getByRole("region",{name:"Clarion Petitions",exact:true}).getByText("Fictional petitions and synthetic data only. No real signatures or messages.",{exact:true}).waitFor();
+    else if (route === "/clarion/groups") await page.getByRole("region",{name:"Practice Groups discovery",exact:true}).getByText("Practice groups are fictional. All membership, messages and payments are simulated.",{exact:true}).waitFor();
     else assert.doesNotMatch(copy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
   }
   // The Circle room owns the viewport; listening never starts the mic.
@@ -338,7 +339,7 @@ try {
     await grid.waitFor();
     const inset = await grid.evaluate(element => {
       const style = getComputedStyle(element);
-      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .celebration-image, .cc-cover");
+      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .grp-preview .grp-cover-wrap, .celebration-image, .cc-cover");
       const gridBox = element.getBoundingClientRect();
       const coverBox = cover?.getBoundingClientRect();
       return { left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight), top: parseFloat(style.paddingTop), bottom: parseFloat(style.paddingBottom), coverLeft: coverBox ? coverBox.left - gridBox.left : null, coverTop: coverBox ? coverBox.top - gridBox.top : null };
@@ -352,8 +353,8 @@ try {
   for (const tab of ["Campaigns", "Projects", "Groups", "Circles"]) {
     await selectClarion(tab);
     const listName = tab === "Circles" ? "My circles" : tab;
-    const list = tab === "Circles" ? page.locator(".clr") : page.getByRole("list", { name: listName, exact: true });
-    const cards = tab === "Circles" ? list.locator("button.cc-cover") : list.locator(":scope > li > button");
+    const list = tab === "Circles" ? page.locator(".clr") : tab === "Groups" ? page.getByRole("region", { name: "Discover Practice groups", exact: true }) : page.getByRole("list", { name: listName, exact: true });
+    const cards = tab === "Circles" ? list.locator("button.cc-cover") : tab === "Groups" ? list.locator("button.grp-discover-card") : list.locator(":scope > li > button");
     await cards.first().waitFor();
     await imagesLoaded(tab, cards.locator("img"));
     const sources = await cards.evaluateAll(items => items.map(card => card.querySelector("img")?.getAttribute("src")));
@@ -454,7 +455,8 @@ try {
   assert.equal(await signing.getByText("Total", { exact: true }).count(), 0);
   await dock.getByRole("button", { name: /^Slide to confirm: Sign petition/ }).press("Enter");
   await signing.waitFor({ state: "hidden" });
-  await page.getByText("Signature added.", { exact: true }).waitFor();
+  await page.getByRole("heading", {name:"Signed!",exact:true}).waitFor();
+  await page.getByText(/Receipt code:/).waitFor();
   await page.getByText("79", { exact: true }).waitFor();
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Campaigns");
