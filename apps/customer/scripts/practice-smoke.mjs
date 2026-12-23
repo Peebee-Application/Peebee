@@ -114,6 +114,24 @@ try {
   assert.ok(await page.evaluate(() => window.__peebeePracticeSession.requests.some((request) => request.path.endsWith("/fund") && request.method === "POST" && request.status === 200)));
   await assertIsolated("ride booking/payment");
 
+  // Ride Share regression: a confirmed two-seat simulated payment must never offer Pay now again.
+  await open("/carpool");
+  await page.getByRole("heading",{name:"Rideshare",exact:true}).waitFor();
+  const rideShares=page.getByRole("combobox",{name:/Seats for/});
+  await rideShares.first().click();
+  await page.getByRole("option",{name:/2 seat/}).click();
+  await page.getByRole("button",{name:/Book · UGX 12,000/}).first().click();
+  await page.waitForURL(url=>url.pathname==="/orders/practice-order/pay",{timeout:60000});
+  await page.getByRole("region",{name:"Rideshare reservation"}).getByText(/UGX 12,000/).waitFor();
+  await page.getByRole("group",{name:"Payment method"}).getByText("Wallet",{exact:true}).click();
+  await page.getByRole("button",{name:/Slide to confirm: Pay, Wallet/}).press("Enter");
+  await page.waitForURL(url=>url.pathname==="/orders/practice-order",{timeout:60000});
+  await page.getByRole("heading",{name:"Ride booked",exact:true}).waitFor();
+  await page.getByText("Payment confirmed · seats booked.",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("button",{name:"Pay now",exact:true}).count(),0);
+  assert.equal(await page.evaluate(()=>window.__peebeePracticeSession.requests.filter(r=>r.path.endsWith("/fund")&&r.method==="POST").length),1);
+  await assertIsolated("Ride Share booked payment state");
+
   // Data changes survive client navigation, then disappear on a document refresh.
   const memory = await page.evaluate(async () => {
     const call = async (path, method = "GET", body) => (await window.__peebeePracticeSession.respond(`${location.origin}/v1${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) })).json();
@@ -202,10 +220,25 @@ try {
     await open(route);
     assert.equal(await page.getByRole("link", { name: /Clarion Home/ }).count(), 0, `Duplicate home link on ${route}`);
     if (route === "/clarion/circles") await page.getByRole("button", { name: /^Live now.*Katabi Neighbours meeting/ }).waitFor();
-    const copy = await page.locator(".customer-content-pane").innerText();
-    if (route === "/clarion/petitions") await page.getByRole("region",{name:"Clarion Petitions",exact:true}).getByText("Fictional petitions and synthetic data only. No real signatures or messages.",{exact:true}).waitFor();
-    else if (route === "/clarion/groups") await page.getByRole("region",{name:"Practice Groups discovery",exact:true}).getByText("Practice groups are fictional. All membership, messages and payments are simulated.",{exact:true}).waitFor();
-    else assert.doesNotMatch(copy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
+    if (route === "/clarion/petitions") {
+      await page.getByRole("region",{name:"Clarion Petitions",exact:true}).getByText("Fictional petitions and synthetic data only. No real signatures or messages.",{exact:true}).waitFor();
+    } else {
+      // The Practice shell is ready before individual sections hydrate.
+      if (route === "/clarion/groups") {
+        const discovery = page.getByRole("region", { name: "Practice Groups discovery" });
+        await discovery.getByText("Practice groups are fictional. All membership, messages and payments are simulated.", { exact:true }).waitFor({ timeout:30000 });
+      }
+      const copy = (await page.locator(".customer-content-pane").innerText()).replace(/\s+/g, " ");
+      // The Groups redesign deliberately labels fictional membership and simulated payment.
+      // Assert that disclosure stays present while retaining the production-copy check for everything else.
+      let checkedCopy=copy;
+      if(route==="/clarion/groups"){
+        const disclosure="Practice groups are fictional. All membership, messages and payments are simulated.";
+        assert.ok(copy.includes(disclosure),"Groups must explicitly identify simulated interactions");
+        for(const approved of ["Search Practice groups","Join a fictional community to try the member experience.",disclosure]) checkedCopy=checkedCopy.replace(approved,"");
+      }
+      assert.doesNotMatch(checkedCopy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
+    }
   }
   // The Circle room owns the viewport; listening never starts the mic.
   await open("/clarion/circles");
@@ -824,6 +857,7 @@ try {
   const cropPreview=page.getByRole("img",{name:"Photo cropping preview"});
   await cropPreview.waitFor();
   const cropBefore=await cropPreview.evaluate(img=>img.style.left);
+  await cropFrame.scrollIntoViewIfNeeded();
   const cropBox=await cropFrame.boundingBox();
   assert.ok(cropBox);
   await page.mouse.move(cropBox.x+cropBox.width/2,cropBox.y+cropBox.height/2);
