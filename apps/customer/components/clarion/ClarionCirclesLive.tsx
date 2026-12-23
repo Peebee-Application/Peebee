@@ -18,11 +18,12 @@ import { CircleFinanceLive, type CircleFinanceView, type FinancePanel } from "./
 import { CircleMeetingLive } from "./CircleMeetingLive";
 import { CircleCashStatement } from "./CircleCashRecords";
 import { useClarionSingleView } from "./clarion-single-view";
+import { ClarionLivePracticeDiscovery } from "./ClarionLivePracticeDiscovery";
 import { CcAvatar, CcConfirm, CcSheet, scrollToTop } from "./circles/controls";
 import { cadenceLabel, CreateCircleWizard, PrefsBody, readPrefs, ScheduleMeetingScreen, writePrefs, type CirclePrefs, type NewCircle, type ScheduleInput } from "./circles/flows";
 import {
   CircleCover, EmptyCircles, Heading, inDays, List, LiveMeetingCard, LoadingCircles, meetingLabel, MembersRow, NextMeetingCard, Note,
-  plural, RolePill, SectionTitle, SettingsLinks, TOOL_ICONS, ToolsGrid, type CircleCardVM, type HubTool, type Row,
+  plural, RolePill, SavingsPanel, SectionTitle, SettingsLinks, Tile, TOOL_ICONS, ToolsGrid, ugx, type CircleCardVM, type HubTool, type Row,
 } from "./circles/screens";
 import "./circle-meeting.css";
 import "./circles/cc.css";
@@ -78,6 +79,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
   const [prefs, setPrefs] = useState<CirclePrefs | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [money, setMoney] = useState<{ circleId: string; paid: number; shares: number; price: number; canBorrow: number; pool: number | null; interestPct: number } | null>(null);
 
   const applyList = useCallback((res: Awaited<ReturnType<typeof api.clarionCirclesList>>) => {
     setCircles(res.circles);
@@ -148,6 +150,23 @@ export function ClarionCirclesLive({ query }: { query: string }) {
       .catch((e) => { if (active) setError(e instanceof Error ? e.message : "Could not load Circle details."); });
     return () => { active = false; };
   }, [selectedCircleId, user]);
+
+  // Savings summary for the circle hub (read-only; the money screens load the full ledger).
+  useEffect(() => {
+    if (!selectedCircleId || !user || sub !== "hub") return;
+    let active = true;
+    void api.circleFinanceList(selectedCircleId).then(async (list) => {
+      const current = list.cycles.find((c) => c.status !== "closed" && c.status !== "cancelled") ?? list.cycles[0];
+      if (!current) return;
+      const d = await api.circleFinanceDetail(selectedCircleId, current.id);
+      const own = d.holdings.find((h) => h.user_id === user.id);
+      const paid = own?.paid ?? 0;
+      const owed = d.loans.filter((l) => l.user_id === user.id && (l.status === "disbursed" || l.status === "requested")).reduce((sum, l) => sum + l.amount + l.interest_amount - l.repaid, 0);
+      const canBorrow = Math.max(0, Math.min(paid * d.cycle.max_loan_multiple - owed, Math.max(0, (d.cycle.pool_balance ?? 0) - d.cycle.reserve_amount)));
+      if (active) setMoney({ circleId: selectedCircleId, paid, shares: own?.shares ?? 0, price: d.cycle.share_price, canBorrow, pool: d.cycle.pool_balance, interestPct: d.cycle.interest_bps / 100 });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [selectedCircleId, user, sub]);
 
   const selectedCircle = circles.find((c) => c.id === selectedCircleId) ?? null;
   const admin = selectedCircle?.myRole === "admin";
@@ -396,8 +415,12 @@ export function ClarionCirclesLive({ query }: { query: string }) {
       { id: "settings", label: "Settings", icon: TOOL_ICONS.Settings, onClick: () => go("settings") },
     ];
     return wrap(<>
-      <CircleCover circle={vm} topRight={<RolePill role={admin ? "Admin" : "Member"} />} />
+      <CircleCover circle={vm} topRight={<span className="cc-pill glass">{admin ? "Admin" : "Member"}</span>} />
       {errorBox}
+      {money?.circleId === selectedCircle.id && <>
+        <SavingsPanel mine={money.paid} shares={money.shares} sharePrice={money.price} canBorrow={money.canBorrow} />
+        <div className="cc-tiles"><Tile label="Circle balance" value={money.pool === null ? "Private" : ugx(money.pool)} /><Tile label="Loan interest" value={money.interestPct + "%"} /></div>
+      </>}
       {activeMeeting
         ? <LiveMeetingCard title={activeMeeting.title} inside={activeMeeting.connectedCount} onOpen={() => setOpenMeetingId(activeMeeting.id)} />
         : upcomingMeeting
@@ -424,7 +447,6 @@ export function ClarionCirclesLive({ query }: { query: string }) {
   const visibleCircles = circles.filter((c) => !q || c.name.toLowerCase().includes(q));
   const former = [...new Map([...formerCircles, ...formerCashCircles].map((c) => [c.id, c])).values()];
   return wrap(<>
-    <Heading title="Circles" count={circles.length} />
     {errorBox}
     <div className="cc-legacy cc-col">
       <CircleOfflineSaved userId={user.id} onSelect={setSelectedCircleId} />
@@ -435,17 +457,19 @@ export function ClarionCirclesLive({ query }: { query: string }) {
         onOpen={() => { setSub("hub"); setSelectedCircleId(rem.circleId); setOpenMeetingId(rem.meetingId); }} />
     ))}
     {!liveMeetingsEnabled && circles.length > 0 && <Note icon={Bell}>Live rooms are paused</Note>}
+    {visibleCircles.length > 0 && <SectionTitle title="Your circles" />}
     {visibleCircles.length === 0
       ? <EmptyCircles invites={0} />
       : visibleCircles.map((circle) => (
         <CircleCover key={circle.id}
           circle={{ id: circle.id, name: circle.name, cover: coverFor(circle.id), faces: [], memberCount: circle.memberCount, line: plural(circle.memberCount, "member") + " · " + meetingLine(circle.nextMeeting, circle.meetingCadence) }}
-          topRight={circle.myRole === "admin" ? <RolePill role="Admin" /> : undefined}
+          topRight={circle.myRole === "admin" ? <span className="cc-pill glass">Admin</span> : undefined}
           onOpen={() => { setSub("hub"); setSelectedCircleId(circle.id); }} />
       ))}
     {former.length > 0 && <>
       <SectionTitle title="Former circles" />
       <List label="Former circles" rows={former.map((c) => ({ id: c.id, left: <span className="cc-ico sm" aria-hidden><Download size={20} /></span>, title: c.name, sub: "Statement", onClick: () => { setFormerSelected(c.id); setFinancePanel("summary"); } }))} />
     </>}
+    <ClarionLivePracticeDiscovery module="circles" compact />
   </>);
 }
