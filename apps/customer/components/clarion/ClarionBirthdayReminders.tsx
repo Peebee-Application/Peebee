@@ -1,32 +1,152 @@
 "use client";
-import { useEffect,useState } from "react";
-import { Cake } from "lucide-react";
-import { api,errorMessage,getStoredToken } from "../../lib/api";
-import { BottomDrawer } from "../BottomDrawer";
 
-type Reminder={event_id:string;title:string;starts_at:string;today:number};
-export function ClarionBirthdayReminders({todayOnly=false}:{todayOnly?:boolean}){
-  const [rows,setRows]=useState<Reminder[]>([]);
-  const [selected,setSelected]=useState<Reminder|null>(null);
-  const [wish,setWish]=useState("");
-  const [message,setMessage]=useState("");
-  const [busy,setBusy]=useState(false);
-  useEffect(()=>{
-    if(!getStoredToken())return;
-    let active=true;
-    void api.getCelebrationBirthdayReminders().then(r=>{if(active)setRows(r.reminders);}).catch(()=>undefined);
-    return()=>{active=false;};
-  },[]);
-  const visible=rows.filter(r=>!todayOnly||r.today);
-  if(!visible.length)return null;
-  return <section className="space-y-3" aria-label="Your private birthday reminders">
-    <div className="clr-sec"><h2><Cake aria-hidden/>Birthday reminders</h2></div>
-    <div className="clr-rail">{visible.map(r=><article key={r.event_id} className="clr-card p-4 space-y-2"><span className="clr-meta">{r.today?"Today":"Upcoming"}</span><strong className="clr-title">{r.title}</strong><p className="clr-meta">{new Date(r.starts_at).toLocaleDateString("en-UG",{timeZone:"Africa/Kampala"})}</p><button type="button" className="clr-btn clr-btn--gold" onClick={()=>{setSelected(r);setWish("");setMessage("");}}>Write a wish</button><button type="button" className="clr-btn" disabled={busy} onClick={async()=>{setBusy(true);try{await api.disableCelebrationBirthdayReminder(r.event_id);setRows(previous=>previous.filter(x=>x.event_id!==r.event_id));}catch(e){setMessage(errorMessage(e));}finally{setBusy(false);}}}>Mute reminder</button></article>)}</div>
-    <BottomDrawer isOpen={!!selected} onClose={()=>setSelected(null)} title="Birthday wish">
-      <p>{selected?.title}</p><label className="block">Your wish<textarea className="clr-field w-full" value={wish} maxLength={1000} onChange={e=>setWish(e.target.value)}/></label>
-      <button type="button" className="clr-btn clr-btn--gold" disabled={busy||!wish.trim()} onClick={async()=>{if(!selected)return;setBusy(true);setMessage("");try{await api.writeBirthdayReminderWish(selected.event_id,wish);setMessage("Your wish was saved.");}catch(e){setMessage(errorMessage(e));}finally{setBusy(false);}}}>Send wish</button>
-      {message&&<p role="status">{message}</p>}
-    </BottomDrawer>
-    {!selected&&message&&<p role="status">{message}</p>}
-  </section>;
+import { BellOff, Cake, Heart } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, errorMessage, getStoredToken } from "../../lib/api";
+import { Pill, SectionTitle } from "./circles/screens";
+import { WriteWishSheet } from "./celebrations/gift-social";
+import "./circles/cc.css";
+import "./celebrations/cb.css";
+
+export type BirthdayReminderItem = {
+  event_id: string;
+  title: string;
+  starts_at: string;
+  today: number;
+};
+
+export function BirthdayRemindersRail({
+  reminders,
+  onSendWish,
+  onMute,
+}: {
+  reminders: BirthdayReminderItem[];
+  onSendWish: (eventId: string, wish: string) => Promise<void>;
+  onMute: (eventId: string) => Promise<void>;
+}) {
+  const [selected, setSelected] = useState<BirthdayReminderItem | null>(null);
+  const [wish, setWish] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  if (!reminders.length) return null;
+
+  return (
+    <section className="cc-sec" aria-label="Your private birthday reminders">
+      <SectionTitle title="Birthday reminders" />
+      <div className="cb-rail">
+        {reminders.map((r) => (
+          <article key={r.event_id} className="cb-rail-card">
+            <div className="cc-row">
+              <span className="cc-ico sm" aria-hidden><Cake size={18} /></span>
+              <div className="cc-sp">
+                <div className="cc-t" style={{ fontSize: 15 }}>{r.title}</div>
+                <div className="cc-s">
+                  {new Date(r.starts_at).toLocaleDateString("en-UG", {
+                    timeZone: "Africa/Kampala",
+                    day: "numeric",
+                    month: "short",
+                  })}
+                </div>
+              </div>
+              <Pill tone={r.today ? "gold" : undefined}>{r.today ? "Today" : "Soon"}</Pill>
+            </div>
+            <div className="cc-pair">
+              <button
+                type="button"
+                className="cc-btn sm"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setError("");
+                  try {
+                    await onMute(r.event_id);
+                  } catch (e) {
+                    setError(errorMessage(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                <BellOff size={15} aria-hidden /> Mute
+              </button>
+              <button
+                type="button"
+                className="cc-btn sm gold"
+                disabled={busy}
+                onClick={() => {
+                  setSelected(r);
+                  setWish("");
+                  setMessage("");
+                  setError("");
+                }}
+              >
+                <Heart size={15} aria-hidden /> Wish
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+
+      <WriteWishSheet
+        open={!!selected}
+        onClose={() => setSelected(null)}
+        title="Birthday wish"
+        sub={selected?.title}
+        value={wish}
+        onChange={setWish}
+        busy={busy}
+        error={error}
+        showInlineSubmit
+        onSubmit={async () => {
+          if (!selected || !wish.trim()) return;
+          setBusy(true);
+          setError("");
+          try {
+            await onSendWish(selected.event_id, wish.trim());
+            setMessage("Your birthday wish was saved.");
+            setSelected(null);
+            setWish("");
+          } catch (e) {
+            setError(errorMessage(e));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+
+      {!selected && message && <div className="cc-ok" role="status">{message}</div>}
+      {!selected && error && <div className="cc-err" role="alert">{error}</div>}
+    </section>
+  );
+}
+
+export function ClarionBirthdayReminders({ todayOnly = false }: { todayOnly?: boolean }) {
+  const [rows, setRows] = useState<BirthdayReminderItem[]>([]);
+
+  useEffect(() => {
+    if (!getStoredToken()) return;
+    let active = true;
+    void api.getCelebrationBirthdayReminders().then((r) => {
+      if (active) setRows(r.reminders);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  const visible = rows.filter((r) => !todayOnly || r.today);
+  if (!visible.length) return null;
+
+  return (
+    <BirthdayRemindersRail
+      reminders={visible}
+      onSendWish={async (eventId, text) => {
+        await api.writeBirthdayReminderWish(eventId, text);
+      }}
+      onMute={async (eventId) => {
+        await api.disableCelebrationBirthdayReminder(eventId);
+        setRows((previous) => previous.filter((x) => x.event_id !== eventId));
+      }}
+    />
+  );
 }
