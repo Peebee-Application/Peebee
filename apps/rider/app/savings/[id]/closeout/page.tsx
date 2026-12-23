@@ -31,7 +31,7 @@ export default function StageCloseoutPage(){
      onClick={() =>
       downloadCsv(`stage-shareout-${id}.csv`, [
        ["Member", "Amount UGX", "Status"],
-       ...view.lines.map((l) => [l.member_name, l.amount, l.status]),
+       ...(view.lines ?? []).map((l) => [l.member_name, l.amount, l.status]),
       ])
      }
      className="rounded-full border border-[var(--border-faint)] px-3 py-1.5 text-xs font-bold text-ink"

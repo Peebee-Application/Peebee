@@ -8,7 +8,7 @@ import type {
 } from "@peebee/shared";
 import { ArrowRight, Bell, Calendar, CalendarPlus, ChevronLeft, ChevronRight, Plus, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../../lib/api";
+import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { CircleInvitationInbox,CircleInviteManager } from "./CircleInvitations";
