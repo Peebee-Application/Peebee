@@ -26,9 +26,6 @@ import { useLivePolling } from "../../lib/use-live-polling";
 import { useRoadRoute } from "../../lib/useRoadRoute";
 import { FeeProposalCard } from "../home/FeeProposalCard";
 import { RideModal } from "../home/RideModal";
-import { PracticeVehiclePhoto, PracticeVehiclePhotoCredits, usePracticeVehiclePhotos } from "../PracticeVehiclePhoto";
-
-const RIDE_PHOTO: Record<string,string> = { car: "toyota-corolla-axio", rideshare: "toyota-wish-2013", selfdrive: "toyota-harrier-2014", move: "isuzu-dmax-pickup", luxury: "mercedes-s-class", taxipress: "toyota-hiace-taxi" };
 import { PlaceFlow, type PlaceResult } from "../PlaceFlow";
 import { BookingLocationTimePrompt } from "../places/BookingLocationTimePrompt";
 import { BookingPlaceChip, BookingPlaceField, BookingPlaceRail, BookingPlaceSuggestions, BookingTimeChoices, bookingPlaceIcon, sameBookingSpot } from "../places/BookingPlaceField";
@@ -92,7 +89,6 @@ const PREFER_LABEL: Record<Prefer, string> = { boda: "Boda", car: "Car", move: "
  */
 export function RideHome() {
   const router = useRouter();
-  const practicePhotos = usePracticeVehiclePhotos();
   const special = useSpecialCarServices();
   const taxipress = useTaxipress();
   // Admin → Services: a ride type that is switched off is not offered anywhere on this screen.
@@ -597,7 +593,6 @@ export function RideHome() {
                 onRemove={(i) => setStops((list) => list.filter((_, k) => k !== i))}
               />
 
-              <PracticeVehiclePhotoCredits />
               <fieldset>
                 <legend className="mb-2 flex w-full items-baseline justify-between">
                   <span className="text-[15px] font-bold text-ink">Compare rides</span>
@@ -621,7 +616,7 @@ export function RideHome() {
                             // Fires on every tap, including the already-selected row: that tap folds the Car options.
                             onClick={() => { if (isCar) setCarOpen(on ? !carOpen : true); }}
                           />
-                          {practicePhotos && RIDE_PHOTO[o.id] ? <PracticeVehiclePhoto name={isCar && carSize === "large" ? "toyota-wish-2013" : RIDE_PHOTO[o.id]} alt="" className="h-11 w-16 shrink-0" /> : <span className="ride-tile flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px]"><Icon className="h-5 w-5" strokeWidth={1.9} aria-hidden /></span>}
+                          <span className="ride-tile flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px]"><Icon className="h-5 w-5" strokeWidth={1.9} aria-hidden /></span>
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1.5 text-[15px] font-bold text-ink">
                               <span className="truncate">{o.title}</span>
@@ -650,7 +645,6 @@ export function RideHome() {
                                     onClick={() => { setCarSize(z.id); if (!hasOpt(z.id, carTier) && hasOpt(z.id, otherTier)) setCarTier(otherTier); }}
                                     className={`ride-chip flex-col !items-start justify-center gap-0 py-1.5 text-left ${sel ? "is-on" : ""} ${ok ? "" : "opacity-50"}`}
                                   >
-                                    <PracticeVehiclePhoto name={z.id === "normal" ? "toyota-corolla-axio" : "toyota-wish-2013"} alt="" className="mb-1 h-12 w-full" />
                                     <span className="text-[13px] font-bold">{z.label}</span>
                                     <span className="text-[11px] font-semibold opacity-75">{ok ? z.sub : "Unavailable"}</span>
                                   </button>
@@ -736,14 +730,13 @@ export function RideHome() {
                   )}
                 </div>
                 {/* The selected card draws a 2px gold ring and a soft glow outside its box; the scroll box needs room around the cards or it clips them. */}
-                <PracticeVehiclePhotoCredits />
                 <ul className="edge-carousel -mb-2 -mt-1.5 flex snap-x gap-2 overflow-x-auto pb-3 pt-1.5" aria-label="Ride types">
                   {modes.map((m) => {
                     const Icon = m.icon;
                     const on = !!m.prefer && m.prefer === picked;
                     const body = (
                       <>
-                        {practicePhotos && RIDE_PHOTO[m.id] ? <PracticeVehiclePhoto name={RIDE_PHOTO[m.id]} alt="" className="h-11 w-full" /> : <Icon className="ride-mode__icon h-6 w-6" strokeWidth={1.9} aria-hidden />}
+                        <Icon className="ride-mode__icon h-6 w-6" strokeWidth={1.9} aria-hidden />
                         <span className="block">
                           <span className="block text-[13.5px] font-bold text-ink">{m.label}</span>
                           <span className="block truncate text-[11px] font-semibold text-ink-500">{m.sub}</span>
