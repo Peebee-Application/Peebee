@@ -129,7 +129,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
         <>{introduction}{practice === null ? null : celebrations ? (
           <div className="space-y-6">
             <ClarionCelebrationsLive query={query} />
-            <ClarionLivePracticeDiscovery module="celebrations" compact />
+            {!singleView && <ClarionLivePracticeDiscovery module="celebrations" compact />}
           </div>
         ) : <ClarionLive section={section} onHome={onHome} query={query} onQueryChange={setQuery} projectFilter={projectFilter} />}</>
       )}
