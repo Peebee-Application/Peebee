@@ -44,11 +44,13 @@ export async function listInvites(circleId:string,actor:string){
  await gate();await requireCircleAdmin(circleId,actor);
  return {officer:await isFinanceOfficer(circleId,actor),invitations:await query(`SELECT i.id,i.role,i.status,i.created_at,COALESCE(u.name,'Member') target_name, (SELECT COUNT(*) FROM clarion_circle_invitation_approvals a JOIN clarion_circle_members m ON m.user_id=a.officer_id AND m.circle_id=i.circle_id AND m.status='active' AND ${officerClause("m")} WHERE a.invitation_id=i.id AND a.officer_id<>i.target_id) approvals FROM clarion_circle_member_invitations i JOIN users u ON u.id=i.target_id WHERE i.circle_id=? ORDER BY i.created_at DESC LIMIT 100`,[circleId])};
 }
-export async function invite(circleId:string,actor:string,code:string,role:"member"|"admin"){
+export async function invite(circleId:string,actor:string,code:string|null,role:"member"|"admin",recipientId?:string|null){
  await gate();await requireCircleAdmin(circleId,actor);if(role==="admin")await requireFinanceOfficer(circleId,actor);
- // Account codes are shared intentionally by the invitee, never search phone/email or enumerate members.
- const target=await first("SELECT id FROM users WHERE account_code=? AND status='active'",[code.trim().toUpperCase()]);
- if(!target||target.id===actor||!await hasPeebeeRole(String(target.id),"customer"))fail(404,"invite_target","No eligible recipient for that account code.");
+ // Recipients are resolved via Wallet lookup / saved contacts or an account code shared by the invitee.
+ const target=recipientId
+  ? await first("SELECT id FROM users WHERE id=? AND status='active'",[recipientId.trim()])
+  : await first("SELECT id FROM users WHERE account_code=? AND status='active'",[(code??"").trim().toUpperCase()]);
+ if(!target||target.id===actor||!await hasPeebeeRole(String(target.id),"customer"))fail(404,"invite_target","No eligible recipient found.");
  const targetId=String(target!.id);
  const member=await first("SELECT role,status FROM clarion_circle_members WHERE circle_id=? AND user_id=?",[circleId,targetId]);
  if(member?.status==="active"&&(role==="member"||await isFinanceOfficer(circleId,targetId)))fail(409,"already_member","Recipient already has this access.");
