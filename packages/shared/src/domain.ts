@@ -1124,6 +1124,8 @@ export type VslaSettings = {
   vslaAdminLedgerVisibility: VslaAdminLedgerVisibility;
   /** Hours an unconfirmed contribution/repayment intent sits before the
    * rider app prompts the member to call/message the treasurer. */
+  vslaCashRemindersEnabled?: boolean;
+  vslaScheduledFinesEnabled?: boolean;
   vslaUnconfirmedIntentEscalationHours: number;
   vslaFeaturePlacement: VslaFeaturePlacement;
   /** When on, joining or creating a new stage requires an active Pro

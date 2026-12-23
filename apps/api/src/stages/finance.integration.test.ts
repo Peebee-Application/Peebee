@@ -8,8 +8,10 @@ import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { runInPractice } from "../db/practice-context.js";
+import { setVslaSettings } from "../lib/settings.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { stageRoutes } from "./routes.js";
+import { sweepElectionSessions, sweepStageEscalations, sweepStageFines } from "./escalation.js";
 
 function bindDatabase(client:Client) {
   const prepare = (sql:string) => ({sql,args:[] as unknown[],bind(...args:unknown[]){this.args=args;return this;},async all(){
@@ -69,6 +71,34 @@ test("RSLA: independent review, current quorum, reserved funds and private recor
     assert.equal((await call("prac_buyer","/stages/prac_stage_finance")).status,403);
     assert.equal((await call("alice","/stages/prac_stage_finance")).status,403);
 
+
+    await client.execute("INSERT INTO stages(id,name,approval_status) VALUES ('other','Other Stage','approved'),('archived','Archived Stage','approved')");
+    await client.execute("UPDATE stages SET status='archived' WHERE id='archived'");
+    await client.execute("UPDATE riders SET verified=0 WHERE user_id='outsider'");
+    assert.equal((await call("outsider","/stages/other/join","POST")).status,409);
+    assert.equal((await call("chair","/stages/stage/invite","POST",{phone:"0772000015"})).status,409);
+    await client.execute("UPDATE riders SET verified=1 WHERE user_id='outsider'");
+    assert.equal((await call("outsider","/stages/archived/join","POST")).status,409);
+    assert.equal((await call("outsider","/stages/other/join","POST")).status,200);
+    assert.equal((await call("outsider","/stages/other/join","POST")).status,200);
+    assert.equal((await call("outsider","/stages/stage/join","POST")).status,409);
+    assert.equal(await amount("SELECT COUNT(*) n FROM stage_members WHERE rider_id='outsider'"),1);
+    assert.equal((await client.execute("SELECT stage_id FROM riders WHERE user_id='outsider'")).rows[0]?.stage_id,"other");
+    assert.equal((await call("outsider","/stages/stage/finance/review")).status,403);
+
+    await client.execute("INSERT INTO stage_election_sessions(id,stage_id,roles,status,nomination_deadline,voting_deadline) VALUES ('session','stage','[]','voting','2020-01-01','2020-01-02')");
+    await client.execute("INSERT INTO stage_officer_elections(id,stage_id,role,session_id) VALUES ('mobilizer','stage','mobilizer','session'),('treasury','stage','treasurer','session')");
+    await client.execute("INSERT INTO stage_officer_nominations(id,election_id,candidate_rider_id,nominated_by) VALUES ('n1','mobilizer','alice','alice'),('n2','mobilizer','outsider','outsider'),('n3','treasury','bob','bob')");
+    await client.execute("INSERT INTO stage_officer_votes(id,election_id,candidate_rider_id,voter_rider_id) VALUES ('v1','mobilizer','alice','bob'),('v2','mobilizer','outsider','chair'),('v3','mobilizer','outsider','treasurer'),('v4','treasury','bob','outsider')");
+    assert.deepEqual(await sweepElectionSessions(),{closed:1});
+    assert.deepEqual(await sweepElectionSessions(),{closed:0});
+    assert.equal((await client.execute("SELECT winner_rider_id FROM stage_officer_elections WHERE id='mobilizer'")).rows[0]?.winner_rider_id,"alice");
+    assert.equal((await client.execute("SELECT winner_rider_id FROM stage_officer_elections WHERE id='treasury'")).rows[0]?.winner_rider_id,null);
+    assert.equal(await amount("SELECT COUNT(*) n FROM stage_members WHERE stage_id='stage' AND rider_id='outsider'"),0);
+    assert.equal(await amount("SELECT COUNT(*) n FROM stage_members WHERE role='mobilizer' AND rider_id='alice'"),1);
+    await client.execute("UPDATE stage_members SET role='member' WHERE rider_id='alice'");
+    assert.deepEqual(await sweepStageEscalations(),{escalated:0});
+    assert.deepEqual(await sweepStageFines(),{applied:0});
 
     const create=await call("alice","/stages/stage/contributions","POST",{shares:5,method:"cash",idempotencyKey:"synthetic-request-0001"});
     assert.equal(create.status,200,JSON.stringify(create.body));const ca=String(create.body.contributionId);
@@ -208,6 +238,23 @@ test("RSLA: independent review, current quorum, reserved funds and private recor
     assert.equal(await amount("SELECT COUNT(*) n FROM stage_share_outs WHERE cycle_id='cycle2'"),2);
     assert.equal(await amount("SELECT SUM(amount) n FROM stage_transactions WHERE cycle_id='cycle2'"),0);
     assert.equal(await amount("SELECT wallet_balance n FROM riders WHERE user_id='alice'"),44000);
+    // Use a separate stage so scheduled assessments cannot change the closeout assertions.
+    await client.execute("INSERT INTO stage_cycles(id,stage_id,start_date,end_date,share_price) VALUES('overdue-cycle','other','2020-01-01','2030-01-01',1000)");
+    await client.execute("INSERT INTO stage_loans(id,stage_id,cycle_id,member_id,amount,interest_rate,total_repayment,status,due_date) VALUES ('overdue-loan','other','overdue-cycle','outsider',1000,0,1000,'disbursed','2020-01-01')");
+    await client.execute("INSERT INTO stage_fine_types(id,cycle_id,name,schedule,amount) VALUES ('fine-rule','overdue-cycle','Overdue','flat',100)");
+    await client.execute("INSERT INTO stage_contributions(id,stage_id,cycle_id,member_id,amount,shares,method,created_at) VALUES ('old-claim','other','overdue-cycle','outsider',1000,1,'cash','2020-01-01')");
+    assert.deepEqual(await sweepStageFines(),{applied:0});
+    assert.deepEqual(await sweepStageEscalations(),{escalated:0});
+    await setVslaSettings({scheduledFinesEnabled:true});
+    const assessments=await Promise.all([sweepStageFines(),sweepStageFines()]);
+    assert.equal(assessments.reduce((n,result)=>n+result.applied,0),1);
+    assert.equal(await amount("SELECT COUNT(*) n FROM stage_transactions WHERE related_id='overdue-loan' AND type='fine'"),1);
+    assert.deepEqual(await sweepStageEscalations(),{escalated:0});
+    await setVslaSettings({cashRemindersEnabled:true,scheduledFinesEnabled:false});
+    assert.equal((await sweepStageEscalations()).escalated,1);
+    assert.equal((await sweepStageEscalations()).escalated,0);
+    assert.equal(await amount("SELECT COUNT(*) n FROM stage_messages WHERE stage_id='other' AND system_event_type IN ('fine_applied','intent_overdue')"),0);
+
 
 
   } finally {setD1Binding(undefined); resetSchemaCache();client.close();}
