@@ -20,7 +20,6 @@ import { BottomDrawer } from "../BottomDrawer";
 import { AvatarStack, CampaignCard, CircleCard, GoldBar, GroupCard, PetitionCard, ProjectCard } from "./ClarionCards";
 import {
   ApprovalGroupCard,
-  PetitionPracticePanel,
   PracticeSessionBar,
   PrivateCampaignGate,
   ProjectResourcesCard,
@@ -42,6 +41,8 @@ import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "../../lib
 import { ClarionCommentRules, ClarionCommentsDrawer, ClarionEngagementBar, useClarionEngagement, type ClarionKind } from "./ClarionEngagement";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { ClarionPetitionsHub } from "../clarion-petitions/ClarionPetitionsHub";
+import { PracticePetitionsBrowse, PracticePetitionDetail } from "../clarion-petitions/PracticePetitionsUi";
+import { PetitionCreateWizard } from "../clarion-petitions/PetitionCreateWizard";
 
 const AMOUNTS = [5_000, 10_000, 25_000];
 const money = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
@@ -291,12 +292,12 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     } else record(kind, 1);
   }
 
-  function publish() {
-    if (!template) return;
-    setPublished(current => current.some(listing => listing.id === template.id) ? current : [template, ...current]);
-    setPracticeClarionPolicy(KIND[template.section], template.id, commentPolicy);
+  function publish(listing = template) {
+    if (!listing) return;
+    setPublished(current => current.some(item => item.id === listing.id) ? current : [listing, ...current]);
+    setPracticeClarionPolicy(KIND[listing.section], listing.id, commentPolicy);
     setCreating(false);
-    open(template);
+    open(listing);
     setFeedback("Published.");
   }
 
@@ -307,7 +308,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
 
   useRegisterNavBack(!!opened || creating, browse, 5);
   useRegisterNavPrimaryAction(
-    creating && section==="groups" ? null : creating ? { tone: "gold", label: "Publish", sublabel: template ? `New ${noun[section].toLowerCase()}` : undefined, icon: Send, disabled: !template, onClick: publish }
+    section==="petitions" || (creating && section==="groups") ? null : creating ? { tone: "gold", label: "Publish", sublabel: template ? `New ${noun[section].toLowerCase()}` : undefined, icon: Send, disabled: !template, onClick: () => publish() }
       : opened && !isLockedPrivateCampaign ? main ? {
         tone: "gold",
         label: main === "give" && opened.section === "campaigns" ? "Pledge" : main === "give" && action === "give" ? "Continue" : main === "paid" ? "Join" : DEMO_ACTIONS[main].label,
@@ -325,6 +326,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     setPracticeClarionPolicy("group",listing.id,commentPolicy);
     setCreating(false);open(listing);setFeedback("Your Practice group is ready.");
   }}/>;
+  if (creating && section==="petitions") return template ? <PetitionCreateWizard environment="practice" localPractice={{template,onPublish:publish}} onCreated={()=>{}} onCancel={browse}/> : <div className="cp-pet-card"><p>Already published. Reset Practice to create another fictional petition.</p><button className="cp-pet-btn cp-pet-btn--muted" onClick={browse}>Back to petitions</button><PracticeSessionBar onReset={handleReset}/></div>;
   if (creating) return (
     <section className="clr-create" aria-label={`New ${noun[section].toLowerCase()}`}>
       <h2 className="clr-h2">New {noun[section].toLowerCase()}</h2>
@@ -409,22 +411,19 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     return (
       <div className="space-y-3">
         <PracticeSessionBar onReset={handleReset} />
-        <ListingDetail
+        <PracticePetitionDetail
+          key={opened.id}
           listing={withResp}
-          action={action}
-          amount={amount}
-          setAmount={setAmount}
-          feedback={feedback}
-          secondary={pendingActions.filter(kind => kind !== main)}
-          run={run}
-          onAction={main ? () => run(main) : undefined}
           signed={!!responses[opened.id]?.sign}
-          petitionExtra={petitionExtras[opened.id] ?? {}}
-          onPetitionExtraChange={(next) => {
+          extra={petitionExtras[opened.id] ?? {}}
+          feedback={feedback}
+          onBack={browse}
+          onSign={() => run("sign")}
+          onUpdate={next => {
             if (next.eligibleConfirmed !== petitionExtras[opened.id]?.eligibleConfirmed) setFeedback("");
             setPetitionExtras(prev => ({ ...prev, [opened.id]: next }));
           }}
-          onWithdrawSignature={() => {
+          onWithdraw={() => {
             setResponses(current => {
               const entry = { ...(current[opened.id] ?? {}) };
               delete entry.sign;
@@ -437,6 +436,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     );
   }
 
+  if(section==="petitions") return <PracticePetitionsBrowse listings={all.filter(p=>p.section==="petitions"&&p.visibility!=="private").map(p=>withPracticeListingResponses(p,responses[p.id]))} signed={id=>!!responses[id]?.sign} created={id=>published.some(p=>p.id===id)} onOpen={p=>open(all.find(item=>item.id===p.id)??p)} onCreate={()=>setCreating(true)} query={query}/>;
   if(section==="groups") {
     const groupListings=all.filter(listing=>listing.section==="groups"&&(listing.visibility!=="private"||published.some(p=>p.id===listing.id))&&matches(query,listing.title,listing.area,listing.tag,listing.summary));
     return <ClarionGroupsPracticeHome groups={groupListings.map(g=>withPracticeListingResponses(g,responses[g.id]))} joined={id=>!!(responses[id]?.join||responses[id]?.paid)} pending={id=>groupApprovals[id]==="pending"} onOpen={g=>open(all.find(item=>item.id===g.id)??g)} onCreate={()=>{if(template)setCreating(true);else{setFeedback("Reset Practice to create another sample group.");const existing=published.find(p=>p.section==="groups");if(existing)open(existing);}}}/>;
@@ -481,60 +481,6 @@ function PracticeGroupView({ listing, joined, feedback, onJoin, approvalStatus, 
     {joined&&membership}
     <ClarionUpdatesSheet open={sheet.open} onClose={sheet.hide} title={listing.title} source={source}/>
   </article>;
-}
-
-function ListingDetail({ listing, action, amount, setAmount, feedback, secondary, run, onAction, signed, petitionExtra, onPetitionExtraChange, onWithdrawSignature }: {
-  listing: DemoListing; action: DemoAction | null; amount: number; setAmount: (value: number) => void;
-  feedback: string; secondary: DemoAction[]; run: (kind: DemoAction) => void; onAction?: () => void;
-  signed?: boolean; petitionExtra?: PetitionPracticeExtra; onPetitionExtraChange?: (next: PetitionPracticeExtra) => void; onWithdrawSignature?: () => void;
-}) {
-  const { raised = 0, supporters } = listing;
-  const value = listing.goal ? Math.min(100, Math.round((raised / listing.goal) * 100)) : listing.target ? Math.min(100, Math.round((supporters / listing.target) * 100)) : 0;
-  const sheet = useUpdatesSheet();
-  const source = {
-    mode: "practice" as const, key: listing.id,
-    seed: () => practiceUpdatesFor({ id: listing.id, kind: listing.section, title: listing.title, tag: listing.tag, update: listing.update, image: listing.image, updateImage: listing.updateImage, raised, goal: listing.goal, target: listing.target, supporters }),
-  };
-  return (
-    <article className="clr-detail clarion-immersive-detail" data-clarion-practice-detail="petition" aria-labelledby="clr-detail-title">
-      <div className="clr-detail-cover"><img src={listing.image} alt="" />{listing.tag && <span className="clr-glass-chip">{listing.tag}</span>}{listing.stage && <span className="clr-stage clr-stage--detail"><span>{listing.stage}</span></span>}</div>
-      <h2 id="clr-detail-title" className="clr-detail-title">{listing.title}</h2>
-      <p className="clr-meta"><MapPin aria-hidden />{listing.area} · {listing.organizer}</p>
-      <div className="clr-stat">
-        {listing.goal ? <>
-          <p className="clr-stat-big"><b>{money(raised)}</b><span>of {money(listing.goal)}</span></p>
-          <GoldBar value={value} label="Funding progress" />
-          <p className="clr-stat-row"><span><UsersRound aria-hidden />{supporters} supporters</span>{listing.daysLeft !== undefined && <span><CalendarClock aria-hidden />{listing.daysLeft} days left</span>}</p>
-        </> : listing.target ? <>
-          <p className="clr-stat-big"><b>{supporters.toLocaleString("en-UG")}</b><span>of {listing.target.toLocaleString("en-UG")} signatures</span></p>
-          <GoldBar value={value} label="Signatures" />
-        </> : <p className="clr-stat-row clr-stat-row--group"><AvatarStack people={listing.people} count={supporters} /><span><b>{supporters}</b> members</span></p>}
-      </div>
-      <p className="clr-summary">{listing.summary}</p>
-      {listing.section === "petitions" && onPetitionExtraChange && onWithdrawSignature && (
-        <PetitionPracticePanel
-          listing={listing}
-          signed={!!signed}
-          extra={petitionExtra ?? {}}
-          onUpdate={onPetitionExtraChange}
-          onWithdraw={onWithdrawSignature}
-        />
-      )}
-      <ClarionEngagementBar type={KIND[listing.section]} id={listing.id} kind={KIND[listing.section]} title={listing.title} onAction={onAction}
-        share={{ url: `/clarion/${listing.section}?practice=ui&open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Try this fictional listing in Peebee Clarion Practice.` }} />
-      <LatestUpdateCard image={listing.updateImage} text={listing.update} onOpen={sheet.show} />
-      <ClarionUpdatesSheet open={sheet.open} onClose={sheet.hide} title={listing.title} source={source} />
-      {action === "give" && (
-        <div className="clr-amounts" role="group" aria-label="Amount">
-          {AMOUNTS.map(option => <button key={option} type="button" aria-pressed={option === amount} onClick={() => setAmount(option)}>{money(option)}</button>)}
-        </div>
-      )}
-      {feedback && <p role="status" className="clr-feedback">{feedback}</p>}
-      {secondary.length > 0 && !action && (
-        <div className="clr-secondary">{secondary.map(kind => <button key={kind} type="button" onClick={() => run(kind)}>{DEMO_ACTIONS[kind].label}</button>)}</div>
-      )}
-    </article>
-  );
 }
 
 /** Keep Practice project detail inside the real Peebee dock at every width. */

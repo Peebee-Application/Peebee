@@ -203,7 +203,8 @@ try {
     assert.equal(await page.getByRole("link", { name: /Clarion Home/ }).count(), 0, `Duplicate home link on ${route}`);
     if (route === "/clarion/circles") await page.getByRole("button", { name: /^Live now.*Katabi Neighbours meeting/ }).waitFor();
     const copy = await page.locator(".customer-content-pane").innerText();
-    assert.doesNotMatch(copy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
+    if (route === "/clarion/petitions") assert.match(copy,/Fictional petitions and synthetic data only/);
+    else assert.doesNotMatch(copy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
   }
   // The Circle room owns the viewport; listening never starts the mic.
   await open("/clarion/circles");
@@ -348,7 +349,7 @@ try {
     assert.ok(inset.coverLeft >= 25 && inset.coverTop >= 25, `${detail} cover should not bleed into the top corners`);
   }
   const covers = [];
-  for (const tab of ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]) {
+  for (const tab of ["Campaigns", "Projects", "Groups", "Circles"]) {
     await selectClarion(tab);
     const listName = tab === "Circles" ? "My circles" : tab;
     const list = tab === "Circles" ? page.locator(".clr") : page.getByRole("list", { name: listName, exact: true });
@@ -440,9 +441,12 @@ try {
 
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Petitions");
-  await page.getByRole("button", { name: /Open the library on Saturdays/ }).click();
+  await page.getByRole("button", { name: /Open the library on Saturdays/ }).first().click();
   await page.getByRole("checkbox", { name: /I confirm I meet the Practice eligibility/ }).check();
-  await navAction("Sign petition").click();
+  await page.getByRole("button", {name:"Sign petition",exact:true}).click();
+  for(let i=0;i<3;i++) await page.getByRole("button",{name:"Next",exact:true}).click();
+  await page.getByRole("checkbox",{name:/I agree to this exact fictional petition/}).check();
+  await page.getByRole("button",{name:"Sign petition",exact:true}).click();
   const signing = page.getByRole("region", { name: "Signing", exact: true });
   await signing.getByRole("heading", { name: "Review and sign", exact: true }).waitFor();
   await signing.getByRole("heading", { name: "Open the library on Saturdays", exact: true }).waitFor();
@@ -838,7 +842,6 @@ try {
   for (const [section, listName, itemName, cta] of [
     ["campaigns", "Campaigns", /Saturday Lakeside Cleanup/, "Pledge"],
     ["projects", "Projects", /A borehole for Katabi/, "Donate"],
-    ["petitions", "Petitions", /Open the library on Saturdays/, "Sign petition"],
   ]) {
     await page.setViewportSize({ width: 1040, height: 620 });
     await open(`/clarion/${section}`);

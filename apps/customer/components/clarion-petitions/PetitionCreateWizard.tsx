@@ -12,6 +12,7 @@ import {
 import { Eye } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
+import type { DemoListing } from "../clarion/clarion-practice-data";
 import { PetitionDock, PetitionSteps } from "./PetitionUi";
 import { Lightbulb, GraduationCap, Droplets, Trees, Bus, Stethoscope, Store, Minus, Plus } from "lucide-react";
 
@@ -19,19 +20,20 @@ interface Props {
   environment: PetitionEnvironment;
   onCreated: (petition: PublicPetitionView) => void;
   onCancel?: () => void;
+  localPractice?: { template: DemoListing; onPublish: (listing: DemoListing) => void };
 }
 
-export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props) {
+export function PetitionCreateWizard({ environment, onCreated, onCancel, localPractice }: Props) {
   const [step, setStep] = useState(0);
   const [authorities, setAuthorities] = useState<AuthorityDirectoryEntry[]>([]);
   const [liveAllowed, setLiveAllowed] = useState(false);
   const [publishAllowed, setPublishAllowed] = useState(environment === "practice");
   const draftOnly = environment === "live" && !publishAllowed;
 
-  const [category, setCategory] = useState<string>(PETITION_CATEGORIES[0]);
-  const [title, setTitle] = useState("");
-  const [summary, setSummary] = useState("");
-  const [requestedAction, setRequestedAction] = useState("");
+  const [category, setCategory] = useState<string>(localPractice?.template.tag ?? PETITION_CATEGORIES[0]);
+  const [title, setTitle] = useState(localPractice?.template.title ?? "");
+  const [summary, setSummary] = useState(localPractice?.template.summary ?? "");
+  const [requestedAction, setRequestedAction] = useState(localPractice?.template.requestedAction ?? (localPractice ? localPractice.template.summary : ""));
 
   const [authorityId, setAuthorityId] = useState("");
   const [authorityName, setAuthorityName] = useState("");
@@ -42,11 +44,11 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
   const [eligibilityMode, setEligibilityMode] = useState<EligibilityMode>("area_restricted");
   const [eligibilityAreaCode, setEligibilityAreaCode] = useState("UG-WKS-ENT");
   const [eligibilityAreaLabel, setEligibilityAreaLabel] = useState("Entebbe Municipality, Wakiso");
-  const [targetSignatures, setTargetSignatures] = useState("50");
+  const [targetSignatures, setTargetSignatures] = useState(String(localPractice?.template.target ?? 50));
   const [deadlineAt, setDeadlineAt] = useState("");
   const [plannedSubmissionAt, setPlannedSubmissionAt] = useState("");
 
-  const [backupOrganizerName, setBackupOrganizerName] = useState("");
+  const [backupOrganizerName, setBackupOrganizerName] = useState(localPractice ? "Fictional backup organizer" : "");
   const [backupOrganizerUserId, setBackupOrganizerUserId] = useState("");
 
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -55,6 +57,7 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    if (localPractice) return;
     void api
       .clarionPetitionsPublicConfig()
       .then((cfg) => {
@@ -63,11 +66,16 @@ export function PetitionCreateWizard({ environment, onCreated, onCancel }: Props
         setPublishAllowed(environment === "practice" || cfg.livePublicationEnabled);
       })
       .catch(() => {});
-  }, [environment]);
+  }, [environment, localPractice]);
 
   const selectedDirAuth = authorities.find((a) => a.id === authorityId) ?? null;
 
   async function saveDraft(publishAfter: boolean) {
+    if (localPractice) {
+      if (!publishAfter) { setNotice("Fictional draft saved within this Practice screen. Nothing was published or sent."); return; }
+      localPractice.onPublish({...localPractice.template, tag: category, title: title.trim(), summary: summary.trim(), requestedAction: requestedAction.trim(), authority: authorityName.trim() || "Unresolved fictional authority", area: affectedAreaLabel, eligibility: eligibilityMode === "area_restricted" ? "Fictional residents of "+eligibilityAreaLabel : "Fictional Uganda residents", target: Number(targetSignatures) || undefined});
+      return;
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
