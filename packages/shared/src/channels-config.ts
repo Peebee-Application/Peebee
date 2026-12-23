@@ -20,7 +20,7 @@ export function clarionWebsiteUrl(raw: unknown): string {
 }
 
 export type ChannelsConfig = {
-  projects: { livePlanningEnabled: boolean; sandboxEnabled: boolean; sandboxWalletEnabled:boolean; sandboxProviderEnabled:boolean; supplierConfirmMinutes:number };
+  projects: { guestResourcesEnabled:boolean; guestOffersPerHour:number; guestMaxQuantity:number; livePlanningEnabled: boolean; sandboxEnabled: boolean; sandboxWalletEnabled:boolean; sandboxProviderEnabled:boolean; supplierConfirmMinutes:number };
   celebrations: { enabled: boolean; giftsEnabled:boolean; birthdayRemindersEnabled:boolean; birthdayRemindersPush:boolean; birthdayReminderHour:number; passSeconds: number; venueAfterRsvp: boolean };
   groups: { enabled: boolean; paidEnabled:boolean; refundsEnabled:boolean; allowComplimentaryTiers:boolean; maxTierPriceUgx:number; minTierPeriodDays:number; maxTierPeriodDays:number; chatPerMinute:number; reportsPerHour:number; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
   website: ClarionWebsiteLinks;
@@ -263,6 +263,9 @@ export const CHANNELS_FIELDS: ChannelsField[] = [
   N("causes", "projects.supplierConfirmMinutes", "Project supplier confirmation expiry", "Lifetime of a single-use supplier link (sandbox only).",1440,15,10080,"minutes"),
   B("causes", "projects.sandboxProviderEnabled", "Clarion Projects simulated mobile-money", "Use only existing configured mock payment adapters, without network collections. Require specific project rule consent.", false),
   B("causes", "projects.sandboxWalletEnabled", "Clarion Projects sandbox wallet", "Synthetic sandbox wallet payment and refund tests only. No live funds or external provider dispatch.", false),
+  B("causes", "projects.guestResourcesEnabled", "Public guest resource commitments", "Enable signed-out public non-money pledges for explicitly configured live resource requests. No payments or messages.", false),
+  N("causes", "projects.guestOffersPerHour", "Guest resource requests per hour", "Rate limit per guest connection; receipt retries reuse the original pledge.", 8, 1, 60, "requests"),
+  N("causes", "projects.guestMaxQuantity", "Guest resource quantity per pledge", "Maximum quantity in a single guest pledge.", 20, 1, 100000, "units"),
   B("causes", "projects.livePlanningEnabled", "Clarion Projects live planning", "Enable real non-money project planning, resources and progress only. Financial features remain unavailable.", false),
   B("causes", "projects.sandboxEnabled", "Clarion Projects sandbox", "Allows persistent synthetic delivery planning in the sandbox only. Pooled payments remain inactive.", false),
   B("causes", "groups.enabled", "Free Clarion Groups pilot", "Persistent free membership, chat, posts, polls and reservations. Paid tiers remain unavailable.", false),
@@ -440,6 +443,30 @@ function setAt(obj: Record<string, unknown>, path: string, value: unknown) {
     o = o[k] as Record<string, unknown>;
   }
   o[keys[keys.length - 1]!] = value;
+}
+
+export function isClarionSection(section: ChannelsField["section"]) {
+  return section === "website" || section === "causes";
+}
+
+export type ClarionArea = "calls" | "website" | "celebrations" | "projects" | "groups";
+
+export function channelsFieldArea(field: ChannelsField): ClarionArea | "channels" {
+  if (field.path === "attachments.allowPrivateCircles") return "calls";
+  if (!isClarionSection(field.section)) return "channels";
+  if (field.section === "website") return "website";
+  const [group] = field.path.split(".");
+  if (group === "celebrations" || group === "projects" || group === "groups") return group;
+  return "calls";
+}
+
+/** The forms share a record. Never send stale values owned by another page. */
+export function channelsSettingsPatch(config: ChannelsConfig, area: ClarionArea | "channels") {
+  const patch: Record<string, unknown> = {};
+  for (const field of CHANNELS_FIELDS) {
+    if (channelsFieldArea(field) === area) setAt(patch, field.path, getAt(config, field.path));
+  }
+  return patch;
 }
 
 function coerce(field: ChannelsField, raw: unknown): unknown {

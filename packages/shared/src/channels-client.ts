@@ -147,7 +147,7 @@ export type MyChannelResponse = { config: ChannelsPublicConfig; channel: Channel
 export type ChannelsAdminOverview = {
   migrationApplied: boolean; tables: { money: boolean; causes: boolean; rewards: boolean }; currentRateUgxPer1000: number;
   stats: null | {
-    channels: number; suspendedChannels: number; postsPublished: number; postsInReview: number; openReports: number; kycPending: number; causesWaiting: number; liveCauses: number;
+    channels: number; suspendedChannels: number; postsPublished: number; postsInReview: number; openReports: number; openPostReports?: number; openCauseReports?: number; kycPending: number; causesWaiting: number; liveCauses: number;
     withdrawalsPending: number; creatorBalancesUgx: number; rewardPointsOutstanding: number;
   };
 };
