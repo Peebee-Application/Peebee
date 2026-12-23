@@ -5,13 +5,27 @@ import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/cl
 import { ClarionGroupRoom } from "./ClarionGroupRoom";
 import { ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, Clock, HandHeart, Heart, MapPin, MessageCircle, Plus, Send, Share2, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { CLARION_SECTIONS, type ClarionSection } from "../../lib/clarion-nav";
 import { initialGroups, ME, type DsLaGroup } from "../../lib/dsla-practice";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import {
+  readClarionPracticeSlice,
+  resetClarionPracticeProgress,
+  writeClarionPracticeSlice,
+} from "../../lib/practice/clarion-session";
 import { BottomDrawer } from "../BottomDrawer";
 import { AvatarStack, CampaignCard, CircleCard, GoldBar, GroupCard, PetitionCard, ProjectCard } from "./ClarionCards";
+import {
+  ApprovalGroupCard,
+  PetitionPracticePanel,
+  PracticeSessionBar,
+  PrivateCampaignGate,
+  ProjectResourcesCard,
+  type ApprovalGroupStatus,
+  type PetitionPracticeExtra,
+} from "./ClarionPracticeExtras";
 import { useClarionPracticeReview } from "./ClarionPracticeReview";
 import { useClarionSingleView } from "./clarion-single-view";
 import { circleCardProps, DsLaPractice } from "./DsLaPractice";
@@ -52,20 +66,42 @@ export function ListingCard({ listing, onOpen, signed }: { listing: DemoListing;
 
 export function ClarionPractice({ section, onHome, query, projectFilter, initialOpen }: { section: ClarionSection; onHome: boolean; query: string; projectFilter: string; initialOpen?: string }) {
   const router = useRouter();
-  const [responses, setResponses] = useState<Responses>({});
+  const [responses, setResponses] = useState<Responses>(() => {
+    return (readClarionPracticeSlice<Responses>("responses") ?? {}) as Responses;
+  });
   const [published, setPublished] = useState<DemoListing[]>([]);
-  const [groups, setGroups] = useState<DsLaGroup[]>(initialGroups);
+  const [groups, setGroups] = useState<DsLaGroup[]>(() => {
+    const saved = readClarionPracticeSlice<{ groups?: DsLaGroup[] }>("circles");
+    return saved?.groups?.length ? saved.groups : initialGroups();
+  });
+  useEffect(() => {
+    writeClarionPracticeSlice("responses", responses as Record<string, Record<string, number>>);
+  }, [responses]);
   const [pending, setPending] = useState<Pending>(null);
-  // An item attached to a stream links here with ?open=<id>, straight to its detail.
+  // An item attached to a stream or live discovery card links here with ?open=<id>, straight to its detail.
   const params = useSearchParams();
   const openParam = initialOpen ?? params.get("open");
   const startParam = params.get("start") === "1" && !onHome && section === "projects";
   const [seenOpen, setSeenOpen] = useState<string | null>(null);
   if (openParam !== seenOpen) {
     setSeenOpen(openParam);
-    if (openParam && DEMO_LISTINGS.some(item => item.id === openParam && item.section === section)) setPending({ section, open: openParam });
+    if (openParam) {
+      if (section === "dsla") {
+        const resolved = openParam === "circle" ? "katabi" : openParam;
+        if (groups.some((g) => g.id === resolved)) setPending({ section: "dsla", open: resolved });
+      } else if (DEMO_LISTINGS.some((item) => item.id === openParam && item.section === section)) {
+        setPending({ section, open: openParam });
+      }
+    }
   }
   const [startSheet, setStartSheet] = useState(false);
+
+  function resetAllPractice() {
+    resetClarionPracticeProgress();
+    setResponses({});
+    setPublished([]);
+    setGroups(initialGroups());
+  }
 
   function go(next: Pending) {
     setPending(next);
@@ -94,7 +130,7 @@ export function ClarionPractice({ section, onHome, query, projectFilter, initial
           initialCreating={Boolean(take?.create)}
         />
       ) : (
-        <PracticeSection key={`${section}-${take?.open ?? ""}-${take?.create || startParam ? 1 : 0}`} {...{ section, responses, setResponses, published, setPublished, query, projectFilter }} initialOpen={take?.open} initialCreating={take?.create || startParam} />
+        <PracticeSection key={`${section}-${take?.open ?? ""}-${take?.create || startParam ? 1 : 0}`} {...{ section, responses, setResponses, published, setPublished, query, projectFilter }} initialOpen={take?.open} initialCreating={take?.create || startParam} onReset={resetAllPractice} />
       )}
       <BottomDrawer isOpen={startSheet} onClose={() => setStartSheet(false)} title="Start something new">
         <div className="clr-start-grid">
@@ -144,7 +180,7 @@ function ClarionPracticeHome({ responses, published, groups, open, start }: { re
   );
 }
 
-function PracticeSection({ section, responses, setResponses, published, setPublished, query, projectFilter, initialOpen, initialCreating }: {
+function PracticeSection({ section, responses, setResponses, published, setPublished, query, projectFilter, initialOpen, initialCreating, onReset }: {
   section: Exclude<ClarionSection, "dsla">;
   responses: Responses;
   setResponses: Dispatch<SetStateAction<Responses>>;
@@ -154,6 +190,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   projectFilter: string;
   initialOpen?: string;
   initialCreating?: boolean;
+  onReset: () => void;
 }) {
   const review = useClarionPracticeReview();
   const router = useRouter();
@@ -168,9 +205,40 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   const [creating, setCreating] = useState(!!initialCreating);
   const [milestones, setMilestones] = useState(PRACTICE_DEFAULT_MILESTONES);
   const [commentPolicy, setCommentPolicy] = useState<ClarionCommentPolicy>("public");
+  const [unlockedPrivate, setUnlockedPrivate] = useState<Record<string, boolean>>(() => {
+    return readClarionPracticeSlice<Record<string, boolean>>("projects") ?? {};
+  });
+  const [reservedResources, setReservedResources] = useState<Record<string, Record<string, boolean>>>(() => {
+    const saved = readClarionPracticeSlice<{ reserved?: Record<string, Record<string, boolean>> }>("projects");
+    return saved?.reserved ?? {};
+  });
+  const [petitionExtras, setPetitionExtras] = useState<Record<string, PetitionPracticeExtra>>(() => {
+    return readClarionPracticeSlice<Record<string, PetitionPracticeExtra>>("petitions") ?? {};
+  });
+  const [groupApprovals, setGroupApprovals] = useState<Record<string, ApprovalGroupStatus>>(() => {
+    return readClarionPracticeSlice<Record<string, ApprovalGroupStatus>>("groups") ?? {};
+  });
+  useEffect(() => {
+    writeClarionPracticeSlice("projects", { ...unlockedPrivate, reserved: reservedResources });
+  }, [unlockedPrivate, reservedResources]);
+  useEffect(() => {
+    writeClarionPracticeSlice("petitions", petitionExtras);
+  }, [petitionExtras]);
+  useEffect(() => {
+    writeClarionPracticeSlice("groups", groupApprovals);
+  }, [groupApprovals]);
   useClarionSingleView(!!opened || creating);
   const templates = DEMO_TEMPLATES.filter(option => option.section === section && !published.some(listing => listing.id === option.id));
   const template = templates[0] ?? null;
+
+  function handleReset() {
+    onReset();
+    setUnlockedPrivate({});
+    setReservedResources({});
+    setPetitionExtras({});
+    setGroupApprovals({});
+    setFeedback("Practice progress reset.");
+  }
 
   function restorePledgeFocus() {
     setPledgeOpen(false);
@@ -192,6 +260,9 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     const id = opened.id;
     setResponses(current => current[id]?.[kind] ? current : { ...current, [id]: { ...current[id], [kind]: value } });
     setPracticeClarionSupporter(KIND[opened.section], id);
+    if (kind === "sign") {
+      setPetitionExtras(prev => ({ ...prev, [id]: { ...(prev[id] ?? {}), withdrawn: false } }));
+    }
     setFeedback(DEMO_ACTIONS[kind].done);
     setAction(null);
   }
@@ -223,6 +294,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     setFeedback("Published.");
   }
 
+  const isLockedPrivateCampaign = Boolean(opened && opened.section === "campaigns" && opened.visibility === "private" && !unlockedPrivate[opened.id]);
   const pendingActions = opened ? opened.actions.filter(kind => !responses[opened.id]?.[kind]) : [];
   const main = action ?? (opened?.section === "campaigns" && pendingActions.includes("give") ? "give" : pendingActions[0]) ?? null;
   const done = opened && !main ? DEMO_ACTIONS[opened.actions[0]].selected : null;
@@ -230,7 +302,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   useRegisterNavBack(!!opened || creating, browse, 5);
   useRegisterNavPrimaryAction(
     creating ? { tone: "gold", label: "Publish", sublabel: template ? `New ${noun[section].toLowerCase()}` : undefined, icon: Send, disabled: !template, onClick: publish }
-      : opened ? main ? {
+      : opened && !isLockedPrivateCampaign ? main ? {
         tone: "gold",
         label: main === "give" && opened.section === "campaigns" ? "Pledge" : main === "give" && action === "give" ? "Continue" : main === "paid" ? "Join" : DEMO_ACTIONS[main].label,
         detail: main === "give" && action === "give" ? money(amount) : main === "paid" ? `${money(opened.fee ?? 10_000)} / month` : undefined,
@@ -254,22 +326,44 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     const withResp = withPracticeListingResponses(opened, responses[opened.id]);
     if (opened.section === "projects") {
       return (
-        <PracticeProjectView
-          listing={withResp}
-          action={action}
-          amount={amount}
-          setAmount={setAmount}
-          feedback={feedback}
-          volunteered={!!responses[opened.id]?.volunteer}
-          onBack={browse}
-          onFund={main ? () => run(main) : undefined}
-          onVolunteerToggle={() => run("volunteer")}
-        />
+        <div className="space-y-3">
+          <PracticeSessionBar onReset={handleReset} />
+          <PracticeProjectView
+            listing={withResp}
+            action={action}
+            amount={amount}
+            setAmount={setAmount}
+            feedback={feedback}
+            volunteered={!!responses[opened.id]?.volunteer}
+            onBack={browse}
+            onFund={main ? () => run(main) : undefined}
+            onVolunteerToggle={() => run("volunteer")}
+            reserved={reservedResources[opened.id] ?? {}}
+            onToggleReserve={(resId) =>
+              setReservedResources(prev => ({
+                ...prev,
+                [opened.id]: { ...(prev[opened.id] ?? {}), [resId]: !prev[opened.id]?.[resId] },
+              }))
+            }
+          />
+        </div>
       );
     }
     if (opened.section === "campaigns") {
+      if (isLockedPrivateCampaign) {
+        return (
+          <div className="space-y-3">
+            <PracticeSessionBar onReset={handleReset} />
+            <PrivateCampaignGate
+              listing={opened}
+              onUnlock={() => setUnlockedPrivate(prev => ({ ...prev, [opened.id]: true }))}
+            />
+          </div>
+        );
+      }
       return (
-        <>
+        <div className="space-y-3">
+          <PracticeSessionBar onReset={handleReset} />
           <PracticeCampaignView
             key={opened.id}
             listing={withResp}
@@ -282,15 +376,50 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
             setPledgeOpen(false);
             review({ type: "payment", name: opened.title, purpose: "Campaign donation", amount: selected, onConfirm: () => record("give", selected) });
           }} />}
-        </>
+        </div>
       );
     }
     if (opened.section === "groups") {
-      return <PracticeGroupView listing={withResp} joined={!!(responses[opened.id]?.join || responses[opened.id]?.paid)}
-        feedback={feedback} onJoin={main ? () => run(main) : undefined} />;
+      return (
+        <div className="space-y-3">
+          <PracticeSessionBar onReset={handleReset} />
+          <PracticeGroupView
+            listing={withResp}
+            joined={!!(responses[opened.id]?.join || responses[opened.id]?.paid)}
+            feedback={feedback}
+            onJoin={main ? () => run(main) : undefined}
+            approvalStatus={groupApprovals[opened.id] ?? "none"}
+            setApprovalStatus={(next) => setGroupApprovals(prev => ({ ...prev, [opened.id]: next }))}
+          />
+        </div>
+      );
     }
-    return <ListingDetail listing={withResp} action={action} amount={amount} setAmount={setAmount} feedback={feedback}
-      secondary={pendingActions.filter(kind => kind !== main)} run={run} onAction={main ? () => run(main) : undefined} />;
+    return (
+      <div className="space-y-3">
+        <PracticeSessionBar onReset={handleReset} />
+        <ListingDetail
+          listing={withResp}
+          action={action}
+          amount={amount}
+          setAmount={setAmount}
+          feedback={feedback}
+          secondary={pendingActions.filter(kind => kind !== main)}
+          run={run}
+          onAction={main ? () => run(main) : undefined}
+          signed={!!responses[opened.id]?.sign}
+          petitionExtra={petitionExtras[opened.id] ?? {}}
+          onPetitionExtraChange={(next) => setPetitionExtras(prev => ({ ...prev, [opened.id]: next }))}
+          onWithdrawSignature={() => {
+            setResponses(current => {
+              const entry = { ...(current[opened.id] ?? {}) };
+              delete entry.sign;
+              return { ...current, [opened.id]: entry };
+            });
+            setFeedback("Practice signature withdrawn.");
+          }}
+        />
+      </div>
+    );
   }
 
   const listings = all.filter(listing => listing.section === section && matches(query, listing.title, listing.area, listing.tag, listing.summary)
@@ -303,8 +432,9 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   );
 }
 
-function PracticeGroupView({ listing, joined, feedback, onJoin }: {
+function PracticeGroupView({ listing, joined, feedback, onJoin, approvalStatus, setApprovalStatus }: {
   listing: DemoListing; joined: boolean; feedback: string; onJoin?: () => void;
+  approvalStatus: ApprovalGroupStatus; setApprovalStatus: (next: ApprovalGroupStatus) => void;
 }) {
   const sheet = useUpdatesSheet();
   const source = {
@@ -321,6 +451,17 @@ function PracticeGroupView({ listing, joined, feedback, onJoin }: {
       <p>{listing.summary}</p>
     </div>
     <div className="clr-group-content">
+      {listing.visibility === "approval" && !joined && (
+        <ApprovalGroupCard
+          status={approvalStatus}
+          joined={joined}
+          fee={listing.fee}
+          onRequest={() => setApprovalStatus("pending")}
+          onSimulateApprove={() => setApprovalStatus("approved")}
+          onSimulateReject={() => setApprovalStatus("rejected")}
+          onPayDues={onJoin}
+        />
+      )}
       <section className="cp-card space-y-3" aria-label="Group activity">
         <h3 className="cp-card-title">From the group</h3>
         <ClarionGroupRoom key={listing.id} joined={joined} growers={listing.id === "garden"} image={listing.updateImage ?? listing.image} />
@@ -340,9 +481,10 @@ function PracticeGroupView({ listing, joined, feedback, onJoin }: {
   </article>;
 }
 
-function ListingDetail({ listing, action, amount, setAmount, feedback, secondary, run, onAction }: {
+function ListingDetail({ listing, action, amount, setAmount, feedback, secondary, run, onAction, signed, petitionExtra, onPetitionExtraChange, onWithdrawSignature }: {
   listing: DemoListing; action: DemoAction | null; amount: number; setAmount: (value: number) => void;
   feedback: string; secondary: DemoAction[]; run: (kind: DemoAction) => void; onAction?: () => void;
+  signed?: boolean; petitionExtra?: PetitionPracticeExtra; onPetitionExtraChange?: (next: PetitionPracticeExtra) => void; onWithdrawSignature?: () => void;
 }) {
   const { raised = 0, supporters } = listing;
   const value = listing.goal ? Math.min(100, Math.round((raised / listing.goal) * 100)) : listing.target ? Math.min(100, Math.round((supporters / listing.target) * 100)) : 0;
@@ -367,6 +509,15 @@ function ListingDetail({ listing, action, amount, setAmount, feedback, secondary
         </> : <p className="clr-stat-row clr-stat-row--group"><AvatarStack people={listing.people} count={supporters} /><span><b>{supporters}</b> members</span></p>}
       </div>
       <p className="clr-summary">{listing.summary}</p>
+      {listing.section === "petitions" && onPetitionExtraChange && onWithdrawSignature && (
+        <PetitionPracticePanel
+          listing={listing}
+          signed={!!signed}
+          extra={petitionExtra ?? {}}
+          onUpdate={onPetitionExtraChange}
+          onWithdraw={onWithdrawSignature}
+        />
+      )}
       <ClarionEngagementBar type={KIND[listing.section]} id={listing.id} kind={KIND[listing.section]} title={listing.title} onAction={onAction}
         share={{ url: `/clarion/${listing.section}?practice=ui&open=${encodeURIComponent(listing.id)}`, title: listing.title, text: `${listing.title} · ${listing.area}. Try this fictional listing in Peebee Clarion Practice.` }} />
       <LatestUpdateCard image={listing.updateImage} text={listing.update} onOpen={sheet.show} />
@@ -395,6 +546,8 @@ function PracticeProjectView({
   onBack,
   onFund,
   onVolunteerToggle,
+  reserved,
+  onToggleReserve,
 }: {
   listing: DemoListing;
   action: DemoAction | null;
@@ -405,17 +558,27 @@ function PracticeProjectView({
   onBack: () => void;
   onFund?: () => void;
   onVolunteerToggle: () => void;
+  reserved: Record<string, boolean>;
+  onToggleReserve: (resId: string) => void;
 }) {
   const raised = listing.raised ?? 0;
   const goal = listing.goal ?? 1_000_000;
   const step = listing.step ?? ([2, 4] as const);
   const isSchoolKits = listing.id === "outreach";
-  const stages = [
-    { n: 1, name: isSchoolKits ? "Confirm the kit list" : "Site Survey & Permit", budgetUgx: Math.round(goal * 0.18), status: step[0] > 1 ? ("done" as const) : ("active" as const), note: isSchoolKits ? "Adult coordinator agreed the supplies and kit count." : "Initial site verification & community sign-off" },
-    { n: 2, name: listing.stage ?? "Core Delivery", budgetUgx: Math.round(goal * 0.40), status: step[0] > 2 ? ("done" as const) : step[0] === 2 ? ("active" as const) : ("upcoming" as const), note: isSchoolKits ? "Count and pack the 36 remaining kits." : "Active funding stage · escrow-protected contractor payout" },
-    { n: 3, name: isSchoolKits ? "Check supplies" : "Finishing & Equipment", budgetUgx: Math.round(goal * 0.28), status: step[0] > 3 ? ("done" as const) : step[0] === 3 ? ("active" as const) : ("upcoming" as const), note: isSchoolKits ? "Team checks the count before handover." : "Escrow locked until prior stage proof is verified" },
-    { n: 4, name: isSchoolKits ? "School handover" : "Inspection & Handover", budgetUgx: Math.round(goal * 0.14), status: step[0] >= 4 ? ("done" as const) : ("upcoming" as const), note: isSchoolKits ? "Coordinator confirms the number received; no pupil information is shared." : "Final quality audit & public community launch" },
-  ];
+  const isWeddingPlan = listing.id === "wedding-ceremony-plan";
+  const stages = isWeddingPlan
+    ? [
+        { n: 1, name: "Venue & church booking", budgetUgx: Math.round(goal * 0.25), status: "done" as const, note: "Lakeside garden venue and ceremony slot confirmed by the organizing committee." },
+        { n: 2, name: "Catering, cake & décor deposits", budgetUgx: Math.round(goal * 0.35), status: "active" as const, note: "Active committee milestone · supplier quotes and tastings tracked in Practice." },
+        { n: 3, name: "Photography, sound & transport", budgetUgx: Math.round(goal * 0.25), status: "upcoming" as const, note: "Scheduled after Stage 2 vendor sign-off." },
+        { n: 4, name: "Ceremony rehearsal & handover", budgetUgx: Math.round(goal * 0.15), status: "upcoming" as const, note: "Final seating, usher roster, and ceremony day check-in." },
+      ]
+    : [
+        { n: 1, name: isSchoolKits ? "Confirm the kit list" : "Site Survey & Permit", budgetUgx: Math.round(goal * 0.18), status: step[0] > 1 ? ("done" as const) : ("active" as const), note: isSchoolKits ? "Adult coordinator agreed the supplies and kit count." : "Initial site verification & community sign-off" },
+        { n: 2, name: listing.stage ?? "Core Delivery", budgetUgx: Math.round(goal * 0.40), status: step[0] > 2 ? ("done" as const) : step[0] === 2 ? ("active" as const) : ("upcoming" as const), note: isSchoolKits ? "Count and pack the 36 remaining kits." : "Active funding stage · escrow-protected contractor payout" },
+        { n: 3, name: isSchoolKits ? "Check supplies" : "Finishing & Equipment", budgetUgx: Math.round(goal * 0.28), status: step[0] > 3 ? ("done" as const) : step[0] === 3 ? ("active" as const) : ("upcoming" as const), note: isSchoolKits ? "Team checks the count before handover." : "Escrow locked until prior stage proof is verified" },
+        { n: 4, name: isSchoolKits ? "School handover" : "Inspection & Handover", budgetUgx: Math.round(goal * 0.14), status: step[0] >= 4 ? ("done" as const) : ("upcoming" as const), note: isSchoolKits ? "Coordinator confirms the number received; no pupil information is shared." : "Final quality audit & public community launch" },
+      ];
   const projectModel: ProjectDetailModel = {
     id: listing.id,
     entityType: "project",
@@ -427,11 +590,11 @@ function PracticeProjectView({
     step,
     lead: listing.organizer,
     leadVerified: true,
-    leadBadge: isSchoolKits ? "Practice organizer" : "KYC Verified",
-    contractor: isSchoolKits ? "Outreach packing team" : "Verified Local Contractor",
+    leadBadge: isSchoolKits || isWeddingPlan ? "Practice organizer" : "KYC Verified",
+    contractor: isWeddingPlan ? "Lakeside Events & Catering (Practice)" : isSchoolKits ? "Outreach packing team" : "Verified Local Contractor",
     goalUgx: goal,
     raisedUgx: raised,
-    releasedUgx: Math.round(goal * 0.18),
+    releasedUgx: Math.round(goal * (isWeddingPlan ? 0.25 : 0.18)),
     releasedLabel: "Stage 1",
     contributorCount: listing.supporters,
     daysLeft: listing.daysLeft ?? 21,
@@ -442,7 +605,7 @@ function PracticeProjectView({
     stages,
     gallery: [
       { id: `${listing.id}-g1`, url: listing.image, title: listing.title, date: "Stage 1", tag: "Cover", caption: listing.summary },
-      { id: `${listing.id}-g2`, url: listing.updateImage, title: isSchoolKits ? "The first 24 kits" : "Latest Site Progress", date: "Recent", tag: listing.stage ?? "Update", caption: listing.update },
+      { id: `${listing.id}-g2`, url: listing.updateImage, title: isWeddingPlan ? "Venue & Décor Checklist" : isSchoolKits ? "The first 24 kits" : "Latest Site Progress", date: "Recent", tag: listing.stage ?? "Update", caption: listing.update },
     ],
     contributors: isSchoolKits ? [
       { id: "kit-1", seq: 3, name: "Joseph M.", amountUgx: 60_000, message: "For the exercise books.", timeLabel: "Today", repeat: true },
@@ -477,6 +640,7 @@ function PracticeProjectView({
           volunteered={volunteered}
           extraContent={
             <>
+              <ProjectResourcesCard listing={listing} reserved={reserved} onToggleReserve={onToggleReserve} />
               {action === "give" && (
                 <div className="clr-amounts" role="group" aria-label="Amount">
                   {AMOUNTS.map((option) => (

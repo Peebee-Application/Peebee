@@ -41,7 +41,8 @@ export function ClarionPracticeReviewProvider({ children }: { children: ReactNod
 
 function ReviewScreen({ review, cancel }: { review: Confirmation; cancel: () => void }) {
   const [method, setMethod] = useState<CheckoutMethod>("wallet");
-  const [error, setError] = useState(false);
+  const [outcome, setOutcome] = useState<"succeed" | "decline">("succeed");
+  const [error, setError] = useState<string | null>(null);
   const settled = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const payment = review.type === "payment";
@@ -55,16 +56,20 @@ function ReviewScreen({ review, cancel }: { review: Confirmation; cancel: () => 
   useRegisterNavPrimaryAction({
     tone: "gold",
     confirmation: true,
-    confirmationLabel: payment ? "Slide to pay" : "Slide to sign",
-    label: payment ? "Pay" : "Sign petition",
+    confirmationLabel: payment ? (error ? "Slide to retry" : "Slide to pay") : "Slide to sign",
+    label: payment ? (error ? "Retry payment" : "Pay") : "Sign petition",
     detail: total,
     sublabel: payment ? method === "wallet" ? "Wallet" : "Mobile Money" : undefined,
     icon: payment ? undefined : FileSignature,
     onClick: () => {
       if (settled.current || !isCustomerUiPractice()) return;
+      if (payment && outcome === "decline") {
+        setError("Simulated payment declined in Practice (insufficient sandbox balance). Switch to Simulate success and retry — no real money moved.");
+        return;
+      }
       settled.current = true;
       try { review.onConfirm(); cancel(); }
-      catch { settled.current = false; setError(true); throw new Error("Confirmation failed"); }
+      catch { settled.current = false; setError("Nothing was recorded. Please try again."); throw new Error("Confirmation failed"); }
     },
   }, 10);
 
@@ -80,7 +85,22 @@ function ReviewScreen({ review, cancel }: { review: Confirmation; cancel: () => 
           <div className="flex justify-between gap-3 border-t border-[var(--border-faint)] pt-3 text-lg font-bold text-ink"><span>Total</span><span>{total}</span></div>
         </> : <p className="text-sm text-ink-500">{review.description}</p>}
       </section>
-      {error && <p role="alert" className="text-sm text-ink">Nothing was recorded. Please try again.</p>}
+      {payment && (
+        <section className="home-card space-y-2" aria-label="Practice checkout outcome">
+          <p className="text-xs font-bold uppercase tracking-wider text-ink-500">Practice simulation</p>
+          <div className="filter-bar flex flex-wrap gap-2" role="group" aria-label="Simulated payment result">
+            <button type="button" className="clr-btn" aria-pressed={outcome === "succeed"} onClick={() => { setOutcome("succeed"); setError(null); }}>Simulate success</button>
+            <button type="button" className="clr-btn" aria-pressed={outcome === "decline"} onClick={() => setOutcome("decline")}>Simulate decline (test retry)</button>
+          </div>
+          <p className="text-xs text-ink-500">Practice checkout only. No real wallet debit, mobile money prompt, or charge occurs.</p>
+        </section>
+      )}
+      {error && (
+        <div role="alert" className="home-card space-y-2 border border-red-300 bg-red-50/70 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">
+          <p className="font-semibold">{error}</p>
+          <button type="button" className="clr-btn clr-btn--gold" onClick={() => { setOutcome("succeed"); setError(null); }}>Switch to success &amp; retry</button>
+        </div>
+      )}
     </section>
   );
 }

@@ -8,6 +8,8 @@
  * `rewards.enabled`, `kyc.withdrawalsEnabled`), so they stay dark until the business is licensed for them.
  */
 
+import { CLARION_PRACTICE_CATALOGUE } from "./clarion-practice-catalogue.js";
+
 /** Public footer destinations, edited in Admin → Clarion. Empty URLs keep icons unlinked. */
 export type ClarionWebsiteLinks = { facebookUrl: string; instagramUrl: string; youtubeUrl: string; playStoreUrl: string; appStoreUrl: string };
 
@@ -23,6 +25,7 @@ export type ChannelsConfig = {
   projects: { livePlanningEnabled: boolean; sandboxEnabled: boolean; sandboxWalletEnabled:boolean; sandboxProviderEnabled:boolean; supplierConfirmMinutes:number };
   celebrations: { enabled: boolean; giftsEnabled:boolean; birthdayRemindersEnabled:boolean; birthdayRemindersPush:boolean; birthdayReminderHour:number; passSeconds: number; venueAfterRsvp: boolean };
   groups: { enabled: boolean; paidEnabled:boolean; refundsEnabled:boolean; allowComplimentaryTiers:boolean; maxTierPriceUgx:number; minTierPeriodDays:number; maxTierPeriodDays:number; chatPerMinute:number; reportsPerHour:number; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
+  practiceDiscovery: { enabled: boolean; disabledExamples: string[] };
   website: ClarionWebsiteLinks;
   enabled: boolean;
   general: {
@@ -190,6 +193,7 @@ type Paths<T> = {
 export type ChannelsConfigPath = Paths<ChannelsConfig>;
 
 export const CHANNELS_SECTIONS = [
+  { id: "practiceDiscovery", label: "Clarion live Practice discovery", hint: "Show clearly labelled Practice examples on live Clarion discovery without affecting live modules or records" },
   { id: "website", label: "Clarion website links", hint: "Official social profiles and app downloads in the standalone footer" },
   { id: "general", label: "Channels", hint: "Who can open a channel, handles and profiles" },
   { id: "publishing", label: "Posting and the Spotlight", hint: "Who can post what, limits, comments" },
@@ -279,6 +283,8 @@ export const CHANNELS_FIELDS: ChannelsField[] = [
   { section: "causes", path: "groups.allowedPublishRoles", label: "Group publishing rules", hint: "Which minimum roles an owner may choose.", kind: "multi", default: ["owner", "moderator", "publisher", "member"], options: [{ value: "owner", label: "Owner" }, { value: "moderator", label: "Moderator" }, { value: "publisher", label: "Publisher" }, { value: "member", label: "Member" }] },
   B("causes", "groups.allowMemberListVisible", "Allow visible Group member lists", "Off keeps member lists private except to moderators.", false),
   B("causes", "groups.allowComments", "Allow Group post comments", "Off keeps new Group posts read-only.", true),
+  B("practiceDiscovery", "practiceDiscovery.enabled", "Show Practice examples in live Clarion", "Displays the Explore Clarion in Practice collection on live Clarion Home and module pages. Never mixes examples into live records or totals.", true),
+  { section: "practiceDiscovery", path: "practiceDiscovery.disabledExamples", label: "Disabled live Practice examples", hint: "Examples selected here stay hidden from live Clarion discovery without affecting live modules.", kind: "multi", default: [], options: CLARION_PRACTICE_CATALOGUE.map((item) => ({ value: item.id, label: `${item.liveTitle} (${item.subtypeLabel})` })) },
   ...([ ["facebookUrl", "Facebook profile URL"], ["instagramUrl", "Instagram profile URL"], ["youtubeUrl", "YouTube channel URL"], ["playStoreUrl", "Google Play listing URL"], ["appStoreUrl", "App Store listing URL"] ] as const).map(([key, label]): ChannelsField => ({ section: "website", path: `website.${key}`, label, hint: "Official HTTPS URL. Leave empty to show the icon or badge without a link.", kind: "text", default: "", maxLength: 2000 })),
   B("master", "enabled", "Channels", "The master switch. When off, channels, creator posts and everything below are hidden. Store and other module posts in the Spotlight are not affected.", false),
 

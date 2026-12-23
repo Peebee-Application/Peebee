@@ -1,3 +1,5 @@
+import { findClarionPracticeExample } from "@peebee/shared";
+import { findCelebrationPracticeFixture } from "../clarion/clarion-celebrations-practice-data";
 import { DEMO_LISTINGS, type DemoListing } from "../clarion/clarion-practice-data";
 import type { WebSection } from "./sections";
 
@@ -12,6 +14,27 @@ export function getWebPracticeExample(section: WebSection, slug: string): Sample
   if (section === "projects" && slug === "books") return examples.books;
   if (section === "celebrations" && (slug === "birthday" || slug === "wedding")) return examples[slug];
   if (section === "circles" && slug === "circle") return examples.circle;
+  if (section === "celebrations") {
+    const celeb = findCelebrationPracticeFixture(slug);
+    if (celeb) {
+      return {
+        id: celeb.id,
+        title: celeb.title,
+        image: celeb.image,
+        label: celeb.visibility === "private" ? "Invite-only example" : "Practice Example",
+        story: celeb.invitation,
+        area: celeb.visibility === "private" ? "Revealed after invite verification" : celeb.venue,
+        update: celeb.update,
+      };
+    }
+  }
   const listing = DEMO_LISTINGS.find(item => item.section === section && item.id === slug);
-  return listing ? { id:listing.id,title:listing.title,image:listing.image,label:listing.tag,story:listing.story ?? listing.summary,area:listing.area,update:listing.update,listing } : null;
+  if (listing) {
+    return { id: listing.id, title: listing.title, image: listing.image, label: listing.tag, story: listing.story ?? listing.summary, area: listing.area, update: listing.update, listing };
+  }
+  const cat = findClarionPracticeExample(slug, section);
+  if (cat) {
+    return { id: cat.id, title: cat.liveTitle, image: cat.image, label: cat.visibilityBadge, story: cat.liveSummary, area: cat.area };
+  }
+  return null;
 }
