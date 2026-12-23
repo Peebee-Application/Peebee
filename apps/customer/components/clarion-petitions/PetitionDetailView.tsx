@@ -41,6 +41,8 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
   const [justSignedReceipt, setJustSignedReceipt] = useState<SignerReceiptView | null>(null);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [draftSummary, setDraftSummary] = useState("");
+  const [draftAction, setDraftAction] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,6 +50,8 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
     try {
       const res = await api.clarionPetitionGet(slugOrId);
       setPetition(res.petition);
+      setDraftSummary(res.petition.summary);
+      setDraftAction(res.petition.requestedAction);
     } catch (e) {
       setError(friendlyErrorMessage(e));
     } finally {
@@ -104,6 +108,23 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
     );
   }
   if (!petition) return null;
+  if (petition.environment === "live" && petition.status === "draft") return (
+    <section className="cp-pet-wrap" aria-label="Private petition draft">
+      <div className="cp-pet-card">
+        <strong>Private draft preparation only</strong>
+        <p>Publication, signing, invitations and submission are locked pending authority and privacy review. Do not include signer personal information.</p>
+        <h2 className="text-lg font-extrabold text-ink">{petition.title}</h2>
+        {error && <p role="alert">{error}</p>}
+        {petition.viewerCanManage && <>
+          <label className="cp-pet-label" htmlFor="private-petition-summary">Summary<textarea id="private-petition-summary" value={draftSummary} onChange={e=>setDraftSummary(e.target.value)} /></label>
+          <label className="cp-pet-label" htmlFor="private-petition-action">Requested action<textarea id="private-petition-action" value={draftAction} onChange={e=>setDraftAction(e.target.value)} /></label>
+          <button type="button" className="cp-pet-btn cp-pet-btn--gold" disabled={pdfBusy || draftSummary.trim().length<10 || draftAction.trim().length<10} onClick={async()=>{setPdfBusy(true);setError(null);try{const res=await api.clarionPetitionUpdateDraft(petition.id,{summary:draftSummary,requestedAction:draftAction});setPetition(res.petition);setShareMsg("Private draft saved.");}catch(e){setError(friendlyErrorMessage(e));}finally{setPdfBusy(false);}}}>Save draft</button>
+          {shareMsg && <p role="status">{shareMsg}</p>}
+        </>}
+        {onBack && <button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={onBack}>Back to petitions</button>}
+      </div>
+    </section>
+  );
 
   const pct =
     petition.targetSignatures && petition.targetSignatures > 0

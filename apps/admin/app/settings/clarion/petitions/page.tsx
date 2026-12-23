@@ -34,6 +34,7 @@ export default function ClarionPetitionsAdminPage() {
   const [tab, setTab] = useState<TabId>("policy");
   const [config, setConfig] = useState<ClarionPetitionsConfig | null>(null);
   const [schemaReady, setSchemaReady] = useState(true);
+  const [liveOperationsApproved, setLiveOperationsApproved] = useState(false);
   const [stats, setStats] = useState<{
     practicePetitions: number;
     livePetitions: number;
@@ -68,6 +69,7 @@ export default function ClarionPetitionsAdminPage() {
       const res = await api.adminClarionPetitionsConfig();
       setConfig(sanitizeClarionPetitionsConfig(res.config));
       setSchemaReady(res.schemaReady);
+      setLiveOperationsApproved(res.liveOperationsApproved);
       setStats(res.stats);
       if (res.schemaReady) {
         const [revRes, audRes,retRes] = await Promise.all([
@@ -237,23 +239,23 @@ export default function ClarionPetitionsAdminPage() {
             />
             <SwitchRow
               title="Live petitions master switch"
-              hint="Must remain OFF until Uganda data protection review and authority acceptance prerequisites are signed off."
+              hint="Enables the live environment. Draft preparation is separately controlled; publication and signature collection remain release-gated."
               on={config.liveEnabled}
               disabled={!canManage}
               onChange={(v) => setConfig({ ...config, liveEnabled: v })}
             />
             <SwitchRow
-              title="Live petition creation"
-              hint="Allows organizers to create live petitions when the master switch is ON."
+              title="Private live draft preparation"
+              hint="Allows private organizer drafts when the master switch is ON. Does not allow publication, signatures, invitations or submission."
               on={config.liveCreationEnabled}
               disabled={!canManage || !config.liveEnabled}
               onChange={(v) => setConfig({ ...config, liveCreationEnabled: v })}
             />
             <SwitchRow
               title="Live signature collection"
-              hint="Allows real residents to sign live petitions when the master switch is ON."
-              on={config.liveSigningEnabled}
-              disabled={!canManage || !config.liveEnabled}
+              hint={liveOperationsApproved ? "Allows real resident signatures only after all authority and privacy checks." : "Locked: authority acceptance and privacy release review are still required. No live publication or signatures."}
+              on={liveOperationsApproved && config.liveSigningEnabled}
+              disabled={!canManage || !config.liveEnabled || !liveOperationsApproved}
               onChange={(v) => setConfig({ ...config, liveSigningEnabled: v })}
             />
             <SwitchRow
