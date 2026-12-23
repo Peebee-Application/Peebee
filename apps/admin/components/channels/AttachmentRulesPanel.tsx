@@ -2,7 +2,7 @@
 
 import { clampAttachmentMax, type StreamAttachmentRules } from "@peebee/shared";
 import { Minus, Paperclip, Plus } from "lucide-react";
-import { CARD, SectionHead, SwitchRow } from "./ui";
+import { CARD, SectionHead } from "./ui";
 
 /** Two or three choices side by side; the chosen one fills gold. */
 function Segmented<T extends string>({ label, hint, value, options, disabled, onChange, testId }: {
@@ -54,7 +54,6 @@ export function AttachmentRulesPanel({ rules, disabled, onChange }: { rules: Str
         options={[{ value: "buy", label: "Buy" }, { value: "add_to_cart", label: "Add to cart" }]} onChange={(v) => set({ productCtaLabel: v })} />
       <Segmented label="Products and dishes creators can attach" value={rules.attachableSellerScope} disabled={disabled} testId="attach-scope"
         options={[{ value: "any", label: "Any seller" }, { value: "own", label: "Only their own" }]} onChange={(v) => set({ attachableSellerScope: v })} />
-      <SwitchRow title="Private Clarion circles" hint="Off keeps attachments to public Clarion items" on={rules.allowPrivateCircles} disabled={disabled} onChange={(v) => set({ allowPrivateCircles: v })} />
     </section>
   );
 }
