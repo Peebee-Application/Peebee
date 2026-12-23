@@ -28,7 +28,7 @@ const groups=[{id:"garden",name:"Entebbe Community Growers",description:"Share l
 const messages=[{id:"m1",user_id:"u2",author_name:"Grace",body:"Are the seed packs the same mix?",created_at:"2026-12-23T12:00:00Z"}];
 const posts=[{id:"p1",kind:"poll",title:"What should we grow next?",body:"Choose a crop",thumbnail:null,author_name:"Grace",visibility_tier:"free",options_json:JSON.stringify(["Tomatoes","Onions"]),offer_quantity:null,offer_reserved:0,my_vote:null,my_reservation:null,comment_tier:"free",canComment:true,poll_results:[]},{id:"p2",kind:"offer",title:"Seed packs",body:"Collect Saturday at the garden",thumbnail:"/clarion/update-garden.webp",author_name:"Grace",visibility_tier:"free",options_json:null,offer_quantity:30,offer_reserved:12,my_vote:null,my_reservation:null,comment_tier:"free",canComment:true,poll_results:[]}];
 const members=[{user_id:"u1",member_name:"Test member",role:"owner",tier:"free",status:"active"},{user_id:"u2",member_name:"Grace",role:"member",tier:"free",status:"active"}];
-const requests=[];let rejectCreate=true;const photoPath="/v1/clarion/groups/media/live/u1/fixture.png";const fixtureImage=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=","base64");
+const requests=[];let rejectCreate=true;const photoPath="/v1/clarion/groups/media/live/u1/fixture.png";const fixtureImage=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGPUqnVlIAUwkaR6VMOohiGlAQAFCgEMJKBG3QAAAABJRU5ErkJggg==","base64");
 const headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"authorization,content-type"};
 const json=(data,status=200)=>({status,headers,contentType:"application/json",body:JSON.stringify(data)});
 const ctx=await browser.newContext({viewport:{width:390,height:844},colorScheme:"light",storageState:{cookies:[],origins:[{origin,localStorage:[{name:"peebee_customer_token",value:"synthetic"},{name:"peebee_customer_user",value:JSON.stringify(user)}]}]}});
@@ -104,7 +104,8 @@ try{
  await createSheet.getByLabel("Group name").fill("Device photo group");
  await createSheet.getByRole("button",{name:"Next",exact:true}).click();
  await createSheet.getByLabel("Upload cover photo").setInputFiles({name:"cover.png",mimeType:"image/png",buffer:fixtureImage});
- await createSheet.getByRole("img",{name:"Selected group photo"}).waitFor();
+ await createSheet.locator('img[alt="Selected group photo"]').waitFor();
+ await createSheet.locator('img[alt="Selected group photo"]').evaluate(img=>img.decode());
  for(let i=0;i<3;i++)await createSheet.getByRole("button",{name:"Next",exact:true}).click();
  await createSheet.getByRole("button",{name:"Create group",exact:true}).click();
  await createSheet.getByRole("alert").waitFor();

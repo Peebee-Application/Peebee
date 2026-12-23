@@ -815,9 +815,10 @@ try {
   await dock.getByRole("button", { name: "Next", exact: true }).click();
   await page.getByLabel("Upload cover photo", { exact: true }).setInputFiles({
     name: "cover.png", mimeType: "image/png",
-    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=", "base64"),
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGPUqnVlIAUwkaR6VMOohiGlAQAFCgEMJKBG3QAAAABJRU5ErkJggg==", "base64"),
   });
-  await page.getByRole("img", { name: "Selected group photo" }).waitFor();
+  await page.locator('img[alt="Selected group photo"]').waitFor();
+  await page.locator('img[alt="Selected group photo"]').evaluate(img=>img.decode());
   for(let i=0;i<3;i++) await dock.getByRole("button", { name: "Next", exact: true }).click();
   await dock.getByRole("button", { name: "Create group", exact: true }).click();
   await page.getByRole("heading", { name: "Practice photo group", exact: true }).waitFor();
