@@ -716,72 +716,65 @@ stageRoutes.post("/stages/:id/leave", async (c) => {
   const membership = await getMembership(stageId, user.sub);
   if (!membership) return c.json({ error: "not_a_member", message: "You're not an active member of this stage circle." }, 403);
 
-  const [groupAdminId, otherMembersRes, openLoanRes, pendingContributionRes, pendingRepaymentRes, hasOpenDispute] = await Promise.all([
+  // Reuse the same predicates for friendly feedback and the final atomic guard.
+  const blockers = [
+    `SELECT 1 FROM stage_loans l WHERE l.stage_id = ? AND l.member_id = ?
+      AND (l.status IN ('pending','approved','disbursed') OR
+        (l.status = 'defaulted' AND l.total_repayment > COALESCE(
+          (SELECT SUM(r.amount) FROM stage_repayments r WHERE r.loan_id=l.id AND r.status='confirmed'),0)))`,
+    `SELECT 1 FROM stage_contributions sc JOIN stage_cycles cy ON cy.id=sc.cycle_id
+      WHERE cy.stage_id=? AND sc.member_id=? AND sc.status='pending'`,
+    `SELECT 1 FROM stage_repayments r JOIN stage_loans l ON l.id=r.loan_id
+      WHERE l.stage_id=? AND l.member_id=? AND r.status='pending'`,
+  ];
+  if (await hasTable("stage_cash_disputes")) {
+    blockers.push(`SELECT 1 FROM stage_cash_disputes d WHERE d.stage_id=? AND d.owner_id=?
+      AND NOT EXISTS (SELECT 1 FROM stage_cash_dispute_outcomes o WHERE o.dispute_id=d.id)`);
+  }
+  const [groupAdminId, otherMembersRes, checks] = await Promise.all([
     getGroupAdminId(stageId),
     db.execute({ sql: "SELECT COUNT(*) AS n FROM stage_members WHERE stage_id = ? AND status = 'active' AND rider_id <> ?", args: [stageId, user.sub] }),
-    db.execute({
-      sql: `SELECT 1 FROM stage_loans l
-            JOIN stage_cycles c ON c.id = l.cycle_id
-            WHERE c.stage_id = ? AND l.member_id = ? AND l.status IN ('pending', 'approved', 'disbursed')
-            LIMIT 1`,
-      args: [stageId, user.sub],
-    }),
-    db.execute({
-      sql: `SELECT 1 FROM stage_contributions sc
-            JOIN stage_cycles c ON c.id = sc.cycle_id
-            WHERE c.stage_id = ? AND sc.member_id = ? AND sc.status = 'pending'
-            LIMIT 1`,
-      args: [stageId, user.sub],
-    }),
-    db.execute({
-      sql: `SELECT 1 FROM stage_repayments sr
-            JOIN stage_loans l ON l.id = sr.loan_id
-            JOIN stage_cycles c ON c.id = l.cycle_id
-            WHERE c.stage_id = ? AND l.member_id = ? AND sr.status = 'pending'
-            LIMIT 1`,
-      args: [stageId, user.sub],
-    }),
-    hasTable("stage_cash_disputes").then(async (exists): Promise<boolean> => {
-      if (!exists) return false;
-      const res = await db.execute({
-        sql: `SELECT 1 FROM stage_cash_disputes d
-              WHERE d.stage_id = ? AND d.owner_id = ?
-                AND NOT EXISTS (SELECT 1 FROM stage_cash_dispute_outcomes o WHERE o.dispute_id = d.id)
-              LIMIT 1`,
-        args: [stageId, user.sub],
-      });
-      return res.rows.length > 0;
-    }),
+    Promise.all(blockers.map(sql => db.execute({ sql: sql + " LIMIT 1", args: [stageId, user.sub] }))),
   ]);
+  const blocked = checks.map(check => check.rows.length > 0);
 
   const otherActiveCount = Number(otherMembersRes.rows[0]?.n ?? 0);
   if (groupAdminId === user.sub && otherActiveCount > 0) {
     return c.json({ error: "transfer_admin_before_leave", message: "Transfer group admin rights to another active member before leaving." }, 409);
   }
-  if (openLoanRes.rows.length > 0) {
+  if (blocked[0]) {
     return c.json({ error: "active_loan_blocks_leave", message: "Settle or cancel your active loan before leaving this stage." }, 409);
   }
-  if (pendingContributionRes.rows.length > 0 || pendingRepaymentRes.rows.length > 0) {
+  if (blocked[1] || blocked[2]) {
     return c.json({ error: "pending_cash_blocks_leave", message: "Resolve or cancel your pending cash records before leaving this stage." }, 409);
   }
-  if (hasOpenDispute) {
+  if (blocked[3]) {
     return c.json({ error: "active_dispute_blocks_leave", message: "Wait for your open cash dispute review to finish before leaving this stage." }, 409);
   }
 
-  await executeBatch([
+  // changes() links each cleanup to the preceding write. If eligibility
+  // changed while the request was in flight, no membership or rider is changed.
+  const [left] = await executeBatch([
     {
-      sql: "UPDATE stage_members SET status = 'left' WHERE stage_id = ? AND rider_id = ? AND status = 'active'",
-      args: [stageId, user.sub],
+      sql: `UPDATE stage_members SET status='left', left_at=datetime('now')
+        WHERE stage_id=? AND rider_id=? AND status='active'
+          AND EXISTS (SELECT 1 FROM stages s WHERE s.id=stage_members.stage_id AND s.group_admin_id IS ?
+            AND (s.group_admin_id IS NOT stage_members.rider_id OR NOT EXISTS (
+              SELECT 1 FROM stage_members other WHERE other.stage_id=s.id
+                AND other.rider_id<>stage_members.rider_id AND other.status='active')))
+          AND ${blockers.map(sql => "NOT EXISTS (" + sql + ")").join(" AND ")}`,
+      args: [stageId, user.sub, groupAdminId, ...blockers.flatMap(() => [stageId, user.sub])],
     },
-    requireChangedRow,
+    ...(groupAdminId === user.sub ? [{
+      sql: "UPDATE stages SET group_admin_id=NULL, updated_at=datetime('now') WHERE id=? AND group_admin_id=? AND changes()=1",
+      args: [stageId, user.sub],
+    }] : []),
     {
-      sql: "UPDATE riders SET stage_id = NULL WHERE user_id = ? AND stage_id = ?",
+      sql: "UPDATE riders SET stage_id=NULL WHERE user_id=? AND stage_id=? AND changes()=1",
       args: [user.sub, stageId],
     },
-    ...(groupAdminId === user.sub
-      ? [{ sql: "UPDATE stages SET group_admin_id = NULL, updated_at = datetime('now') WHERE id = ? AND group_admin_id = ?", args: [stageId, user.sub] }]
-      : []),
   ]);
+  if (left !== 1) return c.json({ error: "membership_changed", message: "Stage records changed. Refresh and review your obligations before leaving." }, 409);
 
   return c.json({ ok: true });
 });

@@ -10,7 +10,7 @@ import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { stageRoutes } from "./routes.js";
 
-function bindDatabase(client: Client) {
+function bindDatabase(client: Client, beforeExit?: () => Promise<void>) {
   const prepare = (sql: string) => ({
     sql,
     args: [] as unknown[],
@@ -30,6 +30,7 @@ function bindDatabase(client: Client) {
   setD1Binding({
     prepare,
     async batch(statements: ReturnType<typeof prepare>[]) {
+      if (statements[0]?.sql.includes("UPDATE stage_members SET status='left'")) await beforeExit?.();
       const rs = await client.batch(
         statements.map(({ sql, args }) => ({ sql, args: args as InArgs })),
         "write",
@@ -181,9 +182,10 @@ test("RSLA: written constitution and safe member exit with mandate revocation", 
 
     // Verify status='left', riders.stage_id cleared, vote mandate revoked, active access blocked, history preserved
     const memberRow = (
-      await client.execute("SELECT status FROM stage_members WHERE stage_id = 'stage1' AND rider_id = 'treasurer'")
+      await client.execute("SELECT status, left_at FROM stage_members WHERE stage_id = 'stage1' AND rider_id = 'treasurer'")
     ).rows[0];
     assert.equal(memberRow?.status, "left");
+    assert.ok(memberRow?.left_at);
 
     const riderRow = (await client.execute("SELECT stage_id FROM riders WHERE user_id = 'treasurer'")).rows[0];
     assert.equal(riderRow?.stage_id, null);
@@ -201,7 +203,20 @@ test("RSLA: written constitution and safe member exit with mandate revocation", 
     const history = await call("treasurer", "/stages/finance/history");
     assert.equal(history.status, 200);
 
-    // 6. Clean member (bob) can leave with no blockers
+    // Simulate a default reaching D1 after the preflight queries but before the write.
+    bindDatabase(client, async () => {
+      await client.execute(`INSERT INTO stage_loans
+        (id,stage_id,cycle_id,member_id,amount,interest_rate,total_repayment,status)
+        VALUES ('late','stage1','cyc1','bob',1000,10,1100,'defaulted')`);
+    });
+    const raced = await call("bob", "/stages/stage1/leave", "POST");
+    assert.equal(raced.status, 409);
+    assert.equal(raced.body.error, "membership_changed");
+    bindDatabase(client);
+    assert.equal((await call("bob", "/stages/stage1/leave", "POST")).body.error, "active_loan_blocks_leave");
+    assert.equal((await call("bob", "/stages/stage1")).status, 200);
+    await client.execute("UPDATE stage_loans SET status='repaid' WHERE id='late'");
+    // A clean member can leave once the obligation is settled.
     assert.equal((await call("bob", "/stages/stage1/leave", "POST")).status, 200);
   } finally {
     client.close();
