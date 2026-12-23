@@ -285,3 +285,16 @@ button.cc-card.cc-row{display:flex}
 .cc-legacy textarea{padding:12px 14px}
 
 .cc-sp>.cc-t,.cc-sp>.cc-s,.cc-sp>span.cc-t,.cc-sp>span.cc-s{display:block}
+
+.cc-iconbtn{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:999px;border:1px solid var(--cc-line);background:var(--cc-soft);color:var(--cc-ink)}
+.cc-legacy .clm-panel{display:flex;flex-direction:column;margin:0}
+.cc-legacy .clm-agenda-card{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:20px;background:var(--cc-soft);border:1px solid var(--cc-line);font-size:15px}
+.cc-legacy .clm-agenda-card strong{font-size:16px;font-weight:800}
+.cc-legacy .clm-agenda-card small,.cc-legacy .clr-meeting-muted,.cc-legacy p{color:var(--cc-mute);font-size:14px;font-weight:600;margin:0}
+.cc-legacy .clr-h3{margin:8px 0 0;font-size:18px;font-weight:800}
+.cc-legacy label{display:flex;flex-direction:column;gap:8px;font-size:14px;font-weight:750;color:var(--cc-ink)}
+.cc-legacy .clm-hero-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;align-items:stretch}
+.cc-legacy .clr-btn{background:var(--cc-card);border:1.5px solid var(--cc-line);color:var(--cc-ink)}
+.cc-legacy .clr-btn[aria-pressed=true]{border-color:var(--cc-gold);background:var(--cc-on)}
+.cc-legacy .ph-primary{min-height:52px;border-radius:18px;font-weight:800}
+.cc-legacy [role=alert]{color:var(--cc-red);font-weight:700}

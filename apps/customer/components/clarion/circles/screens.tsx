@@ -291,7 +291,7 @@ export function CycleProgress({ label, pct, start, end }: { label: string; pct: 
 
 export function MembersRow({ faces, count, onOpen }: { faces: Face[]; count: number; onOpen: () => void }) {
   return (
-    <button type="button" className="cc-card cc-row cc-tap" aria-label={"Members, " + count} onClick={onOpen}>
+    <button type="button" className="cc-card cc-row cc-tap" aria-label="Members" onClick={onOpen}>
       <AvatarRow people={faces.slice(0, 4)} more={Math.max(0, count - Math.min(4, faces.length))} />
       <span className="cc-sp cc-t">Members</span>
       <span className="cc-s">{count}</span>

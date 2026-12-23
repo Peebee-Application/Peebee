@@ -18,7 +18,7 @@ import { ClarionEngagementBar } from "./ClarionEngagement";
 import { ClarionUpdatesSheet, useUpdatesSheet } from "./ClarionUpdates";
 import { useClarionSingleView } from "./clarion-single-view";
 import { practiceUpdatesFor } from "./clarion-updates-practice";
-import { CcAvatar, CcCheckbox, CcChips, CcChoices, CcConfirm, CcSegmented, CcSheet, CcStepper } from "./circles/controls";
+import { CcAvatar, CcCheckbox, CcChips, CcChoices, CcConfirm, CcSegmented, CcSheet, CcStepper, scrollToTop } from "./circles/controls";
 import {
   CashBody, CreateCircleWizard, DEFAULT_PREFS, ElectionBody, FinesBody, PrefsBody, RecordFineBody, ScheduleMeetingScreen,
   type CashKind, type CirclePrefs, type FineFilter, type NewCircle,
@@ -77,8 +77,8 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
 
   useRegisterNavPrimaryAction(!group && !creating
     ? pendingInvite
-      ? { tone: "gold", label: "Accept", icon: Check, onClick: () => { const g = joinFromInvitation(pendingInvite); setGroups(cur => [...cur, g]); setInvite(null); setId(g.id); window.scrollTo({ top: 0 }); } }
-      : { tone: "gold", label: "Start a Circle", icon: Plus, onClick: () => { setCreating(true); window.scrollTo({ top: 0 }); } }
+      ? { tone: "gold", label: "Accept", icon: Check, onClick: () => { const g = joinFromInvitation(pendingInvite); setGroups(cur => [...cur, g]); setInvite(null); setId(g.id); scrollToTop(); } }
+      : { tone: "gold", label: "Start a Circle", icon: Plus, onClick: () => { setCreating(true); scrollToTop(); } }
     : null, 1);
 
   function create(v: NewCircle) {
@@ -94,7 +94,7 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
     setPracticeClarionPolicy("circle", next.id, v.comments === "members" ? "supporters_only" : "public");
     setCreating(false);
     setId(next.id);
-    window.scrollTo({ top: 0 });
+    scrollToTop();
   }
 
   if (creating) return <div className="cc-root cc"><CreateCircleWizard covers={COVERS} onCancel={() => setCreating(false)} onCreate={create} /></div>;
@@ -104,7 +104,7 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
       updateMeeting={next => setMeetings(cur => ({ ...cur, [group.id + ":" + group.cycle]: next }))}
       act={action => setGroups(cur => cur.map(item => item.id === group.id ? applyAction(item, item.admins.includes(ME) ? "admin" : "member", action) : item))}
       leave={() => { setGroups(cur => cur.map(item => item.id === group.id ? { ...item, members: item.members.filter(n => n !== ME), admins: item.admins.filter(n => n !== ME) } : item)); setId(null); }}
-      back={() => { setId(null); setOpenMeeting(0); window.scrollTo({ top: 0 }); }} />
+      back={() => { setId(null); setOpenMeeting(0); scrollToTop(); }} />
   );
 
   const q = query.trim().toLowerCase();
@@ -119,7 +119,7 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
         ? <EmptyCircles invites={invitations.length} onInvites={invitations[0] ? () => setInvite(invitations[0].id) : undefined} />
         : <>
             <SectionTitle title="Your circles" />
-            {shown.map(g => <CircleCover key={g.id} circle={cardVM(g)} onOpen={() => { setId(g.id); window.scrollTo({ top: 0 }); }} />)}
+            {shown.map(g => <CircleCover key={g.id} circle={cardVM(g)} onOpen={() => { setId(g.id); scrollToTop(); }} />)}
             {shown.length === 0 && <div className="cc-card cc-empty"><span className="cc-ico" aria-hidden><Search size={30} /></span><div className="cc-t">No matches</div></div>}
           </>}
       <CcSheet open={!!pendingInvite} onClose={() => setInvite(null)} title="You're invited">
@@ -177,7 +177,7 @@ function CircleScreens({ g, meeting, openMeeting, updateMeeting, act, leave, bac
   const [confirm, setConfirm] = useState<"leave" | "end" | null>(null);
   const [now] = useState(() => Date.now());
 
-  const go = (next: Sub) => { setSheet(null); setNotice(null); setSub(next); window.scrollTo({ top: 0 }); };
+  const go = (next: Sub) => { setSheet(null); setNotice(null); setSub(next); scrollToTop(); };
   useRegisterNavBack(true, () => {
     if (sheet) setSheet(null);
     else if (sub === "checkout" || sub === "success" || sub !== "hub") go("hub");
@@ -221,7 +221,8 @@ function CircleScreens({ g, meeting, openMeeting, updateMeeting, act, leave, bac
   else if (sheet === "invite") action = { tone: "gold", label: picked.length ? "Send " + plural(picked.length, "invite") : "Choose people", icon: Mail, disabled: !picked.length, onClick: () => { picked.forEach(name => act({ type: "invite", name })); setPicked([]); setSheet(null); setNotice(plural(picked.length, "invite") + " sent"); } };
   else if (sheet === "fine") action = { tone: "gold", label: "Record " + ugx(fineAmount), disabled: !fineMember || fineAmount <= 0, onClick: () => { act({ type: "record-fine", name: fineMember, reason: fineReasons.find(r => r.id === fineReason)?.label ?? "Other", amount: fineAmount }); setSheet(null); setNotice("Fine recorded"); } };
   else if (sheet === "rules") action = null;
-  else if (sub === "hub") action = { tone: "gold", label: "Buy shares", icon: Coins, disabled: !canBuy, onClick: () => { setShares(2); setSheet("buy"); } };
+  else if (sub === "hub") action = { tone: "gold", label: "Buy shares", icon: Coins, disabled: !canBuy, onClick: () => { setShares(2); setSheet("buy"); },
+    companion: { label: "Request loan", disabled: !canRequest, onClick: () => { setLoanAmount(Math.min(limit, Math.max(5_000, Math.round(limit / 2 / 5_000) * 5_000))); setLoanMonths(2); setSheet("request"); } } };
   else if (sub === "checkout" && pay) action = { tone: "gold", label: "Pay", detail: ugx(pay.amount), sublabel: method === "wallet" ? "Wallet" : "Mobile Money", confirmation: true, onClick: () => {
     const paidWith = method === "wallet" ? "Wallet" : "Mobile Money";
     if (pay.kind === "shares") { act({ type: "buy-shares", shares: pay.shares ?? 1 }); setDone({ title: "Shares bought", amount: pay.amount, status: "Awaiting treasurer", rows: [["Circle", g.name.replace(/ Circle$/, "")], ["Shares bought", String(pay.shares)], ["Your shares", String(myShares + (pay.shares ?? 0))], ["Paid with", paidWith], ["Reference", ref()]] }); }

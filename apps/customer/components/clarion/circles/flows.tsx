@@ -4,7 +4,7 @@ import { Bell, BellRing, CalendarDays, Check, Clock, Eye, Gavel, Globe, Mic, Plu
 import { useState } from "react";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../lib/nav-primary-action";
 import {
-  CcAvatar, CcChoices, CcDateTime, CcNumberField, CcSegmented, CcSelect, CcSlider, CcStepper, CcTextField, CcToggle,
+  scrollToTop, CcAvatar, CcChoices, CcDateTime, CcNumberField, CcSegmented, CcSelect, CcSlider, CcStepper, CcTextField, CcToggle,
   DAY_PARTS, cx, type DayPart,
 } from "./controls";
 import { Bar, Heading, KeyValues, List, Pill, plural, ugx, type Face, type Row } from "./screens";
@@ -39,7 +39,7 @@ export function CreateCircleWizard({ covers, busy, onCancel, onCreate }: { cover
   useRegisterNavPrimaryAction({
     tone: "gold", label: step < 4 ? "Next" : "Create circle", icon: step < 4 ? undefined : Plus,
     disabled: !canNext || busy, busy,
-    onClick: () => { if (!canNext) return; if (step < 4) { setStep(step + 1); window.scrollTo({ top: 0 }); } else onCreate({ ...v, name: v.name.trim() }); },
+    onClick: () => { if (!canNext) return; if (step < 4) { setStep(step + 1); scrollToTop(); } else onCreate({ ...v, name: v.name.trim() }); },
   }, 3);
   const titles = ["New circle", "Money rules", "Circle rules", "Review"];
   return (

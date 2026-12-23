@@ -4,12 +4,19 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Minus, Plus, Sun, Sunris
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import "./cc.css";
+import { customerScrollViewport } from "../../../lib/customer-scroll";
 
 /**
  * Peebee Circles controls kit. Every Circles form uses these instead of native
  * selects, checkboxes, radios, number, range and date-time inputs, <details> and
  * window.confirm, so the screens look the same on every phone and in both themes.
  */
+
+export function scrollToTop() {
+  const viewport = customerScrollViewport();
+  viewport.scrollTo({ top: 0 });
+  if (viewport !== window) window.scrollTo({ top: 0 });
+}
 
 export const cx = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(" ");
 
