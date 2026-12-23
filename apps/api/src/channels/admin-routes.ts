@@ -38,17 +38,20 @@ channelsAdminRoutes.get("/admin/channels", ...viewGate, async (c) => {
     causes: (await hasTable("causes")) && (await hasTable("donations")),
     rewards: (await hasTable("reward_rates")) && (await hasTable("creator_points")),
   };
+  const openPostReports = ready ? await count("SELECT COUNT(*) AS n FROM post_reports WHERE status = 'open'") : 0;
+  const openCauseReports = ready && (await hasTable("cause_reports")) ? await count(
+    "SELECT COUNT(*) AS n FROM cause_reports r JOIN causes c ON c.id = r.cause_id WHERE r.status = 'open' AND c.environment = ?",
+    [await getPlatformEnvironment()],
+  ) : 0;
   const stats = ready
     ? {
         channels: await count("SELECT COUNT(*) AS n FROM channels"),
         suspendedChannels: await count("SELECT COUNT(*) AS n FROM channels WHERE status = 'suspended'"),
         postsPublished: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'published'"),
         postsInReview: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'review'"),
-        openReports: await count("SELECT COUNT(*) AS n FROM post_reports WHERE status = 'open'")
-          + ((await hasTable("cause_reports")) ? await count(
-            "SELECT COUNT(*) AS n FROM cause_reports r JOIN causes c ON c.id = r.cause_id WHERE r.status = 'open' AND c.environment = ?",
-            [await getPlatformEnvironment()],
-          ) : 0),
+        openReports: openPostReports + openCauseReports,
+        openPostReports,
+        openCauseReports,
         kycPending: tables.money ? await count("SELECT COUNT(*) AS n FROM creator_kyc WHERE status = 'pending'") : 0,
         causesWaiting: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'submitted'") : 0,
         liveCauses: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'live'") : 0,

@@ -11,7 +11,7 @@ import { hasColumn, hasTable } from "../lib/schema.js";
 import { newId } from "../lib/ids.js";
 import { requirePermission } from "../admin/permissions.js";
 import { logActivity } from "../admin/activity.js";
-import { clientIp } from "../lib/ratelimit.js";
+import { clientIp,consume,hashKey,tooManyRequests } from "../lib/ratelimit.js";
 import { getR2Bucket, r2IsReady } from "../storage/r2.js";
 import { findActiveUserWithRoleById } from "../auth/roles.js";
 
@@ -179,8 +179,9 @@ clarionProjectsRoutes.post(base+"/:projectId/state",...customer,protectedPlannin
     if(Number(unresolved?.n??0)>0)throw conflict("Finish milestones, resource commitments and disputes before closing.");
   }
   if(b.status==="cancelled"&&await get("SELECT id FROM clarion_project_resources WHERE project_id=? AND committed>0 LIMIT 1",[a.p.id]))throw conflict("Cancel outstanding resource promises before closing.");
+  const guestReviewGate=env(c)==="live"&&["completed","cancelled"].includes(b.status)&&await hasTable("clarion_project_guest_pledges")?" AND NOT EXISTS(SELECT 1 FROM clarion_project_guest_pledges q JOIN clarion_project_resources r ON r.id=q.resource_id WHERE r.project_id=clarion_projects.id AND q.review_state='pending')":"";
   const gate=b.status==="completed"?` AND NOT EXISTS(SELECT 1 FROM clarion_project_milestones WHERE project_id=clarion_projects.id AND status!='done') AND NOT EXISTS(SELECT 1 FROM clarion_project_resources WHERE project_id=clarion_projects.id AND committed>0) AND NOT EXISTS(SELECT 1 FROM clarion_project_expenses WHERE project_id=clarion_projects.id AND review='disputed')`:b.status==="cancelled"?" AND NOT EXISTS(SELECT 1 FROM clarion_project_resources WHERE project_id=clarion_projects.id AND committed>0)":"";
-  await batchChange([{sql:`UPDATE clarion_projects SET status=?,closeout_note=?,asset_owner=?,maintenance_note=? WHERE id=? AND status=?${gate}`,args:[b.status,b.reason,b.assetOwner??null,b.maintenance??null,a.p.id,a.p.status]},requireChangedRow,audit(a.p.id,u,"state_"+b.status,null,b.reason)]);
+  await batchChange([{sql:`UPDATE clarion_projects SET status=?,closeout_note=?,asset_owner=?,maintenance_note=? WHERE id=? AND status=?${gate}${guestReviewGate}`,args:[b.status,b.reason,b.assetOwner??null,b.maintenance??null,a.p.id,a.p.status]},requireChangedRow,audit(a.p.id,u,"state_"+b.status,null,b.reason)]);
   return c.json({ok:true});
 }));
 clarionProjectsRoutes.post(base+"/:projectId/invite",...customer,protectedPlanningRoute(async c=>{
@@ -920,4 +921,113 @@ clarionProjectsRoutes.post(assetPath+"/report/:reportId/review",...customer,prot
  await batchChange([{sql:`INSERT INTO clarion_project_asset_report_reviews(id,report_id,reviewer_id,disposition,reason)
  SELECT ?,r.id,?,?,? FROM clarion_project_asset_reports r JOIN clarion_projects p ON p.id=r.project_id JOIN clarion_project_members m ON m.project_id=p.id AND m.user_id=? AND m.role='inspector' AND m.status='active' WHERE r.id=? AND p.id=? AND p.environment='sandbox' AND p.status='completed' AND r.author_id!=m.user_id AND NOT EXISTS(SELECT 1 FROM clarion_project_asset_reports n WHERE n.previous_report_id=r.id) AND (p.group_id IS NULL OR EXISTS(SELECT 1 FROM clarion_group_members gm JOIN clarion_group_profiles gp ON gp.group_id=gm.group_id AND gp.environment='sandbox' JOIN clarion_groups g ON g.id=gm.group_id AND g.status='active' WHERE gm.group_id=p.group_id AND gm.user_id=m.user_id AND gm.status='active'))`,args:[newId("pareview"),u,b.disposition,b.reason,u,r,a.p.id]},requireChangedRow,audit(a.p.id,u,"asset_external_evidence_reviewed",r,b.disposition)]);
  return c.json({ok:true,financiallyVerified:false});
+}));
+
+// Public, non-money guest coordination uses a separate capability record. The
+// randomly generated receipt secret is never stored raw or sent in a URL query.
+const guestSecret=z.string().regex(/^[a-f0-9]{64}$/);
+const guestHash=(token:string)=>createHash("sha256").update(token).digest("hex");
+async function guestReady(c:Context){
+ if(env(c)!=="live"||!await hasTable("clarion_project_guest_options")||!await hasTable("clarion_project_guest_pledges")||!await hasTable("clarion_project_guest_events"))throw unavailable();
+ return (await getChannelsConfig()).projects;
+}
+type GuestPledge={id:string;resource_id:string;project_title:string;resource_title:string;unit:string;quantity:number;received:number;status:string;instructions:string|null;review_state:string;review_note:string|null;resolution:string|null;project_active:number;project_id:string};
+async function guestLookup(secret:string){
+ return get<GuestPledge>(`SELECT q.id,q.resource_id,q.project_title,q.resource_title,q.unit,q.quantity,q.received,q.status,q.instructions,q.review_state,q.review_note,q.resolution,r.project_id,
+ (p.status='active' AND p.audience='public' AND p.environment='live' AND p.finance_mode='none' AND r.audience='public') AS project_active
+ FROM clarion_project_guest_pledges q JOIN clarion_project_resources r ON r.id=q.resource_id JOIN clarion_projects p ON p.id=r.project_id
+ WHERE q.token_hash=? AND p.environment='live'`,[guestHash(secret)]);
+}
+function guestReceipt(q:GuestPledge){
+ return {projectTitle:q.project_title,resourceTitle:q.resource_title,unit:q.unit,quantity:q.quantity,received:q.received,status:q.status,
+ instructions:q.status==="confirmed"&&q.project_active?q.instructions:null,canTravel:q.status==="confirmed"&&!!q.project_active,
+ review:q.review_state,resolution:q.resolution};
+}
+function guestEvent(pledge:string,action:string,actorId:string|null,note:string|null=null,oldReceived:number|null=null,newReceived:number|null=null):DbStatement{
+ return {sql:"INSERT INTO clarion_project_guest_events(id,pledge_id,action,actor_id,note,old_received,new_received) VALUES(?,?,?,?,?,?,?)",args:[newId("pge"),pledge,action,actorId,note,oldReceived,newReceived]};
+}
+async function guestThrottle(c:Context,kind:string,limit:number){
+ const result=await consume("clarion-guest-"+kind+":"+await hashKey(clientIp(c)),limit,3600);
+ return result.allowed?null:tooManyRequests(c,result,"Too many requests. Keep your private receipt and try again later.");
+}
+clarionProjectsRoutes.get(base+"/:projectId/guest-resources",protectedPlanningRoute(async c=>{
+ const cfg=await guestReady(c),u=await auth(c),a=await access(c.req.param("projectId")!,u,env(c));
+ if(!canRead(a))throw unavailable();
+ const coordinator=a.role==="owner"||a.role==="manager";
+ const options=cfg.guestResourcesEnabled&&a.p.status==="active"&&a.p.audience==="public"?(await db.execute({sql:`SELECT r.id AS resource_id,g.accepted,g.general_area,g.window_label FROM clarion_project_guest_options g JOIN clarion_project_resources r ON r.id=g.resource_id
+ WHERE r.project_id=? AND r.audience='public' AND g.enabled=1`,args:[a.p.id]})).rows:[];
+ const pledges=coordinator?(await db.execute({sql:`SELECT q.id,q.resource_id,q.resource_title,q.unit,q.quantity,q.received,q.status,q.review_state,q.review_note,q.resolution FROM clarion_project_guest_pledges q
+ JOIN clarion_project_resources r ON r.id=q.resource_id WHERE r.project_id=? ORDER BY q.created_at DESC LIMIT 200`,args:[a.p.id]})).rows:[];
+ const final=await access(a.p.id,u,env(c));if(final.role!==a.role||final.p.audience!==a.p.audience||final.p.status!==a.p.status)throw unavailable();
+ return c.json({options,pledges,canConfigure:coordinator&&cfg.guestResourcesEnabled&&a.p.audience==="public",maxQuantity:cfg.guestMaxQuantity});
+}));
+clarionProjectsRoutes.post(base+"/:projectId/guest-resources/:resourceId/configure",...customer,protectedPlanningRoute(async c=>{
+ const cfg=await guestReady(c),a=await project(c);editor(a);
+ if(!cfg.guestResourcesEnabled||a.p.audience!=="public")throw unavailable();
+ const b=await body(c,z.object({accepted:text(300),generalArea:text(120),windowLabel:text(160),enabled:z.boolean()}).strict());
+ const r=c.req.param("resourceId")!;
+ await batchChange([{sql:`INSERT INTO clarion_project_guest_options(resource_id,accepted,general_area,window_label,enabled)
+ SELECT r.id,?,?,?,? FROM clarion_project_resources r JOIN clarion_projects p ON p.id=r.project_id
+ WHERE r.id=? AND p.id=? AND r.audience='public' AND p.audience='public' AND p.finance_mode='none' AND p.environment='live' AND p.status IN ('draft','active')
+ ON CONFLICT(resource_id) DO UPDATE SET accepted=excluded.accepted,general_area=excluded.general_area,window_label=excluded.window_label,enabled=excluded.enabled`,args:[b.accepted,b.generalArea,b.windowLabel,b.enabled?1:0,r,a.p.id]},requireChangedRow,audit(a.p.id,actor(c),"guest_resource_configured",r)]);
+ return c.json({ok:true});
+}));
+clarionProjectsRoutes.post(base+"/guest-resource/offer",protectedPlanningRoute(async c=>{
+ const cfg=await guestReady(c),b=await body(c,z.object({projectId:id,resourceId:id,quantity:qty,secret:guestSecret}).strict());
+ const prior=await guestLookup(b.secret);
+ if(prior){if(prior.resource_id!==b.resourceId||prior.project_id!==b.projectId||prior.quantity!==b.quantity)throw conflict("This private receipt belongs to a different offer.");return c.json(guestReceipt(prior));}
+ if(!cfg.guestResourcesEnabled||b.quantity>cfg.guestMaxQuantity)throw unavailable();
+ const throttled=await guestThrottle(c,"offer",cfg.guestOffersPerHour);if(throttled)return throttled;
+ const scope=await get<{title:string;resource_title:string;unit:string}>(`SELECT p.title,r.title AS resource_title,r.unit FROM clarion_project_resources r JOIN clarion_projects p ON p.id=r.project_id
+ JOIN clarion_project_guest_options g ON g.resource_id=r.id WHERE p.id=? AND r.id=? AND p.environment='live' AND p.audience='public' AND p.status='active' AND p.finance_mode='none' AND r.audience='public' AND g.enabled=1`,[b.projectId,b.resourceId]);
+ if(!scope)throw unavailable();
+ const pledge=newId("pgp");
+ try{await batchChange([{sql:`INSERT INTO clarion_project_guest_pledges(id,token_hash,resource_id,project_title,resource_title,unit,quantity,status) VALUES(?,?,?,?,?,?,?,'pending')`,args:[pledge,guestHash(b.secret),b.resourceId,scope.title,scope.resource_title,scope.unit,b.quantity]},guestEvent(pledge,"pledged",null)]);}
+ catch(e){const replay=await guestLookup(b.secret);if(replay&&replay.resource_id===b.resourceId&&replay.project_id===b.projectId&&replay.quantity===b.quantity)return c.json(guestReceipt(replay));throw e;}
+ const saved=await guestLookup(b.secret);if(!saved)throw unavailable();return c.json(guestReceipt(saved),201);
+}));
+clarionProjectsRoutes.post(base+"/guest-resource/receipt",protectedPlanningRoute(async c=>{
+ const cfg=await guestReady(c),b=await body(c,z.object({secret:guestSecret}).strict());
+ const throttled=await guestThrottle(c,"receipt",Math.max(60,cfg.guestOffersPerHour*4));if(throttled)return throttled;
+ const q=await guestLookup(b.secret);if(!q)throw unavailable();return c.json(guestReceipt(q));
+}));
+clarionProjectsRoutes.post(base+"/guest-resource/action",protectedPlanningRoute(async c=>{
+ const cfg=await guestReady(c),b=await body(c,z.object({secret:guestSecret,action:z.enum(["cancel","review"]),note:z.string().trim().max(400).optional()}).strict());
+ const throttled=await guestThrottle(c,"action",Math.max(10,cfg.guestOffersPerHour));if(throttled)return throttled;
+ const q=await guestLookup(b.secret);if(!q)throw unavailable();
+ if(b.action==="cancel"){
+ if(q.status==="cancelled")return c.json(guestReceipt(q));
+ await batchChange([{sql:"UPDATE clarion_project_guest_pledges SET status='cancelled',instructions=NULL,updated_at=datetime('now') WHERE id=? AND status IN ('pending','confirmed')",args:[q.id]},requireChangedRow,guestEvent(q.id,"guest_cancelled",null)]);
+ }else{
+ if(q.review_state==="pending")return c.json(guestReceipt(q));if(!b.note)throw invalid("Explain what quantity should be checked.");
+ await batchChange([{sql:"UPDATE clarion_project_guest_pledges SET review_state='pending',review_note=?,updated_at=datetime('now') WHERE id=? AND status='delivered' AND review_state='none' AND EXISTS(SELECT 1 FROM clarion_project_resources r JOIN clarion_projects p ON p.id=r.project_id WHERE r.id=clarion_project_guest_pledges.resource_id AND p.status NOT IN ('completed','cancelled'))",args:[b.note,q.id]},requireChangedRow,guestEvent(q.id,"review_requested",null,b.note)]);
+ }
+ return c.json(guestReceipt((await guestLookup(b.secret))!));
+}));
+const guestCoordinatorSql=`EXISTS(SELECT 1 FROM clarion_project_resources r JOIN clarion_projects p ON p.id=r.project_id
+ WHERE r.id=clarion_project_guest_pledges.resource_id AND p.environment='live' AND p.finance_mode='none'
+ AND p.status NOT IN ('completed','cancelled') AND
+ EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.role='customer' AND u.status='active') AND
+ ((p.group_id IS NULL AND (p.owner_id=? OR EXISTS(SELECT 1 FROM clarion_project_members pm WHERE pm.project_id=p.id AND pm.user_id=? AND pm.role='manager' AND pm.status='active')))
+ OR (p.group_id IS NOT NULL AND EXISTS(SELECT 1 FROM clarion_groups g JOIN clarion_group_profiles gp ON gp.group_id=g.id JOIN clarion_group_members gm ON gm.group_id=g.id AND gm.user_id=? AND gm.status='active'
+ WHERE g.id=p.group_id AND g.status='active' AND gp.environment='live' AND ((gm.role='owner' AND g.owner_id=gm.user_id) OR EXISTS(SELECT 1 FROM clarion_project_members pm WHERE pm.project_id=p.id AND pm.user_id=gm.user_id AND pm.role='manager' AND pm.status='active'))))))`;
+clarionProjectsRoutes.post(base+"/:projectId/guest-pledges/:pledgeId",...customer,protectedPlanningRoute(async c=>{
+ await guestReady(c);const a=await project(c);if(a.role!=="owner"&&a.role!=="manager")throw unavailable();
+ const b=await body(c,z.object({action:z.enum(["confirm","cancel","deliver","resolve"]),instructions:z.string().trim().max(400).optional(),received:z.number().int().min(0).max(100000).optional(),reason:z.string().trim().max(400).optional()}).strict());
+ const q=await get<{id:string;quantity:number;received:number;status:string;review_state:string}>(`SELECT q.id,q.quantity,q.received,q.status,q.review_state FROM clarion_project_guest_pledges q JOIN clarion_project_resources r ON r.id=q.resource_id WHERE q.id=? AND r.project_id=?`,[c.req.param("pledgeId")!,a.p.id]);
+ if(!q)throw unavailable();
+ const u=actor(c);
+ if(b.action==="confirm"){
+ if(a.p.status!=="active"||a.p.audience!=="public"||!b.instructions)throw invalid("Enter approved drop-off instructions for this active public project.");
+ await batchChange([{sql:"UPDATE clarion_project_guest_pledges SET status='confirmed',instructions=?,updated_at=datetime('now') WHERE id=? AND status='pending'" + " AND " + guestCoordinatorSql,args:[b.instructions,q.id,u,u,u,u]},requireChangedRow,guestEvent(q.id,"confirmed",u)]);
+ }else if(b.action==="cancel"){
+ await batchChange([{sql:"UPDATE clarion_project_guest_pledges SET status='cancelled',instructions=NULL,updated_at=datetime('now') WHERE id=? AND status IN ('pending','confirmed')" + " AND " + guestCoordinatorSql,args:[q.id,u,u,u,u]},requireChangedRow,guestEvent(q.id,"coordinator_cancelled",u,b.reason??null)]);
+ }else if(b.action==="deliver"){
+ if(b.received===undefined||b.received>q.quantity)throw invalid("Received quantity cannot exceed the offer.");
+ await batchChange([{sql:"UPDATE clarion_project_guest_pledges SET status='delivered',received=?,instructions=NULL,updated_at=datetime('now') WHERE id=? AND status='confirmed'" + " AND " + guestCoordinatorSql,args:[b.received,q.id,u,u,u,u]},requireChangedRow,guestEvent(q.id,"delivery_recorded",u,b.reason??null,0,b.received)]);
+ }else{
+ if(b.received===undefined||b.received>q.quantity||!b.reason)throw invalid("Record the verified quantity and review reason.");
+ await batchChange([{sql:"UPDATE clarion_project_guest_pledges SET status='delivered',received=?,review_state='resolved',resolution=?,updated_at=datetime('now') WHERE id=? AND status='delivered' AND review_state='pending' AND received=?" + " AND " + guestCoordinatorSql,args:[b.received,b.reason,q.id,q.received,u,u,u,u]},requireChangedRow,guestEvent(q.id,"review_resolved",u,b.reason,q.received,b.received)]);
+ }
+ return c.json({ok:true});
 }));
