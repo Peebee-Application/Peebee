@@ -37,6 +37,11 @@ import { generatePublicPetitionPdf, generateRestrictedRegisterPdf } from "./pdf.
 import { getClarionPetitionsConfig } from "./settings.js";
 
 export const LIVE_PETITION_OPERATIONS_APPROVED = false; // Explicit release review required; this draft must not collect real signatures.
+function requireLiveOperations(environment: string): void {
+  if (environment === "live" && !LIVE_PETITION_OPERATIONS_APPROVED) {
+    throw new PetitionError("live_operations_disabled", "Private draft preparation only. Publishing, signing, inviting backup organizers and submission require authority acceptance and privacy release review.", 403);
+  }
+}
 
 export class PetitionError extends Error {
   constructor(
@@ -467,7 +472,7 @@ async function hydratePetitionView(
   const backupAccepted = String(row.backup_organizer_status) === "accepted";
   const backupRegisterApproved = Number(row.backup_register_approved ?? 0) === 1;
   const viewerCanManage = isOrganizer || isAdmin || (isBackup && backupAccepted);
-  const viewerHasRegisterAccess = isOrganizer || isAdmin || (isBackup && backupAccepted && backupRegisterApproved);
+  const viewerHasRegisterAccess = (row.environment !== "live" || LIVE_PETITION_OPERATIONS_APPROVED) && (isOrganizer || isAdmin || (isBackup && backupAccepted && backupRegisterApproved));
 
   const versions = verRes.rows.map((v) => ({
     id: String(v.id),
@@ -882,6 +887,7 @@ export async function listPetitions(opts: {
   await enforceEnvironment(environment);
   if(environment==="practice") await ensurePracticePilotPetition();
 
+  if (environment === "live" && !LIVE_PETITION_OPERATIONS_APPROVED) return [];
   const where: string[] = ["status != 'draft'"];
   const args: unknown[] = [];
   where.push("environment = ?");args.push(environment);
@@ -913,11 +919,12 @@ export async function listMyPetitions(viewer: { userId: string; role: string }):
   const environment=await getPlatformEnvironment()==="sandbox"?"practice":"live";
   await enforceEnvironment(environment);
   if(environment==="practice") await ensurePracticePilotPetition();
+  const privateLiveDrafts = environment === "live" && !LIVE_PETITION_OPERATIONS_APPROVED;
   const res = await db.execute({
-    sql: `SELECT * FROM clarion_petitions
-          WHERE (organizer_user_id = ? OR backup_organizer_user_id = ?) AND environment = ?
-          ORDER BY updated_at DESC LIMIT 50`,
-    args: [viewer.userId, viewer.userId, environment],
+    sql: privateLiveDrafts
+      ? "SELECT * FROM clarion_petitions WHERE organizer_user_id = ? AND environment = ? AND status = 'draft' ORDER BY updated_at DESC LIMIT 50"
+      : `SELECT * FROM clarion_petitions WHERE (organizer_user_id = ? OR backup_organizer_user_id = ?) AND environment = ? ORDER BY updated_at DESC LIMIT 50`,
+    args: privateLiveDrafts ? [viewer.userId, environment] : [viewer.userId, viewer.userId, environment],
   });
   return Promise.all(res.rows.map((r) => hydratePetitionView(r as Record<string, unknown>, config, viewer)));
 }
@@ -939,6 +946,9 @@ export async function getPetitionBySlugOrId(
   if (!row) throw new PetitionError("not_found", "Petition not found.", 404);
   await enforceEnvironment(String(row.environment) as PetitionEnvironment);
 
+  if (row.environment === "live" && !LIVE_PETITION_OPERATIONS_APPROVED) {
+    if (row.status !== "draft" || !viewer || (viewer.userId !== row.organizer_user_id && viewer.role !== "admin")) throw new PetitionError("not_found", "Petition not found.", 404);
+  }
   if (String(row.status) === "draft") {
     const allowed =
       viewer &&
@@ -981,6 +991,7 @@ export async function saveUserAddress(
 ): Promise<SavedUserAddressView> {
   await ensureSchemaReady();
   if(await getPlatformEnvironment()!=="live") throw new PetitionError("practice_profile_disabled","Practice cannot modify a real profile.",403);
+  requireLiveOperations("live");
   await db.execute({
     sql: `INSERT INTO clarion_user_addresses (
             user_id, legal_name, district_code, district_name,
@@ -1052,10 +1063,11 @@ export async function createPetitionDraft(
   if (env === "live" && (!config.liveEnabled || !config.liveCreationEnabled)) {
     throw new PetitionError(
       "live_petitions_disabled",
-      "Live petition creation is disabled until authority acceptance and privacy review are completed in Admin.",
+      "Private live draft preparation has not been enabled by Admin.",
       403,
     );
   }
+  if (env === "live" && !LIVE_PETITION_OPERATIONS_APPROVED && (input.backupOrganizerName || input.backupOrganizerUserId || input.coverUrl)) requireLiveOperations(env);
   if (!config.allowedEligibilityModes.includes(input.eligibilityMode)) {
     throw new PetitionError("policy_violation", "Selected eligibility mode is not permitted by platform policy.", 400);
   }
@@ -1193,13 +1205,14 @@ export async function createPetitionDraft(
 async function requireOrganizerOrAdmin(
   petitionId: string,
   actor: { userId: string; role: string },
-  opts?: { allowAcceptedBackup?: boolean; requireRegisterAccess?: boolean },
+  opts?: { allowAcceptedBackup?: boolean; requireRegisterAccess?: boolean; allowPrivateDraft?: boolean },
 ): Promise<Record<string, unknown>> {
   const res = await db.execute({ sql: "SELECT * FROM clarion_petitions WHERE id = ? LIMIT 1", args: [petitionId] });
   const row = res.rows[0] as Record<string, unknown> | undefined;
   if (!row) throw new PetitionError("not_found", "Petition not found.", 404);
   await enforceEnvironment(String(row.environment) as PetitionEnvironment);
 
+  if (row.environment === "live" && !LIVE_PETITION_OPERATIONS_APPROVED && !(opts?.allowPrivateDraft && row.status === "draft" && (actor.userId === row.organizer_user_id || actor.role === "admin"))) requireLiveOperations(String(row.environment));
   const isAdmin = actor.role === "admin";
   const isOrganizer = String(row.organizer_user_id) === actor.userId;
   const isAcceptedBackup =
@@ -1248,7 +1261,8 @@ export async function updatePetitionDraft(
   }>,
 ): Promise<PublicPetitionView> {
   await ensureSchemaReady();
-  const row = await requireOrganizerOrAdmin(petitionId, actor);
+  const row = await requireOrganizerOrAdmin(petitionId, actor, { allowPrivateDraft: true });
+  if (row.environment === "live" && !LIVE_PETITION_OPERATIONS_APPROVED && (patch.backupOrganizerName || patch.backupOrganizerUserId)) requireLiveOperations("live");
   if (String(row.status) !== "draft") {
     throw new PetitionError(
       "wording_locked",
@@ -1412,6 +1426,7 @@ export async function respondBackupInvitation(
   const row = res.rows[0] as Record<string, unknown> | undefined;
   if (!row) throw new PetitionError("not_found", "Petition not found.", 404);
   await enforceEnvironment(String(row.environment) as PetitionEnvironment);
+  requireLiveOperations(String(row.environment));
   if (actor.role !== "admin" && String(row.backup_organizer_user_id ?? "") !== actor.userId) {
     throw new PetitionError("forbidden", "Only the designated backup organizer can respond to this invitation.", 403);
   }
@@ -2317,6 +2332,7 @@ export async function createPetitionPackage(
   }
 
   const petition = await getPetitionBySlugOrId(petitionId, actor);
+  requireLiveOperations(petition.environment);
   const isPracticeSample = petition.environment === "practice";
   const packageId = makeId("ppkg");
   const packageCode = `CLR-PKG-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;

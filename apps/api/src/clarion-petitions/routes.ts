@@ -122,6 +122,7 @@ clarionPetitionsRoutes.get("/clarion/petitions/config", async (c) => {
       practiceEnabled: config.practiceEnabled,
       liveEnabled: config.liveEnabled,
       liveCreationEnabled: config.liveCreationEnabled,
+      livePublicationEnabled: LIVE_PETITION_OPERATIONS_APPROVED && config.liveEnabled && config.liveCreationEnabled,
       liveSigningEnabled: LIVE_PETITION_OPERATIONS_APPROVED && config.liveSigningEnabled,
       guestSigningEnabled: config.guestSigningEnabled,
       assistedVerificationEnabled: config.assistedVerificationEnabled,
@@ -708,7 +709,7 @@ clarionPetitionsRoutes.get(
         isPetitionsSchemaReady(),
         getAdminPetitionsStats(),
       ]);
-      return c.json({ config, schemaReady, stats });
+      return c.json({ config, schemaReady, stats, liveOperationsApproved: LIVE_PETITION_OPERATIONS_APPROVED });
     } catch (err) {
       return handleError(c, err);
     }
