@@ -4012,6 +4012,108 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async leaveStage(stageId: string) {
       return request<{ ok: true }>(`/v1/stages/${stageId}/leave`, { method: "POST" });
     },
+    async adminGetStageOptionalSettings() {
+      return request<{
+        schemaReady: boolean;
+        disputesReady: boolean;
+        offlineReady: boolean;
+        installmentsReady: boolean;
+        environment: "sandbox" | "live";
+        smsProvider: string;
+        smsCredentialsPresent: boolean;
+        flags: {
+          repayment_reminders: boolean;
+          default_tracking: boolean;
+          social_fund: boolean;
+          offline_loan_approval: boolean;
+          live_sms: boolean;
+          disputes_live: boolean;
+          offline_live: boolean;
+          installments_live: boolean;
+        };
+      }>("/v1/admin/stages/optional/settings");
+    },
+    async adminSetStageOptionalSetting(
+      feature:
+        | "repayment_reminders"
+        | "default_tracking"
+        | "social_fund"
+        | "offline_loan_approval"
+        | "live_sms"
+        | "disputes_live"
+        | "offline_live"
+        | "installments_live",
+      enabled: boolean,
+    ) {
+      return request<{
+        schemaReady: boolean;
+        disputesReady: boolean;
+        offlineReady: boolean;
+        installmentsReady: boolean;
+        environment: "sandbox" | "live";
+        smsProvider: string;
+        smsCredentialsPresent: boolean;
+        flags: {
+          repayment_reminders: boolean;
+          default_tracking: boolean;
+          social_fund: boolean;
+          offline_loan_approval: boolean;
+          live_sms: boolean;
+          disputes_live: boolean;
+          offline_live: boolean;
+          installments_live: boolean;
+        };
+      }>("/v1/admin/stages/optional/settings", {
+        method: "PUT",
+        body: JSON.stringify({ feature, enabled }),
+      });
+    },
+    async getStageSocialFund(stageId: string) {
+      return request<{
+        available: boolean;
+        balanceUgx: number;
+        isOfficer: boolean;
+        entries: Array<{
+          id: string;
+          member_id: string;
+          kind: "contribution" | "grant";
+          amount_ugx: number;
+          status: string;
+          reference_note: string;
+          approve_votes: number;
+          reject_votes: number;
+          created_at: string;
+        }>;
+      }>(`/v1/stages/${stageId}/social-fund`);
+    },
+    async contributeStageSocialFund(stageId: string, input: { amountUgx: number; requestKey: string; referenceNote: string }) {
+      return request<{ id: string; status: string; replay: boolean }>(`/v1/stages/${stageId}/social-fund/contribute`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    async voteStageSocialFundEntry(stageId: string, entryId: string, decision: "approve" | "reject") {
+      return request<{ id: string; status: string }>(`/v1/stages/${stageId}/social-fund/entries/${entryId}/vote`, {
+        method: "POST",
+        body: JSON.stringify({ decision }),
+      });
+    },
+    async getStageDefaultCases(stageId: string) {
+      return request<{
+        available: boolean;
+        isOfficer: boolean;
+        cases: Array<{
+          id: string;
+          loan_id: string;
+          kind: string;
+          status: string;
+          reason: string;
+          approve_votes: number;
+          reject_votes: number;
+          created_at: string;
+        }>;
+      }>(`/v1/stages/${stageId}/default-cases`);
+    },
     async setStageMemberRole(stageId: string, riderId: string, role: StageMemberRole) {
       return request<{ ok: true }>(`/v1/stages/${stageId}/members/${riderId}/role`, { method: "PUT", body: JSON.stringify({ role }) });
     },

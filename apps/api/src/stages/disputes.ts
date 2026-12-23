@@ -1,14 +1,19 @@
 import {z} from "zod";
 import {db,executeBatch,requireChangedRow,type DbStatement} from "../db/client.js";
 import {tablesExist} from "../lib/schema.js";
-import {getPlatformEnvironment} from "../lib/settings.js";
+import {getPlatformEnvironment,getSetting} from "../lib/settings.js";
 import {isDemoUserId} from "../practice/people.js";
 import {inPractice} from "../db/practice-context.js";
 import {newId} from "../lib/ids.js";
 import type {Hono} from "hono";
 const roles="('chairman','vice_chairman','secretary','treasurer','money_counter','mobilizer')";
 export const disputesReady=()=>tablesExist(["stage_cash_disputes","stage_cash_dispute_reviews","stage_cash_dispute_outcomes"]);
-const scope=async(stage:string,user:string)=>stage.startsWith("prac_")&&isDemoUserId(user)&&!inPractice()&&await getPlatformEnvironment()==="sandbox"&&await disputesReady();
+const scope=async(stage:string,user:string)=>{
+ if(inPractice()||!await disputesReady())return false;
+ const env=await getPlatformEnvironment();
+ if(env==="sandbox")return stage.startsWith("prac_")&&isDemoUserId(user);
+ return (await getSetting("vsla_disputes_live_enabled"))==="1"&&!stage.startsWith("prac_")&&!isDemoUserId(user);
+};
 const first=async(sql:string,args:unknown[])=>(await db.execute({sql,args:args as never[]})).rows[0];
 const rows=async(sql:string,args:unknown[])=>(await db.execute({sql,args:args as never[]})).rows;
 const st=(sql:string,...args:unknown[]):DbStatement=>({sql,args});
@@ -52,7 +57,7 @@ export function registerStageDisputes(app:Hono){
   const ok=await atomic(st(`INSERT INTO stage_cash_disputes(id,stage_id,cycle_id,kind,record_id,owner_id,original_status,original_amount,recorder_id,reason,evidence_reference,client_uuid)
     SELECT ?,x.stage_id,x.cycle_id,?,x.id,x.owner_id,x.status,x.amount,x.confirmed_by,?,?,? FROM (${recordSql(v.kind)}) x JOIN stage_cycles cy ON cy.id=x.cycle_id
     WHERE x.id=? AND x.stage_id=? AND x.owner_id=? AND x.status=? AND x.amount=? AND x.method='cash' AND cy.status='active'
-    AND EXISTS(SELECT 1 FROM settings WHERE key='platform_environment' AND value='sandbox') AND NOT EXISTS(SELECT 1 FROM stage_finance_closeouts o WHERE o.cycle_id=x.cycle_id AND o.status IN ('approved','closed'))`,id,v.kind,v.reason,v.reference,v.uuid,v.recordId,stage,user,record.status,record.amount),requireChangedRow);
+    AND (EXISTS(SELECT 1 FROM settings WHERE key='platform_environment' AND value='sandbox') OR EXISTS(SELECT 1 FROM settings WHERE key='vsla_disputes_live_enabled' AND value='1')) AND NOT EXISTS(SELECT 1 FROM stage_finance_closeouts o WHERE o.cycle_id=x.cycle_id AND o.status IN ('approved','closed'))`,id,v.kind,v.reason,v.reference,v.uuid,v.recordId,stage,user,record.status,record.amount),requireChangedRow);
   if(ok)return c.json({id,replay:false});
   const winner=await first("SELECT * FROM stage_cash_disputes WHERE owner_id=? AND client_uuid=?",[user,v.uuid]);
   return winner&&winner.stage_id===stage&&winner.kind===v.kind&&winner.record_id===v.recordId&&winner.reason===v.reason&&winner.evidence_reference===v.reference?c.json({id:winner.id,replay:true}):c.json({error:"dispute_changed"},409);

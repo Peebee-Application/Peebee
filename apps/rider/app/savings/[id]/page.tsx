@@ -9,6 +9,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../../lib/api";
 import { formatUgx } from "../../../lib/order-display";
+import { StageOptionalFeaturesCard } from "../../../components/StageOptionalFeaturesCard";
 
 const OFFICER_ROLES = ["chairman", "vice_chairman", "secretary", "treasurer", "money_counter", "mobilizer"] as const;
 
@@ -396,6 +397,8 @@ export default function StageDetailPage() {
           </form>
         </div>
       )}
+
+      {showMemberView && <StageOptionalFeaturesCard stageId={stageId} />}
 
       {showMemberView && detail.stage.constitution && (
         <details className="home-card space-y-2">

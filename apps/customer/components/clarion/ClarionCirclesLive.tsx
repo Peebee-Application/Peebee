@@ -17,6 +17,7 @@ import { CircleOfflineOutbox, CircleOfflineSaved } from "./CircleOfflineOutbox";
 import { CircleFinanceLive, type CircleFinanceView, type FinancePanel } from "./CircleFinanceLive";
 import { CircleMeetingLive } from "./CircleMeetingLive";
 import { CircleCashStatement } from "./CircleCashRecords";
+import { CircleOptionalFeatures } from "./CircleOptionalFeatures";
 import { useClarionSingleView } from "./clarion-single-view";
 import { ClarionLivePracticeDiscovery } from "./ClarionLivePracticeDiscovery";
 import { CcAvatar, CcConfirm, CcSheet, scrollToTop } from "./circles/controls";
@@ -390,6 +391,7 @@ export function ClarionCirclesLive({ query }: { query: string }) {
         body = <>
           {shownPrefs && <PrefsBody prefs={prefs ?? shownPrefs} setPrefs={setPrefs} />}
           {admin && <><SectionTitle title="Circle rules" /><div className="cc-legacy cc-col"><CircleFinanceLive key={selectedCircle.id + ":" + user.id + ":rules"} circleId={selectedCircle.id} userId={user.id} members={members} panel={financePanel} onPanel={setFinancePanel} view="rules" /></div></>}
+          <CircleOptionalFeatures key={"opt:" + selectedCircle.id + ":" + user.id} circleId={selectedCircle.id} admin={!!admin} />
           <SettingsLinks onStatement={() => go("statement")} onLeave={() => setConfirm({ kind: "leave" })} />
         </>;
       }
