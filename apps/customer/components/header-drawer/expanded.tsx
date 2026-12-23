@@ -33,6 +33,7 @@ import Link from "next/link";
 import { exitCustomerPractice, isCustomerUiPractice, openCustomerPractice } from "../../lib/practice/mode";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+import { InviteFriendsCard } from "../account/InviteFriendsCard";
 import { AccountUsernameSettings } from "@peebee/shared/account-username-settings";
 import { AccountProfileDetails } from "@peebee/shared/account-profile-details";
 import { useAuth } from "../../lib/auth-context";
@@ -449,6 +450,7 @@ export function ProfileExpanded() {
         <span className="d-hero-name">{user?.name ?? "—"}</span>
         {user?.accountCode && <span className="d-hero-id">Peebee ID · {user.accountCode}</span>}
       </section>
+      <InviteFriendsCard key={user?.id ?? "guest"} ownerId={user?.id}/>
       {user && <AccountProfileDetails key={user.id} user={user} api={api} onUpdated={updateUser} recoveryHref="/forgot-password"
         className="d-card d-form" inputClassName="d-field" buttonClassName="d-btn d-btn-gold" />}
       {user && <AccountUsernameSettings key={user.id} api={api} className="d-card d-form" inputClassName="d-field" buttonClassName="d-btn d-btn-gold" />}

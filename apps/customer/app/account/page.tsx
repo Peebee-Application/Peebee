@@ -2,7 +2,6 @@
 
 import { ChevronRight, LogOut, Search, Settings, Shield, Wallet } from "lucide-react";
 import Link from "next/link";
-import { InviteFriendsCard } from "../../components/account/InviteFriendsCard";
 import { ChannelEntryCard } from "../../components/channels/ChannelEntryCard";
 import { AccountProfileDetails } from "@peebee/shared/account-profile-details";
 import { AccountUsernameSettings } from "@peebee/shared/account-username-settings";
@@ -42,7 +41,6 @@ export default function AccountPage() {
         {t("nav_wallet")}
       </Link>
 
-      <InviteFriendsCard key={user?.id ?? "guest"} ownerId={user?.id}/>
       <ChannelEntryCard />
 
       {user && <Link href="/people" className="home-card flex items-center gap-3 !rounded-2xl !py-3 text-sm font-semibold text-ink">

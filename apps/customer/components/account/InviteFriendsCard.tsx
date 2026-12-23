@@ -6,6 +6,7 @@ import { api,errorMessage } from "../../lib/api";
 import { CodeQr } from "../CodeQr";
 import { Share2 } from "lucide-react";
 import Link from "next/link";
+import { useHeaderDrawerOptional } from "../../lib/header-drawer";
 const inPractice = () => isCustomerUiPractice() || isPracticeMode();
 
 export function InviteFriendsCard({ownerId}:{ownerId?:string}){
@@ -28,6 +29,7 @@ function PracticeInviteFriendsCard(){
 }
 
 function LiveInviteFriendsCard(){
+  const drawer=useHeaderDrawerOptional();
   const [data,setData]=useState<Awaited<ReturnType<typeof api.getReferral>>|null>(null);
   const [code,setCode]=useState("");
   const [notice,setNotice]=useState("");
@@ -44,7 +46,7 @@ function LiveInviteFriendsCard(){
     {[[data.invited??0,"Friends joined"],[data.signupPoints??0,"Conditional signup points"],[data.pendingPoints??0,"Points under review"],[data.earnedPoints??0,"Points released"]].map(([value,label])=><div key={label} className="rounded-xl border border-[var(--border-faint)] p-3"><p className="text-xl font-bold text-ink tabular-nums">{value}</p><p className="text-xs text-ink-500">{label}</p></div>)}
   </div>
   {data.rewardsEnabled&&!!data.pointValueUgx&&<p className="text-sm text-ink-500">Current reward rate: <strong className="text-ink">1 point = UGX {data.pointValueUgx.toLocaleString("en-UG")}</strong>. Signup points only qualify after an eligible paid transaction. Approved points become non-withdrawable bonus credit for eligible Peebee Checkout purchases.</p>}
-  <Link href="/wallet" className="text-sm font-semibold text-ink underline underline-offset-4">View released credit in Wallet</Link>
+  <Link href="/wallet" onClick={()=>drawer?.close()} className="text-sm font-semibold text-ink underline underline-offset-4">View released credit in Wallet</Link>
   <div className="flex justify-center"><CodeQr value={url} size={144}/></div>
   <p className="font-mono break-all">{data.code}</p><div className="flex flex-wrap gap-2"><button type="button" className="rounded-full bg-gold px-4 py-2" onClick={()=>{if(!inPractice())void navigator.clipboard.writeText(url).then(()=>setNotice("Link copied.")).catch(()=>setNotice("Copy unavailable."));}}>Copy link</button>
   {canShare&&<button type="button" className="rounded-full border px-4 py-2" onClick={()=>{if(!inPractice())void navigator.share({title:"Invite to Peebee",text:"Join me on Peebee",url}).catch(()=>{});}}>Share</button>}
