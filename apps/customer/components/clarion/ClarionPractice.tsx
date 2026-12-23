@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
 import { ClarionGroupRoom } from "./ClarionGroupRoom";
+import { ClarionGroupsPracticeHome, ClarionGroupsPracticeCreate } from "./ClarionGroupsPractice";
 import { ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, Clock, HandHeart, Heart, MapPin, MessageCircle, Plus, Send, Share2, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
@@ -306,7 +307,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
 
   useRegisterNavBack(!!opened || creating, browse, 5);
   useRegisterNavPrimaryAction(
-    creating ? { tone: "gold", label: "Publish", sublabel: template ? `New ${noun[section].toLowerCase()}` : undefined, icon: Send, disabled: !template, onClick: publish }
+    creating && section==="groups" ? null : creating ? { tone: "gold", label: "Publish", sublabel: template ? `New ${noun[section].toLowerCase()}` : undefined, icon: Send, disabled: !template, onClick: publish }
       : opened && !isLockedPrivateCampaign ? main ? {
         tone: "gold",
         label: main === "give" && opened.section === "campaigns" ? "Pledge" : main === "give" && action === "give" ? "Continue" : main === "paid" ? "Join" : DEMO_ACTIONS[main].label,
@@ -318,6 +319,12 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     1,
   );
 
+  if (creating && section==="groups" && template) return <ClarionGroupsPracticeCreate template={template} onCancel={browse} onPublish={listing=>{
+    setPublished(current => [listing,...current.filter(item=>item.id!==listing.id)]);
+    setResponses(current=>({...current,[listing.id]:{...current[listing.id],join:1,...(listing.fee?{paid:1}:{})}}));
+    setPracticeClarionPolicy("group",listing.id,commentPolicy);
+    setCreating(false);open(listing);setFeedback("Your Practice group is ready.");
+  }}/>;
   if (creating) return (
     <section className="clr-create" aria-label={`New ${noun[section].toLowerCase()}`}>
       <h2 className="clr-h2">New {noun[section].toLowerCase()}</h2>
@@ -430,6 +437,10 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     );
   }
 
+  if(section==="groups") {
+    const groupListings=all.filter(listing=>listing.section==="groups"&&(listing.visibility!=="private"||published.some(p=>p.id===listing.id))&&matches(query,listing.title,listing.area,listing.tag,listing.summary));
+    return <ClarionGroupsPracticeHome groups={groupListings.map(g=>withPracticeListingResponses(g,responses[g.id]))} joined={id=>!!(responses[id]?.join||responses[id]?.paid)} pending={id=>groupApprovals[id]==="pending"} onOpen={g=>open(all.find(item=>item.id===g.id)??g)} onCreate={()=>{if(template)setCreating(true);else{setFeedback("Reset Practice to create another sample group.");const existing=published.find(p=>p.section==="groups");if(existing)open(existing);}}}/>;
+  }
   const listings = all.filter(listing => listing.section === section && listing.visibility !== "private" && matches(query, listing.title, listing.area, listing.tag, listing.summary)
     && (section !== "projects" || projectFilter === "all" || (projectFilter === "give" && listing.actions.includes("give")) || (projectFilter === "volunteer" && listing.actions.includes("volunteer"))));
   return (
@@ -449,43 +460,26 @@ function PracticeGroupView({ listing, joined, feedback, onJoin, approvalStatus, 
     mode: "practice" as const, key: listing.id,
     seed: () => practiceUpdatesFor({ id: listing.id, kind: "groups", title: listing.title, tag: listing.tag, update: listing.update, image: listing.image, updateImage: listing.updateImage, supporters: listing.supporters }),
   };
-  return <article className="clr-group-page" aria-labelledby="group-title">
-    <div className="clr-group-cover"><img src={listing.image} alt="" /></div>
-    <div className="clr-group-summary home-card">
-      <div className="clr-group-icon"><UsersRound size={26} aria-hidden /></div>
-      <div><p className="clr-meta">Community group · Practice</p><h2 id="group-title">{listing.title}</h2>
-        <p className="clr-meta"><MapPin aria-hidden />{listing.area} · Hosted by {listing.organizer}</p></div>
-      <div className="clr-group-members"><AvatarStack people={listing.people} count={listing.supporters} /><span><b>{listing.supporters}</b> example members</span></div>
-      <p>{listing.summary}</p>
-    </div>
-    <div className="clr-group-content">
-      {listing.visibility === "approval" && !joined && (
-        <ApprovalGroupCard
-          status={approvalStatus}
-          joined={joined}
-          fee={listing.fee}
-          onRequest={() => setApprovalStatus("pending")}
-          onSimulateApprove={() => setApprovalStatus("approved")}
-          onSimulateReject={() => setApprovalStatus("rejected")}
-          onPayDues={onJoin}
-        />
-      )}
-      <section className="cp-card space-y-3" aria-label="Group activity">
-        <h3 className="cp-card-title">From the group</h3>
-        <ClarionGroupRoom key={listing.id} joined={joined} growers={listing.id === "garden"} image={listing.updateImage ?? listing.image} />
-        <LatestUpdateCard image={listing.updateImage} text={listing.update} onOpen={sheet.show} />
-        <ClarionEngagementBar type="group" id={listing.id} kind="group" title={listing.title}
-          share={{ url: `/clarion/groups?practice=ui&open=${encodeURIComponent(listing.id)}`, title: listing.title, text: "Try this fictional group in Clarion Practice." }} />
-      </section>
-      <section className="cp-card space-y-3" aria-label="Membership">
-        <h3 className="cp-card-title">Membership</h3>
-        <p>{listing.fee ? `${money(listing.fee)} a month · Practice dues` : "Free to join in Practice"}</p>
-        <p className="clr-meta">No real membership, payment, or notification is created.</p>
-        {onJoin && !joined && <button className="cp-eng-pill" type="button" onClick={onJoin}>Join group</button>}
-        {(feedback || joined) && <p role="status" className="clr-feedback">{feedback || "Practice membership active."}</p>}
-      </section>
-    </div>
-    <ClarionUpdatesSheet open={sheet.open} onClose={sheet.hide} title={listing.title} source={source} />
+  const membership=<section className="grp-panel space-y-3" aria-label="Membership">
+    <h3 className="grp-section-title">Membership</h3>
+    <div className="grp-panel grp-status"><Users size={21} aria-hidden/><div><strong>{listing.fee?"Standard":"Free"}</strong><p className="clr-meta">{listing.fee ? money(listing.fee)+" a month · Practice dues" : "Chat and free posts"}</p></div><span className="grp-badge">{joined?"Joined":listing.fee?"Practice":"Free"}</span></div>
+    <p className="clr-meta">No real membership, payment, or notification is created.</p>
+    {onJoin&&!joined&&listing.visibility!=="approval"&&<button type="button" className="clr-btn clr-btn--gold w-full" onClick={onJoin}>Join group<ChevronDown size={18} aria-hidden/></button>}
+    {(feedback||joined)&&<p role="status" className="clr-feedback">{feedback||"Practice membership active."}</p>}
+  </section>;
+  const info=<div className="grp-panel space-y-2"><p>{listing.summary}</p><dl className="grp-facts"><div><dt>Members</dt><dd>{listing.supporters}</dd></div><div><dt>Joining</dt><dd>{listing.visibility==="approval"?"Approval":listing.visibility==="private"?"Invite only":"Open"}</dd></div><div><dt>Area</dt><dd>{listing.area}</dd></div></dl><div className="flex items-center gap-2 text-xs"><AvatarStack people={listing.people} count={listing.supporters}/> <span>Fictional members</span></div></div>;
+  return <article className="grp-ui grp-practice-detail space-y-3" aria-labelledby="group-title" data-groups-practice-redesign="detail">
+    {!joined?<div className="grp-panel grp-preview"><div className="grp-cover-wrap"><img className="grp-cover" src={listing.image} alt=""/><span className="grp-overlay-badge">{listing.visibility==="approval"?"Approval":listing.visibility==="private"?"Invite only":"Open"}</span></div><h1 className="page-title" id="group-title">{listing.title}</h1><p className="clr-meta"><MapPin aria-hidden/>{listing.area}</p><div className="flex items-center gap-2 text-xs"><AvatarStack people={listing.people} count={listing.supporters}/><span>{listing.supporters} example members</span></div><p>{listing.summary}</p></div>:
+    <div className="grp-room-head"><div className="grp-room-profile"><div className="grp-room-image"><img className="grp-cover" src={listing.image} alt=""/></div><div><h1 className="page-title" id="group-title">{listing.title}</h1><span className="clr-meta"><strong>{listing.supporters}</strong> example members · Practice</span></div></div></div>}
+    {listing.visibility==="approval"&&!joined&&<ApprovalGroupCard status={approvalStatus} joined={joined} fee={listing.fee} onRequest={()=>setApprovalStatus("pending")} onSimulateApprove={()=>setApprovalStatus("approved")} onSimulateReject={()=>setApprovalStatus("rejected")} onPayDues={onJoin}/>}
+    {!joined&&membership}
+    <section className="space-y-3" aria-label="Group activity">
+      <ClarionGroupRoom key={listing.id} joined={joined} growers={listing.id==="garden"} image={listing.updateImage??listing.image} info={info}/>
+      <LatestUpdateCard image={listing.updateImage} text={listing.update} onOpen={sheet.show}/>
+      <ClarionEngagementBar type="group" id={listing.id} kind="group" title={listing.title} share={{url:`/clarion/groups?practice=ui&open=${encodeURIComponent(listing.id)}`,title:listing.title,text:"Try this fictional group in Clarion Practice."}}/>
+    </section>
+    {joined&&membership}
+    <ClarionUpdatesSheet open={sheet.open} onClose={sheet.hide} title={listing.title} source={source}/>
   </article>;
 }
 

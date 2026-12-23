@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 import { BarChart3, LockKeyhole, MessageCircle, Newspaper, Pin, Send } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 const tiers = ["Free member","Standard member","VIP member","Organizer"] as const;
 const audiences = ["All members","Standard and above","VIP and organizers"] as const;
@@ -12,10 +12,10 @@ type PostType = typeof postTypes[number];
 type Post = { id: number; title: string; text: string; audience: number; comments: number; type: PostType; options?: string[]; image?: string };
 type Message = { name: string; text: string };
 
-export function ClarionGroupRoom({ joined, growers, image }: { joined: boolean; growers: boolean; image: string }) {
+export function ClarionGroupRoom({ joined, growers, image, info }: { joined: boolean; growers: boolean; image: string; info?: ReactNode }) {
   const id = useId();
   const [role, roleTo] = useState(0);
-  const [view, show] = useState<"posts"|"chat">("chat");
+  const [view, show] = useState<"posts"|"chat"|"info">("chat");
   const [publishFrom, setPublishFrom] = useState(3);
   const [messages, setMessages] = useState<Message[]>([]);
   const [reserved, setReserved] = useState(false);
@@ -45,11 +45,12 @@ export function ClarionGroupRoom({ joined, growers, image }: { joined: boolean; 
     create(prior=>[{id:(prior[0]?.id??0)+1,title,text,audience,type:postType,comments:commentRule,...(poll?{options}:data.has("thumbnail")?{image}:{})},...prior]);
     setCompose(false);setNotice("Published in Practice.");
   }
-  const switchView = (next: "posts"|"chat") => { show(next);setCompose(false);setNotice(""); };
+  const switchView = (next: "posts"|"chat"|"info") => { show(next);setCompose(false);setNotice(""); };
   return <div className="grp-ui space-y-3">
     <div role="group" aria-label="Group channels" className="grp-segments filter-bar">
       <button className="" aria-label="Open chat" type="button" aria-pressed={view==="chat"} onClick={()=>switchView("chat")}><MessageCircle size={18} aria-hidden />Chat</button>
       <button className="" aria-label="Posts & polls" type="button" aria-pressed={view==="posts"} onClick={()=>switchView("posts")}><Newspaper size={18} aria-hidden />Posts</button>
+      {info&&<button type="button" aria-pressed={view==="info"} onClick={()=>switchView("info")}>Info</button>}
     </div>
     {joined&&<div className="grp-panel space-y-2">
       <p className="clr-meta">Practice view · No messages, reservations, or fees go out.</p>
@@ -59,13 +60,13 @@ export function ClarionGroupRoom({ joined, growers, image }: { joined: boolean; 
       </div>}
       <p className="clr-meta">Every tier includes chat. Standard and VIP can see additional posts selected by the organizer.</p>
     </div>}
-    {growers&&<section className="grp-panel space-y-2" aria-label="Pinned seed offer">
+    {growers&&view==="chat"&&<section className="grp-panel space-y-2" aria-label="Pinned seed offer">
       <p className="clr-meta"><Pin size={16} aria-hidden />Pinned offer</p>
       <h4 className="clr-h3">30 seed packs available Saturday</h4>
       <p role="status">{reserved?"17 packs left · Your sample pack is reserved. Collect Saturday morning at the staffed sample garden desk.":"18 packs left"}</p>
       {joined&&<button className="clr-btn clr-btn--gold" type="button" onClick={()=>setReserved(was=>!was)}>{reserved?"Cancel reservation":"Reserve a pack"}</button>}
     </section>}
-    {view==="chat" ? <section aria-label="Group chat" className="grp-chat space-y-3">
+    {view==="info"?<section aria-label="Group information">{info}</section>:view==="chat" ? <section aria-label="Group chat" className="grp-chat space-y-3">
       <h4 className="clr-h3">Group chat</h4>
       {!joined?<p>Join to read and chat. Free members can participate.</p>:<>
         <ul className="space-y-2" aria-live="polite">{[...sampleMessages,...messages].map((m,i)=><li key={i} className={`grp-message ${m.name==="You"?"grp-message-own":""}`}><span className="grp-avatar" aria-hidden>{m.name.slice(0,1)}</span><div className="grp-bubble"><strong>{m.name}</strong><p>{m.text}</p></div></li>)}</ul>
