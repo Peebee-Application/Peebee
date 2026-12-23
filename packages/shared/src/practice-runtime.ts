@@ -134,14 +134,14 @@ const PRACTICE_SPECIAL_RIDERS = [
   { id: "practice-car-driver-amb-1", name: "Dr. Moses Opio", make: "Toyota", model: "HiAce Ambulance", size: "large", tier: "comfort", plate: "UBA 999A" },
 ] as const;
 const PRACTICE_CAR_RIDERS = [
-  { id: "practice-car-driver-01", name: "Daniel Kato", make: "Toyota", model: "Wish (2013 Model)", size: "normal", tier: "convenient", plate: "UBM 314A", isVip: false, image: "/vehicles/toyota-wish-2013.svg", townDailyUgx: 120000, upcountryDailyUgx: 180000 },
-  { id: "practice-car-driver-02", name: "Sarah Namusoke", make: "Range Rover", model: "Velar (2018 Model)", size: "normal", tier: "comfort", plate: "UBV 001V", isVip: true, image: "/vehicles/range-rover-velar-2018.svg", townDailyUgx: 1000000, upcountryDailyUgx: 1500000 },
-  { id: "practice-car-driver-03", name: "Peter Okello", make: "Toyota", model: "Land Cruiser TX Kaweesi", size: "large", tier: "convenient", plate: "UBA 777K", isVip: false, image: "/vehicles/toyota-land-cruiser-tx-kaweesi.svg", townDailyUgx: 450000, upcountryDailyUgx: 500000 },
-  { id: "practice-car-driver-04", name: "Amina Nankya", make: "Toyota", model: "Voxy (2014 Model)", size: "large", tier: "comfort", plate: "UBF 112T", isVip: true, image: "/vehicles/toyota-noah-2013.svg", townDailyUgx: 550000, upcountryDailyUgx: 650000 },
-  { id: "practice-car-driver-05", name: "Mark Ssemanda", make: "Toyota", model: "Prado (Ronaldo 2008)", size: "normal", tier: "convenient", plate: "UBK 404R", isVip: false, image: "/vehicles/toyota-prado-ronaldo-2008.svg", townDailyUgx: 300000, upcountryDailyUgx: 350000 },
-  { id: "practice-car-driver-06", name: "Joyce Akello", make: "Porsche", model: "Panamera (2013 Model)", size: "normal", tier: "comfort", plate: "UBP 911P", isVip: true, image: "/vehicles/porsche-panamera-2013.svg", townDailyUgx: 1200000, upcountryDailyUgx: 1500000 },
-  { id: "practice-car-driver-07", name: "Isaac Mugisha", make: "Mercedes-Benz", model: "Station Wagon (2024)", size: "large", tier: "convenient", plate: "UBW 024M", isVip: true, image: "/vehicles/mercedes-benz-station-wagon-2024.svg", townDailyUgx: 1700000, upcountryDailyUgx: 2500000 },
-  { id: "practice-car-driver-08", name: "Ruth Atim", make: "Toyota", model: "Noah (2013 Model)", size: "large", tier: "comfort", plate: "UBP 520B", isVip: true, image: "/vehicles/toyota-noah-2013.svg", townDailyUgx: 500000, upcountryDailyUgx: 600000 },
+  { id: "practice-car-driver-01", name: "Daniel Kato", make: "Toyota", model: "Wish (2013 Model)", size: "normal", tier: "convenient", plate: "UBM 314A", isVip: false, image: "/vehicles/practice/toyota-wish-2013.webp", townDailyUgx: 120000, upcountryDailyUgx: 180000 },
+  { id: "practice-car-driver-02", name: "Sarah Namusoke", make: "Range Rover", model: "Velar (2018 Model)", size: "normal", tier: "comfort", plate: "UBV 001V", isVip: true, image: "/vehicles/practice/range-rover-velar-2018.webp", townDailyUgx: 1000000, upcountryDailyUgx: 1500000 },
+  { id: "practice-car-driver-03", name: "Peter Okello", make: "Toyota", model: "Land Cruiser TX Kaweesi", size: "large", tier: "convenient", plate: "UBA 777K", isVip: false, image: "/vehicles/practice/toyota-land-cruiser-tx-kaweesi.webp", townDailyUgx: 450000, upcountryDailyUgx: 500000 },
+  { id: "practice-car-driver-04", name: "Amina Nankya", make: "Toyota", model: "Voxy (2014 Model)", size: "large", tier: "comfort", plate: "UBF 112T", isVip: true, image: "/vehicles/practice/toyota-voxy-2014.webp", townDailyUgx: 550000, upcountryDailyUgx: 650000 },
+  { id: "practice-car-driver-05", name: "Mark Ssemanda", make: "Toyota", model: "Prado (Ronaldo 2008)", size: "normal", tier: "convenient", plate: "UBK 404R", isVip: false, image: "/vehicles/practice/toyota-prado-ronaldo-2008.webp", townDailyUgx: 300000, upcountryDailyUgx: 350000 },
+  { id: "practice-car-driver-06", name: "Joyce Akello", make: "Porsche", model: "Panamera (2013 Model)", size: "normal", tier: "comfort", plate: "UBP 911P", isVip: true, image: "/vehicles/practice/porsche-panamera-2013.webp", townDailyUgx: 1200000, upcountryDailyUgx: 1500000 },
+  { id: "practice-car-driver-07", name: "Isaac Mugisha", make: "Mercedes-Benz", model: "Station Wagon (2024)", size: "large", tier: "convenient", plate: "UBW 024M", isVip: true, image: "/vehicles/practice/mercedes-benz-station-wagon-2024.webp", townDailyUgx: 1700000, upcountryDailyUgx: 2500000 },
+  { id: "practice-car-driver-08", name: "Ruth Atim", make: "Toyota", model: "Noah (2013 Model)", size: "large", tier: "comfort", plate: "UBP 520B", isVip: true, image: "/vehicles/practice/toyota-noah-2013.webp", townDailyUgx: 500000, upcountryDailyUgx: 600000 },
 ] as const;
 /** Entebbe truck and van drivers for Move / Cargo bookings, one per cargo type. */
 const PRACTICE_CARGO_RIDERS = [
@@ -336,7 +336,8 @@ const PRACTICE_RENTAL_CARS = [
     const townDailyUgx = model.townDailyUgx ?? dailyPrice;
     const upcountryDailyUgx = model.upcountryDailyUgx ?? Math.round(dailyPrice * 1.3);
     const plate = model.pseudoPlate ?? PRACTICE_RENTAL_PLATES[i % PRACTICE_RENTAL_PLATES.length];
-    const photos = model.image ? [model.image] : [];
+    const image = model.image?.replace(/^\/vehicles\/(.+)\.svg$/, "/vehicles/practice/$1.webp");
+    const photos = image ? [image] : [];
     const ownerName = isVip
       ? ["Peebee VIP Fleet", "Entebbe VIP Chauffeurs", "Victoria Executive Cars"][i % 3]
       : ["Amina Car Rentals", "Entebbe Family Cars", "Lakeview Van Hire"][i % 3];
@@ -369,14 +370,14 @@ const PRACTICE_RENTAL_CARS = [
       standardDailyPrice: dailyPrice,
       features: model.features ?? (dailyPrice > 100_000 ? ["Air conditioning", "Bluetooth"] : ["Air conditioning"]),
       photos,
-      image: model.image,
+      image,
       driverPolicy: model.driverPolicy ?? "self_drive",
     };
   }),
-  { id: "practice-rent-hiace", name: "White Toyota Hiace 2019", category: "Minibus", seats: 14, dailyPrice: 200_000, deposit: 100_000, rent: 200_000, hourlyPrice: 10_000, halfDayPrice: 120_000, notes: "Owner · Lakeview Van Hire · Entebbe pickup", ownerName: "Lakeview Van Hire", hourlyEnabled: false, halfDayEnabled: false, fullDayEnabled: true },
-  { id: "practice-rent-dmax", name: "White Isuzu D-Max Double Cab 2021", category: "Pickup", seats: 5, dailyPrice: 220_000, deposit: 110_000, rent: 220_000, hourlyPrice: 11_000, halfDayPrice: 132_000, notes: "Owner · Kitoro Movers · Entebbe pickup", ownerName: "Kitoro Movers", hourlyEnabled: false, halfDayEnabled: true, fullDayEnabled: true },
-  { id: "practice-rent-van", name: "Toyota Hiace panel van 2018", category: "Van", seats: 2, dailyPrice: 180_000, deposit: 90_000, rent: 180_000, hourlyPrice: 9_000, halfDayPrice: 108_000, notes: "Owner · Entebbe Haulage Co. · Entebbe pickup", ownerName: "Entebbe Haulage Co.", hourlyEnabled: false, halfDayEnabled: true, fullDayEnabled: true },
-  { id: "practice-rent-suv", name: "Blue Nissan X-Trail 2022", category: "SUV", seats: 5, dailyPrice: 180_000, deposit: 90_000, rent: 180_000, hourlyPrice: 9_000, halfDayPrice: 108_000, notes: "Owner · Entebbe Family Cars · Entebbe pickup", ownerName: "Entebbe Family Cars", hourlyEnabled: true, halfDayEnabled: false, fullDayEnabled: false },
+  { id: "practice-rent-hiace", image: "/vehicles/practice/toyota-hiace-high-roof-15.webp", photos: ["/vehicles/practice/toyota-hiace-high-roof-15.webp"], name: "White Toyota Hiace 2019", category: "Minibus", seats: 14, dailyPrice: 200_000, deposit: 100_000, rent: 200_000, hourlyPrice: 10_000, halfDayPrice: 120_000, notes: "Owner · Lakeview Van Hire · Entebbe pickup", ownerName: "Lakeview Van Hire", hourlyEnabled: false, halfDayEnabled: false, fullDayEnabled: true },
+  { id: "practice-rent-dmax", image: "/vehicles/practice/isuzu-dmax-pickup.webp", photos: ["/vehicles/practice/isuzu-dmax-pickup.webp"], name: "White Isuzu D-Max Double Cab 2021", category: "Pickup", seats: 5, dailyPrice: 220_000, deposit: 110_000, rent: 220_000, hourlyPrice: 11_000, halfDayPrice: 132_000, notes: "Owner · Kitoro Movers · Entebbe pickup", ownerName: "Kitoro Movers", hourlyEnabled: false, halfDayEnabled: true, fullDayEnabled: true },
+  { id: "practice-rent-van", image: "/vehicles/practice/toyota-hiace-panel-van.webp", photos: ["/vehicles/practice/toyota-hiace-panel-van.webp"], name: "Toyota Hiace panel van 2018", category: "Van", seats: 2, dailyPrice: 180_000, deposit: 90_000, rent: 180_000, hourlyPrice: 9_000, halfDayPrice: 108_000, notes: "Owner · Entebbe Haulage Co. · Entebbe pickup", ownerName: "Entebbe Haulage Co.", hourlyEnabled: false, halfDayEnabled: true, fullDayEnabled: true },
+  { id: "practice-rent-suv", image: "/vehicles/practice/nissan-xtrail-2022.webp", photos: ["/vehicles/practice/nissan-xtrail-2022.webp"], name: "Blue Nissan X-Trail 2022", category: "SUV", seats: 5, dailyPrice: 180_000, deposit: 90_000, rent: 180_000, hourlyPrice: 9_000, halfDayPrice: 108_000, notes: "Owner · Entebbe Family Cars · Entebbe pickup", ownerName: "Entebbe Family Cars", hourlyEnabled: true, halfDayEnabled: false, fullDayEnabled: false },
 ];
 
 type PracticeItem = { id: string; name: string; quantity: number; unitPrice: number; note: string | null; storeName?: string };

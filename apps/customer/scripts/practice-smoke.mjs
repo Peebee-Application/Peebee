@@ -117,6 +117,10 @@ try {
   // Ride Share regression: a confirmed two-seat simulated payment must never offer Pay now again.
   await open("/carpool");
   await page.getByRole("heading",{name:"Rideshare",exact:true}).waitFor();
+  const photo=page.locator('img[src="/vehicles/practice/toyota-wish-2013.webp"]').first();
+  await photo.waitFor({ state: "visible" });
+  await page.waitForFunction(() => [...document.images].some(img => img.getAttribute("src") === "/vehicles/practice/toyota-wish-2013.webp" && img.complete && img.naturalWidth > 0));
+  assert.equal(await page.getByRole("link", { name: "Photo credits" }).getAttribute("href"), "/vehicles/practice/credits.html");
   const rideShares=page.getByRole("combobox",{name:/Seats for/});
   await rideShares.first().click();
   await page.getByRole("option",{name:/2 seat/}).click();

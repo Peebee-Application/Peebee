@@ -4,6 +4,9 @@ import { roundFare } from "@peebee/shared";
 import type { CarCategory } from "@peebee/shared";
 import { Minus, Plus } from "lucide-react";
 import { useState } from "react";
+import { PracticeVehiclePhoto } from "../PracticeVehiclePhoto";
+
+const VIP_PHOTOS: Record<string, string> = { "practice-luxury-sedan": "mercedes-s-class", "practice-luxury-suv": "range-rover-vogue", "practice-luxury-limo": "lincoln-town-car-limousine", "practice-luxury-transfer": "lexus-es-300h" };
 
 /** What a Luxury or Ambulance category costs for a trip, matching the server: distance × rate (never below the minimum), plus hours of hire for Luxury. */
 export function specialFare(cat: CarCategory, distanceKm: number | null, hireHours = 0): number {
@@ -96,6 +99,7 @@ export function SpecialCarServices(p: Props) {
             p.onSelect(cat.id);
           }}
             className="select-card text-left">
+            {VIP_PHOTOS[cat.id] && <PracticeVehiclePhoto name={VIP_PHOTOS[cat.id]} alt="" className="mb-2 h-32 w-full" />}
             <span className="flex w-full min-w-0 items-center justify-between gap-2">
               <span className="select-card__title min-w-0 flex-1 text-sm text-ink">{cat.name}</span>
               <span className="shrink-0 whitespace-nowrap text-sm font-bold text-ink">{money(total)}</span>

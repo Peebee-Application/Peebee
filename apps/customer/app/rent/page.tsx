@@ -1,5 +1,7 @@
 "use client";
 
+import { PracticeVehiclePhotoCredits } from "../../components/PracticeVehiclePhoto";
+
 import { useRegisterNavPrimaryAction, useRegisterNavBack } from "../../lib/nav-primary-action";
 import { DatePicker } from "@peebee/shared/date-time-picker";
 import type { Rental, RentalInspection, RentalVehicle, SelfDriveResidenceMethod, SelfDriveRenterKycProfile } from "@peebee/shared";
@@ -295,6 +297,7 @@ export default function RentPage() {
   return (
     <div className="space-y-4 px-5 pt-6">
       <h1 className="page-title">Selfdrive</h1>
+      <PracticeVehiclePhotoCredits />
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {notice && <p className="text-sm font-medium text-green">{notice}</p>}
       {renterProfile?.isSimulated && <p className="rounded-lg bg-gold/10 px-3 py-2 text-xs text-ink-500">Verification is simulated in this mode. Do not upload real identity documents here.</p>}

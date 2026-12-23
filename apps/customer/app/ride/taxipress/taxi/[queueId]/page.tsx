@@ -1,5 +1,7 @@
 "use client";
 
+import { PracticeVehiclePhoto, PracticeVehiclePhotoCredits } from "../../../../../components/PracticeVehiclePhoto";
+
 import { taxipressTown, type TaxipressTaxiProfile } from "@peebee/shared";
 import { Star, Ticket, User } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
@@ -51,6 +53,8 @@ function TaxiProfile() {
   return (
     <main className="space-y-4 px-5 pb-8 pt-6">
       <h1 className="page-title">{profile.driverName ?? profile.plate}</h1>
+      <PracticeVehiclePhoto name={profile.serviceClass === "vip" || profile.seatLayout === "18" ? "toyota-hiace-high-roof-15" : "toyota-hiace-taxi"} alt="Example TaxiPress vehicle" className="h-48 w-full" />
+      <PracticeVehiclePhotoCredits />
       <section className="home-card flex flex-col items-center gap-2 border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 text-center">
         {profile.photoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element

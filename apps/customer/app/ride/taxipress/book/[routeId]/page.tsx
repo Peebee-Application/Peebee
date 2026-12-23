@@ -1,5 +1,7 @@
 "use client";
 
+import { PracticeVehiclePhoto, PracticeVehiclePhotoCredits } from "../../../../../components/PracticeVehiclePhoto";
+
 import { isTaxipressPhone, taxipressFarePerSeat, taxipressPassengerFare, taxipressTown, type RidePassenger, type SavedPassenger, type TaxipressLineEntry, type TaxipressQueueView } from "@peebee/shared";
 import { BookUser, Check, ChevronRight, Clock, Minus, Phone, Plus, ShieldAlert, Ticket, User, type LucideIcon } from "lucide-react";
 import { WhoIsRiding } from "../../../../../components/WhoIsRiding";
@@ -176,6 +178,7 @@ function BookLine() {
         </p>
       )}
 
+      <PracticeVehiclePhotoCredits />
       <ol className="space-y-3">
         {bookable.map((van, i) => (
           <TaxiCard key={van.id} van={van} rank={i + 1} routeId={routeId} selected={van.id === draft.queueId} onSelect={() => setDraft({ queueId: van.id })}>
@@ -207,6 +210,7 @@ function TaxiCard({ van, rank, routeId, selected, onSelect, children }: { van: T
   const router = useRouter();
   return (
     <li className={`home-card border-2 bg-[rgb(var(--surface-card))] p-4 ${selected ? "border-gold" : "border-[var(--border-faint)]"}`}>
+      <PracticeVehiclePhoto name={van.serviceClass === "vip" || van.seatLayout === "18" ? "toyota-hiace-high-roof-15" : "toyota-hiace-taxi"} alt="Example TaxiPress vehicle" className="mb-3 h-32 w-full" />
       <button type="button" onClick={() => router.push(`/ride/taxipress/taxi/${van.id}?route=${routeId}`)} className="flex w-full items-center gap-3 text-left" aria-label={`${van.plate} profile`}>
         <DriverAvatar name={van.driverName} photoUrl={van.driverPhotoUrl} />
         <span className="min-w-0 flex-1">
