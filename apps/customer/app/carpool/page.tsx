@@ -20,7 +20,7 @@ const PRACTICE_AREAS: FoundPlace[] = [
   { label: "Jinja", lat: .4244, lng: 33.2042 },
 ];
 const lookupPracticePlaces = (q: string) => PRACTICE_AREAS.filter((p) => p.label.toLowerCase().includes(q.trim().toLowerCase()));
-const searchKey = (place: FoundPlace | null, date: string) => place ? `${place.lat}:${place.lng}:${place.label}:${date}` : "";
+const searchKey = (place: FoundPlace | null, date: string, destination:FoundPlace|null) => place ? JSON.stringify([place.lat,place.lng,place.label,date,destination?.lat??null,destination?.lng??null]) : "";
 
 const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
 const field = "w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold";
@@ -29,6 +29,8 @@ export default function CarpoolPage() {
   const router = useRouter();
   const [origin, setOrigin] = useState<FoundPlace | null>(null);
   const [editingOrigin, setEditingOrigin] = useState(false);
+  const [destination,setDestination]=useState<FoundPlace|null>(null);
+  const [editingDestination,setEditingDestination]=useState(false);
   const [originNeedsSelection, setOriginNeedsSelection] = useState(false);
   const [locationStatus, setLocationStatus] = useState<"finding" | "ready" | "manual">("finding");
   const [date, setDate] = useState("");
@@ -37,7 +39,7 @@ export default function CarpoolPage() {
   const [holds, setHolds] = useState<CarpoolSeatHold[]>([]);
   const resultSequence = useRef(0);
   const booking = useRef(false);
-  const resultsCurrent = Boolean(appliedSearch) && appliedSearch === searchKey(origin, date) && !originNeedsSelection && !editingOrigin;
+  const resultsCurrent = Boolean(appliedSearch) && appliedSearch === searchKey(origin,date,destination) && !originNeedsSelection && !editingOrigin && !editingDestination;
   const [trips, setTrips] = useState<CarpoolTrip[] | null>(null);
   const [visibleTripCount, setVisibleTripCount] = useState(8);
   const [maxSeats, setMaxSeats] = useState(3);
@@ -45,14 +47,14 @@ export default function CarpoolPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  const findTrips = useCallback(async (pickup: FoundPlace, departureDate = "") => {
+  const findTrips = useCallback(async (pickup: FoundPlace, departureDate = "",dropoff:FoundPlace|null=null) => {
     const sequence = ++resultSequence.current;
     setBusy("search");
     setError("");
     try {
-      const result = await api.carpoolSearch({ nearLat: pickup.lat, nearLng: pickup.lng, nearLabel: pickup.label, date: departureDate || undefined });
+      const result=await api.carpoolSearch(dropoff?{fromLat:pickup.lat,fromLng:pickup.lng,toLat:dropoff.lat,toLng:dropoff.lng,date:departureDate||undefined}:{nearLat:pickup.lat,nearLng:pickup.lng,nearLabel:pickup.label,date:departureDate||undefined});
       if (sequence !== resultSequence.current) return;
-      setAppliedSearch(searchKey(pickup, departureDate));
+      setAppliedSearch(searchKey(pickup, departureDate,dropoff));
       setTrips(result.trips);
       setVisibleTripCount(8);
       setMaxSeats(result.maxSeatsPerBooking);
@@ -100,13 +102,13 @@ export default function CarpoolPage() {
 
   async function search(e?: React.FormEvent) {
     e?.preventDefault();
-    if (!origin || originNeedsSelection || booking.current) {
-      setError("Choose a pickup area to see nearby trips.");
+    if (!origin || originNeedsSelection || editingDestination || booking.current) {
+      setError(editingDestination?"Choose a destination or select Any destination.":"Choose a pickup area to see nearby trips.");
       return;
     }
     setEditingOrigin(false);
     setLocationStatus("ready");
-    await findTrips(origin, date);
+    await findTrips(origin,date,destination);
   }
 
   async function book(trip: CarpoolTrip) {
@@ -130,7 +132,7 @@ export default function CarpoolPage() {
   useRegisterNavPrimaryAction({
     tone: "step",
     label: busy === "search" ? "Finding trips…" : trips ? "Search again" : "Find trips",
-    disabled: !origin || originNeedsSelection || busy !== null,
+    disabled: !origin || originNeedsSelection || editingDestination || busy !== null,
     busy: busy === "search",
     onClick: () => void search(),
   });
@@ -142,8 +144,8 @@ export default function CarpoolPage() {
       {holds.map((hold) => <section key={hold.orderId} className="home-card space-y-2" aria-label="Rideshare seat hold">
         <h2 className="font-bold text-ink">{hold.originLabel} → {hold.destLabel}</h2>
         <p className="text-sm text-ink-500">{formatCarpoolDeparture(hold.departAt)} Kampala time · {hold.seats} seat{hold.seats === 1 ? "" : "s"} · {ugx(hold.amount)}</p>
-        <Link href={`/orders/${encodeURIComponent(hold.orderId)}/pay`} className="inline-flex min-h-11 items-center font-bold text-gold">
-          {hold.status === "payment_pending" ? "Check pending payment" : "Resume payment"}
+        <Link href={`/orders/${encodeURIComponent(hold.orderId)}${hold.status==="paid"?"":"/pay"}`} className="inline-flex min-h-11 items-center font-bold text-gold">
+          {hold.status==="paid"?"View booked trip":hold.status==="payment_pending"?"Check pending payment":"Resume payment"}
         </Link>
         {hold.status === "awaiting_payment" && <Link href={`/orders/${encodeURIComponent(hold.orderId)}`} className="ml-4 inline-flex min-h-11 items-center text-sm font-semibold text-ink-500">Manage seat hold</Link>}
       </section>)}
@@ -174,6 +176,14 @@ export default function CarpoolPage() {
           </div>
         )}
 
+        <div className="space-y-2 border-t border-[var(--border-faint)] pt-3">
+          <div className="flex items-center justify-between gap-3">
+            <div><p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Destination (optional)</p><p className="text-sm font-semibold text-ink">{destination?.label??"Any destination"}</p></div>
+            <button type="button" className="text-sm font-semibold text-gold" onClick={()=>setEditingDestination(true)}>{destination?"Change destination":"Choose destination"}</button>
+          </div>
+          {editingDestination&&<PlaceSearch label="Search destination" value={destination} lookup={practice?lookupPracticePlaces:undefined} onPick={p=>{setDestination(p);if(p)setEditingDestination(false);}}/>}
+          {(editingDestination||destination)&&<button type="button" className="text-sm font-semibold text-ink-500" onClick={()=>{setDestination(null);setEditingDestination(false);}}>Any destination</button>}
+        </div>
         <label className="flex items-center gap-2 text-xs font-semibold text-ink-500">
           <CalendarDays className="h-4 w-4" /> Departure date (Kampala time) <span className="font-normal">(optional)</span>
         </label>
@@ -182,11 +192,11 @@ export default function CarpoolPage() {
 
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {busy === "search" && trips === null && <p role="status" className="text-sm text-ink-500">Checking for available trips near you…</p>}
-      {trips && !resultsCurrent && <p role="status" className="text-sm text-ink-500">Search again to book using the updated pickup or date.</p>}
+      {trips && !resultsCurrent && <p role="status" className="text-sm text-ink-500">Search again to book using the updated pickup, destination or date.</p>}
       {resultsCurrent && trips && trips.length === 0 && (
         <section className="home-card space-y-1 text-center">
           <p className="font-semibold text-ink">No available trips nearby yet</p>
-          <p className="text-sm text-ink-500">Try another date or pickup area, or check back soon.</p>
+          <p className="text-sm text-ink-500">Try another date, pickup area or destination, or check back soon.</p>
         </section>
       )}
       {trips?.slice(0, visibleTripCount).map((trip) => {

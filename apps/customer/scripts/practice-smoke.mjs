@@ -114,6 +114,24 @@ try {
   assert.ok(await page.evaluate(() => window.__peebeePracticeSession.requests.some((request) => request.path.endsWith("/fund") && request.method === "POST" && request.status === 200)));
   await assertIsolated("ride booking/payment");
 
+  // Ride Share regression: a confirmed two-seat simulated payment must never offer Pay now again.
+  await open("/carpool");
+  await page.getByRole("heading",{name:"Rideshare",exact:true}).waitFor();
+  const rideShares=page.getByRole("combobox",{name:/Seats for/});
+  await rideShares.first().click();
+  await page.getByRole("option",{name:/2 seat/}).click();
+  await page.getByRole("button",{name:/Book · UGX 12,000/}).first().click();
+  await page.waitForURL(url=>url.pathname==="/orders/practice-order/pay",{timeout:60000});
+  await page.getByRole("region",{name:"Rideshare reservation"}).getByText(/UGX 12,000/).waitFor();
+  await page.getByRole("radio",{name:"Wallet",exact:true}).click();
+  await page.getByRole("button",{name:/Slide to confirm: Pay, Wallet/}).press("Enter");
+  await page.waitForURL(url=>url.pathname==="/orders/practice-order",{timeout:60000});
+  await page.getByRole("heading",{name:"Ride booked",exact:true}).waitFor();
+  await page.getByText("Payment confirmed · seats booked.",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("button",{name:"Pay now",exact:true}).count(),0);
+  assert.equal(await page.evaluate(()=>window.__peebeePracticeSession.requests.filter(r=>r.path.endsWith("/fund")&&r.method==="POST").length),1);
+  await assertIsolated("Ride Share booked payment state");
+
   // Data changes survive client navigation, then disappear on a document refresh.
   const memory = await page.evaluate(async () => {
     const call = async (path, method = "GET", body) => (await window.__peebeePracticeSession.respond(`${location.origin}/v1${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) })).json();
