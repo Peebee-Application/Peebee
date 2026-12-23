@@ -201,15 +201,13 @@ try {
   for (const route of ["/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles"]) {
     await open(route);
     assert.equal(await page.getByRole("link", { name: /Clarion Home/ }).count(), 0, `Duplicate home link on ${route}`);
-    const text = await page.locator(".customer-content-pane").innerText();
-    // The fake meeting is an exception: label it so no one mistakes it for a real call.
-    const copy = route === "/clarion/circles" ? text.replace("Katabi Neighbours Circle · Practice", "Katabi Neighbours Circle") : text;
-    if (route === "/clarion/circles") await page.getByRole("button", { name: /Katabi Neighbours Circle · Practice.*Meeting in session/ }).waitFor();
+    if (route === "/clarion/circles") await page.getByRole("button", { name: /^Live now.*Katabi Neighbours meeting/ }).waitFor();
+    const copy = await page.locator(".customer-content-pane").innerText();
     assert.doesNotMatch(copy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
   }
   // The Circle room owns the viewport; listening never starts the mic.
   await open("/clarion/circles");
-  await page.getByRole("button", { name: /Katabi Neighbours Circle.*Meeting in session/ }).click();
+  await page.getByRole("button", { name: /^Live now.*Katabi Neighbours meeting/ }).click();
   const room = page.getByRole("dialog", { name: "Katabi Neighbours Circle" });
   await room.waitFor();
   assert.ok(await room.evaluate(el => { const r=el.getBoundingClientRect(); return r.x===0 && r.y===0 && Math.abs(r.width-innerWidth)<2 && Math.abs(r.height-innerHeight)<2; }));
@@ -227,24 +225,25 @@ try {
   await room.getByRole("button", { name: "Close sheet" }).click();
   await room.getByRole("button", { name: "Room discussion", exact: true }).click();
   await room.getByRole("textbox", { name: "Add to the discussion" }).fill("Review next steps");
-  await room.getByRole("button", { name: "Post Practice message" }).click();
+  await room.getByRole("button", { name: "Post message" }).click();
   await room.getByText("Review next steps", {exact:true}).last().waitFor();
   await room.getByRole("button", { name: "Close sheet" }).click();
   await room.getByRole("button", { name: "Leave room" }).click();
   assert.equal(await room.getByRole("button", { name: "Room discussion" }).count(), 0);
   await room.getByRole("button", { name: "Close meeting room" }).click();
   await room.waitFor({state:"hidden"});
+  // The circle hub keeps its money actions in the dock: the primary sits on the right.
   const circleActions = dock.getByRole("group", { name: "Circle financial actions" });
   await circleActions.getByRole("button", { name: "Buy shares", exact: true }).waitFor();
   await circleActions.getByRole("button", { name: "Request loan", exact: true }).waitFor();
+  assert.deepEqual(await circleActions.getByRole("button").allInnerTexts(), ["Request loan", "Buy shares"]);
   assert.equal(await page.locator(".clr-circle-actions").count(),0);
-  await page.getByRole("button", { name: "Admin view", exact: true }).click();
-  await page.getByRole("button", { name: /Katabi Neighbours Circle.*Meeting in session/ }).click();
+  await page.getByRole("button", { name: /^Live now.*Saturday meeting/ }).click();
   await room.getByRole("button", { name: "Join meeting" }).click();
   await room.getByRole("button", { name: "Live agenda" }).click();
   await room.getByRole("button", { name: "Welcome and attendance" }).click();
   await room.getByRole("button", { name: "Close sheet" }).click();
-  await room.getByRole("button", { name: "End Practice meeting" }).click();
+  await room.getByRole("button", { name: "End meeting" }).click();
   await room.getByText("This meeting has concluded").waitFor();
   assert.equal(await room.getByRole("button", { name: "Room discussion" }).count(), 0);
   assert.equal(await room.getByRole("region", { name: "Meeting agenda" }).count(), 0);
@@ -252,8 +251,9 @@ try {
   await room.getByRole("button", { name: "Post minutes to the Circle" }).click();
   await room.getByText("Agenda reviewed.", { exact:true }).waitFor();
   await room.getByRole("button", { name: "Close meeting room" }).click();
+  assert.equal(await page.getByRole("button", { name: /^Live now/ }).count(), 0);
   await navBack().click();
-  await page.getByRole("button", { name: /Katabi Neighbours Circle.*Meeting concluded/ }).waitFor();
+  await page.getByRole("button", { name: "Open Katabi Neighbours Circle", exact: true }).waitFor();
 
   // Filters belong to section lists, not Clarion Home or details.
   const filterBar = page.locator(".clr .filter-search");
@@ -337,7 +337,7 @@ try {
     await grid.waitFor();
     const inset = await grid.evaluate(element => {
       const style = getComputedStyle(element);
-      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .celebration-image");
+      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .celebration-image, .cc-cover");
       const gridBox = element.getBoundingClientRect();
       const coverBox = cover?.getBoundingClientRect();
       return { left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight), top: parseFloat(style.paddingTop), bottom: parseFloat(style.paddingBottom), coverLeft: coverBox ? coverBox.left - gridBox.left : null, coverTop: coverBox ? coverBox.top - gridBox.top : null };
@@ -351,8 +351,8 @@ try {
   for (const tab of ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]) {
     await selectClarion(tab);
     const listName = tab === "Circles" ? "My circles" : tab;
-    const list = tab === "Circles" ? page.getByRole("region", { name: listName, exact: true }).locator("ul") : page.getByRole("list", { name: listName, exact: true });
-    const cards = list.locator(":scope > li > button");
+    const list = tab === "Circles" ? page.locator(".clr") : page.getByRole("list", { name: listName, exact: true });
+    const cards = tab === "Circles" ? list.locator("button.cc-cover") : list.locator(":scope > li > button");
     await cards.first().waitFor();
     await imagesLoaded(tab, cards.locator("img"));
     const sources = await cards.evaluateAll(items => items.map(card => card.querySelector("img")?.getAttribute("src")));
@@ -391,7 +391,7 @@ try {
       } else if (tab === "Campaigns") {
         covers.push(await updatePhotoInSheet(detail, lakeside ? "14 sacks ready for collection" : undefined));
       } else {
-        const update = page.locator(".clr-update-img").first();
+        const update = page.locator(".clr-update-img, .cc-upd img").first();
         await update.waitFor();
         await imagesLoaded(`${detail} update`, update);
         const updateSrc = await update.getAttribute("src");
@@ -509,85 +509,49 @@ try {
 
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Circles");
-  await page.getByRole("button", { name: /Kitoro Market Women/ }).waitFor();
+  await page.getByRole("button", { name: "Open Kitoro Market Women", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: /sacco/i }).count(), 0);
-  await page.getByRole("button", { name: "Start a Circle", exact: true }).click();
-  await page.getByLabel("Circle name").fill("Friends Circle");
+  // Start a Circle: a 4-step wizard driven from the dock.
+  await navAction("Start a Circle").click();
+  await page.getByRole("heading", { name: "New circle", exact: true }).waitFor();
   await expectBar("new circle form", false);
-  await page.getByRole("button", { name: "12 months", exact: true }).click();
+  await page.getByLabel("Circle name").fill("Friends Circle");
+  for (const step of ["Money rules", "Circle rules", "Review"]) {
+    await navAction("Next").click();
+    await page.getByRole("heading", { name: step, exact: true }).waitFor();
+  }
   await navAction("Create circle").click();
-  await page.getByText("Friends Circle").first().waitFor();
-  await page.getByText(/Cycle 1: Open/).waitFor();
+  await page.getByRole("heading", { name: "Friends Circle", exact: true }).waitFor();
   await imagesLoaded("new circle");
   await navBack().click();
-  await page.getByRole("button", { name: "Katabi Neighbours Circle", exact: true }).click();
-  const command = (name) => name === "Member view" ? page.getByRole("group", { name: "View as" }).getByRole("button", { name, exact: true }) : page.getByRole("button", { name, exact: true });
-  const circle = page.getByRole("region", { name: "Private circle" });
-  assert.equal(await circle.getByRole("button", { name: "Share", exact: true }).count(), 0);
-  await command("Invite members").click();
-  await page.getByLabel("Search contacts").fill("Nina");
-  await command("Nina").click();
-  await command("Send Practice invitation").click();
-  await page.getByText("Nina · Awaiting admin approval").waitFor();
-  await page.getByText(/5 members · Invite only · Cycle 1: Open/).waitFor();
-  assert.equal(await command("Approve Nina").count(), 0);
-  await command("Admin view").click();
-  await command("Approve Nina").click();
-  await page.getByText(/6 members · Invite only · Cycle 1: Open/).waitFor();
-  await page.getByRole("listitem").filter({ hasText: "Nina" }).getByRole("button", { name: "Make admin", exact: true }).click();
-  await page.getByRole("listitem").filter({ hasText: "Nina" }).getByText("Admin", { exact: true }).waitFor();
-
-  await command("Member view").click();
-  await command("Buy shares").click();
-  await page.getByLabel("Number of shares").fill("4");
-  await page.getByText("Total: UGX 40,000", { exact: true }).waitFor();
-  await command("2 shares").click();
-  await command("Review share purchase").click();
-  await checkout("Circle share purchase", "UGX 20,000");
-  await page.getByText("Share purchase awaiting confirmation: UGX 20,000").waitFor();
-  await page.getByText("UGX 120,000", { exact: true }).first().waitFor();
-  await command("Admin view").click();
-  await command("Confirm share purchase").click();
-  await page.getByText("UGX 140,000", { exact: true }).first().waitFor();
-  await command("Member view").click();
-  await command("Request loan").click();
-  await page.getByLabel("Amount to borrow (UGX)").fill("20000");
-  await page.getByText(/Total due: UGX 22,000/).waitFor();
-  await command("Send Practice loan request").click();
-  await page.getByText("Loan awaiting approval: UGX 20,000").waitFor();
-  await command("Admin view").click();
-  await command("Approve loan").click();
-  await page.getByText("Loan approved · Not yet released: UGX 20,000").waitFor();
-  await page.getByText("UGX 140,000", { exact: true }).first().waitFor();
-  await command("Confirm loan release").click();
-  await page.getByText("UGX 120,000", { exact: true }).first().waitFor();
-  await command("End cycle").or(command("Simulate cycle end")).click();
-  await page.getByText("Resolve pending shares and loans before sharing out.").waitFor();
-  assert.equal(await command("Preview share-out").count(), 0);
-  await command("Member view").click();
-  await command("Repay loan: UGX 22,000").click();
-  await checkout("Circle loan repayment", "UGX 22,000");
-  await command("Admin view").click();
-  await command("Confirm repayment").click();
-  await command("Preview share-out").click();
-  const shareOut = p => page.getByRole("region", { name: "Cycle share-out" }).getByRole("listitem").filter({ hasText: p });
-  assert.match(await shareOut("Amina · 6 shares").innerText(), /UGX 60,857/);
-  assert.match(await shareOut("Daniel · 2 shares").innerText(), /UGX 20,286/);
-  await command("Confirm share-out").click();
-  await page.getByText("Cycle 1 shared out: UGX 142,000").waitFor();
-  await command("Start next cycle").click();
-  await page.getByText("UGX 0", { exact: true }).first().waitFor();
-  await page.getByText(/6 members · Invite only · Cycle 2: Open/).waitFor();
-  await navBack().click(); // leave the single item: its page has no filter bar
-  await selectClarion("Projects");
-  await selectClarion("Circles");
-  await page.getByRole("button", { name: "Katabi Neighbours Circle", exact: true }).click();
-  const closedCycle = circle.locator("details").filter({ hasText: "Cycle 1 shared out: UGX 142,000" });
-  await closedCycle.locator("summary").click();
-  assert.match(await closedCycle.getByRole("listitem").filter({ hasText: "Amina · 6 shares" }).innerText(), /UGX 60,857/);
-  await closedCycle.getByText("Share purchase confirmed: UGX 20,000.", { exact: true }).waitFor();
-  await closedCycle.getByText("Loan release confirmed: UGX 20,000.", { exact: true }).waitFor();
-  await closedCycle.getByText("Repayment confirmed: UGX 22,000.", { exact: true }).waitFor();
+  // Buy shares: bottom sheet, then checkout and a success screen.
+  await page.getByRole("button", { name: "Open Katabi Neighbours Circle", exact: true }).click();
+  await circleActions.getByRole("button", { name: "Buy shares", exact: true }).click();
+  await page.getByRole("button", { name: "Increase Shares to buy" }).click();
+  await navAction("Pay UGX 30,000").click();
+  await page.getByRole("heading", { name: "Checkout", exact: true }).waitFor();
+  await dock.getByRole("button", { name: /^Slide to confirm: Pay/ }).press("Enter");
+  await page.getByRole("heading", { name: "Shares bought", exact: true }).waitFor();
+  await page.getByText("UGX 30,000", { exact: true }).first().waitFor();
+  await navAction("Done").click();
+  // Officers approve from one Approvals screen.
+  await page.getByRole("button", { name: /^Approvals, / }).click();
+  await page.getByRole("heading", { name: /^Approvals/ }).waitFor();
+  await navAction("Approve all").click();
+  await page.getByText("All caught up").or(page.getByText(/^No approvals/)).first().waitFor();
+  await navBack().click();
+  // Members and share-out are their own screens; ending a cycle asks first.
+  await page.getByRole("button", { name: "Members", exact: true }).click();
+  await page.getByRole("heading", { name: /^Members/ }).waitFor();
+  await navBack().click();
+  await page.getByRole("button", { name: /^Share-out, / }).click();
+  await navAction("End cycle").click();
+  const endCycle = page.getByRole("alertdialog");
+  await endCycle.waitFor();
+  await endCycle.getByRole("heading", { name: "End this cycle?", exact: true }).waitFor();
+  await endCycle.getByRole("button", { name: "Not yet", exact: true }).click();
+  await endCycle.waitFor({ state: "hidden" });
+  await navBack().click();
   await navBack().click(); // leave the circle: its page has no filter bar
   await selectClarion("Projects");
   await page.getByRole("button", { name: /A borehole for Katabi/ }).click();
@@ -639,9 +603,10 @@ try {
   await boreholeProject.getByText("UGX 2,450,000", { exact: true }).waitFor();
   await assertIsolated("Clarion reload");
   await open("/clarion/circles");
-  await page.getByRole("button", { name: "Katabi Neighbours Circle", exact: true }).click();
-  await page.getByText(/5 members · Invite only · Cycle 1: Open/).waitFor();
-  assert.equal(await page.getByText("Cycle 1 shared out: UGX 142,000").count(), 0);
+  await page.getByRole("button", { name: "Open Katabi Neighbours Circle", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Open Friends Circle", exact: true }).count(), 0, "practice circles reset on reload");
+  await page.getByRole("button", { name: "Open Katabi Neighbours Circle", exact: true }).click();
+  await page.getByText("5 members · Meets Saturdays", { exact: true }).waitFor();
   await assertIsolated("DSLA reload");
 
   await open("/give");

@@ -113,3 +113,10 @@
 .clm-practice-dock .clm-icon-btn{flex:none}
 .clm-practice-dock .clm-dock-pill--grow{min-width:40px}
 @media(max-width:360px){.clm-practice-dock{gap:4px;padding:8px}.clm-practice-dock .clm-dock-pill{padding:0 7px!important}.clm-practice-dock .clm-icon-btn{width:36px!important;height:36px!important;min-height:36px!important}}
+
+/* Two equal columns so a room never leaves a lonely tile; an odd last person spans the row. */
+.clm-people-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.clm-people-grid>li:last-child:nth-child(odd){grid-column:1/-1}
+.clm-person-tile .clm-person-avatar{width:56px;height:56px}
+/* Room dock: equal-width controls. */
+.clm-dock>button,.clm-dock>span{flex:1 1 0;min-width:0;justify-content:center}

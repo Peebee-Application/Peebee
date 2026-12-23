@@ -45,6 +45,7 @@ import {
   type CircleMeetingAudioHandle,
 } from "./CircleMeetingAudio";
 import "./circle-meeting.css";
+import { CcNativeSelect } from "./circles/native";
 
 export function formatCountdown(targetIso: string, nowMs: number): string {
   const diffSec = Math.floor((Date.parse(targetIso) - nowMs) / 1000);
@@ -1443,7 +1444,7 @@ export function CircleMeetingLive({
                           </button>
                         </div>
                         {meeting.agenda.length > 0 && (
-                          <select
+                          <CcNativeSelect
                             aria-label="Reference agenda point for decision"
                             value={newDecisionRef}
                             onChange={(e) => setNewDecisionRef(e.target.value)}
@@ -1453,7 +1454,7 @@ export function CircleMeetingLive({
                             {meeting.agenda.map((a, idx) => (
                               <option key={a.id} value={a.id}>Agenda #{idx + 1}: {a.text}</option>
                             ))}
-                          </select>
+                          </CcNativeSelect>
                         )}
                       </form>
                     )}
@@ -1484,7 +1485,7 @@ export function CircleMeetingLive({
                             </div>
                             <div className="clm-hero-row" style={{ paddingLeft: 34 }}>
                               {meeting.canHost && members.length > 0 ? (
-                                <select
+                                <CcNativeSelect
                                   className="clm-no-print"
                                   aria-label={`Assign action item ${i + 1}`}
                                   value={f.assigneeUserId || ""}
@@ -1495,7 +1496,7 @@ export function CircleMeetingLive({
                                   {members.map((m) => (
                                     <option key={m.userId} value={m.userId}>{m.displayName}</option>
                                   ))}
-                                </select>
+                                </CcNativeSelect>
                               ) : (
                                 <span style={{ fontSize: ".76rem", fontWeight: 650 }}>
                                   {f.assigneeName || "Unassigned"}
@@ -1532,7 +1533,7 @@ export function CircleMeetingLive({
                           </button>
                         </div>
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 6 }}>
-                          <select
+                          <CcNativeSelect
                             aria-label="Assign to Circle member"
                             value={newActionUserId || members[0]?.userId || ""}
                             onChange={(e) => setNewActionUserId(e.target.value)}
@@ -1541,8 +1542,8 @@ export function CircleMeetingLive({
                             {members.map((m) => (
                               <option key={m.userId} value={m.userId}>{m.displayName}</option>
                             ))}
-                          </select>
-                          <select
+                          </CcNativeSelect>
+                          <CcNativeSelect
                             aria-label="Reference agenda item"
                             value={newActionRef}
                             onChange={(e) => setNewActionRef(e.target.value)}
@@ -1552,7 +1553,7 @@ export function CircleMeetingLive({
                             {meeting.agenda.map((a, idx) => (
                               <option key={a.id} value={a.id}>Agenda #{idx + 1}</option>
                             ))}
-                          </select>
+                          </CcNativeSelect>
                           <input
                             type="text"
                             value={newActionDue}

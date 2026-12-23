@@ -40,6 +40,7 @@ await ctx.route("**/*",async route=>{
  if(path==="/v1/settings")return route.fulfill(json({settings:{practiceModeEnabled:true,platformEnvironment:"live",modules:{available:{},notices:{},display:"hide"}}}));
  if(path==="/v1/channels/config")return route.fulfill(json({enabled:true,causes:{enabled:true},practiceDiscovery:{enabled:true,disabledExamples:[]}}));
  if(path==="/v1/public/causes")return route.fulfill(json({causes:[]}));
+ if(path.startsWith("/v1/clarion/projects/linked/"))return route.fulfill(json({projects:[]}));
  if(path==="/v1/clarion/groups"){
    if(method==="GET")return route.fulfill(json({groups,policy}));
    const data=route.request().postDataJSON();requests.push({path,data});groups.push({id:"new",name:data.name,description:data.description,cover:data.cover,admission:data.admission,my_status:"active",my_role:"owner"});return route.fulfill(json({id:"new"}));
