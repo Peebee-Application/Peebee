@@ -2110,6 +2110,19 @@ html[data-theme="dark"] .customer-drawer {
 .ride-mode:active { transform: scale(.97); }
 .ride-mode.is-on { background: rgb(var(--surface-card)); box-shadow: 0 0 0 2px rgb(var(--color-gold)), 0 8px 20px -8px rgb(var(--color-gold) / .7); }
 .ride-mode.is-on .ride-mode__icon { color: #a8851a; }
+.ride-png-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask-image: var(--ride-icon);
+  mask-image: var(--ride-icon);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
 .ride-mode:focus-visible, .ride-place:focus-visible, .ride-chip:focus-visible, .ride-board__row:focus-within { outline: 2px solid rgb(var(--color-gold)); outline-offset: 2px; }
 .ride-amb { background: #fef3f2; border: 1px solid rgb(var(--ride-red) / .22); color: rgb(var(--ride-red)); }
 .ride-amb__icon { background: rgb(var(--ride-red) / .12); color: rgb(var(--ride-red)); }

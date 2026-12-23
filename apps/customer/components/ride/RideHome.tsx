@@ -4,10 +4,9 @@ import {useAuth} from "../../lib/auth-context";
 import { isPracticeMode, travelMinutes } from "@peebee/shared";
 import { RoundedNote } from "../RoundedNote";
 import type { CarCategory, CarConfig, FareCounter, FareOffer, OrderRow, RidePassenger, RideQuote, RideStop, SavedPassenger } from "@peebee/shared";
-import type { LucideIcon } from "lucide-react";
 import {
-  Ambulance, ArrowUpDown, Bike, Bus, Check, HandCoins, CalendarClock, Car, CarFront, ChevronDown, ChevronRight, Clock, Crown, History,
-  Package, Route, ShieldCheck, Share2, Truck, User, Users, UsersRound, Wallet,
+  Ambulance, ArrowUpDown, Check, HandCoins, CalendarClock, ChevronDown, ChevronRight, Clock, History,
+  Route, ShieldCheck, Share2, User, Users, Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -33,6 +32,10 @@ import { WhoIsRiding } from "../WhoIsRiding";
 import { HoldToCall } from "./HoldToCall";
 import { NameYourFare } from "./NameYourFare";
 import { OfferLivePanel } from "./OfferLivePanel";
+import {
+  BodaIcon, CarComfortIcon, CarLargeIcon, CarStandardIcon, MovePickupIcon, MoveTruckIcon,
+  ParcelIcon, RideshareIcon, SelfdriveIcon, TaxipressIcon, VipIcon, type RideIconComponent,
+} from "./RideIcons";
 import { RideStopsEditor } from "./RideStopsEditor";
 import { RideLiveMap } from "./RideLiveMap";
 import { RideTripCard, useRideTripDetails } from "./RideTripCard";
@@ -59,7 +62,7 @@ type BoardOption = {
   prefer: Prefer;
   title: string;
   sub: string;
-  icon: LucideIcon;
+  icon: RideIconComponent;
   fare: number | null;
   /** The fare before rounding, when rounding changed it. */
   roundedFrom?: number | null;
@@ -261,7 +264,7 @@ export function RideHome() {
     const carTimeBlock = carPickupTimeBlock(whenAt, carNowOk, !!schedule);
     const out: BoardOption[] = [];
     if (bodaOn) out.push({
-      id: "boda", prefer: "boda", title: "Boda", icon: Bike, direct: true,
+      id: "boda", prefer: "boda", title: "Boda", icon: BodaIcon, direct: true,
       sub: later ? "Boda rides are booked for now" : multi ? `${stops.length} stop${stops.length === 1 ? "" : "s"} · +${formatUgx(rideQuote?.stopFees ?? 0)} stop fees` : "Quickest through traffic",
       // The server quote when there is one; otherwise the same rate the server uses (single destination only).
       fare: rideQuote?.quote ?? (multi ? null : bodaFare(km, rates?.ratePerKm, rates?.minimum)),
@@ -275,7 +278,7 @@ export function RideHome() {
       const sizeInfo = CAR_SIZES.find((z) => z.id === carSize)!;
       const base = `${sizeInfo.label} · ${carTier === "comfort" ? "Comfort" : "Convenient"}`;
       out.push({
-        id: "car", prefer: "car", title: "Car", icon: carSize === "large" ? CarFront : Car, direct: true,
+        id: "car", prefer: "car", title: "Car", icon: carTier === "comfort" ? CarComfortIcon : carSize === "large" ? CarLargeIcon : CarStandardIcon, direct: true,
         sub: o ? (o.nearby > 0 ? `${base} · ${o.nearby} nearby` : later ? base : `${base} · none nearby`) : base,
         fare: o?.fare ?? null, roundedFrom: o?.roundedFrom ?? null, pending: carOptions == null,
         blocked: multi ? "No stops" : carTimeBlock ?? (o && !later && o.nearby === 0 ? "None nearby" : carOptions != null && !o ? "Unavailable" : undefined),
@@ -286,7 +289,7 @@ export function RideHome() {
     if (lightestCargo) {
       const q = quotes[lightestCargo.id];
       out.push({
-        id: "move", prefer: "move", title: "Move", icon: Truck, direct: false,
+        id: "move", prefer: "move", title: "Move", icon: lightestCargo.id.includes("pickup") ? MovePickupIcon : MoveTruckIcon, direct: false,
         sub: `${lightestCargo.size_label ?? lightestCargo.name} · bigger trucks next`,
         fare: q ?? categoryFare(km, lightestCargo.rate_per_km, lightestCargo.minimum_fare), pending: !(lightestCargo.id in quotes),
         blocked: multi ? "No stops" : carTimeBlock,
@@ -296,7 +299,7 @@ export function RideHome() {
     if (cheapestLuxury) {
       const q = quotes[cheapestLuxury.id];
       out.push({
-        id: "luxury", prefer: "luxury", title: "VIP", icon: Crown, direct: false,
+        id: "luxury", prefer: "luxury", title: "VIP", icon: VipIcon, direct: false,
         sub: "Chauffeur · hire by the hour next",
         fare: q ?? categoryFare(km, cheapestLuxury.rate_per_km, cheapestLuxury.minimum_fare), pending: !(cheapestLuxury.id in quotes),
         blocked: multi ? "No stops" : carTimeBlock,
@@ -482,21 +485,21 @@ export function RideHome() {
   const scheduledTrip = active && trip.car?.scheduledFor && new Date(trip.car.scheduledFor).getTime() > Date.now() ? trip.car.scheduledFor : null;
 
   // ---- ride types ------------------------------------------------------
-  type ModeItem = { id: string; module?: string; label: string; icon: LucideIcon; sub: string; prefer?: Prefer; href?: string; onGo?: () => void };
+  type ModeItem = { id: string; module?: string; label: string; icon: RideIconComponent; sub: string; prefer?: Prefer; href?: string; onGo?: () => void };
   const bodaFrom = rates ? bodaFare(0, rates.ratePerKm, rates.minimum) : null;
   const allModes: ModeItem[] = [
-    { id: "boda", module: "ride.boda", label: "Boda", icon: Bike, sub: bodaFrom ? `from ${bodaFrom.toLocaleString("en-UG")}` : "Quick in town", prefer: "boda" },
+    { id: "boda", module: "ride.boda", label: "Boda", icon: BodaIcon, sub: bodaFrom ? `from ${bodaFrom.toLocaleString("en-UG")}` : "Quick in town", prefer: "boda" },
     // Taxipress (when it is on) sits right after Boda.
-    ...((taxipress.serviceEnabled ?? taxipress.enabled) ? [{ id: "taxipress", module: "ride.taxipress", label: "Taxipress", icon: Bus, sub: taxipress.enabled ? "Book a seat" : "No routes yet", href: "/ride/taxipress" }] : []),
+    ...((taxipress.serviceEnabled ?? taxipress.enabled) ? [{ id: "taxipress", module: "ride.taxipress", label: "Taxipress", icon: TaxipressIcon, sub: taxipress.enabled ? "Book a seat" : "No routes yet", href: "/ride/taxipress" }] : []),
     tiers
-      ? { id: "car", module: "ride.car", label: "Car", icon: Car, sub: nearbyCars ? `${nearbyCars} nearby` : `from ${tiers.minimumFare.toLocaleString("en-UG")}`, prefer: "car" }
-      : { id: "car", module: "ride.car", label: "Car", icon: Car, sub: "Book a car", href: "/ride/car" },
-    { id: "rideshare", module: "ride.car.carpool", label: "Rideshare", icon: UsersRound, sub: "Shared seats", href: "/carpool" },
-    { id: "selfdrive", module: "ride.car.selfdrive", label: "Selfdrive", icon: CarFront, sub: "Drive yourself", href: "/rent", onGo: () => route && saveSelfDriveRoute(route) },
-    { id: "move", module: "ride.move", label: "Move", icon: Truck, sub: lightestCargo ? `from ${Math.round(lightestCargo.minimum_fare / 1000)}k` : "Vans & trucks", prefer: "move" },
-    ...(special.luxury ? [{ id: "luxury", module: "ride.luxury", label: "VIP", icon: Crown, sub: "By the hour", prefer: "luxury" as Prefer }] : []),
+      ? { id: "car", module: "ride.car", label: "Car", icon: CarStandardIcon, sub: nearbyCars ? `${nearbyCars} nearby` : `from ${tiers.minimumFare.toLocaleString("en-UG")}`, prefer: "car" }
+      : { id: "car", module: "ride.car", label: "Car", icon: CarStandardIcon, sub: "Book a car", href: "/ride/car" },
+    { id: "rideshare", module: "ride.car.carpool", label: "Rideshare", icon: RideshareIcon, sub: "Shared seats", href: "/carpool" },
+    { id: "selfdrive", module: "ride.car.selfdrive", label: "Selfdrive", icon: SelfdriveIcon, sub: "Drive yourself", href: "/rent", onGo: () => route && saveSelfDriveRoute(route) },
+    { id: "move", module: "ride.move", label: "Move", icon: lightestCargo?.id.includes("pickup") ? MovePickupIcon : MoveTruckIcon, sub: lightestCargo ? `from ${Math.round(lightestCargo.minimum_fare / 1000)}k` : "Vans & trucks", prefer: "move" },
+    ...(special.luxury ? [{ id: "luxury", module: "ride.luxury", label: "VIP", icon: VipIcon, sub: "By the hour", prefer: "luxury" as Prefer }] : []),
     // Parcel moved here from the old Send button.
-    { id: "parcel", module: "deliver.parcel", label: "Parcel", icon: Package, sub: "Send a package", href: "/deliver/parcel" },
+    { id: "parcel", module: "deliver.parcel", label: "Parcel", icon: ParcelIcon, sub: "Send a package", href: "/deliver/parcel" },
   ];
 
   const modes = filterByModule(allModes, moduleOn);
@@ -616,7 +619,7 @@ export function RideHome() {
                             // Fires on every tap, including the already-selected row: that tap folds the Car options.
                             onClick={() => { if (isCar) setCarOpen(on ? !carOpen : true); }}
                           />
-                          <span className="ride-tile flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px]"><Icon className="h-5 w-5" strokeWidth={1.9} aria-hidden /></span>
+                          <span className="ride-tile flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px]"><Icon className="h-6 w-6" aria-hidden /></span>
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1.5 text-[15px] font-bold text-ink">
                               <span className="truncate">{o.title}</span>
@@ -682,11 +685,11 @@ export function RideHome() {
 
               {(carpoolOn || selfdriveOn) && <div className="grid grid-cols-2 gap-2">
                 {carpoolOn && <Link href="/carpool" className="ride-link-tile flex min-h-14 items-center gap-2.5 rounded-2xl px-3">
-                  <UsersRound className="h-5 w-5 shrink-0" aria-hidden />
+                  <RideshareIcon className="h-6 w-6 shrink-0" aria-hidden />
                   <span className="min-w-0"><span className="block text-sm font-bold text-ink">Rideshare</span><span className="block truncate text-[11px] text-ink-500">Shared seats on this way</span></span>
                 </Link>}
                 {selfdriveOn && <Link href="/rent" onClick={() => saveSelfDriveRoute(route)} className="ride-link-tile flex min-h-14 items-center gap-2.5 rounded-2xl px-3">
-                  <CarFront className="h-5 w-5 shrink-0" aria-hidden />
+                  <SelfdriveIcon className="h-6 w-6 shrink-0" aria-hidden />
                   <span className="min-w-0"><span className="block text-sm font-bold text-ink">Selfdrive</span><span className="block truncate text-[11px] text-ink-500">Drive it yourself</span></span>
                 </Link>}
               </div>}
@@ -736,7 +739,7 @@ export function RideHome() {
                     const on = !!m.prefer && m.prefer === picked;
                     const body = (
                       <>
-                        <Icon className="ride-mode__icon h-6 w-6" strokeWidth={1.9} aria-hidden />
+                        <Icon className="ride-mode__icon h-7 w-7" aria-hidden />
                         <span className="block">
                           <span className="block text-[13.5px] font-bold text-ink">{m.label}</span>
                           <span className="block truncate text-[11px] font-semibold text-ink-500">{m.sub}</span>
