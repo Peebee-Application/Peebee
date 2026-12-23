@@ -303,7 +303,7 @@ try {
   await p.click('[data-action="show-search-filters"]');
   await p.selectOption('#taxibee-filter-vehicle','all');await p.selectOption('#taxibee-filter-spaces','1');await p.selectOption('#taxibee-filter-period','any');
   await p.click('[data-action="taxibee-search-filters-save"]');
-  const saveDepartureResponse = p.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/v1/taxipress/saved-departures/shared-queue');
+  const saveDepartureResponse = p.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname.endsWith('/v1/taxipress/saved-departures/shared-queue'));
   await p.click('[data-action="toggle-save-departure"]');
   assert.equal((await saveDepartureResponse).ok(), true, 'The account API must accept the favorite');
   assert.deepEqual(savedDepartureIds,['shared-queue'],'A signed-in favorite must persist through the account API');
