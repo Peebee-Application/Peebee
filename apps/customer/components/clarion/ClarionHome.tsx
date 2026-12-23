@@ -131,7 +131,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
             <ClarionCelebrationsLive query={query} />
             <ClarionLivePracticeDiscovery module="celebrations" compact />
           </div>
-        ) : <ClarionLive section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</>
+        ) : <ClarionLive section={section} onHome={onHome} query={query} onQueryChange={setQuery} projectFilter={projectFilter} />}</>
       )}
       </ClarionSingleViewContext.Provider>
     </div>
@@ -162,7 +162,7 @@ const causeCard = (cause: CauseView) => ({
   raised: cause.raisedUgx, goal: cause.goalUgx, supporters: cause.donorCount, daysLeft: cause.daysLeft, stage: "Fundraising",
 });
 
-function ClarionLive({ section, onHome, query, projectFilter }: { section: ClarionSection; onHome: boolean; query: string; projectFilter: string }) {
+function ClarionLive({ section, onHome, query, onQueryChange, projectFilter }: { section: ClarionSection; onHome: boolean; query: string; onQueryChange: (q:string)=>void; projectFilter: string }) {
   const router = useRouter();
   const { config } = useChannelsConfig();
   const { projects, retry } = useLiveProjects();
@@ -174,7 +174,7 @@ function ClarionLive({ section, onHome, query, projectFilter }: { section: Clari
 
   if (campaignsTab) return <div className="space-y-6"><ClarionLiveCampaigns query={query} /><ClarionLivePracticeDiscovery module="campaigns" compact /></div>;
   if (circlesTab) return <div className="space-y-6"><ClarionCirclesLive query={query} /><ClarionLivePracticeDiscovery module="circles" compact /></div>;
-  if (!onHome && section === "groups") return <div className="space-y-6"><ClarionGroupsLive /><ClarionLivePracticeDiscovery module="groups" compact /></div>;
+  if (!onHome && section === "groups") return <div className="space-y-6"><ClarionGroupsLive query={query} onQueryChange={onQueryChange} /><ClarionLivePracticeDiscovery module="groups" compact /></div>;
   if (petitionsTab) return <div className="space-y-6"><ClarionPetitionsHub environment="live" query={query} /><ClarionLivePracticeDiscovery module="petitions" compact /></div>;
   if (!onHome && section !== "projects") {
     const { icon: Icon } = CLARION_SECTIONS.find(item => item.id === section)!;
