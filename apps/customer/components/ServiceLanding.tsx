@@ -1,16 +1,21 @@
 "use client";
 
-import { Ambulance, ArrowRight, Bike, Briefcase, Bus, Car, CarFront, ClipboardList, Clock3, Crown, Flame, HardHat, ListChecks, Package, Pill, ShoppingBasket, Sparkles, Store, Truck, UsersRound, WashingMachine, Wrench } from "lucide-react";
-import Link from "next/link";
+import { Ambulance, ArrowRight, Briefcase, ClipboardList, Clock3, Flame, HardHat, ListChecks, Pill, ShoppingBasket, Sparkles, Store, WashingMachine, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import Link from "next/link";
+import type { ComponentType } from "react";
 import type { HiveShortcutId } from "@peebee/shared";
 import { useHireAvailability, useHomeMenu } from "../lib/home-menu";
 import { filterByModule, useModules } from "../lib/modules";
 import { useSpecialCarServices } from "../lib/special-car";
 import { useTaxipress } from "../lib/taxipress";
+import {
+  BodaIcon, CarStandardIcon, MoveTruckIcon, ParcelIcon, RideshareIcon, SelfdriveIcon, TaxipressIcon, VipIcon,
+} from "./ride/RideIcons";
 
 type LandingGroup = "ride" | "shopping";
-type LandingItem = { title: string; description: string; icon: LucideIcon; href?: string; wide?: boolean; /** The Services module that shows or hides this card. */ module?: string };
+type LandingIcon = ComponentType<{ size?: number | string; strokeWidth?: number; className?: string; "aria-hidden"?: boolean }>;
+type LandingItem = { title: string; description: string; icon: LandingIcon; href?: string; wide?: boolean; /** The Services module that shows or hides this card. */ module?: string };
 
 const landingContent: Record<LandingGroup, { eyebrow: string; title: string; description: string; items: LandingItem[] }> = {
   ride: {
@@ -18,12 +23,12 @@ const landingContent: Record<LandingGroup, { eyebrow: string; title: string; des
     title: "Ride with Peebee",
     description: "Choose a ride that fits your trip. Compare the options before you book.",
     items: [
-      { title: "Boda", description: "A quick ride through town.", icon: Bike, href: "/ride/boda", module: "ride.boda" },
-      { title: "Car", description: "A comfortable ride for your journey.", icon: Car, href: "/ride/car", module: "ride.car" },
-      { title: "Rideshare", description: "Share a trip and travel together.", icon: UsersRound, href: "/carpool", module: "ride.car.carpool" },
-      { title: "Selfdrive", description: "Choose a car and drive yourself.", icon: CarFront, href: "/rent", module: "ride.car.selfdrive" },
-      { title: "Move", description: "Vans and trucks for moving and cargo.", icon: Truck, href: "/ride/move", module: "ride.move" },
-      { title: "Parcel", description: "Send a package to someone.", icon: Package, href: "/deliver/parcel", module: "deliver.parcel" },
+      { title: "Boda", description: "A quick ride through town.", icon: BodaIcon, href: "/ride/boda", module: "ride.boda" },
+      { title: "Car", description: "A comfortable ride for your journey.", icon: CarStandardIcon, href: "/ride/car", module: "ride.car" },
+      { title: "Rideshare", description: "Share a trip and travel together.", icon: RideshareIcon, href: "/carpool", module: "ride.car.carpool" },
+      { title: "Selfdrive", description: "Choose a car and drive yourself.", icon: SelfdriveIcon, href: "/rent", module: "ride.car.selfdrive" },
+      { title: "Move", description: "Vans and trucks for moving and cargo.", icon: MoveTruckIcon, href: "/ride/move", module: "ride.move" },
+      { title: "Parcel", description: "Send a package to someone.", icon: ParcelIcon, href: "/deliver/parcel", module: "deliver.parcel" },
     ],
   },
   shopping: {
@@ -42,12 +47,12 @@ const landingContent: Record<LandingGroup, { eyebrow: string; title: string; des
 
 /** Luxury and Ambulance appear on the Ride home screen once Peebee has an approved vehicle of that kind. */
 const specialRideItems: { key: "luxury" | "ambulance"; item: LandingItem }[] = [
-  { key: "luxury", item: { title: "VIP", description: "Chauffeur cars for weddings, parties and red carpet.", icon: Crown, href: "/ride/luxury", module: "ride.luxury" } },
+  { key: "luxury", item: { title: "VIP", description: "Chauffeur cars for weddings, parties and red carpet.", icon: VipIcon, href: "/ride/luxury", module: "ride.luxury" } },
   { key: "ambulance", item: { title: "Ambulance", description: "Request transport and check for crew acceptance.", icon: Ambulance, href: "/ride/ambulance", wide: true, module: "ride.ambulance" } },
 ];
 
 /** Taxipress appears once staff have switched it on and a route is running. It is a full-width card, with Ambulance stacked right below it. */
-const taxipressItem: LandingItem = { title: "Taxipress", description: "Book a seat on the next taxi along a fixed route.", icon: Bus, href: "/ride/taxipress", wide: true, module: "ride.taxipress" };
+const taxipressItem: LandingItem = { title: "Taxipress", description: "Book a seat on the next taxi along a fixed route.", icon: TaxipressIcon, href: "/ride/taxipress", wide: true, module: "ride.taxipress" };
 
 export function ServiceLanding({ group }: { group: LandingGroup }) {
   const special = useSpecialCarServices();
