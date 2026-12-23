@@ -441,6 +441,7 @@ try {
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Petitions");
   await page.getByRole("button", { name: /Open the library on Saturdays/ }).click();
+  await page.getByRole("checkbox", { name: /I confirm I meet the Practice eligibility/ }).check();
   await navAction("Sign petition").click();
   const signing = page.getByRole("region", { name: "Signing", exact: true });
   await signing.getByRole("heading", { name: "Review and sign", exact: true }).waitFor();

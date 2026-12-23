@@ -233,6 +233,8 @@ export function PetitionPracticePanel({
           <label className="flex items-center gap-2 text-xs font-semibold text-ink">
             <input
               type="checkbox"
+              id="practice-petition-eligibility"
+              disabled={signed}
               checked={!!extra.eligibleConfirmed}
               onChange={(e) => onUpdate({ ...extra, eligibleConfirmed: e.target.checked })}
             />
@@ -277,7 +279,7 @@ export function PetitionPracticePanel({
               type="button"
               className="clr-btn"
               onClick={() => {
-                onUpdate({ ...extra, withdrawn: true, submittedToAuthority: false });
+                onUpdate({ ...extra, eligibleConfirmed: false, withdrawn: true, submittedToAuthority: false });
                 onWithdraw();
               }}
             >
