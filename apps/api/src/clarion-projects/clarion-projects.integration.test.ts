@@ -37,6 +37,45 @@ test("Projects: private family, group school resources, public road observation 
  try{
   await setPlatformEnvironment("sandbox");await result(await call(""),404);
   await saveChannelsConfig({projects:{sandboxEnabled:true}});await setPlatformEnvironment("live");await result(await call(""),404);await setPlatformEnvironment("sandbox");
+  // Live planning deliberately requires an independent opt-in; local synthetic database only.
+  {
+  await setPlatformEnvironment("live");
+  await saveChannelsConfig({projects:{livePlanningEnabled:true}});
+  const liveInput={title:"Live synthetic project",objective:"Collect school books",audience:"public",publicSummary:"School books",financeMode:"none"};
+  await result(await post("","owner",{...liveInput,financeMode:"pooled"}),404);
+  const live=(await result(await post("","owner",liveInput),201)).id;
+  await result(await call("/"+live,"GET","outsider"),404);
+  await result(await post("/"+live+"/draft","owner",{...liveInput,financeMode:"self"}),404);
+  await result(await post("/"+live+"/state","owner",{status:"active",reason:"Open coordination"}),200);
+  const mile=(await result(await post("/"+live+"/milestones","owner",{title:"Books delivered"}),201)).id;
+  await result(await post("/"+live+"/milestones/"+mile,"outsider",{status:"done",evidence:"False claim"}),404);
+  await result(await post("/"+live+"/milestones/"+mile,"owner",{status:"done",evidence:"Synthetic receipt"}),200);
+  const resource=(await result(await post("/"+live+"/resources","owner",{title:"Books",unit:"books",target:30,audience:"public"}),201)).id;
+  await result(await post("/"+live+"/resources/"+resource+"/offer","outsider",{quantity:10,requestId:"testliveoffer001"}),201);
+  const publicView=await result(await call("/"+live),200);assert.equal(publicView.sandbox,false);assert.equal(publicView.resources[0].committed,10);assert.equal(publicView.milestones.length,0);
+  await result(await post("/"+live+"/expenses","owner",{purpose:"Not available"}),404);
+  await result(await call("/"+live+"/finance","GET","owner"),404);
+  await client.execute("INSERT INTO clarion_groups(id,owner_id,name,admission,publish_role,member_list_visible) VALUES('group-live-test','owner','Live synthetic group','private','owner',0)");
+  await client.execute("INSERT INTO clarion_group_profiles(group_id,environment) VALUES('group-live-test','live')");
+  await client.execute("INSERT INTO clarion_group_members(group_id,user_id,role,tier,status) VALUES('group-live-test','owner','owner','free','active'),('group-live-test','manager','member','free','active')");
+  const groupInput={...liveInput,title:"Live group project",audience:"members",groupId:"group-live-test"};
+  await result(await post("","manager",groupInput),404);
+  const groupLive=(await result(await post("","owner",groupInput),201)).id;
+  await result(await call("/"+groupLive,"GET","manager"),200);
+  await result(await call("/"+groupLive,"GET","outsider"),404);
+  await client.execute("UPDATE clarion_group_members SET status='removed' WHERE group_id='group-live-test' AND user_id='manager'");
+  await result(await call("/"+groupLive,"GET","manager"),404);
+  const privateLive=(await result(await post("","owner",{...liveInput,audience:"private"}),201)).id;
+  await result(await call("/"+privateLive,"GET","outsider"),404);
+  await result(await post("/"+privateLive+"/invite","owner",{userId:"outsider",role:"member"}),200);
+  await result(await post("/"+privateLive+"/invite/accept","outsider",{}),200);
+  await result(await call("/"+privateLive,"GET","outsider"),200);
+  await result(await post("/"+privateLive+"/revoke","owner",{userId:"outsider"}),200);
+  await result(await call("/"+privateLive,"GET","outsider"),404);
+  await setPlatformEnvironment("sandbox");await result(await call("/"+live,"GET","owner"),404);
+  await saveChannelsConfig({projects:{livePlanningEnabled:false}});
+  }
+
   await result(await post("","owner",{title:"Private family house",objective:"Safe house for mother",template:"construction",audience:"public"}),400);
   const family=(await result(await post("","owner",{title:"Private family house",objective:"Safe house for mother",description:"Private description",template:"construction",audience:"private",financeMode:"external"}),201)).id;
   const p="/"+family;
