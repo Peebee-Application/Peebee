@@ -220,7 +220,12 @@ try {
     await open(route);
     assert.equal(await page.getByRole("link", { name: /Clarion Home/ }).count(), 0, `Duplicate home link on ${route}`);
     if (route === "/clarion/circles") await page.getByRole("button", { name: /^Live now.*Katabi Neighbours meeting/ }).waitFor();
-    const copy = await page.locator(".customer-content-pane").innerText();
+    // The Practice shell is ready before individual sections hydrate.
+    if (route === "/clarion/groups") {
+      const discovery = page.getByRole("region", { name: "Practice Groups discovery" });
+      await discovery.getByText("Practice groups are fictional. All membership, messages and payments are simulated.", { exact:true }).waitFor({ timeout:30000 });
+    }
+    const copy = (await page.locator(".customer-content-pane").innerText()).replace(/\s+/g, " ");
     // The Groups redesign deliberately labels fictional membership and simulated payment.
     // Assert that disclosure stays present while retaining the production-copy check for everything else.
     let checkedCopy=copy;
@@ -363,7 +368,7 @@ try {
     await grid.waitFor();
     const inset = await grid.evaluate(element => {
       const style = getComputedStyle(element);
-      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .celebration-image, .cc-cover");
+      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .grp-practice-detail .grp-cover, .celebration-image, .cc-cover");
       const gridBox = element.getBoundingClientRect();
       const coverBox = cover?.getBoundingClientRect();
       return { left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight), top: parseFloat(style.paddingTop), bottom: parseFloat(style.paddingBottom), coverLeft: coverBox ? coverBox.left - gridBox.left : null, coverTop: coverBox ? coverBox.top - gridBox.top : null };
@@ -377,8 +382,8 @@ try {
   for (const tab of ["Campaigns", "Projects", "Groups", "Petitions", "Circles"]) {
     await selectClarion(tab);
     const listName = tab === "Circles" ? "My circles" : tab;
-    const list = tab === "Circles" ? page.locator(".clr") : page.getByRole("list", { name: listName, exact: true });
-    const cards = tab === "Circles" ? list.locator("button.cc-cover") : list.locator(":scope > li > button");
+    const list = tab === "Circles" ? page.locator(".clr") : tab === "Groups" ? page.getByRole("region", { name:"Discover Practice groups" }) : page.getByRole("list", { name: listName, exact: true });
+    const cards = tab === "Circles" ? list.locator("button.cc-cover") : tab === "Groups" ? list.getByRole("button") : list.locator(":scope > li > button");
     await cards.first().waitFor();
     await imagesLoaded(tab, cards.locator("img"));
     const sources = await cards.evaluateAll(items => items.map(card => card.querySelector("img")?.getAttribute("src")));
@@ -844,6 +849,7 @@ try {
   const cropPreview=page.getByRole("img",{name:"Photo cropping preview"});
   await cropPreview.waitFor();
   const cropBefore=await cropPreview.evaluate(img=>img.style.left);
+  await cropFrame.scrollIntoViewIfNeeded();
   const cropBox=await cropFrame.boundingBox();
   assert.ok(cropBox);
   await page.mouse.move(cropBox.x+cropBox.width/2,cropBox.y+cropBox.height/2);
