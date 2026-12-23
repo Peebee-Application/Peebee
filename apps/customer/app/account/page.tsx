@@ -42,7 +42,7 @@ export default function AccountPage() {
         {t("nav_wallet")}
       </Link>
 
-      {user && <InviteFriendsCard key={user.id}/>}
+      <InviteFriendsCard key={user?.id ?? "guest"} ownerId={user?.id}/>
       <ChannelEntryCard />
 
       {user && <Link href="/people" className="home-card flex items-center gap-3 !rounded-2xl !py-3 text-sm font-semibold text-ink">

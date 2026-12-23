@@ -1,23 +1,23 @@
 "use client";
-import { useEffect,useState,useSyncExternalStore } from "react";
+import { useEffect,useState } from "react";
 import { isPracticeMode } from "@peebee/shared";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { api,errorMessage } from "../../lib/api";
 import { CodeQr } from "../CodeQr";
 import { Share2 } from "lucide-react";
 import Link from "next/link";
-const subscribe = () => () => {};
 const inPractice = () => isCustomerUiPractice() || isPracticeMode();
 
-export function InviteFriendsCard(){
-  const practice=useSyncExternalStore<boolean|null>(subscribe,inPractice,()=>null);
+export function InviteFriendsCard({ownerId}:{ownerId?:string}){
+  const [practice,setPractice]=useState<boolean|null>(null);
+  useEffect(()=>{queueMicrotask(()=>setPractice(inPractice()));},[]);
   if(practice===null)return null;
-  return practice?<PracticeInviteFriendsCard/>:<LiveInviteFriendsCard/>;
+  return practice?<PracticeInviteFriendsCard/>:ownerId?<LiveInviteFriendsCard/>:null;
 }
 
 function PracticeInviteFriendsCard(){
   const [notice,setNotice]=useState("");
-  return <section aria-label="Practice invitations" className="home-card space-y-3">
+  return <section role="region" aria-label="Practice invitations" data-testid="practice-invite-friends" className="home-card space-y-3">
     <h2 className="text-lg font-bold flex gap-2 items-center"><Share2 size={20} aria-hidden/>Invite Friends</h2>
     <p className="text-sm text-ink-500">Practice only · Example referral rewards. No real invitations or earnings.</p>
     <div className="grid grid-cols-2 gap-2 text-sm">{[[3,"Friends joined"],[5,"Conditional signup points"],[20,"Points under review"],[40,"Points released"]].map(([value,label])=><div key={label} className="rounded-xl border border-[var(--border-faint)] p-3"><p className="text-xl font-bold text-ink tabular-nums">{value}</p><p className="text-xs text-ink-500">{label}</p></div>)}</div>

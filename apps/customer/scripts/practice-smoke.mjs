@@ -872,7 +872,8 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
 
   await open("/account");
-  const invitation = page.getByRole("region", { name: "Practice invitations" });
+  const invitation = page.getByTestId("practice-invite-friends");
+  await invitation.waitFor();
   await invitation.getByText("Practice only · Example referral rewards. No real invitations or earnings.", { exact: true }).waitFor();
   await invitation.getByRole("button", { name: "Simulate WhatsApp" }).click();
   await invitation.getByText("Simulated WhatsApp invitation. Nothing was sent or copied.").waitFor();
