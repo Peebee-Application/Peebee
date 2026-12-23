@@ -240,7 +240,7 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
               onClick: () => openPanel("Guestbook"),
             }
           : {
-              label: `RSVP to ${CELEBRATION_OCCASION_LABELS[fixture.occasion].toLowerCase()}`,
+              label: fixture.occasion === "wedding" ? "RSVP to the wedding" : `RSVP to ${CELEBRATION_OCCASION_LABELS[fixture.occasion].toLowerCase()}`,
               tone: "gold",
               icon: CalendarDays,
               onClick: () => openPanel("Invitation"),
@@ -578,7 +578,7 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
               )}
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="clr-btn clr-btn--gold" aria-haspopup="dialog" onClick={() => openPanel("Invitation")}>
-                  Invitation, RSVP &amp; Pass
+                  Invitation and RSVP
                 </button>
                 <button type="button" className="clr-btn" aria-haspopup="dialog" onClick={() => openPanel("Optional Practice gift")}>
                   <Gift size={16} aria-hidden />Optional gift
@@ -897,7 +897,7 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
               </section>
             )}
             {panel === "Updates" && (
-              <section id="celebration-updates" className="cp-card space-y-2" aria-label="Updates">
+              <section id="celebration-updates" className="cp-card space-y-2" aria-label="Host update">
                 <h2 className="cp-card-title">Updates</h2>
                 {updates.map((text, idx) => (
                   <p key={idx} className="rounded-xl bg-[rgb(var(--surface-muted))] p-3 text-sm text-ink">
@@ -919,7 +919,7 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
                           type="button"
                           onClick={() => save((prior) => ({ ...prior, pledged: true }))}
                         >
-                          Record UGX 100,000 Practice pledge
+                          Practice pledge of UGX 100,000
                         </button>
                       ) : (
                         <>
@@ -932,18 +932,18 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
                                 review({
                                   type: "payment",
                                   name: fixture.title,
-                                  purpose: "Simulated wedding pledge installment",
-                                  amount: Math.min(50_000, remaining),
+                                  purpose: "Simulated wedding gift installment",
+                                  amount: Math.min(40_000, remaining),
                                   description: "Practice only. No money moves.",
                                   onConfirm: () =>
                                     save((prior) => ({
                                       ...prior,
-                                      paid: Math.min(100_000, (prior.paid ?? 0) + 50_000),
+                                      paid: Math.min(100_000, (prior.paid ?? 0) + 40_000),
                                     })),
                                 });
                               }}
                             >
-                              Pay UGX 50,000 installment
+                              Try a simulated UGX 40,000 installment
                             </button>
                           )}
                           <button
@@ -967,7 +967,7 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
                     <div className="flex flex-wrap gap-2">
                       {[10_000, 25_000, 50_000].map((amount) => (
                         <button key={amount} className="clr-btn" type="button" onClick={() => tryGift(amount)}>
-                          Send {format(amount)}
+                          {format(amount)}
                         </button>
                       ))}
                     </div>

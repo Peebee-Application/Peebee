@@ -80,9 +80,16 @@ export function consumeLiveScrollRestore(currentPath: string): number | null {
   return pending.scroll;
 }
 
+function isReloadNavigation(): boolean {
+  if (typeof performance === "undefined" || typeof performance.getEntriesByType !== "function") return false;
+  const entry = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  return entry?.type === "reload";
+}
+
 export function readClarionPracticeSlice<T>(
   key: keyof Omit<ClarionPracticeEnvelope, "returnTo" | "pendingScrollRestore">,
 ): T | undefined {
+  if (!isReloadNavigation()) return undefined;
   return readEnvelope()[key] as T | undefined;
 }
 

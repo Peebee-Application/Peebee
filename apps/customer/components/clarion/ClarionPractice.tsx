@@ -422,7 +422,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     );
   }
 
-  const listings = all.filter(listing => listing.section === section && matches(query, listing.title, listing.area, listing.tag, listing.summary)
+  const listings = all.filter(listing => listing.section === section && listing.visibility !== "private" && matches(query, listing.title, listing.area, listing.tag, listing.summary)
     && (section !== "projects" || projectFilter === "all" || (projectFilter === "give" && listing.actions.includes("give")) || (projectFilter === "volunteer" && listing.actions.includes("volunteer"))));
   return (
     <ul className="clr-list" aria-label={CLARION_SECTIONS.find(item => item.id === section)!.label}>
@@ -605,7 +605,7 @@ function PracticeProjectView({
     stages,
     gallery: [
       { id: `${listing.id}-g1`, url: listing.image, title: listing.title, date: "Stage 1", tag: "Cover", caption: listing.summary },
-      { id: `${listing.id}-g2`, url: listing.updateImage, title: isWeddingPlan ? "Venue & Décor Checklist" : isSchoolKits ? "The first 24 kits" : "Latest Site Progress", date: "Recent", tag: listing.stage ?? "Update", caption: listing.update },
+      { id: `${listing.id}-g2`, url: listing.updateImage, title: isSchoolKits ? "The first 24 kits" : "Latest Site Progress", date: "Recent", tag: listing.stage ?? "Update", caption: listing.update },
     ],
     contributors: isSchoolKits ? [
       { id: "kit-1", seq: 3, name: "Joseph M.", amountUgx: 60_000, message: "For the exercise books.", timeLabel: "Today", repeat: true },

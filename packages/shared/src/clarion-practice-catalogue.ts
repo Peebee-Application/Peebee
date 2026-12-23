@@ -510,7 +510,7 @@ export const CLARION_PRACTICE_CATALOGUE: readonly ClarionPracticeExample[] = [
     liveSummary: "Plan a wedding ceremony with venue, catering, décor & photography milestones, committee tasks, supplier deposits, and contributions.",
     organizer: "Wedding Organizing Committee (Practice)",
     area: "Entebbe Lakeside (Practice)",
-    image: "/clarion/practice-wedding-cover.webp",
+    image: "/clarion/practice-wedding-plan-cover.webp",
     alt: "Garden wedding ceremony planning illustration",
     practiceHref: "/clarion/projects?practice=ui&open=wedding-ceremony-plan",
     webPracticeHref: "/clarion-web/projects/wedding-ceremony-plan?practice=ui",

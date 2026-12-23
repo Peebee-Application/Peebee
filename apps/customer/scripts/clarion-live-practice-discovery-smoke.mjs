@@ -158,10 +158,10 @@ try {
   await page.getByRole("button", { name: "Test invalid code" }).click();
   await page.getByText(/Code "WRONG99" was rejected/i).waitFor({ timeout: 5000 });
   await page.getByRole("button", { name: /Use sample code/i }).click();
-  await page.getByRole("button", { name: /Invitation, RSVP & Pass/i }).waitFor({ timeout: 10000 });
+  await page.getByRole("button", { name: "Invitation and RSVP", exact: true }).waitFor({ timeout: 10000 });
 
   // Open RSVP drawer, confirm RSVP, open Practice pass, simulate check-in, and verify persistence across reload!
-  await page.getByRole("button", { name: /Invitation, RSVP & Pass/i }).click();
+  await page.getByRole("button", { name: "Invitation and RSVP", exact: true }).click();
   await page.getByRole("button", { name: "I’m coming" }).click();
   await page.getByRole("button", { name: "My Practice pass" }).click();
   await page.getByRole("button", { name: "Simulate check-in" }).click();
@@ -169,8 +169,8 @@ try {
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("status", { name: "Practice mode is on" }).waitFor({ timeout: 30000 });
-  // Because invite verification persisted across refresh, Invitation, RSVP & Pass button is still unlocked!
-  await page.getByRole("button", { name: /Invitation, RSVP & Pass/i }).waitFor({ timeout: 10000 });
+  // Because invite verification persisted across refresh, Invitation and RSVP button is still unlocked!
+  await page.getByRole("button", { name: "Invitation and RSVP", exact: true }).waitFor({ timeout: 10000 });
 
   // Switch to Organizer view and verify organizer controls work.
   await page.getByRole("button", { name: "Organizer view" }).click();

@@ -102,7 +102,6 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
   const mine = allMine.filter(g => g.name.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="clr-screen-stack">
-      <PracticeSessionBar onReset={resetCircles} />
       <section className="clr-circles-hero" aria-label="Circles overview">
         <div className="clr-circles-hero-top">
           <div>

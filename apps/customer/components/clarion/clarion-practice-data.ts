@@ -80,7 +80,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "solomon-mobility", section: "campaigns", tag: "Individual cause", title: "Mobility wheelchair for Solomon’s recovery",
     organizer: "Namuwongo Neighbours Care", area: "Namuwongo, Kampala", raised: 740_000, goal: 1_200_000, supporters: 29, daysLeft: 18,
-    updateImage: "/clarion/practice-solomon-cover.webp", image: "/clarion/practice-solomon-cover.webp", people: [FACES.isaac, FACES.dorothy, FACES.brian],
+    updateImage: "/clarion/update-solomon.webp", image: "/clarion/practice-solomon-cover.webp", people: [FACES.isaac, FACES.dorothy, FACES.brian],
     summary: "Help Solomon get an all-terrain wheelchair and six physiotherapy sessions after his leg surgery.",
     story: "Solomon repairs radios in Namuwongo and is recovering after knee surgery. Neighbours and family verified the hospital invoice and local wheelchair supplier quote.\n\nThe budget covers an all-terrain folding wheelchair (UGX 850,000) and six follow-up physiotherapy visits (UGX 350,000). This is a fictional Practice individual cause — no real money moves.",
     update: "Physiotherapy clinic confirmed two morning slots per week once the wheelchair arrives.",
@@ -90,7 +90,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
     id: "family-medical-private", section: "campaigns", tag: "Private fundraiser", title: "Private family medical & hospital bill support",
     organizer: "Okello & Namukasa Family Circle", area: "Entebbe (Invite-only)", raised: 1_450_000, goal: 2_500_000, supporters: 18, daysLeft: 12,
     visibility: "private", inviteCode: "CARE26",
-    updateImage: "/clarion/practice-solomon-cover.webp", image: "/clarion/practice-solomon-cover.webp", people: [FACES.grace, FACES.betty, FACES.joseph],
+    updateImage: "/clarion/update-solomon.webp", image: "/clarion/practice-solomon-cover.webp", people: [FACES.grace, FACES.betty, FACES.joseph],
     summary: "Invite-only family fundraising campaign. Verify your private campaign code to read the family update and test Practice pledges.",
     story: "Thank you for joining our private family campaign. Keeping this campaign invite-only protects our relative’s medical privacy while allowing family and close friends to coordinate support transparently.\n\nFunds go directly toward the hospital discharge balance and post-operative medication. Every pledge and receipt here is simulated in Practice Mode — no real funds move.",
     update: "Surgery went well! Discharge is planned for Friday once the final ward invoice is cleared.",
@@ -106,7 +106,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
       { id: "cement", title: "Cement bags for apron slab", unit: "bags", needed: 20, committed: 14 },
       { id: "water-test", title: "Independent water-quality test kit", unit: "kits", needed: 2, committed: 1 },
     ],
-    actions: ["give", "volunteer"],
+    actions: ["give"],
   },
   {
     id: "outreach", section: "projects", tag: "Education", title: "School kits for 60 learners",
@@ -125,7 +125,7 @@ export const DEMO_LISTINGS: readonly DemoListing[] = [
   {
     id: "wedding-ceremony-plan", section: "projects", tag: "Wedding plan", title: "Maya & Daniel’s wedding ceremony project plan",
     organizer: "Wedding Organizing Committee", area: "Lakeside, Entebbe", raised: 4_800_000, goal: 8_500_000, supporters: 34,
-    stage: "Venue & catering", step: [2, 4], daysLeft: 26, updateImage: "/clarion/practice-wedding-cover.webp", image: "/clarion/practice-wedding-cover.webp", people: [FACES.dorothy, FACES.hassan, FACES.agnes],
+    stage: "Venue & catering", step: [2, 4], daysLeft: 26, updateImage: "/clarion/update-wedding-plan.webp", image: "/clarion/practice-wedding-plan-cover.webp", people: [FACES.dorothy, FACES.hassan, FACES.agnes],
     summary: "Coordinate venue tents, catering, décor, photography, committee tasks, and supplier deposits for Maya & Daniel’s ceremony.",
     story: "This fictional Clarion Project shows how a wedding organizing committee plans ceremony milestones transparently alongside a Wedding Celebration.\n\nStage 1 locked the lakeside garden venue and church slot. Stage 2 covers catering deposits, floral décor, and sound/photography bookings. Committee members can reserve tasks, review supplier milestones, and record simulated contributions without real money moving.",
     update: "Lakeside garden venue deposit confirmed! Catering tasting and floral décor sign-off are scheduled for Wednesday.",
