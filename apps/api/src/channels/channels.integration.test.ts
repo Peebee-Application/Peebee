@@ -56,8 +56,8 @@ test("channels: every setting is validated and clamped, and changes are logged",
   assert.equal(cfg.status, 200);
   // The split Channels and Clarion screens share the API's canonical field
   // metadata, rather than assuming a fixed number of sections in one screen.
-  assert.deepEqual(cfg.json.fields, CHANNELS_FIELDS);
-  assert.deepEqual(cfg.json.sections, CHANNELS_SECTIONS);
+  assert.deepEqual(cfg.json.fields, JSON.parse(JSON.stringify(CHANNELS_FIELDS)));
+  assert.deepEqual(cfg.json.sections, JSON.parse(JSON.stringify(CHANNELS_SECTIONS)));
   const areas = ["channels", "calls", "celebrations", "projects", "groups", "website"] as const;
   const paths = (value: unknown, prefix = ""): string[] =>
     value !== null && typeof value === "object" && !Array.isArray(value)
