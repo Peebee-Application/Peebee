@@ -4,13 +4,11 @@ import { ClarionLink as Link } from "../../lib/clarion-web-surface";
 import {
   ArrowRight,
   Building2,
-  CheckCircle2,
   FileCheck2,
   KeyRound,
   LockKeyhole,
   PackageCheck,
   RotateCcw,
-  ShieldCheck,
   Undo2,
 } from "lucide-react";
 import { useState } from "react";
@@ -190,7 +188,6 @@ export type PetitionPracticeExtra = {
   receiptCode?: string;
   signerNote?: string;
   withdrawn?: boolean;
-  submittedToAuthority?: boolean;
 };
 
 export function PetitionPracticePanel({
@@ -279,28 +276,14 @@ export function PetitionPracticePanel({
               type="button"
               className="clr-btn"
               onClick={() => {
-                onUpdate({ ...extra, eligibleConfirmed: false, withdrawn: true, submittedToAuthority: false });
+                onUpdate({ ...extra, eligibleConfirmed: false, withdrawn: true });
                 onWithdraw();
               }}
             >
               <Undo2 size={14} aria-hidden /> Withdraw Practice signature
             </button>
-            <button
-              type="button"
-              className="clr-btn clr-btn--gold"
-              disabled={!!extra.submittedToAuthority}
-              onClick={() => onUpdate({ ...extra, submittedToAuthority: true })}
-            >
-              <ShieldCheck size={14} aria-hidden />
-              {extra.submittedToAuthority ? "Simulated acknowledgment received" : "Simulate authority submission"}
-            </button>
           </div>
-          {extra.submittedToAuthority && (
-            <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-              <CheckCircle2 size={14} className="mr-1 inline" aria-hidden />
-              Simulated acknowledgment logged for {listing.authority ?? "Municipal Authority"} (Reference: ACK-2026-PRC). No real authority was contacted.
-            </p>
-          )}
+          <p className="text-xs text-ink-500">Only the organizer can share aggregate results. Practice stays on this device.</p>
         </div>
       )}
 

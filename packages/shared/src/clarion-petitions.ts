@@ -560,3 +560,33 @@ export interface SavedUserAddressView extends StructuredUgandaAddress {
   legalName: string;
   updatedAt: string;
 }
+
+/** Explicit allowlist shared by the printable report and the organizer's email draft. */
+export function petitionResultLines(p: Pick<PublicPetitionView, "title" | "currentVersionNumber" | "environment" | "status" | "counts" | "targetSignatures">) {
+  const c = p.counts;
+  return [
+    ...(p.environment === "practice" ? ["Practice example - simulated counts only"] : []),
+    p.title.replace(/[\u0000-\u001f\u007f]/g, " "),
+    "Version " + p.currentVersionNumber + " | " + (p.status === "ready" ? "Results ready" : PETITION_STATUS_LABELS[p.status]),
+    "Eligible signatures: " + c.eligible + (p.targetSignatures ? " of " + p.targetSignatures + " targeted" : ""),
+    "Pending review: " + c.pendingReview,
+    "Withdrawn: " + c.withdrawn,
+    "Ineligible: " + c.ineligible,
+    "New consent required: " + c.reconsentRequired,
+    "Self-declared residence: " + c.residencySelfDeclared,
+    "Independently verified residence: " + c.residencyIndependentlyVerified,
+    "Independently verified identity: " + c.identityIndependentlyVerified,
+    "Residence and identity checks can overlap. Self-declaration does not verify identity.",
+    "This summary excludes the signer register. It is not proof of formal submission.",
+  ];
+}
+
+/** One recipient only. No mail headers, additional addresses or external Practice handoff. */
+export function petitionResultsMailto(p: PublicPetitionView, address: string) {
+  const recipient = address.trim();
+  if (!p.viewerCanManage || p.environment !== "live" || p.status === "draft" ||
+      recipient.length > 254 || recipient.split("@")[0]!.length > 64 ||
+      !/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(recipient)) return null;
+  const body = petitionResultLines(p).join("\r\n");
+  return "mailto:" + recipient + "?subject=Clarion%20petition%20results&body=" + encodeURIComponent(body);
+}

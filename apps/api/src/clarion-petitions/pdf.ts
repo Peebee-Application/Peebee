@@ -364,3 +364,17 @@ export function generateRestrictedRegisterPdf(input: RestrictedRegisterPdfInput)
     watermark,
   });
 }
+
+/** Results contain totals only. Never render a register, evidence or submission history here. */
+export function generateResultsPdf(rows: string[], watermark?: string): Uint8Array {
+  const lines: PdfLine[] = [{ text: "Clarion petition results", size: 19, bold: true }];
+  for (const row of rows) {
+    for (const line of wrapText(row, 72)) {
+      for (const part of line.match(/.{1,72}/gu) ?? []) {
+        lines.push({ text: part, size: 11, spaceBefore: 6 });
+      }
+    }
+  }
+  return buildPdfDocument({ pages: paginateLines(lines, 775, 58), watermark,
+    footerLeft: "Peebee Clarion | Aggregate results | " + new Date().toISOString().slice(0, 10) });
+}

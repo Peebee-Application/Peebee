@@ -2,14 +2,12 @@
 
 import {
   friendlyErrorMessage,
-  type AcknowledgmentProofType,
-  type PetitionOutcomeStatus,
   type PetitionPackageView,
   type PublicPetitionView,
   type RestrictedSignerRow,
-  type SubmissionChannel,
 } from "@peebee/shared";
-import { Download, FileCheck2, LockKeyhole, Send, ShieldAlert } from "lucide-react";
+import { Download, LockKeyhole, ShieldAlert } from "lucide-react";
+import { PetitionResults } from "./PetitionResults";
 import { useState } from "react";
 import { api,getStoredToken } from "../../lib/api";
 
@@ -34,21 +32,9 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
   const [evDesc, setEvDesc] = useState("");
 
   // Restricted register & packages
-  const [registerPurpose, setRegisterPurpose] = useState("Prepare authorized submission package");
+  const [registerPurpose, setRegisterPurpose] = useState("Review signer eligibility");
   const [registerRows, setRegisterRows] = useState<RestrictedSignerRow[] | null>(null);
   const [lastPkg, setLastPkg] = useState<{ pkg: PetitionPackageView; downloadPath: string } | null>(null);
-
-  // Submission & Acknowledgment & Redirection & Outcome
-  const [subChannel, setSubChannel] = useState<SubmissionChannel>(
-    petition.environment === "practice" ? "practice_simulation" : "in_person",
-  );
-  const [subNote, setSubNote] = useState("");
-  const [ackProofType, setAckProofType] = useState<AcknowledgmentProofType>("stamped_copy");
-  const [ackRef, setAckRef] = useState("");
-  const [redirectAuth, setRedirectAuth] = useState("");
-  const [redirectOffice, setRedirectOffice] = useState("");
-  const [outcomeStatus, setOutcomeStatus] = useState<PetitionOutcomeStatus>("resolved");
-  const [outcomeSummary, setOutcomeSummary] = useState("");
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -63,7 +49,7 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
     }
   }
 
-  const latestSubmission = petition.submissions[0] ?? null;
+
 
   return (
     <div className="space-y-4">
@@ -78,6 +64,7 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
         </div>
       )}
 
+      <PetitionResults key={petition.id} petition={petition} />
       {/* Draft & Lifecycle Actions */}
       <section className="cp-pet-card">
         <h3 className="text-base font-extrabold text-ink">Organizer controls &amp; lifecycle state</h3>
@@ -112,11 +99,11 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
                 void run(async () => {
                   const res = await api.clarionPetitionSetStatus(petition.id, { status: "ready" });
                   onUpdated(res.petition);
-                  setNotice("Marked Ready for submission.");
+                  setNotice("Results ready for review.");
                 })
               }
             >
-              Mark ready for submission
+              Mark results ready
             </button>
           )}
           {!["submitted", "acknowledged", "resolved", "partly_resolved", "declined", "not_submitted"].includes(petition.status) && (
@@ -128,10 +115,10 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
                 void run(async () => {
                   const res = await api.clarionPetitionSetStatus(petition.id, {
                     status: "not_submitted",
-                    note: "Closed honestly as not submitted.",
+                    note: "Closed without submission.",
                   });
                   onUpdated(res.petition);
-                  setNotice("Petition closed honestly as not submitted.");
+                  setNotice("Petition closed without submission.");
                 })
               }
             >
@@ -242,191 +229,6 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
                 ))}
               </tbody>
             </table>
-          </div>
-        )}
-      </section>
-
-      {/* Submission, Acknowledgment, Redirection & Outcome */}
-      <section className="cp-pet-card">
-        <h3 className="flex items-center gap-2 text-base font-extrabold text-ink">
-          <Send size={17} aria-hidden /> Submission, Acknowledgment &amp; Outcome
-        </h3>
-
-        {lastPkg && lastPkg.pkg.packageKind === "restricted_register" && (
-          <div className="space-y-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-4">
-            <p className="text-xs font-bold text-ink">Record submission of package {lastPkg.pkg.packageCode}</p>
-            <div className="cp-pet-field-grid cp-pet-field-grid--2">
-              <label className="cp-pet-label" htmlFor="org-sub-channel">
-                Submission channel
-                <select
-                  id="org-sub-channel"
-                  value={subChannel}
-                  onChange={(e) => setSubChannel(e.target.value as SubmissionChannel)}
-                >
-                  {petition.environment === "practice" ? (
-                    <option value="practice_simulation">Practice simulation (no real contact)</option>
-                  ) : (
-                    <>
-                      <option value="in_person">In-person registry delivery</option>
-                      <option value="official_portal">Official authority portal</option>
-                      <option value="registered_mail">Registered mail</option>
-                      <option value="email_and_physical">Email + physical copy</option>
-                    </>
-                  )}
-                </select>
-              </label>
-              <label className="cp-pet-label" htmlFor="org-sub-note">
-                Provenance / delivery note
-                <input
-                  id="org-sub-note"
-                  placeholder="e.g. Delivered to Town Clerk registry desk"
-                  value={subNote}
-                  onChange={(e) => setSubNote(e.target.value)}
-                />
-              </label>
-            </div>
-            <button
-              type="button"
-              className="cp-pet-btn cp-pet-btn--gold"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const res = await api.clarionPetitionRecordSubmission(petition.id, {
-                    packageId: lastPkg.pkg.id,
-                    recipientAuthorityName: petition.authorityName || "Example Authority",
-                    recipientOffice: petition.authorityOffice,
-                    channel: subChannel,
-                    provenanceNote: subNote.trim() || null,
-                  });
-                  onUpdated(res.petition);
-                  setNotice("Submission recorded. Status is now Submitted (awaiting credible office acknowledgment).");
-                })
-              }
-            >
-              Record submission
-            </button>
-          </div>
-        )}
-
-        {latestSubmission && (
-          <div className="space-y-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-4">
-            <p className="text-xs font-bold text-ink">
-              Latest submission ({latestSubmission.id}) — Status: {latestSubmission.acknowledgmentStatus}
-            </p>
-            <div className="cp-pet-field-grid cp-pet-field-grid--2">
-              <label className="cp-pet-label" htmlFor="org-ack-type">
-                Acknowledgment proof type (email alone not accepted)
-                <select
-                  id="org-ack-type"
-                  value={ackProofType}
-                  onChange={(e) => setAckProofType(e.target.value as AcknowledgmentProofType)}
-                >
-                  <option value="stamped_copy">Stamped copy</option>
-                  <option value="case_reference">Official case / registry number</option>
-                  <option value="official_reply">Official written reply</option>
-                </select>
-              </label>
-              <label className="cp-pet-label" htmlFor="org-ack-ref">
-                Proof reference / case number *
-                <input
-                  id="org-ack-ref"
-                  placeholder="e.g. EMC/WORKS/2026/041"
-                  value={ackRef}
-                  onChange={(e) => setAckRef(e.target.value)}
-                />
-              </label>
-            </div>
-            <button
-              type="button"
-              className="cp-pet-btn cp-pet-btn--ink"
-              disabled={busy || ackRef.trim().length < 3}
-              onClick={() =>
-                void run(async () => {
-                  const res = await api.clarionPetitionRecordAcknowledgment(petition.id, latestSubmission.id, {
-                    proofType: ackProofType,
-                    reference: ackRef.trim(),
-                  });
-                  onUpdated(res.petition);
-                  setAckRef("");
-                  setNotice("Credible office acknowledgment recorded.");
-                })
-              }
-            >
-              <FileCheck2 size={16} aria-hidden /> Record acknowledgment
-            </button>
-
-            <div className="border-t border-ink/10 pt-3 space-y-2">
-              <p className="text-xs font-bold text-ink">If redirected to another office (requires renewed signer consent)</p>
-              <div className="cp-pet-field-grid cp-pet-field-grid--2">
-                <input
-                  placeholder="Redirected authority name"
-                  value={redirectAuth}
-                  onChange={(e) => setRedirectAuth(e.target.value)}
-                />
-                <input
-                  placeholder="Redirected office (optional)"
-                  value={redirectOffice}
-                  onChange={(e) => setRedirectOffice(e.target.value)}
-                />
-              </div>
-              <button
-                type="button"
-                className="cp-pet-btn cp-pet-btn--muted"
-                disabled={busy || redirectAuth.trim().length < 2}
-                onClick={() =>
-                  void run(async () => {
-                    const res = await api.clarionPetitionRecordRedirection(petition.id, latestSubmission.id, {
-                      redirectedToAuthority: redirectAuth.trim(),
-                      redirectedToOffice: redirectOffice.trim() || null,
-                    });
-                    onUpdated(res.petition);
-                    setRedirectAuth("");
-                    setNotice(
-                      `Redirection recorded. ${res.invalidatedConsents} signer(s) paused until renewed consent before any transfer.`,
-                    );
-                  })
-                }
-              >
-                Record redirection &amp; pause register transfer
-              </button>
-            </div>
-
-            <div className="border-t border-ink/10 pt-3 space-y-2">
-              <p className="text-xs font-bold text-ink">Record official response &amp; outcome</p>
-              <div className="cp-pet-field-grid cp-pet-field-grid--2">
-                <select
-                  value={outcomeStatus}
-                  onChange={(e) => setOutcomeStatus(e.target.value as PetitionOutcomeStatus)}
-                >
-                  <option value="resolved">Resolved</option>
-                  <option value="partly_resolved">Partly resolved</option>
-                  <option value="declined">Declined by authority</option>
-                </select>
-                <input
-                  placeholder="Summary of authority response & next steps"
-                  value={outcomeSummary}
-                  onChange={(e) => setOutcomeSummary(e.target.value)}
-                />
-              </div>
-              <button
-                type="button"
-                className="cp-pet-btn cp-pet-btn--gold"
-                disabled={busy || outcomeSummary.trim().length < 5}
-                onClick={() =>
-                  void run(async () => {
-                    const res = await api.clarionPetitionRecordOutcome(petition.id, latestSubmission.id, {
-                      outcomeStatus,
-                      responseSummary: outcomeSummary.trim(),
-                    });
-                    onUpdated(res.petition);
-                    setOutcomeSummary("");
-                    setNotice("Outcome recorded on public timeline.");
-                  })
-                }
-              >
-                Record outcome
-              </button>
-            </div>
           </div>
         )}
       </section>

@@ -1,3 +1,5 @@
+import { petitionResultLines } from "@peebee/shared";
+import { generateResultsPdf } from "./pdf.js";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { logActivity } from "../admin/activity.js";
@@ -832,3 +834,24 @@ clarionPetitionsRoutes.get(
     }
   },
 );
+
+clarionPetitionsRoutes.get("/clarion/petitions/:id/results.pdf", requireAuth, async (c) => {
+  try {
+    const user = c.get("user");
+    const petition = await getPetitionBySlugOrId(c.req.param("id")!, {
+      userId: user.sub, role: permissionScopedRole(user),
+    });
+    if (!petition.viewerCanManage) return c.json({ error: "not_found" }, 404);
+    const watermark = petition.environment === "practice" ? "PRACTICE | Simulated results"
+      : petition.status === "draft" ? "PRIVATE DRAFT | Preview only" : undefined;
+    const bytes = generateResultsPdf(petitionResultLines(petition), watermark);
+    return new Response(Buffer.from(bytes), { headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": 'attachment; filename="clarion-results.pdf"',
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    } });
+  } catch (err) {
+    return handleError(c, err);
+  }
+});

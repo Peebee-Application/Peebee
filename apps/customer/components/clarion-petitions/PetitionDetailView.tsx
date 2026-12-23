@@ -14,6 +14,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { PetitionResults } from "./PetitionResults";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { GoldBar } from "../clarion/ClarionCards";
@@ -112,10 +113,11 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
     <section className="cp-pet-wrap" aria-label="Private petition draft">
       <div className="cp-pet-card">
         <strong>Private draft preparation only</strong>
-        <p>Publication, signing, invitations and submission are locked pending authority and privacy review. Do not include signer personal information.</p>
+        <p>Publication, signing and invitations are locked pending release review. Peebee does not submit petitions. Do not include signer personal information.</p>
         <h2 className="text-lg font-extrabold text-ink">{petition.title}</h2>
         {error && <p role="alert">{error}</p>}
         {petition.viewerCanManage && <>
+          <PetitionResults key={petition.id} petition={petition} />
           <label className="cp-pet-label" htmlFor="private-petition-summary">Summary<textarea id="private-petition-summary" value={draftSummary} onChange={e=>setDraftSummary(e.target.value)} /></label>
           <label className="cp-pet-label" htmlFor="private-petition-action">Requested action<textarea id="private-petition-action" value={draftAction} onChange={e=>setDraftAction(e.target.value)} /></label>
           <button type="button" className="cp-pet-btn cp-pet-btn--gold" disabled={pdfBusy || draftSummary.trim().length<10 || draftAction.trim().length<10} onClick={async()=>{setPdfBusy(true);setError(null);try{const res=await api.clarionPetitionUpdateDraft(petition.id,{summary:draftSummary,requestedAction:draftAction});setPetition(res.petition);setShareMsg("Private draft saved.");}catch(e){setError(friendlyErrorMessage(e));}finally{setPdfBusy(false);}}}>Save draft</button>
