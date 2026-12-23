@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+// Mount the shipped Groups component with real drawers, navigation hooks and
+// production CSS. Use isolated transport fixtures, as in celebration-live-smoke.
+const require=createRequire(new URL("../../api/node_modules/tsx/package.json",import.meta.url));
+const {build}=require("esbuild");
+const root=fileURLToPath(new URL("..",import.meta.url));
+const mocks={
+ "../../lib/api":`export const errorMessage=e=>String(e); const request=async(path,method="GET",body)=>{const res=await fetch("http://fixture-api.invalid/v1"+path,{method,headers:{"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});if(!res.ok)throw Error(await res.text());return res.json();}; export const api={clarionGroups:(path="",method,body)=>request("/clarion/groups"+path,method,body),clarionProjects:path=>request("/clarion/projects"+path),getWalletContacts:async()=>({contacts:[]})};`,
+ "../../lib/clarion-web-surface":`import React from "react";export function ClarionLink(props){return React.createElement("a",props);}`,
+ "@peebee/shared":`export class ApiError extends Error{}`,
+};
+const {outputFiles}=await build({stdin:{contents:`import React,{useState} from "react";import {createRoot} from "react-dom/client";import {ClarionGroupsLive} from "./components/clarion/ClarionGroupsLive";import {useNavPrimaryAction,useNavBack} from "./lib/nav-primary-action";import {ClarionSingleViewContext} from "./components/clarion/clarion-single-view";function Host(){const action=useNavPrimaryAction(),back=useNavBack(),[single,setSingle]=useState(false),[query,setQuery]=useState("");return <ClarionSingleViewContext.Provider value={setSingle}><div className="clr">{!single&&<h1 className="page-title">Groups</h1>}<ClarionGroupsLive query={query} onQueryChange={setQuery}/></div><nav aria-label="Primary navigation">{back&&<button onClick={back}>Back</button>}{action&&<button disabled={action.disabled} onClick={action.onClick}>{action.label}</button>}</nav></ClarionSingleViewContext.Provider>}createRoot(document.getElementById("root")).render(<Host/>);`,loader:"tsx",resolveDir:root},bundle:true,write:false,platform:"browser",jsx:"automatic",loader:{".css":"empty"},define:{"process.env.NEXT_PUBLIC_API_URL":JSON.stringify("http://fixture-api.invalid")},plugins:[{name:"groups-fixture",setup(b){b.onResolve({filter:/.*/},args=>mocks[args.path]?{path:args.path,namespace:"fixture"}:undefined);b.onLoad({filter:/.*/,namespace:"fixture"},args=>({contents:mocks[args.path],resolveDir:root}));}}]});
+const css=readdirSync(join(root,".next/static"),{recursive:true}).filter(p=>p.endsWith(".css")).map(p=>readFileSync(join(root,".next/static",p),"utf8")).join("\n");
+
 const origin=process.env.GROUPS_URL??"http://localhost:3110";
+if(!["127.0.0.1","localhost"].includes(new URL(origin).hostname))throw Error("Use a local build, never production.");
 const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH||undefined,args:["--no-sandbox"]});
 const user={id:"u1",accountCode:"GROUP1",name:"Test member",phone:null,email:"test@example.test",role:"customer",status:"active",phoneVerifiedAt:null,emailVerifiedAt:"2026-01-01T00:00:00Z",defaultMatchingMode:"first_to_claim",passwordSet:true,adminRole:null,forcePasswordChange:false,hasProfilePhoto:false};
 const policy={allowedAdmissions:["open","approval","private"],allowedPublishRoles:["owner","moderator","publisher","member"],allowMemberListVisible:true,allowComments:true,profilesReady:true,reportsReady:true};
@@ -14,6 +33,7 @@ const json=(data,status=200)=>({status,headers,contentType:"application/json",bo
 const ctx=await browser.newContext({viewport:{width:390,height:844},colorScheme:"light",storageState:{cookies:[],origins:[{origin,localStorage:[{name:"peebee_customer_token",value:"synthetic"},{name:"peebee_customer_user",value:JSON.stringify(user)}]}]}});
 await ctx.route("**/*",async route=>{
  const url=new URL(route.request().url());const path=url.pathname;const method=route.request().method();
+ if(url.origin===origin&&path==="/clarion/groups")return route.fulfill({status:200,contentType:"text/html",body:'<!doctype html><html data-theme="light"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div></body></html>'}); 
  if(url.origin===origin&&!path.startsWith("/v1/"))return route.continue();
  if(method==="OPTIONS")return route.fulfill({status:204,headers,body:""});
  if(path==="/v1/auth/me")return route.fulfill(json({user}));
@@ -38,6 +58,7 @@ await ctx.route("**/*",async route=>{
 const page=await ctx.newPage();const errors=[];page.on("pageerror",e=>errors.push(e.message));
 try{
  await page.goto(origin+"/clarion/groups",{waitUntil:"domcontentloaded",timeout:90000});
+ await page.addStyleTag({content:css});await page.addScriptTag({content:outputFiles[0].text});
  await page.getByRole("heading",{name:"Your groups"}).waitFor({timeout:60000});
  await page.screenshot({path:"/tmp/groups-ui-home-light.png",fullPage:true});
  await page.getByRole("button",{name:"Filter groups",exact:true}).click();
