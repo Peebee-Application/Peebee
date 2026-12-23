@@ -532,7 +532,7 @@ export default function OrderDetailPage() {
   // A ride where the customer picks has nothing to pay until they have picked: its riders are listed on this screen.
   const navChoosing = !!detail && !!detail.order.is_ride && detail.order.matching_mode === "customer_selects" && !detail.order.rider_id;
   const navAwaitingPayment = !!detail && ["Create", "Match", "Fund"].includes(detail.order.stage) && !navPaid && !navChoosing && carpoolHold?.status !== "cancelled";
-  const navPendingPayment = carpoolHold?.status === "payment_pending" || !!detail?.payments.find((p) => p.status === "pending" || p.status === "unknown");
+  const navPendingPayment = carpoolHold?.status === "payment_pending" || !!detail?.payments.find((p) => p.status === "pending");
   useRegisterNavPrimaryAction(navAwaitingPayment ? {
     tone: "step",
     label: navPendingPayment ? "Check payment" : "Pay now",
