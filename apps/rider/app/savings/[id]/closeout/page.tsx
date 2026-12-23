@@ -2,6 +2,7 @@
 import { useCallback,useEffect,useState } from "react";
 import { useParams } from "next/navigation";
 import { api,errorMessage } from "../../../../lib/api";
+import { downloadCsv } from "../../../../lib/csv";
 import { formatUgx } from "../../../../lib/order-display";
 import { useAuth } from "../../../../lib/auth-context";
 
@@ -22,7 +23,23 @@ export default function StageCloseoutPage(){
  }
  const closeout=view?.closeout;
  return <main className="space-y-4 px-4 pb-6 pt-4">
-  <h1 className="text-xl font-bold text-ink">Cycle &amp; share-out</h1>
+  <div className="flex items-center justify-between">
+   <h1 className="text-xl font-bold text-ink">Cycle &amp; share-out</h1>
+   {view?.lines && view.lines.length > 0 && (
+    <button
+     type="button"
+     onClick={() =>
+      downloadCsv(`stage-shareout-${id}.csv`, [
+       ["Member", "Amount UGX", "Status"],
+       ...view.lines.map((l) => [l.member_name, l.amount, l.status]),
+      ])
+     }
+     className="rounded-full border border-[var(--border-faint)] px-3 py-1.5 text-xs font-bold text-ink"
+    >
+     Download CSV
+    </button>
+   )}
+  </div>
   <p className="text-sm text-ink-500">Share-out uses independently verified external funds. Peebee does not hold or transfer this cash.</p>
   {error&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
   {message&&<p role="status" className="rounded-xl bg-gold/10 p-3 text-sm text-ink">{message}</p>}

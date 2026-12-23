@@ -631,6 +631,112 @@ stageRoutes.post("/stages/:id/transfer-admin", async (c) => {
   return c.json({ ok: true });
 });
 
+const constitutionSchema = z.object({
+  constitution: z.string().trim().max(8000).nullable(),
+});
+
+/** Saves or clears the stage's written constitution (stages.constitution).
+ * Group-admin-only; readable by every active member via GET /stages/:id. */
+stageRoutes.put("/stages/:id/constitution", async (c) => {
+  const stageId = c.req.param("id");
+  const user = c.get("user");
+  const groupAdminId = await getGroupAdminId(stageId);
+  if (groupAdminId !== user.sub || !(await getMembership(stageId, user.sub))) {
+    return c.json({ error: "forbidden", message: "Only the active group admin can update the constitution." }, 403);
+  }
+  const parsed = constitutionSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
+  const text = parsed.data.constitution && parsed.data.constitution.length > 0 ? parsed.data.constitution : null;
+  await db.execute({
+    sql: "UPDATE stages SET constitution = ?, updated_at = datetime('now') WHERE id = ?",
+    args: [text, stageId],
+  });
+  await postSystemMessage(stageId, user.sub, "constitution_updated", text ? "The stage constitution was updated." : "The stage constitution was cleared.");
+  return c.json({ ok: true, constitution: text });
+});
+
+/** Controlled member exit: marks stage_members.status = 'left' while preserving
+ * historical ledger and share-out rights (accessible via /stages/finance/history).
+ * Blocks exit when the member holds an unresolved financial obligation or is
+ * the group admin with other active members still in the stage. The 0265 DB
+ * trigger automatically revokes any pending officer cash reviews and loan vote
+ * mandates when status transitions to 'left'. */
+stageRoutes.post("/stages/:id/leave", async (c) => {
+  const stageId = c.req.param("id");
+  const user = c.get("user");
+  const membership = await getMembership(stageId, user.sub);
+  if (!membership) return c.json({ error: "not_a_member", message: "You're not an active member of this stage circle." }, 403);
+
+  const [groupAdminId, otherMembersRes, openLoanRes, pendingContributionRes, pendingRepaymentRes, hasOpenDispute] = await Promise.all([
+    getGroupAdminId(stageId),
+    db.execute({ sql: "SELECT COUNT(*) AS n FROM stage_members WHERE stage_id = ? AND status = 'active' AND rider_id <> ?", args: [stageId, user.sub] }),
+    db.execute({
+      sql: `SELECT 1 FROM stage_loans l
+            JOIN stage_cycles c ON c.id = l.cycle_id
+            WHERE c.stage_id = ? AND l.member_id = ? AND l.status IN ('pending', 'approved', 'disbursed')
+            LIMIT 1`,
+      args: [stageId, user.sub],
+    }),
+    db.execute({
+      sql: `SELECT 1 FROM stage_contributions sc
+            JOIN stage_cycles c ON c.id = sc.cycle_id
+            WHERE c.stage_id = ? AND sc.member_id = ? AND sc.status = 'pending'
+            LIMIT 1`,
+      args: [stageId, user.sub],
+    }),
+    db.execute({
+      sql: `SELECT 1 FROM stage_repayments sr
+            JOIN stage_loans l ON l.id = sr.loan_id
+            JOIN stage_cycles c ON c.id = l.cycle_id
+            WHERE c.stage_id = ? AND l.member_id = ? AND sr.status = 'pending'
+            LIMIT 1`,
+      args: [stageId, user.sub],
+    }),
+    hasTable("stage_cash_disputes").then(async (exists): Promise<boolean> => {
+      if (!exists) return false;
+      const res = await db.execute({
+        sql: `SELECT 1 FROM stage_cash_disputes d
+              WHERE d.stage_id = ? AND d.owner_id = ?
+                AND NOT EXISTS (SELECT 1 FROM stage_cash_dispute_outcomes o WHERE o.dispute_id = d.id)
+              LIMIT 1`,
+        args: [stageId, user.sub],
+      });
+      return res.rows.length > 0;
+    }),
+  ]);
+
+  const otherActiveCount = Number(otherMembersRes.rows[0]?.n ?? 0);
+  if (groupAdminId === user.sub && otherActiveCount > 0) {
+    return c.json({ error: "transfer_admin_before_leave", message: "Transfer group admin rights to another active member before leaving." }, 409);
+  }
+  if (openLoanRes.rows.length > 0) {
+    return c.json({ error: "active_loan_blocks_leave", message: "Settle or cancel your active loan before leaving this stage." }, 409);
+  }
+  if (pendingContributionRes.rows.length > 0 || pendingRepaymentRes.rows.length > 0) {
+    return c.json({ error: "pending_cash_blocks_leave", message: "Resolve or cancel your pending cash records before leaving this stage." }, 409);
+  }
+  if (hasOpenDispute) {
+    return c.json({ error: "active_dispute_blocks_leave", message: "Wait for your open cash dispute review to finish before leaving this stage." }, 409);
+  }
+
+  await executeBatch([
+    {
+      sql: "UPDATE stage_members SET status = 'left' WHERE stage_id = ? AND rider_id = ? AND status = 'active'",
+      args: [stageId, user.sub],
+    },
+    requireChangedRow,
+    {
+      sql: "UPDATE riders SET stage_id = NULL WHERE user_id = ? AND stage_id = ?",
+      args: [user.sub, stageId],
+    },
+    ...(groupAdminId === user.sub
+      ? [{ sql: "UPDATE stages SET group_admin_id = NULL, updated_at = datetime('now') WHERE id = ? AND group_admin_id = ?", args: [stageId, user.sub] }]
+      : []),
+  ]);
+
+  return c.json({ ok: true });
+});
+
 const inviteSchema = z.object({ phone: z.string().trim().min(6) });
 
 /** Group-admin-only direct onboarding by phone number, alongside the

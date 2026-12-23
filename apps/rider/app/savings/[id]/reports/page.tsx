@@ -4,6 +4,7 @@ import type { StageReports } from "@peebee/shared";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../../../lib/api";
+import { downloadCsv } from "../../../../lib/csv";
 import { formatUgx } from "../../../../lib/order-display";
 
 const LOAN_STATUS_LABEL: Record<keyof StageReports["loansCount"], string> = {
@@ -145,7 +146,24 @@ export default function StageReportsPage() {
 
   return (
     <div className="space-y-5 px-4 pb-6 pt-4">
-      <h1 className="text-xl font-bold text-ink">Reports</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-bold text-ink">Reports</h1>
+        <button
+          type="button"
+          onClick={() =>
+            downloadCsv(`stage-report-${stageId}.csv`, [
+              ["Month", "Contributions UGX", "Loans UGX", "Repayments UGX", "Active contributors"],
+              ...report.monthlySeries.map((m) => [m.month, m.contributions, m.loans, m.repayments, m.activeContributors]),
+              [],
+              ["Member", "Saved UGX", "Shares"],
+              ...report.topSavers.map((s) => [s.name, s.saved, s.shares]),
+            ])
+          }
+          className="rounded-full border border-[var(--border-faint)] px-3 py-1.5 text-xs font-bold text-ink"
+        >
+          Download CSV
+        </button>
+      </div>
 
       {report.loanPortfolio&&<section className="home-card space-y-2 text-xs"><h2 className="text-sm font-bold">Loan portfolio (current cycle)</h2><p>Principal disbursed: {formatUgx(report.loanPortfolio.principal)}</p><p>Agreed interest: {formatUgx(report.loanPortfolio.agreedInterest)}</p><p>Confirmed repaid: {formatUgx(report.loanPortfolio.confirmedRepaid)}</p><p>Outstanding: {formatUgx(report.loanPortfolio.outstanding)}</p><p>Defaulted outstanding: {formatUgx(report.loanPortfolio.defaultedOutstanding)}</p></section>}
       <div className="grid grid-cols-2 gap-2.5">

@@ -475,6 +475,22 @@ export function ClarionCirclesLive({ query }: { query: string }) {
                 <small style={{ fontSize: ".72rem", color: "rgb(var(--color-ink-500))" }}>
                   {m.role === "admin" ? "Admin" : "Member"}
                 </small>
+                {selectedCircle.myRole === "admin" && m.userId !== user.id && (
+                  <button
+                    type="button"
+                    className="clr-btn"
+                    style={{ marginTop: 6, fontSize: ".72rem", padding: "4px 8px" }}
+                    onClick={() => {
+                      if (!window.confirm(`Remove ${m.displayName} from ${selectedCircle.name}? Their officer mandates and pending votes will be revoked while their financial history is retained.`)) return;
+                      void api
+                        .clarionCircleRemoveMember(selectedCircle.id, m.userId)
+                        .then(() => loadSelectedCircle(selectedCircle.id))
+                        .catch((err) => setError(errorMessage(err)));
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
               </li>
             ))}
           </ul>

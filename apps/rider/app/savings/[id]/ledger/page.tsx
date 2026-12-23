@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { rslaIntentKey, clearRslaIntentKey } from "../../../../lib/rsla-intent";
 import { useAuth } from "../../../../lib/auth-context";
 import { api, errorMessage } from "../../../../lib/api";
+import { downloadCsv } from "../../../../lib/csv";
 import { formatUgx } from "../../../../lib/order-display";
 
 const OFFICER_ROLES = ["chairman", "vice_chairman", "secretary", "treasurer", "money_counter", "mobilizer"] as const;
@@ -77,7 +78,29 @@ export default function StageLedgerPage() {
 
   return (
     <div className="space-y-5 px-4 pb-6 pt-4">
-      <h1 className="text-xl font-bold text-ink">Ledger</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-bold text-ink">Ledger</h1>
+        {transactions && transactions.length > 0 && (
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsv(`stage-ledger-${stageId}.csv`, [
+                ["Date", "Type", "Member", "Amount UGX", "Narrative"],
+                ...transactions.map((t) => [
+                  t.created_at,
+                  t.type === "fine" && !t.related_id?.startsWith("rslaadj_") ? "Fine assessed (not cash)" : TYPE_LABEL[t.type],
+                  t.member_name ?? "",
+                  t.amount,
+                  t.narrative ?? "",
+                ]),
+              ])
+            }
+            className="rounded-full border border-[var(--border-faint)] px-3 py-1.5 text-xs font-bold text-ink"
+          >
+            Download CSV
+          </button>
+        )}
+      </div>
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {!transactions ? (
         <p className="text-sm text-ink-500">Loading…</p>
