@@ -123,7 +123,7 @@ try {
   await page.getByRole("button",{name:/Book · UGX 12,000/}).first().click();
   await page.waitForURL(url=>url.pathname==="/orders/practice-order/pay",{timeout:60000});
   await page.getByRole("region",{name:"Rideshare reservation"}).getByText(/UGX 12,000/).waitFor();
-  await page.getByRole("radio",{name:"Wallet",exact:true}).click();
+  await page.getByRole("group",{name:"Payment method"}).getByText("Wallet",{exact:true}).click();
   await page.getByRole("button",{name:/Slide to confirm: Pay, Wallet/}).press("Enter");
   await page.waitForURL(url=>url.pathname==="/orders/practice-order",{timeout:60000});
   await page.getByRole("heading",{name:"Ride booked",exact:true}).waitFor();
