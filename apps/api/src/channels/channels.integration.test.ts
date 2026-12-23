@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { addVideo, setup, type Json } from "./test-harness.js";
 import { setModuleFlags } from "../lib/modules.js";
+import { CHANNELS_FIELDS, CHANNELS_SECTIONS, channelsFieldArea, channelsSettingsPatch } from "@peebee/shared";
 
 const MONEY_ON = { monetization: { enabled: true }, kyc: { withdrawalsEnabled: true, payoutAccountCooldownDays: 0 } };
 
@@ -52,7 +53,27 @@ test("channels: every setting is validated and clamped, and changes are logged",
   const log = await w.client.execute("SELECT COUNT(*) AS n FROM admin_activity_log WHERE action = 'channels.config.update'");
   assert.ok(Number(log.rows[0]!.n) >= 2);
   const cfg = await w.call("/admin/channels/config", { token: w.admin });
-  assert.ok(cfg.json.fields.length > 80 && cfg.json.sections.length === 11, "the Admin screen is drawn from the field list");
+  assert.equal(cfg.status, 200);
+  // The split Channels and Clarion screens share the API's canonical field
+  // metadata, rather than assuming a fixed number of sections in one screen.
+  assert.deepEqual(cfg.json.fields, CHANNELS_FIELDS);
+  assert.deepEqual(cfg.json.sections, CHANNELS_SECTIONS);
+  const areas = ["channels", "calls", "celebrations", "projects", "groups", "website"] as const;
+  const paths = (value: unknown, prefix = ""): string[] =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? Object.entries(value).flatMap(([key, child]) => paths(child, prefix ? `${prefix}.${key}` : key))
+      : [prefix];
+  const fieldPaths = CHANNELS_FIELDS.map((field) => field.path).sort();
+  assert.deepEqual(paths(cfg.json.config).sort(), fieldPaths, "every returned setting has field metadata");
+  const ownedPaths = areas.flatMap((area) => {
+    const patch = channelsSettingsPatch(cfg.json.config, area);
+    const actual = paths(patch).sort();
+    const expected = CHANNELS_FIELDS.filter((field) => channelsFieldArea(field) === area).map((field) => field.path).sort();
+    assert.deepEqual(actual, expected, `${area} owns exactly its field-driven settings`);
+    assert.ok(actual.length > 0, `${area} must not lose its settings`);
+    return actual;
+  });
+  assert.deepEqual(ownedPaths.sort(), fieldPaths, "every setting belongs to exactly one Admin form");
 });
 
 test("channels: anyone can open or convert, no ID asked, handle rules hold", async () => {
