@@ -15,7 +15,7 @@ const keyOf = (type: string, id: string) => `${type}:${id}`;
 
 /** Demo calls that start as supporters-only, so practice shows the locked composer too. */
 const SUPPORTERS_ONLY = new Set(["campaign:nets", "project:outreach", "petition:library", "group:makers"]);
-const BADGE: Record<string, string> = { campaign: "Donated", cause: "Donated", project: "Contributor", petition: "Signed", group: "Member", circle: "Contributor" };
+const BADGE: Record<string, string> = { campaign: "Donated", cause: "Donated", project: "Contributor", petition: "Signed", group: "Member", circle: "Member" };
 
 const DEMO: Array<[string, boolean, number, string]> = [
   ["Amina Nakato", true, 2 / 24, "Count me in. Bringing gloves and two friends!"],
@@ -27,6 +27,19 @@ const DEMO: Array<[string, boolean, number, string]> = [
 ];
 
 const LISTING_COMMENTS: Record<string, typeof DEMO> = {
+  // Private circles: member chatter only, never campaign copy.
+  "circle:katabi": [
+    ["Grace Atim", true, 0.2, "I will pay my 3 shares today on Mobile Money."],
+    ["Daniel Ssemwogerere", true, 1, "Treasurer here. Cash from Saturday is recorded."],
+    ["Joseph Mugisha", true, 2, "Thank you all for approving my loan. Repaying next month."],
+  ],
+  "circle:kitoro": [
+    ["Betty Nalwoga", true, 0.5, "Monday meeting starts at 9. Please come on time."],
+    ["Dorothy Nankya", true, 3, "Stall rent is due soon, remember to save early this week."],
+  ],
+  "circle:nakawa": [
+    ["Betty Nalwoga", true, 0.4, "Welcome to everyone who joined this week."],
+  ],
   "campaign:cleanup": [
     ["Amina Nakato", true, 0.25, "I can bring extra sacks. Do we meet at the landing site?"],
     ["Brian Kato", false, 0.5, "I can cover the lower footpath for the first hour."],
@@ -48,7 +61,8 @@ function seed(type: string, id: string): Entry {
   return {
     likes: created ? 0 : 40 + (hash % 120),
     liked: false,
-    shares: created ? 0 : 6 + (hash % 40),
+    // Private circles are never shared publicly, so they start at zero.
+    shares: created || type === "circle" ? 0 : 6 + (hash % 40),
     policy: SUPPORTERS_ONLY.has(keyOf(type, id)) ? "supporters_only" : "public",
     supporter: false,
     comments: created ? [] : (LISTING_COMMENTS[keyOf(type, id)] ?? DEMO).map(([name, took, days, body], i) => ({
