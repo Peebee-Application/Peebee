@@ -246,7 +246,13 @@ function OrderPaymentPage({ id }: { id: string }) {
   const parcelDescription = isGoodsParcel ? detail?.items.find(item => item.name === "Parcel")?.note : null;
   const openRideSearch = isRide && waitingForRider;
   useRegisterNavBack(true, () => (moving || vipBooking || isGoodsParcel) ? router.replace(`/orders/${id}`) : goBackOr(router, afterPay(id, ticketId.current)));
-  useRegisterNavPrimaryAction({
+  const carpoolClosed=carpoolHold!=null&&carpoolHold.status!=="awaiting_payment";
+  useRegisterNavPrimaryAction(carpoolClosed?{
+    tone:"step",
+    label:carpoolHold.status==="payment_pending"?"Check payment":"View booking",
+    onClick:carpoolHold.status==="payment_pending"?()=>void load():()=>router.replace(`/orders/${id}`),
+    disabled:busy,
+  }:{
     tone: "gold",
     confirmation: !waitingForRider,
     label: waitingForRider ? "Finding rider…" : method === "cash" ? "Confirm cash" : "Pay",
@@ -257,6 +263,10 @@ function OrderPaymentPage({ id }: { id: string }) {
     onClick: openRideSearch ? () => router.push(`/orders/${id}`) : pay,
   });
 
+  if(carpoolClosed)return <PaymentScreen>
+    {carpoolHold&&<CarpoolSeatSummary hold={carpoolHold}/>}
+    <p className="rounded-xl bg-gold/10 p-3 text-sm leading-6 text-ink">{carpoolHold.status==="paid"?"Your seats are booked. You don't need to pay again.":carpoolHold.status==="payment_pending"?"Please wait for your payment result before trying again.":"This reservation is closed. Return to the booking for details."}</p>
+  </PaymentScreen>;
   return (
     <PaymentScreen>
       {carpoolHold && <CarpoolSeatSummary hold={carpoolHold} />}

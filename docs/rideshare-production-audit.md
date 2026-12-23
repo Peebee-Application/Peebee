@@ -1,10 +1,10 @@
 # Ride Share audit
 
-Baseline `817e7662eed5a9da9633ba919305819cd241eb68`. All examples use local fixtures. No production acceptance is implied.
+Original reproduction baseline `817e7662eed5a9da9633ba919305819cd241eb68`. PR #911 merged during the audit. Its deterministic reservation list, deferred matching, search bounds, destination picker, payment protections and tests are integrated here. The observations below describe the original baseline. All examples use local fixtures. No production acceptance is implied.
 
 ## Entry points and boundaries
 
-* Customer searches in `apps/customer/app/carpool/page.tsx`. Nearby results are filtered by published destination name and Kampala service date. The API also supports coordinates at both ends. These are direct scheduled journeys. Each reservation occupies its seats for the entire trip. No intermediate stops, detours, segment reuse or accessibility guarantees are offered.
+* Customer searches in `apps/customer/app/carpool/page.tsx`. The optional destination picker filters direct trips by route endpoints and Kampala service date. The API also supports coordinates at both ends. These are direct scheduled journeys. Each reservation occupies its seats for the entire trip. No intermediate stops, detours, segment reuse or accessibility guarantees are offered.
 * Partners publishes in `apps/partner/app/trips/page.tsx`. The assigned driver hosts the trip. Each passenger has a separate order rendered through `apps/partner/components/ActiveRide.tsx`. There is no open driver auction for these tickets.
 * `apps/api/src/car/carpool.ts` owns trip and ticket operations. The transaction uses the order creation path in `apps/api/src/orders/routes.ts` and the D1 batch helper in `apps/api/src/db/client.ts`. No migration is included. The atomic conditional write serializes both capacity and active membership for a trip. Existing duplicate bookings need manual reconciliation. Never delete a duplicate with a collection.
 * Peebee Checkout handles collection and wallet payment. Existing payment processing and cancellation logic remains in `apps/api/src/payments` and `apps/api/src/orders/time-fees.ts`. The split remains in `apps/api/src/car/service.ts` and the provider ledger in `apps/api/src/wallet/provider-work-wallet.ts`.

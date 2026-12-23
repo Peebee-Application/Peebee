@@ -134,12 +134,15 @@ export async function releaseStaleSeats(): Promise<number> {
     args: [environment, `-${carpool.payWithinMinutes} minutes`],
   });
   for (const row of unpaid.rows as Row[]) {
-    const cancelled = await db.execute({ sql: "UPDATE orders SET stage = 'Cancelled', updated_at = datetime('now') WHERE id = ? AND stage = 'Match' AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND p.status IN ('pending','unknown','successful'))", args: [String(row.order_id)] });
-    if (cancelled.rowsAffected > 0) {
-      await db.execute({
-        sql: "INSERT INTO order_events (id, order_id, stage, note) VALUES (?, ?, 'Cancelled', 'Seat released: not paid in time')",
-        args: [newId("evt"), String(row.order_id)],
-      });
+    try {
+      await executeBatch([
+        { sql: "UPDATE orders SET stage = 'Cancelled', updated_at = datetime('now') WHERE id = ? AND stage = 'Match' AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND p.status IN ('pending','unknown','successful'))", args: [String(row.order_id)] },
+        requireChangedRow,
+        { sql: "INSERT INTO order_events (id, order_id, stage, note) VALUES (?, ?, 'Cancelled', 'Seat released: not paid in time')", args: [newId("evt"), String(row.order_id)] },
+      ]);
+    } catch (error) {
+      const stillUnpaid = (await db.execute({sql:"SELECT 1 FROM orders WHERE id=? AND stage='Match' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.order_id=orders.id AND p.status IN ('pending','unknown','successful'))",args:[String(row.order_id)]})).rows.length;
+      if (stillUnpaid) throw error;
     }
   }
   const stale = await db.execute({
@@ -153,16 +156,21 @@ export async function releaseStaleSeats(): Promise<number> {
   let released = 0;
   for (const row of stale.rows as Row[]) {
     // Only the request that flips booked -> cancelled returns the seats.
-    const [flipped] = await executeBatch([
-      { sql: "UPDATE carpool_seats SET status = 'cancelled' WHERE id = ? AND status = 'booked'", args: [String(row.id)] },
-      { sql: `UPDATE carpool_trips SET seats_taken = MAX(0, seats_taken - ?),
-          status = CASE WHEN status = 'full' THEN 'open' ELSE status END, updated_at = datetime('now')
-          WHERE id = ? AND changes() = 1`, args: [Number(row.seats), String(row.trip_id)] },
-      { sql: `UPDATE car_bookings SET status='cancelled', updated_at=datetime('now')
+    try {
+      await executeBatch([
+        {sql:"UPDATE carpool_seats SET status='cancelled' WHERE id=? AND status='booked' AND EXISTS(SELECT 1 FROM orders o WHERE o.id=carpool_seats.order_id AND o.stage='Cancelled' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown')))",args:[String(row.id)]},
+        requireChangedRow,
+        {sql:`UPDATE carpool_trips SET seats_taken=MAX(0,seats_taken-?),status=CASE WHEN status='full' THEN 'open' ELSE status END,updated_at=datetime('now') WHERE id=?`,args:[Number(row.seats),String(row.trip_id)]},
+        requireChangedRow,
+        { sql: `UPDATE car_bookings SET status='cancelled', updated_at=datetime('now')
               WHERE order_id=(SELECT order_id FROM carpool_seats WHERE id=? AND status='cancelled')
                 AND environment=? AND status='requested'`, args: [String(row.id), environment] },
-    ]);
-    if (flipped) released += Number(row.seats);
+      ]);
+      released += Number(row.seats);
+    } catch(error) {
+      const stillReleasable=(await db.execute({sql:"SELECT 1 FROM carpool_seats cs JOIN orders o ON o.id=cs.order_id WHERE cs.id=? AND cs.status='booked' AND o.stage='Cancelled' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown'))",args:[String(row.id)]})).rows.length;
+      if(stillReleasable)throw error;
+    }
   }
   return released;
 }
@@ -255,7 +263,10 @@ carpoolRoutes.get("/car/carpool/my-trips", async (c) => {
                         WHEN EXISTS (SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.type='collection' AND p.status='successful') THEN 'Paid'
                         WHEN o.stage = 'Fund' OR EXISTS (SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown')) THEN 'Payment pending'
                         WHEN o.stage = 'Match' THEN 'Held' ELSE o.stage END AS booking_status, o.pickup_lat, o.pickup_lng, o.destination_lat, o.destination_lng,
-                   o.pickup_address, o.destination_address, o.estimated_total
+                   o.pickup_address, o.destination_address, o.estimated_total,
+                   CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown')) THEN 'pending'
+                        WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.type='collection' AND p.status='successful') THEN 'paid'
+                        ELSE 'unpaid' END AS payment_status
             FROM carpool_seats cs JOIN users u ON u.id = cs.passenger_id JOIN orders o ON o.id = cs.order_id
             JOIN car_bookings b ON b.order_id = o.id AND b.environment = o.environment AND b.customer_id = cs.passenger_id
             WHERE cs.trip_id = ? AND cs.status = 'booked' AND o.environment = ? AND o.customer_id = cs.passenger_id
@@ -374,13 +385,21 @@ carpoolRoutes.get("/car/carpool/trips", async (c) => {
   // Half-open Uganda service day; label and query use the same timezone.
   const from = bounds ? toDbTime(bounds.start) : toDbTime(new Date(Date.now() + carpool.cutoffMinutes * 60000));
   const to = bounds ? toDbTime(bounds.end) : "9999-12-31 00:00:00";
+  const originLat=q.data.nearLat??q.data.fromLat!,originLng=q.data.nearLng??q.data.fromLng!;
+  const latitudeSpan=carpool.matchRadiusKm/110;
+  const longitudeSpan=(lat:number)=>Math.min(180,latitudeSpan/Math.max(.000001,Math.cos(Math.min(90,Math.abs(lat)+latitudeSpan)*Math.PI/180)));
+  const boundsSql=(latCol:string,lngCol:string)=>`ABS(${latCol}-?)<=? AND (ABS(${lngCol}-?)<=? OR ABS(${lngCol}-?)>=360-?)`;
+  const boundingArgs=(lat:number,lng:number)=>[lat,latitudeSpan,lng,longitudeSpan(lat),lng,longitudeSpan(lat)];
+  const destinationFilter=q.data.toLat!==undefined&&q.data.toLng!==undefined;
   const rows = (await db.execute({
     sql: `SELECT t.*, u.name AS driver_name, v.make, v.model, v.colour, cat.name AS category_name
           FROM carpool_trips t JOIN users u ON u.id = t.driver_id JOIN vehicles v ON v.id = t.vehicle_id JOIN vehicle_categories cat ON cat.id = t.category_id
           WHERE ${await eligibleTrip()} AND t.status = 'open' AND t.seats_taken < t.seats_total AND t.environment = ?
             AND t.depart_at > datetime('now', ?) AND t.depart_at >= ? AND t.depart_at < ?
+            AND ${boundsSql("t.origin_lat","t.origin_lng")}
+            ${destinationFilter?"AND "+boundsSql("t.dest_lat","t.dest_lng"):""}
           ORDER BY t.depart_at ASC LIMIT 300`,
-    args: [environment, `+${carpool.cutoffMinutes} minutes`, from, to],
+    args: [environment, `+${carpool.cutoffMinutes} minutes`, from, to,...boundingArgs(originLat,originLng),...(destinationFilter?boundingArgs(q.data.toLat!,q.data.toLng!):[])],
   })).rows as Row[];
   const trips = rows
     .filter((t) => {
@@ -473,11 +492,24 @@ carpoolRoutes.post("/car/carpool/trips/:id/seats", async (c) => {
   const amount = Number(trip.seat_price) * seats;
   const vehicle = (await db.execute({ sql: "SELECT owner_id FROM vehicles WHERE id = ?", args: [String(trip.vehicle_id)] })).rows[0] as Row | undefined;
   const eligibility = await eligibleTrip();
-  const listId = newId("list");
+  // A deterministic per-passenger/trip list is the durable reservation claim. createOrderFromInput's
+  // conditional INSERT permits only one active order per list, across Workers/isolates. A deferred
+  // order cannot enter matching or checkout until its car booking and seat hold commit together.
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([environment,id,user.sub]))))).map(n=>n.toString(16).padStart(2,"0")).join("");
+  const listId="list_carpool_"+hash;
   try {
     await db.execute({
-      sql: "INSERT INTO lists (id, customer_id, title, status, environment) VALUES (?, ?, ?, 'draft', ?)",
+      sql: "INSERT OR IGNORE INTO lists (id, customer_id, title, status, environment) VALUES (?, ?, ?, 'draft', ?)",
       args: [listId, user.sub, `Carpool: ${originLabel} → ${String(trip.dest_label)}`, environment],
+    });
+    // Recover abandoned deferred claims written by older workers.
+    await db.execute({
+      sql: `UPDATE orders SET stage='Cancelled', updated_at=datetime('now')
+            WHERE list_id=? AND customer_id=? AND environment=? AND stage='Scheduled'
+              AND created_at<=datetime('now','-2 minutes')
+              AND NOT EXISTS (SELECT 1 FROM carpool_seats cs WHERE cs.order_id=orders.id)
+              AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id=orders.id AND p.status IN ('pending','unknown','successful'))`,
+      args: [listId, user.sub, environment],
     });
     const response = await createOrderFromInput(
       c,
@@ -494,7 +526,7 @@ carpoolRoutes.post("/car/carpool/trips/:id/seats", async (c) => {
         paymentRail: "escrow",
       },
       {
-        fare: amount, matchingMode: "first_to_claim", allowConcurrent: true,
+        fare: amount, matchingMode: "first_to_claim", allowConcurrent: true, deferredMatching: true,
         reserveSeats: (orderId) => [
           {
             sql: `UPDATE carpool_trips AS t SET seats_taken = seats_taken + ?,
@@ -516,11 +548,13 @@ carpoolRoutes.post("/car/carpool/trips/:id/seats", async (c) => {
           },
           { sql: "UPDATE orders SET rider_id = ?, stage = 'Match' WHERE id = ? AND environment = ?", args: [trip.driver_id, orderId, environment] },
           requireChangedRow,
+          { sql: "UPDATE chat_messages SET rider_id=? WHERE order_id=? AND rider_id IS NULL", args: [trip.driver_id, orderId] },
           { sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Match', ?, ?)",
             args: [newId("evt"), orderId, `Booked ${seats} seat${seats === 1 ? "" : "s"} on a carpool trip`, user.sub] },
         ],
       },
     );
+    if (response.status === 409) return (await replay()) ?? response;
     return response;
   } catch (err) {
     const existing = await replay();
@@ -530,7 +564,5 @@ carpoolRoutes.post("/car/carpool/trips/:id/seats", async (c) => {
     }
     console.error("Carpool booking failed:", err);
     return c.json({ error: "booking_failed", message: "Couldn't book those seats. Please try again." }, 500);
-  } finally {
-    await db.execute({ sql: "DELETE FROM lists WHERE id=? AND status='draft' AND NOT EXISTS (SELECT 1 FROM orders WHERE list_id=?)", args: [listId, listId] });
   }
 });

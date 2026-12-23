@@ -1,7 +1,8 @@
 "use client";
 
 import { DateTimePicker } from "@peebee/shared/date-time-picker";
-import { formatCarpoolDeparture, type CarpoolMyTrip } from "@peebee/shared";
+import {formatCarpoolDeparture, type CarpoolMyTrip} from "@peebee/shared";
+type TripView = Omit<CarpoolMyTrip,"passengers">&{passengers:Array<CarpoolMyTrip["passengers"][number]&{payment_status?:"paid"|"pending"|"unpaid"}>};
 import { Bus, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { TabBar } from "../../components/TabBar";
@@ -18,7 +19,7 @@ const field = "min-h-12 w-full rounded-xl border border-[var(--border-faint)] px
 export default function TripsPage() {
   const { me, mode } = useAuth();
   const [config, setConfig] = useState<{ maxRepeatWeeks: number } | null | undefined>(undefined);
-  const [trips, setTrips] = useState<CarpoolMyTrip[]>([]);
+  const [trips, setTrips] = useState<TripView[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "failed">("loading");
   const [origin, setOrigin] = useState<FoundPlace | null>(null);
   const [dest, setDest] = useState<FoundPlace | null>(null);
@@ -65,7 +66,7 @@ export default function TripsPage() {
         destLabel: dest.label,
         destLat: dest.lat,
         destLng: dest.lng,
-        departAt: new Date(`${departAt}+03:00`).toISOString(),
+        departAt:new Date(departAt+"+03:00").toISOString(),
         seats: Number(seats),
         seatPrice: Number(price),
         repeatWeeks: Number(repeat) || undefined,
@@ -82,13 +83,14 @@ export default function TripsPage() {
   }
 
   async function setStatus(id: string, status: "departed" | "completed" | "cancelled") {
-    setError("");
+    if(busy)return;
+    setBusy(true);setError("");
     try {
       await api.carpoolSetStatus(id, status);
       load();
     } catch (err) {
       setError(errorMessage(err));
-    }
+    }finally{setBusy(false);}
   }
 
   return (
@@ -143,7 +145,7 @@ export default function TripsPage() {
           </div>
           {t.passengers.map((p) => (
             <div key={p.order_id} className="border-t border-[var(--border-faint)] pt-3">
-              <p className="mb-2 text-base text-ink-500">{p.seats} seat{p.seats === 1 ? "" : "s"} · {p.booking_status ?? p.stage}{p.driver_amount != null && ` · Driver earnings ${ugx(p.driver_amount)}`}</p>
+              <p className="mb-2 text-base text-ink-500">{p.seats} seat{p.seats === 1 ? "" : "s"} · {ugx(p.amount)} <span className="ml-2 rounded-full bg-gold/15 px-2 py-1 text-xs font-semibold text-ink">{p.payment_status==="paid"?"Paid":p.payment_status==="pending"?"Payment pending":p.payment_status==="unpaid"?"Awaiting payment":p.stage}</span></p>
               {p.booking_status === "At pickup" && <button type="button" className="min-h-12 font-semibold text-ink"
                 onClick={async () => {
                   setError("");
@@ -151,6 +153,7 @@ export default function TripsPage() {
                   catch (err) { setError(errorMessage(err)); }
                 }}>Report no-show</button>}
               {p.booking_status === "No-show reported" && <p role="status">Contact support to resolve this booking. No fee or refund was applied by the report.</p>}
+              <p className="text-sm text-ink-500">{p.booking_status ?? p.stage}{p.driver_amount != null && ` · Driver earnings ${ugx(p.driver_amount)}`}</p>
               {p.stage !== "Settle" && <ActiveRide
                 onChange={load}
                 ride={{
@@ -169,18 +172,18 @@ export default function TripsPage() {
               />}
             </div>
           ))}
-          {t.status === "departed" && t.passengers.some(p => p.booking_status !== "Settled") && (
-            <p role="status">Finish each passenger’s ride and settlement first. Contact support about unresolved bookings.</p>
-          )}
+          {(t.status === "open" || t.status === "full") && t.passengers.some(p => p.stage !== "PickedUp") && <p className="text-sm text-ink-500">Board each passenger before departure. Contact support for exceptions.</p>}
+          {(t.status==="open"||t.status==="full")&&t.passengers.some(p=>p.payment_status==="pending"||(["Create","Match","Fund"].includes(p.stage)&&p.payment_status==="unpaid"))&&<p className="text-sm text-ink-500">Resolve outstanding passenger payments to depart.</p>}
+          {t.status==="departed"&&t.passengers.some(p=>p.payment_status==="pending"||!["Settle","Cancelled"].includes(p.stage))&&<p className="text-sm text-ink-500">Resolve each passenger booking and payment before finishing the trip.</p>}
           <div className="flex gap-2">
             {(t.status === "open" || t.status === "full") && (
-              <button type="button" onClick={() => setStatus(t.id, "departed")} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">We&apos;ve left</button>
+              <button type="button" disabled={busy || t.passengers.some(p => p.stage !== "PickedUp" || p.payment_status === "pending")} onClick={() => setStatus(t.id, "departed")} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">We&apos;ve left</button>
             )}
             {t.status === "departed" && (
-              <button type="button" disabled={t.passengers.some(p => p.booking_status !== "Settled")} onClick={() => setStatus(t.id, "completed")} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Trip finished</button>
+              <button type="button" disabled={busy || t.passengers.some(p => p.payment_status === "pending" || p.booking_status !== "Settled")} onClick={() => setStatus(t.id, "completed")} className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Trip finished</button>
             )}
             {(t.status === "open" || t.status === "full") && t.seats_taken === 0 && (
-              <button type="button" onClick={() => setStatus(t.id, "cancelled")} className="min-h-14 rounded-full bg-gold/15 px-4 text-lg font-bold text-ink">Cancel trip</button>
+              <button type="button" disabled={busy} onClick={() => setStatus(t.id, "cancelled")} className="min-h-14 rounded-full bg-gold/15 px-4 text-lg font-bold text-ink">Cancel trip</button>
             )}
           </div>
         </section>

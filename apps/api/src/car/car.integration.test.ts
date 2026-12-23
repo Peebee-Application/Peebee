@@ -439,6 +439,35 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal(ids.length, 2, "weekly repeat creates a trip per week");
     const tripId = ids[0];
 
+    // The first request claims one order for this trip/passenger. A concurrent
+    // retry may observe the in-progress claim or return the original order.
+    const raceResponses=await Promise.all([
+      call("POST", `/car/carpool/trips/${ids[1]}/seats`,"p2",{seats:1}),
+      call("POST", `/car/carpool/trips/${ids[1]}/seats`,"p2",{seats:1}),
+    ]);
+    assert.equal(raceResponses.filter(r=>r.status===201).length,1);
+    assert.ok(raceResponses.every(r=>[200,201,409].includes(r.status)));
+    const raceRows=await client.execute({sql:"SELECT order_id FROM carpool_seats WHERE trip_id=? AND passenger_id='p2' AND status='booked'",args:[ids[1]]});
+    assert.equal(raceRows.rows.length,1,"simultaneous retry cannot consume a second seat");
+    assert.equal((await client.execute({sql:"SELECT seats_taken FROM carpool_trips WHERE id=?",args:[ids[1]]})).rows[0].seats_taken,1);
+    const replay=await call("POST",`/car/carpool/trips/${ids[1]}/seats`,"p2",{seats:1});
+    assert.equal(replay.status,200);
+    assert.equal((await json(replay)).order.id,raceRows.rows[0].order_id);
+    await client.execute({sql:"UPDATE orders SET stage='Cancelled' WHERE id=?",args:[String(raceRows.rows[0].order_id)]});
+    assert.equal(await releaseStaleSeats(),1);
+    const rebook=await call("POST",`/car/carpool/trips/${ids[1]}/seats`,"p2",{seats:1});
+    assert.equal(rebook.status,201,"a cancelled booking can be rebooked");
+    await client.execute({sql:"UPDATE orders SET stage='Cancelled' WHERE id=?",args:[String((await json(rebook)).order.id)]});
+    assert.equal(await releaseStaleSeats(),1);
+
+    // Same driver's sandbox trip is invisible and unmodifiable from live.
+    await client.execute({sql:`INSERT INTO carpool_trips(id,driver_id,vehicle_id,category_id,origin_label,origin_lat,origin_lng,dest_label,dest_lat,dest_lng,distance_km,depart_at,seats_total,seat_price,environment)
+       SELECT 'isolated-sandbox-trip',driver_id,vehicle_id,category_id,origin_label,origin_lat,origin_lng,dest_label,dest_lat,dest_lng,distance_km,depart_at,seats_total,seat_price,'sandbox' FROM carpool_trips WHERE id=?`,args:[tripId]});
+    const isolated=await json(await call("GET","/car/carpool/my-trips","drv"));
+    assert.ok(!isolated.trips.some((t:{id:string})=>t.id==="isolated-sandbox-trip"));
+    assert.equal((await call("POST","/car/carpool/trips/isolated-sandbox-trip/status","drv",{status:"cancelled"})).status,404);
+    await client.execute("DELETE FROM carpool_trips WHERE id='isolated-sandbox-trip'");
+
     const q = "fromLat=0.32&fromLng=32.59&toLat=0.45&toLng=33.2";
     const found = await json(await call("GET", `/car/carpool/trips?${q}`, "cust"));
     assert.equal(found.trips.length, 2);
@@ -590,6 +619,24 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     // A trip with passengers can't just be cancelled; an empty one can.
     assert.equal((await call("POST", `/car/carpool/trips/${tripId}/status`, "drv", { status: "cancelled" })).status, 200);
     assert.equal((await call("POST", `/car/carpool/trips/${tripId}/status`, "drv", { status: "departed" })).status, 409);
+
+    const lifecycle=await call("POST","/car/carpool/trips","drv",{...trip,seats:1});
+    assert.equal(lifecycle.status,201);
+    const lifecycleId=(await json(lifecycle)).ids[0] as string;
+    const held=await call("POST",`/car/carpool/trips/${lifecycleId}/seats`,"cust",{seats:1});
+    assert.equal(held.status,201);
+    const heldId=String((await json(held)).order.id);
+    assert.equal((await call("POST",`/car/carpool/trips/${lifecycleId}/status`,"drv",{status:"departed"})).status,409,"unpaid seats must be resolved before departure");
+    await client.execute({sql:"INSERT INTO payments(id,order_id,type,amount,status) VALUES('synthetic-trip-paid',?,'collection',15000,'successful')",args:[heldId]});
+    await client.execute({sql:"UPDATE orders SET stage='Deliver' WHERE id=?",args:[heldId]});
+    assert.equal((await transition(lifecycleId, "departed")).status, 409, "paid passenger still needs to board");
+    await client.execute({sql:"UPDATE orders SET stage='PickedUp' WHERE id=?",args:[heldId]});
+    assert.equal((await transition(lifecycleId, "departed")).status, 200);
+    assert.equal((await call("POST",`/car/carpool/trips/${lifecycleId}/status`,"drv",{status:"completed"})).status,409,"passenger must finish independently");
+    await client.execute({sql:"UPDATE orders SET stage='Settle' WHERE id=?",args:[heldId]});
+    assert.equal((await transition(lifecycleId, "completed")).status, 409, "ledger credits still missing");
+    await settleCarBooking({id: heldId, rider_id:"drv", environment:"live"}, 15000, "drv");
+    assert.equal((await transition(lifecycleId, "completed")).status, 200);
 
     await setPlatformEnvironment("sandbox");
     const nearby = await json(await call("GET", "/car/carpool/trips?nearLat=0.3136&nearLng=32.5811&nearLabel=Kampala", "cust"));
