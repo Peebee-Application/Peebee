@@ -30,6 +30,8 @@ export default function StageSavingsSettingsPage() {
   const [contributionRecorderRole, setContributionRecorderRole] = useState<VslaContributionRecorderRole>("any_officer");
   const [cashDoubleCheckRequired, setCashDoubleCheckRequired] = useState(false);
   const [adminLedgerVisibility, setAdminLedgerVisibility] = useState<VslaAdminLedgerVisibility>("read_only_all");
+  const [cashRemindersEnabled, setCashRemindersEnabled] = useState(false);
+  const [scheduledFinesEnabled, setScheduledFinesEnabled] = useState(false);
   const [unconfirmedIntentEscalationHours, setUnconfirmedIntentEscalationHours] = useState("6");
   const [featurePlacement, setFeaturePlacement] = useState<VslaFeaturePlacement>("home_card_and_screen");
   const [defaultSharePrice, setDefaultSharePrice] = useState("1000");
@@ -53,6 +55,8 @@ export default function StageSavingsSettingsPage() {
         setContributionRecorderRole(settings.vslaContributionRecorderRole);
         setCashDoubleCheckRequired(settings.vslaCashDoubleCheckRequired);
         setAdminLedgerVisibility(settings.vslaAdminLedgerVisibility);
+        setCashRemindersEnabled(settings.vslaCashRemindersEnabled === true);
+        setScheduledFinesEnabled(settings.vslaScheduledFinesEnabled === true);
         setUnconfirmedIntentEscalationHours(String(settings.vslaUnconfirmedIntentEscalationHours));
         setFeaturePlacement(settings.vslaFeaturePlacement);
         setDefaultSharePrice(String(settings.vslaDefaultSharePrice));
@@ -78,6 +82,8 @@ export default function StageSavingsSettingsPage() {
         vslaContributionRecorderRole: contributionRecorderRole,
         vslaCashDoubleCheckRequired: cashDoubleCheckRequired,
         vslaAdminLedgerVisibility: adminLedgerVisibility,
+        vslaCashRemindersEnabled: cashRemindersEnabled,
+        vslaScheduledFinesEnabled: scheduledFinesEnabled,
         vslaUnconfirmedIntentEscalationHours: Number(unconfirmedIntentEscalationHours),
         vslaFeaturePlacement: featurePlacement,
         vslaDefaultSharePrice: Number(defaultSharePrice),
@@ -92,6 +98,8 @@ export default function StageSavingsSettingsPage() {
       setContributionRecorderRole(res.settings.vslaContributionRecorderRole);
       setCashDoubleCheckRequired(res.settings.vslaCashDoubleCheckRequired);
       setAdminLedgerVisibility(res.settings.vslaAdminLedgerVisibility);
+      setCashRemindersEnabled(res.settings.vslaCashRemindersEnabled === true);
+      setScheduledFinesEnabled(res.settings.vslaScheduledFinesEnabled === true);
       setUnconfirmedIntentEscalationHours(String(res.settings.vslaUnconfirmedIntentEscalationHours));
       setFeaturePlacement(res.settings.vslaFeaturePlacement);
       setDefaultSharePrice(String(res.settings.vslaDefaultSharePrice));
@@ -232,7 +240,18 @@ export default function StageSavingsSettingsPage() {
           </label>
         </Fold>
 
-        <Fold title="Unconfirmed savings/repayment intents">
+        <Fold title="Scheduled overdue fines">
+          <label className="flex items-center gap-2.5">
+            <Switch checked={scheduledFinesEnabled} onChange={(event) => setScheduledFinesEnabled(event.target.checked)} />
+            <span className="text-sm font-semibold text-ink">Allow new scheduled fine assessments</span>
+          </label>
+        </Fold>
+
+        <Fold title="Unconfirmed savings and repayments">
+          <label className="flex items-center gap-2.5">
+            <Switch checked={cashRemindersEnabled} onChange={(event) => setCashRemindersEnabled(event.target.checked)} />
+            <span className="text-sm font-semibold text-ink">Send private cash confirmation reminders</span>
+          </label>
           <label className="text-xs font-semibold text-ink-500" htmlFor="escalationHours">
             Hours before the app prompts a member to call/message the treasurer
           </label>
