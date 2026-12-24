@@ -465,6 +465,12 @@ export function educationMethods(request: RequestFn) {
     async schoolScheduleAcademicEvent(schoolId:string,input:{classId:string;sessionRef:string;kind:AcademicSessionKind;startsAt:string;endsAt:string;roomId:string|null;cohorts:AcademicSessionCohort[]}) {
       return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable/sessions`,{method:"POST",body:JSON.stringify(input)});
     },
+    async schoolPreviewAcademicSeries(schoolId:string,input:{classId:string;sessionRef:string;kind:AcademicSessionKind;startsAt:string;endsAt:string;roomId:string|null;cohorts:AcademicSessionCohort[];weeks:number}) {
+      return request<{available:boolean;occurrences:{startsAt:string;endsAt:string;available:boolean;onsiteSeats:number;onlineSeats:number}[]}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable/session-series/preview`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async schoolScheduleAcademicSeries(schoolId:string,input:{classId:string;sessionRef:string;kind:AcademicSessionKind;startsAt:string;endsAt:string;roomId:string|null;cohorts:AcademicSessionCohort[];weeks:number}) {
+      return request<{ok:true;ids:string[]}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable/session-series`,{method:"POST",body:JSON.stringify(input)});
+    },
     async schoolCancelAcademicEvent(schoolId:string,sessionId:string,revision:number) {
       return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable/sessions/${encodeURIComponent(sessionId)}/cancel`,{method:"POST",body:JSON.stringify({revision})});
     },

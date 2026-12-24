@@ -9,3 +9,21 @@ This is a sandbox-only shared foundation for Foundations, Academy and Campus, wi
 - Session planning is not actual live class streaming, attendance, exam certification, educational approval or financial settlement. The learner identity remains fictional; there is no cross-school matching or external messaging/school contact. Actual teacher scheduling/permissions, recurring timetable templates, session delivery, attendance, parent views and records require the next scoped implementation and operational readiness checks.
 
 Manual migration 0303_school_academic_timetable.sql after 0296–0302. Verify active migration reservations before release, keep sandbox and Practice isolation, preserve all existing course and AI Learn flows.
+
+## Weekly recurring sessions (synthetic pilot)
+
+The provider timetable can preview a weekly series for the selected class,
+room and cohort attendance pattern (up to 16 occurrences per request). Each
+occurrence is seven UTC days after the previous one; the preview shows exact
+UTC dates, seat counts and availability, so schedules outside Uganda must
+account for local clock changes. Rotating cohorts can configure a different
+pattern on each weekday. One-off exams, activities and practical work remain
+available independently.
+
+Preview is read-only. Confirmation revalidates every occurrence against the
+same authoritative current roster, class, room, school capacity and learner
+overlap rules. A single atomic SQL statement writes all occurrences or none;
+a later date conflict or stale roster cannot leave a partially booked series.
+Each session has its own immutable snapshot and audit entry and can be
+cancelled individually. This uses existing migration 0303; no new migration,
+commercial access, streaming, child records or production enablement.

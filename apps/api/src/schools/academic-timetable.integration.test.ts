@@ -77,6 +77,25 @@ test("on-site and virtual cohorts share one event; simultaneous capacity, room a
  assert.equal((await call(base+"/sessions","owner",{...first,sessionRef:"DEMO-VIRTUAL-ONSITE",startsAt:t2,endsAt:t3,cohorts:[group(v,"onsite")]})).status,409);
  assert.equal((await call(base+"/sessions","owner",{...first,kind:"exam",sessionRef:"DEMO-VIRTUAL-EXAM",startsAt:t2,endsAt:t3,cohorts:[group(v,"onsite")]})).status,201,"school-connected virtual learner may attend supervised exam");
  assert.equal((await call(base+"/rooms/"+room1+"/review","owner",{revision:1,capacity:2,status:"closed"})).status,409);
+ // Repeating one shared session must validate every date before committing any.
+ const week=604800000,seriesStart=new Date(Date.parse(t0)+2*week).toISOString(),seriesEnd=new Date(Date.parse(t1)+2*week).toISOString();
+ const repeat={...first,sessionRef:"DEMO-WEEKLY",startsAt:seriesStart,endsAt:seriesEnd,weeks:3};
+ const secondWeek={...first,sessionRef:"DEMO-BLOCK-WEEK2",startsAt:new Date(Date.parse(seriesStart)+week).toISOString(),endsAt:new Date(Date.parse(seriesEnd)+week).toISOString()};
+ const beforeSeries=Number((await client.execute("SELECT COUNT(*) AS n FROM school_academic_sessions")).rows[0].n);
+ assert.equal((await call(base+"/session-series/preview","other",repeat)).status,404);
+ const initialPreview=await call(base+"/session-series/preview","owner",repeat);
+ assert.equal(initialPreview.status,200,JSON.stringify(initialPreview.json));assert.equal(initialPreview.json.available,true);assert.equal(initialPreview.json.occurrences.length,3);
+ assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM school_academic_sessions")).rows[0].n),beforeSeries,"preview does not reserve");
+ const blocker=await call(base+"/sessions","owner",secondWeek);assert.equal(blocker.status,201);
+ const blockedPreview=await call(base+"/session-series/preview","owner",repeat);assert.deepEqual(blockedPreview.json.occurrences.map((x:{available:boolean})=>x.available),[true,false,true]);
+ assert.equal((await call(base+"/session-series","owner",repeat)).status,409,"conflicting later date rejects all occasions");
+ assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM school_academic_sessions")).rows[0].n),beforeSeries+1,"no partial batch");
+ assert.equal((await call(base+"/sessions/"+blocker.json.id+"/cancel","owner",{revision:1})).status,200);
+ const committed=await call(base+"/session-series","owner",repeat);assert.equal(committed.status,201,JSON.stringify(committed.json));assert.equal(committed.json.ids.length,3);
+ assert.equal((await call(base+"/session-series","owner",repeat)).status,409,"retry cannot duplicate scheduled occurrences");
+ const saved=(await client.execute("SELECT * FROM school_academic_sessions WHERE session_ref='DEMO-WEEKLY' ORDER BY starts_at")).rows;
+ assert.equal(saved.length,3);assert.equal(saved.every(x=>Number(x.onsite_seats)===2&&JSON.parse(String(x.roster_json)).length===5),true);
+ assert.equal(Number((await client.execute("SELECT COUNT(*) n FROM school_timetable_audit WHERE object_id IN (SELECT id FROM school_academic_sessions WHERE session_ref='DEMO-WEEKLY')")).rows[0].n),3);
  const aMember=list.members.find((m:Record<string,unknown>)=>m.cohortId===a.id&&m.learnerRef==="DEMO-A1");
  assert.equal((await call(base+"/members/"+aMember.id+"/remove","owner",{revision:1})).status,200);
  const frozen=(await client.execute({sql:"SELECT roster_json,onsite_seats FROM school_academic_sessions WHERE id=?",args:[sid]})).rows[0];

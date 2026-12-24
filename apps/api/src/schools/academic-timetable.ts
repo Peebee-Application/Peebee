@@ -122,17 +122,26 @@ routes.post("/schools/:schoolId/academic-timetable/members/:memberId/remove",req
 });
 const slot=z.object({classId:id,sessionRef:ref,kind:z.enum(["lesson","exam","activity","practical"]),startsAt:z.string().datetime({offset:true}),endsAt:z.string().datetime({offset:true}),roomId:id.nullable(),
  cohorts:z.array(z.object({cohortId:id,revision:rev,expectedStudents:z.number().int().min(1).max(1000000),attendance:z.enum(["onsite","online"])}).strict()).min(1).max(100).refine(a=>new Set(a.map(x=>x.cohortId)).size===a.length)}).strict();
-routes.post("/schools/:schoolId/academic-timetable/sessions",requireAuth,async c=>{
+// One shared validation path for single and recurring reservations. Repeating every
+// seven UTC days is explicit in the preview (Uganda has no seasonal clock shift).
+const series=slot.extend({weeks:z.number().int().min(2).max(16)});
+async function reserve(c:Context,repeat:boolean,preview:boolean){
  if(!await ready())return unavailable(c);
  const school=c.req.param("schoolId")??"",actor=c.get("user").sub;if(!await owner(school,actor))return denied(c);
- const p=slot.safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
- const start=ts(p.data.startsAt),end=ts(p.data.endsAt),duration=Date.parse(p.data.endsAt)-Date.parse(p.data.startsAt);
- if(end<=start||duration>86400000)return invalid(c);
- const sid=newId("ats");
- // Single SQL write: validate all requested current cohort revisions, take an exact enrolment snapshot,
- // check actual simultaneous capacity at each boundary, room/class exclusivity, and learner clashes.
- // No remote classroom, recording, formal attendance or tuition is manufactured.
- const w=await db.execute({sql:`WITH selected AS (
+ const raw=await c.req.json().catch(()=>null);
+ const parsed=repeat?series.safeParse(raw):slot.safeParse(raw);
+ if(!parsed.success)return invalid(c);
+ const p=parsed.data;
+ const duration=Date.parse(p.endsAt)-Date.parse(p.startsAt);
+ if(ts(p.endsAt)<=ts(p.startsAt)||duration>86400000)return invalid(c);
+ const weeks=repeat?(p as z.infer<typeof series>).weeks:1;
+ const dates=Array.from({length:weeks},(_,i)=>({id:newId("ats"),start:ts(new Date(Date.parse(p.startsAt)+i*604800000).toISOString()),end:ts(new Date(Date.parse(p.endsAt)+i*604800000).toISOString())}));
+ // Each occurrence is non-overlapping by construction (duration <= one day).
+ // All occurrences must independently pass the same constraints, in ONE write;
+ // a race or stale roster invalidates the entire batch rather than partially scheduling.
+ const cte=`WITH dates AS (
+  SELECT json_extract(value,'$.id') AS id,json_extract(value,'$.start') AS starts_at,json_extract(value,'$.end') AS ends_at FROM json_each(?)
+ ), selected AS (
   SELECT json_extract(value,'$.cohortId') AS id,json_extract(value,'$.revision') AS revision,json_extract(value,'$.expectedStudents') AS expected_students,json_extract(value,'$.attendance') AS attendance FROM json_each(?)
  ), chosen AS (
   SELECT h.id,h.stage,s.attendance,s.expected_students,h.delivery_model,h.class_id FROM selected s JOIN school_academic_cohorts h ON h.id=s.id AND h.revision=s.revision
@@ -148,25 +157,37 @@ routes.post("/schools/:schoolId/academic-timetable/sessions",requireAuth,async c
   SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN attendance='onsite' THEN 1 ELSE 0 END),0) AS onsite,
   COALESCE(SUM(CASE WHEN attendance='online' THEN 1 ELSE 0 END),0) AS online,json_group_array(json_object('learnerRef',learner_ref,'admissionId',admission_id,'cohortId',cohort_id,'attendance',attendance)) AS snapshot FROM members
  ), points AS (
-  SELECT ? AS t UNION SELECT z.starts_at FROM school_academic_sessions z WHERE z.school_id=? AND z.environment='sandbox' AND z.status='scheduled' AND z.starts_at>? AND z.starts_at<?
- )
+  SELECT d.id,d.starts_at AS t FROM dates d UNION SELECT d.id,z.starts_at FROM dates d JOIN school_academic_sessions z
+  ON z.school_id=? AND z.environment='sandbox' AND z.status='scheduled' AND z.starts_at>d.starts_at AND z.starts_at<d.ends_at
+ ), eligible AS MATERIALIZED (
+  SELECT d.id,d.starts_at,d.ends_at,k.school_id,k.id AS class_id,k.stream,s.onsite,s.online,s.snapshot
+  FROM dates d CROSS JOIN summary s JOIN edu_classes k ON k.id=? AND k.school_id=? AND k.kind='class'
+  WHERE s.total>0 AND s.total<=k.capacity AND (SELECT COUNT(*) FROM chosen)=(SELECT COUNT(*) FROM selected)
+  AND NOT EXISTS(SELECT 1 FROM chosen h WHERE (SELECT COUNT(*) FROM members m WHERE m.cohort_id=h.id)!=h.expected_students)
+  AND d.starts_at>=datetime('now') AND ${ownerSQL}
+  AND ((s.onsite=0 AND ? IS NULL) OR (s.onsite>0 AND EXISTS(SELECT 1 FROM school_timetable_rooms b WHERE b.id=? AND b.school_id=k.school_id AND b.environment='sandbox' AND b.status='active' AND b.capacity>=s.onsite)
+  AND EXISTS(SELECT 1 FROM school_timetable_capacity cap WHERE cap.school_id=k.school_id AND cap.environment='sandbox' AND NOT EXISTS(
+   SELECT 1 FROM points p WHERE p.id=d.id AND s.onsite+(SELECT COALESCE(SUM(z.onsite_seats),0) FROM school_academic_sessions z WHERE z.school_id=k.school_id AND z.environment='sandbox' AND z.status='scheduled' AND z.starts_at<=p.t AND z.ends_at>p.t)>MIN(cap.onsite_limit,(SELECT p.enrolment_limit FROM school_pilot_profiles p WHERE p.school_id=k.school_id AND p.environment='sandbox'))
+  ))))
+  AND NOT EXISTS(SELECT 1 FROM school_academic_sessions z WHERE z.school_id=k.school_id AND z.environment='sandbox' AND z.status='scheduled' AND z.starts_at<d.ends_at AND z.ends_at>d.starts_at
+   AND (z.class_id=k.id OR (s.onsite>0 AND z.room_id=?) OR EXISTS(SELECT 1 FROM json_each(z.roster_json) prior JOIN members m ON m.learner_ref=json_extract(prior.value,'$.learnerRef'))))
+ )`;
+ const args=[JSON.stringify(dates),JSON.stringify(p.cohorts),school,p.classId,p.kind,school,school,p.classId,school,school,actor,p.roomId,p.roomId,p.roomId];
+ if(preview){
+  const r=await db.execute({sql:cte+` SELECT d.starts_at,d.ends_at,e.id AS eligible,s.onsite,s.online FROM dates d CROSS JOIN summary s LEFT JOIN eligible e ON e.id=d.id ORDER BY d.starts_at`,args});
+  const occurrences=r.rows.map(x=>({startsAt:String(x.starts_at),endsAt:String(x.ends_at),available:!!x.eligible,onsiteSeats:Number(x.onsite),onlineSeats:Number(x.online)}));
+  return c.json({available:occurrences.every(x=>x.available),occurrences});
+ }
+ const w=await db.execute({sql:cte+`
  INSERT INTO school_academic_sessions(id,school_id,class_id,environment,stage,session_ref,kind,starts_at,ends_at,room_id,onsite_seats,online_seats,cohort_json,roster_json,status,changed_by)
- SELECT ?,k.school_id,k.id,'sandbox',k.stream,?,?,?,?,?,s.onsite,s.online,?,s.snapshot,'scheduled',?
- FROM summary s JOIN edu_classes k ON k.id=? AND k.school_id=? AND k.kind='class'
- WHERE s.total>0 AND s.total<=k.capacity AND (SELECT COUNT(*) FROM chosen)=(SELECT COUNT(*) FROM selected)
- AND NOT EXISTS(SELECT 1 FROM chosen h WHERE (SELECT COUNT(*) FROM members m WHERE m.cohort_id=h.id)!=h.expected_students)
- AND ?>=datetime('now') AND ${ownerSQL}
- AND ((s.onsite=0 AND ? IS NULL) OR (s.onsite>0 AND EXISTS(SELECT 1 FROM school_timetable_rooms b WHERE b.id=? AND b.school_id=k.school_id AND b.environment='sandbox' AND b.status='active' AND b.capacity>=s.onsite)
- AND EXISTS(SELECT 1 FROM school_timetable_capacity cap WHERE cap.school_id=k.school_id AND cap.environment='sandbox' AND NOT EXISTS(
-  SELECT 1 FROM points p WHERE s.onsite+(SELECT COALESCE(SUM(z.onsite_seats),0) FROM school_academic_sessions z WHERE z.school_id=k.school_id AND z.environment='sandbox' AND z.status='scheduled' AND z.starts_at<=p.t AND z.ends_at>p.t)>MIN(cap.onsite_limit,(SELECT p.enrolment_limit FROM school_pilot_profiles p WHERE p.school_id=k.school_id AND p.environment='sandbox'))
- ))))
- AND NOT EXISTS(SELECT 1 FROM school_academic_sessions z WHERE z.school_id=k.school_id AND z.environment='sandbox' AND z.status='scheduled' AND z.starts_at<? AND z.ends_at>?
- AND (z.class_id=k.id OR (s.onsite>0 AND z.room_id=?) OR EXISTS(SELECT 1 FROM json_each(z.roster_json) prior JOIN members m ON m.learner_ref=json_extract(prior.value,'$.learnerRef'))))
- `,
- args:[JSON.stringify(p.data.cohorts),school,p.data.classId,p.data.kind,school,start,school,start,end,
- sid,p.data.sessionRef,p.data.kind,start,end,p.data.roomId,JSON.stringify(p.data.cohorts),actor,p.data.classId,school,start,school,actor,p.data.roomId,p.data.roomId,end,start,p.data.roomId]});
- return w.rowsAffected===1?c.json({ok:true,id:sid},201):conflict(c,"Session conflicts with a cohort, learner, class, physical room, approved capacity, or current roster.");
-});
+ SELECT id,school_id,class_id,'sandbox',stream,?,?,starts_at,ends_at,?,onsite,online,?,snapshot,'scheduled',?
+ FROM eligible WHERE (SELECT COUNT(*) FROM eligible)=(SELECT COUNT(*) FROM dates)`,
+ args:[...args,p.sessionRef,p.kind,p.roomId,JSON.stringify(p.cohorts),actor]});
+ return w.rowsAffected===weeks?c.json(repeat?{ok:true,ids:dates.map(d=>d.id)}:{ok:true,id:dates[0].id},201):conflict(c,"One or more occurrences conflict with a cohort, learner, class, physical room, approved capacity, or current roster. Nothing was scheduled.");
+}
+routes.post("/schools/:schoolId/academic-timetable/sessions",requireAuth,c=>reserve(c,false,false));
+routes.post("/schools/:schoolId/academic-timetable/session-series/preview",requireAuth,c=>reserve(c,true,true));
+routes.post("/schools/:schoolId/academic-timetable/session-series",requireAuth,c=>reserve(c,true,false));
 routes.post("/schools/:schoolId/academic-timetable/sessions/:sessionId/cancel",requireAuth,async c=>{
  if(!await ready())return unavailable(c);
  const school=c.req.param("schoolId")??"",actor=c.get("user").sub,sid=c.req.param("sessionId")??"";if(!await owner(school,actor))return denied(c);
