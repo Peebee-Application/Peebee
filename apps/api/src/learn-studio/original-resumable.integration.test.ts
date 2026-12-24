@@ -13,7 +13,12 @@ function fakeR2(){
  const objects=new Map<string,{bytes:Buffer;mimeType:string}>();
  const pending=new Map<string,{key:string;mimeType:string;parts:Map<number,{etag:string;bytes:Buffer}>}>();
  let creates=0,throwAfterComplete=false;
- const asBytes=async(v:any)=>Buffer.from(typeof v==="string"?v:v instanceof ReadableStream?await new Response(v).arrayBuffer():v instanceof ArrayBuffer?v:new Uint8Array(v.buffer,v.byteOffset,v.byteLength));
+ const asBytes=async(v:any):Promise<Buffer>=>{
+   if(typeof v==="string")return Buffer.from(v);
+   if(v instanceof ReadableStream)return Buffer.from(new Uint8Array(await new Response(v).arrayBuffer()));
+   if(v instanceof ArrayBuffer)return Buffer.from(new Uint8Array(v));
+   return Buffer.from(new Uint8Array(v.buffer,v.byteOffset,v.byteLength));
+ };
  const resume=(key:string,uploadId:string):R2MultipartUpload=>{
    const find=()=>{const record=pending.get(uploadId);if(!record||record.key!==key)throw Error("missing fake multipart");return record;};
    return {uploadId,
@@ -26,7 +31,7 @@ function fakeR2(){
    createMultipartUpload:async(key,opts)=>{const id=randomUUID();pending.set(id,{key,mimeType:opts?.httpMetadata?.contentType??"application/octet-stream",parts:new Map()});creates++;return resume(key,id);},
    resumeMultipartUpload:resume,
    put:async(key,value,opts)=>{objects.set(key,{bytes:await asBytes(value),mimeType:opts?.httpMetadata?.contentType??"application/octet-stream"});return {};},
-   get:async(key,opts)=>{const obj=objects.get(key);if(!obj)return null;const r=opts?.range;const body=r?obj.bytes.subarray(r.offset,r.offset+r.length):obj.bytes;return {body:new Response(new Uint8Array(body)).body!,size:obj.bytes.length,range:r,httpMetadata:{contentType:obj.mimeType}};},
+   get:async(key,opts)=>{const obj=objects.get(key);if(!obj)return null;const r=opts?.range;const body=r?obj.bytes.subarray(r.offset,r.offset+(r.length??obj.bytes.length-r.offset)):obj.bytes;return {body:new Response(new Uint8Array(body)).body!,size:obj.bytes.length,range:r?{offset:r.offset,length:body.length}:undefined,httpMetadata:{contentType:obj.mimeType}};},
    head:async(key)=>objects.has(key)?{size:objects.get(key)!.bytes.length}:null,
    delete:async(key)=>{objects.delete(key);},
  };
