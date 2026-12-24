@@ -454,3 +454,4 @@ export * from "./school-guardian-types.js";
 export * from "./sprouts-care-plan.js";
 export * from "./sprouts-transport.js";
 export * from "./school-private-classroom.js";
+export * from "./school-classroom-commissioning.js";

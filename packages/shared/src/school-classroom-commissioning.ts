@@ -1,0 +1,11 @@
+import type {SchoolClassroomDeliveryProvider} from './school-private-classroom.js';
+export const SCHOOL_CLASSROOM_PATHWAYS=['existing_equipment','targeted_upgrade','full_transformation'] as const;
+export const SCHOOL_CLASSROOM_CAPTURE_MODES=['fixed_indoor','portable_indoor','portable_outdoor'] as const;
+export const SCHOOL_CLASSROOM_CHECKS=['powerBackup','networkAccess','audioIntelligible','teacherBoardFraming','privacySafeguarding','staffTraining','remoteLearnerSupport','offlineContinuity','dataBudgetReviewed'] as const;
+export const SCHOOL_CLASSROOM_CHECK_LABELS:Record<typeof SCHOOL_CLASSROOM_CHECKS[number],string>={powerBackup:'Power and backup power',networkAccess:'Connectivity and recovery',audioIntelligible:'Intelligible audio',teacherBoardFraming:'Teacher and board camera framing',privacySafeguarding:'Privacy, consent and safeguarding',staffTraining:'Named trained teacher / media staff',remoteLearnerSupport:'Remote learner support and feedback',offlineContinuity:'Offline, printable and recorded continuity plan',dataBudgetReviewed:'Data and school delivery budget reviewed'};
+export type SchoolClassroomPathway=typeof SCHOOL_CLASSROOM_PATHWAYS[number];
+export type SchoolClassroomCaptureMode=typeof SCHOOL_CLASSROOM_CAPTURE_MODES[number];
+export type SchoolClassroomChecks=Record<typeof SCHOOL_CLASSROOM_CHECKS[number],boolean>;
+export type SchoolClassroomCommissioningInput={pathway:SchoolClassroomPathway;serviceRef:string|null;siteRef:string;captureModes:SchoolClassroomCaptureMode[];checks:SchoolClassroomChecks;confirmed:true};
+export type SchoolClassroomCommissioningRecord={id:string;schoolId:string;version:number;revision:number;status:'proposed'|'approved'|'rejected'|'revoked';pathway:SchoolClassroomPathway;siteRef:string;serviceRef:string|null;provider:SchoolClassroomDeliveryProvider;captureModes:SchoolClassroomCaptureMode[];checks:SchoolClassroomChecks;proposedAt:string;reviewedAt:string|null;expiresAt:string|null;current:boolean};
+export type SchoolClassroomCommissioningView={ready:boolean;required:boolean;validityDays:number;canPropose:boolean;records:SchoolClassroomCommissioningRecord[]};

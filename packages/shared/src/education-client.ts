@@ -1,3 +1,4 @@
+import type {SchoolClassroomCommissioningView,SchoolClassroomCommissioningInput} from "./school-classroom-commissioning.js";
 import type {PrivateSchoolClassroomView} from "./school-private-classroom.js";
 import type {SproutsTransportInput,SproutsTransportView} from "./sprouts-transport.js";
 import type {SproutsCarePlanContent,SproutsCarePlanFamilyView,SproutsCarePlanStaffView} from "./sprouts-care-plan.js";
@@ -504,6 +505,8 @@ export function educationMethods(request: RequestFn) {
     async schoolReviewExamMark(sessionId:string,resultId:string,revision:number,approve:boolean) {
       return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results/${encodeURIComponent(resultId)}/review`,{method:"POST",body:JSON.stringify({revision,approve})});
     },
+    async schoolClassroomCommissioning(schoolId:string) {return request<SchoolClassroomCommissioningView>(`/v1/schools/${encodeURIComponent(schoolId)}/classroom-commissioning`);},
+    async proposeSchoolClassroomCommissioning(schoolId:string,input:SchoolClassroomCommissioningInput) {return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/classroom-commissioning`,{method:"POST",body:JSON.stringify(input)});},
     async privateSchoolClassroom(sessionId:string) {return request<PrivateSchoolClassroomView>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom`);},
     async openPrivateSchoolClassroom(sessionId:string,readinessRevision:number) {return request<{ok:true;id:string}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/open`,{method:"POST",body:JSON.stringify({readinessRevision,confirmed:true})});},
     async closePrivateSchoolClassroom(sessionId:string,roomId:string,revision:number) {return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/close`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});},

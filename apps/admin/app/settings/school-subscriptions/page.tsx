@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { SchoolTimetableCapacity } from "./SchoolTimetableCapacity";
 import { SchoolCyclePreviews } from "./SchoolCyclePreviews";
 import { SchoolCalendarPolicy } from "./SchoolCalendarPolicy";
+import { SchoolClassroomCommissioning } from "./SchoolClassroomCommissioning";
 import { SchoolReadiness } from "./SchoolReadiness";
 import { SproutsCustodyReview } from "./SproutsCustodyReview";
 import { SproutsSafety } from "./SproutsSafety";
@@ -105,6 +106,8 @@ export default function SchoolSubscriptionsPage() {
         <label className="flex gap-2"><input type="checkbox" checked={policy.allowSproutsCarePlans===true} disabled={!canEdit} onChange={e=>setPolicy({...policy,allowSproutsCarePlans:e.target.checked})}/>Enable individual Sprouts care plans (Sandbox only)</label>
         <label className="flex gap-2"><input type="checkbox" checked={policy.allowSproutsTransport===true} disabled={!canEdit} onChange={e=>setPolicy({...policy,allowSproutsTransport:e.target.checked})}/>Enable school-supervised Sprouts group transport (Sandbox only)</label>
         <label className="flex gap-2"><input type="checkbox" checked={policy.allowPrivateSchoolClassroom===true} disabled={!canEdit} onChange={e=>setPolicy({...policy,allowPrivateSchoolClassroom:e.target.checked})}/>Enable restricted school classroom interactions (Sandbox only)</label>
+        <label className="flex gap-2"><input type="checkbox" checked={policy.requireSchoolClassroomCommissioning===true} disabled={!canEdit} onChange={e=>setPolicy({...policy,requireSchoolClassroomCommissioning:e.target.checked})}/>Require current school commissioning for sandbox classroom interactions</label>
+        <label>Commissioning review validity (days)<input type="number" min={1} max={365} className="w-full rounded-xl border p-3" disabled={!canEdit} value={policy.schoolClassroomCommissioningValidityDays??90} onChange={e=>setPolicy({...policy,schoolClassroomCommissioningValidityDays:Number(e.target.value)})}/></label>
         <label>Classroom early entry (minutes)<input type="number" min={0} max={60} className="w-full rounded-xl border p-3" disabled={!canEdit} value={policy.schoolClassroomEarlyMinutes??10} onChange={e=>setPolicy({...policy,schoolClassroomEarlyMinutes:Number(e.target.value)})}/></label>
         <label>Classroom refresh interval (seconds)<input type="number" min={2} max={30} className="w-full rounded-xl border p-3" disabled={!canEdit} value={policy.schoolClassroomRefreshSeconds??5} onChange={e=>setPolicy({...policy,schoolClassroomRefreshSeconds:Number(e.target.value)})}/></label>
         <label>Maximum scheduled online learners (pilot capacity)<input type="number" min={1} max={1000000} className="w-full rounded-xl border p-3" disabled={!canEdit} value={policy.schoolClassroomMaxParticipants??1000} onChange={e=>setPolicy({...policy,schoolClassroomMaxParticipants:Number(e.target.value)})}/></label>
@@ -142,7 +145,7 @@ export default function SchoolSubscriptionsPage() {
         <button disabled={!canEdit || !view.policy.enabled || !estimate || !school} onClick={()=>void propose()} className="rounded-xl bg-gold px-5 py-3 font-semibold text-black disabled:opacity-50">Create proposal</button>
       </section>}
       {view.environment === "sandbox" && <><SproutsSafety canManage={!!canEdit} /><SproutsCustodyReview canManage={!!canEdit} /></>}
-      {school && view.environment === "sandbox" && <><SchoolReadiness key={school.id} school={school} canManage={!!canEdit} onSaved={load} /><SchoolCalendarPolicy key={"calendar-"+school.id} schoolId={school.id} canManage={!!canEdit} /><SchoolCyclePreviews key={"cycles-"+school.id} schoolId={school.id} canManage={!!canEdit} policyRevision={view.policy.revision}/>{school.stages.some(s=>s!=="sprouts")&&<SchoolTimetableCapacity key={"capacity-"+school.id} schoolId={school.id} canManage={!!canEdit}/>}</>}
+      {school && view.environment === "sandbox" && <><SchoolClassroomCommissioning key={"commissioning-"+school.id} schoolId={school.id} schoolName={school.name} canManage={!!canEdit}/><SchoolReadiness key={school.id} school={school} canManage={!!canEdit} onSaved={load} /><SchoolCalendarPolicy key={"calendar-"+school.id} schoolId={school.id} canManage={!!canEdit} /><SchoolCyclePreviews key={"cycles-"+school.id} schoolId={school.id} canManage={!!canEdit} policyRevision={view.policy.revision}/>{school.stages.some(s=>s!=="sprouts")&&<SchoolTimetableCapacity key={"capacity-"+school.id} schoolId={school.id} canManage={!!canEdit}/>}</>}
       {!!view.offers.length && <section className="space-y-3"><h2 className="font-bold text-lg">Current sandbox proposals</h2>{view.offers.map(o=><div key={o.id} className="rounded-xl border p-3"><p className="font-semibold">{o.schoolName} · {o.plan.name}</p><p>{nameFor(o.stage)} · {nameFor(o.deliveryModel)} · {nameFor(o.plan.mode)} · revision {o.revision} · {o.status}</p><p>{fmt(o.estimate.totalUgx)} / {o.estimate.periodDays} days (estimate)</p><p>Planned classroom delivery: {SCHOOL_CLASSROOM_PROVIDER_LABELS[o.plan.classroomProvider??"interactive_only"]}</p></div>)}</section>}
     </>}
   </main>;

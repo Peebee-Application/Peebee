@@ -22,6 +22,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { PublishModal } from "../../components/learn-studio/PublishModal";
+import { ProfessionalProviderComposer, ProfessionalReviewPanel } from "../../components/learn-studio/ProfessionalProviderComposer";
 import { Chip, Notice, Skeleton, cardCls } from "../../components/ui";
 import { api, errorMessage } from "../../lib/api";
 
@@ -223,6 +224,7 @@ function StudioCourseEditor({ courseId }: { courseId: string }) {
         </div>
       </div>
 
+      <ProfessionalReviewPanel course={course} onReload={reloadCourse}/>
       <section className={`${cardCls} space-y-4 p-4`}>
         <h2 className="text-base font-extrabold text-ink">Course details</h2>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -500,16 +502,20 @@ function CreateRouter() {
   if (editCourseId) {
     return <StudioCourseEditor courseId={editCourseId} />;
   }
+  const blueprintId=params.get("blueprint")||undefined;
+  if(blueprintId||params.get("studio")==="1"||(providerHosted&&params.get("explore")!=="1")){
+    return <ProfessionalProviderComposer initialTopic={params.get("topic")||""} draftId={blueprintId}/>;
+  }
 
   return (
-    <LearnOneFormStudio
+    <><Link className="mb-3 inline-flex min-h-10 items-center font-bold text-gold" href="/create?studio=1">Open Professional Provider Studio</Link><LearnOneFormStudio
       api={api}
       initialTopic={params.get("topic") || ""}
       autoStart={params.get("auto") === "1"}
       title="Create a course"
       playHref={(id) => `/play/${encodeURIComponent(id)}`}
       onCourseReady={(id) => router.push(`/play/${encodeURIComponent(id)}`)}
-    />
+    /></>
   );
 }
 
