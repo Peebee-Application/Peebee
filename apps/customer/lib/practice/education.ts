@@ -1811,6 +1811,8 @@ export function createEducationSimulation() {
       return json({url,expiresInSeconds:300});
     }
 
+    if(path==="/v1/learn/deep-pass/play-config")return json({purchaseAvailable:false,recoveryAvailable:false,productId:null,accountBinding:null,durationDays:null,autoRenews:false});
+    if(path==="/v1/learn/deep-pass/play-verify")return json({error:"play_checkout_unavailable",message:"Practice cannot verify real Google Play purchases."},403);
     if(path==="/v1/learn/deep-pass")return json({activePass:null,generationEnabled:false,webCheckoutAvailable:false,priceUgx:0,durationDays:30,autoRenews:false});
     if(path==="/v1/learn/deep-pass/purchase")return json({error:"deep_checkout_unavailable",message:"Real Deep Learn payments are unavailable in Practice."},403);
     const recovery=/^\/v1\/learn\/generation-requests\/([^/]+)$/.exec(path);
