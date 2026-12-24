@@ -36,6 +36,8 @@ export interface SchoolSubscriptionPolicy {
   allowSchoolLessonWorkspace?: boolean;
   allowSchoolProgression?: boolean;
   allowSchoolAcademicStatements?: boolean;
+  allowCampusProgrammes?: boolean;
+  requireCampusProgramme?: boolean;
   allowSchoolGuardianAccess?: boolean;
   allowSproutsCarePlans?: boolean;
   allowSproutsLearning?: boolean;
@@ -54,7 +56,7 @@ export interface SchoolSubscriptionPolicy {
 }
 
 export const SCHOOL_SUBSCRIPTION_DEFAULTS: SchoolSubscriptionPolicy = {
-  revision: 0, enabled: false, allowSchoolOverrides: false, allowSandboxSettlement: false, allowStaffDesks: false, allowSchoolLessonWorkspace: false, allowSchoolProgression: false, allowSchoolAcademicStatements: false, allowSchoolGuardianAccess: false, allowSproutsCarePlans: false, allowSproutsLearning: false, sproutsLearningPlanDaysAhead: 30, allowSproutsTransport: false, sproutsTransportMaxChildren: 12, allowPrivateSchoolClassroom: false, requireSchoolClassroomCommissioning: false, schoolClassroomCommissioningValidityDays: 90, schoolClassroomEarlyMinutes: 10, schoolClassroomRefreshSeconds: 5, schoolClassroomMaxParticipants: 1000, schoolClassroomQuestionLimit: 5, schoolClassroomPollLimit: 20, plans: [],
+  revision: 0, enabled: false, allowSchoolOverrides: false, allowSandboxSettlement: false, allowStaffDesks: false, allowSchoolLessonWorkspace: false, allowSchoolProgression: false, allowSchoolAcademicStatements: false, allowCampusProgrammes: false, requireCampusProgramme: false, allowSchoolGuardianAccess: false, allowSproutsCarePlans: false, allowSproutsLearning: false, sproutsLearningPlanDaysAhead: 30, allowSproutsTransport: false, sproutsTransportMaxChildren: 12, allowPrivateSchoolClassroom: false, requireSchoolClassroomCommissioning: false, schoolClassroomCommissioningValidityDays: 90, schoolClassroomEarlyMinutes: 10, schoolClassroomRefreshSeconds: 5, schoolClassroomMaxParticipants: 1000, schoolClassroomQuestionLimit: 5, schoolClassroomPollLimit: 20, plans: [],
 };
 
 export interface SchoolSubscriptionEstimate {
