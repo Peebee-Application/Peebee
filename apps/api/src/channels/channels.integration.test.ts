@@ -530,7 +530,8 @@ test("causes: immediate launch, public giving without an account, held funds, re
 
   async function giveAsGuest(amountUgx: number, extra: Json = {}) {
     for (let attempt = 0; attempt < 8; attempt++) {
-      const d = await w.call(`/public/causes/${cause.slug}/donate`, { body: { amountUgx, method: "momo", msisdn: "0772123456", ...extra } });
+      // Separate simulated guests from the owner's earlier validation requests.
+      const d = await w.call(`/public/causes/${cause.slug}/donate`, { headers: { "cf-connecting-ip": extra.anonymous ? "192.0.2.2" : "192.0.2.1" }, body: { amountUgx, method: "momo", msisdn: "0772123456", ...extra } });
       assert.equal(d.status, 201, d.text);
       assert.equal(d.json.status, "pending");
       await w.client.execute({ sql: "UPDATE donations SET created_at = datetime('now', '-1 minute') WHERE code = ?", args: [d.json.code] });
