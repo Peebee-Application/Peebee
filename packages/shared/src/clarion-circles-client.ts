@@ -332,5 +332,177 @@ export function clarionCirclesMethods(request: Req) {
         body: JSON.stringify(patch),
       });
     },
+
+    // ── Clarion Circles: Optional SACCO Features & Live-Mode Unlock ───────
+    adminSaveCircleFinanceLiveConfig(liveEnabled: boolean) {
+      return request<{ liveEnabled: boolean }>("/v1/admin/clarion/circle-finance/live-config", {
+        method: "PUT",
+        body: JSON.stringify({ liveEnabled }),
+      });
+    },
+    adminSaveCircleCashLiveConfig(liveEnabled: boolean) {
+      return request<{ liveEnabled: boolean }>("/v1/admin/clarion/circle-cash/live-config", {
+        method: "PUT",
+        body: JSON.stringify({ liveEnabled }),
+      });
+    },
+    adminCircleOptionalConfig() {
+      return request<{
+        schemaReady: boolean;
+        environment: "sandbox" | "live";
+        liveFinanceEnabled: boolean;
+        smsProvider: string;
+        smsCredentialsPresent: boolean;
+        ussdSecretPresent: boolean;
+        flags: {
+          repayment_reminders: boolean;
+          default_tracking: boolean;
+          social_fund: boolean;
+          geo_enrollment: boolean;
+          offline_loan_approval: boolean;
+          live_sms: boolean;
+          live_ussd: boolean;
+        };
+      }>("/v1/admin/clarion/circle-finance/optional");
+    },
+    adminCircleOptionalToggle(
+      feature:
+        | "repayment_reminders"
+        | "default_tracking"
+        | "social_fund"
+        | "geo_enrollment"
+        | "offline_loan_approval"
+        | "live_sms"
+        | "live_ussd",
+      enabled: boolean,
+    ) {
+      return request<{ feature: string; enabled: boolean }>("/v1/admin/clarion/circle-finance/optional", {
+        method: "PUT",
+        body: JSON.stringify({ feature, enabled }),
+      });
+    },
+    circleRepaymentReminderPrefs(circleId: string) {
+      return request<{
+        available: boolean;
+        enabled: boolean;
+        leadDays: number;
+        recent: Array<{ id: string; loan_id: string; window_kind: string; channel: string; status: string; created_at: string }>;
+      }>(`/v1/clarion/circles/${encodeURIComponent(circleId)}/repayment-reminders/preferences`);
+    },
+    circleSaveRepaymentReminderPrefs(circleId: string, enabled: boolean, leadDays: number) {
+      return request<{ ok: true; enabled: boolean; leadDays: number }>(
+        `/v1/clarion/circles/${encodeURIComponent(circleId)}/repayment-reminders/preferences`,
+        { method: "PUT", body: JSON.stringify({ enabled, leadDays }) },
+      );
+    },
+    circleSocialFund(circleId: string) {
+      return request<{
+        available: boolean;
+        balanceUgx: number;
+        isOfficer: boolean;
+        entries: Array<{
+          id: string;
+          user_id: string;
+          kind: "contribution" | "grant";
+          amount_ugx: number;
+          method: "wallet" | "external_cash";
+          status: string;
+          reference_note: string;
+          approve_votes: number;
+          reject_votes: number;
+          created_at: string;
+        }>;
+      }>(`/v1/clarion/circles/${encodeURIComponent(circleId)}/social-fund`);
+    },
+    circleSocialFundContribute(
+      circleId: string,
+      input: { amountUgx: number; method: "wallet" | "external_cash"; requestKey: string; referenceNote: string },
+    ) {
+      return request<{ id: string; status: string; replay: boolean }>(
+        `/v1/clarion/circles/${encodeURIComponent(circleId)}/social-fund/contribute`,
+        { method: "POST", body: JSON.stringify(input) },
+      );
+    },
+    circleSocialFundGrant(
+      circleId: string,
+      input: { beneficiaryUserId: string; amountUgx: number; method: "wallet" | "external_cash"; requestKey: string; referenceNote: string },
+    ) {
+      return request<{ id: string; status: string; approveVotes: number }>(
+        `/v1/clarion/circles/${encodeURIComponent(circleId)}/social-fund/grants`,
+        { method: "POST", body: JSON.stringify(input) },
+      );
+    },
+    circleSocialFundVote(circleId: string, entryId: string, decision: "approve" | "reject") {
+      return request<{ id: string; status: string }>(
+        `/v1/clarion/circles/${encodeURIComponent(circleId)}/social-fund/entries/${encodeURIComponent(entryId)}/vote`,
+        { method: "POST", body: JSON.stringify({ decision }) },
+      );
+    },
+    circleGeoProfile(circleId: string) {
+      return request<{
+        available: boolean;
+        profile: {
+          district: string;
+          subcounty: string | null;
+          parish: string | null;
+          village_note: string | null;
+          field_agent_name: string | null;
+          field_agent_code: string | null;
+        } | null;
+      }>(`/v1/clarion/circles/${encodeURIComponent(circleId)}/geo-profile`);
+    },
+    circleSaveGeoProfile(
+      circleId: string,
+      input: {
+        district: string;
+        subcounty?: string | null;
+        parish?: string | null;
+        villageNote?: string | null;
+        fieldAgentName?: string | null;
+        fieldAgentCode?: string | null;
+      },
+    ) {
+      return request<{ ok: true }>(`/v1/clarion/circles/${encodeURIComponent(circleId)}/geo-profile`, {
+        method: "PUT",
+        body: JSON.stringify(input),
+      });
+    },
+    circleFieldEnrollments(circleId: string) {
+      return request<{
+        available: boolean;
+        enrollments: Array<{
+          id: string;
+          district: string;
+          subcounty: string | null;
+          parish: string | null;
+          status: string;
+          target_name: string;
+          submitted_by_me: number;
+          created_at: string;
+        }>;
+      }>(`/v1/clarion/circles/${encodeURIComponent(circleId)}/field-enrollments`);
+    },
+    circleCreateFieldEnrollment(
+      circleId: string,
+      input: {
+        accountCode: string;
+        district: string;
+        subcounty?: string | null;
+        parish?: string | null;
+        villageNote?: string | null;
+        fieldAgentCode?: string | null;
+      },
+    ) {
+      return request<{ id: string; status: string }>(
+        `/v1/clarion/circles/${encodeURIComponent(circleId)}/field-enrollments`,
+        { method: "POST", body: JSON.stringify(input) },
+      );
+    },
+    circleReviewFieldEnrollment(circleId: string, id: string, decision: "invite" | "reject", note: string) {
+      return request<{ id: string; status: string }>(
+        `/v1/clarion/circles/${encodeURIComponent(circleId)}/field-enrollments/${encodeURIComponent(id)}/review`,
+        { method: "POST", body: JSON.stringify({ decision, note }) },
+      );
+    },
   };
 }

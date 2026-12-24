@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {db} from "../db/client.js";
 import {hasColumn,hasTable} from "../lib/schema.js";
-import {getPlatformEnvironment,invalidateSettingsCache} from "../lib/settings.js";
+import {getPlatformEnvironment,getSetting,invalidateSettingsCache} from "../lib/settings.js";
 import {inPractice} from "../db/practice-context.js";
 import {isDemoUserId} from "../practice/people.js";
 import {requirePermission} from "../admin/permissions.js";
@@ -16,7 +16,13 @@ const flags=async():Promise<Flags>=>{
  return {schedule:rows.some(r=>r.key===installmentFlags.schedule&&r.value==="1"),reminders:rows.some(r=>r.key===installmentFlags.reminders&&r.value==="1")};
 };
 const sandbox=async()=>!inPractice()&&await getPlatformEnvironment()==="sandbox"&&await installmentModelsReady();
-export async function installmentAvailability(stage:string,user:string){if(!await sandbox()||!stage.startsWith("prac_")||!isDemoUserId(user))return {schedule:false,reminders:false};return flags();}
+const liveAllowed=async()=>!inPractice()&&await getPlatformEnvironment()==="live"&&(await getSetting("vsla_installments_live_enabled"))==="1"&&await installmentModelsReady();
+const environmentReady=async(stage:string,user:string)=>{
+ if(await sandbox())return stage.startsWith("prac_")&&isDemoUserId(user);
+ if(await liveAllowed())return !stage.startsWith("prac_")&&!isDemoUserId(user);
+ return false;
+};
+export async function installmentAvailability(stage:string,user:string){if(!await environmentReady(stage,user))return {schedule:false,reminders:false};return flags();}
 export type ScheduleTerms={version:1;cycleId:string;principal:number;total:number;interestRate:number;months:number;count:number;allocation:"oldest_due_first";anchor:"actual_receipt";items:{month:number;amount:number}[]};
 const parseTerms=z.object({version:z.literal(1),cycleId:z.string(),principal:z.number().int().positive(),total:z.number().int().positive(),interestRate:z.number(),months:z.number().int().positive(),count:z.number().int().positive(),allocation:z.literal("oldest_due_first"),anchor:z.literal("actual_receipt"),items:z.array(z.object({month:z.number().int().positive(),amount:z.number().int().positive()}))});
 export function makeTerms(cycle:{id:string;interest_rate:number;max_loan_duration_months:number},amount:number,count:number):ScheduleTerms|null{
@@ -49,7 +55,7 @@ export function registerInstallmentRoutes(router:Hono){
   return terms?c.json({terms,consent:JSON.stringify(terms)}):c.json({error:"invalid_schedule"},409);
  });
  router.get("/stages/:id/installments/reminder-preview",async(c)=>{
-  const stage=c.req.param("id"),user=c.get("user").sub;if(!await member(stage,user)||!await sandbox()||!isDemoUserId(user)||!stage.startsWith("prac_")||!await hasTable("stage_repayment_reminder_preferences"))return c.json({error:"unavailable"},403);
+  const stage=c.req.param("id"),user=c.get("user").sub;if(!await member(stage,user)||!await environmentReady(stage,user)||!await hasTable("stage_repayment_reminder_preferences"))return c.json({error:"unavailable"},403);
   const f=await installmentAvailability(stage,user);
   const pref=(await db.execute({sql:"SELECT enabled,lead_days FROM stage_repayment_reminder_preferences WHERE stage_id=? AND rider_id=?",args:[stage,user]})).rows[0];
   const enabled=Number(pref?.enabled)===1,leadDays=Number(pref?.lead_days??3);
@@ -61,7 +67,7 @@ export function registerInstallmentRoutes(router:Hono){
   return c.json({enabled,available:f.reminders,leadDays,preview,delivery:"none"});
  });
  router.put("/stages/:id/installments/reminder-preview",async(c)=>{
-  const stage=c.req.param("id"),user=c.get("user").sub;if(!await member(stage,user)||!await sandbox()||!isDemoUserId(user)||!stage.startsWith("prac_")||!await hasTable("stage_repayment_reminder_preferences"))return c.json({error:"unavailable"},403);
+  const stage=c.req.param("id"),user=c.get("user").sub;if(!await member(stage,user)||!await environmentReady(stage,user)||!await hasTable("stage_repayment_reminder_preferences"))return c.json({error:"unavailable"},403);
   const p=z.object({enabled:z.boolean(),leadDays:z.number().int().min(1).max(14)}).safeParse(await c.req.json().catch(()=>null));if(!p.success)return c.json({error:"invalid_preference"},400);
   if(p.data.enabled&&!(await installmentAvailability(stage,user)).reminders)return c.json({error:"reminder_disabled"},403);
   await db.execute({sql:"INSERT INTO stage_repayment_reminder_preferences(stage_id,rider_id,enabled,lead_days) VALUES(?,?,?,?) ON CONFLICT(stage_id,rider_id) DO UPDATE SET enabled=excluded.enabled,lead_days=excluded.lead_days,updated_at=datetime('now')",args:[stage,user,p.data.enabled?1:0,p.data.leadDays]});
@@ -69,11 +75,11 @@ export function registerInstallmentRoutes(router:Hono){
  });
 }
 export function registerInstallmentAdmin(router:Hono){
- const view=async(c:Context)=>c.json({flags:await flags(),available:await installmentModelsReady(),sandbox:await sandbox()});
+ const view=async(c:Context)=>c.json({flags:await flags(),available:await installmentModelsReady(),sandbox:(await sandbox())||(await liveAllowed())});
  router.get("/admin/stages/installments/settings",view);
  router.put("/admin/stages/installments/settings",requirePermission("payments.manage"),async(c)=>{
   const p=z.object({schedule:z.boolean(),reminders:z.boolean()}).safeParse(await c.req.json().catch(()=>null));if(!p.success)return c.json({error:"invalid_settings"},400);
-  if((p.data.schedule||p.data.reminders)&&!await sandbox())return c.json({error:"sandbox_required"},403);
+  if((p.data.schedule||p.data.reminders)&&!(await sandbox())&&!(await liveAllowed()))return c.json({error:"sandbox_required"},403);
   await db.execute({sql:"INSERT INTO settings(key,value) VALUES(?,?),(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",args:[installmentFlags.schedule,p.data.schedule?"1":"0",installmentFlags.reminders,p.data.reminders?"1":"0"]});invalidateSettingsCache();
   await logActivity({actor:c.get("user"),action:"rsla.installments.settings",entityType:"settings",summary:"Updated optional Rider installment and reminder preview settings",after:p.data});return view(c);
  });

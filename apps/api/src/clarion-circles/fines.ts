@@ -18,10 +18,10 @@ const st=(sql:string,...args:unknown[]):DbStatement=>({sql,args});
 export async function fineSchemaReady(){return await hasTable("clarion_circle_fine_rules")&&await hasTable("clarion_circle_fines")&&await hasTable("clarion_circle_fine_votes")&&await hasTable("clarion_circle_fine_vote_revocations")&&await hasTable("clarion_circle_fine_disputes")&&await hasTable("clarion_circle_fine_collections")&&await hasTable("clarion_circle_fine_provider_checks")&&await hasTable("clarion_circle_fine_journal");}
 async function scope(circleId:string,cycleId:string,actor:string,admin=false,former=false){
  const ctx=await cycleFor(circleId,cycleId,actor,admin,former);
- if(ctx.environment!=="sandbox"||!await fineSchemaReady())fail(503,"fine_unavailable","Optional fine management requires a migrated Sandbox.");
+ if(!await fineSchemaReady())fail(503,"fine_unavailable","Optional fine management requires fine migrations.");
  return ctx;
 }
-const openGuard=(cycleId:string)=>st("SELECT CASE WHEN EXISTS(SELECT 1 FROM clarion_circle_cycles WHERE id=? AND environment='sandbox' AND status='open') THEN 1 ELSE json_extract('{}','abort_atomic_write') END",cycleId);
+const openGuard=(cycleId:string)=>st("SELECT CASE WHEN EXISTS(SELECT 1 FROM clarion_circle_cycles WHERE id=? AND status='open') THEN 1 ELSE json_extract('{}','abort_atomic_write') END",cycleId);
 const noPending=(id:string)=>st("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM clarion_circle_fine_collections WHERE fine_id=? AND status IN ('pending','review')) THEN 1 ELSE json_extract('{}','abort_atomic_write') END",id);
 const acceptedGuard=(cycleId:string,member:string)=>st("SELECT CASE WHEN EXISTS(SELECT 1 FROM clarion_circle_finance_acceptances WHERE cycle_id=? AND user_id=?) THEN 1 ELSE json_extract('{}','abort_atomic_write') END",cycleId,member);
 const journal=(cycle:string,user:string,kind:"fine"|"fine_refund",reference:string,amount:number)=>st("INSERT INTO clarion_circle_fine_journal(id,cycle_id,user_id,kind,reference_id,amount) VALUES(?,?,?,?,?,?)",newId("cfj"),cycle,user,kind,reference,amount);
@@ -86,15 +86,16 @@ export async function dispute(circleId:string,cycleId:string,actor:string,id:str
 async function receipt(id:string,hideRedirect=false){return first(`SELECT id,status,amount,method,${hideRedirect?"NULL":"redirect_url"} redirect_url,confirmed_at FROM clarion_circle_fine_collections WHERE id=?`,[id]);}
 async function finish(cycle:Row,c:Row){
  const cycleId=String(c.cycle_id),payer=String(c.user_id),id=String(c.id),amount=Number(c.amount),fineId=String(c.fine_id),direct=c.method==="wallet";
- const debits=direct?await primaryWalletMovementStatements({userId:payer,amount,environment:"sandbox",type:"order_payment",note:"Consented Circle fine",idempotencyKey:"circle:fine:"+id}):[];
+ const environment=(cycle.environment==="live"?"live":"sandbox") as "sandbox"|"live";
+ const debits=direct?await primaryWalletMovementStatements({userId:payer,amount,environment,type:"order_payment",note:"Consented Circle fine",idempotencyKey:"circle:fine:"+id}):[];
  if(!debits)fail(409,"wallet_inactive","An active personal wallet is required.");
- await post(cycle,payer,id,"fine",amount,direct?wallet(payer,"sandbox"):{ownerType:"platform",ownerId:"platform",purpose:"collections:"+String(c.provider),environment:"sandbox"},[
+ await post(cycle,payer,id,"fine",amount,direct?wallet(payer,environment):{ownerType:"platform",ownerId:"platform",purpose:"collections:"+String(c.provider),environment},[
  ...retained(cycleId,payer),acceptedGuard(cycleId,payer),...(!direct?[
  st("SELECT CASE WHEN EXISTS(SELECT 1 FROM clarion_circle_fine_provider_checks p WHERE p.payment_id=? AND p.outcome='successful' AND p.expected_amount=? AND p.currency='UGX' AND p.provider=? AND p.provider_ref=?) THEN 1 ELSE json_extract('{}','abort_atomic_write') END",id,amount,c.provider,String(c.provider_ref??id))
  ]:[st("SELECT CASE WHEN EXISTS(SELECT 1 FROM personal_wallets WHERE user_id=?) THEN 1 ELSE json_extract('{}','abort_atomic_write') END",payer)]),
  st("UPDATE clarion_circle_fine_collections SET status='confirmed',confirmed_at=datetime('now') WHERE id=? AND cycle_id=? AND status IN ('pending','review')",id,cycleId),requireChangedRow,
  st("UPDATE clarion_circle_fines SET status='paid',updated_at=datetime('now') WHERE id=? AND cycle_id=? AND member_id=? AND status='assessed' AND amount_ugx=?",fineId,cycleId,payer,amount),requireChangedRow,
- st("UPDATE clarion_circle_cycles SET pool_balance=pool_balance+? WHERE id=? AND environment='sandbox' AND status='open'",amount,cycleId),requireChangedRow,journal(cycleId,payer,"fine",id,amount),...(debits??[])]);
+ st("UPDATE clarion_circle_cycles SET pool_balance=pool_balance+? WHERE id=? AND environment=? AND status='open'",amount,cycleId,environment),requireChangedRow,journal(cycleId,payer,"fine",id,amount),...(debits??[])]);
  return receipt(id);
 }
 async function check(cycle:Row,c:Row,actor:string,officer=false){
