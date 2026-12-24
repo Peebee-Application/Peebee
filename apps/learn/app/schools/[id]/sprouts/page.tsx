@@ -3,6 +3,7 @@ import { useParams } from "next/navigation";
 import { useEffect,useState } from "react";
 import { isPracticeMode,type AcademicAdmission,type SproutsCareView } from "@peebee/shared";
 import { api,errorMessage } from "../../../../lib/api";
+import {SproutsRollCall} from "../../../../components/schools/SproutsRollCall";
 import {SproutsIncidents} from "../../../../components/schools/SproutsIncidents";
 import {SproutsDiary} from "../../../../components/schools/SproutsDiary";
 import Link from "next/link";
@@ -65,5 +66,6 @@ export default function SproutsCarePage(){
  </section></>}
  <SproutsDiary schoolId={id}/>
  <SproutsIncidents schoolId={id}/>
+ <SproutsRollCall schoolId={id}/>
  </main>
 }
