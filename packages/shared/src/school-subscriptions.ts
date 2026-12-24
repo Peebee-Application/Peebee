@@ -31,11 +31,12 @@ export interface SchoolSubscriptionPolicy {
   allowSandboxSettlement?: boolean;
   allowStaffDesks?: boolean;
   allowSchoolLessonWorkspace?: boolean;
+  allowSchoolProgression?: boolean;
   plans: SchoolSubscriptionPlan[];
 }
 
 export const SCHOOL_SUBSCRIPTION_DEFAULTS: SchoolSubscriptionPolicy = {
-  revision: 0, enabled: false, allowSchoolOverrides: false, allowSandboxSettlement: false, allowStaffDesks: false, allowSchoolLessonWorkspace: false, plans: [],
+  revision: 0, enabled: false, allowSchoolOverrides: false, allowSandboxSettlement: false, allowStaffDesks: false, allowSchoolLessonWorkspace: false, allowSchoolProgression: false, plans: [],
 };
 
 export interface SchoolSubscriptionEstimate {

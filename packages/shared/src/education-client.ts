@@ -1,3 +1,4 @@
+import type {SchoolProgressionDeskView,SchoolProgressionPolicyInput,SchoolProgressionView,SchoolProgressionDecision,SchoolProgressionOutcome} from "./school-progression-types.js";
 import type {SchoolLessonView,SchoolLessonDraft} from "./school-lesson-workspace-types.js";
 import type {SproutsRollCallView,SproutsStaffRollCallView} from "./sprouts-roll-call.js";
 import type {SproutsIncidentRecord,SproutsIncidentView,SproutsStaffIncidentView,SproutsFamilyIncidentView,SproutsIncidentOutcome} from "./sprouts-incidents.js";
@@ -441,6 +442,27 @@ export function educationMethods(request: RequestFn) {
     },
     async mySchoolInterimReports() {
       return request<import("./school-interim-report-types.js").MySchoolReportsView>("/v1/academic/me/interim-reports");
+    },
+    async schoolProgressionDesk(schoolId:string) {
+      return request<SchoolProgressionDeskView>(`/v1/schools/${encodeURIComponent(schoolId)}/progression`);
+    },
+    async schoolFreezeProgressionPolicy(schoolId:string,input:SchoolProgressionPolicyInput) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/progression/policies`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async schoolProgressionPreview(schoolId:string,admissionId:string) {
+      return request<SchoolProgressionView>(`/v1/schools/${encodeURIComponent(schoolId)}/progression/${encodeURIComponent(admissionId)}`);
+    },
+    async schoolProposeProgression(schoolId:string,admissionId:string,snapshot:string,outcome:SchoolProgressionOutcome,rationale:string,overrideConfirmed:boolean) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/progression/${encodeURIComponent(admissionId)}/propose`,{method:"POST",body:JSON.stringify({snapshot,outcome,rationale,overrideConfirmed,reviewConfirmed:true})});
+    },
+    async schoolReviewProgression(schoolId:string,admissionId:string,decisionId:string,revision:number,approve:boolean) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/progression/${encodeURIComponent(admissionId)}/${encodeURIComponent(decisionId)}/review`,{method:"POST",body:JSON.stringify({revision,approve,reviewConfirmed:true})});
+    },
+    async schoolFinalizeProgression(schoolId:string,admissionId:string,decisionId:string,revision:number) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/progression/${encodeURIComponent(admissionId)}/${encodeURIComponent(decisionId)}/finalize`,{method:"POST",body:JSON.stringify({revision,reviewConfirmed:true})});
+    },
+    async mySchoolProgression() {
+      return request<{ready:boolean;decisions:SchoolProgressionDecision[]}>("/v1/academic/me/progression");
     },
     async schoolSessionLesson(sessionId:string) {
       return request<SchoolLessonView>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/lesson-workspace`);

@@ -448,3 +448,5 @@ export * from "./school-interim-report-types.js";
 export * from "./sprouts-outing-types.js";
 
 export * from "./school-lesson-workspace-types.js";
+
+export * from "./school-progression-types.js";
