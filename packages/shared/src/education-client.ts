@@ -1,3 +1,4 @@
+import type {SproutsLearningView,SproutsLearningStaffView,SproutsAgeBand,SproutsLearningObservation} from "./sprouts-learning.js";
 import type {SchoolClassroomCommissioningView,SchoolClassroomCommissioningInput} from "./school-classroom-commissioning.js";
 import type {PrivateSchoolClassroomView} from "./school-private-classroom.js";
 import type {SproutsTransportInput,SproutsTransportView} from "./sprouts-transport.js";
@@ -455,6 +456,16 @@ export function educationMethods(request: RequestFn) {
     async myAcademicGuardians() {return request<{ready:boolean;links:SchoolGuardianLink[]}>("/v1/academic/me/guardians");},
     async acceptAcademicGuardian(linkId:string,revision:number) {return request<{ok:true}>(`/v1/academic/me/guardians/${encodeURIComponent(linkId)}/accept`,{method:"POST",body:JSON.stringify({revision,authorityConfirmed:true})});},
     async academicGuardianDashboard(linkId:string) {return request<SchoolGuardianDashboard>(`/v1/academic/me/guardians/${encodeURIComponent(linkId)}/dashboard`);},
+    async schoolSproutsLearning(schoolId:string){return request<SproutsLearningView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/learning`);},
+    async familySproutsLearning(){return request<SproutsLearningView>("/v1/sprouts/family/learning");},
+    async staffSproutsLearning(){return request<SproutsLearningStaffView>("/v1/sprouts/staff/learning");},
+    async proposeSproutsAgeBand(admissionId:string,guardianLinkId:string,band:SproutsAgeBand){return request<{ok:true;id:string}>("/v1/sprouts/family/learning/profile",{method:"POST",body:JSON.stringify({admissionId,guardianLinkId,band,confirmed:true})});},
+    async reviewSproutsAgeBand(schoolId:string,profileId:string,version:number,approve:boolean){return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/learning/profiles/${encodeURIComponent(profileId)}/review`,{method:"POST",body:JSON.stringify({version,approve,confirmed:true})});},
+    async planSproutsLearning(schoolId:string,input:{profileId:string;day:string;mode:"home"|"onsite";templateIds:string[];requestId:string}){return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/learning/plans`,{method:"POST",body:JSON.stringify({...input,confirmed:true})});},
+    async withdrawSproutsLearning(schoolId:string,planId:string){return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/learning/plans/${encodeURIComponent(planId)}/withdraw`,{method:"POST",body:JSON.stringify({confirmed:true})});},
+    async observeSproutsHome(input:{planId:string;templateId:string;guardianLinkId:string;requestId:string;outcome:SproutsLearningObservation["outcome"]}){return request<{ok:true;id:string}>("/v1/sprouts/family/learning/observe",{method:"POST",body:JSON.stringify({...input,confirmed:true})});},
+    async observeSproutsOnsite(input:{planId:string;templateId:string;visitId:string;roomId:string;responsibilityRevision:number;requestId:string;outcome:SproutsLearningObservation["outcome"]}){return request<{ok:true;id:string}>("/v1/sprouts/staff/learning/observe",{method:"POST",body:JSON.stringify({...input,confirmed:true})});},
+    async reviewSproutsObservation(schoolId:string,observationId:string,approve:boolean){return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/learning/observations/${encodeURIComponent(observationId)}/review`,{method:"POST",body:JSON.stringify({approve,confirmed:true})});},
     async schoolAcademicStatements(schoolId:string){return request<SchoolStatementDesk>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-statements`);},
     async schoolProposeStatement(schoolId:string,decisionId:string,decisionRevision:number,snapshot:string){return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-statements`,{method:"POST",body:JSON.stringify({decisionId,decisionRevision,snapshot,reviewConfirmed:true})});},
     async schoolReviewStatement(schoolId:string,statementId:string,revision:number,decision:"release"|"reject"|"revoke",reason:string){return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-statements/${encodeURIComponent(statementId)}/review`,{method:"POST",body:JSON.stringify({revision,decision,reason,reviewConfirmed:true})});},
