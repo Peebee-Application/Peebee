@@ -6,11 +6,12 @@ import {
   type PublicPetitionView,
   type StructuredUgandaAddress,
 } from "@peebee/shared";
-import { CheckCircle2, FileCheck2, RefreshCw } from "lucide-react";
+import { ChevronRight, Copy, FileCheck2, MapPin, PenLine, RefreshCw, Scale, Undo2, UserRound, type LucideIcon } from "lucide-react";
+import { CcConfirm, CcTextField, CcToggle } from "../clarion/circles/controls";
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { UgandaAddressFields } from "./UgandaAddressFields";
-import { PetitionSheet } from "./PetitionUi";
+import { PetitionDock, PetitionSheet, PetitionStatus, PetitionTabs } from "./PetitionUi";
 
 interface Props {
   initialReceipt?: SignerReceiptView | null;
@@ -40,8 +41,8 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
   const [renewDisclosure,setRenewDisclosure]=useState(false);
   const activeCode = lookupCode.trim() || receipt?.receiptCode || "";
 
-  async function handleLookup(e: React.FormEvent) {
-    e.preventDefault();
+  const [sheet,setSheet]=useState<"appeal"|null>(null);
+  async function handleLookup() {
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -50,7 +51,7 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
       setReceipt({ ...res.receipt, receiptCode: lookupCode.trim() });
       setEditName(res.receipt.legalName);
       setEditAddr(res.receipt.address);
-      setMessage("Private receipt verified and loaded.");
+      setMessage("Receipt opened.");
     } catch (err) {
       setError(friendlyErrorMessage(err));
     } finally {
@@ -58,8 +59,7 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
     }
   }
 
-  async function handleCorrect(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleCorrect() {
     if (!receipt || !activeCode) return;
     setBusy(true);
     setError(null);
@@ -128,8 +128,7 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
     }
   }
 
-  async function handleAppeal(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleAppeal() {
     if (!receipt || !activeCode || appealReason.trim().length < 5) return;
     setBusy(true);
     setError(null);
@@ -140,6 +139,7 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
       });
       setReceipt({ ...res.receipt, receiptCode: activeCode });
       setAppealReason("");
+      setSheet(null);
       setMessage(`Appeal submitted for audited review (Ref: ${res.reviewId}).`);
     } catch (err) {
       setError(friendlyErrorMessage(err));
@@ -148,213 +148,59 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
     }
   }
 
+  const state=(s:string)=>s.replace(/_/g," ");
+  const counted=receipt?.signatureState==="eligible";
+  const row=(Icon:LucideIcon,title:string,sub:string|null,onClick?:()=>void,danger=false)=><button type="button" className={"cc-row-btn"+(danger?" cp-pet-danger-row":"")} disabled={!onClick||busy} onClick={onClick}><span className={"cc-ico sm "+(danger?"red":"grey")} aria-hidden><Icon size={20}/></span><span className="cc-sp"><span className="cc-t">{title}</span>{sub&&<span className="cc-s">{sub}</span>}</span>{onClick&&<ChevronRight size={20} aria-hidden className="cp-pet-chev"/>}</button>;
   return (
-    <div className="space-y-4">
-      {!receipt&&<form onSubmit={handleLookup} className="cp-pet-card">
-        <h3 className="flex items-center gap-2 text-base font-extrabold text-ink">
-          <FileCheck2 size={18} aria-hidden /> Reopen private signer receipt
-        </h3>
-        <p className="text-xs text-ink-500">
-          Reopen your receipt on any device using your Signer Reference and secret Receipt Code to check status,
-          correct details, re-consent, appeal, or withdraw.
-        </p>
-        <div className="cp-pet-field-grid cp-pet-field-grid--2">
-          <label className="cp-pet-label" htmlFor="rcpt-ref">
-            Signer reference
-            <input
-              id="rcpt-ref"
-              placeholder="e.g. CLR-A1B2C3D4"
-              value={lookupRef}
-              onChange={(e) => setLookupRef(e.target.value)}
-            />
-          </label>
-          <label className="cp-pet-label" htmlFor="rcpt-code">
-            Private receipt code
-            <input
-              id="rcpt-code"
-              placeholder="12-character code"
-              value={lookupCode}
-              onChange={(e) => setLookupCode(e.target.value)}
-            />
-          </label>
-        </div>
-        <button type="submit" className="cp-pet-btn cp-pet-btn--ink" disabled={busy || !lookupRef.trim() || !lookupCode.trim()}>
-          {busy ? "Checking…" : "Load private receipt"}
-        </button>
-      </form>}
-
-      {message && (
-        <div className="cp-pet-alert cp-pet-alert--ok" role="status">
-          {message}
-        </div>
-      )}
-      {error && (
-        <div className="cp-pet-alert cp-pet-alert--error" role="alert">
-          {error}
-        </div>
-      )}
-
-      {receipt && (
-        <section className="cp-pet-card" aria-label="Your durable private receipt">
-          <div className="cp-pet-pills">
-            <span className="cp-pet-pill cp-pet-pill--gold">
-              <CheckCircle2 size={14} aria-hidden /> State: {receipt.signatureState.replace(/_/g, " ")}
-            </span>
-            <span className="cp-pet-pill">Private receipt</span>
-            {receipt.receiptCode && (
-              <span className="cp-pet-pill">
-                Save secret code: <span className="cp-pet-code">{receipt.receiptCode}</span>
-              </span>
-            )}
-          </div>
-
-          <h4 className="text-base font-extrabold text-ink">{receipt.petitionTitle}</h4><strong className="cp-pet-receipt-ref">{receipt.signerRef}</strong><p className="cp-pet-mode">Keep the secret receipt code private. It is required to reopen or change a signature.</p><div className="filter-bar cp-pet-segments" role="tablist" aria-label="Receipt views"><button role="tab" aria-selected={tab==="details"} onClick={()=>setTab("details")}>Details</button><button role="tab" aria-selected={tab==="history"} onClick={()=>setTab("history")}>History</button></div>
-          {tab==="details"&&<>
-
-          <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-            <div>
-              <strong>Legal name:</strong> {receipt.legalName}
-            </div>
-            <div>
-              <strong>Phone:</strong> {receipt.phoneMasked} ({receipt.phoneStatus.replace(/_/g, " ")})
-            </div>
-            <div className="sm:col-span-2">
-              <strong>Structured address:</strong> {receipt.formattedAddress}
-            </div>
-            <div>
-              <strong>Residency tier:</strong> {receipt.residencyStatus.replace(/_/g, " ")}
-            </div>
-            <div>
-              <strong>Identity tier:</strong> {receipt.identityStatus.replace(/_/g, " ")}
-            </div>
-            <div>
-              <strong>Petition version:</strong> v{receipt.versionNumber} (
-              <span className="cp-pet-code">{receipt.versionHash.slice(0, 12)}</span>)
-            </div>
-            <div>
-              <strong>Signed at:</strong> {receipt.signedAt}
-            </div>
-            <div className="sm:col-span-2">
-              <strong>Intended recipient snapshot:</strong> {receipt.recipientSnapshot}
-            </div>
-          </div>
-
-          {receipt.duplicateReason && (
-            <div className="cp-pet-banner cp-pet-banner--warn">
-              <strong>Review notice:</strong> {receipt.duplicateReason}
-            </div>
-          )}
-
-          {receipt.postSubmissionNote && (
-            <div className="cp-pet-banner cp-pet-banner--warn">
-              <strong>Post-submission notice:</strong> {receipt.postSubmissionNote}
-            </div>
-          )}
-
-          {receipt.signatureState === "superseded_reconsent_required" && (
-            <div className="cp-pet-banner cp-pet-banner--warn">
-              <div>
-                <strong>Renewed consent needed:</strong> The petition wording or receiving authority changed after you
-                signed. Review the updated petition and confirm renewed consent if you still support it.
-              </div>
-              {renewal&&<div><strong>{renewal.title}</strong><p>{renewal.summary}</p><p>{renewal.requestedAction}</p><p>{renewal.authorityName} {renewal.authorityOffice}</p><p>{renewal.dataDisclosureNotice}</p><label><input type="checkbox" checked={renewAssent} onChange={e=>setRenewAssent(e.target.checked)}/> I support this exact updated petition.</label><label><input type="checkbox" checked={renewDisclosure} onChange={e=>setRenewDisclosure(e.target.checked)}/> I consent to the stated disclosure.</label></div>}
-              <button type="button" className="cp-pet-btn cp-pet-btn--gold" disabled={busy|| (!!renewal&&(!renewAssent||!renewDisclosure))} onClick={()=>void handleReconsent()}>
-                <RefreshCw size={15} aria-hidden /> {renewal?"Confirm renewed consent":"Read updated petition"}
-              </button>
-            </div>
-          )}
-
-          <div className="flex flex-wrap gap-2 pt-1">
-            {receipt.signatureState !== "withdrawn" && (
-              <>
-                <button
-                  type="button"
-                  className="cp-pet-btn cp-pet-btn--muted"
-                  onClick={() => {
-                    setEditName(receipt.legalName);
-                    setEditAddr(receipt.address);
-                    setEditing((v) => !v);
-                  }}
-                >
-                  {editing ? "Cancel edit" : receipt.canEditOrWithdrawDirectly ? "Correct my details" : "File post-submission correction"}
-                </button>
-                <button
-                  type="button"
-                  className="cp-pet-btn cp-pet-btn--muted"
-                  disabled={busy}
-                  onClick={()=>setConfirmWithdraw(true)}
-                >
-                  {receipt.canEditOrWithdrawDirectly ? "Withdraw signature" : "Record withdrawal addendum"}
-                </button>
-              </>
-            )}
-          </div>
-
-          {editing && (
-            <form onSubmit={handleCorrect} className="space-y-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-4">
-              <label className="cp-pet-label" htmlFor="edit-legal-name">
-                Corrected legal name
-                <input
-                  id="edit-legal-name"
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                />
-              </label>
-              <UgandaAddressFields value={editAddr} onChange={setEditAddr} idPrefix="edit-addr" />
-              <label className="cp-pet-label" htmlFor="edit-reason">
-                Reason for correction
-                <input
-                  id="edit-reason"
-                  placeholder="e.g. Fixed spelling of village name"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
-              </label>
-              <button type="submit" className="cp-pet-btn cp-pet-btn--gold" disabled={busy}>
-                Save correction
-              </button>
-            </form>
-          )}
-
-          {(receipt.signatureState === "pending_review" || receipt.signatureState === "ineligible") && (
-            <form onSubmit={handleAppeal} className="space-y-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-4">
-              <label className="cp-pet-label" htmlFor="appeal-reason">
-                Request review / appeal
-                <input
-                  id="appeal-reason"
-                  placeholder="Explain your residency or shared-phone household context"
-                  value={appealReason}
-                  onChange={(e) => setAppealReason(e.target.value)}
-                />
-              </label>
-              <button type="submit" className="cp-pet-btn cp-pet-btn--ink" disabled={busy || appealReason.trim().length < 5}>
-                Submit appeal
-              </button>
-            </form>
-          )}
-
-          </>}
-          {tab==="history"&&receipt.amendments.length===0&&<p>No corrections or withdrawals recorded yet.</p>}
-          {tab==="history"&&receipt.amendments.length > 0 && (
-            <div className="space-y-1 pt-2">
-              <p className="text-xs font-bold text-ink">Receipt history &amp; addenda</p>
-              <div className="cp-pet-timeline">
-                {receipt.amendments.map((a) => (
-                  <div key={a.id} className="cp-pet-timeline-item">
-                    <strong>
-                      {a.kind.toUpperCase()} {a.postSubmission ? "(Post-submission addendum)" : "(Pre-submission)"}
-                    </strong>
-                    {a.reason && <span>{a.reason}</span>}
-                    <time>{a.createdAt}</time>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+    <div className="cc cp-pet-receipt">
+      {!receipt&&<>
+        <div className="cp-pet-empty"><span><FileCheck2 size={30}/></span><strong>Open your receipt</strong></div>
+        <CcTextField label="Signer reference" value={lookupRef} onChange={setLookupRef} placeholder="CLR-A1B2C3D4"/>
+        <CcTextField label="Receipt code" value={lookupCode} onChange={setLookupCode} placeholder="12 characters"/>
+        <PetitionDock icon={FileCheck2} action={()=>void handleLookup()} disabled={busy||!lookupRef.trim()||!lookupCode.trim()} busy={busy} label="Open receipt"/>
+      </>}
+      {message&&<PetitionStatus tone="ok">{message}</PetitionStatus>}
+      {error&&<PetitionStatus tone="error">{error}</PetitionStatus>}
+      {receipt&&<>
+        <section className="cc-card cp-pet-receipt-card" aria-label="Your private receipt">
+          <div className="cp-pet-pills"><span className={"cp-pet-pill "+(counted?"cp-pet-pill--ok":"cp-pet-pill--gold")}>{counted?"Counted":state(receipt.signatureState)}</span><small>{new Date(receipt.signedAt).toLocaleDateString("en-UG",{day:"numeric",month:"short"})}</small></div>
+          <strong>{receipt.petitionTitle}</strong>
+          <div className="cp-pet-ref"><span className="cp-pet-code">{receipt.signerRef}</span><button type="button" className="cc-x" aria-label="Copy reference" onClick={()=>void navigator.clipboard?.writeText(receipt.signerRef).then(()=>setMessage("Reference copied.")).catch(()=>{})}><Copy size={18} aria-hidden/></button></div>
+          {receipt.receiptCode&&<div className="cp-pet-ref"><small>Receipt code</small><span className="cp-pet-code">{receipt.receiptCode}</span></div>}
         </section>
-      )}
-      {confirmWithdraw&&<PetitionSheet title="Withdraw signature?" close={()=>setConfirmWithdraw(false)}><p>{receipt?.canEditOrWithdrawDirectly?"Your signature will be withdrawn and the eligible count recomputed.":"A dated withdrawal addendum will be recorded; previously delivered copies cannot be erased."}</p><div className="cp-pet-action-row"><button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>setConfirmWithdraw(false)}>Keep</button><button type="button" className="cp-pet-btn cp-pet-danger" disabled={busy} onClick={()=>{setConfirmWithdraw(false);void handleWithdraw()}}>Withdraw</button></div></PetitionSheet>}
-      {receipt&&<button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>{setReceipt(null);setLookupCode("");setLookupRef("");setEditing(false)}}>Open another private receipt</button>}
+        <PetitionTabs label="Receipt views" value={tab} onChange={setTab} options={[{value:"details",label:"Details"},{value:"history",label:"History",count:receipt.amendments.length}]}/>
+        {tab==="details"&&<>
+          {(receipt.duplicateReason||receipt.postSubmissionNote)&&<PetitionStatus tone="error">{receipt.duplicateReason??receipt.postSubmissionNote}</PetitionStatus>}
+          {receipt.signatureState==="superseded_reconsent_required"&&<div className="cc-card cp-pet-rows">
+            {!renewal?row(RefreshCw,"Petition changed","Read the new version",()=>void handleReconsent()):<>
+              <strong>{renewal.title}</strong><p>{renewal.requestedAction}</p>
+              <CcToggle label="I support this new version" checked={renewAssent} onChange={setRenewAssent}/>
+              <CcToggle label="Share my details with the receiver" checked={renewDisclosure} onChange={setRenewDisclosure}/>
+              <PetitionDock icon={RefreshCw} action={()=>void handleReconsent()} disabled={busy||!renewAssent||!renewDisclosure} busy={busy} label="Confirm again"/>
+            </>}
+          </div>}
+          <div className="cc-card cp-pet-rows">
+            {row(UserRound,receipt.legalName,receipt.phoneMasked+" · "+state(receipt.phoneStatus))}
+            {row(MapPin,receipt.formattedAddress,state(receipt.residencyStatus))}
+            {receipt.signatureState!=="withdrawn"&&row(PenLine,receipt.canEditOrWithdrawDirectly?"Correct my details":"Add a correction",null,()=>{setEditName(receipt.legalName);setEditAddr(receipt.address);setEditing(true)})}
+            {(receipt.signatureState==="pending_review"||receipt.signatureState==="ineligible")&&row(Scale,"Ask for a review",null,()=>setSheet("appeal"))}
+            {receipt.signatureState!=="withdrawn"&&row(Undo2,"Withdraw signature",null,()=>setConfirmWithdraw(true),true)}
+          </div>
+        </>}
+        {tab==="history"&&(receipt.amendments.length===0?<div className="cp-pet-empty"><span><FileCheck2 size={30}/></span><strong>No changes yet</strong></div>:<div className="cc-card"><div className="cp-pet-timeline">{receipt.amendments.map(a=><div key={a.id} className="cp-pet-timeline-item"><strong>{a.kind[0].toUpperCase()+a.kind.slice(1)}{a.postSubmission?" · after delivery":""}</strong>{a.reason&&<span>{a.reason}</span>}<time>{new Date(a.createdAt).toLocaleDateString("en-UG",{day:"numeric",month:"short"})}</time></div>)}</div></div>)}
+      </>}
+      {editing&&receipt&&<PetitionSheet title="Correct my details" close={()=>setEditing(false)}>
+        <CcTextField label="Full legal name" value={editName} onChange={setEditName}/>
+        <UgandaAddressFields value={editAddr} onChange={setEditAddr} idPrefix="edit-addr"/>
+        <CcTextField label="Reason" value={reason} onChange={setReason}/>
+        <PetitionDock action={()=>void handleCorrect()} disabled={busy||!editName.trim()} busy={busy} label="Save"/>
+      </PetitionSheet>}
+      {sheet==="appeal"&&<PetitionSheet title="Ask for a review" close={()=>setSheet(null)}>
+        <CcTextField label="Reason" value={appealReason} onChange={setAppealReason} multiline/>
+        <PetitionDock action={()=>void handleAppeal()} disabled={busy||appealReason.trim().length<5} busy={busy} label="Send"/>
+      </PetitionSheet>}
+      <CcConfirm open={confirmWithdraw} icon={Undo2} title="Withdraw signature?" body={receipt?.canEditOrWithdrawDirectly?"You can sign again later.":"A dated withdrawal note is added for the receiver."} confirmLabel="Withdraw" cancelLabel="Keep" busy={busy}
+        onCancel={()=>setConfirmWithdraw(false)} onConfirm={()=>{setConfirmWithdraw(false);void handleWithdraw()}}/>
     </div>
   );
 }
