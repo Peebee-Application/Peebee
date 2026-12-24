@@ -1,0 +1,109 @@
+name: Learn native UI acceptance (isolated)
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/learn-native-ui-acceptance.yml'
+      - 'apps/customer-mobile/tests/maestro/**'
+permissions:
+  contents: read
+concurrency:
+  group: learn-native-acceptance-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-latest
+          - platform: ios
+            runner: macos-26-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      # No production API writes, credentials or OTA. Test the local bundled
+      # Practice simulator, never publish these modified builds.
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:9
+      ALLOW_LOCAL_API: '1'
+      PEEBEE_ANDROID_INTERNAL_TEST: '1'
+      MAESTRO_CLI_NO_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter customer-mobile build
+      - name: Prepare isolated test entry
+        run: |
+          test -f apps/customer-mobile/www/learn/create/index.html
+          cat > apps/customer-mobile/www/index.html <<'HTML'
+          <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Learn QA entry</title></head><body><script>location.replace('/learn/create/?practice=ui&topic=How%20do%20I%20bake%20a%20sponge%20cake%3F');</script></body></html>
+          HTML
+      - name: Install checksum-pinned Maestro CLI
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.10.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
+          python -c 'import hashlib,sys; data=open(sys.argv[1],"rb"); h=hashlib.file_digest(data,"sha256").hexdigest(); assert h=="29b675e10cc12080e445e9bfb2e2b4e4dfb9c0f2e30d5884120d258b5e1cd991", h' "$RUNNER_TEMP/maestro.zip"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Build Android debug and boot emulator
+        if: matrix.platform == 'android'
+        shell: bash
+        run: |
+          set -e
+          test -e /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          (set +o pipefail; yes | sdkmanager --licenses >/dev/null)
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          pnpm --filter customer-mobile exec cap sync android
+          (cd apps/customer-mobile/android && bash ./gradlew assembleDebug)
+          echo no | avdmanager create avd --force --name peebee-learn-qa --package "system-images;android-35;google_apis;x86_64" --device pixel_6
+          nohup emulator -avd peebee-learn-qa -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 90); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb install apps/customer-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          adb shell pm path online.peebee.customer
+      - name: Build iOS simulator and launch device
+        if: matrix.platform == 'ios'
+        shell: bash
+        run: |
+          set -e
+          pnpm --filter customer-mobile exec cap copy ios
+          pnpm --filter customer-mobile exec cap update ios
+          cd apps/customer-mobile/ios/App
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath build/qa CODE_SIGNING_ALLOWED=NO build
+          DEVICE="$(xcrun simctl list devices available -j | python -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in sorted(d.items(), reverse=True) if "iOS" in k for x in v if x["name"].startswith("iPhone")))' )"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" build/qa/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl get_app_container "$DEVICE" online.peebee.customer app
+      - name: Run installed native app with human-style UI actions
+        shell: bash
+        run: |
+          mkdir -p native-qa-results
+          cd native-qa-results
+          maestro --version
+          maestro test --format junit --output results.xml "$GITHUB_WORKSPACE/apps/customer-mobile/tests/maestro/learn-quick.yaml"
+      - name: Preserve evidence (tests and screenshots, no app bundles)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: learn-native-ui-${{ matrix.platform }}
+          path: |
+            native-qa-results/
+            ~/.maestro/tests/
+          if-no-files-found: warn
