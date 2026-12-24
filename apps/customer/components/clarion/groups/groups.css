@@ -171,7 +171,7 @@ textarea.gx-field { min-height: 112px; line-height: 1.4; resize: vertical; }
 .gx-cover-pick { flex: none; width: 88px; aspect-ratio: 1; border-radius: 16px; overflow: hidden; border: 2px solid transparent; padding: 0; background: var(--pb-soft); cursor: pointer; scroll-snap-align: start; }
 .gx-cover-pick[aria-pressed="true"] { border-color: rgb(201 162 39); box-shadow: 0 0 0 4px rgb(201 162 39 / .18); }
 .gx-cover-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.gx-thumb--sq { aspect-ratio: 1; width: 100%; height: auto; }
+.gx-thumb--sq { flex: none; width: 56px; height: 56px; border-radius: 16px; }
 .gx-host { display: flex; align-items: center; gap: 8px; color: var(--pb-mute); font-size: 14px; }
 .gx-status-wrap { position: sticky; bottom: 104px; z-index: 5; margin-top: 8px; }
 :root[data-theme="dark"] .gx .filter-bar, :root[data-theme="dark"] .gx-sheet .filter-bar { background: rgb(255 255 255 / .06); --filter-selected-surface: 48 48 48; }
