@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import {assessBenchmarkCandidate,benchmarkCases,readGenerationMetrics} from "./benchmark-observability.js";
 import { z } from "zod";
 import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
@@ -20,7 +21,9 @@ import {
   LEARN_LLM_PROVIDERS,
   LEARN_STT_PROVIDERS,
   LEARN_TTS_PROVIDERS,
-  getLearnAiConfig,
+  getLearnAiConfigForAdmin,
+  learnAiConfigVersion,
+  LearnAiRouteConflict,
   getLearnAiKeysDecrypted,
   getLearnAiKeysMasked,
   saveLearnAiConfig,
@@ -40,7 +43,7 @@ const gate = [requireAuth, requireRole("admin"), requirePermission("settings.man
 async function buildPayload() {
   const [config, keys, studioSubRequired, studioSubPriceUgx, studioSubDays, premiumImagesEnabled, premiumImageCreditCost] =
     await Promise.all([
-      getLearnAiConfig(),
+      getLearnAiConfigForAdmin(),
       getLearnAiKeysMasked(),
       getBoolSetting("learn_provider_studio_subscription_required", false),
       getNumSetting("learn_provider_studio_price_ugx", 50_000),
@@ -50,6 +53,7 @@ async function buildPayload() {
     ]);
   return {
     config,
+    configVersion:await learnAiConfigVersion(config),
     keys,
     encryptionConfigured: isCredentialsEncryptionConfigured(),
     providerStudioSubscription: {
@@ -79,12 +83,52 @@ learningAiAdminRoutes.get("/admin/learning-ai", ...gate, async (c) => {
   return c.json(await buildPayload());
 });
 
+// Read-only generation metrics and synthetic candidate checks. They never
+// issue model requests, alter routes, persist candidate content, or bill users.
+learningAiAdminRoutes.get("/admin/learning-ai/generation-metrics",...gate,async c=>{
+  const days=c.req.query("days")==="30"?30:7;
+  c.header("Cache-Control","private, no-store");
+  return c.json(await readGenerationMetrics(days));
+});
+learningAiAdminRoutes.get("/admin/learning-ai/benchmark-cases",...gate,async c=>{
+  c.header("Cache-Control","private, no-store");return c.json({cases:benchmarkCases()});
+});
+learningAiAdminRoutes.post("/admin/learning-ai/benchmark",...gate,async c=>{
+  const body=z.object({caseId:z.enum(["cake","history","physics"]),candidate:z.unknown()}).safeParse(await c.req.json().catch(()=>null));
+  if(!body.success)return c.json({error:"invalid_benchmark",message:"Choose a synthetic case and provide course JSON."},400);
+  c.header("Cache-Control","private, no-store");
+  return c.json(assessBenchmarkCandidate(body.data.caseId,body.data.candidate));
+});
+// Only return prior route/language assignments from the existing audit
+// history, never the actor's identity, keys, raw audit JSON or spend settings.
+// Loading this history is read-only. An admin must review and explicitly save.
+learningAiAdminRoutes.get("/admin/learning-ai/route-history",...gate,async c=>{
+  const result=await db.execute("SELECT created_at,before_json FROM admin_activity_log WHERE action='learning_ai.updated' ORDER BY created_at DESC,id DESC LIMIT 12");
+  const rows=result.rows.flatMap(row=>{
+    try{
+      const raw=JSON.parse(String(row.before_json??"{}"));
+      const objectives:Record<string,{provider:string;language:string}>={};
+      for(const def of LEARN_AI_OBJECTIVES){
+        const item=raw.objectives?.[def.id];
+        const models=def.kind==="llm"?LEARN_LLM_PROVIDERS:def.kind==="image"?LEARN_IMAGE_PROVIDERS:def.kind==="tts"?LEARN_TTS_PROVIDERS:LEARN_STT_PROVIDERS;
+        if(!item||!models.some(model=>model.value===item.provider)||typeof item.language!=="string"||!["auto",...ALL_LEARN_LANGUAGES].includes(item.language))return [];
+        objectives[def.id]={provider:item.provider,language:item.language};
+      }
+      const activeLanguages=Array.isArray(raw.activeLanguages)?raw.activeLanguages.filter((l:unknown)=>typeof l==="string"&&(ALL_LEARN_LANGUAGES as readonly string[]).includes(l)):[];
+      if(!activeLanguages.length)return [];
+      return [{recordedAt:String(row.created_at),objectives,activeLanguages,allowOpenSourceFallback:typeof raw.allowOpenSourceFallback==="boolean"?raw.allowOpenSourceFallback:null}];
+    }catch{return [];}
+  });
+  c.header("Cache-Control","private, no-store");return c.json({history:rows});
+});
+
 const objectiveSchema = z.object({
   provider: z.string().trim().min(1).max(80),
   language: z.string().trim().min(1).max(60),
 });
 
 const putSchema = z.object({
+  expectedConfigVersion:z.string().regex(/^[a-f0-9]{64}$/).optional(),
   objectives: z.record(z.string(), objectiveSchema).optional(),
   activeLanguages: z.array(z.string().trim().min(1).max(60)).min(1).max(20).optional(),
   allowOpenSourceFallback: z.boolean().optional(),
@@ -120,8 +164,10 @@ learningAiAdminRoutes.put("/admin/learning-ai", ...gate, async (c) => {
     );
   }
 
-  const before = await getLearnAiConfig();
+  const before = await getLearnAiConfigForAdmin();
+  const beforeVersion=await learnAiConfigVersion(before);
   const data = parsed.data;
+  if(data.expectedConfigVersion&&data.expectedConfigVersion!==beforeVersion)return c.json({error:"learning_ai_config_changed",message:"Learning AI routes changed. Reload before saving."},409);
 
   // Save config fields
   const validObjectiveIds = new Set<string>(LEARN_AI_OBJECTIVES.map((o) => o.id));
@@ -138,7 +184,8 @@ learningAiAdminRoutes.put("/admin/learning-ai", ...gate, async (c) => {
     }
   }
 
-  const savedConfig = await saveLearnAiConfig({
+  let savedConfig:Awaited<ReturnType<typeof saveLearnAiConfig>>;
+  try{savedConfig = await saveLearnAiConfig({
     ...(Object.keys(nextObjectives).length > 0
       ? { objectives: { ...before.objectives, ...nextObjectives } }
       : {}),
@@ -146,7 +193,10 @@ learningAiAdminRoutes.put("/admin/learning-ai", ...gate, async (c) => {
     ...(typeof data.allowOpenSourceFallback === "boolean"
       ? { allowOpenSourceFallback: data.allowOpenSourceFallback }
       : {}),
-  });
+  },beforeVersion);}catch(err){
+    if(err instanceof LearnAiRouteConflict)return c.json({error:"learning_ai_config_changed",message:"Learning AI routes changed. Reload before saving."},409);
+    throw err;
+  }
 
   // Save or clear dedicated encrypted Learn AI keys (only when explicitly included in payload)
   const keyKinds: LearnAiKeyKind[] = ["gemini", "groq", "openai", "anthropic"];
@@ -190,8 +240,8 @@ learningAiAdminRoutes.put("/admin/learning-ai", ...gate, async (c) => {
     action: "learning_ai.updated",
     entityType: "settings",
     summary: `Updated Learning AIs (${savedConfig.objectives.lesson_writing.provider}, ${savedConfig.activeLanguages.length} languages${updatedKeyLabels.length ? `, keys: ${updatedKeyLabels.join(", ")}` : ""})`,
-    before: { objectives: before.objectives, activeLanguages: before.activeLanguages },
-    after: { objectives: savedConfig.objectives, activeLanguages: savedConfig.activeLanguages },
+    before: { objectives: before.objectives, activeLanguages: before.activeLanguages,allowOpenSourceFallback:before.allowOpenSourceFallback },
+    after: { objectives: savedConfig.objectives, activeLanguages: savedConfig.activeLanguages,allowOpenSourceFallback:savedConfig.allowOpenSourceFallback },
     ip: clientIp(c),
   });
 

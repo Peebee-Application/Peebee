@@ -1,4 +1,4 @@
-import type { ImageProvider, STTService, TTSService, TextProvider, VideoProvider } from "@peebee/shared";
+import type { ImageProvider, STTService, TTSService, VideoProvider } from "@peebee/shared";
 import { getLearnStudioOptions, type LearnStudioResolvedConfig } from "./config.js";
 import { SwappableImageProvider } from "./image-provider.js";
 import { SwappableSTTService, type SttTestHook } from "./stt-service.js";
@@ -24,7 +24,7 @@ export function setLearnAiTestOverrides(overrides: LearnAiTestOverrides | null):
 
 export async function createLearnAiSuite(courseId?: string): Promise<{
   config: LearnStudioResolvedConfig;
-  text: TextProvider;
+  text: SwappableTextProvider;
   image: ImageProvider;
   video: VideoProvider;
   tts: FourTierTTSService;

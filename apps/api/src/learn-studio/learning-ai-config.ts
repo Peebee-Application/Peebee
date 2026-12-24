@@ -1,5 +1,6 @@
 import { decryptSecret, encryptSecret, isCredentialsEncryptionConfigured } from "../lib/crypto.js";
-import { getRawSetting, setRawSetting } from "../lib/settings.js";
+import { getRawSetting, setRawSetting, invalidateSettingsCache } from "../lib/settings.js";
+import {db} from "../db/client.js";
 
 /**
  * Dedicated, isolated AI configuration for Peebee Learn Studio.
@@ -222,17 +223,31 @@ export async function getLearnAiConfig(): Promise<LearnAiConfig> {
   }
 }
 
-export async function saveLearnAiConfig(next: Partial<LearnAiConfig>): Promise<LearnAiConfig> {
-  const current = await getLearnAiConfig();
+async function freshRouteSetting(){
+  const res=await db.execute({sql:"SELECT value FROM settings WHERE key=?",args:[CONFIG_SETTING_KEY]});
+  const raw=res.rows[0]?.value;
+  const stored=typeof raw==="string"?raw:null;
+  let parsed:unknown=null;try{if(stored)parsed=JSON.parse(stored);}catch{/* old invalid setting uses defaults */}
+  return {stored,config:mergeConfig(parsed)};
+}
+export async function getLearnAiConfigForAdmin(){return (await freshRouteSetting()).config;}
+export async function learnAiConfigVersion(config:LearnAiConfig){
+ const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(config)));
+ return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+}
+export class LearnAiRouteConflict extends Error{}
+export async function saveLearnAiConfig(next: Partial<LearnAiConfig>,expectedVersion?:string): Promise<LearnAiConfig> {
+  const {stored,config:current}=await freshRouteSetting();
+  if(expectedVersion&&await learnAiConfigVersion(current)!==expectedVersion)throw new LearnAiRouteConflict("Learn routes changed");
   const merged = mergeConfig({
-    ...current,
-    ...next,
-    objectives: {
-      ...current.objectives,
-      ...(next.objectives ?? {}),
-    },
+    ...current,...next,objectives:{...current.objectives,...(next.objectives??{})},
   });
-  await setRawSetting(CONFIG_SETTING_KEY, JSON.stringify(merged));
+  const value=JSON.stringify(merged);
+  const res=stored===null
+    ?await db.execute({sql:"INSERT INTO settings(key,value,updated_at) VALUES(?,?,datetime('now')) ON CONFLICT(key) DO NOTHING",args:[CONFIG_SETTING_KEY,value]})
+    :await db.execute({sql:"UPDATE settings SET value=?,updated_at=datetime('now') WHERE key=? AND value=?",args:[value,CONFIG_SETTING_KEY,stored]});
+  if(res.rowsAffected!==1)throw new LearnAiRouteConflict("Learn routes changed");
+  invalidateSettingsCache();
   return merged;
 }
 
