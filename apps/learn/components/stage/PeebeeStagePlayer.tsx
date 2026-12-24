@@ -98,7 +98,6 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   onRetryLessonNarration,
   studyTarget,onStudyPosition,
 }) => {
-  const assessStorageKey = `peebee_stage_assess_${initialCourse.id}`;
 
   const [course, setCourse] = useState<CourseData>(initialCourse);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -115,17 +114,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     }
   }, [initialCourse, hasUnsavedChanges]);
 
-  const [assessments, setAssessments] = useState<Record<number, AssessmentRecord>>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      const saved = localStorage.getItem(assessStorageKey);
-      if (saved) return JSON.parse(saved) as Record<number, AssessmentRecord>;
-    } catch {
-      /* ignore */
-    }
-    return {};
-  });
-
+  // Studio preview grading stays in memory; the server is the authority for formal results.
+  const [assessments,setAssessments]=useState<Record<number,AssessmentRecord>>({});
   const [appMode, setAppMode] = useState<AppMode>(canEdit ? initialMode : "learner");
   useEffect(()=>{if(!canEdit)setAppMode("learner");},[canEdit]);
   const [isTrailerMode, setIsTrailerMode] = useState<boolean>(initialTrailerMode);
@@ -192,14 +182,6 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   const timerRef = useRef<number | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const ttsCacheRef = useRef<Map<string, string>>(new Map());
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(assessStorageKey, JSON.stringify(assessments));
-    } catch {
-      /* ignore */
-    }
-  }, [assessments, assessStorageKey]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);

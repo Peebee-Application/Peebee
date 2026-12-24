@@ -23,7 +23,7 @@ import { professionalStudioRoutes } from "./professional-routes.js";
 import { learnCommunityRoutes } from "./community-routes.js";
 import { studyRoutes } from "./study-routes.js";
 import { activeDeepPass, getDeepPassSettings, deepPassRoutes } from "./deep-pass.js";
-import { visibleStudyLessons } from "./study-plan.js";
+import { visibleStudyLessons,studyRevision } from "./study-plan.js";
 import {stageDraftSchema} from "./stage-draft-schema.js";
 import {
   getProviderCapabilities,
@@ -1597,26 +1597,48 @@ authed.get("/courses/:id/offline-bundle", async (c) => {
   if (!course.hasAccess) {
     throw new LearnStudioError(403, "access_required", "Enroll in this course before downloading it for offline study.");
   }
+  if(user.practice)throw new LearnStudioError(403,"offline_practice_unavailable","Practice does not download live course content.");
+  const now=Date.now();
+  const passExpiry=course.schoolPassExpiresAt??"";
+  const passEnd=course.accessViaSchoolPass?Date.parse(passExpiry.includes("T")?passExpiry:passExpiry.replace(" ","T")+"Z"):Infinity;
+  if(course.accessViaSchoolPass&&!Number.isFinite(passEnd))throw new LearnStudioError(403,"offline_pass_unverified","Reconnect to verify the school pass before downloading.");
+  const until=Math.min(now+24*3600*1000,passEnd);
+  if(until<=now)throw new LearnStudioError(403,"offline_pass_expired","Your school pass has expired.");
   const mediaUrls = new Set<string>();
   const requiredAudioUrls = new Set<string>();
   if (course.coverImageUrl) mediaUrls.add(course.coverImageUrl);
   for (const mod of course.modules) {
     for (const les of mod.lessons) {
+      if(les.isLocked)continue;
       if (les.mediaUrl) mediaUrls.add(les.mediaUrl);
       if (les.audioUrl) {
         mediaUrls.add(les.audioUrl);
-        if (les.narrationRequired !== false) {
-          requiredAudioUrls.add(les.audioUrl);
-        }
+        if (les.narrationRequired !== false) requiredAudioUrls.add(les.audioUrl);
+      }
+      for(const sl of les.content.slides??[]){
+        if(sl.media?.url)mediaUrls.add(sl.media.url);
+        for(const item of sl.items??[])if(item.imageUrl)mediaUrls.add(item.imageUrl);
       }
     }
   }
+  // A downloaded course is a study copy, not an author/reviewer or exam answer bundle.
+  const {blueprint:_blueprint,teachingBrief:_brief,...readable}=course;
+  const offlineCourse={...readable,isOwner:false,canClaimCertificate:false,certificate:null,finalExam:null,
+    modules:course.modules.map(m=>({...m,lessons:m.lessons.map(l=>{
+      const {stageData,...rest}=l.content;
+      const stages=stageData?.filter(st=>!st.assessmentWeight&&!st.hardFloorPercent).flatMap(st=>{
+        const slides=st.slides.filter(sl=>sl.template!=="scenario_quiz"&&!sl.quiz);
+        if(!slides.length)return [];
+        for(const sl of slides){if(sl.media?.url)mediaUrls.add(sl.media.url);for(const item of sl.items??[])if(item.imageUrl)mediaUrls.add(item.imageUrl);}
+        const {lessons:_nested,...stRest}=st;return [{...stRest,slides}];
+      });
+      return {...l,quiz:null,attachments:[],content:{...rest,...(stages?.length?{stageData:stages}:{})}};
+    })})),
+  };
+  c.header("Cache-Control","private, no-store");
   return c.json({
-    version: 1,
-    downloadedAt: new Date().toISOString(),
-    course,
-    mediaUrls: [...mediaUrls],
-    requiredAudioUrls: [...requiredAudioUrls],
+    version: 2, downloadedAt: new Date(now).toISOString(),viewerId:user.sub,validUntil:new Date(until).toISOString(),studyRevision:studyRevision(course),
+    course:offlineCourse,mediaUrls:[...mediaUrls],requiredAudioUrls:[...requiredAudioUrls],
   });
 });
 
