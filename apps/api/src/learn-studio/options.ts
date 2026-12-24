@@ -35,6 +35,7 @@ const integer = (
 });
 
 export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
+  bool("learn_studio_reviewed_quick_packs_enabled","Reviewed Quick Learn practical packs","Uses narrow published educational packs for matching simple free topics. No new text generation; other topics continue through the model.",true),
   integer("learn_studio_visual_search_per_day","Licensed visual searches per provider","Per-account lookup limit for public image collections in Studio.",80,1,500),
   integer("learn_studio_open_images_per_day","Studio open visual generation allowance","Per-provider daily open visual requests across Studio routes, including each variant. Zero disables generation.",25,0,200),
   bool("learn_studio_deep_paid_enabled","Paid Deep Learn generation","Off until verified purchase and entitlement acceptance; free previews continue independently.",false),

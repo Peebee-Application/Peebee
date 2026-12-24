@@ -6,7 +6,9 @@ import {
 import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { createLearnAiSuite } from "./ai/index.js";
-import { findFastTileImage } from "./ai/image-provider.js";
+import { findFastTileImage,SwappableImageProvider } from "./ai/image-provider.js";
+import {matchReviewedQuickPack} from "@peebee/shared/reviewed-quick-packs";
+import {getOption} from "../lib/option-settings.js";
 import {
   depthModuleCount,
   inferSafetyDisclaimer,
@@ -162,14 +164,15 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
           : "Professional Course: design for a concrete learner outcome with subject-specific worked examples, common mistakes, meaningful practice, assessments, and evidence of reaching the outcome. Never invent citations, credentials, original data, or promises of personal feedback.",
     });
 
-    const rawCourse = await ai.text.generateCourseText<GeneratedCoursePayload>(
-      promptEnvelope,
-      generatedCourseSchema,
-    );
+    const reviewed=profile==="explorer"&&input.learnerMode==="quick"&&!input.curriculum&&!input.audioBytes&&
+      await getOption<boolean>("learn_studio_reviewed_quick_packs_enabled")?matchReviewedQuickPack(effectiveTopic,input.language):null;
+    const rawCourse = reviewed??await ai.text.generateCourseText<GeneratedCoursePayload>(promptEnvelope,generatedCourseSchema);
+    if(reviewed)logStage("outline","Reusing reviewed practical material: "+reviewed.version,"reviewed-pack");
     const parsedCourse = generatedCourseSchema.parse(rawCourse);
-    providers.text = ai.config.lessonProvider;
-    providers.outline = ai.config.outlineProvider;
-    providers.quiz = ai.config.quizProvider;
+    providers.text = reviewed?"reviewed-pack":ai.config.lessonProvider;
+    providers.outline = reviewed?"reviewed-pack":ai.config.outlineProvider;
+    providers.quiz = reviewed?"reviewed-pack":ai.config.quizProvider;
+    const imageProvider=reviewed?new SwappableImageProvider("wikimedia-only"):ai.image;
 
     const safetyDisclaimer = inferSafetyDisclaimer(effectiveTopic, parsedCourse.safetyDisclaimer);
 
@@ -235,7 +238,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
 
     if (input.includeImages && ai.config.imageProvider !== "disabled") {
       mediaTasks.push(
-        ai.image
+        imageProvider
           .generateImage(parsedCourse.title, { courseId: input.courseId, label: effectiveTopic })
           .then((cover) => {
             coverImageUrl = cover.url || null;
@@ -257,7 +260,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
             lesson.visualPrompt ||
             `${lesson.title} ${parsedCourse.title}`;
           mediaTasks.push(
-            ai.image
+            imageProvider
               .generateImage(imgPrompt, {
                 courseId: input.courseId,
                 label: `${lesson.title} ${effectiveTopic}`,
