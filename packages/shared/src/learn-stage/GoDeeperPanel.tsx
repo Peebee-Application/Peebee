@@ -2,20 +2,8 @@
 
 import { useEffect, useState } from "react";
 
-export type RelatedPaidCourseItem = {
-  id: string;
-  slug: string;
-  title: string;
-  creatorName: string;
-  intendedOutcome: string;
-  priceAmount: number;
-  currency: string;
-  hasFreePreview: boolean;
-  coverImageUrl: string | null;
-  ratingAvg: number;
-  ratingCount: number;
-  category: string;
-};
+import type {RelatedPaidCourseItem} from "../learn-studio-client.js";
+export type {RelatedPaidCourseItem} from "../learn-studio-client.js";
 
 /**
  * Shown at the end of a free Customer Explorer course to surface genuinely related,
@@ -25,18 +13,20 @@ export function GoDeeperPanel({
   courseId,
   apiBase = "/v1/learn",
   courseHrefPrefix = "/c",
+  loadRecommendations,
 }: {
   courseId: string;
   apiBase?: string;
   courseHrefPrefix?: string;
+  loadRecommendations?: (courseId:string)=>Promise<{recommendations:RelatedPaidCourseItem[]}>;
 }) {
   const [items, setItems] = useState<RelatedPaidCourseItem[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let active = true;
-    fetch(`${apiBase}/courses/${encodeURIComponent(courseId)}/related-paid`)
-      .then((r) => (r.ok ? r.json() : { recommendations: [] }))
+    (loadRecommendations?loadRecommendations(courseId):fetch(`${apiBase}/courses/${encodeURIComponent(courseId)}/related-paid`)
+      .then((r) => (r.ok ? r.json() : { recommendations: [] })))
       .then((data: { recommendations?: RelatedPaidCourseItem[] }) => {
         if (!active) return;
         setItems(Array.isArray(data.recommendations) ? data.recommendations : []);
@@ -48,7 +38,7 @@ export function GoDeeperPanel({
     return () => {
       active = false;
     };
-  }, [courseId, apiBase]);
+  }, [courseId, apiBase, loadRecommendations]);
 
   if (!loaded) return null;
 

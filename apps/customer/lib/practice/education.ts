@@ -1899,6 +1899,8 @@ export function createEducationSimulation() {
         studioCourses.set(cid, course);
       }
       if (method === "PATCH") {
+        if(body.expectedRevision!==undefined&&Number(body.expectedRevision)!==Number(course.currentRevision??1))return json({error:"draft_changed",message:"Reload the Practice draft."},409);
+        if((course.originMode??"explorer")!=="explorer"&&(body.visibility==="public"||body.visibility==="unlisted"||body.status==="published"))return json({error:"professional_review_publish_required",message:"Submit the Practice edition for review."},403);
         if((course.originMode??"explorer")==="explorer"&&body.modules!==undefined)return json({error:"provider_studio_only",message:"Learners cannot edit Provider Studio blocks."},403);
         if((course.originMode??"explorer")==="explorer"&&((typeof body.monetizationType==="string"&&body.monetizationType!=="free")||Number(body.priceAmount??0)>0||Number(body.certificatePriceAmount??0)>0))return json({error:"explorer_cannot_monetize",message:"Practice learner courses are always free to share."},403);
         if (typeof body.title === "string" && body.title.trim()) course.title = body.title.trim();
@@ -1914,6 +1916,18 @@ export function createEducationSimulation() {
         }
         if (typeof body.priceAmount === "number") course.priceAmount = body.priceAmount;
         if (typeof body.certificatePriceAmount === "number") course.certificatePriceAmount = body.certificatePriceAmount;
+        if(Array.isArray(body.modules)&&course.originMode==="provider"){
+          for(const incoming of body.modules){
+            const target=course.modules.find(m=>m.id===incoming.id);
+            if(!target)return json({error:"invalid_module"},400);
+            for(const l of incoming.lessons??[]){
+              const les=target.lessons.find(x=>x.id===l.id);if(!les)return json({error:"invalid_lesson"},400);
+              if(l.content)les.content=structuredClone(l.content);
+              if(typeof l.title==="string")les.title=l.title;
+            }
+          }
+        }
+        if(course.originMode==="provider"){course.currentRevision=Number(course.currentRevision??1)+1;course.reviewStatus="draft";}
         course.updatedAt = now();
       }
       return json({ course });

@@ -44,6 +44,8 @@ import { SlideRenderer } from "./SlideRenderer.js";
 import { StudioInspector } from "./StudioInspector.js";
 
 type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
+import {StudioBlockControls,editStudioBlocks,type StudioBlockAction} from "./StudioBlockControls.js";
+
 type ViewLayoutMode = "desktop" | "mobile" | "compare";
 
 interface FlatSlideRef {
@@ -103,7 +105,11 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
 
   const [course, setCourse] = useState<CourseData>(initialCourse);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [undoStack,setUndoStack]=useState<CourseData[]>([]);
+  const [redoStack,setRedoStack]=useState<CourseData[]>([]);
   const [saving, setSaving] = useState(false);
+  const courseRef=useRef(course);courseRef.current=course;
+  const savingRef=useRef(false);
   const [retryingLessonId, setRetryingLessonId] = useState<string | null>(null);
 
   // Live-sync background narration updates (when Admin switch is OFF) without requiring a page reload
@@ -307,35 +313,54 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     setIsPlaying(true);
   }, [stopPlaybackMedia]);
 
-  const updateCurrentSlide = useCallback(
-    (updater: (prev: CourseSlideV2) => CourseSlideV2) => {
-      setCourse((prevCourse) => ({
-        ...prevCourse,
-        stages: prevCourse.stages.map((st) =>
-          st.stageNumber === currentStageNumber
-            ? {
-                ...st,
-                slides: st.slides.map((sl, idx) => (idx === currentSlideIndex ? updater(sl) : sl)),
-              }
-            : st,
-        ),
-      }));
-      setHasUnsavedChanges(true);
-    },
-    [currentStageNumber, currentSlideIndex],
-  );
+  const recordEdit=(next:CourseData)=>{
+    if(!canEdit||savingRef.current)return;
+    const prior=courseRef.current;
+    setUndoStack(prev=>[...prev.slice(-19),prior]);setRedoStack([]);
+    courseRef.current=next;setCourse(next);setHasUnsavedChanges(true);
+  };
+  const selectAfterEdit=(next:CourseData,id:string)=>{
+    stopPlaybackMedia();setIsPlaying(false);setActiveCueIndex(0);setCaptionOverride(null);
+    const target=next.stages.find(st=>st.slides.some(sl=>sl.id===id))??next.stages[0];
+    if(target){setCurrentStageNumber(target.stageNumber);setCurrentSlideIndex(Math.max(0,target.slides.findIndex(sl=>sl.id===id)));}
+    setSelectedTarget({kind:"slide"});setBindingCueId(null);
+  };
+  const updateCurrentSlide=(updater:(prev:CourseSlideV2)=>CourseSlideV2)=>{
+    if(!canEdit||savingRef.current||!currentSlide)return;
+    const latest=courseRef.current,targetId=currentSlide.id;
+    if(!latest.stages.some(st=>st.stageNumber===currentStageNumber&&st.slides.some(sl=>sl.id===targetId)))return;
+    recordEdit({...latest,stages:latest.stages.map(st=>st.stageNumber===currentStageNumber?{...st,slides:st.slides.map(sl=>sl.id===targetId?updater(sl):sl)}:st)});
+  };
+  const blockAction=(action:StudioBlockAction)=>{
+    if(!canEdit||savingRef.current)return;
+    const result=editStudioBlocks(courseRef.current,currentStageNumber,action);
+    if(result){recordEdit(result.course);selectAfterEdit(result.course,result.selectedId);}
+  };
+  const undoEdit=()=>{
+    if(saving||!canEdit||!undoStack.length)return;
+    const target=undoStack[undoStack.length-1];setUndoStack(prev=>prev.slice(0,-1));setRedoStack(prev=>[...prev.slice(-19),course]);
+    courseRef.current=target;setCourse(target);setHasUnsavedChanges(true);selectAfterEdit(target,currentSlide?.id??"");
+  };
+  const redoEdit=()=>{
+    if(saving||!canEdit||!redoStack.length)return;
+    const target=redoStack[redoStack.length-1];setRedoStack(prev=>prev.slice(0,-1));setUndoStack(prev=>[...prev.slice(-19),course]);
+    courseRef.current=target;setCourse(target);setHasUnsavedChanges(true);selectAfterEdit(target,currentSlide?.id??"");
+  };
+  const blockControls=currentStage&&currentSlide&&canEdit?<StudioBlockControls stage={currentStage} currentId={currentSlide.id} disabled={saving}
+    onSelect={id=>navigateToSlide(currentStage.stageNumber,currentStage.slides.findIndex(sl=>sl.id===id))}
+    onAction={blockAction} onUndo={undoEdit} onRedo={redoEdit} canUndo={!!undoStack.length} canRedo={!!redoStack.length}/>:null;
 
   const handleSaveCourse = async () => {
-    if (!onSaveCourse || saving) return;
-    setSaving(true);
+    if (!onSaveCourse || savingRef.current) return;
+    savingRef.current=true;setSaving(true);
     try {
-      await onSaveCourse(course);
-      setHasUnsavedChanges(false);
+      await onSaveCourse(courseRef.current);
+      setHasUnsavedChanges(false);setUndoStack([]);setRedoStack([]);
       showToast("Saved changes to course.");
     } catch {
       showToast("Could not save changes. Please retry.");
     } finally {
-      setSaving(false);
+      savingRef.current=false;setSaving(false);
     }
   };
 
@@ -956,7 +981,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               isTrailerMode={isTrailerMode}
               onSelectSlide={navigateToSlide}
               onResetCourseData={() => {
-                setCourse(initialCourse);
+                setCourse(initialCourse);setUndoStack([]);setRedoStack([]);
                 setAssessments({});
                 setHasUnsavedChanges(false);
                 showToast("Reset stage state.");
@@ -978,8 +1003,9 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         </main>
 
         {appMode === "studio" && toolsOpen && (
-          <aside className="hidden lg:block w-80 xl:w-96 shrink-0 h-full">
-            <StudioInspector
+          <aside className="hidden lg:flex flex-col w-80 xl:w-96 shrink-0 h-full">
+            {blockControls}
+            <div className="min-h-0 flex-1 overflow-hidden"><StudioInspector
               api={api}
               slide={currentSlide}
               activeTab={inspectorTab}
@@ -997,7 +1023,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                   setIsPlaying(true);
                 }
               }}
-            />
+            /></div>
           </aside>
         )}
 
@@ -1009,7 +1035,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full h-[72dvh] rounded-t-3xl overflow-hidden shadow-2xl"
+              className="w-full h-[72dvh] rounded-t-3xl overflow-hidden shadow-2xl flex flex-col"
             >
               <LeftStageRail
                 course={course}
@@ -1039,9 +1065,9 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full h-[72dvh] rounded-t-3xl overflow-hidden shadow-2xl"
+              className="w-full h-[72dvh] rounded-t-3xl overflow-hidden shadow-2xl flex flex-col"
             >
-              <StudioInspector
+              {blockControls}<div className="flex-1 min-h-0 overflow-hidden"><StudioInspector
                 api={api}
                 slide={currentSlide}
                 activeTab={inspectorTab}
@@ -1060,7 +1086,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                   }
                 }}
                 onCloseMobile={() => setToolsOpen(false)}
-              />
+              /></div>
             </div>
           </div>
         )}

@@ -122,7 +122,7 @@ test("Slice A: Customer Explorer is private, free-shareable without checkout, ca
   assert.equal(branchData.course.visibility, "private");
 
   // 6. "Go deeper" discovery: no-match state returns clean empty array (no unrelated filler)
-  const noMatchRes = await req(null, `/v1/learn/courses/${explorerId}/related-paid`);
+  const noMatchRes = await req(customerToken, `/v1/learn/courses/${explorerId}/related-paid`);
   assert.equal(noMatchRes.status, 200);
   assert.deepEqual((await json(noMatchRes)).recommendations, []);
 
@@ -153,7 +153,7 @@ test("Slice A: Customer Explorer is private, free-shareable without checkout, ca
   });
   assert.equal(pubRes.status, 200);
 
-  const matchRes = await req(null, `/v1/learn/courses/${explorerId}/related-paid`);
+  const matchRes = await req(customerToken, `/v1/learn/courses/${explorerId}/related-paid`);
   assert.equal(matchRes.status, 200);
   const recs = (await json(matchRes)).recommendations;
   assert.equal(recs.length, 1);
