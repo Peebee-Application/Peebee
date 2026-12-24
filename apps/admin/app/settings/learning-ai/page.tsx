@@ -1,6 +1,7 @@
 "use client";
 
 import { Select } from "@peebee/shared/select";
+import LearnQualityPanel from "./LearnQualityPanel";
 import { ArrowRight, BookOpen, CheckCircle2, KeyRound, Languages, Loader2, Save, ShieldCheck, Sparkles, Trash2, Zap } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -25,7 +26,10 @@ type ProviderOption = {
   keyKind?: KeyKind | null;
 };
 
+type RouteHistoryEntry={recordedAt:string;objectives:Record<string,{provider:string;language:string}>;activeLanguages:string[];allowOpenSourceFallback:boolean|null};
+
 type LearnAiPayload = {
+  configVersion?:string;
   config: {
     objectives: Record<string, { provider: string; language: string }>;
     activeLanguages: string[];
@@ -88,6 +92,8 @@ export default function LearningAiSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [routeHistory,setRouteHistory]=useState<RouteHistoryEntry[]|null>(null);
+  const [historyBusy,setHistoryBusy]=useState(false);
 
   const [objectives, setObjectives] = useState<Record<string, { provider: string; language: string }>>({});
   const [activeLanguages, setActiveLanguages] = useState<string[]>([]);
@@ -165,6 +171,17 @@ export default function LearningAiSettingsPage() {
     });
   }
 
+  async function loadRouteHistory(){
+    setHistoryBusy(true);setError(null);
+    try{setRouteHistory((await adminRequest<{history:RouteHistoryEntry[]}>("/admin/learning-ai/route-history")).history);}
+    catch(e){setError(requestErrorMessage(e));}finally{setHistoryBusy(false);}
+  }
+  function restoreRouteDraft(entry:RouteHistoryEntry){
+    setObjectives(entry.objectives);setActiveLanguages(entry.activeLanguages);
+    if(entry.allowOpenSourceFallback!==null)setAllowOpenSourceFallback(entry.allowOpenSourceFallback);
+    setNotice("Previous route assignments loaded into the draft only. Review and benchmark them before saving. No keys, subscriptions, payments or live model routes have changed.");
+  }
+
   async function saveAll(extraKeys?: Partial<Record<KeyKind, string | null>>) {
     setSaving(true);
     setError(null);
@@ -182,6 +199,7 @@ export default function LearningAiSettingsPage() {
       const res = await adminRequest<LearnAiPayload>("/admin/learning-ai", {
         method: "PUT",
         body: {
+          ...(data?.configVersion?{expectedConfigVersion:data.configVersion}:{}),
           objectives,
           activeLanguages,
           allowOpenSourceFallback,
@@ -272,6 +290,17 @@ export default function LearningAiSettingsPage() {
             </button>
           </div>
 
+          <LearnQualityPanel />
+          <section className="admin-card space-y-3 p-4">
+            <h2 className="text-sm font-extrabold">Review earlier route configurations</h2>
+            <p className="text-xs text-ink-500">Recover approved catalogue assignments from the existing audit history. Loading a prior configuration does not activate it. New API keys and subscription settings are never restored from history.</p>
+            <button type="button" disabled={historyBusy||saving} onClick={()=>void loadRouteHistory()} className="rounded-xl border border-[var(--border-faint)] px-3 py-2 text-xs font-bold">{historyBusy?"Loading…":"Load route history"}</button>
+            {routeHistory&&routeHistory.length===0&&<p className="text-xs text-ink-500">No compatible previous route assignments recorded.</p>}
+            {routeHistory?.map((entry,i)=><div key={entry.recordedAt+"-"+i} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-faint)] p-3">
+              <div><p className="text-xs font-bold">{entry.recordedAt} UTC</p><p className="text-xs text-ink-500">Lesson writing: {entry.objectives.lesson_writing?.provider} · {entry.activeLanguages.length} languages</p></div>
+              <button type="button" disabled={saving} onClick={()=>restoreRouteDraft(entry)} className="rounded-xl bg-[rgb(var(--surface-muted))] px-3 py-2 text-xs font-bold">Load into draft</button>
+            </div>)}
+          </section>
           {/* Per-Objective AI Model & Active Language */}
           <section className="admin-card space-y-4 p-5">
             <div className="space-y-1">

@@ -824,7 +824,7 @@ export async function getGenerationJobStatus(courseId: string, userId: string): 
     status: row.status as LearnStudioJobStatus["status"],
     stageLog: safeJsonParse(row.stage_log_json, []),
     errorMessage: row.error_message ? String(row.error_message) : null,
-    providers: safeJsonParse<Record<string, string>>(row.providers_json, {}),
+    providers: Object.fromEntries(Object.entries(safeJsonParse<Record<string,string>>(row.providers_json,{})).filter(([k])=>k!=="textMetrics")),
     courseStatus: row.course_status as CourseStatus,
     narration:lessonsRes.rows.length===0&&(row.status==="failed"||lifecycle.stalled)?undefined:narration,
     updatedAt: String(row.updated_at),
