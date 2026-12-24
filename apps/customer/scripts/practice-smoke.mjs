@@ -119,6 +119,22 @@ try {
   await page.getByRole("heading",{name:"Rideshare",exact:true}).waitFor();
   await page.getByRole("button",{name:/^See route/}).click();
   const photo=page.locator('img[src="/vehicles/practice/toyota-wish-2013.webp"]').first();
+  // Daniel Kato's 06:30 weekday trip (Toyota Wish, UGX 6,000 a seat) leaves today's list 30 minutes after
+  // departure, and it does not run at weekends. When it is not listed, open the next day that has it.
+  await page.locator(".rr-route-days").waitFor();
+  await page.locator(".rr-drv, .rr-empty").first().waitFor();
+  if (!(await photo.isVisible())) {
+    const days=page.locator(".rr-route-days");
+    for (let i=1;i<12&&!(await photo.isVisible());i++) {
+      await days.getByRole("button").last().click();
+      const sheet=page.getByRole("dialog",{name:"Pick a date"});
+      await sheet.waitFor();
+      await sheet.locator("button.rfx-choice").nth(i).click();
+      await sheet.waitFor({ state: "hidden" });
+      await page.locator(".rr-drv, .rr-empty").first().waitFor();
+      await page.waitForTimeout(300);
+    }
+  }
   await photo.waitFor({ state: "visible" });
   await page.waitForFunction(() => [...document.images].some(img => img.getAttribute("src") === "/vehicles/practice/toyota-wish-2013.webp" && img.complete && img.naturalWidth > 0));
   assert.equal(await page.getByRole("link", { name: "Photo credits" }).getAttribute("href"), "/vehicles/practice/credits.html");
