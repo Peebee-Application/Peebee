@@ -35,6 +35,12 @@ const integer = (
 });
 
 export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
+  bool("learn_studio_deep_paid_enabled","Paid Deep Learn generation","Off until verified purchase and entitlement acceptance; free previews continue independently.",false),
+  bool("learn_studio_deep_web_checkout_enabled","Deep Learn standalone web wallet checkout","Off until checkout, refunds and the Google Play channel separation have been accepted. Requires deployment readiness as well.",false),
+  integer("learn_studio_deep_price_ugx","Deep Learn pass price","An explicit fixed-term price in UGX; zero means not offered.",0,0,10000000,"UGX"),
+  integer("learn_studio_deep_duration_days","Deep Learn pass validity","Fixed term; no automatic renewal or debit.",30,1,365,"days"),
+  integer("learn_studio_deep_paid_generations_per_day","Paid Deep Learn daily limit","Maximum personalized generations per entitled learner; no extra charge at limit.",3,0,20),
+  integer("learn_studio_deep_paid_global_per_day","Paid Deep Learn global daily limit","Total daily paid generations, protecting model budgets.",50,0,1000),
   bool("learn_studio_tutor_enabled", "AI study tutor (approved preview only)", "Allows a capped, lesson-grounded model response for the owner's Deep Learn preview. Off until AI operating costs and safeguarding are approved.", false),
   integer("learn_studio_tutor_requests_per_day","Tutor requests per learner per day","Maximum new model calls for an eligible Deep Learn preview.",3,0,20),
   integer("learn_studio_tutor_global_per_day","Tutor requests across Peebee per day","Global model call ceiling; guided lesson review remains available at the limit.",50,0,1000),

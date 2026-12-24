@@ -6,6 +6,7 @@ import { getOptions } from "../lib/option-settings.js";
 import { consume } from "../lib/ratelimit.js";
 import { getCourseDetail,LearnStudioError,oneRow } from "./service.js";
 import { buildStudyPlan,groundedReview,studyBlocks,studyRevision,visibleStudyLessons } from "./study-plan.js";
+import { activeDeepPass, getDeepPassSettings } from "./deep-pass.js";
 import { generateGroundedTutorReply } from "./ai/text-provider.js";
 
 export const studyRoutes=new Hono();
@@ -14,7 +15,10 @@ const optionKeys=["learn_studio_tutor_enabled","learn_studio_tutor_requests_per_
 async function tutorPreviewEligible(courseId:string,userId:string,owner:boolean,origin:string|undefined,minors:boolean|undefined){
   if(!owner||origin!=="explorer"||minors||!(await hasColumn("learn_generation_jobs","job_payload_json")))return false;
   const job=await oneRow("SELECT job_payload_json FROM learn_generation_jobs WHERE course_id=? AND user_id=? ORDER BY created_at DESC LIMIT 1",[courseId,userId]).catch(()=>null);
-  try{return JSON.parse(String(job?.job_payload_json??"{}")).learnerMode==="deep_trial";}catch{return false;}
+  try{
+    const mode=JSON.parse(String(job?.job_payload_json??"{}")).learnerMode;
+    return mode==="deep_trial"||(mode==="deep_paid"&&(await getDeepPassSettings()).enabled&&!!(await activeDeepPass(userId)));
+  }catch{return false;}
 }
 async function authorized(courseId:string,userId:string,role:string){
   const course=await getCourseDetail(courseId,userId,false,role);
