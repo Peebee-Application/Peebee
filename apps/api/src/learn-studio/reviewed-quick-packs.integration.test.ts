@@ -110,3 +110,13 @@ test("a free Deep physics preview uses reviewed material without a model or paid
  assert.equal((await request()).status,429,"preview allowance remains enforced");
  assert.equal((await db.execute("SELECT * FROM learn_transactions")).rows.length,0);
 });
+
+test("reviewed S4 preview accepts natural subject-qualified intake only with compatible curriculum",()=>{
+ const input={topic:"S4 physics voltage and resistance",language:"English",curriculum:"Uganda NCDC S4",priorKnowledge:"I know the definition of voltage but struggle with calculations.",studyTime:"25 minutes"};
+ const reviewed=matchReviewedPhysicsPreview(input);
+ assert.ok(reviewed);assert.equal(reviewed.category,"Physics");assert.match(reviewed.description,/focused preview/);
+ for(const curriculum of ["Uganda NCDC S4 Mathematics","Uganda NCDC S3 Physics","Uganda NCDC S4 Physics old curriculum","Cambridge S4 Physics","Uganda NCDC"])assert.equal(matchReviewedPhysicsPreview({...input,curriculum}),null,curriculum);
+ assert.equal(matchReviewedPhysicsPreview({...input,topic:"S4 physics voltage and resistance and motion"}),null);
+ assert.equal(matchReviewedPhysicsPreview({...input,topic:"voltage and resistance"}),null);
+ assert.equal(matchReviewedPhysicsPreview({...input,language:"Luganda"}),null);
+});
