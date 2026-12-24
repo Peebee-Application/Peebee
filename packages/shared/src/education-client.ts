@@ -430,12 +430,12 @@ export function educationMethods(request: RequestFn) {
       return request<{ready:boolean;rows:AcademicPersonalAttendance[]}>("/v1/academic/me/attendance");
     },
     async schoolFormalResults(sessionId:string) {
-      return request<import("./school-formal-results-types").FormalResultsView>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results`);
+      return request<import("./school-formal-results-types.js").FormalResultsView>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results`);
     },
     async schoolSetExamRules(sessionId:string,maxPoints:number,passPoints:number|null) {
       return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results/rules`,{method:"POST",body:JSON.stringify({maxPoints,passPoints})});
     },
-    async schoolSubmitExamMark(sessionId:string,input:{admissionId:string;revision:number;points:number;reason:import("./school-formal-results-types").FormalResultReason}) {
+    async schoolSubmitExamMark(sessionId:string,input:{admissionId:string;revision:number;points:number;reason:import("./school-formal-results-types.js").FormalResultReason}) {
       return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results/submit`,{method:"POST",body:JSON.stringify(input)});
     },
     async schoolReviewExamMark(sessionId:string,resultId:string,revision:number,approve:boolean) {

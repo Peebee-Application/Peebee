@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useState} from "react";
-import type {FormalResultsView,FormalResultStaffRow,FormalResultReason} from "./school-formal-results-types";
+import type {FormalResultsView,FormalResultStaffRow,FormalResultReason} from "./school-formal-results-types.js";
 type Api={schoolFormalResults:(id:string)=>Promise<FormalResultsView>;schoolSetExamRules:(id:string,max:number,pass:number|null)=>Promise<unknown>;schoolSubmitExamMark:(id:string,v:{admissionId:string;revision:number;points:number;reason:FormalResultReason})=>Promise<unknown>;schoolReviewExamMark:(id:string,result:string,revision:number,approve:boolean)=>Promise<unknown>};
 export function SchoolFormalResultsPanel({sessionId,api,blocked,errorMessage}:{sessionId:string;api:Api;blocked:()=>boolean;errorMessage:(e:unknown)=>string}){
  const [view,setView]=useState<FormalResultsView|null>(null),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[max,setMax]=useState("100"),[pass,setPass]=useState(""),[selected,setSelected]=useState<FormalResultStaffRow|null>(null),[mark,setMark]=useState(""),[reason,setReason]=useState<FormalResultReason>("initial_mark");
