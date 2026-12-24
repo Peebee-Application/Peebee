@@ -19,13 +19,13 @@ routes.get("/schools/:schoolId/staff-appointments",requireAuth,async c=>{
  if(!await staffReady())return c.json(empty);
  const school=c.req.param("schoolId")??"",actor=c.get("user").sub;if(!await owner(school,actor))return denied(c);
  const {policy}=await readPolicy();
- const r=await db.execute({sql:`SELECT m.*,s.name AS school_name,(${appointmentCurrentSQL("m")}) AS eligible FROM school_staff_appointments m JOIN edu_schools s ON s.id=m.school_id WHERE m.school_id=? AND m.environment='sandbox' AND m.role IN ('registrar','bursar') AND s.owner_id=? AND m.owner_id=s.owner_id ORDER BY m.changed_at DESC,m.id LIMIT 500`,args:[school,actor]});
+ const r=await db.execute({sql:`SELECT m.*,s.name AS school_name,(${appointmentCurrentSQL("m")}) AS eligible FROM school_staff_appointments m JOIN edu_schools s ON s.id=m.school_id WHERE m.school_id=? AND m.environment='sandbox' AND m.role IN ('registrar','bursar','academic_coordinator','examiner') AND s.owner_id=? AND m.owner_id=s.owner_id ORDER BY m.changed_at DESC,m.id LIMIT 500`,args:[school,actor]});
  return c.json({ready:true,enabled:policy.allowStaffDesks===true,appointments:r.rows.map(shape)});
 });
 routes.post("/schools/:schoolId/staff-appointments",requireAuth,async c=>{
  if(!await staffReady())return unavailable(c);
  const school=c.req.param("schoolId")??"",actor=c.get("user").sub;if(!await owner(school,actor))return denied(c);
- const p=z.object({accountId:id,role:z.enum(["registrar","bursar"])}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
+ const p=z.object({accountId:id,role:z.enum(["registrar","bursar","academic_coordinator","examiner"])}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
  if(p.data.accountId===actor)return conflict(c,"The school owner already holds ownership authority.");
  const mid=newId("sfa");
  const w=await db.execute({sql:`INSERT OR IGNORE INTO school_staff_appointments(id,school_id,environment,owner_id,account_id,role,status,changed_by)
@@ -39,13 +39,13 @@ routes.get("/school-staff/me",requireAuth,async c=>{
  if(!await staffReady())return c.json(empty);
  const actor=c.get("user").sub,{policy}=await readPolicy();
  if(!policy.allowStaffDesks)return c.json({ready:true,enabled:false,appointments:[]});
- const r=await db.execute({sql:`SELECT m.*,s.name AS school_name,1 AS eligible FROM school_staff_appointments m JOIN edu_schools s ON s.id=m.school_id WHERE m.account_id=? AND m.role IN ('registrar','bursar') AND m.status!='revoked' AND ${appointmentCurrentSQL("m")} ORDER BY s.name,m.id LIMIT 500`,args:[actor]});
+ const r=await db.execute({sql:`SELECT m.*,s.name AS school_name,1 AS eligible FROM school_staff_appointments m JOIN edu_schools s ON s.id=m.school_id WHERE m.account_id=? AND m.role IN ('registrar','bursar','academic_coordinator','examiner') AND m.status!='revoked' AND ${appointmentCurrentSQL("m")} ORDER BY s.name,m.id LIMIT 500`,args:[actor]});
  return c.json({ready:true,enabled:true,appointments:r.rows.map(shape)});
 });
 routes.post("/school-staff/me/:appointmentId/accept",requireAuth,async c=>{
  if(!await staffReady())return unavailable(c);const actor=c.get("user").sub,mid=c.req.param("appointmentId")??"";
  const p=z.object({revision:rev}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
- const w=await db.execute({sql:`UPDATE school_staff_appointments AS m SET status='accepted',revision=revision+1,changed_by=?,changed_at=datetime('now') WHERE m.id=? AND m.account_id=? AND m.role IN ('registrar','bursar') AND m.status='invited' AND m.revision=? AND ${appointmentCurrentSQL("m")}`,args:[actor,mid,actor,p.data.revision]});
+ const w=await db.execute({sql:`UPDATE school_staff_appointments AS m SET status='accepted',revision=revision+1,changed_by=?,changed_at=datetime('now') WHERE m.id=? AND m.account_id=? AND m.role IN ('registrar','bursar','academic_coordinator','examiner') AND m.status='invited' AND m.revision=? AND ${appointmentCurrentSQL("m")}`,args:[actor,mid,actor,p.data.revision]});
  return w.rowsAffected===1?c.json({ok:true}):conflict(c);
 });
 routes.post("/schools/:schoolId/staff-appointments/:appointmentId/review",requireAuth,async c=>{
@@ -53,6 +53,6 @@ routes.post("/schools/:schoolId/staff-appointments/:appointmentId/review",requir
  const school=c.req.param("schoolId")??"",mid=c.req.param("appointmentId")??"",actor=c.get("user").sub;if(!await owner(school,actor))return denied(c);
  const p=z.object({revision:rev,status:z.enum(["verified","revoked"]),identityConfirmed:z.boolean()}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
  if(p.data.status==="verified"&&!p.data.identityConfirmed)return conflict(c,"Confirm the accepted identity and staff appointment independently.");
- const w=await db.execute({sql:`UPDATE school_staff_appointments AS m SET status=?,revision=revision+1,changed_by=?,changed_at=datetime('now') WHERE m.id=? AND m.school_id=? AND m.owner_id=? AND m.role IN ('registrar','bursar') AND m.environment='sandbox' AND m.revision=? AND ${ownerSQL} AND ((?='verified' AND m.status='accepted' AND ${appointmentCurrentSQL("m")}) OR (?='revoked' AND m.status!='revoked'))`,args:[p.data.status,actor,mid,school,actor,p.data.revision,school,actor,p.data.status,p.data.status]});
+ const w=await db.execute({sql:`UPDATE school_staff_appointments AS m SET status=?,revision=revision+1,changed_by=?,changed_at=datetime('now') WHERE m.id=? AND m.school_id=? AND m.owner_id=? AND m.role IN ('registrar','bursar','academic_coordinator','examiner') AND m.environment='sandbox' AND m.revision=? AND ${ownerSQL} AND ((?='verified' AND m.status='accepted' AND ${appointmentCurrentSQL("m")}) OR (?='revoked' AND m.status!='revoked'))`,args:[p.data.status,actor,mid,school,actor,p.data.revision,school,actor,p.data.status,p.data.status]});
  return w.rowsAffected===1?c.json({ok:true}):conflict(c);
 });

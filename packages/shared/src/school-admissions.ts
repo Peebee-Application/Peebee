@@ -25,7 +25,7 @@ export type AcademicSessionKind = "lesson"|"exam"|"activity"|"practical";
 export type AcademicSessionCohort = {cohortId:string;revision:number;expectedStudents:number;attendance:AcademicAttendanceMode};
 export type AcademicTimetableSession = {id:string;classId:string;stage:AcademicTimetableStage;sessionRef:string;kind:AcademicSessionKind;startsAt:string;endsAt:string;roomId:string|null;onsiteSeats:number;onlineSeats:number;status:"scheduled"|"cancelled";revision:number;cohorts:AcademicSessionCohort[]};
 export type AcademicTimetableView = {
- ready:boolean;capacity:{onsiteLimit:number;revision:number};
+ ready:boolean;capacity:{onsiteLimit:number;revision:number};staffRole?:"academic_coordinator";
  classes:{id:string;name:string;stage:AcademicTimetableStage;capacity:number}[];
  admissions:{id:string;learnerRef:string;stage:AcademicTimetableStage;deliveryModel:SchoolDeliveryModel;termLabel:string}[];
  rooms:{id:string;roomRef:string;capacity:number;status:"active"|"closed";revision:number}[];
@@ -44,6 +44,9 @@ export type SchoolCalendarView = {
  ready:boolean;required:boolean;policyRevision:number;intakes:SchoolCalendarIntake[];unmatchedActiveAdmissions:number;
 };
 
-export type SchoolStaffRole="registrar"|"bursar";
+export type SchoolStaffRole="registrar"|"bursar"|"academic_coordinator"|"examiner";
 export type SchoolStaffAppointment={id:string;schoolId:string;schoolName:string;accountId:string;role:SchoolStaffRole;status:"invited"|"accepted"|"verified"|"revoked";revision:number;eligible:boolean};
 export type SchoolStaffAppointmentsView={ready:boolean;enabled:boolean;appointments:SchoolStaffAppointment[]};
+
+export type SchoolExaminerSession={id:string;classId:string;stage:AcademicTimetableStage;sessionRef:string;startsAt:string;endsAt:string;pendingCount:number};
+export type SchoolExaminerView={ready:boolean;sessions:SchoolExaminerSession[]};
