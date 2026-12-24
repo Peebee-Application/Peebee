@@ -1,0 +1,9 @@
+# Sprouts room accountability — fictional sandbox
+
+Room registry and capacity are controlled by the school owner within the approved institutional enrolment ceiling. Rooms may be indoor, outdoor, or activity areas and use DEMO references. Capacity cannot be reduced below current occupancy; occupied rooms cannot be closed.
+
+Each open fictional care visit is shown in the roll call, including an explicit location-not-confirmed state. The owner proposes a destination; neither a pending move nor an unconfirmed location changes the current record. The currently accountable adult (school owner by default or independently accepted caregiver) must explicitly confirm the physical placement and exact revision. A change in responsibility invalidates the pending proposal. Confirmation atomically checks current room availability and capacity, including competing moves; only one child can claim the last space. Previous room stays assigned until confirmation; released visits are excluded from occupancy while historical decisions remain audited.
+
+Caregivers see their own currently assigned visits only. Guardians see only their own enrolled fictional child's current confirmed room, not other children, other occupants, or caregiver identities. No GPS, camera stream, actual staff or child location, transport transfer, emergency response or release authority. Existing custody and pickup rules are unchanged. Direct and entry routes are gated out of Practice; only sandbox may read or mutate this slice.
+
+Manual migration 0301_sprouts_room_accountability.sql after 0296–0300 in disposable sandbox; check active migration reservations. Actual daycare readiness, verified physical placement, staff qualifications, emergency procedure and offline reconciliation still require human verification. Next: room staffing ratios/shift coverage, routes/trips/evacuation, fee packages and developmental learning.
