@@ -85,6 +85,8 @@ export interface LessonAttachment {
   mimeType: string;
   rightsConfirmed: boolean;
   note?: string;
+  /** Provider-reviewed accessibility information, part of the lesson revision. */
+  accessibility?: import("../learn-original-captions.js").OriginalAccessibility;
 }
 
 export interface CourseAboutMetadata {

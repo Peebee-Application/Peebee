@@ -42,3 +42,12 @@ test("Practice Deep physics uses a representative reviewed preview, retaining qu
  assert.equal(request("/v1/learn/courses/generate","POST",{...input,requestKey:"practice-physics-preview-2"}).status,429);
  assert.equal(request("/v1/learn/deep-pass/purchase","POST",{}).status,403);
 });
+
+test("Practice learners cannot masquerade as providers to add original media captions",async()=>{
+ const practice=createEducationSimulation();const request=(path:string,method="GET",body:Record<string,unknown>={})=>practice(new URL(path,"https://practice.invalid"),method,body)!;
+ const d=await request("/v1/learn/courses/generate","POST",{topic:"Cooking",learnerMode:"quick",originMode:"provider"}).json() as any;
+ const detail=(await request(`/v1/learn/courses/${d.courseId}`).json() as any).course;
+ const lessonId=detail.modules[0].lessons[0].id;
+ assert.equal(request(`/v1/learn/studio/courses/${d.courseId}/assets`,"POST",{lessonId,kind:"video",rightsConfirmed:true,mimeType:"video/mp4",dataBase64:"AAAA"}).status,403);
+ assert.equal(request(`/v1/learn/studio/courses/${d.courseId}/lessons/${lessonId}/assets/fake/accessibility`,"PATCH",{expectedRevision:1,transcript:"Private",captionsVtt:"",captionLanguage:"en"}).status,404);
+});

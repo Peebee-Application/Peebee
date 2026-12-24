@@ -651,6 +651,21 @@ export async function getCourseDetail(
     })}));
   }
 
+  // Caption/transcript text is itself protected media content. A rights
+  // takedown must hide it even in an earlier approved published snapshot.
+  const accessibilityIds=[...new Set(modules.flatMap(m=>m.lessons.flatMap(l=>(l.attachments??[]).filter(a=>a?.accessibility&&a.assetId).map(a=>a.assetId!))))];
+  if(accessibilityIds.length){
+    const accessible=new Set<string>();
+    try{
+      for(let i=0;i<accessibilityIds.length;i+=50){
+        const chunk=accessibilityIds.slice(i,i+50);
+        const rows=await db.execute({sql:`SELECT id FROM learn_media_assets WHERE course_id=? AND provider_used='creator-upload' AND rights_confirmed=1 AND removed_at IS NULL AND id IN (${chunk.map(()=>"?").join(",")})`,args:[courseId,...chunk]});
+        for(const row of rows.rows)accessible.add(String(row.id));
+      }
+    }catch{accessible.clear();}
+    modules=modules.map(m=>({...m,lessons:m.lessons.map(l=>({...l,attachments:l.attachments?.filter(a=>!a.accessibility||!!a.assetId&&accessible.has(a.assetId))??[]}))}));
+  }
+
   const practicalTask: PracticalTask | null = practicalTaskRow
     ? {
         id: String(practicalTaskRow.id),

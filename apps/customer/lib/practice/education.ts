@@ -27,6 +27,7 @@ import type {
 } from "@peebee/shared/ai-providers";
 import config from "./creator.fixture.json";
 import {buildStudyPlan,groundedReview,studyBlocks,visibleStudyLessons} from "@peebee/shared/learn-study-plan";
+import {parseOriginalAccessibility} from "@peebee/shared/learn-original-captions";
 import {matchReviewedQuickPack,matchReviewedPhysicsPreview} from "@peebee/shared/reviewed-quick-packs";
 
 const json = (body: unknown, status = 200) =>
@@ -1779,8 +1780,21 @@ export function createEducationSimulation() {
         const attachment:LessonAttachment={id:id("attachment"),assetId,kind:String(body.kind) as LessonAttachment["kind"],title:String(body.title??"Practice resource").slice(0,180),url:`/v1/learn/media/${assetId}`,mimeType:mime,rightsConfirmed:true};
         practiceOriginals.set(assetId,{courseId:course.id,lessonId:lesson.id,blob:new Blob([bytes],{type:mime})});
         lesson.attachments=[...(lesson.attachments??[]),attachment];
+        course.currentRevision=Number(course.currentRevision??1)+1;course.reviewStatus="draft";
         return json({ok:true,assetId,attachment},201);
       }catch{return json({error:"unsupported_asset",message:"Could not read the simulated resource."},400);}
+    }
+    const originalAccessibility=/^\/v1\/learn\/studio\/courses\/([^/]+)\/lessons\/([^/]+)\/assets\/([^/]+)\/accessibility$/.exec(path);
+    if(originalAccessibility&&method==="PATCH"){
+      const course=studioCourses.get(decodeURIComponent(originalAccessibility[1]));
+      const lesson=course?.modules.flatMap(m=>m.lessons).find(l=>l.id===decodeURIComponent(originalAccessibility[2]));
+      const attachment=lesson?.attachments?.find(a=>a.id===decodeURIComponent(originalAccessibility[3]));
+      if(!course?.isOwner||course.originMode!=="provider"||!lesson||!attachment?.assetId||!["video","audio"].includes(attachment.kind)||!practiceOriginals.has(attachment.assetId))return json({error:"asset_not_found"},404);
+      if(Number(body.expectedRevision)!==Number(course.currentRevision??1))return json({error:"revision_changed"},409);
+      const accessibility=parseOriginalAccessibility({captionLanguage:body.captionLanguage,transcript:body.transcript,captionsVtt:body.captionsVtt});
+      if(!accessibility)return json({error:"invalid_captions"},400);
+      attachment.accessibility=accessibility;course.currentRevision=Number(course.currentRevision??1)+1;course.reviewStatus="draft";
+      return json({ok:true,revision:course.currentRevision,attachment});
     }
     const originalAccess=/^\/v1\/learn\/media\/([^/]+)\/access$/.exec(path);
     if(originalAccess && method==="GET"){
