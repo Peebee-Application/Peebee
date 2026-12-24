@@ -933,6 +933,21 @@ try {
   assert.equal(await page.evaluate(() => window.__peebeePracticeSession.requests.some(r => r.path === "/v1/offers/referral")), false);
   await assertIsolated("simulated invite sharing");
 
+  // A real cook-along course through the app's isolated Quick Learn workflow.
+  await open("/learn/create?topic="+encodeURIComponent("How do I bake a sponge cake?")+"&auto=1");
+  await page.waitForURL(/\/learn\/play\//,{timeout:60000});
+  await active().waitFor({timeout:60000});
+  const ingredient=page.getByRole("button",{name:/200 g self-raising flour/});
+  for(let i=0;i<8&&!(await ingredient.count());i++){
+    await page.getByRole("button",{name:"Next",exact:true}).first().click();
+    await page.waitForTimeout(150);
+  }
+  await ingredient.first().waitFor({timeout:10000});
+  assert.equal(await ingredient.first().getAttribute("aria-pressed"),"false");
+  await ingredient.first().click();
+  assert.equal(await ingredient.first().getAttribute("aria-pressed"),"true");
+  await assertIsolated("Quick Learn cook-along checklist");
+
   const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/sprouts-family", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/celebrations", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {
     await open(route); await assertIsolated(route);
