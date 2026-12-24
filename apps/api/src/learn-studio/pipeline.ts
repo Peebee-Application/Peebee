@@ -28,7 +28,7 @@ export type GenerationJobInput = {
   courseId: string;
   userId: string;
   generationProfile?: "explorer" | "professional";
-  learnerMode?: "quick" | "deep_trial";
+  learnerMode?: "quick" | "deep_trial" | "deep_paid";
   curriculum?: string;
   studyTime?: string;
   requireCompleteNarration?: boolean;
@@ -150,10 +150,12 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       paceLabel,
       maxModules:
         profile === "explorer"
-          ? Math.min(3, Math.max(2, depthModuleCount(input.depth, ai.config.maxModules)))
+          ? Math.min(input.learnerMode === "deep_paid" ? ai.config.maxModules : 3, Math.max(2, depthModuleCount(input.depth, ai.config.maxModules)))
           : Math.min(5, Math.max(3, depthModuleCount(input.depth, ai.config.maxModules))),
       profileDirectives:
-        input.learnerMode === "deep_trial"
+        input.learnerMode === "deep_paid"
+          ? "Paid Deep Learn: comprehensive individualized course, clear objectives, sequenced modules, worked examples, varied formative practice and useful corrective feedback based on the learner brief. Never invent official curriculum alignment."
+          : input.learnerMode === "deep_trial"
           ? "Personalized Deep Learn preview: show a coherent study path, address prior knowledge and study goal, provide substantive examples, activities, assessment and feedback, and label unverified curriculum alignment."
           : profile === "explorer"
           ? "Free Customer Explorer: keep concise, accurate, beginner-friendly, adaptable to the topic; no mandatory opening poll, final exam, or stock overview cards; optional basic single-answer MCQs."

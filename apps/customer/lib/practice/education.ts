@@ -1791,7 +1791,10 @@ export function createEducationSimulation() {
       return json({url,expiresInSeconds:300});
     }
 
+    if(path==="/v1/learn/deep-pass")return json({activePass:null,generationEnabled:false,webCheckoutAvailable:false,priceUgx:0,durationDays:30,autoRenews:false});
+    if(path==="/v1/learn/deep-pass/purchase")return json({error:"deep_checkout_unavailable",message:"Real Deep Learn payments are unavailable in Practice."},403);
     if (path === "/v1/learn/courses/generate" && method === "POST") {
+      if(body.learnerMode==="deep_paid")return json({error:"deep_pass_required",message:"Practice never grants live premium access."},403);
       if (body.learnerMode === "deep_trial" && deepPreviews >= 1) return json({ error: "rate_limited", message: "Your simulated Deep Learn preview allowance is used. Quick Learn is still available." }, 429);
       const detail = buildStudioCourse(String(body.topic ?? "").trim() || "Practical Study Guide");
       if (body.learnerMode === "deep_trial") {
