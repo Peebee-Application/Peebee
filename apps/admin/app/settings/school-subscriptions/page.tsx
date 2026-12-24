@@ -4,6 +4,7 @@ import { ACADEMIC_SCHOOL_STAGES, SCHOOL_DELIVERY_MODELS, SCHOOL_BILLING_MODES, e
   type SchoolSubscriptionPlan, type SchoolSubscriptionAdminView, type SchoolSubscriptionPolicy, type AcademicSchoolStage,
   type SchoolDeliveryModel } from "@peebee/shared";
 import { useEffect, useState } from "react";
+import { SchoolReadiness } from "./SchoolReadiness";
 import { adminRequest, requestErrorMessage } from "../../../lib/admin-request";
 import { useAuth } from "../../../lib/auth-context";
 
@@ -47,6 +48,7 @@ export default function SchoolSubscriptionsPage() {
   const [deliveryModel,setDelivery] = useState<SchoolDeliveryModel>("physical");
   const [planId,setPlanId] = useState("");
   const [count,setCount] = useState(0);
+  const [countBasis,setCountBasis] = useState<"planned"|"sandbox_roster">("planned");
   const [custom,setCustom] = useState<SchoolSubscriptionPlan|null>(null);
   const [notice,setNotice] = useState("");
 
@@ -61,7 +63,7 @@ export default function SchoolSubscriptionsPage() {
   const current = view?.offers.find(o=>o.schoolId===schoolId);
   const school = view?.schools.find(s=>s.id===schoolId);
   let estimate: ReturnType<typeof estimateSchoolSubscription>|null = null;
-  if (base) { try { estimate=estimateSchoolSubscription(custom ?? base,count); } catch { /* invalid estimate */ } }
+  if (base) { try { estimate=estimateSchoolSubscription(custom ?? base,countBasis==="sandbox_roster"?(school?.rosterStudents??0):count); } catch { /* invalid estimate */ } }
 
   async function save() {
     if (!policy) return;
@@ -76,7 +78,7 @@ export default function SchoolSubscriptionsPage() {
     setBusy(true);setError("");setNotice("");
     try {
       await adminRequest("/admin/school-subscriptions/offers",{method:"POST",body:{
-        schoolId,stage,deliveryModel,planId,estimatedStudents:count,policyRevision:view.policy.revision,
+        schoolId,stage,deliveryModel,planId,countBasis,estimatedStudents:countBasis==="sandbox_roster"?(school.rosterStudents??0):count,policyRevision:view.policy.revision,
         expectedOfferRevision:current?.revision ?? 0,...(custom ? { custom } : {}),
       }});
       await load();setNotice("Sandbox proposal saved. No payment or activation.");
@@ -105,11 +107,12 @@ export default function SchoolSubscriptionsPage() {
         <h2 className="font-bold text-lg">School-specific proposal</h2>
         <p className="text-sm text-ink-500">Uses the last saved policy. Estimated headcount is not billable enrolment. A school owner can acknowledge the exact terms; actual settlement is not enabled.</p>
         <div className="grid gap-4 md:grid-cols-2">
-          <label>School<select value={schoolId} disabled={!canEdit} onChange={e=>{ const s=view.schools.find(x=>x.id===e.target.value);setSchoolId(e.target.value);setStage(s?.stages[0]??"sprouts");setPlanId("");setCustom(null); }} className="w-full rounded-xl border px-3 py-2"><option value="">Select school</option>{view.schools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+          <label>School<select value={schoolId} disabled={!canEdit} onChange={e=>{ const s=view.schools.find(x=>x.id===e.target.value);setSchoolId(e.target.value);setCountBasis("planned");setStage(s?.stages[0]??"sprouts");setPlanId("");setCustom(null); }} className="w-full rounded-xl border px-3 py-2"><option value="">Select school</option>{view.schools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
           <label>Stage<select value={stage} disabled={!canEdit} onChange={e=>{setStage(e.target.value as AcademicSchoolStage);setPlanId("");setCustom(null)}} className="w-full rounded-xl border px-3 py-2">{(school?.stages??ACADEMIC_SCHOOL_STAGES).map(s=><option key={s} value={s}>{nameFor(s)}</option>)}</select></label>
           <label>Delivery<select value={deliveryModel} disabled={!canEdit} onChange={e=>{setDelivery(e.target.value as SchoolDeliveryModel);setPlanId("");setCustom(null)}} className="w-full rounded-xl border px-3 py-2">{SCHOOL_DELIVERY_MODELS.map(m=><option key={m} value={m}>{nameFor(m)}</option>)}</select></label>
           <label>Plan<select value={planId} disabled={!canEdit} onChange={e=>{setPlanId(e.target.value);setCustom(null)}} className="w-full rounded-xl border px-3 py-2"><option value="">Select saved plan</option>{savedPlans.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          <label>Estimated students<input type="number" min={0} step={1} value={count} disabled={!canEdit} onChange={e=>setCount(Number(e.target.value))} className="w-full rounded-xl border px-3 py-2"/></label>
+          <label>Student count basis<select value={countBasis} disabled={!canEdit} onChange={e=>setCountBasis(e.target.value as typeof countBasis)} className="w-full rounded-xl border px-3 py-2"><option value="planned">Planned estimate</option>{school?.rosterStudents!==undefined&&<option value="sandbox_roster">Active sandbox academic roster</option>}</select></label>
+          <label>{countBasis==="sandbox_roster"?"Active sandbox students":"Estimated students"}<input type="number" min={0} step={1} value={countBasis==="sandbox_roster"?(school?.rosterStudents??0):count} disabled={!canEdit||countBasis==="sandbox_roster"} onChange={e=>setCount(Number(e.target.value))} className="w-full rounded-xl border px-3 py-2"/></label>
         </div>
         {base && view.policy.allowSchoolOverrides && <label className="flex items-center gap-2"><input type="checkbox" checked={!!custom} disabled={!canEdit} onChange={e=>setCustom(e.target.checked?{...base}:null)}/>Customize school terms</label>}
         {custom && <Terms plan={custom} lockId disabled={!canEdit} onChange={setCustom}/>}
@@ -117,6 +120,7 @@ export default function SchoolSubscriptionsPage() {
         {current && <p className="text-sm">Current proposal revision {current.revision}: {current.status}; {fmt(current.estimate.totalUgx)}. A new proposal does not rewrite its history.</p>}
         <button disabled={!canEdit || !view.policy.enabled || !estimate || !school} onClick={()=>void propose()} className="rounded-xl bg-gold px-5 py-3 font-semibold text-black disabled:opacity-50">Create proposal</button>
       </section>}
+      {school && view.environment === "sandbox" && <SchoolReadiness key={school.id} school={school} canManage={!!canEdit} onSaved={load} />}
       {!!view.offers.length && <section className="space-y-3"><h2 className="font-bold text-lg">Current sandbox proposals</h2>{view.offers.map(o=><div key={o.id} className="rounded-xl border p-3"><p className="font-semibold">{o.schoolName} · {o.plan.name}</p><p>{nameFor(o.stage)} · {nameFor(o.deliveryModel)} · {nameFor(o.plan.mode)} · revision {o.revision} · {o.status}</p><p>{fmt(o.estimate.totalUgx)} / {o.estimate.periodDays} days (estimate)</p></div>)}</section>}
     </>}
   </main>;

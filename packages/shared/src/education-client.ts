@@ -1,3 +1,4 @@
+import type { AcademicAdmission,SchoolAdmissionsView } from "./school-admissions.js";
 import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer } from "./school-subscriptions.js";
 import type {
   EducationStream,
@@ -414,6 +415,15 @@ export function educationMethods(request: RequestFn) {
     },
     async acceptSchoolSubscription(schoolId: string, offerId: string) {
       return request<{ok: true; offer: SchoolSubscriptionOffer}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/${encodeURIComponent(offerId)}/accept`, { method: "POST", body: "{}" });
+    },
+    async schoolAdmissions(schoolId: string) {
+      return request<SchoolAdmissionsView>(`/v1/schools/${encodeURIComponent(schoolId)}/admissions`);
+    },
+    async applySchoolAdmission(schoolId: string, input: Pick<AcademicAdmission,"learnerRef"|"stage"|"deliveryModel"|"termLabel">) {
+      return request<{ok: true; admission: AcademicAdmission}>(`/v1/schools/${encodeURIComponent(schoolId)}/admissions`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async transitionSchoolAdmission(schoolId: string, admissionId: string, revision: number, status: AcademicAdmission["status"]) {
+      return request<{ok: true; admission: AcademicAdmission}>(`/v1/schools/${encodeURIComponent(schoolId)}/admissions/${encodeURIComponent(admissionId)}/transition`,{method:"POST",body:JSON.stringify({revision,status})});
     },
     async studioSchools() {
       return request<{ ok: true; schools: StudioSchool[] }>("/v1/education/studio/schools");

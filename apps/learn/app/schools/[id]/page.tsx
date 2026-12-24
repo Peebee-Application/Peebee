@@ -8,6 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CoverPicker } from "../../../components/studio/CoverPicker";
 import { SchoolSubscription } from "../../../components/schools/SchoolSubscription";
+import { SchoolAdmissions } from "../../../components/schools/SchoolAdmissions";
 import { ClassForm, SchoolForm, type ClassInput, type SchoolInput } from "../../../components/studio/forms";
 import { Button, Chip, Crumbs, EmptyState, LinkButton, Notice, Skeleton, cardCls } from "../../../components/ui";
 import { api, errorMessage } from "../../../lib/api";
@@ -113,6 +114,7 @@ export default function SchoolPage() {
     <div className={hosted ? "pz-page" : "space-y-5 pb-6"}>
       <Crumbs items={[{ label: "Schools", href: "/schools" }, { label: school.name }]} />
       <SchoolSubscription schoolId={school.id} />
+      <SchoolAdmissions schoolId={school.id} />
       <div className={hosted ? "pv-cols-main-side ln-school-detail" : "contents"}>
       <div className={hosted ? "pv-col ln-aside" : "contents"}>
 

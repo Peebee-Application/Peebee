@@ -25,7 +25,7 @@ export function SchoolSubscription({ schoolId }: { schoolId: string }) {
     <h3 className="font-bold text-lg">School platform subscription</h3>
     <p className="text-sm text-ink-500">Sandbox proposal • Not tuition • No payment or activation.</p>
     <p className="font-semibold">{offer.plan.name} · {offer.plan.mode.replaceAll("_"," ")}</p>
-    <p>{offer.estimate.studentCount.toLocaleString()} estimated students · UGX {offer.estimate.totalUgx.toLocaleString()} per {offer.plan.periodDays} days</p>
+    <p>{offer.estimate.studentCount.toLocaleString()} {offer.countBasis === "sandbox_roster" ? "active sandbox students" : "estimated students"} · UGX {offer.estimate.totalUgx.toLocaleString()} per {offer.plan.periodDays} days</p>
     <p className="text-sm">Trial: {offer.plan.trialDays} days · Grace: {offer.plan.graceDays} days · Revision {offer.revision}</p>
     {error && <p role="alert" className="text-red-600">{error}</p>}
     {offer.status==="proposed" && <button type="button" disabled={busy||!view.enabled} className="rounded-xl bg-gold text-black font-semibold px-4 py-3 disabled:opacity-50" onClick={()=>void accept()}>{busy?"Saving…":"Acknowledge sandbox proposal"}</button>}

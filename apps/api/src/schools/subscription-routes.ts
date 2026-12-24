@@ -12,7 +12,8 @@ import { clientIp } from "../lib/ratelimit.js";
 import { db } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 import { getPlatformEnvironment, invalidateSettingsCache } from "../lib/settings.js";
-import { hasTable } from "../lib/schema.js";
+import { hasTable,hasColumn } from "../lib/schema.js";
+import { admissionSchemaReady,schoolRosterCount } from "./admission-store.js";
 import { newId } from "../lib/ids.js";
 
 const CONFIG_KEY = "school_subscription_sandbox_policy";
@@ -47,6 +48,7 @@ const offerBody = z.object({
   planId: z.string().min(1).max(64),
   stage: z.enum(ACADEMIC_SCHOOL_STAGES), deliveryModel: z.enum(SCHOOL_DELIVERY_MODELS),
   estimatedStudents: z.number().int().min(0).max(1_000_000),
+  countBasis: z.enum(["planned","sandbox_roster"]).default("planned"),
   custom: schoolPlanSchema.optional(),
 }).strict();
 
@@ -56,7 +58,7 @@ const upgrade = (c: Context) => failure(c, 503, "schools_upgrade_pending", "Scho
 const isSandbox = async () => (await getPlatformEnvironment()) === "sandbox" && !inPractice();
 const ready = async () => await hasTable("school_subscription_offers") && await hasTable("edu_schools");
 
-async function readPolicy(): Promise<{ policy: SchoolSubscriptionPolicy; raw: string | null }> {
+export async function readPolicy(): Promise<{ policy: SchoolSubscriptionPolicy; raw: string | null }> {
   const row = (await db.execute({ sql: "SELECT value FROM settings WHERE key=?", args: [CONFIG_KEY] })).rows[0];
   if (!row) return { policy: SCHOOL_SUBSCRIPTION_DEFAULTS, raw: null };
   const raw = String(row.value);
@@ -74,7 +76,7 @@ function shape(row: Row): SchoolSubscriptionOffer {
     environment: "sandbox", revision: Number(row.revision), policyRevision: Number(row.policy_revision),
     stage: row.stage as SchoolSubscriptionOffer["stage"], deliveryModel: row.delivery_model as SchoolSubscriptionOffer["deliveryModel"],
     plan: JSON.parse(String(row.plan_json)), estimate: JSON.parse(String(row.estimate_json)),
-    customized: Number(row.customized) === 1, status: row.status as SchoolSubscriptionOffer["status"],
+    customized: Number(row.customized) === 1, countBasis: row.count_basis === "sandbox_roster" ? "sandbox_roster" : "planned", status: row.status as SchoolSubscriptionOffer["status"],
     createdAt: String(row.created_at), acceptedAt: row.accepted_at === null ? null : String(row.accepted_at),
   };
 }
@@ -101,6 +103,9 @@ schoolSubscriptionRoutes.get("/admin/school-subscriptions", ...adminView, async 
     sql: "SELECT id,name,kind,streams FROM edu_schools WHERE status='active' AND kind != 'independent_tutor' ORDER BY name,id LIMIT 500",
     args: [],
   })).rows.map(r => ({ id: String(r.id), name: String(r.name), kind: String(r.kind), stages: stageSet(r as Row) })).filter(r => r.stages.length);
+  const rosterReady=await admissionSchemaReady()&&await hasColumn("school_subscription_offers","count_basis");
+  const rosterCounts=rosterReady ? new Map((await db.execute({sql:"SELECT school_id,COUNT(DISTINCT learner_ref) AS n FROM school_academic_admissions WHERE environment='sandbox' AND status='enrolled' GROUP BY school_id",args:[]})).rows.map(r=>[String(r.school_id),Number(r.n)])) : null;
+  const rosterSchools=rosterCounts ? schools.map(school=>({...school,rosterStudents:rosterCounts.get(school.id)??0})) : schools;
   // Only current offer per school; older versions remain in the immutable database history.
   const offers = (await db.execute({
     sql: `SELECT o.*,s.name AS school_name FROM school_subscription_offers o JOIN edu_schools s ON s.id=o.school_id
@@ -108,7 +113,7 @@ schoolSubscriptionRoutes.get("/admin/school-subscriptions", ...adminView, async 
                WHERE n.school_id=o.school_id AND n.environment=o.environment AND n.revision>o.revision)
           ORDER BY o.created_at DESC,o.id LIMIT 500`, args: [],
   })).rows.map(r => shape(r as Row));
-  return c.json({ ready: true, environment, policy, schools, offers });
+  return c.json({ ready: true, environment, policy, schools: rosterSchools, offers });
 });
 
 schoolSubscriptionRoutes.put("/admin/school-subscriptions/policy", ...adminManage, async c => {
@@ -144,19 +149,25 @@ schoolSubscriptionRoutes.post("/admin/school-subscriptions/offers", ...adminMana
   if (p.data.custom && (!policy.allowSchoolOverrides || p.data.custom.id !== base.id)) return failure(c, 403, "override_forbidden", "Custom school terms are not permitted.");
   const plan: SchoolSubscriptionPlan = p.data.custom ?? base;
   if (!plan.enabled || !plan.stages.includes(p.data.stage) || !plan.deliveryModels.includes(p.data.deliveryModel)) return failure(c, 400, "invalid_terms", "Customized terms must cover the selected scenario.");
+  const rosterBasis=p.data.countBasis==="sandbox_roster";
+  const rosterReady=await admissionSchemaReady()&&await hasColumn("school_subscription_offers","count_basis");
+  if(rosterBasis&&!rosterReady)return failure(c,503,"roster_upgrade_pending","The academic roster migration must be applied first.");
+  const count=rosterBasis?await schoolRosterCount(p.data.schoolId):p.data.estimatedStudents;
+  if(rosterBasis && count!==p.data.estimatedStudents)return failure(c,409,"roster_changed","The active sandbox roster changed; review the estimate.");
   let estimate;
-  try { estimate = estimateSchoolSubscription(plan, p.data.estimatedStudents); } catch { return failure(c, 400, "invalid_count", "Estimated students must be within the plan limit."); }
+  try { estimate = estimateSchoolSubscription(plan, count); } catch { return failure(c, 400, "invalid_count", "Estimated students must be within the plan limit."); }
   const id = newId("sso");
   // Single SQL insertion checks the current policy, current school status and latest offer revision atomically.
   // No silent overwrite of an accepted offer (its past terms stay intact).
   const change = await db.execute({
-    sql: `INSERT INTO school_subscription_offers(id,school_id,environment,revision,policy_revision,stage,delivery_model,plan_json,estimate_json,customized,created_by)
-          SELECT ?,s.id,'sandbox',?,?,?,?,?,?,?,? FROM edu_schools s
+    sql: `INSERT INTO school_subscription_offers(id,school_id,environment,revision,policy_revision,stage,delivery_model,plan_json,estimate_json,customized,created_by${rosterReady?",count_basis":""})
+          SELECT ?,s.id,'sandbox',?,?,?,?,?,?,?,?${rosterReady?",?":""} FROM edu_schools s
           WHERE s.id=? AND s.status='active' AND s.kind != 'independent_tutor'
             AND instr(','||s.streams||',',','||?||',')>0
             AND (SELECT value FROM settings WHERE key=?)=?
-            AND COALESCE((SELECT MAX(revision) FROM school_subscription_offers WHERE school_id=s.id AND environment='sandbox'),0)=?`,
-    args: [id, p.data.expectedOfferRevision + 1, policy.revision, p.data.stage, p.data.deliveryModel, JSON.stringify(plan), JSON.stringify(estimate), p.data.custom ? 1 : 0, c.get("user").sub, p.data.schoolId, p.data.stage, CONFIG_KEY, raw, p.data.expectedOfferRevision],
+            AND COALESCE((SELECT MAX(revision) FROM school_subscription_offers WHERE school_id=s.id AND environment='sandbox'),0)=?
+            ${rosterBasis?"AND (SELECT COUNT(DISTINCT learner_ref) FROM school_academic_admissions WHERE school_id=s.id AND environment='sandbox' AND status='enrolled')=?":""}`,
+    args: [id, p.data.expectedOfferRevision + 1, policy.revision, p.data.stage, p.data.deliveryModel, JSON.stringify(plan), JSON.stringify(estimate), p.data.custom ? 1 : 0, c.get("user").sub, ...(rosterReady?[p.data.countBasis]:[]), p.data.schoolId, p.data.stage, CONFIG_KEY, raw, p.data.expectedOfferRevision, ...(rosterBasis?[count]:[])],
   });
   if (change.rowsAffected !== 1) return failure(c, 409, "stale_offer", "School or policy changed; reload before proposing.");
   const offer = await latest(p.data.schoolId);

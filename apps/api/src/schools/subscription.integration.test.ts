@@ -37,7 +37,7 @@ test("sandbox admin offers, policy versioning, immutable estimates and tenant / 
   const client=createClient({url:"file::memory:"});
   const dir=join(process.cwd(),"src/db/migrations");
   for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")).sort()){
-    if(f.startsWith("0296_")) continue;
+    if(f.startsWith("0296_")||f.startsWith("0297_")) continue;
     for(const q of splitSqlStatements(readFileSync(join(dir,f),"utf8"))) await client.execute(q);
   }
   bind(client);resetSchemaCache();invalidateSettingsCache();

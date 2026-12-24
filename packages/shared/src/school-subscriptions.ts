@@ -61,12 +61,12 @@ export type SchoolSubscriptionOffer = {
   id: string; schoolId: string; schoolName: string; environment: "sandbox";
   revision: number; policyRevision: number; plan: SchoolSubscriptionPlan;
   stage: AcademicSchoolStage; deliveryModel: SchoolDeliveryModel;
-  estimate: SchoolSubscriptionEstimate; customized: boolean;
+  estimate: SchoolSubscriptionEstimate; customized: boolean; countBasis?: "planned" | "sandbox_roster";
   status: "proposed" | "accepted" | "withdrawn";
   createdAt: string; acceptedAt: string | null;
 };
 export type SchoolSubscriptionSchool = {
-  id: string; name: string; kind: string; stages: AcademicSchoolStage[];
+  id: string; name: string; kind: string; stages: AcademicSchoolStage[]; rosterStudents?: number;
 };
 export type SchoolSubscriptionAdminView = {
   ready: boolean; environment: "live" | "sandbox"; policy: SchoolSubscriptionPolicy;
