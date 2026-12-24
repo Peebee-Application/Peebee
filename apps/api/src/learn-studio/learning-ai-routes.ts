@@ -126,9 +126,13 @@ learningAiAdminRoutes.put("/admin/learning-ai", ...gate, async (c) => {
   const nextObjectives: Partial<Record<LearnAiObjectiveId, { provider: string; language: string }>> = {};
   if (data.objectives) {
     for (const [k, v] of Object.entries(data.objectives)) {
-      if (validObjectiveIds.has(k)) {
-        nextObjectives[k as LearnAiObjectiveId] = v;
+      if (!validObjectiveIds.has(k)) return c.json({ error: "invalid_objective", message: "Unknown Learn AI objective." }, 400);
+      const def = LEARN_AI_OBJECTIVES.find(o => o.id === k)!;
+      const catalog = def.kind === "llm" ? LEARN_LLM_PROVIDERS : def.kind === "image" ? LEARN_IMAGE_PROVIDERS : def.kind === "tts" ? LEARN_TTS_PROVIDERS : LEARN_STT_PROVIDERS;
+      if (!catalog.some(model => model.value === v.provider)) {
+        return c.json({ error: "invalid_provider", message: "Select an approved model for this Learn AI objective." }, 400);
       }
+      nextObjectives[k as LearnAiObjectiveId] = v;
     }
   }
 

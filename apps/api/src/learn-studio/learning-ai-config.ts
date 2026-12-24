@@ -52,6 +52,9 @@ export type LearnAiObjectiveId = (typeof LEARN_AI_OBJECTIVES)[number]["id"];
 
 export const LEARN_LLM_PROVIDERS = [
   { value: "cf-llama-3.3-70b", label: "Llama 3.3 70B (Cloudflare Open Source)", openSource: true, keyKind: null },
+  { value: "cf-qwen3-30b-a3b", label: "Qwen3 30B A3B (Cloudflare; verify quota)", openSource: true, keyKind: null },
+  { value: "groq-gpt-oss-20b", label: "GPT-OSS 20B (Groq; efficient structured generation)", openSource: true, keyKind: "groq" as const },
+  { value: "groq-gpt-oss-120b", label: "GPT-OSS 120B (Groq; complex teaching and review)", openSource: true, keyKind: "groq" as const },
   { value: "cf-qwen-2.5-72b", label: "Qwen 2.5 32B/72B (Cloudflare Open Source)", openSource: true, keyKind: null },
   { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Learn Gemini Key)", openSource: false, keyKind: "gemini" as const },
   { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Learn Gemini Key)", openSource: false, keyKind: "gemini" as const },
@@ -122,7 +125,7 @@ export const DEFAULT_LEARN_AI_CONFIG: LearnAiConfig = {
     research_outline: { provider: "cf-llama-3.3-70b", language: "auto" },
     lesson_writing: { provider: "cf-llama-3.3-70b", language: "auto" },
     quiz_assessment: { provider: "cf-llama-3.3-70b", language: "auto" },
-    visuals: { provider: "cf-flux-schnell", language: "auto" },
+    visuals: { provider: "wikimedia-only", language: "auto" },
     narration_tts: { provider: "deepgram-aura-cf", language: "auto" },
     voice_stt: { provider: "whisper-cf", language: "auto" },
   },

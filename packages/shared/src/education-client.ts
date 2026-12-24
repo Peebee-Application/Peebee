@@ -88,8 +88,7 @@ type RequestFn = <T>(path: string, options?: RequestInit) => Promise<T>;
 const pendingPassKeys = new Map<string, string>();
 
 /** Keep the same retry reference until Peebee confirms the pass purchase. */
-function schoolPassAttempt(buyerId: string, planId: string) {
-  const scope = `pb:learn-pass:${JSON.stringify([buyerId, planId])}`;
+function paymentAttempt(scope: string) {
   let key = pendingPassKeys.get(scope);
   try { key = globalThis.localStorage?.getItem(scope) || key; } catch { /* storage blocked */ }
   key ||= globalThis.crypto.randomUUID();
@@ -102,6 +101,10 @@ function schoolPassAttempt(buyerId: string, planId: string) {
       try { if (globalThis.localStorage?.getItem(scope) === key) globalThis.localStorage.removeItem(scope); } catch { /* storage blocked */ }
     },
   };
+}
+
+function schoolPassAttempt(buyerId: string, planId: string) {
+  return paymentAttempt(`pb:learn-pass:${JSON.stringify([buyerId, planId])}`);
 }
 
 export function educationMethods(request: RequestFn) {
@@ -848,8 +851,11 @@ export function educationMethods(request: RequestFn) {
     async learnInvoices() {
       return request<{ ok: true; invoices: FeeInvoice[] }>("/v1/education/learn/invoices");
     },
-    async learnPayInvoice(id: string, amountUgx: number) {
-      return request<{ ok: true; receiptId: string; invoice: FeeInvoice }>(`/v1/education/learn/invoices/${encodeURIComponent(id)}/pay`, { method: "POST", body: JSON.stringify({ amountUgx }) });
+    async learnPayInvoice(id: string, amountUgx: number, expectedPaidUgx?: number) {
+      const attempt = paymentAttempt(`pb:learn-fee:${JSON.stringify([id, expectedPaidUgx ?? null, amountUgx])}`);
+      const result = await request<{ ok: true; receiptId: string; invoice: FeeInvoice }>(`/v1/education/learn/invoices/${encodeURIComponent(id)}/pay`, { method: "POST", body: JSON.stringify({ amountUgx, expectedPaidUgx, idempotencyKey: attempt.key }) });
+      if (result.ok) attempt.complete();
+      return result;
     },
 
     // ----------------------------------------------------

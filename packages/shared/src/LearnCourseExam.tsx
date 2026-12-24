@@ -34,7 +34,7 @@ export function LearnCourseExam({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [payMethod, setPayMethod] = useState<"mobile_money" | "wallet">("mobile_money");
+  const [payMethod, setPayMethod] = useState<"mobile_money" | "wallet">("wallet");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [payingCert, setPayingCert] = useState(false);
 
@@ -373,7 +373,9 @@ export function LearnCourseExam({
                   type="button"
                   role="tab"
                   aria-selected={payMethod === "mobile_money"}
-                  onClick={() => setPayMethod("mobile_money")}
+                  disabled
+                    title="Direct Mobile Money checkout is awaiting verified settlement; top up your wallet first."
+                    onClick={() => setPayMethod("mobile_money")}
                   className={`min-h-10 flex-1 rounded-xl px-3 text-xs font-bold ${
                     payMethod === "mobile_money" ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"
                   }`}

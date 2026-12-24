@@ -27,7 +27,7 @@ function InvoiceRow({ invoice, onPaid }: { invoice: FeeInvoice; onPaid: () => vo
     setError(null);
     setNeedsFunds(false);
     try {
-      await api.learnPayInvoice(invoice.id, value);
+      await api.learnPayInvoice(invoice.id, value, invoice.paidUgx);
       onPaid();
     } catch (err) {
       setError(errorMessage(err));

@@ -2,180 +2,17 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { MediaSearchResult } from "@peebee/shared";
 import { requireAuth, resolveOptionalAuth } from "../auth/middleware.js";
+import { searchLicensedCommons } from "./ai/licensed-images.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { toSpokenNarration } from "./ai/curriculum-fallback.js";
 import { LearnStudioError, getCourseDetail } from "./service.js";
 
-const stripHtml = (input: string): string =>
-  input
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-const isSafeHttpsUrl = (url: string): boolean => {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-};
-
 async function searchWikimediaCommons(query: string, limit = 8): Promise<MediaSearchResult[]> {
-  const params = new URLSearchParams({
-    action: "query",
-    format: "json",
-    origin: "*",
-    generator: "search",
-    gsrsearch: `${query} filetype:bitmap`,
-    gsrnamespace: "6",
-    gsrlimit: String(Math.min(limit, 12)),
-    prop: "imageinfo",
-    iiprop: "url|extmetadata|size|mime",
-    iiurlwidth: "900",
-  });
-
-  try {
-    const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params.toString()}`, {
-      headers: {
-        "User-Agent": "PeebeeStageStudio/1.0 (Educational Learning Engine)",
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(7000),
-    });
-    if (!response.ok) return [];
-    const data = (await response.json()) as {
-      query?: {
-        pages?: Record<
-          string,
-          {
-            pageid: number;
-            title?: string;
-            imageinfo?: Array<{
-              url?: string;
-              thumburl?: string;
-              mime?: string;
-              width?: number;
-              height?: number;
-              extmetadata?: {
-                Artist?: { value?: string };
-                LicenseShortName?: { value?: string };
-                LicenseUrl?: { value?: string };
-                ImageDescription?: { value?: string };
-              };
-            }>;
-          }
-        >;
-      };
-    };
-
-    const pages = Object.values(data.query?.pages ?? {});
-    const results: MediaSearchResult[] = [];
-
-    for (const page of pages) {
-      const info = page.imageinfo?.[0];
-      if (!info) continue;
-      const mime = info.mime ?? "";
-      if (!mime.startsWith("image/") || mime.includes("tiff") || mime.includes("djvu")) continue;
-      const imageUrl = info.thumburl || info.url;
-      if (!imageUrl || !isSafeHttpsUrl(imageUrl)) continue;
-
-      const meta = info.extmetadata ?? {};
-      const photographer = stripHtml(meta.Artist?.value || "Wikimedia Commons Contributor").slice(0, 80);
-      const license = stripHtml(meta.LicenseShortName?.value || "CC / Public Domain").slice(0, 40);
-      const licenseUrl =
-        meta.LicenseUrl?.value && isSafeHttpsUrl(meta.LicenseUrl.value)
-          ? meta.LicenseUrl.value
-          : "https://commons.wikimedia.org";
-      const cleanTitle = (page.title || query)
-        .replace(/^File:/i, "")
-        .replace(/\.[a-z0-9]+$/i, "")
-        .replace(/_/g, " ");
-      const desc = stripHtml(meta.ImageDescription?.value || cleanTitle).slice(0, 140);
-
-      results.push({
-        id: `wiki-${page.pageid}`,
-        url: imageUrl,
-        thumbUrl: imageUrl,
-        alt: desc || cleanTitle,
-        sourceProvider: "wikimedia",
-        photographer,
-        license,
-        licenseUrl,
-        attribution: `${cleanTitle} — ${photographer} via Wikimedia Commons (${license})`,
-        width: info.width,
-        height: info.height,
-      });
-    }
-    return results;
-  } catch {
-    return [];
-  }
-}
-
-async function searchOpenverse(query: string, limit = 6): Promise<MediaSearchResult[]> {
-  const params = new URLSearchParams({
-    q: query,
-    page_size: String(Math.min(limit, 10)),
-    license_type: "commercial,modification",
-  });
-
-  try {
-    const response = await fetch(`https://api.openverse.org/v1/images/?${params.toString()}`, {
-      headers: {
-        "User-Agent": "PeebeeStageStudio/1.0 (Educational Learning Engine)",
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(6500),
-    });
-    if (!response.ok) return [];
-    const data = (await response.json()) as {
-      results?: Array<{
-        id: string;
-        title?: string;
-        url?: string;
-        thumbnail?: string;
-        creator?: string;
-        license?: string;
-        license_version?: string;
-        license_url?: string;
-        width?: number;
-        height?: number;
-      }>;
-    };
-
-    const results: MediaSearchResult[] = [];
-    for (const item of data.results ?? []) {
-      const displayUrl = item.thumbnail || item.url;
-      if (!displayUrl || !isSafeHttpsUrl(displayUrl)) continue;
-      const photographer = (item.creator || "Openverse Creator").slice(0, 80);
-      const license = item.license
-        ? `CC ${item.license.toUpperCase()} ${item.license_version ?? ""}`.trim()
-        : "Open License";
-      const licenseUrl =
-        item.license_url && isSafeHttpsUrl(item.license_url)
-          ? item.license_url
-          : "https://openverse.org";
-      const alt = (item.title || query).slice(0, 140);
-
-      results.push({
-        id: `ov-${item.id}`,
-        url: displayUrl,
-        thumbUrl: item.thumbnail && isSafeHttpsUrl(item.thumbnail) ? item.thumbnail : displayUrl,
-        alt,
-        sourceProvider: "openverse",
-        photographer,
-        license,
-        licenseUrl,
-        attribution: `${alt} — ${photographer} via Openverse (${license})`,
-        width: item.width,
-        height: item.height,
-      });
-    }
-    return results;
-  } catch {
-    return [];
-  }
+  return (await searchLicensedCommons(query, 900, limit)).map(asset => ({
+    id: asset.id, url: asset.url, thumbUrl: asset.url, alt: asset.alt, sourceProvider: "wikimedia",
+    photographer: asset.creator, license: asset.license, licenseUrl: asset.licenseUrl,
+    attribution: asset.attribution, width: asset.width, height: asset.height,
+  }));
 }
 
 const STYLE_GUARDRAILS: Record<string, string> = {
@@ -243,7 +80,7 @@ learnStageRoutes.get("/media/search", async (c) => {
 
   const [wiki, openverse] = await Promise.all([
     provider === "openverse" ? Promise.resolve([]) : searchWikimediaCommons(rawQuery, 8),
-    provider === "wikimedia" ? Promise.resolve([]) : searchOpenverse(rawQuery, 6),
+    Promise.resolve([] as MediaSearchResult[]),
   ]);
 
   const combined: MediaSearchResult[] = [];

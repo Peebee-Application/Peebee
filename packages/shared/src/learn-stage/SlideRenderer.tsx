@@ -94,7 +94,9 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
     ? {
         ...(slide.media ?? { kind: "stock" as const, alt: activeItem.title, focalPoint: { x: 50, y: 50 } }),
         url: activeItem.imageUrl,
-        alt: activeItem.title,
+        alt: activeItem.imageSource?.alt || activeItem.title,
+        ...(activeItem.imageSource ? { kind: "stock" as const, sourceProvider: "wikimedia" as const,
+          attribution: activeItem.imageSource.attribution, licenseUrl: activeItem.imageSource.licenseUrl } : {}),
       }
     : slide.media;
 

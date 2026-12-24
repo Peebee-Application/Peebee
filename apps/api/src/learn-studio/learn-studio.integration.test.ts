@@ -202,6 +202,10 @@ test("2-tier STT validates audio MIME types and supports Whisper + voice samples
   const sampleData = await json(sampleRes);
   assert.ok(sampleData.voiceSampleUrl.startsWith("/v1/learn/media/"));
   assert.match(sampleData.transcript, /Malaria/i);
+  assert.equal((await app.request(sampleData.voiceSampleUrl)).status, 404);
+  const ownerMedia = await app.request(sampleData.voiceSampleUrl, { headers: { Authorization: `Bearer ${user}` } });
+  assert.equal(ownerMedia.status, 200);
+  assert.equal(ownerMedia.headers.get("Cache-Control"), "private, no-store");
 });
 
 test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> checkout (85/15) -> play -> exam -> certificate -> payout", async (t) => {
@@ -317,12 +321,17 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
   assert.equal(unpaidDetail.course.hasAccess, false);
   assert.equal(unpaidDetail.course.finalExam.questions.length, 0);
 
-  // 4) Paid checkout via Mobile Money (85% creator / 15% platform = 17,000 / 3,000)
+  // 4) External client references cannot settle payments; use a funded wallet.
+  const forged = await req("/api/learn", buyerToken, "/checkout", "POST", {
+    courseId, purchaseKind: "course", paymentMethod: "mobile_money", phoneNumber: "0772123456", paymentRef: "unverified_malaria",
+  });
+  assert.equal(forged.status, 409);
+  assert.equal((await json(forged)).error, "verified_checkout_required");
+  await db.execute("UPDATE users SET wallet_balance = 40000 WHERE id = 'buyer_1'");
   const payRes = await req("/api/learn", buyerToken, "/checkout", "POST", {
     courseId,
     purchaseKind: "course",
-    paymentMethod: "mobile_money",
-    phoneNumber: "0772123456",
+    paymentMethod: "wallet",
     paymentRef: "pay_malaria_001",
   });
   assert.equal(payRes.status, 200);
@@ -330,15 +339,20 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
   assert.equal(payData.grossAmount, 20000);
   assert.equal(payData.platformFee, 3000);
   assert.equal(payData.creatorNet, 17000);
-  assert.equal(payData.mobileNetwork, "MTN MoMo");
+  assert.equal(payData.mobileNetwork, null);
+  const outsider = await addUser(db, "payment_replay_outsider");
+  const stolen = await req("/api/learn", outsider, "/checkout", "POST", {
+    courseId, purchaseKind: "course", paymentMethod: "wallet", paymentRef: "pay_malaria_001",
+  });
+  assert.equal(stolen.status, 409);
+  assert.equal((await json(stolen)).error, "payment_reference_conflict");
 
   // Idempotent replay does not double-credit
   const payReplay = await json(
     await req("/api/learn", buyerToken, "/checkout", "POST", {
       courseId,
       purchaseKind: "course",
-      paymentMethod: "mobile_money",
-      phoneNumber: "0772123456",
+      paymentMethod: "wallet",
       paymentRef: "pay_malaria_001",
     }),
   );
@@ -348,8 +362,7 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
   const dupPayRes = await req("/api/learn", buyerToken, "/checkout", "POST", {
     courseId,
     purchaseKind: "course",
-    paymentMethod: "mobile_money",
-    phoneNumber: "0772123456",
+    paymentMethod: "wallet",
     paymentRef: "pay_malaria_002_dup",
   });
   assert.equal(dupPayRes.status, 409);
@@ -368,6 +381,10 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
   const buyerCourse = JSON.parse(buyerCourseRaw).course;
   assert.equal(buyerCourse.hasAccess, true);
   assert.equal(buyerCourse.finalExam.questions[0].correctIndex, undefined, "answer key must be stripped for learners");
+  for (const module of buyerCourse.modules) for (const lesson of module.lessons) for (const q of lesson.quiz?.questions ?? []) {
+    assert.equal(q.correctIndex, undefined, "approved lesson snapshot must not leak answer keys");
+    assert.equal(q.explanation, undefined);
+  }
 
   // 5) Buyer completes all lessons & votes in poll
   for (const mod of buyerCourse.modules) {
@@ -394,6 +411,10 @@ test("Full Malaria course flow: generate -> edit -> publish (no phone leak) -> c
   assert.equal(failRes.passed, false);
   assert.equal(failRes.certificate, null);
   assert.ok(failRes.weakAreas.length > 0);
+  assert.ok(failRes.feedback.every((q: any) => q.correctIndex === -1), "formal failure feedback must not reveal answers");
+  const firstReviewedQuestion = ownerCourse.finalExam.questions[0];
+  // A draft-side edit must not change grading against the immutable published exam.
+  await db.execute({ sql: "UPDATE learn_questions SET correct_index=? WHERE id=?", args: [(firstReviewedQuestion.correctIndex + 1) % firstReviewedQuestion.options.length, firstReviewedQuestion.id] });
 
   // 7) Buyer submits all correct answers -> Distinction + Certificate issued!
   const rightAnswers: Record<string, number> = {};
@@ -505,12 +526,12 @@ test("Pay-per-certificate course stays free to study and issues certificate afte
   assert.equal(examRes.requiresCertificateCheckout, true);
   assert.equal(examRes.certificatePriceAmount, 10000);
 
+  await db.execute("UPDATE users SET wallet_balance = 20000 WHERE id = 'cert_learner'");
   const payCert = await json(
     await req("/v1/learn", learnerToken, "/checkout", "POST", {
       courseId,
       purchaseKind: "certificate",
-      paymentMethod: "mobile_money",
-      phoneNumber: "0701555666",
+      paymentMethod: "wallet",
       paymentRef: "pay_cert_001",
     }),
   );

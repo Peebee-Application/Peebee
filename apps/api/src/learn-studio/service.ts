@@ -356,7 +356,6 @@ export async function getCourseDetail(
       (accessViaSchoolPass || entitlement.hasAccess || (Boolean(enrollment) && (isFreeCourse || hasIndividuallyPurchased))));
   const hasPaidCertificate =
     isOwner ||
-    String(courseRow.monetization_type) !== "certificate_paid" ||
     Number(courseRow.certificate_price_amount) <= 0 ||
     Boolean(enrollment && Number(enrollment.has_paid_certificate) === 1);
 
@@ -569,7 +568,20 @@ export async function getCourseDetail(
       }
     : courseRow;
 
+  const hideAssessmentAnswers = (assessment: LearnStudioAssessment | null | undefined, mayTake: boolean): LearnStudioAssessment | null => {
+    if (!assessment) return null;
+    const att = latestAttemptByAssess.get(assessment.id);
+    return {
+      ...assessment,
+      questions: mayTake ? assessment.questions.map(({ correctIndex: _correct, explanation: _explanation, acceptedAnswers: _accepted, ...question }) => question) : [],
+      latestAttempt: att ? {
+        id: String(att.id), scorePct: Number(att.score_pct), rating: att.rating as AssessmentRating,
+        weakAreas: safeJsonParse<string[]>(att.weak_areas_json, []), submittedAt: String(att.submitted_at),
+      } : null,
+    };
+  };
   if (liveSnapshot && Array.isArray(liveSnapshot.modules)) {
+    if (liveSnapshot.finalExam) finalExam = hideAssessmentAnswers(liveSnapshot.finalExam as LearnStudioAssessment, hasAccess);
     const snapModules = liveSnapshot.modules as LearnStudioModule[];
     modules = snapModules.map((sm) => ({
       ...sm,
@@ -583,6 +595,9 @@ export async function getCourseDetail(
           audioUrl: canRead ? sl.audioUrl : null,
           transcriptText: canRead ? sl.transcriptText : "",
           videoUrl: canRead ? sl.videoUrl : null,
+          mediaUrl: canRead ? sl.mediaUrl : null,
+          attachments: canRead ? sl.attachments : [],
+          quiz: hideAssessmentAnswers(sl.quiz, hasAccess),
           isLocked: !canRead,
           isCompleted: Boolean(prog && Number(prog.is_completed) === 1),
           pollResponse: prog?.poll_response ? String(prog.poll_response) : null,
@@ -761,10 +776,26 @@ export async function processLearnCheckout(input: {
   paymentMethod: "wallet" | "mobile_money" | "card";
   phoneNumber?: string;
   paymentRef?: string;
-}) {
+}): Promise<{ ok: boolean; transactionId: string; purchaseKind: "course" | "certificate"; grossAmount: number; platformFee: number; creatorNet: number; mobileNetwork: string | null; certificate: LearnStudioCertificate | null }> {
+  // Client-supplied references are idempotency keys, never payment-provider proof.
+  // The external payment-intent/webhook integration must be verified before it can grant access.
+  if (input.paymentMethod !== "wallet") {
+    throw new LearnStudioError(409, "verified_checkout_required", "Please use your funded Peebee wallet until verified external Learn checkout is available.");
+  }
+  const environment = await getPlatformEnvironment();
+  if (environment !== "live") {
+    throw new LearnStudioError(409, "sandbox_checkout_unavailable", "Use the simulated Practice checkout. Live Learn purchases cannot use sandbox funds.");
+  }
   const paymentRef = input.paymentRef?.trim() || newId("lref");
   const existingTx = await oneRow("SELECT * FROM learn_transactions WHERE payment_ref = ? LIMIT 1", [paymentRef]);
   if (existingTx) {
+    if (String(existingTx.buyer_id) !== input.buyerId ||
+        String(existingTx.course_id) !== input.courseId ||
+        String(existingTx.purchase_kind) !== input.purchaseKind ||
+        String(existingTx.payment_method) !== input.paymentMethod ||
+        String(existingTx.status) !== "completed") {
+      throw new LearnStudioError(409, "payment_reference_conflict", "The payment reference cannot be used for this purchase.");
+    }
     const cert = await oneRow("SELECT * FROM learn_certificates WHERE user_id = ? AND course_id = ? LIMIT 1", [
       input.buyerId,
       input.courseId,
@@ -835,15 +866,7 @@ export async function processLearnCheckout(input: {
     throw new LearnStudioError(400, "invalid_price", "This item does not require payment.");
   }
 
-  let mobileNetwork: string | null = null;
-  if (input.paymentMethod === "mobile_money") {
-    const msisdn = normalizeUgandaMsisdn(input.phoneNumber || "");
-    if (!msisdn) {
-      throw new LearnStudioError(400, "invalid_phone", "Enter a valid Ugandan Mobile Money number (MTN or Airtel).");
-    }
-    const net = detectMobileMoneyNetwork(msisdn);
-    mobileNetwork = mobileMoneyNetworkLabel(net);
-  }
+  const mobileNetwork: string | null = null;
 
   const feePct = Number(course.platform_fee_pct ?? config.platformFeePct);
   const platformFee = Math.floor((grossAmount * feePct) / 100);
@@ -871,19 +894,22 @@ export async function processLearnCheckout(input: {
 
   const statements: DbStatement[] = [];
 
-  if (input.paymentMethod === "wallet") {
-    const env = await getPlatformEnvironment();
-    const col = env === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+  {
+    const env = environment;
+    const col = "wallet_balance";
+    const flag = input.purchaseKind === "course" ? "has_paid_course" : "has_paid_certificate";
     statements.push(
       {
-        sql: `UPDATE users SET ${col} = ${col} - ?, updated_at = datetime('now') WHERE id = ? AND ${col} >= ?`,
-        args: [grossAmount, input.buyerId, grossAmount],
+        sql: `UPDATE users SET ${col} = ${col} - ?, updated_at = datetime('now')
+              WHERE id = ? AND ${col} >= ?
+              AND NOT EXISTS (SELECT 1 FROM learn_enrollments WHERE user_id = ? AND course_id = ? AND ${flag} = 1)`,
+        args: [grossAmount, input.buyerId, grossAmount, input.buyerId, input.courseId],
       },
       requireChangedRow,
       {
         sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, note, environment)
               SELECT ?, id, 'order_payment', ?, ${col}, ?, ? FROM users WHERE id = ?`,
-        args: [newId("wl"), -grossAmount, `Peebee Learn ${input.purchaseKind} purchase`, env, input.buyerId],
+        args: [`wl_${txId}`, -grossAmount, `Peebee Learn ${input.purchaseKind} purchase`, env, input.buyerId],
       },
     );
   }
@@ -904,7 +930,7 @@ export async function processLearnCheckout(input: {
         creatorNet,
         String(course.currency || "UGX"),
         input.paymentMethod,
-        input.paymentMethod === "wallet" ? "float" : "escrow",
+        "float",
         mobileNetwork,
         paymentRef,
       ],
@@ -951,10 +977,17 @@ export async function processLearnCheckout(input: {
   try {
     await executeBatch(statements);
   } catch (err) {
-    if (input.paymentMethod === "wallet") {
-      const env = await getPlatformEnvironment();
-      const col = env === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
-      const u = await oneRow(`SELECT ${col} AS bal FROM users WHERE id = ?`, [input.buyerId]);
+    const replay = await oneRow("SELECT * FROM learn_transactions WHERE payment_ref = ? LIMIT 1", [paymentRef]);
+    if (replay) {
+      // A concurrent request may have committed with the same idempotency key.
+      return processLearnCheckout({ ...input, paymentRef });
+    }
+    const purchased = await oneRow("SELECT * FROM learn_enrollments WHERE user_id = ? AND course_id = ?", [input.buyerId, input.courseId]);
+    if (purchased && Number(purchased[input.purchaseKind === "course" ? "has_paid_course" : "has_paid_certificate"]) === 1) {
+      throw new LearnStudioError(409, "already_purchased", "You already own this item.");
+    }
+    {
+      const u = await oneRow("SELECT wallet_balance AS bal FROM users WHERE id = ?", [input.buyerId]);
       if (Number(u?.bal ?? 0) < grossAmount) {
         throw new LearnStudioError(402, "insufficient_balance", "Your Peebee wallet balance is too low for this purchase. Use Mobile Money or top up first.");
       }
@@ -1109,6 +1142,9 @@ export async function requestCreatorPayout(input: {
   destinationAccount: string;
 }) {
   const config = await getLearnStudioOptions();
+  if (await getPlatformEnvironment() !== "live") {
+    throw new LearnStudioError(409, "sandbox_payout_unavailable", "Sandbox balances cannot request live payouts.");
+  }
   await ensureLearnUser(input.userId);
   if (!Number.isSafeInteger(input.amount) || input.amount < config.minPayoutUgx) {
     throw new LearnStudioError(
@@ -1138,8 +1174,15 @@ export async function requestCreatorPayout(input: {
               SET available_balance = available_balance - ?,
                   pending_balance = pending_balance + ?,
                   updated_at = datetime('now')
-              WHERE user_id = ? AND available_balance >= ?`,
-        args: [input.amount, input.amount, input.userId, input.amount],
+              WHERE user_id = ? AND available_balance >= ?
+              AND ? <= COALESCE((
+                SELECT SUM(t.creator_net) FROM learn_transactions t JOIN wallet_ledger w
+                  ON w.id = 'wl_' || t.id AND w.user_id = t.buyer_id AND w.amount = -t.gross_amount
+                  AND w.type = 'order_payment' AND w.environment = 'live'
+                WHERE t.creator_id = ? AND t.status = 'completed' AND t.payment_method = 'wallet'
+              ), 0) - COALESCE((SELECT SUM(amount) FROM learn_payout_requests
+                WHERE user_id = ? AND status IN ('pending', 'processing', 'paid')), 0)`,
+        args: [input.amount, input.amount, input.userId, input.amount, input.amount, input.userId, input.userId],
       },
       requireChangedRow,
       {
@@ -1149,7 +1192,7 @@ export async function requestCreatorPayout(input: {
       },
     ]);
   } catch {
-    throw new LearnStudioError(400, "insufficient_balance", "Requested payout exceeds your available creator balance.");
+    throw new LearnStudioError(400, "insufficient_balance", "Requested payout exceeds verified available earnings. Older unsettled transactions must be reconciled by support.");
   }
 
   const [payoutRow, walletRow] = await Promise.all([

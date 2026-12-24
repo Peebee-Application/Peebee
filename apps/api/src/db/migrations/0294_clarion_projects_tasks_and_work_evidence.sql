@@ -1,4 +1,4 @@
--- Additive migration 0293: Clarion Projects sub-milestone tasks and Peebee Work job evidence links.
+-- Additive migration 0294 (formerly 0293; filename collision with rideshare): Clarion Projects sub-milestone tasks and Peebee Work job evidence links.
 -- Applied by hand to live D1; all API routes guard these tables with hasTable().
 
 CREATE TABLE IF NOT EXISTS clarion_project_tasks (

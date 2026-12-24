@@ -8,6 +8,7 @@ import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
+import { setPlatformEnvironment } from "../lib/settings.js";
 import { setR2Binding, type R2Bucket } from "../storage/r2.js";
 import { gradeExam } from "./exam-grading.js";
 import { splitPayment, sniffMedia } from "./learning.js";
@@ -393,6 +394,71 @@ test("fees: a school invoices a learner, who pays from the wallet in parts; the 
   assert.equal((await pay(student, 1000)).json.error, "already_paid");
 
   assert.equal((await call(`/studio/invoices/${inv.id}/cancel`, { token: owner, body: {} })).json.error, "already_paid");
+});
+
+test("fee installments: replay-safe partial payment, stale quote and failed receipt are all contained", async () => {
+  const { call, mkUser, balance, earnings, phone, makeCourse, client } = await setup();
+  const owner = await mkUser("own_fee_atomic", 0);
+  const student = await mkUser("stu_fee_atomic", 300_000);
+  const { school } = await makeCourse(owner);
+  await setLearnSettings({commissionPercent:10});
+  const inv = (await call(`/studio/schools/${school.id}/invoices`, { token:owner, body:{student:await phone("stu_fee_atomic"),title:"Fees",amountUgx:200_000} })).json.invoice;
+  const pay = (body: object) => call(`/learn/invoices/${inv.id}/pay`, {token:student,body});
+  const first = {amountUgx:50_000,expectedPaidUgx:0,idempotencyKey:"00000000-0000-4000-8000-000000000001"};
+  const both=await Promise.all([pay(first),pay(first)]);
+  assert.equal(both[0].status,200);
+  assert.equal(both[1].status,200);
+  assert.equal(both[0].json.receiptId,both[1].json.receiptId);
+  assert.equal(await balance("stu_fee_atomic"),250_000);
+  assert.equal(await earnings("own_fee_atomic"),45_000);
+  assert.equal((await pay({...first,amountUgx:60_000})).json.error,"reference_conflict");
+  const second={...first,idempotencyKey:"00000000-0000-4000-8000-000000000002"};
+  assert.equal((await pay(second)).json.error,"invoice_changed");
+  await client.execute("CREATE TRIGGER fail_fee_receipt BEFORE INSERT ON edu_fee_payments BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END");
+  assert.equal((await pay({...second,expectedPaidUgx:50_000})).status,500);
+  assert.equal(await balance("stu_fee_atomic"),250_000);
+  assert.equal(await earnings("own_fee_atomic"),45_000);
+  const invoice=(await call("/learn/invoices",{token:student})).json.invoices[0];
+  assert.equal(invoice.paidUgx,50_000);
+  assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM edu_fee_payments")).rows[0].n),1);
+  await client.execute("DROP TRIGGER fail_fee_receipt");
+  await setPlatformEnvironment("sandbox");
+  try {
+    assert.equal((await pay({...second,expectedPaidUgx:50_000})).json.error,"practice_only");
+    assert.equal(await balance("stu_fee_atomic"),250_000);
+  } finally { await setPlatformEnvironment("live"); }
+  assert.equal((await pay({...second,expectedPaidUgx:50_000})).status,200);
+  assert.equal(await balance("stu_fee_atomic"),200_000);
+  assert.equal(await earnings("own_fee_atomic"),90_000);
+});
+
+test("course admission: failed educator credit rolls back debit and enrollment; old pending is not charged twice", async () => {
+  const {call,mkUser,balance,earnings,makeCourse,client}=await setup();
+  const owner=await mkUser("own_atomic_course");
+  const learner=await mkUser("lrn_atomic_course",100_000);
+  const {course,school}=await makeCourse(owner,40_000);
+  await setLearnSettings({commissionPercent:10});
+  await client.execute("CREATE TRIGGER fail_education_credit BEFORE INSERT ON provider_wallet_ledger BEGIN SELECT RAISE(ABORT, 'fixture payout failure'); END");
+  const enrol=()=>call(`/learn/courses/${course.id}/enroll`,{token:learner,body:{}});
+  assert.equal((await enrol()).status,500);
+  assert.equal(await balance("lrn_atomic_course"),100_000);
+  assert.equal(await earnings("own_atomic_course"),0);
+  assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM edu_enrollments")).rows[0].n),0);
+  await client.execute("DROP TRIGGER fail_education_credit");
+  await client.execute({sql:"INSERT INTO edu_enrollments(id,course_id,school_id,user_id,status,created_at) VALUES(?,?,?,?, 'pending','2000-01-01')",args:["old_pending",course.id,school.id,"lrn_atomic_course"]});
+  assert.equal((await enrol()).json.error,"in_progress");
+  assert.equal(await balance("lrn_atomic_course"),100_000);
+  // In this synthetic test only, remove the unfinished legacy record after reconciling it.
+  await client.execute("DELETE FROM edu_enrollments WHERE id='old_pending'");
+  assert.equal((await enrol()).status,200);
+  assert.equal(await balance("lrn_atomic_course"),60_000);
+  assert.equal(await earnings("own_atomic_course"),36_000);
+  // A sandbox enrollment must not unlock live lessons. No historical data is rewritten.
+  const other=await mkUser("lrn_sandbox_course",100_000);
+  await client.execute({sql:"INSERT INTO edu_enrollments(id,course_id,school_id,user_id,status,environment) VALUES(?,?,?,?, 'active','sandbox')",args:["sandbox_fixture",course.id,school.id,"lrn_sandbox_course"]});
+  assert.equal((await call(`/learn/courses/${course.id}`,{token:other})).status,403);
+  assert.equal((await call("/learn/enrollments",{token:other})).json.enrollments.length,0);
+  assert.equal(await balance("lrn_sandbox_course"),100_000);
 });
 
 test("fees: not enough in the wallet leaves the invoice exactly as it was", async () => {
