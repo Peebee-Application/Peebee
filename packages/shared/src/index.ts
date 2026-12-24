@@ -451,3 +451,4 @@ export * from "./school-lesson-workspace-types.js";
 
 export * from "./school-progression-types.js";
 export * from "./school-guardian-types.js";
+export * from "./sprouts-care-plan.js";

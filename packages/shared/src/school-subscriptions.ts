@@ -33,11 +33,12 @@ export interface SchoolSubscriptionPolicy {
   allowSchoolLessonWorkspace?: boolean;
   allowSchoolProgression?: boolean;
   allowSchoolGuardianAccess?: boolean;
+  allowSproutsCarePlans?: boolean;
   plans: SchoolSubscriptionPlan[];
 }
 
 export const SCHOOL_SUBSCRIPTION_DEFAULTS: SchoolSubscriptionPolicy = {
-  revision: 0, enabled: false, allowSchoolOverrides: false, allowSandboxSettlement: false, allowStaffDesks: false, allowSchoolLessonWorkspace: false, allowSchoolProgression: false, allowSchoolGuardianAccess: false, plans: [],
+  revision: 0, enabled: false, allowSchoolOverrides: false, allowSandboxSettlement: false, allowStaffDesks: false, allowSchoolLessonWorkspace: false, allowSchoolProgression: false, allowSchoolGuardianAccess: false, allowSproutsCarePlans: false, plans: [],
 };
 
 export interface SchoolSubscriptionEstimate {

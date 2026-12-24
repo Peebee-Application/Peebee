@@ -38,7 +38,7 @@ export const schoolPlanSchema = z.object({
 });
 const policySchema = z.object({
   revision: z.number().int().min(0).max(1_000_000_000), enabled: z.boolean(),
-  allowSchoolOverrides: z.boolean(), allowSandboxSettlement: z.boolean().default(false), allowStaffDesks: z.boolean().default(false), allowSchoolLessonWorkspace: z.boolean().default(false), allowSchoolProgression: z.boolean().default(false), allowSchoolGuardianAccess: z.boolean().default(false), plans: z.array(schoolPlanSchema).max(50),
+  allowSchoolOverrides: z.boolean(), allowSandboxSettlement: z.boolean().default(false), allowStaffDesks: z.boolean().default(false), allowSchoolLessonWorkspace: z.boolean().default(false), allowSchoolProgression: z.boolean().default(false), allowSchoolGuardianAccess: z.boolean().default(false), allowSproutsCarePlans: z.boolean().default(false), plans: z.array(schoolPlanSchema).max(50),
 }).strict().refine(p => new Set(p.plans.map(x => x.id)).size === p.plans.length, { message: "Plan IDs must be unique.", path: ["plans"] });
 
 const offerBody = z.object({

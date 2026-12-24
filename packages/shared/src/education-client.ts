@@ -1,3 +1,4 @@
+import type {SproutsCarePlanContent,SproutsCarePlanFamilyView,SproutsCarePlanStaffView} from "./sprouts-care-plan.js";
 import type {SchoolGuardianLink,SchoolGuardianDashboard} from "./school-guardian-types.js";
 import type {SchoolProgressionDeskView,SchoolProgressionPolicyInput,SchoolProgressionView,SchoolProgressionDecision,SchoolProgressionOutcome} from "./school-progression-types.js";
 import type {SchoolLessonView,SchoolLessonDraft} from "./school-lesson-workspace-types.js";
@@ -603,6 +604,12 @@ export function educationMethods(request: RequestFn) {
     async sproutsCreateOuting(schoolId:string,visitId:string,destinationRef:string,responsibilityRevision:number) {
       return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/outings`,{method:"POST",body:JSON.stringify({visitId,destinationRef,responsibilityRevision})});
     },
+    async sproutsFamilyCarePlans() {return request<SproutsCarePlanFamilyView>("/v1/sprouts/family/care-plans");},
+    async proposeSproutsCarePlan(guardianLinkId:string,requestId:string,content:SproutsCarePlanContent) {return request<{ok:true;id:string}>("/v1/sprouts/family/care-plans",{method:"POST",body:JSON.stringify({guardianLinkId,requestId,content,confirmed:true})});},
+    async sproutsSchoolCarePlans(schoolId:string) {return request<SproutsCarePlanFamilyView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/care-plans`);},
+    async reviewSproutsCarePlan(schoolId:string,planId:string,version:number,approve:boolean) {return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/care-plans/${encodeURIComponent(planId)}/review`,{method:"POST",body:JSON.stringify({version,approve,confirmed:true})});},
+    async sproutsStaffCarePlans() {return request<SproutsCarePlanStaffView>("/v1/sprouts/staff/care-plans");},
+    async acknowledgeSproutsCarePlan(visitId:string,planId:string,responsibilityRevision:number) {return request<{ok:true}>(`/v1/sprouts/staff/care-plans/${encodeURIComponent(visitId)}/acknowledge`,{method:"POST",body:JSON.stringify({planId,responsibilityRevision,confirmed:true})});},
     async sproutsFamilyOutings() {
       return request<import("./sprouts-outing-types.js").SproutsOutingView>("/v1/sprouts/family/outings");
     },

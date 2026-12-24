@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {join} from 'node:path';
+import {createClient,type Client,type InArgs} from '@libsql/client/node';
+import app from '../../app.js';
+import {signToken} from '../../auth/jwt.js';
+import {setD1Binding,type D1Database} from '../../db/client.js';
+import {splitSqlStatements} from '../../db/split-sql.js';
+import {resetSchemaCache} from '../../lib/schema.js';
+import {invalidateSettingsCache,setPlatformEnvironment} from '../../lib/settings.js';
+process.env.JWT_SECRET='fictional-sprouts-care-plans-only';
+function bind(client:Client){const prepare=(sql:string)=>({sql,args:[] as unknown[],bind(...args:unknown[]){this.args=args;return this;},async all(){const r=await client.execute({sql:this.sql,args:this.args as InArgs});return {results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:Number(r.lastInsertRowid??0)}};}});setD1Binding({prepare,async batch(st:{sql:string;args:InArgs}[]){return (await client.batch(st,'write')).map(r=>({results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:Number(r.lastInsertRowid??0)}}));}} as unknown as D1Database);}
+test('Sprouts private care requirements require verified guardian, independent school review and current responsibility acknowledgement',async()=>{
+ const client=createClient({url:'file::memory:'}),dir=join(process.cwd(),'src/db/migrations');
+ for(const f of readdirSync(dir).filter(x=>x.endsWith('.sql')&&!x.startsWith('0327_')).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),'utf8')))await client.execute(sql);
+ bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment('sandbox');
+ const tokens:Record<string,string>={};for(const [uid,role,adminRole,n] of [['admin','admin','super_admin',1],['owner','customer',null,2],['parent','customer',null,3],['other','customer',null,4],['caregiver','customer',null,5],['second','customer',null,6],['otherparent','customer',null,7]] as const){await client.execute({sql:'INSERT INTO users(id,phone,name,password_hash,role,admin_role,phone_verified_at) VALUES(?,?,?,?,?,?,?)',args:[uid,'+25677000327'+n,uid,'synthetic',role,adminRole,'2026-01-01']});tokens[uid]=await signToken({sub:uid,role});}
+ await client.execute("INSERT INTO edu_schools(id,owner_id,name,slug,kind,streams) VALUES('s','owner','Fictional care','fictional','school','sprouts'),('foreign','other','Other school','foreign','school','sprouts')");
+ await client.execute("INSERT INTO school_pilot_profiles(school_id,environment,revision,country_code,campus_label,stages,delivery_models,enrolment_limit,status,reviewed_by) VALUES('s','sandbox',1,'UG','Demo campus','sprouts','physical',30,'pilot_approved','admin'),('foreign','sandbox',1,'UG','Other campus','sprouts','physical',30,'pilot_approved','admin')");
+ for(const [aid,s,ref] of [['a','s','DEMO-CHILD'],['b','s','DEMO-PEER'],['c','foreign','DEMO-CHILD']])await client.execute({sql:"INSERT INTO school_academic_admissions(id,school_id,environment,learner_ref,stage,delivery_model,term_label,status,actor_id) VALUES(?,?,'sandbox',?,'sprouts','physical','Care period','enrolled','owner')",args:[aid,s,ref]});
+ for(const [gid,ref,acc] of [['g','DEMO-CHILD','parent'],['g2','DEMO-CHILD','otherparent'],['peer','DEMO-PEER','other']])await client.execute({sql:"INSERT INTO sprouts_guardians(id,school_id,learner_ref,environment,guardian_id,status,invited_by,accepted_at,verified_by,verified_at) VALUES(?,'s',?,'sandbox',?,'verified','owner',datetime('now'),'owner',datetime('now'))",args:[gid,ref,acc]});
+ await client.execute("INSERT INTO sprouts_care_visits(id,school_id,learner_ref,environment,care_day,state,dropoff_ref,received_by) VALUES('visit','s','DEMO-CHILD','sandbox','2026-12-24','in_care','DEMO-DROP','owner'),('peer-visit','s','DEMO-PEER','sandbox','2026-12-24','in_care','DEMO-PEER-DROP','owner')");
+ await client.execute("INSERT INTO sprouts_staff_memberships(id,school_id,environment,staff_id,owner_id,role,status,revision,decision_by) VALUES('m','s','sandbox','caregiver','owner','caregiver','verified',3,'owner'),('m2','s','sandbox','second','owner','caregiver','verified',3,'owner')");
+ await client.execute("INSERT INTO sprouts_responsibility(visit_id,school_id,environment,current_member_id,revision,changed_by) VALUES('visit','s','sandbox','m',1,'caregiver'),('peer-visit','s','sandbox','m2',1,'second')");
+ await client.execute("INSERT INTO sprouts_rooms(id,school_id,environment,room_ref,kind,capacity,status,changed_by) VALUES('room','s','sandbox','DEMO-ROOM','indoor',10,'active','owner')");
+ await client.execute("INSERT INTO sprouts_room_positions(visit_id,school_id,environment,current_room_id,responsibility_revision,changed_by) VALUES('visit','s','sandbox','room',1,'owner'),('peer-visit','s','sandbox','room',1,'owner')");
+ const fam='/sprouts/family/care-plans',own='/schools/s/sprouts/care-plans',staff='/sprouts/staff/care-plans',policy='/admin/school-subscriptions/policy';
+ async function call(path:string,who:string,body?:unknown,method=body===undefined?'GET':'POST'){const r=await app.request('/v1'+path,{method,headers:{'Content-Type':'application/json','Authorization':'Bearer '+tokens[who]},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,json:await r.json() as Record<string,any>,headers:r.headers};}
+ assert.equal((await call(fam,'parent')).json.ready,false);assert.equal((await call(staff,'caregiver')).json.ready,false);
+ for(const q of splitSqlStatements(readFileSync(join(dir,'0327_sprouts_individual_care_plans.sql'),'utf8')))await client.execute(q);resetSchemaCache();
+ const initial=await call(policy,'admin',{revision:0,enabled:true,allowSchoolOverrides:false,plans:[]},'PUT');assert.equal(initial.status,200);
+ const body={guardianLinkId:'g',requestId:'11111111-1111-4111-8111-111111111111',confirmed:true,content:{foodAvoid:['milk','peanuts'],support:['communication'],dietaryPreference:'school_plan',emergencyPlanOnFile:true}};
+ assert.equal((await call(fam,'parent',body)).status,409);const enabled=await call(policy,'admin',{...initial.json.policy,allowSproutsCarePlans:true},'PUT');assert.equal(enabled.status,200);
+ assert.equal((await call(fam,'other',body)).status,409);assert.equal((await call(fam,'parent',{...body,content:{...body.content,medication:'NOT PERMITTED'}})).status,400);
+ const first=await call(fam,'parent',body);assert.equal(first.status,201,JSON.stringify(first.json));const pid=first.json.id;
+ assert.equal((await call(fam,'parent',body)).json.id,pid);assert.equal((await call(fam,'parent',{...body,content:{...body.content,foodAvoid:['eggs']}})).status,409);
+ assert.equal((await call(fam,'otherparent')).json.plans.length,0,'unreviewed disclosure prohibited');assert.equal((await call(fam,'other')).json.plans.length,0);assert.equal((await call(own,'other')).status,404);
+ const before=await call(staff,'caregiver');assert.equal(before.json.visits[0].pendingReview,true);assert.equal(before.json.visits[0].plan,null);assert.equal((await call(staff,'second')).json.visits[0].learnerRef,'DEMO-PEER');
+ const review=(planId:string,version:number,approve=true,who='owner')=>call(own+'/'+planId+'/review',who,{version,approve,confirmed:true});
+ assert.equal((await review(pid,1,true,'parent')).status,409);assert.equal((await review(pid,2)).status,409);assert.equal((await review(pid,1)).status,200);assert.equal((await review(pid,1)).status,409);
+ const ownRead=await call(fam,'otherparent');assert.equal(ownRead.json.plans[0].id,pid);assert.equal(ownRead.headers.get('cache-control'),'private, no-store');
+ const read=await call(staff,'caregiver');assert.equal(read.json.visits.length,1);assert.equal(read.json.visits[0].plan.content.foodAvoid.includes('peanuts'),true);assert.equal(read.json.visits[0].acknowledged,false);
+ const ack=(who:string,planId=pid,responsibilityRevision=1)=>call(staff+'/visit/acknowledge',who,{planId,responsibilityRevision,confirmed:true});
+ assert.equal((await ack('second')).status,409);assert.equal((await ack('caregiver','wrong')).status,409);assert.equal((await ack('caregiver')).status,201);assert.equal((await ack('caregiver')).status,200);assert.equal((await call(staff,'caregiver')).json.visits[0].acknowledged,true);
+ const next=await call(fam,'parent',{...body,requestId:'22222222-2222-4222-8222-222222222222',content:{...body.content,foodAvoid:['eggs']}});assert.equal(next.status,201);const second=next.json.id;const pending=await call(staff,'caregiver');assert.equal(pending.json.visits[0].pendingReview,true);assert.equal(pending.json.visits[0].plan.id,pid);assert.equal((await ack('caregiver')).status,409);
+ assert.equal((await review(second,2)).status,200);assert.equal((await ack('caregiver')).status,409);assert.equal((await call(staff,'caregiver')).json.visits[0].acknowledged,false);assert.equal((await ack('caregiver',second)).status,201);
+ await client.execute("UPDATE sprouts_responsibility SET current_member_id='m2',revision=revision+1,changed_by='second' WHERE visit_id='visit'");assert.equal((await call(staff,'caregiver')).json.visits.length,0);assert.equal((await ack('caregiver',second)).status,409);const newStaff=await call(staff,'second');assert.equal(newStaff.json.visits.find((v:any)=>v.visitId==='visit').acknowledged,false);assert.equal((await ack('second',second,2)).status,201);
+ const third=await call(fam,'parent',{...body,requestId:'33333333-3333-4333-8333-333333333333'});assert.equal(third.status,201);
+ await client.execute("INSERT INTO sprouts_custody_cases(id,school_id,learner_ref,environment,reason,status,opened_by,decision_by) VALUES('hold','s','DEMO-CHILD','sandbox','authority_uncertain','open','owner','owner')");assert.equal((await call(fam,'parent')).json.plans.length,0);assert.equal((await review(third.json.id,3)).status,409);assert.equal((await review(third.json.id,3,false)).status,200);assert.equal((await call(staff,'second')).json.visits.find((v:any)=>v.visitId==='visit').plan.id,second,'reviewed safety plan remains usable for child in care');
+ assert.equal((await call(policy,'admin',{...enabled.json.policy,allowSproutsCarePlans:false},'PUT')).status,200);assert.equal((await call(staff,'second')).json.visits.length,0);assert.equal((await ack('second',second,2)).status,409);
+ await setPlatformEnvironment('live');assert.equal((await call(fam,'parent')).json.ready,false);client.close();
+});
