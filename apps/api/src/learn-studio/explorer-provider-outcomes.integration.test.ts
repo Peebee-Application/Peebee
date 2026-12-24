@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {zipSync,strToU8} from "fflate";
 import app from "../app.js";
 import { addAdmin, addUser, freshDatabase } from "../test-support/db.js";
 import { setLearnAiTestOverrides } from "./ai/index.js";
@@ -329,6 +330,11 @@ test("Slice C & D: Lesson assistant proposals, open-source vs premium image conf
     clearMemoryMediaForTests();
   });
 
+  // Reset business switches explicitly in this isolated fixture; previous test
+  // enables subscription gating and the in-process settings cache may persist.
+  const resetStudio=await req(admin.token,"/v1/admin/learning-ai","PUT",{providerStudioSubscription:{required:false,priceUgx:40000,durationDays:30}});
+  assert.equal(resetStudio.status,200);
+  await req(admin.token,"/v1/admin/learn-settings","PATCH",{requireCompleteNarration:false});
   // Setup published paid Professional course
   const bp = await req(providerToken, "/v1/learn/studio/blueprint", "POST", {
     topic: "Ledger reconciliation",
@@ -336,7 +342,9 @@ test("Slice C & D: Lesson assistant proposals, open-source vs premium image conf
   });
   const courseId = (await json(bp)).courseId;
   const exp = await req(providerToken, `/v1/learn/studio/courses/${courseId}/expand`, "POST", { includeImages: false, includeAudio: false });
-  const lessonId = (await json(exp)).course.modules[0].lessons[0].id;
+  const expanded=await json(exp);
+  assert.equal(exp.status,200,JSON.stringify(expanded));
+  const lessonId = expanded.course.modules[0].lessons[0].id;
 
   // 1. Lesson assistant proposes changes without mutating draft; selective apply returns undoSnapshot
   const assist = await req(providerToken, `/v1/learn/studio/courses/${courseId}/lessons/${lessonId}/assist`, "POST", {
@@ -366,16 +374,36 @@ test("Slice C & D: Lesson assistant proposals, open-source vs premium image conf
   assert.equal(badUpload.status, 400);
   assert.equal((await json(badUpload)).error, "rights_confirmation_required");
 
+  const rejectedType = await req(providerToken, `/v1/learn/studio/courses/${courseId}/assets`, "POST", {
+    lessonId,kind:"image",title:"not-a-picture.png",mimeType:"image/png",dataBase64:Buffer.from("<script>alert(1)</script>").toString("base64"),rightsConfirmed:true
+  });
+  assert.equal(rejectedType.status,400);
+  const pptx=zipSync({"[Content_Types].xml":strToU8("<Types/>"),"ppt/presentation.xml":strToU8("<presentation/>")});
   const goodUpload = await req(providerToken, `/v1/learn/studio/courses/${courseId}/assets`, "POST", {
     lessonId,
     kind: "slide_deck",
     title: "deck.pptx",
     mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    dataBase64: Buffer.from("fake-pptx").toString("base64"),
+    dataBase64: Buffer.from(pptx).toString("base64"),
     rightsConfirmed: true,
   });
   assert.equal(goodUpload.status, 201);
   const assetId = (await json(goodUpload)).assetId;
+  assert.equal((await req(null,`/v1/learn/media/${assetId}`)).status,404);
+  assert.equal((await req(outsiderToken,`/v1/learn/media/${assetId}/access`)).status,404);
+  const grant = await req(providerToken,`/v1/learn/media/${assetId}/access`);
+  assert.equal(grant.status,200);
+  const grantUrl=(await json(grant)).url;
+  const served=await req(null,grantUrl);
+  assert.equal(served.status,200);
+  assert.equal(served.headers.get("cache-control"),"private, no-store");
+  assert.match(served.headers.get("content-disposition")??"",/^attachment; filename="deck\.pptx"$/);
+  const partial=await app.request(grantUrl,{headers:{Range:"bytes=0-3"}});
+  assert.equal(partial.status,206);
+  assert.equal((await partial.arrayBuffer()).byteLength,4);
+  assert.equal(partial.headers.get("content-range"),`bytes 0-3/${pptx.byteLength}`);
+  assert.equal((await app.request(grantUrl,{headers:{Range:"bytes=999999-1000000"}})).status,416);
+  assert.equal((await req(null,grantUrl+"x")).status,404);
   await req(admin.token, `/v1/admin/learn-studio/assets/${assetId}/remove`, "POST", { reason: "Copyright dispute" });
   const removedMedia = await req(null, `/v1/learn/media/${assetId}`);
   assert.equal(removedMedia.status, 410);
@@ -409,6 +437,16 @@ test("Slice C & D: Lesson assistant proposals, open-source vs premium image conf
   assert.equal(confirmedPremiumData.creditsSpent, 2);
   assert.equal(confirmedPremiumData.creditsRemaining, 3);
 
+  // Attach an approved private resource; outsiders cannot read a locked lesson.
+  await db.execute({sql:"UPDATE learn_lessons SET is_free_preview=CASE WHEN id=? THEN 0 ELSE 1 END WHERE course_id=?",args:[lessonId,courseId]});
+  const uploadPdf=async(title:string)=>req(providerToken,`/v1/learn/studio/courses/${courseId}/assets`,"POST",{
+    lessonId,kind:"document",title,mimeType:"application/pdf",dataBase64:Buffer.from("%PDF-1.7\nfixture").toString("base64"),rightsConfirmed:true
+  });
+  const original=await uploadPdf("worksheet.pdf");
+  assert.equal(original.status,201);
+  const reviewedAsset=(await json(original)).assetId;
+  assert.equal((await req(buyerToken,`/v1/learn/media/${reviewedAsset}/access`)).status,404);
+
   // Publish & buy course
   await req(providerToken, `/v1/learn/studio/courses/${courseId}/about`, "PUT", {
     intendedOutcome: "Reconcile a sample ledger and explain discrepancies",
@@ -420,12 +458,25 @@ test("Slice C & D: Lesson assistant proposals, open-source vs premium image conf
     decision: "approved",
     reviewerName: "Independent Auditor",
   });
-  await req(providerToken, `/v1/learn/studio/courses/${courseId}/publish`, "POST", {
+  const publication=await req(providerToken, `/v1/learn/studio/courses/${courseId}/publish`, "POST", {
     monetizationType: "paid",
     priceAmount: 35000,
     visibility: "public",
   });
-  await req(buyerToken, "/v1/learn/checkout", "POST", { courseId, purchaseKind: "course", paymentMethod: "wallet" });
+  assert.equal(publication.status,200,JSON.stringify(await json(publication)));
+  const purchase=await req(buyerToken,"/v1/learn/checkout","POST",{courseId,purchaseKind:"course",paymentMethod:"wallet"});
+  assert.equal(purchase.status,200,JSON.stringify(await json(purchase)));
+
+  const buyerGrant=await req(buyerToken,`/v1/learn/media/${reviewedAsset}/access`);
+  assert.equal(buyerGrant.status,200);
+  const buyerUrl=(await json(buyerGrant)).url;
+  assert.equal((await req(null,buyerUrl)).status,200);
+  assert.equal((await req(outsiderToken,`/v1/learn/media/${reviewedAsset}/access`)).status,404);
+  const newDraft=await uploadPdf("unreviewed.pdf");
+  assert.equal(newDraft.status,201);
+  const newDraftId=(await json(newDraft)).assetId;
+  assert.equal((await req(buyerToken,`/v1/learn/media/${newDraftId}/access`)).status,404);
+  assert.equal((await req(null,buyerUrl)).status,200,"approved material remains accessible while new draft awaits review");
 
   // Complete lesson 1 so buyer has studied
   await req(buyerToken, `/v1/learn/lessons/${lessonId}/complete`, "POST", { completed: true });

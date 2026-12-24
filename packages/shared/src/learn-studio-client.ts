@@ -15,6 +15,7 @@ import type {
   LearnStudioOfflineBundle,
   LearnStudioPayoutRequest,
   LessonContentPayload,
+  LessonAttachment,
   MediaSearchResult,
   MonetizationType,
   SlideItem,
@@ -220,6 +221,10 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
     learnStudioCertificateSvgUrl: (code: string) =>
       `${baseUrl}${root}/certificates/${encodeURIComponent(code)}/svg`,
 
+    learnStudioUploadOriginalAsset: (courseId:string,input:{lessonId:string;kind:LessonAttachment["kind"];title:string;mimeType:string;dataBase64:string;rightsConfirmed:boolean}) =>
+      request<{ok:true;assetId:string;attachment:LessonAttachment}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/assets`,json(input)),
+    learnStudioOriginalAssetAccess: (assetId:string) =>
+      request<{url:string;expiresInSeconds:number}>(`${root}/media/${encodeURIComponent(assetId)}/access`),
     learnStudioMediaUrl: (pathOrUrl: string | null | undefined) => {
       if (!pathOrUrl) return null;
       if (/^https?:\/\//i.test(pathOrUrl) || pathOrUrl.startsWith("data:") || pathOrUrl.startsWith("blob:")) {

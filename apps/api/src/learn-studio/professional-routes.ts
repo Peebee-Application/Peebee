@@ -18,6 +18,7 @@ import { getBoolSetting, getNumSetting } from "./entitlements.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { getLearnStudioOptions } from "./ai/config.js";
 import { saveMediaAsset, sha256Hex } from "./ai/media-store.js";
+import { decodeOriginalUpload, originalMime } from "./original-upload.js";
 import { resolveAllowedCourseLanguage } from "./learning-ai-config.js";
 import { runCourseGenerationJob } from "./pipeline.js";
 import {
@@ -829,6 +830,10 @@ professionalStudioRoutes.post("/courses/:id/assets", async (c) => {
     throw new LearnStudioError(403, "forbidden", "Only authorized course staff can upload materials.");
   }
 
+  const limit=Math.max(1,Math.min(100,Math.floor(await getNumSetting("learn_studio_original_uploads_per_day",25))));
+  const quota=await consume(`learn-original-upload:${user.sub}`,limit,86_400);
+  if(!quota.allowed)return tooManyRequests(c,quota,"Daily original lesson upload limit reached.");
+
   const body = await readJson(
     c,
     z.object({
@@ -850,15 +855,21 @@ professionalStudioRoutes.post("/courses/:id/assets", async (c) => {
     );
   }
 
-  const bytes = Buffer.from(body.data.dataBase64, "base64");
-  const hash = await sha256Hex(`${courseId}:${body.data.title}:${bytes.byteLength}:${Date.now()}`);
+  if (body.data.lessonId && !(await oneRow("SELECT id FROM learn_lessons WHERE id=? AND course_id=?",[body.data.lessonId,courseId]))) {
+    throw new LearnStudioError(404,"lesson_not_found","Select a lesson in this course.");
+  }
+  const bytes=decodeOriginalUpload(body.data.dataBase64);
+  const mime=bytes ? originalMime(bytes,body.data.kind,body.data.mimeType) : null;
+  if(!bytes || !mime) throw new LearnStudioError(400,"unsupported_asset","Select a supported image, video, audio, PDF, DOCX or PPTX file (up to 9 MB). The actual file must match its type.");
+  const hash = await sha256Hex(`${courseId}:${body.data.title}:${crypto.randomUUID()}`);
   const saved = await saveMediaAsset({
-    kind: body.data.kind === "audio" ? "audio" : "image",
+    kind: body.data.kind === "audio" ? "audio" : body.data.kind === "video" ? "video" : "image",
     cacheKey: `upload:${hash}`,
     courseId,
+    ownerId:user.sub,
     providerUsed: "creator-upload",
-    mimeType: body.data.mimeType,
-    bytes: new Uint8Array(bytes),
+    mimeType: mime,
+    bytes,
   });
 
   await db.execute({
@@ -875,7 +886,7 @@ professionalStudioRoutes.post("/courses/:id/assets", async (c) => {
     kind: body.data.kind,
     title: body.data.title,
     url: saved.url,
-    mimeType: body.data.mimeType,
+    mimeType: mime,
     rightsConfirmed: true,
     ...(body.data.kind === "slide_deck"
       ? { note: "Attached slide deck for download/preview (not converted to editable native slides)." }
@@ -883,18 +894,13 @@ professionalStudioRoutes.post("/courses/:id/assets", async (c) => {
   };
 
   if (body.data.lessonId) {
-    const lesson = await oneRow("SELECT attachments_json FROM learn_lessons WHERE id = ? AND course_id = ? LIMIT 1", [
-      body.data.lessonId,
-      courseId,
+    // Append against the current row, not a stale read that could lose
+    // another upload. Approved live snapshots remain untouched.
+    await executeBatch([
+      {sql: "UPDATE learn_lessons SET attachments_json=json_insert(COALESCE(attachments_json,'[]'),'$[#]',json(?)) WHERE id=? AND course_id=?",args:[JSON.stringify(attachment),body.data.lessonId,courseId]},
+      requireChangedRow,
+      {sql: "UPDATE learn_courses SET current_revision=CASE WHEN status='published' THEN current_revision+1 ELSE current_revision END, review_status='draft', updated_at=datetime('now') WHERE id=?",args:[courseId]},
     ]);
-    if (lesson) {
-      const existing: LessonAttachment[] = lesson.attachments_json ? JSON.parse(String(lesson.attachments_json)) : [];
-      existing.push(attachment);
-      await db.execute({
-        sql: "UPDATE learn_lessons SET attachments_json = ? WHERE id = ? AND course_id = ?",
-        args: [JSON.stringify(existing), body.data.lessonId, courseId],
-      });
-    }
   }
 
   return c.json({ ok: true, assetId: saved.id, attachment }, 201);

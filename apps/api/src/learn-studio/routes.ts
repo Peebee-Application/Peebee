@@ -11,6 +11,7 @@ import { uploadResponseHeaders } from "../storage/r2.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { getLearnStudioOptions } from "./ai/config.js";
 import { readMediaAsset, saveMediaAsset, sha256Hex } from "./ai/media-store.js";
+import { canReadOriginal, signOriginalGrant, verifyOriginalGrant } from "./original-media.js";
 import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
 import { getLearnSettings } from "../education/settings.js";
 import { buildCertificateSvg } from "./certificate-svg.js";
@@ -134,10 +135,21 @@ learnStudioRoutes.use("*", async (c, next) => {
 // Public / Anonymous-Capable Endpoints
 // ---------------------------------------------------------------------------
 
+learnStudioRoutes.get("/media/:id/access", async (c) => {
+  const record = await oneRow("SELECT * FROM learn_media_assets WHERE id=? LIMIT 1",[c.req.param("id")]);
+  const auth = await resolveOptionalAuth(c);
+  if (!record || record.removed_at || auth?.guestOrderId || auth?.practice || !(await canReadOriginal(record, auth))) {
+    return c.json({error:"media_not_found",message:"Media asset not found."},404);
+  }
+  const ticket=await signOriginalGrant(record,auth);
+  c.header("Cache-Control","private, no-store");
+  return c.json({url:`/v1/learn/media/${encodeURIComponent(String(record.id))}?grant=${encodeURIComponent(ticket)}`,expiresInSeconds:300});
+});
+
 learnStudioRoutes.get("/media/:id", async (c) => {
   const mediaId = c.req.param("id");
-  const hasRemoval = await hasColumn("learn_media_assets", "removed_at");
-  const record = await oneRow(`SELECT id, kind, owner_id, course_id${hasRemoval ? ", removed_at" : ""} FROM learn_media_assets WHERE id = ? LIMIT 1`, [mediaId]);
+  const record = await oneRow("SELECT * FROM learn_media_assets WHERE id = ? LIMIT 1", [mediaId]);
+  if (!record) return c.json({error:"media_not_found",message:"Media asset not found."},404);
   if (record?.removed_at) {
     return c.json({ error: "asset_removed", message: "This media asset has been removed by Peebee Admin." }, 410);
   }
@@ -148,14 +160,59 @@ learnStudioRoutes.get("/media/:id", async (c) => {
       return c.json({ error: "media_not_found", message: "Media asset not found." }, 404);
     }
   }
-  const asset = await readMediaAsset(mediaId);
+  const isOriginal=record?.provider_used==="creator-upload";
+  if (isOriginal && record) {
+    const auth=await resolveOptionalAuth(c);
+    const grant=c.req.query("grant");
+    if (auth?.guestOrderId || auth?.practice) return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    const viewer=auth;
+    if (grant) {
+      const verified=await verifyOriginalGrant(grant,record);
+      if (!verified.valid || (auth && verified.viewer?.sub!==auth.sub)) return c.json({error:"media_not_found",message:"Media asset not found."},404);
+      if (!(await canReadOriginal(record, verified.viewer))) return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    } else if (!viewer || !(await canReadOriginal(record, viewer))) {
+      return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    }
+  }
+  const rangeHeader=c.req.header("range");
+  const total=Number(record?.size_bytes??0);
+  let range:{offset:number;length:number}|undefined;
+  if(isOriginal && rangeHeader && Number.isSafeInteger(total) && total>0){
+    const m=/^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+    if(m && (m[1] || m[2])){
+      const start=m[1]?Number(m[1]):Math.max(0,total-Number(m[2]));
+      const end=m[1]&&m[2]?Math.min(total-1,Number(m[2])):total-1;
+      if(Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&start<=end&&end<total){
+        range={offset:start,length:end-start+1};
+      }
+    }
+    if(!range)return new Response(null,{status:416,headers:{"Content-Range":`bytes */${total}`,"Cache-Control":"private, no-store"}});
+  }
+  const asset = await readMediaAsset(mediaId,range);
   if (!asset) return c.json({ error: "media_not_found", message: "Media asset not found." }, 404);
   const baseHeaders: Record<string, string> = {
     ...uploadResponseHeaders(asset.mimeType, "application/octet-stream"),
-    "Cache-Control": record?.kind === "voice_sample" ? "private, no-store" : "public, max-age=31536000, immutable",
+    "Cache-Control": record?.kind === "voice_sample" || isOriginal ? "private, no-store" : "public, max-age=31536000, immutable",
     "Accept-Ranges": "bytes",
   };
-  const rangeHeader = c.req.header("range");
+  if(isOriginal) {
+    baseHeaders["Referrer-Policy"]="no-referrer";
+    baseHeaders["Content-Security-Policy"]="sandbox; default-src 'none'";
+    // Existing uploads were not signature checked. Never serve an active
+    // document or a claimed non-media type inline from the API origin.
+    if (record?.asset_kind==="document" || record?.asset_kind==="slide_deck" ||
+      !/^(image\/(jpeg|png|webp)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|webm|wav|ogg))$/.test(asset.mimeType)) {
+      baseHeaders["Content-Type"]="application/octet-stream";
+      const ext=asset.mimeType==="application/pdf"?"pdf":asset.mimeType==="application/vnd.openxmlformats-officedocument.presentationml.presentation"?"pptx":asset.mimeType==="application/vnd.openxmlformats-officedocument.wordprocessingml.document"?"docx":"bin";
+      const name=String(record?.original_filename??"resource").replace(/\.[^.]+$/,"").replace(/[^a-z0-9_-]/gi,"_").slice(0,100)||"resource";
+      baseHeaders["Content-Disposition"]=`attachment; filename="${name}.${ext}"`;
+    }
+  }
+  if(range){
+    baseHeaders["Content-Range"]=`bytes ${range.offset}-${range.offset+range.length-1}/${total}`;
+    baseHeaders["Content-Length"]=String(range.length);
+    return new Response(asset.body instanceof Uint8Array?Buffer.from(asset.body):asset.body,{status:206,headers:baseHeaders});
+  }
   if (rangeHeader && asset.body instanceof Uint8Array) {
     const total = asset.body.byteLength;
     const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
