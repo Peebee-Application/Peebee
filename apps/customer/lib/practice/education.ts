@@ -1764,6 +1764,10 @@ export function createEducationSimulation() {
       return json({error:"unsupported_practice_action"},400);
     }
 
+    if(/^\/v1\/learn\/studio\/courses\/[^/]+\/resumable-assets\/config$/.test(path)&&method==="GET")
+      return json({enabled:false,partBytes:8*1024*1024,maxBytes:9_000_000,sessionHours:24});
+    if(/^\/v1\/learn\/studio\/courses\/[^/]+\/resumable-assets(?:\/|$)/.test(path))
+      return json({error:"resumable_unavailable",message:"Practice never sends original files to real storage."},403);
     const originalUpload=/^\/v1\/learn\/studio\/courses\/([^/]+)\/assets$/.exec(path);
     if(originalUpload && method==="POST"){
       const course=studioCourses.get(decodeURIComponent(originalUpload[1]));

@@ -37,6 +37,11 @@ const integer = (
 export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
   integer("learn_studio_generation_retries_per_day","Explicit failed-generation retries per learner","Maximum new attempts for failed or interrupted text-only course jobs; no automatic reruns.",2,0,10),
   integer("learn_studio_generation_retries_global_per_day","Global generation retry budget","Maximum explicit retried generation requests across the platform.",30,0,500),
+  bool("learn_studio_resumable_upload_enabled","Large original audio and video uploads","Disabled until private R2 multipart storage, expiry, capacity and cost are approved. The existing 9 MB upload remains available.",false),
+  integer("learn_studio_resumable_upload_max_mib","Maximum resumable original media size","Limit per original audio/video. No third-party transcoding or transcription is implied.",64,10,128,"MiB"),
+  integer("learn_studio_resumable_upload_starts_per_day","Resumable originals per provider/day","New large uploads allowed per verified provider; zero disables starts.",4,0,20),
+  integer("learn_studio_resumable_upload_global_per_day","Global resumable starts/day","Overall large-file admission ceiling to protect storage and request costs.",30,0,200),
+  integer("learn_studio_resumable_parts_global_per_day","Global resumable part requests/day","Bounds part uploads and retry operations across all providers; zero pauses transfers.",1500,0,10000),
   bool("learn_studio_reviewed_quick_packs_enabled","Reviewed free learning packs","Uses narrowly matched reviewed Quick Learn topics and a representative S4 physics Deep preview. No new text generation; other topics continue through the configured model.",true),
   integer("learn_studio_visual_search_per_day","Licensed visual searches per provider","Per-account lookup limit for public image collections in Studio.",80,1,500),
   integer("learn_studio_open_images_per_day","Studio open visual generation allowance","Per-provider daily open visual requests across Studio routes, including each variant. Zero disables generation.",25,0,200),
