@@ -44,10 +44,20 @@ jobs:
       - run: pnpm --filter customer-mobile build
       - name: Prepare isolated test entry
         run: |
-          test -f apps/customer-mobile/www/learn/create/index.html
-          cat > apps/customer-mobile/www/index.html <<'HTML'
-          <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Learn QA entry</title></head><body><script>location.replace('/learn/create/?practice=ui&topic=How%20do%20I%20bake%20a%20sponge%20cake%3F');</script></body></html>
-          HTML
+          # Capacitor's iOS 7.x router serves root index.html for extensionless
+          # routes. A root redirect to /learn/create/ therefore loops back into
+          # itself. Serve the real exported Learn route instead, and set its
+          # URL before the existing Practice bootstrap and Next hydration.
+          python - <<'PY'
+          from pathlib import Path
+          www = Path("apps/customer-mobile/www")
+          html = (www / "learn/create/index.html").read_text()
+          marker = '<script id="theme-init">'
+          assert marker in html and "__peebeePracticeSession" in html
+          prefix = '<script>try{history.replaceState(null,"","/learn/create/?practice=ui&topic=How%20do%20I%20bake%20a%20sponge%20cake%3F");}catch(e){document.addEventListener("DOMContentLoaded",function(){var p=document.createElement("p");p.textContent="QA entry routing failed: "+e.name;document.body.appendChild(p);});}</script>'
+          html = html.replace(marker, prefix + marker, 1)
+          (www / "index.html").write_text(html)
+          PY
       - name: Install checksum-pinned Maestro CLI
         shell: bash
         run: |
