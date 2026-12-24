@@ -47,7 +47,7 @@ test("synthetic Play verification is gated, reserves once, confirms consumption,
  const verify=(who=buyer)=>req(who,"deep-pass/play-verify","POST",{purchaseToken:token,confirm:true});
  assert.equal((await verify()).status,403);assert.equal(verificationCalls,0);
  // Explicitly apply the unnumbered DRAFT SQL only to this isolated test DB.
- await db.executeMultiple(readFileSync(new URL("../../../../docs/migration-drafts/learn-play-deep-pass-receipts.sql",import.meta.url),"utf8"));
+ await db.executeMultiple(readFileSync(new URL("../db/migrations/0325_learn_play_deep_pass_receipts.sql",import.meta.url),"utf8"));
  invalidateSettingsCache();resetSchemaCache();
  await admin.setOptions({learn_studio_deep_paid_enabled:true,learn_studio_deep_play_enabled:true,learn_studio_deep_web_checkout_enabled:true,learn_studio_deep_price_ugx:5000,learn_studio_deep_duration_days:30});
  const cfg=(await(await req(buyer,"deep-pass/play-config")).json() as any);
