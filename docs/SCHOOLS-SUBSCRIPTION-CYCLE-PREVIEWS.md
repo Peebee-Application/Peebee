@@ -1,0 +1,12 @@
+# Dynamic institutional subscription cycle previews
+
+This synthetic sandbox slice is separate from student tuition, digital course purchases and paid AI features. It adds the recurring lifecycle to Admin-controlled institution-wide, per-student and hybrid accepted school offers. It never creates a financial invoice, wallet debit, payout, paid entitlement, provider callback or real subscription.
+
+- A current school owner explicitly opts into a preview schedule from the latest accepted offer and approved school readiness. One current schedule per institution; accepted offer terms are immutable. Trial preview dates use server time, and a new offer is required to start again after cancellation.
+- The prospective cycle is due only when its scheduled date arrives. A request measures the currently enrolled **distinct** synthetic learner references across terms/stages, checks the expected roster and exact active contract revision in the database, and computes base/included seats/per learner/minimum/maximum/roster cap using the accepted plan.
+- Measured count, forecast, period dates and projection grace are frozen in a unique cycle. Retry never creates another quote. If a cycle is generated late, the timestamp and period start reflect the actual measurement, not a fabricated backdated bill.
+- Owner acknowledges the exact quote without payment. A trigger advances the next projected due date exactly once. Subsequent cycle uses the latest roster, not the historical forecast; Admin policy edits do not silently amend accepted pricing.
+- Owner cancellation stops future previews and cancels only a pending quote; historical acknowledgements remain. Current school ownership is checked on every mutation. New owners do not read former ownership's private forecasts; Admin may retire a stranded preview only on a verified school ownership/status change.
+- No subscription preview status is used for admission, child safety, academic progression or private record access. Admin's existing sandbox planning switch controls new starts/quotes, not custody handling or child care. Actual recurring collection must use separately verified settlement via existing platform payment rails and requires a reviewed, explicit contract activation and real metering policy.
+
+Manual additive migration 0305_school_subscription_cycle_previews.sql after 0296–0301. Check future migration-number ownership before release. All records in the pilot are synthetic; no real schools, funds, children, operational activation, or automatic charges.

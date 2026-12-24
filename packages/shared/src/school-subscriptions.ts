@@ -75,3 +75,16 @@ export type SchoolSubscriptionAdminView = {
 export type SchoolSubscriptionOwnerView = {
   ready: boolean; enabled: boolean; offer: SchoolSubscriptionOffer | null;
 };
+
+/** A recurring schedule projection, not an active or paid institution subscription. */
+export type SchoolSubscriptionContractPreview = {
+ id:string;schoolId:string;offerId:string;offerRevision:number;plan:SchoolSubscriptionPlan;stage:AcademicSchoolStage;deliveryModel:SchoolDeliveryModel;
+ status:"scheduled_preview"|"cancelled";revision:number;nextCycle:number;nextDueAt:string;trialEndsAt:string;startedAt:string;cancelledAt:string|null;due:boolean;
+};
+export type SchoolSubscriptionCyclePreview = {
+ id:string;contractId:string;cycleNumber:number;estimate:SchoolSubscriptionEstimate;measuredAt:string;periodStart:string;periodEnd:string;graceUntil:string;
+ status:"quoted"|"acknowledged"|"cancelled";revision:number;
+};
+export type SchoolSubscriptionCycleView = {
+ ready:boolean;enabled:boolean;rosterStudents:number;contracts:SchoolSubscriptionContractPreview[];cycles:SchoolSubscriptionCyclePreview[];
+};

@@ -13,3 +13,19 @@ export type SchoolAdmissionsView = {
   ready: boolean; profile: SchoolPilotReadiness | null; admissions: AcademicAdmission[];
   activeStudents: number; subscriptionAcknowledged: boolean; planningEnabled: boolean;
 };
+
+/** Academic scheduling pilot, not a live classroom or actual attendance record. */
+export type AcademicTimetableStage = "foundations"|"academy"|"compass";
+export type AcademicTimetableCohort = {id:string;classId:string;stage:AcademicTimetableStage;deliveryModel:SchoolDeliveryModel;cohortRef:string;revision:number;students:number};
+export type AcademicTimetableMember = {id:string;cohortId:string;admissionId:string;learnerRef:string;revision:number;status:"active"|"removed";enrolled:boolean};
+export type AcademicAttendanceMode = "onsite"|"online";
+export type AcademicSessionKind = "lesson"|"exam"|"activity"|"practical";
+export type AcademicSessionCohort = {cohortId:string;revision:number;expectedStudents:number;attendance:AcademicAttendanceMode};
+export type AcademicTimetableSession = {id:string;classId:string;stage:AcademicTimetableStage;sessionRef:string;kind:AcademicSessionKind;startsAt:string;endsAt:string;roomId:string|null;onsiteSeats:number;onlineSeats:number;status:"scheduled"|"cancelled";revision:number;cohorts:AcademicSessionCohort[]};
+export type AcademicTimetableView = {
+ ready:boolean;capacity:{onsiteLimit:number;revision:number};
+ classes:{id:string;name:string;stage:AcademicTimetableStage;capacity:number}[];
+ admissions:{id:string;learnerRef:string;stage:AcademicTimetableStage;deliveryModel:SchoolDeliveryModel;termLabel:string}[];
+ rooms:{id:string;roomRef:string;capacity:number;status:"active"|"closed";revision:number}[];
+ cohorts:AcademicTimetableCohort[];members:AcademicTimetableMember[];sessions:AcademicTimetableSession[];
+};

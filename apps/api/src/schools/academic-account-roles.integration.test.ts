@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync,readdirSync} from "node:fs";
+import {join} from "node:path";
+import {createClient,type Client,type InArgs} from "@libsql/client/node";
+import app from "../app.js";
+import {signToken} from "../auth/jwt.js";
+import {setD1Binding,type D1Database} from "../db/client.js";
+import {splitSqlStatements} from "../db/split-sql.js";
+import {resetSchemaCache} from "../lib/schema.js";
+import {invalidateSettingsCache,setPlatformEnvironment} from "../lib/settings.js";
+process.env.JWT_SECRET="synthetic-school-timetable-only";
+function bind(client:Client){
+ const prepare=(sql:string)=>({sql,args:[] as unknown[],bind(...args:unknown[]){this.args=args;return this;},async all(){const r=await client.execute({sql:this.sql,args:this.args as InArgs});return {results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:Number(r.lastInsertRowid??0)}};}});
+ setD1Binding({prepare,async batch(st:{all():Promise<unknown>}[]){const out=[];for(const s of st)out.push(await s.all());return out;}} as unknown as D1Database);
+}
+test("academic account bindings require independent acceptance and review; session visibility follows current school and memberships",async()=>{
+ const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")).sort()){
+  if(f.startsWith("0304_"))continue;
+  for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
+ }
+ bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
+ const tokens:Record<string,string>={};
+ for(const [id,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["other","customer",null,3],["student","customer",null,4],["teacher","customer",null,5],["unverified","customer",null,6],["peer","customer",null,7]] as const){
+  await client.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role,admin_role) VALUES(?,?,?,?,?,?)",args:[id,"+25677000007"+n,id,"synthetic",role,adminRole]});
+  tokens[id]=await signToken({sub:id,role});
+  if(id!=="unverified")await client.execute({sql:"UPDATE users SET phone_verified_at=datetime('now') WHERE id=?",args:[id]});
+ }
+ await client.execute("INSERT INTO edu_schools(id,owner_id,name,slug,kind,streams) VALUES('s','owner','Fictional School','fictional','school','sprouts,foundations,academy,compass'),('other_s','other','Other School','other','school','academy')");
+ await client.execute("INSERT INTO school_pilot_profiles(school_id,environment,revision,country_code,campus_label,stages,delivery_models,enrolment_limit,status,reviewed_by) VALUES('s','sandbox',1,'UG','Demo campus','sprouts,foundations,academy,compass','physical,virtual,rotating_hybrid',10,'pilot_approved','admin'),('other_s','sandbox',1,'UG','Other campus','academy','physical',10,'pilot_approved','admin')");
+ await client.execute("INSERT INTO edu_classes(id,school_id,stream,kind,name,capacity) VALUES('c1','s','foundations','class','Primary class',10),('c2','s','foundations','class','Other subject',10),('c3','s','academy','class','Secondary class',10),('c4','s','compass','class','College class',10),('spr','s','sprouts','class','Nursery',10),('foreign','other_s','academy','class','Other',10)");
+ for(const [id,ref,stage,mode] of [["a1","DEMO-A1","foundations","rotating_hybrid"],["a2","DEMO-A2","foundations","rotating_hybrid"],["b1","DEMO-B1","foundations","rotating_hybrid"],["b2","DEMO-B2","foundations","rotating_hybrid"],["v1","DEMO-V1","foundations","virtual"],["c1a","DEMO-C1","academy","physical"],["d1","DEMO-D1","compass","virtual"]]){
+  await client.execute({sql:"INSERT INTO school_academic_admissions(id,school_id,environment,learner_ref,stage,delivery_model,term_label,status,actor_id) VALUES(?,'s','sandbox',?,?,?,'Demo term','enrolled','owner')",args:[id,ref,stage,mode]});
+ }
+ const base='/schools/s/academic-accounts',me='/academic/me';
+ async function call(path:string,who:string,body?:unknown){const r=await app.request('/v1'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tokens[who]},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,json:await r.json() as Record<string,any>};}
+ assert.equal((await call(base,'owner')).json.ready,false);
+ for(const q of splitSqlStatements(readFileSync(join(dir,'0304_school_academic_account_roles.sql'),'utf8')))await client.execute(q);resetSchemaCache();
+ assert.equal((await call(base,'other')).status,404);
+ assert.equal((await call(base,'owner',{role:'student',accountId:'unverified',admissionId:'a1'})).status,409);
+ assert.equal((await call(base,'owner',{role:'teacher',accountId:'owner',classId:'c1'})).status,409);
+ assert.equal((await call(base,'owner',{role:'teacher',accountId:'teacher',classId:'foreign'})).status,409);
+ const st=await call(base,'owner',{role:'student',accountId:'student',admissionId:'a1'});assert.equal(st.status,201,JSON.stringify(st.json));
+ const tc=await call(base,'owner',{role:'teacher',accountId:'teacher',classId:'c1'});assert.equal(tc.status,201,JSON.stringify(tc.json));
+ assert.equal((await call(base,'owner',{role:'teacher',accountId:'student',classId:'c1'})).status,409);
+ assert.equal((await call(base,'owner',{role:'student',accountId:'peer',admissionId:'a1'})).status,409);
+ const review=(r:any,revision:number,status='verified',identityConfirmed=true)=>call(base+'/'+r.json.id+'/review','owner',{revision,status,identityConfirmed});
+ assert.equal((await review(st,1)).status,409);
+ assert.equal((await call(me+'/'+st.json.id+'/accept','peer',{revision:1})).status,409);
+ for(const [binding,who] of [[st,'student'],[tc,'teacher']] as const){assert.equal((await call(me+'/'+binding.json.id+'/accept',who,{revision:1})).status,200);assert.equal((await review(binding,2,'verified',false)).status,409);assert.equal((await review(binding,2)).status,200);}
+ assert.equal((await call(me,'student')).json.roles.length,1);assert.equal((await call(me,'peer')).json.roles.length,0);
+ await client.execute("INSERT INTO school_academic_cohorts(id,school_id,class_id,environment,stage,delivery_model,cohort_ref,created_by) VALUES('h','s','c1','sandbox','foundations','rotating_hybrid','DEMO-H','owner')");
+ await client.execute("INSERT INTO school_academic_cohort_members(id,cohort_id,school_id,class_id,environment,admission_id,learner_ref,status,changed_by) VALUES('m','h','s','c1','sandbox','a1','DEMO-A1','active','owner')");
+ const roster=JSON.stringify([{admissionId:'a1',cohortId:'h',learnerRef:'DEMO-A1',attendance:'online'},{admissionId:'a2',cohortId:'h',learnerRef:'DEMO-A2',attendance:'online'}]);
+ for(const [sid,classId] of [['lesson','c1'],['foreign-class','c2']])await client.execute({sql:"INSERT INTO school_academic_sessions(id,school_id,class_id,environment,stage,session_ref,kind,starts_at,ends_at,onsite_seats,online_seats,cohort_json,roster_json,status,changed_by) VALUES(?,'s',?,'sandbox','foundations','DEMO-LESSON','lesson','2030-01-01 10:00:00','2030-01-01 11:00:00',0,2,'[]',?,'scheduled','owner')",args:[sid,classId,roster]});
+ const studentView=(await call(me,'student')).json;assert.equal(studentView.sessions.length,1);assert.equal(studentView.sessions[0].attendance,'online');assert.ok(!JSON.stringify(studentView).includes('DEMO-A2'));
+ const teacherView=(await call(me,'teacher')).json;assert.equal(teacherView.sessions.length,1);assert.equal(teacherView.sessions[0].classId,'c1');assert.ok(!JSON.stringify(teacherView).includes('DEMO-A1'));
+ await client.execute("UPDATE school_academic_cohort_members SET status='removed',revision=2 WHERE id='m'");assert.equal((await call(me,'student')).json.sessions.length,0);
+ await client.execute("UPDATE users SET status='suspended' WHERE id='teacher'");assert.equal((await call(me,'teacher')).status,403);await client.execute("UPDATE users SET status='active' WHERE id='teacher'");
+ await client.execute("UPDATE edu_schools SET owner_id='other' WHERE id='s'");assert.equal((await call(me,'teacher')).json.roles.length,0);assert.equal((await call(base,'other')).json.roles.length,2);
+ assert.equal((await call(base+'/'+tc.json.id+'/review','other',{revision:3,status:'revoked',identityConfirmed:false})).status,200);
+ assert.equal(Number((await client.execute('SELECT COUNT(*) n FROM school_academic_account_audit')).rows[0].n),7);
+ await setPlatformEnvironment('live');assert.equal((await call(me,'student')).json.ready,false);
+ client.close();
+});
