@@ -166,9 +166,14 @@ export function matchReviewedPhysicsPreview(input:{topic:string;language:string;
  const topic=input.topic.trim().toLowerCase().replace(/[?.!]+$/,"").replace(/\s+/g," ");
  const curr=(input.curriculum??"").trim().toLowerCase();
  if(!/^(?:english(?:\s*\(.*\))?|en(?:-[a-z]{2})?)$/i.test(input.language.trim()))return null;
- if(!/\b(?:uganda|ugandan|ncdc|uneb|uce)\b/.test(curr)||!/\b(?:s\.?\s*4|senior (?:4|four))\b/.test(curr)||!/\bphysics\b/.test(curr))return null;
+ // Accept a subject-qualified natural topic with a generic Uganda S4 curriculum,
+ // while retaining an explicit curriculum, grade and conflict guard.
+ const explicitPhysicsTopic=/^(?:s\.?\s*4|senior (?:4|four)) physics\s+/.test(topic);
+ const genericS4Curriculum=/^(?:(?:uganda|ugandan|ncdc|uneb|uce)\s+)+(?:s\.?\s*4|senior (?:4|four))$/.test(curr);
+ if(!/\b(?:uganda|ugandan|ncdc|uneb|uce)\b/.test(curr)||!/\b(?:s\.?\s*4|senior (?:4|four))\b/.test(curr)||(!/\bphysics\b/.test(curr)&&!(genericS4Curriculum&&explicitPhysicsTopic)))return null;
  if(/\b(?:uace|a[ -]?level|upper secondary|primary|old curriculum|igcse|gcse|cambridge|aep|s\.?\s*[12356]|senior (?:[12356]|one|two|three|five|six))\b/.test(curr))return null;
- if(!/^(?:ohm['’]?s law(?: and resistance)?|voltage and resistance|physics exam(?:ination)? (?:revision|preparation)|physics revision)$/.test(topic))return null;
+ const scopedTopic=explicitPhysicsTopic?topic.replace(/^(?:s\.?\s*4|senior (?:4|four)) physics\s+/,""):topic;
+ if(!/^(?:ohm['’]?s law(?: and resistance)?|voltage and resistance|physics exam(?:ination)? (?:revision|preparation)|physics revision)$/.test(scopedTopic))return null;
  const prior=(input.priorKnowledge??"").toLowerCase();
  // Use the intake only to select a route; don't put raw learner diagnostics
  // or their personal details into shared educational material.
