@@ -1,3 +1,4 @@
+import type {SchoolGuardianLink,SchoolGuardianDashboard} from "./school-guardian-types.js";
 import type {SchoolProgressionDeskView,SchoolProgressionPolicyInput,SchoolProgressionView,SchoolProgressionDecision,SchoolProgressionOutcome} from "./school-progression-types.js";
 import type {SchoolLessonView,SchoolLessonDraft} from "./school-lesson-workspace-types.js";
 import type {SproutsRollCallView,SproutsStaffRollCallView} from "./sprouts-roll-call.js";
@@ -443,6 +444,12 @@ export function educationMethods(request: RequestFn) {
     async mySchoolInterimReports() {
       return request<import("./school-interim-report-types.js").MySchoolReportsView>("/v1/academic/me/interim-reports");
     },
+    async schoolAcademicGuardians(schoolId:string) {return request<{ready:boolean;enabled:boolean;links:SchoolGuardianLink[]}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-guardians`);},
+    async inviteAcademicGuardian(schoolId:string,admissionId:string,accountId:string) {return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-guardians`,{method:"POST",body:JSON.stringify({admissionId,accountId})});},
+    async reviewAcademicGuardian(schoolId:string,linkId:string,revision:number,status:'verified'|'revoked',authorityConfirmed:boolean) {return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-guardians/${encodeURIComponent(linkId)}/review`,{method:"POST",body:JSON.stringify({revision,status,authorityConfirmed})});},
+    async myAcademicGuardians() {return request<{ready:boolean;links:SchoolGuardianLink[]}>("/v1/academic/me/guardians");},
+    async acceptAcademicGuardian(linkId:string,revision:number) {return request<{ok:true}>(`/v1/academic/me/guardians/${encodeURIComponent(linkId)}/accept`,{method:"POST",body:JSON.stringify({revision,authorityConfirmed:true})});},
+    async academicGuardianDashboard(linkId:string) {return request<SchoolGuardianDashboard>(`/v1/academic/me/guardians/${encodeURIComponent(linkId)}/dashboard`);},
     async schoolProgressionDesk(schoolId:string) {
       return request<SchoolProgressionDeskView>(`/v1/schools/${encodeURIComponent(schoolId)}/progression`);
     },

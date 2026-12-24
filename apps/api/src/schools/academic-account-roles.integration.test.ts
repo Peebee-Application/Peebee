@@ -17,7 +17,7 @@ function bind(client:Client){
 test("academic account bindings require independent acceptance and review; session visibility follows current school and memberships",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
  for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")).sort()){
-  if(f.startsWith("0304_")||f==="0316_school_interim_academic_reports.sql")continue;
+  if(f.startsWith("0304_")||f==="0316_school_interim_academic_reports.sql"||f.startsWith("0324_"))continue;
   for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  }
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
@@ -41,7 +41,8 @@ test("academic account bindings require independent acceptance and review; sessi
  assert.equal((await call(myReports,'student')).json.ready,false);
  for(const q of splitSqlStatements(readFileSync(join(dir,'0316_school_interim_academic_reports.sql'),'utf8')))await client.execute(q);
 
- for(const q of splitSqlStatements(readFileSync(join(dir,'0304_school_academic_account_roles.sql'),'utf8')))await client.execute(q);resetSchemaCache();
+ for(const q of splitSqlStatements(readFileSync(join(dir,'0304_school_academic_account_roles.sql'),'utf8')))await client.execute(q);
+ for(const q of splitSqlStatements(readFileSync(join(dir,'0324_school_guardian_continuity.sql'),'utf8')))await client.execute(q);resetSchemaCache();
  assert.equal((await call(base,'other')).status,404);
  assert.equal((await call(base,'owner',{role:'student',accountId:'unverified',admissionId:'a1'})).status,409);
  assert.equal((await call(base,'owner',{role:'teacher',accountId:'owner',classId:'c1'})).status,409);
