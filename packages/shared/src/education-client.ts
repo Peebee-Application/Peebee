@@ -1,3 +1,4 @@
+import type {SchoolLessonView,SchoolLessonDraft} from "./school-lesson-workspace-types.js";
 import type {SproutsRollCallView,SproutsStaffRollCallView} from "./sprouts-roll-call.js";
 import type {SproutsIncidentRecord,SproutsIncidentView,SproutsStaffIncidentView,SproutsFamilyIncidentView,SproutsIncidentOutcome} from "./sprouts-incidents.js";
 import type { SproutsDiaryView,SproutsStaffDiaryView,SproutsRoutineRecord,SproutsDiaryCorrectionReason } from "./sprouts-diary.js";
@@ -440,6 +441,24 @@ export function educationMethods(request: RequestFn) {
     },
     async mySchoolInterimReports() {
       return request<import("./school-interim-report-types.js").MySchoolReportsView>("/v1/academic/me/interim-reports");
+    },
+    async schoolSessionLesson(sessionId:string) {
+      return request<SchoolLessonView>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/lesson-workspace`);
+    },
+    async schoolSaveSessionLesson(sessionId:string,revision:number,content:SchoolLessonDraft) {
+      return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/lesson-workspace/draft`,{method:"POST",body:JSON.stringify({revision,content})});
+    },
+    async schoolSubmitSessionLesson(sessionId:string,revision:number) {
+      return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/lesson-workspace/submit`,{method:"POST",body:JSON.stringify({revision})});
+    },
+    async schoolReviewSessionLesson(sessionId:string,revision:number,decision:"publish"|"reject"|"withdraw") {
+      return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/lesson-workspace/review`,{method:"POST",body:JSON.stringify({revision,decision})});
+    },
+    async schoolRespondSessionLesson(sessionId:string,version:number,response:string) {
+      return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/lesson-workspace/respond`,{method:"POST",body:JSON.stringify({version,response})});
+    },
+    async schoolFeedbackSessionLesson(sessionId:string,responseId:string,revision:number,feedback:string) {
+      return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/lesson-workspace/responses/${encodeURIComponent(responseId)}/feedback`,{method:"POST",body:JSON.stringify({revision,feedback})});
     },
     async schoolFormalResults(sessionId:string) {
       return request<import("./school-formal-results-types.js").FormalResultsView>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results`);
