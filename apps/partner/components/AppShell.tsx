@@ -161,7 +161,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main className={`mx-auto min-h-dvh max-w-xl ${bare ? "" : "pb-[calc(88px+env(safe-area-inset-bottom))]"}`}>
         <ModuleRouteGate rules={MODULE_ROUTES} pathname={pathname} modules={moduleOn}>{children}</ModuleRouteGate>
       </main>
-      {!bare && <BottomNav />}
+      {/* My routes drives its steps from its own bottom dock. */}
+      {!bare && !pathname.startsWith("/routes") && <BottomNav />}
     </AuthGate>
   );
 }

@@ -1,4 +1,4 @@
-import { StandaloneRideBooking } from "../../components/StandaloneBooking";
+import { MoveFlow } from "../../components/rides-flow/MoveFlow";
 
 export const metadata = {
   title: "Move / Cargo | Peebee",
@@ -6,5 +6,5 @@ export const metadata = {
 };
 
 export default function MovePage() {
-  return <StandaloneRideBooking mode="car" cargo />;
+  return <MoveFlow />;
 }
