@@ -8,7 +8,7 @@ import {GENERATION_CANCELLED,GENERATION_RETRY_MESSAGE,generationPayload} from ".
 import { newId } from "../lib/ids.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { findFastTileImage,SwappableImageProvider } from "./ai/image-provider.js";
-import {matchReviewedQuickPack} from "@peebee/shared/reviewed-quick-packs";
+import {matchReviewedQuickPack,matchReviewedPhysicsPreview} from "@peebee/shared/reviewed-quick-packs";
 import {getOption} from "../lib/option-settings.js";
 import {
   depthModuleCount,
@@ -174,10 +174,15 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
           : "Professional Course: design for a concrete learner outcome with subject-specific worked examples, common mistakes, meaningful practice, assessments, and evidence of reaching the outcome. Never invent citations, credentials, original data, or promises of personal feedback.",
     });
 
-    const reviewed=profile==="explorer"&&input.learnerMode==="quick"&&!input.curriculum&&!input.audioBytes&&
-      await getOption<boolean>("learn_studio_reviewed_quick_packs_enabled")?matchReviewedQuickPack(effectiveTopic,input.language):null;
+    const reviewed=profile==="explorer"&&!input.audioBytes&&await getOption<boolean>("learn_studio_reviewed_quick_packs_enabled")
+      ? input.learnerMode==="quick"&&!input.curriculum
+        ? matchReviewedQuickPack(effectiveTopic,input.language,input.courseId)
+        : input.learnerMode==="deep_trial"
+          ? matchReviewedPhysicsPreview({topic:effectiveTopic,language:input.language,curriculum:input.curriculum,priorKnowledge:input.priorKnowledge,studyTime:input.studyTime})
+          : null
+      : null;
     const rawCourse = reviewed??await ai.text.generateCourseText<GeneratedCoursePayload>(promptEnvelope,generatedCourseSchema);
-    if(reviewed)logStage("outline","Reusing reviewed practical material: "+reviewed.version,"reviewed-pack");
+    if(reviewed)logStage("outline","Reusing reviewed learning material: "+reviewed.version,"reviewed-pack");
     const parsedCourse = generatedCourseSchema.parse(rawCourse);
     providers.text = reviewed?"reviewed-pack":ai.config.lessonProvider;
     providers.outline = reviewed?"reviewed-pack":ai.config.outlineProvider;

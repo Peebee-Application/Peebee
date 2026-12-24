@@ -31,6 +31,15 @@ type ObjectiveAnchor={subject:string;pattern:RegExp;page:number;label:string;che
 // These page-specific checks are original paraphrases of a narrow reviewed
 // competency, not copies of syllabus activities or exam questions.
 const reviewedS4:ObjectiveAnchor[]=[
+  // Physical PDF pages 47–53, verified against NCDC's 2019 document.
+  // Original teaching targets, not copied syllabus activities or exam items.
+  {subject:"Physics",pattern:/\b(?:current electricity|electric current|circuit diagrams?|series and parallel circuits?|charge flow|emf|e\.m\.f)\b/i,page:47,label:"S4 current and circuits",checks:"Explain charge flow, use appropriate units and distinguish electric potential difference from current; interpret simple series and parallel circuit representations."},
+  {subject:"Physics",pattern:/\b(?:ohm(?:['’]s)? law|resistance|resistors?|voltage|current-voltage|electric circuits?)\b/i,page:48,label:"S4 voltage and resistance",checks:"Use V=IR in original low-voltage numerical problems, interpret a current–voltage graph and compare equivalent resistance in series and parallel. Discuss component functions and measurement precision rather than copying exam questions."},
+  {subject:"Physics",pattern:/\b(?:electromagnet(?:ic|ism)?|magnetic fields?|transformers?|alternating current|direct current|rectifiers?|inverters?)\b/i,page:49,label:"S4 electromagnetic applications",checks:"Explain field effects and the physical principles of motors, generators and transformers at an age-appropriate conceptual level; distinguish alternating and direct current."},
+  {subject:"Physics",pattern:/\b(?:electrical energy|electric energy|energy consumption|electricity distribution|electricity bills?|electricity meters?|kilowatt.hours?|mains safety)\b/i,page:50,label:"S4 electrical energy and safety",checks:"Interpret a sample meter or energy bill, calculate kWh and cost with fictional values, explain transmission and appliance energy use, and discuss safety without instructing work on live circuits."},
+  {subject:"Physics",pattern:/\b(?:atomic models?|atomic structure|isotopes?|mass number|atomic number|thermionic|photoelectric effect)\b/i,page:51,label:"S4 atomic models",checks:"Compare simple atomic representations and interpret isotope notation; explain electron emission qualitatively at this level."},
+  {subject:"Physics",pattern:/\b(?:half.life|radioactiv(?:e|ity)|nuclear processes|nuclear decay|nuclear physics)\b/i,page:52,label:"S4 radioactivity and half-life",checks:"Interpret a hypothetical decay graph, distinguish concepts of nuclear change and discuss peaceful applications, exposure safety and environmental responsibility at a conceptual school level."},
+  {subject:"Physics",pattern:/\b(?:digital electronics|logic gates?|binary information|potential divider|digital circuits?)\b/i,page:53,label:"S4 digital electronics",checks:"Interpret elementary logic truth tables and simple conceptual representations of binary control and memory."},
   {subject:"Mathematics",pattern:/\b(?:composite functions?|inverse functions?|function composition)\b/i,page:58,label:"S4 composite and inverse functions",checks:"Interpret function notation, evaluate one function followed by another, find an inverse in a suitable domain and compare its graph with the original. Invent new problems and explain reasoning."},
   {subject:"Mathematics",pattern:/\b(?:linear programming|feasible region|optimization inequalities|optimisation inequalities)\b/i,page:60,label:"S4 linear programming",checks:"Turn a new real-life constraint scenario into inequalities, graph the admissible region and interpret the optimum. Supply original numerical examples and feasibility checks."},
   {subject:"Biology",pattern:/\b(?:food chains?|food webs?|trophic levels?|carbon cycle)\b/i,page:48,label:"S4 ecosystem feeding and carbon cycling",checks:"Represent feeding relationships with an original local ecosystem example, interpret producer/consumer relationships and a numerical pyramid, and explain how carbon moves through organisms and the atmosphere. Do not copy assessment material."},
@@ -52,7 +61,8 @@ export function curriculumReferences(topic:string,curriculum?:string){
   const senior4=/\b(?:s\.?[ ]?4|senior 4|senior four)\b/i.test(evidence);
   // Avoid contradictory subject/grade requests and never infer S4 from UCE alone.
   const otherGrade=/\b(?:s\.?[ ]?[1-3]|senior [1-3]|senior (?:one|two|three))\b/i.test(wanted);
-  const anchors=senior4&&!otherGrade?reviewedS4.filter(a=>a.subject===subject.name&&a.pattern.test(topic)):[];
+  const explicitPhysicsOverview=subject.name==="Physics"&&/^(?:(?:senior four|senior 4|s4|uce) )?physics(?: (?:exam(?:ination)?(?: revision| preparation)?|revision|syllabus|curriculum|overview|preparation|study plan))[?.!]?$/i.test(topic.trim())&&!reviewedS4.some(a=>a.subject==="Physics"&&a.pattern.test(topic));
+  const anchors=senior4&&!otherGrade?reviewedS4.filter(a=>a.subject===subject.name&&(a.pattern.test(topic)||explicitPhysicsOverview)):[];
   for(const a of anchors)references.push({title:`NCDC Uganda – ${a.label}, selected competency page`,url:`${url}#page=${a.page}`});
   return {
     references,
