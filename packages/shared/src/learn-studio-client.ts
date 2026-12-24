@@ -1,6 +1,9 @@
 import type {ResumableUploadConfig,ResumableOriginalSession,ResumableOriginalPart} from "./learn-resumable-upload.js";
 import type {
   CaptionCue,
+  CourseBlueprint,
+  ProfessionalTeachingBrief,
+  CourseAboutMetadata,
   CourseDepth,
   CoursePreset,
   CourseStatus,
@@ -204,6 +207,12 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
     learnStudioCourseDetail: (courseId: string) =>
       request<{ course: LearnStudioCourseDetail }>(`${root}/courses/${encodeURIComponent(courseId)}`),
 
+    learnStudioProviderCapabilities:()=>request<{isProvider:boolean;canAccessStudio:boolean;studioSubscriptionRequired:boolean;studioSubscriptionPriceUgx:number;studioSubscriptionDays:number;schools:{id:string;name:string;status:string}[]}>(`${root}/capabilities`),
+    learnStudioCreateBlueprint:(brief:ProfessionalTeachingBrief)=>request<{courseId:string;blueprint:CourseBlueprint;course:LearnStudioCourseDetail}>(`${root}/studio/blueprint`,json(brief)),
+    learnStudioSaveBlueprint:(id:string,blueprint:CourseBlueprint)=>request<{ok:boolean;blueprint:CourseBlueprint}>(`${root}/studio/courses/${encodeURIComponent(id)}/blueprint`,json(blueprint,"PATCH")),
+    learnStudioExpandBlueprint:(id:string,input:{includeImages:boolean;includeAudio:boolean})=>request<{course:LearnStudioCourseDetail;jobId:string}>(`${root}/studio/courses/${encodeURIComponent(id)}/expand`,json(input)),
+    learnStudioReviewEdition:(id:string,input:{decision:"approved"|"changes_requested";reviewerName:string;notes:string})=>request<{ok:boolean;reviewStatus:string;reviewerIsIndependent:boolean}>(`${root}/studio/courses/${encodeURIComponent(id)}/review`,json(input)),
+    learnStudioSaveAbout:(id:string,input:CourseAboutMetadata&{rightsConfirmed?:boolean;freePreviewLessonIds?:string[]})=>request<{ok:boolean;about:CourseAboutMetadata}>(`${root}/studio/courses/${encodeURIComponent(id)}/about`,json(input,"PUT")),
     learnStudioSubmitReview:(courseId:string)=>request<{ok:boolean;revisionNumber:number;reviewStatus:string}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/submit-review`,json({})),
     learnStudioPublishReviewed:(courseId:string,input:{visibility:"public"|"unlisted";monetizationType:"free"|"paid"|"certificate_paid";priceAmount:number;certificatePriceAmount:number})=>request<{course:LearnStudioCourseDetail;publishedRevision:number}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/publish`,json(input)),
     learnStudioUpdateCourse: (courseId: string, patch: UpdateLearnCourseInput) =>
