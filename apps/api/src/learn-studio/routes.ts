@@ -21,6 +21,8 @@ import { runCourseGenerationJob } from "./pipeline.js";
 import { learnStageRoutes } from "./stage-routes.js";
 import { professionalStudioRoutes } from "./professional-routes.js";
 import { learnCommunityRoutes } from "./community-routes.js";
+import { studyRoutes } from "./study-routes.js";
+import { visibleStudyLessons } from "./study-plan.js";
 import {
   getProviderCapabilities,
   recordOutcomeEvent,
@@ -655,6 +657,8 @@ authed.post("/courses/generate", async (c) => {
     parsedInput = body.data;
   }
 
+  // Older clients without an explicit tier cannot bypass the preview budget.
+  parsedInput.learnerMode = parsedInput.learnerMode ?? "quick";
   if (parsedInput.learnerMode === "deep_trial") {
     if (cfg.deepTrialPerDay <= 0) throw new LearnStudioError(403, "deep_trial_unavailable", "Deep Learn previews are not currently available.");
     const trial = await consume(`learn-deep-preview:${user.sub}`, cfg.deepTrialPerDay, 86_400);
@@ -1171,6 +1175,10 @@ authed.patch("/courses/:id", async (c) => {
   }
 
   const originMode = String(course.origin_mode || "explorer");
+  if(p.modules){
+    if(originMode==="explorer")throw new LearnStudioError(403,"provider_studio_only","Learner courses are for studying and sharing. Open an authorized Provider Studio draft to edit lesson blocks.");
+    await requireProviderStudioAccess(user);
+  }
   const wantsMonetization =
     (p.monetizationType !== undefined && p.monetizationType !== "free") ||
     (p.priceAmount !== undefined && p.priceAmount > 0) ||
@@ -1453,7 +1461,11 @@ authed.post("/courses/:id/lessons/:lessonId/regenerate-media", async (c) => {
   const body = await readJson(c, z.object({ kind: z.enum(["image", "audio", "video"]) }));
   if (!body.ok) return body.res;
 
-  const ai = await createLearnAiSuite(courseId);
+  if(String(course.origin_mode||"explorer")==="explorer" && body.data.kind!=="audio"){
+    throw new LearnStudioError(403,"provider_studio_only","Lesson media authoring requires Provider Studio.");
+  }
+  if(String(course.origin_mode||"explorer")!=="explorer")await requireProviderStudioAccess(user);
+    const ai = await createLearnAiSuite(courseId);
   const learnUser = await ensureLearnUser(user.sub);
 
   if (body.data.kind === "image") {
@@ -1634,6 +1646,8 @@ authed.post("/lessons/:id/complete", async (c) => {
     throw new LearnStudioError(403, "access_required", "Enroll or purchase this course first.");
   }
 
+  const visibleIds=visibleStudyLessons(detail).map(x=>x.lesson.id);
+  if(!visibleIds.includes(lessonId))throw new LearnStudioError(404,"lesson_not_found","This lesson is not in your accessible course version.");
   let enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE user_id = ? AND course_id = ?", [
     user.sub,
     courseId,
@@ -1641,11 +1655,11 @@ authed.post("/lessons/:id/complete", async (c) => {
   if (!enrollment) {
     const eid = newId("lenr");
     await db.execute({
-      sql: "INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, ?, ?)",
+      sql: "INSERT OR IGNORE INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, ?, ?)",
       args: [eid, user.sub, courseId, detail.isOwner || detail.monetizationType !== "paid" || detail.priceAmount <= 0 ? 1 : 0,
         detail.isOwner || detail.certificatePriceAmount <= 0 ? 1 : 0],
     });
-    enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE id = ?", [eid]);
+    enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE user_id=? AND course_id=?", [user.sub,courseId]);
   }
   const enrollmentId = String(enrollment!.id);
   const markDone = body.data.completed ? 1 : 0;
@@ -1669,25 +1683,21 @@ authed.post("/lessons/:id/complete", async (c) => {
     ],
   });
 
-  const [totalRow, doneRow] = await Promise.all([
-    oneRow("SELECT COUNT(*) AS cnt FROM learn_lessons WHERE course_id = ?", [courseId]),
-    oneRow(
-      "SELECT COUNT(*) AS cnt FROM learn_lesson_progress WHERE enrollment_id = ? AND is_completed = 1",
-      [enrollmentId],
-    ),
-  ]);
-
-  const totalLessons = Math.max(1, Number(totalRow?.cnt ?? 1));
-  const completedLessons = Number(doneRow?.cnt ?? 0);
-  const progressPct = Math.min(100, Math.round((completedLessons / totalLessons) * 100));
-
+  // Count only lesson IDs in the accessible snapshot. The SQL computes the
+  // progress update from current committed completions so concurrent updates
+  // cannot overwrite a newer result with an older count.
+  const totalLessons=Math.max(1,visibleIds.length);
+  const ids=JSON.stringify(visibleIds);
   await db.execute({
-    sql: `UPDATE learn_enrollments
-          SET progress_pct = ?,
-              completed_at = CASE WHEN ? >= 100 THEN COALESCE(completed_at, datetime('now')) ELSE completed_at END
-          WHERE id = ?`,
-    args: [progressPct, progressPct, enrollmentId],
+    sql:`UPDATE learn_enrollments SET progress_pct=MIN(100,ROUND((SELECT COUNT(*) FROM learn_lesson_progress p
+        WHERE p.enrollment_id=learn_enrollments.id AND p.is_completed=1 AND p.lesson_id IN (SELECT value FROM json_each(?)))*100.0/?)),
+        completed_at=CASE WHEN (SELECT COUNT(*) FROM learn_lesson_progress p WHERE p.enrollment_id=learn_enrollments.id
+          AND p.is_completed=1 AND p.lesson_id IN (SELECT value FROM json_each(?)))>=? THEN COALESCE(completed_at,datetime('now')) ELSE completed_at END WHERE id=?`,
+    args:[ids,totalLessons,ids,totalLessons,enrollmentId],
   });
+  const doneRow=await oneRow("SELECT COUNT(*) AS cnt FROM learn_lesson_progress WHERE enrollment_id=? AND is_completed=1 AND lesson_id IN (SELECT value FROM json_each(?))",[enrollmentId,ids]);
+  const completedLessons=Number(doneRow?.cnt??0);
+  const progressPct=Math.min(100,Math.round(completedLessons*100/totalLessons));
 
   if (progressPct >= 100 && detail.originMode === "explorer") {
     void recordOutcomeEvent({
@@ -2051,4 +2061,5 @@ learnStudioRoutes.route("/", learnStageRoutes);
 learnStudioRoutes.route("/studio", professionalStudioRoutes);
 // Mount Community, Feedback, Verified Reviews, Q&A, Shared Chat & Outcomes routes
 learnStudioRoutes.route("/", learnCommunityRoutes);
+authed.route("/",studyRoutes);
 learnStudioRoutes.route("/", authed);

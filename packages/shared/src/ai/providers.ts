@@ -858,3 +858,15 @@ export type LearnStudioOfflineBundle = {
   mediaUrls: string[];
   requiredAudioUrls?: string[];
 };
+
+export type LearnStudyPosition={lessonId:string;blockId:string;revision:number};
+export type LearnStudyPlan={
+  revision:number;totalLessons:number;completedLessons:number;progressPct:number;nextLessonId:string|null;
+  storageReady:boolean;aiTutorAvailable:boolean;resume:(Omit<LearnStudyPosition,"revision">&{updatedAt:string})|null;
+  notes:{lessonId:string;note:string;revision:number;updatedAt:string}[];
+  lessons:{lessonId:string;moduleTitle:string;title:string;estimatedMinutes:number;completed:boolean;
+    status:"review_revision"|"needs_review"|"revision_due"|"not_studied"|"practice_needed"|"studied";
+    lastScore:number|null;lastRating:AssessmentRating|null;attemptedAt:string|null;weakAreas:string[];
+    reviewDueAt:string|null;blocks:{id:string;heading:string}[];quizId:string|null}[];
+};
+export type LearnStudyTutorReply={mode:"lesson_review"|"ai_tutor";answer:string;followUp:string;sources:{id:string;heading:string;excerpt:string}[]};

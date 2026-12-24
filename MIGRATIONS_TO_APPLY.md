@@ -108,3 +108,5 @@ controls. Practice Mode does not certify real classroom video.
 ### Customer Talent planned dates
 
 Apply reviewed `0222_talent_planned_end.sql` only after checking `talent_jobs.planned_end_day` and the migration history. Older databases can still post without a planned end; the API refuses to silently discard an explicitly supplied planned end. The existing deadline retains its separate meaning.
+
+**Learn private study state (0295):** `apps/api/src/db/migrations/0295_learn_private_study_state.sql` adds only learner-owned bookmarks and notes. Apply only with explicit production database approval. The study plan and guided review work without the migration; the API reports sync unavailable and refuses synced writes. No existing financial or course record is changed.

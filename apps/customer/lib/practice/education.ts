@@ -26,6 +26,7 @@ import type {
   LessonAttachment,
 } from "@peebee/shared/ai-providers";
 import config from "./creator.fixture.json";
+import {buildStudyPlan,groundedReview,studyBlocks,visibleStudyLessons} from "@peebee/shared/learn-study-plan";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -160,6 +161,8 @@ export function createEducationSimulation() {
   const workspaces = new Map<string, LearningWorkspace>();
   const jobs = new Map<string, LearningJob>();
   const studioCourses = new Map<string, LearnStudioCourseDetail>();
+  const studyNotes=new Map<string,{lessonId:string;note:string;revision:number;updatedAt:string}[]>();
+  const studyResume=new Map<string,{lessonId:string;blockId:string;updatedAt:string;revision:number}>();
   const practiceOriginals=new Map<string,{courseId:string;lessonId:string;blob:Blob}>();
   let deepPreviews = 0;
   const studioCertificates = new Map<string, LearnStudioCertificate>();
@@ -306,6 +309,7 @@ export function createEducationSimulation() {
       language: "English",
       audience: "Adult learners",
       moduleLength: "short",
+      originMode:"explorer",
       coverImageUrl: "/home-screensaver/learn.webp",
       coverProvider: null,
       safetyDisclaimer: "",
@@ -1728,6 +1732,35 @@ export function createEducationSimulation() {
       });
     }
 
+    const studyMatch=/^\/v1\/learn\/courses\/([^/]+)\/(study-plan|study-resume|study-tutor|study-notes\/([^/]+))$/.exec(path);
+    if(studyMatch){
+      const course=studioCourses.get(decodeURIComponent(studyMatch[1]));
+      if(!course||!course.hasAccess)return json({error:"access_required",message:"Choose an enrolled Practice course."},403);
+      const plan=buildStudyPlan(course);
+      const op=studyMatch[2];
+      if(op==="study-plan"&&method==="GET"){
+        const saved=studyResume.get(course.id);
+        const resume=saved&&saved.revision===plan.revision&&plan.lessons.some(l=>l.lessonId===saved.lessonId&&l.blocks.some(b=>b.id===saved.blockId))?saved:null;
+        return json({...plan,storageReady:true,resume,notes:studyNotes.get(course.id)??[],aiTutorAvailable:false});
+      }
+      const lid=op.startsWith("study-notes/")?decodeURIComponent(studyMatch[3]):String(body.lessonId??"");
+      const lesson=visibleStudyLessons(course).find(x=>x.lesson.id===lid)?.lesson;
+      if(!lesson)return json({error:"lesson_not_found",message:"Select a Practice lesson."},404);
+      if(op==="study-tutor"&&method==="POST")return json(groundedReview(lesson,String(body.question??"").slice(0,400)));
+      if(body.revision!==plan.revision)return json({error:"study_revision_changed",message:"Refresh the Practice lesson."},409);
+      if(op==="study-resume"&&method==="PUT"){
+        if(!studyBlocks(lesson).some(b=>b.id===body.blockId))return json({error:"invalid_bookmark"},400);
+        studyResume.set(course.id,{lessonId:lid,blockId:String(body.blockId),revision:plan.revision,updatedAt:now()});return json({ok:true});
+      }
+      if(op.startsWith("study-notes/")&&method==="PUT"){
+        const notes=(studyNotes.get(course.id)??[]).filter(n=>n.lessonId!==lid);
+        const note=String(body.note??"").trim().slice(0,2000);
+        if(note)notes.push({lessonId:lid,note,revision:plan.revision,updatedAt:now()});
+        studyNotes.set(course.id,notes);return json({ok:true});
+      }
+      return json({error:"unsupported_practice_action"},400);
+    }
+
     const originalUpload=/^\/v1\/learn\/studio\/courses\/([^/]+)\/assets$/.exec(path);
     if(originalUpload && method==="POST"){
       const course=studioCourses.get(decodeURIComponent(originalUpload[1]));
@@ -1863,6 +1896,8 @@ export function createEducationSimulation() {
         studioCourses.set(cid, course);
       }
       if (method === "PATCH") {
+        if((course.originMode??"explorer")==="explorer"&&body.modules!==undefined)return json({error:"provider_studio_only",message:"Learners cannot edit Provider Studio blocks."},403);
+        if((course.originMode??"explorer")==="explorer"&&((typeof body.monetizationType==="string"&&body.monetizationType!=="free")||Number(body.priceAmount??0)>0||Number(body.certificatePriceAmount??0)>0))return json({error:"explorer_cannot_monetize",message:"Practice learner courses are always free to share."},403);
         if (typeof body.title === "string" && body.title.trim()) course.title = body.title.trim();
         if (typeof body.description === "string") course.description = body.description;
         if (typeof body.category === "string") course.category = body.category;
@@ -1889,7 +1924,7 @@ export function createEducationSimulation() {
         for (const mod of course.modules) {
           const lesson = mod.lessons.find((l) => l.id === lid);
           if (lesson) {
-            lesson.isCompleted = body.completed !== false;
+            lesson.isCompleted = lesson.isCompleted || body.completed !== false;
             if (typeof body.pollResponse === "string") lesson.pollResponse = body.pollResponse;
             if (typeof body.reflectionResponse === "string") lesson.reflectionResponse = body.reflectionResponse;
             targetCourse = course;
