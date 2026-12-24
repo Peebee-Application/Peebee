@@ -225,32 +225,33 @@ export async function verifyStoredMediaAsset(urlOrId: string | null | undefined)
   return { exists: true, assetId, sizeBytes: mem.bytes.byteLength, mimeType: mem.mimeType };
 }
 
-export async function readMediaAsset(id: string): Promise<{
+export async function readMediaAsset(id: string, range?: { offset:number;length:number }): Promise<{
   body: ReadableStream | Uint8Array;
   mimeType: string;
   sizeBytes?: number;
 } | null> {
   const mem = memoryStore.get(id);
+  const memoryBody=()=>range ? mem!.bytes.subarray(range.offset,range.offset+range.length) : mem!.bytes;
   if (mem && !r2IsReady()) {
-    return { body: mem.bytes, mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength };
+    return { body: memoryBody(), mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength };
   }
   if (!(await hasTable("learn_media_assets"))) {
-    return mem ? { body: mem.bytes, mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength } : null;
+    return mem ? { body: memoryBody(), mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength } : null;
   }
   const res = await db.execute({
     sql: "SELECT r2_key, mime_type, size_bytes FROM learn_media_assets WHERE id = ? LIMIT 1",
     args: [id],
   });
   const row = res.rows[0] as Record<string, unknown> | undefined;
-  if (!row) return mem ? { body: mem.bytes, mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength } : null;
+  if (!row) return mem ? { body: memoryBody(), mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength } : null;
   const mimeType = String(row.mime_type || "application/octet-stream");
   const sizeBytes = Number(row.size_bytes ?? 0) || undefined;
   if (r2IsReady()) {
-    const obj = await getR2Bucket().get(String(row.r2_key));
-    if (!obj) return null;
+    const obj = await getR2Bucket().get(String(row.r2_key),range?{range}:undefined);
+    if (!obj || (range && (!obj.range || obj.range.offset!==range.offset || obj.range.length!==range.length))) return null;
     return { body: obj.body, mimeType: obj.httpMetadata?.contentType ?? mimeType, sizeBytes };
   }
-  return mem ? { body: mem.bytes, mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength } : null;
+  return mem ? { body: memoryBody(), mimeType: mem.mimeType, sizeBytes: mem.bytes.byteLength } : null;
 }
 
 export function clearMemoryMediaForTests(): void {

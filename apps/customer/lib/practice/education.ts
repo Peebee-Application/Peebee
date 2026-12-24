@@ -23,6 +23,7 @@ import type {
   LearnStudioCourseSummary,
   LearnStudioJobStatus,
   LearnStudioQuestionFeedback,
+  LessonAttachment,
 } from "@peebee/shared/ai-providers";
 import config from "./creator.fixture.json";
 
@@ -159,6 +160,7 @@ export function createEducationSimulation() {
   const workspaces = new Map<string, LearningWorkspace>();
   const jobs = new Map<string, LearningJob>();
   const studioCourses = new Map<string, LearnStudioCourseDetail>();
+  const practiceOriginals=new Map<string,{courseId:string;lessonId:string;blob:Blob}>();
   let deepPreviews = 0;
   const studioCertificates = new Map<string, LearnStudioCertificate>();
 
@@ -1724,6 +1726,36 @@ export function createEducationSimulation() {
         created: [...studioCourses.values()].map(toStudioSummary),
         enrolled: [],
       });
+    }
+
+    const originalUpload=/^\/v1\/learn\/studio\/courses\/([^/]+)\/assets$/.exec(path);
+    if(originalUpload && method==="POST"){
+      const course=studioCourses.get(decodeURIComponent(originalUpload[1]));
+      const lesson=course?.modules.flatMap(m=>m.lessons).find(l=>l.id===body.lessonId);
+      if(!course?.isOwner || course.originMode!=="provider" || !lesson) return json({error:"forbidden",message:"Choose an owned Practice Provider lesson."},403);
+      if(body.rightsConfirmed!==true)return json({error:"rights_confirmation_required",message:"Confirm your rights to use the file."},400);
+      const mime=String(body.mimeType??"");
+      const allowed=/^(image\/(png|jpeg|webp)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|webm|wav|x-wav|ogg)|application\/(pdf|vnd.openxmlformats-officedocument.wordprocessingml.document|vnd.openxmlformats-officedocument.presentationml.presentation))$/;
+      if(!allowed.test(mime)||typeof body.dataBase64!=="string"||body.dataBase64.length>12_000_000)return json({error:"unsupported_asset",message:"Select a supported file up to 9 MB."},400);
+      try{
+        const bytes=Uint8Array.from(atob(body.dataBase64),c=>c.charCodeAt(0));
+        if(!bytes.length||bytes.length>9_000_000)return json({error:"unsupported_asset"},400);
+        const assetId=id("resource");
+        const attachment:LessonAttachment={id:id("attachment"),assetId,kind:String(body.kind) as LessonAttachment["kind"],title:String(body.title??"Practice resource").slice(0,180),url:`/v1/learn/media/${assetId}`,mimeType:mime,rightsConfirmed:true};
+        practiceOriginals.set(assetId,{courseId:course.id,lessonId:lesson.id,blob:new Blob([bytes],{type:mime})});
+        lesson.attachments=[...(lesson.attachments??[]),attachment];
+        return json({ok:true,assetId,attachment},201);
+      }catch{return json({error:"unsupported_asset",message:"Could not read the simulated resource."},400);}
+    }
+    const originalAccess=/^\/v1\/learn\/media\/([^/]+)\/access$/.exec(path);
+    if(originalAccess && method==="GET"){
+      const asset=practiceOriginals.get(decodeURIComponent(originalAccess[1]));
+      const course=asset&&studioCourses.get(asset.courseId);
+      const lesson=course?.modules.flatMap(m=>m.lessons).find(l=>l.id===asset?.lessonId);
+      if(!asset||!course||!lesson||lesson.isLocked)return json({error:"media_not_found",message:"Practice material not found."},404);
+      const url=URL.createObjectURL(asset.blob);
+      setTimeout(()=>URL.revokeObjectURL(url),300_000);
+      return json({url,expiresInSeconds:300});
     }
 
     if (path === "/v1/learn/courses/generate" && method === "POST") {

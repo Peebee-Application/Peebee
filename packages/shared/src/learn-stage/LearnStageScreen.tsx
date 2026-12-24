@@ -15,6 +15,8 @@ import { PeebeeStagePlayer } from "./PeebeeStagePlayer.js";
 import { SharedPublishModal } from "./SharedPublishModal.js";
 import { GoDeeperPanel } from "./GoDeeperPanel.js";
 import { CourseCommunityPanels } from "./CourseCommunityPanels.js";
+import {CourseResourcesPanel} from "./CourseResourcesPanel.js";
+export {CourseResourcesPanel} from "./CourseResourcesPanel.js";
 import { buildCoursePatchFromStageData, courseDetailToStageData } from "./courseAdapter.js";
 
 type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
@@ -322,7 +324,7 @@ export function LearnStageScreen({
         onClick={() => setCommunityOpen(true)}
         className="fixed bottom-20 right-4 z-50 rounded-full bg-gold px-4 py-2.5 text-xs font-black text-ink-gold shadow-lg"
       >
-        {(course.originMode ?? "explorer") === "explorer" ? "Go deeper & Feedback" : "Task, Q&A & Feedback"}
+        {(course.originMode ?? "explorer") === "explorer" ? "Go deeper & Feedback" : "Resources, Q&A & Feedback"}
       </button>
 
       {communityOpen && (
@@ -349,6 +351,7 @@ export function LearnStageScreen({
                 apiBase={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1/learn`}
               />
             )}
+            {(course.originMode!=="explorer" || course.modules.some(m=>m.lessons.some(l=>l.attachments?.length))) && <CourseResourcesPanel course={course} api={api} onUpdated={()=>load(true)}/>}
             <CourseCommunityPanels
               courseId={course.id}
               practicalTask={course.practicalTask ?? null}
