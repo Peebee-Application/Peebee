@@ -43,7 +43,7 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
     description:"Only a single approved open-weight route is used. No automatic paid fallback.",
     default:"cf-qwen3-30b-a3b",
     options:[
-      {value:"cf-qwen3-30b-a3b",label:"Qwen3 30B A3B (Cloudflare Workers AI)",built:true},
+      {value:"cf-qwen3-30b-a3b",label:"Qwen3 30B A3B (Cloudflare Workers AI)",built:true,recommended:true},
       {value:"groq-gpt-oss-20b",label:"GPT-OSS 20B (Groq)",built:true}
     ]
   },
