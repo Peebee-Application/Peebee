@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { homeFont } from "../../../components/home/home-font";
 import { api, errorMessage } from "../../../lib/api";
+import { SproutsFamilyEntry } from "../../../components/learn/SproutsFamilyEntry";
 
 const ugx = (n: number) => (n > 0 ? `UGX ${n.toLocaleString("en-UG")}` : "Free");
 const STATUS_LABEL: Record<FeeInvoice["status"], string> = { unpaid: "Unpaid", partial: "Part paid", paid: "Paid", cancelled: "Cancelled" };
@@ -115,6 +116,7 @@ export default function MyLearningPage() {
       <header>
         <h1 className="page-title">My learning</h1>
       </header>
+      <SproutsFamilyEntry />
 
       <div className="ln-grid-2">
         <Link href="/learn/live" className="ln-tile">

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect,useState } from "react";
+import Link from "next/link";
 import type { AcademicAdmission,SchoolAdmissionsView,AcademicSchoolStage,SchoolDeliveryModel } from "@peebee/shared";
 import { api,errorMessage } from "../../lib/api";
 
@@ -16,6 +17,7 @@ export function SchoolAdmissions({schoolId}:{schoolId:string}){
  return <section className="rounded-2xl border p-4 space-y-3">
  <h3 className="text-lg font-bold">Academic admissions • Sandbox</h3><p className="text-sm text-ink-500">Use fictional DEMO references, not actual children or student records. Admissions are distinct from course purchases and fees.</p>
  <p>{profile.campusLabel} · {profile.status.replaceAll("_"," ")} · {view.activeStudents}/{profile.enrolmentLimit} distinct active students.</p>
+ {profile.stages.includes("sprouts") && <Link href={"/schools/"+encodeURIComponent(schoolId)+"/sprouts"} className="inline-block rounded-xl border px-4 py-3">Open Sprouts care and handover</Link>}
  {!view.subscriptionAcknowledged&&<p className="text-sm">A school owner must acknowledge an eligible platform subscription before enrolling a sandbox student.</p>}
  {err&&<p role="alert" className="text-red-600">{err}</p>}
  {profile.status==="pilot_approved"&&<div className="grid gap-3 md:grid-cols-2">

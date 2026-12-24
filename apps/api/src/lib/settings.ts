@@ -8,6 +8,7 @@ import { db } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 
 const DEFAULTS = {
+  sprouts_sandbox_pickup_minutes: "30",
   school_subscription_sandbox_policy: JSON.stringify({ revision: 0, enabled: false, allowSchoolOverrides: false, plans: [] }),
   clarion_circle_cash_config: JSON.stringify({ enabled: false, maxCashUgx: 1000000, allowCorrections: true }),
   clarion_circle_cash_live_enabled: "0",

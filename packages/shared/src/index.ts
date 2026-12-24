@@ -436,3 +436,5 @@ export type {StageOfflineKind,StageOfflineFlags,StageOfflineCycle,StageOfflineBo
 export * from "./school-subscriptions.js";
 
 export * from "./school-admissions.js";
+
+export * from "./sprouts-care.js";

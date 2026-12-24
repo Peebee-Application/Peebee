@@ -1,3 +1,4 @@
+import type { SproutsCareView } from "./sprouts-care.js";
 import type { AcademicAdmission,SchoolAdmissionsView } from "./school-admissions.js";
 import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer } from "./school-subscriptions.js";
 import type {
@@ -415,6 +416,48 @@ export function educationMethods(request: RequestFn) {
     },
     async acceptSchoolSubscription(schoolId: string, offerId: string) {
       return request<{ok: true; offer: SchoolSubscriptionOffer}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/${encodeURIComponent(offerId)}/accept`, { method: "POST", body: "{}" });
+    },
+    async sproutsSchool(schoolId: string) {
+      return request<SproutsCareView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts`);
+    },
+    async sproutsFamily() {
+      return request<SproutsCareView>("/v1/sprouts/family");
+    },
+    async sproutsInviteGuardian(schoolId: string, learnerRef: string, guardianId: string) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/guardians`,{method:"POST",body:JSON.stringify({learnerRef,guardianId})});
+    },
+    async sproutsReviewGuardian(schoolId: string, linkId: string, status: "verified"|"revoked", identityConfirmed: boolean) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/guardians/${encodeURIComponent(linkId)}/review`,{method:"POST",body:JSON.stringify({status,identityConfirmed})});
+    },
+    async sproutsAcceptGuardian(linkId: string) {
+      return request<{ok:true}>(`/v1/sprouts/family/guardians/${encodeURIComponent(linkId)}/accept`,{method:"POST",body:"{}"});
+    },
+    async sproutsProposeCollector(guardianLinkId:string,collectorRef:string) {
+      return request<{ok:true;id:string}>("/v1/sprouts/family/collectors",{method:"POST",body:JSON.stringify({guardianLinkId,collectorRef})});
+    },
+    async sproutsRevokeCollector(collectorId:string) {
+      return request<{ok:true}>(`/v1/sprouts/family/collectors/${encodeURIComponent(collectorId)}/revoke`,{method:"POST",body:"{}"});
+    },
+    async sproutsReviewCollector(schoolId:string,collectorId:string,status:"approved"|"revoked",identityConfirmed:boolean) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/collectors/${encodeURIComponent(collectorId)}/review`,{method:"POST",body:JSON.stringify({status,identityConfirmed})});
+    },
+    async sproutsArrival(schoolId:string,learnerRef:string,dropoffRef:string) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/arrival`,{method:"POST",body:JSON.stringify({learnerRef,dropoffRef,identityConfirmed:true})});
+    },
+    async sproutsAuthorizePickup(guardianLinkId:string,collectorId:string,visitId:string) {
+      return request<{ok:true;id:string;token:string;expiresAt:string}>("/v1/sprouts/family/pickup",{method:"POST",body:JSON.stringify({guardianLinkId,collectorId,visitId})});
+    },
+    async sproutsRevokePickup(pickupId:string) {
+      return request<{ok:true}>(`/v1/sprouts/family/pickup/${encodeURIComponent(pickupId)}/revoke`,{method:"POST",body:"{}"});
+    },
+    async sproutsHold(schoolId:string,visitId:string,reason="safety_concern") {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/visits/${encodeURIComponent(visitId)}/hold`,{method:"POST",body:JSON.stringify({reason})});
+    },
+    async sproutsCareNote(schoolId:string,visitId:string,kind:string,note:string) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/visits/${encodeURIComponent(visitId)}/note`,{method:"POST",body:JSON.stringify({kind,note})});
+    },
+    async sproutsRelease(schoolId:string,visitId:string,input:{collectorRef:string;token:string;pickupId:string;identityConfirmed:true}) {
+      return request<{ok:true;state:"released";synthetic:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/visits/${encodeURIComponent(visitId)}/release`,{method:"POST",body:JSON.stringify(input)});
     },
     async schoolAdmissions(schoolId: string) {
       return request<SchoolAdmissionsView>(`/v1/schools/${encodeURIComponent(schoolId)}/admissions`);
