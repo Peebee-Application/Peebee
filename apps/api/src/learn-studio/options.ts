@@ -43,6 +43,14 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
   integer("learn_studio_deep_duration_days","Deep Learn pass validity","Fixed term; no automatic renewal or debit.",30,1,365,"days"),
   integer("learn_studio_deep_paid_generations_per_day","Paid Deep Learn daily limit","Maximum personalized generations per entitled learner; no extra charge at limit.",3,0,20),
   integer("learn_studio_deep_paid_global_per_day","Paid Deep Learn global daily limit","Total daily paid generations, protecting model budgets.",50,0,1000),
+  bool("learn_studio_block_rewrite_enabled","AI Studio selected-block rewrite","Allows explicitly selected educational copy to be rewritten by one approved model. Off until operating costs are approved.",false),
+  integer("learn_studio_block_rewrite_per_day","Studio rewrites per provider","Daily model-call ceiling per provider; zero disables rewrites.",5,0,50),
+  integer("learn_studio_block_rewrite_global_per_day","Studio global daily rewrite limit","Total new model calls for selected-block rewrites.",50,0,1000),
+  {key:"learn_studio_block_rewrite_model",module:"lms",kind:"enum",label:"Studio block rewrite model",
+    description:"One approved model, never a paid fallback.",default:"cf-qwen3-30b-a3b",options:[
+      {value:"cf-qwen3-30b-a3b",label:"Qwen3 30B A3B (Cloudflare Workers AI)",built:true,recommended:true},
+      {value:"groq-gpt-oss-20b",label:"GPT-OSS 20B (Groq)",built:true}
+    ]},
   bool("learn_studio_tutor_enabled", "AI study tutor (approved preview only)", "Allows a capped, lesson-grounded model response for the owner's Deep Learn preview. Off until AI operating costs and safeguarding are approved.", false),
   integer("learn_studio_tutor_requests_per_day","Tutor requests per learner per day","Maximum new model calls for an eligible Deep Learn preview.",3,0,20),
   integer("learn_studio_tutor_global_per_day","Tutor requests across Peebee per day","Global model call ceiling; guided lesson review remains available at the limit.",50,0,1000),

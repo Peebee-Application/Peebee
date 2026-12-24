@@ -138,6 +138,7 @@ export function LearnStageScreen({
     const patch = buildCoursePatchFromStageData(course, updatedStage);
     const res = await api.learnStudioUpdateCourse(course.id, patch);
     setCourse(res.course);
+    return res.course.currentRevision;
   };
 
   const handleRetryNarration = async (lessonId?: string) => {
