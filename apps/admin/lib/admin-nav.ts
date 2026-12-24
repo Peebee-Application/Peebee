@@ -334,6 +334,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/course-studio", label: "Course Studio", icon: BookOpen, hint: "Generate courses, review private drafts, Peebee schools & scheduled jobs", keywords: "peebee course studio batch generator drafts publish schools scheduled jobs", visible: can("settings.manage") },
       { href: "/settings/learn", label: "Schools & courses", icon: GraduationCap, hint: "Schools, educators and courses" },
+      { href: "/settings/school-subscriptions", label: "School subscriptions", icon: GraduationCap, hint: "Institution-wide and per-student plans, custom school proposals", visible: can("settings.view") },
       { href: "/settings/learning-ai", label: "Learning AIs", icon: Sparkles, hint: "Course AI models, per-stage languages & dedicated Learn API keys", keywords: "learn ai course generator gemini llama flux tts stt languages keys isolated", visible: can("settings.manage") },
     ],
   },
