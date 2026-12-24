@@ -357,10 +357,15 @@ test("Slice C & D: Lesson assistant proposals, open-source vs premium image conf
   assert.equal(assistData.proposal.slide.chart.isIllustrative, true);
 
   const applyRes = await req(providerToken, `/v1/learn/studio/courses/${courseId}/lessons/${lessonId}/apply-proposal`, "POST", {
-    appendSlide: assistData.proposal.slide,
+    expectedRevision:assistData.revision,appendSlide: assistData.proposal.slide,
   });
   assert.equal(applyRes.status, 200);
-  assert.ok((await json(applyRes)).undoSnapshot);
+  const applied=await json(applyRes);assert.ok(applied.undoSnapshot&&applied.undoGrant);
+  const endpoint=`/v1/learn/studio/courses/${courseId}/lessons/${lessonId}/apply-proposal`;
+  assert.equal((await req(providerToken,endpoint,"POST",{expectedRevision:assistData.revision,appendSlide:assistData.proposal.slide})).status,409);
+  assert.equal((await req(providerToken,endpoint,"POST",{expectedRevision:applied.revision,restoreContent:{...applied.undoSnapshot,studyNotes:"tampered"},undoGrant:applied.undoGrant})).status,409);
+  assert.equal((await req(providerToken,endpoint,"POST",{expectedRevision:applied.revision,restoreContent:applied.undoSnapshot,undoGrant:applied.undoGrant})).status,200);
+  assert.equal((await req(providerToken,endpoint,"POST",{expectedRevision:applied.revision,restoreContent:applied.undoSnapshot,undoGrant:applied.undoGrant})).status,409);
 
   // 2. Upload requires rightsConfirmed=true; Admin can remove disputed asset (410)
   const badUpload = await req(providerToken, `/v1/learn/studio/courses/${courseId}/assets`, "POST", {
