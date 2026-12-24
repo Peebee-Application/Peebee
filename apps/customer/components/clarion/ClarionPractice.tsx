@@ -41,7 +41,6 @@ import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "../../lib
 import { ClarionCommentRules, ClarionCommentsDrawer, ClarionEngagementBar, useClarionEngagement, type ClarionKind } from "./ClarionEngagement";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { ClarionPetitionsHub } from "../clarion-petitions/ClarionPetitionsHub";
-import { PracticePetitionsBrowse, PracticePetitionDetail } from "../clarion-petitions/PracticePetitionsUi";
 import { PetitionCreateWizard } from "../clarion-petitions/PetitionCreateWizard";
 import { PetitionBack } from "../clarion-petitions/PetitionUi";
 
@@ -409,34 +408,10 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
         </div>
       );
     }
-    return (
-      <div className="space-y-3">
-        <PracticePetitionDetail
-          key={opened.id}
-          listing={withResp}
-          signed={!!responses[opened.id]?.sign}
-          extra={petitionExtras[opened.id] ?? {}}
-          feedback={feedback}
-          onBack={browse}
-          onSign={() => run("sign")}
-          onUpdate={next => {
-            if (next.eligibleConfirmed !== petitionExtras[opened.id]?.eligibleConfirmed) setFeedback("");
-            setPetitionExtras(prev => ({ ...prev, [opened.id]: next }));
-          }}
-          onWithdraw={() => {
-            setResponses(current => {
-              const entry = { ...(current[opened.id] ?? {}) };
-              delete entry.sign;
-              return { ...current, [opened.id]: entry };
-            });
-            setFeedback("Practice signature withdrawn.");
-          }}
-        />
-      </div>
-    );
+    return <ClarionPetitionsHub environment="practice" />;
   }
 
-  if(section==="petitions") return <PracticePetitionsBrowse listings={all.filter(p=>p.section==="petitions"&&p.visibility!=="private").map(p=>withPracticeListingResponses(p,responses[p.id]))} signed={id=>!!responses[id]?.sign} created={id=>published.some(p=>p.id===id)} onOpen={p=>open(all.find(item=>item.id===p.id)??p)} onCreate={()=>setCreating(true)} query={query}/>;
+  if(section==="petitions") return <ClarionPetitionsHub environment="practice" />;
   if(section==="groups") {
     const groupListings=all.filter(listing=>listing.section==="groups"&&(listing.visibility!=="private"||published.some(p=>p.id===listing.id))&&matches(query,listing.title,listing.area,listing.tag,listing.summary));
     return <ClarionGroupsPracticeHome groups={groupListings.map(g=>withPracticeListingResponses(g,responses[g.id]))} joined={id=>!!(responses[id]?.join||responses[id]?.paid)} pending={id=>groupApprovals[id]==="pending"} onOpen={g=>open(all.find(item=>item.id===g.id)??g)} onCreate={()=>{if(template)setCreating(true);else{setFeedback("Reset Practice to create another sample group.");const existing=published.find(p=>p.section==="groups");if(existing)open(existing);}}}/>;

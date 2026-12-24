@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { hasColumn, hasTable } from "../lib/schema.js";
 import {
   formatUgandaAddress,
   findUgandaAreaOption,
@@ -407,6 +408,60 @@ async function recomputePetitionTargetStatus(petitionId: string): Promise<void> 
   if (!target || target <= 0) return;
 
   const counts = await computePetitionCounts(petitionId);
+
+  // Automatic signature goal milestones (each fires at most once via unique index on clarion_updates).
+  if (await hasTable("clarion_updates")) {
+    let milestones = [25, 50, 75, 100];
+    if (await hasColumn("clarion_petitions", "milestones_json")) {
+      const mRes = await db.execute({ sql: "SELECT milestones_json FROM clarion_petitions WHERE id = ?", args: [petitionId] });
+      const raw = mRes.rows[0]?.milestones_json;
+      if (typeof raw === "string" && raw.trim()) {
+        try {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr) && arr.every((n) => typeof n === "number" && n >= 1 && n <= 100)) {
+            milestones = Array.from(new Set(arr)).sort((a, b) => a - b);
+          }
+        } catch { /* keep default */ }
+      }
+    }
+    for (const pct of milestones) {
+      const threshold = Math.ceil((target * pct) / 100);
+      if (counts.eligible >= threshold) {
+        const key = `pct_${pct}`;
+        const ins = await db.execute({
+          sql: `INSERT OR IGNORE INTO clarion_updates
+                (id, entity_type, entity_id, kind, title, body, milestone_key, milestone_label, milestone_detail, milestone_percent)
+                VALUES (?, 'petition', ?, 'milestone', ?, ?, ?, ?, ?, ?)`,
+          args: [
+            `cup_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+            petitionId,
+            `Goal reached: ${pct}%`,
+            `Eligible signatures reached ${counts.eligible} of ${target} (${pct}%).`,
+            key,
+            `${pct}%`,
+            `${counts.eligible} of ${target} signatures`,
+            pct,
+          ],
+        });
+        if (ins.rowsAffected > 0) {
+          await addTimelineEvent({
+            petitionId,
+            eventType: "milestone_reached",
+            title: `Goal reached: ${pct}%`,
+            body: `Eligible signatures reached ${counts.eligible} of ${target} (${pct}%).`,
+            actorRole: "system",
+          });
+          await queueOrganizerNotices(
+            petitionId,
+            `milestone_${pct}`,
+            `Goal reached: ${pct}%`,
+            `Your petition reached ${pct}% of its ${target} signature goal.`,
+          );
+        }
+      }
+    }
+  }
+
   if (status === "collecting" && counts.eligible >= target) {
     await db.execute({
       sql: "UPDATE clarion_petitions SET status = 'target_reached', updated_at = datetime('now') WHERE id = ?",
@@ -624,6 +679,18 @@ async function hydratePetitionView(
     versions,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
+    commentPolicy: (row.comment_policy === "anyone" || row.comment_policy === "off" ? row.comment_policy : "signers"),
+    milestones: (() => {
+      if (typeof row.milestones_json === "string" && row.milestones_json.trim()) {
+        try {
+          const arr = JSON.parse(row.milestones_json);
+          if (Array.isArray(arr) && arr.every((n) => typeof n === "number" && n >= 1 && n <= 100)) {
+            return Array.from(new Set(arr)).sort((a, b) => a - b);
+          }
+        } catch { /* fall back */ }
+      }
+      return [25, 50, 75, 100];
+    })(),
     viewerCanManage,
     viewerIsBackup: isBackup,
     viewerHasRegisterAccess,
@@ -3071,5 +3138,89 @@ export async function sweepClarionPetitions(): Promise<{ missedHandoversFlagged:
     });
     flagged++;
   }
+
+  // Delivery-date reminders for active petitions with a planned delivery date and no submission yet.
+  const dueRes = await db.execute({
+    sql: `SELECT p.id, p.planned_submission_at
+          FROM clarion_petitions p
+          WHERE p.status IN ('collecting', 'target_reached')
+            AND p.planned_submission_at IS NOT NULL
+            AND date(p.planned_submission_at) <= date('now')
+            AND NOT EXISTS (SELECT 1 FROM clarion_petition_submissions s WHERE s.petition_id = p.id)`,
+    args: [],
+  });
+  for (const row of dueRes.rows) {
+    const petitionId = String(row.id);
+    const planned = String(row.planned_submission_at);
+    const d0 = await db.execute({
+      sql: "SELECT 1 FROM clarion_petition_notices WHERE petition_id = ? AND notice_type = 'delivery_reminder_day0' LIMIT 1",
+      args: [petitionId],
+    });
+    if (d0.rows.length === 0) {
+      await queueOrganizerNotices(petitionId, "delivery_reminder_day0", "Delivery date today", "Your planned delivery date has arrived. Deliver your petition or update the date.");
+    }
+    const day3Due = (await db.execute({
+      sql: "SELECT 1 WHERE date(?, '+3 days') <= date('now')",
+      args: [planned],
+    })).rows.length > 0;
+    if (day3Due) {
+      const d3 = await db.execute({
+        sql: "SELECT 1 FROM clarion_petition_notices WHERE petition_id = ? AND notice_type = 'delivery_reminder_day3' LIMIT 1",
+        args: [petitionId],
+      });
+      if (d3.rows.length === 0) {
+        await queueOrganizerNotices(petitionId, "delivery_reminder_day3", "Delivery reminder", "Your petition is 3 days past its planned delivery date. Deliver it or update the date.");
+      }
+    }
+  }
+
   return { missedHandoversFlagged: flagged };
+}
+
+export async function updatePetitionSettings(
+  petitionId: string,
+  actor: { userId: string; role: string },
+  settings: { commentPolicy?: "signers" | "anyone" | "off" },
+): Promise<PublicPetitionView> {
+  await ensureSchemaReady();
+  const row = await requireOrganizerOrAdmin(petitionId, actor, { allowPrivateDraft: true, allowAcceptedBackup: true });
+  if (settings.commentPolicy && (await hasColumn("clarion_petitions", "comment_policy"))) {
+    await db.execute({
+      sql: "UPDATE clarion_petitions SET comment_policy = ?, updated_at = datetime('now') WHERE id = ?",
+      args: [settings.commentPolicy, String(row.id)],
+    });
+  }
+  return getPetitionBySlugOrId(String(row.id), actor);
+}
+
+export async function listMySignedPetitions(userId: string): Promise<Array<{
+  signatureId: string;
+  signerRef: string;
+  receiptCode: string;
+  petitionId: string;
+  petitionSlug: string;
+  petitionTitle: string;
+  signatureState: string;
+  signedAt: string;
+}>> {
+  if (!(await isPetitionsSchemaReady())) return [];
+  const res = await db.execute({
+    sql: `SELECT s.id AS signature_id, s.signer_ref, s.receipt_code, s.petition_id, p.slug AS petition_slug, p.title AS petition_title, s.signature_state, s.created_at
+          FROM clarion_petition_signatures s
+          JOIN clarion_petitions p ON p.id = s.petition_id
+          WHERE s.signer_user_id = ?
+          ORDER BY s.created_at DESC
+          LIMIT 100`,
+    args: [userId],
+  });
+  return res.rows.map((r) => ({
+    signatureId: String(r.signature_id),
+    signerRef: String(r.signer_ref),
+    receiptCode: String(r.receipt_code ?? ""),
+    petitionId: String(r.petition_id),
+    petitionSlug: String(r.petition_slug),
+    petitionTitle: String(r.petition_title),
+    signatureState: String(r.signature_state),
+    signedAt: String(r.created_at),
+  }));
 }

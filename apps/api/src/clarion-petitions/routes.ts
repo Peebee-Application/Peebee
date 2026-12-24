@@ -10,6 +10,7 @@ import { makeChallenge, newCode, phoneChallengeIdentity, proofIsValid, redeemCha
 import { clientIp, consume, hashKey } from "../lib/ratelimit.js";
 import { sendSms, smsIsReal } from "../lib/sms-gateway.js";
 import { normalizePhone } from "../lib/validation.js";
+import { getR2Bucket, r2IsReady, uploadResponseHeaders } from "../storage/r2.js";
 import {
   addPetitionEvidence,
   amendPetitionVersion,
@@ -28,6 +29,7 @@ import {
   LIVE_PETITION_OPERATIONS_APPROVED,
   listPetitionNotices, markPetitionNoticeRead, listPetitionRetention,setPetitionRetentionHold,purgeDuePetitionRegister,
   listMyPetitions,
+  listMySignedPetitions,
   listPetitionPackages,
   listPetitions,
   lookupSignerReceipt,
@@ -46,6 +48,7 @@ import {
   setPetitionLifecycleStatus,
   signPetition,
   updatePetitionDraft,
+  updatePetitionSettings,
   withdrawSignerReceipt,
 } from "./service.js";
 import { getClarionPetitionsConfig, saveClarionPetitionsConfig } from "./settings.js";
@@ -171,6 +174,17 @@ clarionPetitionsRoutes.get("/clarion/petitions/mine", requireAuth, async (c) => 
     const user = c.get("user");
     const petitions = await listMyPetitions({ userId: user.sub, role: permissionScopedRole(user) });
     return c.json({ petitions });
+  } catch (err) {
+    return handleError(c, err);
+  }
+});
+
+clarionPetitionsRoutes.get("/clarion/petitions/signed", requireAuth, async (c) => {
+  try {
+    const user = c.get("user");
+    const signatures = await listMySignedPetitions(user.sub);
+    c.header("Cache-Control", "private, no-store");
+    return c.json({ signatures });
   } catch (err) {
     return handleError(c, err);
   }
@@ -401,6 +415,71 @@ clarionPetitionsRoutes.post("/clarion/petitions/:id/evidence", requireAuth, asyn
   }
 });
 
+clarionPetitionsRoutes.patch("/clarion/petitions/:id/settings", requireAuth, async (c) => {
+  try {
+    const user = c.get("user");
+    const parsed = z
+      .object({ commentPolicy: z.enum(["signers", "anyone", "off"]).optional() })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", message: "Invalid settings." }, 400);
+    const petition = await updatePetitionSettings(c.req.param("id")!, { userId: user.sub, role: permissionScopedRole(user) }, parsed.data);
+    return c.json({ petition });
+  } catch (err) {
+    return handleError(c, err);
+  }
+});
+
+clarionPetitionsRoutes.post("/clarion/petitions/:id/evidence/upload", requireAuth, async (c) => {
+  try {
+    const user = c.get("user");
+    const petition = await getPetitionBySlugOrId(c.req.param("id")!, { userId: user.sub, role: permissionScopedRole(user) });
+    if (!petition.viewerCanManage) return c.json({ error: "forbidden", message: "Only the organizer can upload evidence." }, 403);
+    if (!r2IsReady()) return c.json({ error: "storage_unavailable", message: "File storage is unavailable." }, 503);
+    const form = await c.req.formData().catch(() => null);
+    const file = form?.get("file");
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+    if (!(file instanceof File) || !allowedTypes.includes(file.type) || file.size > 5 * 1024 * 1024) {
+      return c.json({ error: "invalid_file", message: "Choose a JPG, PNG, WebP, or PDF file under 5 MB." }, 400);
+    }
+    const id = `pev_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const storageKey = `clarion/petitions/${petition.id}/evidence/${id}`;
+    await getR2Bucket().put(storageKey, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+    const publicUrl = `/v1/clarion/petitions/${petition.id}/evidence/${id}/file`;
+    const title = String(form?.get("title") || file.name || "Photo").slice(0, 160);
+    const description = form?.get("description") ? String(form.get("description")).slice(0, 500) : null;
+    const kind = file.type === "application/pdf" ? "document" : "photo";
+    const evidence = await addPetitionEvidence(petition.id, { userId: user.sub, role: permissionScopedRole(user) }, {
+      title,
+      description,
+      kind,
+      publicUrl,
+    });
+    return c.json({ evidence, storageKey, mimeType: file.type, byteSize: file.size, publicUrl }, 201);
+  } catch (err) {
+    return handleError(c, err);
+  }
+});
+
+clarionPetitionsRoutes.get("/clarion/petitions/:id/evidence/:evidenceId/file", async (c) => {
+  try {
+    const user = await resolveOptionalAuth(c);
+    const petition = await getPetitionBySlugOrId(c.req.param("id")!, user ? { userId: user.sub, role: permissionScopedRole(user) } : null);
+    const evidenceId = c.req.param("evidenceId")!;
+    const item = petition.evidence.find((e) => e.id === evidenceId || e.publicUrl?.includes(evidenceId));
+    if (!item || (!petition.viewerCanManage && item.moderationStatus !== "approved")) {
+      return c.json({ error: "not_found", message: "File not found." }, 404);
+    }
+    if (!r2IsReady()) return c.json({ error: "storage_unavailable" }, 503);
+    const storageKey = `clarion/petitions/${petition.id}/evidence/${evidenceId}`;
+    const object = await getR2Bucket().get(storageKey);
+    if (!object) return c.json({ error: "not_found" }, 404);
+    const mime = object.httpMetadata?.contentType || "image/jpeg";
+    return new Response(object.body, { headers: { ...uploadResponseHeaders(mime, "image/jpeg"), "Cache-Control": "private, max-age=300" } });
+  } catch (err) {
+    return handleError(c, err);
+  }
+});
+
 clarionPetitionsRoutes.post("/clarion/petitions/:id/status", requireAuth, async (c) => {
   try {
     const user = c.get("user");
@@ -437,6 +516,11 @@ clarionPetitionsRoutes.post("/clarion/petitions/:slugOrId/phone-code", async (c)
     const limit = await consume(`pet:otp:${await hashKey(phone)}`, config.rateLimitOtpPerHour, 3600);
     if (!limit.allowed) {
       c.header("Retry-After", String(limit.retryAfterSeconds));
+      return c.json({ error: "rate_limited", message: "Too many verification code requests. Try again later." }, 429);
+    }
+    const ipLimit = await consume(`pet:otp:ip:${await hashKey(clientIp(c))}`, config.rateLimitOtpPerHour, 3600);
+    if (!ipLimit.allowed) {
+      c.header("Retry-After", String(ipLimit.retryAfterSeconds));
       return c.json({ error: "rate_limited", message: "Too many verification code requests. Try again later." }, 429);
     }
 

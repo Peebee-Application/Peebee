@@ -18,6 +18,7 @@ import { PetitionBack, PetitionDock, PetitionIconTile, PetitionProgress, Petitio
 import { PetitionOrganizerPanel } from "./PetitionOrganizerPanel";
 import { PetitionReceiptPanel } from "./PetitionReceiptPanel";
 import { PetitionSignSheet } from "./PetitionSignSheet";
+import { ClarionCommentsDrawer, useClarionEngagement } from "../clarion/ClarionEngagement";
 import { useClarionSingleView } from "../clarion/clarion-single-view";
 import "./clarion-petitions.css";
 
@@ -64,6 +65,8 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
   }, [slugOrId]);
 
   useEffect(() => { const timer=setTimeout(()=>void load(),0); return()=>clearTimeout(timer); }, [load]);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const engagement = useClarionEngagement("petition", petition?.id ?? slugOrId);
 
   async function copyShareLink() {
     if (!petition) return;
@@ -143,9 +146,11 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
       <div className="cp-pet-tiles">
         <PetitionIconTile label="Share" icon={Share2} onClick={()=>setSheet("share")}/>
         <PetitionIconTile label="Updates" icon={Megaphone} count={updateCount} active={tab==="updates"} onClick={()=>setTab("updates")}/>
+        <PetitionIconTile label="Comments" icon={MessageCircle} count={engagement.engagement?.comments??0} onClick={()=>setCommentsOpen(true)}/>
         <PetitionIconTile label="My signature" icon={FileText} onClick={()=>setTab("receipt")}/>
         {petition.viewerCanManage&&<PetitionIconTile label="Manage" icon={Landmark} onClick={()=>setTab("organizer")}/>}
       </div>
+      <ClarionCommentsDrawer open={commentsOpen} onClose={()=>setCommentsOpen(false)} title={petition.title} kind="petition" state={engagement} onAction={collecting?openSign:undefined} onSignIn={()=>setTab("sign")} side/>
       <PetitionTabs label="Petition views" value={tab as "overview"|"updates"|"timeline"} onChange={setTab} options={[{value:"overview",label:"About"},{value:"updates",label:"Updates",count:updateCount},{value:"timeline",label:"Timeline"}]}/>
       {petition.missedHandover&&<PetitionStatus tone="error"><AlertTriangle size={18} className="inline"/> Goal reached, not delivered yet</PetitionStatus>}
       {tab==="overview"&&<section className="cc-card cp-pet-about"><h3>What should change?</h3><p>{petition.requestedAction}</p><h3>About</h3><p>{petition.summary}</p><div className="cp-pet-rows">{row(Users,petition.organizerDisplayName,"Organizer · Version "+petition.currentVersionNumber)}{row(Info,"Details","Who can sign · Privacy · Receiver",()=>setSheet("details"))}</div></section>}

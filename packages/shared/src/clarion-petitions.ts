@@ -435,6 +435,8 @@ export interface PublicPetitionView {
   versions: PetitionVersionView[];
   createdAt: string;
   updatedAt: string;
+  commentPolicy?: "signers" | "anyone" | "off";
+  milestones?: number[];
   /** Only true for the authenticated organizer/approved backup/admin inspecting management actions. */
   viewerCanManage?: boolean;
   viewerIsBackup?: boolean;

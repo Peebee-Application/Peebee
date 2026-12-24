@@ -51,6 +51,8 @@ export function ClarionPetitionsHub({
   const [unreadOnly,setUnreadOnly]=useState(false);
   const [showAll,setShowAll]=useState(false);
   const [loading, setLoading] = useState(true);
+  const [mySigned, setMySigned] = useState<Array<{ signatureId: string; signerRef: string; receiptCode: string; petitionId: string; petitionSlug: string; petitionTitle: string; signatureState: string; signedAt: string }>>([]);
+  const [selectedSigned, setSelectedSigned] = useState<{ signerRef: string; receiptCode: string } | null>(null);
   useClarionSingleView(view==="notices"||view==="create"||!!openSlug);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,13 +64,19 @@ export function ClarionPetitionsHub({
       const res = await api.clarionPetitionsList({
         environment,
         q: query.trim() || undefined,
-
       });
       setPetitions(res.petitions);
       if (user) {
-        const [mine,noticeRes] = await Promise.all([api.clarionPetitionsMine().catch(() => ({ petitions: [] })),api.clarionPetitionNotices().catch(()=>({notices:[]}))]);
+        const [mine,noticeRes,signedRes] = await Promise.all([
+          api.clarionPetitionsMine().catch(() => ({ petitions: [] })),
+          api.clarionPetitionNotices().catch(()=>({notices:[]})),
+          api.clarionPetitionListSigned().catch(()=>({signatures:[]})),
+        ]);
         setNotices(noticeRes.notices);
         setMyPetitions(mine.petitions.filter((p) => p.environment === environment));
+        setMySigned(signedRes.signatures);
+      } else {
+        setMySigned([]);
       }
     } catch (e) {
       setError(friendlyErrorMessage(e));
@@ -118,7 +126,11 @@ export function ClarionPetitionsHub({
     </>}
     {["browse","mine","receipt"].includes(view)&&<>
       <div className="cp-pet-search-row"><PetitionTabs label="Petition views" value={view as "browse"|"receipt"|"mine"} onChange={setView} options={[{value:"browse",label:"Near me"},{value:"receipt",label:"Signed"},{value:"mine",label:"Mine",count:myPetitions.length}]}/><button type="button" className="cp-pet-icon cp-pet-filter" onClick={()=>setFilterOpen(true)} aria-label={filterCount?"Filters, "+filterCount+" on":"Filters"}><SlidersHorizontal size={22}/>{filterCount>0&&<span className="cp-pet-badge">{filterCount}</span>}</button>{user&&<button type="button" className="cp-pet-icon" aria-label={unread?"Notices, "+unread+" unread":"Notices"} onClick={()=>setView("notices")}><Bell size={22}/>{unread>0&&<span className="cp-pet-badge">{unread}</span>}</button>}</div>
-      {view==="receipt"&&<PetitionReceiptPanel onChanged={()=>void load()}/>}
+      {view==="receipt"&&<>
+        {user&&mySigned.length>0&&!selectedSigned&&<div className="cp-pet-list" style={{marginBottom:12}}>{mySigned.map(s=><button key={s.signatureId} type="button" className="cc-card cp-pet-row" onClick={()=>setSelectedSigned({signerRef:s.signerRef,receiptCode:s.receiptCode})} style={{textAlign:"left",width:"100%"}}><strong>{s.petitionTitle}</strong><small>{s.signatureState.replace(/_/g," ")} · {s.signerRef}</small></button>)}</div>}
+        {selectedSigned&&<button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>setSelectedSigned(null)} style={{marginBottom:8}}>All signed petitions</button>}
+        <PetitionReceiptPanel key={selectedSigned?selectedSigned.signerRef:"lookup"} initialReceipt={selectedSigned?{signerRef:selectedSigned.signerRef,receiptCode:selectedSigned.receiptCode} as never:undefined} onChanged={()=>void load()}/>
+      </>}
       {view==="mine"&&(!user?empty("Sign in to see your petitions"):loading?<div className="cp-pet-skeleton" role="status" aria-label="Loading petitions"><span/><span/></div>:!myPetitions.length?empty("No petitions yet","Start one for your area."):<>
         {mineStarted.length>0&&<h3>Started by me</h3>}{mineStarted.map(p=><PetitionTile key={p.id} petition={p} compact onOpen={()=>open(p)}/>)}
         {mineBackup.length>0&&<h3>Backup for</h3>}{mineBackup.map(p=><PetitionTile key={p.id} petition={p} compact onOpen={()=>open(p)}/>)}

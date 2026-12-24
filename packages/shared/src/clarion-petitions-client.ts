@@ -412,5 +412,40 @@ export function clarionPetitionsMethods(request: Req) {
       const qs = petitionId ? `?petitionId=${encodeURIComponent(petitionId)}` : "";
       return request<{ entries: PetitionAuditLogEntry[] }>(`/v1/admin/clarion/petitions/audit${qs}`);
     },
+
+    clarionPetitionListSigned() {
+      return request<{
+        signatures: Array<{
+          signatureId: string;
+          signerRef: string;
+          receiptCode: string;
+          petitionId: string;
+          petitionSlug: string;
+          petitionTitle: string;
+          signatureState: string;
+          signedAt: string;
+        }>;
+      }>("/v1/clarion/petitions/signed");
+    },
+
+    clarionPetitionUpdateSettings(petitionId: string, input: { commentPolicy?: "signers" | "anyone" | "off" }) {
+      return request<{ petition: PublicPetitionView }>(
+        `/v1/clarion/petitions/${encodeURIComponent(petitionId)}/settings`,
+        { method: "PATCH", body: JSON.stringify(input) },
+      );
+    },
+
+    clarionPetitionUploadEvidence(petitionId: string, formData: FormData) {
+      return request<{
+        evidence: PetitionEvidenceView;
+        storageKey: string;
+        mimeType: string;
+        byteSize: number;
+        publicUrl: string;
+      }>(`/v1/clarion/petitions/${encodeURIComponent(petitionId)}/evidence/upload`, {
+        method: "POST",
+        body: formData as unknown as BodyInit,
+      });
+    },
   };
 }
