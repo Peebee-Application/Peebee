@@ -1,11 +1,11 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
-import { BarChart3, Check, ChevronRight, Crown, DoorOpen, Eye, Gift, LockKeyhole, Megaphone, MessageCircle, Newspaper, Plus, Send, Shield, Star, User, UserCheck, Users, X } from "lucide-react";
+import { BarChart3, Calendar, Check, ChevronRight, Crown, DoorOpen, Eye, Gift, LockKeyhole, Megaphone, MessageCircle, Newspaper, Plus, Send, Shield, Star, User, UserCheck, Users, X } from "lucide-react";
 import { useState } from "react";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../lib/nav-primary-action";
-import { PbChips, PbChoiceCard, PbDropdown, PbSlider, PbStepper, PbToggleRow } from "../../ui/PeebeeControls";
+import { PbCalendar, PbChips, PbChoiceCard, PbDropdown, PbSlider, PbStepper, PbTimeTiles, PbToggleRow } from "../../ui/PeebeeControls";
 import { GroupPhotoPicker } from "../GroupPhotoPicker";
-import { Thumb } from "./GroupBits";
+import { Sheet, Thumb } from "./GroupBits";
 import { admissionLabels, ugx, type Admission, type GroupInfo, type Policy, type Post, type Role, type Tier } from "./model";
 
 const COVERS = ["/clarion/garden.webp", "/clarion/skills.webp", "/clarion/book-club.webp", "/clarion/runners.webp"];
@@ -66,7 +66,7 @@ export function CreateGroupFlow({ policy, busy, onCancel, submit }: { policy: Po
   </section>;
 }
 
-export function GroupSettingsScreen({ initial, policy, busy, save }: { initial: GroupInfo; policy: Policy; busy: boolean; save: (details: GroupDetails) => void }) {
+export function GroupSettingsScreen({ initial, policy, busy, save, archive }: { initial: GroupInfo; policy: Policy; busy: boolean; save: (details: GroupDetails) => void; archive?: () => void }) {
   const [name, setName] = useState(initial.name), [description, setDescription] = useState(initial.description), [cover, setCover] = useState(initial.cover ?? ""), [uploading, setUploading] = useState(false);
   const [admission, setAdmission] = useState<Admission>(initial.admission), [publishRole, setPublishRole] = useState<Role>(initial.publishRole), [listVisible, setListVisible] = useState(initial.memberListVisible);
   const admissions = ADMISSION_CARDS.filter(a => policy.allowedAdmissions.includes(a.value) || a.value === initial.admission);
@@ -80,33 +80,53 @@ export function GroupSettingsScreen({ initial, policy, busy, save }: { initial: 
     <div className="gx-sec"><span className="pb-label">Who can join</span><div className="gx-tiles gx-tiles--3">{admissions.map(a => <PbChoiceCard key={a.value} layout="tile" icon={a.icon} title={a.title} selected={admission === a.value} onSelect={() => setAdmission(a.value)} />)}</div></div>
     <PbDropdown label="Who can post" icon={Megaphone} value={publishRole} onChange={setPublishRole} options={publishers.map(p => ({ value: p.value, label: p.title, icon: p.icon }))} />
     {policy.allowMemberListVisible && <div className="gx-card"><PbToggleRow icon={Eye} label="Show member list" checked={listVisible} onChange={setListVisible} /></div>}
+    {archive && <button type="button" className="pb-btn pb-btn--red-outline" disabled={busy} onClick={archive}>Archive group</button>}
   </section>;
 }
 
 const KINDS: { value: Post["kind"]; title: string; icon: typeof Newspaper }[] = [{ value: "article", title: "Post", icon: Newspaper }, { value: "announcement", title: "Notice", icon: Megaphone }, { value: "poll", title: "Poll", icon: BarChart3 }, { value: "offer", title: "Offer", icon: Gift }];
-export function PostComposer({ owner, allowComments, tiersAllowed, busy, submit }: { owner: boolean; allowComments: boolean; tiersAllowed: boolean; busy: boolean; submit: (body: unknown) => void }) {
-  const [kind, setKind] = useState<Post["kind"]>("article"), [title, setTitle] = useState(""), [text, setText] = useState(""), [thumbnail, setThumbnail] = useState(""), [uploading, setUploading] = useState(false);
-  const [visibility, setVisibility] = useState<Tier>("free"), [commentTier, setCommentTier] = useState<Tier | "off">(allowComments ? "free" : "off");
-  const [options, setOptions] = useState(["", ""]), [quantity, setQuantity] = useState(10);
+export function PostComposer({ owner, allowComments, tiersAllowed, busy, submit, editing }: { owner: boolean; allowComments: boolean; tiersAllowed: boolean; busy: boolean; submit: (body: unknown) => void; editing?: Post | null }) {
+  const [kind, setKind] = useState<Post["kind"]>(editing?.kind ?? "article"), [title, setTitle] = useState(editing?.title ?? ""), [text, setText] = useState(editing?.body ?? ""), [thumbnail, setThumbnail] = useState(editing?.thumbnail ?? ""), [uploading, setUploading] = useState(false);
+  const [visibility, setVisibility] = useState<Tier>(editing?.visibility_tier ?? "free"), [commentTier, setCommentTier] = useState<Tier | "off">((editing?.comment_tier as Tier | "off") ?? (allowComments ? "free" : "off"));
+  const [options, setOptions] = useState(["", ""]), [quantity, setQuantity] = useState(editing?.offer_quantity ?? 10);
+  const [pickupDate, setPickupDate] = useState<string>(editing?.pickup_date ?? "");
+  const [pickupTime, setPickupTime] = useState<"morning" | "afternoon" | "evening" | null>(editing?.pickup_time ?? null);
+  const [dateSheet, setDateSheet] = useState(false);
   const kinds = KINDS.filter(k => k.value !== "offer" || owner);
   const cleanOptions = options.map(v => v.trim()).filter(Boolean);
-  const valid = title.trim().length > 0 && text.trim().length > 0 && !uploading && (kind !== "poll" || cleanOptions.length >= 2);
-  const publish = () => { if (!valid) return; submit({ kind, title: title.trim(), body: text.trim(), thumbnail: thumbnail || null, visibilityTier: tiersAllowed ? visibility : "free", commentTier: allowComments ? (tiersAllowed ? commentTier : commentTier === "off" ? "off" : "free") : "off", ...(kind === "poll" ? { options: cleanOptions } : {}), ...(kind === "offer" ? { quantity } : {}) }); };
-  useRegisterNavPrimaryAction({ label: "Publish", icon: Send, disabled: !valid || busy, busy, onClick: publish }, 5);
+  const valid = title.trim().length > 0 && text.trim().length > 0 && !uploading && (editing || kind !== "poll" || cleanOptions.length >= 2);
+  const publish = () => {
+    if (!valid) return;
+    if (editing) {
+      submit({ title: title.trim(), body: text.trim(), thumbnail: thumbnail || null, ...(editing.kind === "offer" ? { quantity, pickupDate: pickupDate || null, pickupTime: pickupTime || null } : {}) });
+      return;
+    }
+    submit({ kind, title: title.trim(), body: text.trim(), thumbnail: thumbnail || null, visibilityTier: tiersAllowed ? visibility : "free", commentTier: allowComments ? (tiersAllowed ? commentTier : commentTier === "off" ? "off" : "free") : "off", ...(kind === "poll" ? { options: cleanOptions } : {}), ...(kind === "offer" ? { quantity, ...(pickupDate ? { pickupDate } : {}), ...(pickupTime ? { pickupTime } : {}) } : {}) });
+  };
+  useRegisterNavPrimaryAction({ label: editing ? "Save" : "Publish", icon: editing ? Check : Send, disabled: !valid || busy, busy, onClick: publish }, 5);
   const seeOptions = [{ value: "free" as Tier, label: "All", icon: Users }, ...(tiersAllowed ? [{ value: "standard" as Tier, label: "Standard and VIP", icon: Star }, { value: "vip" as Tier, label: "VIP only", icon: Crown }] : [])];
   const commentOptions = [{ value: "free" as Tier | "off", label: "All", icon: Users }, ...(tiersAllowed ? [{ value: "standard" as Tier | "off", label: "Standard and VIP", icon: Star }, { value: "vip" as Tier | "off", label: "VIP only", icon: Crown }] : []), { value: "off" as Tier | "off", label: "Off", icon: X }];
-  return <section className="gx gx-compose" aria-label="New post" data-groups-screen="compose">
-    <h1 className="page-title">New post</h1>
-    <div className="gx-tiles" role="group" aria-label="Post type">{kinds.map(k => <PbChoiceCard key={k.value} icon={k.icon} title={k.title} selected={kind === k.value} onSelect={() => setKind(k.value)} />)}</div>
+  return <section className="gx gx-compose" aria-label={editing ? "Edit post" : "New post"} data-groups-screen="compose">
+    <h1 className="page-title">{editing ? "Edit post" : "New post"}</h1>
+    {!editing && <div className="gx-tiles" role="group" aria-label="Post type">{kinds.map(k => <PbChoiceCard key={k.value} icon={k.icon} title={k.title} selected={kind === k.value} onSelect={() => setKind(k.value)} />)}</div>}
     <label><span className="sr-only">Title</span><input className="gx-field" aria-label="Title" placeholder={kind === "poll" ? "Question" : "Title"} value={title} maxLength={120} onChange={e => setTitle(e.target.value)} /></label>
     <label><span className="sr-only">Text</span><textarea className="gx-field" aria-label="Text" placeholder="Write something" value={text} maxLength={4000} onChange={e => setText(e.target.value)} /></label>
-    {kind === "poll" && <div className="gx-sec" role="group" aria-label="Poll choices">{options.map((o, i) => <div key={i} className="gx-row"><input className="gx-field" aria-label={"Choice " + (i + 1)} placeholder={"Choice " + (i + 1)} value={o} maxLength={80} onChange={e => setOptions(a => a.map((v, j) => j === i ? e.target.value : v))} />{options.length > 2 && <button type="button" className="pb-round" aria-label={"Remove choice " + (i + 1)} onClick={() => setOptions(a => a.filter((_, j) => j !== i))}><X size={20} /></button>}</div>)}{options.length < 6 && <button type="button" className="pb-btn" onClick={() => setOptions(a => [...a, ""])}><Plus size={20} aria-hidden />Add choice</button>}</div>}
-    {kind === "offer" && <div className="gx-card gx-sec"><span className="pb-label">Free items</span><PbStepper label="Quantity" value={quantity} min={1} max={10000} onChange={setQuantity} unit="items" /></div>}
+    {!editing && kind === "poll" && <div className="gx-sec" role="group" aria-label="Poll choices">{options.map((o, i) => <div key={i} className="gx-row"><input className="gx-field" aria-label={"Choice " + (i + 1)} placeholder={"Choice " + (i + 1)} value={o} maxLength={80} onChange={e => setOptions(a => a.map((v, j) => j === i ? e.target.value : v))} />{options.length > 2 && <button type="button" className="pb-round" aria-label={"Remove choice " + (i + 1)} onClick={() => setOptions(a => a.filter((_, j) => j !== i))}><X size={20} /></button>}</div>)}{options.length < 6 && <button type="button" className="pb-btn" onClick={() => setOptions(a => [...a, ""])}><Plus size={20} aria-hidden />Add choice</button>}</div>}
+    {kind === "offer" && <div className="gx-card gx-sec">
+      <span className="pb-label">Free items</span>
+      <PbStepper label="Quantity" value={quantity} min={1} max={10000} onChange={setQuantity} unit="items" />
+      <button type="button" className="gx-card gx-card--button" onClick={() => setDateSheet(true)}><span className="pb-ico pb-ico--grey"><Calendar size={20} aria-hidden /></span><span className="gx-sp gx-t">{pickupDate || "Pick-up date (optional)"}</span>{pickupDate && <span className="gx-s">Change</span>}<ChevronRight size={20} aria-hidden /></button>
+      <PbTimeTiles label="Pick-up time" value={pickupTime} onChange={v => setPickupTime(v as "morning" | "afternoon" | "evening")} />
+    </div>}
     <GroupPhotoPicker value={thumbnail} onChange={setThumbnail} onUploading={setUploading} label="Add photo" />
-    {(tiersAllowed || allowComments) && <div className="gx-tiles">
+    {!editing && (tiersAllowed || allowComments) && <div className="gx-tiles">
       {tiersAllowed && <PbDropdown label="Who sees" icon={Eye} value={visibility} onChange={setVisibility} options={seeOptions} />}
       {allowComments && <PbDropdown label="Comments" icon={MessageCircle} value={commentTier} onChange={setCommentTier} options={commentOptions} />}
     </div>}
+    <Sheet open={dateSheet} title="Pick-up date" onClose={() => setDateSheet(false)}>
+      <PbCalendar value={pickupDate} onChange={d => { setPickupDate(d); setDateSheet(false); }} />
+      {pickupDate && <button type="button" className="pb-btn" onClick={() => { setPickupDate(""); setDateSheet(false); }}>Clear date</button>}
+    </Sheet>
   </section>;
 }
 

@@ -54,13 +54,14 @@ export function MemberSheetBody({ detail, member, busy, setRole, setTier, remove
   </>;
 }
 
-export function ReportsScreen({ reports, busy, act }: { reports: Report[]; busy: boolean; act: (r: Report, action: "hide" | "dismiss") => void }) {
+export function ReportsScreen({ reports, busy, act, escalate }: { reports: Report[]; busy: boolean; act: (r: Report, action: "hide" | "dismiss") => void; escalate?: (r: Report) => void }) {
   return <section className="gx gx-reports" aria-label="Reports" data-groups-screen="reports">
     <h1 className="page-title">Reports</h1>
     {!reports.length ? <div className="gx-empty"><span className="pb-ico"><Flag size={30} aria-hidden /></span><h2>No open reports</h2></div>
       : <div className="pb-list">{reports.map(r => <article key={r.id} className="gx-card gx-sec"><div className="gx-row"><span className="pb-ico pb-ico--red"><Flag size={20} aria-hidden /></span><div className="gx-sp"><div className="gx-t">{r.reason}</div><div className="gx-s">{r.kind}</div></div></div>
         {r.snapshot && <p className="gx-status">{r.snapshot}</p>}
-        <div className="pb-pair"><button type="button" className="pb-btn" disabled={busy} onClick={() => act(r, "dismiss")}>Dismiss</button><button type="button" className="pb-btn pb-btn--gold" disabled={busy} onClick={() => act(r, "hide")}>Hide content</button></div></article>)}</div>}
+        <div className="pb-pair"><button type="button" className="pb-btn" disabled={busy} onClick={() => act(r, "dismiss")}>Dismiss</button><button type="button" className="pb-btn pb-btn--gold" disabled={busy} onClick={() => act(r, "hide")}>Hide content</button></div>
+        {escalate && <button type="button" className="pb-btn pb-btn--red-outline" disabled={busy} onClick={() => escalate(r)}>Escalate to Peebee</button>}</article>)}</div>}
   </section>;
 }
 

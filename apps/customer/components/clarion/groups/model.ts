@@ -3,13 +3,16 @@ export type Tier = "free" | "standard" | "vip";
 export type Admission = "open" | "approval" | "private";
 export type Policy = { allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean; profilesReady: boolean; reportsReady: boolean };
 export type GroupSummary = { id: string; name: string; description: string; cover?: string | null; admission: Admission; my_status: string | null; my_role: Role | null };
-export type Post = { id: string; kind: "article" | "announcement" | "poll" | "offer"; title: string; body: string; thumbnail: string | null; author_name: string; visibility_tier: Tier; options_json: string | null; offer_quantity: number | null; offer_reserved: number; my_vote: number | null; my_reservation: string | null; comment_tier: string; canComment: boolean; poll_results: { option: number; votes: number }[] };
+export type Post = { id: string; kind: "article" | "announcement" | "poll" | "offer"; title: string; body: string; thumbnail: string | null; author_id?: string; author_name: string; visibility_tier: Tier; options_json: string | null; offer_quantity: number | null; offer_reserved: number; pickup_date?: string | null; pickup_time?: "morning" | "afternoon" | "evening" | null; like_count?: number; liked_by_me?: boolean; my_vote: number | null; my_reservation: string | null; comment_tier: string; canComment: boolean; poll_results: { option: number; votes: number }[] };
 export type Content = { id: string; user_id: string; author_name: string; body: string; created_at: string };
 export type Member = { user_id: string; member_name: string; role: Role; tier: Tier; status: string };
 export type GroupInfo = { id: string; name: string; description: string; cover: string | null; admission: Admission; publishRole: Role; memberListVisible: boolean };
 export type Detail = { billingAvailable?: boolean; paidTiersReady?: boolean; complimentaryTiersAllowed?: boolean; heldReservations?: string[]; group: GroupInfo; me: { user_id: string; role: Role; tier: Tier }; messages: Content[]; posts: Post[]; members: Member[]; policy: Policy };
 export type Report = { id: string; kind: string; target_id: string; reason: string; snapshot: string; created_at: string };
 export type Target = { kind: "message" | "post" | "comment"; targetId: string };
+export type GroupInvite = { group_id: string; invited_by: string; created_at: string; group_name: string; admission: Admission; inviter_name: string | null; cover?: string | null };
+export type GroupNotification = { id: string; group_id: string; type: string; actor_id: string | null; target_kind: string | null; target_id: string | null; read_at: string | null; created_at: string; group_name: string; actor_name: string | null };
+export type GroupPreview = { id: string; name: string; description: string; cover: string | null; admission: Admission; memberCount: number; paidTiers: { tier: string; price_ugx: number; period_days: number }[] };
 
 export const roleRank: Record<Role, number> = { member: 1, publisher: 2, moderator: 3, owner: 4 };
 export const roleLabels: Record<Role, string> = { owner: "Owner", moderator: "Moderator", publisher: "Publisher", member: "Member" };

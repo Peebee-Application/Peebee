@@ -7,12 +7,12 @@ type Role = "owner" | "moderator" | "publisher" | "member";
 type Tier = "free" | "standard" | "vip";
 type Admission = "open" | "approval" | "private";
 type Member = { user_id: string; member_name: string; role: Role; tier: Tier; status: "active" | "pending" | "removed" };
-type Post = { id: string; kind: "article" | "announcement" | "poll" | "offer"; title: string; body: string; thumbnail: string | null; author_id: string; author_name: string; visibility_tier: Tier; comment_tier: Tier | "off"; options: string[]; votes: Map<string, number>; offer_quantity: number | null; reservations: Set<string>; comments: Comment[]; hidden: boolean };
+type Post = { id: string; kind: "article" | "announcement" | "poll" | "offer"; title: string; body: string; thumbnail: string | null; author_id: string; author_name: string; visibility_tier: Tier; comment_tier: Tier | "off"; options: string[]; votes: Map<string, number>; likes: Set<string>; offer_quantity: number | null; pickup_date?: string | null; pickup_time?: "morning" | "afternoon" | "evening" | null; reservations: Set<string>; comments: Comment[]; hidden: boolean };
 type Comment = { id: string; user_id: string; author_name: string; body: string; created_at: string; hidden?: boolean };
 type Message = Comment;
 type Plan = { tier: "standard" | "vip"; enabled: number; price_ugx: number; period_days: number; benefits: string };
 type Receipt = { id: string; group_id: string; tier: "standard" | "vip"; price_ugx: number; period_days: number; starts_at: string; current_period_end: string; cancelled_at: string | null; refund_status?: string; is_active: number };
-type Group = { id: string; name: string; description: string; cover: string | null; admission: Admission; publishRole: Role; memberListVisible: boolean; members: Member[]; messages: Message[]; posts: Post[]; plans: Plan[]; reports: { id: string; kind: string; target_id: string; reason: string; snapshot: string; created_at: string }[] };
+type Group = { id: string; name: string; description: string; cover: string | null; admission: Admission; publishRole: Role; memberListVisible: boolean; archived?: boolean; members: Member[]; messages: Message[]; posts: Post[]; plans: Plan[]; reports: { id: string; kind: string; target_id: string; reason: string; snapshot: string; created_at: string; scope?: string }[] };
 
 const ME = "practice-me";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -24,7 +24,7 @@ let seq = 1;
 const nid = (p: string) => p + "-" + Date.now().toString(36) + "-" + seq++;
 const people = ["Grace Atim", "Daniel Ssemwogerere", "Agnes Tendo", "Joseph Mugisha", "Betty Nalwoga", "Dorothy Nankya", "Maria Nakitende", "Joan Akello", "Isaac Wamala", "Aisha Namukasa"];
 const crowd = (count: number, me?: Partial<Member>): Member[] => [...(me ? [{ user_id: ME, member_name: "You", role: "member" as Role, tier: "free" as Tier, status: "active" as const, ...me }] : []), ...people.slice(0, count).map((n, i): Member => ({ user_id: "pm-" + i, member_name: n, role: i === 0 ? "moderator" : i === 1 ? "publisher" : "member", tier: i === 2 ? "vip" : i < 5 ? "standard" : "free", status: "active" }))];
-const post = (p: Partial<Post> & Pick<Post, "id" | "kind" | "title" | "body">): Post => ({ thumbnail: null, author_id: "pm-0", author_name: "Grace Atim", visibility_tier: "free", comment_tier: "free", options: [], votes: new Map(), offer_quantity: null, reservations: new Set(), comments: [], hidden: false, ...p });
+const post = (p: Partial<Post> & Pick<Post, "id" | "kind" | "title" | "body">): Post => ({ thumbnail: null, author_id: "pm-0", author_name: "Grace Atim", visibility_tier: "free", comment_tier: "free", options: [], votes: new Map(), likes: new Set(["pm-0", "pm-1"]), offer_quantity: null, pickup_date: null, pickup_time: null, reservations: new Set(), comments: [], hidden: false, ...p });
 const plans = (s: number, v: number): Plan[] => [{ tier: "standard", enabled: 1, price_ugx: s, period_days: 30, benefits: "Workshops" }, { tier: "vip", enabled: 1, price_ugx: v, period_days: 30, benefits: "1-on-1 help" }];
 
 function seed(): Group[] {
@@ -47,6 +47,13 @@ function seed(): Group[] {
 export function createClarionGroupsSimulation() {
   let groups = seed();
   const receipts: Receipt[] = [];
+  let pendingInvites: { group_id: string; user_id: string; invited_by: string; inviter_name: string; created_at: string }[] = [
+    { group_id: "savers", user_id: ME, invited_by: "pm-0", inviter_name: "Grace Atim", created_at: ago(45) },
+  ];
+  let notifications: { id: string; group_id: string; group_name: string; type: string; actor_id: string; actor_name: string; target_kind: string | null; target_id: string | null; read_at: string | null; created_at: string }[] = [
+    { id: "gn-1", group_id: "garden", group_name: "Entebbe Community Growers", type: "request_received", actor_id: "pm-req-1", actor_name: "Peter Okello", target_kind: "group", target_id: "garden", read_at: null, created_at: ago(15) },
+    { id: "gn-2", group_id: "books", group_name: "Book Club", type: "new_post", actor_id: "pm-0", actor_name: "Grace Atim", target_kind: "post", target_id: "bp1", read_at: ago(10), created_at: ago(120) },
+  ];
   const meIn = (g: Group) => g.members.find(m => m.user_id === ME);
   const active = (g: Group) => { const m = meIn(g); return m?.status === "active" ? m : null; };
   const policy = { allowedAdmissions: ["open", "approval", "private"], allowedPublishRoles: ["owner", "moderator", "publisher", "member"], allowMemberListVisible: true, allowComments: true, profilesReady: true, reportsReady: true };
@@ -61,7 +68,7 @@ export function createClarionGroupsSimulation() {
       members: g.memberListVisible || mod ? g.members.filter(m => m.status !== "removed" && (mod || m.status === "active")).map(m => ({ ...m })) : [],
       posts: g.posts.filter(p => !p.hidden && (mod || tierRank[tier] >= tierRank[p.visibility_tier])).map(p => {
         const results = p.options.map((_, i) => ({ option: i, votes: [...p.votes.values()].filter(v => v === i).length }));
-        return { id: p.id, kind: p.kind, title: p.title, body: p.body, thumbnail: p.thumbnail, author_name: p.author_name, visibility_tier: p.visibility_tier, options_json: p.kind === "poll" ? JSON.stringify(p.options) : null, offer_quantity: p.offer_quantity, offer_reserved: p.reservations.size, my_vote: p.votes.get(ME) ?? null, my_reservation: p.reservations.has(ME) ? "reserved" : null, comment_tier: p.comment_tier, canComment: p.comment_tier !== "off" && tierRank[tier] >= tierRank[p.comment_tier as Tier], poll_results: p.votes.has(ME) ? results : [] };
+        return { id: p.id, kind: p.kind, title: p.title, body: p.body, thumbnail: p.thumbnail, author_id: p.author_id, author_name: p.author_name, visibility_tier: p.visibility_tier, options_json: p.kind === "poll" ? JSON.stringify(p.options) : null, offer_quantity: p.offer_quantity, offer_reserved: p.reservations.size, pickup_date: p.pickup_date ?? null, pickup_time: p.pickup_time ?? null, like_count: p.likes.size, liked_by_me: p.likes.has(ME), my_vote: p.votes.get(ME) ?? null, my_reservation: p.reservations.has(ME) ? "reserved" : null, comment_tier: p.comment_tier, canComment: p.comment_tier !== "off" && tierRank[tier] >= tierRank[p.comment_tier as Tier], poll_results: p.votes.has(ME) ? results : [] };
       }),
     };
   };
@@ -71,7 +78,7 @@ export function createClarionGroupsSimulation() {
     const path = url.pathname;
     if (path === "/v1/wallet/transfer" && method === "POST" && body.groupMembership) {
       const gm = body.groupMembership as { groupId: string; tier: "standard" | "vip"; periodDays: number };
-      const g = groups.find(x => x.id === gm.groupId); if (!g || !active(g)) return unavailable();
+      const g = groups.find(x => x.id === gm.groupId && !x.archived); if (!g || !active(g)) return unavailable();
       const plan = g.plans.find(p => p.tier === gm.tier && p.enabled);
       if (!plan || plan.price_ugx !== body.amount) return json({ error: "membership_price_changed", message: "The price changed. Check it and try again." }, 409);
       const existing = receipts.find(r => r.id === "gmr-" + String(body.idempotencyKey).slice(5, 17));
@@ -83,10 +90,47 @@ export function createClarionGroupsSimulation() {
     if (!path.startsWith("/v1/clarion/groups")) return null;
     const rest = path.slice("/v1/clarion/groups".length).split("/").filter(Boolean).map(decodeURIComponent);
     if (!rest.length) {
-      if (method === "GET") return json({ groups: groups.filter(g => g.admission !== "private" || meIn(g)?.status === "active" || meIn(g)?.status === "pending").map(g => ({ id: g.id, name: g.name, description: g.description, cover: g.cover, admission: g.admission, my_status: meIn(g)?.status ?? null, my_role: meIn(g)?.role ?? null })), policy });
+      if (method === "GET") {
+        const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+        const adm = url.searchParams.get("admission");
+        const mine = url.searchParams.get("mine") === "1";
+        const filtered = groups.filter(g => !g.archived && (g.admission !== "private" || meIn(g)?.status === "active" || meIn(g)?.status === "pending"))
+          .filter(g => !q || g.name.toLowerCase().includes(q) || g.description.toLowerCase().includes(q))
+          .filter(g => (adm !== "open" && adm !== "approval") || g.admission === adm)
+          .filter(g => !mine || meIn(g)?.status === "active");
+        return json({ groups: filtered.map(g => ({ id: g.id, name: g.name, description: g.description, cover: g.cover, admission: g.admission, my_status: meIn(g)?.status ?? null, my_role: meIn(g)?.role ?? null })), nextCursor: null, policy });
+      }
       const id = nid("practice-group");
-      groups = [{ id, name: String(body.name ?? "New group").slice(0, 120), description: String(body.description ?? ""), cover: typeof body.cover === "string" ? body.cover : null, admission: (body.admission as Admission) ?? "open", publishRole: (body.publishRole as Role) ?? "owner", memberListVisible: !!body.memberListVisible, members: [{ user_id: ME, member_name: "You", role: "owner", tier: "free", status: "active" }], messages: [], posts: [], plans: [], reports: [] }, ...groups];
+      groups = [{ id, name: String(body.name ?? "New group").slice(0, 120), description: String(body.description ?? ""), cover: typeof body.cover === "string" ? body.cover : null, admission: (body.admission as Admission) ?? "approval", publishRole: (body.publishRole as Role) ?? "publisher", memberListVisible: body.memberListVisible !== undefined ? !!body.memberListVisible : true, members: [{ user_id: ME, member_name: "You", role: "owner", tier: "free", status: "active" }], messages: [], posts: [], plans: [], reports: [] }, ...groups];
       return json({ id });
+    }
+    if (rest[0] === "invites") {
+      if (method === "GET") {
+        return json({ invites: pendingInvites.filter(i => i.user_id === ME).map(i => { const gr = groups.find(x => x.id === i.group_id); return gr && !gr.archived ? { group_id: gr.id, invited_by: i.invited_by, created_at: i.created_at, group_name: gr.name, admission: gr.admission, inviter_name: i.inviter_name, cover: gr.cover } : null; }).filter(Boolean) });
+      }
+      if (rest[1] === "accept" && method === "POST") {
+        const gid = String(body.groupId ?? "");
+        const gr = groups.find(x => x.id === gid && !x.archived); if (!gr) return unavailable();
+        pendingInvites = pendingInvites.filter(i => !(i.group_id === gid && i.user_id === ME));
+        const existing = meIn(gr);
+        if (existing) existing.status = "active";
+        else gr.members.push({ user_id: ME, member_name: "You", role: "member", tier: "free", status: "active" });
+        return json({ ok: true, status: "active" });
+      }
+      if (rest[1] === "decline" && method === "POST") {
+        const gid = String(body.groupId ?? "");
+        pendingInvites = pendingInvites.filter(i => !(i.group_id === gid && i.user_id === ME));
+        return json({ ok: true });
+      }
+    }
+    if (rest[0] === "notifications") {
+      if (method === "GET") return json({ notifications, unreadCount: notifications.filter(n => !n.read_at).length });
+      if (rest[1] === "read" && method === "POST") {
+        const ids = Array.isArray(body.ids) ? body.ids.map(String) : null;
+        const now = new Date().toISOString();
+        notifications = notifications.map(n => (!ids || ids.includes(n.id)) && !n.read_at ? { ...n, read_at: now } : n);
+        return json({ ok: true });
+      }
     }
     if (rest[0] === "receipts") return json({ receipts, refundsEnabled: true });
     if (rest[0] === "refunds") {
@@ -94,8 +138,12 @@ export function createClarionGroupsSimulation() {
       const r = receipts.find(x => x.id === rest[1]); if (r && rest[2] === "request") r.refund_status = "requested";
       return json({ ok: true });
     }
-    const g = groups.find(x => x.id === rest[0]); if (!g) return unavailable();
+    const g = groups.find(x => x.id === rest[0] && !x.archived); if (!g) return unavailable();
     const me = meIn(g), sub = rest[1];
+    if (sub === "preview" && method === "GET") {
+      if (g.admission === "private") return unavailable();
+      return json({ preview: { id: g.id, name: g.name, description: g.description, cover: g.cover, admission: g.admission, memberCount: g.members.filter(m => m.status === "active").length, paidTiers: g.plans.filter(p => p.enabled).map(p => ({ tier: p.tier, price_ugx: p.price_ugx, period_days: p.period_days })) } });
+    }
     if (sub === "join" && method === "POST") {
       if (me?.status === "active") return json({ status: "active" });
       if (g.admission === "private") { if (me?.status !== "pending") return unavailable(); me.status = "active"; return json({ status: "active" }); }
@@ -110,12 +158,35 @@ export function createClarionGroupsSimulation() {
     if (sub === "messages" && method === "POST") { g.messages.unshift({ id: nid("gm"), user_id: ME, author_name: "You", body: String(body.body ?? "").slice(0, 1000), created_at: new Date().toISOString() }); return json({ ok: true }); }
     if (sub === "posts" && rest.length === 2 && method === "POST") {
       if (rank[m.role] < rank[g.publishRole]) return unavailable();
-      g.posts.unshift(post({ id: nid("gp"), kind: body.kind as Post["kind"], title: String(body.title ?? ""), body: String(body.body ?? ""), thumbnail: typeof body.thumbnail === "string" ? body.thumbnail : null, author_id: ME, author_name: "You", visibility_tier: (body.visibilityTier as Tier) ?? "free", comment_tier: (body.commentTier as Tier | "off") ?? "free", options: Array.isArray(body.options) ? body.options.map(String) : [], offer_quantity: body.kind === "offer" ? Number(body.quantity) || 1 : null }));
+      g.posts.unshift(post({ id: nid("gp"), kind: body.kind as Post["kind"], title: String(body.title ?? ""), body: String(body.body ?? ""), thumbnail: typeof body.thumbnail === "string" ? body.thumbnail : null, author_id: ME, author_name: "You", visibility_tier: (body.visibilityTier as Tier) ?? "free", comment_tier: (body.commentTier as Tier | "off") ?? "free", options: Array.isArray(body.options) ? body.options.map(String) : [], offer_quantity: body.kind === "offer" ? Number(body.quantity) || 1 : null, pickup_date: body.kind === "offer" && typeof body.pickupDate === "string" ? body.pickupDate : null, pickup_time: body.kind === "offer" && (body.pickupTime === "morning" || body.pickupTime === "afternoon" || body.pickupTime === "evening") ? body.pickupTime : null }));
       return json({ ok: true });
     }
     if (sub === "posts" && rest[2]) {
       const p = g.posts.find(x => x.id === rest[2] && !x.hidden); if (!p) return unavailable();
       const action = rest[3];
+      if (!action && method === "PATCH") {
+        if (p.author_id !== ME) return unavailable();
+        if (typeof body.title === "string") p.title = body.title;
+        if (typeof body.body === "string") p.body = body.body;
+        if (body.thumbnail !== undefined) p.thumbnail = typeof body.thumbnail === "string" ? body.thumbnail : null;
+        if (p.kind === "offer") {
+          if (typeof body.quantity === "number" && body.quantity >= p.reservations.size) p.offer_quantity = body.quantity;
+          if (body.pickupDate !== undefined) p.pickup_date = typeof body.pickupDate === "string" ? body.pickupDate : null;
+          if (body.pickupTime !== undefined) p.pickup_time = (body.pickupTime === "morning" || body.pickupTime === "afternoon" || body.pickupTime === "evening") ? body.pickupTime : null;
+        }
+        return json({ ok: true });
+      }
+      if (!action && method === "DELETE") {
+        if (p.author_id !== ME && !mod) return unavailable();
+        p.hidden = true;
+        if (p.kind === "offer") p.reservations.clear();
+        return json({ ok: true });
+      }
+      if (action === "like") {
+        if (method === "POST") p.likes.add(ME);
+        else if (method === "DELETE") p.likes.delete(ME);
+        return json({ ok: true, liked: p.likes.has(ME), like_count: p.likes.size });
+      }
       if (action === "vote") { if (p.votes.has(ME)) return json({ recorded: false }); p.votes.set(ME, Number(body.option)); return json({ recorded: true }); }
       if (action === "reserve") { if (p.reservations.has(ME)) return json({ result: "reserved" }); if (p.reservations.size >= (p.offer_quantity ?? 0)) return json({ result: "sold_out" }); p.reservations.add(ME); return json({ result: "reserved" }); }
       if (action === "cancel-reservation") { p.reservations.delete(ME); return json({ result: "cancelled" }); }
@@ -138,8 +209,27 @@ export function createClarionGroupsSimulation() {
     if (sub === "moderate" && mod) { const id = String(body.targetId); g.messages.forEach(x => { if (x.id === id) x.hidden = true; }); g.posts.forEach(x => { if (x.id === id) x.hidden = true; x.comments.forEach(c => { if (c.id === id) c.hidden = true; }); }); return json({ ok: true }); }
     if (sub === "settings" && m.role === "owner") { Object.assign(g, { name: String(body.name ?? g.name), description: String(body.description ?? g.description), cover: typeof body.cover === "string" ? body.cover : null, admission: body.admission ?? g.admission, publishRole: body.publishRole ?? g.publishRole, memberListVisible: !!body.memberListVisible }); return json({ ok: true }); }
     if (sub === "report") { if (body.scope === "group") g.reports.unshift({ id: nid("grp-r"), kind: String(body.kind), target_id: String(body.targetId), reason: String(body.reason ?? ""), snapshot: g.messages.find(x => x.id === body.targetId)?.body ?? g.posts.find(x => x.id === body.targetId)?.title ?? "", created_at: new Date().toISOString() }); return json({ ok: true }); }
+    if (sub === "invites" && mod) {
+      if (method === "GET") return json({ invites: pendingInvites.filter(i => i.group_id === g.id) });
+      const ids = Array.isArray(body.userIds) ? body.userIds.map(String) : [];
+      ids.forEach(uid => {
+        if (!pendingInvites.some(i => i.group_id === g.id && i.user_id === uid)) {
+          pendingInvites.push({ group_id: g.id, user_id: uid, invited_by: ME, inviter_name: "You", created_at: new Date().toISOString() });
+        }
+      });
+      return json({ ok: true, invited: ids });
+    }
+    if (sub === "archive" && m.role === "owner" && method === "POST") {
+      if (receipts.some(r => r.group_id === g.id && r.is_active)) return json({ error: "active_paid_memberships", message: "Cannot archive while paid memberships are active." }, 409);
+      g.archived = true;
+      return json({ ok: true });
+    }
     if (sub === "reports" && mod) {
       if (method === "GET") return json({ reports: g.reports });
+      if (rest[3] === "escalate" && method === "POST") {
+        g.reports = g.reports.filter(x => x.id !== rest[2]);
+        return json({ ok: true });
+      }
       const r = g.reports.find(x => x.id === rest[2]); if (r && body.action === "hide") { g.messages.forEach(x => { if (x.id === r.target_id) x.hidden = true; }); g.posts.forEach(x => { if (x.id === r.target_id) x.hidden = true; }); }
       g.reports = g.reports.filter(x => x.id !== rest[2]); return json({ ok: true });
     }
