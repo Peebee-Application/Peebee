@@ -69,6 +69,7 @@ export interface PeebeeStagePlayerProps {
   language?: string;
   visibility?: CourseVisibility;
   isOwner?: boolean;
+  canEdit?: boolean;
   initialMode?: AppMode;
   initialTrailerMode?: boolean;
   backHref?: string;
@@ -77,6 +78,8 @@ export interface PeebeeStagePlayerProps {
   onOpenPublish?: () => void;
   onSaveOffline?: () => Promise<string | void>;
   onRetryLessonNarration?: (lessonId: string) => Promise<void> | void;
+  studyTarget?: {lessonId:string;blockId:string}|null;
+  onStudyPosition?: (position:{lessonId:string;blockId:string})=>void;
 }
 
 export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
@@ -85,6 +88,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   language = "English",
   visibility = "private",
   isOwner = false,
+  canEdit = isOwner,
   initialMode = "learner",
   initialTrailerMode = false,
   backHref = "/learn",
@@ -93,6 +97,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   onOpenPublish,
   onSaveOffline,
   onRetryLessonNarration,
+  studyTarget,onStudyPosition,
 }) => {
   const assessStorageKey = `peebee_stage_assess_${initialCourse.id}`;
 
@@ -119,7 +124,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     return {};
   });
 
-  const [appMode, setAppMode] = useState<AppMode>(isOwner ? initialMode : "learner");
+  const [appMode, setAppMode] = useState<AppMode>(canEdit ? initialMode : "learner");
+  useEffect(()=>{if(!canEdit)setAppMode("learner");},[canEdit]);
   const [isTrailerMode, setIsTrailerMode] = useState<boolean>(initialTrailerMode);
   const [viewLayout, setViewLayout] = useState<ViewLayoutMode>("desktop");
   const [conditionMode, setConditionMode] = useState<ConditionMode>(() => {
@@ -265,10 +271,21 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       const targetSlide = targetStage.slides[clampedIdx];
       if (targetSlide) {
         setVisitedSlideIds((prev) => ({ ...prev, [targetSlide.id]: true }));
+        if(appMode==="learner"&&!isTrailerMode&&targetSlide.lessonId)onStudyPosition?.({lessonId:targetSlide.lessonId,blockId:targetSlide.id});
       }
     },
-    [course.stages, isTrailerMode, showToast, stopPlaybackMedia],
+    [course.stages, isTrailerMode, showToast, stopPlaybackMedia,appMode,onStudyPosition],
   );
+
+  const lastStudyTarget=useRef<typeof studyTarget>(null);
+  useEffect(()=>{
+    if(!studyTarget||studyTarget===lastStudyTarget.current)return;
+    const stage=course.stages.find(s=>s.slides.some(sl=>sl.lessonId===studyTarget.lessonId&&sl.id===studyTarget.blockId));
+    if(!stage)return;
+    const index=stage.slides.findIndex(sl=>sl.lessonId===studyTarget.lessonId&&sl.id===studyTarget.blockId);
+    lastStudyTarget.current=studyTarget;
+    navigateToSlide(stage.stageNumber,index);
+  },[studyTarget,course.stages,navigateToSlide]);
 
   const goPrev = useCallback(() => {
     if (flatIndex <= 0) return;
@@ -662,7 +679,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          {isOwner && onSaveCourse && hasUnsavedChanges && (
+          {canEdit && onSaveCourse && hasUnsavedChanges && (
             <button
               type="button"
               disabled={saving}
@@ -708,7 +725,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                       : "bg-[#1C1C1C] border-white/[0.12] text-[#F5F5F5]"
                   }`}
                 >
-                  {isOwner && (
+                  {canEdit && (
                     <button
                       type="button"
                       onClick={() => {

@@ -16,6 +16,8 @@ import { SharedPublishModal } from "./SharedPublishModal.js";
 import { GoDeeperPanel } from "./GoDeeperPanel.js";
 import { CourseCommunityPanels } from "./CourseCommunityPanels.js";
 import {CourseResourcesPanel} from "./CourseResourcesPanel.js";
+import {StudyCompanionPanel,useStudyPosition} from "./StudyCompanionPanel.js";
+export {StudyCompanionPanel,useStudyPosition} from "./StudyCompanionPanel.js";
 export {CourseResourcesPanel} from "./CourseResourcesPanel.js";
 import { buildCoursePatchFromStageData, courseDetailToStageData } from "./courseAdapter.js";
 
@@ -45,6 +47,7 @@ export function LearnStageScreen({
   shareBasePath?: string;
 }) {
   const [course, setCourse] = useState<LearnStudioCourseDetail | null>(null);
+  const study=useStudyPosition(api,course);
   const [blocked, setBlocked] = useState<BlockedNarrationState | null>(null);
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -310,13 +313,15 @@ export function LearnStageScreen({
         language={course.language}
         visibility={course.visibility}
         isOwner={course.isOwner}
+        canEdit={course.isOwner && course.originMode!==undefined && course.originMode!=="explorer"}
         initialMode={initialMode}
         initialTrailerMode={initialTrailerMode}
         backHref={backHref}
         examHref={examHref}
-        onSaveCourse={course.isOwner ? handleSaveStage : undefined}
+        onSaveCourse={course.isOwner && course.originMode!==undefined && course.originMode!=="explorer" ? handleSaveStage : undefined}
         onOpenPublish={course.isOwner ? () => setPublishOpen(true) : undefined}
         onRetryLessonNarration={course.isOwner ? (lessonId) => handleRetryNarration(lessonId) : undefined}
+        studyTarget={study.target} onStudyPosition={study.save}
       />
 
       <button
@@ -324,7 +329,7 @@ export function LearnStageScreen({
         onClick={() => setCommunityOpen(true)}
         className="fixed bottom-20 right-4 z-50 rounded-full bg-gold px-4 py-2.5 text-xs font-black text-ink-gold shadow-lg"
       >
-        {(course.originMode ?? "explorer") === "explorer" ? "Go deeper & Feedback" : "Resources, Q&A & Feedback"}
+        {(course.originMode ?? "explorer") === "explorer" ? "Study plan & feedback" : "Study plan, resources & Q&A"}
       </button>
 
       {communityOpen && (
@@ -351,6 +356,7 @@ export function LearnStageScreen({
                 apiBase={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1/learn`}
               />
             )}
+            <StudyCompanionPanel course={course} api={api} syncWarning={study.syncWarning} onOpenBlock={p=>{study.select(p);setCommunityOpen(false);}} onUpdated={()=>load(true)}/>
             {(course.originMode!=="explorer" || course.modules.some(m=>m.lessons.some(l=>l.attachments?.length))) && <CourseResourcesPanel course={course} api={api} onUpdated={()=>load(true)}/>}
             <CourseCommunityPanels
               courseId={course.id}

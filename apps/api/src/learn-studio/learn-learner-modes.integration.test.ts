@@ -41,5 +41,8 @@ test("Quick Learn is concise and Deep Learn preview uses learner intake, has bou
   assert.equal(envelopes[1].studyTime, "30 minutes daily");
   const denied = await generate({ learnerMode: "deep_trial" });
   assert.equal(denied.status, 429);
+  const legacy = await generate({depth:"deep"});
+  assert.equal(legacy.status,201);
+  assert.equal((await legacy.json() as any).course.moduleLength,"short","legacy calls cannot bypass tier selection");
   assert.equal((await database.execute("SELECT * FROM learn_transactions")).rows.length, 0);
 });

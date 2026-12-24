@@ -36,6 +36,7 @@
     "./learn-one-form-studio": "./src/LearnOneFormStudio.tsx",
     "./learn-course-player": "./src/LearnCoursePlayer.tsx",
     "./learn-stage": "./src/learn-stage/LearnStageScreen.tsx",
+    "./learn-study-plan": "./src/learn-study-plan.ts",
     "./learn-stage/SlideChartRenderer": "./src/learn-stage/SlideChartRenderer.tsx",
     "./learn-stage/GoDeeperPanel": "./src/learn-stage/GoDeeperPanel.tsx",
     "./learn-stage/CourseCommunityPanels": "./src/learn-stage/CourseCommunityPanels.tsx",

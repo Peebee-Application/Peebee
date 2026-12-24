@@ -16,6 +16,9 @@ import type {
   LearnStudioPayoutRequest,
   LessonContentPayload,
   LessonAttachment,
+  LearnStudyPlan,
+  LearnStudyPosition,
+  LearnStudyTutorReply,
   MediaSearchResult,
   MonetizationType,
   SlideItem,
@@ -223,6 +226,14 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
 
     learnStudioUploadOriginalAsset: (courseId:string,input:{lessonId:string;kind:LessonAttachment["kind"];title:string;mimeType:string;dataBase64:string;rightsConfirmed:boolean}) =>
       request<{ok:true;assetId:string;attachment:LessonAttachment}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/assets`,json(input)),
+    learnStudioStudyPlan:(courseId:string)=>
+      request<LearnStudyPlan>(`${root}/courses/${encodeURIComponent(courseId)}/study-plan`),
+    learnStudioSaveResume:(courseId:string,position:LearnStudyPosition)=>
+      request<{ok:boolean}>(`${root}/courses/${encodeURIComponent(courseId)}/study-resume`,json(position,"PUT")),
+    learnStudioSaveStudyNote:(courseId:string,lessonId:string,note:string,revision:number)=>
+      request<{ok:boolean}>(`${root}/courses/${encodeURIComponent(courseId)}/study-notes/${encodeURIComponent(lessonId)}`,json({note,revision},"PUT")),
+    learnStudioStudyTutor:(courseId:string,lessonId:string,question:string)=>
+      request<LearnStudyTutorReply>(`${root}/courses/${encodeURIComponent(courseId)}/study-tutor`,json({lessonId,question})),
     learnStudioOriginalAssetAccess: (assetId:string) =>
       request<{url:string;expiresInSeconds:number}>(`${root}/media/${encodeURIComponent(assetId)}/access`),
     learnStudioMediaUrl: (pathOrUrl: string | null | undefined) => {
