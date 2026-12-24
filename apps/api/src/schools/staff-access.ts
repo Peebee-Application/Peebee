@@ -2,7 +2,7 @@ import {db} from "../db/client.js";
 import {hasTable} from "../lib/schema.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
 import {inPractice} from "../db/practice-context.js";
-export type SchoolStaffRole="registrar"|"bursar";
+export type SchoolStaffRole="registrar"|"bursar"|"academic_coordinator"|"examiner";
 export const staffSchemaReady=async()=>(await Promise.all(["school_staff_appointments","school_staff_appointment_audit","school_academic_account_roles","school_pilot_profiles"].map(hasTable))).every(Boolean);
 export const staffReady=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&await staffSchemaReady();
 export const staffPolicySQL=`COALESCE((SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.allowStaffDesks') ELSE 0 END FROM settings WHERE key='school_subscription_sandbox_policy'),0)=1 AND (SELECT value FROM settings WHERE key='platform_environment')='sandbox'`;

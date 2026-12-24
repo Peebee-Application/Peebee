@@ -8,6 +8,7 @@ import {hasTable} from "../lib/schema.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
 import {newId} from "../lib/ids.js";
 import {calendarSchemaReady} from "./academic-calendar.js";
+import {staffReady,schoolActorSQL,schoolActor} from "./staff-access.js";
 
 const ref=z.string().regex(/^DEMO-[A-Z0-9_-]{1,32}$/);
 const id=z.string().min(1).max(160);
@@ -20,8 +21,8 @@ const denied=(c:Context)=>c.json({error:"not_found",message:"This school timetab
 const unavailable=(c:Context)=>c.json({error:"sandbox_only",message:"Academic timetable planning is synthetic sandbox only."},409);
 const conflict=(c:Context,message="Readiness, roster, timetable or capacity changed. Refresh and review.")=>c.json({error:"timetable_conflict",message},409);
 const invalid=(c:Context)=>c.json({error:"invalid_body",message:"Check the fictional timetable inputs."},400);
-const ownerSQL=`EXISTS(SELECT 1 FROM edu_schools s JOIN school_pilot_profiles p ON p.school_id=s.id AND p.environment='sandbox' WHERE s.id=? AND s.owner_id=? AND s.status='active' AND s.kind!='independent_tutor' AND p.status='pilot_approved')`;
-async function owner(school:string,actor:string){return Number((await db.execute({sql:`SELECT ${ownerSQL} AS authorized`,args:[school,actor]})).rows[0]?.authorized)===1;}
+const coordinatorSQL=(staff:boolean)=>`EXISTS(SELECT 1 FROM edu_schools s JOIN school_pilot_profiles p ON p.school_id=s.id AND p.environment='sandbox' WHERE s.id=? AND EXISTS(SELECT 1 FROM users caller WHERE caller.id=? AND ${schoolActorSQL("s","caller.id",staff,"academic_coordinator")}) AND s.status='active' AND s.kind!='independent_tutor' AND p.status='pilot_approved')`;
+async function owner(school:string,actor:string){return Number((await db.execute({sql:`SELECT ${coordinatorSQL(await staffReady())} AS authorized`,args:[school,actor]})).rows[0]?.authorized)===1;}
 function ts(iso:string){return new Date(iso).toISOString().slice(0,19).replace("T"," ");}
 type Row=Record<string,unknown>;
 const capacityShape=(x:Row|undefined)=>({onsiteLimit:Number(x?.onsite_limit??0),revision:Number(x?.revision??0)});
@@ -44,7 +45,8 @@ routes.get("/schools/:schoolId/academic-timetable",requireAuth,async c=>{
   db.execute({sql:`SELECT m.*,EXISTS(SELECT 1 FROM school_academic_admissions a WHERE a.id=m.admission_id AND a.school_id=m.school_id AND a.environment=m.environment AND a.status='enrolled') AS enrolled FROM school_academic_cohort_members m WHERE m.school_id=? AND m.environment='sandbox' AND m.status='active' LIMIT 1000`,args:[school]}),
   db.execute({sql:"SELECT * FROM school_academic_sessions WHERE school_id=? AND environment='sandbox' ORDER BY starts_at DESC LIMIT 500",args:[school]})
  ]);
- return c.json({ready:true,capacity:capacityShape(queries[0].rows[0]),classes:queries[1].rows.map(x=>({id:String(x.id),name:String(x.name),stage:String(x.stream),capacity:Number(x.capacity)})),
+ const current=await schoolActor(school,actor,"academic_coordinator");if(!current||!await owner(school,actor))return denied(c);
+ return c.json({ready:true,...(!current.isOwner?{staffRole:"academic_coordinator"}:{}),capacity:capacityShape(queries[0].rows[0]),classes:queries[1].rows.map(x=>({id:String(x.id),name:String(x.name),stage:String(x.stream),capacity:Number(x.capacity)})),
  admissions:queries[2].rows.map(x=>({id:String(x.id),learnerRef:String(x.learner_ref),stage:String(x.stage),deliveryModel:String(x.delivery_model),termLabel:String(x.term_label)})),
  rooms:queries[3].rows.map(x=>({id:String(x.id),roomRef:String(x.room_ref),capacity:Number(x.capacity),status:String(x.status),revision:Number(x.revision)})),cohorts:queries[4].rows.map(cohortShape),members:queries[5].rows.map(memberShape),sessions:queries[6].rows.map(sessionShape)});
 });
@@ -76,14 +78,14 @@ routes.post("/schools/:schoolId/academic-timetable/rooms",requireAuth,async c=>{
  const p=z.object({roomRef:ref,capacity:cap}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
  const rid=newId("atr");
  const w=await db.execute({sql:`INSERT OR IGNORE INTO school_timetable_rooms(id,school_id,environment,room_ref,capacity,created_by,changed_by)
- SELECT ?,?,'sandbox',?,?,?,? WHERE ${ownerSQL} AND EXISTS(SELECT 1 FROM school_timetable_capacity k WHERE k.school_id=? AND k.environment='sandbox' AND k.onsite_limit>=?)`,args:[rid,school,p.data.roomRef,p.data.capacity,actor,actor,school,actor,school,p.data.capacity]});
+ SELECT ?,?,'sandbox',?,?,?,? WHERE ${coordinatorSQL(await staffReady())} AND EXISTS(SELECT 1 FROM school_timetable_capacity k WHERE k.school_id=? AND k.environment='sandbox' AND k.onsite_limit>=?)`,args:[rid,school,p.data.roomRef,p.data.capacity,actor,actor,school,actor,school,p.data.capacity]});
  return w.rowsAffected===1?c.json({ok:true,id:rid},201):conflict(c,"Admin must configure sufficient physical capacity first.");
 });
 routes.post("/schools/:schoolId/academic-timetable/rooms/:roomId/review",requireAuth,async c=>{
  if(!await ready())return unavailable(c);
  const school=c.req.param("schoolId")??"",actor=c.get("user").sub,room=c.req.param("roomId")??"";if(!await owner(school,actor))return denied(c);
  const p=z.object({revision:rev,capacity:cap,status:z.enum(["active","closed"])}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
- const w=await db.execute({sql:`UPDATE school_timetable_rooms AS b SET capacity=?,status=?,revision=revision+1,changed_by=? WHERE b.id=? AND b.school_id=? AND b.environment='sandbox' AND b.revision=? AND ${ownerSQL}
+ const w=await db.execute({sql:`UPDATE school_timetable_rooms AS b SET capacity=?,status=?,revision=revision+1,changed_by=? WHERE b.id=? AND b.school_id=? AND b.environment='sandbox' AND b.revision=? AND ${coordinatorSQL(await staffReady())}
  AND (?='closed' OR EXISTS(SELECT 1 FROM school_timetable_capacity k WHERE k.school_id=b.school_id AND k.environment='sandbox' AND k.onsite_limit>=?))
  AND NOT EXISTS(SELECT 1 FROM school_academic_sessions x WHERE x.room_id=b.id AND x.school_id=b.school_id AND x.environment='sandbox' AND x.status='scheduled' AND x.ends_at>datetime('now') AND (?='closed' OR x.onsite_seats>?))`,
  args:[p.data.capacity,p.data.status,actor,room,school,p.data.revision,school,actor,p.data.status,p.data.capacity,p.data.status,p.data.capacity]});
@@ -97,7 +99,7 @@ routes.post("/schools/:schoolId/academic-timetable/cohorts",requireAuth,async c=
  const w=await db.execute({sql:`INSERT OR IGNORE INTO school_academic_cohorts(id,school_id,class_id,environment,stage,delivery_model,cohort_ref,created_by)
  SELECT ?,k.school_id,k.id,'sandbox',k.stream,?,?,? FROM edu_classes k JOIN school_pilot_profiles p ON p.school_id=k.school_id AND p.environment='sandbox'
  WHERE k.id=? AND k.school_id=? AND k.kind='class' AND k.stream IN (${stageSet}) AND p.status='pilot_approved'
- AND instr(','||p.stages||',',','||k.stream||',')>0 AND instr(','||p.delivery_models||',',','||?||',')>0 AND ${ownerSQL}`,
+ AND instr(','||p.stages||',',','||k.stream||',')>0 AND instr(','||p.delivery_models||',',','||?||',')>0 AND ${coordinatorSQL(await staffReady())}`,
  args:[hid,p.data.deliveryModel,p.data.cohortRef,actor,p.data.classId,school,p.data.deliveryModel,school,actor]});
  return w.rowsAffected===1?c.json({ok:true,id:hid},201):conflict(c,"Choose an approved academic class and delivery model.");
 });
@@ -109,7 +111,7 @@ routes.post("/schools/:schoolId/academic-timetable/cohorts/:cohortId/members",re
  const w=await db.execute({sql:`INSERT OR IGNORE INTO school_academic_cohort_members(id,cohort_id,school_id,class_id,environment,admission_id,learner_ref,status,changed_by)
  SELECT ?,h.id,h.school_id,h.class_id,'sandbox',a.id,a.learner_ref,'active',? FROM school_academic_cohorts h JOIN edu_classes k ON k.id=h.class_id AND k.school_id=h.school_id AND k.stream=h.stage AND k.kind='class'
  JOIN school_academic_admissions a ON a.id=? AND a.school_id=h.school_id AND a.environment=h.environment AND a.status='enrolled' AND a.stage=h.stage AND a.delivery_model=h.delivery_model
- WHERE h.id=? AND h.school_id=? AND h.environment='sandbox' AND h.revision=? AND ${ownerSQL}
+ WHERE h.id=? AND h.school_id=? AND h.environment='sandbox' AND h.revision=? AND ${coordinatorSQL(await staffReady())}
  AND (SELECT COUNT(*) FROM school_academic_cohort_members m WHERE m.school_id=h.school_id AND m.class_id=h.class_id AND m.environment=h.environment AND m.status='active')<k.capacity`,
  args:[mid,actor,p.data.admissionId,hid,school,p.data.revision,school,actor]});
  return w.rowsAffected===1?c.json({ok:true,id:mid},201):conflict(c,"Admission, rotation group membership or class capacity changed.");
@@ -118,7 +120,7 @@ routes.post("/schools/:schoolId/academic-timetable/members/:memberId/remove",req
  if(!await ready())return unavailable(c);
  const school=c.req.param("schoolId")??"",actor=c.get("user").sub,mid=c.req.param("memberId")??"";if(!await owner(school,actor))return denied(c);
  const p=z.object({revision:rev}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
- const w=await db.execute({sql:`UPDATE school_academic_cohort_members SET status='removed',revision=revision+1,changed_by=?,changed_at=datetime('now') WHERE id=? AND school_id=? AND environment='sandbox' AND status='active' AND revision=? AND ${ownerSQL}`,args:[actor,mid,school,p.data.revision,school,actor]});
+ const w=await db.execute({sql:`UPDATE school_academic_cohort_members SET status='removed',revision=revision+1,changed_by=?,changed_at=datetime('now') WHERE id=? AND school_id=? AND environment='sandbox' AND status='active' AND revision=? AND ${coordinatorSQL(await staffReady())}`,args:[actor,mid,school,p.data.revision,school,actor]});
  return w.rowsAffected===1?c.json({ok:true}):conflict(c);
 });
 const slot=z.object({classId:id,sessionRef:ref,kind:z.enum(["lesson","exam","activity","practical"]),startsAt:z.string().datetime({offset:true}),endsAt:z.string().datetime({offset:true}),roomId:id.nullable(),
@@ -166,7 +168,7 @@ async function reserve(c:Context,repeat:boolean,preview:boolean){
   FROM dates d CROSS JOIN summary s JOIN edu_classes k ON k.id=? AND k.school_id=? AND k.kind='class'
   WHERE s.total>0 AND s.total<=k.capacity AND (SELECT COUNT(*) FROM chosen)=(SELECT COUNT(*) FROM selected)
   AND NOT EXISTS(SELECT 1 FROM chosen h WHERE (SELECT COUNT(*) FROM members m WHERE m.cohort_id=h.id)!=h.expected_students)
-  AND d.starts_at>=datetime('now') AND ${ownerSQL}${calendarGuard}
+  AND d.starts_at>=datetime('now') AND ${coordinatorSQL(await staffReady())}${calendarGuard}
   AND ((s.onsite=0 AND ? IS NULL) OR (s.onsite>0 AND EXISTS(SELECT 1 FROM school_timetable_rooms b WHERE b.id=? AND b.school_id=k.school_id AND b.environment='sandbox' AND b.status='active' AND b.capacity>=s.onsite)
   AND EXISTS(SELECT 1 FROM school_timetable_capacity cap WHERE cap.school_id=k.school_id AND cap.environment='sandbox' AND NOT EXISTS(
    SELECT 1 FROM points p WHERE p.id=d.id AND s.onsite+(SELECT COALESCE(SUM(z.onsite_seats),0) FROM school_academic_sessions z WHERE z.school_id=k.school_id AND z.environment='sandbox' AND z.status='scheduled' AND z.starts_at<=p.t AND z.ends_at>p.t)>MIN(cap.onsite_limit,(SELECT p.enrolment_limit FROM school_pilot_profiles p WHERE p.school_id=k.school_id AND p.environment='sandbox'))
@@ -194,6 +196,6 @@ routes.post("/schools/:schoolId/academic-timetable/sessions/:sessionId/cancel",r
  if(!await ready())return unavailable(c);
  const school=c.req.param("schoolId")??"",actor=c.get("user").sub,sid=c.req.param("sessionId")??"";if(!await owner(school,actor))return denied(c);
  const p=z.object({revision:rev}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
- const w=await db.execute({sql:`UPDATE school_academic_sessions SET status='cancelled',revision=revision+1,changed_by=?,changed_at=datetime('now') WHERE id=? AND school_id=? AND environment='sandbox' AND status='scheduled' AND revision=? AND starts_at>=datetime('now') AND ${ownerSQL}`,args:[actor,sid,school,p.data.revision,school,actor]});
+ const w=await db.execute({sql:`UPDATE school_academic_sessions SET status='cancelled',revision=revision+1,changed_by=?,changed_at=datetime('now') WHERE id=? AND school_id=? AND environment='sandbox' AND status='scheduled' AND revision=? AND starts_at>=datetime('now') AND ${coordinatorSQL(await staffReady())}`,args:[actor,sid,school,p.data.revision,school,actor]});
  return w.rowsAffected===1?c.json({ok:true}):conflict(c);
 });

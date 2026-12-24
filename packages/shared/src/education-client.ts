@@ -2,7 +2,7 @@ import type {SproutsRollCallView,SproutsStaffRollCallView} from "./sprouts-roll-
 import type {SproutsIncidentRecord,SproutsIncidentView,SproutsStaffIncidentView,SproutsFamilyIncidentView,SproutsIncidentOutcome} from "./sprouts-incidents.js";
 import type { SproutsDiaryView,SproutsStaffDiaryView,SproutsRoutineRecord,SproutsDiaryCorrectionReason } from "./sprouts-diary.js";
 import type { SproutsCareView, SproutsStaffView, SproutsCustodyView, SproutsCustodyFamilyView, SproutsCustodyReason, SproutsRoomsView, SproutsStaffRoomsView, SproutsFamilyRoomsView } from "./sprouts-care.js";
-import type { AcademicAdmission,SchoolAdmissionsView, SchoolCalendarIntakeInput, SchoolCalendarIntake, SchoolCalendarView,SchoolStaffAppointmentsView,SchoolStaffRole,AcademicTimetableView,AcademicSessionCohort,AcademicSessionKind } from "./school-admissions.js";
+import type { AcademicAdmission,SchoolAdmissionsView, SchoolCalendarIntakeInput, SchoolCalendarIntake, SchoolCalendarView,SchoolStaffAppointmentsView,SchoolStaffRole,SchoolExaminerView,AcademicTimetableView,AcademicSessionCohort,AcademicSessionKind } from "./school-admissions.js";
 import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer, SchoolSubscriptionCycleView, SchoolSubscriptionSettlement, SchoolDeliveryModel } from "./school-subscriptions.js";
 import type {
   EducationStream,
@@ -719,6 +719,9 @@ export function educationMethods(request: RequestFn) {
     },
     async reviewSchoolStaff(schoolId:string,appointmentId:string,revision:number,status:"verified"|"revoked",identityConfirmed:boolean) {
       return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/staff-appointments/${encodeURIComponent(appointmentId)}/review`,{method:"POST",body:JSON.stringify({revision,status,identityConfirmed})});
+    },
+    async schoolExaminerSessions(schoolId:string) {
+      return request<SchoolExaminerView>(`/v1/schools/${encodeURIComponent(schoolId)}/staff/exams`);
     },
     async schoolBursarView(schoolId:string) {
       return request<SchoolSubscriptionCycleView>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/bursar`);

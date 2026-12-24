@@ -14,12 +14,12 @@ function bind(client:Client){
  const prepare=(sql:string)=>({sql,args:[] as unknown[],bind(...args:unknown[]){this.args=args;return this;},async all(){const r=await client.execute({sql:this.sql,args:this.args as InArgs});return {results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:Number(r.lastInsertRowid??0)}};}});
  setD1Binding({prepare,async batch(st:{sql:string;args:InArgs}[]){return (await client.batch(st,"write")).map(r=>({results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:Number(r.lastInsertRowid??0)}}));}} as unknown as D1Database);
 }
-test("verified and independently accepted registrar and bursar appointments, school-scoped academic writes and separate read-only finance, revocation and ownership change",async()=>{
+test("four independent institutional staff desks: verified registrar, bursar, coordinator and examiner scopes, financial and academic separation, revocation",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
  for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0320_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
  const tokens:Record<string,string>={};
- for(const [id,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["registrar","customer",null,3],["bursar","customer",null,4],["other","customer",null,5],["student","customer",null,6],["teacher","customer",null,7],["unverified","customer",null,8],["both","customer",null,9]] as const){
+ for(const [id,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["registrar","customer",null,3],["bursar","customer",null,4],["other","customer",null,5],["student","customer",null,6],["teacher","customer",null,7],["unverified","customer",null,8],["both","customer",null,9],["coordinator","customer",null,10],["examiner","customer",null,11]] as const){
   await client.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role,admin_role,phone_verified_at) VALUES(?,?,?,?,?,?,?)",args:[id,"+25677000108"+n,id,"synthetic",role,adminRole,id==="unverified"?null:"2026-01-01"]});tokens[id]=await signToken({sub:id,role});
  }
  await client.execute("INSERT INTO edu_schools(id,owner_id,name,slug,kind,streams) VALUES('s','owner','Fictional Academy','fictional','school','academy'),('other_s','other','Other School','other','school','academy')");
@@ -49,7 +49,7 @@ test("verified and independently accepted registrar and bursar appointments, sch
  const student=await call(academic,"owner",{role:"student",accountId:"student",admissionId:ownerApp.json.admission.id});assert.equal(student.status,201);
  assert.equal((await call(appPath,"owner",{accountId:"teacher",role:"bursar"})).status,409,"teacher cannot acquire bursar powers");
  assert.equal((await call(appPath,"owner",{accountId:"student",role:"registrar"})).status,409,"student cannot acquire staff powers");
- async function appoint(accountId:string,role:"registrar"|"bursar"){
+ async function appoint(accountId:string,role:"registrar"|"bursar"|"academic_coordinator"|"examiner"){
   const inv=await call(appPath,"owner",{accountId,role});assert.equal(inv.status,201,JSON.stringify(inv.json));const id=inv.json.id;
   assert.equal((await call(appPath+"/"+id+"/review","owner",{revision:1,status:"verified",identityConfirmed:true})).status,409,"cannot verify unaccepted invitation");
   assert.equal((await call(my+"/"+id+"/accept","other",{revision:1})).status,409);
@@ -61,10 +61,13 @@ test("verified and independently accepted registrar and bursar appointments, sch
  }
  const race=await Promise.all([call(appPath,"owner",{accountId:"both",role:"bursar"}),call(academic,"owner",{role:"teacher",accountId:"both",classId:"cls"})]);
  assert.deepEqual(race.map(x=>x.status).sort(),[201,409],"concurrent role invitations cannot cross incompatible permissions");
- const reg=await appoint("registrar","registrar"),bur=await appoint("bursar","bursar");
+ const reg=await appoint("registrar","registrar"),bur=await appoint("bursar","bursar"),coord=await appoint("coordinator","academic_coordinator"),examiner=await appoint("examiner","examiner");
  assert.equal((await call(appPath,"owner",{accountId:"registrar",role:"bursar"})).status,409,"one current appointment per account per institution");
  assert.equal((await call(my,"registrar")).json.appointments[0].role,"registrar");
  assert.equal((await call(academic,"owner",{role:"teacher",accountId:"bursar",classId:"cls"})).status,409,"later teacher invitation cannot bypass finance separation");
+ assert.equal((await call(academic,"owner",{role:"teacher",accountId:"examiner",classId:"cls"})).status,409,"examiner cannot become a teacher in same school");
+ assert.equal((await call(appPath,"owner",{accountId:"teacher",role:"examiner"})).status,409);
+ assert.equal((await call(ad,"coordinator")).status,404);assert.equal((await call(ad,"examiner")).status,404);
  assert.equal((await call(academic,"owner",{role:"student",accountId:"registrar",admissionId:ownerApp.json.admission.id})).status,409);
  assert.equal((await call(ad,"registrar")).json.staffRole,"registrar");
  assert.equal((await call("/schools/other_s/admissions","registrar")).status,404);
@@ -82,6 +85,51 @@ test("verified and independently accepted registrar and bursar appointments, sch
  assert.equal((await call(ad+"/"+iid+"/transition","registrar",{revision:1,status:"enrolled"})).status,200,"owner accepted plan applies to registrar's approved action");
  assert.equal((await call(ad+"/"+iid+"/transition","registrar",{revision:2,status:"completed"})).status,403);
  const events=(await client.execute({sql:"SELECT actor_id,status FROM school_academic_admission_events WHERE admission_id=? ORDER BY revision",args:[iid]})).rows;assert.deepEqual(events.map(x=>[x.actor_id,x.status]),[["registrar","applied"],["registrar","enrolled"]]);
+ const tt="/schools/s/academic-timetable",capacity="/admin/school-timetable/s/capacity";
+ assert.equal((await call(tt,"coordinator")).json.staffRole,"academic_coordinator");
+ assert.equal((await call(tt,"examiner")).status,404);
+ assert.equal((await call("/schools/other_s/academic-timetable","coordinator")).status,404);
+ assert.equal((await call(capacity,"coordinator",{revision:0,onsiteLimit:2},"PUT")).status,403);
+ assert.equal((await call(capacity,"admin",{revision:0,onsiteLimit:2},"PUT")).status,200);
+ const room=await call(tt+"/rooms","coordinator",{roomRef:"DEMO-ROOM",capacity:2});assert.equal(room.status,201);
+ const coh=await call(tt+"/cohorts","coordinator",{classId:"cls",cohortRef:"DEMO-VIRTUAL",deliveryModel:"virtual"});assert.equal(coh.status,201);
+ assert.equal((await call(tt+"/cohorts/"+coh.json.id+"/members","coordinator",{admissionId:iid,revision:1})).status,201);
+ const schedule={classId:"cls",sessionRef:"DEMO-FUTURE-EXAM",kind:"exam",startsAt:day(4)+"T09:00:00Z",endsAt:day(4)+"T10:00:00Z",roomId:null,cohorts:[{cohortId:coh.json.id,revision:2,expectedStudents:1,attendance:"online"}]};
+ assert.equal((await call(tt+"/sessions","coordinator",{...schedule,startsAt:day(2)+"T09:00:00Z",endsAt:day(2)+"T10:00:00Z"})).status,409,"coordinator cannot bypass reporting date");
+ const scheduled=await call(tt+"/sessions","coordinator",schedule);assert.equal(scheduled.status,201,JSON.stringify(scheduled.json));
+ const future="/academic/sessions/"+scheduled.json.id+"/formal-results";
+ assert.equal((await call(future,"coordinator")).status,404);
+ assert.equal((await call(future+"/rules","examiner",{maxPoints:100,passPoints:50})).status,409);
+ assert.equal((await call(future+"/rules","owner",{maxPoints:100,passPoints:50})).status,200);
+ assert.equal((await call("/academic/me/"+teacher.json.id+"/accept","teacher",{revision:1})).status,200);
+ assert.equal((await call(academic+"/"+teacher.json.id+"/review","owner",{revision:2,status:"verified",identityConfirmed:true})).status,200);
+ // Disposable past-exam fixture, using the current cohort and exact immutable roster, without changing a real calendar.
+ const roster=JSON.stringify([{admissionId:iid,cohortId:coh.json.id,learnerRef:"DEMO-ONE",attendance:"online"}]);
+ await client.execute({sql:"INSERT INTO school_academic_sessions(id,school_id,class_id,environment,stage,session_ref,kind,starts_at,ends_at,onsite_seats,online_seats,cohort_json,roster_json,status,changed_by) VALUES('past','s','cls','sandbox','academy','DEMO-PAST','exam','2020-01-01 09:00:00','2020-01-01 10:00:00',0,1,'[]',?,'scheduled','owner')",args:[roster]});
+ await client.execute("INSERT INTO school_exam_rules(session_id,school_id,environment,session_revision,owner_id,max_points,pass_points) VALUES('past','s','sandbox',1,'owner',100,50)");
+ const marks="/academic/sessions/past/formal-results";
+ const attend=await call("/academic/sessions/past/attendance","teacher",{admissionId:iid,result:"present",actualMode:"online"});assert.equal(attend.status,201,JSON.stringify(attend.json));
+ const mark={admissionId:iid,revision:0,points:70,reason:"initial_mark"};
+ assert.equal((await call(marks+"/submit","examiner",mark)).status,409,"examiner cannot submit marks");
+ assert.equal((await call(marks+"/submit","teacher",mark)).status,200);
+ const examList=await call("/schools/s/staff/exams","examiner");assert.equal(examList.status,200);assert.equal(examList.json.sessions[0].id,"past");assert.equal(examList.json.sessions[0].pendingCount,1);
+ assert.equal((await call("/schools/other_s/staff/exams","examiner")).status,404);
+ const examView=await call(marks,"examiner");assert.equal(examView.status,200);assert.equal(examView.json.examiner,true);assert.equal(examView.json.owner,false);assert.equal(examView.json.teacher,false);
+ const pending=examView.json.rows[0];
+ assert.equal((await call(marks+"/"+pending.id+"/review","teacher",{revision:pending.revision,approve:true})).status,409,"teacher never reviews own submitted mark");
+ assert.equal((await call(marks+"/"+pending.id+"/review","coordinator",{revision:pending.revision,approve:true})).status,409);
+ assert.equal((await call(marks+"/"+pending.id+"/review","examiner",{revision:pending.revision,approve:true})).status,200);
+ assert.equal((await call(marks,"examiner")).json.rows[0].approvedPoints,70);
+ const reviewActor=(await client.execute({sql:"SELECT actor_id FROM school_exam_result_audit WHERE result_id=? AND action='released'",args:[pending.id]})).rows[0];assert.equal(reviewActor.actor_id,"examiner");
+ assert.equal((await call(marks+"/submit","teacher",{admissionId:iid,revision:2,points:82,reason:"entry_error"})).status,200);
+ assert.equal((await call(marks,"examiner")).json.rows[0].approvedPoints,70,"pending correction retains approved result");
+ assert.equal((await call(marks+"/"+pending.id+"/review","examiner",{revision:3,approve:false})).status,200);
+ assert.equal((await call(marks,"examiner")).json.rows[0].approvedPoints,70);
+ assert.equal((await call(appPath+"/"+coord+"/review","owner",{revision:3,status:"revoked",identityConfirmed:false})).status,200);
+ assert.equal((await call(tt,"coordinator")).status,404);assert.equal((await call(tt+"/sessions","coordinator",{...schedule,sessionRef:"DEMO-REVOKED"})).status,404);
+ assert.equal((await call(appPath+"/"+examiner+"/review","owner",{revision:3,status:"revoked",identityConfirmed:false})).status,200);
+ assert.equal((await call(marks,"examiner")).status,404);assert.equal((await call("/schools/s/staff/exams","examiner")).status,404);
+
  assert.equal((await call(cycle+"/start","bursar",{offerId:offer.json.offer.id,offerRevision:1,previewOnly:true})).status,404);
  const started=await call(cycle+"/start","owner",{offerId:offer.json.offer.id,offerRevision:1,previewOnly:true});assert.equal(started.status,201);
  const cp=cycle+"/"+started.json.id;
