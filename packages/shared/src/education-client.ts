@@ -1,3 +1,9 @@
+import type {SchoolClassroomCommissioningView,SchoolClassroomCommissioningInput} from "./school-classroom-commissioning.js";
+import type {PrivateSchoolClassroomView} from "./school-private-classroom.js";
+import type {SproutsTransportInput,SproutsTransportView} from "./sprouts-transport.js";
+import type {SproutsCarePlanContent,SproutsCarePlanFamilyView,SproutsCarePlanStaffView} from "./sprouts-care-plan.js";
+import type {SchoolGuardianLink,SchoolGuardianDashboard} from "./school-guardian-types.js";
+import type {SchoolProgressionDeskView,SchoolProgressionPolicyInput,SchoolProgressionView,SchoolProgressionDecision,SchoolProgressionOutcome} from "./school-progression-types.js";
 import type {SchoolLessonView,SchoolLessonDraft} from "./school-lesson-workspace-types.js";
 import type {SproutsRollCallView,SproutsStaffRollCallView} from "./sprouts-roll-call.js";
 import type {SproutsIncidentRecord,SproutsIncidentView,SproutsStaffIncidentView,SproutsFamilyIncidentView,SproutsIncidentOutcome} from "./sprouts-incidents.js";
@@ -442,6 +448,33 @@ export function educationMethods(request: RequestFn) {
     async mySchoolInterimReports() {
       return request<import("./school-interim-report-types.js").MySchoolReportsView>("/v1/academic/me/interim-reports");
     },
+    async schoolAcademicGuardians(schoolId:string) {return request<{ready:boolean;enabled:boolean;links:SchoolGuardianLink[]}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-guardians`);},
+    async inviteAcademicGuardian(schoolId:string,admissionId:string,accountId:string) {return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-guardians`,{method:"POST",body:JSON.stringify({admissionId,accountId})});},
+    async reviewAcademicGuardian(schoolId:string,linkId:string,revision:number,status:'verified'|'revoked',authorityConfirmed:boolean) {return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-guardians/${encodeURIComponent(linkId)}/review`,{method:"POST",body:JSON.stringify({revision,status,authorityConfirmed})});},
+    async myAcademicGuardians() {return request<{ready:boolean;links:SchoolGuardianLink[]}>("/v1/academic/me/guardians");},
+    async acceptAcademicGuardian(linkId:string,revision:number) {return request<{ok:true}>(`/v1/academic/me/guardians/${encodeURIComponent(linkId)}/accept`,{method:"POST",body:JSON.stringify({revision,authorityConfirmed:true})});},
+    async academicGuardianDashboard(linkId:string) {return request<SchoolGuardianDashboard>(`/v1/academic/me/guardians/${encodeURIComponent(linkId)}/dashboard`);},
+    async schoolProgressionDesk(schoolId:string) {
+      return request<SchoolProgressionDeskView>(`/v1/schools/${encodeURIComponent(schoolId)}/progression`);
+    },
+    async schoolFreezeProgressionPolicy(schoolId:string,input:SchoolProgressionPolicyInput) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/progression/policies`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async schoolProgressionPreview(schoolId:string,admissionId:string) {
+      return request<SchoolProgressionView>(`/v1/schools/${encodeURIComponent(schoolId)}/progression/${encodeURIComponent(admissionId)}`);
+    },
+    async schoolProposeProgression(schoolId:string,admissionId:string,snapshot:string,outcome:SchoolProgressionOutcome,rationale:string,overrideConfirmed:boolean) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/progression/${encodeURIComponent(admissionId)}/propose`,{method:"POST",body:JSON.stringify({snapshot,outcome,rationale,overrideConfirmed,reviewConfirmed:true})});
+    },
+    async schoolReviewProgression(schoolId:string,admissionId:string,decisionId:string,revision:number,approve:boolean) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/progression/${encodeURIComponent(admissionId)}/${encodeURIComponent(decisionId)}/review`,{method:"POST",body:JSON.stringify({revision,approve,reviewConfirmed:true})});
+    },
+    async schoolFinalizeProgression(schoolId:string,admissionId:string,decisionId:string,revision:number) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/progression/${encodeURIComponent(admissionId)}/${encodeURIComponent(decisionId)}/finalize`,{method:"POST",body:JSON.stringify({revision,reviewConfirmed:true})});
+    },
+    async mySchoolProgression() {
+      return request<{ready:boolean;decisions:SchoolProgressionDecision[]}>("/v1/academic/me/progression");
+    },
     async schoolSessionLesson(sessionId:string) {
       return request<SchoolLessonView>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/lesson-workspace`);
     },
@@ -472,6 +505,17 @@ export function educationMethods(request: RequestFn) {
     async schoolReviewExamMark(sessionId:string,resultId:string,revision:number,approve:boolean) {
       return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results/${encodeURIComponent(resultId)}/review`,{method:"POST",body:JSON.stringify({revision,approve})});
     },
+    async schoolClassroomCommissioning(schoolId:string) {return request<SchoolClassroomCommissioningView>(`/v1/schools/${encodeURIComponent(schoolId)}/classroom-commissioning`);},
+    async proposeSchoolClassroomCommissioning(schoolId:string,input:SchoolClassroomCommissioningInput) {return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/classroom-commissioning`,{method:"POST",body:JSON.stringify(input)});},
+    async privateSchoolClassroom(sessionId:string) {return request<PrivateSchoolClassroomView>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom`);},
+    async openPrivateSchoolClassroom(sessionId:string,readinessRevision:number) {return request<{ok:true;id:string}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/open`,{method:"POST",body:JSON.stringify({readinessRevision,confirmed:true})});},
+    async closePrivateSchoolClassroom(sessionId:string,roomId:string,revision:number) {return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/close`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});},
+    async joinPrivateSchoolClassroom(sessionId:string,roomId:string,revision:number) {return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/join`,{method:"POST",body:JSON.stringify({revision})});},
+    async askPrivateSchoolQuestion(sessionId:string,roomId:string,requestId:string,body:string) {return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/questions`,{method:"POST",body:JSON.stringify({requestId,body})});},
+    async reviewPrivateSchoolQuestion(sessionId:string,roomId:string,questionId:string,input:{revision:number;action:'answer';answer:string}|{revision:number;action:'dismiss'}) {return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/questions/${encodeURIComponent(questionId)}/review`,{method:"POST",body:JSON.stringify(input)});},
+    async createPrivateSchoolPoll(sessionId:string,roomId:string,requestId:string,prompt:string,options:string[]) {return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/polls`,{method:"POST",body:JSON.stringify({requestId,prompt,options})});},
+    async votePrivateSchoolPoll(sessionId:string,roomId:string,pollId:string,revision:number,choice:number) {return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/polls/${encodeURIComponent(pollId)}/vote`,{method:"POST",body:JSON.stringify({revision,choice})});},
+    async closePrivateSchoolPoll(sessionId:string,roomId:string,pollId:string,revision:number) {return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/polls/${encodeURIComponent(pollId)}/close`,{method:"POST",body:JSON.stringify({revision})});},
     async schoolClassroomReadiness(sessionId:string) {
       return request<{ready:boolean;owner:boolean;teacher:boolean;student:boolean;teacherRoles:{id:string;accountId:string;revision:number}[];plan:{status:string;captureMode:string;revision:number;teacherRoleId?:string}|null;mediaAvailable:false}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/classroom-readiness`);
     },
@@ -574,6 +618,19 @@ export function educationMethods(request: RequestFn) {
     async sproutsCreateOuting(schoolId:string,visitId:string,destinationRef:string,responsibilityRevision:number) {
       return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/outings`,{method:"POST",body:JSON.stringify({visitId,destinationRef,responsibilityRevision})});
     },
+    async sproutsSchoolTransport(schoolId:string) {return request<SproutsTransportView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/transport`);},
+    async createSproutsTransport(schoolId:string,input:SproutsTransportInput) {return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/transport`,{method:"POST",body:JSON.stringify(input)});},
+    async sproutsStaffTransport() {return request<SproutsTransportView>("/v1/sprouts/staff/transport");},
+    async acceptSproutsTransport(manifestId:string,revision:number,role:'driver'|'attendant') {return request<{ok:true}>(`/v1/sprouts/staff/transport/${encodeURIComponent(manifestId)}/accept`,{method:"POST",body:JSON.stringify({revision,role,confirmed:true})});},
+    async markSproutsTransportChild(manifestId:string,childId:string,revision:number,step:'board'|'unboard'|'return') {return request<{ok:true}>(`/v1/sprouts/staff/transport/${encodeURIComponent(manifestId)}/children/${encodeURIComponent(childId)}/${step}`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});},
+    async departSproutsTransport(manifestId:string,revision:number) {return request<{ok:true}>(`/v1/sprouts/staff/transport/${encodeURIComponent(manifestId)}/depart`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});},
+    async reconcileSproutsTransport(schoolId:string,manifestId:string,revision:number,step:'return'|'complete'|'cancel') {return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/transport/${encodeURIComponent(manifestId)}/${step}`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});},
+    async sproutsFamilyCarePlans() {return request<SproutsCarePlanFamilyView>("/v1/sprouts/family/care-plans");},
+    async proposeSproutsCarePlan(guardianLinkId:string,requestId:string,content:SproutsCarePlanContent) {return request<{ok:true;id:string}>("/v1/sprouts/family/care-plans",{method:"POST",body:JSON.stringify({guardianLinkId,requestId,content,confirmed:true})});},
+    async sproutsSchoolCarePlans(schoolId:string) {return request<SproutsCarePlanFamilyView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/care-plans`);},
+    async reviewSproutsCarePlan(schoolId:string,planId:string,version:number,approve:boolean) {return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/care-plans/${encodeURIComponent(planId)}/review`,{method:"POST",body:JSON.stringify({version,approve,confirmed:true})});},
+    async sproutsStaffCarePlans() {return request<SproutsCarePlanStaffView>("/v1/sprouts/staff/care-plans");},
+    async acknowledgeSproutsCarePlan(visitId:string,planId:string,responsibilityRevision:number) {return request<{ok:true}>(`/v1/sprouts/staff/care-plans/${encodeURIComponent(visitId)}/acknowledge`,{method:"POST",body:JSON.stringify({planId,responsibilityRevision,confirmed:true})});},
     async sproutsFamilyOutings() {
       return request<import("./sprouts-outing-types.js").SproutsOutingView>("/v1/sprouts/family/outings");
     },

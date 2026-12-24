@@ -26,6 +26,11 @@ const family=`EXISTS(SELECT 1 FROM sprouts_guardians g JOIN users gu ON gu.id=g.
 const currentConsent=`EXISTS(SELECT 1 FROM sprouts_guardians g JOIN users gu ON gu.id=g.guardian_id WHERE g.id=o.guardian_link_id AND ${guardian}) AND o.consent_revoked=0 AND ${noDispute}`;
 const fields="o.id,o.school_id,o.visit_id,v.learner_ref,o.destination_ref,o.status,o.revision,o.consent_revoked,o.changed_at";
 const shape=(r:Record<string,unknown>)=>({id:String(r.id),schoolId:String(r.school_id),visitId:String(r.visit_id),learnerRef:String(r.learner_ref),destinationRef:String(r.destination_ref),status:String(r.status),revision:Number(r.revision),consentRevoked:Number(r.consent_revoked)===1,changedAt:String(r.changed_at)});
+async function withTransport(rows:Record<string,unknown>[]) {
+ const result=rows.map(shape);if(!result.length||!await hasTable('sprouts_transport_children')||!await hasTable('sprouts_transport_manifests'))return result;
+ const data=await db.execute({sql:`SELECT c.outing_id,t.id AS manifest_id,t.vehicle_ref,t.status,c.state,du.name AS driver_name,nu.name AS attendant_name FROM sprouts_transport_children c JOIN sprouts_transport_manifests t ON t.id=c.manifest_id AND t.school_id=c.school_id AND t.environment=c.environment JOIN sprouts_staff_memberships d ON d.id=t.driver_member_id JOIN users du ON du.id=d.staff_id JOIN sprouts_staff_memberships n ON n.id=t.attendant_member_id JOIN users nu ON nu.id=n.staff_id WHERE c.environment='sandbox' AND c.outing_id IN (SELECT value FROM json_each(?))`,args:[JSON.stringify(result.map(r=>r.id))]});
+ return result.map(r=>{const t=data.rows.find(v=>v.outing_id===r.id);return t?{...r,transport:{manifestId:String(t.manifest_id),vehicleRef:String(t.vehicle_ref),driverName:String(t.driver_name),attendantName:String(t.attendant_name),status:String(t.status),childState:String(t.state)}}:r});
+}
 const action=z.object({revision:z.number().int().min(1),confirmed:z.literal(true)}).strict();
 const create=z.object({visitId:z.string().min(1).max(160),destinationRef:z.string().regex(/^DEMO-[A-Z0-9_-]{1,32}$/),responsibilityRevision:z.number().int().min(1)}).strict();
 export const sproutsOutingRoutes=new Hono();const routes=sproutsOutingRoutes;
@@ -35,7 +40,7 @@ routes.get("/schools/:schoolId/sprouts/outings",requireAuth,async c=>{
  if(!(await db.execute({sql:`SELECT s.id FROM edu_schools s JOIN school_pilot_profiles p ON p.school_id=s.id WHERE s.id=? AND ${school} AND ${owner}`,args:[sid,actor]})).rows[0])return denied(c);
  const visits=await db.execute({sql:`SELECT v.id,v.learner_ref,r.revision FROM sprouts_care_visits v ${core} ${staffJoin} WHERE s.id=? AND ${school} AND ${owner} AND ${active} AND v.state='in_care' AND ${enrolled} AND ${staff} AND ${noDispute}`,args:[sid,actor]});
  const list=await db.execute({sql:`SELECT ${fields} FROM sprouts_care_visits v ${core} ${outingJoin} WHERE s.id=? AND ${school} AND ${owner} ORDER BY (o.status='outbound') DESC,(o.status='returned') DESC,o.changed_at DESC LIMIT 500`,args:[sid,actor]});
- return c.json({ready:true,visits:visits.rows.map(r=>({visitId:String(r.id),learnerRef:String(r.learner_ref),responsibilityRevision:Number(r.revision)})),outings:list.rows.map(shape)});
+ return c.json({ready:true,visits:visits.rows.map(r=>({visitId:String(r.id),learnerRef:String(r.learner_ref),responsibilityRevision:Number(r.revision)})),outings:await withTransport(list.rows)});
 });
 routes.post("/schools/:schoolId/sprouts/outings",requireAuth,async c=>{
  if(!await ready())return unavailable(c);const sid=c.req.param("schoolId")??"",actor=c.get("user").sub,p=create.safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
@@ -48,7 +53,7 @@ routes.post("/schools/:schoolId/sprouts/outings",requireAuth,async c=>{
 routes.get("/sprouts/family/outings",requireAuth,async c=>{
  if(!await ready())return c.json({ready:false,outings:[]});
  const rows=await db.execute({sql:`SELECT ${fields} FROM sprouts_care_visits v ${core} ${outingJoin} WHERE ${school} AND ${family} ORDER BY o.changed_at DESC LIMIT 300`,args:[c.get("user").sub]});
- return c.json({ready:true,outings:rows.rows.map(shape)});
+ return c.json({ready:true,outings:await withTransport(rows.rows)});
 });
 routes.post("/sprouts/family/outings/:outingId/:choice",requireAuth,async c=>{
  if(!await ready())return unavailable(c);const id=c.req.param("outingId")??"",choice=c.req.param("choice"),actor=c.get("user").sub,p=action.safeParse(await c.req.json().catch(()=>null));if(!p.success||!["consent","revoke"].includes(choice??""))return invalid(c);
@@ -60,7 +65,7 @@ routes.post("/sprouts/family/outings/:outingId/:choice",requireAuth,async c=>{
 routes.get("/sprouts/staff/outings",requireAuth,async c=>{
  if(!await ready())return c.json({ready:false,outings:[]});
  const rows=await db.execute({sql:`SELECT ${fields} FROM sprouts_care_visits v ${core} ${staffJoin} ${outingJoin} WHERE ${school} AND ${active} AND (${enrolled} OR o.status='outbound') AND ${staff} AND m.staff_id=? AND o.status IN ('proposed','consented','outbound','returned') ORDER BY o.changed_at DESC LIMIT 300`,args:[c.get("user").sub]});
- return c.json({ready:true,outings:rows.rows.map(shape)});
+ return c.json({ready:true,outings:await withTransport(rows.rows)});
 });
 routes.post("/sprouts/staff/outings/:outingId/:step",requireAuth,async c=>{
  if(!await ready())return unavailable(c);const id=c.req.param("outingId")??"",step=c.req.param("step"),actor=c.get("user").sub,p=action.safeParse(await c.req.json().catch(()=>null));if(!p.success||!["depart","return"].includes(step??""))return invalid(c);
