@@ -73,3 +73,22 @@ test("curriculum references require a specific reviewed Uganda physics level; ex
     assert.equal(curriculumReferences("Physics", other).references.length, 0, other);
   }
 });
+
+test("reviewed subject references and precise S4 evidence never imply complete official coverage",()=>{
+  for(const subject of ["Mathematics","Biology","Chemistry","Geography","History and Political Education","English Language","Literature in English","Entrepreneurship","ICT","General Science"]){
+    const result=curriculumReferences(subject,"Uganda UCE");
+    assert.equal(result.references.length,2,subject);
+    assert.match(result.references[0].title,new RegExp(subject,"i"));
+    assert.match(result.disclosure,/not been verified/);
+  }
+  const maths=curriculumReferences("Linear programming","Uganda S4 Mathematics");
+  assert.equal(maths.references.length,3);
+  assert.match(maths.references[2].url,/#page=60$/);
+  assert.match(maths.guidance,/admissible region/);
+  const biology=curriculumReferences("Food chains and food webs","Uganda S4 Biology");
+  assert.match(biology.references[2].url,/#page=48$/);
+  for(const intake of ["Uganda UCE Mathematics Biology","Uganda S2 Mathematics","Uganda A level Mathematics","Uganda primary Mathematics","Uganda old curriculum UCE Mathematics"]){
+    assert.notEqual(curriculumReferences("Linear programming",intake).references.length,3,intake);
+  }
+  assert.equal(curriculumReferences("History and mathematics","Uganda lower secondary").references.length,0);
+});

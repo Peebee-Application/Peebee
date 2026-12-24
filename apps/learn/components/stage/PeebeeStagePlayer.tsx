@@ -987,6 +987,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           <aside className="hidden lg:flex flex-col w-80 xl:w-96 shrink-0 h-full">
             {blockControls}
             <div className="min-h-0 flex-1 overflow-hidden"><StudioInspector
+              courseId={course.id}
               slide={currentSlide}
               activeTab={inspectorTab}
               onChangeTab={setInspectorTab}
@@ -1048,6 +1049,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               className="w-full h-[72dvh] rounded-t-3xl overflow-hidden shadow-2xl flex flex-col"
             >
               {blockControls}<div className="flex-1 min-h-0 overflow-hidden"><StudioInspector
+              courseId={course.id}
                   slide={currentSlide}
                 activeTab={inspectorTab}
                 onChangeTab={setInspectorTab}

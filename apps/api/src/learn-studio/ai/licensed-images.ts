@@ -50,8 +50,16 @@ export function parseCommonsImage(page: {
     alt: plain(meta.ImageDescription?.value).slice(0, 140) || title, width: info.width, height: info.height,
   };
 }
+/** Do not send obvious learner identifiers or contact/address material to a public image API. */
+export function safePublicVisualQuery(query:string):string|null{
+  const clean=query.trim().replace(/\s+/g," ").slice(0,120);
+  if(!clean||/@|https?:\/\/|\b(?:\+?\d[\s()-]*){8,}\b|\b(?:my (?:name|address|phone|email|child|school) is|student id|national id)\b/i.test(query))return null;
+  return clean;
+}
 const cache = new Map<string, { until: number; rows: LicensedImage[] }>();
 export async function searchLicensedCommons(query: string, thumbWidth = 960, limit = 8): Promise<LicensedImage[]> {
+  const safe=safePublicVisualQuery(query);if(!safe)return [];
+  query=safe;
   const key = JSON.stringify([query, thumbWidth, limit]);
   const hit = cache.get(key);
   if (hit && hit.until > Date.now()) return hit.rows;
