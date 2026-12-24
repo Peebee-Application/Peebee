@@ -2,6 +2,7 @@
 
 import { ApiError, type AppMode, type CourseData, type LearnCourseNarrationReadiness, type LearnStudioCourseDetail } from "@peebee/shared";
 import { Loader2 } from "lucide-react";
+import {CourseResourcesPanel} from "@peebee/shared/learn-stage";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -37,6 +38,7 @@ function CoursePlayerInner() {
   const [retrying, setRetrying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [resourcesOpen,setResourcesOpen]=useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(
@@ -329,6 +331,12 @@ function CoursePlayerInner() {
         onSaveOffline={handleSaveOffline}
         onRetryLessonNarration={course.isOwner ? (lessonId) => handleRetryNarration(lessonId) : undefined}
       />
+
+      {(course.originMode!=="explorer" || course.modules.some(m=>m.lessons.some(l=>l.attachments?.length))) && <button type="button" onClick={()=>setResourcesOpen(true)} className="fixed bottom-20 right-4 z-50 rounded-full bg-gold px-4 py-2.5 text-xs font-black text-ink-gold shadow-lg">Lesson resources</button>}
+      {resourcesOpen && <div role="dialog" aria-modal="true" aria-label="Lesson resources" className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"><div className="max-h-[88dvh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-3xl bg-[rgb(var(--surface-base))] p-4 shadow-2xl">
+        <button type="button" onClick={()=>setResourcesOpen(false)} className="rounded-full bg-[rgb(var(--surface-muted))] px-3 py-1 text-xs font-bold text-ink">Close</button>
+        <CourseResourcesPanel course={course} api={api} onUpdated={()=>load(true)}/>
+      </div></div>}
 
       {publishOpen && (
         <PublishModal
