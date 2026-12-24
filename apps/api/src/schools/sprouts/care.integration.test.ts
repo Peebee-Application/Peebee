@@ -216,7 +216,8 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(familyOut,"guardian")).json.outings[0].escortMemberId,undefined);
  assert.equal((await client.execute({sql:"SELECT count(*) n FROM sprouts_outing_events WHERE outing_id=?",args:[oid]})).rows[0].n,6);
  assert.equal((await call(family+"/pickup/"+outingPass.json.id+"/revoke","guardian",{})).status,200);
- await client.execute({sql:"UPDATE sprouts_collectors SET approved_day=date('now') WHERE id=?",args:[cid]});
+ // Restore the fictional collector to the same Kampala school day, not the UTC date.
+ await client.execute({sql:"UPDATE sprouts_collectors SET approved_day=? WHERE id=?",args:[(await call(family,"guardian")).json.day,cid]});
  // Structured daily care is a separate, immutable, own-child projection.
  const diary="/sprouts/staff/diary",familyDiary="/sprouts/family/diary",schoolDiary=staff+"/diary",rec=care+"/diary";
  const eligibleDiary=(await call(diary,"caregiver")).json.visits[0];

@@ -2367,6 +2367,14 @@ export function createPracticeFetch(role: PracticeRole, realFetch: typeof fetch 
     if (role === "customer" && sandbox && /^\/v1\/clarion\/(?:circles(?:\/|$)|circle-invitations(?:\/|$)|circle-finance\/former$|circle-cash\/former$)/.test(url.pathname)) {
       return realFetch(input, init);
     }
+    // Institutional Schools has its own authenticated, sandbox-only records.
+    // Keep browser-local and isolated UI Practice on the local simulator, but
+    // send actual Admin-selected Sandbox school operations to the API where
+    // verified roles, current school, workflow states and safety gates live.
+    // This does not forward the unrelated education/AI Learn namespaces.
+    if ((role === "customer" || role === "learner") && sandbox && /^\/v1\/(?:schools(?:\/|$)|school-staff\/me(?:\/|$)|academic(?:\/|$)|sprouts(?:\/|$))/.test(url.pathname)) {
+      return realFetch(input, init);
+    }
     // Rider platform Sandbox uses authenticated synthetic stage records.
     // Browser-local Practice still uses its fixture transport; server
     // enforces the rider/stage environment and rejects real-stage writes.

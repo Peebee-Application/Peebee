@@ -1,0 +1,17 @@
+"use client";
+import {useCallback,useEffect,useRef,useState} from "react";
+import {isPracticeMode,schoolStatementHtml,type SchoolStatementRecord} from "@peebee/shared";
+import {SchoolStatementSummary} from "@peebee/shared/school-statement-summary";
+import {api,errorMessage,getStoredToken,TOKEN_KEY} from "../../../lib/api";
+import {AUTH_CHANGE_EVENT} from "../../../lib/cart";
+import {isCustomerUiPractice} from "../../../lib/practice/mode";
+const blocked=()=>isCustomerUiPractice()||isPracticeMode();
+export function SchoolStatementHistory({guardianLinkId}:{guardianLinkId?:string}){
+ const [rows,setRows]=useState<SchoolStatementRecord[]>([]),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),seq=useRef(0),scope=useRef<string|null>(null);
+ const fetchRows=useCallback(async()=>guardianLinkId?api.guardianSchoolStatements(guardianLinkId):api.mySchoolStatements(),[guardianLinkId]);
+ const refresh=useCallback(async()=>{const current=++seq.current,token=getStoredToken();if(scope.current!==token){scope.current=token;setRows([])}if(blocked()||!token){setRows([]);return}try{const v=await fetchRows();if(current===seq.current&&getStoredToken()===token&&!blocked())setRows(v.ready?v.records:[])}catch{if(current===seq.current)setRows([])}},[fetchRows]);
+ useEffect(()=>{void refresh();const f=()=>void refresh();window.addEventListener("focus",f);const reset=(e:StorageEvent)=>{if(e.key===TOKEN_KEY||e.key===null){seq.current++;setRows([]);setNotice("");void refresh()}};window.addEventListener("storage",reset);window.addEventListener(AUTH_CHANGE_EVENT,f);const timer=setInterval(f,30000);return()=>{seq.current++;clearInterval(timer);window.removeEventListener("focus",f);window.removeEventListener("storage",reset);window.removeEventListener(AUTH_CHANGE_EVENT,f)}},[refresh]);
+ async function exportStatement(id:string,version:number){const token=getStoredToken();if(blocked()||!token||token!==scope.current)return;setBusy(true);setNotice("");try{const v=await fetchRows(),r=v.records.find(x=>x.id===id&&x.version===version&&x.status==="released");if(getStoredToken()!==token||blocked())throw new Error("Account changed.");setRows(v.ready?v.records:[]);if(!r)throw new Error("This statement is no longer available.");const url=URL.createObjectURL(new Blob([schoolStatementHtml(r)],{type:"text/html;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="school-academic-statement.html";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice("Printable statement saved. Open the file and print; current validity stays in the school account.");}catch(e){setRows([]);setNotice(errorMessage(e))}finally{setBusy(false)}}
+ if(blocked()||scope.current!==getStoredToken()||(!rows.length&&!notice))return null;
+ return <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Released academic statements</h2><p className="text-sm">Private internal fictional records, not accredited certificates. Download requires current authorization; a printed copy cannot certify current status.</p>{notice&&<p role="status">{notice}</p>}{rows.map(r=><article key={r.id} className="border-t pt-3 space-y-3"><SchoolStatementSummary snapshot={r.snapshot}/><p className="text-sm break-all">Released {r.reviewedAt} UTC · version {r.version} · {r.id}</p><button className="rounded-xl border p-3" disabled={busy} onClick={()=>void exportStatement(r.id,r.version)}>Download printable statement</button></article>)}</section>
+}

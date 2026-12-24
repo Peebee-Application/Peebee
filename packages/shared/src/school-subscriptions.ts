@@ -35,6 +35,7 @@ export interface SchoolSubscriptionPolicy {
   allowStaffDesks?: boolean;
   allowSchoolLessonWorkspace?: boolean;
   allowSchoolProgression?: boolean;
+  allowSchoolAcademicStatements?: boolean;
   allowSchoolGuardianAccess?: boolean;
   allowSproutsCarePlans?: boolean;
   allowSproutsTransport?: boolean;
@@ -51,7 +52,7 @@ export interface SchoolSubscriptionPolicy {
 }
 
 export const SCHOOL_SUBSCRIPTION_DEFAULTS: SchoolSubscriptionPolicy = {
-  revision: 0, enabled: false, allowSchoolOverrides: false, allowSandboxSettlement: false, allowStaffDesks: false, allowSchoolLessonWorkspace: false, allowSchoolProgression: false, allowSchoolGuardianAccess: false, allowSproutsCarePlans: false, allowSproutsTransport: false, sproutsTransportMaxChildren: 12, allowPrivateSchoolClassroom: false, requireSchoolClassroomCommissioning: false, schoolClassroomCommissioningValidityDays: 90, schoolClassroomEarlyMinutes: 10, schoolClassroomRefreshSeconds: 5, schoolClassroomMaxParticipants: 1000, schoolClassroomQuestionLimit: 5, schoolClassroomPollLimit: 20, plans: [],
+  revision: 0, enabled: false, allowSchoolOverrides: false, allowSandboxSettlement: false, allowStaffDesks: false, allowSchoolLessonWorkspace: false, allowSchoolProgression: false, allowSchoolAcademicStatements: false, allowSchoolGuardianAccess: false, allowSproutsCarePlans: false, allowSproutsTransport: false, sproutsTransportMaxChildren: 12, allowPrivateSchoolClassroom: false, requireSchoolClassroomCommissioning: false, schoolClassroomCommissioningValidityDays: 90, schoolClassroomEarlyMinutes: 10, schoolClassroomRefreshSeconds: 5, schoolClassroomMaxParticipants: 1000, schoolClassroomQuestionLimit: 5, schoolClassroomPollLimit: 20, plans: [],
 };
 
 export interface SchoolSubscriptionEstimate {

@@ -4,6 +4,7 @@ import {readFileSync,readdirSync} from "node:fs";
 import {join} from "node:path";
 import {createClient,type Client,type InArgs} from "@libsql/client/node";
 import app from "../app.js";
+import {schoolStatementHtml,clientStaleScope} from "@peebee/shared";
 import {signToken} from "../auth/jwt.js";
 import {setD1Binding,type D1Database} from "../db/client.js";
 import {splitSqlStatements} from "../db/split-sql.js";
@@ -14,12 +15,12 @@ function bind(client:Client){
  const prepare=(sql:string)=>({sql,args:[] as unknown[],bind(...args:unknown[]){this.args=args;return this;},async all(){const r=await client.execute({sql:this.sql,args:this.args as InArgs});return {results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:Number(r.lastInsertRowid??0)}};}});
  setD1Binding({prepare,async batch(st:{sql:string;args:InArgs}[]){return (await client.batch(st,"write")).map(r=>({results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:Number(r.lastInsertRowid??0)}}));}} as unknown as D1Database);
 }
-test("frozen school progression criteria, exact roster/evidence, independent decision and finalization, stage credit calculation and private completed student history",async()=>{
+test("frozen school progression criteria, exact roster/evidence, independent decision and finalization, stage credit calculation, private completed student history, and independently released academic statements",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0326_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0326_")&&!x.startsWith("0332_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
  const tokens:Record<string,string>={};
- for(const [uid,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["examiner","customer",null,3],["learner","customer",null,4],["campus","customer",null,5],["outsider","customer",null,6],["teacher","customer",null,7]] as const){
+ for(const [uid,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["examiner","customer",null,3],["learner","customer",null,4],["campus","customer",null,5],["outsider","customer",null,6],["teacher","customer",null,7],["registrar","customer",null,8],["guardian","customer",null,9]] as const){
   await client.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role,admin_role,phone_verified_at) VALUES(?,?,?,?,?,?,?)",args:[uid,"+25677000308"+n,uid,"synthetic",role,adminRole,"2026-01-01"]});tokens[uid]=await signToken({sub:uid,role});
  }
  await client.execute("INSERT INTO edu_schools(id,owner_id,name,slug,kind,streams) VALUES('s','owner','Fictional school','fictional','school','foundations,academy,compass'),('other','outsider','Other','other','school','academy')");
@@ -32,7 +33,7 @@ test("frozen school progression criteria, exact roster/evidence, independent dec
  resetSchemaCache();
  const initial=await call(policy,"admin",{revision:0,enabled:true,allowSchoolOverrides:false,allowStaffDesks:true,plans:[]},"PUT");assert.equal(initial.status,200);
  assert.equal((await call(base,"owner")).json.enabled,false);
- const enabled=await call(policy,"admin",{...initial.json.policy,allowSchoolProgression:true},"PUT");assert.equal(enabled.status,200);
+ const enabled=await call(policy,"admin",{...initial.json.policy,allowSchoolProgression:true,allowSchoolGuardianAccess:true},"PUT");assert.equal(enabled.status,200);
  const inv=await call(staff,"owner",{accountId:"examiner",role:"examiner"});assert.equal(inv.status,201);
  assert.equal((await call("/school-staff/me/"+inv.json.id+"/accept","examiner",{revision:1})).status,200);
  assert.equal((await call(staff+"/"+inv.json.id+"/review","owner",{revision:2,status:"verified",identityConfirmed:true})).status,200);
@@ -64,6 +65,20 @@ test("frozen school progression criteria, exact roster/evidence, independent dec
    await client.execute({sql:"INSERT INTO school_exam_results(id,session_id,school_id,environment,admission_id,learner_ref,max_points,approved_points,changed_by,action) VALUES(?,?,'s','sandbox',?,?,100,?,'owner','released')",args:["res-"+eid,eid,ad,"DEMO-"+ad.toUpperCase(),ad==="ad-c"&&ix===1?40:80]});
   }
  }
+ const statementBase="/schools/s/academic-statements",myStatements="/academic/me/statements";
+ assert.equal((await call(statementBase,"owner")).json.ready,false,"old schema fails closed");
+ assert.equal((await call(myStatements,"learner")).json.ready,false);
+ for(const sql of splitSqlStatements(readFileSync(join(dir,"0332_school_academic_statements.sql"),"utf8")))await client.execute(sql);
+ resetSchemaCache();
+ assert.equal((await call(statementBase,"owner")).json.enabled,false);
+ const statementPolicy=await call(policy,"admin",{...enabled.json.policy,allowSchoolAcademicStatements:true},"PUT");assert.equal(statementPolicy.status,200);
+ const ri=await call(staff,"owner",{accountId:"registrar",role:"registrar"});assert.equal(ri.status,201);
+ assert.equal((await call("/school-staff/me/"+ri.json.id+"/accept","registrar",{revision:1})).status,200);
+ assert.equal((await call(staff+"/"+ri.json.id+"/review","owner",{revision:2,status:"verified",identityConfirmed:true})).status,200);
+ const g=await call("/schools/s/academic-guardians","owner",{accountId:"guardian",admissionId:"ad-a"});assert.equal(g.status,201,JSON.stringify(g.json));
+ assert.equal((await call("/academic/me/guardians/"+g.json.id+"/accept","guardian",{revision:1,authorityConfirmed:true})).status,200);
+ assert.equal((await call("/schools/s/academic-guardians/"+g.json.id+"/review","owner",{revision:2,status:"verified",authorityConfirmed:true})).status,200);
+ assert.equal((await call(statementBase,"registrar")).json.eligible.length,0,"no unfinished term statement");
  const a=base+"/ad-a",c=base+"/ad-c";
  assert.equal((await call("/schools/s/admissions/ad-a/transition","owner",{revision:1,status:"completed"})).status,409,"no bypass of policy-bound completion");
  await assert.rejects(()=>client.execute("UPDATE school_academic_admissions SET status='completed',revision=revision+1 WHERE id='ad-a'"),/formal progression decision required/);
@@ -92,12 +107,55 @@ test("frozen school progression criteria, exact roster/evidence, independent dec
  const hist=await call("/academic/me/progression","learner");assert.equal(hist.json.decisions.length,1);assert.equal(hist.json.decisions[0].outcome,"progression_approved");
  assert.equal((await call("/academic/me/progression","outsider")).json.decisions.length,0);
  assert.equal((await call("/academic/me","learner")).json.sessions.length,0,"record access never restores class access");
+ const desk=await call(statementBase,"registrar");assert.equal(desk.status,200,JSON.stringify(desk.json));assert.equal(desk.json.eligible.length,1);
+ const draft=desk.json.eligible[0];assert.equal(draft.snapshot.subjects.length,2);assert.equal(draft.snapshot.subjects[0].points,70);assert.ok(!JSON.stringify(draft.snapshot).includes("sessionId"));
+ const body={decisionId:draft.decisionId,decisionRevision:draft.decisionRevision,snapshot:draft.exactSnapshot,reviewConfirmed:true};
+ assert.equal((await call(statementBase,"owner",body)).status,404);
+ assert.equal((await call(statementBase,"examiner",body)).status,404);
+ assert.equal((await call("/schools/other/academic-statements","registrar")).status,404);
+ assert.equal((await call(statementBase,"registrar",{...body,snapshot:"{}"})).status,409,"caller cannot fabricate scores");
+ const statement=await call(statementBase,"registrar",body);assert.equal(statement.status,201,JSON.stringify(statement.json));
+ assert.equal((await call(statementBase,"registrar",body)).status,409,"one current statement");
+ assert.equal((await call(myStatements,"learner")).json.records.length,0);
+ const guardianStatements="/academic/me/guardians/"+g.json.id+"/statements";
+ assert.equal((await call(guardianStatements,"guardian")).json.records.length,0);
+ const reviewPath=statementBase+"/"+statement.json.id+"/review",release={revision:1,decision:"release",reason:"Reviewed exact fictional record.",reviewConfirmed:true};
+ assert.equal((await call(reviewPath,"registrar",release)).status,404);
+ assert.equal((await call(reviewPath,"owner",{...release,revision:2})).status,409);
+ assert.equal((await call(reviewPath,"owner",release)).status,200);
+ assert.equal((await call(reviewPath,"owner",release)).status,409);
+ const own=await call(myStatements,"learner");assert.equal(own.json.records.length,1);assert.equal(own.json.records[0].status,"released");
+ const record=own.json.records[0],html=schoolStatementHtml({...record,snapshot:{...record.snapshot,schoolName:"<script>alert(1)</script>"}});
+ assert.ok(html.includes("FICTIONAL SANDBOX RECORD"));assert.ok(html.includes("&lt;script&gt;"));assert.ok(!html.includes("<script>"));assert.throws(()=>schoolStatementHtml({...record,status:"revoked"}));
+ assert.equal(clientStaleScope("GET","/v1/academic/me/statements",new URLSearchParams(),true),null);
+ assert.equal(clientStaleScope("GET","/v1"+guardianStatements,new URLSearchParams(),true),null);
+ assert.equal((await call(myStatements,"campus")).json.records.length,0);
+ assert.equal((await call(guardianStatements,"guardian")).json.records.length,1);
+ assert.equal((await call(guardianStatements,"outsider")).json.records.length,0);
+ assert.equal((await call(myStatements,"outsider")).json.records.length,0);
+ assert.equal((await app.request("/v1"+myStatements,{headers:{Authorization:"Bearer "+tokens.learner}})).headers.get("Cache-Control"),"private, no-store");
+ await assert.rejects(()=>client.execute("UPDATE school_academic_statements SET snapshot_json='{}' WHERE id="+ "'" +statement.json.id+"'"),/immutable statement snapshot|invalid statement transition/);
+ assert.equal((await call("/schools/s/academic-guardians/"+g.json.id+"/review","owner",{revision:3,status:"revoked",authorityConfirmed:false})).status,200);
+ assert.equal((await call(guardianStatements,"guardian")).json.records.length,0,"guardian revocation removes access");
+ const off=await call(policy,"admin",{...statementPolicy.json.policy,allowSchoolAcademicStatements:false},"PUT");assert.equal(off.status,200);
+ assert.equal((await call(myStatements,"learner")).json.records.length,0,"disabled switch denies reads");
+ assert.equal((await call(reviewPath,"owner",{revision:2,decision:"revoke",reason:"Fictional correction required.",reviewConfirmed:true})).status,200,"safe revocation survives switch off");
+ const on=await call(policy,"admin",{...off.json.policy,allowSchoolAcademicStatements:true},"PUT");assert.equal(on.status,200);
+ assert.equal((await call(myStatements,"learner")).json.records.length,0,"revoked statement stays hidden");
+ const replacement=await call(statementBase,"registrar",body);assert.equal(replacement.status,201,JSON.stringify(replacement.json));
+ await assert.rejects(()=>client.execute({sql:"UPDATE school_academic_statements SET snapshot_json='{}',status='released',revision=2,reviewed_by='owner',reviewed_at=datetime('now'),review_reason='Attempt altered snapshot',changed_by='owner' WHERE id=?",args:[replacement.json.id]}),/immutable statement snapshot/);
+ await client.execute({sql:"UPDATE school_staff_appointments SET status='revoked',revision=revision+1,changed_by='owner' WHERE id=?",args:[ri.json.id]});
+ assert.equal((await call(statementBase+"/"+replacement.json.id+"/review","owner",release)).status,409,"revoked preparer cannot make a release");
+ assert.equal((await call(statementBase+"/"+replacement.json.id+"/review","owner",{...release,decision:"reject"})).status,200);
+ assert.equal((await call(myStatements,"learner")).json.records.length,0);
+ assert.equal(Number((await client.execute("SELECT COUNT(*) n FROM school_academic_statement_audit")).rows[0].n),5,"create, release, revoke, replace and reject audited");
+ assert.equal((await call("/academic/me/progression","learner")).json.decisions.length,1,"statement revocation never regrades finalized decision");
  const campusPropose=await call(c+"/propose","owner",{snapshot:cp.json.snapshot,outcome:"credit_review_required",rationale:"Only three of five required credits are supported by evidence.",reviewConfirmed:true});assert.equal(campusPropose.status,201,JSON.stringify(campusPropose.json));
  assert.equal((await call(c+"/"+campusPropose.json.id+"/review","examiner",{revision:1,approve:true,reviewConfirmed:true})).status,200);
  await client.execute("UPDATE school_exam_results SET approved_points=90,revision=revision+1,changed_by='owner' WHERE id='res-exam-ad-c-1'");
  assert.equal((await call(c+"/"+campusPropose.json.id+"/finalize","owner",{revision:2,reviewConfirmed:true})).status,409,"post-approval grade correction prevents completion");
  assert.equal((await client.execute("SELECT status FROM school_academic_admissions WHERE id='ad-c'")).rows[0].status,"enrolled","atomic finalization failure leaves admission unchanged");
  assert.equal(Number((await client.execute("SELECT COUNT(*) n FROM wallet_ledger")).rows[0].n),0);
- await setPlatformEnvironment("live");assert.equal((await call(base,"owner")).json.ready,false);assert.equal((await call("/academic/me/progression","learner")).json.ready,false);
+ await setPlatformEnvironment("live");assert.equal((await call(base,"owner")).json.ready,false);assert.equal((await call("/academic/me/progression","learner")).json.ready,false);assert.equal((await call(myStatements,"learner")).json.ready,false);
  client.close();resetSchemaCache();invalidateSettingsCache();setD1Binding(undefined);
 });
