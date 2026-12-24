@@ -64,8 +64,13 @@ export async function completeEducationSale(input: {
   grant: DbStatement[];
 }): Promise<boolean> {
   if (input.amount === 0) {
-    await executeBatch(input.grant);
-    return true;
+    try {
+      await executeBatch(input.grant);
+      return true;
+    } catch (error) {
+      if (isAtomicAbort(error)) return false;
+      throw error;
+    }
   }
   const debit = await primaryWalletMovementStatements({
     userId: input.payerId, amount: input.amount, environment: input.environment, type: "order_payment",

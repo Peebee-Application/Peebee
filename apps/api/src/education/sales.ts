@@ -91,8 +91,8 @@ export async function activeSubscription(userId: string, schoolId: string): Prom
   if (!(await salesReady())) return null;
   const r = (
     await db.execute({
-      sql: "SELECT id, started_at, expires_at FROM edu_subscriptions WHERE user_id = ? AND school_id = ? AND expires_at > datetime('now') ORDER BY expires_at DESC LIMIT 1",
-      args: [userId, schoolId],
+      sql: "SELECT id, started_at, expires_at FROM edu_subscriptions WHERE user_id = ? AND school_id = ? AND environment = ? AND expires_at > datetime('now') ORDER BY expires_at DESC LIMIT 1",
+      args: [userId, schoolId, await getPlatformEnvironment()],
     })
   ).rows[0] as Row | undefined;
   return r ? { id: String(r.id), startedAt: String(r.started_at), expiresAt: String(r.expires_at) } : null;
@@ -181,6 +181,7 @@ salesLearnRoutes.post("/bundles/:id/buy", async (c) => {
   const courses = (await db.execute({ sql: "SELECT c.id FROM edu_bundle_courses bc JOIN edu_courses c ON c.id = bc.course_id WHERE bc.bundle_id = ? AND c.status = 'published' AND c.school_id = ?", args: [bundle.id as string, bundle.school_id as string] })).rows as Row[];
   if (courses.length === 0) return fail(c, { status: 409, error: "empty_bundle", message: "This bundle has no courses you can join right now." });
   const environment = await getPlatformEnvironment();
+  if (environment !== "live") return fail(c, { status:409,error:"practice_only",message:"Use Practice Learn to simulate a bundle purchase." });
 
   const alreadyBought = () => one("SELECT id FROM edu_bundle_purchases WHERE bundle_id=? AND user_id=?", [bundle.id, user.sub]);
   const duplicate = () => fail(c, { status: 409, error: "already_bought", message: "You already have this bundle." });
@@ -259,8 +260,8 @@ salesLearnRoutes.get("/subscriptions", async (c) => {
   const rows = (
     await db.execute({
       sql: `SELECT s.id, s.expires_at, p.title, sc.name AS school_name, sc.id AS school_id FROM edu_subscriptions s JOIN edu_plans p ON p.id = s.plan_id JOIN edu_schools sc ON sc.id = s.school_id
-            WHERE s.user_id = ? AND s.expires_at > datetime('now') ORDER BY s.expires_at DESC LIMIT 50`,
-      args: [c.get("user").sub],
+            WHERE s.user_id = ? AND s.environment=? AND s.expires_at > datetime('now') ORDER BY s.expires_at DESC LIMIT 50`,
+      args: [c.get("user").sub,await getPlatformEnvironment()],
     })
   ).rows as Row[];
   return c.json({ ok: true, subscriptions: rows.map((r) => ({ id: String(r.id), title: String(r.title), schoolId: String(r.school_id), schoolName: String(r.school_name), expiresAt: String(r.expires_at) })) });
