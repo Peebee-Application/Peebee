@@ -19,7 +19,9 @@ jobs:
           - platform: android
             runner: ubuntu-latest
           - platform: ios
-            runner: macos-26-intel
+            # Intel simulator's WebKit GPU process repeatedly became unresponsive.
+            # Use the standard Apple-silicon hosted runner for an independent attempt.
+            runner: macos-26
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
@@ -92,12 +94,21 @@ jobs:
           sdkmanager --sdk_root="$SDK" "platforms;android-36" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
           pnpm --filter customer-mobile exec cap sync android
           (cd apps/customer-mobile/android && bash ./gradlew assembleDebug)
-          echo no | avdmanager create avd --force --name peebee-learn-qa --package "system-images;android-35;google_apis;x86_64" --device pixel_6
           mkdir -p native-qa-results
           EMULATOR_LOG="$PWD/native-qa-results/android-emulator.log"
           trap 'rc=$?; if [ "$rc" -ne 0 ]; then adb devices -l || true; tail -n 120 "$EMULATOR_LOG" || true; fi' EXIT
+          # Force SDK tools and emulator to use the same isolated device directory.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/learn-android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           set -o pipefail
-          (emulator -version && emulator -accel-check && emulator -list-avds) 2>&1 | tee "$EMULATOR_LOG"
+          echo no | avdmanager create avd --force --name peebee-learn-qa --package "system-images;android-35;google_apis;x86_64" --device pixel_6 --path "$ANDROID_AVD_HOME/peebee-learn-qa.avd" 2>&1 | tee "$EMULATOR_LOG"
+          avdmanager list avd 2>&1 | tee -a "$EMULATOR_LOG"
+          test -s "$ANDROID_AVD_HOME/peebee-learn-qa.avd/config.ini"
+          test -s "$ANDROID_AVD_HOME/peebee-learn-qa.ini"
+          (emulator -version && emulator -accel-check && emulator -list-avds) 2>&1 | tee -a "$EMULATOR_LOG"
+          emulator -list-avds | grep -Fx peebee-learn-qa
           adb start-server
           nohup emulator -avd peebee-learn-qa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -accel on -gpu swiftshader_indirect -verbose >> "$EMULATOR_LOG" 2>&1 &
           EMULATOR_PID=$!
