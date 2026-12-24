@@ -31,6 +31,8 @@ interface MyCoursesLibraryProps {
   seeAllHref?: string;
 }
 
+const unexpandedBlueprint=(c:LearnStudioCourseSummary)=>c.status==="draft"&&(c.originMode==="provider"||c.originMode==="admin")&&c.lessonCount===0;
+
 export function MyCoursesLibrary({
   createdCourses,
   enrolledCourses,
@@ -51,7 +53,7 @@ export function MyCoursesLibrary({
     const seen = new Set<string>();
     const list: LearnStudioCourseSummary[] = [];
     for (const c of [...createdCourses, ...enrolledCourses]) {
-      if (!seen.has(c.id) && (c.status === "ready" || c.status === "published" || c.status === "generating")) {
+      if (!seen.has(c.id) && (c.status === "ready" || c.status === "published" || c.status === "generating" || unexpandedBlueprint(c))) {
         seen.add(c.id);
         list.push(c);
       }
@@ -60,7 +62,7 @@ export function MyCoursesLibrary({
   }, [createdCourses, enrolledCourses]);
 
   const archivedCourses = useMemo(
-    () => createdCourses.filter((c) => c.status === "draft"),
+    () => createdCourses.filter((c) => c.status === "draft" && !unexpandedBlueprint(c)),
     [createdCourses],
   );
 
@@ -211,12 +213,14 @@ export function MyCoursesLibrary({
                 (course.creatorId === currentUserId || createdCourses.some((c) => c.id === course.id)),
             );
             const isBusy = busyId === course.id;
-            const isArchived = course.status === "draft";
+            const isBlueprint=unexpandedBlueprint(course);
+            const isProfessional=course.originMode==="provider"||course.originMode==="admin";
+            const isArchived = course.status === "draft"&&!isBlueprint;
             const isLegacySvg = /svg-diagram/i.test(course.coverProvider || "");
             const thumbUrl = isLegacySvg ? null : api.learnStudioMediaUrl(course.coverImageUrl);
-            const courseHref = `/play/${encodeURIComponent(course.id)}`;
+            const courseHref = isBlueprint ? `/create?blueprint=${encodeURIComponent(course.id)}` : `/play/${encodeURIComponent(course.id)}`;
             const isShared = course.visibility !== "private";
-            const canOpen = !(course.narration && !course.narration.canOpenCourse);
+            const canOpen = isBlueprint || !(course.narration && !course.narration.canOpenCourse);
             const showNarrationBadge = Boolean(
               course.narration && course.narration.status !== "not_required",
             );
@@ -420,22 +424,22 @@ export function MyCoursesLibrary({
                           className="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-gold px-3 text-xs font-extrabold text-ink-gold shadow-sm transition hover:brightness-95 active:scale-[0.97]"
                         >
                           <Play className="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden />
-                          <span className="truncate">Study</span>
+                          <span className="truncate">{isBlueprint?"Continue draft":"Study"}</span>
                         </Link>
                       )}
 
                       {isCreator && (
                         <div className="inline-flex shrink-0 items-center gap-0.5 rounded-xl bg-[rgb(var(--surface-muted))] p-0.5">
-                          <Link
-                            href={`${courseHref}?mode=studio`}
+                          {isProfessional&&<Link
+                            href={isBlueprint?courseHref:`/create?edit=${encodeURIComponent(course.id)}`}
                             aria-label={`Modify ${course.title}`}
                             title="Modify course"
                             className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-ink transition hover:bg-black/5 active:scale-95 dark:hover:bg-white/10"
                           >
                             <Edit3 className="h-3.5 w-3.5" aria-hidden />
-                          </Link>
+                          </Link>}
 
-                          {!isArchived && (
+                          {!isArchived && !isBlueprint && (
                             <button
                               type="button"
                               disabled={isBusy}

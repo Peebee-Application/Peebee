@@ -267,6 +267,9 @@ async function createProfessionalDraftWithBlueprint(params: {
   // If a destination school is specified, verify it exists and is active.
   // Never silently convert a school-destined course into a standalone course if the school is unavailable!
   if (params.brief.destinationSchoolId) {
+    if(params.originMode==="provider"&&!await oneRow("SELECT id FROM edu_schools WHERE id=? AND owner_id=? AND COALESCE(status, 'active')!='suspended'",[params.brief.destinationSchoolId,params.userId])){
+      throw new LearnStudioError(403,"school_destination_not_authorized","Choose a school you own or create a standalone provider course.");
+    }
     const school = await oneRow(
       "SELECT id, name, COALESCE(status, 'active') AS status FROM edu_schools WHERE id = ? LIMIT 1",
       [params.brief.destinationSchoolId],
@@ -1315,6 +1318,7 @@ professionalStudioRoutes.post("/courses/:id/submit-review", async (c) => {
   if (!body.ok) return body.res;
 
   const detail = await getCourseDetail(courseId, user.sub, false, user.role);
+  if(!detail.modules.some(m=>m.lessons.length>0))throw new LearnStudioError(409,"course_content_required","Create and review the course lessons before submitting an edition.");
   const revNum = Number(course.current_revision ?? 1);
   const existing=await oneRow("SELECT status FROM learn_course_revisions WHERE course_id=? AND revision_number=?",[courseId,revNum]);
   if(existing?.status==="pending_review"&&course.review_status==="pending_review")return c.json({ok:true,revisionNumber:revNum,reviewStatus:"pending_review"});
