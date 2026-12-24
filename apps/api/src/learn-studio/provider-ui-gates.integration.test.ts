@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {addAdmin,addUser,app,freshDatabase} from "../test-support/db.js";
+import {invalidateSettingsCache} from "../lib/settings.js";
+
+test("professional blueprint entry respects the provider school and requires lessons before review",async()=>{
+ const db=await freshDatabase();
+ const admin=await addAdmin(db,"provider_ui_admin");
+ const owner=await addUser(db,"provider_ui_owner");
+ const other=await addUser(db,"provider_ui_other");
+ const learner=await addUser(db,"provider_ui_learner");
+ await db.execute("INSERT INTO edu_schools(id,owner_id,name,slug,kind,streams,status) VALUES ('provider_ui_school','provider_ui_owner','QA School','provider-ui-school','academy','skills','active'),('provider_ui_other_school','provider_ui_other','QA Other School','provider-ui-other-school','academy','skills','active')");
+ await admin.call("/admin/learning-ai","PUT",{providerStudioSubscription:{required:false,priceUgx:40000,durationDays:30}});
+ invalidateSettingsCache();
+ const req=(token:string,path:string,method="GET",body?:object)=>app.request(path,{method,headers:{Authorization:`Bearer ${token}`,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined});
+ const cap=async(token:string)=>(await(await req(token,"/v1/learn/capabilities")).json() as any);
+ assert.equal((await cap(owner)).canAccessStudio,true);
+ assert.equal((await cap(learner)).canAccessStudio,false);
+ const brief={topic:"Catering basics",outcome:"Measure and prepare ingredients"};
+ assert.equal((await req(learner,"/v1/learn/studio/blueprint","POST",brief)).status,403);
+ assert.equal((await req(owner,"/v1/learn/studio/blueprint","POST",{...brief,destinationSchoolId:"provider_ui_other_school"})).status,403);
+ const response=await req(owner,"/v1/learn/studio/blueprint","POST",{...brief,destinationSchoolId:"provider_ui_school"});
+ assert.equal(response.status,201,await response.clone().text());
+ const {courseId,course}=await response.json() as any;assert.equal(course.originMode,"provider");assert.equal(course.visibility,"private");
+ const root=`/v1/learn/studio/courses/${courseId}`;
+ assert.equal((await req(owner,root+"/submit-review","POST",{})).status,409);
+ assert.equal((await req(other,root+"/submit-review","POST",{})).status,403);
+ assert.equal((await req(learner,`/v1/learn/courses/${courseId}`)).status,404);
+ db.close();
+});
