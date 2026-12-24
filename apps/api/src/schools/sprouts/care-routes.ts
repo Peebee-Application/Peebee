@@ -1,4 +1,5 @@
 import { Hono,type Context } from "hono";
+import { sproutsStaffRoutes } from "./staff-routes.js";
 import { z } from "zod";
 import { requireAuth,requireRole } from "../../auth/middleware.js";
 import { requirePermission } from "../../admin/permissions.js";
@@ -241,3 +242,5 @@ sproutsCareRoutes.post("/schools/:schoolId/sprouts/visits/:visitId/release",requ
  if(change.rowsAffected!==1)return fail(c,409,"release_blocked","Release is blocked. Keep the child in supervised care and review the current authorization, collector identity and school safeguarding procedure.");
  return c.json({ok:true,state:"released",synthetic:true});
 });
+
+sproutsCareRoutes.route("/",sproutsStaffRoutes);

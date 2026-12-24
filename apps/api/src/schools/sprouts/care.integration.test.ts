@@ -23,7 +23,7 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  }
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
  const tokens:Record<string,string>={};
- for(const [uid,r,admin,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["guardian","customer",null,3],["other","customer",null,4]] as const){
+ for(const [uid,r,admin,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["guardian","customer",null,3],["other","customer",null,4],["caregiver","customer",null,5],["caregiver2","customer",null,6]] as const){
   await client.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role,admin_role,phone_verified_at) VALUES(?,?,?,?,?,?,datetime('now'))",args:[uid,"+25677000003"+n,uid,"synthetic",r,admin]});
   tokens[uid]=await signToken({sub:uid,role:r});
  }
@@ -56,6 +56,49 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(staff+"/arrival","owner",{learnerRef:"DEMO-CHILD1",dropoffRef:"DEMO-DROPOFF",identityConfirmed:true})).status,409);
  const hidden=await call(staff+"/arrival","owner",{learnerRef:"DEMO-CHILD2",dropoffRef:"DEMO-SECOND",identityConfirmed:true});
  assert.equal(hidden.status,201);
+
+ // Verified staff membership is school-specific; the guardian and owner cannot act as delegated caregivers.
+ const shift="/sprouts/staff",staffRoster=staff+"/staff";
+ assert.equal((await call(staffRoster,"owner",{staffId:"guardian"})).status,409);
+ assert.equal((await call(staffRoster,"other",{staffId:"caregiver"})).status,404);
+ const invitation=await call(staffRoster,"owner",{staffId:"caregiver"});
+ assert.equal(invitation.status,201,JSON.stringify(invitation.json));const mid=invitation.json.id;
+ const invitation2=await call(staffRoster,"owner",{staffId:"caregiver2"});
+ assert.equal(invitation2.status,201);const mid2=invitation2.json.id;
+ assert.equal((await call(staffRoster+"/"+mid+"/review","owner",{revision:1,status:"verified",identityConfirmed:true})).status,409);
+ assert.equal((await call(shift+"/"+mid+"/accept","other",{revision:1})).status,409);
+ assert.equal((await call(shift+"/"+mid+"/accept","caregiver",{revision:1})).status,200);
+ assert.equal((await call(staffRoster+"/"+mid+"/review","owner",{revision:2,status:"verified",identityConfirmed:false})).status,409);
+ assert.equal((await call(staffRoster+"/"+mid+"/review","owner",{revision:2,status:"verified",identityConfirmed:true})).status,200);
+ assert.equal((await call(shift+"/"+mid2+"/accept","caregiver2",{revision:1})).status,200);
+ assert.equal((await call(staffRoster+"/"+mid2+"/review","owner",{revision:2,status:"verified",identityConfirmed:true})).status,200);
+ const assign=staff+"/visits/"+vid+"/responsibility",care=shift+"/visits/"+vid;
+ assert.equal((await call(staffRoster,"caregiver")).status,404);
+ assert.equal((await call(staff,"caregiver")).status,404);
+ assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Before accepted"})).status,409);
+ assert.equal((await call(assign,"owner",{memberId:mid,revision:0})).status,200);
+ assert.equal((await call(staffRoster,"owner")).json.visits.find((v:Record<string,unknown>)=>v.visitId===vid).currentMemberId,null);
+ assert.equal((await call(shift,"caregiver")).json.visits.length,1);
+ assert.equal((await call(care+"/accept","caregiver2",{memberId:mid,revision:1})).status,409);
+ assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Before accepted"})).status,409);
+ assert.equal((await call(care+"/accept","caregiver",{memberId:mid,revision:1})).status,200);
+ assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Fictional nap"})).status,200);
+ assert.equal((await call(shift+"/visits/"+hidden.json.id+"/note","caregiver",{kind:"nap",note:"Other child"})).status,409);
+ assert.equal((await call(assign,"owner",{memberId:mid2,revision:2})).status,200);
+ assert.equal((await call(care+"/note","caregiver",{kind:"meal",note:"Prior caregiver remains"})).status,200);
+ assert.equal((await call(care+"/note","caregiver2",{kind:"meal",note:"Pending caregiver denied"})).status,409);
+ assert.equal((await call(care+"/accept","caregiver2",{memberId:mid2,revision:2})).status,409);
+ assert.equal((await call(care+"/accept","caregiver2",{memberId:mid2,revision:3})).status,200);
+ assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Previous caregiver denied"})).status,409);
+ assert.equal((await call(care+"/note","caregiver2",{kind:"nap",note:"New caregiver"})).status,200);
+ assert.equal((await call(staffRoster+"/"+mid2+"/review","owner",{revision:3,status:"revoked",identityConfirmed:false})).status,200);
+ const escalation=(await call(staffRoster,"owner")).json.visits.find((v:Record<string,unknown>)=>v.visitId===vid);
+ assert.equal(escalation.currentMemberId,mid2);
+ assert.equal(escalation.staffEligible,false,"Revoked worker remains an explicit escalation, not a hidden responsibility gap");
+ assert.equal((await call(care+"/note","caregiver2",{kind:"nap",note:"Revoked caregiver denied"})).status,409);
+ assert.equal((await call(assign,"owner",{memberId:null,revision:4})).status,200);
+ assert.equal((await call(staffRoster,"owner")).json.visits.find((v:Record<string,unknown>)=>v.visitId===vid).currentMemberId,null);
+ assert.equal(Number((await client.execute({sql:"SELECT COUNT(*) AS n FROM sprouts_staff_audit WHERE object_id=? AND action='responsibility_accepted'",args:[vid]})).rows[0].n),2);
  assert.equal((await call(family,"guardian")).json.visits.length,1,"family may not see another child's visits");
  assert.equal((await call(family,"other")).json.visits.length,0);
  const auth={guardianLinkId:gid,collectorId:cid,visitId:vid};
@@ -91,7 +134,10 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(family+"/collectors/"+cid+"/revoke","other",{})).status,404);
  assert.equal((await call(family+"/collectors/"+cid+"/revoke","guardian",{})).status,200);
  assert.equal((await client.execute({sql:"SELECT status FROM sprouts_collectors WHERE id=?",args:[cid]})).rows[0].status,"revoked");
- assert.equal((await call(staff+"/visits/"+hidden.json.id+"/hold","owner",{reason:"custody_conflict"})).status,200);
+ assert.equal((await call(staff+"/visits/"+hidden.json.id+"/responsibility","owner",{memberId:mid,revision:0})).status,200);
+ assert.equal((await call(shift+"/visits/"+hidden.json.id+"/accept","caregiver",{memberId:mid,revision:1})).status,200);
+ assert.equal((await call(staff+"/visits/"+hidden.json.id+"/release","caregiver",valid)).status,404);
+ assert.equal((await call(shift+"/visits/"+hidden.json.id+"/hold","caregiver",{reason:"custody_conflict"})).status,200);
  assert.equal((await client.execute({sql:"SELECT note FROM sprouts_care_events WHERE visit_id=? AND kind='hold'",args:[hidden.json.id]})).rows[0].note,"custody_conflict");
  assert.equal((await call(staff+"/visits/"+hidden.json.id+"/release","owner",valid)).status,409);
  assert.equal((await call(staff+"/visits/"+vid+"/note","owner",{kind:"meal"})).status,409);
@@ -99,6 +145,8 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(staff,"owner")).json.ready,false);
  assert.equal((await call(family,"guardian")).json.visits.length,0);
  assert.equal((await release(valid)).status,409);
+ assert.equal((await call(shift,"caregiver")).json.ready,false);
+ assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Live denied"})).status,409);
  assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM wallet_ledger")).rows[0].n),0);
  client.close();resetSchemaCache();invalidateSettingsCache();setD1Binding(undefined);
 });

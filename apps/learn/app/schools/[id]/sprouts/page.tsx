@@ -25,6 +25,7 @@ export default function SproutsCarePage(){
  <p className="text-sm text-ink-500">Sandbox only. Use fictional references, never actual child records or live pickup. A pass alone never authorizes real release.</p>
  {err&&<p role="alert" className="text-red-600">{err}</p>}{notice&&<p role="status">{notice}</p>}
  {!view?.ready?<p>Sprouts sandbox care not available.</p>:<>
+ <Link href={"/schools/"+encodeURIComponent(id)+"/sprouts/staff"} className="block rounded-xl border p-3 font-semibold">Staff & child accountability</Link>
  <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold text-lg">1. Child and guardian</h2>
  <label className="block">Fictional enrolled learner<select className="w-full rounded-xl border p-3" value={learner} onChange={e=>setLearner(e.target.value)}><option value="">Choose DEMO learner</option>{refs.map(r=><option key={r}>{r}</option>)}</select></label>
  <label className="block">Separate verified synthetic guardian account ID<input className="w-full rounded-xl border p-3" value={guardian} onChange={e=>setGuardian(e.target.value)} /></label>

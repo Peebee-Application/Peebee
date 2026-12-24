@@ -15,7 +15,9 @@ import { providerHosted } from "@peebee/shared/provider-path";
 import { Badge, Button as KitButton, ButtonLink, EmptyState as KitEmptyState, FilterSearchBar, InfoBox, ListRow, ListRows, PageHeader, SectionTitle, SkeletonCards } from "@peebee/shared/provider-ui";
 
 export default function SchoolsPage() {
-  return providerHosted ? <HostedSchools /> : <StandaloneSchools />;
+  const [caregiver,setCaregiver]=useState(false);
+  useEffect(()=>{void api.sproutsStaff().then(r=>setCaregiver(r.ready&&r.members.length>0)).catch(()=>{})},[]);
+  return <>{caregiver&&<Link className="block m-4 rounded-xl border p-3 font-semibold" href="/schools/sprouts-shifts">Sprouts caregiver workspace</Link>}{providerHosted ? <HostedSchools /> : <StandaloneSchools />}</>;
 }
 
 /**

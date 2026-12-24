@@ -4,3 +4,6 @@ export type SproutsVisit = { id:string; schoolId:string; learnerRef:string; care
 export type SproutsPickup = { id:string; visitId:string; collectorId:string; guardianLinkId:string; status:"authorized"|"revoked"|"consumed"; expiresAt:string };
 export type SproutsCareEvent = { id:string; visitId:string; kind:string; note:string; occurredAt:string };
 export type SproutsCareView = { ready:boolean; day:string; guardians:SproutsGuard[]; collectors:SproutsCollector[]; visits:SproutsVisit[]; pickups:SproutsPickup[]; events:SproutsCareEvent[] };
+export type SproutsStaffMember = { id:string;schoolId:string;staffId:string;status:"invited"|"accepted"|"verified"|"revoked";revision:number;role:"caregiver" };
+export type SproutsResponsibility = { visitId:string;schoolId:string;learnerRef:string;state:"in_care"|"held";day:string;revision:number;currentMemberId:string|null;proposedMemberId:string|null;staffEligible:boolean };
+export type SproutsStaffView = { ready:boolean;members:SproutsStaffMember[];visits:SproutsResponsibility[] };

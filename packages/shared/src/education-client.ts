@@ -1,4 +1,4 @@
-import type { SproutsCareView } from "./sprouts-care.js";
+import type { SproutsCareView, SproutsStaffView } from "./sprouts-care.js";
 import type { AcademicAdmission,SchoolAdmissionsView } from "./school-admissions.js";
 import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer } from "./school-subscriptions.js";
 import type {
@@ -416,6 +416,30 @@ export function educationMethods(request: RequestFn) {
     },
     async acceptSchoolSubscription(schoolId: string, offerId: string) {
       return request<{ok: true; offer: SchoolSubscriptionOffer}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/${encodeURIComponent(offerId)}/accept`, { method: "POST", body: "{}" });
+    },
+    async sproutsStaff(schoolId?:string) {
+      return request<SproutsStaffView>(schoolId?`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/staff`:"/v1/sprouts/staff");
+    },
+    async sproutsInviteStaff(schoolId:string,staffId:string) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/staff`,{method:"POST",body:JSON.stringify({staffId})});
+    },
+    async sproutsAcceptStaff(memberId:string,revision:number) {
+      return request<{ok:true}>(`/v1/sprouts/staff/${encodeURIComponent(memberId)}/accept`,{method:"POST",body:JSON.stringify({revision})});
+    },
+    async sproutsReviewStaff(schoolId:string,memberId:string,revision:number,status:"verified"|"revoked",identityConfirmed:boolean) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/staff/${encodeURIComponent(memberId)}/review`,{method:"POST",body:JSON.stringify({revision,status,identityConfirmed})});
+    },
+    async sproutsProposeResponsibility(schoolId:string,visitId:string,memberId:string|null,revision:number) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/visits/${encodeURIComponent(visitId)}/responsibility`,{method:"POST",body:JSON.stringify({memberId,revision})});
+    },
+    async sproutsAcceptResponsibility(visitId:string,memberId:string,revision:number) {
+      return request<{ok:true}>(`/v1/sprouts/staff/visits/${encodeURIComponent(visitId)}/accept`,{method:"POST",body:JSON.stringify({memberId,revision})});
+    },
+    async sproutsStaffCareNote(visitId:string,kind:string,note:string) {
+      return request<{ok:true}>(`/v1/sprouts/staff/visits/${encodeURIComponent(visitId)}/note`,{method:"POST",body:JSON.stringify({kind,note})});
+    },
+    async sproutsStaffHold(visitId:string,reason:string) {
+      return request<{ok:true}>(`/v1/sprouts/staff/visits/${encodeURIComponent(visitId)}/hold`,{method:"POST",body:JSON.stringify({reason})});
     },
     async sproutsSchool(schoolId: string) {
       return request<SproutsCareView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts`);
