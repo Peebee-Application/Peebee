@@ -95,8 +95,9 @@ export default function SchoolSubscriptionsPage() {
     {!view || !policy ? <p>Loading school subscription policy…</p> : <>
       <section className="rounded-2xl border border-[var(--border)] bg-surface p-4 space-y-3">
         <h2 className="font-bold text-lg">Pilot status</h2>
-        <p>{view.environment !== "sandbox" ? "Live: no subscription charging or activation. Change to Sandbox to configure test terms." : !view.ready ? "Migration required before sandbox planning." : "Sandbox: estimates and acknowledgements only. No billing, money, or access changes."}</p>
+        <p>{view.environment !== "sandbox" ? "Live: no subscription charging or activation. Change to Sandbox to configure test terms." : !view.ready ? "Migration required before sandbox planning." : "Sandbox: forecast and optional test-wallet settlement. No real money or access changes."}</p>
         <label className="flex gap-2"><input type="checkbox" checked={policy.enabled} disabled={!canEdit} onChange={e=>setPolicy({...policy,enabled:e.target.checked})}/>Enable sandbox school proposals</label>
+        <label className="flex gap-2"><input type="checkbox" checked={policy.allowSandboxSettlement===true} disabled={!canEdit||!policy.enabled} onChange={e=>setPolicy({...policy,allowSandboxSettlement:e.target.checked})}/>Allow explicit sandbox-wallet settlement after forecast acknowledgement (never live money or school activation)</label>
         <label className="flex gap-2"><input type="checkbox" checked={policy.allowSchoolOverrides} disabled={!canEdit} onChange={e=>setPolicy({...policy,allowSchoolOverrides:e.target.checked})}/>Permit customized school-specific terms</label>
       </section>
       <section className="space-y-4">
@@ -109,7 +110,7 @@ export default function SchoolSubscriptionsPage() {
       </section>
       {view.environment === "sandbox" && view.ready && <section className="rounded-2xl border border-[var(--border)] p-4 space-y-4">
         <h2 className="font-bold text-lg">School-specific proposal</h2>
-        <p className="text-sm text-ink-500">Uses the last saved policy. Estimated headcount is not billable enrolment. A school owner can acknowledge the exact terms; actual settlement is not enabled.</p>
+        <p className="text-sm text-ink-500">Uses the last saved policy. Estimated headcount is not billable enrolment. A school owner can acknowledge the exact terms; optional sandbox settlement is separate; no live billing or activation.</p>
         <div className="grid gap-4 md:grid-cols-2">
           <label>School<select value={schoolId} disabled={!canEdit} onChange={e=>{ const s=view.schools.find(x=>x.id===e.target.value);setSchoolId(e.target.value);setCountBasis("planned");setStage(s?.stages[0]??"sprouts");setPlanId("");setCustom(null); }} className="w-full rounded-xl border px-3 py-2"><option value="">Select school</option>{view.schools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
           <label>Stage<select value={stage} disabled={!canEdit} onChange={e=>{setStage(e.target.value as AcademicSchoolStage);setPlanId("");setCustom(null)}} className="w-full rounded-xl border px-3 py-2">{(school?.stages??ACADEMIC_SCHOOL_STAGES).map(s=><option key={s} value={s}>{nameFor(s)}</option>)}</select></label>
@@ -125,7 +126,7 @@ export default function SchoolSubscriptionsPage() {
         <button disabled={!canEdit || !view.policy.enabled || !estimate || !school} onClick={()=>void propose()} className="rounded-xl bg-gold px-5 py-3 font-semibold text-black disabled:opacity-50">Create proposal</button>
       </section>}
       {view.environment === "sandbox" && <><SproutsSafety canManage={!!canEdit} /><SproutsCustodyReview canManage={!!canEdit} /></>}
-      {school && view.environment === "sandbox" && <><SchoolReadiness key={school.id} school={school} canManage={!!canEdit} onSaved={load} /><SchoolCyclePreviews key={"cycles-"+school.id} schoolId={school.id} canManage={!!canEdit}/>{school.stages.some(s=>s!=="sprouts")&&<SchoolTimetableCapacity key={"capacity-"+school.id} schoolId={school.id} canManage={!!canEdit}/>}</>}
+      {school && view.environment === "sandbox" && <><SchoolReadiness key={school.id} school={school} canManage={!!canEdit} onSaved={load} /><SchoolCyclePreviews key={"cycles-"+school.id} schoolId={school.id} canManage={!!canEdit} policyRevision={view.policy.revision}/>{school.stages.some(s=>s!=="sprouts")&&<SchoolTimetableCapacity key={"capacity-"+school.id} schoolId={school.id} canManage={!!canEdit}/>}</>}
       {!!view.offers.length && <section className="space-y-3"><h2 className="font-bold text-lg">Current sandbox proposals</h2>{view.offers.map(o=><div key={o.id} className="rounded-xl border p-3"><p className="font-semibold">{o.schoolName} · {o.plan.name}</p><p>{nameFor(o.stage)} · {nameFor(o.deliveryModel)} · {nameFor(o.plan.mode)} · revision {o.revision} · {o.status}</p><p>{fmt(o.estimate.totalUgx)} / {o.estimate.periodDays} days (estimate)</p></div>)}</section>}
     </>}
   </main>;

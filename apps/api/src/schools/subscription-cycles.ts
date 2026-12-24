@@ -1,13 +1,14 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
-import {estimateSchoolSubscription,type SchoolSubscriptionCycleView,type SchoolSubscriptionContractPreview,type SchoolSubscriptionCyclePreview} from "@peebee/shared";
+import {estimateSchoolSubscription,type SchoolSubscriptionCycleView,type SchoolSubscriptionContractPreview,type SchoolSubscriptionCyclePreview,type SchoolSubscriptionSettlement} from "@peebee/shared";
 import {requireAuth,requireRole} from "../auth/middleware.js";
 import {requirePermission} from "../admin/permissions.js";
-import {db} from "../db/client.js";
+import {db,executeBatch,requireChangedRow} from "../db/client.js";
 import {inPractice} from "../db/practice-context.js";
-import {hasTable} from "../lib/schema.js";
+import {hasTable,hasColumn} from "../lib/schema.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
 import {newId} from "../lib/ids.js";
+import {primaryWalletMovementStatements,isAtomicAbort} from "../wallet/service.js";
 import {readPolicy,schoolPlanSchema} from "./subscription-routes.js";
 import {schoolRosterCount} from "./admission-store.js";
 
@@ -30,13 +31,25 @@ function contract(r:Row):SchoolSubscriptionContractPreview {
 function cycle(r:Row):SchoolSubscriptionCyclePreview{
  return {id:String(r.id),contractId:String(r.contract_id),cycleNumber:Number(r.cycle_number),estimate:JSON.parse(String(r.estimate_json)),measuredAt:String(r.measured_at),periodStart:String(r.period_start),periodEnd:String(r.period_end),graceUntil:String(r.grace_until),status:r.status as SchoolSubscriptionCyclePreview["status"],revision:Number(r.revision)};
 }
+const settlementReady=async()=>await hasTable("school_subscription_sandbox_settlements")&&await hasTable("personal_wallets")&&await hasColumn("wallet_ledger","idempotency_key")&&await hasColumn("wallet_ledger","wallet_id")&&await hasColumn("users","wallet_balance_sandbox");
+function settlement(r:Row):SchoolSubscriptionSettlement{
+ return {id:String(r.id),amountUgx:Number(r.amount_ugx),settledAt:String(r.settled_at),method:r.method as SchoolSubscriptionSettlement["method"],reconciled:Number(r.reconciled)===1};
+}
+const reconciliation=`CASE WHEN t.method='zero_charge' THEN 1 ELSE ((SELECT COUNT(*) FROM wallet_ledger l WHERE l.user_id=t.owner_id AND l.environment='sandbox' AND l.idempotency_key=t.ledger_key)=1 AND EXISTS(SELECT 1 FROM wallet_ledger l WHERE l.user_id=t.owner_id AND l.environment='sandbox' AND l.type='order_payment' AND l.idempotency_key=t.ledger_key AND l.amount=-t.amount_ugx AND l.wallet_id IS NULL)) END`;
+async function existingSettlement(cycleId:string,school:string,actor:string){
+ return (await db.execute({sql:`SELECT t.*, ${reconciliation} AS reconciled FROM school_subscription_sandbox_settlements t WHERE t.cycle_id=? AND t.school_id=? AND t.owner_id=? AND t.environment='sandbox'`,args:[cycleId,school,actor]})).rows[0];
+}
 const empty:SchoolSubscriptionCycleView={ready:false,enabled:false,rosterStudents:0,contracts:[],cycles:[]};
 async function view(school:string,actor?:string):Promise<SchoolSubscriptionCycleView>{
  const {policy}=await readPolicy();
+ const billingReady=await settlementReady(),billingEnabled=billingReady&&policy.enabled&&policy.allowSandboxSettlement===true;
  const contracts=await db.execute({sql:`SELECT *,(next_due_at<=datetime('now')) AS due FROM school_subscription_contract_previews WHERE school_id=? AND environment='sandbox' ${actor?"AND owner_id=?":""} ORDER BY (status='scheduled_preview') DESC,started_at DESC,id LIMIT 30`,args:actor?[school,actor]:[school]});
- const rows=await db.execute({sql:`SELECT q.* FROM school_subscription_cycle_previews q JOIN school_subscription_contract_previews x ON x.id=q.contract_id AND x.school_id=q.school_id AND x.environment=q.environment
+ const rows=await db.execute({sql:`SELECT q.*,(q.status='acknowledged' AND q.grace_until>=datetime('now') AND x.status='scheduled_preview' AND ${readiness("x")}) AS payable FROM school_subscription_cycle_previews q JOIN school_subscription_contract_previews x ON x.id=q.contract_id AND x.school_id=q.school_id AND x.environment=q.environment
  WHERE q.school_id=? AND q.environment='sandbox' ${actor?"AND x.owner_id=?":""} ORDER BY q.measured_at DESC,q.cycle_number DESC LIMIT 80`,args:actor?[school,actor]:[school]});
- return {ready:true,enabled:policy.enabled,rosterStudents:await schoolRosterCount(school),contracts:contracts.rows.map(contract),cycles:rows.rows.map(cycle)};
+ const cycleIds=rows.rows.map(r=>String(r.id));
+ const receipts=billingReady&&cycleIds.length?(await db.execute({sql:`SELECT t.*, ${reconciliation} AS reconciled FROM school_subscription_sandbox_settlements t WHERE t.school_id=? AND t.environment='sandbox' ${actor?"AND t.owner_id=?":""} AND t.cycle_id IN (${cycleIds.map(()=>"?").join(",")})`,args:actor?[school,actor,...cycleIds]:[school,...cycleIds]})).rows:[];
+ const byCycle=new Map(receipts.map(r=>[String(r.cycle_id),settlement(r)]));
+ return {ready:true,enabled:policy.enabled,rosterStudents:await schoolRosterCount(school),contracts:contracts.rows.map(contract),settlementReady:billingReady,settlementEnabled:billingEnabled,cycles:rows.rows.map(r=>({...cycle(r),settlementEligible:billingEnabled&&Number(r.payable)===1&&!byCycle.has(String(r.id)),settlement:byCycle.get(String(r.id))}))};
 }
 export const schoolSubscriptionCycleRoutes=new Hono();
 const routes=schoolSubscriptionCycleRoutes;
@@ -111,6 +124,48 @@ routes.post("/schools/:schoolId/subscription/cycles/:contractId/acknowledge",req
  if(w.rowsAffected===1)return c.json({ok:true});
  const existing=(await db.execute({sql:`SELECT q.id FROM school_subscription_cycle_previews q JOIN school_subscription_contract_previews x ON x.id=q.contract_id AND x.school_id=q.school_id AND x.environment=q.environment WHERE q.id=? AND q.contract_id=? AND q.school_id=? AND q.environment='sandbox' AND q.status='acknowledged' AND q.revision=? AND x.owner_id=?`,args:[p.data.cycleId,cid,school,p.data.cycleRevision+1,actor]})).rows[0];
  return existing?c.json({ok:true}):conflict(c);
+});
+// Deliberate sandbox wallet payment only. A forecast acknowledgement is never a charge.
+routes.post("/schools/:schoolId/subscription/cycles/:contractId/settle",requireAuth,async c=>{
+ if(!await ready()||!await settlementReady())return unavailable(c);
+ const school=c.req.param("schoolId")??"",actor=c.get("user").sub,cid=c.req.param("contractId")??"";
+ if(!await owner(school,actor))return denied(c);
+ const p=z.object({cycleId:id,cycleRevision:rev,expectedAmountUgx:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),confirmSandboxWallet:z.literal(true)}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
+ const a=p.data;
+ const retry=async()=>{
+  const previous=await existingSettlement(a.cycleId,school,actor);
+  return previous&&String(previous.contract_id)===cid&&Number(previous.cycle_revision)===a.cycleRevision&&Number(previous.amount_ugx)===a.expectedAmountUgx?settlement(previous):null;
+ };
+ const prior=await retry();if(prior)return c.json({ok:true,settlement:prior});
+ const {policy,raw}=await readPolicy();if(!policy.enabled||!policy.allowSandboxSettlement)return conflict(c,"Sandbox wallet settlement is disabled.");
+ const scoped=`q.id=? AND q.contract_id=? AND q.school_id=? AND q.environment='sandbox' AND q.status='acknowledged' AND q.revision=? AND q.grace_until>=datetime('now') AND x.owner_id=? AND x.status='scheduled_preview' AND ${readiness("x")}`;
+ const args=[a.cycleId,cid,school,a.cycleRevision,actor];
+ const join="FROM school_subscription_cycle_previews q JOIN school_subscription_contract_previews x ON x.id=q.contract_id AND x.school_id=q.school_id AND x.environment=q.environment";
+ const q=(await db.execute({sql:`SELECT q.*,x.plan_json ${join} WHERE ${scoped}`,args})).rows[0];
+ if(!q)return conflict(c,"A current acknowledged forecast within its grace period is required.");
+ let amount:number;try{
+  const plan=schoolPlanSchema.parse(JSON.parse(String(q.plan_json))),estimate=estimateSchoolSubscription(plan,Number(q.measured_students));
+  const frozen=JSON.parse(String(q.estimate_json));if(estimate.totalUgx!==frozen.totalUgx||estimate.studentCount!==frozen.studentCount)return conflict(c,"Forecast reconciliation required.");
+  amount=estimate.totalUgx;
+ }catch{return conflict(c,"Forecast reconciliation required.");}
+ if(amount!==a.expectedAmountUgx)return conflict(c,"The approved amount does not match. Reload the forecast.");
+ const rid=newId("sss"),key=amount>0?"school-subscription-sandbox:"+a.cycleId:null;
+ const movements=amount>0?await primaryWalletMovementStatements({userId:actor,amount,environment:"sandbox",type:"order_payment",note:"Sandbox school platform subscription cycle "+String(q.cycle_number),idempotencyKey:key!}):[];
+ if(!movements)return conflict(c,"Activate your personal sandbox wallet before paying.");
+ try{
+  await executeBatch([{sql:`INSERT INTO school_subscription_sandbox_settlements(id,cycle_id,contract_id,school_id,environment,owner_id,cycle_revision,amount_ugx,method,ledger_key)
+    SELECT ?,q.id,q.contract_id,q.school_id,'sandbox',x.owner_id,q.revision,?,?,? ${join} WHERE ${scoped}
+    AND q.estimate_json=? AND x.plan_json=? AND ${ownerSQL} AND (SELECT value FROM settings WHERE key=?)=? AND (SELECT value FROM settings WHERE key='platform_environment')='sandbox'
+    AND (?=0 OR (EXISTS(SELECT 1 FROM personal_wallets WHERE user_id=x.owner_id) AND NOT EXISTS(SELECT 1 FROM wallet_ledger WHERE user_id=x.owner_id AND environment='sandbox' AND idempotency_key=?)))`,
+    args:[rid,amount,amount>0?"sandbox_wallet":"zero_charge",key,...args,String(q.estimate_json),String(q.plan_json),school,actor,KEY,raw,amount,key]},requireChangedRow,...movements]);
+ }catch(e){
+  const completed=await retry();if(completed)return c.json({ok:true,settlement:completed});
+  if(isAtomicAbort(e))return conflict(c,"The wallet balance, account status, policy, or forecast changed. Nothing was charged.");
+  throw e;
+ }
+ const settled=await retry();
+ if(!settled)return conflict(c,"Settlement needs reconciliation; do not pay again.");
+ return c.json({ok:true,settlement:settled},201);
 });
 routes.post("/schools/:schoolId/subscription/cycles/:contractId/cancel",requireAuth,async c=>{
  if(!await ready())return unavailable(c);
