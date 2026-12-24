@@ -12,7 +12,8 @@ type Metrics={
  byMode?:{mode:string;total:number;completed:number;failed:number;cancelled:number;queued:number;running:number}[];
  recordedRoutes?:{route:string;jobs:number;completed:number;failed:number}[];
  completedJobElapsedSeconds?:{p50:number|null;p95:number|null;measured:number};
- costDisclosure?:string;routeDisclosure?:string;
+ costDisclosure?:string;routeDisclosure?:string;usageDisclosure?:string;
+ objectiveTextCalls?:{task:string;route:string;calls:number;completed:number;failedOrEmpty:number;reportedInputCalls:number;reportedOutputCalls:number;reportedInputTokens:number;reportedOutputTokens:number;averageObjectiveElapsedMs:number}[];
 };
 const fmt=(s:number|null|undefined)=>s==null?"Not measured":s>=60?(s/60).toFixed(1)+" min":s+" s";
 const blank={json:"",report:null as Report|null,error:"",busy:false};
@@ -63,6 +64,14 @@ export default function LearnQualityPanel(){
     <p className="text-xs text-ink-500">Completed job elapsed time: median {fmt(metrics.completedJobElapsedSeconds?.p50)}, 95th percentile {fmt(metrics.completedJobElapsedSeconds?.p95)} ({metrics.completedJobElapsedSeconds?.measured??0} measured). {metrics.truncated?"Latest 1,000 records only.":"All available records, capped at 1,000."} {metrics.routeDisclosure}</p>
     <div className="space-y-1 text-xs"><h3 className="font-bold">By learner tier / provider</h3>{metrics.byMode?.map(m=><p key={m.mode} className="text-ink-500">{m.mode.replaceAll("_"," ")}: {m.completed} completed · {m.failed} failed · {m.cancelled} cancelled · {m.queued+m.running} active / {m.total}</p>)}</div>
     <div className="space-y-1 text-xs"><h3 className="font-bold">Recorded text routes</h3>{metrics.recordedRoutes?.map(r=><p key={r.route} className="text-ink-500">{r.route}: {r.jobs} jobs · {r.completed} completed · {r.failed} failed</p>)}</div>
+    <div className="space-y-1 text-xs"><h3 className="font-bold">Observed objective calls and reported tokens</h3>
+      {!metrics.objectiveTextCalls?.length&&<p className="text-ink-500">No objective-call usage observations in this sample.</p>}
+      {metrics.objectiveTextCalls?.map(r=><div key={r.task+":"+r.route} className="rounded-lg border border-[var(--border-faint)] p-2">
+        <p className="font-bold">{r.task} · {r.route}</p><p className="text-ink-500">{r.calls} objective calls, {r.completed} completed · average {fmt(Math.round(r.averageObjectiveElapsedMs/1000))}</p>
+        <p className="text-ink-500">Reported input tokens: {r.reportedInputCalls?r.reportedInputTokens.toLocaleString():"Unknown"} ({r.reportedInputCalls}/{r.calls}); output: {r.reportedOutputCalls?r.reportedOutputTokens.toLocaleString():"Unknown"} ({r.reportedOutputCalls}/{r.calls})</p>
+      </div>)}
+      <p className="text-ink-500">{metrics.usageDisclosure}</p>
+    </div>
     <p className="rounded-xl bg-[rgb(var(--surface-muted))] p-3 text-xs font-bold">{metrics.costDisclosure}</p>
    </>}
    <div className="space-y-3 border-t border-[var(--border-faint)] pt-4">

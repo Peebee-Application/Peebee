@@ -95,6 +95,16 @@ async function generationStillCurrent(input:Pick<GenerationJobInput,"jobId"|"run
 export async function runCourseGenerationJob(input: GenerationJobInput): Promise<void> {
   const stageLog: StageLogEntry[] = [];
   const providers: Record<string, string> = {};
+  let readTextMetrics: (()=>import("./ai/text-usage.js").TextMetric[])|undefined;
+  function captureTextMetrics(){
+    const metrics=readTextMetrics?.().slice(0,24)??[];
+    if(!metrics.length)return;
+    providers.textMetrics=JSON.stringify(metrics);
+    for(const [task,key] of [["outline","outline"],["lesson","text"],["quiz","quiz"]] as const){
+      const routes=[...new Set(metrics.filter(m=>m.task===task&&m.outcome==="completed").map(m=>m.route))];
+      if(routes.length)providers[key]=routes.length===1?routes[0]:"multiple-text-routes";else if(metrics.some(m=>m.task===task))providers[key]=task==="quiz"?"local-backup-or-incomplete":"not-completed";
+    }
+  }
   const logStage = (stage: GenerationStage, label: string, provider?: string) => {
     stageLog.push({ stage, label, ...(provider ? { provider } : {}), at: new Date().toISOString() });
   };
@@ -109,6 +119,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       createLearnAiSuite(input.courseId),
       hasNarrationSchema(),
     ]);
+    readTextMetrics=()=>ai.text.getTextMetrics();
     await ensureLearnUser(input.userId);
     let effectiveTopic = input.topic.trim();
 
@@ -187,6 +198,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     providers.text = reviewed?"reviewed-pack":ai.config.lessonProvider;
     providers.outline = reviewed?"reviewed-pack":ai.config.outlineProvider;
     providers.quiz = reviewed?"reviewed-pack":ai.config.quizProvider;
+    captureTextMetrics();
     const imageProvider=reviewed?new SwappableImageProvider("wikimedia-only"):ai.image;
 
     const safetyDisclaimer = inferSafetyDisclaimer(effectiveTopic, parsedCourse.safetyDisclaimer);
@@ -627,6 +639,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     }
   } catch (err) {
     if(!await generationStillCurrent(input))return;
+    captureTextMetrics();
     // Provider errors can include request details. Keep the user-facing
     // message useful without echoing untrusted service output or credentials.
     const saved=await oneRow("SELECT COUNT(*) AS n FROM learn_lessons WHERE course_id=?",[input.courseId]).catch(()=>null);
