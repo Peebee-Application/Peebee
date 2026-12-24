@@ -313,7 +313,7 @@ export function practiceRideshareRoutesRequest(path: string, method: string, bod
   if (method === "POST" && book) {
     const seats = Math.max(1, Number(body.seats ?? 1));
     practiceBookings.set(book[1]!, (practiceBookings.get(book[1]!) ?? 0) + seats);
-    return json({ order: { id: `practice-rs-${book[1]}`, status: "awaiting_payment", total: seats * Number(body.expectedSeatPrice ?? 0) } }, 201);
+    return json({ order: { id: `practice-rs-${book[1]}`, status: "awaiting_payment", total: seats * Number(body.expectedSeatPrice ?? 0), pin_code: "4821" } }, 201);
   }
   if (method === "POST" && /^\/v1\/orders\/practice-rs-[^/]+\/fund$/.test(path)) return json({ order: { id: path.split("/")[3], status: "paid" }, payment: { id: "practice-payment", status: "succeeded", network: null } });
   return null;

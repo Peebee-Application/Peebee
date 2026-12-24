@@ -1,6 +1,7 @@
 "use client";
 
 import type { CarCategory } from "@peebee/shared";
+import { PracticeVehiclePhotoCredits } from "../PracticeVehiclePhoto";
 import { Baby, CalendarDays, Crown, Droplet, FileText, Flower2, MessageCircle, Phone, Plane, Timer, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -149,6 +150,7 @@ export function VipFlow() {
         </>
       )}
       <ErrorNote message={error} />
+      {s.step === "class" && <PracticeVehiclePhotoCredits />}
       {s.step === "class" && route === null && <p className="rfx-s" style={{ display: "flex", gap: 8, alignItems: "center" }}><CalendarDays size={16} aria-hidden />Set your trip on Rides first.</p>}
     </div>
   );

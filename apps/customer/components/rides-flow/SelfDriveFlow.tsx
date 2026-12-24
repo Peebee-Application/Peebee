@@ -1,7 +1,9 @@
 "use client";
 
 import type { Rental, RentalVehicle, SelfDriveRenterKycProfile } from "@peebee/shared";
-import { Armchair, Camera, ChevronLeft, ChevronRight, Crown, FileText, Gauge, IdCard, KeyRound, Lock, Luggage, MapPin, MessageCircle, Navigation, ShieldCheck, Sparkles, User } from "lucide-react";
+import { PracticeVehiclePhotoCredits } from "../PracticeVehiclePhoto";
+import { DatePicker } from "@peebee/shared/date-time-picker";
+import { Armchair, Camera, Car, ChevronLeft, ChevronRight, Crown, FileText, Gauge, IdCard, KeyRound, Lock, Luggage, MapPin, MessageCircle, Navigation, ShieldCheck, Sparkles, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
@@ -145,7 +147,7 @@ export function SelfDriveFlow() {
           {cars === null && <><div className="rfx-skel" style={{ height: 104 }} /><div className="rfx-skel" style={{ height: 104 }} /></>}
           {shown.map((v) => (
             <button key={v.id} type="button" aria-pressed={car?.id === v.id} className={cx("rd-veh row", car?.id === v.id && "on")} onClick={() => car?.id === v.id ? patch({ step: "car", vehicleId: v.id }) : patch({ vehicleId: v.id })}>
-              <div className="ph">{photo(v) && <img src={photo(v)!} alt="" />}</div>
+              <div className="ph">{photo(v) ? <img src={photo(v)!} alt="" /> : <Car size={34} aria-hidden />}</div>
               <div className="rfx-sp"><div className="nm">{v.name}{v.isVip && <> <span className="rfx-pill gold" style={{ height: 22, fontSize: 11, padding: "0 8px" }}>VIP</span></>}</div><div className="sb">{carSub(v)}</div><div className="pr" style={{ marginTop: 4 }}>{ugx(v.dailyPrice)} <small style={{ fontSize: 12, color: "var(--rfx-mute)", fontWeight: 650 }}>/ day</small></div></div>
               <ChevronRight size={20} aria-hidden />
             </button>
@@ -156,7 +158,7 @@ export function SelfDriveFlow() {
       {s.step === "car" && car && (
         <>
           <div className="rd-car-hero">
-            <div className="ph" style={{ height: 160 }}>{photo(car) && <img src={photo(car)!} alt="" />}</div>
+            <div className="ph" style={{ height: 160 }}>{photo(car) ? <img src={photo(car)!} alt="" /> : <Car size={56} aria-hidden />}</div>
             <div style={{ padding: "14px 16px" }} className="rfx-row"><div className="rfx-sp"><div className="rfx-t" style={{ fontSize: 19 }}>{car.name}</div><div className="rfx-s">{carSub(car)}</div></div><div className="rd-price">{ugx(car.dailyPrice)}<small>per day</small></div></div>
             {(car.photos?.length ?? 0) > 1 && <div className="rd-dots" style={{ paddingBottom: 12 }}>{car.photos!.slice(0, 5).map((_, i) => <i key={i} className={i === 0 ? "on" : ""} />)}</div>}
           </div>
@@ -191,9 +193,9 @@ export function SelfDriveFlow() {
                   {verified ? <div className="rd-up on"><ShieldCheck size={30} style={{ color: "var(--rfx-goldtx)" }} aria-hidden />ID verified</div>
                     : <button type="button" className={cx("rd-up", idPhoto && "on")} onClick={() => setIdSheet(true)}><IdCard size={30} style={{ color: "var(--rfx-goldtx)" }} aria-hidden />{idPhoto ? "ID added" : profile?.status === "pending" ? "ID in review" : "National ID"}</button>}
                 </div>
-                <div className="rfx-grid g2" style={{ marginTop: 8 }}>
+                <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
                   <input className="rfx-field grey" placeholder="Permit number" aria-label="Permit number" value={permitNo} onChange={(e) => setPermitNo(e.target.value)} />
-                  <input className="rfx-field grey" type="date" aria-label="Permit expiry" value={permitExp} onChange={(e) => setPermitExp(e.target.value)} />
+                  <DatePicker className="rfx-field grey" aria-label="Permit expiry" placeholder="Expiry date" min={plusDays(1)} value={permitExp} onValueChange={setPermitExp} />
                 </div>
               </div>
               <BeforeYouPay>
@@ -223,7 +225,7 @@ export function SelfDriveFlow() {
         <>
           <Success icon={KeyRound} title="Car booked" sub={`Pick-up ${dayLong(start)} · ${clock(s.time)}`} />
           <div className="rd-car-hero">
-            <div className="ph" style={{ height: 170 }}>{photo(car) && <img src={photo(car)!} alt="" />}</div>
+            <div className="ph" style={{ height: 170 }}>{photo(car) ? <img src={photo(car)!} alt="" /> : <Car size={56} aria-hidden />}</div>
             <div style={{ padding: "14px 16px" }} className="rfx-row"><div className="rfx-sp"><div className="rfx-t" style={{ fontSize: 19 }}>{car.name}</div><div className="rfx-s">Self drive · {area}</div></div>{car.plate && <span className="rd-plate">{car.plate}</span>}</div>
           </div>
           <div className="rfx-tiles">
@@ -234,6 +236,7 @@ export function SelfDriveFlow() {
         </>
       )}
       <ErrorNote message={error} />
+      {(s.step === "cars" || s.step === "car") && <PracticeVehiclePhotoCredits />}
       {idSheet && (
         <Sheet title="National ID" icon={IdCard} onClose={() => setIdSheet(false)}>
           <label className={cx("rd-up", idPhoto && "on")}><Camera size={30} style={{ color: "var(--rfx-goldtx)" }} aria-hidden />{idPhoto ? "ID photo added" : "Photo of your ID"}<input type="file" accept="image/*" capture="environment" hidden onChange={(e) => setIdPhoto(e.target.files?.[0] ?? null)} /></label>

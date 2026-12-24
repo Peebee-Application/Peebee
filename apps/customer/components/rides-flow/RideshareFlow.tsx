@@ -17,6 +17,7 @@ import {
   Stepper, Success, Toggle, ugx, type PayMethod,
 } from "./ui";
 import { payForOrder, useFlowState } from "./flow-state";
+import { PracticeVehiclePhotoCredits } from "../PracticeVehiclePhoto";
 
 type Step = "home" | "route" | "seats" | "checkout" | "booked" | "tracking" | "rate";
 type State = {
@@ -205,6 +206,7 @@ export function RideshareFlow() {
         </>
       )}
       <ErrorNote message={error} />
+      {(s.step === "route" || s.step === "seats") && <PracticeVehiclePhotoCredits />}
 
       {searchOpen && <SearchSheet routes={routes ?? []} from={s.from ?? ""} onClose={() => setSearchOpen(false)} onPick={(r) => { patch({ from: r.from, to: r.to }); setSearchOpen(false); }} />}
       {pointSheet && detail && (

@@ -5,10 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  RIDESHARE_DAY_SHORT, practiceRideshareRoutesRequest, rideshareScheduleLabel,
+  RIDESHARE_DAY_SHORT, isPracticeMode, practiceRideshareRoutesRequest, rideshareScheduleLabel,
   type RideshareDriverChecks, type RideshareDriverRoute, type RideshareMyRoutes, type RideshareRouteInput, type RideshareUpcomingTrip,
 } from "@peebee/shared";
-import { usePracticeModeActive } from "@peebee/shared/practice-ui";
 import {
   Avatar, B4Row, BeforeYouPay, DropField, ErrorNote, Head, OD, Ok, OkTick, Pill, PickList, SecHead, Sheet, Slider, Stepper, TimeChips, Tod, Toggle,
   cx, daypartOf, timeLabel, ugx, type Daypart,
@@ -90,7 +89,6 @@ function checkRight(status: RideshareDriverChecks["permit"]["status"], fix: stri
 
 export default function DriverRoutesPage() {
   const router = useRouter();
-  const practice = usePracticeModeActive();
   const [step, setStepRaw] = useState<Step>("mine");
   const [draft, setDraftRaw] = useState<Draft>(DRAFT);
   const [mine, setMine] = useState<RideshareMyRoutes | null>(null);
@@ -121,16 +119,18 @@ export default function DriverRoutesPage() {
 
   const load = useCallback(async () => {
     try {
-      const [m, c, u] = practice
+      const [m, c, u] = isPracticeMode()
         ? await Promise.all([practiceCall<RideshareMyRoutes>("/v1/car/rideshare/my-routes"), practiceCall<RideshareDriverChecks>("/v1/car/rideshare/driver-checks"), practiceCall<{ trip: RideshareUpcomingTrip | null }>("/v1/car/rideshare/upcoming")])
         : await Promise.all([api.rideshareMyRoutes(), api.rideshareDriverChecks(), api.rideshareUpcoming()]);
-      setMine(m); setChecks(c); setUpcoming(u.trip);
+      setMine(m?.routes ? m : { routes: [], stats: { routes: 0, seatsBooked: 0, earnedWeek: 0 } });
+      setChecks(c?.permit && c?.vehicle ? c : null);
+      setUpcoming(u?.trip ?? null);
     } catch (e) {
       setError(errorMessage(e));
       setMine((x) => x ?? { routes: [], stats: { routes: 0, seatsBooked: 0, earnedWeek: 0 } });
       setUpcoming((x) => x ?? null);
     }
-  }, [practice]);
+  }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- load routes, checks and the next trip when the screen opens
   useEffect(() => { void load(); }, [load]);
 
@@ -149,7 +149,7 @@ export default function DriverRoutesPage() {
     const status = r.status === "live" ? "paused" : "live";
     setMine((m) => m && { ...m, routes: m.routes.map((x) => (x.id === r.id ? { ...x, status } : x)) });
     try {
-      if (practice) await practiceCall(`/v1/car/rideshare/my-routes/${r.id}/status`, "POST", { status });
+      if (isPracticeMode()) await practiceCall(`/v1/car/rideshare/my-routes/${r.id}/status`, "POST", { status });
       else await api.rideshareSetRouteStatus(r.id, status);
     } catch (e) { setError(errorMessage(e)); void load(); }
   }
@@ -164,7 +164,7 @@ export default function DriverRoutesPage() {
     };
     setBusy(true); setError(null);
     try {
-      if (practice) await practiceCall("/v1/car/rideshare/my-routes", "POST", input as unknown as Record<string, unknown>);
+      if (isPracticeMode()) await practiceCall("/v1/car/rideshare/my-routes", "POST", input as unknown as Record<string, unknown>);
       else await api.rideshareAddRoute(input);
       setNotice(`${draft.from} → ${draft.to} is live`);
       setInsurance(false); setTerms(false);

@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, FileText, House, MessageCircle, Package, Phone, Sofa, Truck, UsersRound, Warehouse } from "lucide-react";
+import { PracticeVehiclePhotoCredits } from "../PracticeVehiclePhoto";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
@@ -135,6 +136,7 @@ export function MoveFlow() {
         </>
       )}
       <ErrorNote message={error} />
+      {s.step === "load" && <PracticeVehiclePhotoCredits />}
     </div>
   );
 }

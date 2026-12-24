@@ -556,3 +556,7 @@
 .rfx-notice{display:flex;align-items:center;gap:10px;font-weight:800;border:2px solid var(--rfx-gold);background:var(--rfx-on)}
 .rfx-driver{padding-bottom:130px}
 
+/* Route titles keep whole town names and wrap between them, never mid-word. */
+.rfx .rr-title{font-size:26px;overflow-wrap:normal;word-break:normal;flex-wrap:wrap;column-gap:8px;row-gap:0}
+/* A car without a photo shows a car icon, never an empty grey box. */
+.rd-veh .ph,.rd-car-hero .ph{display:grid;place-items:center;color:var(--rfx-mute)}
