@@ -21,6 +21,7 @@ export const stageOptionalSettingKeys = {
   disputes_live: "vsla_disputes_live_enabled",
   offline_live: "vsla_offline_live_enabled",
   installments_live: "vsla_installments_live_enabled",
+  corrections_live: "vsla_corrections_live_enabled",
 } as const;
 
 export type StageOptionalFlagKey = keyof typeof stageOptionalSettingKeys;
@@ -528,6 +529,7 @@ export function registerStageOptionalAdmin(app: Hono) {
     disputesReady: await tablesExist(["stage_cash_disputes", "stage_cash_dispute_reviews", "stage_cash_dispute_outcomes"]),
     offlineReady: await tablesExist(["stage_offline_cash_intents", "stage_offline_enrollments", "stage_finance_closeouts"]),
     installmentsReady: await hasTable("stage_repayment_reminder_preferences"),
+    correctionsReady: await tablesExist(["stage_fine_disputes", "stage_payout_exceptions"]),
     environment: await getPlatformEnvironment(),
     smsProvider: await configuredSmsProvider(),
     smsCredentialsPresent: await smsIsReal(),

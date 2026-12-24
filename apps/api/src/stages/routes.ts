@@ -6,6 +6,8 @@ import { z } from "zod";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { hasTable } from "../lib/schema.js";
 import { registerInstallmentRoutes,registerInstallmentAdmin,installmentModelsReady,installmentAvailability,makeTerms,parseSchedule,dueMonth,scheduleView } from "./installments.js";
+import { registerStageCorrections } from "./corrections.js";
+import { registerStageStatements } from "./statements.js";
 import { registerStageDisputes,disputesReady,blockedDispute,blockedRecord,noDisputedFundsSql } from "./disputes.js";
 import { registerStageCloseout } from "./closeout.js";
 import { registerStageOffline,registerStageOfflineAdmin } from "./offline.js";
@@ -57,6 +59,8 @@ stageRoutes.use("/stages/*", async(c,next)=>{
 registerStageCloseout(stageRoutes);
 registerStageOffline(stageRoutes);
 registerStageDisputes(stageRoutes);
+registerStageCorrections(stageRoutes);
+registerStageStatements(stageRoutes);
 registerInstallmentRoutes(stageRoutes);
 registerStageOptionalFeatures(stageRoutes);
 

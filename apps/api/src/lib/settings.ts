@@ -446,6 +446,7 @@ const DEFAULTS = {
   vsla_disputes_live_enabled: "0",
   vsla_offline_live_enabled: "0",
   vsla_installments_live_enabled: "0",
+  vsla_corrections_live_enabled: "0",
   vsla_admin_ledger_visibility: "read_only_all", // "read_only_all" | "private_per_stage"
   vsla_cash_reminders_enabled: "0",
   vsla_scheduled_fines_enabled: "0",

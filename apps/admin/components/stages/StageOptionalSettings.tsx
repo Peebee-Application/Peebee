@@ -11,6 +11,7 @@ const OPTIONAL_FEATURES: { key: FeatureKey; label: string; detail: string; liveU
   { key: "disputes_live", label: "Unlock Private Cash Disputes in Live", detail: "Allows migration 0277 private cash disputes on approved live stages (defaults OFF).", liveUnlock: true },
   { key: "offline_live", label: "Unlock Offline Requests in Live", detail: "Allows migration 0275 offline cash & prospect outbox on approved live stages (defaults OFF).", liveUnlock: true },
   { key: "installments_live", label: "Unlock Installment Schedules in Live", detail: "Allows migration 0276 consented installment schedules on approved live stages (defaults OFF).", liveUnlock: true },
+  { key: "corrections_live", label: "Unlock Fine Disputes & Payout Recovery in Live", detail: "Allows migration 0295 fine disputes with compensating refunds and exceptional payout recovery on approved live stages (defaults OFF).", liveUnlock: true },
   { key: "repayment_reminders", label: "Automated Loan Repayment Reminders", detail: "Scheduled privacy-safe push (and optional SMS) reminders before/after due dates." },
   { key: "default_tracking", label: "Loan Default Marking & Write-Off", detail: "Explicit 2-officer independent review to mark overdue loans defaulted or record write-offs." },
   { key: "social_fund", label: "Separate Social / Welfare / Emergency Fund", detail: "Isolated welfare pot with officer confirmation and 2-officer emergency grant approvals." },
@@ -69,6 +70,7 @@ export function StageOptionalSettings() {
             (item.key === "disputes_live" && !view.disputesReady) ||
             (item.key === "offline_live" && !view.offlineReady) ||
             (item.key === "installments_live" && !view.installmentsReady) ||
+            (item.key === "corrections_live" && !view.correctionsReady) ||
             (item.key === "live_sms" && !view.smsCredentialsPresent);
           return (
             <label key={item.key} className="flex items-start gap-2.5">
