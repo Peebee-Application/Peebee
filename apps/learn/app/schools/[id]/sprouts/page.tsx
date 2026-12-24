@@ -3,6 +3,7 @@ import { useParams } from "next/navigation";
 import { useEffect,useState } from "react";
 import { isPracticeMode,type AcademicAdmission,type SproutsCareView } from "@peebee/shared";
 import { api,errorMessage } from "../../../../lib/api";
+import {SproutsIncidents} from "../../../../components/schools/SproutsIncidents";
 import {SproutsDiary} from "../../../../components/schools/SproutsDiary";
 import Link from "next/link";
 import { SproutsCustody } from "./SproutsCustody";
@@ -63,5 +64,6 @@ export default function SproutsCarePage(){
  <button disabled={busy||visit?.state!=="in_care"} className="rounded-xl border p-3 font-semibold text-red-600" onClick={()=>void act(()=>api.sproutsHold(id,visitId,holdReason),"Safeguarding hold recorded. Keep supervised.")}>Place safeguarding hold</button></div>
  </section></>}
  <SproutsDiary schoolId={id}/>
+ <SproutsIncidents schoolId={id}/>
  </main>
 }

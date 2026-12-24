@@ -19,6 +19,7 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  const client=createClient({url:"file::memory:"});
  const dir=join(process.cwd(),"src/db/migrations");
  for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")).sort()){
+  if(f==="0314_sprouts_incident_review.sql")continue;
   for(const q of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(q);
  }
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
@@ -37,6 +38,11 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
   const r=await app.request("/v1"+path,{method,headers:{"Content-Type":"application/json","Authorization":"Bearer "+tokens[who]},...(body===undefined?{}:{body:JSON.stringify(body)})});
   return {status:r.status,json:await r.json() as Record<string,any>};
  }
+ assert.equal((await call(staff+"/incidents","owner")).json.ready,false,"unapplied migration is safe");
+ assert.equal((await call(family+"/incidents","guardian")).json.ready,false);
+ assert.equal((await call("/sprouts/staff/visits/fictional/incidents","caregiver",{})).status,409);
+ for(const q of splitSqlStatements(readFileSync(join(dir,"0314_sprouts_incident_review.sql"),"utf8")))await client.execute(q);
+ resetSchemaCache();
  assert.equal((await call("/admin/sprouts-safety","owner",{pickupMinutes:15},"PUT")).status,403);
  assert.equal((await call("/admin/sprouts-safety","admin",{pickupMinutes:15},"PUT")).status,200);
  assert.equal((await call(staff+"/guardians","other",{learnerRef:"DEMO-CHILD1",guardianId:"guardian"})).status,404);
@@ -135,6 +141,37 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(rec,"caregiver",{...routine,requestId:"33333333-3333-4333-8333-333333333333",category:"nap",outcome:"started"})).status,201);
  assert.equal((await call(place,"owner",{roomId:pid,revision:storyPending.revision+1})).status,200);
  const pendingRoom=(await call(roomBase,"owner")).json.positions.find((v:Record<string,unknown>)=>v.visitId===vid);
+ // Separate restricted health/safety observations: only current caregiver, independent owner review,
+ // no confidential details or current disputed custody disclosure to family.
+ const incidentStaff="/sprouts/staff/incidents",incidentFamily="/sprouts/family/incidents",incidentSchool=staff+"/incidents",incidentPost=care+"/incidents";
+ const activeIncidentVisit=(await call(incidentStaff,"caregiver")).json.visits.find((v:Record<string,unknown>)=>v.visitId===vid);
+ const incidentInput={requestId:"55555555-5555-4555-8555-555555555555",responsibilityRevision:activeIncidentVisit.responsibilityRevision,roomId:activeIncidentVisit.roomId,category:"unwell_observed",priority:"attention"};
+ assert.equal((await call(incidentPost,"caregiver2",incidentInput)).status,409);
+ assert.equal((await call(incidentPost,"guardian",incidentInput)).status,409);
+ assert.equal((await call(incidentPost,"caregiver",{...incidentInput,roomId:pid})).status,409);
+ assert.equal((await call(incidentPost,"caregiver",{...incidentInput,description:"Sensitive details"})).status,400);
+ const incident=await call(incidentPost,"caregiver",incidentInput);assert.equal(incident.status,201,JSON.stringify(incident.json));
+ assert.equal((await call(incidentPost,"caregiver",incidentInput)).json.id,incident.json.id);
+ assert.equal((await call(incidentPost,"caregiver",{...incidentInput,priority:"immediate_attention"})).status,409);
+ const confidential=await call(incidentPost,"caregiver",{...incidentInput,requestId:"66666666-6666-4666-8666-666666666666",category:"confidential_safeguarding",priority:"immediate_attention"});
+ assert.equal(confidential.status,201);
+ assert.equal((await call(incidentFamily,"guardian")).json.notices.length,0,"unreviewed reports never visible");
+ assert.equal((await call(incidentSchool,"other")).status,404);
+ assert.equal((await call(incidentStaff,"caregiver2")).json.reports.length,0);
+ assert.equal((await call(incidentSchool,"owner")).json.reports[0].id,confidential.json.id,"immediate concern prioritized");
+ const reviewIncident=incidentSchool+"/"+incident.json.id+"/review",completeIncident=incidentSchool+"/"+incident.json.id+"/complete",reviewConfidential=incidentSchool+"/"+confidential.json.id+"/review";
+ assert.equal((await call(completeIncident,"owner",{outcome:"followup_documented",followupConfirmed:true})).status,409);
+ assert.equal((await call(reviewIncident,"caregiver",{familyNotice:true,reviewConfirmed:true})).status,409);
+ assert.equal((await call(reviewIncident,"owner",{familyNotice:true,reviewConfirmed:false})).status,400);
+ assert.equal((await call(reviewConfidential,"owner",{familyNotice:true,reviewConfirmed:true})).status,409);
+ assert.equal((await call(reviewConfidential,"owner",{familyNotice:false,reviewConfirmed:true})).status,200);
+ assert.equal((await call(reviewIncident,"owner",{familyNotice:true,reviewConfirmed:true})).status,200);
+ const familyIncident=(await call(incidentFamily,"guardian")).json.notices;
+ assert.equal(familyIncident.length,1);assert.equal(familyIncident[0].category,"unwell_observed");
+ assert.equal(familyIncident[0].priority,undefined);assert.equal(familyIncident[0].roomId,undefined);assert.equal(familyIncident[0].reportedBy,undefined);
+ assert.equal((await call(incidentFamily,"other")).json.notices.length,0);
+ assert.equal((await call(reviewIncident,"owner",{familyNotice:false,reviewConfirmed:true})).status,409,"review cannot be silently rewritten");
+
 
  assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Fictional nap"})).status,200);
  assert.equal((await call(shift+"/visits/"+hidden.json.id+"/note","caregiver",{kind:"nap",note:"Other child"})).status,409);
@@ -147,6 +184,10 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Previous caregiver denied"})).status,409);
  assert.equal((await call(rec,"caregiver",{...routine,requestId:"44444444-4444-4444-8444-444444444444"})).status,409);
  assert.equal((await call(diary,"caregiver")).json.entries.length,0);
+ assert.equal((await call(incidentStaff,"caregiver")).json.reports.length,0);
+ assert.equal((await call(incidentStaff,"caregiver2")).json.reports.length,0,"successor does not see confidential report detail");
+ assert.equal((await call(incidentPost,"caregiver",{...incidentInput,requestId:"77777777-7777-4777-8777-777777777777"})).status,409);
+
 
  assert.equal((await call(care+"/note","caregiver2",{kind:"nap",note:"New caregiver"})).status,200);
  assert.equal((await call(staffRoster+"/"+mid2+"/review","owner",{revision:3,status:"revoked",identityConfirmed:false})).status,200);
@@ -187,6 +228,11 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal(restriction.status,201,JSON.stringify(restriction.json));const caseId=restriction.json.id;
  assert.equal((await call(family+"/custody","guardian")).json.restrictions.length,1);
  assert.equal((await call(familyDiary,"guardian")).json.entries.length,0,"no diary projection during disputed authority");
+ assert.equal((await call(incidentFamily,"guardian")).json.notices.length,0,"no incident notice during disputed authority");
+ assert.equal((await call(completeIncident,"owner",{outcome:"followup_documented",followupConfirmed:true})).status,200);
+ assert.equal((await call(completeIncident,"owner",{outcome:"school_procedure_completed",followupConfirmed:true})).status,409);
+ assert.equal((await call(family+"/custody","guardian")).json.restrictions.length,1,"incident completion does not clear pickup restriction");
+
  assert.equal((await call(family+"/custody","other")).json.restrictions.length,0);
  assert.equal((await call(staff+"/custody","caregiver")).status,404);
  assert.equal((await call(staff+"/custody","owner")).json.cases[0].id,caseId);
@@ -222,6 +268,10 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal(Number((await client.execute({sql:"SELECT COUNT(*) AS n FROM sprouts_care_events WHERE visit_id=? AND kind='release'",args:[vid]})).rows[0].n),1);
  assert.equal((await call(family,"guardian")).json.visits[0].state,"released");
  assert.equal((await call(familyDiary,"guardian")).json.entries.length,2,"history visible after safe release");
+ assert.ok((await call(incidentFamily,"guardian")).json.notices[0].completedAt);
+ assert.equal((await call(incidentFamily,"guardian")).json.notices.length,1);
+ assert.equal((await call(incidentPost,"caregiver",incidentInput)).status,409);
+
  assert.equal((await call(rec,"caregiver",routine)).status,409);
  assert.equal((await call(roomBase,"owner")).json.rooms.find((r:Record<string,unknown>)=>r.id===storyId).occupancy,0,"release frees room occupancy without erasing assignment history");
  assert.equal((await call("/sprouts/family/rooms","guardian")).json.positions.length,0);
@@ -240,6 +290,11 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(family,"guardian")).json.visits.length,0);
  assert.equal((await release(valid)).status,409);
  assert.equal((await call(shift,"caregiver")).json.ready,false);
+ assert.equal((await call(incidentSchool,"owner")).json.ready,false);
+ assert.equal((await call(incidentFamily,"guardian")).json.notices.length,0);
+ assert.equal((await call(incidentPost,"caregiver",incidentInput)).status,409);
+ assert.equal((await call(reviewIncident,"owner",{familyNotice:true,reviewConfirmed:true})).status,409);
+
  assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Live denied"})).status,409);
  assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM wallet_ledger")).rows[0].n),0);
  client.close();resetSchemaCache();invalidateSettingsCache();setD1Binding(undefined);

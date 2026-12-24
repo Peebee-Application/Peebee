@@ -1,3 +1,4 @@
+import type {SproutsIncidentRecord,SproutsIncidentView,SproutsStaffIncidentView,SproutsFamilyIncidentView,SproutsIncidentOutcome} from "./sprouts-incidents.js";
 import type { SproutsDiaryView,SproutsStaffDiaryView,SproutsRoutineRecord,SproutsDiaryCorrectionReason } from "./sprouts-diary.js";
 import type { SproutsCareView, SproutsStaffView, SproutsCustodyView, SproutsCustodyFamilyView, SproutsCustodyReason, SproutsRoomsView, SproutsStaffRoomsView, SproutsFamilyRoomsView } from "./sprouts-care.js";
 import type { AcademicAdmission,SchoolAdmissionsView,AcademicTimetableView,AcademicSessionCohort,AcademicSessionKind } from "./school-admissions.js";
@@ -534,6 +535,24 @@ export function educationMethods(request: RequestFn) {
     },
     async sproutsConfirmRoom(visitId:string,revision:number) {
       return request<{ok:true}>(`/v1/sprouts/rooms/visits/${encodeURIComponent(visitId)}/confirm`,{method:"POST",body:JSON.stringify({revision,physicalLocationConfirmed:true})});
+    },
+    async sproutsStaffIncidents() {
+      return request<SproutsStaffIncidentView>("/v1/sprouts/staff/incidents");
+    },
+    async sproutsFamilyIncidents() {
+      return request<SproutsFamilyIncidentView>("/v1/sprouts/family/incidents");
+    },
+    async sproutsSchoolIncidents(schoolId:string) {
+      return request<SproutsIncidentView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/incidents`);
+    },
+    async sproutsReportIncident(visitId:string,input:SproutsIncidentRecord) {
+      return request<{ok:true;id:string}>(`/v1/sprouts/staff/visits/${encodeURIComponent(visitId)}/incidents`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async sproutsReviewIncident(schoolId:string,reportId:string,familyNotice:boolean) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/incidents/${encodeURIComponent(reportId)}/review`,{method:"POST",body:JSON.stringify({familyNotice,reviewConfirmed:true})});
+    },
+    async sproutsCompleteIncident(schoolId:string,reportId:string,outcome:SproutsIncidentOutcome) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/incidents/${encodeURIComponent(reportId)}/complete`,{method:"POST",body:JSON.stringify({outcome,followupConfirmed:true})});
     },
     async sproutsStaffDiary() {
       return request<SproutsStaffDiaryView>("/v1/sprouts/staff/diary");

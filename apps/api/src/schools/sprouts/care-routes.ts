@@ -1,4 +1,5 @@
 import { Hono,type Context } from "hono";
+import { sproutsIncidentRoutes } from "./incident-routes.js";
 import { sproutsDiaryRoutes } from "./diary-routes.js";
 import { sproutsRoomRoutes } from "./room-routes.js";
 import { sproutsCustodyRoutes } from "./custody-routes.js";
@@ -252,3 +253,4 @@ sproutsCareRoutes.route("/",sproutsStaffRoutes);
 sproutsCareRoutes.route("/",sproutsCustodyRoutes);
 sproutsCareRoutes.route("/",sproutsRoomRoutes);
 sproutsCareRoutes.route("/",sproutsDiaryRoutes);
+sproutsCareRoutes.route("/",sproutsIncidentRoutes);
