@@ -65,7 +65,6 @@ export default function HomePage() {
 function HostedHome() {
   const router = useRouter();
   const { user, activeStream, setActiveStream } = useLearnAuth();
-  const [createOpen, setCreateOpen] = useState(false);
   const [createdCourses, setCreatedCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [enrolledCourses, setEnrolledCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [schools, setSchools] = useState<StudioSchool[] | null>(null);
@@ -151,7 +150,7 @@ function HostedHome() {
         title="Learn"
         actions={
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setCreateOpen(true)} className="pv-button pv-button--primary">
+            <button type="button" onClick={() => router.push("/create?studio=1")} className="pv-button pv-button--primary">
               <Sparkles className="h-5 w-5" aria-hidden /> AI Course Studio
             </button>
             <ButtonLink href="/classroom" variant="secondary">
@@ -186,7 +185,7 @@ function HostedHome() {
               </div>
             </div>
             <div className="pv-actions">
-              <button type="button" onClick={() => setCreateOpen(true)} className="pv-button pv-button--primary">
+              <button type="button" onClick={() => router.push("/create?studio=1")} className="pv-button pv-button--primary">
                 <Sparkles className="h-5 w-5" aria-hidden /> Start creating
               </button>
             </div>
@@ -311,14 +310,6 @@ function HostedHome() {
           </ListRows>
         </div>
       </div>
-
-      <LearnOneFormModal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        api={api}
-        playHref={(id) => `/play/${encodeURIComponent(id)}`}
-        onCourseReady={(id) => router.push(`/play/${encodeURIComponent(id)}`)}
-      />
     </div>
   );
 }
