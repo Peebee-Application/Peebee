@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import {activeVerifiedPlayPass,playPassReserved,playPassRoutes} from "./play-pass.js";
 import { z } from "zod";
 import { executeBatch, requireChangedRow } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -35,7 +36,7 @@ export async function activeDeepPass(userId: string) {
   const r = await oneRow(`SELECT p.* FROM learn_deep_pass_receipts p WHERE p.user_id=? AND p.status='active'
     AND datetime(p.starts_at)<=datetime('now') AND datetime(p.expires_at)>datetime('now') AND ${receiptProof}
     ORDER BY p.expires_at DESC LIMIT 1`, [userId]);
-  return r ? receipt(r) : null;
+  return r ? {...receipt(r),source:"wallet" as const} : await activeVerifiedPlayPass(userId);
 }
 async function byRequest(userId: string, requestKey: string) {
   const r = await oneRow(`SELECT p.* FROM learn_deep_pass_receipts p WHERE p.user_id=? AND p.request_key=? AND ${receiptProof} LIMIT 1`, [userId, requestKey]);
@@ -58,6 +59,7 @@ function webChannel(origin: string | undefined) {
 }
 
 export const deepPassRoutes = new Hono();
+deepPassRoutes.route("/",playPassRoutes);
 deepPassRoutes.get("/deep-pass", async c => {
   const user = c.get("user");
   const [settings, ready, pass, env] = await Promise.all([getDeepPassSettings(), receiptReady(), activeDeepPass(user.sub), getPlatformEnvironment()]);
@@ -87,25 +89,26 @@ deepPassRoutes.post("/deep-pass/purchase", async c => {
     throw new LearnStudioError(403, "deep_checkout_unavailable", "Deep Learn purchases are not enabled.");
   if (body.expectedPriceUgx !== cfg.priceUgx || body.expectedDurationDays !== cfg.durationDays)
     throw new LearnStudioError(409, "deep_quote_changed", "The price or duration changed. Review the new terms before paying.");
-  if (await activeDeepPass(user.sub)) throw new LearnStudioError(409, "deep_pass_active", "You already have an active Deep Learn pass. No additional payment was taken.");
+  if (await activeDeepPass(user.sub)||await playPassReserved(user.sub)) throw new LearnStudioError(409, "deep_pass_active", "You already have an active or reserved Deep Learn pass. No additional payment was taken.");
   const id = newId("ldp");
   const ledgerKey = "learn-deep:" + id;
   const debit = await primaryWalletMovementStatements({userId:user.sub,amount:cfg.priceUgx,environment:"live",type:"order_payment",note:"Peebee Deep Learn fixed-term pass",idempotencyKey:ledgerKey});
   if (!debit) throw new LearnStudioError(409, "wallet_not_active", "Activate your Peebee personal wallet before purchasing.");
+  const playTable=await hasTable("learn_play_deep_pass_receipts");
   try {
     await executeBatch([
       // Reserve one active pass in the same transaction, before money moves.
       {sql: `INSERT INTO learn_deep_pass_receipts (id,user_id,request_key,ledger_key,amount_ugx,duration_days,expires_at)
         SELECT ?,?,?,?,?,?,datetime('now',?) WHERE NOT EXISTS (
           SELECT 1 FROM learn_deep_pass_receipts WHERE user_id=? AND status='active' AND datetime(expires_at)>datetime('now')
-        )`, args:[id,user.sub,body.requestKey,ledgerKey,cfg.priceUgx,cfg.durationDays,`+${cfg.durationDays} days`,user.sub]},
+        ) ${playTable?"AND NOT EXISTS(SELECT 1 FROM learn_play_deep_pass_receipts WHERE user_id=? AND status IN ('active','pending_consumption') AND datetime(expires_at)>datetime('now'))":""}`, args:[id,user.sub,body.requestKey,ledgerKey,cfg.priceUgx,cfg.durationDays,`+${cfg.durationDays} days`,user.sub,...(playTable?[user.sub]:[])]},
       requireChangedRow,
       ...debit,
     ]);
   } catch (err) {
     const replay = await byRequest(user.sub,body.requestKey);
     if(replay && replay.amountUgx === body.expectedPriceUgx && replay.durationDays === body.expectedDurationDays) return c.json({receipt:replay,replay:true,autoRenews:false});
-    if(await activeDeepPass(user.sub)) throw new LearnStudioError(409,"deep_pass_active","You already have an active Deep Learn pass.");
+    if(await activeDeepPass(user.sub)||await playPassReserved(user.sub)) throw new LearnStudioError(409,"deep_pass_active","You already have an active or reserved Deep Learn pass.");
     const account = await oneRow("SELECT wallet_balance,primary_wallet_frozen_at FROM users WHERE id=?",[user.sub]);
     if(account?.primary_wallet_frozen_at || Number(account?.wallet_balance ?? 0) < cfg.priceUgx)
       throw new LearnStudioError(402,"wallet_payment_unavailable","Your wallet is frozen or has insufficient available funds. No payment was taken.");

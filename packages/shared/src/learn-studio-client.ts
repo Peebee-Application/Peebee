@@ -106,7 +106,7 @@ export type RelatedPaidCourseItem = {
   category: string;
 };
 
-export type DeepLearnPassReceipt = { id:string; amountUgx:number; durationDays:number; startsAt:string; expiresAt:string; status:string };
+export type DeepLearnPassReceipt = { id:string; source?:"wallet"|"google_play"; amountUgx:number|null; durationDays:number; startsAt:string; expiresAt:string; status:string };
 export type DeepLearnPassStatus = {activePass:DeepLearnPassReceipt|null;generationEnabled:boolean;webCheckoutAvailable:boolean;priceUgx:number;durationDays:number;autoRenews:false};
 
 export function learnStudioMethods(request: Request, baseUrl: string) {
@@ -119,6 +119,8 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
   return {
     learnStudioRelatedPaid: (courseId: string) => request<{recommendations: RelatedPaidCourseItem[]}>(`${root}/courses/${encodeURIComponent(courseId)}/related-paid`),
     learnStudioDeepPass: () => request<DeepLearnPassStatus>(`${root}/deep-pass`),
+    learnStudioDeepPlayConfig:()=>request<{purchaseAvailable:boolean;recoveryAvailable:boolean;productId:string|null;accountBinding:string|null;durationDays:number|null;packageName?:string;autoRenews:false}>(`${root}/deep-pass/play-config`),
+    learnStudioVerifyDeepPlay:(purchaseToken:string)=>request<{state:"pending"|"active";receipt?:DeepLearnPassReceipt;message?:string;autoRenews?:false}>(`${root}/deep-pass/play-verify`,json({purchaseToken,confirm:true})),
     learnStudioPurchaseDeepPass: (input:{requestKey:string;expectedPriceUgx:number;expectedDurationDays:number;confirm:true}) => request<{receipt:DeepLearnPassReceipt;replay:boolean;autoRenews:false}>(`${root}/deep-pass/purchase`,json(input)),
     learnStudioConfig: () => request<LearnStudioConfig>(`${root}/config`, undefined, true),
 

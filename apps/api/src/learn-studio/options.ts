@@ -47,6 +47,7 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
   integer("learn_studio_open_images_per_day","Studio open visual generation allowance","Per-provider daily open visual requests across Studio routes, including each variant. Zero disables generation.",25,0,200),
   bool("learn_studio_wallet_refunds_enabled","Controlled Learn wallet refunds","Off until Admin finance acceptance and deployment approval. Refunds require the original authenticated live wallet debit and sufficient verified creator funds.",false),
   bool("learn_studio_deep_paid_enabled","Paid Deep Learn generation","Off until verified purchase and entitlement acceptance; free previews continue independently.",false),
+  bool("learn_studio_deep_play_enabled","Google Play Deep Learn purchases","Off until receipt migration, Play Console one-time product, native billing and verification acceptance. Uses Play receipts, never a simulated wallet debit.",false),
   bool("learn_studio_deep_web_checkout_enabled","Deep Learn standalone web wallet checkout","Off until checkout, refunds and the Google Play channel separation have been accepted. Requires deployment readiness as well.",false),
   integer("learn_studio_deep_price_ugx","Deep Learn pass price","An explicit fixed-term price in UGX; zero means not offered.",0,0,10000000,"UGX"),
   integer("learn_studio_deep_duration_days","Deep Learn pass validity","Fixed term; no automatic renewal or debit.",30,1,365,"days"),
