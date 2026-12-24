@@ -12,6 +12,7 @@ export type AcademicAdmission = {
 export type SchoolAdmissionsView = {
   ready: boolean; profile: SchoolPilotReadiness | null; admissions: AcademicAdmission[];
   activeStudents: number; subscriptionAcknowledged: boolean; planningEnabled: boolean;
+  calendar?:SchoolCalendarView;
 };
 
 /** Academic scheduling pilot, not a live classroom or actual attendance record. */
@@ -28,4 +29,16 @@ export type AcademicTimetableView = {
  admissions:{id:string;learnerRef:string;stage:AcademicTimetableStage;deliveryModel:SchoolDeliveryModel;termLabel:string}[];
  rooms:{id:string;roomRef:string;capacity:number;status:"active"|"closed";revision:number}[];
  cohorts:AcademicTimetableCohort[];members:AcademicTimetableMember[];sessions:AcademicTimetableSession[];
+};
+
+/** Calendar dates are UTC civil dates. Each school defines its own verified calendar. */
+export type SchoolAcademicPeriodKind = "care_cycle"|"term"|"semester"|"custom";
+export type SchoolCalendarIntake = {
+ id:string;stage:AcademicSchoolStage;periodKind:SchoolAcademicPeriodKind;periodRef:string;intakeLabel:string;
+ periodStart:string;periodEnd:string;applicationOpen:string;applicationClose:string;reportingDate:string;
+ status:"open"|"closed";revision:number;acceptingApplications:boolean;periodEnded:boolean;
+};
+export type SchoolCalendarIntakeInput = Omit<SchoolCalendarIntake,"id"|"status"|"revision"|"acceptingApplications"|"periodEnded">;
+export type SchoolCalendarView = {
+ ready:boolean;required:boolean;policyRevision:number;intakes:SchoolCalendarIntake[];unmatchedActiveAdmissions:number;
 };
