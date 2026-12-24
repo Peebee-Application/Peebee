@@ -626,7 +626,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     // message useful without echoing untrusted service output or credentials.
     const saved=await oneRow("SELECT COUNT(*) AS n FROM learn_lessons WHERE course_id=?",[input.courseId]).catch(()=>null);
     const hasContent=Number(saved?.n??0)>0;
-    const message=hasContent?"Course lessons are saved. Retry missing narration if needed.":GENERATION_RETRY_MESSAGE;
+    const message=hasContent?"Course lessons are saved. Retry missing narration if needed.":input.generationProfile==="professional"?"Course generation did not finish. Retry the failed draft from Studio when capacity is available.":GENERATION_RETRY_MESSAGE;
     await db
       .execute({
         sql:`UPDATE learn_courses SET status='failed',updated_at=datetime('now') WHERE id=?
