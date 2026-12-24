@@ -596,11 +596,12 @@ clarionGroupsRoutes.post("/clarion/groups/:groupId/settings",requireAuth,guarded
   const parsed=create.safeParse(await c.req.json().catch(()=>null));
   if(!parsed.success)return c.json({error:"invalid_group"},400);
   const b=parsed.data,cfg=await ready(),profiles=await policyReady();
-  if(!cfg.allowedAdmissions.includes(b.admission)||!cfg.allowedPublishRoles.includes(b.publishRole)||(b.memberListVisible&&!cfg.allowMemberListVisible))return c.json({error:"group_policy"},403);
+  const admission=b.admission??g.admission,publishRole=b.publishRole??g.publish_role,memberListVisible=b.memberListVisible??!!g.member_list_visible;
+  if(!cfg.allowedAdmissions.includes(admission)||!cfg.allowedPublishRoles.includes(publishRole)||(memberListVisible&&!cfg.allowMemberListVisible))return c.json({error:"group_policy"},403);
   if(b.cover&&!profiles)return c.json({error:"profiles_unavailable"},503);
   await validateGroupMedia(b.cover,actor);
   await executeBatch([
-    {sql:"UPDATE clarion_groups SET name=?,description=?,admission=?,publish_role=?,member_list_visible=? WHERE id=? AND owner_id=? AND status='active'",args:[b.name,b.description,b.admission,b.publishRole,b.memberListVisible?1:0,g.id,actor]},requireChangedRow,
+    {sql:"UPDATE clarion_groups SET name=?,description=?,admission=?,publish_role=?,member_list_visible=? WHERE id=? AND owner_id=? AND status='active'",args:[b.name,b.description,admission,publishRole,memberListVisible?1:0,g.id,actor]},requireChangedRow,
     ...(profiles?[{sql:"INSERT INTO clarion_group_profiles(group_id,cover,environment) VALUES(?,?,?) ON CONFLICT(group_id) DO UPDATE SET cover=excluded.cover",args:[g.id,b.cover??null,await getPlatformEnvironment()]}]:[]),
     {sql:"INSERT INTO clarion_group_audit(id,group_id,actor_id,action) VALUES(?,?,?,'settings_updated')",args:[newId("gaudit"),g.id,actor]},
   ]);
