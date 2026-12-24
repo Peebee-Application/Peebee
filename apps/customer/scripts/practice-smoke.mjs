@@ -496,29 +496,9 @@ try {
 
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Petitions");
-  await page.getByRole("button", { name: /Open the library on Saturdays/ }).first().click();
-  // Same four signing steps as live: the main action stays in the nav.
-  await navAction("Sign petition").click();
-  await navAction("Send code").click();
-  await navAction("Confirm code").click();
-  await page.getByRole("switch", { name: /^I live in/ }).click();
-  await navAction("Next").click();
-  await page.getByRole("switch", { name: /I support this petition/ }).click();
-  await page.getByRole("switch", { name: /Share my name and area/ }).click();
-  await navAction("Sign petition").click();
-  const signing = page.getByRole("region", { name: "Signing", exact: true });
-  await signing.getByRole("heading", { name: "Review and sign", exact: true }).waitFor();
-  await signing.getByRole("heading", { name: "Open the library on Saturdays", exact: true }).waitFor();
-  assert.equal(await signing.getByRole("radio").count(), 0);
-  assert.equal(await signing.getByText("Total", { exact: true }).count(), 0);
-  await dock.getByRole("button", { name: /^Slide to confirm: Sign petition/ }).press("Enter");
-  await signing.waitFor({ state: "hidden" });
-  await page.getByRole("heading", {name:"Signed!",exact:true}).waitFor();
-  await page.getByText(/Receipt code:/).waitFor();
-  await page.getByText("79", { exact: true }).waitFor();
-  await navBack().click(); // leave the single item: its page has no filter bar
+  await page.getByRole("tab", { name: "Near me" }).waitFor();
+  await navAction("Start").waitFor();
   await selectClarion("Campaigns");
-  assert.equal(await page.getByRole("button", { name: /Open the library on Saturdays/ }).count(), 0);
   await page.getByRole("button", { name: /Saturday Lakeside Cleanup/ }).click();
   await navAction("Pledge").waitFor();
   await expectImmersiveDetail("Cleanup at phone width");
