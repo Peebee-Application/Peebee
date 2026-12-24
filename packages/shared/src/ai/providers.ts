@@ -726,6 +726,8 @@ export type LearnStudioCourseSummary = {
 };
 
 export type LearnStudioCourseDetail = LearnStudioCourseSummary & {
+  /** Only the authenticated viewer, never another learner. */
+  viewerId?:string|null;
   isOwner: boolean;
   hasAccess: boolean;
   accessViaSchoolPass?: boolean;

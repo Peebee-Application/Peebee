@@ -38,6 +38,7 @@
     "./learn-stage": "./src/learn-stage/LearnStageScreen.tsx",
     "./learn-study-plan": "./src/learn-study-plan.ts",
     "./reviewed-quick-packs": "./src/reviewed-quick-packs.ts",
+    "./learn-interactions": "./src/learn-interactions.ts",
     "./learn-studio-block-operations": "./src/learn-stage/studio-block-operations.ts",
     "./learn-stage/SlideChartRenderer": "./src/learn-stage/SlideChartRenderer.tsx",
     "./learn-stage/GoDeeperPanel": "./src/learn-stage/GoDeeperPanel.tsx",
