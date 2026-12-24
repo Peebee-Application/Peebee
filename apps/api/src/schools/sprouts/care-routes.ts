@@ -1,3 +1,4 @@
+import {sproutsOutingRoutes} from "./outing-routes.js";
 import {sproutsRollCallRoutes} from "./roll-call-routes.js";
 import { Hono,type Context } from "hono";
 import { sproutsIncidentRoutes } from "./incident-routes.js";
@@ -256,3 +257,4 @@ sproutsCareRoutes.route("/",sproutsRoomRoutes);
 sproutsCareRoutes.route("/",sproutsDiaryRoutes);
 sproutsCareRoutes.route("/",sproutsIncidentRoutes);
 sproutsCareRoutes.route("/",sproutsRollCallRoutes);
+sproutsCareRoutes.route("/",sproutsOutingRoutes);

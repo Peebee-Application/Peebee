@@ -546,6 +546,27 @@ export function educationMethods(request: RequestFn) {
     async sproutsConfirmRoom(visitId:string,revision:number) {
       return request<{ok:true}>(`/v1/sprouts/rooms/visits/${encodeURIComponent(visitId)}/confirm`,{method:"POST",body:JSON.stringify({revision,physicalLocationConfirmed:true})});
     },
+    async sproutsSchoolOutings(schoolId:string) {
+      return request<import("./sprouts-outing-types.js").SproutsSchoolOutingView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/outings`);
+    },
+    async sproutsCreateOuting(schoolId:string,visitId:string,destinationRef:string,responsibilityRevision:number) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/outings`,{method:"POST",body:JSON.stringify({visitId,destinationRef,responsibilityRevision})});
+    },
+    async sproutsFamilyOutings() {
+      return request<import("./sprouts-outing-types.js").SproutsOutingView>("/v1/sprouts/family/outings");
+    },
+    async sproutsStaffOutings() {
+      return request<import("./sprouts-outing-types.js").SproutsOutingView>("/v1/sprouts/staff/outings");
+    },
+    async sproutsFamilyOutingDecision(id:string,revision:number,choice:"consent"|"revoke") {
+      return request<{ok:true}>(`/v1/sprouts/family/outings/${encodeURIComponent(id)}/${choice}`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});
+    },
+    async sproutsStaffOutingStep(id:string,revision:number,step:"depart"|"return") {
+      return request<{ok:true}>(`/v1/sprouts/staff/outings/${encodeURIComponent(id)}/${step}`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});
+    },
+    async sproutsSchoolOutingStep(schoolId:string,id:string,revision:number,step:"complete"|"cancel") {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/outings/${encodeURIComponent(id)}/${step}`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});
+    },
     async sproutsRollCall(schoolId:string) {
       return request<SproutsRollCallView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/roll-call`);
     },
