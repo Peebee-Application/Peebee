@@ -3,6 +3,7 @@ import { useParams } from "next/navigation";
 import { useEffect,useState } from "react";
 import { isPracticeMode,type AcademicAdmission,type SproutsCareView } from "@peebee/shared";
 import { api,errorMessage } from "../../../../lib/api";
+import {SproutsDiary} from "../../../../components/schools/SproutsDiary";
 import Link from "next/link";
 import { SproutsCustody } from "./SproutsCustody";
 import { PickupScanner } from "./PickupScanner";
@@ -61,5 +62,6 @@ export default function SproutsCarePage(){
  <div className="flex flex-wrap gap-3"><button disabled={busy||visit?.state!=="in_care"||!activePickups.some(p=>p.id===pickupId)||!verified||!demo(collector)||!token} className="rounded-xl bg-gold px-4 py-3 font-semibold text-black disabled:opacity-50" onClick={()=>void act(()=>api.sproutsRelease(id,visitId,{pickupId,collectorRef:collector,token,identityConfirmed:true}),"Synthetic release recorded. No real child has been released.")}>Sign off synthetic pickup</button>
  <button disabled={busy||visit?.state!=="in_care"} className="rounded-xl border p-3 font-semibold text-red-600" onClick={()=>void act(()=>api.sproutsHold(id,visitId,holdReason),"Safeguarding hold recorded. Keep supervised.")}>Place safeguarding hold</button></div>
  </section></>}
+ <SproutsDiary schoolId={id}/>
  </main>
 }

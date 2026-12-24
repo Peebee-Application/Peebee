@@ -1,15 +1,16 @@
 "use client";
 import { useEffect,useState } from "react";
-import { isPracticeMode,type SproutsCareView,type SproutsCustodyFamilyView,type SproutsCustodyReason,type SproutsFamilyRoomsView } from "@peebee/shared";
+import { isPracticeMode,type SproutsCareView,type SproutsCustodyFamilyView,type SproutsCustodyReason,type SproutsFamilyRoomsView,type SproutsDiaryView } from "@peebee/shared";
 import { isCustomerUiPractice } from "../../../lib/practice/mode";
 import { api,errorMessage } from "../../../lib/api";
 import { QrCode } from "@peebee/shared/qr-code";
 export default function SproutsFamilyPage(){
  const [view,setView]=useState<SproutsCareView|null>(null),[err,setErr]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
+ const [diary,setDiary]=useState<SproutsDiaryView|null>(null);
  const [locations,setLocations]=useState<SproutsFamilyRoomsView|null>(null);
  const [custody,setCustody]=useState<SproutsCustodyFamilyView|null>(null),[reason,setReason]=useState<SproutsCustodyReason>("custody_conflict");
  const [link,setLink]=useState(""),[collectorRef,setCollectorRef]=useState("DEMO-"),[collector,setCollector]=useState(""),[visit,setVisit]=useState(""),[pass,setPass]=useState<null|{token:string;expiresAt:string;id:string}>(null);
- async function load(){if(isCustomerUiPractice()||isPracticeMode()){setView(null);setPass(null);return;}const [v,k,r]=await Promise.all([api.sproutsFamily(),api.sproutsFamilyCustody().catch(()=>null),api.sproutsFamilyRooms().catch(()=>null)]);setView(v);setCustody(k);setLocations(r)}
+ async function load(){if(isCustomerUiPractice()||isPracticeMode()){setView(null);setDiary(null);setPass(null);return;}const [v,k,r,d]=await Promise.all([api.sproutsFamily(),api.sproutsFamilyCustody().catch(()=>null),api.sproutsFamilyRooms().catch(()=>null),api.sproutsFamilyDiary().catch(()=>null)]);setView(v);setCustody(k);setLocations(r);setDiary(d)}
  useEffect(()=>{void load().catch(e=>setErr(errorMessage(e)))},[]);
  async function act(work:()=>Promise<unknown>,msg:string){if(isCustomerUiPractice()||isPracticeMode())return;setBusy(true);setErr("");setNotice("");try{await work();await load();setNotice(msg)}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
  const g=view?.guardians.find(x=>x.id===link);
@@ -29,6 +30,7 @@ export default function SproutsFamilyPage(){
  {locations?.ready&&<section className="rounded-2xl border p-4 space-y-2"><h2 className="font-bold">Current room</h2>{locations.positions.filter(p=>p.schoolId===g.schoolId&&p.learnerRef===g.learnerRef).map(p=><p key={p.schoolId+p.learnerRef}>{p.currentRoomRef??"School has not confirmed location yet."}</p>)}</section>}
  {custody?.ready&&<section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Safeguarding concern</h2><p className="text-sm">Synthetic only. Reporting a concern restricts pickup until separate school and Admin review; no legal custody decision is made.</p>{restricted?<p className="font-semibold text-red-600">Pickup restricted. The school must keep the fictional child supervised and review.</p>:<><label className="block">Concern<select className="w-full rounded-xl border p-3" value={reason} onChange={e=>setReason(e.target.value as SproutsCustodyReason)}>{["custody_conflict","suspected_coercion","authority_uncertain"].map(x=><option key={x}>{x}</option>)}</select></label><button disabled={busy} className="rounded-xl border p-3 text-red-600" onClick={()=>void act(async()=>{await api.sproutsFamilyOpenCustody(g.id,reason);setPass(null)},"Pickup restriction recorded. School must review.")}>Report safeguarding concern</button></>}</section>}
 
+ {diary?.ready&&!restricted&&<section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Daily care diary</h2>{diary.entries.filter(e=>e.schoolId===g.schoolId&&e.learnerRef===g.learnerRef).map(e=><div key={e.id} className="border-t pt-2"><p className="font-semibold">{e.category}</p><p className="text-sm">{e.correctedAt?"Corrected by school — entry withdrawn":e.outcome} · {e.recordedAt} UTC</p></div>)}</section>}
  <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Approved pickup roster</h2><p className="text-sm">A new collector must be independently reviewed by the school before the collection day.</p>
  <label className="block">Fictional collector reference<input className="w-full rounded-xl border p-3" value={collectorRef} onChange={e=>setCollectorRef(e.target.value.toUpperCase())}/></label>
  <button disabled={busy||!/^DEMO-[A-Z0-9_-]{1,32}$/.test(collectorRef)} onClick={()=>void act(()=>api.sproutsProposeCollector(link,collectorRef),"Collector submitted for school review.")} className="rounded-xl bg-gold px-4 py-3 text-black font-semibold disabled:opacity-50">Propose collector</button>

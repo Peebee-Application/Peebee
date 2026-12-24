@@ -1,3 +1,4 @@
+import type { SproutsDiaryView,SproutsStaffDiaryView,SproutsRoutineRecord,SproutsDiaryCorrectionReason } from "./sprouts-diary.js";
 import type { SproutsCareView, SproutsStaffView, SproutsCustodyView, SproutsCustodyFamilyView, SproutsCustodyReason, SproutsRoomsView, SproutsStaffRoomsView, SproutsFamilyRoomsView } from "./sprouts-care.js";
 import type { AcademicAdmission,SchoolAdmissionsView,AcademicTimetableView,AcademicSessionCohort,AcademicSessionKind } from "./school-admissions.js";
 import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer, SchoolSubscriptionCycleView, SchoolDeliveryModel } from "./school-subscriptions.js";
@@ -533,6 +534,21 @@ export function educationMethods(request: RequestFn) {
     },
     async sproutsConfirmRoom(visitId:string,revision:number) {
       return request<{ok:true}>(`/v1/sprouts/rooms/visits/${encodeURIComponent(visitId)}/confirm`,{method:"POST",body:JSON.stringify({revision,physicalLocationConfirmed:true})});
+    },
+    async sproutsStaffDiary() {
+      return request<SproutsStaffDiaryView>("/v1/sprouts/staff/diary");
+    },
+    async sproutsFamilyDiary() {
+      return request<SproutsDiaryView>("/v1/sprouts/family/diary");
+    },
+    async sproutsSchoolDiary(schoolId:string) {
+      return request<SproutsDiaryView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/diary`);
+    },
+    async sproutsRecordRoutine(visitId:string,input:SproutsRoutineRecord) {
+      return request<{ok:true;id:string}>(`/v1/sprouts/staff/visits/${encodeURIComponent(visitId)}/diary`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async sproutsCorrectRoutine(schoolId:string,entryId:string,reason:SproutsDiaryCorrectionReason) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/diary/${encodeURIComponent(entryId)}/correct`,{method:"POST",body:JSON.stringify({reason})});
     },
     async sproutsStaffRooms() {
       return request<SproutsStaffRoomsView>("/v1/sprouts/staff/rooms");

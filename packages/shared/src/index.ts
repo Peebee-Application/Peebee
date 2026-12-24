@@ -438,3 +438,4 @@ export * from "./school-subscriptions.js";
 export * from "./school-admissions.js";
 
 export * from "./sprouts-care.js";
+export * from "./sprouts-diary.js";

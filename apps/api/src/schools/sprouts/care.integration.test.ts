@@ -112,6 +112,27 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call("/sprouts/staff/rooms","caregiver2")).json.positions.length,0);
  assert.equal((await confirm(vid,"caregiver",storyPending.revision)).status,200);
  assert.equal((await call("/sprouts/family/rooms","guardian")).json.positions[0].currentRoomRef,"DEMO-STORY");
+ // Structured daily care is a separate, immutable, own-child projection.
+ const diary="/sprouts/staff/diary",familyDiary="/sprouts/family/diary",schoolDiary=staff+"/diary",rec=care+"/diary";
+ const eligibleDiary=(await call(diary,"caregiver")).json.visits[0];
+ assert.equal(eligibleDiary.visitId,vid);assert.equal(eligibleDiary.roomRef,"DEMO-STORY");
+ const routine={requestId:"22222222-2222-4222-8222-222222222222",responsibilityRevision:eligibleDiary.responsibilityRevision,roomId:eligibleDiary.roomId,category:"meal",outcome:"some"};
+ assert.equal((await call(rec,"caregiver2",routine)).status,409);
+ assert.equal((await call(rec,"guardian",routine)).status,409);
+ assert.equal((await call(rec,"caregiver",{...routine,outcome:"injected private data"})).status,400);
+ assert.equal((await call(rec,"caregiver",{...routine,roomId:pid})).status,409);
+ const recorded=await call(rec,"caregiver",routine);assert.equal(recorded.status,201,JSON.stringify(recorded.json));
+ assert.equal((await call(rec,"caregiver",routine)).json.id,recorded.json.id);
+ assert.equal((await call(rec,"caregiver",{...routine,outcome:"all"})).status,409);
+ assert.equal((await call(familyDiary,"guardian")).json.entries[0].outcome,"some");
+ assert.equal((await call(familyDiary,"other")).json.entries.length,0);
+ assert.equal((await call(schoolDiary,"other")).status,404);
+ assert.equal((await call(schoolDiary+"/"+recorded.json.id+"/correct","caregiver",{reason:"entry_error"})).status,409);
+ assert.equal((await call(schoolDiary+"/"+recorded.json.id+"/correct","owner",{reason:"entry_error"})).status,200);
+ const corrected=(await call(familyDiary,"guardian")).json.entries[0];
+ assert.equal(corrected.outcome,null);assert.ok(corrected.correctedAt);assert.equal(corrected.memberId,undefined);
+ assert.equal((await client.execute("SELECT outcome FROM sprouts_daily_diary")).rows[0].outcome,"some");
+ assert.equal((await call(rec,"caregiver",{...routine,requestId:"33333333-3333-4333-8333-333333333333",category:"nap",outcome:"started"})).status,201);
  assert.equal((await call(place,"owner",{roomId:pid,revision:storyPending.revision+1})).status,200);
  const pendingRoom=(await call(roomBase,"owner")).json.positions.find((v:Record<string,unknown>)=>v.visitId===vid);
 
@@ -124,6 +145,9 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(care+"/accept","caregiver2",{memberId:mid2,revision:2})).status,409);
  assert.equal((await call(care+"/accept","caregiver2",{memberId:mid2,revision:3})).status,200);
  assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Previous caregiver denied"})).status,409);
+ assert.equal((await call(rec,"caregiver",{...routine,requestId:"44444444-4444-4444-8444-444444444444"})).status,409);
+ assert.equal((await call(diary,"caregiver")).json.entries.length,0);
+
  assert.equal((await call(care+"/note","caregiver2",{kind:"nap",note:"New caregiver"})).status,200);
  assert.equal((await call(staffRoster+"/"+mid2+"/review","owner",{revision:3,status:"revoked",identityConfirmed:false})).status,200);
  const escalation=(await call(staffRoster,"owner")).json.visits.find((v:Record<string,unknown>)=>v.visitId===vid);
@@ -162,6 +186,7 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  const restriction=await call(family+"/custody","guardian",{guardianLinkId:gid,reason:"suspected_coercion"});
  assert.equal(restriction.status,201,JSON.stringify(restriction.json));const caseId=restriction.json.id;
  assert.equal((await call(family+"/custody","guardian")).json.restrictions.length,1);
+ assert.equal((await call(familyDiary,"guardian")).json.entries.length,0,"no diary projection during disputed authority");
  assert.equal((await call(family+"/custody","other")).json.restrictions.length,0);
  assert.equal((await call(staff+"/custody","caregiver")).status,404);
  assert.equal((await call(staff+"/custody","owner")).json.cases[0].id,caseId);
@@ -196,6 +221,8 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await client.execute({sql:"SELECT status FROM sprouts_pickup_authorizations WHERE id=?",args:[pass3.json.id]})).rows[0].status,"consumed");
  assert.equal(Number((await client.execute({sql:"SELECT COUNT(*) AS n FROM sprouts_care_events WHERE visit_id=? AND kind='release'",args:[vid]})).rows[0].n),1);
  assert.equal((await call(family,"guardian")).json.visits[0].state,"released");
+ assert.equal((await call(familyDiary,"guardian")).json.entries.length,2,"history visible after safe release");
+ assert.equal((await call(rec,"caregiver",routine)).status,409);
  assert.equal((await call(roomBase,"owner")).json.rooms.find((r:Record<string,unknown>)=>r.id===storyId).occupancy,0,"release frees room occupancy without erasing assignment history");
  assert.equal((await call("/sprouts/family/rooms","guardian")).json.positions.length,0);
  assert.equal((await call(family+"/collectors/"+cid+"/revoke","other",{})).status,404);
