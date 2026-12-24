@@ -38,6 +38,7 @@ type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
 const errorMessage = friendlyErrorMessage;
 
 interface StudioInspectorProps {
+  courseId:string;
   api: LearnStudioApi;
   slide: CourseSlideV2;
   activeTab: InspectorTab;
@@ -85,7 +86,7 @@ interface SearchMediaItem {
   url: string;
   thumbUrl: string;
   alt: string;
-  sourceProvider: 'wikimedia' | 'openverse' | 'pexels' | 'unsplash';
+  sourceProvider: 'wikimedia' | 'openverse' | 'pexels' | 'unsplash' | 'met-open-access';
   photographer: string;
   license: string;
   licenseUrl: string;
@@ -97,7 +98,8 @@ interface GeneratedCandidate {
   url: string;
   thumbUrl: string;
   alt: string;
-  sourceProvider: 'wikimedia' | 'flux-schnell';
+  sourceProvider: 'wikimedia' | 'flux-schnell' | 'met-open-access';
+  licenseUrl?:string;
   attribution: string;
   label: string;
 }
@@ -105,6 +107,7 @@ interface GeneratedCandidate {
 export const StudioInspector: React.FC<StudioInspectorProps> = ({
   api,
   slide,
+  courseId,
   activeTab,
   onChangeTab,
   selectedTarget,
@@ -124,7 +127,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   // Media drawer subtabs & states
   const [mediaSubtab, setMediaSubtab] = useState<'search' | 'ai' | 'upload'>('search');
   const [searchQuery, setSearchQuery] = useState(slide.defaultSearchQuery || slide.title);
-  const [searchProvider, setSearchProvider] = useState<'all' | 'wikimedia' | 'openverse'>('all');
+  const [searchProvider, setSearchProvider] = useState<'all' | 'wikimedia' | 'met-open-access'>('all');
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchResults, setSearchResults] = useState<SearchMediaItem[]>([]);
@@ -141,6 +144,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
 
   // Upload state
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [uploadRights,setUploadRights]=useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Icon picker state
@@ -153,6 +157,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     setSearchQuery(slide.defaultSearchQuery || slide.title);
     setAiPrompt(slide.media?.alt || `Educational illustration for: ${slide.title}`);
     setCondenseNote(null);
+    setUploadRights(false);
     setAiCandidates([]);
     setPlacingHotspot(false);
   }, [slide.id]);
@@ -236,10 +241,12 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     try {
       const data = await api.learnStudioMediaGenerate({
         prompt,
+        courseId,
         style: aiStyle,
         slideTag: slide.tag,
         count: 2,
       });
+      if (!data.options?.length) setAiError('No eligible image found. Search open collections or upload an image you have rights to use.');
       setAiCandidates(
         (data.options || []).map((opt) => {
           const resolved = api.learnStudioMediaUrl(opt.url) || opt.url;
@@ -249,8 +256,8 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             thumbUrl: resolved,
             alt: opt.alt,
             attribution: opt.attribution,
-            sourceProvider: opt.sourceProvider,
-            label: `${aiStyle} · ${data.providerUsed}`,
+            sourceProvider: opt.sourceProvider,licenseUrl:opt.licenseUrl,
+            label: opt.sourceProvider==='flux-schnell'?`${aiStyle} · AI illustration`:'Licensed collection image',
           };
         }),
       );
@@ -262,34 +269,30 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   };
 
   const handleLocalUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadStatus('Optimizing to 900px WebP...');
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new window.Image();
-      img.onload = () => {
-        const maxW = 900;
-        const scale = img.width > maxW ? maxW / img.width : 1;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const webpDataUrl = canvas.toDataURL('image/webp', 0.82);
-        const approxKb = Math.round((webpDataUrl.length * 3) / 4 / 1024);
-        applyMediaAsset({
-          kind: 'upload',
-          url: webpDataUrl,
-          alt: file.name.replace(/\.[^.]+$/, ''),
-          sourceProvider: 'studio-curated',
-          attribution: `Creator upload: ${file.name}`,
-        });
-        setUploadStatus(`Applied optimized WebP (${canvas.width}×${canvas.height}, ~${approxKb} KB)`);
+    const file=e.target.files?.[0];e.target.value="";
+    if(!file)return;
+    if(!uploadRights){setUploadStatus("Confirm your rights to distribute this image first.");return;}
+    if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>9_000_000){setUploadStatus("Choose a PNG, JPEG or WebP file up to 9 MB.");return;}
+    setUploadStatus("Preparing a low-data raster image…");
+    const reader=new FileReader();
+    reader.onerror=()=>setUploadStatus("Image could not be read.");
+    reader.onload=()=>{
+      const img=new window.Image();
+      img.onerror=()=>setUploadStatus("The selected file is not a usable raster image.");
+      img.onload=()=>{
+        if(!img.width||!img.height||img.width*img.height>40_000_000){setUploadStatus("This image is too large to process safely.");return;}
+        const canvas=document.createElement("canvas"),scale=Math.min(1,900/img.width,900/img.height);
+        canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+        const ctx=canvas.getContext("2d");if(!ctx){setUploadStatus("Image preparation is unavailable.");return;}
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        let data=canvas.toDataURL("image/webp",0.8);
+        if(data.length>500_000)data=canvas.toDataURL("image/webp",0.55);
+        if(data.length>500_000){setUploadStatus("This image needs further compression. Use a smaller raster.");return;}
+        applyMediaAsset({kind:"upload",url:data,alt:"Creator-provided illustration",sourceProvider:"studio-curated",attribution:"Creator-provided image — rights confirmed",rightsConfirmed:true});
+        setUploadStatus(`Optimized image applied (${canvas.width}×${canvas.height}). Save the working draft.`);
       };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
+      img.src=String(reader.result);
+    };reader.readAsDataURL(file);
   };
 
   const handleFocalOrHotspotClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -851,7 +854,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 </form>
 
                 <div className="flex items-center gap-1">
-                  {(['all', 'wikimedia'] as const).map((prov) => (
+                  {(['all', 'wikimedia', 'met-open-access'] as const).map((prov) => (
                     <button
                       key={prov}
                       type="button"
@@ -862,14 +865,14 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
                       }`}
                     >
-                      {prov === 'all' ? 'All Open Sources' : prov}
+                      {prov === 'all' ? 'All Open Sources' : prov === 'met-open-access'?'Met Open Access':prov}
                     </button>
                   ))}
                 </div>
 
                 {/* Quick search suggestions */}
                 <div className="flex flex-wrap gap-1.5">
-                  {['Anopheles mosquito', 'mosquito net', 'malaria rapid test', 'community clinic'].map(
+                  {Array.from(new Set([slide.defaultSearchQuery, slide.title, slide.subtitle].filter((v): v is string => !!v && v.length <= 100))).map(
                     (preset) => (
                       <button
                         key={preset}
@@ -990,11 +993,12 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                         type="button"
                         onClick={() =>
                           applyMediaAsset({
-                            kind: 'ai_generated',
+                            kind: cand.sourceProvider==='flux-schnell'?'ai_generated':'stock',
                             url: cand.url,
                             thumbUrl: cand.thumbUrl,
                             alt: cand.alt,
                             sourceProvider: cand.sourceProvider,
+                            licenseUrl:cand.licenseUrl,
                             attribution: cand.attribution,
                           })
                         }
@@ -1024,12 +1028,14 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp"
                   onChange={handleLocalUpload}
                   className="hidden"
                 />
+                <label className="flex items-start gap-2 text-xs mb-2"><input type="checkbox" checked={uploadRights} onChange={e=>{const confirmed=e.target.checked;setUploadRights(confirmed);if(confirmed&&slide.media?.kind==="upload"&&slide.media.url.startsWith("data:"))onUpdateSlide(prev=>({...prev,media:prev.media?{...prev.media,rightsConfirmed:true}:undefined}));}}/>I own or have permission to distribute this image.</label>
                 <button
                   type="button"
+                  disabled={!uploadRights}
                   onClick={() => fileInputRef.current?.click()}
                   className="w-full rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-500 py-8 px-4 flex flex-col items-center justify-center gap-2 text-center transition-colors"
                 >

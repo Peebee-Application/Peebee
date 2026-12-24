@@ -124,7 +124,7 @@ learnStudioRoutes.get("/config", async (c) => {
 
 // Gate all database-backed routes on migration 0207 readiness.
 learnStudioRoutes.use("*", async (c, next) => {
-  if (c.req.path.endsWith("/config") || c.req.path.endsWith("/media/search")) return next();
+  if (c.req.path.endsWith("/config")) return next();
   if (!(await learnStudioReady())) {
     return c.json(
       {
@@ -140,6 +140,9 @@ learnStudioRoutes.use("*", async (c, next) => {
 // ---------------------------------------------------------------------------
 // Public / Anonymous-Capable Endpoints
 // ---------------------------------------------------------------------------
+
+// Mount exact Stage media search before the /media/:id asset route.
+learnStudioRoutes.route("/", learnStageRoutes);
 
 learnStudioRoutes.get("/media/:id/access", async (c) => {
   const record = await oneRow("SELECT * FROM learn_media_assets WHERE id=? LIMIT 1",[c.req.param("id")]);
@@ -2134,8 +2137,6 @@ authed.post("/creator/payouts", async (c) => {
   return c.json(res, 201);
 });
 
-// Mount Peebee Stage endpoints (/media/search, /media/generate, /ai/condense-slide, /preview/:id)
-learnStudioRoutes.route("/", learnStageRoutes);
 // Mount Professional Provider Studio routes (/studio/*)
 learnStudioRoutes.route("/studio", professionalStudioRoutes);
 // Mount Community, Feedback, Verified Reviews, Q&A, Shared Chat & Outcomes routes

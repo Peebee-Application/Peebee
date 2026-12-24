@@ -300,12 +300,13 @@ export interface MediaHotspot {
 }
 
 export interface MediaAsset {
+  rightsConfirmed?:boolean;
   kind: "stock" | "ai_generated" | "upload" | "icon_fallback";
   url: string;
   thumbUrl?: string;
   alt: string;
   focalPoint?: { x: number; y: number };
-  sourceProvider?: "wikimedia" | "pexels" | "unsplash" | "openverse" | "flux-schnell" | "studio-curated";
+  sourceProvider?: "wikimedia" | "pexels" | "unsplash" | "openverse" | "met-open-access" | "flux-schnell" | "studio-curated";
   attribution?: string;
   licenseUrl?: string;
   hotspots?: MediaHotspot[];
@@ -495,7 +496,7 @@ export interface MediaSearchResult {
   url: string;
   thumbUrl: string;
   alt: string;
-  sourceProvider: "wikimedia" | "openverse" | "pexels" | "unsplash";
+  sourceProvider: "wikimedia" | "openverse" | "pexels" | "unsplash" | "met-open-access";
   photographer: string;
   license: string;
   licenseUrl: string;

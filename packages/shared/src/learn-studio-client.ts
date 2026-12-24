@@ -337,12 +337,10 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
         true,
       ),
 
-    learnStudioMediaSearch: (query: string, provider: "all" | "wikimedia" | "openverse" = "all") => {
+    learnStudioMediaSearch: (query: string, provider: "all" | "wikimedia" | "openverse" | "met-open-access" = "all") => {
       const qs = new URLSearchParams({ q: query, provider });
       return request<{ query: string; results: MediaSearchResult[]; providersUsed: string[] }>(
         `${root}/media/search?${qs.toString()}`,
-        undefined,
-        true,
       );
     },
 
@@ -359,7 +357,8 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
           url: string;
           thumbUrl: string;
           alt: string;
-          sourceProvider: "flux-schnell";
+          sourceProvider: "flux-schnell"|"wikimedia"|"met-open-access";
+          licenseUrl?:string;
           attribution: string;
           promptUsed: string;
         }>;

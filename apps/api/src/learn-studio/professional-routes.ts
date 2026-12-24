@@ -924,7 +924,9 @@ professionalStudioRoutes.post("/courses/:id/images/generate", async (c) => {
   if (!body.ok) return body.res;
 
   if (body.data.providerTier === "open_default") {
-    const quota = await consume(`learn-open-img:${user.sub}`, 25, 86_400);
+    const limit=Math.max(0,Math.min(200,Math.floor(await getNumSetting("learn_studio_open_images_per_day",25))));
+    if(!limit)throw new LearnStudioError(403,"image_generation_disabled","Image generation is disabled. Search licensed visuals instead.");
+    const quota = await consume(`learn-open-img:${user.sub}`, limit, 86_400);
     if (!quota.allowed) {
       return tooManyRequests(c, quota, "Daily open-source image generation quota reached.");
     }
@@ -943,6 +945,7 @@ professionalStudioRoutes.post("/courses/:id/images/generate", async (c) => {
       providerUsed: img.providerUsed,
       tier: "open_default",
       creditsSpent: 0,
+      source:img.source??null,
     });
   }
 
