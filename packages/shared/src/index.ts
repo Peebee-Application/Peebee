@@ -438,3 +438,9 @@ export * from "./school-subscriptions.js";
 export * from "./school-admissions.js";
 
 export * from "./sprouts-care.js";
+export * from "./sprouts-diary.js";
+export * from "./sprouts-incidents.js";
+
+export * from "./sprouts-roll-call.js";
+
+export * from "./school-interim-report-types.js";

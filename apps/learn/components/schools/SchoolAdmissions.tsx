@@ -1,23 +1,24 @@
 "use client";
 import { useEffect,useState } from "react";
 import Link from "next/link";
-import type { AcademicAdmission,SchoolAdmissionsView,AcademicSchoolStage,SchoolDeliveryModel } from "@peebee/shared";
+import { isPracticeMode,type AcademicAdmission,SchoolAdmissionsView,AcademicSchoolStage,SchoolDeliveryModel } from "@peebee/shared";
 import { api,errorMessage } from "../../lib/api";
 
 export function SchoolAdmissions({schoolId}:{schoolId:string}){
  const [view,setView]=useState<SchoolAdmissionsView|null>(null);
  const [err,setErr]=useState(""),[busy,setBusy]=useState(false);
  const [stage,setStage]=useState<AcademicSchoolStage>("sprouts"),[delivery,setDelivery]=useState<SchoolDeliveryModel>("physical"),[term,setTerm]=useState("Demo term"),[ref,setRef]=useState("DEMO-");
- async function load(){const v=await api.schoolAdmissions(schoolId);setView(v);if(v.profile){setStage(v.profile.stages[0]);setDelivery(v.profile.deliveryModels[0]);}}
+ async function load(){if(isPracticeMode())return;const v=await api.schoolAdmissions(schoolId);setView(v);if(v.profile){setStage(v.profile.stages[0]);setDelivery(v.profile.deliveryModels[0]);}}
  useEffect(()=>{setView(null);void load().catch(()=>{})},[schoolId]);
  if(!view?.ready||!view.profile)return null;
  const profile=view.profile;
- async function apply(){setBusy(true);setErr("");try{await api.applySchoolAdmission(schoolId,{stage,deliveryModel:delivery,termLabel:term,learnerRef:ref});await load();setRef("DEMO-")}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
- async function transition(a:AcademicAdmission,status:AcademicAdmission["status"]){setBusy(true);setErr("");try{await api.transitionSchoolAdmission(schoolId,a.id,a.revision,status);await load()}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
+ async function apply(){if(isPracticeMode())return;setBusy(true);setErr("");try{await api.applySchoolAdmission(schoolId,{stage,deliveryModel:delivery,termLabel:term,learnerRef:ref});await load();setRef("DEMO-")}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
+ async function transition(a:AcademicAdmission,status:AcademicAdmission["status"]){if(isPracticeMode())return;setBusy(true);setErr("");try{await api.transitionSchoolAdmission(schoolId,a.id,a.revision,status);await load()}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
  return <section className="rounded-2xl border p-4 space-y-3">
  <h3 className="text-lg font-bold">Academic admissions • Sandbox</h3><p className="text-sm text-ink-500">Use fictional DEMO references, not actual children or student records. Admissions are distinct from course purchases and fees.</p>
  <p>{profile.campusLabel} · {profile.status.replaceAll("_"," ")} · {view.activeStudents}/{profile.enrolmentLimit} distinct active students.</p>
  {profile.stages.includes("sprouts") && <Link href={"/schools/"+encodeURIComponent(schoolId)+"/sprouts"} className="inline-block rounded-xl border px-4 py-3">Open Sprouts care and handover</Link>}
+ {profile.stages.some(s=>s!=="sprouts")&&<Link href={"/schools/"+encodeURIComponent(schoolId)+"/academic-timetable"} className="inline-block rounded-xl border px-4 py-3">Academic timetable & rotating cohorts</Link>}
  {!view.subscriptionAcknowledged&&<p className="text-sm">A school owner must acknowledge an eligible platform subscription before enrolling a sandbox student.</p>}
  {err&&<p role="alert" className="text-red-600">{err}</p>}
  {profile.status==="pilot_approved"&&<div className="grid gap-3 md:grid-cols-2">

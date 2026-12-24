@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import type { SchoolSubscriptionOwnerView } from "@peebee/shared";
+import {isPracticeMode,type SchoolSubscriptionOwnerView } from "@peebee/shared";
+import { SchoolSubscriptionCycles } from "./SchoolSubscriptionCycles";
 import { api, errorMessage } from "../../lib/api";
 
 export function SchoolSubscription({ schoolId }: { schoolId: string }) {
@@ -8,20 +9,22 @@ export function SchoolSubscription({ schoolId }: { schoolId: string }) {
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   useEffect(()=>{
+    if(isPracticeMode())return;
     let active=true;
     setView(null); setError("");
     api.schoolSubscription(schoolId).then(v=>{if(active)setView(v)}).catch(()=>{/* Not available on legacy or Practice routes yet */});
     return ()=>{active=false};
   },[schoolId]);
-  if (!view?.ready || !view.offer) return null;
+  if (!view?.ready) return null;
+  if (!view.offer) return <SchoolSubscriptionCycles schoolId={schoolId}/>;
   const offer=view.offer;
   async function accept() {
-    if (!offer || busy) return;
+    if (isPracticeMode() || !offer || busy) return;
     setBusy(true);setError("");
     try { const v=await api.acceptSchoolSubscription(schoolId,offer.id);setView(p=>p&&{...p,offer:v.offer}); }
     catch(e){setError(errorMessage(e));}finally{setBusy(false);}
   }
-  return <section className="rounded-2xl border border-[var(--border)] p-4 space-y-3">
+  return <><section className="rounded-2xl border border-[var(--border)] p-4 space-y-3">
     <h3 className="font-bold text-lg">School platform subscription</h3>
     <p className="text-sm text-ink-500">Sandbox proposal • Not tuition • No payment or activation.</p>
     <p className="font-semibold">{offer.plan.name} · {offer.plan.mode.replaceAll("_"," ")}</p>
@@ -30,5 +33,5 @@ export function SchoolSubscription({ schoolId }: { schoolId: string }) {
     {error && <p role="alert" className="text-red-600">{error}</p>}
     {offer.status==="proposed" && <button type="button" disabled={busy||!view.enabled} className="rounded-xl bg-gold text-black font-semibold px-4 py-3 disabled:opacity-50" onClick={()=>void accept()}>{busy?"Saving…":"Acknowledge sandbox proposal"}</button>}
     {offer.status==="accepted" && <p role="status" className="font-semibold">Acknowledged. No funds were moved.</p>}
-  </section>;
+  </section><SchoolSubscriptionCycles schoolId={schoolId} offer={offer}/></>;
 }

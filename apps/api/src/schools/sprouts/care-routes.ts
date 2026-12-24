@@ -1,4 +1,7 @@
+import {sproutsRollCallRoutes} from "./roll-call-routes.js";
 import { Hono,type Context } from "hono";
+import { sproutsIncidentRoutes } from "./incident-routes.js";
+import { sproutsDiaryRoutes } from "./diary-routes.js";
 import { sproutsRoomRoutes } from "./room-routes.js";
 import { sproutsCustodyRoutes } from "./custody-routes.js";
 import { sproutsStaffRoutes } from "./staff-routes.js";
@@ -250,3 +253,6 @@ sproutsCareRoutes.post("/schools/:schoolId/sprouts/visits/:visitId/release",requ
 sproutsCareRoutes.route("/",sproutsStaffRoutes);
 sproutsCareRoutes.route("/",sproutsCustodyRoutes);
 sproutsCareRoutes.route("/",sproutsRoomRoutes);
+sproutsCareRoutes.route("/",sproutsDiaryRoutes);
+sproutsCareRoutes.route("/",sproutsIncidentRoutes);
+sproutsCareRoutes.route("/",sproutsRollCallRoutes);
