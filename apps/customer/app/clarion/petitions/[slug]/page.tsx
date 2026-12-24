@@ -9,7 +9,7 @@ export default async function ClarionPetitionSlugPage({
 }) {
   const { slug } = await params;
   return (
-    <div className="px-4 pb-10 pt-2">
+    <div className="px-5 pb-10 pt-2">
       <PetitionDetailView slugOrId={slug} webShareBasePath="/clarion-web/petitions" />
     </div>
   );

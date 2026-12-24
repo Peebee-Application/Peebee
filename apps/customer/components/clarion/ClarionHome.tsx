@@ -118,6 +118,8 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
       </FilterSearchDock>}
     </>
   );
+  // /clarion/petitions/<slug> renders its own single petition; don't stack the list above it.
+  if (!initialOpen && /^\/clarion\/petitions\/[^/]+/.test(currentPath)) return null;
   return (
     <div className={singleView ? "clr clr--single" : "clr"}>
       <ClarionSingleViewContext.Provider value={setSingleView}>
@@ -177,7 +179,7 @@ function ClarionLive({ section, onHome, query, onQueryChange, projectFilter, onP
   if (campaignsTab) return <div className="space-y-6"><ClarionLiveCampaigns query={query} /><ClarionLivePracticeDiscovery module="campaigns" compact /></div>;
   if (circlesTab) return <div className="space-y-6"><ClarionCirclesLive query={query} /></div>;
   if (!onHome && section === "groups") return <div className="space-y-6"><ClarionGroupsLive query={query} onQueryChange={onQueryChange} /><ClarionLivePracticeDiscovery module="groups" compact /></div>;
-  if (petitionsTab) return <div className="space-y-6"><ClarionPetitionsHub environment="live" query={query} /><ClarionLivePracticeDiscovery module="petitions" compact /></div>;
+  if (petitionsTab) return <ClarionPetitionsHub environment="live" query={query} />;
   if (!onHome && section !== "projects") {
     const { icon: Icon } = CLARION_SECTIONS.find(item => item.id === section)!;
     return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Icon size={24} aria-hidden /></span>This section is available in Practice only.</p>;

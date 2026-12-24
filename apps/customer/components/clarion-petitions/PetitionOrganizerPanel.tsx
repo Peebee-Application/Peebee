@@ -1,27 +1,36 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
 import {
   friendlyErrorMessage,
   type PetitionPackageView,
   type PublicPetitionView,
+  type SubmissionChannel,
   type RestrictedSignerRow,
 } from "@peebee/shared";
-import { Download, LockKeyhole, ShieldAlert } from "lucide-react";
+import { Archive, CalendarDays, Camera, CheckCircle2, Globe2, Handshake, Mail, MailCheck, MessageCircle, Settings, Truck, ChevronRight, Download, Eye, FileText, LockKeyhole, Megaphone, PenLine, Send, type LucideIcon } from "lucide-react";
+import { CcChoices, CcConfirm, CcDateTime, CcTextField } from "../clarion/circles/controls";
 import { PetitionResults } from "./PetitionResults";
-import { PetitionProgress, PetitionSheet } from "./PetitionUi";
-import { useState } from "react";
+import { PetitionDock, PetitionProgress, PetitionSheet, PetitionStatus, PetitionTabs } from "./PetitionUi";
+import { useEffect, useState } from "react";
 import { api,getStoredToken } from "../../lib/api";
 
 interface Props {
   petition: PublicPetitionView;
   onUpdated: (next: PublicPetitionView) => void;
+  onBack?: () => void;
 }
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000";
 
-export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
+export function PetitionOrganizerPanel({ petition, onUpdated, onBack }: Props) {
+  const [sheet,setSheet]=useState<"update"|"wording"|"results"|"deliver"|"settings"|"ack"|"redirect"|"outcome"|null>(null);
+  const [channel,setChannel]=useState<SubmissionChannel>(petition.environment==="practice"?"practice_simulation":"in_person");
+  const [deliveredAt,setDeliveredAt]=useState<Date|null>(()=>new Date());
+  const [deliverRef,setDeliverRef]=useState("");
+  const [dateOpen,setDateOpen]=useState(false);
   const [busy, setBusy] = useState(false);
-  const [tab,setTab]=useState<"overview"|"signers"|"updates"|"comments">("overview");
+  const [tab,setTab]=useState<"overview"|"signers"|"comments">("overview");
   const [confirmClose,setConfirmClose]=useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -30,9 +39,34 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
   const [amendAction, setAmendAction] = useState(petition.requestedAction);
   const [amendReason, setAmendReason] = useState("");
 
-  // Evidence upload (metadata + URL)
+  // Evidence upload (metadata + file)
   const [evTitle, setEvTitle] = useState("");
   const [evDesc, setEvDesc] = useState("");
+  const [evFile, setEvFile] = useState<File | null>(null);
+
+  // Settings & Comment moderation
+  const [commentPolicy, setCommentPolicy] = useState<"signers" | "anyone" | "off">(petition.commentPolicy ?? "signers");
+  const [modComments, setModComments] = useState<Array<{ id: string; authorName: string; body: string; reportCount: number; hiddenAt: string | null }>>([]);
+
+  // Delivery follow-ups
+  const [ackType, setAckType] = useState<"stamped_copy" | "case_reference" | "official_reply">("stamped_copy");
+  const [ackRef, setAckRef] = useState("");
+  const [ackNote, setAckNote] = useState("");
+  const [redirectAuthority, setRedirectAuthority] = useState("");
+  const [redirectNote, setRedirectNote] = useState("");
+  const [outcomeStatus, setOutcomeStatus] = useState<"resolved" | "partly_resolved" | "declined">("resolved");
+  const [outcomeSummary, setOutcomeSummary] = useState("");
+
+  useEffect(() => {
+    if (tab !== "comments") return;
+    const token = getStoredToken();
+    fetch(`${API_BASE}/v1/clarion/engagement/petition/${encodeURIComponent(petition.id)}/comments/moderation`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((r) => (r.ok ? r.json() : { comments: [] }))
+      .then((d: { comments?: typeof modComments }) => setModComments(d.comments ?? []))
+      .catch(() => setModComments([]));
+  }, [tab, petition.id]);
 
   // Restricted register & packages
   const [registerPurpose, setRegisterPurpose] = useState("Review signer eligibility");
@@ -54,271 +88,122 @@ export function PetitionOrganizerPanel({ petition, onUpdated }: Props) {
 
 
 
+  const closed=["submitted","acknowledged","resolved","partly_resolved","declined","not_submitted"].includes(petition.status);
+  const draft=petition.status==="draft";
+  const collecting=petition.status==="collecting"||petition.status==="target_reached";
+  const row=(Icon:LucideIcon,title:string,sub:string|null,onClick:()=>void,opts:{danger?:boolean;disabled?:boolean}={})=><button type="button" className={"cc-row-btn"+(opts.danger?" cp-pet-danger-row":"")} disabled={busy||opts.disabled} onClick={onClick}><span className={"cc-ico sm "+(opts.danger?"red":"grey")} aria-hidden><Icon size={20}/></span><span className="cc-sp"><span className="cc-t">{title}</span>{sub&&<span className="cc-s">{sub}</span>}</span><ChevronRight size={20} aria-hidden className="cp-pet-chev"/></button>;
+  const download=async()=>{if(!lastPkg)return;try{
+    const token=getStoredToken();if(!token) throw new Error("Sign in to download.");
+    const response=await fetch(`${API_BASE}${lastPkg.downloadPath}`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
+    if(!response.ok) throw new Error("Export unavailable; generate another.");
+    const url=URL.createObjectURL(await response.blob());const a=document.createElement("a");a.href=url;a.download=`${lastPkg.pkg.packageCode}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(e){setError(friendlyErrorMessage(e));}};
+  const postUpdate=()=>void run(async()=>{
+    await api.clarionPetitionAddEvidence(petition.id,{title:evTitle.trim(),description:evDesc.trim()||null,kind:"photo",publicUrl:petition.environment==="practice"?"/clarion/update-streetlights.webp":null});
+    const fresh=await api.clarionPetitionGet(petition.id);onUpdated(fresh.petition);setEvTitle("");setEvDesc("");setSheet(null);setNotice("Update sent for review.");
+  });
+  const amend=()=>void run(async()=>{
+    const res=await api.clarionPetitionAmendVersion(petition.id,{requestedAction:amendAction.trim(),changeReason:amendReason.trim(),requiresReconsent:true});
+    onUpdated(res.petition);setAmendReason("");setSheet(null);
+    setNotice(`Version ${res.petition.currentVersionNumber} published. ${res.invalidatedConsents} ${res.invalidatedConsents===1?"signer needs":"signers need"} to confirm again.`);
+  });
+  const deliver=()=>void run(async()=>{
+    let pkg=lastPkg?.pkg.packageKind==="restricted_register"?lastPkg.pkg:null;
+    if(!pkg) pkg=(await api.clarionPetitionListPackages(petition.id)).packages.filter(p=>p.packageKind==="restricted_register").at(-1)??null;
+    if(!pkg){const made=await api.clarionPetitionCreatePackage(petition.id,{packageKind:"restricted_register",purpose:"Delivery to receiver"});setLastPkg(made);pkg=made.pkg;}
+    const res=await api.clarionPetitionRecordSubmission(petition.id,{packageId:pkg.id,recipientAuthorityName:petition.authorityName??"Receiver",recipientOffice:petition.authorityOffice,channel,submittedAt:(deliveredAt??new Date()).toISOString(),provenanceNote:deliverRef.trim()||null});
+    onUpdated(res.petition);setSheet(null);setDeliverRef("");setNotice("Delivery recorded.");
+  });
+  const channels:{value:SubmissionChannel;label:string;icon:LucideIcon}[]=petition.environment==="practice"
+    ?[{value:"practice_simulation",label:"Practice delivery",icon:Handshake}]
+    :[{value:"in_person",label:"In person",icon:Handshake},{value:"registered_mail",label:"Post",icon:Mail},{value:"official_portal",label:"Portal",icon:Globe2},{value:"email_and_physical",label:"Email + copy",icon:MailCheck}];
+  const publish=()=>{void run(async()=>{const res=await api.clarionPetitionPublish(petition.id);onUpdated(res.petition);setNotice("Petition published.");})};
+
   return (
-    <div className="space-y-4">
-      {notice && (
-        <div className="cp-pet-alert cp-pet-alert--ok" role="status">
-          {notice}
+    <div className="cc cp-pet-manage">
+      <div className="cp-pet-toolbar"><h2>Manage</h2></div>
+      <div className="cc-card cp-pet-manage-head"><img src={petition.coverUrl} alt=""/><div><strong>{petition.title}</strong><small>{petition.affectedAreaLabel}</small><PetitionProgress petition={petition}/></div></div>
+      <PetitionTabs label="Manage petition" value={tab} onChange={setTab} options={[{value:"overview",label:"Overview"},{value:"signers",label:"Signers",count:petition.counts.pendingReview},{value:"comments",label:"Comments",count:modComments.length}]}/>
+      {notice&&<PetitionStatus tone="ok">{notice}</PetitionStatus>}
+      {error&&<PetitionStatus tone="error">{error}</PetitionStatus>}
+      {tab==="overview"&&<>
+        <div className="cp-pet-stats"><div className="cp-pet-stat"><strong>{petition.counts.eligible.toLocaleString("en-UG")}</strong><span>Signed</span></div><div className="cp-pet-stat"><strong>{petition.counts.pendingReview.toLocaleString("en-UG")}</strong><span>To review</span></div></div>
+        <div className="cc-card cp-pet-rows">
+          {collecting&&row(CheckCircle2,"Mark results ready",petition.statusLabel,()=>void run(async()=>{const res=await api.clarionPetitionSetStatus(petition.id,{status:"ready"});onUpdated(res.petition);setNotice("Results ready.");}))}
+          {!draft&&!closed&&petition.viewerHasRegisterAccess&&row(Truck,"Deliver to receiver",petition.authorityName,()=>setSheet("deliver"))}
+          {petition.submissions.length>0&&!closed&&row(CheckCircle2,"Record acknowledgement","Stamped copy or case reference",()=>setSheet("ack"))}
+          {petition.submissions.length>0&&!closed&&row(Send,"Redirect to another office","If forwarded elsewhere",()=>setSheet("redirect"))}
+          {petition.submissions.length>0&&row(Handshake,"Record outcome",petition.outcomeSummary?"Updated":"Resolved, partly, or declined",()=>setSheet("outcome"))}
+          {petition.viewerCanManage&&row(FileText,draft?"Results preview":"Results",null,()=>setSheet("results"))}
+          {row(Settings,"Comment settings",commentPolicy==="signers"?"Signers only":commentPolicy==="anyone"?"Anyone":"Off",()=>setSheet("settings"))}
+          {!draft&&!closed&&row(PenLine,"Change wording","Signers confirm again",()=>setSheet("wording"))}
+          {row(LockKeyhole,"Backup organizer",(petition.backupOrganizerName??"None")+" · "+petition.backupOrganizerStatus.replace(/_/g," "),()=>{},{disabled:true})}
+          {!closed&&row(Archive,"Close petition","Signing stops",()=>setConfirmClose(true),{danger:true})}
         </div>
-      )}
-      {error && (
-        <div className="cp-pet-alert cp-pet-alert--error" role="alert">
-          {error}
-        </div>
-      )}
-
-      <div className="cp-pet-card"><strong>{petition.title}</strong><small>{petition.affectedAreaLabel}</small><PetitionProgress petition={petition}/></div><div className="filter-bar cp-pet-segments" role="tablist" aria-label="Manage petition">{(["overview","signers","updates","comments"] as const).map(t=><button key={t} role="tab" aria-selected={tab===t} onClick={()=>setTab(t)}>{t[0].toUpperCase()+t.slice(1)}</button>)}</div>
-      {tab==="overview"&&<><div className="cp-pet-stats"><div className="cp-pet-stat"><strong>{petition.counts.eligible}</strong><span>Signed</span></div><div className="cp-pet-stat"><strong>{petition.counts.pendingReview}</strong><span>To review</span></div></div><PetitionResults key={petition.id} petition={petition} />
-      {/* Draft & Lifecycle Actions */}
-      <section className="cp-pet-card">
-        <h3 className="text-base font-extrabold text-ink">Organizer controls &amp; lifecycle state</h3>
-        <p className="text-xs text-ink-500">
-          Current status: <strong>{petition.statusLabel}</strong> · Backup organizer:{" "}
-          <strong>{petition.backupOrganizerName ?? "None"}</strong> ({petition.backupOrganizerStatus}).
-          Target reached or generating a PDF never marks a petition submitted.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {petition.status === "draft" && (
-            <button
-              type="button"
-              className="cp-pet-btn cp-pet-btn--gold"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const res = await api.clarionPetitionPublish(petition.id);
-                  onUpdated(res.petition);
-                  setNotice("Petition published and material wording locked.");
-                })
-              }
-            >
-              Publish petition
-            </button>
-          )}
-          {(petition.status === "collecting" || petition.status === "target_reached") && (
-            <button
-              type="button"
-              className="cp-pet-btn cp-pet-btn--ink"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const res = await api.clarionPetitionSetStatus(petition.id, { status: "ready" });
-                  onUpdated(res.petition);
-                  setNotice("Results ready for review.");
-                })
-              }
-            >
-              Mark results ready
-            </button>
-          )}
-          {!["submitted", "acknowledged", "resolved", "partly_resolved", "declined", "not_submitted"].includes(petition.status) && (
-            <button
-              type="button"
-              className="cp-pet-btn cp-pet-btn--muted"
-              disabled={busy}
-              onClick={()=>setConfirmClose(true)}
-            >
-              Close as not submitted
-            </button>
-          )}
-        </div>
-      </section>
-
       </>}
       {tab==="signers"&&<>
-      {/* Restricted Register & PDF Package Export */}
-      <section className="cp-pet-card">
-        <h3 className="flex items-center gap-2 text-base font-extrabold text-ink">
-          <LockKeyhole size={17} aria-hidden /> Restricted Signer Register &amp; PDF Packages
-        </h3>
-        <p className="text-xs text-ink-500">
-          Every register view and export is purpose-scoped, time-limited, and logged in the audit log. Public Summary
-          PDF and Restricted Register PDF are strictly separate.
-        </p>
-        <label className="cp-pet-label" htmlFor="org-reg-purpose">
-          Stated purpose for register access / export
-          <input
-            id="org-reg-purpose"
-            value={registerPurpose}
-            onChange={(e) => setRegisterPurpose(e.target.value)}
-          />
-        </label>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="cp-pet-btn cp-pet-btn--muted"
-            disabled={busy || !petition.viewerHasRegisterAccess}
-            onClick={() =>
-              void run(async () => {
-                const res = await api.clarionPetitionRegister(petition.id, registerPurpose);
-                setRegisterRows(res.signers);
-                setNotice(`Loaded ${res.total} signer record(s) (access logged).`);
-              })
-            }
-          >
-            Inspect restricted register
-          </button>
-          <button
-            type="button"
-            className="cp-pet-btn cp-pet-btn--gold"
-            disabled={busy || !petition.viewerHasRegisterAccess}
-            onClick={() =>
-              void run(async () => {
-                const res = await api.clarionPetitionCreatePackage(petition.id, {
-                  packageKind: "restricted_register",
-                  purpose: registerPurpose,
-                });
-                setLastPkg(res);
-                setNotice(`Restricted package ${res.pkg.packageCode} generated (link expires ${res.pkg.downloadExpiresAt}).`);
-              })
-            }
-          >
-            <Download size={16} aria-hidden /> Generate Restricted Register PDF
-          </button>
+        <CcTextField label="Reason for access" value={registerPurpose} onChange={setRegisterPurpose}/>
+        <div className="cc-card cp-pet-rows">
+          {row(Eye,"View signers",petition.viewerHasRegisterAccess?"Logged":"Locked",()=>void run(async()=>{const res=await api.clarionPetitionRegister(petition.id,registerPurpose);setRegisterRows(res.signers);setNotice(`${res.total} ${res.total===1?"signer":"signers"} loaded.`);}),{disabled:!petition.viewerHasRegisterAccess})}
+          {row(Download,"Signatures PDF",lastPkg?lastPkg.pkg.packageCode:"Restricted",()=>void (lastPkg?download():run(async()=>{const res=await api.clarionPetitionCreatePackage(petition.id,{packageKind:"restricted_register",purpose:registerPurpose});setLastPkg(res);setNotice("PDF ready: "+res.pkg.packageCode);})),{disabled:!petition.viewerHasRegisterAccess})}
         </div>
-
-        {!petition.viewerHasRegisterAccess && (
-          <p className="text-xs text-ink-500">
-            Register access is locked for backup organizers until admin verifies consent and approves handover.
-          </p>
-        )}
-
-        {lastPkg && (
-          <div className="cp-pet-banner cp-pet-banner--warn">
-            <div className="text-xs">
-              <strong>Package {lastPkg.pkg.packageCode}</strong> (v{lastPkg.pkg.versionNumber} ·{" "}
-              {lastPkg.pkg.eligibleCount} eligible) · Integrity:{" "}
-              <span className="cp-pet-code">{lastPkg.pkg.integritySha256.slice(0, 14)}</span>
-            </div>
-            <button type="button" className="cp-pet-btn cp-pet-btn--ink" onClick={async()=>{try{
-              const token=getStoredToken();if(!token) throw new Error("Sign in to download.");
-              const response=await fetch(`${API_BASE}${lastPkg.downloadPath}`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
-              if(!response.ok) throw new Error("Export unavailable; generate another.");
-              const url=URL.createObjectURL(await response.blob());const a=document.createElement("a");a.href=url;a.download=`${lastPkg.pkg.packageCode}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-            }catch(e){setError(friendlyErrorMessage(e));}}}>Download PDF</button>
-          </div>
-        )}
-
-        {registerRows && (
-          <div className="cp-pet-table-wrap">
-            <table className="cp-pet-table">
-              <thead>
-                <tr>
-                  <th>Ref</th>
-                  <th>Legal name</th>
-                  <th>Structured address</th>
-                  <th>Tiers</th>
-                  <th>State</th>
-                </tr>
-              </thead>
-              <tbody>
-                {registerRows.map((r) => (
-                  <tr key={r.signatureId}>
-                    <td>{r.signerRef}</td>
-                    <td>{r.legalName}</td>
-                    <td>{r.formattedAddress}</td>
-                    <td>
-                      Phone: {r.phoneStatus}
-                      <br />
-                      Residency: {r.residencyStatus}
-                    </td>
-                    <td>{r.signatureState}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
+        {registerRows&&(registerRows.length?<div className="cp-pet-signers">{registerRows.map(r=><div key={r.signatureId} className="cc-card cp-pet-signer"><strong>{r.legalName}</strong><small>{r.formattedAddress}</small><div className="cp-pet-pills"><span className="cp-pet-pill">{r.signerRef}</span><span className="cp-pet-pill">{r.signatureState.replace(/_/g," ")}</span><span className="cp-pet-pill">Phone {r.phoneStatus.replace(/_/g," ")}</span></div></div>)}</div>:<div className="cp-pet-empty"><span><FileText size={30}/></span><strong>No signers yet</strong></div>)}
       </>}
-      {tab==="updates"&&<>
-      {/* Material Wording Amendment & Evidence */}
-      <section className="cp-pet-card">
-        <h3 className="flex items-center gap-2 text-base font-extrabold text-ink">
-          <ShieldAlert size={17} aria-hidden /> Formal wording change &amp; supporting evidence
-        </h3>
-        <div className="space-y-2">
-          <label className="cp-pet-label" htmlFor="org-amend-action">
-            Updated requested action (creates new version &amp; requires re-consent)
-            <textarea
-              id="org-amend-action"
-              rows={2}
-              value={amendAction}
-              onChange={(e) => setAmendAction(e.target.value)}
-            />
-          </label>
-          <label className="cp-pet-label" htmlFor="org-amend-reason">
-            Reason for material change *
-            <input
-              id="org-amend-reason"
-              placeholder="e.g. Clarified exact pole locations after resident meeting"
-              value={amendReason}
-              onChange={(e) => setAmendReason(e.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className="cp-pet-btn cp-pet-btn--muted"
-            disabled={busy || amendReason.trim().length < 4}
-            onClick={() =>
-              void run(async () => {
-                const res = await api.clarionPetitionAmendVersion(petition.id, {
-                  requestedAction: amendAction.trim(),
-                  changeReason: amendReason.trim(),
-                  requiresReconsent: true,
-                });
-                onUpdated(res.petition);
-                setAmendReason("");
-                setNotice(
-                  `Published version v${res.petition.currentVersionNumber}. ${res.invalidatedConsents} prior consent(s) now require re-consent.`,
-                );
-              })
-            }
-          >
-            Publish new version &amp; require re-consent
-          </button>
-        </div>
-
-        <div className="border-t border-ink/10 pt-3 space-y-2">
-          <p className="text-xs font-bold text-ink">Attach supporting evidence (stored separately from signer register)</p>
-          <div className="cp-pet-field-grid cp-pet-field-grid--2">
-            <input
-              placeholder="Evidence title (e.g. Unlit road stretch photo)"
-              value={evTitle}
-              onChange={(e) => setEvTitle(e.target.value)}
-            />
-            <input
-              placeholder="Description (no private personal details)"
-              value={evDesc}
-              onChange={(e) => setEvDesc(e.target.value)}
-            />
-          </div>
-          <button
-            type="button"
-            className="cp-pet-btn cp-pet-btn--muted"
-            disabled={busy || evTitle.trim().length < 2}
-            onClick={() =>
-              void run(async () => {
-                await api.clarionPetitionAddEvidence(petition.id, {
-                  title: evTitle.trim(),
-                  description: evDesc.trim() || null,
-                  kind: "photo",
-                  publicUrl: petition.environment==="practice"?"/clarion/update-streetlights.webp":null,
-                });
-                const fresh = await api.clarionPetitionGet(petition.id);
-                onUpdated(fresh.petition);
-                setEvTitle("");
-                setEvDesc("");
-                setNotice("Evidence uploaded to privacy moderation queue (kept separate from signer register).");
-              })
-            }
-          >
-            Submit evidence for privacy review
-          </button>
-        </div>
-      </section></>}
-      {tab==="comments"&&<div className="cp-pet-empty"><strong>Comment moderation is not enabled</strong><p>No user comments or signer names are exposed. A separate protected discussion service is needed.</p></div>}
-      {confirmClose&&<PetitionSheet title="Close this petition?" close={()=>setConfirmClose(false)}><p>Signing stops for everyone. This records closure without submission.</p><div className="cp-pet-action-row"><button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>setConfirmClose(false)}>Cancel</button><button type="button" className="cp-pet-btn cp-pet-danger" onClick={()=>{setConfirmClose(false);void run(async()=>{const res=await api.clarionPetitionSetStatus(petition.id,{status:"not_submitted",note:"Closed without submission."});onUpdated(res.petition);setNotice("Petition closed without submission.")})}}>Close</button></div></PetitionSheet>}
+      {tab==="comments"&&<>
+        {!modComments.length?<div className="cp-pet-empty"><span><MessageCircle size={30}/></span><strong>No reported comments</strong></div>
+          :<div className="cp-pet-signers">{modComments.map(c=><div key={c.id} className="cc-card cp-pet-signer"><strong>{c.authorName}</strong><p>{c.body}</p><div className="cp-pet-pills"><span className="cp-pet-pill">{c.reportCount} {c.reportCount===1?"report":"reports"}</span>{c.hiddenAt&&<span className="cp-pet-pill">Hidden</span>}</div><button type="button" className="cp-pet-btn cp-pet-btn--muted" onClick={()=>void run(async()=>{const token=getStoredToken();const hide=!c.hiddenAt;await fetch(`${API_BASE}/v1/clarion/engagement/petition/${encodeURIComponent(petition.id)}/comments/${encodeURIComponent(c.id)}/hide`,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify({hidden:hide})});setModComments(prev=>prev.map(x=>x.id===c.id?{...x,hiddenAt:hide?new Date().toISOString():null}:x));})}>{c.hiddenAt?"Unhide":"Hide"}</button></div>)}</div>}
+      </>}
+      {closed?<PetitionDock back={onBack} action={()=>onBack?.()} label="Done"/>
+        :draft?<PetitionDock back={onBack} icon={Send} confirm action={publish} disabled={busy} label="Publish petition"/>
+        :<PetitionDock back={onBack} icon={Megaphone} action={()=>setSheet("update")} disabled={busy} label="Post update"/>}
+      {sheet==="update"&&<PetitionSheet title="Post update" close={()=>setSheet(null)}>
+        <CcTextField label="Title" value={evTitle} onChange={setEvTitle} placeholder="Council meets on 15 Jan"/>
+        <CcTextField label="Message" value={evDesc} onChange={setEvDesc} multiline/>
+        <label className="cp-pet-btn cp-pet-btn--muted" style={{display:"inline-flex",alignItems:"center",gap:8,cursor:"pointer"}}>
+          <Camera size={18}/> {evFile?evFile.name:"Add photo"}
+          <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden onChange={e=>setEvFile(e.target.files?.[0]??null)}/>
+        </label>
+        <PetitionDock action={()=>{void run(async()=>{if(evFile){const fd=new FormData();fd.append("file",evFile);fd.append("title",evTitle.trim());if(evDesc.trim())fd.append("description",evDesc.trim());await api.clarionPetitionUploadEvidence(petition.id,fd);}else{await api.clarionPetitionAddEvidence(petition.id,{title:evTitle.trim(),description:evDesc.trim()||null,kind:"photo"});}const next=await api.clarionPetitionGet(petition.id);onUpdated(next.petition);setSheet(null);setEvTitle("");setEvDesc("");setEvFile(null);setNotice("Update posted.");})}} icon={Send} disabled={busy||evTitle.trim().length<2} busy={busy} label="Post"/>
+      </PetitionSheet>}
+      {sheet==="settings"&&<PetitionSheet title="Comment settings" icon={Settings} close={()=>setSheet(null)}>
+        <CcChoices label="Who can comment" value={commentPolicy} columns={3} onChange={setCommentPolicy} options={[{value:"signers",label:"Signers"},{value:"anyone",label:"Anyone"},{value:"off",label:"Off"}]}/>
+        <PetitionDock action={()=>{void run(async()=>{const res=await api.clarionPetitionUpdateSettings(petition.id,{commentPolicy});onUpdated(res.petition);setSheet(null);setNotice("Comment settings saved.");})}} disabled={busy} busy={busy} label="Save"/>
+      </PetitionSheet>}
+      {sheet==="ack"&&<PetitionSheet title="Record acknowledgement" icon={CheckCircle2} close={()=>setSheet(null)}>
+        <CcChoices label="Type" value={ackType} columns={3} onChange={setAckType} options={[{value:"stamped_copy",label:"Stamped copy"},{value:"case_reference",label:"Case ref"},{value:"official_reply",label:"Reply"}]}/>
+        <CcTextField label="Reference number" value={ackRef} onChange={setAckRef} placeholder="Optional"/>
+        <CcTextField label="Note" value={ackNote} onChange={setAckNote} multiline/>
+        <label className="cp-pet-btn cp-pet-btn--muted" style={{display:"inline-flex",alignItems:"center",gap:8,cursor:"pointer"}}>
+          <Camera size={18}/> {evFile?evFile.name:"Photo of stamped copy"}
+          <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" hidden onChange={e=>setEvFile(e.target.files?.[0]??null)}/>
+        </label>
+        <PetitionDock action={()=>{const sub=petition.submissions[0];if(!sub)return;void run(async()=>{if(evFile){const fd=new FormData();fd.append("file",evFile);fd.append("title","Stamped acknowledgement");await api.clarionPetitionUploadEvidence(petition.id,fd);}const res=await api.clarionPetitionRecordAcknowledgment(petition.id,sub.id,{proofType:ackType,reference:ackRef.trim()||"ACK",note:ackNote.trim()||null});onUpdated(res.petition);setSheet(null);setAckRef("");setAckNote("");setEvFile(null);setNotice("Acknowledgement recorded.");})}} disabled={busy||!petition.submissions.length} busy={busy} label="Save"/>
+      </PetitionSheet>}
+      {sheet==="redirect"&&<PetitionSheet title="Redirect to another office" icon={Send} close={()=>setSheet(null)}>
+        <CcTextField label="New office or authority" value={redirectAuthority} onChange={setRedirectAuthority} placeholder="Ministry of Works"/>
+        <CcTextField label="Reason" value={redirectNote} onChange={setRedirectNote} multiline/>
+        <PetitionDock action={()=>{const sub=petition.submissions[0];if(!sub)return;void run(async()=>{const res=await api.clarionPetitionRecordRedirection(petition.id,sub.id,{redirectedToAuthority:redirectAuthority.trim(),note:redirectNote.trim()||null});onUpdated(res.petition);setSheet(null);setRedirectAuthority("");setRedirectNote("");setNotice("Redirection recorded.");})}} disabled={busy||redirectAuthority.trim().length<2||!petition.submissions.length} busy={busy} label="Record redirection"/>
+      </PetitionSheet>}
+      {sheet==="outcome"&&<PetitionSheet title="Record outcome" icon={Handshake} close={()=>setSheet(null)}>
+        <CcChoices label="Outcome" value={outcomeStatus} columns={3} onChange={setOutcomeStatus} options={[{value:"resolved",label:"Resolved"},{value:"partly_resolved",label:"Partly"},{value:"declined",label:"Declined"}]}/>
+        <CcTextField label="Summary" value={outcomeSummary} onChange={setOutcomeSummary} multiline placeholder="What did the authority decide?"/>
+        <PetitionDock action={()=>{const sub=petition.submissions[0];if(!sub)return;void run(async()=>{const res=await api.clarionPetitionRecordOutcome(petition.id,sub.id,{outcomeStatus,responseSummary:outcomeSummary.trim()});onUpdated(res.petition);setSheet(null);setOutcomeSummary("");setNotice("Outcome recorded.");})}} disabled={busy||outcomeSummary.trim().length<4||!petition.submissions.length} busy={busy} label="Save outcome"/>
+      </PetitionSheet>}
+      {sheet==="wording"&&<PetitionSheet title="Change wording" close={()=>setSheet(null)}>
+        <CcTextField label="What should change?" value={amendAction} onChange={setAmendAction} multiline/>
+        <CcTextField label="Reason" value={amendReason} onChange={setAmendReason}/>
+        <PetitionDock action={amend} disabled={busy||amendReason.trim().length<4} busy={busy} label="Publish new version"/>
+      </PetitionSheet>}
+      {sheet==="deliver"&&<PetitionSheet title="Deliver to receiver" sub={petition.authorityName??undefined} icon={Truck} close={()=>setSheet(null)}>
+        <CcChoices label="How" value={channel} columns={2} onChange={setChannel} options={channels}/>
+        <div className="cc-fieldwrap"><span className="cc-label">Delivered on</span><button type="button" className="cc-field" onClick={()=>setDateOpen(true)}><CalendarDays size={20} aria-hidden/><span className="cc-field-text">{(deliveredAt??new Date()).toLocaleString("en-UG",{weekday:"short",day:"numeric",month:"short",hour:"numeric"})}</span><ChevronRight size={20} aria-hidden className="cp-pet-chev"/></button></div>
+        {dateOpen&&<PetitionSheet title="Delivered on" icon={CalendarDays} close={()=>setDateOpen(false)}><CcDateTime value={deliveredAt} onChange={setDeliveredAt}/><PetitionDock icon={CalendarDays} action={()=>setDateOpen(false)} label="Done"/></PetitionSheet>}
+        <CcTextField label="Stamp or receipt number" value={deliverRef} onChange={setDeliverRef} maxLength={500} placeholder="Optional"/>
+        <PetitionDock action={deliver} icon={Truck} confirm disabled={busy} busy={busy} label="Record delivery"/>
+      </PetitionSheet>}
+      {sheet==="results"&&<PetitionSheet title={draft?"Results preview":"Results"} close={()=>setSheet(null)}><PetitionResults key={petition.id} petition={petition}/><PetitionDock action={()=>setSheet(null)} label="Done"/></PetitionSheet>}
+      <CcConfirm open={confirmClose} icon={Archive} title="Close this petition?" body="Signing stops for everyone." confirmLabel="Close" onCancel={()=>setConfirmClose(false)} busy={busy}
+        onConfirm={()=>{setConfirmClose(false);void run(async()=>{const res=await api.clarionPetitionSetStatus(petition.id,{status:"not_submitted",note:"Closed without submission."});onUpdated(res.petition);setNotice("Petition closed.")})}}/>
     </div>
   );
 }

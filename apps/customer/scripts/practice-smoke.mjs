@@ -239,7 +239,10 @@ try {
     assert.equal(await page.getByRole("link", { name: /Clarion Home/ }).count(), 0, `Duplicate home link on ${route}`);
     if (route === "/clarion/circles") await page.getByRole("button", { name: /^Live now.*Katabi Neighbours meeting/ }).waitFor();
     if (route === "/clarion/petitions") {
-      await page.getByRole("region",{name:"Clarion Petitions",exact:true}).getByText("Fictional petitions and synthetic data only. No real signatures or messages.",{exact:true}).waitFor();
+      // Practice uses the live Petitions screens with demo data and no explainer copy.
+      const petitions = page.getByRole("region",{name:"Clarion Petitions",exact:true});
+      await petitions.getByRole("tab",{name:"Near me",exact:true}).waitFor();
+      assert.equal(await petitions.getByText(/Fictional|synthetic|Practice Pilot/).count(), 0, "Petitions practice shows no explainer copy");
     } else {
       // The Practice shell is ready before individual sections hydrate.
       if (route === "/clarion/groups") {
@@ -494,11 +497,15 @@ try {
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Petitions");
   await page.getByRole("button", { name: /Open the library on Saturdays/ }).first().click();
-  await page.getByRole("checkbox", { name: /I confirm I meet the Practice eligibility/ }).check();
-  await page.getByRole("button", {name:"Sign petition",exact:true}).click();
-  for(let i=0;i<3;i++) await page.getByRole("button",{name:"Next",exact:true}).click();
-  await page.getByRole("checkbox",{name:/I agree to this exact fictional petition/}).check();
-  await page.getByRole("button",{name:"Sign petition",exact:true}).click();
+  // Same four signing steps as live: the main action stays in the nav.
+  await navAction("Sign petition").click();
+  await navAction("Send code").click();
+  await navAction("Confirm code").click();
+  await page.getByRole("switch", { name: /^I live in/ }).click();
+  await navAction("Next").click();
+  await page.getByRole("switch", { name: /I support this petition/ }).click();
+  await page.getByRole("switch", { name: /Share my name and area/ }).click();
+  await navAction("Sign petition").click();
   const signing = page.getByRole("region", { name: "Signing", exact: true });
   await signing.getByRole("heading", { name: "Review and sign", exact: true }).waitFor();
   await signing.getByRole("heading", { name: "Open the library on Saturdays", exact: true }).waitFor();
