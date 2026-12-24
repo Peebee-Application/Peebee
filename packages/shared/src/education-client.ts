@@ -1,4 +1,4 @@
-import type { SproutsCareView, SproutsStaffView } from "./sprouts-care.js";
+import type { SproutsCareView, SproutsStaffView, SproutsCustodyView, SproutsCustodyFamilyView, SproutsCustodyReason } from "./sprouts-care.js";
 import type { AcademicAdmission,SchoolAdmissionsView } from "./school-admissions.js";
 import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer } from "./school-subscriptions.js";
 import type {
@@ -419,6 +419,21 @@ export function educationMethods(request: RequestFn) {
     },
     async acceptSchoolSubscription(schoolId: string, offerId: string) {
       return request<{ok: true; offer: SchoolSubscriptionOffer}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/${encodeURIComponent(offerId)}/accept`, { method: "POST", body: "{}" });
+    },
+    async sproutsCustody(schoolId:string) {
+      return request<SproutsCustodyView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/custody`);
+    },
+    async sproutsFamilyCustody() {
+      return request<SproutsCustodyFamilyView>("/v1/sprouts/family/custody");
+    },
+    async sproutsOpenCustody(schoolId:string,learnerRef:string,reason:SproutsCustodyReason) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/custody`,{method:"POST",body:JSON.stringify({learnerRef,reason})});
+    },
+    async sproutsFamilyOpenCustody(guardianLinkId:string,reason:SproutsCustodyReason) {
+      return request<{ok:true;id:string}>("/v1/sprouts/family/custody",{method:"POST",body:JSON.stringify({guardianLinkId,reason})});
+    },
+    async sproutsRequestCustodyReview(schoolId:string,caseId:string,revision:number) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/custody/${encodeURIComponent(caseId)}/request-review`,{method:"POST",body:JSON.stringify({revision,evidenceReviewed:true})});
     },
     async sproutsStaff(schoolId?:string) {
       return request<SproutsStaffView>(schoolId?`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/staff`:"/v1/sprouts/staff");

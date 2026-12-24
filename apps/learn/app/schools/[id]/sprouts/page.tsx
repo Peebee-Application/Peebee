@@ -4,6 +4,7 @@ import { useEffect,useState } from "react";
 import { isPracticeMode,type AcademicAdmission,type SproutsCareView } from "@peebee/shared";
 import { api,errorMessage } from "../../../../lib/api";
 import Link from "next/link";
+import { SproutsCustody } from "./SproutsCustody";
 import { PickupScanner } from "./PickupScanner";
 const demo=(s:string)=>/^DEMO-[A-Z0-9_-]{1,32}$/.test(s);
 export default function SproutsCarePage(){
@@ -34,6 +35,7 @@ export default function SproutsCarePage(){
  {g.status==="accepted"&&<button disabled={busy} className="rounded-xl border p-2" onClick={()=>void act(()=>api.sproutsReviewGuardian(id,g.id,"verified",true),"Synthetic independent identity check recorded.")}>Confirm synthetic identity</button>}
  {g.status!=="revoked"&&<button disabled={busy} className="rounded-xl border p-2" onClick={()=>void act(()=>api.sproutsReviewGuardian(id,g.id,"revoked",false),"Guardian authority revoked.")}>Revoke authority</button>}</div>)}
  </section>
+ <SproutsCustody schoolId={id} learnerRef={learner} onChanged={load}/>
  <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold text-lg">2. Pre-approved collectors</h2><p className="text-sm text-ink-500">Guardian proposes; staff confirms separately. New approval is not valid for pickup on the same day.</p>
  {view.collectors.filter(c=>c.learnerRef===learner).map(c=><div className="border-t pt-2" key={c.id}><p>{c.collectorRef} · {c.status} {c.approvedDay&&("· approved "+c.approvedDay)}</p>{c.status==="proposed"&&<button disabled={busy} className="rounded-xl border p-2" onClick={()=>void act(()=>api.sproutsReviewCollector(id,c.id,"approved",true),"Collector approved for later collection days.")}>Verify and approve collector</button>}
  {c.status!=="revoked"&&<button disabled={busy} className="rounded-xl border p-2" onClick={()=>void act(()=>api.sproutsReviewCollector(id,c.id,"revoked",false),"Collector revoked.")}>Revoke collector</button>}</div>)}
@@ -55,7 +57,7 @@ export default function SproutsCarePage(){
  <label className="block">Guardian-issued one-time pass<input value={token} onChange={e=>{setToken(e.target.value.trim());setVerified(false)}} autoComplete="off" className="w-full rounded-xl border p-3"/></label>
  <label className="flex gap-2"><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/>I independently checked the synthetic collector identity.</label>
  <label className="block">Safeguarding hold reason<select value={holdReason} onChange={e=>setHoldReason(e.target.value)} className="w-full rounded-xl border p-3">{["safety_concern","identity_mismatch","no_authorization","connectivity_failure","custody_conflict"].map(x=><option value={x} key={x}>{x.replaceAll("_"," ")}</option>)}</select></label>
- <div className="flex flex-wrap gap-3"><button disabled={busy||visit?.state!=="in_care"||!pickupId||!verified||!demo(collector)||!token} className="rounded-xl bg-gold px-4 py-3 font-semibold text-black disabled:opacity-50" onClick={()=>void act(()=>api.sproutsRelease(id,visitId,{pickupId,collectorRef:collector,token,identityConfirmed:true}),"Synthetic release recorded. No real child has been released.")}>Sign off synthetic pickup</button>
+ <div className="flex flex-wrap gap-3"><button disabled={busy||visit?.state!=="in_care"||!activePickups.some(p=>p.id===pickupId)||!verified||!demo(collector)||!token} className="rounded-xl bg-gold px-4 py-3 font-semibold text-black disabled:opacity-50" onClick={()=>void act(()=>api.sproutsRelease(id,visitId,{pickupId,collectorRef:collector,token,identityConfirmed:true}),"Synthetic release recorded. No real child has been released.")}>Sign off synthetic pickup</button>
  <button disabled={busy||visit?.state!=="in_care"} className="rounded-xl border p-3 font-semibold text-red-600" onClick={()=>void act(()=>api.sproutsHold(id,visitId,holdReason),"Safeguarding hold recorded. Keep supervised.")}>Place safeguarding hold</button></div>
  </section></>}
  </main>

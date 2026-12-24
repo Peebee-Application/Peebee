@@ -7,3 +7,7 @@ export type SproutsCareView = { ready:boolean; day:string; guardians:SproutsGuar
 export type SproutsStaffMember = { id:string;schoolId:string;staffId:string;status:"invited"|"accepted"|"verified"|"revoked";revision:number;role:"caregiver" };
 export type SproutsResponsibility = { visitId:string;schoolId:string;learnerRef:string;state:"in_care"|"held";day:string;revision:number;currentMemberId:string|null;proposedMemberId:string|null;staffEligible:boolean };
 export type SproutsStaffView = { ready:boolean;members:SproutsStaffMember[];visits:SproutsResponsibility[] };
+export type SproutsCustodyReason = "custody_conflict"|"suspected_coercion"|"authority_uncertain";
+export type SproutsCustodyCase = {id:string;schoolId:string;learnerRef:string;reason:SproutsCustodyReason;status:"open"|"review_requested"|"cleared";revision:number;updatedAt:string};
+export type SproutsCustodyView = {ready:boolean;cases:SproutsCustodyCase[]};
+export type SproutsCustodyFamilyView = {ready:boolean;restrictions:{schoolId:string;learnerRef:string;status:"open"|"review_requested"}[]};

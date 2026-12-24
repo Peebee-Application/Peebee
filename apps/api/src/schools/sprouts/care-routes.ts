@@ -1,4 +1,5 @@
 import { Hono,type Context } from "hono";
+import { sproutsCustodyRoutes } from "./custody-routes.js";
 import { sproutsStaffRoutes } from "./staff-routes.js";
 import { z } from "zod";
 import { requireAuth,requireRole } from "../../auth/middleware.js";
@@ -178,6 +179,7 @@ sproutsCareRoutes.post("/sprouts/family/pickup",requireAuth,async c=>{
  const p=z.object({guardianLinkId:id,collectorId:id,visitId:id}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return c.json({error:"invalid_body",issues:p.error.issues},400);
  const actor=c.get("user").sub,g=await guardian(p.data.guardianLinkId,actor);
  if(!g)return fail(c,404,"not_found","Verified guardian required.");
+ const custodyGuard=await hasTable("sprouts_custody_cases")?"AND NOT EXISTS(SELECT 1 FROM sprouts_custody_cases k WHERE k.school_id=v.school_id AND k.learner_ref=v.learner_ref AND k.environment='sandbox' AND k.status IN ('open','review_requested'))":"";
  const day=isoDay(), minutes=Math.max(1,Math.min(120,Number(await getSetting("sprouts_sandbox_pickup_minutes"))||30)),token=crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
  const expires=sqliteTime(Math.min(Date.now()+minutes*60000, new Date(day+"T21:00:00Z").getTime()-1000));
  const aid=newId("spa");
@@ -186,7 +188,7 @@ sproutsCareRoutes.post("/sprouts/family/pickup",requireAuth,async c=>{
  FROM sprouts_care_visits v JOIN sprouts_guardians g ON g.school_id=v.school_id AND g.learner_ref=v.learner_ref
  JOIN sprouts_collectors x ON x.school_id=v.school_id AND x.learner_ref=v.learner_ref AND x.guardian_link_id=g.id
  WHERE v.id=? AND v.environment='sandbox' AND v.state='in_care' AND v.care_day=?
- AND g.id=? AND ${guardianScope}
+ AND g.id=? AND ${guardianScope} ${custodyGuard}
  AND x.id=? AND x.environment='sandbox' AND x.status='approved' AND x.approved_day<?`,
  args:[aid,await hash(token),day,expires,p.data.visitId,day,p.data.guardianLinkId,actor,p.data.collectorId,day]});
  if(change.rowsAffected!==1)return fail(c,409,"pickup_not_authorized","Collector must have been approved before today and current attendance and guardian authority must be valid. Revoke any old pass first.");
@@ -227,10 +229,11 @@ sproutsCareRoutes.post("/schools/:schoolId/sprouts/visits/:visitId/release",requ
  if(!(await owner(schoolId,actor)))return fail(c,404,"not_found","School not found.");
  const p=z.object({collectorRef:demo,token:z.string().regex(/^[a-f0-9]{64}$/),identityConfirmed:z.literal(true),pickupId:id}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return c.json({error:"invalid_body",issues:p.error.issues},400);
  const day=isoDay();
+ const custodyGuard=await hasTable("sprouts_custody_cases")?"AND NOT EXISTS(SELECT 1 FROM sprouts_custody_cases k WHERE k.school_id=sprouts_care_visits.school_id AND k.learner_ref=sprouts_care_visits.learner_ref AND k.environment='sandbox' AND k.status IN ('open','review_requested'))":"";
  // Critical transition is one SQL statement; an AFTER trigger consumes the pass and writes the audit event.
  // Current roster approval, current guardian and child enrolment, day, expiry, school, person and pass must ALL agree.
  const change=await db.execute({sql:`UPDATE sprouts_care_visits SET state='released',pickup_authorization_id=?,released_by=?,released_at=datetime('now')
- WHERE id=? AND school_id=? AND environment='sandbox' AND care_day=? AND state='in_care'
+ WHERE id=? AND school_id=? AND environment='sandbox' AND care_day=? AND state='in_care' ${custodyGuard}
  AND EXISTS (SELECT 1 FROM edu_schools s JOIN school_pilot_profiles p ON p.school_id=s.id AND p.environment='sandbox'
    WHERE s.id=sprouts_care_visits.school_id AND s.owner_id=? AND s.status='active' AND p.status='pilot_approved' AND p.country_code='UG')
  AND EXISTS(SELECT 1 FROM school_academic_admissions a WHERE a.school_id=sprouts_care_visits.school_id AND a.learner_ref=sprouts_care_visits.learner_ref AND a.environment='sandbox' AND a.stage='sprouts' AND a.status='enrolled')
@@ -244,3 +247,4 @@ sproutsCareRoutes.post("/schools/:schoolId/sprouts/visits/:visitId/release",requ
 });
 
 sproutsCareRoutes.route("/",sproutsStaffRoutes);
+sproutsCareRoutes.route("/",sproutsCustodyRoutes);
