@@ -2,9 +2,8 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
-import { ClarionGroupRoom } from "./ClarionGroupRoom";
-import { ClarionGroupsPracticeHome, ClarionGroupsPracticeCreate } from "./ClarionGroupsPractice";
-import { ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, Clock, HandHeart, Heart, MapPin, MessageCircle, Plus, Send, Share2, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
+import { ClarionGroupsLive } from "./ClarionGroupsLive";
+import { ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, Clock, HandHeart, Heart, MessageCircle, Send, Share2, ShieldCheck, Sparkles, Users, UsersRound } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
@@ -19,7 +18,6 @@ import {
 import { BottomDrawer } from "../BottomDrawer";
 import { AvatarStack, CampaignCard, CircleCard, GoldBar, GroupCard, PetitionCard, ProjectCard } from "./ClarionCards";
 import {
-  ApprovalGroupCard,
   PracticeSessionBar,
   PrivateCampaignGate,
   ProjectResourcesCard,
@@ -33,12 +31,12 @@ import { DEMO_ACTIONS, DEMO_LISTINGS, DEMO_TEMPLATES, withPracticeListingRespons
 import { ClarionLanding, ClarionDiscoveryHeading, practiceAreaMatches } from "./ClarionLanding";
 import { ClarionPracticeCelebrationsEntry } from "./ClarionCelebrationsPractice";
 import { ClarionMilestonesSetup } from "./ClarionMilestonesSetup";
-import { ClarionUpdatesSheet, LatestUpdateCard, useUpdatesSheet } from "./ClarionUpdates";
+import { ClarionUpdatesSheet, useUpdatesSheet } from "./ClarionUpdates";
 import { ClarionProjectDetail, type ProjectDetailModel } from "./ClarionProjectDetail";
 import { practiceMilestoneUnit, practiceUpdatesFor, PRACTICE_DEFAULT_MILESTONES } from "./clarion-updates-practice";
 import type { ClarionCommentPolicy } from "@peebee/shared";
 import { setPracticeClarionPolicy, setPracticeClarionSupporter } from "../../lib/practice/clarion-engagement";
-import { ClarionCommentRules, ClarionCommentsDrawer, ClarionEngagementBar, useClarionEngagement, type ClarionKind } from "./ClarionEngagement";
+import { ClarionCommentRules, ClarionCommentsDrawer, useClarionEngagement, type ClarionKind } from "./ClarionEngagement";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { ClarionPetitionsHub } from "../clarion-petitions/ClarionPetitionsHub";
 import { PracticePetitionsBrowse, PracticePetitionDetail } from "../clarion-petitions/PracticePetitionsUi";
@@ -66,7 +64,7 @@ export function ListingCard({ listing, onOpen, signed }: { listing: DemoListing;
   }
 }
 
-export function ClarionPractice({ section, onHome, query, projectFilter, initialOpen }: { section: ClarionSection; onHome: boolean; query: string; projectFilter: string; initialOpen?: string }) {
+export function ClarionPractice({ section, onHome, query, projectFilter, initialOpen, onQueryChange }: { section: ClarionSection; onHome: boolean; query: string; projectFilter: string; initialOpen?: string; onQueryChange?: (q: string) => void }) {
   const router = useRouter();
   const [responses, setResponses] = useState<Responses>(() => {
     return (readClarionPracticeSlice<Responses>("responses") ?? {}) as Responses;
@@ -109,7 +107,7 @@ export function ClarionPractice({ section, onHome, query, projectFilter, initial
     setPending(next);
     setStartSheet(false);
     // Campaigns are created on the Clarion campaign form, the same screen as outside practice.
-    if (next) router.push(next.create && next.section === "campaigns" ? "/clarion/campaigns/new" : CLARION_SECTIONS.find(item => item.id === next.section)!.href);
+    if (next) router.push(next.create && next.section === "campaigns" ? "/clarion/campaigns/new" : next.section === "groups" && next.open ? `/clarion/groups?open=${encodeURIComponent(next.open)}` : CLARION_SECTIONS.find(item => item.id === next.section)!.href);
   }
 
   // Clarion module links stay in the bottom nav on Home; creation actions live on the page.
@@ -122,6 +120,8 @@ export function ClarionPractice({ section, onHome, query, projectFilter, initial
     <>
       {onHome ? (
         <ClarionPracticeHome {...{ responses, published, groups }} open={(s, id) => go({ section: s, open: id })} start={section => go({ section, create: true })} />
+      ) : section === "groups" ? (
+        <ClarionGroupsLive query={query} onQueryChange={onQueryChange} />
       ) : section === "dsla" ? (
         <DsLaPractice key={`dsla-${take?.open ?? ""}-${take?.create ? 1 : 0}`} groups={groups} setGroups={setGroups} query={query} initialId={take?.open} initialCreating={take?.create} />
       ) : section === "petitions" && !isCustomerUiPractice() ? (
@@ -320,12 +320,6 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     1,
   );
 
-  if (creating && section==="groups" && template) return <ClarionGroupsPracticeCreate template={template} onCancel={browse} onPublish={listing=>{
-    setPublished(current => [listing,...current.filter(item=>item.id!==listing.id)]);
-    setResponses(current=>({...current,[listing.id]:{...current[listing.id],join:1,...(listing.fee?{paid:1}:{})}}));
-    setPracticeClarionPolicy("group",listing.id,commentPolicy);
-    setCreating(false);open(listing);setFeedback("Your Practice group is ready.");
-  }}/>;
   if (creating && section==="petitions") return template ? <PetitionCreateWizard environment="practice" localPractice={{template,onPublish:publish}} onCreated={()=>{}} onCancel={browse}/> : <div className="cp-pet-card"><p>Already published. Reset Practice to create another fictional petition.</p><button className="cp-pet-btn cp-pet-btn--muted" onClick={browse}>Back to petitions</button><PracticeSessionBar onReset={handleReset}/></div>;
   if (creating) return (
     <section className="clr-create" aria-label={`New ${noun[section].toLowerCase()}`}>
@@ -393,21 +387,6 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
         </div>
       );
     }
-    if (opened.section === "groups") {
-      return (
-        <div className="space-y-3">
-          <PracticeSessionBar onReset={handleReset} />
-          <PracticeGroupView
-            listing={withResp}
-            joined={!!(responses[opened.id]?.join || responses[opened.id]?.paid)}
-            feedback={feedback}
-            onJoin={main ? () => run(main) : undefined}
-            approvalStatus={groupApprovals[opened.id] ?? "none"}
-            setApprovalStatus={(next) => setGroupApprovals(prev => ({ ...prev, [opened.id]: next }))}
-          />
-        </div>
-      );
-    }
     return (
       <div className="space-y-3">
         <PracticeSessionBar onReset={handleReset} />
@@ -437,10 +416,6 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
   }
 
   if(section==="petitions") return <PracticePetitionsBrowse listings={all.filter(p=>p.section==="petitions"&&p.visibility!=="private").map(p=>withPracticeListingResponses(p,responses[p.id]))} signed={id=>!!responses[id]?.sign} created={id=>published.some(p=>p.id===id)} onOpen={p=>open(all.find(item=>item.id===p.id)??p)} onCreate={()=>setCreating(true)} query={query}/>;
-  if(section==="groups") {
-    const groupListings=all.filter(listing=>listing.section==="groups"&&(listing.visibility!=="private"||published.some(p=>p.id===listing.id))&&matches(query,listing.title,listing.area,listing.tag,listing.summary));
-    return <ClarionGroupsPracticeHome groups={groupListings.map(g=>withPracticeListingResponses(g,responses[g.id]))} joined={id=>!!(responses[id]?.join||responses[id]?.paid)} pending={id=>groupApprovals[id]==="pending"} onOpen={g=>open(all.find(item=>item.id===g.id)??g)} onCreate={()=>{if(template)setCreating(true);else{setFeedback("Reset Practice to create another sample group.");const existing=published.find(p=>p.section==="groups");if(existing)open(existing);}}}/>;
-  }
   const listings = all.filter(listing => listing.section === section && listing.visibility !== "private" && matches(query, listing.title, listing.area, listing.tag, listing.summary)
     && (section !== "projects" || projectFilter === "all" || (projectFilter === "give" && listing.actions.includes("give")) || (projectFilter === "volunteer" && listing.actions.includes("volunteer"))));
   return (
@@ -449,38 +424,6 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
       {!listings.length && <li className="clr-empty">No matches</li>}
     </ul>
   );
-}
-
-function PracticeGroupView({ listing, joined, feedback, onJoin, approvalStatus, setApprovalStatus }: {
-  listing: DemoListing; joined: boolean; feedback: string; onJoin?: () => void;
-  approvalStatus: ApprovalGroupStatus; setApprovalStatus: (next: ApprovalGroupStatus) => void;
-}) {
-  const sheet = useUpdatesSheet();
-  const source = {
-    mode: "practice" as const, key: listing.id,
-    seed: () => practiceUpdatesFor({ id: listing.id, kind: "groups", title: listing.title, tag: listing.tag, update: listing.update, image: listing.image, updateImage: listing.updateImage, supporters: listing.supporters }),
-  };
-  const membership=<section className="grp-panel space-y-3" aria-label="Membership">
-    <h3 className="grp-section-title">Membership</h3>
-    <div className="grp-panel grp-status"><Users size={21} aria-hidden/><div><strong>{listing.fee?"Standard":"Free"}</strong><p className="clr-meta">{listing.fee ? money(listing.fee)+" a month · Practice dues" : "Chat and free posts"}</p></div><span className="grp-badge">{joined?"Joined":listing.fee?"Practice":"Free"}</span></div>
-    <p className="clr-meta">No real membership, payment, or notification is created.</p>
-    {onJoin&&!joined&&listing.visibility!=="approval"&&<button type="button" className="clr-btn clr-btn--gold w-full" onClick={onJoin}>Join group<ChevronDown size={18} aria-hidden/></button>}
-    {(feedback||joined)&&<p role="status" className="clr-feedback">{feedback||"Practice membership active."}</p>}
-  </section>;
-  const info=<div className="grp-panel space-y-2"><p>{listing.summary}</p><dl className="grp-facts"><div><dt>Members</dt><dd>{listing.supporters}</dd></div><div><dt>Joining</dt><dd>{listing.visibility==="approval"?"Approval":listing.visibility==="private"?"Invite only":"Open"}</dd></div><div><dt>Area</dt><dd>{listing.area}</dd></div></dl><div className="flex items-center gap-2 text-xs"><AvatarStack people={listing.people} count={listing.supporters}/> <span>Fictional members</span></div></div>;
-  return <article className="grp-ui grp-practice-detail space-y-3" aria-labelledby="group-title" data-groups-practice-redesign="detail">
-    {!joined?<div className="grp-panel grp-preview"><div className="grp-cover-wrap"><img className="grp-cover" src={listing.image} alt=""/><span className="grp-overlay-badge">{listing.visibility==="approval"?"Approval":listing.visibility==="private"?"Invite only":"Open"}</span></div><h1 className="page-title" id="group-title">{listing.title}</h1><p className="clr-meta"><MapPin aria-hidden/>{listing.area}</p><div className="flex items-center gap-2 text-xs"><AvatarStack people={listing.people} count={listing.supporters}/><span>{listing.supporters} example members</span></div><p>{listing.summary}</p></div>:
-    <div className="grp-room-head"><div className="grp-room-profile"><div className="grp-room-image"><img className="grp-cover" src={listing.image} alt=""/></div><div><h1 className="page-title" id="group-title">{listing.title}</h1><span className="clr-meta"><strong>{listing.supporters}</strong> example members · Practice</span></div></div></div>}
-    {listing.visibility==="approval"&&!joined&&<ApprovalGroupCard status={approvalStatus} joined={joined} fee={listing.fee} onRequest={()=>setApprovalStatus("pending")} onSimulateApprove={()=>setApprovalStatus("approved")} onSimulateReject={()=>setApprovalStatus("rejected")} onPayDues={onJoin}/>}
-    {!joined&&membership}
-    <section className="space-y-3" aria-label="Group activity">
-      <ClarionGroupRoom key={listing.id} joined={joined} growers={listing.id==="garden"} image={listing.updateImage??listing.image} info={info}/>
-      <LatestUpdateCard image={listing.updateImage} text={listing.update} onOpen={sheet.show}/>
-      <ClarionEngagementBar type="group" id={listing.id} kind="group" title={listing.title} share={{url:`/clarion/groups?practice=ui&open=${encodeURIComponent(listing.id)}`,title:listing.title,text:"Try this fictional group in Clarion Practice."}}/>
-    </section>
-    {joined&&membership}
-    <ClarionUpdatesSheet open={sheet.open} onClose={sheet.hide} title={listing.title} source={source}/>
-  </article>;
 }
 
 /** Keep Practice project detail inside the real Peebee dock at every width. */

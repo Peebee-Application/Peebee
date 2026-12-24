@@ -1,0 +1,53 @@
+"use client";
+import { Bell, ChevronRight, Receipt, DoorOpen, Grid2X2, LockKeyhole, Search, SlidersHorizontal, UserCheck, Users, X } from "lucide-react";
+import { useState } from "react";
+import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../lib/nav-primary-action";
+import { PbBadge, PbChoiceCard } from "../../ui/PeebeeControls";
+import { Sheet, Thumb } from "./GroupBits";
+import { admissionLabels, type GroupSummary } from "./model";
+
+export type GroupFilter = "all" | "open" | "approval";
+const FILTERS: { value: GroupFilter; label: string }[] = [{ value: "all", label: "All" }, { value: "open", label: "Open" }, { value: "approval", label: "Approval" }];
+
+export function stateLabel(g: GroupSummary) {
+  return g.my_status === "active" ? "Member" : g.my_status === "pending" ? (g.admission === "private" ? "Invitation" : "Waiting for approval") : g.my_status === "removed" ? "Unavailable" : g.admission === "approval" ? "Ask to join" : "Free to join";
+}
+
+export function GroupsHome({ groups, loading, search, setSearch, filter, setFilter, onOpen, onReceipts }: { groups: GroupSummary[]; loading: boolean; search: string; setSearch: (q: string) => void; filter: GroupFilter; setFilter: (f: GroupFilter) => void; onOpen: (g: GroupSummary) => void; onReceipts: () => void }) {
+  const [sheet, setSheet] = useState<"filter" | "alerts" | null>(null);
+  const q = search.trim().toLowerCase();
+  const matches = (g: GroupSummary) => (!q || (g.name + " " + g.description).toLowerCase().includes(q)) && (filter === "all" || g.admission === filter);
+  const shown = groups.filter(matches);
+  const mine = shown.filter(g => g.my_status === "active");
+  const pending = groups.filter(g => g.my_status === "pending");
+  const discover = shown.filter(g => !g.my_status);
+  useRegisterNavPrimaryAction(sheet === "filter" ? { label: "Show " + shown.length, icon: ChevronRight, onClick: () => setSheet(null), companion: { label: "Clear", onClick: () => { setFilter("all"); setSearch(""); } } } : sheet === "alerts" ? { label: "Done", icon: ChevronRight, onClick: () => setSheet(null) } : null, 4);
+  useRegisterNavBack(!!sheet, () => setSheet(null), 4);
+  return <section className="gx gx-home" aria-label="Groups" data-groups-screen="home">
+    <div className="gx-top">
+      <label className="gx-search field-box"><Search size={20} aria-hidden /><span className="sr-only">Search groups</span><input placeholder="Search groups" value={search} onChange={e => setSearch(e.target.value)} />{search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}><X size={18} /></button>}</label>
+      <button type="button" className="gx-ib" aria-label="Filter groups" onClick={() => setSheet("filter")}><SlidersHorizontal size={22} /></button>
+      <button type="button" className="gx-ib" aria-label="Invitations and requests" onClick={() => setSheet("alerts")}><Bell size={22} /><PbBadge count={pending.length} label={pending.length + " waiting"} /></button>
+    </div>
+    <div role="group" aria-label="Group filters" className="filter-bar gx-filters">{FILTERS.map(f => <button key={f.value} type="button" aria-pressed={filter === f.value} onClick={() => setFilter(f.value)}>{f.value === "all" && <Grid2X2 size={16} aria-hidden />}{f.label}</button>)}</div>
+    {loading ? <div role="status" aria-label="Loading groups" className="gx-sec"><div className="gx-skel" style={{ height: 24, width: 140 }} /><div className="gx-bleed">{[0, 1, 2].map(i => <div key={i} className="gx-skel" style={{ flex: "none", width: 136, height: 132 }} />)}</div><div className="gx-skel" style={{ height: 240 }} /><div className="gx-skel" style={{ height: 240 }} /></div> : <>
+      {mine.length > 0 && <section className="gx-sec" aria-label="Your groups"><h2 className="gx-h2">Your groups</h2>
+        <div className="gx-bleed" role="list" aria-label="Your groups list">{mine.map(g => <button key={g.id} role="listitem" type="button" className="gx-mini" onClick={() => onOpen(g)} aria-label={g.name}><Thumb cover={g.cover} name={g.name} /><b>{g.name}</b></button>)}</div></section>}
+      {discover.length > 0 && <section className="gx-sec" aria-label="Discover groups"><h2 className="gx-h2">Discover</h2>
+        <div className="gx-discover gx-sec">{discover.map(g => <button key={g.id} type="button" className="gx-gcard" aria-label={g.name} onClick={() => onOpen(g)}>
+          <div className="im"><Thumb cover={g.cover} name={g.name} /><span className="gx-pill gx-pill--glass">{g.admission === "private" ? <LockKeyhole size={14} aria-hidden /> : g.admission === "approval" ? <UserCheck size={14} aria-hidden /> : <DoorOpen size={14} aria-hidden />}{admissionLabels[g.admission]}</span></div>
+          <div className="bd"><div className="gx-sp"><h3>{g.name}</h3>{g.description && <p>{g.description}</p>}</div><ChevronRight size={22} aria-hidden /></div>
+        </button>)}</div></section>}
+      {!shown.length && <div className="gx-empty"><span className="pb-ico"><Users size={32} aria-hidden /></span><h2>{q || filter !== "all" ? "No groups found" : "No groups yet"}</h2>{(q || filter !== "all") && <button type="button" className="pb-btn" onClick={() => { setSearch(""); setFilter("all"); }}>Clear search</button>}</div>}
+    </>}
+    <Sheet open={sheet === "filter"} title="Filter groups" onClose={() => setSheet(null)}>
+      <p className="pb-label">Who can join</p>
+      <div className="gx-tiles gx-tiles--3">{([["all", "Any"], ["open", "Open"], ["approval", "Approval"]] as const).map(([v, l]) => <PbChoiceCard key={v} layout="compact" title={l} selected={filter === v} onSelect={() => setFilter(v)} />)}</div>
+    </Sheet>
+    <Sheet open={sheet === "alerts"} title="Invitations and requests" onClose={() => setSheet(null)}>
+      {pending.length ? <div className="pb-list">{pending.map(g => <button key={g.id} type="button" className="gx-card gx-card--button" onClick={() => { setSheet(null); onOpen(g); }}><Thumb cover={g.cover} name={g.name} className="gx-thumb--sq" /><span className="gx-sp"><span className="gx-t">{g.name}</span><br /><span className="gx-s">{stateLabel(g)}</span></span><ChevronRight size={20} aria-hidden /></button>)}</div>
+        : <div className="gx-empty"><span className="pb-ico"><Bell size={30} aria-hidden /></span><h2>Nothing waiting</h2></div>}
+      <button type="button" className="gx-card gx-card--button" onClick={() => { setSheet(null); onReceipts(); }}><span className="pb-ico pb-ico--grey"><Receipt size={22} aria-hidden /></span><span className="gx-sp gx-t">Receipts</span><ChevronRight size={20} aria-hidden /></button>
+    </Sheet>
+  </section>;
+}
