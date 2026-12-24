@@ -5,6 +5,8 @@ import {
   findUgandaDistrict,
   type StructuredUgandaAddress,
 } from "@peebee/shared";
+import { Building2, Landmark, MapPin, Map as MapIcon } from "lucide-react";
+import { CcSelect, CcTextField } from "../clarion/circles/controls";
 
 interface Props {
   value: StructuredUgandaAddress;
@@ -14,153 +16,35 @@ interface Props {
 }
 
 /**
- * Structured Ugandan local address selector.
- * Supports residents with no numbered street address via District, Municipality/Division,
- * Ward/Parish, Village/Cell, and Recognizable Landmark. Never collects GPS or National ID.
+ * Structured Ugandan local address: district, sub-county, parish and village as
+ * bottom-sheet lists, then an optional landmark and plot. Never collects GPS or National ID.
  */
-export function UgandaAddressFields({ value, onChange, disabled, idPrefix = "ug-addr" }: Props) {
+export function UgandaAddressFields({ value, onChange, disabled }: Props) {
   const district = findUgandaDistrict(value.districtCode || value.districtName);
   const municipalities = district?.municipalities ?? [];
-  const selectedMun = municipalities.find(
-    (m) => m.code === value.municipalityCode || m.name === value.municipalityName,
-  );
+  const selectedMun = municipalities.find((m) => m.code === value.municipalityCode || m.name === value.municipalityName);
   const wards = selectedMun?.wards ?? [];
 
   return (
-    <div className="cp-pet-field-grid cp-pet-field-grid--2">
-      <label className="cp-pet-label" htmlFor={`${idPrefix}-district`}>
-        District *
-        <select
-          id={`${idPrefix}-district`}
-          disabled={disabled}
-          value={value.districtCode}
-          onChange={(e) => {
-            const d = findUgandaDistrict(e.target.value);
-            onChange({
-              ...value,
-              districtCode: d?.code ?? e.target.value,
-              districtName: d?.name ?? "",
-              municipalityCode: "",
-              municipalityName: "",
-              ward: "",
-            });
-          }}
-        >
-          <option value="">Select district</option>
-          {ALL_UGANDA_AREA_DISTRICTS.map((d) => (
-            <option key={d.code} value={d.code}>
-              {d.name}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label className="cp-pet-label" htmlFor={`${idPrefix}-municipality`}>
-        Municipality / Division / Sub-county
-        {municipalities.length > 0 ? (
-          <select
-            id={`${idPrefix}-municipality`}
-            disabled={disabled}
-            value={value.municipalityCode ?? ""}
-            onChange={(e) => {
-              const m = municipalities.find((item) => item.code === e.target.value);
-              onChange({
-                ...value,
-                municipalityCode: m?.code ?? "",
-                municipalityName: m?.name ?? "",
-                ward: "",
-              });
-            }}
-          >
-            <option value="">Select municipality or division</option>
-            {municipalities.map((m) => (
-              <option key={m.code} value={m.code}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input
-            id={`${idPrefix}-municipality`}
-            type="text"
-            disabled={disabled}
-            placeholder="e.g. Entebbe Division B"
-            value={value.municipalityName ?? ""}
-            onChange={(e) =>
-              onChange({
-                ...value,
-                municipalityCode: null,
-                municipalityName: e.target.value,
-              })
-            }
-          />
-        )}
-      </label>
-
-      <label className="cp-pet-label" htmlFor={`${idPrefix}-ward`}>
-        Ward / Parish
-        {wards.length > 0 ? (
-          <select
-            id={`${idPrefix}-ward`}
-            disabled={disabled}
-            value={value.ward ?? ""}
-            onChange={(e) => onChange({ ...value, ward: e.target.value })}
-          >
-            <option value="">Select ward / parish</option>
-            {wards.map((w) => (
-              <option key={w} value={w}>
-                {w}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input
-            id={`${idPrefix}-ward`}
-            type="text"
-            disabled={disabled}
-            placeholder="e.g. Nakiwogo"
-            value={value.ward ?? ""}
-            onChange={(e) => onChange({ ...value, ward: e.target.value })}
-          />
-        )}
-      </label>
-
-      <label className="cp-pet-label" htmlFor={`${idPrefix}-village`}>
-        Village / Cell / Zone
-        <input
-          id={`${idPrefix}-village`}
-          type="text"
-          disabled={disabled}
-          placeholder="e.g. Nakiwogo Central Cell"
-          value={value.village ?? ""}
-          onChange={(e) => onChange({ ...value, village: e.target.value })}
-        />
-      </label>
-
-      <label className="cp-pet-label" htmlFor={`${idPrefix}-landmark`}>
-        Recognizable landmark (if no street number)
-        <input
-          id={`${idPrefix}-landmark`}
-          type="text"
-          disabled={disabled}
-          placeholder="e.g. Opposite Nakiwogo market borehole"
-          value={value.landmark ?? ""}
-          onChange={(e) => onChange({ ...value, landmark: e.target.value })}
-        />
-        <small>No numbered street address or GPS coordinates required.</small>
-      </label>
-
-      <label className="cp-pet-label" htmlFor={`${idPrefix}-street`}>
-        Street / Plot (optional)
-        <input
-          id={`${idPrefix}-street`}
-          type="text"
-          disabled={disabled}
-          placeholder="Optional — leave blank if none"
-          value={value.streetAddress ?? ""}
-          onChange={(e) => onChange({ ...value, streetAddress: e.target.value })}
-        />
-      </label>
+    <div className="cc-col g12 cp-pet-address">
+      <CcSelect label="District" sheetTitle="District" icon={MapIcon} disabled={disabled} placeholder="Choose" value={value.districtCode}
+        options={ALL_UGANDA_AREA_DISTRICTS.map((d) => ({ value: d.code, label: d.name, icon: MapPin }))}
+        onChange={(code) => {
+          const d = findUgandaDistrict(code);
+          onChange({ ...value, districtCode: d?.code ?? code, districtName: d?.name ?? "", municipalityCode: "", municipalityName: "", ward: "" });
+        }} />
+      {municipalities.length > 0
+        ? <CcSelect label="Sub-county" sheetTitle="Sub-county" icon={Building2} disabled={disabled} placeholder="Choose" value={value.municipalityCode ?? ""}
+            options={municipalities.map((m) => ({ value: m.code, label: m.name, icon: MapPin }))}
+            onChange={(code) => { const m = municipalities.find((item) => item.code === code); onChange({ ...value, municipalityCode: m?.code ?? "", municipalityName: m?.name ?? "", ward: "" }); }} />
+        : <CcTextField label="Sub-county" disabled={disabled} placeholder="Entebbe Division B" value={value.municipalityName ?? ""} onChange={(v) => onChange({ ...value, municipalityCode: null, municipalityName: v })} />}
+      {wards.length > 0
+        ? <CcSelect label="Parish / Ward" sheetTitle="Parish / Ward" icon={Landmark} disabled={disabled} placeholder="Choose" value={value.ward ?? ""}
+            options={wards.map((w) => ({ value: w, label: w, icon: MapPin }))} onChange={(w) => onChange({ ...value, ward: w })} />
+        : <CcTextField label="Parish / Ward" disabled={disabled} placeholder="Nakiwogo" value={value.ward ?? ""} onChange={(v) => onChange({ ...value, ward: v })} />}
+      <CcTextField label="Village / Zone" disabled={disabled} placeholder="Nakiwogo Central Cell" value={value.village ?? ""} onChange={(v) => onChange({ ...value, village: v })} />
+      <CcTextField label="Landmark" disabled={disabled} placeholder="Opposite the market borehole" value={value.landmark ?? ""} onChange={(v) => onChange({ ...value, landmark: v })} />
+      <CcTextField label="Street / Plot (optional)" disabled={disabled} value={value.streetAddress ?? ""} onChange={(v) => onChange({ ...value, streetAddress: v })} />
     </div>
   );
 }
