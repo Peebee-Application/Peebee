@@ -98,8 +98,28 @@ test("Projects: private family, group school resources, public road observation 
   const privateLive=(await result(await post("","owner",{...liveInput,audience:"private"}),201)).id;
   await result(await call("/"+privateLive,"GET","outsider"),404);
   await result(await post("/"+privateLive+"/invite","owner",{userId:"outsider",role:"member"}),200);
+  const invitedNotifs=await result(await call("/notifications","GET","outsider"),200);
+  assert.ok(invitedNotifs.notifications.some((n:{projectId:string;kind:string})=>n.projectId===privateLive&&n.kind==="invitation_pending"));
   await result(await post("/"+privateLive+"/invite/accept","outsider",{}),200);
   await result(await call("/"+privateLive,"GET","outsider"),200);
+  // Tasks, forecast, notifications, live reports/CSV, and structure-only reuse in live nonfinancial mode
+  const liveMile=(await result(await post("/"+privateLive+"/milestones","owner",{title:"Prepare reading corner",dueDate:"2026-12-30"}),201)).id;
+  const liveTask=(await result(await post("/"+privateLive+"/milestones/"+liveMile+"/tasks","owner",{title:"Sort donated shelves",assigneeId:"outsider",dueDate:"2026-12-28"}),201)).id;
+  const assigneeNotifs=await result(await call("/notifications","GET","outsider"),200);
+  assert.ok(assigneeNotifs.notifications.some((n:{kind:string;targetId:string})=>n.kind==="task_assigned"&&n.targetId===liveTask));
+  await result(await post("/"+privateLive+"/tasks/"+liveTask,"manager",{status:"done"}),404);
+  await result(await post("/"+privateLive+"/tasks/"+liveTask,"outsider",{status:"done"}),200);
+  const liveDetail=await result(await call("/"+privateLive,"GET","owner"),200);
+  assert.equal(liveDetail.tasks.length,1);assert.equal(liveDetail.tasks[0].status,"done");
+  assert.equal(liveDetail.forecast.totalMilestones,1);assert.equal(liveDetail.forecast.completedTasks,1);
+  const livePubReport=await result(await call("/"+live+"/report?audience=public"),200);
+  assert.equal(livePubReport.sandbox,false);assert.equal(livePubReport.milestones.length,0);
+  const liveCsvRes=await call("/"+live+"/report/csv?audience=public");
+  assert.equal(liveCsvRes.status,200);const liveCsv=await liveCsvRes.text();
+  assert.ok(liveCsv.includes("Section,Item,Status_or_Unit"));assert.ok(!liveCsv.includes("Sort donated shelves"));
+  const reusedLive=(await result(await post("/"+privateLive+"/reuse","owner",{title:"Next term reading corner",objective:"Reuse live structure",includeMilestones:true,confirm:true}),201)).id;
+  const reusedLiveDetail=await result(await call("/"+reusedLive,"GET","owner"),200);
+  assert.equal(reusedLiveDetail.sandbox,false);assert.equal(reusedLiveDetail.milestones.length,1);assert.equal(reusedLiveDetail.tasks.length,1);assert.equal(reusedLiveDetail.tasks[0].status,"todo");
   await result(await post("/"+privateLive+"/revoke","owner",{userId:"outsider"}),200);
   await result(await call("/"+privateLive,"GET","outsider"),404);
   await setPlatformEnvironment("sandbox");await result(await call("/"+live,"GET","owner"),404);
@@ -386,6 +406,15 @@ test("Projects: private family, group school resources, public road observation 
   const observed=await result(await call(assetApi,"GET","inspector"),200);assert.equal(observed.plans.length,2);assert.equal(observed.reports.find((r:{id:string})=>r.id===assetReport).superseded,1);assert.equal(observed.reviews.length,2);assert.equal(observed.investmentAuthorized,false);
   await result(await call(assetApi,"GET","outsider"),404);
   await result(await post(assetApi+"/plan","owner",plan),409);
+  // Peebee Work job evidence: sandbox-only isolation and zero PII exposure
+  await client.execute("INSERT INTO work_jobs(id,customer_id,service_id,service_type,service_name,pricing_mode,matching_mode,status,address) VALUES('wjob-sbx','owner','wsv_clean_house_post_build','clean','Post-construction clean','quote','customer_picks','completed','PRIVATE HOME ADDRESS 42'),('wjob-live','owner','wsv_clean_house_post_build','clean','Post-construction clean','quote','customer_picks','completed','LIVE ADDRESS 99')");
+  await client.execute("INSERT INTO work_money(id,job_id,user_id,kind,amount_ugx,status,environment) VALUES('wm-sbx','wjob-sbx','owner','hold',85000,'done','sandbox'),('wm-live','wjob-live','owner','hold',85000,'done','live')");
+  await result(await post(r+"/associations/work","owner",{workJobId:"wjob-live",purpose:"Must reject live work job",confirmMembersOnly:true}),409);
+  const workEv=(await result(await post(r+"/associations/work","owner",{workJobId:"wjob-sbx",purpose:"Post-build cleanup",confirmMembersOnly:true}),201)).id;
+  const workAssoc=await result(await call(r+"/associations","GET","owner"),200);
+  assert.equal(workAssoc.workJobs.length,1);assert.equal(workAssoc.workJobs[0].heldUgx,85000);assert.ok(!JSON.stringify(workAssoc).includes("PRIVATE HOME ADDRESS 42"));
+  await result(await post(r+"/associations/work/"+workEv+"/withdraw","owner",{reason:"Done checking"}),200);
+  assert.equal((await result(await call(r+"/associations","GET","owner"),200)).workJobs.length,0);
   assert.deepEqual((await result(await call(""),200)).projects.map((x:{id:string})=>x.id),[road]);
   assert.equal(Number((await client.execute("SELECT COUNT(*) n FROM clarion_project_audit")).rows[0].n)>20,true);
  }finally{setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();client.close();}

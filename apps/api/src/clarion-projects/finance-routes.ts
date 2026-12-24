@@ -344,12 +344,12 @@ projectFinanceRoutes.post(redirectPath,...customer,financial(async(c,a)=>{
 // An affected former group member can consent or decline without opening the
 // private project. This is deliberately a separate self-only decision inbox.
 projectFinanceRoutes.get("/clarion/projects/my-restriction-decisions/list",...customer,protectedRoute(async c=>{
- if(!await hasTable("clarion_project_restriction_votes"))throw unavailable();
+ if(!await hasTable("clarion_project_restriction_votes")||!await hasTable("clarion_project_restriction_changes"))throw unavailable();
  const rows=(await db.execute({sql:`SELECT r.id,r.source_label,r.target_label,r.reason,r.state,v.affected_amount,v.decision FROM clarion_project_restriction_votes v JOIN clarion_project_restriction_changes r ON r.id=v.change_id JOIN clarion_projects p ON p.id=r.project_id WHERE v.user_id=? AND p.environment='sandbox' ORDER BY r.created_at DESC LIMIT 100`,args:[actor(c)]})).rows;
  return c.json({decisions:rows,sandbox:true});
 }));
 projectFinanceRoutes.post("/clarion/projects/restriction-decision/:changeId/vote",...customer,protectedRoute(async c=>{
- if(!await hasTable("clarion_project_restriction_votes"))throw unavailable();const u=actor(c),r=c.req.param("changeId")!,b=await body(c,z.object({decision:z.enum(["approve","decline"]),confirmExactPurpose:z.literal(true)}).strict());
+ if(!await hasTable("clarion_project_restriction_votes")||!await hasTable("clarion_project_restriction_changes"))throw unavailable();const u=actor(c),r=c.req.param("changeId")!,b=await body(c,z.object({decision:z.enum(["approve","decline"]),confirmExactPurpose:z.literal(true)}).strict());
  const row=await get<{project_id:string}>("SELECT r.project_id FROM clarion_project_restriction_changes r JOIN clarion_project_restriction_votes v ON v.change_id=r.id AND v.user_id=? JOIN clarion_projects p ON p.id=r.project_id AND p.environment='sandbox' WHERE r.id=? AND r.state='pending'",[u,r]);if(!row)throw unavailable();
  await batchChange([stmt("UPDATE clarion_project_restriction_votes SET decision=?,voted_at=datetime('now') WHERE change_id=? AND user_id=? AND decision IS NULL AND EXISTS(SELECT 1 FROM clarion_project_restriction_changes WHERE id=? AND state='pending')",b.decision,r,u,r),requireChangedRow,
  ...(b.decision==="decline"?[stmt("UPDATE clarion_project_restriction_changes SET state='declined',resolved_at=datetime('now') WHERE id=? AND state='pending'",r),requireChangedRow]:[]),audit(row.project_id,u,"restriction_change_"+b.decision,r)]);

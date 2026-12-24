@@ -362,11 +362,11 @@ export function ClarionProjectDetail({
         {supportersOpen && (
           <div className="clr-proj-supporters__body">
             {anyFilterEnabled && (
-              <div className="clr-proj-filters" role="group" aria-label="Filter contributors">
+              <div className="filter-bar clr-proj-filters" role="group" aria-label="Filter contributors">
                 {allowed.has("recent") && (
                   <button
                     type="button"
-                    className={`clr-proj-fpill ${activeFilter === "recent" ? "is-on" : ""}`}
+                    aria-pressed={activeFilter === "recent"}
                     onClick={() => selectFilter("recent")}
                   >
                     Recent
@@ -375,7 +375,7 @@ export function ClarionProjectDetail({
                 {allowed.has("top") && (
                   <button
                     type="button"
-                    className={`clr-proj-fpill ${activeFilter === "top" ? "is-on" : ""}`}
+                    aria-pressed={activeFilter === "top"}
                     onClick={() => selectFilter("top")}
                   >
                     Top
@@ -384,7 +384,7 @@ export function ClarionProjectDetail({
                 {allowed.has("repeat") && (
                   <button
                     type="button"
-                    className={`clr-proj-fpill ${activeFilter === "repeat" ? "is-on" : ""}`}
+                    aria-pressed={activeFilter === "repeat"}
                     onClick={() => selectFilter("repeat")}
                   >
                     Repeat
@@ -393,7 +393,7 @@ export function ClarionProjectDetail({
                 {allowed.has("order") && (
                   <button
                     type="button"
-                    className={`clr-proj-fpill is-icon ${activeFilter === "order" ? "is-on" : ""}`}
+                    aria-pressed={activeFilter === "order"}
                     title={orderAsc ? "First to last" : "Last to first"}
                     aria-label="Sort by order of contribution"
                     onClick={() => selectFilter("order")}
@@ -404,7 +404,7 @@ export function ClarionProjectDetail({
                 {allowed.has("alpha") && (
                   <button
                     type="button"
-                    className={`clr-proj-fpill ${activeFilter === "alpha" ? "is-on" : ""}`}
+                    aria-pressed={activeFilter === "alpha"}
                     onClick={() => selectFilter("alpha")}
                   >
                     {alphaAsc ? "A–Z" : "Z–A"}

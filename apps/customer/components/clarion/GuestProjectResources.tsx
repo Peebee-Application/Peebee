@@ -9,7 +9,7 @@ type Receipt={projectTitle:string;resourceTitle:string;unit:string;quantity:numb
 const base="/guest-resource";
 const msg=(e:unknown)=>e instanceof Error?e.message:"Unable to finish. Keep your private receipt and retry.";
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32))).map(b=>b.toString(16).padStart(2,"0")).join("");
-function receiptLink(token:string){return new URL("/clarion-web/projects#guest="+token,window.location.origin).toString();}
+function receiptLink(token:string){const basePath=typeof window!=="undefined"&&window.location.pathname.startsWith("/clarion-web")?"/clarion-web/projects":"/clarion/projects";return new URL(basePath+"#guest="+token,window.location.origin).toString();}
 function ReceiptPanel({token,receipt,reload}:{token:string;receipt:Receipt;reload:()=>Promise<void>}){
  const [error,setError]=useState(""),[busy,setBusy]=useState(false),[note,setNote]=useState("");
  async function action(kind:"cancel"|"review"){setBusy(true);setError("");try{await api.clarionProjects(base+"/action","POST",{secret:token,action:kind,...(kind==="review"?{note}:{})});await reload();}catch(e){setError(msg(e));}finally{setBusy(false);}}

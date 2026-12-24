@@ -54,6 +54,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
   const [search, setSearch] = useState({ path: "", text: "" });
   const query = search.path === pathname ? search.text : "";
   const setQuery = (text: string) => setSearch({ path: pathname, text });
+  const [projectsHasFundraising, setProjectsHasFundraising] = useState(false);
   const [projectFilter, setProjectFilter] = useState("all");
   const [singleView, setSingleView] = useState(false);
   // Keep the selected section tab in view, and clear of the search button drawn over the track's right end.
@@ -84,6 +85,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
   }, [pathname, practice]);
 
   const workspace = campaignScreenForPath(pathname);
+  const showFundraisingTab = Boolean(practice || projectsHasFundraising);
   const introduction = (
     <>
       {!singleView && <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>}
@@ -91,10 +93,10 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
         {section === "projects" && !celebrations ? <FilterSearchBar
           tabs={[
             { id: "all", label: "All projects", icon: <LayoutGrid aria-hidden /> },
-            { id: "give", label: "Fundraising", icon: <HandHeart aria-hidden /> },
+            ...(showFundraisingTab ? [{ id: "give", label: "Fundraising", icon: <HandHeart aria-hidden /> }] : []),
             ...(practice ? [{ id: "volunteer", label: "Volunteer", icon: <Megaphone aria-hidden /> }] : []),
           ]}
-          activeId={projectFilter}
+          activeId={showFundraisingTab || projectFilter !== "give" ? projectFilter : "all"}
           onSelect={setProjectFilter}
           query={query}
           onQueryChange={setQuery}
@@ -131,7 +133,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
             <ClarionCelebrationsLive query={query} />
             {!singleView && <ClarionLivePracticeDiscovery module="celebrations" compact />}
           </div>
-        ) : <ClarionLive section={section} onHome={onHome} query={query} onQueryChange={setQuery} projectFilter={projectFilter} />}</>
+        ) : <ClarionLive section={section} onHome={onHome} query={query} onQueryChange={setQuery} projectFilter={projectFilter} onProjectsSandboxChange={setProjectsHasFundraising} />}</>
       )}
       </ClarionSingleViewContext.Provider>
     </div>
@@ -162,7 +164,7 @@ const causeCard = (cause: CauseView) => ({
   raised: cause.raisedUgx, goal: cause.goalUgx, supporters: cause.donorCount, daysLeft: cause.daysLeft, stage: "Fundraising",
 });
 
-function ClarionLive({ section, onHome, query, onQueryChange, projectFilter }: { section: ClarionSection; onHome: boolean; query: string; onQueryChange: (q:string)=>void; projectFilter: string }) {
+function ClarionLive({ section, onHome, query, onQueryChange, projectFilter, onProjectsSandboxChange }: { section: ClarionSection; onHome: boolean; query: string; onQueryChange: (q:string)=>void; projectFilter: string; onProjectsSandboxChange: (sandbox: boolean) => void }) {
   const router = useRouter();
   const { config } = useChannelsConfig();
   const { projects, retry } = useLiveProjects();
@@ -198,7 +200,7 @@ function ClarionLive({ section, onHome, query, onQueryChange, projectFilter }: {
     <ClarionLivePracticeDiscovery />
   </div>;
   return <div className="space-y-6">
-    <ClarionProjectsLive query={query} filter={projectFilter} fallback={
+    <ClarionProjectsLive query={query} filter={projectFilter} onSandboxChange={onProjectsSandboxChange} fallback={
       <section aria-label="Projects" className={onHome ? "clr-home" : undefined}>
         {onHome && <div className="clr-sec"><h2><HandHeart aria-hidden />Projects</h2><Link href="/clarion/projects">See all <span aria-hidden>›</span></Link></div>}
         {projects.status === "loading" && <p role="status" className="clr-empty">Loading…</p>}
