@@ -628,6 +628,7 @@ authed.use("*", requireAuth);
 
 const generateSchema = z.object({
   topic: z.string().trim().min(2).max(2000),
+  requestKey:z.string().regex(/^[A-Za-z0-9_-]{16,100}$/).optional(),
   learnerMode: z.enum(["quick", "deep_trial", "deep_paid"]).optional(),
   priorKnowledge: z.string().trim().max(400).optional(),
   curriculum: z.string().trim().max(160).optional(),
@@ -656,15 +657,29 @@ function inferPromptLanguage(
   return resolveAllowedCourseLanguage(topic, requested, activeLanguages, isAdmin);
 }
 
+async function generationSummaryRow(courseId:string,userId:string){
+  return oneRow(`SELECT c.*,u.name AS creator_name,u.voice_sample_url AS creator_voice_sample_url,
+    (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id=c.id) AS module_count,
+    (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id=c.id) AS lesson_count
+    FROM learn_courses c JOIN learn_users u ON u.id=c.creator_id WHERE c.id=? AND c.creator_id=?`,[courseId,userId]);
+}
+authed.get("/generation-requests/:requestKey",async c=>{
+  const key=c.req.param("requestKey"),user=c.get("user");
+  if(!/^[A-Za-z0-9_-]{16,100}$/.test(key))return c.json({error:"generation_request_not_found",message:"Request not found."},404);
+  const hash=await sha256Hex(JSON.stringify([user.sub,key])),courseId=`lcrs_${hash.slice(0,24)}`,jobId=`ljob_${hash.slice(24,48)}`;
+  const course=await generationSummaryRow(courseId,user.sub);
+  const jobRow=await oneRow("SELECT id FROM learn_generation_jobs WHERE id=? AND course_id=? AND user_id=?",[jobId,courseId,user.sub]);
+  if(!course||!jobRow)return c.json({error:"generation_request_not_found",message:"Request has not been accepted yet."},404);
+  const job=await getGenerationJobStatus(courseId,user.sub);
+  c.header("Cache-Control","private, no-store");
+  return c.json({courseId,jobId,course:mapCourseSummary(course),job,narration:job.narration,replay:true});
+});
+
 authed.post("/courses/generate", async (c) => {
   const user = c.get("user");
   const cfg = await getLearnStudioOptions();
   if (!cfg.enabled) {
     throw new LearnStudioError(503, "learn_studio_disabled", "AI Course Studio is switched off by Admin.");
-  }
-  const quota = await consume(`learn-studio-gen:${user.sub}`, cfg.generationsPerDay, 86_400);
-  if (!quota.allowed) {
-    return tooManyRequests(c, quota, "Daily AI course generation limit reached. Try again later.");
   }
 
   let parsedInput: z.infer<typeof generateSchema>;
@@ -688,6 +703,7 @@ authed.post("/courses/generate", async (c) => {
     const rawTopic = String(form.get("topic") || (audioBytes ? "Voice Note Course" : "")).trim();
     parsedInput = generateSchema.parse({
       topic: rawTopic,
+      requestKey:form.get("requestKey")?String(form.get("requestKey")):undefined,
       learnerMode: form.get("learnerMode") ? String(form.get("learnerMode")) : undefined,
       priorKnowledge: form.get("priorKnowledge") ? String(form.get("priorKnowledge")) : undefined,
       curriculum: form.get("curriculum") ? String(form.get("curriculum")) : undefined,
@@ -709,6 +725,46 @@ authed.post("/courses/generate", async (c) => {
     const body = await readJson(c, generateSchema);
     if (!body.ok) return body.res;
     parsedInput = body.data;
+  }
+
+  const schema=await hasNarrationSchema();
+  const requestKey=parsedInput.requestKey;
+  const requestHash=requestKey?await sha256Hex(JSON.stringify([user.sub,requestKey])):null;
+  const courseId=requestHash?`lcrs_${requestHash.slice(0,24)}`:newId("lcrs");
+  const jobId=requestHash?`ljob_${requestHash.slice(24,48)}`:newId("ljob");
+  const requestFingerprint=requestKey?await sha256Hex(JSON.stringify({
+    ...parsedInput,wait:undefined,requestKey:undefined,
+    audioDigest:audioBytes?Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",audioBytes.slice().buffer))):null,
+    audioMimeType:audioMimeType??null,
+  })):null;
+  // New idempotent clients require the existing durable job payload column.
+  // Older clients can still use the legacy path during schema rollout.
+  if(requestKey&&!schema.jobCols)return c.json({error:"generation_schema_pending",message:"Reliable course request recovery is waiting for the existing Learn job migration."},503);
+  const replay=async()=>{
+    if(!requestKey)return null;
+    const existing=await oneRow("SELECT * FROM learn_generation_jobs WHERE id=? AND course_id=? AND user_id=?",[jobId,courseId,user.sub]);
+    if(!existing)return null;
+    let stored:string|null=null;try{stored=JSON.parse(String(existing.job_payload_json??"{}")).requestFingerprint??null;}catch{}
+    if(stored!==requestFingerprint)return c.json({error:"generation_key_conflict",message:"This request key belongs to a different course request. Start a new request."},409);
+    const row=await generationSummaryRow(courseId,user.sub);
+    const job=await getGenerationJobStatus(courseId,user.sub);
+    return c.json({courseId,jobId,course:row?mapCourseSummary(row):null,job,narration:job.narration,replay:true},job.status==="completed"?200:202);
+  };
+  const already=await replay();if(already)return already;
+  if(requestHash){
+    // Bound admission for concurrent retries before consuming the actual
+    // per-user/model allowance. The course/job PKs are the durable fallback.
+    const slot=await db.execute({sql:`INSERT INTO rate_limits(key,count,window_start) VALUES(?,1,datetime('now'))
+      ON CONFLICT(key) DO UPDATE SET count=1,window_start=datetime('now')
+      WHERE rate_limits.window_start<=datetime('now','-30 seconds')`,args:[`learn-generation-start:${requestHash}`]});
+    if((slot.rowsAffected??0)!==1){
+      const admitted=await replay();if(admitted)return admitted;
+      c.header("Retry-After","2");return c.json({error:"generation_request_pending",message:"This request is already being accepted. Reconnect using the same request key."},409);
+    }
+  }
+  const quota = await consume(`learn-studio-gen:${user.sub}`, cfg.generationsPerDay, 86_400);
+  if (!quota.allowed) {
+    return tooManyRequests(c, quota, "Daily AI course generation limit reached. Try again later.");
   }
 
   // Older clients without an explicit tier cannot bypass the preview budget.
@@ -735,11 +791,7 @@ authed.post("/courses/generate", async (c) => {
     parsedInput.learningGoal = undefined;
     parsedInput.misconceptions = undefined;
   }
-  const [creator, learnSettings, schema] = await Promise.all([
-    ensureLearnUser(user.sub),
-    getLearnSettings(),
-    hasNarrationSchema(),
-  ]);
+  const [creator,learnSettings]=await Promise.all([ensureLearnUser(user.sub),getLearnSettings()]);
   const requireCompleteNarration = learnSettings.requireCompleteNarration;
   // An enabled Admin readiness gate always requires voice generation for new Explorer courses.
   const includeAudio = requireCompleteNarration || parsedInput.includeAudio;
@@ -749,12 +801,11 @@ authed.post("/courses/generate", async (c) => {
     cfg.activeLanguages,
     user.role === "admin",
   );
-  const courseId = newId("lcrs");
-  const jobId = newId("ljob");
   const slug = slugifyCourseTopic(parsedInput.topic);
+  const creationStatements:DbStatement[]=[];
 
   if (schema.courseCols) {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_courses
             (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used, origin_mode, generation_profile, review_status, require_complete_narration, narration_revision, narration_status)
             VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', 0, 0, ?, ?, 'explorer', 'explorer', 'not_required', ?, 1, ?)`,
@@ -776,7 +827,7 @@ authed.post("/courses/generate", async (c) => {
       ],
     });
   } else {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_courses
             (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used, origin_mode, generation_profile, review_status)
             VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', 0, 0, ?, ?, 'explorer', 'explorer', 'not_required')`,
@@ -798,6 +849,7 @@ authed.post("/courses/generate", async (c) => {
   }
 
   const durableJobPayload = JSON.stringify({
+    requestFingerprint, typedInput:!audioBytes?{...parsedInput,requestKey:undefined,wait:undefined,language:resolvedLanguage,includeAudio,requireCompleteNarration}:null,
     includeAudio,
     learnerMode: parsedInput.learnerMode,
     priorKnowledge: parsedInput.priorKnowledge,
@@ -809,7 +861,7 @@ authed.post("/courses/generate", async (c) => {
   });
 
   if (schema.jobCols) {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_generation_jobs
             (id, course_id, user_id, stage, progress_pct, status, stage_log_json, providers_json, require_complete_narration, narration_revision, job_payload_json)
             VALUES (?, ?, ?, 'research', 5, 'queued', ?, ?, ?, 1, ?)`,
@@ -824,7 +876,7 @@ authed.post("/courses/generate", async (c) => {
       ],
     });
   } else {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_generation_jobs
             (id, course_id, user_id, stage, progress_pct, status, stage_log_json, providers_json)
             VALUES (?, ?, ?, 'research', 5, 'queued', ?, ?)`,
@@ -836,6 +888,13 @@ authed.post("/courses/generate", async (c) => {
         JSON.stringify({ text: cfg.textProvider, image: cfg.imageProvider, tts: cfg.ttsPrimary, stt: cfg.sttProvider }),
       ],
     });
+  }
+
+  try{
+    await executeBatch(creationStatements);
+  }catch(err){
+    const duplicate=await replay();if(duplicate)return duplicate;
+    throw err;
   }
 
   const runPromise = runCourseGenerationJob({
@@ -876,16 +935,8 @@ authed.post("/courses/generate", async (c) => {
     }
   }
 
-  const [courseRow, job] = await Promise.all([
-    oneRow(
-      `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
-         (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
-         (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
-       FROM learn_courses c
-       JOIN learn_users u ON u.id = c.creator_id
-       WHERE c.id = ?`,
-      [courseId],
-    ),
+  const [courseRow,job]=await Promise.all([
+    generationSummaryRow(courseId,user.sub),
     getGenerationJobStatus(courseId, user.sub),
   ]);
 

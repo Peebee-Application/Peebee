@@ -32,6 +32,12 @@ export function writeFormativeState(scope:InteractionScope|null|undefined,state:
  try{storage.setItem(key,JSON.stringify(cleanFormativeState(state)));}catch{/* storage unavailable */}
 }
 export function clearLearnFormativeState(storage:Store|undefined=storeDefault()){
- if(!storage)return;try{for(let i=storage.length-1;i>=0;i--){const key=storage.key(i);if(key?.startsWith(PREFIX))storage.removeItem(key);}}catch{}
+ if(storage)try{for(let i=storage.length-1;i>=0;i--){const key=storage.key(i);if(key?.startsWith(PREFIX))storage.removeItem(key);}}catch{}
+ // Generation-recovery tokens are session/account scoped too. They contain
+ // no plaintext learning prompt, but must not survive account switching.
+ if(typeof window!=="undefined")try{
+   window.sessionStorage.removeItem("peebee_learn_active_gen_course_v1");
+   window.sessionStorage.removeItem("peebee_learn_pending_generation_request_v1");
+ }catch{}
 }
 export const checklistSelectionKey=(slideId:string,itemId:string)=>JSON.stringify([slideId,itemId]);
