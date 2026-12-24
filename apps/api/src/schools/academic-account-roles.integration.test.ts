@@ -56,6 +56,42 @@ test("academic account bindings require independent acceptance and review; sessi
  for(const [sid,classId] of [['lesson','c1'],['foreign-class','c2']])await client.execute({sql:"INSERT INTO school_academic_sessions(id,school_id,class_id,environment,stage,session_ref,kind,starts_at,ends_at,onsite_seats,online_seats,cohort_json,roster_json,status,changed_by) VALUES(?,'s',?,'sandbox','foundations','DEMO-LESSON','lesson','2030-01-01 10:00:00','2030-01-01 11:00:00',0,2,'[]',?,'scheduled','owner')",args:[sid,classId,roster]});
  const studentView=(await call(me,'student')).json;assert.equal(studentView.sessions.length,1);assert.equal(studentView.sessions[0].attendance,'online');assert.ok(!JSON.stringify(studentView).includes('DEMO-A2'));
  const teacherView=(await call(me,'teacher')).json;assert.equal(teacherView.sessions.length,1);assert.equal(teacherView.sessions[0].classId,'c1');assert.ok(!JSON.stringify(teacherView).includes('DEMO-A1'));
+ // Formal institutional exams use the same frozen roster independent of AI quizzes.
+ for(const [eid,start,end] of [['exam-future','2030-02-01 10:00:00','2030-02-01 11:00:00'],['exam-past','2020-02-01 10:00:00','2020-02-01 11:00:00']]){
+  await client.execute({sql:"INSERT INTO school_academic_sessions(id,school_id,class_id,environment,stage,session_ref,kind,starts_at,ends_at,onsite_seats,online_seats,cohort_json,roster_json,status,changed_by) VALUES(?,'s','c1','sandbox','foundations','DEMO-EXAM','exam',?,?,0,2,'[]',?,'scheduled','owner')",args:[eid,start,end,roster]});
+ }
+ const future='/academic/sessions/exam-future/formal-results',marks='/academic/sessions/exam-past/formal-results';
+ assert.equal((await call(future+'/rules','teacher',{maxPoints:100,passPoints:50})).status,409);
+ assert.equal((await call(future+'/rules','owner',{maxPoints:100,passPoints:101})).status,400);
+ assert.equal((await call(future+'/rules','owner',{maxPoints:100,passPoints:50})).status,200);
+ assert.equal((await call(future+'/rules','owner',{maxPoints:90,passPoints:40})).status,409);
+ assert.equal((await call(marks+'/rules','owner',{maxPoints:100,passPoints:50})).status,409,"cannot change exam rules after start");
+ await client.execute("INSERT INTO school_exam_rules(session_id,school_id,environment,session_revision,owner_id,max_points,pass_points) VALUES('exam-past','s','sandbox',1,'owner',100,50)");
+ const firstMark={admissionId:'a1',revision:0,points:75,reason:'initial_mark'};
+ assert.equal((await call(future+'/submit','teacher',firstMark)).status,409,"no grading before exam ends");
+ assert.equal((await call(marks+'/submit','teacher',firstMark)).status,409,"requires actual participation");
+ assert.equal((await call('/academic/sessions/exam-past/attendance','teacher',{admissionId:'a1',result:'present',actualMode:'online'})).status,201);
+ assert.equal((await call(marks+'/submit','teacher',{...firstMark,points:101})).status,409);
+ assert.equal((await call(marks+'/submit','owner',firstMark)).status,409);
+ assert.equal((await call(marks+'/submit','teacher',firstMark)).status,200);
+ assert.equal((await call(marks+'/submit','teacher',firstMark)).status,409);
+ const pending=(await call(marks,'owner')).json.rows[0];assert.equal(pending.pendingPoints,75);
+ assert.deepEqual((await call(marks,'student')).json.rows,[],"unreleased mark not visible");
+ assert.equal((await call(marks,'peer')).status,404);
+ assert.equal((await call(marks+'/'+pending.id+'/review','teacher',{revision:1,approve:true})).status,409);
+ assert.equal((await call(marks+'/'+pending.id+'/review','owner',{revision:1,approve:true})).status,200);
+ assert.deepEqual((await call(marks,'student')).json.rows,[{approvedPoints:75}]);
+ assert.equal((await call(marks+'/submit','teacher',{...firstMark,revision:2,points:80,reason:'moderated_mark'})).status,200);
+ assert.deepEqual((await call(marks,'student')).json.rows,[{approvedPoints:75}],"pending correction leaves old result intact");
+ assert.equal((await call(marks+'/'+pending.id+'/review','owner',{revision:3,approve:false})).status,200);
+ assert.deepEqual((await call(marks,'student')).json.rows,[{approvedPoints:75}]);
+ assert.equal((await call(marks+'/submit','teacher',{...firstMark,revision:4,points:80,reason:'appeal_review'})).status,200);
+ await client.execute("UPDATE users SET status='suspended' WHERE id='teacher'");
+ assert.equal((await call(marks+'/'+pending.id+'/review','owner',{revision:5,approve:true})).status,409,"revoked current teaching authority blocks release");
+ await client.execute("UPDATE users SET status='active' WHERE id='teacher'");
+ assert.equal((await call(marks+'/'+pending.id+'/review','owner',{revision:5,approve:true})).status,200);
+ assert.deepEqual((await call(marks,'student')).json.rows,[{approvedPoints:80}]);
+ assert.equal(Number((await client.execute("SELECT COUNT(*) n FROM school_exam_result_audit")).rows[0].n),6);
  // Classroom readiness is deliberately separate from attendance, streaming and paid access.
  const priorLiveRooms=Number((await client.execute("SELECT COUNT(*) n FROM edu_live_sessions")).rows[0].n);
  const room='/academic/sessions/lesson/classroom-readiness',foreign='/academic/sessions/foreign-class/classroom-readiness';
@@ -85,7 +121,7 @@ test("academic account bindings require independent acceptance and review; sessi
  await client.execute("UPDATE users SET status='active' WHERE id='teacher'");
  await client.execute("UPDATE school_academic_sessions SET status='cancelled',revision=revision+1 WHERE id='lesson'");
  assert.equal((await call(room,'student')).status,404,"cancelled lesson cannot expose readiness");
- await client.execute("UPDATE school_academic_cohort_members SET status='removed',revision=2 WHERE id='m'");assert.equal((await call(me,'student')).json.sessions.length,0);assert.equal((await call(room,'student')).status,404);
+ await client.execute("UPDATE school_academic_cohort_members SET status='removed',revision=2 WHERE id='m'");assert.equal((await call(me,'student')).json.sessions.length,0);assert.equal((await call(room,'student')).status,404);assert.equal((await call(marks,'student')).status,404);
  await client.execute("UPDATE users SET status='suspended' WHERE id='teacher'");assert.equal((await call(me,'teacher')).status,403);await client.execute("UPDATE users SET status='active' WHERE id='teacher'");
  await client.execute("UPDATE edu_schools SET owner_id='other' WHERE id='s'");assert.equal((await call(me,'teacher')).json.roles.length,0);assert.equal((await call(base,'other')).json.roles.length,2);
  assert.equal((await call(base+'/'+tc.json.id+'/review','other',{revision:3,status:'revoked',identityConfirmed:false})).status,200);

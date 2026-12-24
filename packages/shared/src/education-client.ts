@@ -429,6 +429,18 @@ export function educationMethods(request: RequestFn) {
     async myAcademicAttendance() {
       return request<{ready:boolean;rows:AcademicPersonalAttendance[]}>("/v1/academic/me/attendance");
     },
+    async schoolFormalResults(sessionId:string) {
+      return request<import("./school-formal-results-types").FormalResultsView>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results`);
+    },
+    async schoolSetExamRules(sessionId:string,maxPoints:number,passPoints:number|null) {
+      return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results/rules`,{method:"POST",body:JSON.stringify({maxPoints,passPoints})});
+    },
+    async schoolSubmitExamMark(sessionId:string,input:{admissionId:string;revision:number;points:number;reason:import("./school-formal-results-types").FormalResultReason}) {
+      return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results/submit`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async schoolReviewExamMark(sessionId:string,resultId:string,revision:number,approve:boolean) {
+      return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results/${encodeURIComponent(resultId)}/review`,{method:"POST",body:JSON.stringify({revision,approve})});
+    },
     async schoolClassroomReadiness(sessionId:string) {
       return request<{ready:boolean;owner:boolean;teacher:boolean;student:boolean;teacherRoles:{id:string;accountId:string;revision:number}[];plan:{status:string;captureMode:string;revision:number;teacherRoleId?:string}|null;mediaAvailable:false}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/classroom-readiness`);
     },
