@@ -138,7 +138,7 @@ playPassRoutes.post("/deep-pass/play-verify",async c=>{
  * responses never refresh access; confirmed cancellation revokes the pass. */
 export async function sweepPlayPassVerification(){
  if(!await configured())return {checked:0,revoked:0};
- const rows=await db.execute("SELECT * FROM learn_play_deep_pass_receipts WHERE status='active' AND datetime(expires_at)>datetime('now') AND datetime(verified_at)<=datetime('now','-12 hours') ORDER BY verified_at LIMIT 15");
+ const rows=await db.execute("SELECT * FROM learn_play_deep_pass_receipts WHERE status IN ('active','pending_consumption') AND datetime(expires_at)>datetime('now') AND ((status='active' AND datetime(verified_at)<=datetime('now','-12 hours')) OR (status='pending_consumption' AND (consume_lock_until IS NULL OR consume_lock_until<=datetime('now')) AND datetime(verified_at)<=datetime('now','-1 minute'))) ORDER BY CASE WHEN status='active' THEN 0 ELSE 1 END, verified_at LIMIT 15");
  let checked=0,revoked=0;
  for(const row of rows.rows){
    try{

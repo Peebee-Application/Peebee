@@ -65,6 +65,14 @@ test("synthetic Play verification is gated, reserves once, confirms consumption,
  const receipt=(await purchased.json() as any).receipt;assert.equal(receipt.source,"google_play");assert.equal(receipt.amountUgx,null);assert.equal(consumes,2,"one failed attempt and one confirmed consumption, not two concurrent successes");
  assert.equal((await verify()).status,200);assert.equal(consumes,2);
  assert.equal((await verify(other)).status,404);
+ // Simulate server crash after Play consumed the receipt but before its acknowledgement
+ // was persisted. An already-consumed product disappears from queryPurchasesAsync.
+ await db.execute("UPDATE learn_play_deep_pass_receipts SET status='pending_consumption', consumed_at=NULL, verified_at=datetime('now','-2 minutes'), consume_lock_until=datetime('now','-1 second')");
+ assert.equal((await(await req(buyer,"deep-pass")).json() as any).activePass,null);
+ const crashRecovery=await sweepPlayPassVerification();
+ assert.equal(crashRecovery.checked,1);
+ assert.equal((await(await req(buyer,"deep-pass")).json() as any).activePass.source,"google_play");
+ assert.equal(consumes,2,"reconciliation only verifies never consumes again");
  const rows=(await db.execute("SELECT * FROM learn_play_deep_pass_receipts")).rows;assert.equal(rows.length,1);assert.doesNotMatch(JSON.stringify(rows),/synthetic-play-token-123456789/);
  assert.equal((await db.execute("SELECT wallet_balance FROM users WHERE id='play_buyer'")).rows[0].wallet_balance,40000);
  const status=(await(await req(buyer,"deep-pass")).json() as any);assert.equal(status.generationEnabled,true);assert.equal(status.activePass.source,"google_play");
