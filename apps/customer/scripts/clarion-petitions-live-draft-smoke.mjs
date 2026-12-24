@@ -8,16 +8,26 @@ await ctx.addInitScript(({user,token})=>{localStorage.setItem("peebee_customer_u
 const errors=[];
 await ctx.route("**/*",route=>{const u=new URL(route.request().url());return u.origin===api||u.origin===origin?route.continue():route.abort();});
 const page=await ctx.newPage();page.on("pageerror",e=>errors.push(e.message));
+// Redesigned Petitions screens put every main action in the shared bottom nav (PetitionDock).
+const nav=page.getByRole("navigation",{name:"Primary navigation",exact:true});
+const navBtn=name=>nav.getByRole("button",{name,exact:true});
 try{
- await page.goto(origin+"/clarion-web/create?type=petition",{waitUntil:"domcontentloaded",timeout:120000});
- await page.getByText(/Private draft preparation only/).waitFor({timeout:45000});
+ // The web create page (/clarion-web/create) renders no shared bottom nav, so the wizard's nav
+ // actions never appear there. Start from the app's Petitions hub, which uses the same wizard.
+ await page.goto(origin+"/clarion/petitions",{waitUntil:"domcontentloaded",timeout:120000});
+ await page.getByRole("region",{name:"Clarion Petitions",exact:true}).getByRole("tab",{name:"Near me",exact:true}).waitFor({timeout:45000});
+ await navBtn("Start a petition").click();
+ await page.getByRole("heading",{name:"What is it about?"}).waitFor({timeout:45000});
  await page.locator("#cw-title").fill("Synthetic private browser petition");
- await page.getByRole("button",{name:"Next",exact:true}).click();
+ await navBtn("Next").click();
  await page.locator("#cw-summary").fill("Synthetic issue text for a private test");
  await page.locator("#cw-action").fill("Synthetic request for review");
- for(let i=0;i<3;i++) await page.getByRole("button",{name:"Next",exact:true}).click();
- await page.getByRole("button",{name:"Save draft",exact:true}).click();
- await page.getByRole("heading",{name:"Synthetic private browser petition",exact:true}).waitFor({timeout:45000});
+ for(let i=0;i<3;i++){await navBtn("Next").click();await page.waitForTimeout(300);}
+ await page.getByRole("heading",{name:"Preview",exact:true}).waitFor({timeout:45000});
+ await navBtn("Save private draft").click();
+ const draft=page.getByRole("region",{name:"Private petition draft",exact:true});
+ await draft.getByRole("heading",{name:"Synthetic private browser petition",exact:true}).waitFor({timeout:45000});
+ await draft.getByText("Private draft",{exact:true}).waitFor({timeout:45000});
  assert.equal(await page.getByRole("button",{name:/Publish|Sign with|Share/}).count(),0);
  assert.equal(await page.getByLabel("Recipient email").count(),0);
  const pendingDownload=page.waitForEvent("download");
@@ -29,7 +39,7 @@ try{
  assert.match(bytes.toString(),/PRIVATE DRAFT/);
  assert.doesNotMatch(bytes.toString(),/Synthetic Browser Member|petition-browser@example.test/);
  await page.locator("#private-petition-summary").fill("Synthetic revised browser summary");
- await page.getByRole("button",{name:"Save draft",exact:true}).click();
+ await navBtn("Save draft").click();
  await page.getByText("Private draft saved.",{exact:true}).waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  const mine=await(await fetch(api+"/v1/clarion/petitions/mine",{headers:{Authorization:"Bearer "+session.token}})).json();

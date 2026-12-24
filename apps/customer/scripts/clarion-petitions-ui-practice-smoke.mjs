@@ -8,6 +8,8 @@ let practice=true;
 await ctx.route("**/*",route=>{const u=new URL(route.request().url()); if(u.origin!==origin||u.pathname.startsWith("/v1/")){if(practice)requests.push(u.href);return route.abort()}return route.continue()});
 const page=await ctx.newPage();page.on("pageerror",e=>errors.push(e.message));
 const btn=name=>page.getByRole("button",{name,exact:true});
+// The Filters button's accessible name becomes "Filters, N on" once a filter is applied.
+const filters=page.getByRole("button",{name:/^Filters/});
 const nav=page.getByRole("navigation",{name:"Primary navigation",exact:true});
 const navBtn=name=>nav.getByRole("button",{name:new RegExp("^"+name)});
 const navBack=()=>nav.getByRole("button",{name:"Back",exact:true});
@@ -17,7 +19,7 @@ async function noOverflow(){assert.equal(await page.evaluate(()=>document.docume
 async function capture(name){if(process.env.PETITION_SCREENSHOT_DIR)await page.screenshot({path:process.env.PETITION_SCREENSHOT_DIR+"/"+name+".png"})}
 try{
  await open();await overview().waitFor();await page.getByRole("heading",{name:"Trending",exact:true}).waitFor();assert.ok(await page.locator(".cp-pet-tile img").count()>=2);await noOverflow();await capture("practice-petitions-phone");
- await btn("Filters").click();await page.getByRole("dialog",{name:"Filter"}).waitFor();await page.getByRole("radio",{name:"Education"}).click();await navBtn("Show 1 petition").click();assert.equal(await overview().getByText("Streetlights on Nakiwogo Road",{exact:true}).count(),0);await btn("Filters").click();await page.getByRole("radio",{name:"All topics"}).click();await navBtn("Show 2 petitions").click();
+ await filters.click();await page.getByRole("dialog",{name:"Filter"}).waitFor();await page.getByRole("radio",{name:"Education"}).click();await navBtn("Show 1 petition").click();assert.equal(await overview().getByText("Streetlights on Nakiwogo Road",{exact:true}).count(),0);await filters.click();await page.getByRole("radio",{name:"All topics"}).click();await navBtn("Show 2 petitions").click();
  await page.getByRole("button",{name:/Open the library on Saturdays/}).first().click();await page.locator(".cp-pet-detail-hero").waitFor();await noOverflow();await capture("practice-petitions-detail");
  await btn("Signature goals").click();await page.getByRole("dialog",{name:"Signature goals"}).waitFor();await btn("Close").click();
  await navBtn("Sign petition").click();await page.getByRole("heading",{name:"Your name & phone"}).waitFor();await navBtn("Send code").click();await navBtn("Confirm code").click();assert.equal(await navBtn("Next").isDisabled(),true);await page.getByRole("switch",{name:/^I live in/}).click();await navBtn("Next").click();await page.getByRole("switch",{name:/I support this petition/}).click();await page.getByRole("switch",{name:/Share my name and area/}).click();await navBtn("Sign petition").click();await page.getByRole("heading",{name:"Review and sign"}).waitFor();await page.getByRole("button",{name:/^Slide to confirm: Sign petition/}).press("Enter");await page.getByText(/Receipt code:/).waitFor();await page.getByText("79",{exact:true}).waitFor();await capture("practice-petitions-receipt");
