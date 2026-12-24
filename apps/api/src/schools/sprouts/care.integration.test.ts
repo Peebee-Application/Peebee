@@ -19,7 +19,7 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  const client=createClient({url:"file::memory:"});
  const dir=join(process.cwd(),"src/db/migrations");
  for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")).sort()){
-  if(f==="0314_sprouts_incident_review.sql"||f==="0315_sprouts_roll_call_drill.sql")continue;
+  if(f==="0314_sprouts_incident_review.sql"||f==="0315_sprouts_roll_call_drill.sql"||f==="0317_sprouts_outing_rehearsals.sql")continue;
   for(const q of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(q);
  }
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
@@ -45,6 +45,10 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(staff+"/roll-call","owner")).json.ready,false);
  assert.equal((await call(staff+"/roll-call","owner",{requestId:"77777777-7777-4777-8777-777777777777",drillConfirmed:true})).status,409);
  for(const q of splitSqlStatements(readFileSync(join(dir,"0315_sprouts_roll_call_drill.sql"),"utf8")))await client.execute(q);
+ assert.equal((await call(staff+"/outings","owner")).json.ready,false);
+ assert.equal((await call(family+"/outings","guardian")).json.ready,false);
+ for(const q of splitSqlStatements(readFileSync(join(dir,"0317_sprouts_outing_rehearsals.sql"),"utf8")))await client.execute(q);
+
  resetSchemaCache();
  assert.equal((await call("/admin/sprouts-safety","owner",{pickupMinutes:15},"PUT")).status,403);
  assert.equal((await call("/admin/sprouts-safety","admin",{pickupMinutes:15},"PUT")).status,200);
@@ -169,6 +173,49 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(drillPath+"/"+staleId+"/finish","owner",{outcome:"abandoned",reviewConfirmed:true})).status,200);
 
  assert.equal((await client.execute({sql:"SELECT state FROM sprouts_care_visits WHERE id=?",args:[vid]})).rows[0].state,"in_care");
+ // Outings require distinct guardian consent; pickup stays blocked until independently reviewed return.
+ const outings=staff+"/outings",familyOut=family+"/outings",staffOut=shift+"/outings";
+ assert.equal((await call(outings,"other")).status,404);
+ const itinerary=(await call(outings,"owner")).json.visits.find((r:any)=>r.visitId===vid);
+ const outingInput={visitId:vid,destinationRef:"DEMO-PLAYGROUND",responsibilityRevision:itinerary.responsibilityRevision};
+ assert.equal((await call(outings,"owner",{...outingInput,destinationRef:"Actual place"})).status,400);
+ assert.equal((await call(outings,"owner",{...outingInput,responsibilityRevision:999})).status,409);
+ const proposed=await call(outings,"owner",outingInput);assert.equal(proposed.status,201,JSON.stringify(proposed.json));const oid=proposed.json.id;
+ assert.equal((await call(outings,"owner",outingInput)).status,409);
+ const decision=(n:number)=>({revision:n,confirmed:true});
+ assert.equal((await call(familyOut,"other")).json.outings.length,0);
+ assert.equal((await call(staffOut,"caregiver2")).json.outings.length,0);
+ assert.equal((await call(staffOut+"/"+oid+"/depart","caregiver",decision(1))).status,409);
+ assert.equal((await call(familyOut+"/"+oid+"/consent","other",decision(1))).status,409);
+ assert.equal((await call(familyOut+"/"+oid+"/consent","guardian",decision(1))).status,200);
+ assert.equal((await call(staffOut+"/"+oid+"/depart","caregiver",decision(1))).status,409);
+ assert.equal((await call(staffOut+"/"+oid+"/depart","caregiver2",decision(2))).status,409);
+ assert.equal((await call(staffOut+"/"+oid+"/depart","caregiver",decision(2))).status,200);
+ assert.equal((await call(outings+"/"+oid+"/cancel","owner",decision(3))).status,409);
+ assert.equal((await call(outings+"/"+oid+"/complete","owner",decision(3))).status,409);
+ const awayDrill=await call(drillPath,"owner",{...drillReq,requestId:"12345678-1234-4234-8234-123456789012"});
+ assert.equal(awayDrill.status,201);
+ assert.equal((await client.execute({sql:"UPDATE sprouts_roll_call_drills SET status='completed',closed_by='owner',closed_at=datetime('now') WHERE id=?",args:[awayDrill.json.id]})).rowsAffected,0,"outbound learner blocks drill certification");
+ assert.equal((await call(drillPath+"/"+awayDrill.json.id+"/finish","owner",{outcome:"abandoned",reviewConfirmed:true})).status,200);
+
+ // Use a synthetic previously approved collector for exact pickup rejection; restore fixture afterwards.
+ await client.execute({sql:"UPDATE sprouts_collectors SET approved_day='2000-01-01' WHERE id=?",args:[cid]});
+ const outingPass=await call(family+"/pickup","guardian",{guardianLinkId:gid,collectorId:cid,visitId:vid});assert.equal(outingPass.status,201,JSON.stringify(outingPass.json));
+ const outingRelease={collectorRef:"DEMO-COLLECTOR",token:outingPass.json.token,pickupId:outingPass.json.id,identityConfirmed:true};
+ const releasePath=staff+"/visits/"+vid+"/release";
+ assert.equal((await call(releasePath,"owner",outingRelease)).status,409);
+ assert.equal((await client.execute({sql:"SELECT status FROM sprouts_pickup_authorizations WHERE id=?",args:[outingPass.json.id]})).rows[0].status,"authorized");
+ assert.equal((await call(familyOut+"/"+oid+"/revoke","guardian",decision(3))).status,200);
+ assert.equal((await call(staffOut+"/"+oid+"/return","caregiver",decision(3))).status,409);
+ assert.equal((await call(staffOut+"/"+oid+"/return","caregiver",decision(4))).status,200,"revocation never blocks safe return");
+ assert.equal((await call(releasePath,"owner",outingRelease)).status,409,"return needs school review before pickup");
+ assert.equal((await call(outings+"/"+oid+"/complete","caregiver",decision(5))).status,409);
+ assert.equal((await call(outings+"/"+oid+"/complete","owner",decision(5))).status,200);
+ assert.equal((await call(familyOut,"guardian")).json.outings[0].status,"completed");
+ assert.equal((await call(familyOut,"guardian")).json.outings[0].escortMemberId,undefined);
+ assert.equal((await client.execute({sql:"SELECT count(*) n FROM sprouts_outing_events WHERE outing_id=?",args:[oid]})).rows[0].n,6);
+ assert.equal((await call(family+"/pickup/"+outingPass.json.id+"/revoke","guardian",{})).status,200);
+ await client.execute({sql:"UPDATE sprouts_collectors SET approved_day=date('now') WHERE id=?",args:[cid]});
  // Structured daily care is a separate, immutable, own-child projection.
  const diary="/sprouts/staff/diary",familyDiary="/sprouts/family/diary",schoolDiary=staff+"/diary",rec=care+"/diary";
  const eligibleDiary=(await call(diary,"caregiver")).json.visits[0];
@@ -337,6 +384,9 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(staff+"/visits/"+hidden.json.id+"/release","owner",valid)).status,409);
  assert.equal((await call(staff+"/visits/"+vid+"/note","owner",{kind:"meal"})).status,409);
  await setPlatformEnvironment("live");
+ assert.equal((await call(outings,"owner")).json.ready,false);
+ assert.equal((await call(familyOut,"guardian")).json.ready,false);
+ assert.equal((await call(outings,"owner",outingInput)).status,409);
  assert.equal((await call(drillPath,"owner")).json.ready,false);
  assert.equal((await call(drillStaff,"caregiver")).json.roster.length,0);
  assert.equal((await call(drillPath,"owner",drillReq)).status,409);
