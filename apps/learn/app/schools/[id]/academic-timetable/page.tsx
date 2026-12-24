@@ -20,7 +20,7 @@ export default function AcademicTimetablePage(){
  const physical=chosen.some(h=>selected[h.id]==="onsite");
  return <main className="px-4 pb-10 space-y-4">
  <Link href={"/schools/"+encodeURIComponent(id)}>Back to school</Link><h1 className="text-2xl font-bold">Academic timetable & rotating cohorts</h1>
- <p className="text-sm">Synthetic Foundations, Academy and Campus planning. One class session can include on-site and remote cohorts. Confirmed capacity is enforced independently of total enrolment. No real attendance, stream or student access is created.</p>
+ <Link href={"/schools/"+encodeURIComponent(id)+"/academic-accounts"} className="block rounded-xl border p-3">Academic student and teacher accounts</Link><p className="text-sm">Synthetic Foundations, Academy and Campus planning. One class session can include on-site and remote cohorts. Confirmed capacity is enforced independently of total enrolment. No real attendance, stream or student access is created.</p>
  {notice&&<p role="status">{notice}</p>}{!view?.ready?<p>Timetable planning unavailable.</p>:<>
  <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Physical rooms</h2><p>Admin-approved on-site capacity: {view.capacity.onsiteLimit} students at once.</p>
  <label>Fictional room reference<input className="w-full rounded-xl border p-3" value={roomRef} onChange={e=>setRoomRef(e.target.value.toUpperCase())}/></label><label>Room seats<input type="number" className="w-full rounded-xl border p-3" min={1} value={roomCapacity} onChange={e=>setRoomCapacity(Number(e.target.value))}/></label>

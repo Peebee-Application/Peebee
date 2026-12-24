@@ -414,6 +414,21 @@ export function educationMethods(request: RequestFn) {
     async studioConfig() {
       return request<{ ok: true; settings: LearnSettings; usage: { schools: number } }>("/v1/education/studio/config");
     },
+    async schoolAcademicAccounts(schoolId:string) {
+      return request<{ready:boolean;roles:AcademicAccountRole[]}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-accounts`);
+    },
+    async schoolInviteAcademicAccount(schoolId:string,input:{role:"student";accountId:string;admissionId:string}|{role:"teacher";accountId:string;classId:string}) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-accounts`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async schoolReviewAcademicAccount(schoolId:string,roleId:string,revision:number,status:"verified"|"revoked",identityConfirmed:boolean) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-accounts/${encodeURIComponent(roleId)}/review`,{method:"POST",body:JSON.stringify({revision,status,identityConfirmed})});
+    },
+    async myAcademicAccounts() {
+      return request<{ready:boolean;roles:AcademicAccountRole[];sessions:AcademicPersonalSession[]}>("/v1/academic/me");
+    },
+    async acceptAcademicAccount(roleId:string,revision:number) {
+      return request<{ok:true}>(`/v1/academic/me/${encodeURIComponent(roleId)}/accept`,{method:"POST",body:JSON.stringify({revision})});
+    },
     async schoolAcademicTimetable(schoolId:string) {
       return request<AcademicTimetableView>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable`);
     },
@@ -1065,3 +1080,6 @@ export function educationMethods(request: RequestFn) {
     },
   };
 }
+
+export interface AcademicAccountRole {id:string;schoolId:string;accountId:string;role:"student"|"teacher";admissionId:string|null;classId:string|null;status:"invited"|"accepted"|"verified"|"revoked";revision:number;eligible:boolean}
+export interface AcademicPersonalSession {id:string;schoolId:string;classId:string;stage:string;sessionRef:string;kind:string;startsAt:string;endsAt:string;role:"student"|"teacher";attendance:"online"|"onsite"|null}
