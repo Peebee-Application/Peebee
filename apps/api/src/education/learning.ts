@@ -2,18 +2,18 @@ import { Hono, type Context } from "hono";
 import { SignJWT, jwtVerify } from "jose";
 import { z } from "zod";
 import { isAssessment, normaliseContentType, type LearnSettings } from "@peebee/shared";
-import { db } from "../db/client.js";
+import { db, requireChangedRow, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
-import { consume, tooManyRequests } from "../lib/ratelimit.js";
+import { consume, hashKey, tooManyRequests } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { creditWallet, debitWallet, resolveCustomerByIdentifier } from "../wallet/service.js";
 import { getLearnSettings } from "./settings.js";
-import { chargeAndPayOut, splitPayment } from "./payments.js";
+import { completeEducationSale, splitPayment } from "./payments.js";
 import { delistingReady, publicOrGrandfatheredPass } from "./delisting.js";
-import { activeSubscription, quoteCoupon, releaseCoupon, reserveCoupon, salesReady, type Coupon } from "./sales.js";
-import { chooseCohort, releaseSeat, reserveSeat, type Cohort } from "./cohorts.js";
+import { activeSubscription, quoteCoupon, salesReady, type Coupon } from "./sales.js";
+import { chooseCohort, type Cohort } from "./cohorts.js";
 import { assignmentOf, assignmentsOfCourse, learnerAssignment, pastDue, submissionsOfUser, type SubmissionRow } from "./assignments.js";
 import { BADGES, afterProgress, computeLocks, courseFinished, courseRules, proReady, type Lock } from "./rewards.js";
 import { mark, newSeed, parseQuiz, readAttempt, serveQuestions, signAttempt, type Answer, type StoredQuiz } from "./quiz-engine.js";
@@ -401,6 +401,7 @@ studioLearningRoutes.get("/schools/:id/invoices", async (c) => {
 });
 
 studioLearningRoutes.post("/schools/:id/invoices", async (c) => {
+  if (await getPlatformEnvironment() !== "live") return fail(c, { status:409,error:"practice_only",message:"Use Practice Learn to simulate issuing invoices." });
   const g = await gate(c);
   if (isResponse(g)) return g;
   if (!g.settings.feesEnabled) return fail(c, { status: 503, error: "fees_off", message: "School fees are switched off right now." });
@@ -430,6 +431,7 @@ studioLearningRoutes.post("/schools/:id/invoices", async (c) => {
 });
 
 studioLearningRoutes.post("/invoices/:id/cancel", async (c) => {
+  if (await getPlatformEnvironment() !== "live") return fail(c, { status:409,error:"practice_only",message:"Use Practice Learn to simulate cancelling invoices." });
   const userId = c.get("user").sub;
   const row = await one(
     `SELECT i.* FROM edu_fee_invoices i JOIN edu_schools s ON s.id = i.school_id WHERE i.id = ? AND s.owner_id = ?`,
@@ -437,7 +439,8 @@ studioLearningRoutes.post("/invoices/:id/cancel", async (c) => {
   );
   if (!row) return notFound(c, "invoice");
   if (Number(row.paid_ugx) > 0) return fail(c, { status: 409, error: "already_paid", message: "Part of this invoice has been paid, so it can't be cancelled." });
-  await db.execute({ sql: "UPDATE edu_fee_invoices SET status = 'cancelled' WHERE id = ? AND paid_ugx = 0", args: [row.id as string] });
+  const cancelled = await db.execute({ sql: "UPDATE edu_fee_invoices SET status = 'cancelled' WHERE id = ? AND paid_ugx = 0 AND EXISTS(SELECT 1 FROM edu_schools s WHERE s.id=edu_fee_invoices.school_id AND s.owner_id=?)", args: [row.id as string,userId] });
+  if (!cancelled.rowsAffected) return fail(c, { status:409,error:"invoice_changed",message:"The invoice changed. Refresh before cancelling." });
   return c.json({ ok: true });
 });
 
@@ -464,14 +467,15 @@ export async function courseAccess(userId: string, courseId: string): Promise<Ac
   if (school.status !== "active") return null;
   const delisted = course.status === "draft" && course.delisted_at != null && (await delistingReady());
   if (course.status !== "published" && !delisted) return null;
-  const enrolled = await one("SELECT 1 AS yes FROM edu_enrollments WHERE course_id = ? AND user_id = ? AND status = 'active'", [courseId, userId]);
+  const environment = await getPlatformEnvironment();
+  const enrolled = await one("SELECT 1 AS yes FROM edu_enrollments WHERE course_id = ? AND user_id = ? AND status = 'active' AND environment=?", [courseId, userId, environment]);
   if (enrolled) return { course, school, owner: false };
   if (!delisted) return (await activeSubscription(userId, String(school.id))) ? { course, school, owner: false } : null;
   if (!(await salesReady())) return null;
   const capturedPass = await one(
     `SELECT 1 AS yes FROM edu_delisted_course_passes d JOIN edu_subscriptions sub ON sub.id=d.subscription_id
-      WHERE d.course_id=? AND sub.user_id=? AND sub.expires_at > datetime('now') LIMIT 1`,
-    [courseId, userId],
+      WHERE d.course_id=? AND sub.user_id=? AND sub.environment=? AND sub.expires_at > datetime('now') LIMIT 1`,
+    [courseId, userId, environment],
   );
   return capturedPass ? { course, school, owner: false } : null;
 }
@@ -591,13 +595,14 @@ async function lessonAccess(c: Context, lessonId: string, message: string, opts:
 }
 
 learnRoutes.get("/enrollments", async (c) => {
+  const environment = await getPlatformEnvironment();
   const res = await db.execute({
     sql: `SELECT e.id, e.course_id, e.created_at, c.title, c.stream, c.status AS course_status, s.name AS school_name,
                  (SELECT COUNT(*) FROM edu_lessons l WHERE l.course_id = c.id) AS lessons,
                  (SELECT COUNT(*) FROM edu_lesson_progress p WHERE p.user_id = e.user_id AND p.course_id = c.id) AS done
           FROM edu_enrollments e JOIN edu_courses c ON c.id = e.course_id JOIN edu_schools s ON s.id = c.school_id
-          WHERE e.user_id = ? AND e.status = 'active' ORDER BY e.created_at DESC LIMIT 200`,
-    args: [c.get("user").sub],
+          WHERE e.user_id = ? AND e.status = 'active' AND e.environment=? ORDER BY e.created_at DESC LIMIT 200`,
+    args: [c.get("user").sub,environment],
   });
   const rows = res.rows as Row[];
   // Courses reached through a school pass appear too, while the pass lasts.
@@ -610,8 +615,8 @@ learnRoutes.get("/enrollments", async (c) => {
                      (SELECT COUNT(*) FROM edu_lessons l WHERE l.course_id = c.id) AS lessons,
                      (SELECT COUNT(*) FROM edu_lesson_progress p WHERE p.user_id = ? AND p.course_id = c.id) AS done
               FROM edu_subscriptions sub JOIN edu_courses c ON c.school_id = sub.school_id AND ${passAccess} JOIN edu_schools s ON s.id = c.school_id AND s.status = 'active'
-              WHERE sub.user_id = ? AND sub.expires_at > datetime('now') ORDER BY c.title ASC LIMIT 200`,
-        args: [c.get("user").sub, c.get("user").sub],
+              WHERE sub.user_id = ? AND sub.environment=? AND sub.expires_at > datetime('now') ORDER BY c.title ASC LIMIT 200`,
+        args: [c.get("user").sub, c.get("user").sub,environment],
       })
     ).rows as Row[];
     for (const r of via) if (!have.has(String(r.course_id))) { have.add(String(r.course_id)); rows.push({ ...r, id: `pass_${String(r.course_id)}` }); }
@@ -683,61 +688,68 @@ learnRoutes.post("/courses/:id/enroll", async (c) => {
   }
   const environment = await getPlatformEnvironment();
 
-  // Claim the seat first. The unique (course, learner) pair makes a double tap or a race lose cleanly.
-  const claim = await db.execute({
-    sql: `INSERT OR IGNORE INTO edu_enrollments (id, course_id, school_id, user_id, status, environment) VALUES (?, ?, ?, ?, 'pending', ?)`,
-    args: [newId("enr"), course.id as string, school.id as string, user.sub, environment],
+  // Legacy enrollment tables have one record per learner/course, not per
+  // environment. Never let simulated funds create a real enrollment.
+  if (environment !== "live") return fail(c, { status: 409, error: "practice_only", message: "Use Practice Learn to simulate enrollment." });
+  const existing = () => one("SELECT id, status, environment FROM edu_enrollments WHERE course_id=? AND user_id=?", [course.id, user.sub]);
+  const duplicate = (e: Row) => e.status === "active"
+    ? fail(c, { status: 409, error: "already_enrolled", message: "You're already enrolled in this course." })
+    : fail(c, { status: 409, error: "in_progress", message: "An earlier enrolment needs reconciliation. Please contact support before paying again." });
+  const prior = await existing();
+  if (prior) return duplicate(prior);
+  const receiptId = newId("enr");
+  const { commission, payout } = splitPayment(price, settings.commissionPercent);
+
+  // Admission, scarce seats/coupon use, debit, receipt and provider earning
+  // commit together. A failed constraint rolls back every one of them.
+  const accepting = await hasColumn("edu_schools", "accepting_enrolment");
+  const grant: DbStatement[] = [
+    {
+      sql: `INSERT INTO edu_enrollments (id, course_id, school_id, user_id, status, price_paid_ugx, commission_ugx, environment)
+            SELECT ?, c.id, s.id, ?, 'active', ?, ?, ? FROM edu_courses c JOIN edu_schools s ON s.id=c.school_id
+            WHERE c.id=? AND c.status='published' AND c.price_ugx=? AND s.id=? AND s.owner_id=? AND s.status='active'${accepting ? " AND COALESCE(s.accepting_enrolment,1)=1" : ""}
+            AND NOT EXISTS(SELECT 1 FROM edu_enrollments e WHERE e.course_id=c.id AND e.user_id=?)`,
+      args: [receiptId, user.sub, price, commission, environment, course.id, listPrice, school.id, school.owner_id, user.sub],
+    },
+    requireChangedRow,
+  ];
+  if (cohort) grant.push({
+    sql: `INSERT INTO edu_cohort_members (cohort_id, user_id, course_id)
+          SELECT h.id, ?, h.course_id FROM edu_cohorts h WHERE h.id=? AND h.course_id=?
+          AND julianday(COALESCE(h.enrol_until,h.starts_at)) >= julianday('now')
+          AND (h.capacity IS NULL OR (SELECT COUNT(*) FROM edu_cohort_members WHERE cohort_id=h.id)<h.capacity)`,
+    args: [user.sub, cohort.id, course.id],
+  }, requireChangedRow);
+  if (coupon) grant.push({
+    sql: `UPDATE edu_coupons SET used_count=used_count+1 WHERE id=? AND active=1 AND school_id=?
+          AND (course_id IS NULL OR course_id=?) AND percent_off IS ? AND amount_off_ugx IS ?
+          AND (max_uses IS NULL OR used_count<max_uses) AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))
+          AND NOT EXISTS(SELECT 1 FROM edu_coupon_redemptions WHERE coupon_id=? AND user_id=?)`,
+    args: [coupon.id, school.id, course.id, coupon.percentOff, coupon.amountOffUgx, coupon.id, user.sub],
+  }, requireChangedRow, {
+    sql: "INSERT INTO edu_coupon_redemptions (coupon_id,user_id,course_id,discount_ugx) VALUES (?,?,?,?)",
+    args: [coupon.id, user.sub, course.id, listPrice-price],
   });
-  if ((claim.rowsAffected ?? 0) === 0) {
-    const existing = await one("SELECT status FROM edu_enrollments WHERE course_id = ? AND user_id = ?", [course.id, user.sub]);
-    if (existing?.status === "active") return fail(c, { status: 409, error: "already_enrolled", message: "You're already enrolled in this course." });
-    // Someone (this learner, a moment ago) is already taking the payment. Only a claim that has sat unfinished
-    // for a couple of minutes, because that attempt died midway, may be taken over.
-    const reclaimed = await db.execute({
-      sql: "UPDATE edu_enrollments SET created_at = datetime('now') WHERE course_id = ? AND user_id = ? AND status = 'pending' AND created_at < datetime('now', '-2 minutes')",
-      args: [course.id as string, user.sub],
-    });
-    if ((reclaimed.rowsAffected ?? 0) === 0) {
-      return fail(c, { status: 409, error: "in_progress", message: "Your enrolment is already being processed." });
-    }
+  let paid: boolean;
+  try {
+    paid = await completeEducationSale({ payerId: user.sub, ownerId: String(school.owner_id), schoolId: String(school.id), amount:price, payout, environment, receiptId, grant, note: `Peebee Learn: ${String(course.title)}` });
+  } catch (error) {
+    const committed = await existing();
+    if (committed?.id === receiptId) return c.json({ ok: true, enrolled: true, paidUgx: price });
+    if (committed) return duplicate(committed);
+    throw error;
   }
-
-  // A seat is taken the same way: before any money moves.
-  if (cohort && !(await reserveSeat(cohort, user.sub))) {
-    await db.execute({ sql: "DELETE FROM edu_enrollments WHERE course_id = ? AND user_id = ? AND status = 'pending'", args: [course.id as string, user.sub] });
-    return fail(c, { status: 409, error: "cohort_full", message: "That intake just filled up. Choose another." });
+  if (!paid) {
+    const committed = await existing();
+    if (committed?.id === receiptId) return c.json({ ok: true, enrolled: true, paidUgx: price });
+    if (committed) return duplicate(committed);
+    if (cohort && !(await chooseCohort(String(course.id), cohort.id, settings)).ok) return fail(c, { status: 409, error: "cohort_full", message: "That intake just filled up or closed. Choose another." });
+    if (coupon && !(await quoteCoupon(coupon.code, course, user.sub, listPrice, settings)).ok) return fail(c, { status: 409, error: "coupon_used_up", message: "That coupon is no longer available." });
+    const latest = await one("SELECT c.price_ugx,c.status,s.status AS school_status,s.owner_id FROM edu_courses c JOIN edu_schools s ON s.id=c.school_id WHERE c.id=?", [course.id]);
+    if (!latest || latest.status!=="published" || latest.school_status!=="active" || latest.owner_id!==school.owner_id || Number(latest.price_ugx)!==listPrice)
+      return fail(c, { status: 409, error: "offer_changed", message: "The course offer changed. Refresh before enrolling." });
+    return c.json({ error: "insufficient_wallet", message: `Check your wallet balance and refresh the course offer before enrolling.` }, 402);
   }
-
-  // The coupon is used up before any money moves, so two taps can't use its last place twice.
-  if (coupon && !(await reserveCoupon(coupon, user.sub, String(course.id), listPrice - price))) {
-    if (cohort) await releaseSeat(cohort, user.sub);
-    await db.execute({ sql: "DELETE FROM edu_enrollments WHERE course_id = ? AND user_id = ? AND status = 'pending'", args: [course.id as string, user.sub] });
-    return fail(c, { status: 409, error: "coupon_used_up", message: "That coupon was just used up. Try again without it." });
-  }
-
-  let commission = 0;
-  if (price > 0) {
-    const paid = await chargeAndPayOut({
-      payerId: user.sub,
-      ownerId: String(school.owner_id),
-      schoolId: String(school.id),
-      amount: price,
-      commissionPercent: settings.commissionPercent,
-      environment,
-      note: `Peebee Learn: ${String(course.title)}`,
-    }).catch(() => null);
-    if (!paid || !paid.ok) {
-      if (coupon) await releaseCoupon(coupon, user.sub);
-      if (cohort) await releaseSeat(cohort, user.sub);
-      await db.execute({ sql: "DELETE FROM edu_enrollments WHERE course_id = ? AND user_id = ? AND status = 'pending'", args: [course.id as string, user.sub] });
-      return c.json({ error: "insufficient_wallet", message: `Add UGX ${price.toLocaleString("en-UG")} to your Peebee wallet to enrol.` }, 402);
-    }
-    commission = paid.commission;
-  }
-  await db.execute({
-    sql: "UPDATE edu_enrollments SET status = 'active', price_paid_ugx = ?, commission_ugx = ? WHERE course_id = ? AND user_id = ?",
-    args: [price, commission, course.id as string, user.sub],
-  });
   return c.json({ ok: true, enrolled: true, paidUgx: price });
 });
 
@@ -1134,63 +1146,65 @@ learnRoutes.post("/invoices/:id/pay", async (c) => {
   if (!settings.feesEnabled) return fail(c, { status: 503, error: "fees_off", message: "School fees are switched off right now." });
   const quota = await consume(`learn-pay:${user.sub}`, 20, 60 * 60);
   if (!quota.allowed) return tooManyRequests(c, quota, "Too many payments in a short time. Try again later.");
-  const parsed = await readBody(c, z.object({ amountUgx: money }));
+  const parsed = await readBody(c, z.object({ amountUgx: money, idempotencyKey: z.string().uuid().optional(), expectedPaidUgx: z.number().int().nonnegative().optional() }));
   if (!parsed.ok) return parsed.res;
-  const amount: number = parsed.data.amountUgx;
-
-  const invoice = await one(
-    `SELECT i.*, s.owner_id, s.name AS school_name, s.status AS school_status FROM edu_fee_invoices i JOIN edu_schools s ON s.id = i.school_id WHERE i.id = ? AND i.student_id = ?`,
-    [c.req.param("id"), user.sub],
+  const { amountUgx: amount, idempotencyKey, expectedPaidUgx } = parsed.data;
+  const environment = await getPlatformEnvironment();
+  if (environment !== "live") return fail(c, { status: 409, error: "practice_only", message: "Use Practice Learn to simulate school fee payments." });
+  const invoiceId = c.req.param("id");
+  const receiptId = idempotencyKey ? `rcp_${await hashKey(JSON.stringify([user.sub, invoiceId, environment, idempotencyKey]))}` : newId("rcp");
+  const getInvoice = () => one(
+    `SELECT i.*, s.owner_id, s.name AS school_name, s.status AS school_status FROM edu_fee_invoices i JOIN edu_schools s ON s.id=i.school_id WHERE i.id=? AND i.student_id=?`,
+    [invoiceId,user.sub],
   );
+  const priorReceipt = () => one("SELECT amount_ugx FROM edu_fee_payments WHERE id=? AND invoice_id=? AND payer_id=? AND environment=?", [receiptId, invoiceId, user.sub, environment]);
+  const success = async (receipt: Row) => {
+    if (Number(receipt.amount_ugx)!==amount) return fail(c, { status: 409, error: "reference_conflict", message: "This payment reference was already used for a different amount." });
+    const fresh = await getInvoice();
+    if (!fresh) return notFound(c, "invoice");
+    return c.json({ ok: true, receiptId, invoice: invoiceShape(fresh) });
+  };
+  const prior = await priorReceipt();
+  if (prior) return success(prior);
+
+  const invoice = await getInvoice();
   if (!invoice || invoice.status === "cancelled") return notFound(c, "invoice");
   if (invoice.school_status !== "active") return fail(c, { status: 403, error: "school_suspended", message: "This school isn't taking payments right now." });
   if (invoice.status === "paid") return fail(c, { status: 409, error: "already_paid", message: "This invoice is already paid." });
-  const environment = await getPlatformEnvironment();
-
-  // Reserve the amount first. The condition stops two taps from paying more than is owed.
-  const reserve = await db.execute({
-    sql: `UPDATE edu_fee_invoices SET paid_ugx = paid_ugx + ?,
-            status = CASE WHEN paid_ugx + ? >= amount_ugx THEN 'paid' ELSE 'partial' END
-          WHERE id = ? AND student_id = ? AND status IN ('unpaid', 'partial') AND paid_ugx + ? <= amount_ugx`,
-    args: [amount, amount, invoice.id as string, user.sub, amount],
-  });
-  if ((reserve.rowsAffected ?? 0) === 0) {
-    return fail(c, { status: 400, error: "amount_too_high", message: "That's more than the balance on this invoice." });
-  }
-
-  const undo = () =>
-    db.execute({
-      sql: `UPDATE edu_fee_invoices SET paid_ugx = paid_ugx - ?, status = CASE WHEN paid_ugx - ? <= 0 THEN 'unpaid' ELSE 'partial' END WHERE id = ?`,
-      args: [amount, amount, invoice.id as string],
-    });
-
-  let paid: Awaited<ReturnType<typeof chargeAndPayOut>>;
+  if (expectedPaidUgx != null && Number(invoice.paid_ugx)!==expectedPaidUgx)
+    return fail(c, { status: 409, error: "invoice_changed", message: "The invoice balance changed. Refresh before paying." });
+  if (Number(invoice.paid_ugx)+amount>Number(invoice.amount_ugx)) return fail(c,{status:400,error:"amount_too_high",message:"That's more than the balance on this invoice."});
+  const { commission, payout } = splitPayment(amount, settings.commissionPercent);
+  const grant: DbStatement[] = [
+    {
+      sql: `UPDATE edu_fee_invoices SET paid_ugx=paid_ugx+?,
+            status=CASE WHEN paid_ugx+?>=amount_ugx THEN 'paid' ELSE 'partial' END
+            WHERE id=? AND student_id=? AND status IN ('unpaid','partial') AND paid_ugx+?<=amount_ugx
+            AND EXISTS(SELECT 1 FROM edu_schools s WHERE s.id=edu_fee_invoices.school_id AND s.status='active' AND s.owner_id=?)
+            ${expectedPaidUgx == null ? "" : "AND paid_ugx=?"}`,
+      args: [amount, amount, invoiceId, user.sub, amount, invoice.owner_id, ...(expectedPaidUgx == null ? [] : [expectedPaidUgx])],
+    }, requireChangedRow,
+    { sql: "INSERT INTO edu_fee_payments (id,invoice_id,payer_id,amount_ugx,commission_ugx,environment) VALUES (?,?,?,?,?,?)",
+      args: [receiptId,invoiceId,user.sub,amount,commission,environment] },
+  ];
+  let paid: boolean;
   try {
-    paid = await chargeAndPayOut({
-      payerId: user.sub,
-      ownerId: String(invoice.owner_id),
-      schoolId: String(invoice.school_id),
-      amount,
-      commissionPercent: settings.commissionPercent,
-      environment,
-      note: `School fees: ${String(invoice.title)} (${String(invoice.school_name)})`,
-    });
-  } catch {
-    // The payer was already refunded by chargeAndPayOut; release the reserved amount.
-    await undo();
-    return c.json({ error: "payment_failed", message: "The payment didn't go through and you haven't been charged. Try again." }, 502);
+    paid = await completeEducationSale({payerId:user.sub, ownerId:String(invoice.owner_id), schoolId:String(invoice.school_id), amount,payout,environment,receiptId,grant,note:`School fees: ${String(invoice.title)} (${String(invoice.school_name)})`});
+  } catch (error) {
+    const committed=await priorReceipt();
+    if (committed) return success(committed);
+    throw error;
   }
-  if (!paid.ok) {
-    await undo();
-    return c.json({ error: "insufficient_wallet", message: `Add UGX ${amount.toLocaleString("en-UG")} to your Peebee wallet to pay this.` }, 402);
-  }
-  const receiptId = newId("rcp");
-  await db.execute({
-    sql: "INSERT INTO edu_fee_payments (id, invoice_id, payer_id, amount_ugx, commission_ugx, environment) VALUES (?, ?, ?, ?, ?, ?)",
-    args: [receiptId, invoice.id as string, user.sub, amount, paid.commission, environment],
-  });
-  const fresh = await one("SELECT i.*, s.name AS school_name FROM edu_fee_invoices i JOIN edu_schools s ON s.id = i.school_id WHERE i.id = ?", [invoice.id]);
-  return c.json({ ok: true, receiptId, invoice: invoiceShape(fresh!) });
+  const committed=await priorReceipt();
+  if (committed) return success(committed);
+  const latest=await getInvoice();
+  if (!latest || latest.status==="cancelled") return notFound(c,"invoice");
+  if (latest.school_status!=="active") return fail(c,{status:403,error:"school_suspended",message:"This school isn't taking payments right now."});
+  if (expectedPaidUgx != null && Number(latest.paid_ugx)!==expectedPaidUgx)
+    return fail(c,{status:409,error:"invoice_changed",message:"The invoice balance changed. Refresh before paying."});
+  if (Number(latest.paid_ugx)+amount>Number(latest.amount_ugx)) return fail(c,{status:400,error:"amount_too_high",message:"That's more than the balance on this invoice."});
+  if (!paid) return c.json({ error: "insufficient_wallet", message: `Check your wallet has UGX ${amount.toLocaleString("en-UG")} available and try again.` }, 402);
+  throw new Error("Committed school fee receipt not found");
 });
 
 export type { LearnSettings };

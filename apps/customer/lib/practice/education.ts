@@ -843,6 +843,7 @@ export function createEducationSimulation() {
   ]);
 
   // Pre-seeded School Fees invoices (payable from Practice Wallet)
+  const feeReceipts = new Map<string, { amount: number; receiptId: string }>();
   const invoices: FeeInvoice[] = [
     {
       id: "inv_practice_1",
@@ -1401,14 +1402,25 @@ export function createEducationSimulation() {
     if (invPay && method === "POST") {
       const inv = invoices.find((x) => x.id === decodeURIComponent(invPay[1]));
       if (!inv) return json({ error: "not_found", message: "Invoice not found." }, 404);
-      const amount = Math.min(inv.balanceUgx, Math.max(1, Math.round(Number(body.amountUgx ?? inv.balanceUgx))));
+      const amount = Number(body.amountUgx);
+      if (!Number.isSafeInteger(amount) || amount <= 0) return json({ error: "invalid_amount", message: "Enter a positive whole amount." }, 400);
+      const key = typeof body.idempotencyKey === "string" ? JSON.stringify([inv.id, body.idempotencyKey]) : null;
+      const prior = key ? feeReceipts.get(key) : undefined;
+      if (prior) return prior.amount === amount
+        ? json({ ok: true, receiptId: prior.receiptId, invoice: inv })
+        : json({ error: "reference_conflict", message: "Payment reference already used." }, 409);
+      if (body.expectedPaidUgx != null && Number(body.expectedPaidUgx) !== inv.paidUgx) return json({ error: "invoice_changed", message: "Refresh the invoice before paying." }, 409);
+      if (inv.status === "paid") return json({error:"already_paid",message:"This invoice is already paid."},409);
+      if (amount > inv.balanceUgx) return json({error:"amount_too_high",message:"That's more than the invoice balance."},400);
       if (!practiceWalletSpend(amount, `School fee: ${inv.title}`)) {
         return json({ error: "insufficient_funds", message: "Your practice wallet does not have enough balance." }, 402);
       }
       inv.paidUgx += amount;
       inv.balanceUgx = Math.max(0, inv.amountUgx - inv.paidUgx);
       inv.status = inv.balanceUgx === 0 ? "paid" : "partial";
-      return json({ ok: true, receiptId: id("receipt"), invoice: inv });
+      const receiptId = id("receipt");
+      if (key) feeReceipts.set(key, { amount, receiptId });
+      return json({ ok: true, receiptId, invoice: inv });
     }
 
     // ---- Enrollments & Connect Q&A ----
