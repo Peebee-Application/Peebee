@@ -257,6 +257,8 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
 
     learnStudioUploadOriginalAsset: (courseId:string,input:{lessonId:string;kind:LessonAttachment["kind"];title:string;mimeType:string;dataBase64:string;rightsConfirmed:boolean}) =>
       request<{ok:true;assetId:string;attachment:LessonAttachment}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/assets`,json(input)),
+    learnStudioSaveOriginalAccessibility:(courseId:string,lessonId:string,attachmentId:string,input:{expectedRevision:number;transcript:string;captionLanguage:string;captionsVtt:string})=>
+      request<{ok:true;revision:number;attachment:LessonAttachment}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/assets/${encodeURIComponent(attachmentId)}/accessibility`,json(input,"PATCH")),
     learnStudioStudyPlan:(courseId:string)=>
       request<LearnStudyPlan>(`${root}/courses/${encodeURIComponent(courseId)}/study-plan`),
     learnStudioSaveResume:(courseId:string,position:LearnStudyPosition)=>

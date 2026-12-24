@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import {parseOriginalAccessibility,MAX_CAPTION_TEXT} from "@peebee/shared/learn-original-captions";
 import { z } from "zod";
 import type {
   CourseAboutMetadata,
@@ -945,6 +946,39 @@ professionalStudioRoutes.post("/courses/:id/assets", async (c) => {
   }
 
   return c.json({ ok: true, assetId: saved.id, attachment }, 201);
+});
+
+// Edit reviewed transcript and timed captions in the current working draft.
+// The approved live snapshot is unchanged until editorial review/publish.
+professionalStudioRoutes.patch("/courses/:id/lessons/:lessonId/assets/:attachmentId/accessibility",async c=>{
+ const user=c.get("user");await requireProviderStudioAccess(user);
+ const courseId=c.req.param("id"),lessonId=c.req.param("lessonId"),attachmentId=c.req.param("attachmentId");
+ const course=await oneRow("SELECT * FROM learn_courses WHERE id=?",[courseId]);
+ if(!course||String(course.origin_mode??"explorer")==="explorer"||!await isCourseStaff(course,user.sub,user.role==="admin"))throw new LearnStudioError(404,"course_not_found","Choose an authorized Provider Studio course.");
+ const body=await readJson(c,z.object({expectedRevision:z.number().int().min(1),transcript:z.string().max(40_000),captionLanguage:z.string().max(16),captionsVtt:z.string().max(MAX_CAPTION_TEXT)}));
+ if(!body.ok)return body.res;
+ if(Number(course.current_revision??1)!==body.data.expectedRevision)return c.json({error:"revision_changed",message:"The draft changed. Refresh before editing captions."},409);
+ const accessibility=parseOriginalAccessibility(body.data);
+ if(!accessibility)return c.json({error:"invalid_captions",message:"Use plain text and valid non-overlapping WEBVTT captions, without styling or markup."},400);
+ const lesson=await oneRow("SELECT id,attachments_json FROM learn_lessons WHERE id=? AND course_id=?",[lessonId,courseId]);
+ let attachments:LessonAttachment[]=[];
+ try{const parsed=JSON.parse(String(lesson?.attachments_json??"[]"));if(Array.isArray(parsed))attachments=parsed;}catch{/* invalid attachment record fails closed */}
+ const attachment=attachments.find(a=>a?.id===attachmentId);
+ if(!lesson||!attachment?.assetId||!["video","audio"].includes(attachment.kind)||!attachment.rightsConfirmed)throw new LearnStudioError(404,"asset_not_found","Select an original audio or video attached to this lesson.");
+ const asset=await oneRow("SELECT id FROM learn_media_assets WHERE id=? AND course_id=? AND provider_used='creator-upload' AND rights_confirmed=1 AND removed_at IS NULL",[attachment.assetId,courseId]);
+ if(!asset)throw new LearnStudioError(404,"asset_not_found","The original resource is unavailable.");
+ const edited={...attachment,accessibility};
+ const next=attachments.map(a=>a.id===attachmentId?edited:a);
+ const serialized=JSON.stringify(next);
+ if(serialized.length>1_000_000)return c.json({error:"resource_metadata_too_large",message:"Reduce the length of captions or transcripts on this lesson."},400);
+ try{
+   await executeBatch([
+     {sql:"UPDATE learn_courses SET current_revision=current_revision+1,review_status='draft',updated_at=datetime('now') WHERE id=? AND current_revision=?",args:[courseId,body.data.expectedRevision]},requireChangedRow,
+     {sql:"UPDATE learn_lessons SET attachments_json=? WHERE id=? AND course_id=? AND attachments_json=? AND EXISTS(SELECT 1 FROM learn_media_assets WHERE id=? AND course_id=? AND rights_confirmed=1 AND removed_at IS NULL)",args:[serialized,lessonId,courseId,String(lesson.attachments_json),attachment.assetId,courseId]},requireChangedRow,
+   ]);
+ }catch{return c.json({error:"revision_changed",message:"The draft or original resource changed. Refresh before saving."},409);}
+ c.header("Cache-Control","private, no-store");
+ return c.json({ok:true,revision:body.data.expectedRevision+1,attachment:edited});
 });
 
 // 6. Open-source-first Image Generation + Optional Premium Image Providers with explicit credit confirmation
