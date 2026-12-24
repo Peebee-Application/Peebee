@@ -6,6 +6,7 @@ import {inPractice} from "../db/practice-context.js";
 import {hasTable} from "../lib/schema.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
 import {newId} from "../lib/ids.js";
+import {staffSchemaReady} from "./staff-access.js";
 const id=z.string().min(1).max(160),rev=z.number().int().min(1);
 const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["school_academic_account_roles","school_academic_account_audit","school_academic_admissions","school_pilot_profiles","school_academic_sessions","school_academic_cohort_members","edu_classes"].map(hasTable))).every(Boolean);
 const unavailable=(c:Context)=>c.json({error:"sandbox_only",message:"Academic account roles are synthetic sandbox only."},409);
@@ -34,9 +35,10 @@ routes.post("/schools/:schoolId/academic-accounts",requireAuth,async c=>{
  const mid=newId('aar'),student=p.data.role==='student';
  const target=student?`EXISTS(SELECT 1 FROM school_academic_admissions a WHERE a.id=? AND a.school_id=s.id AND a.environment='sandbox' AND a.status='enrolled' AND a.stage IN ${stage} AND instr(','||p.stages||',',','||a.stage||',')>0 AND instr(','||p.delivery_models||',',','||a.delivery_model||',')>0)`:`EXISTS(SELECT 1 FROM edu_classes k WHERE k.id=? AND k.school_id=s.id AND k.kind='class' AND k.stream IN ${stage} AND instr(','||p.stages||',',','||k.stream||',')>0)`;
  const targetId=p.data.role==='student'?p.data.admissionId:p.data.classId;
+ const staffGuard=await staffSchemaReady()?` AND NOT EXISTS(SELECT 1 FROM school_staff_appointments sta WHERE sta.school_id=s.id AND sta.environment='sandbox' AND sta.owner_id=s.owner_id AND sta.account_id=u.id AND sta.status!='revoked' AND (${student?"1=1":"sta.role IN ('bursar','examiner')"}))`:"";
  const w=await db.execute({sql:`INSERT OR IGNORE INTO school_academic_account_roles(id,school_id,environment,owner_id,account_id,role,admission_id,class_id,status,changed_by)
  SELECT ?,s.id,'sandbox',s.owner_id,u.id,?,?,?,'invited',s.owner_id FROM edu_schools s JOIN school_pilot_profiles p ON p.school_id=s.id JOIN users u ON u.id=? WHERE s.id=? AND s.owner_id=? AND ${eligibleSchool} AND ${eligibleAccount} AND ${target}
- AND NOT EXISTS(SELECT 1 FROM school_academic_account_roles m WHERE m.school_id=s.id AND m.environment='sandbox' AND m.account_id=u.id AND m.role!=? AND m.status!='revoked')`,args:[mid,p.data.role,student?targetId:null,student?null:targetId,p.data.accountId,school,actor,targetId,p.data.role]});
+ AND NOT EXISTS(SELECT 1 FROM school_academic_account_roles m WHERE m.school_id=s.id AND m.environment='sandbox' AND m.account_id=u.id AND m.role!=? AND m.status!='revoked')${staffGuard}`,args:[mid,p.data.role,student?targetId:null,student?null:targetId,p.data.accountId,school,actor,targetId,p.data.role]});
  return w.rowsAffected===1?c.json({ok:true,id:mid},201):conflict(c);
 });
 routes.get("/academic/me",requireAuth,async c=>{

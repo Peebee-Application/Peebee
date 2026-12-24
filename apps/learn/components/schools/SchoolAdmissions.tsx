@@ -9,7 +9,7 @@ export function SchoolAdmissions({schoolId}:{schoolId:string}){
  const [view,setView]=useState<SchoolAdmissionsView|null>(null);
  const [err,setErr]=useState(""),[busy,setBusy]=useState(false);
  const [stage,setStage]=useState<AcademicSchoolStage>("sprouts"),[delivery,setDelivery]=useState<SchoolDeliveryModel>("physical"),[term,setTerm]=useState("Demo term"),[ref,setRef]=useState("DEMO-");
- async function load(){if(isPracticeMode())return;const v=await api.schoolAdmissions(schoolId);setView(v);if(v.profile){setStage(s=>v.profile!.stages.includes(s)?s:v.profile!.stages[0]);setDelivery(d=>v.profile!.deliveryModels.includes(d)?d:v.profile!.deliveryModels[0]);}}
+ async function load(){if(isPracticeMode())return;let v:SchoolAdmissionsView;try{v=await api.schoolAdmissions(schoolId)}catch(e){setView(null);throw e}setView(v);if(v.profile){setStage(s=>v.profile!.stages.includes(s)?s:v.profile!.stages[0]);setDelivery(d=>v.profile!.deliveryModels.includes(d)?d:v.profile!.deliveryModels[0]);}}
  useEffect(()=>{setView(null);void load().catch(()=>{})},[schoolId]);
  if(!view?.ready||!view.profile)return null;
  const profile=view.profile;
@@ -18,13 +18,13 @@ export function SchoolAdmissions({schoolId}:{schoolId:string}){
  const canEnrol=(a:AcademicAdmission)=>admissionIntake(a)?.acceptingApplications??!view.calendar?.required;
  const canComplete=(a:AcademicAdmission)=>admissionIntake(a)?.periodEnded??!view.calendar?.required;
  const selectedTerm=view.calendar?.required?(matchingIntakes.find(i=>i.intakeLabel===term)?.intakeLabel??matchingIntakes[0]?.intakeLabel??""):term;
- async function apply(){if(isPracticeMode())return;setBusy(true);setErr("");try{await api.applySchoolAdmission(schoolId,{stage,deliveryModel:delivery,termLabel:selectedTerm,learnerRef:ref});await load();setRef("DEMO-")}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
- async function transition(a:AcademicAdmission,status:AcademicAdmission["status"]){if(isPracticeMode())return;setBusy(true);setErr("");try{await api.transitionSchoolAdmission(schoolId,a.id,a.revision,status);await load()}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
+ async function apply(){if(isPracticeMode())return;setBusy(true);setErr("");try{await api.applySchoolAdmission(schoolId,{stage,deliveryModel:delivery,termLabel:selectedTerm,learnerRef:ref});await load();setRef("DEMO-")}catch(e){setErr(errorMessage(e));await load().catch(()=>{})}finally{setBusy(false)}}
+ async function transition(a:AcademicAdmission,status:AcademicAdmission["status"]){if(isPracticeMode())return;setBusy(true);setErr("");try{await api.transitionSchoolAdmission(schoolId,a.id,a.revision,status);await load()}catch(e){setErr(errorMessage(e));await load().catch(()=>{})}finally{setBusy(false)}}
  return <section className="rounded-2xl border p-4 space-y-3">
- <h3 className="text-lg font-bold">Academic admissions • Sandbox</h3><p className="text-sm text-ink-500">Use fictional DEMO references, not actual children or student records. Admissions are distinct from course purchases and fees.</p>
+ <h3 className="text-lg font-bold">{view.staffRole==="registrar"?"Registrar admissions desk":"Academic admissions"} • Sandbox</h3><p className="text-sm text-ink-500">Use fictional DEMO references, not actual children or student records. Admissions are distinct from course purchases and fees.</p>
  <p>{profile.campusLabel} · {profile.status.replaceAll("_"," ")} · {view.activeStudents}/{profile.enrolmentLimit} distinct active students.</p>
- {profile.stages.includes("sprouts") && <Link href={"/schools/"+encodeURIComponent(schoolId)+"/sprouts"} className="inline-block rounded-xl border px-4 py-3">Open Sprouts care and handover</Link>}
- {profile.stages.some(s=>s!=="sprouts")&&<Link href={"/schools/"+encodeURIComponent(schoolId)+"/academic-timetable"} className="inline-block rounded-xl border px-4 py-3">Academic timetable & rotating cohorts</Link>}
+ {!view.staffRole&&profile.stages.includes("sprouts") && <Link href={"/schools/"+encodeURIComponent(schoolId)+"/sprouts"} className="inline-block rounded-xl border px-4 py-3">Open Sprouts care and handover</Link>}
+ {!view.staffRole&&profile.stages.some(s=>s!=="sprouts")&&<Link href={"/schools/"+encodeURIComponent(schoolId)+"/academic-timetable"} className="inline-block rounded-xl border px-4 py-3">Academic timetable & rotating cohorts</Link>}
  {!view.subscriptionAcknowledged&&<p className="text-sm">A school owner must acknowledge an eligible platform subscription before enrolling a sandbox student.</p>}
  {err&&<p role="alert" className="text-red-600">{err}</p>}
  {profile.status==="pilot_approved"&&<div className="grid gap-3 md:grid-cols-2">
@@ -36,7 +36,7 @@ export function SchoolAdmissions({schoolId}:{schoolId:string}){
  </div>}
  {view.admissions.map(a=><div key={a.id} className="border-t pt-3 space-y-2"><p className="font-semibold">{a.learnerRef} · {a.stage==="compass"?"Campus":a.stage} · {a.termLabel}</p><p className="text-sm">{a.deliveryModel.replaceAll("_"," ")} • {a.status}</p>{admissionIntake(a)&&<p className="text-sm">Reports {admissionIntake(a)!.reportingDate} · period ends {admissionIntake(a)!.periodEnd}</p>}
  <div className="flex flex-wrap gap-2">{a.status==="applied"&&<>
- <button disabled={busy||profile.status!=="pilot_approved"||!view.subscriptionAcknowledged||!view.planningEnabled||!canEnrol(a)} onClick={()=>void transition(a,"enrolled")} className="border rounded-xl p-2 disabled:opacity-50">Enrol</button><button disabled={busy} onClick={()=>void transition(a,"declined")} className="border rounded-xl p-2">Decline</button></>}{a.status==="enrolled"&&<button disabled={busy||!canComplete(a)} onClick={()=>void transition(a,"completed")} className="border rounded-xl p-2">Complete term</button>}{(a.status==="applied"||a.status==="enrolled")&&<button disabled={busy} onClick={()=>void transition(a,"withdrawn")} className="border rounded-xl p-2">Withdraw</button>}</div></div>)}
+ <button disabled={busy||profile.status!=="pilot_approved"||!view.subscriptionAcknowledged||!view.planningEnabled||!canEnrol(a)} onClick={()=>void transition(a,"enrolled")} className="border rounded-xl p-2 disabled:opacity-50">Enrol</button><button disabled={busy} onClick={()=>void transition(a,"declined")} className="border rounded-xl p-2">Decline</button></>}{a.status==="enrolled"&&!view.staffRole&&<button disabled={busy||!canComplete(a)} onClick={()=>void transition(a,"completed")} className="border rounded-xl p-2">Complete term</button>}{(a.status==="applied"||a.status==="enrolled")&&<button disabled={busy} onClick={()=>void transition(a,"withdrawn")} className="border rounded-xl p-2">Withdraw</button>}</div></div>)}
  {view.calendar?.ready&&<SchoolAcademicCalendar schoolId={schoolId} stages={profile.stages} view={view.calendar} onChanged={load} canEdit={profile.status==="pilot_approved"}/>}
  </section>
 }
