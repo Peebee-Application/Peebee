@@ -20,7 +20,8 @@ import { getLearnSettings } from "../education/settings.js";
 import { buildCertificateSvg } from "./certificate-svg.js";
 import { resolveAllowedCourseLanguage } from "./learning-ai-config.js";
 import { hasNarrationSchema, renderCourseNarration, syncCourseNarrationSummary } from "./narration.js";
-import { runCourseGenerationJob } from "./pipeline.js";
+import { runCourseGenerationJob,type GenerationJobInput } from "./pipeline.js";
+import {GENERATION_CANCELLED,generationPayload,preContentLifecycle} from "./generation-lifecycle.js";
 import { learnStageRoutes } from "./stage-routes.js";
 import { professionalStudioRoutes } from "./professional-routes.js";
 import { learnCommunityRoutes } from "./community-routes.js";
@@ -848,8 +849,9 @@ authed.post("/courses/generate", async (c) => {
     });
   }
 
+  const runNonce=schema.jobCols?crypto.randomUUID():undefined;
   const durableJobPayload = JSON.stringify({
-    requestFingerprint, typedInput:!audioBytes?{...parsedInput,requestKey:undefined,wait:undefined,language:resolvedLanguage,includeAudio,requireCompleteNarration}:null,
+    runNonce,retryCount:0,requestFingerprint, typedInput:!audioBytes?{...parsedInput,requestKey:undefined,wait:undefined,language:resolvedLanguage,includeAudio,requireCompleteNarration}:null,
     includeAudio,
     learnerMode: parsedInput.learnerMode,
     priorKnowledge: parsedInput.priorKnowledge,
@@ -898,7 +900,7 @@ authed.post("/courses/generate", async (c) => {
   }
 
   const runPromise = runCourseGenerationJob({
-    jobId,
+    jobId,runNonce,
     courseId,
     userId: user.sub,
     generationProfile: "explorer",
@@ -958,6 +960,82 @@ authed.get("/courses/:id/status", async (c) => {
   return c.json({ job, narration: job.narration });
 });
 
+async function ownedGenerationControl(courseId:string,userId:string){
+  const course=await oneRow("SELECT * FROM learn_courses WHERE id=? AND creator_id=?",[courseId,userId]);
+  if(!course||String(course.origin_mode??"explorer")!=="explorer")throw new LearnStudioError(404,"course_not_found","Choose your own learner course.");
+  const schema=await hasNarrationSchema();
+  if(!schema.jobCols)throw new LearnStudioError(503,"generation_schema_pending","Course recovery is not ready.");
+  const job=await oneRow("SELECT * FROM learn_generation_jobs WHERE course_id=? AND user_id=? ORDER BY created_at DESC LIMIT 1",[courseId,userId]);
+  if(!job)throw new LearnStudioError(404,"job_not_found","No generation request found.");
+  const lessons=await oneRow("SELECT COUNT(*) AS n FROM learn_lessons WHERE course_id=?",[courseId]);
+  const state=preContentLifecycle(job,Number(lessons?.n??0));
+  return {course,job,state,payload:generationPayload(job)};
+}
+authed.post("/courses/:id/generation/cancel",async c=>{
+  const user=c.get("user"),courseId=c.req.param("id");
+  const {job,state,payload}=await ownedGenerationControl(courseId,user.sub);
+  if(state.cancelled)return c.json({ok:true,job:await getGenerationJobStatus(courseId,user.sub)});
+  if(!state.cancelEligible)return c.json({error:"generation_cannot_cancel",message:"This request has already completed or saved lessons. You can still study the available material."},409);
+  const nextPayload=JSON.stringify({...payload,cancelledAt:new Date().toISOString()});
+  try{
+    await executeBatch([
+      {sql:`UPDATE learn_generation_jobs SET stage='failed',status='failed',error_message=?,job_payload_json=?,updated_at=datetime('now')
+        WHERE id=? AND job_payload_json=? AND status IN ('queued','running')
+          AND NOT EXISTS(SELECT 1 FROM learn_lessons WHERE course_id=?)`,args:[GENERATION_CANCELLED,nextPayload,String(job.id),String(job.job_payload_json),courseId]},requireChangedRow,
+      {sql:"UPDATE learn_courses SET status='failed',updated_at=datetime('now') WHERE id=? AND status='generating'",args:[courseId]},requireChangedRow,
+    ]);
+  }catch{return c.json({error:"generation_changed",message:"The request changed while stopping. Check its current status."},409);}
+  return c.json({ok:true,job:await getGenerationJobStatus(courseId,user.sub)});
+});
+authed.post("/courses/:id/generation/retry",async c=>{
+  const user=c.get("user"),courseId=c.req.param("id");
+  const retry=await readJson(c,z.object({confirm:z.literal(true),wait:z.boolean().default(false)}));if(!retry.ok)return retry.res;
+  if(user.practice)return c.json({error:"practice_only",message:"No real generation retry in Practice."},403);
+  const {course,job,state,payload}=await ownedGenerationControl(courseId,user.sub);
+  if(!state.retryEligible)return c.json({error:"generation_cannot_retry",message:"Only an interrupted or failed text course without saved lessons can be retried once. If lessons exist, use missing narration retry."},409);
+  const input=generateSchema.safeParse(payload.typedInput);
+  if(!input.success)return c.json({error:"saved_input_unavailable",message:"The original typed request cannot be recovered. Start a new course."},409);
+  const data=input.data;
+  const config=await getLearnStudioOptions();
+  if(!config.enabled)return c.json({error:"learn_studio_disabled",message:"AI Learn is temporarily disabled."},503);
+  if(data.learnerMode==="deep_paid"){
+    const paid=await getDeepPassSettings();
+    if(!paid.enabled||!await activeDeepPass(user.sub))return c.json({error:"deep_pass_required",message:"An active Deep Learn pass is required to retry this paid-tier request."},403);
+  }
+  const daily=Math.max(0,Math.min(10,Math.floor(await getNumSetting("learn_studio_generation_retries_per_day",2))));
+  const global=Math.max(0,Math.min(500,Math.floor(await getNumSetting("learn_studio_generation_retries_global_per_day",30))));
+  if(!daily||!global)return c.json({error:"retry_capacity_unavailable",message:"Course retries are temporarily disabled."},503);
+  // Atomically admit one explicit retry per original attempt. Concurrent
+  // clicks cannot consume the new retry allowance or issue duplicate calls.
+  const admission=await db.execute({sql:`INSERT INTO rate_limits(key,count,window_start) VALUES(?,1,datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET count=1,window_start=datetime('now') WHERE rate_limits.window_start<=datetime('now','-30 seconds')`,args:[`learn-generation-retry:${job.id}:${Number(payload.retryCount??0)}`]});
+  if(admission.rowsAffected!==1)return c.json({error:"generation_retry_pending",message:"A retry is being accepted. Check the same course status."},409);
+  const quota=await consume(`learn-gen-retry:${user.sub}`,daily,86400);
+  if(!quota.allowed)return tooManyRequests(c,quota,"Daily generation retry allowance used.");
+  const all=await consume("learn-gen-retry:global",global,86400);
+  if(!all.allowed)return tooManyRequests(c,all,"Generation retries are at capacity; try later.");
+  const runNonce=crypto.randomUUID();
+  const nextPayload=JSON.stringify({...payload,runNonce,retryCount:Number(payload.retryCount??0)+1,cancelledAt:undefined});
+  try{
+    await executeBatch([
+      {sql:`UPDATE learn_generation_jobs SET stage='research',progress_pct=5,status='queued',error_message=NULL,running_lock_until=NULL,job_payload_json=?,
+        stage_log_json=?,updated_at=datetime('now') WHERE id=? AND job_payload_json=?
+          AND (running_lock_until IS NULL OR running_lock_until<=datetime('now'))
+          AND (status='failed' OR (status IN ('queued','running') AND updated_at<=datetime('now','-15 minutes')))
+          AND NOT EXISTS(SELECT 1 FROM learn_lessons WHERE course_id=?)`,args:[nextPayload,JSON.stringify([{stage:"queued",label:"Explicit retry of the same course",at:new Date().toISOString()}]),String(job.id),String(job.job_payload_json),courseId]},requireChangedRow,
+      {sql:"UPDATE learn_courses SET status='generating',updated_at=datetime('now') WHERE id=? AND status IN ('failed','generating')",args:[courseId]},requireChangedRow,
+    ]);
+  }catch{return c.json({error:"generation_changed",message:"The original request changed. Check its status; no new generation was started."},409);}
+  const requireCompleteNarration=Boolean(payload.requireCompleteNarration)||(await getLearnSettings()).requireCompleteNarration;
+  const run=runCourseGenerationJob({
+    ...data,courseId,jobId:String(job.id),userId:user.sub,runNonce,generationProfile:"explorer",
+    language:data.language||String(course.language||"English"),includeAudio:requireCompleteNarration||data.includeAudio,
+    includeVideo:false,requireCompleteNarration,
+  } satisfies GenerationJobInput);
+  if(retry.data.wait)await run;else try{c.executionCtx.waitUntil(run);}catch{void run;}
+  return c.json({ok:true,courseId,job:await getGenerationJobStatus(courseId,user.sub)},retry.data.wait?200:202);
+});
+
 authed.post("/courses/:id/narration/retry", async (c) => {
   const user = c.get("user");
   const courseId = c.req.param("id");
@@ -977,6 +1055,11 @@ authed.post("/courses/:id/narration/retry", async (c) => {
       .default({}),
   );
   if (!body.ok) return body.res;
+
+  // Narration recovery must never revive an interrupted pre-content job.
+  if (!await oneRow("SELECT id FROM learn_lessons WHERE course_id = ? LIMIT 1", [courseId])) {
+    throw new LearnStudioError(409, "no_saved_lessons", "There are no saved lessons to narrate. Check course generation status.");
+  }
 
   if (body.data.lessonId) {
     const lesson = await oneRow("SELECT id FROM learn_lessons WHERE id = ? AND course_id = ? LIMIT 1", [
@@ -1138,6 +1221,10 @@ authed.post("/courses/:id/share", async (c) => {
   }
 
   if (String(course.origin_mode || "explorer") === "explorer") {
+    if (!["ready", "published"].includes(String(course.status))
+        || !await oneRow("SELECT id FROM learn_lessons WHERE course_id = ? LIMIT 1", [courseId])) {
+      throw new LearnStudioError(409, "course_not_ready", "Finish generating the course before sharing.");
+    }
     await db.execute({
       sql: `UPDATE learn_courses
             SET visibility = ?, status = 'published', monetization_type = 'free', price_amount = 0, certificate_price_amount = 0, updated_at = datetime('now')

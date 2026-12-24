@@ -1,3 +1,4 @@
+import {preContentLifecycle} from "./generation-lifecycle.js";
 import {
   PEEBEE_PUBLIC_AUTHOR_LABEL,
   detectMobileMoneyNetwork,
@@ -798,7 +799,9 @@ export async function getGenerationJobStatus(courseId: string, userId: string): 
         includeLessons: true,
       })
     : undefined;
+  const lifecycle=preContentLifecycle(row,lessonsRes.rows.length);
   return {
+    cancelled:lifecycle.cancelled,cancelEligible:lifecycle.cancelEligible,retryEligible:lifecycle.retryEligible,interrupted:lifecycle.stalled,
     id: String(row.id),
     courseId: String(row.course_id),
     stage: row.stage as LearnStudioJobStatus["stage"],
@@ -808,7 +811,7 @@ export async function getGenerationJobStatus(courseId: string, userId: string): 
     errorMessage: row.error_message ? String(row.error_message) : null,
     providers: safeJsonParse<Record<string, string>>(row.providers_json, {}),
     courseStatus: row.course_status as CourseStatus,
-    narration,
+    narration:lessonsRes.rows.length===0&&(row.status==="failed"||lifecycle.stalled)?undefined:narration,
     updatedAt: String(row.updated_at),
   };
 }

@@ -743,6 +743,10 @@ export type LearnStudioCourseDetail = LearnStudioCourseSummary & {
 };
 
 export type LearnStudioJobStatus = {
+  cancelled?:boolean;
+  cancelEligible?:boolean;
+  retryEligible?:boolean;
+  interrupted?:boolean;
   id: string;
   courseId: string;
   stage: GenerationStage;

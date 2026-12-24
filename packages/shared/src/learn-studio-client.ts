@@ -161,6 +161,9 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
         `${root}/courses/${encodeURIComponent(courseId)}/status`,
       ),
 
+    learnStudioCancelGeneration:(courseId:string)=>request<{ok:true;job:LearnStudioJobStatus}>(`${root}/courses/${encodeURIComponent(courseId)}/generation/cancel`,json({})),
+    learnStudioRetryGeneration:(courseId:string,input:{confirm:true;wait?:boolean})=>request<{ok:true;courseId:string;job:LearnStudioJobStatus}>(`${root}/courses/${encodeURIComponent(courseId)}/generation/retry`,json(input)),
+
     learnStudioRetryNarration: (courseId: string, input?: { lessonId?: string; wait?: boolean }) =>
       request<{
         ok: boolean;
