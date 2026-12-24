@@ -2,12 +2,13 @@
 import {useEffect,useState} from "react";
 import {useParams} from "next/navigation";
 import Link from "next/link";
+import {SchoolAttendancePanel} from "@peebee/shared/school-attendance";
 import {isPracticeMode,type AcademicTimetableView,type SchoolDeliveryModel,type AcademicAttendanceMode,type AcademicSessionKind} from "@peebee/shared";
 import {api,errorMessage} from "../../../../lib/api";
 
 export default function AcademicTimetablePage(){
  const {id}=useParams<{id:string}>();
- const [view,setView]=useState<AcademicTimetableView|null>(null),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
+ const [view,setView]=useState<AcademicTimetableView|null>(null),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[attendanceSession,setAttendanceSession]=useState("");
  const [roomRef,setRoomRef]=useState("DEMO-"),[roomCapacity,setRoomCapacity]=useState(10),[editRoom,setEditRoom]=useState(""),[editCap,setEditCap]=useState(10);
  const [classId,setClassId]=useState(""),[cohortRef,setCohortRef]=useState("DEMO-"),[delivery,setDelivery]=useState<SchoolDeliveryModel>("rotating_hybrid"),[groupId,setGroupId]=useState(""),[admissionId,setAdmissionId]=useState("");
  const [selected,setSelected]=useState<Record<string,AcademicAttendanceMode>>({}),[sessionRef,setSessionRef]=useState("DEMO-"),[kind,setKind]=useState<AcademicSessionKind>("lesson"),[start,setStart]=useState(""),[end,setEnd]=useState(""),[room,setRoom]=useState("");
@@ -20,7 +21,7 @@ export default function AcademicTimetablePage(){
  const physical=chosen.some(h=>selected[h.id]==="onsite");
  return <main className="px-4 pb-10 space-y-4">
  <Link href={"/schools/"+encodeURIComponent(id)}>Back to school</Link><h1 className="text-2xl font-bold">Academic timetable & rotating cohorts</h1>
- <Link href={"/schools/"+encodeURIComponent(id)+"/academic-accounts"} className="block rounded-xl border p-3">Academic student and teacher accounts</Link><p className="text-sm">Synthetic Foundations, Academy and Campus planning. One class session can include on-site and remote cohorts. Confirmed capacity is enforced independently of total enrolment. No real attendance, stream or student access is created.</p>
+ <Link href={"/schools/"+encodeURIComponent(id)+"/academic-accounts"} className="block rounded-xl border p-3">Academic student and teacher accounts</Link><p className="text-sm">Synthetic Foundations, Academy and Campus planning. One class session can include on-site and remote cohorts. Confirmed capacity is enforced independently of total enrolment. Attendance review is fictional; real streams and school access remain locked.</p>
  {notice&&<p role="status">{notice}</p>}{!view?.ready?<p>Timetable planning unavailable.</p>:<>
  <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Physical rooms</h2><p>Admin-approved on-site capacity: {view.capacity.onsiteLimit} students at once.</p>
  <label>Fictional room reference<input className="w-full rounded-xl border p-3" value={roomRef} onChange={e=>setRoomRef(e.target.value.toUpperCase())}/></label><label>Room seats<input type="number" className="w-full rounded-xl border p-3" min={1} value={roomCapacity} onChange={e=>setRoomCapacity(Number(e.target.value))}/></label>
@@ -45,6 +46,6 @@ export default function AcademicTimetablePage(){
  {physical&&<label>Classroom<select className="w-full rounded-xl border p-3" value={room} onChange={e=>setRoom(e.target.value)}><option value="">Choose</option>{view.rooms.filter(r=>r.status==="active").map(r=><option key={r.id} value={r.id}>{r.roomRef} · {r.capacity} seats</option>)}</select></label>}
  <button disabled={busy||!classId||!chosen.length||chosen.some(h=>h.students<1)||!start||!end||new Date(end)<=new Date(start)||!/^DEMO-[A-Z0-9_-]{1,32}$/.test(sessionRef)||(physical&&!room)} className="rounded-xl bg-gold text-black p-3" onClick={()=>void act(()=>api.schoolScheduleAcademicEvent(id,{classId,sessionRef,kind,startsAt:new Date(start).toISOString(),endsAt:new Date(end).toISOString(),roomId:physical?room:null,cohorts:chosen.map(h=>({cohortId:h.id,revision:h.revision,expectedStudents:h.students,attendance:selected[h.id]}))}),"Shared session scheduled with confirmed capacity and frozen cohort roster.")}>Schedule shared session</button>
  </section>
- <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Scheduled academic sessions</h2>{view.sessions.map(s=><div className="border-t pt-2" key={s.id}><p className="font-semibold">{s.sessionRef} · {s.kind} · {s.status}</p><p>{s.startsAt}–{s.endsAt} UTC</p><p>{s.onsiteSeats} on-site · {s.onlineSeats} online · {view.rooms.find(r=>r.id===s.roomId)?.roomRef??"Remote only"}</p>{s.status==="scheduled"&&<button disabled={busy} className="rounded-xl border p-3" onClick={()=>void act(()=>api.schoolCancelAcademicEvent(id,s.id,s.revision),"Session cancelled; historical roster retained.")}>Cancel session</button>}</div>)}</section>
+ <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Scheduled academic sessions</h2>{view.sessions.map(s=><div className="border-t pt-2" key={s.id}><p className="font-semibold">{s.sessionRef} · {s.kind} · {s.status}</p><p>{s.startsAt}–{s.endsAt} UTC</p><p>{s.onsiteSeats} on-site · {s.onlineSeats} online · {view.rooms.find(r=>r.id===s.roomId)?.roomRef??"Remote only"}</p>{s.status==="scheduled"&&<button disabled={busy} className="rounded-xl border p-3" onClick={()=>void act(()=>api.schoolCancelAcademicEvent(id,s.id,s.revision),"Session cancelled; historical roster retained.")}>Cancel session</button>}{s.status==="scheduled"&&<button className="rounded-xl border p-2" onClick={()=>setAttendanceSession(attendanceSession===s.id?"":s.id)}>{attendanceSession===s.id?"Close attendance":"Review attendance"}</button>}</div>)}</section>{attendanceSession&&<SchoolAttendancePanel key={attendanceSession} sessionId={attendanceSession} api={api} blocked={isPracticeMode} errorMessage={errorMessage}/> }
  </>}</main>
 }

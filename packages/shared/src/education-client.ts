@@ -414,6 +414,21 @@ export function educationMethods(request: RequestFn) {
     async studioConfig() {
       return request<{ ok: true; settings: LearnSettings; usage: { schools: number } }>("/v1/education/studio/config");
     },
+    async academicAttendance(sessionId:string) {
+      return request<AcademicAttendanceView>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/attendance`);
+    },
+    async recordAcademicAttendance(sessionId:string,input:{admissionId:string;result:AttendanceResult;actualMode:AttendanceMode}) {
+      return request<{ok:true;id:string}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/attendance`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async correctAcademicAttendance(sessionId:string,recordId:string,input:{revision:number;result:AttendanceResult;actualMode:AttendanceMode;reason:AttendanceCorrectionReason}) {
+      return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/attendance/${encodeURIComponent(recordId)}/correct`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async reviewAcademicAttendance(sessionId:string,recordId:string,revision:number,approve:boolean) {
+      return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/attendance/${encodeURIComponent(recordId)}/review`,{method:"POST",body:JSON.stringify({revision,approve})});
+    },
+    async myAcademicAttendance() {
+      return request<{ready:boolean;rows:AcademicPersonalAttendance[]}>("/v1/academic/me/attendance");
+    },
     async schoolAcademicAccounts(schoolId:string) {
       return request<{ready:boolean;roles:AcademicAccountRole[]}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-accounts`);
     },
@@ -1083,3 +1098,10 @@ export function educationMethods(request: RequestFn) {
 
 export interface AcademicAccountRole {id:string;schoolId:string;accountId:string;role:"student"|"teacher";admissionId:string|null;classId:string|null;status:"invited"|"accepted"|"verified"|"revoked";revision:number;eligible:boolean}
 export interface AcademicPersonalSession {id:string;schoolId:string;classId:string;stage:string;sessionRef:string;kind:string;startsAt:string;endsAt:string;role:"student"|"teacher";attendance:"online"|"onsite"|null}
+
+export type AttendanceResult="present"|"late"|"absent"|"excused";
+export type AttendanceMode="onsite"|"online"|null;
+export type AttendanceCorrectionReason="entry_error"|"verified_late_arrival"|"verified_mode_change"|"approved_excuse";
+export interface AcademicAttendanceRow {id:string|null;admissionId:string;learnerRef:string;plannedMode:AttendanceMode;result:AttendanceResult|null;actualMode:AttendanceMode;pendingResult:AttendanceResult|null;pendingMode:AttendanceMode;reason:AttendanceCorrectionReason|null;revision:number}
+export interface AcademicAttendanceView{ready:boolean;teacher:boolean;reviewer:boolean;started?:boolean;rows:AcademicAttendanceRow[]}
+export interface AcademicPersonalAttendance {sessionId:string;sessionRef:string;startsAt:string;result:AttendanceResult;actualMode:AttendanceMode;plannedMode:AttendanceMode}
