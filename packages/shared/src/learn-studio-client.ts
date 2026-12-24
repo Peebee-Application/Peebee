@@ -365,6 +365,11 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
         providerUsed: string;
       }>(`${root}/media/generate`, json(input)),
 
+    learnStudioRewriteBlock: (courseId:string,lessonId:string,input:{
+      revision:number;blockId:string;instruction:"clarify"|"shorten"|"make_practical";confirmEducationalText:true;
+      copy:{title:string;subtitle:string;items:{id:string;title:string;subtitle:string}[]};
+    })=>request<{blockId:string;lessonId:string;revision:number;proposal:{title:string;subtitle:string;items:{id:string;title:string;subtitle:string}[]};applied:false;mode:"ai_rewrite"}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/rewrite-block`,json(input)),
+
     learnStudioCondenseSlide: (input: {
       title: string;
       subtitle?: string;

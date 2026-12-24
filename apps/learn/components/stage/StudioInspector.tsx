@@ -35,6 +35,7 @@ import { api, errorMessage } from '../../lib/api';
 
 interface StudioInspectorProps {
   courseId:string;
+  draftRevision?:number;
   slide: CourseSlideV2;
   activeTab: InspectorTab;
   onChangeTab: (tab: InspectorTab) => void;
@@ -102,6 +103,7 @@ interface GeneratedCandidate {
 export const StudioInspector: React.FC<StudioInspectorProps> = ({
   slide,
   courseId,
+  draftRevision,
   activeTab,
   onChangeTab,
   selectedTarget,
@@ -113,6 +115,39 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   onCloseMobile,
 }) => {
   const charWarnings = getSlideCharWarnings(slide);
+  const getCopy=(s:CourseSlideV2)=>({title:s.title,subtitle:s.subtitle??"",items:(s.items??[]).map(i=>({id:i.id,title:i.title,subtitle:i.subtitle??""}))});
+  const [rewriteMode,setRewriteMode]=useState<"clarify"|"shorten"|"make_practical">("clarify");
+  const [rewriteConsent,setRewriteConsent]=useState(false);
+  const [rewriting,setRewriting]=useState(false);
+  const [rewriteError,setRewriteError]=useState<string|null>(null);
+  const [rewritePreview,setRewritePreview]=useState<{blockId:string;revision:number;original:string;proposal:ReturnType<typeof getCopy>}|null>(null);
+  const latestSlide=useRef(slide);latestSlide.current=slide;
+  const latestRevision=useRef(draftRevision);latestRevision.current=draftRevision;
+  const canRewrite=!!slide.lessonId&&!!draftRevision&&!slide.quiz&&!slide.poll&&!slide.decision&&!slide.chart&&!slide.checklist;
+  const requestRewrite=async()=>{
+    if(!canRewrite||!slide.lessonId||!draftRevision||!rewriteConsent||rewriting)return;
+    const copy=getCopy(slide),blockId=slide.id,revision=draftRevision,original=JSON.stringify(copy);
+    setRewriting(true);setRewritePreview(null);setRewriteError(null);
+    try{
+      const response=await api.learnStudioRewriteBlock(courseId,slide.lessonId,{revision,blockId,copy,instruction:rewriteMode,confirmEducationalText:true});
+      if(latestSlide.current.id!==blockId||latestRevision.current!==revision||JSON.stringify(getCopy(latestSlide.current))!==original)return;
+      if(response.blockId===blockId&&response.revision===revision)setRewritePreview({blockId,revision,original,proposal:response.proposal});
+    }catch(err){setRewriteError(errorMessage(err));}finally{setRewriting(false);}
+  };
+  const applyRewrite=()=>{
+    if(!rewritePreview)return;
+    const {blockId,revision,original,proposal}=rewritePreview;
+    if(latestSlide.current.id!==blockId||latestRevision.current!==revision||JSON.stringify(getCopy(latestSlide.current))!==original){
+      setRewriteError("The block has changed. Request a new proposal.");setRewritePreview(null);return;
+    }
+    onUpdateSlide(prev=>prev.id!==blockId||JSON.stringify(getCopy(prev))!==original?prev:({...prev,
+      title:proposal.title,subtitle:proposal.subtitle,
+      items:prev.items?.map((item,i)=>({...item,title:proposal.items[i]?.title??item.title,subtitle:proposal.items[i]?.subtitle??item.subtitle})),
+    }));
+    setRewritePreview(null);setRewriteConsent(false);
+    setRewriteError("Applied to this private draft only. Review narration and sources before publication.");
+  };
+  useEffect(()=>{setRewritePreview(null);setRewriteConsent(false);setRewriteError(null);},[slide.id,draftRevision]);
 
   // Auto-condense AI state
   const [condensing, setCondensing] = useState(false);
@@ -409,6 +444,24 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
         {/* ================= TAB 1: LAYOUT & CONTENT ================= */}
         {activeTab === 'layout' && (
           <>
+            {canRewrite&&<section className="space-y-2 rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+              <p className="text-xs font-semibold">Rewrite this block</p>
+              <p className="text-[11px] text-slate-500">Only the selected headline and cards are sent to the approved model. Media, sources, narration and every other block stay unchanged.</p>
+              <div className="flex flex-wrap gap-1.5" aria-label="Rewrite style">
+                {(["clarify","shorten","make_practical"] as const).map(mode=><button type="button" key={mode} aria-pressed={rewriteMode===mode} onClick={()=>setRewriteMode(mode)} className={`rounded-lg px-2 py-1 text-xs border ${rewriteMode===mode?"border-gold font-semibold":"border-slate-300 dark:border-slate-700"}`}>{mode==="clarify"?"Explain clearly":mode==="shorten"?"Tighten":"Make practical"}</button>)}
+              </div>
+              <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={rewriteConsent} onChange={e=>setRewriteConsent(e.target.checked)}/>I confirm this text is educational and contains no personal or restricted information.</label>
+              <button type="button" disabled={!rewriteConsent||rewriting} onClick={()=>void requestRewrite()} className="w-full rounded-lg border border-gold py-2 text-xs font-medium disabled:opacity-50">{rewriting?"Preparing proposal…":"Generate rewrite preview"}</button>
+              {rewritePreview&&<div className="space-y-2 border-t border-slate-300 pt-2">
+                <p className="text-xs font-semibold">Proposed text (not saved)</p>
+                <p className="text-sm font-medium">{rewritePreview.proposal.title}</p>
+                <p className="text-xs">{rewritePreview.proposal.subtitle}</p>
+                {rewritePreview.proposal.items.map(item=><div key={item.id} className="text-xs"><strong>{item.title}</strong><p>{item.subtitle}</p></div>)}
+                <p className="text-[11px] text-slate-500">Check the facts and narration before publishing.</p>
+                <div className="flex gap-2"><button type="button" className="rounded-lg border border-gold px-3 py-1.5 text-xs font-semibold" onClick={applyRewrite}>Apply to block</button><button type="button" className="text-xs" onClick={()=>setRewritePreview(null)}>Discard</button></div>
+              </div>}
+              {rewriteError&&<p role="status" className="text-xs text-slate-500">{rewriteError}</p>}
+            </section>}
             {/* Character Budget Guardrail Banner */}
             {charWarnings.hasAnyWarning && (
               <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
@@ -434,7 +487,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   ) : (
                     <Wand2 className="w-3.5 h-3.5" />
                   )}
-                  {condensing ? 'Condensing with AI...' : 'Auto-Condense with AI'}
+                  {condensing ? 'Condensing text…' : 'Condense text locally'}
                 </button>
               </div>
             )}
@@ -513,7 +566,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline disabled:opacity-50"
                 >
                   <Wand2 className="w-3 h-3" />
-                  AI Tighten
+                  Tighten text
                 </button>
               </div>
 

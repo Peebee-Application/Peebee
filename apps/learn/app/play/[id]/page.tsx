@@ -152,6 +152,7 @@ function CoursePlayerInner() {
     const patch = buildCoursePatchFromStageData(course, updatedStage);
     const res = await api.learnStudioUpdateCourse(course.id, patch);
     setCourse(res.course);
+    return res.course.currentRevision;
   };
 
   const handleSaveOffline = async (): Promise<string> => {
