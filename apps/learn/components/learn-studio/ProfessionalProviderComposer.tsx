@@ -91,9 +91,10 @@ export function ProfessionalProviderComposer({initialTopic="",draftId}: {initial
 export function ProfessionalReviewPanel({course,onReload}:{course:LearnStudioCourseDetail;onReload:()=>Promise<void>}) {
  const [confirmed,setConfirmed]=useState(false),[name,setName]=useState(""),[notes,setNotes]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [reviewed,setReviewed]=useState(false);
+ const reviewLock=useRef(false);
  useEffect(()=>{setReviewed(false);setConfirmed(false);setError("");},[course.id,course.currentRevision,course.reviewStatus]);
- async function run(fn:()=>Promise<unknown>){if(busy)return;setBusy(true);setError("");try{await fn();await onReload();}catch(e){setError(errorMessage(e));}finally{setBusy(false);}}
- if(course.originMode==="explorer")return null;
+ async function run(fn:()=>Promise<unknown>){if(reviewLock.current)return;reviewLock.current=true;setBusy(true);setError("");try{await fn();await onReload();}catch(e){setError(errorMessage(e));}finally{reviewLock.current=false;setBusy(false);}}
+ if((course.originMode??"explorer")==="explorer")return null;
  return <section className={cardCls+" space-y-3 p-4"}><h2 className="text-base font-extrabold">Publication review</h2><p className="text-sm">Working revision {course.currentRevision??1} · {(course.reviewStatus??"draft").replaceAll("_"," ")}</p>
  {error&&<Notice tone="error"><p role="alert">{error}</p></Notice>}
  {course.rightsConfirmedAt?<p className="text-sm">Material rights have been confirmed.</p>:<div className="space-y-2"><label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I have the necessary rights to use and distribute the materials in this course.</label><button type="button" disabled={!confirmed||busy} className={button} onClick={()=>void run(()=>api.learnStudioSaveAbout(course.id,{...(course.about??{intendedOutcome:course.description||course.title}),rightsConfirmed:true}))}>Save rights confirmation</button></div>}
