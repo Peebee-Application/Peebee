@@ -61,3 +61,14 @@ test("Practice refuses large originals without making an actual storage request"
  assert.equal(request(root,"POST",{bytes:10_000_000,rightsConfirmed:true}).status,403);
  assert.equal(request(root+"/fake/parts/1","PUT",{}).status,403);
 });
+
+test("Practice accepts an explicitly qualified S4 physics topic and generic NCDC curriculum",async()=>{
+ const practice=createEducationSimulation();const request=(path:string,method="GET",body:Record<string,unknown>={})=>practice(new URL(path,"https://practice.invalid"),method,body)!;
+ const input={topic:"S4 physics voltage and resistance",learnerMode:"deep_trial",language:"English",curriculum:"Uganda NCDC S4",priorKnowledge:"I know the definition of voltage but struggle with calculations.",studyTime:"25 minutes",requestKey:"practice-s4-physics-ui-regression"};
+ const res=request("/v1/learn/courses/generate","POST",input),d=await res.json() as any;
+ assert.equal(res.status,200);assert.equal(d.course.llmProviderUsed,"reviewed-pack");
+ const course=(await request(`/v1/learn/courses/${d.courseId}`).json() as any).course;
+ assert.equal(course.category,"Physics");assert.match(course.description,/focused preview/);
+ const material=JSON.stringify(course.modules);
+ for(const expected of ["20 Ω","page=48","Illustrative example"])assert.ok(material.includes(expected),expected);
+});

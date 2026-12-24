@@ -3,6 +3,7 @@ import {useEffect,useState} from "react";
 import {SproutsOutingRehearsal} from "../../../components/schools/SproutsOutingRehearsal";
 import {SproutsRollCall} from "../../../components/schools/SproutsRollCall";
 import {SproutsIncidents} from "../../../components/schools/SproutsIncidents";
+import {SproutsStaffTransport} from "../../../components/schools/SproutsTransport";
 import {SproutsStaffCarePlans} from "../../../components/schools/SproutsCarePlans";
 import {SproutsDiary} from "../../../components/schools/SproutsDiary";
 import Link from "next/link";
@@ -22,6 +23,7 @@ export default function CaregiverWorkspace(){
  <SproutsDiary/>
  <SproutsIncidents/>
  <SproutsRollCall/>
+ <SproutsStaffTransport/>
  <SproutsOutingRehearsal/>
  <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">My assigned visits</h2><label>Care event<select className="w-full rounded-xl border p-3" value={kind} onChange={e=>setKind(e.target.value)}>{["meal","nap","hydration","hygiene","activity","observation"].map(k=><option key={k}>{k}</option>)}</select></label><label>Fictional note<input className="w-full rounded-xl border p-3" value={note} maxLength={200} onChange={e=>setNote(e.target.value)}/></label>
  {view.visits.map(v=>{const invited=view.members.find(m=>m.id===v.proposedMemberId&&m.status==="verified"),assigned=view.members.some(m=>m.id===v.currentMemberId&&m.status==="verified");return <div className="border-t pt-3 space-y-2" key={v.visitId}><p>{v.learnerRef} · {v.schoolId} · {v.state}</p>
