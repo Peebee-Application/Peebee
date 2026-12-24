@@ -145,7 +145,7 @@ type PromptMeta = {
   depth: "short" | "standard" | "deep";
   paceLabel: string;
   maxModules: number;
-  learnerMode?: "quick" | "deep_trial";
+  learnerMode?: "quick" | "deep_trial" | "deep_paid";
   priorKnowledge?: string;
   curriculum?: string;
   studyTime?: string;
@@ -407,8 +407,8 @@ function buildLearnerBriefBlock(meta: PromptMeta): string {
     );
   }
   if (meta.learnerMode === "quick") lines.push("QUICK LEARN: answer the original question completely, directly and practically; provide quantities, timing and actionable steps where applicable. Avoid a lengthy introduction.");
-  if (meta.learnerMode === "deep_trial") {
-    lines.push("DEEP LEARN PREVIEW: a personalized teaching path, worked examples, practice and meaningful feedback, not just reading.");
+  if (meta.learnerMode === "deep_trial" || meta.learnerMode === "deep_paid") {
+    lines.push(meta.learnerMode === "deep_paid" ? "DEEP LEARN: a comprehensive personalized teaching path, deeper worked examples, practice and meaningful feedback." : "DEEP LEARN PREVIEW: a personalized teaching path, worked examples, practice and meaningful feedback, not just reading.");
     if (meta.priorKnowledge) lines.push(`PRIOR KNOWLEDGE: ${meta.priorKnowledge}`);
     if (meta.curriculum) lines.push(`REQUESTED CURRICULUM: ${meta.curriculum}. Do not claim official alignment unless provided sources establish it.`);
     if (meta.studyTime) lines.push(`AVAILABLE STUDY TIME: ${meta.studyTime}`);
@@ -947,7 +947,7 @@ function parsePromptEnvelope(prompt: string): PromptMeta {
     if (parsed && typeof parsed.topic === "string") {
       return {
         topic: parsed.topic,
-        learnerMode: parsed.learnerMode === "quick" || parsed.learnerMode === "deep_trial" ? parsed.learnerMode : undefined,
+        learnerMode: parsed.learnerMode === "quick" || parsed.learnerMode === "deep_trial" || parsed.learnerMode === "deep_paid" ? parsed.learnerMode : undefined,
         priorKnowledge: typeof parsed.priorKnowledge === "string" ? parsed.priorKnowledge.slice(0,400) : "",
         curriculum: typeof parsed.curriculum === "string" ? parsed.curriculum.slice(0,160) : "",
         studyTime: typeof parsed.studyTime === "string" ? parsed.studyTime.slice(0,120) : "",

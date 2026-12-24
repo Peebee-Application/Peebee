@@ -22,6 +22,7 @@ import { learnStageRoutes } from "./stage-routes.js";
 import { professionalStudioRoutes } from "./professional-routes.js";
 import { learnCommunityRoutes } from "./community-routes.js";
 import { studyRoutes } from "./study-routes.js";
+import { activeDeepPass, getDeepPassSettings, deepPassRoutes } from "./deep-pass.js";
 import { visibleStudyLessons } from "./study-plan.js";
 import {
   getProviderCapabilities,
@@ -574,7 +575,7 @@ authed.use("*", requireAuth);
 
 const generateSchema = z.object({
   topic: z.string().trim().min(2).max(2000),
-  learnerMode: z.enum(["quick", "deep_trial"]).optional(),
+  learnerMode: z.enum(["quick", "deep_trial", "deep_paid"]).optional(),
   priorKnowledge: z.string().trim().max(400).optional(),
   curriculum: z.string().trim().max(160).optional(),
   studyTime: z.string().trim().max(120).optional(),
@@ -659,7 +660,17 @@ authed.post("/courses/generate", async (c) => {
 
   // Older clients without an explicit tier cannot bypass the preview budget.
   parsedInput.learnerMode = parsedInput.learnerMode ?? "quick";
-  if (parsedInput.learnerMode === "deep_trial") {
+  if (parsedInput.learnerMode === "deep_paid") {
+    const paid = await getDeepPassSettings();
+    if (user.practice || !paid.enabled || !(await activeDeepPass(user.sub)))
+      throw new LearnStudioError(403,"deep_pass_required","A verified active Deep Learn pass is required. Quick Learn and the available free preview remain separate.");
+    if(paid.dailyLimit <= 0 || paid.globalLimit <= 0) throw new LearnStudioError(503,"deep_capacity_unavailable","Paid Deep Learn generation is temporarily unavailable.");
+    const userQuota=await consume(`learn-deep-paid:${user.sub}`,paid.dailyLimit,86400);
+    if(!userQuota.allowed) return tooManyRequests(c,userQuota,"Your paid daily generation allowance is used. Existing courses remain available.");
+    const globalQuota=await consume("learn-deep-paid:global",paid.globalLimit,86400);
+    if(!globalQuota.allowed) return tooManyRequests(c,globalQuota,"Deep Learn is at capacity. Please retry later; no additional fee was taken.");
+    parsedInput.depth="deep";
+  } else if (parsedInput.learnerMode === "deep_trial") {
     if (cfg.deepTrialPerDay <= 0) throw new LearnStudioError(403, "deep_trial_unavailable", "Deep Learn previews are not currently available.");
     const trial = await consume(`learn-deep-preview:${user.sub}`, cfg.deepTrialPerDay, 86_400);
     if (!trial.allowed) return tooManyRequests(c, trial, "Your free Deep Learn preview allowance is used for today. Quick Learn is still available.");
@@ -2062,4 +2073,5 @@ learnStudioRoutes.route("/studio", professionalStudioRoutes);
 // Mount Community, Feedback, Verified Reviews, Q&A, Shared Chat & Outcomes routes
 learnStudioRoutes.route("/", learnCommunityRoutes);
 authed.route("/",studyRoutes);
+authed.route("/",deepPassRoutes);
 learnStudioRoutes.route("/", authed);

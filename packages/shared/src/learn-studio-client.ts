@@ -31,7 +31,7 @@ type Request = <T>(path: string, init?: RequestInit, anonymous?: boolean) => Pro
 
 export type GenerateCourseInput = {
   topic: string;
-  learnerMode?: "quick" | "deep_trial";
+  learnerMode?: "quick" | "deep_trial" | "deep_paid";
   priorKnowledge?: string;
   curriculum?: string;
   studyTime?: string;
@@ -88,6 +88,9 @@ export type LearnCheckoutInput = {
   paymentRef?: string;
 };
 
+export type DeepLearnPassReceipt = { id:string; amountUgx:number; durationDays:number; startsAt:string; expiresAt:string; status:string };
+export type DeepLearnPassStatus = {activePass:DeepLearnPassReceipt|null;generationEnabled:boolean;webCheckoutAvailable:boolean;priceUgx:number;durationDays:number;autoRenews:false};
+
 export function learnStudioMethods(request: Request, baseUrl: string) {
   const root = "/v1/learn";
   const json = (body: unknown, method = "POST"): RequestInit => ({
@@ -96,6 +99,8 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
   });
 
   return {
+    learnStudioDeepPass: () => request<DeepLearnPassStatus>(`${root}/deep-pass`),
+    learnStudioPurchaseDeepPass: (input:{requestKey:string;expectedPriceUgx:number;expectedDurationDays:number;confirm:true}) => request<{receipt:DeepLearnPassReceipt;replay:boolean;autoRenews:false}>(`${root}/deep-pass/purchase`,json(input)),
     learnStudioConfig: () => request<LearnStudioConfig>(`${root}/config`, undefined, true),
 
     learnStudioGenerateCourse: (input: GenerateCourseInput) => {
