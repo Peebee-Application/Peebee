@@ -1,13 +1,13 @@
 "use client";
 import {useEffect,useState} from "react";
 import Link from "next/link";
-import type {SproutsStaffView} from "@peebee/shared";
+import {isPracticeMode,type SproutsStaffView} from "@peebee/shared";
 import {api,errorMessage} from "../../../lib/api";
 export default function CaregiverWorkspace(){
  const [view,setView]=useState<SproutsStaffView|null>(null),[kind,setKind]=useState("meal"),[note,setNote]=useState(""),[error,setError]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
- async function load(){setView(await api.sproutsStaff())}
+ async function load(){if(isPracticeMode()){setView(null);return;}setView(await api.sproutsStaff())}
  useEffect(()=>{void load().catch(e=>setError(errorMessage(e)))},[]);
- async function act(fn:()=>Promise<unknown>,result:string){setBusy(true);setError("");setMessage("");try{await fn();await load();setMessage(result)}catch(e){setError(errorMessage(e));await load().catch(()=>{})}finally{setBusy(false)}}
+ async function act(fn:()=>Promise<unknown>,result:string){if(isPracticeMode())return;setBusy(true);setError("");setMessage("");try{await fn();await load();setMessage(result)}catch(e){setError(errorMessage(e));await load().catch(()=>{})}finally{setBusy(false)}}
  return <main className="px-4 pb-10 space-y-4"><Link href="/schools">Back to schools</Link><h1 className="text-2xl font-bold">Sprouts caregiver workspace</h1><p>Sandbox only. Caregivers cannot release children, manage guardians or approve collectors.</p>
  {error&&<p role="alert" className="text-red-600">{error}</p>}{message&&<p role="status">{message}</p>}
  {view?.ready?<><section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">My invitations and roles</h2>{view.members.map(m=><div className="border-t pt-2" key={m.id}><p>{m.schoolId} · {m.status}</p>{m.status==="invited"&&<button disabled={busy} className="rounded-xl border p-3" onClick={()=>void act(()=>api.sproutsAcceptStaff(m.id,m.revision),"Invitation accepted; awaiting independent school review.")}>Accept caregiver role</button>}</div>)}</section>

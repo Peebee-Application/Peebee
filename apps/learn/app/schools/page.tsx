@@ -1,6 +1,6 @@
 "use client";
 
-import { EDUCATION_STREAMS, type StudioSchool } from "@peebee/shared";
+import { EDUCATION_STREAMS, isPracticeMode, type StudioSchool } from "@peebee/shared";
 import { GraduationCap, Plus } from "lucide-react";
 import { LearnThumb } from "@peebee/shared/learn-thumb";
 import Link from "next/link";
@@ -16,7 +16,7 @@ import { Badge, Button as KitButton, ButtonLink, EmptyState as KitEmptyState, Fi
 
 export default function SchoolsPage() {
   const [caregiver,setCaregiver]=useState(false);
-  useEffect(()=>{void api.sproutsStaff().then(r=>setCaregiver(r.ready&&r.members.length>0)).catch(()=>{})},[]);
+  useEffect(()=>{if(isPracticeMode())return;void api.sproutsStaff().then(r=>setCaregiver(r.ready&&r.members.length>0)).catch(()=>{})},[]);
   return <>{caregiver&&<Link className="block m-4 rounded-xl border p-3 font-semibold" href="/schools/sprouts-shifts">Sprouts caregiver workspace</Link>}{providerHosted ? <HostedSchools /> : <StandaloneSchools />}</>;
 }
 

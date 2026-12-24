@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useEffect,useState } from "react";
-import type { AcademicAdmission,SproutsCareView } from "@peebee/shared";
+import { isPracticeMode,type AcademicAdmission,type SproutsCareView } from "@peebee/shared";
 import { api,errorMessage } from "../../../../lib/api";
 import Link from "next/link";
 import { PickupScanner } from "./PickupScanner";
@@ -13,9 +13,9 @@ export default function SproutsCarePage(){
  const [visitId,setVisitId]=useState(""),[pickupId,setPickupId]=useState(""),[collector,setCollector]=useState(""),[token,setToken]=useState(""),[verified,setVerified]=useState(false);
  const [kind,setKind]=useState("meal"),[note,setNote]=useState(""),[scanning,setScanning]=useState(false),[holdReason,setHoldReason]=useState("safety_concern");
  const [err,setErr]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
- async function load(){const [v,a]=await Promise.all([api.sproutsSchool(id),api.schoolAdmissions(id)]);setView(v);setLearners(a.admissions.filter(x=>x.stage==="sprouts"&&x.status==="enrolled"));}
+ async function load(){if(isPracticeMode()){setView(null);return;}const [v,a]=await Promise.all([api.sproutsSchool(id),api.schoolAdmissions(id)]);setView(v);setLearners(a.admissions.filter(x=>x.stage==="sprouts"&&x.status==="enrolled"));}
  useEffect(()=>{void load().catch(e=>setErr(errorMessage(e)))},[id]);
- async function act(work:()=>Promise<unknown>,msg:string){setBusy(true);setErr("");setNotice("");try{await work();await load();setNotice(msg)}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
+ async function act(work:()=>Promise<unknown>,msg:string){if(isPracticeMode())return;setBusy(true);setErr("");setNotice("");try{await work();await load();setNotice(msg)}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
  const visit=view?.visits.find(v=>v.id===visitId);
  const activePickups=view?.pickups.filter(p=>p.visitId===visitId&&p.status==="authorized")??[];
  const refs=[...new Set(learners.map(x=>x.learnerRef))];

@@ -2,14 +2,14 @@
 import {useParams} from "next/navigation";
 import Link from "next/link";
 import {useEffect,useState} from "react";
-import type {SproutsStaffView} from "@peebee/shared";
+import {isPracticeMode,type SproutsStaffView} from "@peebee/shared";
 import {api,errorMessage} from "../../../../../lib/api";
 export default function StaffManagement(){
  const {id}=useParams<{id:string}>();
  const [view,setView]=useState<SproutsStaffView|null>(null),[staff,setStaff]=useState(""),[visit,setVisit]=useState(""),[target,setTarget]=useState(""),[message,setMessage]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
- async function load(){setView(await api.sproutsStaff(id))}
+ async function load(){if(isPracticeMode()){setView(null);return;}setView(await api.sproutsStaff(id))}
  useEffect(()=>{void load().catch(e=>setError(errorMessage(e)))},[id]);
- async function act(fn:()=>Promise<unknown>,result:string){setBusy(true);setMessage("");setError("");try{await fn();await load();setMessage(result)}catch(e){setError(errorMessage(e));await load().catch(()=>{})}finally{setBusy(false)}}
+ async function act(fn:()=>Promise<unknown>,result:string){if(isPracticeMode())return;setBusy(true);setMessage("");setError("");try{await fn();await load();setMessage(result)}catch(e){setError(errorMessage(e));await load().catch(()=>{})}finally{setBusy(false)}}
  const current=view?.visits.find(v=>v.visitId===visit);
  const label=(id:string|null)=>view?.members.find(m=>m.id===id)?.staffId??"School owner";
  return <main className="px-4 pb-10 space-y-4">

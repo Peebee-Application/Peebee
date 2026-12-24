@@ -1,14 +1,15 @@
 "use client";
 import { useEffect,useState } from "react";
-import type { SproutsCareView } from "@peebee/shared";
+import { isPracticeMode,type SproutsCareView } from "@peebee/shared";
+import { isCustomerUiPractice } from "../../../lib/practice/mode";
 import { api,errorMessage } from "../../../lib/api";
 import { QrCode } from "@peebee/shared/qr-code";
 export default function SproutsFamilyPage(){
  const [view,setView]=useState<SproutsCareView|null>(null),[err,setErr]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
  const [link,setLink]=useState(""),[collectorRef,setCollectorRef]=useState("DEMO-"),[collector,setCollector]=useState(""),[visit,setVisit]=useState(""),[pass,setPass]=useState<null|{token:string;expiresAt:string;id:string}>(null);
- async function load(){setView(await api.sproutsFamily())}
+ async function load(){if(isCustomerUiPractice()||isPracticeMode()){setView(null);setPass(null);return;}setView(await api.sproutsFamily())}
  useEffect(()=>{void load().catch(e=>setErr(errorMessage(e)))},[]);
- async function act(work:()=>Promise<unknown>,msg:string){setBusy(true);setErr("");setNotice("");try{await work();await load();setNotice(msg)}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
+ async function act(work:()=>Promise<unknown>,msg:string){if(isCustomerUiPractice()||isPracticeMode())return;setBusy(true);setErr("");setNotice("");try{await work();await load();setNotice(msg)}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
  const g=view?.guardians.find(x=>x.id===link);
  const children=view?.guardians.filter(x=>x.status==="verified")??[];
  const collectors=view?.collectors.filter(x=>x.learnerRef===g?.learnerRef&&x.schoolId===g?.schoolId&&x.guardianLinkId===g?.id)??[];
