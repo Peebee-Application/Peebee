@@ -9,7 +9,7 @@ const ASSET_CACHE = "peebee-learn-assets-v1";
 // How long a page waits for the server before showing the stored copy.
 const PAGE_WAIT_MS = 4000;
 const PAGE_CACHE = "peebee-learn-pages-v2";
-const RUNTIME_CACHE = "peebee-learn-runtime-v1";
+const RUNTIME_CACHE = "peebee-learn-runtime-v2";
 const KEEP_CACHES = [ASSET_CACHE, PAGE_CACHE, RUNTIME_CACHE];
 const OFFLINE_URL = "/offline.html";
 const SHELL_URLS = ["/", "/login"];
@@ -60,7 +60,7 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => !KEEP_CACHES.includes(k)).map((k) => caches.delete(k)))),
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => !KEEP_CACHES.includes(k) && !k.startsWith("peebee-learn-offline-v2:")).map((k) => caches.delete(k)))),
   );
   self.clients.claim();
 });
@@ -172,6 +172,13 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const sameOrigin = url.origin === self.location.origin;
+  // Learn data, assessments, enrollment, and protected media must never be
+  // returned from an unscoped service-worker cache. Explicit offline bundles
+  // have account and expiry checks in the Learn app.
+  if (/^\/(?:v1|api)\/learn(?:\/|$)/.test(url.pathname) || url.pathname === "/v1/auth/me") {
+    event.respondWith(fetch(request, {cache:"no-store"}));
+    return;
+  }
 
   if (/^\/v1\/users\/[^/]+\/photo$/.test(url.pathname)) { event.respondWith(fetch(request)); return; }
   if (/^\/v1\/restaurants\/.*\/(cover|logo|reviews|insights)$/.test(url.pathname)) { event.respondWith(fetch(request)); return; }

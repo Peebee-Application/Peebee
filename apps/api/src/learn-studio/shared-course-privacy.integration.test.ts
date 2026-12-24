@@ -33,6 +33,14 @@ test("shared learner identity, hidden full stage snapshot and formal answer keys
   const buyerDetail=await (await call(buyer,"/courses/paid_stages")).json() as any;
   assert.ok(JSON.stringify(buyerDetail).includes("PAID_STUDIO_SECRET"),"authorized reader receives approved teaching slides");
   assert.ok(!JSON.stringify(buyerDetail).includes("PRIVATE_ANSWER_KEY"),"formal answer keys are never stage data for readers");
+  assert.equal((await call(visitor,"/courses/paid_stages/offline-bundle")).status,403);
+  const downloadable=await call(buyer,"/courses/paid_stages/offline-bundle");
+  assert.equal(downloadable.status,200);
+  const bundle=await downloadable.json() as any;
+  assert.equal(bundle.viewerId,"privacy_buyer");assert.equal(bundle.version,2);
+  assert.ok(Date.parse(bundle.validUntil)>Date.now()&&Date.parse(bundle.validUntil)<=Date.now()+86400000);
+  assert.ok(!JSON.stringify(bundle).includes("PRIVATE_ANSWER_KEY"));
+  assert.equal(bundle.course.isOwner,false);
   assert.ok((await (await call(owner,"/courses/paid_stages")).text()).includes("PRIVATE_ANSWER_KEY"),"author can still inspect draft");
 
   await db.execute("INSERT INTO edu_schools(id,owner_id,name,slug,kind,streams,status) VALUES ('privacy_school','privacy_owner','Private school','privacy-school','academy','skills','active')");

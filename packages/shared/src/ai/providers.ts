@@ -855,6 +855,9 @@ export type LearnStudioEarnings = {
 export type LearnStudioOfflineBundle = {
   version: number;
   downloadedAt: string;
+  viewerId?:string;
+  validUntil?:string;
+  studyRevision?:number;
   course: LearnStudioCourseDetail;
   mediaUrls: string[];
   requiredAudioUrls?: string[];

@@ -43,7 +43,9 @@ function createFakeCaches() {
 
 function makeBundle(): LearnStudioOfflineBundle {
   return {
-    version: 1,
+    version: 2,
+    viewerId:"u1",
+    validUntil:new Date(Date.now()+3600000).toISOString(),
     downloadedAt: new Date().toISOString(),
     mediaUrls: ["/v1/learn/media/audio_1", "/v1/learn/media/audio_2", "/v1/learn/media/cover_1"],
     requiredAudioUrls: ["/v1/learn/media/audio_1", "/v1/learn/media/audio_2"],
@@ -175,7 +177,7 @@ test("Offline download refuses Ready offline when connection drops mid-audio and
   const first = await saveCourseOffline(bundle, resolveUrl, {
     fetchImpl: fakeFetch,
     cachesImpl: caches,
-    storageImpl: storage,
+    storageImpl: storage,viewerId:"u1",
   });
   assert.equal(first.ok, false);
   assert.equal(first.readyOffline, false);
@@ -184,7 +186,7 @@ test("Offline download refuses Ready offline when connection drops mid-audio and
   assert.deepEqual(first.failedAudioUrls, ["/v1/learn/media/audio_2"]);
   assert.match(first.message, /Retry download/i);
   assert.ok(!first.message.includes("Ready offline"));
-  assert.equal(storage.getItem("peebee_learn_offline_v1:lcrs_offline_1"), null);
+  assert.equal(storage.getItem("peebee_learn_offline_v2:u1:lcrs_offline_1"), null);
 
   // 2) Retry after connection recovers -> reuses cached audio_1, downloads only audio_2, says Ready offline
   dropAudio2 = false;
@@ -192,7 +194,7 @@ test("Offline download refuses Ready offline when connection drops mid-audio and
   const second = await saveCourseOffline(bundle, resolveUrl, {
     fetchImpl: fakeFetch,
     cachesImpl: caches,
-    storageImpl: storage,
+    storageImpl: storage,viewerId:"u1",
   });
   assert.equal(second.ok, true);
   assert.equal(second.readyOffline, true);
@@ -202,5 +204,15 @@ test("Offline download refuses Ready offline when connection drops mid-audio and
 
   const retryFetches = fetchedUrls.slice(fetchedBeforeRetry);
   assert.deepEqual(retryFetches, ["https://api.peebee.test/v1/learn/media/audio_2"]);
-  assert.ok(storage.getItem("peebee_learn_offline_v1:lcrs_offline_1"));
+  assert.ok(storage.getItem("peebee_learn_offline_v2:u1:lcrs_offline_1"));
+});
+
+test("offline downloads fail closed for a different account, expired or legacy permit",async()=>{
+  const storage=createFakeStorage(),caches=createFakeCaches(),bundle=makeBundle();
+  const fetchImpl:typeof fetch=async()=>{throw new Error("Must not download without entitlement");};
+  const deps={storageImpl:storage,cachesImpl:caches,fetchImpl,viewerId:"other"};
+  assert.equal((await saveCourseOffline(bundle,u=>u,deps)).readyOffline,false);
+  assert.equal((await saveCourseOffline({...bundle,validUntil:new Date(Date.now()-1000).toISOString()},u=>u,{...deps,viewerId:"u1"})).readyOffline,false);
+  assert.equal((await saveCourseOffline({...bundle,version:1},u=>u,{...deps,viewerId:"u1"})).readyOffline,false);
+  assert.deepEqual(storage.dump(),{});
 });

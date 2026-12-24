@@ -3,6 +3,8 @@
 import { normalizeStream, type AuthUser, type EducationStream } from "@peebee/shared";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, TOKEN_KEY } from "./api";
+import {rememberOfflineSession,verifiedOfflineUser,clearOfflineSession} from "./offline-session";
+import {purgeOfflineCourses,purgeLegacyOfflineCourses} from "../components/learn-studio/OfflineCourseManager";
 
 const STREAM_KEY = "peebee_learn_stream";
 
@@ -32,13 +34,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
+        purgeLegacyOfflineCourses();
         const stored = localStorage.getItem(STREAM_KEY);
         // Older builds saved "campus", which is now "compass".
         if (stored && !cancelled) setStream(normalizeStream(stored));
         if (!localStorage.getItem(TOKEN_KEY)) return;
         const me = await api.me();
-        if (!cancelled) setUser(me.user);
-      } catch {
+        if (!cancelled){rememberOfflineSession(me.user);setUser(me.user);}
+      } catch (err) {
+        if(!cancelled&&err instanceof TypeError){const cached=verifiedOfflineUser();if(cached)setUser(cached);}
         /* a bad or expired token is cleared by the client; the shell sends them to sign in */
       } finally {
         if (!cancelled) setReady(true);
@@ -49,6 +53,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  useEffect(()=>{
+    const changed=(e:StorageEvent)=>{if(e.key===TOKEN_KEY){purgeOfflineCourses();clearOfflineSession();setUser(null);if(localStorage.getItem(TOKEN_KEY))window.location.reload();}};
+    window.addEventListener("storage",changed);return()=>window.removeEventListener("storage",changed);
+  },[]);
   const setActiveStream = useCallback((stream: EducationStream) => {
     setStream(stream);
     try {
@@ -59,8 +67,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setSession = useCallback(async (token: string, next: AuthUser) => {
+    const prior=verifiedOfflineUser();
+    if(!prior||prior.id!==next.id){purgeOfflineCourses();clearOfflineSession();}
     localStorage.setItem(TOKEN_KEY, token);
-    setUser(next);
+    rememberOfflineSession(next);setUser(next);
   }, []);
 
   const login = useCallback(
@@ -84,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     // Cached pages and data belong to the signed-in account; drop them on logout.
+    purgeOfflineCourses();clearOfflineSession();
     navigator.serviceWorker?.controller?.postMessage("clear-runtime-cache");
     void api.logout().catch(() => undefined);
     try {
@@ -94,7 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const updateUser = useCallback((next: AuthUser) => setUser(next), []);
+  const updateUser = useCallback((next: AuthUser) => {rememberOfflineSession(next);setUser(next);}, []);
 
   const value = useMemo<LearnAuthContextType>(
     () => ({ user, activeStream, setActiveStream, ready, login, register, setSession, updateUser, logout }),
