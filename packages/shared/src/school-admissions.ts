@@ -13,6 +13,7 @@ export type SchoolAdmissionsView = {
   ready: boolean; profile: SchoolPilotReadiness | null; admissions: AcademicAdmission[];
   activeStudents: number; subscriptionAcknowledged: boolean; planningEnabled: boolean;
   calendar?:SchoolCalendarView;
+  staffRole?:"registrar";
 };
 
 /** Academic scheduling pilot, not a live classroom or actual attendance record. */
@@ -42,3 +43,7 @@ export type SchoolCalendarIntakeInput = Omit<SchoolCalendarIntake,"id"|"status"|
 export type SchoolCalendarView = {
  ready:boolean;required:boolean;policyRevision:number;intakes:SchoolCalendarIntake[];unmatchedActiveAdmissions:number;
 };
+
+export type SchoolStaffRole="registrar"|"bursar";
+export type SchoolStaffAppointment={id:string;schoolId:string;schoolName:string;accountId:string;role:SchoolStaffRole;status:"invited"|"accepted"|"verified"|"revoked";revision:number;eligible:boolean};
+export type SchoolStaffAppointmentsView={ready:boolean;enabled:boolean;appointments:SchoolStaffAppointment[]};

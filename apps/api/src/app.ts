@@ -132,6 +132,7 @@ import { schoolSubscriptionCycleRoutes } from "./schools/subscription-cycles.js"
 import { schoolSubscriptionRoutes } from "./schools/subscription-routes.js";
 import { schoolAdmissionRoutes } from "./schools/admission-routes.js";
 import { schoolAcademicCalendarRoutes } from "./schools/academic-calendar.js";
+import {schoolStaffAppointmentRoutes} from "./schools/staff-appointments.js";
 import { sproutsCareRoutes } from "./schools/sprouts/care-routes.js";
 import { tvRoutes } from "./education/classroom.js";
 import { educationRoutes } from "./education/routes.js";
@@ -447,6 +448,7 @@ app.route("/v1", schoolFormalResultsRoutes);
 app.route("/v1", schoolInterimReportRoutes);
 app.route("/v1", schoolAdmissionRoutes);
 app.route("/v1", schoolAcademicCalendarRoutes);
+app.route("/v1", schoolStaffAppointmentRoutes);
 app.route("/v1", sproutsCareRoutes);
 app.route("/v1/tv", tvRoutes);
 app.route("/v1/learn", learnStudioRoutes);

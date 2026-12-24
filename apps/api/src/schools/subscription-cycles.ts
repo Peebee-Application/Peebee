@@ -11,6 +11,7 @@ import {newId} from "../lib/ids.js";
 import {primaryWalletMovementStatements,isAtomicAbort} from "../wallet/service.js";
 import {readPolicy,schoolPlanSchema} from "./subscription-routes.js";
 import {schoolRosterCount} from "./admission-store.js";
+import {schoolActor} from "./staff-access.js";
 
 const KEY="school_subscription_sandbox_policy";
 const id=z.string().min(1).max(160);
@@ -58,6 +59,15 @@ routes.get("/schools/:schoolId/subscription/cycles",requireAuth,async c=>{
  const school=c.req.param("schoolId")??"",actor=c.get("user").sub;
  if(!await owner(school,actor))return denied(c);
  return c.json(await view(school,actor));
+});
+// Bursar reads institutional forecasts and receipts only; no wallet, owner controls or learner records.
+routes.get("/schools/:schoolId/subscription/bursar",requireAuth,async c=>{
+ if(!await ready())return c.json(empty);
+ const school=c.req.param("schoolId")??"",actor=c.get("user").sub,scope=await schoolActor(school,actor,"bursar");
+ if(!scope||scope.isOwner)return denied(c);
+ const data=await view(school,scope.ownerId);
+ const current=await schoolActor(school,actor,"bursar");if(!current||current.isOwner||current.ownerId!==scope.ownerId)return denied(c);
+ return c.json({...data,settlementEnabled:false,cycles:data.cycles.map(q=>({...q,settlementEligible:false}))});
 });
 routes.get("/admin/school-subscriptions/:schoolId/cycles",requireAuth,requireRole("admin"),requirePermission("settings.view"),async c=>{
  if(!await ready())return c.json(empty);

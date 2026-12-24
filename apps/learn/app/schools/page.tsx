@@ -15,9 +15,9 @@ import { providerHosted } from "@peebee/shared/provider-path";
 import { Badge, Button as KitButton, ButtonLink, EmptyState as KitEmptyState, FilterSearchBar, InfoBox, ListRow, ListRows, PageHeader, SectionTitle, SkeletonCards } from "@peebee/shared/provider-ui";
 
 export default function SchoolsPage() {
-  const [caregiver,setCaregiver]=useState(false);
-  useEffect(()=>{if(isPracticeMode())return;void api.sproutsStaff().then(r=>setCaregiver(r.ready&&r.members.length>0)).catch(()=>{})},[]);
-  return <>{caregiver&&<Link className="block m-4 rounded-xl border p-3 font-semibold" href="/schools/sprouts-shifts">Sprouts caregiver workspace</Link>}{providerHosted ? <HostedSchools /> : <StandaloneSchools />}</>;
+  const [caregiver,setCaregiver]=useState(false),[staff,setStaff]=useState(false);
+  useEffect(()=>{if(isPracticeMode())return;void api.sproutsStaff().then(r=>setCaregiver(r.ready&&r.members.length>0)).catch(()=>{});void api.mySchoolStaff().then(r=>setStaff(r.ready&&r.enabled&&r.appointments.length>0)).catch(()=>{})},[]);
+  return <>{staff&&<Link className="block m-4 rounded-xl border p-3 font-semibold" href="/schools/staff">Institutional staff desk</Link>}{caregiver&&<Link className="block m-4 rounded-xl border p-3 font-semibold" href="/schools/sprouts-shifts">Sprouts caregiver workspace</Link>}{providerHosted ? <HostedSchools /> : <StandaloneSchools />}</>;
 }
 
 /**

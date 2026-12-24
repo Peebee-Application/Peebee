@@ -12,6 +12,7 @@ import { newId } from "../lib/ids.js";
 import { admissionSchemaReady,admissionShape,schoolPilotProfile,schoolRosterCount } from "./admission-store.js";
 import { readPolicy } from "./subscription-routes.js";
 import {calendarSchemaReady,schoolCalendar} from "./academic-calendar.js";
+import {schoolActor,schoolActorSQL} from "./staff-access.js";
 
 const sandbox=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice();
 const err=(c:Context,status:400|403|404|409|503,error:string,message:string)=>c.json({error,message},status);
@@ -80,20 +81,22 @@ schoolAdmissionRoutes.put("/admin/school-admissions/:schoolId/readiness",require
 
 schoolAdmissionRoutes.get("/schools/:schoolId/admissions",requireAuth,async c=>{
  if(!(await sandbox())||!(await admissionSchemaReady()))return c.json({ready:false,profile:null,admissions:[],activeStudents:0,subscriptionAcknowledged:false,planningEnabled:false});
- const schoolId=c.req.param("schoolId")??"",owner=c.get("user").sub;
- if(!(await activeSchool(schoolId,owner)))return err(c,404,"not_found","School not found.");
+ const schoolId=c.req.param("schoolId")??"",actor=c.get("user").sub;
+ const authority=await schoolActor(schoolId,actor,"registrar");if(!authority)return err(c,404,"not_found","School not found.");
  const profile=await schoolPilotProfile(schoolId);
  const {policy}=await readPolicy();
  const rows=(await db.execute({sql:`SELECT a.* FROM school_academic_admissions a JOIN edu_schools s ON s.id=a.school_id
- WHERE a.school_id=? AND a.environment='sandbox' AND s.owner_id=? ORDER BY a.created_at DESC,a.id LIMIT 500`,args:[schoolId,owner]})).rows;
- return c.json({ready:true,profile,admissions:rows.map(r=>admissionShape(r)),activeStudents:await schoolRosterCount(schoolId),subscriptionAcknowledged:!!await acknowledgedOffer(schoolId,owner),planningEnabled:policy.enabled,calendar:await schoolCalendar(schoolId)});
+ WHERE a.school_id=? AND a.environment='sandbox' AND s.status='active' AND EXISTS(SELECT 1 FROM users caller WHERE caller.id=? AND ${schoolActorSQL("s","caller.id",authority.staffReady,"registrar")}) ORDER BY a.created_at DESC,a.id LIMIT 500`,args:[schoolId,actor]})).rows;
+ const data={ready:true,profile,admissions:rows.map(r=>admissionShape(r)),activeStudents:await schoolRosterCount(schoolId),subscriptionAcknowledged:!!await acknowledgedOffer(schoolId,authority.ownerId),planningEnabled:policy.enabled,calendar:await schoolCalendar(schoolId),...(!authority.isOwner?{staffRole:"registrar"}:{})};
+ if(!await schoolActor(schoolId,actor,"registrar"))return err(c,404,"not_found","School not found.");
+ return c.json(data);
 });
 
 schoolAdmissionRoutes.post("/schools/:schoolId/admissions",requireAuth,async c=>{
  if(!(await sandbox()))return err(c,409,"sandbox_required","This pilot accepts fictional DEMO references only.");
  if(!(await admissionSchemaReady()))return needSchema(c);
- const schoolId=c.req.param("schoolId")??"",owner=c.get("user").sub;
- if(!(await activeSchool(schoolId,owner)))return err(c,404,"not_found","School not found.");
+ const schoolId=c.req.param("schoolId")??"",actor=c.get("user").sub;
+ const authority=await schoolActor(schoolId,actor,"registrar");if(!authority)return err(c,404,"not_found","School not found.");
  const p=applicationInput.safeParse(await c.req.json().catch(()=>null));
  if(!p.success)return c.json({error:"invalid_body",issues:p.error.issues},400);
  const profile=await schoolPilotProfile(schoolId);
@@ -104,9 +107,10 @@ schoolAdmissionRoutes.post("/schools/:schoolId/admissions",requireAuth,async c=>
  const inserted=await db.execute({
   sql:`INSERT OR IGNORE INTO school_academic_admissions(id,school_id,environment,learner_ref,stage,delivery_model,term_label,actor_id)
         SELECT ?,s.id,'sandbox',?,?,?,?,? FROM edu_schools s JOIN school_pilot_profiles p ON p.school_id=s.id AND p.environment='sandbox'
-        WHERE s.id=? AND s.owner_id=? AND s.status='active' AND p.status='pilot_approved' AND p.revision=?${calendarGuard}`,
-  args:[id,p.data.learnerRef,p.data.stage,p.data.deliveryModel,p.data.termLabel,owner,schoolId,owner,profile.revision,...(calendarReady?[p.data.stage,p.data.termLabel,p.data.stage,p.data.termLabel]:[])],
+        WHERE s.id=? AND EXISTS(SELECT 1 FROM users caller WHERE caller.id=? AND ${schoolActorSQL("s","caller.id",authority.staffReady,"registrar")}) AND s.status='active' AND p.status='pilot_approved' AND p.revision=?${calendarGuard}`,
+  args:[id,p.data.learnerRef,p.data.stage,p.data.deliveryModel,p.data.termLabel,actor,schoolId,actor,profile.revision,...(calendarReady?[p.data.stage,p.data.termLabel,p.data.stage,p.data.termLabel]:[])],
  });
+ if(!await schoolActor(schoolId,actor,"registrar"))return err(c,404,"not_found","School not found.");
  const result=(await db.execute({sql:"SELECT * FROM school_academic_admissions WHERE school_id=? AND environment='sandbox' AND learner_ref=? AND term_label=?",args:[schoolId,p.data.learnerRef,p.data.termLabel]})).rows[0];
  if(!result||result.stage!==p.data.stage||result.delivery_model!==p.data.deliveryModel) return err(c,409,"application_conflict","An application already exists with different terms, or school readiness or intake availability changed.");
  return c.json({ok:true,admission:admissionShape(result)},inserted.rowsAffected?201:200);
@@ -115,9 +119,10 @@ schoolAdmissionRoutes.post("/schools/:schoolId/admissions",requireAuth,async c=>
 schoolAdmissionRoutes.post("/schools/:schoolId/admissions/:admissionId/transition",requireAuth,async c=>{
  if(!(await sandbox()))return err(c,409,"sandbox_required","Academic transitions are sandbox only.");
  if(!(await admissionSchemaReady()))return needSchema(c);
- const schoolId=c.req.param("schoolId")??"",id=c.req.param("admissionId")??"",owner=c.get("user").sub;
- if(!(await activeSchool(schoolId,owner)))return err(c,404,"not_found","School not found.");
+ const schoolId=c.req.param("schoolId")??"",id=c.req.param("admissionId")??"",actor=c.get("user").sub;
+ const authority=await schoolActor(schoolId,actor,"registrar");if(!authority)return err(c,404,"not_found","School not found.");
  const p=transitionInput.safeParse(await c.req.json().catch(()=>null));if(!p.success)return c.json({error:"invalid_body",issues:p.error.issues},400);
+ if(!authority.isOwner&&p.data.status==="completed")return err(c,403,"owner_required","Term completion remains an independent school-owner decision.");
  const row=(await db.execute({sql:"SELECT * FROM school_academic_admissions WHERE id=? AND school_id=? AND environment='sandbox'",args:[id,schoolId]})).rows[0];
  if(!row)return err(c,404,"not_found","Admission not found.");
  const a=admissionShape(row);
@@ -132,7 +137,7 @@ schoolAdmissionRoutes.post("/schools/:schoolId/admissions/:admissionId/transitio
   const {policy,raw}=await readPolicy();if(!policy.enabled)return err(c,409,"subscription_disabled","Sandbox subscription planning is disabled.");
   const profile=await schoolPilotProfile(schoolId);
   if(!profile||profile.status!=="pilot_approved"||!profile.stages.includes(a.stage)||!profile.deliveryModels.includes(a.deliveryModel))return err(c,409,"not_ready","School readiness no longer supports this admission.");
-  const offer=await acknowledgedOffer(schoolId,owner);
+  const offer=await acknowledgedOffer(schoolId,authority.ownerId);
   if(!offer)return err(c,409,"subscription_required","Acknowledge an institutional sandbox subscription first.");
   let plan:SchoolSubscriptionPlan;
   try{plan=JSON.parse(String(offer.plan_json));}catch{return err(c,409,"invalid_plan","Subscription terms need review.");}
@@ -141,19 +146,20 @@ schoolAdmissionRoutes.post("/schools/:schoolId/admissions/:admissionId/transitio
   // A single transition query enforces the profile and offer versions, owner, and distinct learner capacity.
   result=await db.execute({sql:`UPDATE school_academic_admissions SET status='enrolled',revision=revision+1,actor_id=?,accepted_offer_id=?,updated_at=datetime('now')
     WHERE id=? AND school_id=? AND environment='sandbox' AND revision=? AND status='applied'
-      AND EXISTS(SELECT 1 FROM edu_schools WHERE id=? AND owner_id=? AND status='active')
+      AND EXISTS(SELECT 1 FROM edu_schools s WHERE s.id=? AND s.owner_id=? AND s.status='active' AND s.kind!='independent_tutor' AND EXISTS(SELECT 1 FROM users caller WHERE caller.id=? AND ${schoolActorSQL("s","caller.id",authority.staffReady,"registrar")}))
       AND EXISTS(SELECT 1 FROM school_pilot_profiles WHERE school_id=? AND environment='sandbox' AND status='pilot_approved' AND revision=?)
       AND (SELECT value FROM settings WHERE key='school_subscription_sandbox_policy')=?
       AND ?=(SELECT id FROM school_subscription_offers WHERE school_id=? AND environment='sandbox' AND status='accepted' AND accepted_by=? ORDER BY revision DESC LIMIT 1)
       AND (EXISTS(SELECT 1 FROM school_academic_admissions q WHERE q.school_id=? AND q.environment='sandbox' AND q.status='enrolled' AND q.learner_ref=?)
             OR (SELECT COUNT(DISTINCT learner_ref) FROM school_academic_admissions WHERE school_id=? AND environment='sandbox' AND status='enrolled')<?)${calendarGuard("enrolled")}`,
-    args:[owner,String(offer.id),id,schoolId,a.revision,schoolId,owner,schoolId,profile.revision,raw,String(offer.id),schoolId,owner,schoolId,a.learnerRef,schoolId,limit]});
+    args:[actor,String(offer.id),id,schoolId,a.revision,schoolId,authority.ownerId,actor,schoolId,profile.revision,raw,String(offer.id),schoolId,authority.ownerId,schoolId,a.learnerRef,schoolId,limit]});
  }else{
   result=await db.execute({sql:`UPDATE school_academic_admissions SET status=?,revision=revision+1,actor_id=?,updated_at=datetime('now')
-   WHERE id=? AND school_id=? AND environment='sandbox' AND revision=? AND status=? AND EXISTS(SELECT 1 FROM edu_schools WHERE id=? AND owner_id=? AND status='active')${p.data.status==="completed"?calendarGuard("completed"):""}`,
-  args:[p.data.status,owner,id,schoolId,a.revision,a.status,schoolId,owner]});
+   WHERE id=? AND school_id=? AND environment='sandbox' AND revision=? AND status=? AND EXISTS(SELECT 1 FROM edu_schools s WHERE s.id=? AND s.owner_id=? AND s.status='active' AND s.kind!='independent_tutor' AND EXISTS(SELECT 1 FROM users caller WHERE caller.id=? AND ${schoolActorSQL("s","caller.id",p.data.status!=="completed"&&authority.staffReady,"registrar")}))${p.data.status==="completed"?calendarGuard("completed"):""}`,
+  args:[p.data.status,actor,id,schoolId,a.revision,a.status,schoolId,authority.ownerId,actor]});
  }
  if(result.rowsAffected!==1)return err(c,409,"decision_conflict","Readiness, subscription, capacity, academic calendar or admission changed. Reload.");
+ if(!await schoolActor(schoolId,actor,"registrar"))return err(c,404,"not_found","School not found.");
  const updated=(await db.execute({sql:"SELECT * FROM school_academic_admissions WHERE school_id=? AND id=? AND environment='sandbox'",args:[schoolId,id]})).rows[0];
  return c.json({ok:true,admission:admissionShape(updated)});
 });

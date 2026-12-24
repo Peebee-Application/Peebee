@@ -2,7 +2,7 @@ import type {SproutsRollCallView,SproutsStaffRollCallView} from "./sprouts-roll-
 import type {SproutsIncidentRecord,SproutsIncidentView,SproutsStaffIncidentView,SproutsFamilyIncidentView,SproutsIncidentOutcome} from "./sprouts-incidents.js";
 import type { SproutsDiaryView,SproutsStaffDiaryView,SproutsRoutineRecord,SproutsDiaryCorrectionReason } from "./sprouts-diary.js";
 import type { SproutsCareView, SproutsStaffView, SproutsCustodyView, SproutsCustodyFamilyView, SproutsCustodyReason, SproutsRoomsView, SproutsStaffRoomsView, SproutsFamilyRoomsView } from "./sprouts-care.js";
-import type { AcademicAdmission,SchoolAdmissionsView, SchoolCalendarIntakeInput, SchoolCalendarIntake, SchoolCalendarView,AcademicTimetableView,AcademicSessionCohort,AcademicSessionKind } from "./school-admissions.js";
+import type { AcademicAdmission,SchoolAdmissionsView, SchoolCalendarIntakeInput, SchoolCalendarIntake, SchoolCalendarView,SchoolStaffAppointmentsView,SchoolStaffRole,AcademicTimetableView,AcademicSessionCohort,AcademicSessionKind } from "./school-admissions.js";
 import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer, SchoolSubscriptionCycleView, SchoolSubscriptionSettlement, SchoolDeliveryModel } from "./school-subscriptions.js";
 import type {
   EducationStream,
@@ -704,6 +704,24 @@ export function educationMethods(request: RequestFn) {
     },
     async sproutsRelease(schoolId:string,visitId:string,input:{collectorRef:string;token:string;pickupId:string;identityConfirmed:true}) {
       return request<{ok:true;state:"released";synthetic:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/visits/${encodeURIComponent(visitId)}/release`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async schoolStaffAppointments(schoolId:string) {
+      return request<SchoolStaffAppointmentsView>(`/v1/schools/${encodeURIComponent(schoolId)}/staff-appointments`);
+    },
+    async inviteSchoolStaff(schoolId:string,accountId:string,role:SchoolStaffRole) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/staff-appointments`,{method:"POST",body:JSON.stringify({accountId,role})});
+    },
+    async mySchoolStaff() {
+      return request<SchoolStaffAppointmentsView>("/v1/school-staff/me");
+    },
+    async acceptSchoolStaff(appointmentId:string,revision:number) {
+      return request<{ok:true}>(`/v1/school-staff/me/${encodeURIComponent(appointmentId)}/accept`,{method:"POST",body:JSON.stringify({revision})});
+    },
+    async reviewSchoolStaff(schoolId:string,appointmentId:string,revision:number,status:"verified"|"revoked",identityConfirmed:boolean) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/staff-appointments/${encodeURIComponent(appointmentId)}/review`,{method:"POST",body:JSON.stringify({revision,status,identityConfirmed})});
+    },
+    async schoolBursarView(schoolId:string) {
+      return request<SchoolSubscriptionCycleView>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/bursar`);
     },
     async schoolAcademicCalendar(schoolId:string) {
       return request<SchoolCalendarView>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-calendar`);
