@@ -24,7 +24,10 @@ type SheetName = "join" | "poll" | "offer" | "share" | "member" | "actions" | "r
 export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: string; onQueryChange?: (q: string) => void }) {
   const [groups, setGroups] = useState<GroupSummary[]>([]), [policy, setPolicy] = useState<Policy>(initialPolicy), [loading, setLoading] = useState(true);
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
-  const [localSearch, setLocalSearch] = useState(""), search = onQueryChange ? query : localSearch, setSearch = onQueryChange ?? setLocalSearch;
+  // Groups has its own search field; keep it local so typing never expands the shared Clarion section search above it.
+  // A query typed in the shared section search still filters the list until the groups field is used.
+  const [localSearch, setLocalSearch] = useState<string | null>(null), search = localSearch ?? query, setSearch = (q: string) => setLocalSearch(q);
+  void onQueryChange;
   const [filter, setFilter] = useState<GroupFilter>("all");
   const [preview, setPreview] = useState<GroupSummary | null>(null), [selected, setSelected] = useState(""), [detail, setDetail] = useState<Detail | null>(null), [view, setView] = useState<RoomView>("chat");
   const [stack, setStack] = useState<Pushed[]>([]), [done, setDone] = useState<DoneKind>("joined");
