@@ -92,3 +92,16 @@ test("reviewed subject references and precise S4 evidence never imply complete o
   }
   assert.equal(curriculumReferences("History and mathematics","Uganda lower secondary").references.length,0);
 });
+
+test("S4 Uganda physics requests use reviewed page-specific competencies without certifying exam coverage",()=>{
+ const targeted=curriculumReferences("Ohm's law and resistance","Uganda UCE S4 Physics");
+ assert.equal(targeted.references.length,3);
+ assert.match(targeted.references[2].url,/#page=48$/);
+ assert.match(targeted.guidance,/V=IR/);
+ const revision=curriculumReferences("Physics exam revision","Uganda Senior 4 Physics");
+ assert.deepEqual(revision.references.slice(2).map(r=>Number(r.url.split("page=")[1])),[47,48,49,50,51,52,53]);
+ assert.match(revision.disclosure,/not a complete mapping/);
+ assert.equal(curriculumReferences("Physics exam revision","Uganda UCE Physics").references.length,2);
+ assert.equal(curriculumReferences("Ohm's law","Uganda S3 Physics").references.length,2);
+ assert.equal(curriculumReferences("Ohm's law","Uganda old curriculum UCE S4 Physics").references.length,0);
+});

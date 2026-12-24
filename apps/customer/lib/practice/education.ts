@@ -27,7 +27,8 @@ import type {
 } from "@peebee/shared/ai-providers";
 import config from "./creator.fixture.json";
 import {buildStudyPlan,groundedReview,studyBlocks,visibleStudyLessons} from "@peebee/shared/learn-study-plan";
-import {matchReviewedQuickPack} from "@peebee/shared/reviewed-quick-packs";
+import {parseOriginalAccessibility} from "@peebee/shared/learn-original-captions";
+import {matchReviewedQuickPack,matchReviewedPhysicsPreview} from "@peebee/shared/reviewed-quick-packs";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -1779,8 +1780,21 @@ export function createEducationSimulation() {
         const attachment:LessonAttachment={id:id("attachment"),assetId,kind:String(body.kind) as LessonAttachment["kind"],title:String(body.title??"Practice resource").slice(0,180),url:`/v1/learn/media/${assetId}`,mimeType:mime,rightsConfirmed:true};
         practiceOriginals.set(assetId,{courseId:course.id,lessonId:lesson.id,blob:new Blob([bytes],{type:mime})});
         lesson.attachments=[...(lesson.attachments??[]),attachment];
+        course.currentRevision=Number(course.currentRevision??1)+1;course.reviewStatus="draft";
         return json({ok:true,assetId,attachment},201);
       }catch{return json({error:"unsupported_asset",message:"Could not read the simulated resource."},400);}
+    }
+    const originalAccessibility=/^\/v1\/learn\/studio\/courses\/([^/]+)\/lessons\/([^/]+)\/assets\/([^/]+)\/accessibility$/.exec(path);
+    if(originalAccessibility&&method==="PATCH"){
+      const course=studioCourses.get(decodeURIComponent(originalAccessibility[1]));
+      const lesson=course?.modules.flatMap(m=>m.lessons).find(l=>l.id===decodeURIComponent(originalAccessibility[2]));
+      const attachment=lesson?.attachments?.find(a=>a.id===decodeURIComponent(originalAccessibility[3]));
+      if(!course?.isOwner||course.originMode!=="provider"||!lesson||!attachment?.assetId||!["video","audio"].includes(attachment.kind)||!practiceOriginals.has(attachment.assetId))return json({error:"asset_not_found"},404);
+      if(Number(body.expectedRevision)!==Number(course.currentRevision??1))return json({error:"revision_changed"},409);
+      const accessibility=parseOriginalAccessibility({captionLanguage:body.captionLanguage,transcript:body.transcript,captionsVtt:body.captionsVtt});
+      if(!accessibility)return json({error:"invalid_captions"},400);
+      attachment.accessibility=accessibility;course.currentRevision=Number(course.currentRevision??1)+1;course.reviewStatus="draft";
+      return json({ok:true,revision:course.currentRevision,attachment});
     }
     const originalAccess=/^\/v1\/learn\/media\/([^/]+)\/access$/.exec(path);
     if(originalAccess && method==="GET"){
@@ -1816,7 +1830,8 @@ export function createEducationSimulation() {
       if(body.learnerMode==="deep_paid")return json({error:"deep_pass_required",message:"Practice never grants live premium access."},403);
       if (body.learnerMode === "deep_trial" && deepPreviews >= 1) return json({ error: "rate_limited", message: "Your simulated Deep Learn preview allowance is used. Quick Learn is still available." }, 429);
       const detail = buildStudioCourse(String(body.topic ?? "").trim() || "Practical Study Guide");
-      const reviewed=(body.learnerMode??"quick")==="quick"&&!body.curriculum?matchReviewedQuickPack(String(body.topic??""),String(body.language??"English")):null;
+      const reviewed=(body.learnerMode??"quick")==="quick"&&!body.curriculum?matchReviewedQuickPack(String(body.topic??""),String(body.language??"English"),detail.id):
+        body.learnerMode==="deep_trial"?matchReviewedPhysicsPreview({topic:String(body.topic??""),language:String(body.language??"English"),curriculum:String(body.curriculum??""),priorKnowledge:String(body.priorKnowledge??""),studyTime:String(body.studyTime??"")}):null;
       if(reviewed){
         const courseId=detail.id;
         const questions=(input:typeof reviewed.finalExam,qid:string)=>input.map((q,i)=>({...q,id:`${qid}-${i}`,assessmentId:qid,orderIndex:i}));
@@ -1836,14 +1851,14 @@ export function createEducationSimulation() {
         });
         detail.moduleCount=detail.modules.length;detail.lessonCount=detail.modules.reduce((n,m)=>n+m.lessons.length,0);
         const examId=`${courseId}-pack-review`;
-        detail.finalExam={id:examId,courseId,lessonId:null,type:"final_exam",title:"Optional sponge cake review",timeLimitMinutes:10,passScorePct:60,questions:questions(reviewed.finalExam,examId),latestAttempt:null};
+        detail.finalExam={id:examId,courseId,lessonId:null,type:"final_exam",title:"Optional course review",timeLimitMinutes:10,passScorePct:60,questions:questions(reviewed.finalExam,examId),latestAttempt:null};
       }
 
       if (body.learnerMode === "deep_trial") {
         deepPreviews++;
         detail.moduleLength = "deep";
         detail.audience = String(body.audience ?? detail.audience);
-        detail.description = `Practice preview · tailored study for ${detail.audience}. ${String(body.curriculum || "")} ${String(body.studyTime || "")}`.trim();
+        detail.description = reviewed ? "Practice preview · "+reviewed.description : `Practice preview · tailored study for ${detail.audience}.`;
       }
       studioCourses.set(detail.id, detail);
       const job: LearnStudioJobStatus = {

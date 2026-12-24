@@ -19,3 +19,35 @@ test("Practice Quick Learn sponge cake uses the reviewed pack, no network or pai
  assert.ok(material.includes("200 g self-raising flour")&&material.includes("170°C fan")&&material.includes("wet batter"));
  assert.equal(request("/v1/learn/deep-pass/purchase","POST",{}).status,403);
 });
+
+test("Practice history uses the reviewed learning route with the factual references and no network",async()=>{
+ const practice=createEducationSimulation();
+ const request=(path:string,method="GET",body:Record<string,unknown>={})=>practice(new URL(path,"https://practice.invalid"),method,body)!;
+ const created=await request("/v1/learn/courses/generate","POST",{topic:"French Revolution and Napoleon",learnerMode:"quick",language:"English",requestKey:"practice-french-history-test"}).json() as any;
+ assert.equal(created.course.llmProviderUsed,"reviewed-pack");
+ const course=(await request(`/v1/learn/courses/${created.courseId}`).json() as any).course;
+ const content=JSON.stringify(course.modules);
+ for(const text of ["1789","1792","1799","1804","1815","Waterloo","assemblee-nationale.fr","napoleon.org"])assert.ok(content.includes(text),text);
+ assert.equal(course.finalExam.title,"Optional course review");
+ assert.equal(course.priceAmount,0);
+});
+
+test("Practice Deep physics uses a representative reviewed preview, retaining quota and no paid access",async()=>{
+ const practice=createEducationSimulation();const request=(path:string,method="GET",body:Record<string,unknown>={})=>practice(new URL(path,"https://practice.invalid"),method,body)!;
+ const input={topic:"Physics exam revision",learnerMode:"deep_trial",language:"English",curriculum:"Uganda UCE S4 Physics",priorKnowledge:"Already studied the basics",requestKey:"practice-physics-preview-1"};
+ const res=request("/v1/learn/courses/generate","POST",input),d=await res.json() as any;assert.equal(res.status,200);assert.equal(d.course.llmProviderUsed,"reviewed-pack");
+ const course=(await request(`/v1/learn/courses/${d.courseId}`).json() as any).course;
+ assert.match(course.description,/focused preview/);assert.match(course.modules[0].title,/Test your current understanding/);
+ assert.ok(JSON.stringify(course.modules).includes("Illustrative example"));
+ assert.equal(request("/v1/learn/courses/generate","POST",{...input,requestKey:"practice-physics-preview-2"}).status,429);
+ assert.equal(request("/v1/learn/deep-pass/purchase","POST",{}).status,403);
+});
+
+test("Practice learners cannot masquerade as providers to add original media captions",async()=>{
+ const practice=createEducationSimulation();const request=(path:string,method="GET",body:Record<string,unknown>={})=>practice(new URL(path,"https://practice.invalid"),method,body)!;
+ const d=await request("/v1/learn/courses/generate","POST",{topic:"Cooking",learnerMode:"quick",originMode:"provider"}).json() as any;
+ const detail=(await request(`/v1/learn/courses/${d.courseId}`).json() as any).course;
+ const lessonId=detail.modules[0].lessons[0].id;
+ assert.equal(request(`/v1/learn/studio/courses/${d.courseId}/assets`,"POST",{lessonId,kind:"video",rightsConfirmed:true,mimeType:"video/mp4",dataBase64:"AAAA"}).status,403);
+ assert.equal(request(`/v1/learn/studio/courses/${d.courseId}/lessons/${lessonId}/assets/fake/accessibility`,"PATCH",{expectedRevision:1,transcript:"Private",captionsVtt:"",captionLanguage:"en"}).status,404);
+});

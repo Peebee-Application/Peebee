@@ -35,7 +35,9 @@ const integer = (
 });
 
 export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
-  bool("learn_studio_reviewed_quick_packs_enabled","Reviewed Quick Learn practical packs","Uses narrow published educational packs for matching simple free topics. No new text generation; other topics continue through the model.",true),
+  integer("learn_studio_generation_retries_per_day","Explicit failed-generation retries per learner","Maximum new attempts for failed or interrupted text-only course jobs; no automatic reruns.",2,0,10),
+  integer("learn_studio_generation_retries_global_per_day","Global generation retry budget","Maximum explicit retried generation requests across the platform.",30,0,500),
+  bool("learn_studio_reviewed_quick_packs_enabled","Reviewed free learning packs","Uses narrowly matched reviewed Quick Learn topics and a representative S4 physics Deep preview. No new text generation; other topics continue through the configured model.",true),
   integer("learn_studio_visual_search_per_day","Licensed visual searches per provider","Per-account lookup limit for public image collections in Studio.",80,1,500),
   integer("learn_studio_open_images_per_day","Studio open visual generation allowance","Per-provider daily open visual requests across Studio routes, including each variant. Zero disables generation.",25,0,200),
   bool("learn_studio_deep_paid_enabled","Paid Deep Learn generation","Off until verified purchase and entitlement acceptance; free previews continue independently.",false),

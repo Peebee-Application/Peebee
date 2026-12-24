@@ -1,3 +1,4 @@
+import {preContentLifecycle} from "./generation-lifecycle.js";
 import {
   PEEBEE_PUBLIC_AUTHOR_LABEL,
   detectMobileMoneyNetwork,
@@ -650,6 +651,21 @@ export async function getCourseDetail(
     })}));
   }
 
+  // Caption/transcript text is itself protected media content. A rights
+  // takedown must hide it even in an earlier approved published snapshot.
+  const accessibilityIds=[...new Set(modules.flatMap(m=>m.lessons.flatMap(l=>(l.attachments??[]).filter(a=>a?.accessibility&&a.assetId).map(a=>a.assetId!))))];
+  if(accessibilityIds.length){
+    const accessible=new Set<string>();
+    try{
+      for(let i=0;i<accessibilityIds.length;i+=50){
+        const chunk=accessibilityIds.slice(i,i+50);
+        const rows=await db.execute({sql:`SELECT id FROM learn_media_assets WHERE course_id=? AND provider_used='creator-upload' AND rights_confirmed=1 AND removed_at IS NULL AND id IN (${chunk.map(()=>"?").join(",")})`,args:[courseId,...chunk]});
+        for(const row of rows.rows)accessible.add(String(row.id));
+      }
+    }catch{accessible.clear();}
+    modules=modules.map(m=>({...m,lessons:m.lessons.map(l=>({...l,attachments:l.attachments?.filter(a=>!a.accessibility||!!a.assetId&&accessible.has(a.assetId))??[]}))}));
+  }
+
   const practicalTask: PracticalTask | null = practicalTaskRow
     ? {
         id: String(practicalTaskRow.id),
@@ -798,7 +814,9 @@ export async function getGenerationJobStatus(courseId: string, userId: string): 
         includeLessons: true,
       })
     : undefined;
+  const lifecycle=preContentLifecycle(row,lessonsRes.rows.length);
   return {
+    cancelled:lifecycle.cancelled,cancelEligible:lifecycle.cancelEligible,retryEligible:lifecycle.retryEligible,interrupted:lifecycle.stalled,
     id: String(row.id),
     courseId: String(row.course_id),
     stage: row.stage as LearnStudioJobStatus["stage"],
@@ -808,7 +826,7 @@ export async function getGenerationJobStatus(courseId: string, userId: string): 
     errorMessage: row.error_message ? String(row.error_message) : null,
     providers: safeJsonParse<Record<string, string>>(row.providers_json, {}),
     courseStatus: row.course_status as CourseStatus,
-    narration,
+    narration:lessonsRes.rows.length===0&&(row.status==="failed"||lifecycle.stalled)?undefined:narration,
     updatedAt: String(row.updated_at),
   };
 }

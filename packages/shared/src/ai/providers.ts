@@ -85,6 +85,8 @@ export interface LessonAttachment {
   mimeType: string;
   rightsConfirmed: boolean;
   note?: string;
+  /** Provider-reviewed accessibility information, part of the lesson revision. */
+  accessibility?: import("../learn-original-captions.js").OriginalAccessibility;
 }
 
 export interface CourseAboutMetadata {
@@ -743,6 +745,10 @@ export type LearnStudioCourseDetail = LearnStudioCourseSummary & {
 };
 
 export type LearnStudioJobStatus = {
+  cancelled?:boolean;
+  cancelEligible?:boolean;
+  retryEligible?:boolean;
+  interrupted?:boolean;
   id: string;
   courseId: string;
   stage: GenerationStage;

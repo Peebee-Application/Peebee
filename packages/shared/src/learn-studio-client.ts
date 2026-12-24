@@ -161,6 +161,9 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
         `${root}/courses/${encodeURIComponent(courseId)}/status`,
       ),
 
+    learnStudioCancelGeneration:(courseId:string)=>request<{ok:true;job:LearnStudioJobStatus}>(`${root}/courses/${encodeURIComponent(courseId)}/generation/cancel`,json({})),
+    learnStudioRetryGeneration:(courseId:string,input:{confirm:true;wait?:boolean})=>request<{ok:true;courseId:string;job:LearnStudioJobStatus}>(`${root}/courses/${encodeURIComponent(courseId)}/generation/retry`,json(input)),
+
     learnStudioRetryNarration: (courseId: string, input?: { lessonId?: string; wait?: boolean }) =>
       request<{
         ok: boolean;
@@ -254,6 +257,8 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
 
     learnStudioUploadOriginalAsset: (courseId:string,input:{lessonId:string;kind:LessonAttachment["kind"];title:string;mimeType:string;dataBase64:string;rightsConfirmed:boolean}) =>
       request<{ok:true;assetId:string;attachment:LessonAttachment}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/assets`,json(input)),
+    learnStudioSaveOriginalAccessibility:(courseId:string,lessonId:string,attachmentId:string,input:{expectedRevision:number;transcript:string;captionLanguage:string;captionsVtt:string})=>
+      request<{ok:true;revision:number;attachment:LessonAttachment}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/assets/${encodeURIComponent(attachmentId)}/accessibility`,json(input,"PATCH")),
     learnStudioStudyPlan:(courseId:string)=>
       request<LearnStudyPlan>(`${root}/courses/${encodeURIComponent(courseId)}/study-plan`),
     learnStudioSaveResume:(courseId:string,position:LearnStudyPosition)=>

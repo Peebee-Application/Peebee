@@ -122,11 +122,7 @@ function stageSummary(job: LearnStudioJobStatus | null, elapsedSec: number): str
     case "exam":
       return "Saving lessons, quizzes, and exam…";
     default:
-      return elapsedSec < 4
-        ? "Planning modules…"
-        : elapsedSec < 9
-          ? "Writing lessons…"
-          : "Saving course content…";
+      return job?"Waiting for the server to report the next stage.":`Waiting for server acknowledgement (${elapsedSec}s)…`;
   }
 }
 
@@ -188,6 +184,7 @@ export function LearnOneFormStudio({
   const [courses, setCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [generating, setGenerating] = useState(false);
   const [retryingAudio, setRetryingAudio] = useState(false);
+  const [generationControlBusy,setGenerationControlBusy]=useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -230,9 +227,9 @@ export function LearnOneFormStudio({
         if(recovered.job.narration?.canOpenCourse||recovered.job.status==="completed"){
           window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);window.sessionStorage.removeItem(PENDING_GEN_REQUEST_KEY);
           pendingRef.current=null;completedSentRef.current=true;onReadyRef.current(id);
-        }else if(recovered.job.status==="failed"&&recovered.job.narration?.phase!=="needs_attention"&&recovered.job.narration?.phase!=="setup_pending"){
-          window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);window.sessionStorage.removeItem(PENDING_GEN_REQUEST_KEY);pendingRef.current=null;
-          setGenerating(false);setError(recovered.job.errorMessage||"Could not create this course.");
+        }else if(recovered.job.interrupted||(recovered.job.status==="failed"&&recovered.job.narration?.phase!=="needs_attention"&&recovered.job.narration?.phase!=="setup_pending")){
+          window.sessionStorage.removeItem(PENDING_GEN_REQUEST_KEY);pendingRef.current=null;
+          setGenerating(false);setError(recovered.job.interrupted?"This request stopped responding. You can explicitly retry the same course.":recovered.job.errorMessage||"Could not create this course.");
         }else setGenerating(true);
       }catch(err){
         if(!active)return;
@@ -324,6 +321,29 @@ export function LearnOneFormStudio({
     }
   };
 
+  const forgetPendingOnly=()=>{
+    pendingRef.current=null;try{window.sessionStorage.removeItem(PENDING_GEN_REQUEST_KEY);}catch{}
+  };
+  const useJobResult=(id:string,latest:LearnStudioJobStatus)=>{
+    setCourseId(id);setJob(latest);
+    try{window.sessionStorage.setItem(ACTIVE_GEN_STORAGE_KEY,id);}catch{}
+    if(latest.narration?.canOpenCourse||latest.status==="completed"){
+      clearSavedGeneration();completedSentRef.current=true;setGenerating(false);onReadyRef.current(id);
+    }else if(latest.interrupted||(latest.status==="failed"&&latest.narration?.phase!=="needs_attention"&&latest.narration?.phase!=="setup_pending")){
+      forgetPendingOnly();setGenerating(false);setError(latest.interrupted?"This request stopped responding. Retry the same course when ready.":latest.errorMessage||"Could not create this course.");
+    }else{setError(null);setGenerating(true);}
+  };
+  const handleGenerationControl=async(action:"cancel"|"retry"|"status")=>{
+    if(!courseId||generationControlBusy)return;
+    setGenerationControlBusy(true);setError(null);
+    try{
+      const result=action==="cancel"?await api.learnStudioCancelGeneration(courseId):action==="retry"?
+        await api.learnStudioRetryGeneration(courseId,{confirm:true,wait:false}):await api.learnStudioCourseStatus(courseId);
+      completedSentRef.current=false;useJobResult(courseId,result.job);
+    }catch(err){setError(friendlyErrorMessage(err));}
+    finally{setGenerationControlBusy(false);}
+  };
+
   const startCourseGeneration = useCallback(
     async (rawTopic: string) => {
       const cleaned = rawTopic.trim();
@@ -332,6 +352,7 @@ export function LearnOneFormStudio({
         return;
       }
       startingRef.current=true;completedSentRef.current = false;
+      try{window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);}catch{}
       setElapsedSec(0);
       setGenerating(true);
       setError(null);
@@ -374,10 +395,10 @@ export function LearnOneFormStudio({
           clearSavedGeneration();
           completedSentRef.current = true;
           onReadyRef.current(res.courseId);
-        } else if (res.job.status === "failed" && !isNarrationHold) {
-          clearSavedGeneration();
+        } else if (res.job.interrupted||(res.job.status === "failed" && !isNarrationHold)) {
+          forgetPendingOnly();
           setGenerating(false);
-          setError(res.job.errorMessage || "Could not create this course. Please try again.");
+          setError(res.job.interrupted?"This request stopped responding. Retry the same course when ready.":res.job.errorMessage || "Could not create this course. Please try again.");
         }
       } catch (err) {
         const definitive=err instanceof ApiError&&err.status>=400&&err.status<500&&err.code!=="generation_request_pending";
@@ -421,10 +442,10 @@ export function LearnOneFormStudio({
             clearSavedGeneration();
             completedSentRef.current = true;
             onReadyRef.current(courseId);
-          } else if (res.job.status === "failed" && !isHold) {
-            clearSavedGeneration();
+          } else if (res.job.interrupted||(res.job.status === "failed" && !isHold)) {
+            forgetPendingOnly();
             setGenerating(false);
-            setError(res.job.errorMessage || "Could not create this course. Please try again.");
+            setError(res.job.interrupted?"This request stopped responding. Retry the same course when ready.":res.job.errorMessage || "Could not create this course. Please try again.");
           }
         })
         .catch(() => {
@@ -517,6 +538,10 @@ export function LearnOneFormStudio({
           className="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-medium text-ink"
         >
           {error}
+          {courseId&&job&&(job.status==="failed"||job.interrupted)&&!generating&&<div className="mt-2 flex flex-wrap gap-2">
+            {job.retryEligible&&<button type="button" disabled={generationControlBusy} className="rounded-xl bg-gold px-3 py-2 text-xs font-bold text-ink-gold disabled:opacity-50" onClick={()=>void handleGenerationControl("retry")}>Retry same course</button>}
+            <button type="button" disabled={generationControlBusy} className="rounded-xl border border-[var(--border-faint)] px-3 py-2 text-xs font-bold" onClick={()=>void handleGenerationControl("status")}>Check request status</button>
+          </div>}
         </div>
       )}
 
@@ -536,14 +561,15 @@ export function LearnOneFormStudio({
             <div
               className="h-full rounded-full bg-gold transition-all duration-500"
               style={{
-                width: `${Math.max(
-                  14,
-                  job?.progressPct ?? Math.min(90, 16 + elapsedSec * 5),
-                )}%`,
+                width: `${job?Math.min(100,Math.max(0,job.progressPct)):12}%`,
               }}
             />
           </div>
 
+          {job?.cancelEligible&&courseId&&<div className="flex flex-wrap items-center gap-2 text-xs text-ink-500">
+            <button type="button" disabled={generationControlBusy} className="rounded-xl border border-[var(--border-faint)] px-3 py-2 font-bold disabled:opacity-50" onClick={()=>void handleGenerationControl("cancel")}>Stop generation</button>
+            <span>Stops further work; a request already in progress may finish.</span>
+          </div>}
           {isNeedsAttention && (
             <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
               <p className="text-xs font-bold text-ink">
