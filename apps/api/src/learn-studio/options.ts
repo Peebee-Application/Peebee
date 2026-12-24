@@ -137,15 +137,15 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
     kind: "enum",
     label: "Slide & cover illustration model (AI_IMAGE_PROVIDER)",
     description:
-      "Open-source-first image generator for slide illustrations and course covers. Environment variable AI_IMAGE_PROVIDER overrides this when set.",
-    default: "cf-flux-schnell",
+      "Licensed images by default. Dedicated Learning AIs controls the deployed route; generated illustrations are optional and privately delivered.",
+    default: "wikimedia-only",
     options: [
+      {value:"wikimedia-only",label:"Wikimedia Commons / Met Open Access",built:true,recommended:true},
       {
         value: "cf-flux-schnell",
         label: "FLUX.1 [schnell] (Cloudflare Workers AI)",
         built: true,
-        recommended: true,
-        hint: "Apache 2.0 fast image model via Workers AI (falls back to vector SVG diagrams locally).",
+        hint: "Optional generated illustration via configured Workers AI, not a historical photograph.",
       },
       {
         value: "cf-sdxl",
@@ -154,15 +154,15 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
       },
       {
         value: "openai-gpt-image",
-        label: "GPT Image 1 (Paid upgrade)",
-        built: true,
-        hint: "Paid upgrade via OPENAI_API_KEY for high text-in-diagram accuracy.",
+        label: "GPT Image 1 (Paid upgrade pending)",
+        built: false,
+        hint: "Dedicated provider and settlement not verified; no charge allowed.",
       },
       {
         value: "svg-diagram",
-        label: "Low-bandwidth SVG diagrams",
-        built: true,
-        hint: "Generates crisp, tiny Peebee-themed SVG visual diagrams at zero AI cost.",
+        label: "Legacy SVG illustration route",
+        built: false,
+        hint: "Use validated structured charts and diagrams instead.",
       },
       {
         value: "disabled",
@@ -177,7 +177,7 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
     kind: "enum",
     label: "Micro-video explainer model (AI_VIDEO_PROVIDER)",
     description:
-      "Optional short visual explainer clips. Gracefully falls back to animated slide + image when disabled or unconfigured.",
+      "Generated video routes are unavailable until authorized private storage and streaming are verified. Original provider uploads remain separate.",
     default: "disabled",
     options: [
       {
@@ -189,27 +189,27 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
       {
         value: "wan-2.1",
         label: "Wan 2.1 (Open weights)",
-        built: true,
+        built: false,
       },
       {
         value: "ltx-video",
         label: "LTX-Video (Lightweight open weights)",
-        built: true,
+        built: false,
       },
       {
         value: "veo",
         label: "Veo (Paid upgrade)",
-        built: true,
+        built: false,
       },
       {
         value: "kling",
         label: "Kling (Paid upgrade)",
-        built: true,
+        built: false,
       },
       {
         value: "runway",
         label: "Runway Gen-3/4 (Paid upgrade)",
-        built: true,
+        built: false,
       },
     ],
   },

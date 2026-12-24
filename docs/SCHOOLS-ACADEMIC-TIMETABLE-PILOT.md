@@ -8,7 +8,7 @@ This is a sandbox-only shared foundation for Foundations, Academy and Campus, wi
 - Each scheduled event freezes the current eligible cohort roster, exact attendance mode, start/end and reserved seat counts. Atomic insertion checks the current cohort revisions, class capacity, physical room exclusivity, simultaneous campus capacity at every relevant overlapping start boundary, and learner clashes across the same institution. Cancelled events free capacity without erasing the snapshot; room changes cannot strand future sessions.
 - Session planning is not actual live class streaming, attendance, exam certification, educational approval or financial settlement. The learner identity remains fictional; there is no cross-school matching or external messaging/school contact. Actual teacher scheduling/permissions, recurring timetable templates, session delivery, attendance, parent views and records require the next scoped implementation and operational readiness checks.
 
-Manual migration 0303_school_academic_timetable.sql after 0296–0302. Verify active migration reservations before release, keep sandbox and Practice isolation, preserve all existing course and AI Learn flows.
+Manual migration 0309_school_academic_timetable.sql after 0296–0308 (where present). Verify active migration reservations before release, keep sandbox and Practice isolation, preserve all existing course and AI Learn flows.
 
 ## Weekly recurring sessions (synthetic pilot)
 

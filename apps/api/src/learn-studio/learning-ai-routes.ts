@@ -60,7 +60,9 @@ async function buildPayload() {
     premiumImageProviders: {
       enabled: premiumImagesEnabled,
       creditCost: premiumImageCreditCost,
-      supportedProviders: ["openai-gpt-image-1", "gemini-imagen"],
+      supportedProviders: [],
+      ready: false,
+      readinessMessage: "Dedicated premium provider and verified settlement are not available. No credits can be charged.",
     },
     catalog: {
       objectives: LEARN_AI_OBJECTIVES,

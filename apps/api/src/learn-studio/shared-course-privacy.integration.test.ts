@@ -31,10 +31,12 @@ test("shared learner identity, hidden full stage snapshot and formal answer keys
   assert.equal(publicPreview.status,200);
   const preview=await publicPreview.json() as any;
   assert.equal(preview.course.modules[0].lessons[0].content.stageData,undefined);
+  assert.equal(preview.course.viewerId,"privacy_visitor");
   assert.ok(!JSON.stringify(preview).includes("PAID_STUDIO_SECRET"));
   await db.execute("INSERT INTO learn_enrollments(id,user_id,course_id,has_paid_course) VALUES ('privacy_enrol','privacy_buyer','paid_stages',1)");
   const buyerDetail=await (await call(buyer,"/courses/paid_stages")).json() as any;
   assert.ok(JSON.stringify(buyerDetail).includes("PAID_STUDIO_SECRET"),"authorized reader receives approved teaching slides");
+  assert.equal(buyerDetail.course.viewerId,"privacy_buyer");
   assert.ok(!JSON.stringify(buyerDetail).includes("PRIVATE_ANSWER_KEY"),"formal answer keys are never stage data for readers");
   assert.equal((await call(visitor,"/courses/paid_stages/offline-bundle")).status,403);
   const downloadable=await call(buyer,"/courses/paid_stages/offline-bundle");

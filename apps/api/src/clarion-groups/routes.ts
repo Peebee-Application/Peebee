@@ -16,7 +16,7 @@ import { findActiveUserWithRoleById } from "../auth/roles.js";
 import { requirePermission } from "../admin/permissions.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 
 export const clarionGroupsRoutes = new Hono();
 type Group = { id: string; owner_id: string; name: string; description: string; admission: "open" | "approval" | "private"; publish_role: Role; member_list_visible: number; status: string };
@@ -128,29 +128,49 @@ clarionGroupsRoutes.get("/clarion/groups/media/:environment/:owner/:file",requir
   return new Response(object.body,{headers:{...uploadResponseHeaders(mime,"image/jpeg"),"Cache-Control":"private, no-store"}});
 }));
 const safeThumbnail = z.string().regex(/^\/(?!\/)[a-zA-Z0-9/_-]+\.(png|jpe?g|webp)$/).max(500).nullable().default(null);
-const create = z.object({ cover: safeThumbnail.optional(), name: z.string().trim().min(2).max(120), description: z.string().trim().max(400).default(""), admission: z.enum(["open", "approval", "private"]), publishRole: role.default("owner"), memberListVisible: z.boolean().default(false) }).strict();
+const create = z.object({ cover: safeThumbnail.optional(), name: z.string().trim().min(2).max(120), description: z.string().trim().max(400).default(""), admission: z.enum(["open", "approval", "private"]).optional(), publishRole: role.optional(), memberListVisible: z.boolean().optional() }).strict();
 clarionGroupsRoutes.get("/clarion/groups", requireAuth, guarded(async c => {
   const userId = c.get("user").sub;
+  const q = (c.req.query("q") ?? "").trim().toLowerCase();
+  const admissionFilter = c.req.query("admission");
+  const mineOnly = c.req.query("mine") === "1";
+  const limitRaw = Number(c.req.query("limit") ?? 50);
+  const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, Math.floor(limitRaw))) : 50;
+  const cursorRaw = Number(c.req.query("cursor") ?? 0);
+  const offset = Number.isFinite(cursorRaw) && cursorRaw > 0 ? Math.floor(cursorRaw) : 0;
   const invites=await hasTable("clarion_group_invites"),env=await getPlatformEnvironment(),profileTable=await policyReady();
   if(env==="sandbox"&&!profileTable)throw denied();
   const discover="(g.admission!='private' OR m.status='active'"+(invites?" OR (m.status='pending' AND EXISTS(SELECT 1 FROM clarion_group_invites i WHERE i.group_id=g.id AND i.user_id=m.user_id AND i.status='pending'))":"")+")";
-  const rows=await db.execute({sql:`SELECT g.id,g.name,g.description,g.admission,m.status AS my_status,m.role AS my_role FROM clarion_groups g LEFT JOIN clarion_group_members m ON m.group_id=g.id AND m.user_id=? WHERE g.status='active' AND ${discover} ${profileTable?"AND COALESCE((SELECT environment FROM clarion_group_profiles p WHERE p.group_id=g.id),'live')=?":""} ORDER BY g.created_at DESC LIMIT 100`,args:profileTable?[userId,env]:[userId]});
+  const where: string[] = ["g.status='active'", discover];
+  const args: (string | number)[] = [userId];
+  if (profileTable) { where.push("COALESCE((SELECT environment FROM clarion_group_profiles p WHERE p.group_id=g.id),'live')=?"); args.push(env); }
+  if (q) { where.push("(LOWER(g.name) LIKE ? OR LOWER(g.description) LIKE ?)"); args.push(`%${q}%`, `%${q}%`); }
+  if (admissionFilter === "open" || admissionFilter === "approval") { where.push("g.admission=?"); args.push(admissionFilter); }
+  if (mineOnly) { where.push("m.status='active'"); }
+  args.push(limit + 1, offset);
+  const rows=await db.execute({sql:`SELECT g.id,g.name,g.description,g.admission,m.status AS my_status,m.role AS my_role FROM clarion_groups g LEFT JOIN clarion_group_members m ON m.group_id=g.id AND m.user_id=? WHERE ${where.join(" AND ")} ORDER BY g.created_at DESC, g.id DESC LIMIT ? OFFSET ?`,args});
+  const hasMore = rows.rows.length > limit;
+  const pageRows = hasMore ? rows.rows.slice(0, limit) : rows.rows;
+  const nextCursor = hasMore ? String(offset + limit) : null;
   const cfg=await ready();
   const profiles=await policyReady() ? (await db.execute({sql:"SELECT p.group_id,p.cover FROM clarion_group_profiles p JOIN clarion_groups g ON g.id=p.group_id LEFT JOIN clarion_group_members m ON m.group_id=g.id AND m.user_id=? WHERE g.status='active' AND (g.admission!='private' OR m.status IN ('active','pending'))",args:[userId]})).rows : [];
   const covers=new Map(profiles.map(row=>[row.group_id,row.cover]));
-  return c.json({ groups: rows.rows.map(row=>({...row,cover:covers.get(row.id)??null})), policy:{allowedAdmissions:cfg.allowedAdmissions,allowedPublishRoles:cfg.allowedPublishRoles,allowMemberListVisible:cfg.allowMemberListVisible,allowComments:cfg.allowComments,profilesReady:await policyReady(),reportsReady:await reportsReady()} });
+  return c.json({ groups: pageRows.map(row=>({...row,cover:covers.get(row.id)??null})), nextCursor, policy:{allowedAdmissions:cfg.allowedAdmissions,allowedPublishRoles:cfg.allowedPublishRoles,allowMemberListVisible:cfg.allowMemberListVisible,allowComments:cfg.allowComments,profilesReady:await policyReady(),reportsReady:await reportsReady()} });
 }));
 clarionGroupsRoutes.post("/clarion/groups", requireAuth, guarded(async c => {
   const parsed = create.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_group" }, 400);
   const userId = c.get("user").sub, b = parsed.data, groupId = newId("cgroup");
   const policy = await ready();
-  if (!policy.allowedAdmissions.includes(b.admission) || !policy.allowedPublishRoles.includes(b.publishRole) || (b.memberListVisible && !policy.allowMemberListVisible)) return c.json({ error: "group_policy" }, 403);
+  const admission = b.admission ?? (policy.allowedAdmissions.includes("approval") ? "approval" : (policy.allowedAdmissions[0] as "open" | "approval" | "private") ?? "approval");
+  const publishRole = b.publishRole ?? (policy.allowedPublishRoles.includes("publisher") ? "publisher" : (policy.allowedPublishRoles[0] as Role) ?? "owner");
+  const memberListVisible = b.memberListVisible ?? policy.allowMemberListVisible;
+  if (!policy.allowedAdmissions.includes(admission) || !policy.allowedPublishRoles.includes(publishRole) || (memberListVisible && !policy.allowMemberListVisible)) return c.json({ error: "group_policy" }, 403);
   const profileReady=await policyReady(),env=await getPlatformEnvironment();
   if ((b.cover||env==="sandbox") && !profileReady) return c.json({error:"profiles_unavailable"},503);
   await validateGroupMedia(b.cover,userId);
   await executeBatch([
-    { sql: "INSERT INTO clarion_groups(id,owner_id,name,description,admission,publish_role,member_list_visible) VALUES(?,?,?,?,?,?,?)", args: [groupId, userId, b.name, b.description, b.admission, b.publishRole, b.memberListVisible ? 1 : 0] },
+    { sql: "INSERT INTO clarion_groups(id,owner_id,name,description,admission,publish_role,member_list_visible) VALUES(?,?,?,?,?,?,?)", args: [groupId, userId, b.name, b.description, admission, publishRole, memberListVisible ? 1 : 0] },
     ...(profileReady ? [{sql:"INSERT INTO clarion_group_profiles(group_id,cover,environment) VALUES(?,?,?)",args:[groupId,b.cover??null,env]}] : []),
     { sql: "INSERT INTO clarion_group_members(group_id,user_id,role,tier,status) VALUES(?,?,'owner','free','active')", args: [groupId, userId] },
     { sql: "INSERT INTO clarion_group_audit(id,group_id,actor_id,action) VALUES(?,?,?,'created')", args: [newId("gaudit"), groupId, userId] },
@@ -169,25 +189,137 @@ clarionGroupsRoutes.post("/clarion/groups/refunds/:id/request",requireAuth,requi
 clarionGroupsRoutes.post("/clarion/groups/refunds/:id/consent",requireAuth,requireRole("customer"),async c=>{try{const p=z.object({amountUgx:z.number().int().positive(),confirm:z.literal(true)}).strict().safeParse(await c.req.json());if(!p.success)return c.json({error:"explicit_consent_required"},400);return c.json(await consentRefund(c.get("user").sub,c.req.param("id")!,p.data.amountUgx));}catch(e){return fail(c,e);}});
 clarionGroupsRoutes.get("/admin/channels/group-refunds",requireAuth,requireRole("admin"),requirePermission("payments.manage"),async c=>{c.header("Cache-Control","private, no-store");try{return c.json(await listRefunds(null));}catch(e){return fail(c,e);}});
 clarionGroupsRoutes.post("/admin/channels/group-refunds/:id",requireAuth,requireRole("admin"),requirePermission("payments.manage"),async c=>{try{const p=refundReason.safeParse(await c.req.json());if(!p.success)return c.json({error:"invalid_reason"},400);return c.json(await executeGroupRefund(c.get("user").sub,c.req.param("id")!,p.data.reason));}catch(e){return fail(c,e);}});
+async function notifyGroupUsers(userIds: string[], groupId: string, type: string, actorId: string | null, targetKind: string | null = null, targetId: string | null = null) {
+  if (!userIds.length || !(await hasTable("clarion_group_notifications"))) return;
+  const unique = [...new Set(userIds.filter(Boolean))];
+  if (!unique.length) return;
+  await executeBatch(unique.map(uid => ({
+    sql: "INSERT INTO clarion_group_notifications(id,user_id,group_id,type,actor_id,target_kind,target_id) VALUES(?,?,?,?,?,?,?)",
+    args: [newId("gnotif"), uid, groupId, type, actorId, targetKind, targetId],
+  })));
+}
+
+clarionGroupsRoutes.get("/clarion/groups/invites", requireAuth, guarded(async c => {
+  const userId = c.get("user").sub;
+  if (!(await hasTable("clarion_group_invites"))) return c.json({ invites: [] });
+  const env = await getPlatformEnvironment(), profileTable = await policyReady();
+  const rows = await db.execute({
+    sql: `SELECT i.group_id, i.invited_by, i.created_at, g.name AS group_name, g.admission, u.name AS inviter_name${profileTable ? ", p.cover" : ""}
+          FROM clarion_group_invites i
+          JOIN clarion_groups g ON g.id=i.group_id
+          LEFT JOIN users u ON u.id=i.invited_by
+          ${profileTable ? "LEFT JOIN clarion_group_profiles p ON p.group_id=g.id" : ""}
+          WHERE i.user_id=? AND i.status='pending' AND g.status='active'
+          ${profileTable ? "AND COALESCE(p.environment,'live')=?" : ""}
+          ORDER BY i.created_at DESC LIMIT 50`,
+    args: profileTable ? [userId, env] : [userId],
+  });
+  return c.json({ invites: rows.rows });
+}));
+
+clarionGroupsRoutes.post("/clarion/groups/invites/accept", requireAuth, guarded(async c => {
+  const parsed = z.object({ groupId: id }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid_invite" }, 400);
+  if (!(await hasTable("clarion_group_invites"))) throw denied();
+  const userId = c.get("user").sub, { groupId } = parsed.data;
+  const g = await group(groupId);
+  const inv = (await db.execute({ sql: "SELECT 1 FROM clarion_group_invites WHERE group_id=? AND user_id=? AND status='pending' LIMIT 1", args: [g.id, userId] })).rows[0];
+  if (!inv) throw denied();
+  await executeBatch([
+    { sql: "INSERT INTO clarion_group_members(group_id,user_id,role,tier,status) VALUES(?,?,'member','free','active') ON CONFLICT(group_id,user_id) DO UPDATE SET status='active',joined_at=datetime('now')", args: [g.id, userId] },
+    { sql: "UPDATE clarion_group_invites SET status='accepted' WHERE group_id=? AND user_id=?", args: [g.id, userId] },
+    { sql: "INSERT INTO clarion_group_audit(id,group_id,actor_id,target_id,action) VALUES(?,?,?,?,'invite_accepted')", args: [newId("gaudit"), g.id, userId, userId] },
+  ]);
+  return c.json({ ok: true, status: "active" });
+}));
+
+clarionGroupsRoutes.post("/clarion/groups/invites/decline", requireAuth, guarded(async c => {
+  const parsed = z.object({ groupId: id }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid_invite" }, 400);
+  if (!(await hasTable("clarion_group_invites"))) throw denied();
+  const userId = c.get("user").sub, { groupId } = parsed.data;
+  await db.execute({ sql: "UPDATE clarion_group_invites SET status='revoked' WHERE group_id=? AND user_id=? AND status='pending'", args: [groupId, userId] });
+  return c.json({ ok: true });
+}));
+
+clarionGroupsRoutes.get("/clarion/groups/notifications", requireAuth, guarded(async c => {
+  const userId = c.get("user").sub;
+  if (!(await hasTable("clarion_group_notifications"))) return c.json({ notifications: [], unreadCount: 0 });
+  const rows = await db.execute({
+    sql: `SELECT n.id, n.group_id, n.type, n.actor_id, n.target_kind, n.target_id, n.read_at, n.created_at,
+                 g.name AS group_name, u.name AS actor_name
+          FROM clarion_group_notifications n
+          JOIN clarion_groups g ON g.id=n.group_id
+          LEFT JOIN users u ON u.id=n.actor_id
+          WHERE n.user_id=? AND g.status='active'
+          ORDER BY n.created_at DESC LIMIT 60`,
+    args: [userId],
+  });
+  const unreadCount = rows.rows.filter(r => !r.read_at).length;
+  return c.json({ notifications: rows.rows, unreadCount });
+}));
+
+clarionGroupsRoutes.post("/clarion/groups/notifications/read", requireAuth, guarded(async c => {
+  const parsed = z.object({ ids: z.array(id).max(100).optional() }).strict().safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
+  if (!(await hasTable("clarion_group_notifications"))) return c.json({ ok: true });
+  const userId = c.get("user").sub;
+  const ids = parsed.data.ids;
+  if (ids && ids.length > 0) {
+    const placeholders = ids.map(() => "?").join(",");
+    await db.execute({ sql: `UPDATE clarion_group_notifications SET read_at=datetime('now') WHERE user_id=? AND read_at IS NULL AND id IN (${placeholders})`, args: [userId, ...ids] });
+  } else {
+    await db.execute({ sql: "UPDATE clarion_group_notifications SET read_at=datetime('now') WHERE user_id=? AND read_at IS NULL", args: [userId] });
+  }
+  return c.json({ ok: true });
+}));
+
+clarionGroupsRoutes.get("/clarion/groups/:groupId/preview", guarded(async c => {
+  const g = await group(c.req.param("groupId")!);
+  if (g.admission === "private") throw denied();
+  const profile = await policyReady() ? (await db.execute({ sql: "SELECT cover FROM clarion_group_profiles WHERE group_id=?", args: [g.id] })).rows[0] : null;
+  const countRow = (await db.execute({ sql: "SELECT COUNT(*) AS n FROM clarion_group_members WHERE group_id=? AND status='active'", args: [g.id] })).rows[0];
+  let paidTiers: { tier: string; price_ugx: number; period_days: number }[] = [];
+  if (await paidGroupsReady()) {
+    const plans = await db.execute({ sql: "SELECT tier, price_ugx, period_days FROM clarion_group_tier_plans WHERE group_id=? AND active=1 ORDER BY tier", args: [g.id] });
+    paidTiers = plans.rows.map(r => ({ tier: String(r.tier), price_ugx: Number(r.price_ugx), period_days: Number(r.period_days) }));
+  }
+  return c.json({
+    preview: {
+      id: g.id,
+      name: g.name,
+      description: g.description,
+      cover: profile?.cover ?? null,
+      admission: g.admission,
+      memberCount: Number(countRow?.n ?? 0),
+      paidTiers,
+    },
+  });
+}));
+
 clarionGroupsRoutes.get("/clarion/groups/:groupId", requireAuth, guarded(async c => {
   const userId = c.get("user").sub, groupId = c.req.param("groupId")!;
   const { g, m } = await active(groupId, userId);
   const cfg=await ready();
-  const [messages, posts, members, votes, reservations] = await Promise.all([
+  const hasPickup = await hasColumn("clarion_group_posts", "pickup_date");
+  const hasLikes = await hasTable("clarion_group_post_likes");
+  const [messages, posts, members, votes, reservations, likes] = await Promise.all([
     db.execute({ sql: "SELECT x.id,x.user_id,u.name AS author_name,x.body,x.created_at FROM clarion_group_messages x JOIN users u ON u.id=x.user_id WHERE x.group_id=? AND x.status='visible' ORDER BY x.created_at DESC,x.id DESC LIMIT 100", args: [g.id] }),
-    db.execute({ sql: "SELECT p.id,p.kind,p.title,p.body,p.thumbnail,p.visibility_tier,p.comment_tier,p.options_json,p.offer_quantity,p.offer_reserved,p.created_at,p.author_id,u.name AS author_name FROM clarion_group_posts p JOIN users u ON u.id=p.author_id WHERE p.group_id=? AND p.status='visible' AND (p.visibility_tier IN (?, 'free') OR (?='vip' AND p.visibility_tier='standard') OR p.author_id=? OR ?='owner') ORDER BY (p.kind='offer') DESC,p.created_at DESC,p.id DESC LIMIT 100", args: [g.id,m.tier,m.tier,userId,m.role] }),
+    db.execute({ sql: `SELECT p.id,p.kind,p.title,p.body,p.thumbnail,p.visibility_tier,p.comment_tier,p.options_json,p.offer_quantity,p.offer_reserved${hasPickup ? ",p.pickup_date,p.pickup_time" : ""},p.created_at,p.author_id,u.name AS author_name FROM clarion_group_posts p JOIN users u ON u.id=p.author_id WHERE p.group_id=? AND p.status='visible' AND (p.visibility_tier IN (?, 'free') OR (?='vip' AND p.visibility_tier='standard') OR p.author_id=? OR ?='owner') ORDER BY (p.kind='offer') DESC,p.created_at DESC,p.id DESC LIMIT 100`, args: [g.id,m.tier,m.tier,userId,m.role] }),
     (cfg.allowMemberListVisible && g.member_list_visible) || rank[m.role] >= rank.moderator ? db.execute({ sql: `SELECT m.user_id,u.name AS member_name,m.role,${await groupTierSql()} AS tier,m.status FROM clarion_group_members m JOIN users u ON u.id=m.user_id WHERE m.group_id=? ${rank[m.role] >= rank.moderator ? "" : "AND m.status='active'"} ORDER BY m.joined_at LIMIT 100`, args: [g.id] }) : Promise.resolve({ rows: [] }),
     db.execute({ sql: "SELECT v.post_id,v.option_index FROM clarion_group_votes v JOIN clarion_group_posts p ON p.id=v.post_id WHERE p.group_id=? AND v.user_id=?", args: [g.id, userId] }),
     db.execute({ sql: "SELECT r.post_id,r.status FROM clarion_group_reservations r JOIN clarion_group_posts p ON p.id=r.post_id WHERE p.group_id=? AND r.user_id=?", args: [g.id, userId] }),
+    hasLikes ? db.execute({ sql: "SELECT l.post_id, COUNT(*) AS n, MAX(CASE WHEN l.user_id=? THEN 1 ELSE 0 END) AS liked FROM clarion_group_post_likes l JOIN clarion_group_posts p ON p.id=l.post_id WHERE p.group_id=? GROUP BY l.post_id", args: [userId, g.id] }) : Promise.resolve({ rows: [] }),
   ]);
   const myVotes = new Map(votes.rows.map(v => [v.post_id, v.option_index]));
   const myReservations = new Map(reservations.rows.map(r => [r.post_id, r.status]));
+  const likeMap = new Map(likes.rows.map(l => [l.post_id, { count: Number(l.n ?? 0), liked: Number(l.liked ?? 0) > 0 }]));
   const profile = await policyReady() ? (await db.execute({sql:"SELECT cover FROM clarion_group_profiles WHERE group_id=?",args:[g.id]})).rows[0] : null;
   const tally=(await db.execute({sql:"SELECT v.post_id,v.option_index,COUNT(*) AS n FROM clarion_group_votes v JOIN clarion_group_posts p ON p.id=v.post_id WHERE p.group_id=? AND p.status='visible' GROUP BY v.post_id,v.option_index",args:[g.id]})).rows;
   // Membership may have been revoked while reads were in flight; recheck before returning any private data.
   const current=await active(groupId,userId);
   if (current.m.tier!==m.tier || current.m.role!==m.role) throw denied();
-  return c.json({billingAvailable:await billingSchemaReady(),paidTiersReady:await paidGroupsReady(),complimentaryTiersAllowed:cfg.allowComplimentaryTiers,heldReservations:reservations.rows.filter(r=>r.status==="reserved"&&!posts.rows.some(p=>p.id===r.post_id)).map(r=>String(r.post_id)),group: { id:g.id,name:g.name,description:g.description,admission:g.admission,publishRole:g.publish_role,memberListVisible:!!g.member_list_visible,cover:profile?.cover??null }, me:m, messages:messages.rows, posts:posts.rows.map(p=>({...p,my_vote:myVotes.get(p.id)??null,my_reservation:myReservations.get(p.id)??null,canComment:cfg.allowComments&&p.comment_tier!=="off"&&tierRank[m.tier]>=tierRank[p.comment_tier as Tier],poll_results:p.kind==="poll"?tally.filter(t=>t.post_id===p.id).map(t=>({option:Number(t.option_index),votes:Number(t.n)})):[]})),members:members.rows,policy:{allowedAdmissions:cfg.allowedAdmissions,allowedPublishRoles:cfg.allowedPublishRoles,allowMemberListVisible:cfg.allowMemberListVisible,allowComments:cfg.allowComments,profilesReady:await policyReady(),reportsReady:await reportsReady()} });
+  return c.json({billingAvailable:await billingSchemaReady(),paidTiersReady:await paidGroupsReady(),complimentaryTiersAllowed:cfg.allowComplimentaryTiers,heldReservations:reservations.rows.filter(r=>r.status==="reserved"&&!posts.rows.some(p=>p.id===r.post_id)).map(r=>String(r.post_id)),group: { id:g.id,name:g.name,description:g.description,admission:g.admission,publishRole:g.publish_role,memberListVisible:!!g.member_list_visible,cover:profile?.cover??null }, me:m, messages:messages.rows, posts:posts.rows.map(p=>({...p,pickup_date:(p as Record<string,unknown>).pickup_date??null,pickup_time:(p as Record<string,unknown>).pickup_time??null,like_count:likeMap.get(p.id)?.count??0,liked_by_me:likeMap.get(p.id)?.liked??false,my_vote:myVotes.get(p.id)??null,my_reservation:myReservations.get(p.id)??null,canComment:cfg.allowComments&&p.comment_tier!=="off"&&tierRank[m.tier]>=tierRank[p.comment_tier as Tier],poll_results:p.kind==="poll"?tally.filter(t=>t.post_id===p.id).map(t=>({option:Number(t.option_index),votes:Number(t.n)})):[]})),members:members.rows,policy:{allowedAdmissions:cfg.allowedAdmissions,allowedPublishRoles:cfg.allowedPublishRoles,allowMemberListVisible:cfg.allowMemberListVisible,allowComments:cfg.allowComments,profilesReady:await policyReady(),reportsReady:await reportsReady()} });
 }));
 clarionGroupsRoutes.post("/clarion/groups/:groupId/join", requireAuth, guarded(async c => {
   const g = await group(c.req.param("groupId")!), userId = c.get("user").sub;
@@ -265,7 +397,9 @@ clarionGroupsRoutes.post("/clarion/groups/:groupId/messages", requireAuth, guard
   if(!r.rowsAffected){const old=(await db.execute({sql:"SELECT body FROM clarion_group_messages WHERE id=? AND group_id=? AND user_id=?",args:[messageId,groupId,actor]})).rows[0];if(old?.body===parsed.data.body){await active(groupId,actor);return c.json({id:messageId,replay:true});}throw denied();}
   return c.json({ id: messageId }, 201);
 }));
-const createPost = z.object({ kind: z.enum(["article", "announcement", "poll", "offer"]), title: z.string().trim().min(2).max(120), body: z.string().trim().min(1).max(4000), thumbnail: z.string().regex(/^\/(?!\/)[a-zA-Z0-9/_-]+\.(png|jpe?g|webp)$/).max(500).nullable().default(null), visibilityTier: tier.default("free"), commentTier: z.union([tier, z.literal("off")]).default("free"), options: z.array(z.string().trim().min(1).max(80)).min(2).max(6).optional(), quantity: z.number().int().positive().optional() }).strict();
+const pickupDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional();
+const pickupTimeSchema = z.enum(["morning", "afternoon", "evening"]).nullable().optional();
+const createPost = z.object({ kind: z.enum(["article", "announcement", "poll", "offer"]), title: z.string().trim().min(2).max(120), body: z.string().trim().min(1).max(4000), thumbnail: z.string().regex(/^\/(?!\/)[a-zA-Z0-9/_-]+\.(png|jpe?g|webp)$/).max(500).nullable().default(null), visibilityTier: tier.default("free"), commentTier: z.union([tier, z.literal("off")]).default("free"), options: z.array(z.string().trim().min(1).max(80)).min(2).max(6).optional(), quantity: z.number().int().positive().optional(), pickupDate: pickupDateSchema, pickupTime: pickupTimeSchema }).strict();
 clarionGroupsRoutes.post("/clarion/groups/:groupId/posts", requireAuth, guarded(async c => {
   const groupId = c.req.param("groupId")!, actor = c.get("user").sub;
   const { g, m } = await active(groupId, actor);
@@ -279,12 +413,93 @@ clarionGroupsRoutes.post("/clarion/groups/:groupId/posts", requireAuth, guarded(
   if (b.kind === "poll" && (!b.options || new Set(b.options.map(s => s.toLowerCase())).size !== b.options.length)) return c.json({ error: "invalid_poll" }, 400);
   if (b.kind === "offer" && (m.role !== "owner" || !b.quantity || b.quantity > (await ready()).maxOfferQuantity)) return c.json({ error: "invalid_offer" }, 400);
   const postId = newId("gpost");
+  const hasPickup = await hasColumn("clarion_group_posts", "pickup_date");
+  const pickupDate = b.kind === "offer" ? (b.pickupDate ?? null) : null;
+  const pickupTime = b.kind === "offer" ? (b.pickupTime ?? null) : null;
   await executeBatch([
-    { sql: "INSERT INTO clarion_group_posts(id,group_id,author_id,kind,title,body,thumbnail,visibility_tier,comment_tier,options_json,offer_quantity) SELECT ?,g.id,m.user_id,?,?,?,?,?,?,?,? FROM clarion_groups g JOIN clarion_group_members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=? AND g.status='active' AND m.status='active' AND m.role=? AND g.publish_role=?",args:[postId,b.kind,b.title,b.body,b.thumbnail,b.visibilityTier,b.commentTier,b.kind==="poll"?JSON.stringify(b.options):null,b.kind==="offer"?b.quantity??null:null,g.id,actor,m.role,g.publish_role] },
+    hasPickup
+      ? { sql: "INSERT INTO clarion_group_posts(id,group_id,author_id,kind,title,body,thumbnail,visibility_tier,comment_tier,options_json,offer_quantity,pickup_date,pickup_time) SELECT ?,g.id,m.user_id,?,?,?,?,?,?,?,?,?,? FROM clarion_groups g JOIN clarion_group_members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=? AND g.status='active' AND m.status='active' AND m.role=? AND g.publish_role=?", args:[postId,b.kind,b.title,b.body,b.thumbnail,b.visibilityTier,b.commentTier,b.kind==="poll"?JSON.stringify(b.options):null,b.kind==="offer"?b.quantity??null:null,pickupDate,pickupTime,g.id,actor,m.role,g.publish_role] }
+      : { sql: "INSERT INTO clarion_group_posts(id,group_id,author_id,kind,title,body,thumbnail,visibility_tier,comment_tier,options_json,offer_quantity) SELECT ?,g.id,m.user_id,?,?,?,?,?,?,?,? FROM clarion_groups g JOIN clarion_group_members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=? AND g.status='active' AND m.status='active' AND m.role=? AND g.publish_role=?", args:[postId,b.kind,b.title,b.body,b.thumbnail,b.visibilityTier,b.commentTier,b.kind==="poll"?JSON.stringify(b.options):null,b.kind==="offer"?b.quantity??null:null,g.id,actor,m.role,g.publish_role] },
     requireChangedRow,
     { sql: "INSERT INTO clarion_group_audit(id,group_id,actor_id,target_id,action) VALUES(?,?,?,?,'post_created')", args: [newId("gaudit"), g.id, actor, postId] },
   ]);
+  const activeMembers = (await db.execute({ sql: "SELECT user_id FROM clarion_group_members WHERE group_id=? AND status='active' AND user_id!=? LIMIT 100", args: [g.id, actor] })).rows;
+  await notifyGroupUsers(activeMembers.map(r => String(r.user_id)), g.id, "new_post", actor, "post", postId);
   return c.json({ id: postId }, 201);
+}));
+
+clarionGroupsRoutes.post("/clarion/groups/:groupId/posts/:postId/like", requireAuth, guarded(async c => {
+  const groupId = c.req.param("groupId")!, postId = c.req.param("postId")!, actor = c.get("user").sub;
+  const { m } = await active(groupId, actor), post = await postFor(groupId, postId);
+  if (m.role !== "owner" && post.author_id !== actor && tierRank[m.tier] < tierRank[post.visibility_tier]) throw denied();
+  if (!(await hasTable("clarion_group_post_likes"))) return c.json({ ok: true });
+  await db.execute({ sql: "INSERT OR IGNORE INTO clarion_group_post_likes(post_id,user_id) VALUES(?,?)", args: [post.id, actor] });
+  const row = (await db.execute({ sql: "SELECT COUNT(*) AS n FROM clarion_group_post_likes WHERE post_id=?", args: [post.id] })).rows[0];
+  return c.json({ ok: true, liked: true, like_count: Number(row?.n ?? 0) });
+}));
+
+clarionGroupsRoutes.delete("/clarion/groups/:groupId/posts/:postId/like", requireAuth, guarded(async c => {
+  const groupId = c.req.param("groupId")!, postId = c.req.param("postId")!, actor = c.get("user").sub;
+  const { m } = await active(groupId, actor), post = await postFor(groupId, postId);
+  if (m.role !== "owner" && post.author_id !== actor && tierRank[m.tier] < tierRank[post.visibility_tier]) throw denied();
+  if (!(await hasTable("clarion_group_post_likes"))) return c.json({ ok: true });
+  await db.execute({ sql: "DELETE FROM clarion_group_post_likes WHERE post_id=? AND user_id=?", args: [post.id, actor] });
+  const row = (await db.execute({ sql: "SELECT COUNT(*) AS n FROM clarion_group_post_likes WHERE post_id=?", args: [post.id] })).rows[0];
+  return c.json({ ok: true, liked: false, like_count: Number(row?.n ?? 0) });
+}));
+
+const editPost = z.object({
+  title: z.string().trim().min(2).max(120).optional(),
+  body: z.string().trim().min(1).max(4000).optional(),
+  thumbnail: z.string().regex(/^\/(?!\/)[a-zA-Z0-9/_-]+\.(png|jpe?g|webp)$/).max(500).nullable().optional(),
+  quantity: z.number().int().positive().optional(),
+  pickupDate: pickupDateSchema,
+  pickupTime: pickupTimeSchema,
+}).strict();
+
+clarionGroupsRoutes.patch("/clarion/groups/:groupId/posts/:postId", requireAuth, guarded(async c => {
+  const groupId = c.req.param("groupId")!, postId = c.req.param("postId")!, actor = c.get("user").sub;
+  const { g } = await active(groupId, actor), post = await postFor(groupId, postId);
+  if (post.author_id !== actor) throw denied();
+  const parsed = editPost.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid_post" }, 400);
+  const b = parsed.data;
+  if (b.thumbnail !== undefined) await validateGroupMedia(b.thumbnail, actor);
+  if (b.quantity !== undefined) {
+    if (post.kind !== "offer") return c.json({ error: "invalid_post" }, 400);
+    if (b.quantity < post.offer_reserved) return c.json({ error: "below_reserved" }, 409);
+    if (b.quantity > (await ready()).maxOfferQuantity) return c.json({ error: "invalid_offer" }, 400);
+  }
+  const hasPickup = await hasColumn("clarion_group_posts", "pickup_date");
+  const sets: string[] = [];
+  const args: (string | number | null)[] = [];
+  if (b.title !== undefined) { sets.push("title=?"); args.push(b.title); }
+  if (b.body !== undefined) { sets.push("body=?"); args.push(b.body); }
+  if (b.thumbnail !== undefined) { sets.push("thumbnail=?"); args.push(b.thumbnail); }
+  if (b.quantity !== undefined) { sets.push("offer_quantity=?"); args.push(b.quantity); }
+  if (hasPickup && post.kind === "offer") {
+    if (b.pickupDate !== undefined) { sets.push("pickup_date=?"); args.push(b.pickupDate ?? null); }
+    if (b.pickupTime !== undefined) { sets.push("pickup_time=?"); args.push(b.pickupTime ?? null); }
+  }
+  if (!sets.length) return c.json({ ok: true });
+  args.push(post.id, g.id);
+  await executeBatch([
+    { sql: `UPDATE clarion_group_posts SET ${sets.join(",")} WHERE id=? AND group_id=? AND status='visible'`, args },
+    { sql: "INSERT INTO clarion_group_audit(id,group_id,actor_id,target_id,action) VALUES(?,?,?,?,'post_edited')", args: [newId("gaudit"), g.id, actor, post.id] },
+  ]);
+  return c.json({ ok: true });
+}));
+
+clarionGroupsRoutes.delete("/clarion/groups/:groupId/posts/:postId", requireAuth, guarded(async c => {
+  const groupId = c.req.param("groupId")!, postId = c.req.param("postId")!, actor = c.get("user").sub;
+  const { g, m } = await active(groupId, actor), post = await postFor(groupId, postId);
+  if (post.author_id !== actor && rank[m.role] < rank.moderator) throw denied();
+  await executeBatch([
+    { sql: "UPDATE clarion_group_posts SET status='hidden' WHERE id=? AND group_id=?", args: [post.id, g.id] },
+    ...(post.kind === "offer" ? [{ sql: "UPDATE clarion_group_reservations SET status='cancelled' WHERE post_id=? AND status='reserved'", args: [post.id] }] : []),
+    { sql: "INSERT INTO clarion_group_audit(id,group_id,actor_id,target_id,action) VALUES(?,?,?,?,'post_deleted')", args: [newId("gaudit"), g.id, actor, post.id] },
+  ]);
+  return c.json({ ok: true });
 }));
 clarionGroupsRoutes.post("/clarion/groups/:groupId/posts/:postId/vote", requireAuth, guarded(async c => {
   const groupId = c.req.param("groupId")!, actor = c.get("user").sub;
@@ -381,11 +596,12 @@ clarionGroupsRoutes.post("/clarion/groups/:groupId/settings",requireAuth,guarded
   const parsed=create.safeParse(await c.req.json().catch(()=>null));
   if(!parsed.success)return c.json({error:"invalid_group"},400);
   const b=parsed.data,cfg=await ready(),profiles=await policyReady();
-  if(!cfg.allowedAdmissions.includes(b.admission)||!cfg.allowedPublishRoles.includes(b.publishRole)||(b.memberListVisible&&!cfg.allowMemberListVisible))return c.json({error:"group_policy"},403);
+  const admission=b.admission??g.admission,publishRole=b.publishRole??g.publish_role,memberListVisible=b.memberListVisible??!!g.member_list_visible;
+  if(!cfg.allowedAdmissions.includes(admission)||!cfg.allowedPublishRoles.includes(publishRole)||(memberListVisible&&!cfg.allowMemberListVisible))return c.json({error:"group_policy"},403);
   if(b.cover&&!profiles)return c.json({error:"profiles_unavailable"},503);
   await validateGroupMedia(b.cover,actor);
   await executeBatch([
-    {sql:"UPDATE clarion_groups SET name=?,description=?,admission=?,publish_role=?,member_list_visible=? WHERE id=? AND owner_id=? AND status='active'",args:[b.name,b.description,b.admission,b.publishRole,b.memberListVisible?1:0,g.id,actor]},requireChangedRow,
+    {sql:"UPDATE clarion_groups SET name=?,description=?,admission=?,publish_role=?,member_list_visible=? WHERE id=? AND owner_id=? AND status='active'",args:[b.name,b.description,admission,publishRole,memberListVisible?1:0,g.id,actor]},requireChangedRow,
     ...(profiles?[{sql:"INSERT INTO clarion_group_profiles(group_id,cover,environment) VALUES(?,?,?) ON CONFLICT(group_id) DO UPDATE SET cover=excluded.cover",args:[g.id,b.cover??null,await getPlatformEnvironment()]}]:[]),
     {sql:"INSERT INTO clarion_group_audit(id,group_id,actor_id,action) VALUES(?,?,?,'settings_updated')",args:[newId("gaudit"),g.id,actor]},
   ]);
@@ -478,4 +694,78 @@ clarionGroupsRoutes.post("/clarion/groups/:groupId/billing/plan",requireAuth,gua
 clarionGroupsRoutes.post("/clarion/groups/:groupId/billing/:membershipId/cancel",requireAuth,guarded(async c=>{
   await active(c.req.param("groupId")!,c.get("user").sub);
   return c.json(await cancelGroupMembership(c.req.param("groupId")!,c.get("user").sub,c.req.param("membershipId")!));
+}));
+
+clarionGroupsRoutes.get("/clarion/groups/:groupId/invites", requireAuth, guarded(async c => {
+  const { g } = await moderator(c.req.param("groupId")!, c.get("user").sub);
+  if (!(await hasTable("clarion_group_invites"))) return c.json({ invites: [] });
+  const rows = await db.execute({
+    sql: "SELECT i.user_id, u.name AS user_name, i.invited_by, i.created_at FROM clarion_group_invites i LEFT JOIN users u ON u.id=i.user_id WHERE i.group_id=? AND i.status='pending' ORDER BY i.created_at DESC LIMIT 100",
+    args: [g.id],
+  });
+  return c.json({ invites: rows.rows });
+}));
+
+clarionGroupsRoutes.post("/clarion/groups/:groupId/invites", requireAuth, guarded(async c => {
+  const actor = c.get("user").sub;
+  const { g } = await moderator(c.req.param("groupId")!, actor);
+  if (!(await hasTable("clarion_group_invites"))) return c.json({ error: "invites_unavailable" }, 503);
+  const limit = await consume(`clarion-group-invite:${actor}`, 30, 3600);
+  if (!limit.allowed) return tooManyRequests(c, limit, "Too many invites. Try again shortly.");
+  const parsed = z.object({ userIds: z.array(id).min(1).max(25) }).strict().safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid_invites" }, 400);
+  const invited: string[] = [];
+  for (const uid of parsed.data.userIds) {
+    if (uid === actor) continue;
+    const u = await findActiveUserWithRoleById(uid, "customer");
+    if (!u) continue;
+    const existing = await membership(g.id, uid);
+    if (existing?.status === "active" || existing?.status === "removed") continue;
+    await db.execute({
+      sql: "INSERT INTO clarion_group_invites(group_id,user_id,invited_by,status) VALUES(?,?,?,'pending') ON CONFLICT(group_id,user_id) DO UPDATE SET invited_by=excluded.invited_by,status='pending',created_at=datetime('now')",
+      args: [g.id, uid, actor],
+    });
+    invited.push(uid);
+  }
+  if (invited.length) {
+    await db.execute({ sql: "INSERT INTO clarion_group_audit(id,group_id,actor_id,action) VALUES(?,?,?,'invited')", args: [newId("gaudit"), g.id, actor] });
+    await notifyGroupUsers(invited, g.id, "invite", actor, "group", g.id);
+  }
+  return c.json({ ok: true, invited });
+}));
+
+clarionGroupsRoutes.post("/clarion/groups/:groupId/archive", requireAuth, guarded(async c => {
+  const actor = c.get("user").sub;
+  const { g, m } = await active(c.req.param("groupId")!, actor);
+  if (m.role !== "owner") throw denied();
+  if (await paidGroupsReady()) {
+    const activePaid = (await db.execute({
+      sql: "SELECT 1 FROM clarion_group_memberships WHERE group_id=? AND status='active' AND tier IN ('standard','vip') AND expires_at > datetime('now') LIMIT 1",
+      args: [g.id],
+    })).rows[0];
+    if (activePaid) return c.json({ error: "active_paid_memberships", message: "Cannot archive while paid memberships are active." }, 409);
+  }
+  await executeBatch([
+    { sql: "UPDATE clarion_groups SET status='closed' WHERE id=? AND owner_id=? AND status='active'", args: [g.id, actor] },
+    requireChangedRow,
+    { sql: "INSERT INTO clarion_group_audit(id,group_id,actor_id,action) VALUES(?,?,?,'archived')", args: [newId("gaudit"), g.id, actor] },
+  ]);
+  return c.json({ ok: true });
+}));
+
+clarionGroupsRoutes.post("/clarion/groups/:groupId/reports/:reportId/escalate", requireAuth, guarded(async c => {
+  const actor = c.get("user").sub;
+  const { g } = await moderator(c.req.param("groupId")!, actor);
+  if (!(await reportsReady())) throw denied();
+  const reportId = c.req.param("reportId")!;
+  if (!id.safeParse(reportId).success) throw denied();
+  const hasEscalated = await hasColumn("clarion_group_reports", "escalated_at");
+  await executeBatch([
+    hasEscalated
+      ? { sql: "UPDATE clarion_group_reports SET scope='platform', escalated_at=datetime('now'), escalated_by=? WHERE id=? AND group_id=?", args: [actor, reportId, g.id] }
+      : { sql: "UPDATE clarion_group_reports SET scope='platform' WHERE id=? AND group_id=?", args: [reportId, g.id] },
+    requireChangedRow,
+    { sql: "INSERT INTO clarion_group_audit(id,group_id,actor_id,target_id,action) VALUES(?,?,?,?,'report_escalated')", args: [newId("gaudit"), g.id, actor, reportId] },
+  ]);
+  return c.json({ ok: true });
 }));

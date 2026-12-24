@@ -1,5 +1,6 @@
 "use client";
 
+import {clearLearnFormativeState} from "@peebee/shared/learn-interactions";
 import { normalizeStream, type AuthUser, type EducationStream } from "@peebee/shared";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, TOKEN_KEY } from "./api";
@@ -54,7 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(()=>{
-    const changed=(e:StorageEvent)=>{if(e.key===TOKEN_KEY){purgeOfflineCourses();clearOfflineSession();setUser(null);if(localStorage.getItem(TOKEN_KEY))window.location.reload();}};
+    const changed=(e:StorageEvent)=>{if(e.key===TOKEN_KEY){purgeOfflineCourses();clearOfflineSession();clearLearnFormativeState();setUser(null);if(localStorage.getItem(TOKEN_KEY))window.location.reload();}};
     window.addEventListener("storage",changed);return()=>window.removeEventListener("storage",changed);
   },[]);
   const setActiveStream = useCallback((stream: EducationStream) => {
@@ -68,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setSession = useCallback(async (token: string, next: AuthUser) => {
     const prior=verifiedOfflineUser();
-    if(!prior||prior.id!==next.id){purgeOfflineCourses();clearOfflineSession();}
+    if(!prior||prior.id!==next.id){purgeOfflineCourses();clearOfflineSession();clearLearnFormativeState();}
     localStorage.setItem(TOKEN_KEY, token);
     rememberOfflineSession(next);setUser(next);
   }, []);
@@ -94,7 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     // Cached pages and data belong to the signed-in account; drop them on logout.
-    purgeOfflineCourses();clearOfflineSession();
+    purgeOfflineCourses();clearOfflineSession();clearLearnFormativeState();
     navigator.serviceWorker?.controller?.postMessage("clear-runtime-cache");
     void api.logout().catch(() => undefined);
     try {

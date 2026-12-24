@@ -13,6 +13,8 @@ import { getLearnStudioOptions } from "./ai/config.js";
 import {canReadNarration,narrationCourseScope,signNarrationUrl,signSynthesizedPreview,verifyNarrationUrl} from "./narration-access.js";
 import { readMediaAsset, saveMediaAsset, sha256Hex } from "./ai/media-store.js";
 import { canReadOriginal, signOriginalGrant, verifyOriginalGrant } from "./original-media.js";
+import {canReadGeneratedVisual,generatedVisualScope,isGeneratedVisual,signGeneratedVisual,verifyGeneratedVisual} from "./visual-access.js";
+import {safePublicVisualQuery} from "./ai/licensed-images.js";
 import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
 import { getLearnSettings } from "../education/settings.js";
 import { buildCertificateSvg } from "./certificate-svg.js";
@@ -28,6 +30,7 @@ import { visibleStudyLessons,studyRevision } from "./study-plan.js";
 import {stageDraftSchema} from "./stage-draft-schema.js";
 import {
   getProviderCapabilities,
+  getNumSetting,
   recordOutcomeEvent,
   requireProviderSellAccess,
   requireProviderStudioAccess,
@@ -153,6 +156,11 @@ learnStudioRoutes.get("/media/:id/access", async (c) => {
     c.header("Cache-Control","private, no-store");
     return c.json({url:await signNarrationUrl(record,auth,scope),expiresInSeconds:300});
   }
+  if(record&&!record.removed_at&&!auth?.guestOrderId&&!auth?.practice&&isGeneratedVisual(record)){
+    const scope=await generatedVisualScope(record,c.req.query("courseId"),c.req.query("lessonId"));
+    if(!scope||!await canReadGeneratedVisual(record,auth,scope))return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    c.header("Cache-Control","private, no-store");return c.json({url:await signGeneratedVisual(record,auth,scope),expiresInSeconds:300});
+  }
   if (!record || record.removed_at || auth?.guestOrderId || auth?.practice || !(await canReadOriginal(record, auth))) {
     return c.json({error:"media_not_found",message:"Media asset not found."},404);
   }
@@ -177,6 +185,7 @@ learnStudioRoutes.get("/media/:id", async (c) => {
   }
   const isOriginal=record?.provider_used==="creator-upload";
   const isNarration=record.kind==="audio"&&!isOriginal;
+  const isVisual=isGeneratedVisual(record);
   if(isNarration){
     const auth=await resolveOptionalAuth(c);
     if(auth?.guestOrderId||auth?.practice)return c.json({error:"media_not_found",message:"Media asset not found."},404);
@@ -184,6 +193,16 @@ learnStudioRoutes.get("/media/:id", async (c) => {
     const allowed=grant&&scope?await verifyNarrationUrl(record,scope,grant,auth):Boolean(auth && await (async()=>{
       const course=await narrationCourseScope(record,c.req.query("courseId"),c.req.query("lessonId"));
       return course&&await canReadNarration(record,auth,course);
+    })());
+    if(!allowed)return c.json({error:"media_not_found",message:"Media asset not found."},404);
+  }
+  if(isVisual){
+    const auth=await resolveOptionalAuth(c);
+    if(auth?.guestOrderId||auth?.practice)return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    const grant=c.req.query("grant"),scope=c.req.query("scope");
+    const allowed=grant&&scope?await verifyGeneratedVisual(record,auth,scope,grant):Boolean(await (async()=>{
+      const course=await generatedVisualScope(record,c.req.query("courseId"),c.req.query("lessonId"));
+      return course&&await canReadGeneratedVisual(record,auth,course);
     })());
     if(!allowed)return c.json({error:"media_not_found",message:"Media asset not found."},404);
   }
@@ -203,7 +222,7 @@ learnStudioRoutes.get("/media/:id", async (c) => {
   const rangeHeader=c.req.header("range");
   const total=Number(record?.size_bytes??0);
   let range:{offset:number;length:number}|undefined;
-  if((isOriginal||isNarration) && rangeHeader && Number.isSafeInteger(total) && total>0){
+  if((isOriginal||isNarration||isVisual) && rangeHeader && Number.isSafeInteger(total) && total>0){
     const m=/^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
     if(m && (m[1] || m[2])){
       const start=m[1]?Number(m[1]):Math.max(0,total-Number(m[2]));
@@ -218,10 +237,11 @@ learnStudioRoutes.get("/media/:id", async (c) => {
   if (!asset) return c.json({ error: "media_not_found", message: "Media asset not found." }, 404);
   const baseHeaders: Record<string, string> = {
     ...uploadResponseHeaders(asset.mimeType, "application/octet-stream"),
-    "Cache-Control": record?.kind === "voice_sample" || isOriginal || isNarration ? "private, no-store" : "public, max-age=31536000, immutable",
+    "Cache-Control": record?.kind === "voice_sample" || isOriginal || isNarration || isVisual ? "private, no-store" : "public, max-age=31536000, immutable",
     "Accept-Ranges": "bytes",
   };
-  if(isNarration)baseHeaders["Referrer-Policy"]="no-referrer";
+  if(isNarration||isVisual)baseHeaders["Referrer-Policy"]="no-referrer";
+  if(isVisual){baseHeaders["Content-Security-Policy"]="sandbox; default-src 'none'";if(!/^(image\/(jpeg|png|webp)|video\/(mp4|webm|quicktime))$/.test(asset.mimeType))baseHeaders["Content-Type"]="application/octet-stream";}
   if(isOriginal) {
     baseHeaders["Referrer-Policy"]="no-referrer";
     baseHeaders["Content-Security-Policy"]="sandbox; default-src 'none'";
@@ -507,7 +527,7 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
   const courseId = c.req.param("id");
   const viewer=await resolveOptionalAuth(c);
   const source = await oneRow(
-    "SELECT id, title, prompt_topic, category, language, creator_id, visibility, status FROM learn_courses WHERE id = ? LIMIT 1",
+    "SELECT id, title, prompt_topic, category, language, creator_id, visibility, status,live_snapshot_json FROM learn_courses WHERE id = ? LIMIT 1",
     [courseId],
   );
   if (!source || (String(source.creator_id)!==viewer?.sub && viewer?.role!=="admin" &&
@@ -519,7 +539,10 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
     "the", "and", "for", "with", "from", "that", "this", "into", "about", "your", "how",
     "what", "when", "where", "why", "guide", "intro", "introduction", "basics", "course", "learn",
   ]);
-  const rawTokens = `${String(source.title || "")} ${String(source.creator_id)===viewer?.sub?source.prompt_topic||"":""} ${String(source.category || "")}`
+  const ownsSource=String(source.creator_id)===viewer?.sub;
+  let approvedSourceTitle=String(source.title||"");
+  if(!ownsSource&&typeof source.live_snapshot_json==="string")try{approvedSourceTitle=String(JSON.parse(source.live_snapshot_json).title||approvedSourceTitle);}catch{}
+  const rawTokens = `${approvedSourceTitle} ${ownsSource?source.prompt_topic||"":""} ${String(source.category || "")}`
     .toLowerCase()
     .replace(/[^a-z0-9\s]+/g, " ")
     .split(/\s+/)
@@ -547,7 +570,11 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
 
   const scored = (res.rows as Row[])
     .map((row) => {
-      const haystack = `${String(row.title || "")} ${String(row.prompt_topic || "")} ${String(row.description || "")} ${String(row.category || "")} ${String(row.about_json || "")}`.toLowerCase();
+      const published=mapPublicLearnCourseRow(row);
+      let snapshot:Record<string,any>|null=null;
+      try {snapshot=typeof row.live_snapshot_json==="string"?JSON.parse(row.live_snapshot_json):null;}catch{}
+      const publishedAbout=snapshot?JSON.stringify(snapshot.about??{}):String(row.about_json||"");
+      const haystack=`${published.title} ${published.description} ${published.category} ${publishedAbout}`.toLowerCase();
       let score = 0;
       for (const kw of keywords) {
         if (haystack.includes(kw)) score += 3;
@@ -555,10 +582,10 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
       if (sourceCategory && sourceCategory !== "general" && String(row.category || "").toLowerCase() === sourceCategory) {
         score += 2;
       }
-      let intendedOutcome = String(row.description || "").slice(0, 220);
-      if (typeof row.about_json === "string" && row.about_json.trim()) {
+      let intendedOutcome = published.description.slice(0, 220);
+      if (publishedAbout.trim()) {
         try {
-          const about = JSON.parse(row.about_json) as { intendedOutcome?: string };
+          const about = JSON.parse(publishedAbout) as { intendedOutcome?: string };
           if (about.intendedOutcome) intendedOutcome = about.intendedOutcome;
         } catch {
           // ignore
@@ -569,7 +596,7 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
         item: {
           id: String(row.id),
           slug: String(row.slug),
-          title: String(row.title),
+          title: published.title,
           creatorName:
             String(row.origin_mode) === "admin"
               ? "Course by Peebee"
@@ -577,8 +604,8 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
           intendedOutcome,
           priceAmount: Number(row.price_amount ?? 0),
           currency: String(row.currency || "UGX"),
-          hasFreePreview: Number(row.free_preview_count ?? 0) > 0,
-          coverImageUrl: row.cover_image_url ? String(row.cover_image_url) : null,
+          hasFreePreview: snapshot&&Array.isArray(snapshot.modules)?snapshot.modules.some((m:any)=>Array.isArray(m?.lessons)&&m.lessons.some((l:any)=>l?.isFreePreview)):Number(row.free_preview_count??0)>0,
+          coverImageUrl: published.coverImageUrl,
           ratingAvg: Number(row.rating_avg ?? 0),
           ratingCount: Number(row.rating_count ?? 0),
           category: String(row.category || "General"),
@@ -601,6 +628,7 @@ authed.use("*", requireAuth);
 
 const generateSchema = z.object({
   topic: z.string().trim().min(2).max(2000),
+  requestKey:z.string().regex(/^[A-Za-z0-9_-]{16,100}$/).optional(),
   learnerMode: z.enum(["quick", "deep_trial", "deep_paid"]).optional(),
   priorKnowledge: z.string().trim().max(400).optional(),
   curriculum: z.string().trim().max(160).optional(),
@@ -629,15 +657,29 @@ function inferPromptLanguage(
   return resolveAllowedCourseLanguage(topic, requested, activeLanguages, isAdmin);
 }
 
+async function generationSummaryRow(courseId:string,userId:string){
+  return oneRow(`SELECT c.*,u.name AS creator_name,u.voice_sample_url AS creator_voice_sample_url,
+    (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id=c.id) AS module_count,
+    (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id=c.id) AS lesson_count
+    FROM learn_courses c JOIN learn_users u ON u.id=c.creator_id WHERE c.id=? AND c.creator_id=?`,[courseId,userId]);
+}
+authed.get("/generation-requests/:requestKey",async c=>{
+  const key=c.req.param("requestKey"),user=c.get("user");
+  if(!/^[A-Za-z0-9_-]{16,100}$/.test(key))return c.json({error:"generation_request_not_found",message:"Request not found."},404);
+  const hash=await sha256Hex(JSON.stringify([user.sub,key])),courseId=`lcrs_${hash.slice(0,24)}`,jobId=`ljob_${hash.slice(24,48)}`;
+  const course=await generationSummaryRow(courseId,user.sub);
+  const jobRow=await oneRow("SELECT id FROM learn_generation_jobs WHERE id=? AND course_id=? AND user_id=?",[jobId,courseId,user.sub]);
+  if(!course||!jobRow)return c.json({error:"generation_request_not_found",message:"Request has not been accepted yet."},404);
+  const job=await getGenerationJobStatus(courseId,user.sub);
+  c.header("Cache-Control","private, no-store");
+  return c.json({courseId,jobId,course:mapCourseSummary(course),job,narration:job.narration,replay:true});
+});
+
 authed.post("/courses/generate", async (c) => {
   const user = c.get("user");
   const cfg = await getLearnStudioOptions();
   if (!cfg.enabled) {
     throw new LearnStudioError(503, "learn_studio_disabled", "AI Course Studio is switched off by Admin.");
-  }
-  const quota = await consume(`learn-studio-gen:${user.sub}`, cfg.generationsPerDay, 86_400);
-  if (!quota.allowed) {
-    return tooManyRequests(c, quota, "Daily AI course generation limit reached. Try again later.");
   }
 
   let parsedInput: z.infer<typeof generateSchema>;
@@ -661,6 +703,7 @@ authed.post("/courses/generate", async (c) => {
     const rawTopic = String(form.get("topic") || (audioBytes ? "Voice Note Course" : "")).trim();
     parsedInput = generateSchema.parse({
       topic: rawTopic,
+      requestKey:form.get("requestKey")?String(form.get("requestKey")):undefined,
       learnerMode: form.get("learnerMode") ? String(form.get("learnerMode")) : undefined,
       priorKnowledge: form.get("priorKnowledge") ? String(form.get("priorKnowledge")) : undefined,
       curriculum: form.get("curriculum") ? String(form.get("curriculum")) : undefined,
@@ -682,6 +725,46 @@ authed.post("/courses/generate", async (c) => {
     const body = await readJson(c, generateSchema);
     if (!body.ok) return body.res;
     parsedInput = body.data;
+  }
+
+  const schema=await hasNarrationSchema();
+  const requestKey=parsedInput.requestKey;
+  const requestHash=requestKey?await sha256Hex(JSON.stringify([user.sub,requestKey])):null;
+  const courseId=requestHash?`lcrs_${requestHash.slice(0,24)}`:newId("lcrs");
+  const jobId=requestHash?`ljob_${requestHash.slice(24,48)}`:newId("ljob");
+  const requestFingerprint=requestKey?await sha256Hex(JSON.stringify({
+    ...parsedInput,wait:undefined,requestKey:undefined,
+    audioDigest:audioBytes?Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",audioBytes.slice().buffer))):null,
+    audioMimeType:audioMimeType??null,
+  })):null;
+  // New idempotent clients require the existing durable job payload column.
+  // Older clients can still use the legacy path during schema rollout.
+  if(requestKey&&!schema.jobCols)return c.json({error:"generation_schema_pending",message:"Reliable course request recovery is waiting for the existing Learn job migration."},503);
+  const replay=async()=>{
+    if(!requestKey)return null;
+    const existing=await oneRow("SELECT * FROM learn_generation_jobs WHERE id=? AND course_id=? AND user_id=?",[jobId,courseId,user.sub]);
+    if(!existing)return null;
+    let stored:string|null=null;try{stored=JSON.parse(String(existing.job_payload_json??"{}")).requestFingerprint??null;}catch{}
+    if(stored!==requestFingerprint)return c.json({error:"generation_key_conflict",message:"This request key belongs to a different course request. Start a new request."},409);
+    const row=await generationSummaryRow(courseId,user.sub);
+    const job=await getGenerationJobStatus(courseId,user.sub);
+    return c.json({courseId,jobId,course:row?mapCourseSummary(row):null,job,narration:job.narration,replay:true},job.status==="completed"?200:202);
+  };
+  const already=await replay();if(already)return already;
+  if(requestHash){
+    // Bound admission for concurrent retries before consuming the actual
+    // per-user/model allowance. The course/job PKs are the durable fallback.
+    const slot=await db.execute({sql:`INSERT INTO rate_limits(key,count,window_start) VALUES(?,1,datetime('now'))
+      ON CONFLICT(key) DO UPDATE SET count=1,window_start=datetime('now')
+      WHERE rate_limits.window_start<=datetime('now','-30 seconds')`,args:[`learn-generation-start:${requestHash}`]});
+    if((slot.rowsAffected??0)!==1){
+      const admitted=await replay();if(admitted)return admitted;
+      c.header("Retry-After","2");return c.json({error:"generation_request_pending",message:"This request is already being accepted. Reconnect using the same request key."},409);
+    }
+  }
+  const quota = await consume(`learn-studio-gen:${user.sub}`, cfg.generationsPerDay, 86_400);
+  if (!quota.allowed) {
+    return tooManyRequests(c, quota, "Daily AI course generation limit reached. Try again later.");
   }
 
   // Older clients without an explicit tier cannot bypass the preview budget.
@@ -708,11 +791,7 @@ authed.post("/courses/generate", async (c) => {
     parsedInput.learningGoal = undefined;
     parsedInput.misconceptions = undefined;
   }
-  const [creator, learnSettings, schema] = await Promise.all([
-    ensureLearnUser(user.sub),
-    getLearnSettings(),
-    hasNarrationSchema(),
-  ]);
+  const [creator,learnSettings]=await Promise.all([ensureLearnUser(user.sub),getLearnSettings()]);
   const requireCompleteNarration = learnSettings.requireCompleteNarration;
   // An enabled Admin readiness gate always requires voice generation for new Explorer courses.
   const includeAudio = requireCompleteNarration || parsedInput.includeAudio;
@@ -722,12 +801,11 @@ authed.post("/courses/generate", async (c) => {
     cfg.activeLanguages,
     user.role === "admin",
   );
-  const courseId = newId("lcrs");
-  const jobId = newId("ljob");
   const slug = slugifyCourseTopic(parsedInput.topic);
+  const creationStatements:DbStatement[]=[];
 
   if (schema.courseCols) {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_courses
             (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used, origin_mode, generation_profile, review_status, require_complete_narration, narration_revision, narration_status)
             VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', 0, 0, ?, ?, 'explorer', 'explorer', 'not_required', ?, 1, ?)`,
@@ -749,7 +827,7 @@ authed.post("/courses/generate", async (c) => {
       ],
     });
   } else {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_courses
             (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used, origin_mode, generation_profile, review_status)
             VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', 0, 0, ?, ?, 'explorer', 'explorer', 'not_required')`,
@@ -771,6 +849,7 @@ authed.post("/courses/generate", async (c) => {
   }
 
   const durableJobPayload = JSON.stringify({
+    requestFingerprint, typedInput:!audioBytes?{...parsedInput,requestKey:undefined,wait:undefined,language:resolvedLanguage,includeAudio,requireCompleteNarration}:null,
     includeAudio,
     learnerMode: parsedInput.learnerMode,
     priorKnowledge: parsedInput.priorKnowledge,
@@ -782,7 +861,7 @@ authed.post("/courses/generate", async (c) => {
   });
 
   if (schema.jobCols) {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_generation_jobs
             (id, course_id, user_id, stage, progress_pct, status, stage_log_json, providers_json, require_complete_narration, narration_revision, job_payload_json)
             VALUES (?, ?, ?, 'research', 5, 'queued', ?, ?, ?, 1, ?)`,
@@ -797,7 +876,7 @@ authed.post("/courses/generate", async (c) => {
       ],
     });
   } else {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_generation_jobs
             (id, course_id, user_id, stage, progress_pct, status, stage_log_json, providers_json)
             VALUES (?, ?, ?, 'research', 5, 'queued', ?, ?)`,
@@ -809,6 +888,13 @@ authed.post("/courses/generate", async (c) => {
         JSON.stringify({ text: cfg.textProvider, image: cfg.imageProvider, tts: cfg.ttsPrimary, stt: cfg.sttProvider }),
       ],
     });
+  }
+
+  try{
+    await executeBatch(creationStatements);
+  }catch(err){
+    const duplicate=await replay();if(duplicate)return duplicate;
+    throw err;
   }
 
   const runPromise = runCourseGenerationJob({
@@ -849,16 +935,8 @@ authed.post("/courses/generate", async (c) => {
     }
   }
 
-  const [courseRow, job] = await Promise.all([
-    oneRow(
-      `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
-         (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
-         (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
-       FROM learn_courses c
-       JOIN learn_users u ON u.id = c.creator_id
-       WHERE c.id = ?`,
-      [courseId],
-    ),
+  const [courseRow,job]=await Promise.all([
+    generationSummaryRow(courseId,user.sub),
     getGenerationJobStatus(courseId, user.sub),
   ]);
 
@@ -1527,21 +1605,27 @@ authed.post("/courses/:id/lessons/:lessonId/regenerate-media", async (c) => {
   const learnUser = await ensureLearnUser(user.sub);
 
   if (body.data.kind === "image") {
-    const img = await ai.image.generateImage(`Educational illustration for ${String(lesson.title)} (${String(course.title)})`);
-    await db.execute({
-      sql: "UPDATE learn_lessons SET media_url = ?, media_provider = ? WHERE id = ?",
-      args: [img.url, img.providerUsed, lessonId],
-    });
-    return c.json({ lessonId, mediaUrl: img.url, providerUsed: img.providerUsed });
+    if(user.practice)return c.json({error:"practice_only",message:"Real media generation is unavailable in Practice."},403);
+    const limit=Math.max(0,Math.min(200,Math.floor(await getNumSetting("learn_studio_open_images_per_day",25))));
+    if(!limit)return c.json({error:"image_generation_disabled",message:"Image generation is disabled."},403);
+    const prompt=`Educational illustration for ${String(lesson.title)} (${String(course.title)})`;
+    if(!safePublicVisualQuery(prompt))return c.json({error:"invalid_prompt",message:"Use an educational subject without personal information."},400);
+    const quota=await consume(`learn-open-img:${user.sub}`,limit,86400);
+    if(!quota.allowed)return tooManyRequests(c,quota,"Daily Studio visual generation quota reached.");
+    const img = await ai.image.generateImage(prompt,{courseId,label:String(lesson.title)});
+    if(!img.url)return c.json({error:"image_unavailable",message:"No eligible image was returned; the existing lesson is unchanged."},503);
+    const content=JSON.parse(String(lesson.content_json||"{}"));
+    if(img.source)content.imageSources=[...(content.imageSources??[]).filter((s:{id:string})=>s.id!==img.source!.id),img.source];
+    const revision=Number(course.current_revision??1);
+    await executeBatch([
+      {sql:"UPDATE learn_courses SET current_revision=current_revision+1,review_status='draft',updated_at=datetime('now') WHERE id=? AND current_revision=?",args:[courseId,revision]},requireChangedRow,
+      {sql:"UPDATE learn_lessons SET media_url=?,media_provider=?,content_json=? WHERE id=? AND course_id=?",args:[img.url,img.providerUsed,JSON.stringify(content),lessonId,courseId]},requireChangedRow,
+    ]);
+    return c.json({lessonId,mediaUrl:img.url,providerUsed:img.providerUsed});
   }
 
   if (body.data.kind === "video") {
-    const vid = await ai.video.generateVideo(`Short visual explainer for ${String(lesson.title)} (${String(course.title)})`);
-    await db.execute({
-      sql: "UPDATE learn_lessons SET video_url = ?, video_provider = ? WHERE id = ?",
-      args: [vid.url, vid.providerUsed, lessonId],
-    });
-    return c.json({ lessonId, mediaUrl: vid.url, providerUsed: vid.providerUsed });
+    return c.json({error:"private_video_not_ready",message:"Generated video is unavailable until private storage and delivery are verified. Upload your own original lesson video instead."},503);
   }
 
   const schema = await hasNarrationSchema();

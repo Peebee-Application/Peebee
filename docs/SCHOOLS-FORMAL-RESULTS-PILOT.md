@@ -21,4 +21,4 @@ transcripts, decide progression, certify remote invigilation, expose answer
 keys, grant financial access or activate any live school. Institutions'
 grading scales, moderation, accommodations, official credentials, and
 long-term records/appeals will need additional workflows. Manual migration
-0308_school_formal_results.sql; no automatic live migration.
+0312_school_formal_results.sql; no automatic live migration.

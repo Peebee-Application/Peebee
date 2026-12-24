@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import type {learnStudioMethods} from "../learn-studio-client.js";
+import {useLearnVisualDisplayUrl} from "./visual-display.js";
 
 export type CourseGlassTone = "gold" | "green" | "dark" | "red";
 
@@ -40,6 +42,7 @@ export interface CourseCardProps {
   description?: string | null;
   /** Standard image URL rendered inside the 16:9 cover frame. */
   coverUrl?: string | null;
+  coverAccess?:{api:ReturnType<typeof learnStudioMethods>;courseId:string};
   /** Custom cover element (e.g. LearnThumb) rendered inside the 16:9 cover frame. */
   coverNode?: ReactNode;
   /** Top-left frosted category/subject pill on the cover. */
@@ -70,6 +73,7 @@ export function CourseCard({
   title,
   description,
   coverUrl,
+  coverAccess,
   coverNode,
   badge,
   topRightBadges,
@@ -83,7 +87,8 @@ export function CourseCard({
   fallbackHeader,
   className = "",
 }: CourseCardProps) {
-  const hasCover = Boolean(coverUrl || coverNode);
+  const displayCover=useLearnVisualDisplayUrl(coverUrl,coverAccess?.api,coverAccess?.courseId);
+  const hasCover = Boolean(displayCover || coverNode || coverUrl);
   const clampedProgress =
     typeof progressPct === "number" && Number.isFinite(progressPct)
       ? Math.max(0, Math.min(100, progressPct))
@@ -105,7 +110,8 @@ export function CourseCard({
       ) : (
         /* eslint-disable-next-line @next/next/no-img-element */
         <img
-          src={coverUrl ?? ""}
+          src={displayCover??undefined}
+          referrerPolicy="no-referrer"
           alt={title}
           loading="lazy"
           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"

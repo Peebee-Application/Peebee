@@ -216,3 +216,19 @@ test("offline downloads fail closed for a different account, expired or legacy p
   assert.equal((await saveCourseOffline({...bundle,version:1},u=>u,{...deps,viewerId:"u1"})).readyOffline,false);
   assert.deepEqual(storage.dump(),{});
 });
+
+test("protected visual and audio downloads use fresh grants but store only canonical cache keys",async()=>{
+ const storage=createFakeStorage(),caches=createFakeCaches(),bundle=makeBundle();
+ const requests:string[]=[];
+ const resolve=(u:string)=>`https://api.peebee.test${u}`;
+ const signed=async(u:string)=>resolve(u)+"?grant=temporary";
+ const result=await saveCourseOffline(bundle,resolve,{storageImpl:storage,cachesImpl:caches,viewerId:"u1",
+   authorizeAudio:signed,authorizeVisual:signed,fetchImpl:async u=>{requests.push(String(u));return new Response(new Uint8Array([1,2,3]));}});
+ assert.equal(result.readyOffline,true);
+ assert.equal(result.savedImageCount,1);
+ assert.ok(requests.every(u=>u.endsWith("?grant=temporary")));
+ const bucket=await caches.open("peebee-learn-offline-v2:u1:lcrs_offline_1");
+ assert.ok(await bucket.match(resolve("/v1/learn/media/cover_1")));
+ assert.equal(await bucket.match(await signed("/v1/learn/media/cover_1")),undefined);
+ assert.ok(!JSON.stringify(storage.dump()).includes("grant=temporary"));
+});

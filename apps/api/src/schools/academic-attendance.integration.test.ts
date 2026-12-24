@@ -36,7 +36,7 @@ test("teacher attendance needs a current assignment and frozen roster; independe
  const base='/schools/s/academic-accounts',me='/academic/me';
  async function call(path:string,who:string,body?:unknown){const r=await app.request('/v1'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tokens[who]},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,json:await r.json() as Record<string,any>};}
  assert.equal((await call('/academic/me/attendance','owner')).json.ready,false);
- for(const q of splitSqlStatements(readFileSync(join(dir,'0306_school_academic_attendance.sql'),'utf8')))await client.execute(q);resetSchemaCache();
+ for(const q of splitSqlStatements(readFileSync(join(dir,'0310_school_academic_attendance.sql'),'utf8')))await client.execute(q);resetSchemaCache();
  assert.equal((await call(base,'other')).status,404);
  assert.equal((await call(base,'owner',{role:'student',accountId:'unverified',admissionId:'a1'})).status,409);
  assert.equal((await call(base,'owner',{role:'teacher',accountId:'owner',classId:'c1'})).status,409);

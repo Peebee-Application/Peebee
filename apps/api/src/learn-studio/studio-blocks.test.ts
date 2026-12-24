@@ -24,6 +24,8 @@ test("Provider visual block edits preserve stable identity and unrelated lessons
  assert.equal(editStudioBlocks(course,1,{type:"remove",from:"c"}),null);
  assert.equal(editStudioBlocks(course,2,{type:"remove",from:"exam"}),null);
  assert.equal(stageDraftSchema.safeParse(removed.course.stages).success,true);
+ assert.equal(stageDraftSchema.safeParse([course.stages[0],{...course.stages[1],slides:[block("a")]}]).success,false);
+ assert.equal(stageDraftSchema.safeParse([{...course.stages[0],slides:[{...block("bad-checks"),checklist:[{id:"x",text:"one"},{id:"x",text:"two"}]}]}]).success,false);
  assert.equal(stageDraftSchema.safeParse([{...course.stages[0],slides:[{...block("bad"),template:"arbitrary_html"}]}]).success,false);
  assert.equal(stageDraftSchema.safeParse([{...course.stages[0],slides:[{...block("bad"),audioUrl:"javascript:alert(1)"}]}]).success,false);
  const raster="data:image/webp;base64,"+Buffer.from("RIFF1234WEBPVP8 12345678").toString("base64");

@@ -45,6 +45,11 @@ import { StudioInspector } from "./StudioInspector";
 
 import {StudioBlockControls,editStudioBlocks,type StudioBlockAction} from "@peebee/shared/learn-stage";
 
+import {useAuthorizedSlideVisuals} from "@peebee/shared/learn-stage";
+
+import {useFormativeState} from "@peebee/shared/learn-stage";
+import type {InteractionScope} from "@peebee/shared/learn-interactions";
+
 type ViewLayoutMode = "desktop" | "mobile" | "compare";
 
 interface FlatSlideRef {
@@ -78,6 +83,7 @@ export interface PeebeeStagePlayerProps {
   onOpenPublish?: () => void;
   onSaveOffline?: () => Promise<string | void>;
   onRetryLessonNarration?: (lessonId: string) => Promise<void> | void;
+  formativeScope?:InteractionScope|null;
   studyTarget?: {lessonId:string;blockId:string}|null;
   onStudyPosition?: (position:{lessonId:string;blockId:string})=>void;
 }
@@ -96,7 +102,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   onOpenPublish,
   onSaveOffline,
   onRetryLessonNarration,
-  studyTarget,onStudyPosition,
+  studyTarget,onStudyPosition,formativeScope,
 }) => {
 
   const [course, setCourse] = useState<CourseData>(initialCourse);
@@ -173,9 +179,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   const [captionOverride, setCaptionOverride] = useState<string | null>(null);
   const [audioLoading, setAudioLoading] = useState<boolean>(false);
 
-  const [pollSelections, setPollSelections] = useState<Record<string, string>>({});
-  const [decisionSelections, setDecisionSelections] = useState<Record<string, string>>({});
-  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
+  const formative=useFormativeState(formativeScope,course);
 
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("layout");
   const [selectedTarget, setSelectedTarget] = useState<SelectedElementTarget>({ kind: "slide" });
@@ -204,6 +208,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     () => currentStage?.slides[currentSlideIndex] ?? currentStage?.slides[0],
     [currentStage, currentSlideIndex],
   );
+
+  const visualSlide=useAuthorizedSlideVisuals(currentSlide,api,course.id);
 
   const flatIndex = useMemo(() => {
     if (!currentSlide) return 0;
@@ -608,7 +614,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       {/* Full-Bleed Slide Canvas + Bottom Blur-Fade & Play-Only Captions */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
         <SlideRenderer
-          slide={currentSlide}
+          slide={visualSlide??currentSlide}
           stageNumber={currentStage.stageNumber}
           conditionMode={conditionMode}
           isStudioMode={appMode === "studio"}
@@ -626,19 +632,19 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               setCueManuallyFocused(true);
             }
           }}
-          pollSelection={pollSelections[currentSlide.id] ?? null}
+          pollSelection={formative.poll(currentSlide)}
           onVotePoll={(optionId: string, followUp: string) => {
-            setPollSelections((prev) => ({ ...prev, [currentSlide.id]: optionId }));
+            formative.selectPoll(currentSlide.id,optionId);
             setCaptionOverride(followUp);
           }}
-          decisionSelection={decisionSelections[currentSlide.id] ?? null}
+          decisionSelection={formative.decision(currentSlide)}
           onSelectDecision={(choiceId: string) => {
-            setDecisionSelections((prev) => ({ ...prev, [currentSlide.id]: choiceId }));
+            formative.selectDecision(currentSlide.id,choiceId);
             const found = currentSlide.decision?.choices.find((c) => c.id === choiceId);
             if (found) setCaptionOverride(found.feedback);
           }}
-          checkedItems={checkedItems}
-          onToggleCheck={(id: string) => setCheckedItems((prev) => ({ ...prev, [id]: !prev[id] }))}
+          checkedItems={formative.checked(currentSlide)}
+          onToggleCheck={(id: string) => formative.toggleCheck(currentSlide.id,id)}
           assessmentRecord={assessments[currentStage.stageNumber]}
           onAnswerQuiz={(stageNum: number, qId: string, optId: string) =>
             handleSelectQuizAnswer(stageNum, qId, optId)

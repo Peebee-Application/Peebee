@@ -38,7 +38,7 @@ test("on-site and virtual cohorts share one event; simultaneous capacity, room a
   return {status:r.status,json:await r.json() as Record<string,any>};
  }
  assert.equal((await call(base,"owner")).json.ready,false);
- for(const q of splitSqlStatements(readFileSync(join(dir,"0303_school_academic_timetable.sql"),"utf8")))await client.execute(q);
+ for(const q of splitSqlStatements(readFileSync(join(dir,"0309_school_academic_timetable.sql"),"utf8")))await client.execute(q);
  resetSchemaCache();
  assert.equal((await call(base,"other")).status,404);
  assert.equal((await call(admin,"owner",{revision:0,onsiteLimit:2},"PUT")).status,403);

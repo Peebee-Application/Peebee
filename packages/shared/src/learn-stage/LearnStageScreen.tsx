@@ -19,6 +19,9 @@ import {CourseResourcesPanel} from "./CourseResourcesPanel.js";
 import {StudyCompanionPanel,useStudyPosition} from "./StudyCompanionPanel.js";
 export {StudyCompanionPanel,useStudyPosition} from "./StudyCompanionPanel.js";
 export {CourseResourcesPanel} from "./CourseResourcesPanel.js";
+export {useAuthorizedSlideVisuals,useLearnVisualDisplayUrl,LearnVisualImage} from "./visual-display.js";
+export {useFormativeState} from "./formative-state.js";
+import {studyRevision} from "../learn-study-plan.js";
 export {StudioBlockControls,editStudioBlocks,type StudioBlockAction} from "./StudioBlockControls.js";
 import { buildCoursePatchFromStageData, courseDetailToStageData } from "./courseAdapter.js";
 
@@ -323,6 +326,7 @@ export function LearnStageScreen({
         onSaveCourse={course.isOwner && course.originMode!==undefined && course.originMode!=="explorer" ? handleSaveStage : undefined}
         onOpenPublish={course.isOwner ? () => setPublishOpen(true) : undefined}
         onRetryLessonNarration={course.isOwner ? (lessonId) => handleRetryNarration(lessonId) : undefined}
+        formativeScope={course.viewerId&&course.hasAccess&&(!course.isOwner||course.originMode==="explorer")?{viewerId:course.viewerId,courseId:course.id,revision:studyRevision(course)}:null}
         studyTarget={study.target} onStudyPosition={study.save}
       />
 

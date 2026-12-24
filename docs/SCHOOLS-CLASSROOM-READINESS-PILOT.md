@@ -24,5 +24,5 @@ authorization is enforced at every host/member/provider-token/TV route and
 the school-specific Admin delivery policy and Classroom Connect commissioning
 are verified. Ordinary open/trial classroom behavior is unchanged.
 
-Manual migration: 0307_school_classroom_readiness.sql. Sandbox only; no live
+Manual migration: 0311_school_classroom_readiness.sql. Sandbox only; no live
 migration or activation.

@@ -124,6 +124,7 @@ export async function saveCourseOffline(
     cachesImpl?: CacheStorage;
     storageImpl?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
     viewerId?:string;
+    authorizeVisual?:(url:string)=>Promise<string|null>;
     authorizeAudio?:(url:string)=>Promise<string|null>;
   },
 ): Promise<OfflineSaveResult> {
@@ -227,7 +228,9 @@ export async function saveCourseOffline(
           savedImageCount += 1;
           return;
         }
-        const res = await fetchFn(full);
+        const authorized=deps?.authorizeVisual?await deps.authorizeVisual(rawUrl):full;
+        if(!authorized)return;
+        const res = await fetchFn(authorized);
         if (res.ok) {
           await cache.put(full, res);
           savedImageCount += 1;
