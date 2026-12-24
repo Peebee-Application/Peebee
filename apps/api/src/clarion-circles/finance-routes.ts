@@ -12,6 +12,7 @@ import * as elections from "./elections.js";
 import * as offline from "./offline.js";
 import * as fines from "./fines.js";
 import * as shortMenu from "./short-menu.js";
+import { registerCircleOptionalFeatureRoutes, circleLiveFinanceAllowed } from "./optional-features.js";
 import { circleElectionOffices } from "@peebee/shared";
 export const circleFinanceRoutes = new Hono();
 const base="/clarion/circles/:circleId/finance";
@@ -124,7 +125,7 @@ circleFinanceRoutes.put("/admin/clarion/circle-finance/invites",...adminGate,wra
 circleFinanceRoutes.put("/admin/clarion/circle-finance/governance",...adminGate,wrap(async c=>{
  const {feature,enabled}=await body(c,z.object({feature:z.enum(["elections","loan_policy","installments","portfolio","fines"]),enabled:z.boolean()}).strict());
  const key=({elections:"clarion_circle_elections_enabled",loan_policy:"clarion_circle_loan_policy_enabled",installments:"clarion_circle_installments_enabled",portfolio:"clarion_circle_portfolio_enabled",fines:"clarion_circle_fines_enabled"} as const)[feature];
- if(enabled&&(await getPlatformEnvironment()!=="sandbox"||(feature==="fines"?!await fines.fineSchemaReady():!await hasTable(feature==="elections"?"clarion_circle_elections":feature==="loan_policy"?"clarion_circle_cycle_loan_policy":"clarion_circle_cycle_installment_policy"))||((feature==="installments"||feature==="portfolio")&&!await hasTable("clarion_circle_loan_installment_terms"))))throw new CircleMeetingError(409,"governance_unavailable","Use a migrated sandbox for governance testing.");
+ if(enabled&&(!(await circleLiveFinanceAllowed())||(feature==="fines"?!await fines.fineSchemaReady():!await hasTable(feature==="elections"?"clarion_circle_elections":feature==="loan_policy"?"clarion_circle_cycle_loan_policy":"clarion_circle_cycle_installment_policy"))||((feature==="installments"||feature==="portfolio")&&!await hasTable("clarion_circle_loan_installment_terms"))))throw new CircleMeetingError(409,"governance_unavailable","Enable Sandbox or Live Circle finance with required migrations before turning on governance features.");
  const before=await getSetting(key)==="1";
  await setSetting(key,enabled?"1":"0");
  await logActivity({actor:c.get("user"),action:"clarion_circle_governance_config",summary:"Update optional Circle governance feature",before:{feature,enabled:before},after:{feature,enabled}});
@@ -152,3 +153,5 @@ circleFinanceRoutes.put("/admin/clarion/circle-finance/channels",...adminGate,wr
  await logActivity({actor:c.get("user"),action:"clarion_circle_channel_preview_config",summary:"Update authenticated Circle channel preview",before:{feature,enabled:before},after:{feature,enabled,ttlSeconds}});
  return shortMenu.readiness();
 }));
+
+registerCircleOptionalFeatureRoutes(circleFinanceRoutes);

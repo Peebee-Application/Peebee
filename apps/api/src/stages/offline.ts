@@ -2,7 +2,7 @@ import type { Hono,Context } from "hono";
 import { z } from "zod";
 import { db,executeBatch,requireChangedRow,type DbStatement } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
-import { getPlatformEnvironment,invalidateSettingsCache } from "../lib/settings.js";
+import { getPlatformEnvironment,getSetting,invalidateSettingsCache } from "../lib/settings.js";
 import { tablesExist } from "../lib/schema.js";
 import { hasPeebeeRole,peebeeRolePredicate } from "../auth/roles.js";
 import { isDemoUserId } from "../practice/people.js";
@@ -29,12 +29,20 @@ async function flags(){
  return Object.fromEntries(kinds.map(k=>[k,stored.some(r=>r.key===settings[k]&&r.value==="1")])) as Record<Feature,boolean>;
 }
 async function scope(user:string,stage?:string){
- if(inPractice()||await getPlatformEnvironment()!=="sandbox"||!await ready())fail(503,"offline_unavailable","Offline Stage Savings is available only in migrated Sandbox, not Live or Practice.");
- if(!isDemoUserId(user)||(stage&&!stage.startsWith("prac_")))fail(403,"offline_scope","Use a synthetic rider and synthetic stage.");
+ if(inPractice()||!await ready())fail(503,"offline_unavailable","Offline Stage Savings is unavailable.");
+ const env=await getPlatformEnvironment();
+ if(env==="sandbox"){
+  if(!isDemoUserId(user)||(stage&&!stage.startsWith("prac_")))fail(403,"offline_scope","Use a synthetic rider and synthetic stage.");
+  return;
+ }
+ if((await getSetting("vsla_offline_live_enabled"))!=="1")fail(503,"offline_unavailable","Offline Stage Savings is disabled in Live.");
+ if(isDemoUserId(user)||(stage&&stage.startsWith("prac_")))fail(403,"offline_scope","Synthetic accounts cannot use Live offline Stage Savings.");
 }
 async function eligible(user:string,stage:string,contact=false,canonical=false){
+ const env=await getPlatformEnvironment();
  const target=await first("SELECT u.id,u.name,u.phone_verified_at,u.email_verified_at,r.stage_id FROM users u JOIN riders r ON r.user_id=u.id WHERE u.id=? AND u.status='active' AND r.verified=1",[user]);
- return !!target&&isDemoUserId(user)&&await hasPeebeeRole(user,"rider")&&(!canonical||target.stage_id===null||target.stage_id===stage)&&(!contact||!!target.phone_verified_at||!!target.email_verified_at);
+ const envUserOk=env==="sandbox"?isDemoUserId(user):!isDemoUserId(user);
+ return !!target&&envUserOk&&await hasPeebeeRole(user,"rider")&&(!canonical||target.stage_id===null||target.stage_id===stage)&&(!contact||!!target.phone_verified_at||!!target.email_verified_at);
 }
 async function member(stage:string,user:string){
  return first(`SELECT m.role,m.joined_at,s.group_admin_id,s.name FROM stage_members m JOIN stages s ON s.id=m.stage_id
@@ -45,7 +53,7 @@ const snapshot=(a:string)=>`json_array(${a}.id,${a}.stage_id,${a}.start_date,${a
  json((SELECT COALESCE(json_group_array(json(item)),json('[]')) FROM (SELECT json_array(role,approvals_required,rejections_required) item FROM stage_loan_approval_workflow w WHERE w.cycle_id=${a}.id ORDER BY role))))`;
 const activeCycle=(stage:string)=>first(`SELECT c.id,c.start_date,c.end_date,c.share_price,c.interest_rate,c.loanable_contribution_multiple,c.max_loan_duration_months,${snapshot("c")} snapshot
  FROM stage_cycles c WHERE c.stage_id=? AND c.status='active' AND NOT EXISTS(SELECT 1 FROM stage_finance_closeouts o WHERE o.cycle_id=c.id AND o.status IN ('approved','closed')) ORDER BY c.created_at DESC LIMIT 1`,[stage]);
-const sandboxGuard=()=>guard("SELECT 1 FROM settings WHERE key='platform_environment' AND value='sandbox'");
+const sandboxGuard=()=>guard("SELECT 1 FROM settings WHERE (key='platform_environment' AND value='sandbox') OR (key='vsla_offline_live_enabled' AND value='1')");
 const toggleGuard=(k:Feature)=>guard("SELECT 1 FROM settings WHERE key=? AND value='1'",settings[k]);
 const stageGuard=(stage:string)=>guard("SELECT 1 FROM stages WHERE id=? AND status='active' AND approval_status='approved' AND rsla_launched_at IS NOT NULL",stage);
 const cycleGuard=(stage:string,cycle:string,terms:string)=>guard(`SELECT 1 FROM stage_cycles c WHERE c.id=? AND c.stage_id=? AND c.status='active' AND ${snapshot("c")}=? AND NOT EXISTS(SELECT 1 FROM stage_finance_closeouts o WHERE o.cycle_id=c.id AND o.status IN ('approved','closed'))`,cycle,stage,terms);
@@ -161,12 +169,18 @@ export function registerStageOffline(app:Hono){
 }
 export function registerStageOfflineAdmin(app:Hono){
  const permission=requirePermission("payments.manage");
- app.get("/admin/stages/offline/settings",permission,handler(async c=>c.json({available:await ready(),sandbox:!inPractice()&&await getPlatformEnvironment()==="sandbox",flags:await flags()})));
+ app.get("/admin/stages/offline/settings",permission,handler(async c=>{
+  const env=await getPlatformEnvironment();
+  const allowed=!inPractice()&&(env==="sandbox"||(await getSetting("vsla_offline_live_enabled"))==="1");
+  return c.json({available:await ready(),sandbox:allowed,flags:await flags()});
+ }));
  app.put("/admin/stages/offline/settings",permission,handler(async c=>{
   const p=z.object({cash_contribution:z.boolean(),cash_repayment:z.boolean(),enrollment:z.boolean()}).safeParse(await c.req.json().catch(()=>null));if(!p.success)fail(400,"validation_error","Choose each independent offline setting.");
-  if(Object.values(p.data).some(Boolean)&&(inPractice()||await getPlatformEnvironment()!=="sandbox"||!await ready()))fail(503,"offline_unavailable","Enable only in migrated Sandbox, never Live.");
+  const env=await getPlatformEnvironment();
+  const allowed=!inPractice()&&(env==="sandbox"||(await getSetting("vsla_offline_live_enabled"))==="1");
+  if(Object.values(p.data).some(Boolean)&&(!allowed||!await ready()))fail(503,"offline_unavailable","Enable only in migrated Sandbox or when Live Offline is unlocked.");
   const before=await flags();await executeBatch(kinds.map(k=>st("INSERT INTO settings(key,value,updated_at) VALUES(?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",settings[k],p.data[k]?"1":"0")));
   invalidateSettingsCache();await logActivity({actor:c.get("user"),action:"rsla.offline.settings",entityType:"settings",summary:"Updated three separate rider offline settings",before,after:p.data});
-  return c.json({available:await ready(),sandbox:!inPractice()&&await getPlatformEnvironment()==="sandbox",flags:p.data});
+  return c.json({available:await ready(),sandbox:allowed,flags:p.data});
  }));
 }

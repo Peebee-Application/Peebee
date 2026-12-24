@@ -6,9 +6,12 @@ import { z } from "zod";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { hasTable } from "../lib/schema.js";
 import { registerInstallmentRoutes,registerInstallmentAdmin,installmentModelsReady,installmentAvailability,makeTerms,parseSchedule,dueMonth,scheduleView } from "./installments.js";
+import { registerStageCorrections } from "./corrections.js";
+import { registerStageStatements } from "./statements.js";
 import { registerStageDisputes,disputesReady,blockedDispute,blockedRecord,noDisputedFundsSql } from "./disputes.js";
 import { registerStageCloseout } from "./closeout.js";
 import { registerStageOffline,registerStageOfflineAdmin } from "./offline.js";
+import { registerStageOptionalFeatures, registerStageOptionalAdmin } from "./optional-features.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { requirePermission } from "../admin/permissions.js";
 import { newId } from "../lib/ids.js";
@@ -56,7 +59,10 @@ stageRoutes.use("/stages/*", async(c,next)=>{
 registerStageCloseout(stageRoutes);
 registerStageOffline(stageRoutes);
 registerStageDisputes(stageRoutes);
+registerStageCorrections(stageRoutes);
+registerStageStatements(stageRoutes);
 registerInstallmentRoutes(stageRoutes);
+registerStageOptionalFeatures(stageRoutes);
 
 const OFFICER_ROLES = ["chairman", "vice_chairman", "secretary", "treasurer", "money_counter", "mobilizer"] as const;
 type OfficerRole = (typeof OFFICER_ROLES)[number];
@@ -2271,6 +2277,7 @@ export const stageAdminRoutes = new Hono();
 stageAdminRoutes.use("/admin/stages/*", requireAuth, requireRole("admin"), requirePermission("riders.view"));
 registerStageOfflineAdmin(stageAdminRoutes);
 registerInstallmentAdmin(stageAdminRoutes);
+registerStageOptionalAdmin(stageAdminRoutes);
 
 async function assertAdminLedgerVisible(c: Context) {
   const settings = await getVslaSettings();

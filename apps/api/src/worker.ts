@@ -23,6 +23,7 @@ import { sweepWork } from "./work/scheduled.js";
 import { sweepTalent } from "./talent/scheduled.js";
 import { sweepChannels } from "./channels/scheduled.js";
 import { sweepClarionCircleMeetings } from "./clarion-circles/scheduler.js";
+import { sweepSaccoRepaymentReminders } from "./clarion-circles/optional-features.js";
 import { sweepClarionPetitions } from "./clarion-petitions/service.js";
 import { nudgeImporter } from "./stream-imports/search.js";
 import { sweepImportQueue } from "./stream-imports/service.js";
@@ -122,6 +123,7 @@ function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
     { name: "Channels sweep", lane: "rotating", run: () => runOrBackoff("Channels sweep failed:", () => sweepChannels(), (result) => console.log("Channels sweep:", JSON.stringify(result))) },
     { name: "Clarion opted-in birthday reminders", lane: "rotating", run: () => runOrBackoff("Clarion birthday reminders failed:", () => sweepBirthdayReminders()) },
     { name: "Clarion Circle meetings sweep", lane: "every", run: () => runOrBackoff("Clarion Circle meetings sweep failed:", () => sweepClarionCircleMeetings(), (result) => { const r = result as { autoStarted: number; remindersDispatched: number; remindersFailed: number }; if (r.autoStarted > 0 || r.remindersDispatched > 0 || r.remindersFailed > 0) console.log("Clarion Circle meetings sweep:", JSON.stringify(result)); }) },
+    { name: "SACCO repayment reminders sweep", lane: "rotating", run: () => runOrBackoff("SACCO repayment reminders sweep failed:", () => sweepSaccoRepaymentReminders(), (result) => { const r = result as { circlesReminded: number; stagesReminded: number }; if (r.circlesReminded > 0 || r.stagesReminded > 0) console.log("SACCO repayment reminders sweep:", JSON.stringify(result)); }) },
     { name: "Clarion Petitions handover sweep", lane: "rotating", run: () => runOrBackoff("Clarion Petitions handover sweep failed:", () => sweepClarionPetitions(), (result) => { const r = result as { missedHandoversFlagged: number }; if (r.missedHandoversFlagged > 0) console.log("Clarion Petitions handover sweep:", JSON.stringify(result)); }) },
     { name: "Support chat sweep", lane: "rotating", run: () => runOrBackoff("Support chat sweep failed:", () => sweepSupportChats(), (result) => { const row = result as { reminded: number }; if (row.reminded > 0) console.log("Support chat reminders:", row.reminded); }) },
     { name: "Fuel voucher expiry sweep", lane: "rotating", run: () => runOrBackoff("Fuel voucher expiry sweep failed:", () => expireStaleVouchers(), (n) => console.log("Fuel voucher expiry sweep:", n)) },

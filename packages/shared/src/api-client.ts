@@ -4039,6 +4039,113 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async leaveStage(stageId: string) {
       return request<{ ok: true }>(`/v1/stages/${stageId}/leave`, { method: "POST" });
     },
+    async adminGetStageOptionalSettings() {
+      return request<{
+        schemaReady: boolean;
+        disputesReady: boolean;
+        offlineReady: boolean;
+        installmentsReady: boolean;
+        correctionsReady: boolean;
+        environment: "sandbox" | "live";
+        smsProvider: string;
+        smsCredentialsPresent: boolean;
+        flags: {
+          repayment_reminders: boolean;
+          default_tracking: boolean;
+          social_fund: boolean;
+          offline_loan_approval: boolean;
+          live_sms: boolean;
+          disputes_live: boolean;
+          offline_live: boolean;
+          installments_live: boolean;
+          corrections_live: boolean;
+        };
+      }>("/v1/admin/stages/optional/settings");
+    },
+    async adminSetStageOptionalSetting(
+      feature:
+        | "repayment_reminders"
+        | "default_tracking"
+        | "social_fund"
+        | "offline_loan_approval"
+        | "live_sms"
+        | "disputes_live"
+        | "offline_live"
+        | "installments_live"
+        | "corrections_live",
+      enabled: boolean,
+    ) {
+      return request<{
+        schemaReady: boolean;
+        disputesReady: boolean;
+        offlineReady: boolean;
+        installmentsReady: boolean;
+        correctionsReady: boolean;
+        environment: "sandbox" | "live";
+        smsProvider: string;
+        smsCredentialsPresent: boolean;
+        flags: {
+          repayment_reminders: boolean;
+          default_tracking: boolean;
+          social_fund: boolean;
+          offline_loan_approval: boolean;
+          live_sms: boolean;
+          disputes_live: boolean;
+          offline_live: boolean;
+          installments_live: boolean;
+          corrections_live: boolean;
+        };
+      }>("/v1/admin/stages/optional/settings", {
+        method: "PUT",
+        body: JSON.stringify({ feature, enabled }),
+      });
+    },
+    async getStageSocialFund(stageId: string) {
+      return request<{
+        available: boolean;
+        balanceUgx: number;
+        isOfficer: boolean;
+        entries: Array<{
+          id: string;
+          member_id: string;
+          kind: "contribution" | "grant";
+          amount_ugx: number;
+          status: string;
+          reference_note: string;
+          approve_votes: number;
+          reject_votes: number;
+          created_at: string;
+        }>;
+      }>(`/v1/stages/${stageId}/social-fund`);
+    },
+    async contributeStageSocialFund(stageId: string, input: { amountUgx: number; requestKey: string; referenceNote: string }) {
+      return request<{ id: string; status: string; replay: boolean }>(`/v1/stages/${stageId}/social-fund/contribute`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    async voteStageSocialFundEntry(stageId: string, entryId: string, decision: "approve" | "reject") {
+      return request<{ id: string; status: string }>(`/v1/stages/${stageId}/social-fund/entries/${entryId}/vote`, {
+        method: "POST",
+        body: JSON.stringify({ decision }),
+      });
+    },
+    async getStageDefaultCases(stageId: string) {
+      return request<{
+        available: boolean;
+        isOfficer: boolean;
+        cases: Array<{
+          id: string;
+          loan_id: string;
+          kind: string;
+          status: string;
+          reason: string;
+          approve_votes: number;
+          reject_votes: number;
+          created_at: string;
+        }>;
+      }>(`/v1/stages/${stageId}/default-cases`);
+    },
     async setStageMemberRole(stageId: string, riderId: string, role: StageMemberRole) {
       return request<{ ok: true }>(`/v1/stages/${stageId}/members/${riderId}/role`, { method: "PUT", body: JSON.stringify({ role }) });
     },
@@ -4079,6 +4186,16 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getStageCashDisputes(stageId:string){return request<{available:boolean;cases:{id:string;kind:"contribution"|"repayment";record_id:string;owner_id:string;original_status:"pending"|"confirmed";original_amount:number;reason:string;evidence_reference:string;state:string;can_review:boolean;reviews:{id:string;decision:string;evidence_reference:string;revoked:number}[]}[];records:{id:string;kind:"contribution"|"repayment";amount:number;status:string}[]}>(`/v1/stages/${stageId}/finance/disputes`);},
     async openStageCashDispute(stageId:string,input:{kind:"contribution"|"repayment";recordId:string;uuid:string;reason:"wrong_amount"|"duplicate"|"not_received"|"other";reference:string}){return request<{id:string;replay:boolean}>(`/v1/stages/${stageId}/finance/disputes`,{method:"POST",body:JSON.stringify(input)});},
     async reviewStageCashDispute(stageId:string,caseId:string,input:{decision:"upheld"|"reject_pending"|"correction_required";reference:string}){return request<{state:string;matchingApprovals?:number}>(`/v1/stages/${stageId}/finance/disputes/${caseId}/review`,{method:"POST",body:JSON.stringify(input)});},
+    async getStageFineDisputes(stageId:string){return request<{available:boolean;fines:{id:string;amount:number;narrative:string|null;created_at:string}[];cases:{id:string;fine_txn_id:string;fine_amount:number;reason:string;state:string;refund_amount:number|null;settlement:string|null;refund_status:string|null;review_count:number;can_review:boolean;is_owner:boolean}[]}>(`/v1/stages/${stageId}/finance/fine-disputes`);},
+    async openStageFineDispute(stageId:string,input:{fineId:string;uuid:string;reason:"not_applicable"|"wrong_amount"|"duplicate"|"already_paid"|"other";reference:string}){return request<{id:string;replay:boolean}>(`/v1/stages/${stageId}/finance/fine-disputes`,{method:"POST",body:JSON.stringify(input)});},
+    async reviewStageFineDispute(stageId:string,caseId:string,input:{decision:"reject";reference:string}|{decision:"refund";refundAmount:number;settlement:"waive_unpaid"|"cash_refund";reference:string}){return request<{state:string}>(`/v1/stages/${stageId}/finance/fine-disputes/${caseId}/review`,{method:"POST",body:JSON.stringify(input)});},
+    async stageFineRefundStep(stageId:string,caseId:string,step:"handover"|"receipt"){return request<{status:string}>(`/v1/stages/${stageId}/finance/fine-disputes/${caseId}/refund/${step}`,{method:"POST"});},
+    async getStagePayoutExceptions(stageId:string){return request<{available:boolean;lines:{line_id:string;amount:number;available:number}[];cases:{id:string;kind:string;amount:number;reason:string;status:string;approvals:number;rejections:number;is_recipient:boolean;is_proposer:boolean;can_decide:boolean;can_settle:boolean}[]}>(`/v1/stages/${stageId}/finance/payout-exceptions`);},
+    async proposeStagePayoutException(stageId:string,input:{lineId:string;kind:"overpayment_recovery"|"erroneous_payout_reversal";amount:number;uuid:string;reason:string;reference:string}){return request<{id:string;replay:boolean}>(`/v1/stages/${stageId}/finance/payout-exceptions`,{method:"POST",body:JSON.stringify(input)});},
+    async voteStagePayoutException(stageId:string,caseId:string,input:{decision:"approve"|"reject";reference:string}){return request<{state:string}>(`/v1/stages/${stageId}/finance/payout-exceptions/${caseId}/vote`,{method:"POST",body:JSON.stringify(input)});},
+    async respondStagePayoutException(stageId:string,caseId:string,response:"acknowledge"|"dispute"){return request<{status:string}>(`/v1/stages/${stageId}/finance/payout-exceptions/${caseId}/respond`,{method:"POST",body:JSON.stringify({response})});},
+    async settleStagePayoutException(stageId:string,caseId:string){return request<{status:string}>(`/v1/stages/${stageId}/finance/payout-exceptions/${caseId}/settle`,{method:"POST"});},
+    async getStageStatement(stageId:string){return request<{statementId:string;sha256:string;totals:Record<string,number>;entries:{section:string;id:string;cycleId:string|null;date:string;amount:number;status:string;detail:string}[]}>(`/v1/stages/${stageId}/statement`);},
     async getStageInstallmentOptions(stageId:string){return request<{flags:StageInstallmentFlags}>(`/v1/stages/${stageId}/installments/options`);},
     async previewStageInstallments(stageId:string,input:{amount:number;count:number}){return request<{terms:StageInstallmentTerms;consent:string}>(`/v1/stages/${stageId}/installments/preview`,{method:"POST",body:JSON.stringify(input)});},
     async getStageReminderPreview(stageId:string){return request<StageReminderPreview>(`/v1/stages/${stageId}/installments/reminder-preview`);},
