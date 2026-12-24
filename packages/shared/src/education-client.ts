@@ -1,6 +1,6 @@
 import type { SproutsCareView, SproutsStaffView, SproutsCustodyView, SproutsCustodyFamilyView, SproutsCustodyReason, SproutsRoomsView, SproutsStaffRoomsView, SproutsFamilyRoomsView } from "./sprouts-care.js";
 import type { AcademicAdmission,SchoolAdmissionsView } from "./school-admissions.js";
-import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer } from "./school-subscriptions.js";
+import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer, SchoolSubscriptionCycleView } from "./school-subscriptions.js";
 import type {
   EducationStream,
   InstitutionProfile,
@@ -413,6 +413,21 @@ export function educationMethods(request: RequestFn) {
     },
     async studioConfig() {
       return request<{ ok: true; settings: LearnSettings; usage: { schools: number } }>("/v1/education/studio/config");
+    },
+    async schoolSubscriptionCycles(schoolId:string) {
+      return request<SchoolSubscriptionCycleView>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/cycles`);
+    },
+    async schoolStartSubscriptionPreview(schoolId:string,offerId:string,offerRevision:number) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/cycles/start`,{method:"POST",body:JSON.stringify({offerId,offerRevision,previewOnly:true})});
+    },
+    async schoolQuoteSubscriptionCycle(schoolId:string,contractId:string,revision:number,cycleNumber:number,expectedRoster:number) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/cycles/${encodeURIComponent(contractId)}/quote`,{method:"POST",body:JSON.stringify({revision,cycleNumber,expectedRoster})});
+    },
+    async schoolAcknowledgeSubscriptionCycle(schoolId:string,contractId:string,cycleId:string,cycleRevision:number,contractRevision:number) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/cycles/${encodeURIComponent(contractId)}/acknowledge`,{method:"POST",body:JSON.stringify({cycleId,cycleRevision,contractRevision,previewOnly:true})});
+    },
+    async schoolCancelSubscriptionPreview(schoolId:string,contractId:string,revision:number) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/cycles/${encodeURIComponent(contractId)}/cancel`,{method:"POST",body:JSON.stringify({revision})});
     },
     async schoolSubscription(schoolId: string) {
       return request<SchoolSubscriptionOwnerView>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription`);
