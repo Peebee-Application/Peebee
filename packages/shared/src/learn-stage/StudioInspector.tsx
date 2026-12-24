@@ -851,7 +851,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 </form>
 
                 <div className="flex items-center gap-1">
-                  {(['all', 'wikimedia', 'openverse'] as const).map((prov) => (
+                  {(['all', 'wikimedia'] as const).map((prov) => (
                     <button
                       key={prov}
                       type="button"

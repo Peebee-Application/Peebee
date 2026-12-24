@@ -8,12 +8,14 @@ export interface TextProvider {
   generateCourseText<T>(prompt: string, schema: unknown): Promise<T>;
 }
 
+export type LearnImageSource = { id: string; url: string; sourceUrl: string; creator: string; license: string; licenseUrl: string; attribution: string; alt: string; width?: number; height?: number };
+
 export interface ImageProvider {
   readonly name?: string;
   generateImage(
     prompt: string,
     context?: { courseId?: string; label?: string },
-  ): Promise<{ url: string; providerUsed: string }>;
+  ): Promise<{ url: string; providerUsed: string; source?: LearnImageSource }>;
 }
 
 export interface VideoProvider {
@@ -316,6 +318,7 @@ export interface SlideItem {
   badge?: string;
   icon?: IconRef;
   imageUrl?: string;
+  imageSource?: LearnImageSource;
   variant?: "neutral" | "positive" | "negative";
   meta?: string;
 }
@@ -538,6 +541,7 @@ export type LessonContentPayload = {
   keyTerms?: string[];
   /** Optional persisted full 11-stage Peebee Stage snapshot on the first lesson */
   stageData?: CourseStage[];
+  imageSources?: LearnImageSource[];
 };
 
 export type LearnStudioConfig = {
@@ -549,6 +553,7 @@ export type LearnStudioConfig = {
   meritScorePct: number;
   distinctionScorePct: number;
   maxModules: number;
+  deepTrialPerDay?: number;
   minPayoutUgx: number;
   providers: {
     text: string;

@@ -472,17 +472,29 @@ professionalStudioRoutes.post("/subscription/checkout", async (c) => {
   await requireProviderSellAccess(user);
   const settings = await getProviderStudioSubscriptionSettings();
   const amount = settings.priceUgx;
+  if (amount > 0 && body.data.paymentMethod !== "wallet") {
+    throw new LearnStudioError(409, "verified_checkout_required", "Use your funded Peebee wallet until verified external subscriptions are available.");
+  }
+  const env = await getPlatformEnvironment();
+  if (env !== "live") {
+    throw new LearnStudioError(409, "sandbox_checkout_unavailable", "Use simulated Practice checkout; sandbox funds cannot activate a live subscription.");
+  }
+  const alreadyActive = await getActiveProviderStudioSubscription(user.sub);
+  if (alreadyActive) return c.json({ ok: true, subscriptionId: alreadyActive.id, active: true, expiresAt: alreadyActive.expiresAt }, 200);
   const subId = newId("lpsub");
   const paymentRef = body.data.paymentRef || newId("lpsref");
+  if (body.data.paymentRef && await oneRow("SELECT id FROM learn_provider_studio_subscriptions WHERE payment_ref = ?", [paymentRef])) {
+    throw new LearnStudioError(409, "payment_reference_conflict", "This payment reference cannot activate another subscription.");
+  }
 
   const statements: DbStatement[] = [];
-  if (amount > 0 && body.data.paymentMethod === "wallet") {
-    const env = await getPlatformEnvironment();
-    const col = env === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+  if (amount > 0) {
+    const col = "wallet_balance";
     statements.push(
       {
-        sql: `UPDATE users SET ${col} = ${col} - ?, updated_at = datetime('now') WHERE id = ? AND ${col} >= ?`,
-        args: [amount, user.sub, amount],
+        sql: `UPDATE users SET ${col} = ${col} - ?, updated_at = datetime('now') WHERE id = ? AND ${col} >= ?
+              AND NOT EXISTS (SELECT 1 FROM learn_provider_studio_subscriptions WHERE user_id = ? AND status = 'active' AND datetime(expires_at) > datetime('now'))`,
+        args: [amount, user.sub, amount, user.sub],
       },
       requireChangedRow,
       {
@@ -496,14 +508,18 @@ professionalStudioRoutes.post("/subscription/checkout", async (c) => {
   statements.push({
     sql: `INSERT INTO learn_provider_studio_subscriptions
           (id, user_id, status, amount_ugx, currency, payment_method, payment_ref, starts_at, expires_at)
-          VALUES (?, ?, 'active', ?, 'UGX', ?, ?, datetime('now'), datetime('now', '+' || ? || ' days'))`,
-    args: [subId, user.sub, amount, body.data.paymentMethod, paymentRef, settings.durationDays],
-  });
+          SELECT ?, ?, 'active', ?, 'UGX', ?, ?, datetime('now'), datetime('now', '+' || ? || ' days')
+          WHERE NOT EXISTS (SELECT 1 FROM learn_provider_studio_subscriptions WHERE payment_ref = ? OR
+            (user_id = ? AND status = 'active' AND datetime(expires_at) > datetime('now')))`,
+    args: [subId, user.sub, amount, body.data.paymentMethod, paymentRef, settings.durationDays, paymentRef, user.sub],
+  }, requireChangedRow);
 
   try {
     await executeBatch(statements);
   } catch {
-    throw new LearnStudioError(402, "insufficient_balance", "Insufficient Peebee wallet balance for Provider Studio subscription.");
+    const active = await getActiveProviderStudioSubscription(user.sub);
+    if (active) return c.json({ ok: true, subscriptionId: active.id, active: true, expiresAt: active.expiresAt }, 200);
+    throw new LearnStudioError(402, "insufficient_balance", "Subscription could not be settled. Check your wallet balance and retry.");
   }
 
   const active = await getActiveProviderStudioSubscription(user.sub);
@@ -1226,6 +1242,7 @@ professionalStudioRoutes.post("/courses/:id/submit-review", async (c) => {
     description: detail.description,
     about: detail.about,
     modules: detail.modules,
+    finalExam: detail.finalExam,
     practicalTask: detail.practicalTask,
   });
 

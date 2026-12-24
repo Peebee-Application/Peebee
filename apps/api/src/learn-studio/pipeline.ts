@@ -28,6 +28,9 @@ export type GenerationJobInput = {
   courseId: string;
   userId: string;
   generationProfile?: "explorer" | "professional";
+  learnerMode?: "quick" | "deep_trial";
+  curriculum?: string;
+  studyTime?: string;
   requireCompleteNarration?: boolean;
   topic: string;
   audience: string;
@@ -131,6 +134,9 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
 
     const promptEnvelope = JSON.stringify({
       generationProfile: profile,
+      learnerMode: input.learnerMode,
+      curriculum: input.curriculum || "",
+      studyTime: input.studyTime || "",
       topic: effectiveTopic,
       audience: input.audience,
       learningGoal: input.learningGoal || "",
@@ -147,7 +153,9 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
           ? Math.min(3, Math.max(2, depthModuleCount(input.depth, ai.config.maxModules)))
           : Math.min(5, Math.max(3, depthModuleCount(input.depth, ai.config.maxModules))),
       profileDirectives:
-        profile === "explorer"
+        input.learnerMode === "deep_trial"
+          ? "Personalized Deep Learn preview: show a coherent study path, address prior knowledge and study goal, provide substantive examples, activities, assessment and feedback, and label unverified curriculum alignment."
+          : profile === "explorer"
           ? "Free Customer Explorer: keep concise, accurate, beginner-friendly, adaptable to the topic; no mandatory opening poll, final exam, or stock overview cards; optional basic single-answer MCQs."
           : "Professional Course: design for a concrete learner outcome with subject-specific worked examples, common mistakes, meaningful practice, assessments, and evidence of reaching the outcome. Never invent citations, credentials, original data, or promises of personal feedback.",
     });
@@ -187,6 +195,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
             })),
             studyNotes: les.studyNotes,
             poll: les.poll,
+            imageSources: [] as import("@peebee/shared").LearnImageSource[],
           },
           contentJson: JSON.stringify({
             slides: les.slides,
@@ -219,6 +228,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
 
     let coverImageUrl: string | null = null;
     let coverProvider: string | null = null;
+    let coverSource: import("@peebee/shared").LearnImageSource | undefined;
     const mediaTasks: Array<Promise<void>> = [];
 
     if (input.includeImages && ai.config.imageProvider !== "disabled") {
@@ -228,6 +238,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
           .then((cover) => {
             coverImageUrl = cover.url || null;
             coverProvider = cover.providerUsed;
+            coverSource = cover.source;
             providers.image = cover.providerUsed;
           })
           .catch(() => {
@@ -252,6 +263,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
               .then((img) => {
                 lesson.mediaUrl = img.url || null;
                 lesson.mediaProvider = img.providerUsed;
+                if (img.source) lesson.rawContent.imageSources.push(img.source);
                 if (img.url) providers.image = img.providerUsed;
               })
               .catch(() => {
@@ -289,8 +301,9 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
                     () => null,
                   );
                   if (thumb) {
-                    usedUrls.add(thumb);
-                    (item as { imageUrl?: string }).imageUrl = thumb;
+                    usedUrls.add(thumb.url);
+                    Object.assign(item, { imageUrl: thumb.url, imageSource: thumb });
+                    lesson.rawContent.imageSources.push(thumb);
                   }
                 }
                 (slide as { items?: typeof baseItems }).items = baseItems;
@@ -325,6 +338,15 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       await Promise.allSettled(mediaTasks);
     }
 
+    if (coverSource && preparedModules[0]?.lessons[0]) preparedModules[0].lessons[0].rawContent.imageSources.push(coverSource);
+    for (const mod of preparedModules) for (const les of mod.lessons) {
+      const sources = [...new Map(les.rawContent.imageSources.map(source => [source.id, source])).values()];
+      if (sources.length) {
+        les.rawContent.imageSources = sources;
+        les.rawContent.studyNotes += "\n\nImage references:\n" + sources.map(source => `• ${source.attribution} — ${source.licenseUrl}`).join("\n");
+      }
+      les.contentJson = JSON.stringify(les.rawContent);
+    }
     if (!coverImageUrl) {
       for (const mod of preparedModules) {
         for (const les of mod.lessons) {

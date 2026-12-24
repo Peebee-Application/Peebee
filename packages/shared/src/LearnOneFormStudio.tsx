@@ -40,12 +40,6 @@ const LEARNER_PROFILES = [
   },
 ] as const;
 
-const PACE_OPTIONS: Array<{ value: CourseDepth; label: string; sub: string }> = [
-  { value: "short", label: "Quick crash", sub: "~15 min" },
-  { value: "standard", label: "Standard", sub: "~45 min" },
-  { value: "deep", label: "Deep study", sub: "90 min+" },
-];
-
 const LANGUAGE_OPTIONS = ["English"] as const;
 
 type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
@@ -149,13 +143,18 @@ export function LearnOneFormStudio({
   onGeneratingChange?: (generating: boolean) => void;
 }) {
   const [topic, setTopic] = useState(initialTopic);
+  const [learnerMode, setLearnerMode] = useState<"quick" | "deep_trial">("quick");
+  const [priorKnowledge, setPriorKnowledge] = useState("");
+  const [curriculum, setCurriculum] = useState("");
+  const [studyTime, setStudyTime] = useState("");
+  const [deepTrialPerDay, setDeepTrialPerDay] = useState(0);
   const [audienceId, setAudienceId] = useState<(typeof LEARNER_PROFILES)[number]["id"]>("self");
-  const [depth, setDepth] = useState<CourseDepth>("standard");
+  const depth: CourseDepth = learnerMode === "deep_trial" ? "deep" : "short";
   const [learningGoal, setLearningGoal] = useState("");
   const [misconceptions, setMisconceptions] = useState("");
   const [language, setLanguage] = useState<string>("English");
   const [availableLanguages, setAvailableLanguages] = useState<string[]>([...LANGUAGE_OPTIONS]);
-  const [showBriefFields, setShowBriefFields] = useState(!compact);
+  const [showBriefFields, setShowBriefFields] = useState(true);
   const [courseId, setCourseId] = useState<string>("");
   const [job, setJob] = useState<LearnStudioJobStatus | null>(null);
   const [courses, setCourses] = useState<LearnStudioCourseSummary[]>([]);
@@ -223,6 +222,7 @@ export function LearnOneFormStudio({
       .learnStudioConfig()
       .then((cfg) => {
         if (!active) return;
+        setDeepTrialPerDay(cfg.deepTrialPerDay ?? 0);
         if (Array.isArray(cfg.supportedLanguages) && cfg.supportedLanguages.length > 1) {
           setAvailableLanguages(["Auto", ...cfg.supportedLanguages]);
         } else {
@@ -300,11 +300,15 @@ export function LearnOneFormStudio({
           LEARNER_PROFILES.find((p) => p.id === audienceId) ?? LEARNER_PROFILES[0];
         const res = await api.learnStudioGenerateCourse({
           topic: cleaned,
-          audience: selectedProfile.value,
-          depth,
+          learnerMode,
+          audience: learnerMode === "deep_trial" ? selectedProfile.value : "Everyday self-learner",
+          depth: learnerMode === "deep_trial" ? depth : "short",
           wait: false,
-          ...(learningGoal.trim() ? { learningGoal: learningGoal.trim() } : {}),
-          ...(misconceptions.trim() ? { misconceptions: misconceptions.trim() } : {}),
+          ...(learnerMode === "deep_trial" ? {
+            priorKnowledge, curriculum, studyTime,
+            ...(learningGoal.trim() ? { learningGoal: learningGoal.trim() } : {}),
+            ...(misconceptions.trim() ? { misconceptions: misconceptions.trim() } : {}),
+          } : {}),
           ...(language !== "Auto" ? { language } : {}),
         });
         setCourseId(res.courseId);
@@ -334,7 +338,7 @@ export function LearnOneFormStudio({
         setError(friendlyErrorMessage(err));
       }
     },
-    [api, audienceId, depth, generating, language, learningGoal, misconceptions],
+    [api, audienceId, depth, generating, language, learningGoal, misconceptions, learnerMode, priorKnowledge, curriculum, studyTime],
   );
 
   useEffect(() => {
@@ -542,6 +546,14 @@ export function LearnOneFormStudio({
         </section>
       ) : (
         <form onSubmit={handleSubmit} className={compact ? "space-y-3.5" : `${cardCls} space-y-4 p-4 sm:p-5`}>
+          <div className="filter-bar flex gap-2" role="group" aria-label="Learning experience">
+            <button type="button" aria-pressed={learnerMode === "quick"} onClick={() => setLearnerMode("quick")} className="flex-1 rounded-xl px-3 py-3 text-left">
+              <span className="block font-bold">Quick Learn</span><span className="text-xs text-ink-500">Free · Get a useful answer now</span>
+            </button>
+            <button type="button" aria-pressed={learnerMode === "deep_trial"} disabled={deepTrialPerDay <= 0} onClick={() => setLearnerMode("deep_trial")} className="flex-1 rounded-xl px-3 py-3 text-left disabled:opacity-50">
+              <span className="block font-bold">Deep Learn</span><span className="text-xs text-ink-500">{deepTrialPerDay > 0 ? "Free to try · Tailored study" : "Preview not available"}</span>
+            </button>
+          </div>
           <div className="field-box flex items-end gap-1 rounded-2xl border border-[var(--border-faint)] px-3 py-2">
             <textarea
               rows={compact ? 2 : 3}
@@ -576,6 +588,19 @@ export function LearnOneFormStudio({
             )}
           </div>
 
+          {learnerMode === "deep_trial" && <>
+          <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] p-3">
+            <p className="text-sm text-ink-500">Try a personalized study course. No payment or automatic subscription. Up to {deepTrialPerDay} previews per day.</p>
+            <label className="block space-y-1"><span className="text-sm font-bold">What do you already know?</span>
+              <textarea rows={2} maxLength={400} value={priorKnowledge} onChange={e => setPriorKnowledge(e.target.value)} placeholder="A little, already studied the basics, or starting from scratch" className="w-full rounded-xl px-3 py-2 text-sm" />
+            </label>
+            <label className="block space-y-1"><span className="text-sm font-bold">Curriculum or examination (optional)</span>
+              <input maxLength={160} value={curriculum} onChange={e => setCurriculum(e.target.value)} placeholder="e.g. Uganda S4 Physics" className="w-full rounded-xl px-3 py-2 text-sm" />
+            </label>
+            <label className="block space-y-1"><span className="text-sm font-bold">Available study time (optional)</span>
+              <input maxLength={120} value={studyTime} onChange={e => setStudyTime(e.target.value)} placeholder="e.g. 30 minutes every weekday" className="w-full rounded-xl px-3 py-2 text-sm" />
+            </label>
+          </div>
           {/* 1. Who is learning */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
@@ -601,33 +626,6 @@ export function LearnOneFormStudio({
                     }`}
                   >
                     {profile.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 2. How long / pace */}
-          <div className="space-y-1.5">
-            <span className="block text-xs font-extrabold uppercase tracking-wider text-ink-500">
-              2. Course length
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {PACE_OPTIONS.map((opt) => {
-                const active = depth === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setDepth(opt.value)}
-                    className={`flex flex-col items-center justify-center rounded-2xl px-2 py-2 text-center transition ${
-                      active
-                        ? "border border-gold bg-gold/15 text-ink"
-                        : "border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink-500 hover:text-ink"
-                    }`}
-                  >
-                    <span className="text-xs font-extrabold text-ink">{opt.label}</span>
-                    <span className="text-[11px] font-medium text-ink-500">{opt.sub}</span>
                   </button>
                 );
               })}
@@ -711,12 +709,16 @@ export function LearnOneFormStudio({
             )}
           </div>
 
+          </>}
+          {learnerMode === "quick" && availableLanguages.length > 1 && <label className="block space-y-1 text-sm font-bold">Language
+            <span className="filter-bar flex gap-1.5">{availableLanguages.map(lang => <button key={lang} type="button" aria-pressed={language === lang} onClick={() => setLanguage(lang)} className="rounded-xl px-3 py-2 text-xs">{lang}</button>)}</span>
+          </label>}
           <button
             type="submit"
             disabled={topic.trim().length < 2}
             className="inline-flex min-h-14 w-full items-center justify-center rounded-2xl bg-gold px-6 text-base font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-50"
           >
-            Create course
+            {learnerMode === "quick" ? "Learn now — free" : "Create my free study preview"}
           </button>
         </form>
       )}
