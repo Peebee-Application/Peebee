@@ -1,3 +1,4 @@
+import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer } from "./school-subscriptions.js";
 import type {
   EducationStream,
   InstitutionProfile,
@@ -407,6 +408,12 @@ export function educationMethods(request: RequestFn) {
     },
     async studioConfig() {
       return request<{ ok: true; settings: LearnSettings; usage: { schools: number } }>("/v1/education/studio/config");
+    },
+    async schoolSubscription(schoolId: string) {
+      return request<SchoolSubscriptionOwnerView>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription`);
+    },
+    async acceptSchoolSubscription(schoolId: string, offerId: string) {
+      return request<{ok: true; offer: SchoolSubscriptionOffer}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/${encodeURIComponent(offerId)}/accept`, { method: "POST", body: "{}" });
     },
     async studioSchools() {
       return request<{ ok: true; schools: StudioSchool[] }>("/v1/education/studio/schools");

@@ -1,0 +1,77 @@
+/** Institutional platform subscription. Never a learner's course pass or tuition invoice. */
+export const ACADEMIC_SCHOOL_STAGES = ["sprouts", "foundations", "academy", "compass"] as const;
+export const SCHOOL_DELIVERY_MODELS = ["physical", "virtual", "rotating_hybrid"] as const;
+export const SCHOOL_BILLING_MODES = ["institution", "per_student", "hybrid"] as const;
+export type AcademicSchoolStage = typeof ACADEMIC_SCHOOL_STAGES[number];
+export type SchoolDeliveryModel = typeof SCHOOL_DELIVERY_MODELS[number];
+export type SchoolBillingMode = typeof SCHOOL_BILLING_MODES[number];
+
+export interface SchoolSubscriptionPlan {
+  id: string;
+  name: string;
+  stages: AcademicSchoolStage[];
+  deliveryModels: SchoolDeliveryModel[];
+  mode: SchoolBillingMode;
+  periodDays: number;
+  trialDays: number;
+  graceDays: number;
+  baseUgx: number;
+  perStudentUgx: number;
+  includedStudents: number;
+  minimumUgx: number;
+  maximumUgx: number | null;
+  maxStudents: number;
+  enabled: boolean;
+}
+
+export interface SchoolSubscriptionPolicy {
+  revision: number;
+  enabled: boolean;
+  allowSchoolOverrides: boolean;
+  plans: SchoolSubscriptionPlan[];
+}
+
+export const SCHOOL_SUBSCRIPTION_DEFAULTS: SchoolSubscriptionPolicy = {
+  revision: 0, enabled: false, allowSchoolOverrides: false, plans: [],
+};
+
+export interface SchoolSubscriptionEstimate {
+  studentCount: number;
+  billableStudents: number;
+  baseUgx: number;
+  studentUgx: number;
+  totalUgx: number;
+  periodDays: number;
+}
+
+/** This is a planning estimate, never a debit, invoice or active entitlement. */
+export function estimateSchoolSubscription(plan: SchoolSubscriptionPlan, count: number): SchoolSubscriptionEstimate {
+  if (!Number.isSafeInteger(count) || count < 0 || count > plan.maxStudents) throw new RangeError("Student count exceeds the plan's allowed roster.");
+  const billableStudents = plan.mode === "institution" ? 0 : Math.max(0, count - plan.includedStudents);
+  const baseUgx = plan.mode === "per_student" ? 0 : plan.baseUgx;
+  const studentUgx = plan.mode === "institution" ? 0 : billableStudents * plan.perStudentUgx;
+  const raw = baseUgx + studentUgx;
+  if (!Number.isSafeInteger(raw)) throw new RangeError("Estimate exceeds the safe currency range.");
+  const minimumAdjusted = Math.max(plan.minimumUgx, raw);
+  const totalUgx = plan.maximumUgx === null ? minimumAdjusted : Math.min(plan.maximumUgx, minimumAdjusted);
+  return { studentCount: count, billableStudents, baseUgx, studentUgx, totalUgx, periodDays: plan.periodDays };
+}
+
+export type SchoolSubscriptionOffer = {
+  id: string; schoolId: string; schoolName: string; environment: "sandbox";
+  revision: number; policyRevision: number; plan: SchoolSubscriptionPlan;
+  stage: AcademicSchoolStage; deliveryModel: SchoolDeliveryModel;
+  estimate: SchoolSubscriptionEstimate; customized: boolean;
+  status: "proposed" | "accepted" | "withdrawn";
+  createdAt: string; acceptedAt: string | null;
+};
+export type SchoolSubscriptionSchool = {
+  id: string; name: string; kind: string; stages: AcademicSchoolStage[];
+};
+export type SchoolSubscriptionAdminView = {
+  ready: boolean; environment: "live" | "sandbox"; policy: SchoolSubscriptionPolicy;
+  schools: SchoolSubscriptionSchool[]; offers: SchoolSubscriptionOffer[];
+};
+export type SchoolSubscriptionOwnerView = {
+  ready: boolean; enabled: boolean; offer: SchoolSubscriptionOffer | null;
+};

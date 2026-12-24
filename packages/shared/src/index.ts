@@ -432,3 +432,5 @@ export * from "./clarion-circle-fines.js";
 export * from "./clarion-circle-short-menu.js";
 
 export type {StageOfflineKind,StageOfflineFlags,StageOfflineCycle,StageOfflineBootstrap,StageOfflineIntent,StageOfflineReceipt,StageOfflineInvitation} from "./rsla-offline.js";
+
+export * from "./school-subscriptions.js";

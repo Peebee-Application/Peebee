@@ -8,6 +8,7 @@ import { db } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 
 const DEFAULTS = {
+  school_subscription_sandbox_policy: JSON.stringify({ revision: 0, enabled: false, allowSchoolOverrides: false, plans: [] }),
   clarion_circle_cash_config: JSON.stringify({ enabled: false, maxCashUgx: 1000000, allowCorrections: true }),
   clarion_circle_cash_live_enabled: "0",
   bundle_shortfall_policy: "platform",

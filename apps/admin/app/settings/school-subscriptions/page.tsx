@@ -1,0 +1,123 @@
+"use client";
+
+import { ACADEMIC_SCHOOL_STAGES, SCHOOL_DELIVERY_MODELS, SCHOOL_BILLING_MODES, estimateSchoolSubscription, hasPermission,
+  type SchoolSubscriptionPlan, type SchoolSubscriptionAdminView, type SchoolSubscriptionPolicy, type AcademicSchoolStage,
+  type SchoolDeliveryModel } from "@peebee/shared";
+import { useEffect, useState } from "react";
+import { adminRequest, requestErrorMessage } from "../../../lib/admin-request";
+import { useAuth } from "../../../lib/auth-context";
+
+const numberFields = [
+  ["periodDays", "Billing period (days)"], ["trialDays", "Trial days"], ["graceDays", "Grace days"],
+  ["baseUgx", "Institution charge (UGX)"], ["perStudentUgx", "Price per student (UGX)"],
+  ["includedStudents", "Included students"], ["minimumUgx", "Minimum charge (UGX)"],
+  ["maxStudents", "Maximum students"],
+] as const;
+const nameFor = (v: string) => ({ compass: "Campus", foundations: "Foundations / Basics", per_student: "Per student", institution: "Institution-wide", rotating_hybrid: "Rotating hybrid" } as Record<string,string>)[v] ?? v.replaceAll("_", " ");
+const fmt = (n: number) => "UGX " + n.toLocaleString("en-UG");
+const emptyPlan = (id: string): SchoolSubscriptionPlan => ({
+  id, name: "New school plan", stages: [...ACADEMIC_SCHOOL_STAGES], deliveryModels: [...SCHOOL_DELIVERY_MODELS],
+  mode: "institution", periodDays: 30, trialDays: 0, graceDays: 0, baseUgx: 0, perStudentUgx: 0, includedStudents: 0,
+  minimumUgx: 0, maximumUgx: null, maxStudents: 1000, enabled: false,
+});
+
+function Terms({ plan, onChange, disabled, lockId = false }: { plan: SchoolSubscriptionPlan; onChange: (p: SchoolSubscriptionPlan) => void; disabled: boolean; lockId?: boolean }) {
+  const update = <K extends keyof SchoolSubscriptionPlan>(k: K,v: SchoolSubscriptionPlan[K]) => onChange({ ...plan, [k]: v });
+  return <div className="grid gap-4 md:grid-cols-2">
+    <label className="text-sm font-semibold">Plan ID<input disabled={disabled || lockId} value={plan.id} onChange={e => update("id", e.target.value)} className="mt-1 w-full rounded-xl border border-[var(--border)] px-3 py-2" /></label>
+    <label className="text-sm font-semibold">Plan name<input disabled={disabled} value={plan.name} onChange={e => update("name", e.target.value)} className="mt-1 w-full rounded-xl border border-[var(--border)] px-3 py-2" /></label>
+    <label className="text-sm font-semibold">Billing model<select disabled={disabled} value={plan.mode} onChange={e => { const mode = e.target.value as SchoolSubscriptionPlan["mode"]; onChange({ ...plan, mode, ...(mode === "institution" ? { perStudentUgx: 0, includedStudents: 0 } : mode === "per_student" ? { baseUgx: 0 } : {}) }); }} className="mt-1 w-full rounded-xl border border-[var(--border)] px-3 py-2">{SCHOOL_BILLING_MODES.map(m => <option key={m} value={m}>{nameFor(m)}</option>)}</select></label>
+    <label className="flex items-center gap-2 self-end py-2"><input type="checkbox" disabled={disabled} checked={plan.enabled} onChange={e => update("enabled", e.target.checked)} />Available for proposals</label>
+    {numberFields.map(([key,label]) => <label className="text-sm font-semibold" key={key}>{label}<input type="number" min={0} step={1} disabled={disabled || (plan.mode === "institution" && (key === "perStudentUgx" || key === "includedStudents")) || (plan.mode === "per_student" && key === "baseUgx")} value={plan[key]} onChange={e => update(key, Number(e.target.value))} className="mt-1 w-full rounded-xl border border-[var(--border)] px-3 py-2" /></label>)}
+    <label className="text-sm font-semibold">Maximum charge (blank = none)<input type="number" min={0} step={1} disabled={disabled} value={plan.maximumUgx ?? ""} onChange={e => update("maximumUgx", e.target.value === "" ? null : Number(e.target.value))} className="mt-1 w-full rounded-xl border border-[var(--border)] px-3 py-2" /></label>
+    <fieldset className="md:col-span-2"><legend className="font-semibold text-sm">Academic stages</legend><div className="flex flex-wrap gap-4">{ACADEMIC_SCHOOL_STAGES.map(s => <label className="flex gap-2 items-center" key={s}><input type="checkbox" disabled={disabled} checked={plan.stages.includes(s)} onChange={e => update("stages",e.target.checked ? [...plan.stages,s] : plan.stages.filter(x=>x!==s))}/>{nameFor(s)}</label>)}</div></fieldset>
+    <fieldset className="md:col-span-2"><legend className="font-semibold text-sm">Delivery models</legend><div className="flex flex-wrap gap-4">{SCHOOL_DELIVERY_MODELS.map(s => <label className="flex gap-2 items-center" key={s}><input type="checkbox" disabled={disabled} checked={plan.deliveryModels.includes(s)} onChange={e => update("deliveryModels",e.target.checked ? [...plan.deliveryModels,s] : plan.deliveryModels.filter(x=>x!==s))}/>{nameFor(s)}</label>)}</div></fieldset>
+  </div>;
+}
+
+export default function SchoolSubscriptionsPage() {
+  const { user } = useAuth();
+  const permitted = hasPermission(user?.adminRole ?? null,"settings.manage");
+  const [view,setView] = useState<SchoolSubscriptionAdminView|null>(null);
+  const [policy,setPolicy] = useState<SchoolSubscriptionPolicy|null>(null);
+  const [error,setError] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [schoolId,setSchoolId] = useState("");
+  const [stage,setStage] = useState<AcademicSchoolStage>("sprouts");
+  const [deliveryModel,setDelivery] = useState<SchoolDeliveryModel>("physical");
+  const [planId,setPlanId] = useState("");
+  const [count,setCount] = useState(0);
+  const [custom,setCustom] = useState<SchoolSubscriptionPlan|null>(null);
+  const [notice,setNotice] = useState("");
+
+  async function load() {
+    const next = await adminRequest<SchoolSubscriptionAdminView>("/admin/school-subscriptions");
+    setView(next); setPolicy(next.policy); setCustom(null);
+  }
+  useEffect(() => { void load().catch(e=>setError(requestErrorMessage(e))); },[]);
+  const canEdit = permitted && view?.ready && view.environment === "sandbox" && !busy;
+  const savedPlans = (view?.policy.plans ?? []).filter(p=>p.enabled && p.stages.includes(stage) && p.deliveryModels.includes(deliveryModel));
+  const base = savedPlans.find(p=>p.id===planId);
+  const current = view?.offers.find(o=>o.schoolId===schoolId);
+  const school = view?.schools.find(s=>s.id===schoolId);
+  let estimate: ReturnType<typeof estimateSchoolSubscription>|null = null;
+  if (base) { try { estimate=estimateSchoolSubscription(custom ?? base,count); } catch { /* invalid estimate */ } }
+
+  async function save() {
+    if (!policy) return;
+    setBusy(true);setError("");setNotice("");
+    try {
+      await adminRequest("/admin/school-subscriptions/policy",{method:"PUT",body:policy});
+      await load();setNotice("Sandbox policy saved.");
+    } catch(e) { setError(requestErrorMessage(e)); } finally { setBusy(false); }
+  }
+  async function propose() {
+    if (!view || !base || !school || !estimate) return;
+    setBusy(true);setError("");setNotice("");
+    try {
+      await adminRequest("/admin/school-subscriptions/offers",{method:"POST",body:{
+        schoolId,stage,deliveryModel,planId,estimatedStudents:count,policyRevision:view.policy.revision,
+        expectedOfferRevision:current?.revision ?? 0,...(custom ? { custom } : {}),
+      }});
+      await load();setNotice("Sandbox proposal saved. No payment or activation.");
+    } catch(e) { setError(requestErrorMessage(e)); } finally { setBusy(false); }
+  }
+  return <main className="mx-auto max-w-6xl space-y-5 px-4 pb-12 pt-3 lg:px-8">
+    <header><h1 className="admin-title">School subscriptions</h1><p className="text-ink-500 mt-1">Institutional platform fees only. Separate from tuition, course purchases, and Classroom Connect.</p></header>
+    {error && <p role="alert" className="rounded-xl border p-3 text-red-600">{error}</p>}
+    {notice && <p role="status" className="rounded-xl border p-3">{notice}</p>}
+    {!view || !policy ? <p>Loading school subscription policy…</p> : <>
+      <section className="rounded-2xl border border-[var(--border)] bg-surface p-4 space-y-3">
+        <h2 className="font-bold text-lg">Pilot status</h2>
+        <p>{view.environment !== "sandbox" ? "Live: no subscription charging or activation. Change to Sandbox to configure test terms." : !view.ready ? "Migration required before sandbox planning." : "Sandbox: estimates and acknowledgements only. No billing, money, or access changes."}</p>
+        <label className="flex gap-2"><input type="checkbox" checked={policy.enabled} disabled={!canEdit} onChange={e=>setPolicy({...policy,enabled:e.target.checked})}/>Enable sandbox school proposals</label>
+        <label className="flex gap-2"><input type="checkbox" checked={policy.allowSchoolOverrides} disabled={!canEdit} onChange={e=>setPolicy({...policy,allowSchoolOverrides:e.target.checked})}/>Permit customized school-specific terms</label>
+      </section>
+      <section className="space-y-4">
+        <div className="flex justify-between items-center"><h2 className="font-bold text-lg">Reusable plans</h2><button disabled={!canEdit || policy.plans.length>=50} className="rounded-xl border px-4 py-2" onClick={()=>setPolicy({...policy,plans:[...policy.plans,emptyPlan("plan-"+crypto.randomUUID().slice(0,8))]})}>Add plan</button></div>
+        {policy.plans.map((p,i)=><div key={i} className="space-y-4 rounded-2xl border border-[var(--border)] p-4">
+          <Terms plan={p} disabled={!canEdit} onChange={v=>setPolicy({...policy,plans:policy.plans.map((o,k)=>k===i?v:o)})}/>
+          <button className="text-sm text-red-600" disabled={!canEdit} onClick={()=>setPolicy({...policy,plans:policy.plans.filter((_,k)=>k!==i)})}>Remove from future proposals</button>
+        </div>)}
+        <button disabled={!canEdit} className="rounded-xl bg-gold px-5 py-3 font-semibold text-black disabled:opacity-50" onClick={()=>void save()}>Save policy</button>
+      </section>
+      {view.environment === "sandbox" && view.ready && <section className="rounded-2xl border border-[var(--border)] p-4 space-y-4">
+        <h2 className="font-bold text-lg">School-specific proposal</h2>
+        <p className="text-sm text-ink-500">Uses the last saved policy. Estimated headcount is not billable enrolment. A school owner can acknowledge the exact terms; actual settlement is not enabled.</p>
+        <div className="grid gap-4 md:grid-cols-2">
+          <label>School<select value={schoolId} disabled={!canEdit} onChange={e=>{ const s=view.schools.find(x=>x.id===e.target.value);setSchoolId(e.target.value);setStage(s?.stages[0]??"sprouts");setPlanId("");setCustom(null); }} className="w-full rounded-xl border px-3 py-2"><option value="">Select school</option>{view.schools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+          <label>Stage<select value={stage} disabled={!canEdit} onChange={e=>{setStage(e.target.value as AcademicSchoolStage);setPlanId("");setCustom(null)}} className="w-full rounded-xl border px-3 py-2">{(school?.stages??ACADEMIC_SCHOOL_STAGES).map(s=><option key={s} value={s}>{nameFor(s)}</option>)}</select></label>
+          <label>Delivery<select value={deliveryModel} disabled={!canEdit} onChange={e=>{setDelivery(e.target.value as SchoolDeliveryModel);setPlanId("");setCustom(null)}} className="w-full rounded-xl border px-3 py-2">{SCHOOL_DELIVERY_MODELS.map(m=><option key={m} value={m}>{nameFor(m)}</option>)}</select></label>
+          <label>Plan<select value={planId} disabled={!canEdit} onChange={e=>{setPlanId(e.target.value);setCustom(null)}} className="w-full rounded-xl border px-3 py-2"><option value="">Select saved plan</option>{savedPlans.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label>Estimated students<input type="number" min={0} step={1} value={count} disabled={!canEdit} onChange={e=>setCount(Number(e.target.value))} className="w-full rounded-xl border px-3 py-2"/></label>
+        </div>
+        {base && view.policy.allowSchoolOverrides && <label className="flex items-center gap-2"><input type="checkbox" checked={!!custom} disabled={!canEdit} onChange={e=>setCustom(e.target.checked?{...base}:null)}/>Customize school terms</label>}
+        {custom && <Terms plan={custom} lockId disabled={!canEdit} onChange={setCustom}/>}
+        {estimate && <p className="font-bold text-lg">{fmt(estimate.totalUgx)} per {estimate.periodDays} days • estimated {estimate.billableStudents} billable students</p>}
+        {current && <p className="text-sm">Current proposal revision {current.revision}: {current.status}; {fmt(current.estimate.totalUgx)}. A new proposal does not rewrite its history.</p>}
+        <button disabled={!canEdit || !view.policy.enabled || !estimate || !school} onClick={()=>void propose()} className="rounded-xl bg-gold px-5 py-3 font-semibold text-black disabled:opacity-50">Create proposal</button>
+      </section>}
+      {!!view.offers.length && <section className="space-y-3"><h2 className="font-bold text-lg">Current sandbox proposals</h2>{view.offers.map(o=><div key={o.id} className="rounded-xl border p-3"><p className="font-semibold">{o.schoolName} · {o.plan.name}</p><p>{nameFor(o.stage)} · {nameFor(o.deliveryModel)} · {nameFor(o.plan.mode)} · revision {o.revision} · {o.status}</p><p>{fmt(o.estimate.totalUgx)} / {o.estimate.periodDays} days (estimate)</p></div>)}</section>}
+    </>}
+  </main>;
+}
