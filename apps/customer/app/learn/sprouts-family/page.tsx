@@ -1,4 +1,5 @@
 "use client";
+import {SproutsFamilyLearning} from "./SproutsFamilyLearning";
 import {SproutsFamilyCarePlans} from "./SproutsFamilyCarePlans";
 import {SproutsFamilyOutings} from "./SproutsFamilyOutings";
 import { useEffect,useState } from "react";
@@ -50,5 +51,5 @@ export default function SproutsFamilyPage(){
  {pass&&!restricted&&<div className="rounded-xl border p-3 space-y-2"><p>Single-use sandbox pass. Expires {pass.expiresAt} UTC.</p><QrCode value={pass.token} size={160} label="Single-use sandbox pickup QR" /><p className="font-mono text-sm break-all">{pass.token}</p><button type="button" className="rounded-xl border p-2" onClick={()=>void navigator.clipboard?.writeText(pass.token)}>Copy pass</button></div>}
  {current.map(a=><div key={a.id} className="text-sm border-t pt-2"><p>Pending authorization until {a.expiresAt} UTC</p><button disabled={busy} className="rounded-xl border p-2" onClick={()=>void act(async()=>{await api.sproutsRevokePickup(a.id);setPass(null)},"Pickup revoked.")}>Revoke pickup</button></div>)}
  </section></>}
- </>}</div>
+ </>}<SproutsFamilyLearning/></div>
 }

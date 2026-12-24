@@ -1,4 +1,5 @@
 "use client";
+import {SproutsDevelopmentalLearning} from "../../../../components/schools/SproutsDevelopmentalLearning";
 import { useParams } from "next/navigation";
 import { useEffect,useState } from "react";
 import { isPracticeMode,type AcademicAdmission,type SproutsCareView } from "@peebee/shared";
@@ -68,6 +69,7 @@ export default function SproutsCarePage(){
  <button disabled={busy||visit?.state!=="in_care"} className="rounded-xl border p-3 font-semibold text-red-600" onClick={()=>void act(()=>api.sproutsHold(id,visitId,holdReason),"Safeguarding hold recorded. Keep supervised.")}>Place safeguarding hold</button></div>
  </section></>}
  <SproutsCarePlans schoolId={id}/>
+ <SproutsDevelopmentalLearning key={id} schoolId={id}/>
  <SproutsDiary schoolId={id}/>
  <SproutsIncidents schoolId={id}/>
  <SproutsRollCall schoolId={id}/>
