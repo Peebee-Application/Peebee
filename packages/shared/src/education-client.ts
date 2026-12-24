@@ -1,4 +1,4 @@
-import type { SproutsCareView, SproutsStaffView, SproutsCustodyView, SproutsCustodyFamilyView, SproutsCustodyReason } from "./sprouts-care.js";
+import type { SproutsCareView, SproutsStaffView, SproutsCustodyView, SproutsCustodyFamilyView, SproutsCustodyReason, SproutsRoomsView, SproutsStaffRoomsView, SproutsFamilyRoomsView } from "./sprouts-care.js";
 import type { AcademicAdmission,SchoolAdmissionsView } from "./school-admissions.js";
 import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer } from "./school-subscriptions.js";
 import type {
@@ -419,6 +419,27 @@ export function educationMethods(request: RequestFn) {
     },
     async acceptSchoolSubscription(schoolId: string, offerId: string) {
       return request<{ok: true; offer: SchoolSubscriptionOffer}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/${encodeURIComponent(offerId)}/accept`, { method: "POST", body: "{}" });
+    },
+    async sproutsRooms(schoolId:string) {
+      return request<SproutsRoomsView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/rooms`);
+    },
+    async sproutsCreateRoom(schoolId:string,roomRef:string,kind:"indoor"|"outdoor"|"activity",capacity:number) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/rooms`,{method:"POST",body:JSON.stringify({roomRef,kind,capacity})});
+    },
+    async sproutsReviewRoom(schoolId:string,roomId:string,revision:number,capacity:number,status:"active"|"closed") {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/rooms/${encodeURIComponent(roomId)}/review`,{method:"POST",body:JSON.stringify({revision,capacity,status})});
+    },
+    async sproutsProposeRoom(schoolId:string,visitId:string,roomId:string,revision:number) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/visits/${encodeURIComponent(visitId)}/room`,{method:"POST",body:JSON.stringify({roomId,revision})});
+    },
+    async sproutsConfirmRoom(visitId:string,revision:number) {
+      return request<{ok:true}>(`/v1/sprouts/rooms/visits/${encodeURIComponent(visitId)}/confirm`,{method:"POST",body:JSON.stringify({revision,physicalLocationConfirmed:true})});
+    },
+    async sproutsStaffRooms() {
+      return request<SproutsStaffRoomsView>("/v1/sprouts/staff/rooms");
+    },
+    async sproutsFamilyRooms() {
+      return request<SproutsFamilyRoomsView>("/v1/sprouts/family/rooms");
     },
     async sproutsCustody(schoolId:string) {
       return request<SproutsCustodyView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/custody`);

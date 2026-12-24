@@ -1,14 +1,15 @@
 "use client";
 import { useEffect,useState } from "react";
-import { isPracticeMode,type SproutsCareView,type SproutsCustodyFamilyView,type SproutsCustodyReason } from "@peebee/shared";
+import { isPracticeMode,type SproutsCareView,type SproutsCustodyFamilyView,type SproutsCustodyReason,type SproutsFamilyRoomsView } from "@peebee/shared";
 import { isCustomerUiPractice } from "../../../lib/practice/mode";
 import { api,errorMessage } from "../../../lib/api";
 import { QrCode } from "@peebee/shared/qr-code";
 export default function SproutsFamilyPage(){
  const [view,setView]=useState<SproutsCareView|null>(null),[err,setErr]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
+ const [locations,setLocations]=useState<SproutsFamilyRoomsView|null>(null);
  const [custody,setCustody]=useState<SproutsCustodyFamilyView|null>(null),[reason,setReason]=useState<SproutsCustodyReason>("custody_conflict");
  const [link,setLink]=useState(""),[collectorRef,setCollectorRef]=useState("DEMO-"),[collector,setCollector]=useState(""),[visit,setVisit]=useState(""),[pass,setPass]=useState<null|{token:string;expiresAt:string;id:string}>(null);
- async function load(){if(isCustomerUiPractice()||isPracticeMode()){setView(null);setPass(null);return;}const [v,k]=await Promise.all([api.sproutsFamily(),api.sproutsFamilyCustody().catch(()=>null)]);setView(v);setCustody(k)}
+ async function load(){if(isCustomerUiPractice()||isPracticeMode()){setView(null);setPass(null);return;}const [v,k,r]=await Promise.all([api.sproutsFamily(),api.sproutsFamilyCustody().catch(()=>null),api.sproutsFamilyRooms().catch(()=>null)]);setView(v);setCustody(k);setLocations(r)}
  useEffect(()=>{void load().catch(e=>setErr(errorMessage(e)))},[]);
  async function act(work:()=>Promise<unknown>,msg:string){if(isCustomerUiPractice()||isPracticeMode())return;setBusy(true);setErr("");setNotice("");try{await work();await load();setNotice(msg)}catch(e){setErr(errorMessage(e))}finally{setBusy(false)}}
  const g=view?.guardians.find(x=>x.id===link);
@@ -25,6 +26,7 @@ export default function SproutsFamilyPage(){
  {view.guardians.filter(a=>a.status==="accepted").map(a=><p className="text-sm" key={a.id}>{a.learnerRef}: awaiting independent school identity review.</p>)}
  <label className="block">Verified learner<select className="w-full rounded-xl border p-3" value={link} onChange={e=>{setLink(e.target.value);setCollector("");setVisit("");setPass(null)}}><option value="">Select fictional learner</option>{children.map(a=><option value={a.id} key={a.id}>{a.learnerRef}</option>)}</select></label>
  {g&&<>
+ {locations?.ready&&<section className="rounded-2xl border p-4 space-y-2"><h2 className="font-bold">Current room</h2>{locations.positions.filter(p=>p.schoolId===g.schoolId&&p.learnerRef===g.learnerRef).map(p=><p key={p.schoolId+p.learnerRef}>{p.currentRoomRef??"School has not confirmed location yet."}</p>)}</section>}
  {custody?.ready&&<section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Safeguarding concern</h2><p className="text-sm">Synthetic only. Reporting a concern restricts pickup until separate school and Admin review; no legal custody decision is made.</p>{restricted?<p className="font-semibold text-red-600">Pickup restricted. The school must keep the fictional child supervised and review.</p>:<><label className="block">Concern<select className="w-full rounded-xl border p-3" value={reason} onChange={e=>setReason(e.target.value as SproutsCustodyReason)}>{["custody_conflict","suspected_coercion","authority_uncertain"].map(x=><option key={x}>{x}</option>)}</select></label><button disabled={busy} className="rounded-xl border p-3 text-red-600" onClick={()=>void act(async()=>{await api.sproutsFamilyOpenCustody(g.id,reason);setPass(null)},"Pickup restriction recorded. School must review.")}>Report safeguarding concern</button></>}</section>}
 
  <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Approved pickup roster</h2><p className="text-sm">A new collector must be independently reviewed by the school before the collection day.</p>

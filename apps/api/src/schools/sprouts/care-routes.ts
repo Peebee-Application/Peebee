@@ -1,4 +1,5 @@
 import { Hono,type Context } from "hono";
+import { sproutsRoomRoutes } from "./room-routes.js";
 import { sproutsCustodyRoutes } from "./custody-routes.js";
 import { sproutsStaffRoutes } from "./staff-routes.js";
 import { z } from "zod";
@@ -248,3 +249,4 @@ sproutsCareRoutes.post("/schools/:schoolId/sprouts/visits/:visitId/release",requ
 
 sproutsCareRoutes.route("/",sproutsStaffRoutes);
 sproutsCareRoutes.route("/",sproutsCustodyRoutes);
+sproutsCareRoutes.route("/",sproutsRoomRoutes);

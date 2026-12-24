@@ -73,6 +73,27 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(shift+"/"+mid2+"/accept","caregiver2",{revision:1})).status,200);
  assert.equal((await call(staffRoster+"/"+mid2+"/review","owner",{revision:2,status:"verified",identityConfirmed:true})).status,200);
  const assign=staff+"/visits/"+vid+"/responsibility",care=shift+"/visits/"+vid;
+ const roomBase=staff+"/rooms",place=staff+"/visits/"+vid+"/room",placeSecond=staff+"/visits/"+hidden.json.id+"/room";
+ assert.equal((await call(roomBase,"other",{roomRef:"DEMO-NURSERY",kind:"indoor",capacity:1})).status,404);
+ assert.equal((await call(roomBase,"owner",{roomRef:"DEMO-NURSERY",kind:"indoor",capacity:11})).status,409,"institution readiness ceiling constrains room capacity");
+ const room=await call(roomBase,"owner",{roomRef:"DEMO-NURSERY",kind:"indoor",capacity:1});assert.equal(room.status,201);const rid=room.json.id;
+ const play=await call(roomBase,"owner",{roomRef:"DEMO-PLAY",kind:"outdoor",capacity:2});assert.equal(play.status,201);const pid=play.json.id;
+ const story=await call(roomBase,"owner",{roomRef:"DEMO-STORY",kind:"activity",capacity:2});assert.equal(story.status,201);const storyId=story.json.id;
+ assert.equal((await call(place,"owner",{roomId:rid,revision:0})).status,200);
+ assert.equal((await call(placeSecond,"owner",{roomId:rid,revision:0})).status,200);
+ const confirm=(visit:string,who:string,revision:number)=>call("/sprouts/rooms/visits/"+visit+"/confirm",who,{revision,physicalLocationConfirmed:true});
+ assert.equal((await confirm(vid,"caregiver",1)).status,409);
+ const roomRace=await Promise.all([confirm(vid,"owner",1),confirm(hidden.json.id,"owner",1)]);
+ assert.deepEqual(roomRace.map(o=>o.status).sort(),[200,409]);
+ const winner=roomRace[0].status===200?vid:hidden.json.id,loser=winner===vid?hidden.json.id:vid;
+ // Send whichever visit did not obtain the last place to the outdoor room.
+ assert.equal((await call(staff+"/visits/"+loser+"/room","owner",{roomId:pid,revision:1})).status,200);
+ assert.equal((await confirm(loser,"owner",2)).status,200);
+ assert.equal((await call(roomBase+"/"+rid+"/review","owner",{revision:1,capacity:1,status:"closed"})).status,409,"occupied room cannot close");
+ assert.equal((await call("/sprouts/family/rooms","guardian")).json.positions.length,1);
+ assert.equal((await call("/sprouts/family/rooms","other")).json.positions.length,0);
+ const roomView=await call(roomBase,"owner");assert.equal(roomView.json.rooms.find((r:Record<string,unknown>)=>r.id===rid).occupancy,1);
+
  assert.equal((await call(staffRoster,"caregiver")).status,404);
  assert.equal((await call(staff,"caregiver")).status,404);
  assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Before accepted"})).status,409);
@@ -82,9 +103,22 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(care+"/accept","caregiver2",{memberId:mid,revision:1})).status,409);
  assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Before accepted"})).status,409);
  assert.equal((await call(care+"/accept","caregiver",{memberId:mid,revision:1})).status,200);
+ const currentRoomView=(await call(roomBase,"owner")).json.positions.find((v:Record<string,unknown>)=>v.visitId===vid);
+ // Only the current accountable caregiver may confirm the room movement.
+ assert.equal((await call(place,"owner",{roomId:storyId,revision:currentRoomView.revision})).status,200);
+ const storyPending=(await call(roomBase,"owner")).json.positions.find((v:Record<string,unknown>)=>v.visitId===vid);
+ assert.equal((await confirm(vid,"owner",storyPending.revision)).status,409);
+ assert.equal((await call("/sprouts/staff/rooms","caregiver")).json.positions.length,1);
+ assert.equal((await call("/sprouts/staff/rooms","caregiver2")).json.positions.length,0);
+ assert.equal((await confirm(vid,"caregiver",storyPending.revision)).status,200);
+ assert.equal((await call("/sprouts/family/rooms","guardian")).json.positions[0].currentRoomRef,"DEMO-STORY");
+ assert.equal((await call(place,"owner",{roomId:pid,revision:storyPending.revision+1})).status,200);
+ const pendingRoom=(await call(roomBase,"owner")).json.positions.find((v:Record<string,unknown>)=>v.visitId===vid);
+
  assert.equal((await call(care+"/note","caregiver",{kind:"nap",note:"Fictional nap"})).status,200);
  assert.equal((await call(shift+"/visits/"+hidden.json.id+"/note","caregiver",{kind:"nap",note:"Other child"})).status,409);
  assert.equal((await call(assign,"owner",{memberId:mid2,revision:2})).status,200);
+ assert.equal((await confirm(vid,"caregiver",pendingRoom.revision)).status,409,"responsibility revision changed; room transfer must be reproposed");
  assert.equal((await call(care+"/note","caregiver",{kind:"meal",note:"Prior caregiver remains"})).status,200);
  assert.equal((await call(care+"/note","caregiver2",{kind:"meal",note:"Pending caregiver denied"})).status,409);
  assert.equal((await call(care+"/accept","caregiver2",{memberId:mid2,revision:2})).status,409);
@@ -162,6 +196,8 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await client.execute({sql:"SELECT status FROM sprouts_pickup_authorizations WHERE id=?",args:[pass3.json.id]})).rows[0].status,"consumed");
  assert.equal(Number((await client.execute({sql:"SELECT COUNT(*) AS n FROM sprouts_care_events WHERE visit_id=? AND kind='release'",args:[vid]})).rows[0].n),1);
  assert.equal((await call(family,"guardian")).json.visits[0].state,"released");
+ assert.equal((await call(roomBase,"owner")).json.rooms.find((r:Record<string,unknown>)=>r.id===storyId).occupancy,0,"release frees room occupancy without erasing assignment history");
+ assert.equal((await call("/sprouts/family/rooms","guardian")).json.positions.length,0);
  assert.equal((await call(family+"/collectors/"+cid+"/revoke","other",{})).status,404);
  assert.equal((await call(family+"/collectors/"+cid+"/revoke","guardian",{})).status,200);
  assert.equal((await client.execute({sql:"SELECT status FROM sprouts_collectors WHERE id=?",args:[cid]})).rows[0].status,"revoked");
