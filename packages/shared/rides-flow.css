@@ -560,3 +560,23 @@
 .rfx .rr-title{font-size:26px;overflow-wrap:normal;word-break:normal;flex-wrap:wrap;column-gap:8px;row-gap:0}
 /* A car without a photo shows a car icon, never an empty grey box. */
 .rd-veh .ph,.rd-car-hero .ph{display:grid;place-items:center;color:var(--rfx-mute)}
+
+/* ===== polish pass: chips, titles, price slider, trip summary ===== */
+/* Rideshare route day chips: four equal chips, "Pick date" fully inside its chip. */
+.rr-route-days .rfx-chip{padding:0 3px;gap:3px;font-size:13.5px}
+.rr-route-days .rfx-chip svg{width:14px;height:14px}
+/* Route title stays on one line beside the drivers pill. */
+.rfx .rr-title{flex-wrap:nowrap;white-space:nowrap;font-size:24px}
+.rfx .rr-title svg{width:22px;height:22px}
+/* Upcoming trip: route sits on the right of the time without an empty spacer stealing room. */
+.rr-up .rr-od{justify-content:flex-end;min-width:0}
+/* Price slider: minus, track and plus in one row. */
+.rfx-slider{display:flex;align-items:center;gap:14px;padding:6px 0}
+.rfx-slider .rfx-track{flex:1;min-width:0;margin:0 12px}
+.rfx-slider .rfx-rbtn{flex:none}
+.rr-slider .rfx-slider .rfx-track{height:14px}
+/* Self drive trip summary: each date and time stays together, two tidy lines. */
+.rd-when span{white-space:nowrap}
+/* Six time chips: two rows of three, so labels never run into each other. */
+.rr-times6{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.rr-times6 .rfx-chip{font-size:15px;padding:0 8px}

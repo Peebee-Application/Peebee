@@ -304,7 +304,7 @@ function RoutePage({ from, to, date, detail, tripId, pickup, dropoff, onDate, on
   return (
     <>
       <div className="rfx-row"><h1 className="page-title rd-h1 rfx-sp rr-title">{from} <ArrowRight size={24} aria-hidden /> {to}</h1>{detail && <Pill icon={Users}>{detail.drivers} driver{detail.drivers === 1 ? "" : "s"}</Pill>}</div>
-      <div className="rr-fit" role="radiogroup" aria-label="Day">
+      <div className="rr-fit rr-route-days" role="radiogroup" aria-label="Day">
         {chips.map((d) => <button key={d} type="button" role="radio" aria-checked={d === date} className={cx("rfx-chip", d === date && "on")} onClick={() => onDate(d)}>{relDay(d)}</button>)}
         <button type="button" className={cx("rfx-chip", custom && "on")} onClick={onPickDate}><CalendarDays size={16} aria-hidden />{custom ? dayShort(date) : "Pick date"}</button>
       </div>

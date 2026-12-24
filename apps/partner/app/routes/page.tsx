@@ -191,8 +191,8 @@ export default function DriverRoutesPage() {
       <div className="rfx rfx-driver">
         <Head title="Add route" right={driverTag} />
         <div className="rfx-grid g2">
-          <div className="rr-fld"><small>From</small><DropField label="From" value={draft.from} icon={CircleDot} onOpen={() => setSheet("from")} /></div>
-          <div className="rr-fld"><small>To</small><DropField label="To" value={draft.to} icon={MapPin} onOpen={() => setSheet("to")} /></div>
+          <div className="rr-fld"><DropField label="From" value={draft.from} icon={CircleDot} onOpen={() => setSheet("from")} /></div>
+          <div className="rr-fld"><DropField label="To" value={draft.to} icon={MapPin} onOpen={() => setSheet("to")} /></div>
         </div>
         <div>
           <span className="rfx-label">Stops along the route</span>
@@ -242,7 +242,7 @@ export default function DriverRoutesPage() {
           <B4Row icon={IdCard} title="Driving permit" sub={checks?.permit.detail ?? null} right={checks ? checkRight(checks.permit.status, "/") : <span className="rfx-s">…</span>} />
           <B4Row icon={Car} title="Vehicle papers" sub={checks?.vehicle.detail ?? "Logbook & insurance"} right={checks ? checkRight(checks.vehicle.status, "/vehicles") : <span className="rfx-s">…</span>} />
           <B4Row icon={ShieldCheck} title="Passenger insurance" right={<OkTick on={insurance} onClick={() => setInsurance(!insurance)} label="My passengers are insured" />} />
-          <B4Row icon={FileText} title="I agree to the driver terms" right={<Toggle on={terms} onChange={setTerms} label="I agree to the driver terms" />} />
+          <B4Row icon={FileText} title={"I agree to the driver\u00a0terms"} right={<Toggle on={terms} onChange={setTerms} label="I agree to the driver terms" />} />
         </BeforeYouPay>
         <ErrorNote message={error} />
         <Dock onBack={() => setStep("add")} cta={{ label: "Publish route", icon: Check, busy, disabled: !checksOk || !insurance || !terms, onClick: () => void publish() }} />
@@ -264,7 +264,6 @@ export default function DriverRoutesPage() {
             <div className="rfx-card rr-up">
               <div className="rfx-row">
                 <div className="rd-time">{depart!.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Africa/Kampala" })}<small>{depart!.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Africa/Kampala" })}</small></div>
-                <div className="rfx-sp" />
                 <OD a={t.from} b={t.to} />
               </div>
               <div className="rr-seatbar">

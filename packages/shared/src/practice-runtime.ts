@@ -1757,10 +1757,9 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/fund`) {
     if (state.rideshareHold?.status === "cancelled") return practiceError("This practice seat hold has ended.");
+    // Scheduled VIP and Move bookings are paid up front in the step-by-step flows; matching still waits for pickup.
     const move = activeMove();
-    if (move?.scheduledFor && !state.riderClaimed && state.hasOrder) return jsonResponse({ error: "dispatch_not_open", message: "The scheduled Move will match nearer pickup." }, 409);
     const vip = currentVip();
-    if (vip?.scheduledFor && state.hasOrder && !state.riderClaimed) return jsonResponse({ error: "dispatch_not_open", message: "The scheduled VIP ride will match nearer pickup." }, 409);
     if (pendingAmbulance() && state.hasOrder && !state.riderClaimed) return jsonResponse({ error: "crew_not_accepted", message: "Wait for a simulated crew to accept before trying payment." }, 409);
     if (state.autoAdvanceAt != null || !["Create", "Match", "Fund"].includes(state.stage)) return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail });
     if (role === "customer" && body.paymentMethod === "wallet") {

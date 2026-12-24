@@ -121,7 +121,7 @@ export function SelfDriveFlow() {
   const carSummary = car && (
     <div className="rfx-card"><div className="rfx-row">
       {photo(car) && <img src={photo(car)!} alt="" style={{ width: 84, height: 58, borderRadius: 14, objectFit: "cover" }} />}
-      <div className="rfx-sp"><div className="rfx-t">{car.name}</div><div className="rfx-s">{dayShort(start)} · {clock(s.time)} → {dayShort(end)} · {clock(s.time)}</div></div>
+      <div className="rfx-sp"><div className="rfx-t">{car.name}</div><div className="rfx-s rd-when"><span>{dayShort(start)}, {clock(s.time)} →</span> <span>{dayShort(end)}, {clock(s.time)}</span></div></div>
       <Pill>{days} day{days === 1 ? "" : "s"}</Pill>
     </div></div>
   );
@@ -180,8 +180,8 @@ export function SelfDriveFlow() {
           {returning ? (
             <BeforeYouPay>
               <B4Row icon={IdCard} title="Driving permit" sub={[savedPermit!.renter_name?.toUpperCase(), `Exp ${savedPermit!.licence_expiry.slice(5, 7)}/${savedPermit!.licence_expiry.slice(0, 4)}`].filter(Boolean).join(" · ")} right={<Ok>Verified</Ok>} />
-              <B4Row icon={Lock} title="Refundable deposit" sub="Returned when you bring the car back" right={<b style={{ fontVariantNumeric: "tabular-nums" }}>{ugx(deposit)}</b>} />
-              <B4Row icon={FileText} title="I agree to the rental terms" right={<Toggle on={terms} onChange={setTerms} label="I agree to the rental terms" />} />
+              <B4Row icon={Lock} title="Deposit" sub="Refunded on return" right={<b style={{ fontVariantNumeric: "tabular-nums" }}>{ugx(deposit)}</b>} />
+              <B4Row icon={FileText} title={"I agree to the rental\u00a0terms"} right={<Toggle on={terms} onChange={setTerms} label="I agree to the rental terms" />} />
             </BeforeYouPay>
           ) : (
             <>
@@ -199,9 +199,9 @@ export function SelfDriveFlow() {
                 </div>
               </div>
               <BeforeYouPay>
-                <B4Row icon={Lock} title="Refundable deposit" sub="Returned when you bring the car back" right={<b style={{ fontVariantNumeric: "tabular-nums" }}>{ugx(deposit)}</b>} />
+                <B4Row icon={Lock} title="Deposit" sub="Refunded on return" right={<b style={{ fontVariantNumeric: "tabular-nums" }}>{ugx(deposit)}</b>} />
                 <B4Row icon={User} title="Aged 23 or older" right={<OkTick on={age} onClick={() => setAge(!age)} label="Aged 23 or older" />} />
-                <B4Row icon={FileText} title="I agree to the rental terms" right={<Toggle on={terms} onChange={setTerms} label="I agree to the rental terms" />} />
+                <B4Row icon={FileText} title={"I agree to the rental\u00a0terms"} right={<Toggle on={terms} onChange={setTerms} label="I agree to the rental terms" />} />
               </BeforeYouPay>
             </>
           )}

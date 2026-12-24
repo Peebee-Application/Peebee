@@ -130,7 +130,7 @@ export function VipFlow() {
           </div>
           <BeforeYouPay>
             <B4Row icon={User} title="Guest name & phone" sub={[user?.name?.split(" ")[0], user?.phone ? maskPhone(user.phone) : null].filter(Boolean).join(" · ")} right={<Ok>Saved</Ok>} />
-            <B4Row icon={FileText} title="I agree to the VIP terms" right={<Toggle on={terms} onChange={setTerms} label="I agree to the VIP terms" />} />
+            <B4Row icon={FileText} title={"I agree to the VIP\u00a0terms"} right={<Toggle on={terms} onChange={setTerms} label="I agree to the VIP terms" />} />
           </BeforeYouPay>
         </>
       )}

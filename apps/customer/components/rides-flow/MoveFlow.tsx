@@ -21,7 +21,7 @@ const LOADS: Array<{ id: Load; label: string; icon: typeof Package }> = [
   { id: "Few boxes", label: "Few boxes", icon: Package }, { id: "1–2 rooms", label: "1–2 rooms", icon: Sofa },
   { id: "Whole home", label: "Whole home", icon: House }, { id: "Office", label: "Office", icon: Warehouse },
 ];
-const shortName = (name: string) => name.replace(/\s*\((.+)\)/, " · $1");
+const shortName = (name: string) => name.replace(/\s*\((.+)\)/, " · $1").replace(/(\d+)\s+(Ton)\b/, "$1\u00a0$2");
 
 export function MoveFlow() {
   const router = useRouter();
@@ -109,7 +109,7 @@ export function MoveFlow() {
           <Head title="Your quote" />
           <PayWith value={pay} onChange={setPay} phone={user?.phone} />
           <div className="rfx-card">
-            <div className="rfx-row" style={{ marginBottom: 8 }}><img src={categoryPhoto(chosen)} alt="" style={{ width: 84, height: 58, borderRadius: 14, objectFit: "cover" }} /><div className="rfx-sp"><div className="rfx-t">{shortName(chosen.name)}</div><div className="rfx-s">{route?.pickup.label.split(",")[0]} → {route?.destination.label.split(",")[0]} · {whenText(s.when)}</div></div></div>
+            <div className="rfx-row" style={{ marginBottom: 8 }}><img src={categoryPhoto(chosen)} alt="" style={{ width: 84, height: 58, borderRadius: 14, objectFit: "cover" }} /><div className="rfx-sp"><div className="rfx-t">{shortName(chosen.name)}</div><div className="rfx-s">{route?.pickup.label.split(",")[0].replace(/ /g, "\u00a0")} → {route?.destination.label.split(",")[0].replace(/ /g, "\u00a0")} · {whenText(s.when).replace(/ /g, "\u00a0")}</div></div></div>
             <Kv k={km ? `Trip · ${Math.round(km)} km` : "Trip"} v={ugx(fare)} />
             {s.helpers > 0 && <Kv k={`${s.helpers} helper${s.helpers === 1 ? "" : "s"}`} v="With driver" />}
             <Kv k="Fee" v={ugx(0)} />
@@ -117,7 +117,7 @@ export function MoveFlow() {
           </div>
           <BeforeYouPay>
             <B4Row icon={Package} title={`Packed & within ${capacity.replace(/^Up to /i, "")}`} right={<OkTick on={fits} onClick={() => setFits(!fits)} label="Packed and within the vehicle limit" />} />
-            <B4Row icon={FileText} title="I agree to the Move terms" right={<Toggle on={terms} onChange={setTerms} label="I agree to the Move terms" />} />
+            <B4Row icon={FileText} title={"I agree to the Move\u00a0terms"} right={<Toggle on={terms} onChange={setTerms} label="I agree to the Move terms" />} />
           </BeforeYouPay>
         </>
       )}
