@@ -225,7 +225,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     }
     if (audioElRef.current) {
       audioElRef.current.pause();
-      audioElRef.current.currentTime = 0;
+      try{audioElRef.current.currentTime=0;}catch{/* resource may not be loaded */}
+      audioElRef.current.removeAttribute("src");audioElRef.current.load();
     }
     setAudioLoading(false);
   }, []);
@@ -342,6 +343,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     }
   };
 
+  const silentCueIndex=voiceEngine==="silent"?activeCueIndex:0;
   // Saved canonical audio playback engine — NEVER triggers AI speech requests on open, Play, or slide change,
   // and NEVER substitutes a browser voice for missing server narration.
   useEffect(() => {
@@ -384,7 +386,6 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     const audio = audioElRef.current ?? new Audio();
     audioElRef.current = audio;
     audio.preload = "metadata";
-    audio.src = savedAudioUrl;
     setAudioLoading(true);
 
     const onCanPlay = () => {
@@ -417,11 +418,13 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     audio.addEventListener("ended", onEnded);
     audio.addEventListener("error", onError);
 
-    void audio.play().catch(() => {
-      if (!cancelled) {
-        setAudioLoading(false);
-        setIsPlaying(false);
-      }
+    void api.learnStudioAudioPlaybackUrl(savedAudioUrl,{courseId:course.id,lessonId:currentSlide.lessonId}).then(url=>{
+      if(cancelled)return;
+      if(!url)throw new Error("Saved audio is unavailable");
+      audio.src=url;
+      return audio.play();
+    }).catch(()=>{
+      if(!cancelled){setAudioLoading(false);setIsPlaying(false);showToast("Saved audio access could not be verified. Check your connection and try again.");}
     });
 
     return () => {
@@ -432,7 +435,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       audio.removeEventListener("error", onError);
       stopPlaybackMedia();
     };
-  }, [isPlaying, currentSlide, voiceEngine, stopPlaybackMedia, showToast, activeCueIndex]);
+  }, [isPlaying, currentSlide, voiceEngine, stopPlaybackMedia, showToast, silentCueIndex, course.id]);
 
   const handleSelectQuizAnswer = (stageNumber: number, questionId: string, optionId: string) => {
     setAssessments((prev) => {

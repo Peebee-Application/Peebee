@@ -157,7 +157,7 @@ function CoursePlayerInner() {
   const handleSaveOffline = async (): Promise<string> => {
     if (!course||offlineUntil) return "Reconnect to download or refresh your offline study access.";
     const bundle = await api.learnStudioOfflineBundle(course.id);
-    const result = await saveCourseOffline(bundle, (p) => api.learnStudioMediaUrl(p));
+    const result = await saveCourseOffline(bundle, (p) => api.learnStudioMediaUrl(p), {authorizeAudio:p=>api.learnStudioAudioPlaybackUrl(p,{courseId:course.id})});
     return result.message;
   };
 

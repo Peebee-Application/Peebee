@@ -124,6 +124,7 @@ export async function saveCourseOffline(
     cachesImpl?: CacheStorage;
     storageImpl?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
     viewerId?:string;
+    authorizeAudio?:(url:string)=>Promise<string|null>;
   },
 ): Promise<OfflineSaveResult> {
   const fetchFn = deps?.fetchImpl ?? (typeof fetch !== "undefined" ? fetch.bind(globalThis) : null);
@@ -190,7 +191,9 @@ export async function saveCourseOffline(
           continue;
         }
       }
-      const res = await fetchFn(full);
+      const authorized=deps?.authorizeAudio?await deps.authorizeAudio(rawUrl):full;
+      if(!authorized){failedAudioUrls.push(rawUrl);continue;}
+      const res = await fetchFn(authorized);
       if (!res.ok) {
         failedAudioUrls.push(rawUrl);
         continue;
