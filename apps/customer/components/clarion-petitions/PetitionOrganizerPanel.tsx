@@ -5,10 +5,11 @@ import {
   friendlyErrorMessage,
   type PetitionPackageView,
   type PublicPetitionView,
+  type SubmissionChannel,
   type RestrictedSignerRow,
 } from "@peebee/shared";
-import { Archive, Camera, CheckCircle2, ChevronRight, Download, Eye, FileText, LockKeyhole, Megaphone, PenLine, Send, type LucideIcon } from "lucide-react";
-import { CcConfirm, CcTextField } from "../clarion/circles/controls";
+import { Archive, CalendarDays, CheckCircle2, Globe2, Handshake, Mail, MailCheck, Truck, ChevronRight, Download, Eye, FileText, LockKeyhole, Megaphone, PenLine, Send, type LucideIcon } from "lucide-react";
+import { CcChoices, CcConfirm, CcDateTime, CcTextField } from "../clarion/circles/controls";
 import { PetitionResults } from "./PetitionResults";
 import { PetitionDock, PetitionProgress, PetitionSheet, PetitionStatus, PetitionTabs } from "./PetitionUi";
 import { useState } from "react";
@@ -23,7 +24,11 @@ interface Props {
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000";
 
 export function PetitionOrganizerPanel({ petition, onUpdated, onBack }: Props) {
-  const [sheet,setSheet]=useState<"update"|"wording"|"results"|null>(null);
+  const [sheet,setSheet]=useState<"update"|"wording"|"results"|"deliver"|null>(null);
+  const [channel,setChannel]=useState<SubmissionChannel>(petition.environment==="practice"?"practice_simulation":"in_person");
+  const [deliveredAt,setDeliveredAt]=useState<Date|null>(()=>new Date());
+  const [deliverRef,setDeliverRef]=useState("");
+  const [dateOpen,setDateOpen]=useState(false);
   const [busy, setBusy] = useState(false);
   const [tab,setTab]=useState<"overview"|"signers">("overview");
   const [confirmClose,setConfirmClose]=useState(false);
@@ -77,6 +82,16 @@ export function PetitionOrganizerPanel({ petition, onUpdated, onBack }: Props) {
     onUpdated(res.petition);setAmendReason("");setSheet(null);
     setNotice(`Version ${res.petition.currentVersionNumber} published. ${res.invalidatedConsents} ${res.invalidatedConsents===1?"signer needs":"signers need"} to confirm again.`);
   });
+  const deliver=()=>void run(async()=>{
+    let pkg=lastPkg?.pkg.packageKind==="restricted_register"?lastPkg.pkg:null;
+    if(!pkg) pkg=(await api.clarionPetitionListPackages(petition.id)).packages.filter(p=>p.packageKind==="restricted_register").at(-1)??null;
+    if(!pkg){const made=await api.clarionPetitionCreatePackage(petition.id,{packageKind:"restricted_register",purpose:"Delivery to receiver"});setLastPkg(made);pkg=made.pkg;}
+    const res=await api.clarionPetitionRecordSubmission(petition.id,{packageId:pkg.id,recipientAuthorityName:petition.authorityName??"Receiver",recipientOffice:petition.authorityOffice,channel,submittedAt:(deliveredAt??new Date()).toISOString(),provenanceNote:deliverRef.trim()||null});
+    onUpdated(res.petition);setSheet(null);setDeliverRef("");setNotice("Delivery recorded.");
+  });
+  const channels:{value:SubmissionChannel;label:string;icon:LucideIcon}[]=petition.environment==="practice"
+    ?[{value:"practice_simulation",label:"Practice delivery",icon:Handshake}]
+    :[{value:"in_person",label:"In person",icon:Handshake},{value:"registered_mail",label:"Post",icon:Mail},{value:"official_portal",label:"Portal",icon:Globe2},{value:"email_and_physical",label:"Email + copy",icon:MailCheck}];
   const publish=()=>{void run(async()=>{const res=await api.clarionPetitionPublish(petition.id);onUpdated(res.petition);setNotice("Petition published.");})};
 
   return (
@@ -90,6 +105,7 @@ export function PetitionOrganizerPanel({ petition, onUpdated, onBack }: Props) {
         <div className="cp-pet-stats"><div className="cp-pet-stat"><strong>{petition.counts.eligible.toLocaleString("en-UG")}</strong><span>Signed</span></div><div className="cp-pet-stat"><strong>{petition.counts.pendingReview.toLocaleString("en-UG")}</strong><span>To review</span></div></div>
         <div className="cc-card cp-pet-rows">
           {collecting&&row(CheckCircle2,"Mark results ready",petition.statusLabel,()=>void run(async()=>{const res=await api.clarionPetitionSetStatus(petition.id,{status:"ready"});onUpdated(res.petition);setNotice("Results ready.");}))}
+          {!draft&&!closed&&petition.viewerHasRegisterAccess&&row(Truck,"Deliver to receiver",petition.authorityName,()=>setSheet("deliver"))}
           {petition.viewerCanManage&&row(FileText,draft?"Results preview":"Results",null,()=>setSheet("results"))}
           {!draft&&!closed&&row(PenLine,"Change wording","Signers confirm again",()=>setSheet("wording"))}
           {row(LockKeyhole,"Backup organizer",(petition.backupOrganizerName??"None")+" · "+petition.backupOrganizerStatus.replace(/_/g," "),()=>{},{disabled:true})}
@@ -110,13 +126,19 @@ export function PetitionOrganizerPanel({ petition, onUpdated, onBack }: Props) {
       {sheet==="update"&&<PetitionSheet title="Post update" close={()=>setSheet(null)}>
         <CcTextField label="Title" value={evTitle} onChange={setEvTitle} placeholder="Council meets on 15 Jan"/>
         <CcTextField label="Message" value={evDesc} onChange={setEvDesc} multiline/>
-        <div className="cp-pet-photo-add" aria-hidden><Camera size={22}/></div>
         <PetitionDock action={postUpdate} icon={Send} disabled={busy||evTitle.trim().length<2} busy={busy} label="Post"/>
       </PetitionSheet>}
       {sheet==="wording"&&<PetitionSheet title="Change wording" close={()=>setSheet(null)}>
         <CcTextField label="What should change?" value={amendAction} onChange={setAmendAction} multiline/>
         <CcTextField label="Reason" value={amendReason} onChange={setAmendReason}/>
         <PetitionDock action={amend} disabled={busy||amendReason.trim().length<4} busy={busy} label="Publish new version"/>
+      </PetitionSheet>}
+      {sheet==="deliver"&&<PetitionSheet title="Deliver to receiver" sub={petition.authorityName??undefined} icon={Truck} close={()=>setSheet(null)}>
+        <CcChoices label="How" value={channel} columns={2} onChange={setChannel} options={channels}/>
+        <div className="cc-fieldwrap"><span className="cc-label">Delivered on</span><button type="button" className="cc-field" onClick={()=>setDateOpen(true)}><CalendarDays size={20} aria-hidden/><span className="cc-field-text">{(deliveredAt??new Date()).toLocaleString("en-UG",{weekday:"short",day:"numeric",month:"short",hour:"numeric"})}</span><ChevronRight size={20} aria-hidden className="cp-pet-chev"/></button></div>
+        {dateOpen&&<PetitionSheet title="Delivered on" icon={CalendarDays} close={()=>setDateOpen(false)}><CcDateTime value={deliveredAt} onChange={setDeliveredAt}/><PetitionDock icon={CalendarDays} action={()=>setDateOpen(false)} label="Done"/></PetitionSheet>}
+        <CcTextField label="Stamp or receipt number" value={deliverRef} onChange={setDeliverRef} maxLength={500} placeholder="Optional"/>
+        <PetitionDock action={deliver} icon={Truck} confirm disabled={busy} busy={busy} label="Record delivery"/>
       </PetitionSheet>}
       {sheet==="results"&&<PetitionSheet title={draft?"Results preview":"Results"} close={()=>setSheet(null)}><PetitionResults key={petition.id} petition={petition}/><PetitionDock action={()=>setSheet(null)} label="Done"/></PetitionSheet>}
       <CcConfirm open={confirmClose} icon={Archive} title="Close this petition?" body="Signing stops for everyone." confirmLabel="Close" onCancel={()=>setConfirmClose(false)} busy={busy}

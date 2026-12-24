@@ -43,6 +43,7 @@ import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { ClarionPetitionsHub } from "../clarion-petitions/ClarionPetitionsHub";
 import { PracticePetitionsBrowse, PracticePetitionDetail } from "../clarion-petitions/PracticePetitionsUi";
 import { PetitionCreateWizard } from "../clarion-petitions/PetitionCreateWizard";
+import { PetitionBack } from "../clarion-petitions/PetitionUi";
 
 const AMOUNTS = [5_000, 10_000, 25_000];
 const money = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
@@ -326,7 +327,7 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     setPracticeClarionPolicy("group",listing.id,commentPolicy);
     setCreating(false);open(listing);setFeedback("Your Practice group is ready.");
   }}/>;
-  if (creating && section==="petitions") return template ? <PetitionCreateWizard environment="practice" localPractice={{template,onPublish:publish}} onCreated={()=>{}} onCancel={browse}/> : <div className="cp-pet-card"><p>Already published. Reset Practice to create another fictional petition.</p><button className="cp-pet-btn cp-pet-btn--muted" onClick={browse}>Back to petitions</button><PracticeSessionBar onReset={handleReset}/></div>;
+  if (creating && section==="petitions") return template ? <PetitionCreateWizard environment="practice" localPractice={{template,onPublish:publish}} onCreated={()=>{}} onCancel={browse}/> : <div className="cp-pet-wrap cc"><div className="cp-pet-empty"><strong>Already published</strong></div><PetitionBack onBack={browse}/></div>;
   if (creating) return (
     <section className="clr-create" aria-label={`New ${noun[section].toLowerCase()}`}>
       <h2 className="clr-h2">New {noun[section].toLowerCase()}</h2>
@@ -410,7 +411,6 @@ function PracticeSection({ section, responses, setResponses, published, setPubli
     }
     return (
       <div className="space-y-3">
-        <PracticeSessionBar onReset={handleReset} />
         <PracticePetitionDetail
           key={opened.id}
           listing={withResp}
