@@ -54,7 +54,9 @@ test("study companion uses real progress and quiz evidence, private notes/bookma
   const detail=(await (await request(learner,`/courses/${cid}`)).json() as any).course;
   const quizLesson=detail.modules.flatMap((m:any)=>m.lessons).find((l:any)=>l.quiz?.questions?.length);
   assert.ok(quizLesson);
-  const wrong=Object.fromEntries(quizLesson.quiz.questions.map((q:any)=>[q.id,(q.correctIndex+1)%q.options.length]));
+  assert.ok(quizLesson.quiz.questions.every((q:any)=>q.correctIndex===undefined),"learner owners cannot inspect answer keys");
+  const truth=(await db.execute({sql:"SELECT id,correct_index FROM learn_questions WHERE assessment_id=?",args:[quizLesson.quiz.id]})).rows;
+  const wrong=Object.fromEntries(quizLesson.quiz.questions.map((q:any)=>[q.id,(Number(truth.find(r=>r.id===q.id)?.correct_index)+1)%q.options.length]));
   const assessment=await request(learner,`/assessments/${quizLesson.quiz.id}/submit`,"POST",{answers:wrong});
   assert.equal(assessment.status,200,await assessment.text());
   const mastery=await (await request(learner,`/courses/${cid}/study-plan`)).json() as any;

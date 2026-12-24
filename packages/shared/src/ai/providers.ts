@@ -459,6 +459,7 @@ export interface CourseStage {
 
 export interface CourseData {
   id: string;
+  draftRevision?:number;
   title: string;
   subtitle: string;
   depth: "Quick" | "Standard" | "Deep";

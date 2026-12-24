@@ -3,7 +3,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { CourseDepth, LearnStudioQuestionFeedback } from "@peebee/shared";
 import { requireAuth, resolveOptionalAuth } from "../auth/middleware.js";
-import { db } from "../db/client.js";
+import { db,executeBatch,requireChangedRow,type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn } from "../lib/schema.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
@@ -24,6 +24,7 @@ import { learnCommunityRoutes } from "./community-routes.js";
 import { studyRoutes } from "./study-routes.js";
 import { activeDeepPass, getDeepPassSettings, deepPassRoutes } from "./deep-pass.js";
 import { visibleStudyLessons } from "./study-plan.js";
+import {stageDraftSchema} from "./stage-draft-schema.js";
 import {
   getProviderCapabilities,
   recordOutcomeEvent,
@@ -42,6 +43,7 @@ import {
   learnStudioReady,
   mapCertificate,
   mapCourseSummary,
+  mapPublicLearnCourseRow,
   oneRow,
   processLearnCheckout,
   requestCreatorPayout,
@@ -297,8 +299,8 @@ learnStudioRoutes.get("/marketplace/courses", async (c) => {
     const hasPeebeeCol = await hasColumn("learn_courses", "is_peebee_authored");
     conditions.push(
       hasPeebeeCol
-        ? "(LOWER(c.title) LIKE ? OR LOWER(c.description) LIKE ? OR LOWER(c.prompt_topic) LIKE ? OR (CASE WHEN COALESCE(c.is_peebee_authored, 0) = 1 OR c.slug LIKE 'seed-%' THEN 'course by peebee' ELSE LOWER(u.name) END) LIKE ?)"
-        : "(LOWER(c.title) LIKE ? OR LOWER(c.description) LIKE ? OR LOWER(c.prompt_topic) LIKE ? OR (CASE WHEN c.slug LIKE 'seed-%' THEN 'course by peebee' ELSE LOWER(u.name) END) LIKE ?)",
+        ? "(LOWER(CASE WHEN json_valid(c.live_snapshot_json) THEN COALESCE(json_extract(c.live_snapshot_json,'$.title'),c.title) ELSE c.title END) LIKE ? OR LOWER(CASE WHEN json_valid(c.live_snapshot_json) THEN COALESCE(json_extract(c.live_snapshot_json,'$.description'),c.description) ELSE c.description END) LIKE ? OR LOWER(c.category) LIKE ? OR (CASE WHEN COALESCE(c.is_peebee_authored, 0) = 1 OR c.slug LIKE 'seed-%' THEN 'course by peebee' WHEN COALESCE(c.origin_mode,'explorer')='explorer' THEN 'shared learning course' ELSE LOWER(u.name) END) LIKE ?)"
+        : "(LOWER(CASE WHEN json_valid(c.live_snapshot_json) THEN COALESCE(json_extract(c.live_snapshot_json,'$.title'),c.title) ELSE c.title END) LIKE ? OR LOWER(CASE WHEN json_valid(c.live_snapshot_json) THEN COALESCE(json_extract(c.live_snapshot_json,'$.description'),c.description) ELSE c.description END) LIKE ? OR LOWER(c.category) LIKE ? OR (CASE WHEN c.slug LIKE 'seed-%' THEN 'course by peebee' WHEN COALESCE(c.origin_mode,'explorer')='explorer' THEN 'shared learning course' ELSE LOWER(u.name) END) LIKE ?)",
     );
     const pat = `%${q}%`;
     args.push(pat, pat, pat, pat);
@@ -337,7 +339,7 @@ learnStudioRoutes.get("/marketplace/courses", async (c) => {
   });
 
   return c.json({
-    courses: (res.rows as Row[]).map(mapCourseSummary),
+    courses: (res.rows as Row[]).map(mapPublicLearnCourseRow),
     categories: (catRes.rows as Row[]).map((r) => String(r.category)).filter(Boolean),
   });
 });
@@ -470,7 +472,7 @@ learnStudioRoutes.get("/schools/:slug", async (c) => {
     activeSubscription: activePass
       ? { id: activePass.id, startedAt: activePass.startedAt, expiresAt: activePass.expiresAt, autoRenew: false }
       : null,
-    courses: (coursesRes.rows as Row[]).map(mapCourseSummary),
+    courses: (coursesRes.rows as Row[]).map(mapPublicLearnCourseRow),
   });
 });
 
@@ -481,11 +483,13 @@ learnStudioRoutes.get("/schools/:slug", async (c) => {
  */
 learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
   const courseId = c.req.param("id");
+  const viewer=await resolveOptionalAuth(c);
   const source = await oneRow(
-    "SELECT id, title, prompt_topic, category, language FROM learn_courses WHERE id = ? LIMIT 1",
+    "SELECT id, title, prompt_topic, category, language, creator_id, visibility, status FROM learn_courses WHERE id = ? LIMIT 1",
     [courseId],
   );
-  if (!source) {
+  if (!source || (String(source.creator_id)!==viewer?.sub && viewer?.role!=="admin" &&
+      (source.visibility==="private" || source.status!=="published"))) {
     return c.json({ recommendations: [] });
   }
 
@@ -493,7 +497,7 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
     "the", "and", "for", "with", "from", "that", "this", "into", "about", "your", "how",
     "what", "when", "where", "why", "guide", "intro", "introduction", "basics", "course", "learn",
   ]);
-  const rawTokens = `${String(source.title || "")} ${String(source.prompt_topic || "")} ${String(source.category || "")}`
+  const rawTokens = `${String(source.title || "")} ${String(source.creator_id)===viewer?.sub?source.prompt_topic||"":""} ${String(source.category || "")}`
     .toLowerCase()
     .replace(/[^a-z0-9\s]+/g, " ")
     .split(/\s+/)
@@ -510,7 +514,7 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
             AND c.origin_mode IN ('provider', 'admin')
             AND c.status = 'published'
             AND c.visibility = 'public'
-            AND c.review_status = 'approved'
+            AND (c.review_status = 'approved' OR (c.published_revision>0 AND c.live_snapshot_json IS NOT NULL))
             AND c.withdrawal_state = 'active'
             AND c.monetization_type = 'paid'
             AND c.price_amount > 0
@@ -984,7 +988,7 @@ authed.get("/courses", async (c) => {
 
   return c.json({
     created: (createdRes.rows as Row[]).map(mapCourseSummary),
-    enrolled: (enrolledRes.rows as Row[]).map(mapCourseSummary),
+    enrolled: (enrolledRes.rows as Row[]).map(r=>String(r.creator_id)===user.sub?mapCourseSummary(r):mapPublicLearnCourseRow(r)),
   });
 });
 
@@ -1108,6 +1112,7 @@ authed.post("/courses/:id/start-professional-draft", async (c) => {
 });
 
 const patchCourseSchema = z.object({
+  expectedRevision: z.number().int().positive().optional(),
   title: z.string().trim().min(2).max(180).optional(),
   description: z.string().trim().max(3000).optional(),
   category: z.string().trim().min(2).max(80).optional(),
@@ -1156,7 +1161,7 @@ const patchCourseSchema = z.object({
                   .nullable()
                   .optional(),
                 keyTerms: z.array(z.string().max(100)).optional(),
-                stageData: z.array(z.any()).optional(),
+                stageData: stageDraftSchema.optional(),
               })
               .passthrough()
               .optional(),
@@ -1213,28 +1218,41 @@ authed.patch("/courses/:id", async (c) => {
   const nextMonetization = originMode === "explorer" ? "free" : (p.monetizationType ?? String(course.monetization_type || "free"));
   const nextPrice = originMode === "explorer" ? 0 : (p.priceAmount ?? Number(course.price_amount ?? 0));
   const nextCertPrice = originMode === "explorer" ? 0 : (p.certificatePriceAmount ?? Number(course.certificate_price_amount ?? 0));
-  const isPublishingPaid =
-    originMode !== "explorer" &&
-    (nextVisibility === "public" || p.status === "published") &&
-    (nextMonetization !== "free" || nextPrice > 0 || nextCertPrice > 0);
-
-  if (isPublishingPaid && String(course.review_status || "draft") !== "approved") {
-    throw new LearnStudioError(
-      403,
-      "review_required_before_paid_publish",
-      "Paid professional courses require expert review and approval of the exact edition before publication.",
-    );
+  // Professional publication must use the exact reviewed immutable snapshot.
+  // Generic edits may not publish or change the commercial terms of a live edition.
+  if(originMode!=="explorer"&&(p.status==="published"||p.visibility==="public"||p.visibility==="unlisted"||
+    (String(course.status)==="published"&&(p.status!==undefined||p.visibility!==undefined||p.monetizationType!==undefined||p.priceAmount!==undefined||p.certificatePriceAmount!==undefined)))){
+    throw new LearnStudioError(403,"professional_review_publish_required","Publish a reviewed professional edition using Provider Studio's review and publication workflow.");
   }
 
-  // If editing a published professional course, bump working revision & reset review_status to 'draft'
-  // while keeping live_snapshot_json intact so existing learners continue seeing the approved live version!
-  const hasContentMutation = Boolean(p.title || p.description || p.modules);
-  const bumpPrivateRevision =
-    originMode !== "explorer" && String(course.status) === "published" && hasContentMutation && !isPublishingPaid;
-
+  const hasContentMutation = [p.title,p.description,p.category,p.difficulty,p.language,p.audience,p.modules].some(v=>v!==undefined);
+  const bumpPrivateRevision = originMode !== "explorer" && hasContentMutation;
+  if(bumpPrivateRevision)await requireProviderStudioAccess(user);
+  const revision=Number(course.current_revision??1);
+  if(p.expectedRevision!==undefined&&p.expectedRevision!==revision)
+    throw new LearnStudioError(409,"draft_changed","This draft changed on another device. Reload it before saving.");
+  if(p.modules){
+    const mods=new Set((await db.execute({sql:"SELECT id FROM learn_modules WHERE course_id=?",args:[courseId]})).rows.map(r=>String(r.id)));
+    const lessons=new Set((await db.execute({sql:"SELECT id FROM learn_lessons WHERE course_id=?",args:[courseId]})).rows.map(r=>String(r.id)));
+    const usedModules=new Set<string>(),usedLessons=new Set<string>();let stageSnapshots=0;
+    for(const mod of p.modules){
+      if(!mods.has(mod.id)||usedModules.has(mod.id))throw new LearnStudioError(400,"invalid_module","Use unique modules within this course.");
+      usedModules.add(mod.id);
+      for(const les of mod.lessons){
+        if(!lessons.has(les.id)||usedLessons.has(les.id))throw new LearnStudioError(400,"invalid_lesson","Use unique lessons within this course.");
+        usedLessons.add(les.id);
+        if(les.content?.stageData){
+          if(++stageSnapshots>1)throw new LearnStudioError(400,"duplicate_stage_draft","Only one visual draft may be saved per course.");
+          for(const stage of les.content.stageData)for(const slide of stage.slides){
+            if(slide.lessonId&&!lessons.has(slide.lessonId))throw new LearnStudioError(400,"invalid_lesson","A visual block must belong to this course.");
+          }
+        }
+      }
+    }
+  }
   const nextStatus =
     p.status ??
-    (nextVisibility === "public" || nextVisibility === "unlisted"
+    (originMode==="explorer"&&(nextVisibility === "public" || nextVisibility === "unlisted")
       ? "published"
       : (String(course.status) as "draft" | "ready" | "published"));
 
@@ -1258,7 +1276,8 @@ authed.patch("/courses/:id", async (c) => {
     Boolean(nextLanguage) &&
     nextLanguage!.trim().toLowerCase() !== String(course.language || "English").trim().toLowerCase();
 
-  await db.execute({
+  const writes:DbStatement[]=[];
+  writes.push({
     sql: schema.courseCols
       ? `UPDATE learn_courses
             SET title = COALESCE(?, title),
@@ -1276,7 +1295,7 @@ authed.patch("/courses/:id", async (c) => {
                 review_status = CASE WHEN ? = 1 THEN 'draft' ELSE review_status END,
                 narration_revision = CASE WHEN ? = 1 THEN narration_revision + 1 ELSE narration_revision END,
                 updated_at = datetime('now')
-            WHERE id = ?`
+            WHERE id = ? AND current_revision = ?`
       : `UPDATE learn_courses
             SET title = COALESCE(?, title),
                 description = COALESCE(?, description),
@@ -1292,7 +1311,7 @@ authed.patch("/courses/:id", async (c) => {
                 current_revision = CASE WHEN ? = 1 THEN current_revision + 1 ELSE current_revision END,
                 review_status = CASE WHEN ? = 1 THEN 'draft' ELSE review_status END,
                 updated_at = datetime('now')
-            WHERE id = ?`,
+            WHERE id = ? AND current_revision = ?`,
     args: schema.courseCols
       ? [
           p.title ?? null,
@@ -1309,7 +1328,7 @@ authed.patch("/courses/:id", async (c) => {
           bumpPrivateRevision ? 1 : 0,
           bumpPrivateRevision ? 1 : 0,
           languageChanged ? 1 : 0,
-          courseId,
+          courseId,revision,
         ]
       : [
           p.title ?? null,
@@ -1325,12 +1344,12 @@ authed.patch("/courses/:id", async (c) => {
           nextCertPrice,
           bumpPrivateRevision ? 1 : 0,
           bumpPrivateRevision ? 1 : 0,
-          courseId,
+          courseId,revision,
         ],
-  });
+  },requireChangedRow);
 
   if (languageChanged && schema.lessonCols) {
-    await db.execute({
+    writes.push({
       sql: `UPDATE learn_lessons
             SET audio_url = NULL,
                 audio_provider = NULL,
@@ -1345,10 +1364,10 @@ authed.patch("/courses/:id", async (c) => {
 
   if (p.modules) {
     for (const mod of p.modules) {
-      await db.execute({
+      writes.push({
         sql: "UPDATE learn_modules SET title = ?, summary = COALESCE(?, summary), order_index = ? WHERE id = ? AND course_id = ?",
         args: [mod.title, mod.summary ?? null, mod.orderIndex, mod.id, courseId],
-      });
+      },requireChangedRow);
       for (const les of mod.lessons) {
         let scriptChanged = false;
         if (les.audioScript !== undefined && schema.lessonCols) {
@@ -1358,7 +1377,7 @@ authed.patch("/courses/:id", async (c) => {
           ]);
           scriptChanged = Boolean(prevLes && String(prevLes.audio_script || "") !== les.audioScript);
         }
-        await db.execute({
+        writes.push({
           sql:
             scriptChanged && schema.lessonCols
               ? `UPDATE learn_lessons
@@ -1393,9 +1412,15 @@ authed.patch("/courses/:id", async (c) => {
             les.id,
             courseId,
           ],
-        });
+        },requireChangedRow);
       }
     }
+  }
+
+  try{await executeBatch(writes);}catch(err){
+    const now=await oneRow("SELECT current_revision FROM learn_courses WHERE id=?",[courseId]);
+    if(Number(now?.current_revision??0)!==revision)throw new LearnStudioError(409,"draft_changed","This draft changed on another device. Reload it before saving.");
+    throw err;
   }
 
   if (languageChanged || p.modules) {

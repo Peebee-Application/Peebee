@@ -274,6 +274,22 @@ export function mapCertificate(row: Row): LearnStudioCertificate {
   };
 }
 
+/** Public/catalogue and other-learner views must not reveal private learning input or identity. */
+export function publicLearnSummary(summary: LearnStudioCourseSummary): LearnStudioCourseSummary {
+  if(summary.originMode==="explorer"&&!summary.isPeebeeAuthored)return {
+    ...summary,creatorId:"shared-learner",creatorName:"Shared learning course",authorByline:"Shared learning course",
+    creatorHasVoiceClone:false,promptTopic:summary.title,audience:"Self-paced learner",sourceExplorationId:null,
+  };
+  return {...summary,promptTopic:summary.title,sourceExplorationId:null};
+}
+export function mapPublicLearnCourseRow(row:Row):LearnStudioCourseSummary{
+  const snapshot=safeJsonParse<Record<string,unknown>|null>(row.live_snapshot_json,null);
+  return publicLearnSummary(mapCourseSummary(snapshot?{
+    ...row,title:typeof snapshot.title==="string"?snapshot.title:row.title,
+    description:typeof snapshot.description==="string"?snapshot.description:row.description,
+  }:row));
+}
+
 export async function getActiveSchoolPassForCourse(
   userId: string | null,
   schoolId: string | null,
@@ -322,6 +338,8 @@ export async function getCourseDetail(
   const isPeebee = isPeebeeAuthoredCourseRow(courseRow);
   const isAdminPreview = isAdmin && isPeebee;
   const isOwner = Boolean(viewerUserId && viewerUserId === String(courseRow.creator_id)) || isAdmin || isAdminPreview;
+  // Ownership of a generated learner course is not an educator/assessment-author role.
+  const canInspectAnswers=isOwner&&(isAdmin||String(courseRow.origin_mode||"explorer")!=="explorer");
 
   if (String(courseRow.visibility) === "private" && !isOwner) {
     throw new LearnStudioError(404, "course_not_found", "This course is private.");
@@ -398,10 +416,12 @@ export async function getCourseDetail(
       oneRow("SELECT * FROM learn_practical_tasks WHERE course_id = ? LIMIT 1", [courseId]).catch(() => null),
     ]);
 
-  const narration = await computeCourseNarrationReadiness(courseRow, lessonRows.rows as Row[], {
+  const workingNarration = await computeCourseNarrationReadiness(courseRow, lessonRows.rows as Row[], {
     verifyAssets: true,
     includeLessons: true,
   });
+  const snapNarration=liveSnapshot?.narration as typeof workingNarration|undefined;
+  const narration=snapNarration&&typeof snapNarration.canOpenCourse==="boolean"?snapNarration:workingNarration;
 
   // Enforce Admin "Require complete narration before opening AI-generated courses" gate uniformly
   // across direct links, Customer, standalone Learn, and Provider-hosted Learn.
@@ -461,7 +481,7 @@ export async function getCourseDetail(
       ...(q.items_json ? { items: safeJsonParse<string[]>(q.items_json, []) } : {}),
       ...(q.pairs_json ? { pairs: safeJsonParse<Array<{ left: string; right: string }>>(q.pairs_json, []) } : {}),
       // Security: never expose correctIndex, acceptedAnswers, or explanation to learners before grading!
-      ...(isOwner
+      ...(canInspectAnswers
         ? {
             correctIndex: Number(q.correct_index),
             explanation: String(q.explanation || ""),
@@ -581,7 +601,7 @@ export async function getCourseDetail(
     };
   };
   if (liveSnapshot && Array.isArray(liveSnapshot.modules)) {
-    if (liveSnapshot.finalExam) finalExam = hideAssessmentAnswers(liveSnapshot.finalExam as LearnStudioAssessment, hasAccess);
+    if ("finalExam" in liveSnapshot) finalExam = hideAssessmentAnswers(liveSnapshot.finalExam as LearnStudioAssessment|null, hasAccess);
     const snapModules = liveSnapshot.modules as LearnStudioModule[];
     modules = snapModules.map((sm) => ({
       ...sm,
@@ -605,6 +625,25 @@ export async function getCourseDetail(
         };
       }),
     }));
+  }
+
+  // Legacy Studio saves the entire stage tree inside the first lesson. It is
+  // not a single lesson's preview. Never send that tree to an unentitled viewer.
+  // For learner playback, formal questions are served by the server assessment
+  // endpoints; full stage snapshots must not disclose their local answer keys.
+  if(!canInspectAnswers){
+    modules=modules.map(m=>({...m,lessons:m.lessons.map(l=>{
+      const {stageData,...rest}=l.content;
+      if(!hasAccess||!Array.isArray(stageData))return {...l,content:rest};
+      const filtered=stageData.flatMap(stage=>{
+        if(!stage||typeof stage!=="object"||Number(stage.assessmentWeight??0)>0||Number(stage.hardFloorPercent??0)>0||!Array.isArray(stage.slides))return [];
+        const slides=stage.slides.filter(slide=>slide&&slide.template!=="scenario_quiz"&&!slide.quiz).map(({quiz:_quiz,...sl})=>sl);
+        if(!slides.length)return [];
+        const {lessons:_nested,...stageFields}=stage;
+        return [{...stageFields,slides}];
+      });
+      return {...l,content:{...rest,...(filtered.length>=2?{stageData:filtered}:{})}};
+    })}));
   }
 
   const practicalTask: PracticalTask | null = practicalTaskRow
@@ -648,7 +687,7 @@ export async function getCourseDetail(
   }
 
   return {
-    ...summary,
+    ...(isOwner?summary:publicLearnSummary(summary)),
     narration,
     isOwner,
     hasAccess,
@@ -657,7 +696,7 @@ export async function getCourseDetail(
     canClaimCertificate: hasPaidCertificate,
     modules,
     finalExam,
-    practicalTask,
+    practicalTask:hasAccess?(liveSnapshot&&"practicalTask" in liveSnapshot?liveSnapshot.practicalTask as PracticalTask|null:practicalTask):null,
     ...(isOwner
       ? {
           blueprint: safeJsonParse<CourseBlueprint | null>(courseRow.blueprint_json, null),
@@ -846,6 +885,7 @@ export async function processLearnCheckout(input: {
     throw new LearnStudioError(403, "course_private", "This course is not available for purchase.");
   }
   const isApproved =
+    (Number(course.published_revision??0)>0&&!!course.live_snapshot_json) ||
     String(course.review_status || "draft") === "approved" ||
     Boolean(course.approved_by_admin_id) ||
     Boolean(course.approved_at);

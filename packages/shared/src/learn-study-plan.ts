@@ -4,7 +4,14 @@ export function studyRevision(course: LearnStudioCourseDetail): number {
   return Number((course.isOwner ? course.currentRevision : course.publishedRevision) || 1);
 }
 export function visibleStudyLessons(course: LearnStudioCourseDetail) {
-  return course.modules.flatMap(m=>m.lessons.filter(l=>!l.isLocked).map(l=>({lesson:l,moduleTitle:m.title})));
+  const stages=course.modules.flatMap(m=>m.lessons).find(l=>Array.isArray(l.content.stageData))?.content.stageData;
+  return course.modules.flatMap(m=>m.lessons.filter(l=>!l.isLocked).map(l=>{
+    const blocks=stages?.flatMap(st=>st.slides).filter(sl=>sl.lessonId===l.id&&sl.template!=="scenario_quiz"&&!sl.quiz?.length)??[];
+    const lesson=blocks.length?{...l,content:{...l.content,slides:blocks.map(sl=>({
+      id:sl.id,heading:sl.title,bullets:(sl.items??[]).map(item=>[item.title,item.subtitle].filter(Boolean).join(" — ")),takeaway:sl.subtitle??"",
+    }))}}:l;
+    return {lesson,moduleTitle:m.title};
+  }));
 }
 export function studyBlocks(lesson: LearnStudioLesson) {
   return lesson.content.slides.length?lesson.content.slides.map((s,i)=>({

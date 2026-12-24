@@ -223,6 +223,7 @@ export function courseDetailToStageData(
   if (firstLesson?.content?.stageData && firstLesson.content.stageData.length >= 2) {
     return {
       id: detail.id,
+      draftRevision:detail.currentRevision,
       title: detail.title,
       subtitle: detail.description || detail.promptTopic,
       depth: depthLabel,
@@ -363,6 +364,9 @@ export function courseDetailToStageData(
     const modQuestions: LearnStudioQuestion[] = [];
     for (const les of mod.lessons) {
       for (const q of les.quiz?.questions ?? []) {
+        // A learner does not receive formal answer keys. Never substitute A
+        // and pretend to grade locally; use the server assessment available in Study.
+        if(typeof q.correctIndex!=="number")continue;
         const key = q.prompt.trim().toLowerCase();
         if (!seenPrompts.has(key)) {
           seenPrompts.add(key);
@@ -409,7 +413,7 @@ export function courseDetailToStageData(
     }
   });
 
-  const finalQuestions = detail.finalExam?.questions ?? [];
+  const finalQuestions = (detail.finalExam?.questions ?? []).filter(q=>typeof q.correctIndex==="number");
   if (finalQuestions.length > 0) {
     const finalStageNum = nextStageNum++;
     stages.push({
@@ -492,6 +496,7 @@ export function courseDetailToStageData(
 
   return {
     id: detail.id,
+    draftRevision:detail.currentRevision,
     title: detail.title,
     subtitle: detail.description || detail.promptTopic,
     depth: depthLabel,
@@ -508,6 +513,7 @@ export function buildCoursePatchFromStageData(
   stageData: CourseData,
 ): UpdateLearnCourseInput {
   return {
+    expectedRevision:stageData.draftRevision??detail.currentRevision,
     title: stageData.title,
     description: stageData.subtitle,
     modules: detail.modules.map((mod, mi) => ({
