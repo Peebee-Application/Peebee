@@ -3,7 +3,7 @@ import type {SproutsIncidentRecord,SproutsIncidentView,SproutsStaffIncidentView,
 import type { SproutsDiaryView,SproutsStaffDiaryView,SproutsRoutineRecord,SproutsDiaryCorrectionReason } from "./sprouts-diary.js";
 import type { SproutsCareView, SproutsStaffView, SproutsCustodyView, SproutsCustodyFamilyView, SproutsCustodyReason, SproutsRoomsView, SproutsStaffRoomsView, SproutsFamilyRoomsView } from "./sprouts-care.js";
 import type { AcademicAdmission,SchoolAdmissionsView,AcademicTimetableView,AcademicSessionCohort,AcademicSessionKind } from "./school-admissions.js";
-import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer, SchoolSubscriptionCycleView, SchoolDeliveryModel } from "./school-subscriptions.js";
+import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer, SchoolSubscriptionCycleView, SchoolSubscriptionSettlement, SchoolDeliveryModel } from "./school-subscriptions.js";
 import type {
   EducationStream,
   InstitutionProfile,
@@ -521,6 +521,9 @@ export function educationMethods(request: RequestFn) {
     },
     async schoolAcknowledgeSubscriptionCycle(schoolId:string,contractId:string,cycleId:string,cycleRevision:number,contractRevision:number) {
       return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/cycles/${encodeURIComponent(contractId)}/acknowledge`,{method:"POST",body:JSON.stringify({cycleId,cycleRevision,contractRevision,previewOnly:true})});
+    },
+    async schoolSettleSubscriptionCycle(schoolId:string,contractId:string,cycleId:string,cycleRevision:number,expectedAmountUgx:number) {
+      return request<{ok:true;settlement:SchoolSubscriptionSettlement}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/cycles/${encodeURIComponent(contractId)}/settle`,{method:"POST",body:JSON.stringify({cycleId,cycleRevision,expectedAmountUgx,confirmSandboxWallet:true})});
     },
     async schoolCancelSubscriptionPreview(schoolId:string,contractId:string,revision:number) {
       return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/cycles/${encodeURIComponent(contractId)}/cancel`,{method:"POST",body:JSON.stringify({revision})});

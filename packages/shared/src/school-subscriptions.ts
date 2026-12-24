@@ -28,11 +28,12 @@ export interface SchoolSubscriptionPolicy {
   revision: number;
   enabled: boolean;
   allowSchoolOverrides: boolean;
+  allowSandboxSettlement?: boolean;
   plans: SchoolSubscriptionPlan[];
 }
 
 export const SCHOOL_SUBSCRIPTION_DEFAULTS: SchoolSubscriptionPolicy = {
-  revision: 0, enabled: false, allowSchoolOverrides: false, plans: [],
+  revision: 0, enabled: false, allowSchoolOverrides: false, allowSandboxSettlement: false, plans: [],
 };
 
 export interface SchoolSubscriptionEstimate {
@@ -84,7 +85,12 @@ export type SchoolSubscriptionContractPreview = {
 export type SchoolSubscriptionCyclePreview = {
  id:string;contractId:string;cycleNumber:number;estimate:SchoolSubscriptionEstimate;measuredAt:string;periodStart:string;periodEnd:string;graceUntil:string;
  status:"quoted"|"acknowledged"|"cancelled";revision:number;
+ settlementEligible?:boolean;settlement?:SchoolSubscriptionSettlement;
+};
+export type SchoolSubscriptionSettlement = {
+ id:string;amountUgx:number;settledAt:string;method:"sandbox_wallet"|"zero_charge";reconciled:boolean;
 };
 export type SchoolSubscriptionCycleView = {
  ready:boolean;enabled:boolean;rosterStudents:number;contracts:SchoolSubscriptionContractPreview[];cycles:SchoolSubscriptionCyclePreview[];
+ settlementReady?:boolean;settlementEnabled?:boolean;
 };

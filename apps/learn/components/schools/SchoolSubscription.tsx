@@ -32,6 +32,6 @@ export function SchoolSubscription({ schoolId }: { schoolId: string }) {
     <p className="text-sm">Trial: {offer.plan.trialDays} days · Grace: {offer.plan.graceDays} days · Revision {offer.revision}</p>
     {error && <p role="alert" className="text-red-600">{error}</p>}
     {offer.status==="proposed" && <button type="button" disabled={busy||!view.enabled} className="rounded-xl bg-gold text-black font-semibold px-4 py-3 disabled:opacity-50" onClick={()=>void accept()}>{busy?"Saving…":"Acknowledge sandbox proposal"}</button>}
-    {offer.status==="accepted" && <p role="status" className="font-semibold">Acknowledged. No funds were moved.</p>}
+    {offer.status==="accepted" && <p role="status" className="font-semibold">Acknowledged. Accepting the proposal does not move funds.</p>}
   </section><SchoolSubscriptionCycles schoolId={schoolId} offer={offer}/></>;
 }
