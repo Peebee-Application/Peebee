@@ -1,3 +1,4 @@
+import {clearLearnFormativeState} from "@peebee/shared/learn-interactions";
 import { practiceStudioSnapshot } from "@peebee/shared";
 import { learnArtTheme } from "@peebee/shared/learn-artwork";
 import { customerDocumentUrl, isCustomerUiPractice } from "./practice/mode";
@@ -24,6 +25,7 @@ function onUnauthorized() {
   // The session is already dead. Drop practice too, so the login screen is live
   // and a saved practice persona cannot be written back over the next sign-in.
   leavePracticeForLiveSession(TOKEN_KEY, null);
+  clearLearnFormativeState();
   window.localStorage.removeItem(TOKEN_KEY);
   window.localStorage.removeItem(USER_KEY);
   if (!window.location.pathname.startsWith("/login")) window.location.href = customerDocumentUrl("/login");

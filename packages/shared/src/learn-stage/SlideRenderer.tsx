@@ -77,12 +77,13 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   gradeSummary,
   attributions,
 }) => {
-  const [cheatTab, setCheatTab] = useState<"takeaways" | "checklist" | "sources">("takeaways");
+  const [cheatTab, setCheatTab] = useState<"takeaways" | "checklist" | "sources">(slide.checklist?.length?"checklist":"takeaways");
   const [tappedIndex, setTappedIndex] = useState<number | null>(null);
   const [lastSlideId, setLastSlideId] = useState<string>(slide.id);
   if (lastSlideId !== slide.id) {
     setLastSlideId(slide.id);
     setTappedIndex(null);
+    setCheatTab(slide.checklist?.length?"checklist":"takeaways");
   }
   const isLight = conditionMode === "daylight";
   const items = slide.items ?? [];
@@ -95,7 +96,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         ...(slide.media ?? { kind: "stock" as const, alt: activeItem.title, focalPoint: { x: 50, y: 50 } }),
         url: activeItem.imageUrl,
         alt: activeItem.imageSource?.alt || activeItem.title,
-        ...(activeItem.imageSource ? { kind: "stock" as const, sourceProvider: "wikimedia" as const,
+        ...(activeItem.imageSource ? { kind: "stock" as const, sourceProvider: activeItem.imageSource.id.startsWith("met-")?"met-open-access" as const:"wikimedia" as const,
           attribution: activeItem.imageSource.attribution, licenseUrl: activeItem.imageSource.licenseUrl } : {}),
       }
     : slide.media;
@@ -706,6 +707,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
             key={t.id}
             type="button"
             onClick={() => setCheatTab(t.id as "takeaways" | "checklist" | "sources")}
+            aria-pressed={cheatTab === t.id}
             className={`px-3.5 py-1.5 rounded-xl transition ${
               cheatTab === t.id ? "bg-[#C9A227] text-[#0A0A0A]" : ""
             }`}
@@ -730,6 +732,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onToggleCheck(item.id)}
+                aria-pressed={done}
                 className={`w-full text-left rounded-[22px] border p-4 flex items-center gap-3 ${
                   done ? cardActive : cardSurface
                 }`}

@@ -54,7 +54,7 @@ export function LessonAudioPlayer({
 
   const resolvedUrl = api.learnStudioMediaUrl(audioUrl);
 
-  const togglePlay = () => {
+  const togglePlay = async () => {
     setError(null);
     if (!resolvedUrl || !audioRef.current) {
       setError("Saved narration audio is not available for this lesson yet.");
@@ -64,14 +64,13 @@ export function LessonAudioPlayer({
       audioRef.current.pause();
       setPlaying(false);
     } else {
-      audioRef.current.playbackRate = speed;
-      void audioRef.current
-        .play()
-        .then(() => setPlaying(true))
-        .catch(() => {
-          setPlaying(false);
-          setError("Could not play saved narration audio. Check your connection and try again.");
-        });
+      try{
+        const url=await api.learnStudioAudioPlaybackUrl(resolvedUrl,{lessonId});
+        if(!url||!audioRef.current)throw new Error("Audio access unavailable");
+        audioRef.current.src=url;
+        audioRef.current.playbackRate=speed;
+        await audioRef.current.play();setPlaying(true);
+      }catch{setPlaying(false);setError("Saved narration audio access could not be verified. Reconnect and retry.");}
     }
   };
 
@@ -134,8 +133,7 @@ export function LessonAudioPlayer({
       {resolvedUrl && (
         <audio
           ref={audioRef}
-          src={resolvedUrl}
-          preload="metadata"
+          preload="none"
           onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
           onTimeUpdate={(e) => {
             const t = e.currentTarget.currentTime;

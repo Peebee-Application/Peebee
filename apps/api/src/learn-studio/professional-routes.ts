@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import {parseOriginalAccessibility,MAX_CAPTION_TEXT} from "@peebee/shared/learn-original-captions";
 import { z } from "zod";
 import type {
   CourseAboutMetadata,
@@ -16,9 +17,16 @@ import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { getBoolSetting, getNumSetting } from "./entitlements.js";
 import { createLearnAiSuite } from "./ai/index.js";
+import {getOptions} from "../lib/option-settings.js";
+import {generateStudioBlockRewrite} from "./ai/text-provider.js";
+import {rewriteRequestSchema,privateOrUnsafeText} from "./block-rewrite.js";
+import {safePublicVisualQuery} from "./ai/licensed-images.js";
+import {lessonProposalEditSchema,issueLessonUndo,verifyLessonUndo} from "./lesson-proposal.js";
 import { getLearnStudioOptions } from "./ai/config.js";
 import { saveMediaAsset, sha256Hex } from "./ai/media-store.js";
 import { decodeOriginalUpload, originalMime } from "./original-upload.js";
+import {originalResumableRoutes} from "./original-resumable.js";
+import {controlledLearnRefundRoutes} from "./controlled-refunds.js";
 import { resolveAllowedCourseLanguage } from "./learning-ai-config.js";
 import { runCourseGenerationJob } from "./pipeline.js";
 import {
@@ -444,6 +452,7 @@ async function expandBlueprintIntoCourse(params: {
 // Authenticated Provider Studio Routes (/v1/learn/studio/*)
 // ---------------------------------------------------------------------------
 professionalStudioRoutes.use("*", requireAuth);
+professionalStudioRoutes.route("/",originalResumableRoutes);
 
 professionalStudioRoutes.get("/subscription", async (c) => {
   const user = c.get("user");
@@ -605,7 +614,7 @@ professionalStudioRoutes.patch("/courses/:id/blueprint", async (c) => {
 
   await db.execute({
     sql: `UPDATE learn_courses
-          SET title = ?, description = ?, blueprint_json = ?, updated_at = datetime('now')
+          SET title = ?, description = ?, blueprint_json = ?, current_revision=current_revision+1,review_status='draft',updated_at = datetime('now')
           WHERE id = ?`,
     args: [blueprint.title, blueprint.outcome, JSON.stringify(blueprint), courseId],
   });
@@ -626,6 +635,7 @@ professionalStudioRoutes.post("/courses/:id/expand", async (c) => {
   if (String(course.origin_mode || "explorer") === "explorer") {
     throw new LearnStudioError(403, "explorer_cannot_expand", "Explorer courses cannot use Professional expansion.");
   }
+  if(String(course.status)==="published")throw new LearnStudioError(409,"published_expansion_requires_draft","Edit individual lessons in the working draft instead. Re-expansion must not replace the published students' records.");
 
   const body = await readJson(
     c,
@@ -668,6 +678,7 @@ professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/assist", async (c)
   const lessonId = c.req.param("lessonId");
   const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
   if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if(String(course.origin_mode||"explorer")==="explorer")throw new LearnStudioError(403,"provider_studio_only","Create a separate authorized Provider Studio draft; learner courses cannot be authored here.");
   if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
     throw new LearnStudioError(403, "forbidden", "Only authorized course staff can use the lesson assistant.");
   }
@@ -749,9 +760,11 @@ professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/assist", async (c)
   return c.json({
     ok: true,
     proposalId,
+    revision:Number(course.current_revision??1),
+    source:"guided_template",
     scopedTo: { courseId, lessonId, lessonTitle, selectedMaterialsCount: body.data.selectedMaterials.length },
     applied: false,
-    note: "Review proposed changes below and selectively apply them. Nothing has been saved or published yet.",
+    note: "This is a guided template, not a model-generated or verified lesson. Review and replace placeholder examples before applying. Nothing has been saved or published yet.",
     proposal: {
       slide: proposedSlide,
       studyNotesAddition:
@@ -763,6 +776,35 @@ professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/assist", async (c)
   });
 });
 
+// Selected block text regeneration is a read-only proposal. Only explicit, reviewed
+// draft saving can apply it, via the existing revision-checked course update.
+professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/rewrite-block",async c=>{
+  const user=c.get("user"),courseId=c.req.param("id"),lessonId=c.req.param("lessonId");
+  await requireProviderStudioAccess(user);
+  if(user.practice)return c.json({error:"practice_only",message:"Real AI requests are not available in Practice."},403);
+  const course=await oneRow("SELECT * FROM learn_courses WHERE id=? LIMIT 1",[courseId]);
+  if(!course||String(course.origin_mode||"explorer")==="explorer"||!(await isCourseStaff(course,user.sub,user.role==="admin")))return c.json({error:"course_not_found",message:"Choose an authorized professional draft."},404);
+  const lesson=await oneRow("SELECT id FROM learn_lessons WHERE id=? AND course_id=?",[lessonId,courseId]);
+  if(!lesson)return c.json({error:"lesson_not_found",message:"Select an authorized teaching lesson."},404);
+  const body=await readJson(c,rewriteRequestSchema);if(!body.ok)return body.res;
+  if(Number(course.current_revision??1)!==body.data.revision)return c.json({error:"revision_changed",message:"This draft changed. Refresh before requesting a rewrite."},409);
+  const {copy}=body.data;
+  if(privateOrUnsafeText([copy.title,copy.subtitle,...copy.items.flatMap(i=>[i.title,i.subtitle])].join(" ")))return c.json({error:"private_text",message:"Remove private identifiers, links and credentials before requesting a rewrite."},400);
+  const opts=await getOptions(["learn_studio_block_rewrite_enabled","learn_studio_block_rewrite_per_day","learn_studio_block_rewrite_global_per_day","learn_studio_block_rewrite_model"]);
+  const daily=Math.max(0,Math.min(50,Number(opts.learn_studio_block_rewrite_per_day)||0)),global=Math.max(0,Math.min(1000,Number(opts.learn_studio_block_rewrite_global_per_day)||0));
+  if(!opts.learn_studio_block_rewrite_enabled||!daily||!global)return c.json({error:"rewrite_disabled",message:"AI rewriting is not enabled. You can still edit the block manually."},403);
+  const quota=await consume(`learn-block-rewrite:${user.sub}`,daily,86400);
+  if(!quota.allowed)return tooManyRequests(c,quota,"Daily Studio rewrite allowance reached.");
+  const total=await consume("learn-block-rewrite:global",global,86400);
+  if(!total.allowed)return tooManyRequests(c,total,"Studio model budget reached.");
+  const proposal=await generateStudioBlockRewrite({provider:String(opts.learn_studio_block_rewrite_model),copy,instruction:body.data.instruction}).catch(()=>null);
+  if(!proposal)return c.json({error:"rewrite_unavailable",message:"No safe rewrite was returned. Keep editing manually or try again later."},503);
+  const current=await oneRow("SELECT current_revision FROM learn_courses WHERE id=?",[courseId]);
+  if(Number(current?.current_revision??0)!==body.data.revision)return c.json({error:"revision_changed",message:"This draft changed while the model was working. Refresh before editing."},409);
+  c.header("Cache-Control","private, no-store");
+  return c.json({blockId:body.data.blockId,lessonId,revision:body.data.revision,proposal,applied:false,mode:"ai_rewrite"});
+});
+
 // Selectively apply lesson assistant proposal to private draft (with undo snapshot)
 professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/apply-proposal", async (c) => {
   const user = c.get("user");
@@ -771,52 +813,54 @@ professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/apply-proposal", a
   const lessonId = c.req.param("lessonId");
   const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
   if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if(String(course.origin_mode||"explorer")==="explorer")throw new LearnStudioError(403,"provider_studio_only","Create a separate authorized Provider Studio draft; learner courses cannot be authored here.");
   if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
     throw new LearnStudioError(403, "forbidden", "Only authorized course staff can apply edits.");
   }
   const lesson = await oneRow("SELECT * FROM learn_lessons WHERE id = ? AND course_id = ? LIMIT 1", [lessonId, courseId]);
   if (!lesson) throw new LearnStudioError(404, "lesson_not_found", "Lesson not found.");
 
-  const body = await readJson(
-    c,
-    z.object({
-      appendSlide: z.any().optional(),
-      appendStudyNotes: z.string().max(4000).optional(),
-      restoreContent: z.any().optional(), // supports Undo!
-    }),
-  );
-  if (!body.ok) return body.res;
+  const body=await readJson(c,lessonProposalEditSchema);if(!body.ok)return body.res;
+  const revision=Number(course.current_revision??1);
+  if(body.data.expectedRevision!==revision)return c.json({error:"revision_changed",message:"The draft changed. Request a new proposal before editing."},409);
+  const previousContent=lesson.content_json?JSON.parse(String(lesson.content_json)):{slides:[],studyNotes:""};
+  if(!previousContent||typeof previousContent!=="object"||Array.isArray(previousContent))return c.json({error:"invalid_draft",message:"Open the visual Studio to repair this legacy draft."},409);
+  // The saved visual course snapshot is the rendered authority. Appending to
+  // legacy slide data after visual authoring would silently hide the edit.
+  const first=await oneRow(`SELECT l.content_json FROM learn_lessons l JOIN learn_modules m ON m.id=l.module_id
+    WHERE l.course_id=? ORDER BY m.order_index,l.order_index LIMIT 1`,[courseId]);
+  if(first?.content_json&&JSON.parse(String(first.content_json)).stageData?.length)return c.json({error:"visual_draft_active",message:"This course uses a visual draft. Edit individual blocks in the visual Studio."},409);
+  const scope={courseId,lessonId,userId:user.sub,revision};
+  let nextContent:unknown;
+  if(body.data.restoreContent){
+    if(!await verifyLessonUndo(scope,body.data.restoreContent,body.data.undoGrant!))return c.json({error:"invalid_undo",message:"Undo is expired, changed or belongs to another draft."},409);
+    nextContent=body.data.restoreContent;
+  }else{
+    const slides=Array.isArray(previousContent.slides)?previousContent.slides:[];
+    if(body.data.appendSlide&&(slides.length>=60||slides.some((sl:{id?:string})=>sl?.id===body.data.appendSlide!.id)))return c.json({error:"invalid_slide",message:"Slide identity already exists or the lesson has reached its block limit."},409);
+    nextContent={...previousContent,slides:body.data.appendSlide?[...slides,body.data.appendSlide]:slides,
+      studyNotes:body.data.appendStudyNotes?`${String(previousContent.studyNotes||"")}\n\n${body.data.appendStudyNotes}`.trim():previousContent.studyNotes??""};
+  }
+  const serialized=JSON.stringify(nextContent);
+  if(serialized.length>1_500_000||JSON.stringify(previousContent).length>1_500_000)return c.json({error:"draft_too_large",message:"This draft exceeds the supported size."},400);
+  // Issue the inverse grant before committing so token failures cannot leave
+  // an applied mutation with no undo response.
+  const undoGrant=await issueLessonUndo({...scope,revision:revision+1},previousContent);
+  try{
+    await executeBatch([
+      {sql:"UPDATE learn_courses SET current_revision=current_revision+1,review_status='draft',updated_at=datetime('now') WHERE id=? AND current_revision=?",args:[courseId,revision]},
+      requireChangedRow,
+      {sql:"UPDATE learn_lessons SET content_json=? WHERE id=? AND course_id=?",args:[serialized,lessonId,courseId]},
+      requireChangedRow
+    ]);
+  }catch(err){
+    const latest=await oneRow("SELECT current_revision FROM learn_courses WHERE id=?",[courseId]);
+    if(Number(latest?.current_revision)!==revision)return c.json({error:"revision_changed",message:"The draft changed before saving. Refresh before editing."},409);
+    throw err;
+  }
+  c.header("Cache-Control","private, no-store");
+  return c.json({ok:true,lessonId,revision:revision+1,content:nextContent,undoSnapshot:previousContent,undoGrant});
 
-  const previousContent = lesson.content_json ? JSON.parse(String(lesson.content_json)) : { slides: [], studyNotes: "" };
-  const nextContent = body.data.restoreContent
-    ? body.data.restoreContent
-    : {
-        ...previousContent,
-        slides: body.data.appendSlide
-          ? [...(Array.isArray(previousContent.slides) ? previousContent.slides : []), body.data.appendSlide]
-          : previousContent.slides ?? [],
-        studyNotes: body.data.appendStudyNotes
-          ? `${String(previousContent.studyNotes || "")}\n\n${body.data.appendStudyNotes}`.trim()
-          : previousContent.studyNotes ?? "",
-      };
-
-  // Update working draft lesson; if course is already published, bump working revision & reset review_status
-  // WITHOUT modifying live_snapshot_json!
-  const bumpRevision = String(course.status) === "published" ? 1 : 0;
-  await db.execute({
-    sql: "UPDATE learn_lessons SET content_json = ? WHERE id = ? AND course_id = ?",
-    args: [JSON.stringify(nextContent), lessonId, courseId],
-  });
-  await db.execute({
-    sql: `UPDATE learn_courses
-          SET current_revision = CASE WHEN ? = 1 THEN current_revision + 1 ELSE current_revision END,
-              review_status = CASE WHEN ? = 1 THEN 'draft' ELSE review_status END,
-              updated_at = datetime('now')
-          WHERE id = ?`,
-    args: [bumpRevision, bumpRevision, courseId],
-  });
-
-  return c.json({ ok: true, lessonId, content: nextContent, undoSnapshot: previousContent });
 });
 
 // 5. Upload lesson materials with REQUIRED creator rights confirmation
@@ -826,6 +870,7 @@ professionalStudioRoutes.post("/courses/:id/assets", async (c) => {
   const courseId = c.req.param("id");
   const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
   if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if(String(course.origin_mode||"explorer")==="explorer")throw new LearnStudioError(403,"provider_studio_only","Create a separate authorized Provider Studio draft; learner courses cannot be authored here.");
   if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
     throw new LearnStudioError(403, "forbidden", "Only authorized course staff can upload materials.");
   }
@@ -899,11 +944,44 @@ professionalStudioRoutes.post("/courses/:id/assets", async (c) => {
     await executeBatch([
       {sql: "UPDATE learn_lessons SET attachments_json=json_insert(COALESCE(attachments_json,'[]'),'$[#]',json(?)) WHERE id=? AND course_id=?",args:[JSON.stringify(attachment),body.data.lessonId,courseId]},
       requireChangedRow,
-      {sql: "UPDATE learn_courses SET current_revision=CASE WHEN status='published' THEN current_revision+1 ELSE current_revision END, review_status='draft', updated_at=datetime('now') WHERE id=?",args:[courseId]},
+      {sql: "UPDATE learn_courses SET current_revision=current_revision+1, review_status='draft', updated_at=datetime('now') WHERE id=?",args:[courseId]},
     ]);
   }
 
   return c.json({ ok: true, assetId: saved.id, attachment }, 201);
+});
+
+// Edit reviewed transcript and timed captions in the current working draft.
+// The approved live snapshot is unchanged until editorial review/publish.
+professionalStudioRoutes.patch("/courses/:id/lessons/:lessonId/assets/:attachmentId/accessibility",async c=>{
+ const user=c.get("user");await requireProviderStudioAccess(user);
+ const courseId=c.req.param("id"),lessonId=c.req.param("lessonId"),attachmentId=c.req.param("attachmentId");
+ const course=await oneRow("SELECT * FROM learn_courses WHERE id=?",[courseId]);
+ if(!course||String(course.origin_mode??"explorer")==="explorer"||!await isCourseStaff(course,user.sub,user.role==="admin"))throw new LearnStudioError(404,"course_not_found","Choose an authorized Provider Studio course.");
+ const body=await readJson(c,z.object({expectedRevision:z.number().int().min(1),transcript:z.string().max(40_000),captionLanguage:z.string().max(16),captionsVtt:z.string().max(MAX_CAPTION_TEXT)}));
+ if(!body.ok)return body.res;
+ if(Number(course.current_revision??1)!==body.data.expectedRevision)return c.json({error:"revision_changed",message:"The draft changed. Refresh before editing captions."},409);
+ const accessibility=parseOriginalAccessibility(body.data);
+ if(!accessibility)return c.json({error:"invalid_captions",message:"Use plain text and valid non-overlapping WEBVTT captions, without styling or markup."},400);
+ const lesson=await oneRow("SELECT id,attachments_json FROM learn_lessons WHERE id=? AND course_id=?",[lessonId,courseId]);
+ let attachments:LessonAttachment[]=[];
+ try{const parsed=JSON.parse(String(lesson?.attachments_json??"[]"));if(Array.isArray(parsed))attachments=parsed;}catch{/* invalid attachment record fails closed */}
+ const attachment=attachments.find(a=>a?.id===attachmentId);
+ if(!lesson||!attachment?.assetId||!["video","audio"].includes(attachment.kind)||!attachment.rightsConfirmed)throw new LearnStudioError(404,"asset_not_found","Select an original audio or video attached to this lesson.");
+ const asset=await oneRow("SELECT id FROM learn_media_assets WHERE id=? AND course_id=? AND provider_used='creator-upload' AND rights_confirmed=1 AND removed_at IS NULL",[attachment.assetId,courseId]);
+ if(!asset)throw new LearnStudioError(404,"asset_not_found","The original resource is unavailable.");
+ const edited={...attachment,accessibility};
+ const next=attachments.map(a=>a.id===attachmentId?edited:a);
+ const serialized=JSON.stringify(next);
+ if(serialized.length>1_000_000)return c.json({error:"resource_metadata_too_large",message:"Reduce the length of captions or transcripts on this lesson."},400);
+ try{
+   await executeBatch([
+     {sql:"UPDATE learn_courses SET current_revision=current_revision+1,review_status='draft',updated_at=datetime('now') WHERE id=? AND current_revision=?",args:[courseId,body.data.expectedRevision]},requireChangedRow,
+     {sql:"UPDATE learn_lessons SET attachments_json=? WHERE id=? AND course_id=? AND attachments_json=? AND EXISTS(SELECT 1 FROM learn_media_assets WHERE id=? AND course_id=? AND rights_confirmed=1 AND removed_at IS NULL)",args:[serialized,lessonId,courseId,String(lesson.attachments_json),attachment.assetId,courseId]},requireChangedRow,
+   ]);
+ }catch{return c.json({error:"revision_changed",message:"The draft or original resource changed. Refresh before saving."},409);}
+ c.header("Cache-Control","private, no-store");
+ return c.json({ok:true,revision:body.data.expectedRevision+1,attachment:edited});
 });
 
 // 6. Open-source-first Image Generation + Optional Premium Image Providers with explicit credit confirmation
@@ -913,6 +991,7 @@ professionalStudioRoutes.post("/courses/:id/images/generate", async (c) => {
   const courseId = c.req.param("id");
   const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
   if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if(String(course.origin_mode||"explorer")==="explorer")throw new LearnStudioError(403,"provider_studio_only","Create a separate authorized Provider Studio draft; learner courses cannot be authored here.");
   if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
     throw new LearnStudioError(403, "forbidden", "Only authorized course staff can generate course images.");
   }
@@ -927,8 +1006,11 @@ professionalStudioRoutes.post("/courses/:id/images/generate", async (c) => {
   );
   if (!body.ok) return body.res;
 
+  if(user.practice||!safePublicVisualQuery(body.data.prompt))return c.json({error:"invalid_prompt",message:"Use a public educational subject without private identifiers. Real image requests are unavailable in Practice."},400);
   if (body.data.providerTier === "open_default") {
-    const quota = await consume(`learn-open-img:${user.sub}`, 25, 86_400);
+    const limit=Math.max(0,Math.min(200,Math.floor(await getNumSetting("learn_studio_open_images_per_day",25))));
+    if(!limit)throw new LearnStudioError(403,"image_generation_disabled","Image generation is disabled. Search licensed visuals instead.");
+    const quota = await consume(`learn-open-img:${user.sub}`, limit, 86_400);
     if (!quota.allowed) {
       return tooManyRequests(c, quota, "Daily open-source image generation quota reached.");
     }
@@ -947,6 +1029,7 @@ professionalStudioRoutes.post("/courses/:id/images/generate", async (c) => {
       providerUsed: img.providerUsed,
       tier: "open_default",
       creditsSpent: 0,
+      source:img.source??null,
     });
   }
 
@@ -981,31 +1064,11 @@ professionalStudioRoutes.post("/courses/:id/images/generate", async (c) => {
     );
   }
 
-  await executeBatch([
-    {
-      sql: `UPDATE learn_ai_credit_balances
-            SET credits_balance = credits_balance - ?, total_spent = total_spent + ?, updated_at = datetime('now')
-            WHERE user_id = ? AND credits_balance >= ?`,
-      args: [creditCost, creditCost, user.sub, creditCost],
-    },
-    requireChangedRow,
-    {
-      sql: `INSERT INTO learn_ai_credit_ledger (id, user_id, delta, reason, provider, course_id)
-            VALUES (?, ?, ?, 'premium_image_generation', ?, ?)`,
-      args: [newId("lacl"), user.sub, -creditCost, body.data.providerTier, courseId],
-    },
-  ]);
+  // There is no dedicated verified premium image adapter/settlement path in
+  // this release. Never debit credits and then call the open-source image
+  // route under a premium provider label, even after explicit confirmation.
+  return c.json({error:"premium_provider_not_ready",message:"The selected premium image provider is not verified for billing. No credits were spent. Use licensed originals or the open image route.",creditsSpent:0,creditsRemaining:balance},503);
 
-  const ai = await createLearnAiSuite(courseId);
-  const img = await ai.image.generateImage(body.data.prompt, { courseId, label: body.data.prompt });
-  return c.json({
-    ok: true,
-    url: img.url,
-    providerUsed: body.data.providerTier,
-    tier: body.data.providerTier,
-    creditsSpent: creditCost,
-    creditsRemaining: balance - creditCost,
-  });
 });
 
 // 7. Advanced Provider Assessments (MCQ, short answer, fill-in-the-blank, ordering, matching, open_ended)
@@ -1016,6 +1079,7 @@ professionalStudioRoutes.put("/courses/:id/assessments/:assessmentId/questions",
   const assessmentId = c.req.param("assessmentId");
   const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
   if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if(String(course.origin_mode||"explorer")==="explorer")throw new LearnStudioError(403,"provider_studio_only","Create a separate authorized Provider Studio draft; learner courses cannot be authored here.");
   if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
     throw new LearnStudioError(403, "forbidden", "Only authorized course staff can edit assessments.");
   }
@@ -1044,7 +1108,12 @@ professionalStudioRoutes.put("/courses/:id/assessments/:assessmentId/questions",
   );
   if (!body.ok) return body.res;
 
-  const stmts: DbStatement[] = [{ sql: "DELETE FROM learn_questions WHERE assessment_id = ?", args: [assessmentId] }];
+  if(!(await oneRow("SELECT id FROM learn_assessments WHERE id=? AND course_id=?",[assessmentId,courseId])))throw new LearnStudioError(404,"assessment_not_found","Choose an assessment in this course.");
+  if(body.data.questions.some(q=>q.questionType==="single"&&(q.options.length<2||q.correctIndex>=q.options.length)))throw new LearnStudioError(400,"invalid_question","Single-answer questions require valid options and a correct answer.");
+  const stmts: DbStatement[] = [
+    {sql:"UPDATE learn_courses SET current_revision=current_revision+1,review_status='draft',updated_at=datetime('now') WHERE id=? AND current_revision=?",args:[courseId,Number(course.current_revision??1)]},requireChangedRow,
+    { sql: "DELETE FROM learn_questions WHERE assessment_id = ?", args: [assessmentId] }
+  ];
   body.data.questions.forEach((q, idx) => {
     // Open-ended questions MUST be manual grading — never silently auto-grade open-ended work!
     const gradingMode = q.questionType === "open_ended" ? "manual" : "auto";
@@ -1085,6 +1154,7 @@ professionalStudioRoutes.put("/courses/:id/practical-task", async (c) => {
   const courseId = c.req.param("id");
   const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
   if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if(String(course.origin_mode||"explorer")==="explorer")throw new LearnStudioError(403,"provider_studio_only","Create a separate authorized Provider Studio draft; learner courses cannot be authored here.");
   if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
     throw new LearnStudioError(403, "forbidden", "Only authorized course staff can edit the practical task.");
   }
@@ -1113,7 +1183,7 @@ professionalStudioRoutes.put("/courses/:id/practical-task", async (c) => {
   const rubric = body.data.rubric.map((r, i) => ({ id: r.id || `rub-${i + 1}`, criterion: r.criterion, required: r.required }));
   const taskId = newId("lptk");
 
-  await db.execute({
+  await executeBatch([{sql:"UPDATE learn_courses SET current_revision=current_revision+1,review_status='draft',updated_at=datetime('now') WHERE id=? AND current_revision=?",args:[courseId,Number(course.current_revision??1)]},requireChangedRow,{
     sql: `INSERT INTO learn_practical_tasks (id, course_id, title, outcome_statement, instructions, rubric_json, feedback_mode, sample_scenario)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(course_id) DO UPDATE SET
@@ -1134,7 +1204,7 @@ professionalStudioRoutes.put("/courses/:id/practical-task", async (c) => {
       body.data.feedbackMode,
       body.data.sampleScenario,
     ],
-  });
+  },requireChangedRow]);
 
   return c.json({ ok: true, practicalTask: { id: taskId, courseId, ...body.data, rubric } });
 });
@@ -1146,6 +1216,7 @@ professionalStudioRoutes.put("/courses/:id/about", async (c) => {
   const courseId = c.req.param("id");
   const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
   if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if(String(course.origin_mode||"explorer")==="explorer")throw new LearnStudioError(403,"provider_studio_only","Create a separate authorized Provider Studio draft; learner courses cannot be authored here.");
   if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
     throw new LearnStudioError(403, "forbidden", "Only authorized course staff can edit About metadata.");
   }
@@ -1187,33 +1258,36 @@ professionalStudioRoutes.put("/courses/:id/about", async (c) => {
     materialsIncluded: body.data.materialsIncluded,
   };
 
-  await db.execute({
+  const writes:DbStatement[]=[];
+  writes.push({
     sql: `UPDATE learn_courses
           SET about_json = ?,
               rights_confirmed_at = CASE WHEN ? = 1 THEN COALESCE(rights_confirmed_at, datetime('now')) ELSE rights_confirmed_at END,
               rights_confirmed_by = CASE WHEN ? = 1 THEN COALESCE(rights_confirmed_by, ?) ELSE rights_confirmed_by END,
               allows_minors = COALESCE(?, allows_minors),
-              updated_at = datetime('now')
-          WHERE id = ?`,
+              current_revision=current_revision+1,review_status='draft',updated_at = datetime('now')
+          WHERE id = ? AND current_revision=?`,
     args: [
       JSON.stringify(about),
       body.data.rightsConfirmed ? 1 : 0,
       body.data.rightsConfirmed ? 1 : 0,
       user.sub,
       body.data.allowsMinors === undefined ? null : body.data.allowsMinors ? 1 : 0,
-      courseId,
+      courseId,Number(course.current_revision??1),
     ],
-  });
+  },requireChangedRow);
 
   if (body.data.freePreviewLessonIds) {
-    await db.execute({ sql: "UPDATE learn_lessons SET is_free_preview = 0 WHERE course_id = ?", args: [courseId] });
+    writes.push({ sql: "UPDATE learn_lessons SET is_free_preview = 0 WHERE course_id = ?", args: [courseId] });
     for (const lid of body.data.freePreviewLessonIds) {
-      await db.execute({
+      writes.push({
         sql: "UPDATE learn_lessons SET is_free_preview = 1 WHERE id = ? AND course_id = ?",
         args: [lid, courseId],
-      });
+      },requireChangedRow);
     }
   }
+
+  await executeBatch(writes);
 
   return c.json({ ok: true, about });
 });
@@ -1242,41 +1316,19 @@ professionalStudioRoutes.post("/courses/:id/submit-review", async (c) => {
 
   const detail = await getCourseDetail(courseId, user.sub, false, user.role);
   const revNum = Number(course.current_revision ?? 1);
-  const revId = newId("lrev");
-  const snapshotJson = JSON.stringify({
-    title: detail.title,
-    description: detail.description,
-    about: detail.about,
-    modules: detail.modules,
-    finalExam: detail.finalExam,
-    practicalTask: detail.practicalTask,
-  });
-
-  await db.execute({
-    sql: `INSERT INTO learn_course_revisions
-          (id, course_id, revision_number, status, created_by, correction_summary, is_significant_correction, snapshot_json)
-          VALUES (?, ?, ?, 'pending_review', ?, ?, ?, ?)
-          ON CONFLICT(course_id, revision_number) DO UPDATE SET
-            status = 'pending_review',
-            correction_summary = excluded.correction_summary,
-            is_significant_correction = excluded.is_significant_correction,
-            snapshot_json = excluded.snapshot_json`,
-    args: [
-      revId,
-      courseId,
-      revNum,
-      user.sub,
-      body.data.correctionSummary ?? null,
-      body.data.isSignificantCorrection ? 1 : 0,
-      snapshotJson,
-    ],
-  });
-
-  await db.execute({
-    sql: "UPDATE learn_courses SET review_status = 'pending_review', updated_at = datetime('now') WHERE id = ?",
-    args: [courseId],
-  });
-
+  const existing=await oneRow("SELECT status FROM learn_course_revisions WHERE course_id=? AND revision_number=?",[courseId,revNum]);
+  if(existing?.status==="pending_review"&&course.review_status==="pending_review")return c.json({ok:true,revisionNumber:revNum,reviewStatus:"pending_review"});
+  if(existing)throw new LearnStudioError(409,"review_revision_already_recorded","Make a new draft edit before submitting another review of this course.");
+  const revId=newId("lrev");
+  const snapshotJson=JSON.stringify({title:detail.title,description:detail.description,about:detail.about,modules:detail.modules,finalExam:detail.finalExam,
+    practicalTask:detail.practicalTask,narration:detail.narration});
+  try{
+    await executeBatch([
+      {sql:"UPDATE learn_courses SET review_status='pending_review',updated_at=datetime('now') WHERE id=? AND current_revision=?",args:[courseId,revNum]},requireChangedRow,
+      {sql:`INSERT INTO learn_course_revisions(id,course_id,revision_number,status,created_by,correction_summary,is_significant_correction,snapshot_json)
+        VALUES(?,?,?,'pending_review',?,?,?,?)`,args:[revId,courseId,revNum,user.sub,body.data.correctionSummary??null,body.data.isSignificantCorrection?1:0,snapshotJson]},
+    ]);
+  }catch{throw new LearnStudioError(409,"review_draft_changed","The draft or review changed. Reload the current edition before submitting.");}
   return c.json({ ok: true, revisionNumber: revNum, reviewStatus: "pending_review" });
 });
 
@@ -1285,6 +1337,7 @@ professionalStudioRoutes.post("/courses/:id/review", async (c) => {
   const courseId = c.req.param("id");
   const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
   if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if(String(course.origin_mode||"explorer")==="explorer")throw new LearnStudioError(403,"provider_studio_only","Create a separate authorized Provider Studio draft; learner courses cannot be authored here.");
   if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
     throw new LearnStudioError(403, "forbidden", "Only an authorized reviewer, educator, or Admin can review this edition.");
   }
@@ -1303,21 +1356,19 @@ professionalStudioRoutes.post("/courses/:id/review", async (c) => {
   // Server-computed independence: never claim independent review if the creator reviewed their own course!
   const isIndependent = String(course.creator_id) !== user.sub ? 1 : 0;
 
-  await db.execute({
+  try{await executeBatch([{
     sql: `UPDATE learn_course_revisions
           SET status = ?, reviewed_by = ?, reviewer_name = ?, reviewer_is_independent = ?,
               review_notes = ?, reviewed_at = datetime('now')
-          WHERE course_id = ? AND revision_number = ?`,
+          WHERE course_id = ? AND revision_number = ? AND status='pending_review'`,
     args: [body.data.decision, user.sub, body.data.reviewerName, isIndependent, body.data.notes, courseId, revNum],
-  });
-
-  await db.execute({
+  },requireChangedRow,{
     sql: `UPDATE learn_courses
           SET review_status = ?, reviewed_by = ?, reviewer_name = ?, reviewer_is_independent = ?,
               reviewed_at = datetime('now'), updated_at = datetime('now')
-          WHERE id = ?`,
-    args: [body.data.decision, user.sub, body.data.reviewerName, isIndependent, courseId],
-  });
+          WHERE id = ? AND current_revision=? AND review_status='pending_review'`,
+    args: [body.data.decision, user.sub, body.data.reviewerName, isIndependent, courseId,revNum],
+  },requireChangedRow]);}catch{throw new LearnStudioError(409,"review_draft_changed","Only the exact pending revision can be reviewed. Reload the current draft.");}
 
   return c.json({
     ok: true,
@@ -1386,7 +1437,7 @@ professionalStudioRoutes.post("/courses/:id/publish", async (c) => {
 
   // Publish the approved immutable snapshot so future draft edits don't alter the live version!
   const byline = String(course.origin_mode) === "admin" ? "Course by Peebee" : String(course.author_byline || "");
-  await db.execute({
+  try{await executeBatch([{
     sql: `UPDATE learn_courses
           SET status = 'published',
               visibility = ?,
@@ -1399,7 +1450,7 @@ professionalStudioRoutes.post("/courses/:id/publish", async (c) => {
               last_correction_note = CASE WHEN ? = 1 THEN ? ELSE last_correction_note END,
               last_corrected_at = CASE WHEN ? = 1 THEN datetime('now') ELSE last_corrected_at END,
               updated_at = datetime('now')
-          WHERE id = ?`,
+          WHERE id = ? AND current_revision=? AND review_status='approved'`,
     args: [
       body.data.visibility,
       body.data.monetizationType,
@@ -1411,14 +1462,12 @@ professionalStudioRoutes.post("/courses/:id/publish", async (c) => {
       Number(rev.is_significant_correction ?? 0),
       rev.correction_summary ? String(rev.correction_summary) : null,
       Number(rev.is_significant_correction ?? 0),
-      courseId,
+      courseId,revNum,
     ],
-  });
-
-  await db.execute({
-    sql: "UPDATE learn_course_revisions SET status = 'published', published_by = ?, published_at = datetime('now') WHERE id = ?",
+  },requireChangedRow,{
+    sql: "UPDATE learn_course_revisions SET status = 'published', published_by = ?, published_at = datetime('now') WHERE id = ? AND status='approved'",
     args: [user.sub, String(rev.id)],
-  });
+  },requireChangedRow]);}catch{throw new LearnStudioError(409,"publication_draft_changed","The current course or review changed. Reload the approved draft before publishing.");}
 
   // Notify affected enrolled learners on significant corrections while preserving their progress & access!
   let notifiedCount = 0;
@@ -1454,6 +1503,7 @@ professionalStudioRoutes.post("/courses/:id/withdraw", async (c) => {
   const courseId = c.req.param("id");
   const course = await oneRow("SELECT * FROM learn_courses WHERE id = ? LIMIT 1", [courseId]);
   if (!course) throw new LearnStudioError(404, "course_not_found", "Course not found.");
+  if(String(course.origin_mode||"explorer")==="explorer")throw new LearnStudioError(403,"provider_studio_only","Create a separate authorized Provider Studio draft; learner courses cannot be authored here.");
   if (!(await isCourseStaff(course, user.sub, user.role === "admin"))) {
     throw new LearnStudioError(403, "forbidden", "Only authorized course staff can withdraw this course.");
   }
@@ -1494,6 +1544,7 @@ professionalStudioRoutes.post("/courses/:id/withdraw", async (c) => {
 // Admin Shared Professional Generation & Asset Moderation (/v1/admin/learn-studio/*)
 // ---------------------------------------------------------------------------
 adminProfessionalStudioRoutes.use("*", requireAuth, requireRole("admin"));
+adminProfessionalStudioRoutes.route("/",controlledLearnRefundRoutes);
 
 /**
  * Shared Professional generation endpoint for Admin single, batch, and scheduled jobs.

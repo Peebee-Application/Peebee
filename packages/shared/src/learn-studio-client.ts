@@ -1,3 +1,4 @@
+import type {ResumableUploadConfig,ResumableOriginalSession,ResumableOriginalPart} from "./learn-resumable-upload.js";
 import type {
   CaptionCue,
   CourseDepth,
@@ -16,6 +17,9 @@ import type {
   LearnStudioPayoutRequest,
   LessonContentPayload,
   LessonAttachment,
+  LearnStudyPlan,
+  LearnStudyPosition,
+  LearnStudyTutorReply,
   MediaSearchResult,
   MonetizationType,
   SlideItem,
@@ -28,7 +32,8 @@ type Request = <T>(path: string, init?: RequestInit, anonymous?: boolean) => Pro
 
 export type GenerateCourseInput = {
   topic: string;
-  learnerMode?: "quick" | "deep_trial";
+  requestKey?:string;
+  learnerMode?: "quick" | "deep_trial" | "deep_paid";
   priorKnowledge?: string;
   curriculum?: string;
   studyTime?: string;
@@ -50,6 +55,7 @@ export type GenerateCourseInput = {
 };
 
 export type UpdateLearnCourseInput = {
+  expectedRevision?:number;
   title?: string;
   description?: string;
   category?: string;
@@ -85,6 +91,24 @@ export type LearnCheckoutInput = {
   paymentRef?: string;
 };
 
+export type RelatedPaidCourseItem = {
+  id: string;
+  slug: string;
+  title: string;
+  creatorName: string;
+  intendedOutcome: string;
+  priceAmount: number;
+  currency: string;
+  hasFreePreview: boolean;
+  coverImageUrl: string | null;
+  ratingAvg: number;
+  ratingCount: number;
+  category: string;
+};
+
+export type DeepLearnPassReceipt = { id:string; source?:"wallet"|"google_play"; amountUgx:number|null; durationDays:number; startsAt:string; expiresAt:string; status:string };
+export type DeepLearnPassStatus = {activePass:DeepLearnPassReceipt|null;generationEnabled:boolean;webCheckoutAvailable:boolean;priceUgx:number;durationDays:number;autoRenews:false};
+
 export function learnStudioMethods(request: Request, baseUrl: string) {
   const root = "/v1/learn";
   const json = (body: unknown, method = "POST"): RequestInit => ({
@@ -93,12 +117,18 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
   });
 
   return {
+    learnStudioRelatedPaid: (courseId: string) => request<{recommendations: RelatedPaidCourseItem[]}>(`${root}/courses/${encodeURIComponent(courseId)}/related-paid`),
+    learnStudioDeepPass: () => request<DeepLearnPassStatus>(`${root}/deep-pass`),
+    learnStudioDeepPlayConfig:()=>request<{purchaseAvailable:boolean;recoveryAvailable:boolean;productId:string|null;accountBinding:string|null;durationDays:number|null;packageName?:string;autoRenews:false}>(`${root}/deep-pass/play-config`),
+    learnStudioVerifyDeepPlay:(purchaseToken:string)=>request<{state:"pending"|"active";receipt?:DeepLearnPassReceipt;message?:string;autoRenews?:false}>(`${root}/deep-pass/play-verify`,json({purchaseToken,confirm:true})),
+    learnStudioPurchaseDeepPass: (input:{requestKey:string;expectedPriceUgx:number;expectedDurationDays:number;confirm:true}) => request<{receipt:DeepLearnPassReceipt;replay:boolean;autoRenews:false}>(`${root}/deep-pass/purchase`,json(input)),
     learnStudioConfig: () => request<LearnStudioConfig>(`${root}/config`, undefined, true),
 
     learnStudioGenerateCourse: (input: GenerateCourseInput) => {
       if (input.audioFile) {
         const form = new FormData();
         form.append("topic", input.topic);
+        if(input.requestKey)form.append("requestKey",input.requestKey);
         if (input.learnerMode) form.append("learnerMode", input.learnerMode);
         if (input.priorKnowledge) form.append("priorKnowledge", input.priorKnowledge);
         if (input.curriculum) form.append("curriculum", input.curriculum);
@@ -127,10 +157,15 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
       );
     },
 
+    learnStudioRecoverGeneration:(requestKey:string)=>request<{courseId:string;jobId:string;course:LearnStudioCourseSummary;job:LearnStudioJobStatus;replay:true}>(`${root}/generation-requests/${encodeURIComponent(requestKey)}`),
+
     learnStudioCourseStatus: (courseId: string) =>
       request<{ job: LearnStudioJobStatus; narration?: LearnCourseNarrationReadiness }>(
         `${root}/courses/${encodeURIComponent(courseId)}/status`,
       ),
+
+    learnStudioCancelGeneration:(courseId:string)=>request<{ok:true;job:LearnStudioJobStatus}>(`${root}/courses/${encodeURIComponent(courseId)}/generation/cancel`,json({})),
+    learnStudioRetryGeneration:(courseId:string,input:{confirm:true;wait?:boolean})=>request<{ok:true;courseId:string;job:LearnStudioJobStatus}>(`${root}/courses/${encodeURIComponent(courseId)}/generation/retry`,json(input)),
 
     learnStudioRetryNarration: (courseId: string, input?: { lessonId?: string; wait?: boolean }) =>
       request<{
@@ -169,6 +204,8 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
     learnStudioCourseDetail: (courseId: string) =>
       request<{ course: LearnStudioCourseDetail }>(`${root}/courses/${encodeURIComponent(courseId)}`),
 
+    learnStudioSubmitReview:(courseId:string)=>request<{ok:boolean;revisionNumber:number;reviewStatus:string}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/submit-review`,json({})),
+    learnStudioPublishReviewed:(courseId:string,input:{visibility:"public"|"unlisted";monetizationType:"free"|"paid"|"certificate_paid";priceAmount:number;certificatePriceAmount:number})=>request<{course:LearnStudioCourseDetail;publishedRevision:number}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/publish`,json(input)),
     learnStudioUpdateCourse: (courseId: string, patch: UpdateLearnCourseInput) =>
       request<{ course: LearnStudioCourseDetail }>(`${root}/courses/${encodeURIComponent(courseId)}`, json(patch, "PATCH")),
 
@@ -223,8 +260,44 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
 
     learnStudioUploadOriginalAsset: (courseId:string,input:{lessonId:string;kind:LessonAttachment["kind"];title:string;mimeType:string;dataBase64:string;rightsConfirmed:boolean}) =>
       request<{ok:true;assetId:string;attachment:LessonAttachment}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/assets`,json(input)),
+    learnStudioResumableOriginalConfig:(courseId:string)=>
+      request<ResumableUploadConfig>(`${root}/studio/courses/${encodeURIComponent(courseId)}/resumable-assets/config`),
+    learnStudioBeginOriginalUpload:(courseId:string,input:{lessonId:string;kind:"video"|"audio";title:string;mimeType:string;bytes:number;fingerprint:string;rightsConfirmed:true})=>
+      request<ResumableOriginalSession>(`${root}/studio/courses/${encodeURIComponent(courseId)}/resumable-assets`,json(input)),
+    learnStudioOriginalUploadPart:(courseId:string,session:ResumableOriginalSession,partNumber:number,body:Blob)=>
+      request<ResumableOriginalPart>(`${root}/studio/courses/${encodeURIComponent(courseId)}/resumable-assets/${encodeURIComponent(session.assetId)}/parts/${partNumber}`,{method:"PUT",headers:{"Content-Type":"application/octet-stream","X-Learn-Upload-Session":session.sessionToken},body}),
+    learnStudioCompleteOriginalUpload:(courseId:string,session:ResumableOriginalSession,parts:ResumableOriginalPart[])=>
+      request<{ok:true;assetId:string;attachment:LessonAttachment;replay:boolean}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/resumable-assets/${encodeURIComponent(session.assetId)}/complete`,{...json({parts}),headers:{"Content-Type":"application/json","X-Learn-Upload-Session":session.sessionToken}}),
+    learnStudioCancelOriginalUpload:(courseId:string,session:ResumableOriginalSession)=>
+      request<{ok:true;canceled:true}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/resumable-assets/${encodeURIComponent(session.assetId)}/cancel`,{...json({}),headers:{"Content-Type":"application/json","X-Learn-Upload-Session":session.sessionToken}}),
+    learnStudioSaveOriginalAccessibility:(courseId:string,lessonId:string,attachmentId:string,input:{expectedRevision:number;transcript:string;captionLanguage:string;captionsVtt:string})=>
+      request<{ok:true;revision:number;attachment:LessonAttachment}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/assets/${encodeURIComponent(attachmentId)}/accessibility`,json(input,"PATCH")),
+    learnStudioStudyPlan:(courseId:string)=>
+      request<LearnStudyPlan>(`${root}/courses/${encodeURIComponent(courseId)}/study-plan`),
+    learnStudioSaveResume:(courseId:string,position:LearnStudyPosition)=>
+      request<{ok:boolean}>(`${root}/courses/${encodeURIComponent(courseId)}/study-resume`,json(position,"PUT")),
+    learnStudioSaveStudyNote:(courseId:string,lessonId:string,note:string,revision:number)=>
+      request<{ok:boolean}>(`${root}/courses/${encodeURIComponent(courseId)}/study-notes/${encodeURIComponent(lessonId)}`,json({note,revision},"PUT")),
+    learnStudioStudyTutor:(courseId:string,lessonId:string,question:string)=>
+      request<LearnStudyTutorReply>(`${root}/courses/${encodeURIComponent(courseId)}/study-tutor`,json({lessonId,question})),
     learnStudioOriginalAssetAccess: (assetId:string) =>
       request<{url:string;expiresInSeconds:number}>(`${root}/media/${encodeURIComponent(assetId)}/access`),
+    learnStudioAudioPlaybackUrl: async (raw:string|null|undefined,context:{courseId?:string;lessonId?:string}={})=>{
+      if(!raw)return null;
+      if(raw.startsWith("blob:")||raw.startsWith("data:"))return raw;
+      const origin=typeof window!=="undefined"?window.location.origin:"https://local.invalid";
+      const apiOrigin=new URL(baseUrl||"/",origin);
+      const absolute=/^https?:\/\//i.test(raw)?raw:`${baseUrl}${raw.startsWith("/")?"":"/"}${raw}`;
+      const url=new URL(absolute,origin);
+      const match=/^\/(?:v1|api)\/learn\/media\/([^/]+)$/.exec(url.pathname);
+      if(url.origin!==apiOrigin.origin||!match)return absolute;
+      if(url.searchParams.get("grant")&&url.searchParams.get("scope")==="~tts-preview")return absolute;
+      const q=new URLSearchParams();
+      if(context.courseId)q.set("courseId",context.courseId);
+      if(context.lessonId)q.set("lessonId",context.lessonId);
+      const result=await request<{url:string;expiresInSeconds:number}>(`${root}/media/${encodeURIComponent(decodeURIComponent(match[1]))}/access?${q}`);
+      return /^https?:\/\//i.test(result.url)?result.url:`${baseUrl}${result.url.startsWith("/")?"":"/"}${result.url}`;
+    },
     learnStudioMediaUrl: (pathOrUrl: string | null | undefined) => {
       if (!pathOrUrl) return null;
       if (/^https?:\/\//i.test(pathOrUrl) || pathOrUrl.startsWith("data:") || pathOrUrl.startsWith("blob:")) {
@@ -286,12 +359,10 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
         true,
       ),
 
-    learnStudioMediaSearch: (query: string, provider: "all" | "wikimedia" | "openverse" = "all") => {
+    learnStudioMediaSearch: (query: string, provider: "all" | "wikimedia" | "openverse" | "met-open-access" = "all") => {
       const qs = new URLSearchParams({ q: query, provider });
       return request<{ query: string; results: MediaSearchResult[]; providersUsed: string[] }>(
         `${root}/media/search?${qs.toString()}`,
-        undefined,
-        true,
       );
     },
 
@@ -308,12 +379,18 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
           url: string;
           thumbUrl: string;
           alt: string;
-          sourceProvider: "flux-schnell";
+          sourceProvider: "flux-schnell"|"wikimedia"|"met-open-access";
+          licenseUrl?:string;
           attribution: string;
           promptUsed: string;
         }>;
         providerUsed: string;
       }>(`${root}/media/generate`, json(input)),
+
+    learnStudioRewriteBlock: (courseId:string,lessonId:string,input:{
+      revision:number;blockId:string;instruction:"clarify"|"shorten"|"make_practical";confirmEducationalText:true;
+      copy:{title:string;subtitle:string;items:{id:string;title:string;subtitle:string}[]};
+    })=>request<{blockId:string;lessonId:string;revision:number;proposal:{title:string;subtitle:string;items:{id:string;title:string;subtitle:string}[]};applied:false;mode:"ai_rewrite"}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/rewrite-block`,json(input)),
 
     learnStudioCondenseSlide: (input: {
       title: string;

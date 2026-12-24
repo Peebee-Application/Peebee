@@ -4,8 +4,9 @@ import { ChevronDown, ChevronRight, Loader2, Mic, SlidersHorizontal, Square, X }
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CourseDepth, LearnStudioCourseSummary, LearnStudioJobStatus } from "./ai/providers.js";
-import { friendlyErrorMessage } from "./api-client.js";
-import type { learnStudioMethods } from "./learn-studio-client.js";
+import {ApiError,friendlyErrorMessage} from "./api-client.js";
+import {LearnPlayPass} from "./LearnPlayPass.js";
+import type {GenerateCourseInput,learnStudioMethods} from "./learn-studio-client.js";
 
 const LEARNER_PROFILES = [
   {
@@ -67,6 +68,15 @@ function getSpeechCtor(): SpeechRecognitionCtor | null {
 const emptySubscribe = () => () => {};
 
 const ACTIVE_GEN_STORAGE_KEY = "peebee_learn_active_gen_course_v1";
+const PENDING_GEN_REQUEST_KEY="peebee_learn_pending_generation_request_v1";
+type PendingGeneration={key:string;fingerprint:string};
+function readPendingGeneration():PendingGeneration|null{
+ try{const p=JSON.parse(window.sessionStorage.getItem(PENDING_GEN_REQUEST_KEY)||"null");return typeof p?.key==="string"&&typeof p?.fingerprint==="string"?p:null;}catch{return null;}
+}
+async function fingerprintGeneration(input:GenerateCourseInput):Promise<string>{
+ const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(input)));
+ return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("");
+}
 
 function narrationStageHeading(job: LearnStudioJobStatus | null): string {
   const n = job?.narration;
@@ -113,11 +123,7 @@ function stageSummary(job: LearnStudioJobStatus | null, elapsedSec: number): str
     case "exam":
       return "Saving lessons, quizzes, and exam…";
     default:
-      return elapsedSec < 4
-        ? "Planning modules…"
-        : elapsedSec < 9
-          ? "Writing lessons…"
-          : "Saving course content…";
+      return job?"Waiting for the server to report the next stage.":`Waiting for server acknowledgement (${elapsedSec}s)…`;
   }
 }
 
@@ -143,13 +149,32 @@ export function LearnOneFormStudio({
   onGeneratingChange?: (generating: boolean) => void;
 }) {
   const [topic, setTopic] = useState(initialTopic);
-  const [learnerMode, setLearnerMode] = useState<"quick" | "deep_trial">("quick");
+  const [learnerMode, setLearnerMode] = useState<"quick" | "deep_trial" | "deep_paid">("quick");
+  const [pass,setPass]=useState<Awaited<ReturnType<LearnStudioApi["learnStudioDeepPass"]>>|null>(null);
+  const [confirmPass,setConfirmPass]=useState(false);
+  const [purchaseBusy,setPurchaseBusy]=useState(false);
+  const [purchaseError,setPurchaseError]=useState<string|null>(null);
+  const purchaseKey=useRef<string|null>(null);
+  const webStorefront=typeof window!=="undefined"&&window.location.origin==="https://learn.peebee.online";
+  const buyPass=async()=>{
+    if(!pass?.webCheckoutAvailable||!webStorefront||!confirmPass||purchaseBusy)return;
+    setPurchaseBusy(true);setPurchaseError(null);
+    try{
+      const requestKey=purchaseKey.current??(purchaseKey.current=crypto.randomUUID());
+      await api.learnStudioPurchaseDeepPass({requestKey,expectedPriceUgx:pass.priceUgx,expectedDurationDays:pass.durationDays,confirm:true});
+      const current=await api.learnStudioDeepPass();
+      setPass(current);setConfirmPass(false);purchaseKey.current=null;
+      if(current.generationEnabled)setLearnerMode("deep_paid");
+    }catch(err){setPurchaseError(friendlyErrorMessage(err));}
+    finally{setPurchaseBusy(false);}
+  };
+  useEffect(()=>{let current=true;api.learnStudioDeepPass().then(p=>{if(current)setPass(p);}).catch(()=>undefined);return()=>{current=false;};},[api]);
   const [priorKnowledge, setPriorKnowledge] = useState("");
   const [curriculum, setCurriculum] = useState("");
   const [studyTime, setStudyTime] = useState("");
   const [deepTrialPerDay, setDeepTrialPerDay] = useState(0);
   const [audienceId, setAudienceId] = useState<(typeof LEARNER_PROFILES)[number]["id"]>("self");
-  const depth: CourseDepth = learnerMode === "deep_trial" ? "deep" : "short";
+  const depth: CourseDepth = learnerMode !== "quick" ? "deep" : "short";
   const [learningGoal, setLearningGoal] = useState("");
   const [misconceptions, setMisconceptions] = useState("");
   const [language, setLanguage] = useState<string>("English");
@@ -160,6 +185,7 @@ export function LearnOneFormStudio({
   const [courses, setCourses] = useState<LearnStudioCourseSummary[]>([]);
   const [generating, setGenerating] = useState(false);
   const [retryingAudio, setRetryingAudio] = useState(false);
+  const [generationControlBusy,setGenerationControlBusy]=useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -172,6 +198,8 @@ export function LearnOneFormStudio({
   const recognitionRef = useRef<InstanceType<SpeechRecognitionCtor> | null>(null);
   const autoStartedRef = useRef(false);
   const completedSentRef = useRef(false);
+  const startingRef=useRef(false);
+  const pendingRef=useRef<PendingGeneration|null>(null);
   const onReadyRef = useRef(onCourseReady);
 
   useEffect(() => {
@@ -182,30 +210,39 @@ export function LearnOneFormStudio({
     onGeneratingChange?.(generating);
   }, [generating, onGeneratingChange]);
 
-  // Resume an in-progress generation job after page refresh or reconnect
+  // Recover the accepted request even if the HTTP response was lost before
+  // the course ID arrived. Store only an opaque key and a local fingerprint.
   useEffect(() => {
     if (typeof window === "undefined" || autoStart) return;
-    try {
-      const savedId = window.sessionStorage.getItem(ACTIVE_GEN_STORAGE_KEY);
-      if (!savedId) return;
-      api
-        .learnStudioCourseStatus(savedId)
-        .then((res) => {
-          if (res.job.narration?.canOpenCourse || res.job.status === "completed") {
-            window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);
-            return;
-          }
-          setCourseId(savedId);
-          setJob(res.job);
-          setGenerating(true);
-        })
-        .catch(() => {
-          window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);
-        });
-    } catch {
-      /* ignore */
-    }
-  }, [api, autoStart]);
+    let active=true;
+    const recover=async()=>{
+      try{
+        const savedId=window.sessionStorage.getItem(ACTIVE_GEN_STORAGE_KEY);
+        const pending=readPendingGeneration();pendingRef.current=pending;
+        if(!savedId&&!pending)return;
+        const recovered=savedId?{courseId:savedId,...await api.learnStudioCourseStatus(savedId)}:await api.learnStudioRecoverGeneration(pending!.key);
+        if(!active)return;
+        const id=recovered.courseId;
+        setCourseId(id);setJob(recovered.job);
+        window.sessionStorage.setItem(ACTIVE_GEN_STORAGE_KEY,id);
+        if(recovered.job.narration?.canOpenCourse||recovered.job.status==="completed"){
+          window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);window.sessionStorage.removeItem(PENDING_GEN_REQUEST_KEY);
+          pendingRef.current=null;completedSentRef.current=true;onReadyRef.current(id);
+        }else if(recovered.job.interrupted||(recovered.job.status==="failed"&&recovered.job.narration?.phase!=="needs_attention"&&recovered.job.narration?.phase!=="setup_pending")){
+          window.sessionStorage.removeItem(PENDING_GEN_REQUEST_KEY);pendingRef.current=null;
+          setGenerating(false);setError(recovered.job.interrupted?"This request stopped responding. You can explicitly retry the same course.":recovered.job.errorMessage||"Could not create this course.");
+        }else setGenerating(true);
+      }catch(err){
+        if(!active)return;
+        // A missing pending request may still be in admission. Keep its
+        // nonce for the identical retry; never clear it on network failure.
+        if(err instanceof ApiError&&err.status===404){
+          try{window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);}catch{}
+        }else setError("Could not check the existing course request. Reconnect or retry the same topic.");
+      }
+    };
+    void recover();return()=>{active=false;};
+  },[api,autoStart]);
 
   useEffect(() => {
     if (!generating) return;
@@ -275,22 +312,48 @@ export function LearnOneFormStudio({
   }, []);
 
   const clearSavedGeneration = () => {
+    pendingRef.current=null;
     if (typeof window === "undefined") return;
     try {
       window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);
+      window.sessionStorage.removeItem(PENDING_GEN_REQUEST_KEY);pendingRef.current=null;
     } catch {
       /* ignore */
     }
   };
 
+  const forgetPendingOnly=()=>{
+    pendingRef.current=null;try{window.sessionStorage.removeItem(PENDING_GEN_REQUEST_KEY);}catch{}
+  };
+  const useJobResult=(id:string,latest:LearnStudioJobStatus)=>{
+    setCourseId(id);setJob(latest);
+    try{window.sessionStorage.setItem(ACTIVE_GEN_STORAGE_KEY,id);}catch{}
+    if(latest.narration?.canOpenCourse||latest.status==="completed"){
+      clearSavedGeneration();completedSentRef.current=true;setGenerating(false);onReadyRef.current(id);
+    }else if(latest.interrupted||(latest.status==="failed"&&latest.narration?.phase!=="needs_attention"&&latest.narration?.phase!=="setup_pending")){
+      forgetPendingOnly();setGenerating(false);setError(latest.interrupted?"This request stopped responding. Retry the same course when ready.":latest.errorMessage||"Could not create this course.");
+    }else{setError(null);setGenerating(true);}
+  };
+  const handleGenerationControl=async(action:"cancel"|"retry"|"status")=>{
+    if(!courseId||generationControlBusy)return;
+    setGenerationControlBusy(true);setError(null);
+    try{
+      const result=action==="cancel"?await api.learnStudioCancelGeneration(courseId):action==="retry"?
+        await api.learnStudioRetryGeneration(courseId,{confirm:true,wait:false}):await api.learnStudioCourseStatus(courseId);
+      completedSentRef.current=false;useJobResult(courseId,result.job);
+    }catch(err){setError(friendlyErrorMessage(err));}
+    finally{setGenerationControlBusy(false);}
+  };
+
   const startCourseGeneration = useCallback(
     async (rawTopic: string) => {
       const cleaned = rawTopic.trim();
-      if (cleaned.length < 2 || generating) {
+      if (cleaned.length < 2 || generating||startingRef.current) {
         if (cleaned.length < 2) setError("Enter what you want to study.");
         return;
       }
-      completedSentRef.current = false;
+      startingRef.current=true;completedSentRef.current = false;
+      try{window.sessionStorage.removeItem(ACTIVE_GEN_STORAGE_KEY);}catch{}
       setElapsedSec(0);
       setGenerating(true);
       setError(null);
@@ -298,19 +361,25 @@ export function LearnOneFormStudio({
       try {
         const selectedProfile =
           LEARNER_PROFILES.find((p) => p.id === audienceId) ?? LEARNER_PROFILES[0];
-        const res = await api.learnStudioGenerateCourse({
+        const input:GenerateCourseInput={
           topic: cleaned,
           learnerMode,
-          audience: learnerMode === "deep_trial" ? selectedProfile.value : "Everyday self-learner",
-          depth: learnerMode === "deep_trial" ? depth : "short",
+          audience: learnerMode !== "quick" ? selectedProfile.value : "Everyday self-learner",
+          depth: learnerMode !== "quick" ? depth : "short",
           wait: false,
-          ...(learnerMode === "deep_trial" ? {
+          ...(learnerMode !== "quick" ? {
             priorKnowledge, curriculum, studyTime,
             ...(learningGoal.trim() ? { learningGoal: learningGoal.trim() } : {}),
             ...(misconceptions.trim() ? { misconceptions: misconceptions.trim() } : {}),
           } : {}),
           ...(language !== "Auto" ? { language } : {}),
-        });
+        };
+        const fingerprint=await fingerprintGeneration(input);
+        const previous=pendingRef.current??readPendingGeneration();
+        const pending=previous?.fingerprint===fingerprint?previous:{key:crypto.randomUUID(),fingerprint};
+        pendingRef.current=pending;
+        try{window.sessionStorage.setItem(PENDING_GEN_REQUEST_KEY,JSON.stringify(pending));}catch{}
+        const res=await api.learnStudioGenerateCourse({...input,requestKey:pending.key});
         setCourseId(res.courseId);
         setJob(res.job);
         if (typeof window !== "undefined") {
@@ -327,16 +396,17 @@ export function LearnOneFormStudio({
           clearSavedGeneration();
           completedSentRef.current = true;
           onReadyRef.current(res.courseId);
-        } else if (res.job.status === "failed" && !isNarrationHold) {
-          clearSavedGeneration();
+        } else if (res.job.interrupted||(res.job.status === "failed" && !isNarrationHold)) {
+          forgetPendingOnly();
           setGenerating(false);
-          setError(res.job.errorMessage || "Could not create this course. Please try again.");
+          setError(res.job.interrupted?"This request stopped responding. Retry the same course when ready.":res.job.errorMessage || "Could not create this course. Please try again.");
         }
       } catch (err) {
-        clearSavedGeneration();
+        const definitive=err instanceof ApiError&&err.status>=400&&err.status<500&&err.code!=="generation_request_pending";
+        if(definitive)clearSavedGeneration();
         setGenerating(false);
-        setError(friendlyErrorMessage(err));
-      }
+        setError(definitive?friendlyErrorMessage(err):"The course request may already be accepted. Reconnect or retry the same topic; it will not start a second course.");
+      }finally{startingRef.current=false;}
     },
     [api, audienceId, depth, generating, language, learningGoal, misconceptions, learnerMode, priorKnowledge, curriculum, studyTime],
   );
@@ -373,10 +443,10 @@ export function LearnOneFormStudio({
             clearSavedGeneration();
             completedSentRef.current = true;
             onReadyRef.current(courseId);
-          } else if (res.job.status === "failed" && !isHold) {
-            clearSavedGeneration();
+          } else if (res.job.interrupted||(res.job.status === "failed" && !isHold)) {
+            forgetPendingOnly();
             setGenerating(false);
-            setError(res.job.errorMessage || "Could not create this course. Please try again.");
+            setError(res.job.interrupted?"This request stopped responding. Retry the same course when ready.":res.job.errorMessage || "Could not create this course. Please try again.");
           }
         })
         .catch(() => {
@@ -469,6 +539,10 @@ export function LearnOneFormStudio({
           className="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-medium text-ink"
         >
           {error}
+          {courseId&&job&&(job.status==="failed"||job.interrupted)&&!generating&&<div className="mt-2 flex flex-wrap gap-2">
+            {job.retryEligible&&<button type="button" disabled={generationControlBusy} className="rounded-xl bg-gold px-3 py-2 text-xs font-bold text-ink-gold disabled:opacity-50" onClick={()=>void handleGenerationControl("retry")}>Retry same course</button>}
+            <button type="button" disabled={generationControlBusy} className="rounded-xl border border-[var(--border-faint)] px-3 py-2 text-xs font-bold" onClick={()=>void handleGenerationControl("status")}>Check request status</button>
+          </div>}
         </div>
       )}
 
@@ -488,14 +562,15 @@ export function LearnOneFormStudio({
             <div
               className="h-full rounded-full bg-gold transition-all duration-500"
               style={{
-                width: `${Math.max(
-                  14,
-                  job?.progressPct ?? Math.min(90, 16 + elapsedSec * 5),
-                )}%`,
+                width: `${job?Math.min(100,Math.max(0,job.progressPct)):12}%`,
               }}
             />
           </div>
 
+          {job?.cancelEligible&&courseId&&<div className="flex flex-wrap items-center gap-2 text-xs text-ink-500">
+            <button type="button" disabled={generationControlBusy} className="rounded-xl border border-[var(--border-faint)] px-3 py-2 font-bold disabled:opacity-50" onClick={()=>void handleGenerationControl("cancel")}>Stop generation</button>
+            <span>Stops further work; a request already in progress may finish.</span>
+          </div>}
           {isNeedsAttention && (
             <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
               <p className="text-xs font-bold text-ink">
@@ -550,10 +625,22 @@ export function LearnOneFormStudio({
             <button type="button" aria-pressed={learnerMode === "quick"} onClick={() => setLearnerMode("quick")} className="flex-1 rounded-xl px-3 py-3 text-left">
               <span className="block font-bold">Quick Learn</span><span className="text-xs text-ink-500">Free · Get a useful answer now</span>
             </button>
-            <button type="button" aria-pressed={learnerMode === "deep_trial"} disabled={deepTrialPerDay <= 0} onClick={() => setLearnerMode("deep_trial")} className="flex-1 rounded-xl px-3 py-3 text-left disabled:opacity-50">
-              <span className="block font-bold">Deep Learn</span><span className="text-xs text-ink-500">{deepTrialPerDay > 0 ? "Free to try · Tailored study" : "Preview not available"}</span>
+            <button type="button" aria-pressed={learnerMode !== "quick"} disabled={deepTrialPerDay <= 0&&!pass?.generationEnabled} onClick={() => setLearnerMode(pass?.generationEnabled?"deep_paid":"deep_trial")} className="flex-1 rounded-xl px-3 py-3 text-left disabled:opacity-50">
+              <span className="block font-bold">Deep Learn</span><span className="text-xs text-ink-500">{pass?.generationEnabled?"Active pass · Tailored in-depth study":deepTrialPerDay > 0 ? "Free to try · Tailored study" : "Preview not available"}</span>
             </button>
           </div>
+          {webStorefront&&pass?.webCheckoutAvailable&&!pass.activePass&&<section className="rounded-2xl border border-[var(--border-faint)] p-3 space-y-2">
+            <p className="text-sm font-bold">Deep Learn pass · UGX {pass.priceUgx.toLocaleString()} / {pass.durationDays} days</p>
+            <p className="text-xs text-ink-500">One-time wallet payment. No automatic renewal. Existing free courses remain available.</p>
+            {!confirmPass?<button type="button" onClick={()=>setConfirmPass(true)} className="rounded-xl border px-3 py-2 text-sm font-bold">Review purchase</button>:<>
+              <p className="text-sm">Confirm a single UGX {pass.priceUgx.toLocaleString()} debit from your Peebee wallet for {pass.durationDays} days.</p>
+              <div className="flex gap-2"><button type="button" disabled={purchaseBusy} onClick={()=>void buyPass()} className="rounded-xl bg-gold px-3 py-2 font-bold text-ink-gold">{purchaseBusy?"Confirming…":"Confirm wallet payment"}</button>
+              <button type="button" disabled={purchaseBusy} onClick={()=>setConfirmPass(false)} className="rounded-xl border px-3 py-2">Cancel</button></div>
+            </>}
+            {purchaseError&&<p role="alert" className="text-sm text-red-600">{purchaseError}</p>}
+          </section>}
+          {!webStorefront&&<LearnPlayPass api={api} active={!!pass?.activePass} onVerified={()=>{void api.learnStudioDeepPass().then(current=>{setPass(current);if(current.generationEnabled)setLearnerMode("deep_paid");}).catch(()=>undefined);}}/>}
+          {pass?.activePass&&<p className="text-xs text-ink-500">Deep Learn pass valid until {pass.activePass.expiresAt.slice(0,10)} UTC. No automatic renewal.</p>}
           <div className="field-box flex items-end gap-1 rounded-2xl border border-[var(--border-faint)] px-3 py-2">
             <textarea
               rows={compact ? 2 : 3}
@@ -588,9 +675,9 @@ export function LearnOneFormStudio({
             )}
           </div>
 
-          {learnerMode === "deep_trial" && <>
+          {learnerMode !== "quick" && <>
           <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] p-3">
-            <p className="text-sm text-ink-500">Try a personalized study course. No payment or automatic subscription. Up to {deepTrialPerDay} previews per day.</p>
+            <p className="text-sm text-ink-500">{learnerMode==="deep_paid"?"Your active pass enables personalized study. No extra charge for generating within your allowance.":`Try a personalized study course. No payment or automatic subscription. Up to ${deepTrialPerDay} previews per day.`}</p>
             <label className="block space-y-1"><span className="text-sm font-bold">What do you already know?</span>
               <textarea rows={2} maxLength={400} value={priorKnowledge} onChange={e => setPriorKnowledge(e.target.value)} placeholder="A little, already studied the basics, or starting from scratch" className="w-full rounded-xl px-3 py-2 text-sm" />
             </label>
@@ -718,7 +805,7 @@ export function LearnOneFormStudio({
             disabled={topic.trim().length < 2}
             className="inline-flex min-h-14 w-full items-center justify-center rounded-2xl bg-gold px-6 text-base font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-50"
           >
-            {learnerMode === "quick" ? "Learn now — free" : "Create my free study preview"}
+            {learnerMode === "quick" ? "Learn now — free" : learnerMode==="deep_paid"?"Create my personalized course":"Create my free study preview"}
           </button>
         </form>
       )}

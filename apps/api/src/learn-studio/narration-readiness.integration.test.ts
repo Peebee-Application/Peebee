@@ -322,11 +322,30 @@ test("Switch ON: prompt async job, blocks open/direct links when last audio is d
   }
 
   // Stream saved audio with HTTP Range header (phone-width / slow connection seekable streaming)
-  const audioStreamRes = await req(null, lessons[0].audioUrl, "GET", undefined, { Range: "bytes=0-3" });
+  const privateRaw = await req(null,lessons[0].audioUrl);
+  assert.equal(privateRaw.status,404,"canonical recording bytes must not be public by guessed asset ID");
+  const grantRes=await req(creator,lessons[0].audioUrl+`/access?courseId=${encodeURIComponent(courseId)}`);
+  assert.equal(grantRes.status,200);
+  const {url:grantedUrl}=await json(grantRes);
+  const other=await addUser(db,"on_other","customer");
+  assert.equal((await req(other,lessons[0].audioUrl+`/access?courseId=${encodeURIComponent(courseId)}`)).status,404);
+  assert.equal((await req(other,grantedUrl)).status,404,"a different authenticated viewer cannot borrow a grant");
+  assert.equal((await req(null,grantedUrl.replace(/scope=[^&]+/,"scope=unrelated-course"))).status,404);
+  const audioStreamRes = await req(null, grantedUrl, "GET", undefined, { Range: "bytes=0-3" });
   assert.equal(audioStreamRes.status, 206);
   assert.equal(audioStreamRes.headers.get("accept-ranges"), "bytes");
   assert.equal((await audioStreamRes.arrayBuffer()).byteLength, 4);
 
+  // Legitimate canonical cache reuse may reference a first-course recording
+  // from a different private course. Validate its exact visible lesson reference.
+  await db.execute("INSERT INTO learn_users (id,name,email,phone,role) VALUES ('on_other','Other','','','learner')");
+  await db.execute("INSERT INTO learn_courses (id,creator_id,title,slug,prompt_topic,status,visibility,monetization_type,price_amount,require_complete_narration) VALUES ('reuse-course','on_other','Reuse','reuse-course','Reuse','ready','private','free',0,NULL)");
+  await db.execute("INSERT INTO learn_modules (id,course_id,title,summary,order_index) VALUES ('reuse-module','reuse-course','Module','',0)");
+  const reusedId=extractMediaAssetId(lessons[0].audioUrl);
+  await db.execute({sql:"INSERT INTO learn_lessons (id,module_id,course_id,title,order_index,audio_script,audio_url,audio_provider,narration_required,narration_status,narration_asset_id,narration_revision) VALUES ('reuse-lesson','reuse-module','reuse-course','Lesson',0,?,?,?,1,'ready',?,1)",args:[scripts[0],lessons[0].audioUrl,lessons[0].audioProvider,reusedId]});
+  const reused=await req(other,lessons[0].audioUrl+"/access?courseId=reuse-course");
+  assert.equal(reused.status,200,await reused.clone().text());
+  assert.equal((await req(null,(await json(reused)).url)).status,200);
   // Offline bundle lists all 3 required audio URLs
   const offlineRes = await req(creator, `/v1/learn/courses/${courseId}/offline-bundle`);
   assert.equal(offlineRes.status, 200);

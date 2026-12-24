@@ -111,7 +111,7 @@ function lessonSlideToV2(
           url: resolvedUrl,
           alt: photo?.alt || slide.visualPrompt || slide.heading || lesson.title,
           focalPoint: { x: 50, y: 50 },
-          sourceProvider: photo ? "wikimedia" : "studio-curated",
+          sourceProvider: photo ? photo.id.startsWith("met-")?"met-open-access":"wikimedia" : "studio-curated",
           attribution: photo?.attribution || (lesson.mediaProvider ? `Visual via ${lesson.mediaProvider}` : undefined),
           licenseUrl: photo?.licenseUrl,
         }
@@ -235,6 +235,7 @@ export function courseDetailToStageData(
   if (firstLesson?.content?.stageData && firstLesson.content.stageData.length >= 2) {
     return {
       id: detail.id,
+      draftRevision:detail.currentRevision,
       title: detail.title,
       subtitle: detail.description || detail.promptTopic,
       depth: depthLabel,
@@ -244,15 +245,18 @@ export function courseDetailToStageData(
   }
 
   const allLessons = detail.modules.flatMap((m) => m.lessons);
-  const coverUrl = resolveMediaUrl(detail.coverImageUrl || allLessons[0]?.mediaUrl);
+  const rawCover = detail.coverImageUrl || allLessons[0]?.mediaUrl;
+  const coverPhoto = allLessons.flatMap(l=>l.content.imageSources??[]).find(source=>source.url===rawCover);
+  const coverUrl = resolveMediaUrl(rawCover);
   const coverMedia: MediaAsset | undefined = coverUrl
     ? {
-        kind: "ai_generated",
+        kind: coverPhoto ? "stock" : "ai_generated",
         url: coverUrl,
-        alt: detail.title,
+        alt: coverPhoto?.alt || detail.title,
         focalPoint: { x: 50, y: 45 },
-        sourceProvider: "studio-curated",
-        attribution: detail.coverProvider ? `Visual via ${detail.coverProvider}` : undefined,
+        sourceProvider: coverPhoto ? (coverPhoto.id.startsWith("met-")?"met-open-access":"wikimedia") : "studio-curated",
+        attribution: coverPhoto?.attribution || (detail.coverProvider ? `Visual via ${detail.coverProvider}` : undefined),
+        licenseUrl: coverPhoto?.licenseUrl,
       }
     : undefined;
 
@@ -379,6 +383,9 @@ export function courseDetailToStageData(
     const modQuestions: LearnStudioQuestion[] = [];
     for (const les of mod.lessons) {
       for (const q of les.quiz?.questions ?? []) {
+        // A learner does not receive formal answer keys. Never substitute A
+        // and pretend to grade locally; use the server assessment available in Study.
+        if(typeof q.correctIndex!=="number")continue;
         const key = q.prompt.trim().toLowerCase();
         if (!seenPrompts.has(key)) {
           seenPrompts.add(key);
@@ -426,7 +433,7 @@ export function courseDetailToStageData(
   });
 
   // 3. Final Mastery Exam (60% weight, 40% floor)
-  const finalQuestions = detail.finalExam?.questions ?? [];
+  const finalQuestions = (detail.finalExam?.questions ?? []).filter(q=>typeof q.correctIndex==="number");
   if (finalQuestions.length > 0) {
     const finalStageNum = nextStageNum++;
     stages.push({
@@ -510,6 +517,7 @@ export function courseDetailToStageData(
 
   return {
     id: detail.id,
+    draftRevision:detail.currentRevision,
     title: detail.title,
     subtitle: detail.description || detail.promptTopic,
     depth: depthLabel,
@@ -530,6 +538,7 @@ export function buildCoursePatchFromStageData(
   stageData: CourseData,
 ): UpdateLearnCourseInput {
   return {
+    expectedRevision:stageData.draftRevision??detail.currentRevision,
     title: stageData.title,
     description: stageData.subtitle,
     modules: detail.modules.map((mod, mi) => ({

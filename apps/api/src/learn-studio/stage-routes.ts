@@ -2,10 +2,13 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { MediaSearchResult } from "@peebee/shared";
 import { requireAuth, resolveOptionalAuth } from "../auth/middleware.js";
-import { searchLicensedCommons } from "./ai/licensed-images.js";
+import {searchMetOpenAccess} from "./ai/met-open-access.js";
+import {requireProviderStudioAccess,isCourseStaff,getNumSetting} from "./entitlements.js";
+import {consume,tooManyRequests} from "../lib/ratelimit.js";
+import { searchLicensedCommons,safePublicVisualQuery } from "./ai/licensed-images.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { toSpokenNarration } from "./ai/curriculum-fallback.js";
-import { LearnStudioError, getCourseDetail } from "./service.js";
+import { LearnStudioError, getCourseDetail,oneRow } from "./service.js";
 
 async function searchWikimediaCommons(query: string, limit = 8): Promise<MediaSearchResult[]> {
   return (await searchLicensedCommons(query, 900, limit)).map(asset => ({
@@ -70,34 +73,19 @@ export const learnStageRoutes = new Hono();
  * 1. Federated Free Stock & Open-License Search (Wikimedia Commons + Openverse)
  * Zero API key required; returns normalized attribution metadata for Stage 11.
  */
-learnStageRoutes.get("/media/search", async (c) => {
-  const rawQuery = (c.req.query("q") || "").trim();
-  const provider = (c.req.query("provider") || "all").trim();
-
-  if (!rawQuery || rawQuery.length > 120) {
-    return c.json({ error: "invalid_query", message: "Provide a search query between 1 and 120 characters." }, 400);
-  }
-
-  const [wiki, openverse] = await Promise.all([
-    provider === "openverse" ? Promise.resolve([]) : searchWikimediaCommons(rawQuery, 8),
-    Promise.resolve([] as MediaSearchResult[]),
+learnStageRoutes.get("/media/search",requireAuth,async c=>{
+  const user=c.get("user");await requireProviderStudioAccess(user);
+  const rawQuery=(c.req.query("q")||"").trim(),provider=(c.req.query("provider")||"all").trim();
+  if(!rawQuery||rawQuery.length>120||!safePublicVisualQuery(rawQuery))return c.json({error:"invalid_query",message:"Use a public educational subject, without personal information."},400);
+  if(!["all","wikimedia","met-open-access","openverse"].includes(provider))return c.json({error:"invalid_provider",message:"Choose an available open image collection."},400);
+  const quota=await consume(`learn-visual-search:${user.sub}`,Math.max(1,Math.min(500,Math.floor(await getNumSetting("learn_studio_visual_search_per_day",80)))),86400);
+  if(!quota.allowed)return tooManyRequests(c,quota,"Daily licensed image search limit reached.");
+  const [wiki,met]=await Promise.all([
+    provider==="all"||provider==="wikimedia"?searchWikimediaCommons(rawQuery,8):Promise.resolve([]),
+    provider==="all"||provider==="met-open-access"?searchMetOpenAccess(rawQuery,4):Promise.resolve([]),
   ]);
-
-  const combined: MediaSearchResult[] = [];
-  const maxLen = Math.max(wiki.length, openverse.length);
-  for (let i = 0; i < maxLen; i++) {
-    if (wiki[i]) combined.push(wiki[i]);
-    if (openverse[i]) combined.push(openverse[i]);
-  }
-
-  return c.json({
-    query: rawQuery,
-    results: combined.slice(0, 12),
-    providersUsed: [
-      ...(wiki.length > 0 ? ["wikimedia"] : []),
-      ...(openverse.length > 0 ? ["openverse"] : []),
-    ],
-  });
+  const records:MediaSearchResult[]=met.map(asset=>({id:asset.id,url:asset.url,thumbUrl:asset.url,alt:asset.alt,sourceProvider:"met-open-access",photographer:asset.creator,license:asset.license,licenseUrl:asset.licenseUrl,attribution:asset.attribution}));
+  return c.json({query:rawQuery,results:[...wiki,...records].slice(0,12),providersUsed:[...(wiki.length?["wikimedia"]:[]),...(records.length?["met-open-access"]:[])]});
 });
 
 /**
@@ -138,6 +126,16 @@ learnStageRoutes.post("/media/generate", requireAuth, async (c) => {
   }
 
   const { prompt, style, courseId, count } = parsed.data;
+  const user=c.get("user");await requireProviderStudioAccess(user);
+  if(!courseId||!safePublicVisualQuery(prompt))return c.json({error:"invalid_prompt",message:"Choose a professional course and use a public educational prompt without personal information."},400);
+  const course=await oneRow("SELECT * FROM learn_courses WHERE id=?",[courseId]);
+  if(!course||String(course.origin_mode||"explorer")==="explorer"||!(await isCourseStaff(course,user.sub,user.role==="admin")))return c.json({error:"course_not_found",message:"Select an authorised Provider Studio course."},404);
+  const limit=Math.max(0,Math.min(200,Math.floor(await getNumSetting("learn_studio_open_images_per_day",25))));
+  if(!limit)return c.json({error:"image_generation_disabled",message:"Image generation is disabled. Search licensed originals instead."},403);
+  for(let i=0;i<count;i++){
+    const quota=await consume(`learn-open-img:${user.sub}`,limit,86400);
+    if(!quota.allowed)return tooManyRequests(c,quota,"Daily open visual generation quota reached.");
+  }
   const styleCue = STYLE_GUARDRAILS[style] || STYLE_GUARDRAILS["Realistic Photo"];
   const guardedPrompt = `${prompt}. ${styleCue}.`;
 
@@ -148,14 +146,15 @@ learnStageRoutes.post("/media/generate", requireAuth, async (c) => {
 
   const generated = await Promise.all(
     variants.map(async (variantPrompt, idx) => {
-      const img = await ai.image.generateImage(variantPrompt);
+      const img = await ai.image.generateImage(variantPrompt,{courseId,label:prompt});
       return {
         id: `ai-${Date.now()}-${idx}`,
         url: img.url,
         thumbUrl: img.url,
         alt: `${prompt} (${style})`,
-        sourceProvider: "flux-schnell" as const,
-        attribution: `AI Visual (${img.providerUsed}) — ${style}`,
+        sourceProvider: img.source?.id.startsWith("met-")?"met-open-access" as const:img.source?"wikimedia" as const:"flux-schnell" as const,
+        attribution: img.source?.attribution??`AI illustration (${img.providerUsed}) — ${style}`,
+        licenseUrl:img.source?.licenseUrl,
         promptUsed: variantPrompt,
         providerUsed: img.providerUsed,
       };
@@ -163,7 +162,7 @@ learnStageRoutes.post("/media/generate", requireAuth, async (c) => {
   );
 
   return c.json({
-    options: generated.map(({ providerUsed: _p, ...rest }) => rest),
+    options: generated.filter(img=>Boolean(img.url)).map(({ providerUsed: _p, ...rest }) => rest),
     providerUsed: generated[0]?.providerUsed ?? ai.config.imageProvider,
   });
 });
@@ -202,6 +201,7 @@ const condenseSchema = z.object({
 });
 
 learnStageRoutes.post("/ai/condense-slide", requireAuth, async (c) => {
+  await requireProviderStudioAccess(c.get("user"));
   const parsed = condenseSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
     return c.json({ error: "invalid_body", message: "Invalid slide content to condense." }, 400);

@@ -218,6 +218,7 @@ export function SharedMyCoursesLibrary({
               href={canOpen ? href : undefined}
               title={course.title}
               coverUrl={thumbUrl}
+                    coverAccess={{api,courseId:course.id}}
               badge={course.category}
               progressPct={progress}
               className={isCarousel ? "pb-ai-rail-card" : ""}

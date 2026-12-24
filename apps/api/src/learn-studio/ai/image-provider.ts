@@ -1,6 +1,7 @@
 import type { ImageProvider } from "@peebee/shared";
 import { getAiBinding, isAiConfigured } from "../../ai/binding.js";
-import { searchLicensedCommons, type LicensedImage } from "./licensed-images.js";
+import {searchMetOpenAccess} from "./met-open-access.js";
+import { searchLicensedCommons, safePublicVisualQuery, type LicensedImage } from "./licensed-images.js";
 import { findCachedMedia, saveMediaAsset, sha256Hex } from "./media-store.js";
 
 const STOP_WORDS = new Set([
@@ -27,23 +28,34 @@ function extractVisualQuery(raw: string, maxWords = 4): string {
 }
 
 async function findFreeWikimediaPhoto(query: string, width = 960, excludeUrls?: Set<string>): Promise<LicensedImage | null> {
+  if(!safePublicVisualQuery(query))return null;
   const q = extractVisualQuery(query, 4);
   if (!q) return null;
   const rows = await searchLicensedCommons(q, width);
   return rows.find(row => !excludeUrls?.has(row.url)) ?? null;
 }
 
+const artHistory=/\b(?:history|historic|historical|art|painting|artwork|museum|ancient|medieval|renaissance|napoleon|revolution|dynasty|archaeology|empire|sculpture|civilization|civilisation)\b/i;
+async function historicalCollectionFallback(query:string,context:string,excluded?:Set<string>){
+  if(!artHistory.test(context)||!safePublicVisualQuery(query)||!safePublicVisualQuery(context))return null;
+  const terms=extractVisualQuery(query).toLowerCase().split(/\s+/).filter(t=>t.length>=3&&!/^(history|historic|historical|art|museum|ancient)$/.test(t));
+  if(!terms.length)return null;
+  const rows=await searchMetOpenAccess(extractVisualQuery(query),4);
+  return rows.find(row=>!excluded?.has(row.url)&&terms.some(term=>`${row.alt} ${row.creator}`.toLowerCase().includes(term)))??null;
+}
+
 /** Only return assets with per-file reuse metadata; Wikipedia lead thumbnails are not a licence. */
 export async function findFastTileImage(
   tileText: string, courseContext?: string, excludeUrls?: Set<string>,
 ): Promise<LicensedImage | null> {
+  if(!safePublicVisualQuery(tileText)|| (courseContext&&!safePublicVisualQuery(courseContext)))return null;
   const primary = extractVisualQuery(tileText, 4);
   const combined = courseContext ? `${primary} ${extractVisualQuery(courseContext, 2)}`.trim() : primary;
   for (const q of new Set([primary, combined].filter(Boolean))) {
     const row = await findFreeWikimediaPhoto(q, 320, excludeUrls);
     if (row) return row;
   }
-  return null;
+  return historicalCollectionFallback(primary,courseContext??tileText,excludeUrls);
 }
 
 export class SwappableImageProvider implements ImageProvider {
@@ -67,7 +79,9 @@ export class SwappableImageProvider implements ImageProvider {
       return { url: "", providerUsed: "disabled" };
     }
 
-    const cacheKey = await sha256Hex(`img:v2:${this.name}:${prompt.trim()}`);
+    // Generated illustrations may contain course-specific material; do not reuse
+    // their private bytes or prompt fingerprint across unrelated courses.
+    const cacheKey = await sha256Hex(`img:v3:${context?.courseId ?? "isolated"}:${this.name}:${prompt.trim()}`);
     const cached = await findCachedMedia(cacheKey);
     if (cached) {
       return { url: cached.url, providerUsed: cached.providerUsed };
@@ -134,6 +148,8 @@ export class SwappableImageProvider implements ImageProvider {
       if (photo) return { url: photo.url, providerUsed: "wikimedia", source: photo };
     }
 
+    const museum=await historicalCollectionFallback(context?.label||prompt,`${context?.label??""} ${prompt}`);
+    if(museum)return {url:museum.url,providerUsed:"met-open-access",source:museum};
     return { url: "", providerUsed: "icon-fallback" };
   }
 }

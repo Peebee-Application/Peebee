@@ -108,3 +108,7 @@ controls. Practice Mode does not certify real classroom video.
 ### Customer Talent planned dates
 
 Apply reviewed `0222_talent_planned_end.sql` only after checking `talent_jobs.planned_end_day` and the migration history. Older databases can still post without a planned end; the API refuses to silently discard an explicitly supplied planned end. The existing deadline retains its separate meaning.
+
+**Learn private study state (0295):** `apps/api/src/db/migrations/0295_learn_private_study_state.sql` adds only learner-owned bookmarks and notes. Apply only with explicit production database approval. The study plan and guided review work without the migration; the API reports sync unavailable and refuses synced writes. No existing financial or course record is changed.
+
+**Deep Learn fixed-term pass (0302):** `apps/api/src/db/migrations/0302_learn_deep_pass_receipts.sql` creates only the pass receipt table and indexes. Apply only with explicit production database approval. Renumbered from the unmerged 0296 candidate to preserve the school subscription migration already in main; no prior application or reapplication is intended. All paid controls and checkout readiness remain disabled until separately approved.

@@ -26,6 +26,9 @@ import type {
   LessonAttachment,
 } from "@peebee/shared/ai-providers";
 import config from "./creator.fixture.json";
+import {buildStudyPlan,groundedReview,studyBlocks,visibleStudyLessons} from "@peebee/shared/learn-study-plan";
+import {parseOriginalAccessibility} from "@peebee/shared/learn-original-captions";
+import {matchReviewedQuickPack,matchReviewedPhysicsPreview} from "@peebee/shared/reviewed-quick-packs";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -160,6 +163,9 @@ export function createEducationSimulation() {
   const workspaces = new Map<string, LearningWorkspace>();
   const jobs = new Map<string, LearningJob>();
   const studioCourses = new Map<string, LearnStudioCourseDetail>();
+  const generationRequests=new Map<string,{fingerprint:string;courseId:string;job:LearnStudioJobStatus}>();
+  const studyNotes=new Map<string,{lessonId:string;note:string;revision:number;updatedAt:string}[]>();
+  const studyResume=new Map<string,{lessonId:string;blockId:string;updatedAt:string;revision:number}>();
   const practiceOriginals=new Map<string,{courseId:string;lessonId:string;blob:Blob}>();
   let deepPreviews = 0;
   const studioCertificates = new Map<string, LearnStudioCertificate>();
@@ -306,6 +312,7 @@ export function createEducationSimulation() {
       language: "English",
       audience: "Adult learners",
       moduleLength: "short",
+      originMode:"explorer",
       coverImageUrl: "/home-screensaver/learn.webp",
       coverProvider: null,
       safetyDisclaimer: "",
@@ -1728,6 +1735,39 @@ export function createEducationSimulation() {
       });
     }
 
+    const studyMatch=/^\/v1\/learn\/courses\/([^/]+)\/(study-plan|study-resume|study-tutor|study-notes\/([^/]+))$/.exec(path);
+    if(studyMatch){
+      const course=studioCourses.get(decodeURIComponent(studyMatch[1]));
+      if(!course||!course.hasAccess)return json({error:"access_required",message:"Choose an enrolled Practice course."},403);
+      const plan=buildStudyPlan(course);
+      const op=studyMatch[2];
+      if(op==="study-plan"&&method==="GET"){
+        const saved=studyResume.get(course.id);
+        const resume=saved&&saved.revision===plan.revision&&plan.lessons.some(l=>l.lessonId===saved.lessonId&&l.blocks.some(b=>b.id===saved.blockId))?saved:null;
+        return json({...plan,storageReady:true,resume,notes:studyNotes.get(course.id)??[],aiTutorAvailable:false});
+      }
+      const lid=op.startsWith("study-notes/")?decodeURIComponent(studyMatch[3]):String(body.lessonId??"");
+      const lesson=visibleStudyLessons(course).find(x=>x.lesson.id===lid)?.lesson;
+      if(!lesson)return json({error:"lesson_not_found",message:"Select a Practice lesson."},404);
+      if(op==="study-tutor"&&method==="POST")return json(groundedReview(lesson,String(body.question??"").slice(0,400)));
+      if(body.revision!==plan.revision)return json({error:"study_revision_changed",message:"Refresh the Practice lesson."},409);
+      if(op==="study-resume"&&method==="PUT"){
+        if(!studyBlocks(lesson).some(b=>b.id===body.blockId))return json({error:"invalid_bookmark"},400);
+        studyResume.set(course.id,{lessonId:lid,blockId:String(body.blockId),revision:plan.revision,updatedAt:now()});return json({ok:true});
+      }
+      if(op.startsWith("study-notes/")&&method==="PUT"){
+        const notes=(studyNotes.get(course.id)??[]).filter(n=>n.lessonId!==lid);
+        const note=String(body.note??"").trim().slice(0,2000);
+        if(note)notes.push({lessonId:lid,note,revision:plan.revision,updatedAt:now()});
+        studyNotes.set(course.id,notes);return json({ok:true});
+      }
+      return json({error:"unsupported_practice_action"},400);
+    }
+
+    if(/^\/v1\/learn\/studio\/courses\/[^/]+\/resumable-assets\/config$/.test(path)&&method==="GET")
+      return json({enabled:false,partBytes:8*1024*1024,maxBytes:9_000_000,sessionHours:24});
+    if(/^\/v1\/learn\/studio\/courses\/[^/]+\/resumable-assets(?:\/|$)/.test(path))
+      return json({error:"resumable_unavailable",message:"Practice never sends original files to real storage."},403);
     const originalUpload=/^\/v1\/learn\/studio\/courses\/([^/]+)\/assets$/.exec(path);
     if(originalUpload && method==="POST"){
       const course=studioCourses.get(decodeURIComponent(originalUpload[1]));
@@ -1744,8 +1784,21 @@ export function createEducationSimulation() {
         const attachment:LessonAttachment={id:id("attachment"),assetId,kind:String(body.kind) as LessonAttachment["kind"],title:String(body.title??"Practice resource").slice(0,180),url:`/v1/learn/media/${assetId}`,mimeType:mime,rightsConfirmed:true};
         practiceOriginals.set(assetId,{courseId:course.id,lessonId:lesson.id,blob:new Blob([bytes],{type:mime})});
         lesson.attachments=[...(lesson.attachments??[]),attachment];
+        course.currentRevision=Number(course.currentRevision??1)+1;course.reviewStatus="draft";
         return json({ok:true,assetId,attachment},201);
       }catch{return json({error:"unsupported_asset",message:"Could not read the simulated resource."},400);}
+    }
+    const originalAccessibility=/^\/v1\/learn\/studio\/courses\/([^/]+)\/lessons\/([^/]+)\/assets\/([^/]+)\/accessibility$/.exec(path);
+    if(originalAccessibility&&method==="PATCH"){
+      const course=studioCourses.get(decodeURIComponent(originalAccessibility[1]));
+      const lesson=course?.modules.flatMap(m=>m.lessons).find(l=>l.id===decodeURIComponent(originalAccessibility[2]));
+      const attachment=lesson?.attachments?.find(a=>a.id===decodeURIComponent(originalAccessibility[3]));
+      if(!course?.isOwner||course.originMode!=="provider"||!lesson||!attachment?.assetId||!["video","audio"].includes(attachment.kind)||!practiceOriginals.has(attachment.assetId))return json({error:"asset_not_found"},404);
+      if(Number(body.expectedRevision)!==Number(course.currentRevision??1))return json({error:"revision_changed"},409);
+      const accessibility=parseOriginalAccessibility({captionLanguage:body.captionLanguage,transcript:body.transcript,captionsVtt:body.captionsVtt});
+      if(!accessibility)return json({error:"invalid_captions"},400);
+      attachment.accessibility=accessibility;course.currentRevision=Number(course.currentRevision??1)+1;course.reviewStatus="draft";
+      return json({ok:true,revision:course.currentRevision,attachment});
     }
     const originalAccess=/^\/v1\/learn\/media\/([^/]+)\/access$/.exec(path);
     if(originalAccess && method==="GET"){
@@ -1758,14 +1811,60 @@ export function createEducationSimulation() {
       return json({url,expiresInSeconds:300});
     }
 
+    if(path==="/v1/learn/deep-pass/play-config")return json({purchaseAvailable:false,recoveryAvailable:false,productId:null,accountBinding:null,durationDays:null,autoRenews:false});
+    if(path==="/v1/learn/deep-pass/play-verify")return json({error:"play_checkout_unavailable",message:"Practice cannot verify real Google Play purchases."},403);
+    if(path==="/v1/learn/deep-pass")return json({activePass:null,generationEnabled:false,webCheckoutAvailable:false,priceUgx:0,durationDays:30,autoRenews:false});
+    if(path==="/v1/learn/deep-pass/purchase")return json({error:"deep_checkout_unavailable",message:"Real Deep Learn payments are unavailable in Practice."},403);
+    const recovery=/^\/v1\/learn\/generation-requests\/([^/]+)$/.exec(path);
+    if(recovery&&method==="GET"){
+      const record=generationRequests.get(decodeURIComponent(recovery[1]));
+      const course=record&&studioCourses.get(record.courseId);
+      return record&&course?json({courseId:course.id,jobId:record.job.id,course:toStudioSummary(course),job:record.job,replay:true}):json({error:"generation_request_not_found",message:"Practice request not found."},404);
+    }
     if (path === "/v1/learn/courses/generate" && method === "POST") {
+      const requestKey=typeof body.requestKey==="string"?body.requestKey:null;
+      const fingerprint=JSON.stringify({...body,requestKey:undefined,wait:undefined});
+      if(requestKey){
+        const existing=generationRequests.get(requestKey);
+        const course=existing&&studioCourses.get(existing.courseId);
+        if(existing&&course){
+          if(existing.fingerprint!==fingerprint)return json({error:"generation_key_conflict",message:"This Practice key belongs to another course."},409);
+          return json({courseId:course.id,jobId:existing.job.id,course:toStudioSummary(course),job:existing.job,replay:true});
+        }
+      }
+
+      if(body.learnerMode==="deep_paid")return json({error:"deep_pass_required",message:"Practice never grants live premium access."},403);
       if (body.learnerMode === "deep_trial" && deepPreviews >= 1) return json({ error: "rate_limited", message: "Your simulated Deep Learn preview allowance is used. Quick Learn is still available." }, 429);
       const detail = buildStudioCourse(String(body.topic ?? "").trim() || "Practical Study Guide");
+      const reviewed=(body.learnerMode??"quick")==="quick"&&!body.curriculum?matchReviewedQuickPack(String(body.topic??""),String(body.language??"English"),detail.id):
+        body.learnerMode==="deep_trial"?matchReviewedPhysicsPreview({topic:String(body.topic??""),language:String(body.language??"English"),curriculum:String(body.curriculum??""),priorKnowledge:String(body.priorKnowledge??""),studyTime:String(body.studyTime??"")}):null;
+      if(reviewed){
+        const courseId=detail.id;
+        const questions=(input:typeof reviewed.finalExam,qid:string)=>input.map((q,i)=>({...q,id:`${qid}-${i}`,assessmentId:qid,orderIndex:i}));
+        detail.title=reviewed.title;detail.description=reviewed.description;detail.category=reviewed.category;
+        detail.safetyDisclaimer=reviewed.safetyDisclaimer;detail.llmProviderUsed="reviewed-pack";
+        detail.coverImageUrl=null;detail.coverProvider=null;
+        detail.modules=reviewed.modules.map((mod,mi)=>{
+          const moduleId=`${courseId}-pack-${mi}`;
+          return {id:moduleId,courseId,title:mod.title,summary:mod.summary,orderIndex:mi,lessons:mod.lessons.map((les,li)=>{
+            const lessonId=`${moduleId}-${li}`,qid=`${lessonId}-quiz`;
+            return {id:lessonId,courseId,moduleId,title:les.title,orderIndex:li,lessonType:les.lessonType,
+              content:{slides:les.slides,studyNotes:les.studyNotes,poll:les.poll},audioScript:les.audioScript,
+              audioUrl:null,audioProvider:null,mediaUrl:null,mediaProvider:null,videoUrl:null,videoProvider:null,transcriptText:les.audioScript,transcriptProvider:"reviewed-pack",
+              estimatedMinutes:les.estimatedMinutes,isCompleted:false,isFreePreview:mi===0,pollResponse:null,reflectionResponse:null,
+              quiz:{id:qid,courseId,lessonId,type:"lesson_quiz",title:"Check understanding",timeLimitMinutes:5,passScorePct:60,questions:questions(les.questions,qid),latestAttempt:null}};
+          })};
+        });
+        detail.moduleCount=detail.modules.length;detail.lessonCount=detail.modules.reduce((n,m)=>n+m.lessons.length,0);
+        const examId=`${courseId}-pack-review`;
+        detail.finalExam={id:examId,courseId,lessonId:null,type:"final_exam",title:"Optional course review",timeLimitMinutes:10,passScorePct:60,questions:questions(reviewed.finalExam,examId),latestAttempt:null};
+      }
+
       if (body.learnerMode === "deep_trial") {
         deepPreviews++;
         detail.moduleLength = "deep";
         detail.audience = String(body.audience ?? detail.audience);
-        detail.description = `Practice preview · tailored study for ${detail.audience}. ${String(body.curriculum || "")} ${String(body.studyTime || "")}`.trim();
+        detail.description = reviewed ? "Practice preview · "+reviewed.description : `Practice preview · tailored study for ${detail.audience}.`;
       }
       studioCourses.set(detail.id, detail);
       const job: LearnStudioJobStatus = {
@@ -1780,6 +1879,7 @@ export function createEducationSimulation() {
         courseStatus: "ready",
         updatedAt: now(),
       };
+      if(requestKey)generationRequests.set(requestKey,{fingerprint,courseId:detail.id,job});
       return json({
         courseId: detail.id,
         jobId: job.id,
@@ -1863,6 +1963,10 @@ export function createEducationSimulation() {
         studioCourses.set(cid, course);
       }
       if (method === "PATCH") {
+        if(body.expectedRevision!==undefined&&Number(body.expectedRevision)!==Number(course.currentRevision??1))return json({error:"draft_changed",message:"Reload the Practice draft."},409);
+        if((course.originMode??"explorer")!=="explorer"&&(body.visibility==="public"||body.visibility==="unlisted"||body.status==="published"))return json({error:"professional_review_publish_required",message:"Submit the Practice edition for review."},403);
+        if((course.originMode??"explorer")==="explorer"&&body.modules!==undefined)return json({error:"provider_studio_only",message:"Learners cannot edit Provider Studio blocks."},403);
+        if((course.originMode??"explorer")==="explorer"&&((typeof body.monetizationType==="string"&&body.monetizationType!=="free")||Number(body.priceAmount??0)>0||Number(body.certificatePriceAmount??0)>0))return json({error:"explorer_cannot_monetize",message:"Practice learner courses are always free to share."},403);
         if (typeof body.title === "string" && body.title.trim()) course.title = body.title.trim();
         if (typeof body.description === "string") course.description = body.description;
         if (typeof body.category === "string") course.category = body.category;
@@ -1876,6 +1980,18 @@ export function createEducationSimulation() {
         }
         if (typeof body.priceAmount === "number") course.priceAmount = body.priceAmount;
         if (typeof body.certificatePriceAmount === "number") course.certificatePriceAmount = body.certificatePriceAmount;
+        if(Array.isArray(body.modules)&&course.originMode==="provider"){
+          for(const incoming of body.modules){
+            const target=course.modules.find(m=>m.id===incoming.id);
+            if(!target)return json({error:"invalid_module"},400);
+            for(const l of incoming.lessons??[]){
+              const les=target.lessons.find(x=>x.id===l.id);if(!les)return json({error:"invalid_lesson"},400);
+              if(l.content)les.content=structuredClone(l.content);
+              if(typeof l.title==="string")les.title=l.title;
+            }
+          }
+        }
+        if(course.originMode==="provider"){course.currentRevision=Number(course.currentRevision??1)+1;course.reviewStatus="draft";}
         course.updatedAt = now();
       }
       return json({ course });
@@ -1889,7 +2005,7 @@ export function createEducationSimulation() {
         for (const mod of course.modules) {
           const lesson = mod.lessons.find((l) => l.id === lid);
           if (lesson) {
-            lesson.isCompleted = body.completed !== false;
+            lesson.isCompleted = lesson.isCompleted || body.completed !== false;
             if (typeof body.pollResponse === "string") lesson.pollResponse = body.pollResponse;
             if (typeof body.reflectionResponse === "string") lesson.reflectionResponse = body.reflectionResponse;
             targetCourse = course;

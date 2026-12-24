@@ -85,6 +85,8 @@ export interface LessonAttachment {
   mimeType: string;
   rightsConfirmed: boolean;
   note?: string;
+  /** Provider-reviewed accessibility information, part of the lesson revision. */
+  accessibility?: import("../learn-original-captions.js").OriginalAccessibility;
 }
 
 export interface CourseAboutMetadata {
@@ -300,12 +302,13 @@ export interface MediaHotspot {
 }
 
 export interface MediaAsset {
+  rightsConfirmed?:boolean;
   kind: "stock" | "ai_generated" | "upload" | "icon_fallback";
   url: string;
   thumbUrl?: string;
   alt: string;
   focalPoint?: { x: number; y: number };
-  sourceProvider?: "wikimedia" | "pexels" | "unsplash" | "openverse" | "flux-schnell" | "studio-curated";
+  sourceProvider?: "wikimedia" | "pexels" | "unsplash" | "openverse" | "met-open-access" | "flux-schnell" | "studio-curated";
   attribution?: string;
   licenseUrl?: string;
   hotspots?: MediaHotspot[];
@@ -459,6 +462,7 @@ export interface CourseStage {
 
 export interface CourseData {
   id: string;
+  draftRevision?:number;
   title: string;
   subtitle: string;
   depth: "Quick" | "Standard" | "Deep";
@@ -494,7 +498,7 @@ export interface MediaSearchResult {
   url: string;
   thumbUrl: string;
   alt: string;
-  sourceProvider: "wikimedia" | "openverse" | "pexels" | "unsplash";
+  sourceProvider: "wikimedia" | "openverse" | "pexels" | "unsplash" | "met-open-access";
   photographer: string;
   license: string;
   licenseUrl: string;
@@ -724,6 +728,8 @@ export type LearnStudioCourseSummary = {
 };
 
 export type LearnStudioCourseDetail = LearnStudioCourseSummary & {
+  /** Only the authenticated viewer, never another learner. */
+  viewerId?:string|null;
   isOwner: boolean;
   hasAccess: boolean;
   accessViaSchoolPass?: boolean;
@@ -739,6 +745,10 @@ export type LearnStudioCourseDetail = LearnStudioCourseSummary & {
 };
 
 export type LearnStudioJobStatus = {
+  cancelled?:boolean;
+  cancelEligible?:boolean;
+  retryEligible?:boolean;
+  interrupted?:boolean;
   id: string;
   courseId: string;
   stage: GenerationStage;
@@ -854,7 +864,22 @@ export type LearnStudioEarnings = {
 export type LearnStudioOfflineBundle = {
   version: number;
   downloadedAt: string;
+  viewerId?:string;
+  validUntil?:string;
+  studyRevision?:number;
   course: LearnStudioCourseDetail;
   mediaUrls: string[];
   requiredAudioUrls?: string[];
 };
+
+export type LearnStudyPosition={lessonId:string;blockId:string;revision:number};
+export type LearnStudyPlan={
+  revision:number;totalLessons:number;completedLessons:number;progressPct:number;nextLessonId:string|null;
+  storageReady:boolean;aiTutorAvailable:boolean;resume:(Omit<LearnStudyPosition,"revision">&{updatedAt:string})|null;
+  notes:{lessonId:string;note:string;revision:number;updatedAt:string}[];
+  lessons:{lessonId:string;moduleTitle:string;title:string;estimatedMinutes:number;completed:boolean;
+    status:"review_revision"|"needs_review"|"revision_due"|"not_studied"|"practice_needed"|"studied";
+    lastScore:number|null;lastRating:AssessmentRating|null;attemptedAt:string|null;weakAreas:string[];
+    reviewDueAt:string|null;blocks:{id:string;heading:string}[];quizId:string|null}[];
+};
+export type LearnStudyTutorReply={mode:"lesson_review"|"ai_tutor";answer:string;followUp:string;sources:{id:string;heading:string;excerpt:string}[]};

@@ -246,18 +246,10 @@ try {
     } else {
       // The Practice shell is ready before individual sections hydrate.
       if (route === "/clarion/groups") {
-        const discovery = page.getByRole("region", { name: "Practice Groups discovery" });
-        await discovery.getByText("Practice groups are fictional. All membership, messages and payments are simulated.", { exact:true }).waitFor({ timeout:30000 });
+        await page.getByRole("heading", { name: "Discover", exact: true }).waitFor({ timeout:30000 });
       }
       const copy = (await page.locator(".customer-content-pane").innerText()).replace(/\s+/g, " ");
-      // The Groups redesign deliberately labels fictional membership and simulated payment.
-      // Assert that disclosure stays present while retaining the production-copy check for everything else.
-      let checkedCopy=copy;
-      if(route==="/clarion/groups"){
-        const disclosure="Practice groups are fictional. All membership, messages and payments are simulated.";
-        assert.ok(copy.includes(disclosure),"Groups must explicitly identify simulated interactions");
-        for(const approved of ["Search Practice groups","Join a fictional community to try the member experience.",disclosure]) checkedCopy=checkedCopy.replace(approved,"");
-      }
+      const checkedCopy=copy;
       assert.doesNotMatch(checkedCopy, /practice|sample|fictional|demo\b/i, `Unexpected Practice wording on ${route}`);
     }
   }
@@ -393,7 +385,7 @@ try {
     await grid.waitFor();
     const inset = await grid.evaluate(element => {
       const style = getComputedStyle(element);
-      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .grp-preview .grp-cover-wrap, .celebration-image, .cc-cover");
+      const cover = element.querySelector(".cp-cover, .clr-proj-hero, .clr-detail-cover, .clr-group-cover, .grp-preview .grp-cover-wrap, .gx-preview .gx-cover, .celebration-image, .cc-cover");
       const gridBox = element.getBoundingClientRect();
       const coverBox = cover?.getBoundingClientRect();
       return { left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight), top: parseFloat(style.paddingTop), bottom: parseFloat(style.paddingBottom), coverLeft: coverBox ? coverBox.left - gridBox.left : null, coverTop: coverBox ? coverBox.top - gridBox.top : null };
@@ -407,8 +399,8 @@ try {
   for (const tab of ["Campaigns", "Projects", "Groups", "Circles"]) {
     await selectClarion(tab);
     const listName = tab === "Circles" ? "My circles" : tab;
-    const list = tab === "Circles" ? page.locator(".clr") : tab === "Groups" ? page.getByRole("region", { name: "Discover Practice groups", exact: true }) : page.getByRole("list", { name: listName, exact: true });
-    const cards = tab === "Circles" ? list.locator("button.cc-cover") : tab === "Groups" ? list.locator("button.grp-discover-card") : list.locator(":scope > li > button");
+    const list = tab === "Circles" ? page.locator(".clr") : tab === "Groups" ? page.getByRole("region", { name: "Discover groups", exact: true }) : page.getByRole("list", { name: listName, exact: true });
+    const cards = tab === "Circles" ? list.locator("button.cc-cover") : tab === "Groups" ? list.locator("button.gx-gcard") : list.locator(":scope > li > button");
     await cards.first().waitFor();
     await imagesLoaded(tab, cards.locator("img"));
     const sources = await cards.evaluateAll(items => items.map(card => card.querySelector("img")?.getAttribute("src")));
@@ -446,6 +438,8 @@ try {
         covers.push(photoSrc);
       } else if (tab === "Campaigns") {
         covers.push(await updatePhotoInSheet(detail, lakeside ? "14 sacks ready for collection" : undefined));
+      } else if (tab === "Groups") {
+        await page.getByRole("heading", { level: 1 }).filter({ visible: true }).first().waitFor();
       } else {
         const update = page.locator(".clr-update-img, .cc-upd img").first();
         await update.waitFor();
@@ -561,17 +555,21 @@ try {
 
   await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Groups");
-  await page.getByRole("button", { name: /Entebbe Community Growers/ }).click();
+  await page.getByRole("button", { name: /Morning Runners/ }).click();
   await navAction("Join group").click();
-  await page.getByText("Welcome to the group.", { exact: true }).waitFor();
-  await page.getByText("37", { exact: true }).waitFor();
+  await page.getByRole("dialog", { name: "Join" }).waitFor();
+  await navAction("Join free").click();
+  await page.getByText("You are in!", { exact: true }).waitFor();
+  await navAction("Open group").click();
+  await page.getByRole("group", { name: "Group channels", exact: true }).waitFor();
   await navBack().click();
   await page.getByRole("button", { name: /Entebbe Skills Circle/ }).click();
-  await navAction("Join").click();
-  await checkout("First month of membership", "UGX 10,000");
-  await page.getByText("Membership active.", { exact: true }).waitFor();
+  await navAction("Request to join").click();
+  await page.getByRole("dialog", { name: "Join" }).waitFor();
+  await navAction("Request to join").click();
+  await page.getByText("Request sent", { exact: true }).waitFor();
+  await navAction("Done").click();
 
-  await navBack().click(); // leave the single item: its page has no filter bar
   await selectClarion("Circles");
   await page.getByRole("button", { name: "Open Kitoro Market Women", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: /sacco/i }).count(), 0);
@@ -816,68 +814,40 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
 
   await open("/clarion/groups");
-  await page.locator('[data-groups-practice-redesign="home"]').waitFor();
+  await page.getByRole("heading", { name: "Discover", exact: true }).waitFor();
   await page.getByPlaceholder("Search groups").fill("Growers");
-  await page.getByRole("button", { name: "Entebbe Community Growers", exact: true }).click();
-
-  await page.getByRole("heading", { name: "Entebbe Community Growers", exact: true }).waitFor();
-  await page.getByRole("region", { name: "Group activity", exact: true }).waitFor();
-  await page.getByRole("region", { name: "Membership", exact: true }).getByRole("button", { name: "Join group", exact: true }).click();
-  await page.getByRole("region", { name: "Membership", exact: true }).getByText(/membership active|welcome to the group/i).waitFor();
+  await page.locator(".gx-mini").filter({ hasText: "Entebbe Community Growers" }).click();
   const groupChannels = page.getByRole("group", { name: "Group channels", exact: true });
-  assert.equal(await groupChannels.getByRole("button", { name: "Open chat", exact: true }).getAttribute("aria-pressed"), "true");
-  const groupChat = page.getByRole("region", { name: "Group chat" });
-  await groupChat.getByLabel("Message the group").fill("Can I collect seeds after ten?");
-  await groupChat.getByRole("button", { name: "Send Practice message" }).click();
-  await groupChat.getByText("Can I collect seeds after ten?").waitFor();
-  await page.getByRole("button", { name: "Reserve a pack", exact: true }).click();
-  await page.getByText(/17 packs left/).waitFor();
-  await page.getByRole("button", { name: "Cancel reservation", exact: true }).click();
-  await page.getByText("18 packs left", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Posts & polls", exact: true }).click();
-  const vipNotes = page.getByRole("article", { name: "VIP workshop notes" });
-  await vipNotes.getByText(/This post is for VIP and organizers/i).waitFor();
-  await page.getByRole("button", { name: "VIP member", exact: true }).click();
-  await vipNotes.getByText(/Grace’s follow-up/).waitFor();
-  await page.getByRole("button", { name: "Natural pest control", exact: true }).click();
-  await page.getByText("Your Practice vote is saved.", { exact: true }).waitFor();
+  assert.equal(await groupChannels.getByRole("button", { name: "Chat", exact: true }).getAttribute("aria-pressed"), "true");
+  await page.getByLabel("Message the group").fill("Can I collect seeds after ten?");
+  await dock.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByText("Can I collect seeds after ten?").waitFor();
+  await groupChannels.getByRole("button", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Reserve one", exact: true }).first().click();
+  await page.getByRole("dialog", { name: "30 seed packs · Saturday" }).waitFor();
+  await dock.getByRole("button", { name: "Reserve one", exact: true }).click();
+  await page.getByText("One item reserved.", { exact: true }).first().waitFor();
   const options = page.getByRole("group", { name: "Poll options" });
-  await options.getByRole("button", { name: "Compost at home", exact: true }).click();
-  assert.equal(await options.getByRole("button", { pressed: true }).count(), 1);
-  assert.equal(await options.getByRole("button", { pressed: true }).innerText(), "Compost at home");
-  await page.getByRole("button", { name: "Organizer", exact: true }).click();
-  await page.getByRole("button", { name: "Standard and above publish", exact: true }).click();
-  await page.getByRole("button", { name: "Create post", exact: true }).click();
-  const composer = page.getByRole("region", { name: "Posts and polls" }).locator("form").first();
-  await composer.getByRole("button", { name: "Announcement", exact: true }).click();
-  await composer.getByLabel("Title", { exact: true }).fill("Seed swap update");
-  await composer.getByLabel("Text", { exact: true }).fill("Bring spare labels.");
-  await composer.getByRole("button", { name: "Standard and above", exact: true }).click();
-  await composer.getByRole("button", { name: "Comments off", exact: true }).click();
-  await composer.getByRole("button", { name: "Publish Practice post", exact: true }).click();
-  const update = page.getByRole("article", { name: "Seed swap update" });
-  await update.getByText("Bring spare labels.").waitFor();
-  await update.getByText(/Announcement · Standard and above/).waitFor();
-  assert.equal(await update.getByLabel("Add a comment").count(), 0);
-  await page.getByRole("button", { name: "Standard member", exact: true }).click();
-  await page.getByRole("button", { name: "Create post", exact: true }).waitFor();
-  await update.getByText("Bring spare labels.").waitFor();
-  await page.getByRole("button", { name: "Free member", exact: true }).click();
-  await update.getByText(/This post is for standard and above/i).waitFor();
-  assert.equal(await update.getByText("Bring spare labels.").count(), 0);
-  assert.equal(await page.getByRole("button", { name: "Create post", exact: true }).count(), 0);
+  await options.getByRole("button").first().click();
+  await dock.getByRole("button", { name: "Vote", exact: true }).click();
+  await page.getByText("Vote recorded.", { exact: true }).first().waitFor();
+  await dock.getByRole("button", { name: "New post", exact: true }).click();
+  await page.getByRole("button", { name: "Notice", exact: true }).click();
+  await page.getByLabel("Title", { exact: true }).fill("Seed swap update");
+  await page.getByLabel("Text", { exact: true }).fill("Bring spare labels.");
+  await dock.getByRole("button", { name: "Publish", exact: true }).click();
+  await page.getByText("Seed swap update", { exact: true }).first().waitFor();
   await assertIsolated("group activity and free membership");
 
   await open("/clarion/groups");
   await dock.getByRole("button", { name: "Create group", exact: true }).click();
-  await page.getByRole("region", { name: "Create Practice group" }).waitFor();
   await page.getByLabel("Group name", { exact: true }).fill("Practice photo group");
   await dock.getByRole("button", { name: "Next", exact: true }).click();
   await page.getByLabel("Upload cover photo", { exact: true }).setInputFiles({
     name: "cover.png", mimeType: "image/png",
     buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGPUqnVlIAUwkaR6VMOohiGlAQAFCgEMJKBG3QAAAABJRU5ErkJggg==", "base64"),
   });
-  await page.getByLabel("Zoom photo").press("End");
+  await page.getByRole("slider", { name: "Zoom photo" }).press("End");
   const cropFrame=page.getByRole("group",{name:"Drag photo to reposition"});
   const cropPreview=page.getByRole("img",{name:"Photo cropping preview"});
   await cropPreview.waitFor();
@@ -893,8 +863,10 @@ try {
   await page.getByRole("button",{name:"Use photo",exact:true}).click();
   await page.locator('img[alt="Selected group photo"]').waitFor();
   await page.locator('img[alt="Selected group photo"]').evaluate(img=>img.decode());
-  for(let i=0;i<3;i++) await dock.getByRole("button", { name: "Next", exact: true }).click();
+  for(let i=0;i<4;i++) await dock.getByRole("button", { name: "Next", exact: true }).click();
   await dock.getByRole("button", { name: "Create group", exact: true }).click();
+  await page.getByText("Your group is ready", { exact: true }).waitFor();
+  await dock.getByRole("button", { name: "Open group", exact: true }).click();
   await page.getByRole("heading", { name: "Practice photo group", exact: true }).waitFor();
   await assertIsolated("practice creation and local photo");
 
@@ -939,6 +911,33 @@ try {
   assert.equal(await invitation.locator("a[href]").count(), 0, "Practice must not expose a real invite link");
   assert.equal(await page.evaluate(() => window.__peebeePracticeSession.requests.some(r => r.path === "/v1/offers/referral")), false);
   await assertIsolated("simulated invite sharing");
+
+  // A real cook-along course through the app's isolated Quick Learn workflow.
+  await open("/learn/create?topic="+encodeURIComponent("How do I bake a sponge cake?")+"&auto=1");
+  await page.waitForURL(/\/learn\/play\//,{timeout:60000});
+  await active().waitFor({timeout:60000});
+  const ingredient=page.getByRole("button",{name:/200 g self-raising flour/});
+  for(let i=0;i<8&&!(await ingredient.count());i++){
+    await page.getByRole("button",{name:"Next",exact:true}).first().click();
+    await page.waitForTimeout(150);
+  }
+  await ingredient.first().waitFor({timeout:10000});
+  assert.equal(await ingredient.first().getAttribute("aria-pressed"),"false");
+  await ingredient.first().click();
+  assert.equal(await ingredient.first().getAttribute("aria-pressed"),"true");
+  await assertIsolated("Quick Learn cook-along checklist");
+
+  // Same production renderer, alternative reviewed source-backed history routes.
+  await open("/learn/create?topic="+encodeURIComponent("French Revolution and Napoleon")+"&auto=1");
+  await page.waitForURL(/\/learn\/play\//,{timeout:60000});
+  await active().waitFor({timeout:60000});
+  const historyHeading=page.getByText(/Pressure from several directions|Start from a historical puzzle/);
+  for(let i=0;i<8&&!(await historyHeading.count());i++){
+    await page.getByRole("button",{name:"Next",exact:true}).first().click();
+    await page.waitForTimeout(150);
+  }
+  await historyHeading.first().waitFor({timeout:10000});
+  await assertIsolated("Quick Learn French history");
 
   const routes = ["/ride", "/ride/car", "/ride/luxury", "/ride/ambulance", "/ride/move", "/ride/taxipress", "/carpool", "/rent", "/deliver", "/deliver/parcel", "/shoplist", "/orders", "/orders/history", "/shopping", "/groceries", "/shopping/deals", "/shopping/nearby", "/stores", "/food", "/restaurants", "/kitchens", "/streetfood", "/bakeries", "/juices", "/pharmacy", "/cart", "/services", "/services/clean", "/services/fix", "/services/laundry", "/services/work", "/services/hire", "/services/hire/post", "/services/hire/workers", "/services/hire/mine", "/services/hire/profile", "/services/hire/plans", "/learn", "/learn/my", "/learn/sprouts-family", "/learn/classroom", "/learn/connect", "/learn/certificates", "/learn/create", "/learn/studies", "/learn/review", "/learn/live", "/learn/tv", "/learn/messages", "/spaces", "/clarion", "/clarion/campaigns", "/clarion/projects", "/clarion/groups", "/clarion/petitions", "/clarion/circles", "/clarion/celebrations", "/clarion/dsla", "/clarion/savings", "/give", "/spotlight", "/studio", "/studio/new", "/studio/profile", "/studio/posts", "/studio/members", "/studio/money", "/studio/withdraw", "/studio/broadcast", "/live", "/wallet", "/chat", "/account", "/settings", "/notifications", "/help"];
   for (const route of routes) {

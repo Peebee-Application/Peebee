@@ -73,3 +73,35 @@ test("curriculum references require a specific reviewed Uganda physics level; ex
     assert.equal(curriculumReferences("Physics", other).references.length, 0, other);
   }
 });
+
+test("reviewed subject references and precise S4 evidence never imply complete official coverage",()=>{
+  for(const subject of ["Mathematics","Biology","Chemistry","Geography","History and Political Education","English Language","Literature in English","Entrepreneurship","ICT","General Science"]){
+    const result=curriculumReferences(subject,"Uganda UCE");
+    assert.equal(result.references.length,2,subject);
+    assert.match(result.references[0].title,new RegExp(subject,"i"));
+    assert.match(result.disclosure,/not been verified/);
+  }
+  const maths=curriculumReferences("Linear programming","Uganda S4 Mathematics");
+  assert.equal(maths.references.length,3);
+  assert.match(maths.references[2].url,/#page=60$/);
+  assert.match(maths.guidance,/admissible region/);
+  const biology=curriculumReferences("Food chains and food webs","Uganda S4 Biology");
+  assert.match(biology.references[2].url,/#page=48$/);
+  for(const intake of ["Uganda UCE Mathematics Biology","Uganda S2 Mathematics","Uganda A level Mathematics","Uganda primary Mathematics","Uganda old curriculum UCE Mathematics"]){
+    assert.notEqual(curriculumReferences("Linear programming",intake).references.length,3,intake);
+  }
+  assert.equal(curriculumReferences("History and mathematics","Uganda lower secondary").references.length,0);
+});
+
+test("S4 Uganda physics requests use reviewed page-specific competencies without certifying exam coverage",()=>{
+ const targeted=curriculumReferences("Ohm's law and resistance","Uganda UCE S4 Physics");
+ assert.equal(targeted.references.length,3);
+ assert.match(targeted.references[2].url,/#page=48$/);
+ assert.match(targeted.guidance,/V=IR/);
+ const revision=curriculumReferences("Physics exam revision","Uganda Senior 4 Physics");
+ assert.deepEqual(revision.references.slice(2).map(r=>Number(r.url.split("page=")[1])),[47,48,49,50,51,52,53]);
+ assert.match(revision.disclosure,/not a complete mapping/);
+ assert.equal(curriculumReferences("Physics exam revision","Uganda UCE Physics").references.length,2);
+ assert.equal(curriculumReferences("Ohm's law","Uganda S3 Physics").references.length,2);
+ assert.equal(curriculumReferences("Ohm's law","Uganda old curriculum UCE S4 Physics").references.length,0);
+});

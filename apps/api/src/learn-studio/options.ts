@@ -35,6 +35,45 @@ const integer = (
 });
 
 export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
+  integer("learn_studio_generation_retries_per_day","Explicit failed-generation retries per learner","Maximum new attempts for failed or interrupted text-only course jobs; no automatic reruns.",2,0,10),
+  integer("learn_studio_generation_retries_global_per_day","Global generation retry budget","Maximum explicit retried generation requests across the platform.",30,0,500),
+  bool("learn_studio_resumable_upload_enabled","Large original audio and video uploads","Disabled until private R2 multipart storage, expiry, capacity and cost are approved. The existing 9 MB upload remains available.",false),
+  integer("learn_studio_resumable_upload_max_mib","Maximum resumable original media size","Limit per original audio/video. No third-party transcoding or transcription is implied.",64,10,128,"MiB"),
+  integer("learn_studio_resumable_upload_starts_per_day","Resumable originals per provider/day","New large uploads allowed per verified provider; zero disables starts.",4,0,20),
+  integer("learn_studio_resumable_upload_global_per_day","Global resumable starts/day","Overall large-file admission ceiling to protect storage and request costs.",30,0,200),
+  integer("learn_studio_resumable_parts_global_per_day","Global resumable part requests/day","Bounds part uploads and retry operations across all providers; zero pauses transfers.",1500,0,10000),
+  bool("learn_studio_reviewed_quick_packs_enabled","Reviewed free learning packs","Uses narrowly matched reviewed Quick Learn topics and a representative S4 physics Deep preview. No new text generation; other topics continue through the configured model.",true),
+  integer("learn_studio_visual_search_per_day","Licensed visual searches per provider","Per-account lookup limit for public image collections in Studio.",80,1,500),
+  integer("learn_studio_open_images_per_day","Studio open visual generation allowance","Per-provider daily open visual requests across Studio routes, including each variant. Zero disables generation.",25,0,200),
+  bool("learn_studio_wallet_refunds_enabled","Controlled Learn wallet refunds","Off until Admin finance acceptance and deployment approval. Refunds require the original authenticated live wallet debit and sufficient verified creator funds.",false),
+  bool("learn_studio_deep_paid_enabled","Paid Deep Learn generation","Off until verified purchase and entitlement acceptance; free previews continue independently.",false),
+  bool("learn_studio_deep_play_enabled","Google Play Deep Learn purchases","Off until receipt migration, Play Console one-time product, native billing and verification acceptance. Uses Play receipts, never a simulated wallet debit.",false),
+  bool("learn_studio_deep_web_checkout_enabled","Deep Learn standalone web wallet checkout","Off until checkout, refunds and the Google Play channel separation have been accepted. Requires deployment readiness as well.",false),
+  integer("learn_studio_deep_price_ugx","Deep Learn pass price","An explicit fixed-term price in UGX; zero means not offered.",0,0,10000000,"UGX"),
+  integer("learn_studio_deep_duration_days","Deep Learn pass validity","Fixed term; no automatic renewal or debit.",30,1,365,"days"),
+  integer("learn_studio_deep_paid_generations_per_day","Paid Deep Learn daily limit","Maximum personalized generations per entitled learner; no extra charge at limit.",3,0,20),
+  integer("learn_studio_deep_paid_global_per_day","Paid Deep Learn global daily limit","Total daily paid generations, protecting model budgets.",50,0,1000),
+  bool("learn_studio_block_rewrite_enabled","AI Studio selected-block rewrite","Allows explicitly selected educational copy to be rewritten by one approved model. Off until operating costs are approved.",false),
+  integer("learn_studio_block_rewrite_per_day","Studio rewrites per provider","Daily model-call ceiling per provider; zero disables rewrites.",5,0,50),
+  integer("learn_studio_block_rewrite_global_per_day","Studio global daily rewrite limit","Total new model calls for selected-block rewrites.",50,0,1000),
+  {key:"learn_studio_block_rewrite_model",module:"lms",kind:"enum",label:"Studio block rewrite model",
+    description:"One approved model, never a paid fallback.",default:"cf-qwen3-30b-a3b",options:[
+      {value:"cf-qwen3-30b-a3b",label:"Qwen3 30B A3B (Cloudflare Workers AI)",built:true,recommended:true},
+      {value:"groq-gpt-oss-20b",label:"GPT-OSS 20B (Groq)",built:true}
+    ]},
+  bool("learn_studio_tutor_enabled", "AI study tutor (approved preview only)", "Allows a capped, lesson-grounded model response for the owner's Deep Learn preview. Off until AI operating costs and safeguarding are approved.", false),
+  integer("learn_studio_tutor_requests_per_day","Tutor requests per learner per day","Maximum new model calls for an eligible Deep Learn preview.",3,0,20),
+  integer("learn_studio_tutor_global_per_day","Tutor requests across Peebee per day","Global model call ceiling; guided lesson review remains available at the limit.",50,0,1000),
+  {
+    key:"learn_studio_tutor_model",module:"lms",kind:"enum",label:"Study tutor model",
+    description:"Only a single approved open-weight route is used. No automatic paid fallback.",
+    default:"cf-qwen3-30b-a3b",
+    options:[
+      {value:"cf-qwen3-30b-a3b",label:"Qwen3 30B A3B (Cloudflare Workers AI)",built:true,recommended:true},
+      {value:"groq-gpt-oss-20b",label:"GPT-OSS 20B (Groq)",built:true}
+    ]
+  },
+
   bool(
     "learn_studio_enabled",
     "AI Course Studio & Marketplace",
@@ -107,15 +146,15 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
     kind: "enum",
     label: "Slide & cover illustration model (AI_IMAGE_PROVIDER)",
     description:
-      "Open-source-first image generator for slide illustrations and course covers. Environment variable AI_IMAGE_PROVIDER overrides this when set.",
-    default: "cf-flux-schnell",
+      "Licensed images by default. Dedicated Learning AIs controls the deployed route; generated illustrations are optional and privately delivered.",
+    default: "wikimedia-only",
     options: [
+      {value:"wikimedia-only",label:"Wikimedia Commons / Met Open Access",built:true,recommended:true},
       {
         value: "cf-flux-schnell",
         label: "FLUX.1 [schnell] (Cloudflare Workers AI)",
         built: true,
-        recommended: true,
-        hint: "Apache 2.0 fast image model via Workers AI (falls back to vector SVG diagrams locally).",
+        hint: "Optional generated illustration via configured Workers AI, not a historical photograph.",
       },
       {
         value: "cf-sdxl",
@@ -124,15 +163,15 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
       },
       {
         value: "openai-gpt-image",
-        label: "GPT Image 1 (Paid upgrade)",
-        built: true,
-        hint: "Paid upgrade via OPENAI_API_KEY for high text-in-diagram accuracy.",
+        label: "GPT Image 1 (Paid upgrade pending)",
+        built: false,
+        hint: "Dedicated provider and settlement not verified; no charge allowed.",
       },
       {
         value: "svg-diagram",
-        label: "Low-bandwidth SVG diagrams",
-        built: true,
-        hint: "Generates crisp, tiny Peebee-themed SVG visual diagrams at zero AI cost.",
+        label: "Legacy SVG illustration route",
+        built: false,
+        hint: "Use validated structured charts and diagrams instead.",
       },
       {
         value: "disabled",
@@ -147,7 +186,7 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
     kind: "enum",
     label: "Micro-video explainer model (AI_VIDEO_PROVIDER)",
     description:
-      "Optional short visual explainer clips. Gracefully falls back to animated slide + image when disabled or unconfigured.",
+      "Generated video routes are unavailable until authorized private storage and streaming are verified. Original provider uploads remain separate.",
     default: "disabled",
     options: [
       {
@@ -159,27 +198,27 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
       {
         value: "wan-2.1",
         label: "Wan 2.1 (Open weights)",
-        built: true,
+        built: false,
       },
       {
         value: "ltx-video",
         label: "LTX-Video (Lightweight open weights)",
-        built: true,
+        built: false,
       },
       {
         value: "veo",
         label: "Veo (Paid upgrade)",
-        built: true,
+        built: false,
       },
       {
         value: "kling",
         label: "Kling (Paid upgrade)",
-        built: true,
+        built: false,
       },
       {
         value: "runway",
         label: "Runway Gen-3/4 (Paid upgrade)",
-        built: true,
+        built: false,
       },
     ],
   },

@@ -1,3 +1,4 @@
+import {preContentLifecycle} from "./generation-lifecycle.js";
 import {
   PEEBEE_PUBLIC_AUTHOR_LABEL,
   detectMobileMoneyNetwork,
@@ -35,7 +36,8 @@ import {
 import type { InArgs } from "@libsql/client/web";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
-import { hasColumn, tablesExist } from "../lib/schema.js";
+import { hasColumn, hasTable, tablesExist } from "../lib/schema.js";
+import {personalWalletIsActive} from "../wallet/personal-wallet.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { activeSubscription } from "../education/sales.js";
 import { getLearnStudioOptions, type LearnStudioResolvedConfig } from "./ai/config.js";
@@ -274,6 +276,24 @@ export function mapCertificate(row: Row): LearnStudioCertificate {
   };
 }
 
+/** Public/catalogue and other-learner views must not reveal private learning input or identity. */
+export function publicLearnSummary(summary: LearnStudioCourseSummary): LearnStudioCourseSummary {
+  if(summary.originMode==="explorer"&&!summary.isPeebeeAuthored)return {
+    ...summary,creatorId:"shared-learner",creatorName:"Shared learning course",authorByline:"Shared learning course",
+    creatorHasVoiceClone:false,promptTopic:summary.title,audience:"Self-paced learner",sourceExplorationId:null,
+  };
+  return {...summary,promptTopic:summary.title,sourceExplorationId:null};
+}
+export function mapPublicLearnCourseRow(row:Row):LearnStudioCourseSummary{
+  const snapshot=safeJsonParse<Record<string,unknown>|null>(row.live_snapshot_json,null);
+  return publicLearnSummary(mapCourseSummary(snapshot?{
+    ...row,title:typeof snapshot.title==="string"?snapshot.title:row.title,
+    description:typeof snapshot.description==="string"?snapshot.description:row.description,
+    cover_image_url:typeof snapshot.coverImageUrl==="string"?snapshot.coverImageUrl:null,
+    cover_provider:typeof snapshot.coverProvider==="string"?snapshot.coverProvider:null,
+  }:row));
+}
+
 export async function getActiveSchoolPassForCourse(
   userId: string | null,
   schoolId: string | null,
@@ -289,7 +309,7 @@ export async function getCourseDetail(
   viewerUserId: string | null,
   bySlug = false,
   viewerRole: string | null = null,
-  opts?: { allowIncompleteForEditor?: boolean },
+  opts?: { allowIncompleteForEditor?: boolean; skipPreviewAnalytics?:boolean },
 ): Promise<LearnStudioCourseDetail> {
   const where = bySlug ? "c.slug = ?" : "c.id = ?";
   const hasSchoolCol = await hasColumn("learn_courses", "school_id");
@@ -322,6 +342,8 @@ export async function getCourseDetail(
   const isPeebee = isPeebeeAuthoredCourseRow(courseRow);
   const isAdminPreview = isAdmin && isPeebee;
   const isOwner = Boolean(viewerUserId && viewerUserId === String(courseRow.creator_id)) || isAdmin || isAdminPreview;
+  // Ownership of a generated learner course is not an educator/assessment-author role.
+  const canInspectAnswers=isOwner&&(isAdmin||String(courseRow.origin_mode||"explorer")!=="explorer");
 
   if (String(courseRow.visibility) === "private" && !isOwner) {
     throw new LearnStudioError(404, "course_not_found", "This course is private.");
@@ -398,10 +420,12 @@ export async function getCourseDetail(
       oneRow("SELECT * FROM learn_practical_tasks WHERE course_id = ? LIMIT 1", [courseId]).catch(() => null),
     ]);
 
-  const narration = await computeCourseNarrationReadiness(courseRow, lessonRows.rows as Row[], {
+  const workingNarration = await computeCourseNarrationReadiness(courseRow, lessonRows.rows as Row[], {
     verifyAssets: true,
     includeLessons: true,
   });
+  const snapNarration=liveSnapshot?.narration as typeof workingNarration|undefined;
+  const narration=snapNarration&&typeof snapNarration.canOpenCourse==="boolean"?snapNarration:workingNarration;
 
   // Enforce Admin "Require complete narration before opening AI-generated courses" gate uniformly
   // across direct links, Customer, standalone Learn, and Provider-hosted Learn.
@@ -461,7 +485,7 @@ export async function getCourseDetail(
       ...(q.items_json ? { items: safeJsonParse<string[]>(q.items_json, []) } : {}),
       ...(q.pairs_json ? { pairs: safeJsonParse<Array<{ left: string; right: string }>>(q.pairs_json, []) } : {}),
       // Security: never expose correctIndex, acceptedAnswers, or explanation to learners before grading!
-      ...(isOwner
+      ...(canInspectAnswers
         ? {
             correctIndex: Number(q.correct_index),
             explanation: String(q.explanation || ""),
@@ -532,8 +556,8 @@ export async function getCourseDetail(
       narrationAssetId: l.narration_asset_id ? String(l.narration_asset_id) : null,
       transcriptText: canReadLesson ? String(l.transcript_text || "") : "",
       transcriptProvider: l.transcript_provider ? String(l.transcript_provider) : null,
-      mediaUrl: l.media_url ? String(l.media_url) : null,
-      mediaProvider: l.media_provider ? String(l.media_provider) : null,
+      mediaUrl: canReadLesson && l.media_url ? String(l.media_url) : null,
+      mediaProvider: canReadLesson && l.media_provider ? String(l.media_provider) : null,
       videoUrl: canReadLesson ? (l.video_url ? String(l.video_url) : null) : null,
       videoProvider: l.video_provider ? String(l.video_provider) : null,
       estimatedMinutes: Number(l.estimated_minutes ?? 5),
@@ -564,6 +588,8 @@ export async function getCourseDetail(
         ...courseRow,
         title: typeof liveSnapshot.title === "string" ? liveSnapshot.title : courseRow.title,
         description: typeof liveSnapshot.description === "string" ? liveSnapshot.description : courseRow.description,
+        cover_image_url: typeof liveSnapshot.coverImageUrl==="string"?liveSnapshot.coverImageUrl:null,
+        cover_provider: typeof liveSnapshot.coverProvider==="string"?liveSnapshot.coverProvider:null,
         about_json: liveSnapshot.about ? JSON.stringify(liveSnapshot.about) : courseRow.about_json,
       }
     : courseRow;
@@ -581,7 +607,7 @@ export async function getCourseDetail(
     };
   };
   if (liveSnapshot && Array.isArray(liveSnapshot.modules)) {
-    if (liveSnapshot.finalExam) finalExam = hideAssessmentAnswers(liveSnapshot.finalExam as LearnStudioAssessment, hasAccess);
+    if ("finalExam" in liveSnapshot) finalExam = hideAssessmentAnswers(liveSnapshot.finalExam as LearnStudioAssessment|null, hasAccess);
     const snapModules = liveSnapshot.modules as LearnStudioModule[];
     modules = snapModules.map((sm) => ({
       ...sm,
@@ -605,6 +631,40 @@ export async function getCourseDetail(
         };
       }),
     }));
+  }
+
+  // Legacy Studio saves the entire stage tree inside the first lesson. It is
+  // not a single lesson's preview. Never send that tree to an unentitled viewer.
+  // For learner playback, formal questions are served by the server assessment
+  // endpoints; full stage snapshots must not disclose their local answer keys.
+  if(!canInspectAnswers){
+    modules=modules.map(m=>({...m,lessons:m.lessons.map(l=>{
+      const {stageData,...rest}=l.content;
+      if(!hasAccess||!Array.isArray(stageData))return {...l,content:rest};
+      const filtered=stageData.flatMap(stage=>{
+        if(!stage||typeof stage!=="object"||Number(stage.assessmentWeight??0)>0||Number(stage.hardFloorPercent??0)>0||!Array.isArray(stage.slides))return [];
+        const slides=stage.slides.filter(slide=>slide&&slide.template!=="scenario_quiz"&&!slide.quiz).map(({quiz:_quiz,...sl})=>sl);
+        if(!slides.length)return [];
+        const {lessons:_nested,...stageFields}=stage;
+        return [{...stageFields,slides}];
+      });
+      return {...l,content:{...rest,...(filtered.length>=2?{stageData:filtered}:{})}};
+    })}));
+  }
+
+  // Caption/transcript text is itself protected media content. A rights
+  // takedown must hide it even in an earlier approved published snapshot.
+  const accessibilityIds=[...new Set(modules.flatMap(m=>m.lessons.flatMap(l=>(l.attachments??[]).filter(a=>a?.accessibility&&a.assetId).map(a=>a.assetId!))))];
+  if(accessibilityIds.length){
+    const accessible=new Set<string>();
+    try{
+      for(let i=0;i<accessibilityIds.length;i+=50){
+        const chunk=accessibilityIds.slice(i,i+50);
+        const rows=await db.execute({sql:`SELECT id FROM learn_media_assets WHERE course_id=? AND provider_used='creator-upload' AND rights_confirmed=1 AND removed_at IS NULL AND id IN (${chunk.map(()=>"?").join(",")})`,args:[courseId,...chunk]});
+        for(const row of rows.rows)accessible.add(String(row.id));
+      }
+    }catch{accessible.clear();}
+    modules=modules.map(m=>({...m,lessons:m.lessons.map(l=>({...l,attachments:l.attachments?.filter(a=>!a.accessibility||!!a.assetId&&accessible.has(a.assetId))??[]}))}));
   }
 
   const practicalTask: PracticalTask | null = practicalTaskRow
@@ -637,7 +697,7 @@ export async function getCourseDetail(
   });
 
   // Record privacy-safe preview analytics for non-owner viewing a paid course preview
-  if (!isOwner && !hasAccess && Number(courseRow.price_amount ?? 0) > 0 && String(courseRow.status) === "published") {
+  if (!opts?.skipPreviewAnalytics && !isOwner && !hasAccess && Number(courseRow.price_amount ?? 0) > 0 && String(courseRow.status) === "published") {
     void recordOutcomeEvent({
       eventType: "paid_preview_viewed",
       courseId,
@@ -648,7 +708,8 @@ export async function getCourseDetail(
   }
 
   return {
-    ...summary,
+    ...(isOwner?summary:publicLearnSummary(summary)),
+    viewerId:viewerUserId,
     narration,
     isOwner,
     hasAccess,
@@ -657,7 +718,7 @@ export async function getCourseDetail(
     canClaimCertificate: hasPaidCertificate,
     modules,
     finalExam,
-    practicalTask,
+    practicalTask:hasAccess?(liveSnapshot&&"practicalTask" in liveSnapshot?liveSnapshot.practicalTask as PracticalTask|null:practicalTask):null,
     ...(isOwner
       ? {
           blueprint: safeJsonParse<CourseBlueprint | null>(courseRow.blueprint_json, null),
@@ -754,7 +815,9 @@ export async function getGenerationJobStatus(courseId: string, userId: string): 
         includeLessons: true,
       })
     : undefined;
+  const lifecycle=preContentLifecycle(row,lessonsRes.rows.length);
   return {
+    cancelled:lifecycle.cancelled,cancelEligible:lifecycle.cancelEligible,retryEligible:lifecycle.retryEligible,interrupted:lifecycle.stalled,
     id: String(row.id),
     courseId: String(row.course_id),
     stage: row.stage as LearnStudioJobStatus["stage"],
@@ -762,9 +825,9 @@ export async function getGenerationJobStatus(courseId: string, userId: string): 
     status: row.status as LearnStudioJobStatus["status"],
     stageLog: safeJsonParse(row.stage_log_json, []),
     errorMessage: row.error_message ? String(row.error_message) : null,
-    providers: safeJsonParse<Record<string, string>>(row.providers_json, {}),
+    providers: Object.fromEntries(Object.entries(safeJsonParse<Record<string,string>>(row.providers_json,{})).filter(([k])=>k!=="textMetrics")),
     courseStatus: row.course_status as CourseStatus,
-    narration,
+    narration:lessonsRes.rows.length===0&&(row.status==="failed"||lifecycle.stalled)?undefined:narration,
     updatedAt: String(row.updated_at),
   };
 }
@@ -796,6 +859,11 @@ export async function processLearnCheckout(input: {
         String(existingTx.status) !== "completed") {
       throw new LearnStudioError(409, "payment_reference_conflict", "The payment reference cannot be used for this purchase.");
     }
+    // An old reference is not proof of a wallet debit. Keep legacy access
+    // for reconciliation but never confirm an unproved payment as a receipt.
+    const proof=await oneRow(`SELECT id FROM wallet_ledger WHERE id=? AND user_id=? AND amount=? AND type='order_payment' AND environment='live'${await hasColumn("wallet_ledger","wallet_id")?" AND wallet_id IS NULL":""}`,
+      [`wl_${existingTx.id}`,input.buyerId,-Number(existingTx.gross_amount)]);
+    if(!proof)throw new LearnStudioError(409,"legacy_payment_reconciliation_required","This older purchase requires payment reconciliation. No new debit was taken.");
     const cert = await oneRow("SELECT * FROM learn_certificates WHERE user_id = ? AND course_id = ? LIMIT 1", [
       input.buyerId,
       input.courseId,
@@ -842,10 +910,11 @@ export async function processLearnCheckout(input: {
       "This course has been withdrawn from new sales.",
     );
   }
-  if (String(course.visibility) === "private") {
+  if (String(course.status)!=="published" || String(course.visibility) === "private") {
     throw new LearnStudioError(403, "course_private", "This course is not available for purchase.");
   }
   const isApproved =
+    (Number(course.published_revision??0)>0&&!!course.live_snapshot_json) ||
     String(course.review_status || "draft") === "approved" ||
     Boolean(course.approved_by_admin_id) ||
     Boolean(course.approved_at);
@@ -862,13 +931,16 @@ export async function processLearnCheckout(input: {
       ? Number(course.certificate_price_amount ?? 0)
       : Number(course.price_amount ?? 0);
 
-  if (!Number.isFinite(grossAmount) || grossAmount <= 0) {
+  if (!Number.isSafeInteger(grossAmount) || grossAmount <= 0 || String(course.currency||"UGX")!=="UGX") {
     throw new LearnStudioError(400, "invalid_price", "This item does not require payment.");
   }
 
   const mobileNetwork: string | null = null;
 
   const feePct = Number(course.platform_fee_pct ?? config.platformFeePct);
+  if(!Number.isFinite(feePct)||feePct<0||feePct>100)throw new LearnStudioError(409,"invalid_fee_configuration","Course settlement configuration requires review. No funds were taken.");
+  if(!await personalWalletIsActive(input.buyerId))throw new LearnStudioError(409,"personal_wallet_not_active","Activate your personal wallet before purchasing.");
+  const [frozenColumn,personalWalletTable,primaryLedger]=await Promise.all([hasColumn("users","primary_wallet_frozen_at"),hasTable("personal_wallets"),hasColumn("wallet_ledger","wallet_id")]);
   const platformFee = Math.floor((grossAmount * feePct) / 100);
   const creatorNet = grossAmount - platformFee;
   const txId = newId("ltx");
@@ -901,14 +973,17 @@ export async function processLearnCheckout(input: {
     statements.push(
       {
         sql: `UPDATE users SET ${col} = ${col} - ?, updated_at = datetime('now')
-              WHERE id = ? AND ${col} >= ?
-              AND NOT EXISTS (SELECT 1 FROM learn_enrollments WHERE user_id = ? AND course_id = ? AND ${flag} = 1)`,
-        args: [grossAmount, input.buyerId, grossAmount, input.buyerId, input.courseId],
+              WHERE id = ? AND ${col} >= ? AND status='active' ${frozenColumn?"AND primary_wallet_frozen_at IS NULL":""}
+              ${personalWalletTable?"AND EXISTS(SELECT 1 FROM personal_wallets p WHERE p.user_id=users.id)":""}
+              AND NOT EXISTS (SELECT 1 FROM learn_enrollments WHERE user_id = ? AND course_id = ? AND ${flag} = 1)
+              AND EXISTS(SELECT 1 FROM learn_courses WHERE id=? AND status='published' AND visibility<>'private' AND COALESCE(withdrawal_state,'active')='active'
+                AND currency='UGX' AND ${input.purchaseKind==="certificate"?"certificate_price_amount":"price_amount"}=? AND COALESCE(platform_fee_pct,?)=?)`,
+        args: [grossAmount, input.buyerId, grossAmount, input.buyerId, input.courseId,input.courseId,grossAmount,config.platformFeePct,feePct],
       },
       requireChangedRow,
       {
-        sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, note, environment)
-              SELECT ?, id, 'order_payment', ?, ${col}, ?, ? FROM users WHERE id = ?`,
+        sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, note, environment${primaryLedger?",wallet_id":""})
+              SELECT ?, id, 'order_payment', ?, ${col}, ?, ?${primaryLedger?",NULL":""} FROM users WHERE id = ?`,
         args: [`wl_${txId}`, -grossAmount, `Peebee Learn ${input.purchaseKind} purchase`, env, input.buyerId],
       },
     );
@@ -953,7 +1028,7 @@ export async function processLearnCheckout(input: {
           ? "UPDATE learn_enrollments SET has_paid_certificate = 1 WHERE id = ?"
           : "UPDATE learn_enrollments SET has_paid_course = 1 WHERE id = ?",
       args: [enrollmentId],
-    });
+    },requireChangedRow);
   } else {
     statements.push(
       {
@@ -982,12 +1057,15 @@ export async function processLearnCheckout(input: {
       // A concurrent request may have committed with the same idempotency key.
       return processLearnCheckout({ ...input, paymentRef });
     }
+    const purchaseCourse=await oneRow("SELECT * FROM learn_courses WHERE id=?",[input.courseId]);
+    if(!purchaseCourse||purchaseCourse.status!=="published"||purchaseCourse.visibility==="private"||String(purchaseCourse.withdrawal_state??"active")!=="active"||Number(purchaseCourse[input.purchaseKind==="course"?"price_amount":"certificate_price_amount"])!==grossAmount||Number(purchaseCourse.platform_fee_pct??config.platformFeePct)!==feePct)throw new LearnStudioError(409,"course_quote_changed","Course availability or pricing changed. Review the current offer before paying.");
     const purchased = await oneRow("SELECT * FROM learn_enrollments WHERE user_id = ? AND course_id = ?", [input.buyerId, input.courseId]);
     if (purchased && Number(purchased[input.purchaseKind === "course" ? "has_paid_course" : "has_paid_certificate"]) === 1) {
       throw new LearnStudioError(409, "already_purchased", "You already own this item.");
     }
     {
-      const u = await oneRow("SELECT wallet_balance AS bal FROM users WHERE id = ?", [input.buyerId]);
+      const u = await oneRow(`SELECT wallet_balance AS bal${frozenColumn?",primary_wallet_frozen_at":""},status FROM users WHERE id=?`,[input.buyerId]);
+      if(u?.primary_wallet_frozen_at||u?.status!=="active"||!await personalWalletIsActive(input.buyerId))throw new LearnStudioError(409,"wallet_unavailable","The wallet is inactive or frozen. No payment was taken.");
       if (Number(u?.bal ?? 0) < grossAmount) {
         throw new LearnStudioError(402, "insufficient_balance", "Your Peebee wallet balance is too low for this purchase. Use Mobile Money or top up first.");
       }

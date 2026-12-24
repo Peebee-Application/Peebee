@@ -63,10 +63,11 @@ export async function saveGroupPlan(groupId:string,actor:string,body:unknown){
  const parsed=planSchema.safeParse(body);
  if(!parsed.success)throw new ChannelsError("invalid_plan","Check the membership plan.",400);
  const b=parsed.data,cfg=(await getChannelsConfig()).groups;
- if(b.priceUgx>cfg.maxTierPriceUgx||b.periodDays<cfg.minTierPeriodDays||b.periodDays>Math.max(cfg.minTierPeriodDays,cfg.maxTierPeriodDays))throw new ChannelsError("plan_policy","The price or period exceeds Admin limits.",400);
+ if(![30,90,365].includes(b.periodDays)||b.priceUgx>cfg.maxTierPriceUgx||b.periodDays<cfg.minTierPeriodDays||b.periodDays>Math.max(cfg.minTierPeriodDays,cfg.maxTierPeriodDays))throw new ChannelsError("plan_policy","The price or period exceeds Admin limits.",400);
  if(b.enabled&&(!await paidGroupsReady()||!await personalWalletIsActive(actor)))throw absent();
  await executeBatch([
    {sql:"INSERT INTO clarion_group_tier_plans(group_id,tier,enabled,price_ugx,period_days,benefits) VALUES(?,?,?,?,?,?) ON CONFLICT(group_id,tier) DO UPDATE SET enabled=excluded.enabled,price_ugx=excluded.price_ugx,period_days=excluded.period_days,benefits=excluded.benefits,updated_at=CURRENT_TIMESTAMP",args:[groupId,b.tier,b.enabled?1:0,b.priceUgx,b.periodDays,b.benefits]},
+   {sql:"UPDATE clarion_group_tier_plans SET period_days=?,updated_at=CURRENT_TIMESTAMP WHERE group_id=? AND tier!=?",args:[b.periodDays,groupId,b.tier]},
    {sql:"INSERT INTO clarion_group_audit(id,group_id,actor_id,action) VALUES(?,?,?,?)",args:[newId("gaudit"),groupId,actor,"tier_plan_"+b.tier+"_changed"]},
  ]);
  return {ok:true};

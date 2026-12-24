@@ -122,7 +122,7 @@ test("Slice A: Customer Explorer is private, free-shareable without checkout, ca
   assert.equal(branchData.course.visibility, "private");
 
   // 6. "Go deeper" discovery: no-match state returns clean empty array (no unrelated filler)
-  const noMatchRes = await req(null, `/v1/learn/courses/${explorerId}/related-paid`);
+  const noMatchRes = await req(customerToken, `/v1/learn/courses/${explorerId}/related-paid`);
   assert.equal(noMatchRes.status, 200);
   assert.deepEqual((await json(noMatchRes)).recommendations, []);
 
@@ -153,7 +153,7 @@ test("Slice A: Customer Explorer is private, free-shareable without checkout, ca
   });
   assert.equal(pubRes.status, 200);
 
-  const matchRes = await req(null, `/v1/learn/courses/${explorerId}/related-paid`);
+  const matchRes = await req(customerToken, `/v1/learn/courses/${explorerId}/related-paid`);
   assert.equal(matchRes.status, 200);
   const recs = (await json(matchRes)).recommendations;
   assert.equal(recs.length, 1);
@@ -357,10 +357,15 @@ test("Slice C & D: Lesson assistant proposals, open-source vs premium image conf
   assert.equal(assistData.proposal.slide.chart.isIllustrative, true);
 
   const applyRes = await req(providerToken, `/v1/learn/studio/courses/${courseId}/lessons/${lessonId}/apply-proposal`, "POST", {
-    appendSlide: assistData.proposal.slide,
+    expectedRevision:assistData.revision,appendSlide: assistData.proposal.slide,
   });
   assert.equal(applyRes.status, 200);
-  assert.ok((await json(applyRes)).undoSnapshot);
+  const applied=await json(applyRes);assert.ok(applied.undoSnapshot&&applied.undoGrant);
+  const endpoint=`/v1/learn/studio/courses/${courseId}/lessons/${lessonId}/apply-proposal`;
+  assert.equal((await req(providerToken,endpoint,"POST",{expectedRevision:assistData.revision,appendSlide:assistData.proposal.slide})).status,409);
+  assert.equal((await req(providerToken,endpoint,"POST",{expectedRevision:applied.revision,restoreContent:{...applied.undoSnapshot,studyNotes:"tampered"},undoGrant:applied.undoGrant})).status,409);
+  assert.equal((await req(providerToken,endpoint,"POST",{expectedRevision:applied.revision,restoreContent:applied.undoSnapshot,undoGrant:applied.undoGrant})).status,200);
+  assert.equal((await req(providerToken,endpoint,"POST",{expectedRevision:applied.revision,restoreContent:applied.undoSnapshot,undoGrant:applied.undoGrant})).status,409);
 
   // 2. Upload requires rightsConfirmed=true; Admin can remove disputed asset (410)
   const badUpload = await req(providerToken, `/v1/learn/studio/courses/${courseId}/assets`, "POST", {
@@ -432,10 +437,13 @@ test("Slice C & D: Lesson assistant proposals, open-source vs premium image conf
     providerTier: "premium_gemini",
     confirmPremiumSpend: true,
   });
-  assert.equal(confirmedPremium.status, 200);
-  const confirmedPremiumData = await json(confirmedPremium);
-  assert.equal(confirmedPremiumData.creditsSpent, 2);
-  assert.equal(confirmedPremiumData.creditsRemaining, 3);
+  assert.equal(confirmedPremium.status,503);
+  const confirmedPremiumData=await json(confirmedPremium);
+  assert.equal(confirmedPremiumData.error,"premium_provider_not_ready");
+  assert.equal(confirmedPremiumData.creditsSpent,0);
+  assert.equal(confirmedPremiumData.creditsRemaining,5);
+  assert.equal((await db.execute("SELECT credits_balance FROM learn_ai_credit_balances WHERE user_id='prov_cd_1'")).rows[0].credits_balance,5);
+  assert.equal((await db.execute("SELECT id FROM learn_ai_credit_ledger WHERE user_id='prov_cd_1' AND reason='premium_image_generation'")).rows.length,0);
 
   // Attach an approved private resource; outsiders cannot read a locked lesson.
   await db.execute({sql:"UPDATE learn_lessons SET is_free_preview=CASE WHEN id=? THEN 0 ELSE 1 END WHERE course_id=?",args:[lessonId,courseId]});

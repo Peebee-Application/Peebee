@@ -3,10 +3,13 @@ import {
   type CoursePreset,
   type GenerationStage,
 } from "@peebee/shared";
-import { db, executeBatch, type DbStatement } from "../db/client.js";
+import { db, executeBatch, requireChangedRow,type DbStatement } from "../db/client.js";
+import {GENERATION_CANCELLED,GENERATION_RETRY_MESSAGE,generationPayload} from "./generation-lifecycle.js";
 import { newId } from "../lib/ids.js";
 import { createLearnAiSuite } from "./ai/index.js";
-import { findFastTileImage } from "./ai/image-provider.js";
+import { findFastTileImage,SwappableImageProvider } from "./ai/image-provider.js";
+import {matchReviewedQuickPack,matchReviewedPhysicsPreview} from "@peebee/shared/reviewed-quick-packs";
+import {getOption} from "../lib/option-settings.js";
 import {
   depthModuleCount,
   inferSafetyDisclaimer,
@@ -25,10 +28,11 @@ import { ensureLearnUser, oneRow } from "./service.js";
 
 export type GenerationJobInput = {
   jobId: string;
+  runNonce?:string;
   courseId: string;
   userId: string;
   generationProfile?: "explorer" | "professional";
-  learnerMode?: "quick" | "deep_trial";
+  learnerMode?: "quick" | "deep_trial" | "deep_paid";
   curriculum?: string;
   studyTime?: string;
   requireCompleteNarration?: boolean;
@@ -56,7 +60,7 @@ export type GenerationJobInput = {
 type StageLogEntry = { stage: string; label: string; provider?: string; at: string };
 
 async function updateJobProgress(
-  jobId: string,
+  input:Pick<GenerationJobInput,"jobId"|"runNonce">,
   stage: GenerationStage,
   progressPct: number,
   status: "queued" | "running" | "completed" | "failed",
@@ -64,10 +68,11 @@ async function updateJobProgress(
   providers: Record<string, string>,
   errorMessage: string | null = null,
 ) {
-  await db.execute({
+  const result=await db.execute({
     sql: `UPDATE learn_generation_jobs
           SET stage = ?, progress_pct = ?, status = ?, stage_log_json = ?, providers_json = ?, error_message = ?, updated_at = datetime('now')
-          WHERE id = ?`,
+          WHERE id = ? AND COALESCE(error_message,'')<>?
+          ${input.runNonce?"AND json_extract(job_payload_json, '$.runNonce')=?":""}`,
     args: [
       stage,
       progressPct,
@@ -75,19 +80,36 @@ async function updateJobProgress(
       JSON.stringify(stageLog),
       JSON.stringify(providers),
       errorMessage,
-      jobId,
+      input.jobId,GENERATION_CANCELLED,...(input.runNonce?[input.runNonce]:[]),
     ],
   });
+  if((result.rowsAffected??0)!==1)throw new Error("generation_not_current");
+}
+async function generationStillCurrent(input:Pick<GenerationJobInput,"jobId"|"runNonce">){
+  try{
+    const row=await oneRow("SELECT * FROM learn_generation_jobs WHERE id=?",[input.jobId]);
+    return !!row&&row.error_message!==GENERATION_CANCELLED&&(!input.runNonce||generationPayload(row).runNonce===input.runNonce);
+  }catch{return false;}
 }
 
 export async function runCourseGenerationJob(input: GenerationJobInput): Promise<void> {
   const stageLog: StageLogEntry[] = [];
   const providers: Record<string, string> = {};
+  let readTextMetrics: (()=>import("./ai/text-usage.js").TextMetric[])|undefined;
+  function captureTextMetrics(){
+    const metrics=readTextMetrics?.().slice(0,24)??[];
+    if(!metrics.length)return;
+    providers.textMetrics=JSON.stringify(metrics);
+    for(const [task,key] of [["outline","outline"],["lesson","text"],["quiz","quiz"]] as const){
+      const routes=[...new Set(metrics.filter(m=>m.task===task&&m.outcome==="completed").map(m=>m.route))];
+      if(routes.length)providers[key]=routes.length===1?routes[0]:"multiple-text-routes";else if(metrics.some(m=>m.task===task))providers[key]=task==="quiz"?"local-backup-or-incomplete":"not-completed";
+    }
+  }
   const logStage = (stage: GenerationStage, label: string, provider?: string) => {
     stageLog.push({ stage, label, ...(provider ? { provider } : {}), at: new Date().toISOString() });
   };
 
-  const leaseAcquired = await acquireNarrationJobLease(input.jobId);
+  const leaseAcquired = await acquireNarrationJobLease(input.jobId,input.runNonce);
   if (!leaseAcquired) {
     return;
   }
@@ -97,13 +119,14 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       createLearnAiSuite(input.courseId),
       hasNarrationSchema(),
     ]);
+    readTextMetrics=()=>ai.text.getTextMetrics();
     await ensureLearnUser(input.userId);
     let effectiveTopic = input.topic.trim();
 
     // Stage 0 (Optional): Audio-to-Topic Transcription
     if (input.audioBytes && input.audioBytes.byteLength > 0) {
       logStage("transcribe", "Transcribing spoken topic recording", ai.config.sttProvider);
-      await updateJobProgress(input.jobId, "transcribe", 10, "running", stageLog, providers);
+      await updateJobProgress(input, "transcribe", 10, "running", stageLog, providers);
       const stt = await ai.stt.transcribeAudio(input.audioBytes.slice().buffer, input.language);
       providers.stt = stt.providerUsed;
       if (stt.text) {
@@ -115,10 +138,10 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
 
     // Stage 1: Topic Research & Syllabus
     logStage("research", "Researching topic and learner brief", ai.config.outlineProvider);
-    await updateJobProgress(input.jobId, "research", 18, "running", stageLog, providers);
+    await updateJobProgress(input, "research", 18, "running", stageLog, providers);
 
     logStage("outline", "Designing subject-native syllabus & modules", ai.config.lessonProvider);
-    await updateJobProgress(input.jobId, "outline", 32, "running", stageLog, providers);
+    await updateJobProgress(input, "outline", 32, "running", stageLog, providers);
 
     const profile = input.generationProfile ?? "explorer";
     const paceLabel =
@@ -150,30 +173,39 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       paceLabel,
       maxModules:
         profile === "explorer"
-          ? Math.min(3, Math.max(2, depthModuleCount(input.depth, ai.config.maxModules)))
+          ? Math.min(input.learnerMode === "deep_paid" ? ai.config.maxModules : 3, Math.max(2, depthModuleCount(input.depth, ai.config.maxModules)))
           : Math.min(5, Math.max(3, depthModuleCount(input.depth, ai.config.maxModules))),
       profileDirectives:
-        input.learnerMode === "deep_trial"
+        input.learnerMode === "deep_paid"
+          ? "Paid Deep Learn: comprehensive individualized course, clear objectives, sequenced modules, worked examples, varied formative practice and useful corrective feedback based on the learner brief. Never invent official curriculum alignment."
+          : input.learnerMode === "deep_trial"
           ? "Personalized Deep Learn preview: show a coherent study path, address prior knowledge and study goal, provide substantive examples, activities, assessment and feedback, and label unverified curriculum alignment."
           : profile === "explorer"
           ? "Free Customer Explorer: keep concise, accurate, beginner-friendly, adaptable to the topic; no mandatory opening poll, final exam, or stock overview cards; optional basic single-answer MCQs."
           : "Professional Course: design for a concrete learner outcome with subject-specific worked examples, common mistakes, meaningful practice, assessments, and evidence of reaching the outcome. Never invent citations, credentials, original data, or promises of personal feedback.",
     });
 
-    const rawCourse = await ai.text.generateCourseText<GeneratedCoursePayload>(
-      promptEnvelope,
-      generatedCourseSchema,
-    );
+    const reviewed=profile==="explorer"&&!input.audioBytes&&await getOption<boolean>("learn_studio_reviewed_quick_packs_enabled")
+      ? input.learnerMode==="quick"&&!input.curriculum
+        ? matchReviewedQuickPack(effectiveTopic,input.language,input.courseId)
+        : input.learnerMode==="deep_trial"
+          ? matchReviewedPhysicsPreview({topic:effectiveTopic,language:input.language,curriculum:input.curriculum,priorKnowledge:input.priorKnowledge,studyTime:input.studyTime})
+          : null
+      : null;
+    const rawCourse = reviewed??await ai.text.generateCourseText<GeneratedCoursePayload>(promptEnvelope,generatedCourseSchema);
+    if(reviewed)logStage("outline","Reusing reviewed learning material: "+reviewed.version,"reviewed-pack");
     const parsedCourse = generatedCourseSchema.parse(rawCourse);
-    providers.text = ai.config.lessonProvider;
-    providers.outline = ai.config.outlineProvider;
-    providers.quiz = ai.config.quizProvider;
+    providers.text = reviewed?"reviewed-pack":ai.config.lessonProvider;
+    providers.outline = reviewed?"reviewed-pack":ai.config.outlineProvider;
+    providers.quiz = reviewed?"reviewed-pack":ai.config.quizProvider;
+    captureTextMetrics();
+    const imageProvider=reviewed?new SwappableImageProvider("wikimedia-only"):ai.image;
 
     const safetyDisclaimer = inferSafetyDisclaimer(effectiveTopic, parsedCourse.safetyDisclaimer);
 
     // Stage 2: Lesson Content, Full Narration Scripts, Cover, Illustrations & Optional Video
     logStage("slides", "Creating slides, study notes, narration scripts, and visuals", ai.config.imageProvider);
-    await updateJobProgress(input.jobId, "slides", 48, "running", stageLog, providers);
+    await updateJobProgress(input, "slides", 48, "running", stageLog, providers);
 
     const preparedModules = parsedCourse.modules.map((mod, mi) => {
       const modId = newId("lmod");
@@ -233,7 +265,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
 
     if (input.includeImages && ai.config.imageProvider !== "disabled") {
       mediaTasks.push(
-        ai.image
+        imageProvider
           .generateImage(parsedCourse.title, { courseId: input.courseId, label: effectiveTopic })
           .then((cover) => {
             coverImageUrl = cover.url || null;
@@ -255,7 +287,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
             lesson.visualPrompt ||
             `${lesson.title} ${parsedCourse.title}`;
           mediaTasks.push(
-            ai.image
+            imageProvider
               .generateImage(imgPrompt, {
                 courseId: input.courseId,
                 label: `${lesson.title} ${effectiveTopic}`,
@@ -316,22 +348,10 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     }
 
     if (input.includeVideo && ai.config.videoProvider !== "disabled") {
-      const leadLesson = preparedModules[0]?.lessons[0];
-      if (leadLesson) {
-        mediaTasks.push(
-          ai.video
-            .generateVideo(leadLesson.videoPrompt || `Short visual explainer: ${leadLesson.title}`)
-            .then((vid) => {
-              leadLesson.videoUrl = vid.url;
-              leadLesson.videoProvider = vid.providerUsed;
-              providers.video = vid.providerUsed;
-            })
-            .catch(() => {
-              leadLesson.videoUrl = null;
-              leadLesson.videoProvider = "animated-slide-fallback";
-            }),
-        );
-      }
+      // External generated video currently has no verified private storage or
+      // entitlement-aware delivery. Use the existing animated lesson renderer.
+      providers.video="private-video-not-ready";
+      logStage("slides","Generated video unavailable; using the interactive lesson","private-video-not-ready");
     }
 
     if (mediaTasks.length > 0) {
@@ -373,7 +393,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     // so: (a) when Admin switch is OFF, the course is openable immediately while narration finishes;
     // (b) when Admin switch is ON or server restarts, completed lessons are preserved durably.
     logStage("quizzes", "Saving lessons, narration scripts, quizzes, and final exam", providers.text);
-    await updateJobProgress(input.jobId, "quizzes", 56, "running", stageLog, providers);
+    await updateJobProgress(input, "quizzes", 56, "running", stageLog, providers);
 
     const totalNarratedLessons = preparedModules.reduce(
       (sum, mod) => sum + mod.lessons.filter((l) => l.narrationRequired).length,
@@ -573,12 +593,18 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
       args: [newId("lenr"), input.userId, input.courseId],
     });
 
+    // The content write and cancel/run fence are one transaction. A
+    // superseded worker must never delete the replacement lesson tree.
+    statements.unshift({sql:`UPDATE learn_generation_jobs SET updated_at=datetime('now')
+      WHERE id=? AND status='running' AND COALESCE(error_message,'')<>?
+        ${input.runNonce?"AND json_extract(job_payload_json, '$.runNonce')=?":""}`,
+      args:[input.jobId,GENERATION_CANCELLED,...(input.runNonce?[input.runNonce]:[])]},requireChangedRow);
     await executeBatch(statements);
 
     // Phase 2: Canonical Full-Lesson Narration Rendering (same-language verified voices, per-lesson durable saves)
     if (totalNarratedLessons > 0) {
       logStage("audio", `Preparing narration (0 of ${totalNarratedLessons} lessons)`, ai.config.ttsPrimary);
-      await updateJobProgress(input.jobId, "audio", 60, "running", stageLog, providers);
+      await updateJobProgress(input, "audio", 60, "running", stageLog, providers);
 
       const { readiness } = await renderCourseNarration({
         courseId: input.courseId,
@@ -597,34 +623,43 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
           "Narration setup is pending database migration (0212). Complete lesson narration cannot be verified yet.";
         logStage("audio", msg, providers.tts || ai.config.ttsPrimary);
         const pct = Math.min(95, 60 + Math.round((readiness.readyLessons / Math.max(1, readiness.totalLessons)) * 35));
-        await updateJobProgress(input.jobId, "audio", pct, "failed", stageLog, providers, msg);
+        await updateJobProgress(input, "audio", pct, "failed", stageLog, providers, msg);
       } else if (readiness.totalLessons > 0 && readiness.readyLessons === readiness.totalLessons) {
         logStage("ready", "Ready to play", providers.tts || providers.text);
-        await updateJobProgress(input.jobId, "ready", 100, "completed", stageLog, providers, null);
+        await updateJobProgress(input, "ready", 100, "completed", stageLog, providers, null);
       } else {
         const msg = `${readiness.failedLessons} of ${readiness.totalLessons} narrated lessons need attention. Retry missing audio.`;
         logStage("audio", msg, providers.tts || ai.config.ttsPrimary);
-        await updateJobProgress(input.jobId, "audio", 95, "failed", stageLog, providers, msg);
+        await updateJobProgress(input, "audio", 95, "failed", stageLog, providers, msg);
       }
     } else {
       await syncCourseNarrationSummary(input.courseId, { jobId: input.jobId, verifyAssets: false });
       logStage("ready", "Ready to play", providers.text);
-      await updateJobProgress(input.jobId, "ready", 100, "completed", stageLog, providers, null);
+      await updateJobProgress(input, "ready", 100, "completed", stageLog, providers, null);
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Course generation failed.";
+    if(!await generationStillCurrent(input))return;
+    captureTextMetrics();
+    // Provider errors can include request details. Keep the user-facing
+    // message useful without echoing untrusted service output or credentials.
+    const saved=await oneRow("SELECT COUNT(*) AS n FROM learn_lessons WHERE course_id=?",[input.courseId]).catch(()=>null);
+    const hasContent=Number(saved?.n??0)>0;
+    const message=hasContent?"Course lessons are saved. Retry missing narration if needed.":input.generationProfile==="professional"?"Course generation did not finish. Retry the failed draft from Studio when capacity is available.":GENERATION_RETRY_MESSAGE;
     await db
       .execute({
-        sql: "UPDATE learn_courses SET status = 'failed', updated_at = datetime('now') WHERE id = ?",
-        args: [input.courseId],
+        sql:`UPDATE learn_courses SET status='failed',updated_at=datetime('now') WHERE id=?
+          AND NOT EXISTS(SELECT 1 FROM learn_lessons WHERE course_id=?)
+          AND EXISTS(SELECT 1 FROM learn_generation_jobs WHERE id=? AND COALESCE(error_message,'')<>?
+              ${input.runNonce?"AND json_extract(job_payload_json, '$.runNonce')=?":""})`,
+        args:[input.courseId,input.courseId,input.jobId,GENERATION_CANCELLED,...(input.runNonce?[input.runNonce]:[])],
       })
       .catch(() => undefined);
-    logStage("failed", message);
-    await updateJobProgress(input.jobId, "failed", 100, "failed", stageLog, providers, message).catch(
+    logStage(hasContent?"audio":"failed",message);
+    await updateJobProgress(input, hasContent?"audio":"failed", hasContent?95:0, "failed", stageLog, providers, message).catch(
       () => undefined,
     );
   } finally {
-    await releaseNarrationJobLease(input.jobId);
+    await releaseNarrationJobLease(input.jobId,input.runNonce);
   }
 }
 

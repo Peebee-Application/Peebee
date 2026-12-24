@@ -79,7 +79,8 @@ test("Slice A: mixed-result batch retries only failed items without duplicating 
   assert.equal(item2.status, "completed");
   assert.ok(item0.courseId);
   assert.ok(item2.courseId);
-  assert.match(item1.errorMessage, /Simulated transient AI provider error/);
+  assert.match(item1.errorMessage, /Course generation did not finish/);
+  assert.doesNotMatch(item1.errorMessage, /Simulated transient AI provider error/, "raw provider failures must not escape the service");
 
   // Now allow item #2 to succeed and retry ONLY failed items
   failSecondTopic = false;

@@ -3,26 +3,35 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { CourseDepth, LearnStudioQuestionFeedback } from "@peebee/shared";
 import { requireAuth, resolveOptionalAuth } from "../auth/middleware.js";
-import { db } from "../db/client.js";
+import { db,executeBatch,requireChangedRow,type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn } from "../lib/schema.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { uploadResponseHeaders } from "../storage/r2.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { getLearnStudioOptions } from "./ai/config.js";
+import {canReadNarration,narrationCourseScope,signNarrationUrl,signSynthesizedPreview,verifyNarrationUrl} from "./narration-access.js";
 import { readMediaAsset, saveMediaAsset, sha256Hex } from "./ai/media-store.js";
 import { canReadOriginal, signOriginalGrant, verifyOriginalGrant } from "./original-media.js";
+import {canReadGeneratedVisual,generatedVisualScope,isGeneratedVisual,signGeneratedVisual,verifyGeneratedVisual} from "./visual-access.js";
+import {safePublicVisualQuery} from "./ai/licensed-images.js";
 import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
 import { getLearnSettings } from "../education/settings.js";
 import { buildCertificateSvg } from "./certificate-svg.js";
 import { resolveAllowedCourseLanguage } from "./learning-ai-config.js";
 import { hasNarrationSchema, renderCourseNarration, syncCourseNarrationSummary } from "./narration.js";
-import { runCourseGenerationJob } from "./pipeline.js";
+import { runCourseGenerationJob,type GenerationJobInput } from "./pipeline.js";
+import {GENERATION_CANCELLED,generationPayload,preContentLifecycle} from "./generation-lifecycle.js";
 import { learnStageRoutes } from "./stage-routes.js";
 import { professionalStudioRoutes } from "./professional-routes.js";
 import { learnCommunityRoutes } from "./community-routes.js";
+import { studyRoutes } from "./study-routes.js";
+import { activeDeepPass, getDeepPassSettings, deepPassRoutes } from "./deep-pass.js";
+import { visibleStudyLessons,studyRevision } from "./study-plan.js";
+import {stageDraftSchema} from "./stage-draft-schema.js";
 import {
   getProviderCapabilities,
+  getNumSetting,
   recordOutcomeEvent,
   requireProviderSellAccess,
   requireProviderStudioAccess,
@@ -39,6 +48,7 @@ import {
   learnStudioReady,
   mapCertificate,
   mapCourseSummary,
+  mapPublicLearnCourseRow,
   oneRow,
   processLearnCheckout,
   requestCreatorPayout,
@@ -118,7 +128,7 @@ learnStudioRoutes.get("/config", async (c) => {
 
 // Gate all database-backed routes on migration 0207 readiness.
 learnStudioRoutes.use("*", async (c, next) => {
-  if (c.req.path.endsWith("/config") || c.req.path.endsWith("/media/search")) return next();
+  if (c.req.path.endsWith("/config")) return next();
   if (!(await learnStudioReady())) {
     return c.json(
       {
@@ -135,9 +145,23 @@ learnStudioRoutes.use("*", async (c, next) => {
 // Public / Anonymous-Capable Endpoints
 // ---------------------------------------------------------------------------
 
+// Mount exact Stage media search before the /media/:id asset route.
+learnStudioRoutes.route("/", learnStageRoutes);
+
 learnStudioRoutes.get("/media/:id/access", async (c) => {
   const record = await oneRow("SELECT * FROM learn_media_assets WHERE id=? LIMIT 1",[c.req.param("id")]);
   const auth = await resolveOptionalAuth(c);
+  if(record && !record.removed_at && !auth?.guestOrderId && !auth?.practice && record.kind==="audio" && record.provider_used!=="creator-upload"){
+    const scope=await narrationCourseScope(record,c.req.query("courseId"),c.req.query("lessonId"));
+    if(!scope || !(await canReadNarration(record,auth,scope)))return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    c.header("Cache-Control","private, no-store");
+    return c.json({url:await signNarrationUrl(record,auth,scope),expiresInSeconds:300});
+  }
+  if(record&&!record.removed_at&&!auth?.guestOrderId&&!auth?.practice&&isGeneratedVisual(record)){
+    const scope=await generatedVisualScope(record,c.req.query("courseId"),c.req.query("lessonId"));
+    if(!scope||!await canReadGeneratedVisual(record,auth,scope))return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    c.header("Cache-Control","private, no-store");return c.json({url:await signGeneratedVisual(record,auth,scope),expiresInSeconds:300});
+  }
   if (!record || record.removed_at || auth?.guestOrderId || auth?.practice || !(await canReadOriginal(record, auth))) {
     return c.json({error:"media_not_found",message:"Media asset not found."},404);
   }
@@ -161,6 +185,28 @@ learnStudioRoutes.get("/media/:id", async (c) => {
     }
   }
   const isOriginal=record?.provider_used==="creator-upload";
+  const isNarration=record.kind==="audio"&&!isOriginal;
+  const isVisual=isGeneratedVisual(record);
+  if(isNarration){
+    const auth=await resolveOptionalAuth(c);
+    if(auth?.guestOrderId||auth?.practice)return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    const grant=c.req.query("grant"),scope=c.req.query("scope");
+    const allowed=grant&&scope?await verifyNarrationUrl(record,scope,grant,auth):Boolean(auth && await (async()=>{
+      const course=await narrationCourseScope(record,c.req.query("courseId"),c.req.query("lessonId"));
+      return course&&await canReadNarration(record,auth,course);
+    })());
+    if(!allowed)return c.json({error:"media_not_found",message:"Media asset not found."},404);
+  }
+  if(isVisual){
+    const auth=await resolveOptionalAuth(c);
+    if(auth?.guestOrderId||auth?.practice)return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    const grant=c.req.query("grant"),scope=c.req.query("scope");
+    const allowed=grant&&scope?await verifyGeneratedVisual(record,auth,scope,grant):Boolean(await (async()=>{
+      const course=await generatedVisualScope(record,c.req.query("courseId"),c.req.query("lessonId"));
+      return course&&await canReadGeneratedVisual(record,auth,course);
+    })());
+    if(!allowed)return c.json({error:"media_not_found",message:"Media asset not found."},404);
+  }
   if (isOriginal && record) {
     const auth=await resolveOptionalAuth(c);
     const grant=c.req.query("grant");
@@ -177,7 +223,7 @@ learnStudioRoutes.get("/media/:id", async (c) => {
   const rangeHeader=c.req.header("range");
   const total=Number(record?.size_bytes??0);
   let range:{offset:number;length:number}|undefined;
-  if(isOriginal && rangeHeader && Number.isSafeInteger(total) && total>0){
+  if((isOriginal||isNarration||isVisual) && rangeHeader && Number.isSafeInteger(total) && total>0){
     const m=/^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
     if(m && (m[1] || m[2])){
       const start=m[1]?Number(m[1]):Math.max(0,total-Number(m[2]));
@@ -192,9 +238,11 @@ learnStudioRoutes.get("/media/:id", async (c) => {
   if (!asset) return c.json({ error: "media_not_found", message: "Media asset not found." }, 404);
   const baseHeaders: Record<string, string> = {
     ...uploadResponseHeaders(asset.mimeType, "application/octet-stream"),
-    "Cache-Control": record?.kind === "voice_sample" || isOriginal ? "private, no-store" : "public, max-age=31536000, immutable",
+    "Cache-Control": record?.kind === "voice_sample" || isOriginal || isNarration || isVisual ? "private, no-store" : "public, max-age=31536000, immutable",
     "Accept-Ranges": "bytes",
   };
+  if(isNarration||isVisual)baseHeaders["Referrer-Policy"]="no-referrer";
+  if(isVisual){baseHeaders["Content-Security-Policy"]="sandbox; default-src 'none'";if(!/^(image\/(jpeg|png|webp)|video\/(mp4|webm|quicktime))$/.test(asset.mimeType))baseHeaders["Content-Type"]="application/octet-stream";}
   if(isOriginal) {
     baseHeaders["Referrer-Policy"]="no-referrer";
     baseHeaders["Content-Security-Policy"]="sandbox; default-src 'none'";
@@ -294,8 +342,8 @@ learnStudioRoutes.get("/marketplace/courses", async (c) => {
     const hasPeebeeCol = await hasColumn("learn_courses", "is_peebee_authored");
     conditions.push(
       hasPeebeeCol
-        ? "(LOWER(c.title) LIKE ? OR LOWER(c.description) LIKE ? OR LOWER(c.prompt_topic) LIKE ? OR (CASE WHEN COALESCE(c.is_peebee_authored, 0) = 1 OR c.slug LIKE 'seed-%' THEN 'course by peebee' ELSE LOWER(u.name) END) LIKE ?)"
-        : "(LOWER(c.title) LIKE ? OR LOWER(c.description) LIKE ? OR LOWER(c.prompt_topic) LIKE ? OR (CASE WHEN c.slug LIKE 'seed-%' THEN 'course by peebee' ELSE LOWER(u.name) END) LIKE ?)",
+        ? "(LOWER(CASE WHEN json_valid(c.live_snapshot_json) THEN COALESCE(json_extract(c.live_snapshot_json,'$.title'),c.title) ELSE c.title END) LIKE ? OR LOWER(CASE WHEN json_valid(c.live_snapshot_json) THEN COALESCE(json_extract(c.live_snapshot_json,'$.description'),c.description) ELSE c.description END) LIKE ? OR LOWER(c.category) LIKE ? OR (CASE WHEN COALESCE(c.is_peebee_authored, 0) = 1 OR c.slug LIKE 'seed-%' THEN 'course by peebee' WHEN COALESCE(c.origin_mode,'explorer')='explorer' THEN 'shared learning course' ELSE LOWER(u.name) END) LIKE ?)"
+        : "(LOWER(CASE WHEN json_valid(c.live_snapshot_json) THEN COALESCE(json_extract(c.live_snapshot_json,'$.title'),c.title) ELSE c.title END) LIKE ? OR LOWER(CASE WHEN json_valid(c.live_snapshot_json) THEN COALESCE(json_extract(c.live_snapshot_json,'$.description'),c.description) ELSE c.description END) LIKE ? OR LOWER(c.category) LIKE ? OR (CASE WHEN c.slug LIKE 'seed-%' THEN 'course by peebee' WHEN COALESCE(c.origin_mode,'explorer')='explorer' THEN 'shared learning course' ELSE LOWER(u.name) END) LIKE ?)",
     );
     const pat = `%${q}%`;
     args.push(pat, pat, pat, pat);
@@ -334,7 +382,7 @@ learnStudioRoutes.get("/marketplace/courses", async (c) => {
   });
 
   return c.json({
-    courses: (res.rows as Row[]).map(mapCourseSummary),
+    courses: (res.rows as Row[]).map(mapPublicLearnCourseRow),
     categories: (catRes.rows as Row[]).map((r) => String(r.category)).filter(Boolean),
   });
 });
@@ -467,7 +515,7 @@ learnStudioRoutes.get("/schools/:slug", async (c) => {
     activeSubscription: activePass
       ? { id: activePass.id, startedAt: activePass.startedAt, expiresAt: activePass.expiresAt, autoRenew: false }
       : null,
-    courses: (coursesRes.rows as Row[]).map(mapCourseSummary),
+    courses: (coursesRes.rows as Row[]).map(mapPublicLearnCourseRow),
   });
 });
 
@@ -478,11 +526,13 @@ learnStudioRoutes.get("/schools/:slug", async (c) => {
  */
 learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
   const courseId = c.req.param("id");
+  const viewer=await resolveOptionalAuth(c);
   const source = await oneRow(
-    "SELECT id, title, prompt_topic, category, language FROM learn_courses WHERE id = ? LIMIT 1",
+    "SELECT id, title, prompt_topic, category, language, creator_id, visibility, status,live_snapshot_json FROM learn_courses WHERE id = ? LIMIT 1",
     [courseId],
   );
-  if (!source) {
+  if (!source || (String(source.creator_id)!==viewer?.sub && viewer?.role!=="admin" &&
+      (source.visibility==="private" || source.status!=="published"))) {
     return c.json({ recommendations: [] });
   }
 
@@ -490,7 +540,10 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
     "the", "and", "for", "with", "from", "that", "this", "into", "about", "your", "how",
     "what", "when", "where", "why", "guide", "intro", "introduction", "basics", "course", "learn",
   ]);
-  const rawTokens = `${String(source.title || "")} ${String(source.prompt_topic || "")} ${String(source.category || "")}`
+  const ownsSource=String(source.creator_id)===viewer?.sub;
+  let approvedSourceTitle=String(source.title||"");
+  if(!ownsSource&&typeof source.live_snapshot_json==="string")try{approvedSourceTitle=String(JSON.parse(source.live_snapshot_json).title||approvedSourceTitle);}catch{}
+  const rawTokens = `${approvedSourceTitle} ${ownsSource?source.prompt_topic||"":""} ${String(source.category || "")}`
     .toLowerCase()
     .replace(/[^a-z0-9\s]+/g, " ")
     .split(/\s+/)
@@ -507,7 +560,7 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
             AND c.origin_mode IN ('provider', 'admin')
             AND c.status = 'published'
             AND c.visibility = 'public'
-            AND c.review_status = 'approved'
+            AND (c.review_status = 'approved' OR (c.published_revision>0 AND c.live_snapshot_json IS NOT NULL))
             AND c.withdrawal_state = 'active'
             AND c.monetization_type = 'paid'
             AND c.price_amount > 0
@@ -518,7 +571,11 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
 
   const scored = (res.rows as Row[])
     .map((row) => {
-      const haystack = `${String(row.title || "")} ${String(row.prompt_topic || "")} ${String(row.description || "")} ${String(row.category || "")} ${String(row.about_json || "")}`.toLowerCase();
+      const published=mapPublicLearnCourseRow(row);
+      let snapshot:Record<string,any>|null=null;
+      try {snapshot=typeof row.live_snapshot_json==="string"?JSON.parse(row.live_snapshot_json):null;}catch{}
+      const publishedAbout=snapshot?JSON.stringify(snapshot.about??{}):String(row.about_json||"");
+      const haystack=`${published.title} ${published.description} ${published.category} ${publishedAbout}`.toLowerCase();
       let score = 0;
       for (const kw of keywords) {
         if (haystack.includes(kw)) score += 3;
@@ -526,10 +583,10 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
       if (sourceCategory && sourceCategory !== "general" && String(row.category || "").toLowerCase() === sourceCategory) {
         score += 2;
       }
-      let intendedOutcome = String(row.description || "").slice(0, 220);
-      if (typeof row.about_json === "string" && row.about_json.trim()) {
+      let intendedOutcome = published.description.slice(0, 220);
+      if (publishedAbout.trim()) {
         try {
-          const about = JSON.parse(row.about_json) as { intendedOutcome?: string };
+          const about = JSON.parse(publishedAbout) as { intendedOutcome?: string };
           if (about.intendedOutcome) intendedOutcome = about.intendedOutcome;
         } catch {
           // ignore
@@ -540,7 +597,7 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
         item: {
           id: String(row.id),
           slug: String(row.slug),
-          title: String(row.title),
+          title: published.title,
           creatorName:
             String(row.origin_mode) === "admin"
               ? "Course by Peebee"
@@ -548,8 +605,8 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
           intendedOutcome,
           priceAmount: Number(row.price_amount ?? 0),
           currency: String(row.currency || "UGX"),
-          hasFreePreview: Number(row.free_preview_count ?? 0) > 0,
-          coverImageUrl: row.cover_image_url ? String(row.cover_image_url) : null,
+          hasFreePreview: snapshot&&Array.isArray(snapshot.modules)?snapshot.modules.some((m:any)=>Array.isArray(m?.lessons)&&m.lessons.some((l:any)=>l?.isFreePreview)):Number(row.free_preview_count??0)>0,
+          coverImageUrl: published.coverImageUrl,
           ratingAvg: Number(row.rating_avg ?? 0),
           ratingCount: Number(row.rating_count ?? 0),
           category: String(row.category || "General"),
@@ -572,7 +629,8 @@ authed.use("*", requireAuth);
 
 const generateSchema = z.object({
   topic: z.string().trim().min(2).max(2000),
-  learnerMode: z.enum(["quick", "deep_trial"]).optional(),
+  requestKey:z.string().regex(/^[A-Za-z0-9_-]{16,100}$/).optional(),
+  learnerMode: z.enum(["quick", "deep_trial", "deep_paid"]).optional(),
   priorKnowledge: z.string().trim().max(400).optional(),
   curriculum: z.string().trim().max(160).optional(),
   studyTime: z.string().trim().max(120).optional(),
@@ -600,15 +658,29 @@ function inferPromptLanguage(
   return resolveAllowedCourseLanguage(topic, requested, activeLanguages, isAdmin);
 }
 
+async function generationSummaryRow(courseId:string,userId:string){
+  return oneRow(`SELECT c.*,u.name AS creator_name,u.voice_sample_url AS creator_voice_sample_url,
+    (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id=c.id) AS module_count,
+    (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id=c.id) AS lesson_count
+    FROM learn_courses c JOIN learn_users u ON u.id=c.creator_id WHERE c.id=? AND c.creator_id=?`,[courseId,userId]);
+}
+authed.get("/generation-requests/:requestKey",async c=>{
+  const key=c.req.param("requestKey"),user=c.get("user");
+  if(!/^[A-Za-z0-9_-]{16,100}$/.test(key))return c.json({error:"generation_request_not_found",message:"Request not found."},404);
+  const hash=await sha256Hex(JSON.stringify([user.sub,key])),courseId=`lcrs_${hash.slice(0,24)}`,jobId=`ljob_${hash.slice(24,48)}`;
+  const course=await generationSummaryRow(courseId,user.sub);
+  const jobRow=await oneRow("SELECT id FROM learn_generation_jobs WHERE id=? AND course_id=? AND user_id=?",[jobId,courseId,user.sub]);
+  if(!course||!jobRow)return c.json({error:"generation_request_not_found",message:"Request has not been accepted yet."},404);
+  const job=await getGenerationJobStatus(courseId,user.sub);
+  c.header("Cache-Control","private, no-store");
+  return c.json({courseId,jobId,course:mapCourseSummary(course),job,narration:job.narration,replay:true});
+});
+
 authed.post("/courses/generate", async (c) => {
   const user = c.get("user");
   const cfg = await getLearnStudioOptions();
   if (!cfg.enabled) {
     throw new LearnStudioError(503, "learn_studio_disabled", "AI Course Studio is switched off by Admin.");
-  }
-  const quota = await consume(`learn-studio-gen:${user.sub}`, cfg.generationsPerDay, 86_400);
-  if (!quota.allowed) {
-    return tooManyRequests(c, quota, "Daily AI course generation limit reached. Try again later.");
   }
 
   let parsedInput: z.infer<typeof generateSchema>;
@@ -632,6 +704,7 @@ authed.post("/courses/generate", async (c) => {
     const rawTopic = String(form.get("topic") || (audioBytes ? "Voice Note Course" : "")).trim();
     parsedInput = generateSchema.parse({
       topic: rawTopic,
+      requestKey:form.get("requestKey")?String(form.get("requestKey")):undefined,
       learnerMode: form.get("learnerMode") ? String(form.get("learnerMode")) : undefined,
       priorKnowledge: form.get("priorKnowledge") ? String(form.get("priorKnowledge")) : undefined,
       curriculum: form.get("curriculum") ? String(form.get("curriculum")) : undefined,
@@ -655,7 +728,59 @@ authed.post("/courses/generate", async (c) => {
     parsedInput = body.data;
   }
 
-  if (parsedInput.learnerMode === "deep_trial") {
+  const schema=await hasNarrationSchema();
+  const requestKey=parsedInput.requestKey;
+  const requestHash=requestKey?await sha256Hex(JSON.stringify([user.sub,requestKey])):null;
+  const courseId=requestHash?`lcrs_${requestHash.slice(0,24)}`:newId("lcrs");
+  const jobId=requestHash?`ljob_${requestHash.slice(24,48)}`:newId("ljob");
+  const requestFingerprint=requestKey?await sha256Hex(JSON.stringify({
+    ...parsedInput,wait:undefined,requestKey:undefined,
+    audioDigest:audioBytes?Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",audioBytes.slice().buffer))):null,
+    audioMimeType:audioMimeType??null,
+  })):null;
+  // New idempotent clients require the existing durable job payload column.
+  // Older clients can still use the legacy path during schema rollout.
+  if(requestKey&&!schema.jobCols)return c.json({error:"generation_schema_pending",message:"Reliable course request recovery is waiting for the existing Learn job migration."},503);
+  const replay=async()=>{
+    if(!requestKey)return null;
+    const existing=await oneRow("SELECT * FROM learn_generation_jobs WHERE id=? AND course_id=? AND user_id=?",[jobId,courseId,user.sub]);
+    if(!existing)return null;
+    let stored:string|null=null;try{stored=JSON.parse(String(existing.job_payload_json??"{}")).requestFingerprint??null;}catch{}
+    if(stored!==requestFingerprint)return c.json({error:"generation_key_conflict",message:"This request key belongs to a different course request. Start a new request."},409);
+    const row=await generationSummaryRow(courseId,user.sub);
+    const job=await getGenerationJobStatus(courseId,user.sub);
+    return c.json({courseId,jobId,course:row?mapCourseSummary(row):null,job,narration:job.narration,replay:true},job.status==="completed"?200:202);
+  };
+  const already=await replay();if(already)return already;
+  if(requestHash){
+    // Bound admission for concurrent retries before consuming the actual
+    // per-user/model allowance. The course/job PKs are the durable fallback.
+    const slot=await db.execute({sql:`INSERT INTO rate_limits(key,count,window_start) VALUES(?,1,datetime('now'))
+      ON CONFLICT(key) DO UPDATE SET count=1,window_start=datetime('now')
+      WHERE rate_limits.window_start<=datetime('now','-30 seconds')`,args:[`learn-generation-start:${requestHash}`]});
+    if((slot.rowsAffected??0)!==1){
+      const admitted=await replay();if(admitted)return admitted;
+      c.header("Retry-After","2");return c.json({error:"generation_request_pending",message:"This request is already being accepted. Reconnect using the same request key."},409);
+    }
+  }
+  const quota = await consume(`learn-studio-gen:${user.sub}`, cfg.generationsPerDay, 86_400);
+  if (!quota.allowed) {
+    return tooManyRequests(c, quota, "Daily AI course generation limit reached. Try again later.");
+  }
+
+  // Older clients without an explicit tier cannot bypass the preview budget.
+  parsedInput.learnerMode = parsedInput.learnerMode ?? "quick";
+  if (parsedInput.learnerMode === "deep_paid") {
+    const paid = await getDeepPassSettings();
+    if (user.practice || !paid.enabled || !(await activeDeepPass(user.sub)))
+      throw new LearnStudioError(403,"deep_pass_required","A verified active Deep Learn pass is required. Quick Learn and the available free preview remain separate.");
+    if(paid.dailyLimit <= 0 || paid.globalLimit <= 0) throw new LearnStudioError(503,"deep_capacity_unavailable","Paid Deep Learn generation is temporarily unavailable.");
+    const userQuota=await consume(`learn-deep-paid:${user.sub}`,paid.dailyLimit,86400);
+    if(!userQuota.allowed) return tooManyRequests(c,userQuota,"Your paid daily generation allowance is used. Existing courses remain available.");
+    const globalQuota=await consume("learn-deep-paid:global",paid.globalLimit,86400);
+    if(!globalQuota.allowed) return tooManyRequests(c,globalQuota,"Deep Learn is at capacity. Please retry later; no additional fee was taken.");
+    parsedInput.depth="deep";
+  } else if (parsedInput.learnerMode === "deep_trial") {
     if (cfg.deepTrialPerDay <= 0) throw new LearnStudioError(403, "deep_trial_unavailable", "Deep Learn previews are not currently available.");
     const trial = await consume(`learn-deep-preview:${user.sub}`, cfg.deepTrialPerDay, 86_400);
     if (!trial.allowed) return tooManyRequests(c, trial, "Your free Deep Learn preview allowance is used for today. Quick Learn is still available.");
@@ -667,11 +792,7 @@ authed.post("/courses/generate", async (c) => {
     parsedInput.learningGoal = undefined;
     parsedInput.misconceptions = undefined;
   }
-  const [creator, learnSettings, schema] = await Promise.all([
-    ensureLearnUser(user.sub),
-    getLearnSettings(),
-    hasNarrationSchema(),
-  ]);
+  const [creator,learnSettings]=await Promise.all([ensureLearnUser(user.sub),getLearnSettings()]);
   const requireCompleteNarration = learnSettings.requireCompleteNarration;
   // An enabled Admin readiness gate always requires voice generation for new Explorer courses.
   const includeAudio = requireCompleteNarration || parsedInput.includeAudio;
@@ -681,12 +802,11 @@ authed.post("/courses/generate", async (c) => {
     cfg.activeLanguages,
     user.role === "admin",
   );
-  const courseId = newId("lcrs");
-  const jobId = newId("ljob");
   const slug = slugifyCourseTopic(parsedInput.topic);
+  const creationStatements:DbStatement[]=[];
 
   if (schema.courseCols) {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_courses
             (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used, origin_mode, generation_profile, review_status, require_complete_narration, narration_revision, narration_status)
             VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', 0, 0, ?, ?, 'explorer', 'explorer', 'not_required', ?, 1, ?)`,
@@ -708,7 +828,7 @@ authed.post("/courses/generate", async (c) => {
       ],
     });
   } else {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_courses
             (id, creator_id, title, slug, prompt_topic, description, category, difficulty, language, audience, module_length, status, visibility, monetization_type, price_amount, certificate_price_amount, platform_fee_pct, llm_provider_used, origin_mode, generation_profile, review_status)
             VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'generating', 'private', 'free', 0, 0, ?, ?, 'explorer', 'explorer', 'not_required')`,
@@ -729,7 +849,9 @@ authed.post("/courses/generate", async (c) => {
     });
   }
 
+  const runNonce=schema.jobCols?crypto.randomUUID():undefined;
   const durableJobPayload = JSON.stringify({
+    runNonce,retryCount:0,requestFingerprint, typedInput:!audioBytes?{...parsedInput,requestKey:undefined,wait:undefined,language:resolvedLanguage,includeAudio,requireCompleteNarration}:null,
     includeAudio,
     learnerMode: parsedInput.learnerMode,
     priorKnowledge: parsedInput.priorKnowledge,
@@ -741,7 +863,7 @@ authed.post("/courses/generate", async (c) => {
   });
 
   if (schema.jobCols) {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_generation_jobs
             (id, course_id, user_id, stage, progress_pct, status, stage_log_json, providers_json, require_complete_narration, narration_revision, job_payload_json)
             VALUES (?, ?, ?, 'research', 5, 'queued', ?, ?, ?, 1, ?)`,
@@ -756,7 +878,7 @@ authed.post("/courses/generate", async (c) => {
       ],
     });
   } else {
-    await db.execute({
+    creationStatements.push({
       sql: `INSERT INTO learn_generation_jobs
             (id, course_id, user_id, stage, progress_pct, status, stage_log_json, providers_json)
             VALUES (?, ?, ?, 'research', 5, 'queued', ?, ?)`,
@@ -770,8 +892,15 @@ authed.post("/courses/generate", async (c) => {
     });
   }
 
+  try{
+    await executeBatch(creationStatements);
+  }catch(err){
+    const duplicate=await replay();if(duplicate)return duplicate;
+    throw err;
+  }
+
   const runPromise = runCourseGenerationJob({
-    jobId,
+    jobId,runNonce,
     courseId,
     userId: user.sub,
     generationProfile: "explorer",
@@ -808,16 +937,8 @@ authed.post("/courses/generate", async (c) => {
     }
   }
 
-  const [courseRow, job] = await Promise.all([
-    oneRow(
-      `SELECT c.*, u.name AS creator_name, u.voice_sample_url AS creator_voice_sample_url,
-         (SELECT COUNT(*) FROM learn_modules m WHERE m.course_id = c.id) AS module_count,
-         (SELECT COUNT(*) FROM learn_lessons l WHERE l.course_id = c.id) AS lesson_count
-       FROM learn_courses c
-       JOIN learn_users u ON u.id = c.creator_id
-       WHERE c.id = ?`,
-      [courseId],
-    ),
+  const [courseRow,job]=await Promise.all([
+    generationSummaryRow(courseId,user.sub),
     getGenerationJobStatus(courseId, user.sub),
   ]);
 
@@ -839,6 +960,82 @@ authed.get("/courses/:id/status", async (c) => {
   return c.json({ job, narration: job.narration });
 });
 
+async function ownedGenerationControl(courseId:string,userId:string){
+  const course=await oneRow("SELECT * FROM learn_courses WHERE id=? AND creator_id=?",[courseId,userId]);
+  if(!course||String(course.origin_mode??"explorer")!=="explorer")throw new LearnStudioError(404,"course_not_found","Choose your own learner course.");
+  const schema=await hasNarrationSchema();
+  if(!schema.jobCols)throw new LearnStudioError(503,"generation_schema_pending","Course recovery is not ready.");
+  const job=await oneRow("SELECT * FROM learn_generation_jobs WHERE course_id=? AND user_id=? ORDER BY created_at DESC LIMIT 1",[courseId,userId]);
+  if(!job)throw new LearnStudioError(404,"job_not_found","No generation request found.");
+  const lessons=await oneRow("SELECT COUNT(*) AS n FROM learn_lessons WHERE course_id=?",[courseId]);
+  const state=preContentLifecycle(job,Number(lessons?.n??0));
+  return {course,job,state,payload:generationPayload(job)};
+}
+authed.post("/courses/:id/generation/cancel",async c=>{
+  const user=c.get("user"),courseId=c.req.param("id");
+  const {job,state,payload}=await ownedGenerationControl(courseId,user.sub);
+  if(state.cancelled)return c.json({ok:true,job:await getGenerationJobStatus(courseId,user.sub)});
+  if(!state.cancelEligible)return c.json({error:"generation_cannot_cancel",message:"This request has already completed or saved lessons. You can still study the available material."},409);
+  const nextPayload=JSON.stringify({...payload,cancelledAt:new Date().toISOString()});
+  try{
+    await executeBatch([
+      {sql:`UPDATE learn_generation_jobs SET stage='failed',status='failed',error_message=?,job_payload_json=?,updated_at=datetime('now')
+        WHERE id=? AND job_payload_json=? AND status IN ('queued','running')
+          AND NOT EXISTS(SELECT 1 FROM learn_lessons WHERE course_id=?)`,args:[GENERATION_CANCELLED,nextPayload,String(job.id),String(job.job_payload_json),courseId]},requireChangedRow,
+      {sql:"UPDATE learn_courses SET status='failed',updated_at=datetime('now') WHERE id=? AND status='generating'",args:[courseId]},requireChangedRow,
+    ]);
+  }catch{return c.json({error:"generation_changed",message:"The request changed while stopping. Check its current status."},409);}
+  return c.json({ok:true,job:await getGenerationJobStatus(courseId,user.sub)});
+});
+authed.post("/courses/:id/generation/retry",async c=>{
+  const user=c.get("user"),courseId=c.req.param("id");
+  const retry=await readJson(c,z.object({confirm:z.literal(true),wait:z.boolean().default(false)}));if(!retry.ok)return retry.res;
+  if(user.practice)return c.json({error:"practice_only",message:"No real generation retry in Practice."},403);
+  const {course,job,state,payload}=await ownedGenerationControl(courseId,user.sub);
+  if(!state.retryEligible)return c.json({error:"generation_cannot_retry",message:"Only an interrupted or failed text course without saved lessons can be retried once. If lessons exist, use missing narration retry."},409);
+  const input=generateSchema.safeParse(payload.typedInput);
+  if(!input.success)return c.json({error:"saved_input_unavailable",message:"The original typed request cannot be recovered. Start a new course."},409);
+  const data=input.data;
+  const config=await getLearnStudioOptions();
+  if(!config.enabled)return c.json({error:"learn_studio_disabled",message:"AI Learn is temporarily disabled."},503);
+  if(data.learnerMode==="deep_paid"){
+    const paid=await getDeepPassSettings();
+    if(!paid.enabled||!await activeDeepPass(user.sub))return c.json({error:"deep_pass_required",message:"An active Deep Learn pass is required to retry this paid-tier request."},403);
+  }
+  const daily=Math.max(0,Math.min(10,Math.floor(await getNumSetting("learn_studio_generation_retries_per_day",2))));
+  const global=Math.max(0,Math.min(500,Math.floor(await getNumSetting("learn_studio_generation_retries_global_per_day",30))));
+  if(!daily||!global)return c.json({error:"retry_capacity_unavailable",message:"Course retries are temporarily disabled."},503);
+  // Atomically admit one explicit retry per original attempt. Concurrent
+  // clicks cannot consume the new retry allowance or issue duplicate calls.
+  const admission=await db.execute({sql:`INSERT INTO rate_limits(key,count,window_start) VALUES(?,1,datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET count=1,window_start=datetime('now') WHERE rate_limits.window_start<=datetime('now','-30 seconds')`,args:[`learn-generation-retry:${job.id}:${Number(payload.retryCount??0)}`]});
+  if(admission.rowsAffected!==1)return c.json({error:"generation_retry_pending",message:"A retry is being accepted. Check the same course status."},409);
+  const quota=await consume(`learn-gen-retry:${user.sub}`,daily,86400);
+  if(!quota.allowed)return tooManyRequests(c,quota,"Daily generation retry allowance used.");
+  const all=await consume("learn-gen-retry:global",global,86400);
+  if(!all.allowed)return tooManyRequests(c,all,"Generation retries are at capacity; try later.");
+  const runNonce=crypto.randomUUID();
+  const nextPayload=JSON.stringify({...payload,runNonce,retryCount:Number(payload.retryCount??0)+1,cancelledAt:undefined});
+  try{
+    await executeBatch([
+      {sql:`UPDATE learn_generation_jobs SET stage='research',progress_pct=5,status='queued',error_message=NULL,running_lock_until=NULL,job_payload_json=?,
+        stage_log_json=?,updated_at=datetime('now') WHERE id=? AND job_payload_json=?
+          AND (running_lock_until IS NULL OR running_lock_until<=datetime('now'))
+          AND (status='failed' OR (status IN ('queued','running') AND updated_at<=datetime('now','-15 minutes')))
+          AND NOT EXISTS(SELECT 1 FROM learn_lessons WHERE course_id=?)`,args:[nextPayload,JSON.stringify([{stage:"queued",label:"Explicit retry of the same course",at:new Date().toISOString()}]),String(job.id),String(job.job_payload_json),courseId]},requireChangedRow,
+      {sql:"UPDATE learn_courses SET status='generating',updated_at=datetime('now') WHERE id=? AND status IN ('failed','generating')",args:[courseId]},requireChangedRow,
+    ]);
+  }catch{return c.json({error:"generation_changed",message:"The original request changed. Check its status; no new generation was started."},409);}
+  const requireCompleteNarration=Boolean(payload.requireCompleteNarration)||(await getLearnSettings()).requireCompleteNarration;
+  const run=runCourseGenerationJob({
+    ...data,courseId,jobId:String(job.id),userId:user.sub,runNonce,generationProfile:"explorer",
+    language:data.language||String(course.language||"English"),includeAudio:requireCompleteNarration||data.includeAudio,
+    includeVideo:false,requireCompleteNarration,
+  } satisfies GenerationJobInput);
+  if(retry.data.wait)await run;else try{c.executionCtx.waitUntil(run);}catch{void run;}
+  return c.json({ok:true,courseId,job:await getGenerationJobStatus(courseId,user.sub)},retry.data.wait?200:202);
+});
+
 authed.post("/courses/:id/narration/retry", async (c) => {
   const user = c.get("user");
   const courseId = c.req.param("id");
@@ -858,6 +1055,11 @@ authed.post("/courses/:id/narration/retry", async (c) => {
       .default({}),
   );
   if (!body.ok) return body.res;
+
+  // Narration recovery must never revive an interrupted pre-content job.
+  if (!await oneRow("SELECT id FROM learn_lessons WHERE course_id = ? LIMIT 1", [courseId])) {
+    throw new LearnStudioError(409, "no_saved_lessons", "There are no saved lessons to narrate. Check course generation status.");
+  }
 
   if (body.data.lessonId) {
     const lesson = await oneRow("SELECT id FROM learn_lessons WHERE id = ? AND course_id = ? LIMIT 1", [
@@ -969,7 +1171,7 @@ authed.get("/courses", async (c) => {
 
   return c.json({
     created: (createdRes.rows as Row[]).map(mapCourseSummary),
-    enrolled: (enrolledRes.rows as Row[]).map(mapCourseSummary),
+    enrolled: (enrolledRes.rows as Row[]).map(r=>String(r.creator_id)===user.sub?mapCourseSummary(r):mapPublicLearnCourseRow(r)),
   });
 });
 
@@ -1019,6 +1221,10 @@ authed.post("/courses/:id/share", async (c) => {
   }
 
   if (String(course.origin_mode || "explorer") === "explorer") {
+    if (!["ready", "published"].includes(String(course.status))
+        || !await oneRow("SELECT id FROM learn_lessons WHERE course_id = ? LIMIT 1", [courseId])) {
+      throw new LearnStudioError(409, "course_not_ready", "Finish generating the course before sharing.");
+    }
     await db.execute({
       sql: `UPDATE learn_courses
             SET visibility = ?, status = 'published', monetization_type = 'free', price_amount = 0, certificate_price_amount = 0, updated_at = datetime('now')
@@ -1093,6 +1299,7 @@ authed.post("/courses/:id/start-professional-draft", async (c) => {
 });
 
 const patchCourseSchema = z.object({
+  expectedRevision: z.number().int().positive().optional(),
   title: z.string().trim().min(2).max(180).optional(),
   description: z.string().trim().max(3000).optional(),
   category: z.string().trim().min(2).max(80).optional(),
@@ -1141,7 +1348,7 @@ const patchCourseSchema = z.object({
                   .nullable()
                   .optional(),
                 keyTerms: z.array(z.string().max(100)).optional(),
-                stageData: z.array(z.any()).optional(),
+                stageData: stageDraftSchema.optional(),
               })
               .passthrough()
               .optional(),
@@ -1171,6 +1378,10 @@ authed.patch("/courses/:id", async (c) => {
   }
 
   const originMode = String(course.origin_mode || "explorer");
+  if(p.modules){
+    if(originMode==="explorer")throw new LearnStudioError(403,"provider_studio_only","Learner courses are for studying and sharing. Open an authorized Provider Studio draft to edit lesson blocks.");
+    await requireProviderStudioAccess(user);
+  }
   const wantsMonetization =
     (p.monetizationType !== undefined && p.monetizationType !== "free") ||
     (p.priceAmount !== undefined && p.priceAmount > 0) ||
@@ -1194,28 +1405,41 @@ authed.patch("/courses/:id", async (c) => {
   const nextMonetization = originMode === "explorer" ? "free" : (p.monetizationType ?? String(course.monetization_type || "free"));
   const nextPrice = originMode === "explorer" ? 0 : (p.priceAmount ?? Number(course.price_amount ?? 0));
   const nextCertPrice = originMode === "explorer" ? 0 : (p.certificatePriceAmount ?? Number(course.certificate_price_amount ?? 0));
-  const isPublishingPaid =
-    originMode !== "explorer" &&
-    (nextVisibility === "public" || p.status === "published") &&
-    (nextMonetization !== "free" || nextPrice > 0 || nextCertPrice > 0);
-
-  if (isPublishingPaid && String(course.review_status || "draft") !== "approved") {
-    throw new LearnStudioError(
-      403,
-      "review_required_before_paid_publish",
-      "Paid professional courses require expert review and approval of the exact edition before publication.",
-    );
+  // Professional publication must use the exact reviewed immutable snapshot.
+  // Generic edits may not publish or change the commercial terms of a live edition.
+  if(originMode!=="explorer"&&(p.status==="published"||p.visibility==="public"||p.visibility==="unlisted"||
+    (String(course.status)==="published"&&(p.status!==undefined||p.visibility!==undefined||p.monetizationType!==undefined||p.priceAmount!==undefined||p.certificatePriceAmount!==undefined)))){
+    throw new LearnStudioError(403,"professional_review_publish_required","Publish a reviewed professional edition using Provider Studio's review and publication workflow.");
   }
 
-  // If editing a published professional course, bump working revision & reset review_status to 'draft'
-  // while keeping live_snapshot_json intact so existing learners continue seeing the approved live version!
-  const hasContentMutation = Boolean(p.title || p.description || p.modules);
-  const bumpPrivateRevision =
-    originMode !== "explorer" && String(course.status) === "published" && hasContentMutation && !isPublishingPaid;
-
+  const hasContentMutation = [p.title,p.description,p.category,p.difficulty,p.language,p.audience,p.modules].some(v=>v!==undefined);
+  const bumpPrivateRevision = originMode !== "explorer" && hasContentMutation;
+  if(bumpPrivateRevision)await requireProviderStudioAccess(user);
+  const revision=Number(course.current_revision??1);
+  if(p.expectedRevision!==undefined&&p.expectedRevision!==revision)
+    throw new LearnStudioError(409,"draft_changed","This draft changed on another device. Reload it before saving.");
+  if(p.modules){
+    const mods=new Set((await db.execute({sql:"SELECT id FROM learn_modules WHERE course_id=?",args:[courseId]})).rows.map(r=>String(r.id)));
+    const lessons=new Set((await db.execute({sql:"SELECT id FROM learn_lessons WHERE course_id=?",args:[courseId]})).rows.map(r=>String(r.id)));
+    const usedModules=new Set<string>(),usedLessons=new Set<string>();let stageSnapshots=0;
+    for(const mod of p.modules){
+      if(!mods.has(mod.id)||usedModules.has(mod.id))throw new LearnStudioError(400,"invalid_module","Use unique modules within this course.");
+      usedModules.add(mod.id);
+      for(const les of mod.lessons){
+        if(!lessons.has(les.id)||usedLessons.has(les.id))throw new LearnStudioError(400,"invalid_lesson","Use unique lessons within this course.");
+        usedLessons.add(les.id);
+        if(les.content?.stageData){
+          if(++stageSnapshots>1)throw new LearnStudioError(400,"duplicate_stage_draft","Only one visual draft may be saved per course.");
+          for(const stage of les.content.stageData)for(const slide of stage.slides){
+            if(slide.lessonId&&!lessons.has(slide.lessonId))throw new LearnStudioError(400,"invalid_lesson","A visual block must belong to this course.");
+          }
+        }
+      }
+    }
+  }
   const nextStatus =
     p.status ??
-    (nextVisibility === "public" || nextVisibility === "unlisted"
+    (originMode==="explorer"&&(nextVisibility === "public" || nextVisibility === "unlisted")
       ? "published"
       : (String(course.status) as "draft" | "ready" | "published"));
 
@@ -1239,7 +1463,8 @@ authed.patch("/courses/:id", async (c) => {
     Boolean(nextLanguage) &&
     nextLanguage!.trim().toLowerCase() !== String(course.language || "English").trim().toLowerCase();
 
-  await db.execute({
+  const writes:DbStatement[]=[];
+  writes.push({
     sql: schema.courseCols
       ? `UPDATE learn_courses
             SET title = COALESCE(?, title),
@@ -1257,7 +1482,7 @@ authed.patch("/courses/:id", async (c) => {
                 review_status = CASE WHEN ? = 1 THEN 'draft' ELSE review_status END,
                 narration_revision = CASE WHEN ? = 1 THEN narration_revision + 1 ELSE narration_revision END,
                 updated_at = datetime('now')
-            WHERE id = ?`
+            WHERE id = ? AND current_revision = ?`
       : `UPDATE learn_courses
             SET title = COALESCE(?, title),
                 description = COALESCE(?, description),
@@ -1273,7 +1498,7 @@ authed.patch("/courses/:id", async (c) => {
                 current_revision = CASE WHEN ? = 1 THEN current_revision + 1 ELSE current_revision END,
                 review_status = CASE WHEN ? = 1 THEN 'draft' ELSE review_status END,
                 updated_at = datetime('now')
-            WHERE id = ?`,
+            WHERE id = ? AND current_revision = ?`,
     args: schema.courseCols
       ? [
           p.title ?? null,
@@ -1290,7 +1515,7 @@ authed.patch("/courses/:id", async (c) => {
           bumpPrivateRevision ? 1 : 0,
           bumpPrivateRevision ? 1 : 0,
           languageChanged ? 1 : 0,
-          courseId,
+          courseId,revision,
         ]
       : [
           p.title ?? null,
@@ -1306,12 +1531,12 @@ authed.patch("/courses/:id", async (c) => {
           nextCertPrice,
           bumpPrivateRevision ? 1 : 0,
           bumpPrivateRevision ? 1 : 0,
-          courseId,
+          courseId,revision,
         ],
-  });
+  },requireChangedRow);
 
   if (languageChanged && schema.lessonCols) {
-    await db.execute({
+    writes.push({
       sql: `UPDATE learn_lessons
             SET audio_url = NULL,
                 audio_provider = NULL,
@@ -1326,10 +1551,10 @@ authed.patch("/courses/:id", async (c) => {
 
   if (p.modules) {
     for (const mod of p.modules) {
-      await db.execute({
+      writes.push({
         sql: "UPDATE learn_modules SET title = ?, summary = COALESCE(?, summary), order_index = ? WHERE id = ? AND course_id = ?",
         args: [mod.title, mod.summary ?? null, mod.orderIndex, mod.id, courseId],
-      });
+      },requireChangedRow);
       for (const les of mod.lessons) {
         let scriptChanged = false;
         if (les.audioScript !== undefined && schema.lessonCols) {
@@ -1339,7 +1564,7 @@ authed.patch("/courses/:id", async (c) => {
           ]);
           scriptChanged = Boolean(prevLes && String(prevLes.audio_script || "") !== les.audioScript);
         }
-        await db.execute({
+        writes.push({
           sql:
             scriptChanged && schema.lessonCols
               ? `UPDATE learn_lessons
@@ -1374,9 +1599,15 @@ authed.patch("/courses/:id", async (c) => {
             les.id,
             courseId,
           ],
-        });
+        },requireChangedRow);
       }
     }
+  }
+
+  try{await executeBatch(writes);}catch(err){
+    const now=await oneRow("SELECT current_revision FROM learn_courses WHERE id=?",[courseId]);
+    if(Number(now?.current_revision??0)!==revision)throw new LearnStudioError(409,"draft_changed","This draft changed on another device. Reload it before saving.");
+    throw err;
   }
 
   if (languageChanged || p.modules) {
@@ -1453,25 +1684,35 @@ authed.post("/courses/:id/lessons/:lessonId/regenerate-media", async (c) => {
   const body = await readJson(c, z.object({ kind: z.enum(["image", "audio", "video"]) }));
   if (!body.ok) return body.res;
 
-  const ai = await createLearnAiSuite(courseId);
+  if(String(course.origin_mode||"explorer")==="explorer" && body.data.kind!=="audio"){
+    throw new LearnStudioError(403,"provider_studio_only","Lesson media authoring requires Provider Studio.");
+  }
+  if(String(course.origin_mode||"explorer")!=="explorer")await requireProviderStudioAccess(user);
+    const ai = await createLearnAiSuite(courseId);
   const learnUser = await ensureLearnUser(user.sub);
 
   if (body.data.kind === "image") {
-    const img = await ai.image.generateImage(`Educational illustration for ${String(lesson.title)} (${String(course.title)})`);
-    await db.execute({
-      sql: "UPDATE learn_lessons SET media_url = ?, media_provider = ? WHERE id = ?",
-      args: [img.url, img.providerUsed, lessonId],
-    });
-    return c.json({ lessonId, mediaUrl: img.url, providerUsed: img.providerUsed });
+    if(user.practice)return c.json({error:"practice_only",message:"Real media generation is unavailable in Practice."},403);
+    const limit=Math.max(0,Math.min(200,Math.floor(await getNumSetting("learn_studio_open_images_per_day",25))));
+    if(!limit)return c.json({error:"image_generation_disabled",message:"Image generation is disabled."},403);
+    const prompt=`Educational illustration for ${String(lesson.title)} (${String(course.title)})`;
+    if(!safePublicVisualQuery(prompt))return c.json({error:"invalid_prompt",message:"Use an educational subject without personal information."},400);
+    const quota=await consume(`learn-open-img:${user.sub}`,limit,86400);
+    if(!quota.allowed)return tooManyRequests(c,quota,"Daily Studio visual generation quota reached.");
+    const img = await ai.image.generateImage(prompt,{courseId,label:String(lesson.title)});
+    if(!img.url)return c.json({error:"image_unavailable",message:"No eligible image was returned; the existing lesson is unchanged."},503);
+    const content=JSON.parse(String(lesson.content_json||"{}"));
+    if(img.source)content.imageSources=[...(content.imageSources??[]).filter((s:{id:string})=>s.id!==img.source!.id),img.source];
+    const revision=Number(course.current_revision??1);
+    await executeBatch([
+      {sql:"UPDATE learn_courses SET current_revision=current_revision+1,review_status='draft',updated_at=datetime('now') WHERE id=? AND current_revision=?",args:[courseId,revision]},requireChangedRow,
+      {sql:"UPDATE learn_lessons SET media_url=?,media_provider=?,content_json=? WHERE id=? AND course_id=?",args:[img.url,img.providerUsed,JSON.stringify(content),lessonId,courseId]},requireChangedRow,
+    ]);
+    return c.json({lessonId,mediaUrl:img.url,providerUsed:img.providerUsed});
   }
 
   if (body.data.kind === "video") {
-    const vid = await ai.video.generateVideo(`Short visual explainer for ${String(lesson.title)} (${String(course.title)})`);
-    await db.execute({
-      sql: "UPDATE learn_lessons SET video_url = ?, video_provider = ? WHERE id = ?",
-      args: [vid.url, vid.providerUsed, lessonId],
-    });
-    return c.json({ lessonId, mediaUrl: vid.url, providerUsed: vid.providerUsed });
+    return c.json({error:"private_video_not_ready",message:"Generated video is unavailable until private storage and delivery are verified. Upload your own original lesson video instead."},503);
   }
 
   const schema = await hasNarrationSchema();
@@ -1549,26 +1790,48 @@ authed.get("/courses/:id/offline-bundle", async (c) => {
   if (!course.hasAccess) {
     throw new LearnStudioError(403, "access_required", "Enroll in this course before downloading it for offline study.");
   }
+  if(user.practice)throw new LearnStudioError(403,"offline_practice_unavailable","Practice does not download live course content.");
+  const now=Date.now();
+  const passExpiry=course.schoolPassExpiresAt??"";
+  const passEnd=course.accessViaSchoolPass?Date.parse(passExpiry.includes("T")?passExpiry:passExpiry.replace(" ","T")+"Z"):Infinity;
+  if(course.accessViaSchoolPass&&!Number.isFinite(passEnd))throw new LearnStudioError(403,"offline_pass_unverified","Reconnect to verify the school pass before downloading.");
+  const until=Math.min(now+24*3600*1000,passEnd);
+  if(until<=now)throw new LearnStudioError(403,"offline_pass_expired","Your school pass has expired.");
   const mediaUrls = new Set<string>();
   const requiredAudioUrls = new Set<string>();
   if (course.coverImageUrl) mediaUrls.add(course.coverImageUrl);
   for (const mod of course.modules) {
     for (const les of mod.lessons) {
+      if(les.isLocked)continue;
       if (les.mediaUrl) mediaUrls.add(les.mediaUrl);
       if (les.audioUrl) {
         mediaUrls.add(les.audioUrl);
-        if (les.narrationRequired !== false) {
-          requiredAudioUrls.add(les.audioUrl);
-        }
+        if (les.narrationRequired !== false) requiredAudioUrls.add(les.audioUrl);
+      }
+      for(const sl of les.content.slides??[]){
+        if(sl.media?.url)mediaUrls.add(sl.media.url);
+        for(const item of sl.items??[])if(item.imageUrl)mediaUrls.add(item.imageUrl);
       }
     }
   }
+  // A downloaded course is a study copy, not an author/reviewer or exam answer bundle.
+  const {blueprint:_blueprint,teachingBrief:_brief,...readable}=course;
+  const offlineCourse={...readable,isOwner:false,canClaimCertificate:false,certificate:null,finalExam:null,
+    modules:course.modules.map(m=>({...m,lessons:m.lessons.map(l=>{
+      const {stageData,...rest}=l.content;
+      const stages=stageData?.filter(st=>!st.assessmentWeight&&!st.hardFloorPercent).flatMap(st=>{
+        const slides=st.slides.filter(sl=>sl.template!=="scenario_quiz"&&!sl.quiz);
+        if(!slides.length)return [];
+        for(const sl of slides){if(sl.media?.url)mediaUrls.add(sl.media.url);for(const item of sl.items??[])if(item.imageUrl)mediaUrls.add(item.imageUrl);}
+        const {lessons:_nested,...stRest}=st;return [{...stRest,slides}];
+      });
+      return {...l,quiz:null,attachments:[],content:{...rest,...(stages?.length?{stageData:stages}:{})}};
+    })})),
+  };
+  c.header("Cache-Control","private, no-store");
   return c.json({
-    version: 1,
-    downloadedAt: new Date().toISOString(),
-    course,
-    mediaUrls: [...mediaUrls],
-    requiredAudioUrls: [...requiredAudioUrls],
+    version: 2, downloadedAt: new Date(now).toISOString(),viewerId:user.sub,validUntil:new Date(until).toISOString(),studyRevision:studyRevision(course),
+    course:offlineCourse,mediaUrls:[...mediaUrls],requiredAudioUrls:[...requiredAudioUrls],
   });
 });
 
@@ -1634,6 +1897,8 @@ authed.post("/lessons/:id/complete", async (c) => {
     throw new LearnStudioError(403, "access_required", "Enroll or purchase this course first.");
   }
 
+  const visibleIds=visibleStudyLessons(detail).map(x=>x.lesson.id);
+  if(!visibleIds.includes(lessonId))throw new LearnStudioError(404,"lesson_not_found","This lesson is not in your accessible course version.");
   let enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE user_id = ? AND course_id = ?", [
     user.sub,
     courseId,
@@ -1641,11 +1906,11 @@ authed.post("/lessons/:id/complete", async (c) => {
   if (!enrollment) {
     const eid = newId("lenr");
     await db.execute({
-      sql: "INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, ?, ?)",
+      sql: "INSERT OR IGNORE INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, ?, ?)",
       args: [eid, user.sub, courseId, detail.isOwner || detail.monetizationType !== "paid" || detail.priceAmount <= 0 ? 1 : 0,
         detail.isOwner || detail.certificatePriceAmount <= 0 ? 1 : 0],
     });
-    enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE id = ?", [eid]);
+    enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE user_id=? AND course_id=?", [user.sub,courseId]);
   }
   const enrollmentId = String(enrollment!.id);
   const markDone = body.data.completed ? 1 : 0;
@@ -1669,25 +1934,21 @@ authed.post("/lessons/:id/complete", async (c) => {
     ],
   });
 
-  const [totalRow, doneRow] = await Promise.all([
-    oneRow("SELECT COUNT(*) AS cnt FROM learn_lessons WHERE course_id = ?", [courseId]),
-    oneRow(
-      "SELECT COUNT(*) AS cnt FROM learn_lesson_progress WHERE enrollment_id = ? AND is_completed = 1",
-      [enrollmentId],
-    ),
-  ]);
-
-  const totalLessons = Math.max(1, Number(totalRow?.cnt ?? 1));
-  const completedLessons = Number(doneRow?.cnt ?? 0);
-  const progressPct = Math.min(100, Math.round((completedLessons / totalLessons) * 100));
-
+  // Count only lesson IDs in the accessible snapshot. The SQL computes the
+  // progress update from current committed completions so concurrent updates
+  // cannot overwrite a newer result with an older count.
+  const totalLessons=Math.max(1,visibleIds.length);
+  const ids=JSON.stringify(visibleIds);
   await db.execute({
-    sql: `UPDATE learn_enrollments
-          SET progress_pct = ?,
-              completed_at = CASE WHEN ? >= 100 THEN COALESCE(completed_at, datetime('now')) ELSE completed_at END
-          WHERE id = ?`,
-    args: [progressPct, progressPct, enrollmentId],
+    sql:`UPDATE learn_enrollments SET progress_pct=MIN(100,ROUND((SELECT COUNT(*) FROM learn_lesson_progress p
+        WHERE p.enrollment_id=learn_enrollments.id AND p.is_completed=1 AND p.lesson_id IN (SELECT value FROM json_each(?)))*100.0/?)),
+        completed_at=CASE WHEN (SELECT COUNT(*) FROM learn_lesson_progress p WHERE p.enrollment_id=learn_enrollments.id
+          AND p.is_completed=1 AND p.lesson_id IN (SELECT value FROM json_each(?)))>=? THEN COALESCE(completed_at,datetime('now')) ELSE completed_at END WHERE id=?`,
+    args:[ids,totalLessons,ids,totalLessons,enrollmentId],
   });
+  const doneRow=await oneRow("SELECT COUNT(*) AS cnt FROM learn_lesson_progress WHERE enrollment_id=? AND is_completed=1 AND lesson_id IN (SELECT value FROM json_each(?))",[enrollmentId,ids]);
+  const completedLessons=Number(doneRow?.cnt??0);
+  const progressPct=Math.min(100,Math.round(completedLessons*100/totalLessons));
 
   if (progressPct >= 100 && detail.originMode === "explorer") {
     void recordOutcomeEvent({
@@ -1894,7 +2155,9 @@ authed.post("/tts/synthesize", async (c) => {
 
   // Preview/caption clips are kept strictly separate from canonical full-lesson recordings
   // and must never overwrite learn_lessons.audio_url.
-  return c.json(result);
+  const playableUrl=result.audioUrl?await signSynthesizedPreview(result.audioUrl,user):null;
+  c.header("Cache-Control","private, no-store");
+  return c.json({...result,audioUrl:playableUrl});
 });
 
 authed.post("/stt/transcribe", async (c) => {
@@ -1994,6 +2257,7 @@ authed.post("/users/me/voice-sample", async (c) => {
 
 authed.post("/checkout", async (c) => {
   const user = c.get("user");
+  if(user.practice||user.guestOrderId)throw new LearnStudioError(403,"practice_payment_unavailable","Practice or guest sessions cannot perform live Learn wallet operations.");
   const body = await readJson(
     c,
     z.object({
@@ -2026,6 +2290,7 @@ authed.get("/creator/earnings", async (c) => {
 
 authed.post("/creator/payouts", async (c) => {
   const user = c.get("user");
+  if(user.practice||user.guestOrderId)throw new LearnStudioError(403,"practice_payment_unavailable","Practice or guest sessions cannot perform live Learn wallet operations.");
   const body = await readJson(
     c,
     z.object({
@@ -2045,10 +2310,10 @@ authed.post("/creator/payouts", async (c) => {
   return c.json(res, 201);
 });
 
-// Mount Peebee Stage endpoints (/media/search, /media/generate, /ai/condense-slide, /preview/:id)
-learnStudioRoutes.route("/", learnStageRoutes);
 // Mount Professional Provider Studio routes (/studio/*)
 learnStudioRoutes.route("/studio", professionalStudioRoutes);
 // Mount Community, Feedback, Verified Reviews, Q&A, Shared Chat & Outcomes routes
 learnStudioRoutes.route("/", learnCommunityRoutes);
+authed.route("/",studyRoutes);
+authed.route("/",deepPassRoutes);
 learnStudioRoutes.route("/", authed);
