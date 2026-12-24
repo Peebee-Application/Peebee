@@ -118,7 +118,8 @@ try {
   await open("/carpool");
   await page.getByRole("heading",{name:"Rideshare",exact:true}).waitFor();
   await page.getByRole("button",{name:/^See route/}).click();
-  const photo=page.locator('img[src="/vehicles/practice/toyota-wish-2013.webp"]').first();
+  // Only a bookable driver card counts: on an empty day the "next trip" preview can show the same photo.
+  const photo=page.locator('.rr-drv img[src="/vehicles/practice/toyota-wish-2013.webp"]').first();
   // Daniel Kato's 06:30 weekday trip (Toyota Wish, UGX 6,000 a seat) leaves today's list 30 minutes after
   // departure, and it does not run at weekends. When it is not listed, open the next day that has it.
   await page.locator(".rr-route-days").waitFor();

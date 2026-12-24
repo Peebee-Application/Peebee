@@ -397,8 +397,8 @@ type PracticeState = {
   isRide: boolean;
   rideService?: "boda" | "car" | null;
   carCategoryId: string | null;
-  moveBooking?: { categoryId: string; scheduledFor: string | null; cargoDescription: string | null; requestId: string | null; fingerprint: string; walletPaid: number };
-  vipBooking?: { categoryId: string; scheduledFor: string | null; hireHours: number; eventNote: string | null; requestId: string | null; fingerprint: string; walletPaid: number };
+  moveBooking?: { categoryId: string; scheduledFor: string | null; cargoDescription: string | null; requestId: string | null; fingerprint: string; walletPaid: number; prepaid?: boolean };
+  vipBooking?: { categoryId: string; scheduledFor: string | null; hireHours: number; eventNote: string | null; requestId: string | null; fingerprint: string; walletPaid: number; prepaid?: boolean };
   ambulanceRequest?: { categoryId: string; id: string | null; fingerprint: string; requestedAt: number };
   carServiceTier: "convenient" | "comfort";
   carVehicleSize: "normal" | "large";
@@ -1761,6 +1761,19 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const move = activeMove();
     const vip = currentVip();
     if (pendingAmbulance() && state.hasOrder && !state.riderClaimed) return jsonResponse({ error: "crew_not_accepted", message: "Wait for a simulated crew to accept before trying payment." }, 409);
+    const scheduledBooking = move?.scheduledFor ? move : vip?.scheduledFor ? vip : null;
+    // Already paid up front: never charge twice, whether or not the driver has been matched yet.
+    if (scheduledBooking?.prepaid && state.hasOrder) return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail });
+    if (scheduledBooking && state.hasOrder && !state.riderClaimed) {
+      // Pay up front but stay in Create, so the driver is still matched nearer pickup.
+      if (role === "customer" && body.paymentMethod === "wallet") {
+        const label = move?.scheduledFor ? "Peebee move" : "Peebee ride";
+        if (!practiceWalletSpend(state.total, label)) return jsonResponse({ error: "insufficient_funds", message: "Your practice wallet has UGX " + practiceWalletBalance().toLocaleString("en-UG") + ". This order needs UGX " + state.total.toLocaleString("en-UG") + "." }, 409);
+      }
+      const paidUpFront = { ...scheduledBooking, prepaid: true, walletPaid: role === "customer" && body.paymentMethod === "wallet" ? state.total : scheduledBooking.walletPaid };
+      save({ ...(move?.scheduledFor ? { moveBooking: paidUpFront } : { vipBooking: paidUpFront }), paymentRail: body.paymentMethod === "cash" ? "float" : "escrow" } as Partial<PracticeState>);
+      return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail, payment: { id: "practice-collection", status: "successful", network: "mtn" } });
+    }
     if (state.autoAdvanceAt != null || !["Create", "Match", "Fund"].includes(state.stage)) return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail });
     if (role === "customer" && body.paymentMethod === "wallet") {
       // Anything paid from the wallet really spends the practice wallet: shop and food orders, rides, cars and trucks.

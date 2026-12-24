@@ -563,11 +563,11 @@
 
 /* ===== polish pass: chips, titles, price slider, trip summary ===== */
 /* Rideshare route day chips: four equal chips, "Pick date" fully inside its chip. */
-/* Four equal chips across the row; tighter gaps and a slightly smaller label keep the calendar icon and
-   "Pick date" fully inside the last chip, clear of its rounded ends, even on a 360px phone. */
+/* Four equal chips across the row. Labels stay 15px in Roboto so they are easy to read; the calendar icon
+   is dropped so "Pick date" sits fully inside the last chip, clear of its rounded ends, even on a 360px phone. */
 .rr-route-days{gap:6px}
-.rr-route-days .rfx-chip{padding:0 2px;gap:2px;font-size:12px}
-.rr-route-days .rfx-chip svg{width:12px;height:12px}
+.rr-route-days .rfx-chip{padding:0 3px;font-size:15px;font-family:Roboto,ui-sans-serif,system-ui,sans-serif}
+.rr-route-days .rfx-chip svg{display:none}
 /* Route title stays on one line beside the drivers pill. */
 .rfx .rr-title{flex-wrap:nowrap;white-space:nowrap;font-size:24px}
 .rfx .rr-title svg{width:22px;height:22px}
