@@ -126,7 +126,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
           {workspace.kind === "new" ? <ClarionCampaignCreate /> : workspace.kind === "mine" ? <ClarionMyCampaigns /> : <ClarionManageCampaign key={workspace.id} id={workspace.id} />}
         </>
       ) : practice ? (
-        <ClarionPracticeReviewProvider>{introduction}{celebrations ? <ClarionCelebrationsPractice query={query} initialOpen={initialOpen} /> : <ClarionPractice initialOpen={initialOpen} section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</ClarionPracticeReviewProvider>
+        <ClarionPracticeReviewProvider>{introduction}{celebrations ? <ClarionCelebrationsPractice query={query} initialOpen={initialOpen} /> : <ClarionPractice onQueryChange={setQuery} initialOpen={initialOpen} section={section} onHome={onHome} query={query} projectFilter={projectFilter} />}</ClarionPracticeReviewProvider>
       ) : (
         <>{introduction}{practice === null ? null : celebrations ? (
           <div className="space-y-6">

@@ -6,6 +6,7 @@ import { createEducationSimulation } from "./education";
 import { createExtraSimulation } from "./extras";
 import { createClarionEngagementSimulation } from "./clarion-engagement";
 import { createSpacesSimulation } from "./spaces";
+import { createClarionGroupsSimulation } from "./clarion-groups";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 let adapter: typeof fetch | undefined;
@@ -18,6 +19,7 @@ function buildTransport(): typeof fetch {
   const extras = createExtraSimulation();
   const clarion = createClarionEngagementSimulation();
   const spaces = createSpacesSimulation();
+  const clarionGroups = createClarionGroupsSimulation();
   return async (input, init) => {
     const request = input instanceof Request ? input : null;
     const url = new URL(request?.url ?? String(input), window.location.origin);
@@ -29,7 +31,8 @@ function buildTransport(): typeof fetch {
     const record = { path: url.pathname, method, status: 0 };
     window.__peebeePracticeSession!.requests.push(record);
     let response: Response;
-    const spacesResponse = spaces(url, method, body);
+    const groupsResponse = clarionGroups(url, method, body);
+    const spacesResponse = groupsResponse ?? spaces(url, method, body);
     const clarionResponse = spacesResponse ? null : clarion(url, method, body);
     const channelResponse = spacesResponse || clarionResponse ? null : channels(url, method, body);
     const educationResponse = spacesResponse ? null : education(url, method, body);
