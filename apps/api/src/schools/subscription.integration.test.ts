@@ -38,7 +38,7 @@ test("sandbox admin offers, policy versioning, immutable estimates and tenant / 
   const dir=join(process.cwd(),"src/db/migrations");
   for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")).sort()){
     // This fixture deliberately omits admissions; the progression trigger depends on that table.
-    if(f.startsWith("0296_")||f.startsWith("0297_")||f.startsWith("0323_")||f.startsWith("0324_")) continue;
+    if(f.startsWith("0296_")||f.startsWith("0297_")||f.startsWith("0326_")||f.startsWith("0324_")) continue;
     for(const q of splitSqlStatements(readFileSync(join(dir,f),"utf8"))) await client.execute(q);
   }
   bind(client);resetSchemaCache();invalidateSettingsCache();

@@ -16,7 +16,7 @@ function bind(client:Client){
 }
 test("frozen school progression criteria, exact roster/evidence, independent decision and finalization, stage credit calculation and private completed student history",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0323_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0326_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
  const tokens:Record<string,string>={};
  for(const [uid,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["examiner","customer",null,3],["learner","customer",null,4],["campus","customer",null,5],["outsider","customer",null,6],["teacher","customer",null,7]] as const){
@@ -28,7 +28,7 @@ test("frozen school progression criteria, exact roster/evidence, independent dec
  const base="/schools/s/progression",policy="/admin/school-subscriptions/policy",staff="/schools/s/staff-appointments";
  async function call(p:string,who:string,body?:unknown,method=body===undefined?"GET":"POST"){const r=await app.request("/v1"+p,{method,headers:{"Content-Type":"application/json","Authorization":"Bearer "+tokens[who]},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,json:await r.json() as Record<string,any>};}
  assert.equal((await call(base,"owner")).json.ready,false);
- for(const sql of splitSqlStatements(readFileSync(join(dir,"0323_school_formal_progression.sql"),"utf8")))await client.execute(sql);
+ for(const sql of splitSqlStatements(readFileSync(join(dir,"0326_school_formal_progression.sql"),"utf8")))await client.execute(sql);
  resetSchemaCache();
  const initial=await call(policy,"admin",{revision:0,enabled:true,allowSchoolOverrides:false,allowStaffDesks:true,plans:[]},"PUT");assert.equal(initial.status,200);
  assert.equal((await call(base,"owner")).json.enabled,false);

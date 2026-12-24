@@ -1,3 +1,4 @@
+import type {SchoolClassroomDeliveryProvider} from "./school-private-classroom.js";
 /** Institutional platform subscription. Never a learner's course pass or tuition invoice. */
 export const ACADEMIC_SCHOOL_STAGES = ["sprouts", "foundations", "academy", "compass"] as const;
 export const SCHOOL_DELIVERY_MODELS = ["physical", "virtual", "rotating_hybrid"] as const;
@@ -22,6 +23,8 @@ export interface SchoolSubscriptionPlan {
   maximumUgx: number | null;
   maxStudents: number;
   enabled: boolean;
+  classroomProvider?: SchoolClassroomDeliveryProvider;
+  classroomRecordingRetentionDays?: number;
 }
 
 export interface SchoolSubscriptionPolicy {
@@ -36,11 +39,17 @@ export interface SchoolSubscriptionPolicy {
   allowSproutsCarePlans?: boolean;
   allowSproutsTransport?: boolean;
   sproutsTransportMaxChildren?: number;
+  allowPrivateSchoolClassroom?: boolean;
+  schoolClassroomEarlyMinutes?: number;
+  schoolClassroomRefreshSeconds?: number;
+  schoolClassroomMaxParticipants?: number;
+  schoolClassroomQuestionLimit?: number;
+  schoolClassroomPollLimit?: number;
   plans: SchoolSubscriptionPlan[];
 }
 
 export const SCHOOL_SUBSCRIPTION_DEFAULTS: SchoolSubscriptionPolicy = {
-  revision: 0, enabled: false, allowSchoolOverrides: false, allowSandboxSettlement: false, allowStaffDesks: false, allowSchoolLessonWorkspace: false, allowSchoolProgression: false, allowSchoolGuardianAccess: false, allowSproutsCarePlans: false, allowSproutsTransport: false, sproutsTransportMaxChildren: 12, plans: [],
+  revision: 0, enabled: false, allowSchoolOverrides: false, allowSandboxSettlement: false, allowStaffDesks: false, allowSchoolLessonWorkspace: false, allowSchoolProgression: false, allowSchoolGuardianAccess: false, allowSproutsCarePlans: false, allowSproutsTransport: false, sproutsTransportMaxChildren: 12, allowPrivateSchoolClassroom: false, schoolClassroomEarlyMinutes: 10, schoolClassroomRefreshSeconds: 5, schoolClassroomMaxParticipants: 1000, schoolClassroomQuestionLimit: 5, schoolClassroomPollLimit: 20, plans: [],
 };
 
 export interface SchoolSubscriptionEstimate {

@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
-  ACADEMIC_SCHOOL_STAGES, SCHOOL_DELIVERY_MODELS, SCHOOL_BILLING_MODES, SCHOOL_SUBSCRIPTION_DEFAULTS,
+  ACADEMIC_SCHOOL_STAGES, SCHOOL_DELIVERY_MODELS, SCHOOL_BILLING_MODES, SCHOOL_SUBSCRIPTION_DEFAULTS, SCHOOL_CLASSROOM_DELIVERY_PROVIDERS,
   estimateSchoolSubscription, type SchoolSubscriptionPolicy, type SchoolSubscriptionOffer, type SchoolSubscriptionPlan,
   type AcademicSchoolStage,
 } from "@peebee/shared";
@@ -28,8 +28,9 @@ export const schoolPlanSchema = z.object({
   periodDays: z.number().int().min(1).max(730), trialDays: z.number().int().min(0).max(365),
   graceDays: z.number().int().min(0).max(365), baseUgx: amount, perStudentUgx: z.number().int().min(0).max(100_000_000),
   includedStudents: z.number().int().min(0).max(1_000_000), minimumUgx: amount,
-  maximumUgx: amount.nullable(), maxStudents: z.number().int().min(1).max(1_000_000), enabled: z.boolean(),
+  maximumUgx: amount.nullable(), maxStudents: z.number().int().min(1).max(1_000_000), enabled: z.boolean(), classroomProvider: z.enum(SCHOOL_CLASSROOM_DELIVERY_PROVIDERS).optional(), classroomRecordingRetentionDays: z.number().int().min(30).max(1096).optional(),
 }).strict().superRefine((p, c) => {
+  if (p.classroomProvider === "private_cloudflare" && p.classroomRecordingRetentionDays === undefined) c.addIssue({ code: "custom", path: ["classroomRecordingRetentionDays"], message: "Choose planned cloud recording retention. Operational consent and provider approval are still separate." });
   if (p.maximumUgx !== null && p.maximumUgx < p.minimumUgx) c.addIssue({ code: "custom", path: ["maximumUgx"], message: "Maximum must be at least the minimum." });
   if (p.includedStudents > p.maxStudents) c.addIssue({ code: "custom", path: ["includedStudents"], message: "Included students exceed the roster limit." });
   if (p.mode === "institution" && (p.perStudentUgx !== 0 || p.includedStudents !== 0)) c.addIssue({ code: "custom", path: ["perStudentUgx"], message: "Flat plans cannot add student charges." });
@@ -38,7 +39,7 @@ export const schoolPlanSchema = z.object({
 });
 const policySchema = z.object({
   revision: z.number().int().min(0).max(1_000_000_000), enabled: z.boolean(),
-  allowSchoolOverrides: z.boolean(), allowSandboxSettlement: z.boolean().default(false), allowStaffDesks: z.boolean().default(false), allowSchoolLessonWorkspace: z.boolean().default(false), allowSchoolProgression: z.boolean().default(false), allowSchoolGuardianAccess: z.boolean().default(false), allowSproutsCarePlans: z.boolean().default(false), allowSproutsTransport: z.boolean().default(false), sproutsTransportMaxChildren: z.number().int().min(1).max(40).default(12), plans: z.array(schoolPlanSchema).max(50),
+  allowSchoolOverrides: z.boolean(), allowSandboxSettlement: z.boolean().default(false), allowStaffDesks: z.boolean().default(false), allowSchoolLessonWorkspace: z.boolean().default(false), allowSchoolProgression: z.boolean().default(false), allowSchoolGuardianAccess: z.boolean().default(false), allowSproutsCarePlans: z.boolean().default(false), allowSproutsTransport: z.boolean().default(false), sproutsTransportMaxChildren: z.number().int().min(1).max(40).default(12), allowPrivateSchoolClassroom: z.boolean().default(false), schoolClassroomEarlyMinutes: z.number().int().min(0).max(60).default(10), schoolClassroomRefreshSeconds: z.number().int().min(2).max(30).default(5), schoolClassroomMaxParticipants: z.number().int().min(1).max(1000000).default(1000), schoolClassroomQuestionLimit: z.number().int().min(1).max(25).default(5), schoolClassroomPollLimit: z.number().int().min(1).max(100).default(20), plans: z.array(schoolPlanSchema).max(50),
 }).strict().refine(p => new Set(p.plans.map(x => x.id)).size === p.plans.length, { message: "Plan IDs must be unique.", path: ["plans"] });
 
 const offerBody = z.object({
