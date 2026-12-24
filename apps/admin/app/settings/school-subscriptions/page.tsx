@@ -4,6 +4,7 @@ import { ACADEMIC_SCHOOL_STAGES, SCHOOL_DELIVERY_MODELS, SCHOOL_BILLING_MODES, e
   type SchoolSubscriptionPlan, type SchoolSubscriptionAdminView, type SchoolSubscriptionPolicy, type AcademicSchoolStage,
   type SchoolDeliveryModel } from "@peebee/shared";
 import { useEffect, useState } from "react";
+import { SchoolTimetableCapacity } from "./SchoolTimetableCapacity";
 import { SchoolCyclePreviews } from "./SchoolCyclePreviews";
 import { SchoolReadiness } from "./SchoolReadiness";
 import { SproutsCustodyReview } from "./SproutsCustodyReview";
@@ -124,7 +125,7 @@ export default function SchoolSubscriptionsPage() {
         <button disabled={!canEdit || !view.policy.enabled || !estimate || !school} onClick={()=>void propose()} className="rounded-xl bg-gold px-5 py-3 font-semibold text-black disabled:opacity-50">Create proposal</button>
       </section>}
       {view.environment === "sandbox" && <><SproutsSafety canManage={!!canEdit} /><SproutsCustodyReview canManage={!!canEdit} /></>}
-      {school && view.environment === "sandbox" && <><SchoolReadiness key={school.id} school={school} canManage={!!canEdit} onSaved={load} /><SchoolCyclePreviews key={"cycles-"+school.id} schoolId={school.id} canManage={!!canEdit}/></>}
+      {school && view.environment === "sandbox" && <><SchoolReadiness key={school.id} school={school} canManage={!!canEdit} onSaved={load} /><SchoolCyclePreviews key={"cycles-"+school.id} schoolId={school.id} canManage={!!canEdit}/>{school.stages.some(s=>s!=="sprouts")&&<SchoolTimetableCapacity key={"capacity-"+school.id} schoolId={school.id} canManage={!!canEdit}/>}</>}
       {!!view.offers.length && <section className="space-y-3"><h2 className="font-bold text-lg">Current sandbox proposals</h2>{view.offers.map(o=><div key={o.id} className="rounded-xl border p-3"><p className="font-semibold">{o.schoolName} · {o.plan.name}</p><p>{nameFor(o.stage)} · {nameFor(o.deliveryModel)} · {nameFor(o.plan.mode)} · revision {o.revision} · {o.status}</p><p>{fmt(o.estimate.totalUgx)} / {o.estimate.periodDays} days (estimate)</p></div>)}</section>}
     </>}
   </main>;

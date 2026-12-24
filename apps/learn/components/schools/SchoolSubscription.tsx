@@ -19,7 +19,7 @@ export function SchoolSubscription({ schoolId }: { schoolId: string }) {
   if (!view.offer) return <SchoolSubscriptionCycles schoolId={schoolId}/>;
   const offer=view.offer;
   async function accept() {
-    if (!offer || busy) return;
+    if (isPracticeMode() || !offer || busy) return;
     setBusy(true);setError("");
     try { const v=await api.acceptSchoolSubscription(schoolId,offer.id);setView(p=>p&&{...p,offer:v.offer}); }
     catch(e){setError(errorMessage(e));}finally{setBusy(false);}

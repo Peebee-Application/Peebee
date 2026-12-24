@@ -1,6 +1,6 @@
 import type { SproutsCareView, SproutsStaffView, SproutsCustodyView, SproutsCustodyFamilyView, SproutsCustodyReason, SproutsRoomsView, SproutsStaffRoomsView, SproutsFamilyRoomsView } from "./sprouts-care.js";
-import type { AcademicAdmission,SchoolAdmissionsView } from "./school-admissions.js";
-import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer, SchoolSubscriptionCycleView } from "./school-subscriptions.js";
+import type { AcademicAdmission,SchoolAdmissionsView,AcademicTimetableView,AcademicSessionCohort,AcademicSessionKind } from "./school-admissions.js";
+import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer, SchoolSubscriptionCycleView, SchoolDeliveryModel } from "./school-subscriptions.js";
 import type {
   EducationStream,
   InstitutionProfile,
@@ -413,6 +413,30 @@ export function educationMethods(request: RequestFn) {
     },
     async studioConfig() {
       return request<{ ok: true; settings: LearnSettings; usage: { schools: number } }>("/v1/education/studio/config");
+    },
+    async schoolAcademicTimetable(schoolId:string) {
+      return request<AcademicTimetableView>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable`);
+    },
+    async schoolTimetableRoom(schoolId:string,roomRef:string,capacity:number) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable/rooms`,{method:"POST",body:JSON.stringify({roomRef,capacity})});
+    },
+    async schoolReviewTimetableRoom(schoolId:string,roomId:string,revision:number,capacity:number,status:"active"|"closed") {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable/rooms/${encodeURIComponent(roomId)}/review`,{method:"POST",body:JSON.stringify({revision,capacity,status})});
+    },
+    async schoolCreateAcademicCohort(schoolId:string,classId:string,cohortRef:string,deliveryModel:SchoolDeliveryModel) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable/cohorts`,{method:"POST",body:JSON.stringify({classId,cohortRef,deliveryModel})});
+    },
+    async schoolAssignAcademicCohort(schoolId:string,cohortId:string,revision:number,admissionId:string) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable/cohorts/${encodeURIComponent(cohortId)}/members`,{method:"POST",body:JSON.stringify({revision,admissionId})});
+    },
+    async schoolRemoveAcademicCohortMember(schoolId:string,memberId:string,revision:number) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable/members/${encodeURIComponent(memberId)}/remove`,{method:"POST",body:JSON.stringify({revision})});
+    },
+    async schoolScheduleAcademicEvent(schoolId:string,input:{classId:string;sessionRef:string;kind:AcademicSessionKind;startsAt:string;endsAt:string;roomId:string|null;cohorts:AcademicSessionCohort[]}) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable/sessions`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async schoolCancelAcademicEvent(schoolId:string,sessionId:string,revision:number) {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-timetable/sessions/${encodeURIComponent(sessionId)}/cancel`,{method:"POST",body:JSON.stringify({revision})});
     },
     async schoolSubscriptionCycles(schoolId:string) {
       return request<SchoolSubscriptionCycleView>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/cycles`);
