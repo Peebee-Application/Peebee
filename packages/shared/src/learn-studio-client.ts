@@ -260,6 +260,22 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
       request<LearnStudyTutorReply>(`${root}/courses/${encodeURIComponent(courseId)}/study-tutor`,json({lessonId,question})),
     learnStudioOriginalAssetAccess: (assetId:string) =>
       request<{url:string;expiresInSeconds:number}>(`${root}/media/${encodeURIComponent(assetId)}/access`),
+    learnStudioAudioPlaybackUrl: async (raw:string|null|undefined,context:{courseId?:string;lessonId?:string}={})=>{
+      if(!raw)return null;
+      if(raw.startsWith("blob:")||raw.startsWith("data:"))return raw;
+      const origin=typeof window!=="undefined"?window.location.origin:"https://local.invalid";
+      const apiOrigin=new URL(baseUrl||"/",origin);
+      const absolute=/^https?:\/\//i.test(raw)?raw:`${baseUrl}${raw.startsWith("/")?"":"/"}${raw}`;
+      const url=new URL(absolute,origin);
+      const match=/^\/(?:v1|api)\/learn\/media\/([^/]+)$/.exec(url.pathname);
+      if(url.origin!==apiOrigin.origin||!match)return absolute;
+      if(url.searchParams.get("grant")&&url.searchParams.get("scope")==="~tts-preview")return absolute;
+      const q=new URLSearchParams();
+      if(context.courseId)q.set("courseId",context.courseId);
+      if(context.lessonId)q.set("lessonId",context.lessonId);
+      const result=await request<{url:string;expiresInSeconds:number}>(`${root}/media/${encodeURIComponent(decodeURIComponent(match[1]))}/access?${q}`);
+      return /^https?:\/\//i.test(result.url)?result.url:`${baseUrl}${result.url.startsWith("/")?"":"/"}${result.url}`;
+    },
     learnStudioMediaUrl: (pathOrUrl: string | null | undefined) => {
       if (!pathOrUrl) return null;
       if (/^https?:\/\//i.test(pathOrUrl) || pathOrUrl.startsWith("data:") || pathOrUrl.startsWith("blob:")) {

@@ -29,11 +29,13 @@ function AudioLessonBar({
   title,
   script,
   resolvedAudioUrl,
+  authorizeAudio,
   language,
 }: {
   title: string;
   script: string;
   resolvedAudioUrl: string | null;
+  authorizeAudio: (url:string)=>Promise<string|null>;
   language: string;
 }) {
   const [playing, setPlaying] = useState(false);
@@ -114,18 +116,20 @@ function AudioLessonBar({
     window.speechSynthesis.speak(utter);
   };
 
-  const togglePlay = () => {
+  const togglePlay = async () => {
     setError(null);
     if (resolvedAudioUrl && audioRef.current) {
       if (playing) {
         audioRef.current.pause();
         setPlaying(false);
       } else {
-        audioRef.current.playbackRate = speed;
-        void audioRef.current
-          .play()
-          .then(() => setPlaying(true))
-          .catch(() => playSpeech());
+        try{
+          const url=await authorizeAudio(resolvedAudioUrl);
+          if(!url||!audioRef.current)throw new Error("Audio access unavailable");
+          audioRef.current.src=url;
+          audioRef.current.playbackRate=speed;
+          await audioRef.current.play();setPlaying(true);
+        }catch{setPlaying(false);setError("Saved audio access could not be verified. Try again when connected.");}
       }
       return;
     }
@@ -150,8 +154,7 @@ function AudioLessonBar({
       {resolvedAudioUrl && (
         <audio
           ref={audioRef}
-          src={resolvedAudioUrl}
-          preload="metadata"
+          preload="none"
           onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
           onTimeUpdate={(e) => {
             const t = e.currentTarget.currentTime;
@@ -628,6 +631,7 @@ export function LearnCoursePlayer({
             title={lesson.title}
             script={lesson.audioScript}
             resolvedAudioUrl={api.learnStudioMediaUrl(lesson.audioUrl)}
+            authorizeAudio={url=>api.learnStudioAudioPlaybackUrl(url,{courseId:course.id,lessonId:lesson.id})}
             language={course.language}
           />
 
