@@ -2,7 +2,7 @@ import type {SproutsRollCallView,SproutsStaffRollCallView} from "./sprouts-roll-
 import type {SproutsIncidentRecord,SproutsIncidentView,SproutsStaffIncidentView,SproutsFamilyIncidentView,SproutsIncidentOutcome} from "./sprouts-incidents.js";
 import type { SproutsDiaryView,SproutsStaffDiaryView,SproutsRoutineRecord,SproutsDiaryCorrectionReason } from "./sprouts-diary.js";
 import type { SproutsCareView, SproutsStaffView, SproutsCustodyView, SproutsCustodyFamilyView, SproutsCustodyReason, SproutsRoomsView, SproutsStaffRoomsView, SproutsFamilyRoomsView } from "./sprouts-care.js";
-import type { AcademicAdmission,SchoolAdmissionsView,AcademicTimetableView,AcademicSessionCohort,AcademicSessionKind } from "./school-admissions.js";
+import type { AcademicAdmission,SchoolAdmissionsView, SchoolCalendarIntakeInput, SchoolCalendarIntake, SchoolCalendarView,AcademicTimetableView,AcademicSessionCohort,AcademicSessionKind } from "./school-admissions.js";
 import type { SchoolSubscriptionOwnerView, SchoolSubscriptionOffer, SchoolSubscriptionCycleView, SchoolSubscriptionSettlement, SchoolDeliveryModel } from "./school-subscriptions.js";
 import type {
   EducationStream,
@@ -704,6 +704,15 @@ export function educationMethods(request: RequestFn) {
     },
     async sproutsRelease(schoolId:string,visitId:string,input:{collectorRef:string;token:string;pickupId:string;identityConfirmed:true}) {
       return request<{ok:true;state:"released";synthetic:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/visits/${encodeURIComponent(visitId)}/release`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async schoolAcademicCalendar(schoolId:string) {
+      return request<SchoolCalendarView>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-calendar`);
+    },
+    async createSchoolCalendarIntake(schoolId:string,input:SchoolCalendarIntakeInput) {
+      return request<{ok:true;intake:SchoolCalendarIntake}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-calendar/intakes`,{method:"POST",body:JSON.stringify(input)});
+    },
+    async changeSchoolCalendarIntakeStatus(schoolId:string,intakeId:string,revision:number,status:"open"|"closed") {
+      return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-calendar/intakes/${encodeURIComponent(intakeId)}/status`,{method:"POST",body:JSON.stringify({revision,status})});
     },
     async schoolAdmissions(schoolId: string) {
       return request<SchoolAdmissionsView>(`/v1/schools/${encodeURIComponent(schoolId)}/admissions`);

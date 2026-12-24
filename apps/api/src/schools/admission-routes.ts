@@ -11,6 +11,7 @@ import { getPlatformEnvironment } from "../lib/settings.js";
 import { newId } from "../lib/ids.js";
 import { admissionSchemaReady,admissionShape,schoolPilotProfile,schoolRosterCount } from "./admission-store.js";
 import { readPolicy } from "./subscription-routes.js";
+import {calendarSchemaReady,schoolCalendar} from "./academic-calendar.js";
 
 const sandbox=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice();
 const err=(c:Context,status:400|403|404|409|503,error:string,message:string)=>c.json({error,message},status);
@@ -85,7 +86,7 @@ schoolAdmissionRoutes.get("/schools/:schoolId/admissions",requireAuth,async c=>{
  const {policy}=await readPolicy();
  const rows=(await db.execute({sql:`SELECT a.* FROM school_academic_admissions a JOIN edu_schools s ON s.id=a.school_id
  WHERE a.school_id=? AND a.environment='sandbox' AND s.owner_id=? ORDER BY a.created_at DESC,a.id LIMIT 500`,args:[schoolId,owner]})).rows;
- return c.json({ready:true,profile,admissions:rows.map(r=>admissionShape(r)),activeStudents:await schoolRosterCount(schoolId),subscriptionAcknowledged:!!await acknowledgedOffer(schoolId,owner),planningEnabled:policy.enabled});
+ return c.json({ready:true,profile,admissions:rows.map(r=>admissionShape(r)),activeStudents:await schoolRosterCount(schoolId),subscriptionAcknowledged:!!await acknowledgedOffer(schoolId,owner),planningEnabled:policy.enabled,calendar:await schoolCalendar(schoolId)});
 });
 
 schoolAdmissionRoutes.post("/schools/:schoolId/admissions",requireAuth,async c=>{
@@ -97,15 +98,17 @@ schoolAdmissionRoutes.post("/schools/:schoolId/admissions",requireAuth,async c=>
  if(!p.success)return c.json({error:"invalid_body",issues:p.error.issues},400);
  const profile=await schoolPilotProfile(schoolId);
  if(!profile||profile.status!=="pilot_approved"||!profile.stages.includes(p.data.stage)||!profile.deliveryModels.includes(p.data.deliveryModel))return err(c,409,"not_ready","School readiness does not support this stage and attendance model.");
+ const calendarReady=await calendarSchemaReady();
+ const calendarGuard=calendarReady?` AND (NOT EXISTS(SELECT 1 FROM school_academic_calendar_policy c WHERE c.school_id=s.id AND c.environment='sandbox' AND c.required=1) AND NOT EXISTS(SELECT 1 FROM school_academic_calendar_intakes i WHERE i.school_id=s.id AND i.environment='sandbox' AND i.stage=? AND i.intake_label=?) OR EXISTS(SELECT 1 FROM school_academic_calendar_intakes i WHERE i.school_id=s.id AND i.environment='sandbox' AND i.stage=? AND i.intake_label=? AND i.status='open' AND date('now') BETWEEN i.application_open AND i.application_close))`:"";
  const id=newId("sad");
  const inserted=await db.execute({
   sql:`INSERT OR IGNORE INTO school_academic_admissions(id,school_id,environment,learner_ref,stage,delivery_model,term_label,actor_id)
         SELECT ?,s.id,'sandbox',?,?,?,?,? FROM edu_schools s JOIN school_pilot_profiles p ON p.school_id=s.id AND p.environment='sandbox'
-        WHERE s.id=? AND s.owner_id=? AND s.status='active' AND p.status='pilot_approved' AND p.revision=?`,
-  args:[id,p.data.learnerRef,p.data.stage,p.data.deliveryModel,p.data.termLabel,owner,schoolId,owner,profile.revision],
+        WHERE s.id=? AND s.owner_id=? AND s.status='active' AND p.status='pilot_approved' AND p.revision=?${calendarGuard}`,
+  args:[id,p.data.learnerRef,p.data.stage,p.data.deliveryModel,p.data.termLabel,owner,schoolId,owner,profile.revision,...(calendarReady?[p.data.stage,p.data.termLabel,p.data.stage,p.data.termLabel]:[])],
  });
  const result=(await db.execute({sql:"SELECT * FROM school_academic_admissions WHERE school_id=? AND environment='sandbox' AND learner_ref=? AND term_label=?",args:[schoolId,p.data.learnerRef,p.data.termLabel]})).rows[0];
- if(!result||result.stage!==p.data.stage||result.delivery_model!==p.data.deliveryModel) return err(c,409,"application_conflict","An application already exists with different terms, or readiness changed.");
+ if(!result||result.stage!==p.data.stage||result.delivery_model!==p.data.deliveryModel) return err(c,409,"application_conflict","An application already exists with different terms, or school readiness or intake availability changed.");
  return c.json({ok:true,admission:admissionShape(result)},inserted.rowsAffected?201:200);
 });
 
@@ -122,6 +125,8 @@ schoolAdmissionRoutes.post("/schools/:schoolId/admissions/:admissionId/transitio
  if(a.revision!==p.data.revision)return err(c,409,"stale_admission","Reload the admission.");
  const allowed=(a.status==="applied"&&["enrolled","declined","withdrawn"].includes(p.data.status))||(a.status==="enrolled"&&["withdrawn","completed"].includes(p.data.status));
  if(!allowed)return err(c,409,"invalid_transition","This academic decision cannot be made from the current state.");
+ const calendarReady=await calendarSchemaReady();
+ const calendarGuard=(kind:"enrolled"|"completed")=>calendarReady?` AND (NOT EXISTS(SELECT 1 FROM school_academic_calendar_policy c WHERE c.school_id=school_academic_admissions.school_id AND c.environment='sandbox' AND c.required=1) AND NOT EXISTS(SELECT 1 FROM school_academic_calendar_intakes i WHERE i.school_id=school_academic_admissions.school_id AND i.environment='sandbox' AND i.stage=school_academic_admissions.stage AND i.intake_label=school_academic_admissions.term_label) OR EXISTS(SELECT 1 FROM school_academic_calendar_intakes i WHERE i.school_id=school_academic_admissions.school_id AND i.environment='sandbox' AND i.stage=school_academic_admissions.stage AND i.intake_label=school_academic_admissions.term_label AND ${kind==="enrolled"?"i.status='open' AND date('now') BETWEEN i.application_open AND i.application_close":"date('now')>i.period_end"}))`:"";
  let result;
  if(p.data.status==="enrolled"){
   const {policy,raw}=await readPolicy();if(!policy.enabled)return err(c,409,"subscription_disabled","Sandbox subscription planning is disabled.");
@@ -141,14 +146,14 @@ schoolAdmissionRoutes.post("/schools/:schoolId/admissions/:admissionId/transitio
       AND (SELECT value FROM settings WHERE key='school_subscription_sandbox_policy')=?
       AND ?=(SELECT id FROM school_subscription_offers WHERE school_id=? AND environment='sandbox' AND status='accepted' AND accepted_by=? ORDER BY revision DESC LIMIT 1)
       AND (EXISTS(SELECT 1 FROM school_academic_admissions q WHERE q.school_id=? AND q.environment='sandbox' AND q.status='enrolled' AND q.learner_ref=?)
-            OR (SELECT COUNT(DISTINCT learner_ref) FROM school_academic_admissions WHERE school_id=? AND environment='sandbox' AND status='enrolled')<?)`,
+            OR (SELECT COUNT(DISTINCT learner_ref) FROM school_academic_admissions WHERE school_id=? AND environment='sandbox' AND status='enrolled')<?)${calendarGuard("enrolled")}`,
     args:[owner,String(offer.id),id,schoolId,a.revision,schoolId,owner,schoolId,profile.revision,raw,String(offer.id),schoolId,owner,schoolId,a.learnerRef,schoolId,limit]});
  }else{
   result=await db.execute({sql:`UPDATE school_academic_admissions SET status=?,revision=revision+1,actor_id=?,updated_at=datetime('now')
-   WHERE id=? AND school_id=? AND environment='sandbox' AND revision=? AND status=? AND EXISTS(SELECT 1 FROM edu_schools WHERE id=? AND owner_id=? AND status='active')`,
+   WHERE id=? AND school_id=? AND environment='sandbox' AND revision=? AND status=? AND EXISTS(SELECT 1 FROM edu_schools WHERE id=? AND owner_id=? AND status='active')${p.data.status==="completed"?calendarGuard("completed"):""}`,
   args:[p.data.status,owner,id,schoolId,a.revision,a.status,schoolId,owner]});
  }
- if(result.rowsAffected!==1)return err(c,409,"decision_conflict","Readiness, subscription, capacity or admission changed. Reload.");
+ if(result.rowsAffected!==1)return err(c,409,"decision_conflict","Readiness, subscription, capacity, academic calendar or admission changed. Reload.");
  const updated=(await db.execute({sql:"SELECT * FROM school_academic_admissions WHERE school_id=? AND id=? AND environment='sandbox'",args:[schoolId,id]})).rows[0];
  return c.json({ok:true,admission:admissionShape(updated)});
 });

@@ -7,6 +7,7 @@ import {inPractice} from "../db/practice-context.js";
 import {hasTable} from "../lib/schema.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
 import {newId} from "../lib/ids.js";
+import {calendarSchemaReady} from "./academic-calendar.js";
 
 const ref=z.string().regex(/^DEMO-[A-Z0-9_-]{1,32}$/);
 const id=z.string().min(1).max(160);
@@ -139,6 +140,7 @@ async function reserve(c:Context,repeat:boolean,preview:boolean){
  // Each occurrence is non-overlapping by construction (duration <= one day).
  // All occurrences must independently pass the same constraints, in ONE write;
  // a race or stale roster invalidates the entire batch rather than partially scheduling.
+ const calendarGuard=await calendarSchemaReady()?` AND NOT EXISTS(SELECT 1 FROM members m JOIN school_academic_admissions a ON a.id=m.admission_id AND a.school_id=k.school_id AND a.environment='sandbox' WHERE (EXISTS(SELECT 1 FROM school_academic_calendar_policy c WHERE c.school_id=k.school_id AND c.environment='sandbox' AND c.required=1) OR EXISTS(SELECT 1 FROM school_academic_calendar_intakes i WHERE i.school_id=a.school_id AND i.environment=a.environment AND i.stage=a.stage AND i.intake_label=a.term_label)) AND NOT EXISTS(SELECT 1 FROM school_academic_calendar_intakes i WHERE i.school_id=a.school_id AND i.environment=a.environment AND i.stage=a.stage AND i.intake_label=a.term_label AND date(d.starts_at)>=i.reporting_date AND date(d.ends_at)<=i.period_end))`:"";
  const cte=`WITH dates AS (
   SELECT json_extract(value,'$.id') AS id,json_extract(value,'$.start') AS starts_at,json_extract(value,'$.end') AS ends_at FROM json_each(?)
  ), selected AS (
@@ -164,7 +166,7 @@ async function reserve(c:Context,repeat:boolean,preview:boolean){
   FROM dates d CROSS JOIN summary s JOIN edu_classes k ON k.id=? AND k.school_id=? AND k.kind='class'
   WHERE s.total>0 AND s.total<=k.capacity AND (SELECT COUNT(*) FROM chosen)=(SELECT COUNT(*) FROM selected)
   AND NOT EXISTS(SELECT 1 FROM chosen h WHERE (SELECT COUNT(*) FROM members m WHERE m.cohort_id=h.id)!=h.expected_students)
-  AND d.starts_at>=datetime('now') AND ${ownerSQL}
+  AND d.starts_at>=datetime('now') AND ${ownerSQL}${calendarGuard}
   AND ((s.onsite=0 AND ? IS NULL) OR (s.onsite>0 AND EXISTS(SELECT 1 FROM school_timetable_rooms b WHERE b.id=? AND b.school_id=k.school_id AND b.environment='sandbox' AND b.status='active' AND b.capacity>=s.onsite)
   AND EXISTS(SELECT 1 FROM school_timetable_capacity cap WHERE cap.school_id=k.school_id AND cap.environment='sandbox' AND NOT EXISTS(
    SELECT 1 FROM points p WHERE p.id=d.id AND s.onsite+(SELECT COALESCE(SUM(z.onsite_seats),0) FROM school_academic_sessions z WHERE z.school_id=k.school_id AND z.environment='sandbox' AND z.status='scheduled' AND z.starts_at<=p.t AND z.ends_at>p.t)>MIN(cap.onsite_limit,(SELECT p.enrolment_limit FROM school_pilot_profiles p WHERE p.school_id=k.school_id AND p.environment='sandbox'))
@@ -183,7 +185,7 @@ async function reserve(c:Context,repeat:boolean,preview:boolean){
  SELECT id,school_id,class_id,'sandbox',stream,?,?,starts_at,ends_at,?,onsite,online,?,snapshot,'scheduled',?
  FROM eligible WHERE (SELECT COUNT(*) FROM eligible)=(SELECT COUNT(*) FROM dates)`,
  args:[...args,p.sessionRef,p.kind,p.roomId,JSON.stringify(p.cohorts),actor]});
- return w.rowsAffected===weeks?c.json(repeat?{ok:true,ids:dates.map(d=>d.id)}:{ok:true,id:dates[0].id},201):conflict(c,"One or more occurrences conflict with a cohort, learner, class, physical room, approved capacity, or current roster. Nothing was scheduled.");
+ return w.rowsAffected===weeks?c.json(repeat?{ok:true,ids:dates.map(d=>d.id)}:{ok:true,id:dates[0].id},201):conflict(c,"One or more occurrences conflict with a cohort, learner, class, physical room, approved capacity, academic calendar or current roster. Nothing was scheduled.");
 }
 routes.post("/schools/:schoolId/academic-timetable/sessions",requireAuth,c=>reserve(c,false,false));
 routes.post("/schools/:schoolId/academic-timetable/session-series/preview",requireAuth,c=>reserve(c,true,true));
