@@ -31,6 +31,7 @@ type Request = <T>(path: string, init?: RequestInit, anonymous?: boolean) => Pro
 
 export type GenerateCourseInput = {
   topic: string;
+  requestKey?:string;
   learnerMode?: "quick" | "deep_trial" | "deep_paid";
   priorKnowledge?: string;
   curriculum?: string;
@@ -124,6 +125,7 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
       if (input.audioFile) {
         const form = new FormData();
         form.append("topic", input.topic);
+        if(input.requestKey)form.append("requestKey",input.requestKey);
         if (input.learnerMode) form.append("learnerMode", input.learnerMode);
         if (input.priorKnowledge) form.append("priorKnowledge", input.priorKnowledge);
         if (input.curriculum) form.append("curriculum", input.curriculum);
@@ -151,6 +153,8 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
         json(input),
       );
     },
+
+    learnStudioRecoverGeneration:(requestKey:string)=>request<{courseId:string;jobId:string;course:LearnStudioCourseSummary;job:LearnStudioJobStatus;replay:true}>(`${root}/generation-requests/${encodeURIComponent(requestKey)}`),
 
     learnStudioCourseStatus: (courseId: string) =>
       request<{ job: LearnStudioJobStatus; narration?: LearnCourseNarrationReadiness }>(

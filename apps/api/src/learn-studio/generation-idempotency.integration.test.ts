@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {addAdmin,addUser,app,freshDatabase} from "../test-support/db.js";
+import {invalidateSettingsCache} from "../lib/settings.js";
+import {setLearnAiTestOverrides} from "./ai/index.js";
+import {buildFallbackCourse} from "./ai/curriculum-fallback.js";
+
+test("replayed or concurrent generation request keys recover the same course without a second model call or quota",async t=>{
+ const db=await freshDatabase();invalidateSettingsCache();
+ const learner=await addUser(db,"idem_learner"),other=await addUser(db,"idem_other"),admin=await addAdmin(db,"idem_admin");
+ await admin.call("/admin/learn-settings","PATCH",{requireCompleteNarration:false});
+ let calls=0;
+ setLearnAiTestOverrides({text:async prompt=>{calls++;await new Promise(r=>setTimeout(r,75));return buildFallbackCourse(JSON.parse(prompt));}});
+ t.after(()=>setLearnAiTestOverrides(null));
+ const requestKey="test-generation-key-001";
+ const input={requestKey,topic:"Bookkeeping for a small shop",learnerMode:"quick",includeAudio:false,includeImages:false};
+ const generate=(token:string,body:object)=>app.request("/v1/learn/courses/generate",{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const [a,b]=await Promise.all([generate(learner,input),generate(learner,input)]);
+ const first=a.status===201?a:b;
+ assert.equal(first.status,201,await first.clone().text());
+ const initial=await first.json() as any;
+ const replay=await generate(learner,{...input,wait:false});
+ assert.equal(replay.status,200,await replay.clone().text());
+ const duplicate=await replay.json() as any;assert.equal(duplicate.courseId,initial.courseId);assert.equal(duplicate.jobId,initial.jobId);assert.equal(duplicate.replay,true);
+ assert.equal(calls,1);
+ assert.equal((await db.execute("SELECT id FROM learn_courses WHERE creator_id='idem_learner'")).rows.length,1);
+ assert.equal((await db.execute("SELECT id FROM learn_generation_jobs WHERE user_id='idem_learner'")).rows.length,1);
+ assert.equal(Number((await db.execute("SELECT count FROM rate_limits WHERE key='learn-studio-gen:idem_learner'")).rows[0].count),1);
+ assert.equal((await generate(learner,{...input,topic:"Differently requested subject"})).status,409);
+ const recover=(token:string)=>app.request(`/v1/learn/generation-requests/${requestKey}`,{headers:{Authorization:`Bearer ${token}`}});
+ assert.equal((await recover(other)).status,404);
+ const recovered=await recover(learner);assert.equal(recovered.status,200);assert.equal((await recovered.json() as any).courseId,initial.courseId);
+ assert.equal((await db.execute("SELECT id FROM learn_transactions")).rows.length,0);
+});

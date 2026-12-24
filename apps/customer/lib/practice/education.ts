@@ -162,6 +162,7 @@ export function createEducationSimulation() {
   const workspaces = new Map<string, LearningWorkspace>();
   const jobs = new Map<string, LearningJob>();
   const studioCourses = new Map<string, LearnStudioCourseDetail>();
+  const generationRequests=new Map<string,{fingerprint:string;courseId:string;job:LearnStudioJobStatus}>();
   const studyNotes=new Map<string,{lessonId:string;note:string;revision:number;updatedAt:string}[]>();
   const studyResume=new Map<string,{lessonId:string;blockId:string;updatedAt:string;revision:number}>();
   const practiceOriginals=new Map<string,{courseId:string;lessonId:string;blob:Blob}>();
@@ -1794,7 +1795,24 @@ export function createEducationSimulation() {
 
     if(path==="/v1/learn/deep-pass")return json({activePass:null,generationEnabled:false,webCheckoutAvailable:false,priceUgx:0,durationDays:30,autoRenews:false});
     if(path==="/v1/learn/deep-pass/purchase")return json({error:"deep_checkout_unavailable",message:"Real Deep Learn payments are unavailable in Practice."},403);
+    const recovery=/^\/v1\/learn\/generation-requests\/([^/]+)$/.exec(path);
+    if(recovery&&method==="GET"){
+      const record=generationRequests.get(decodeURIComponent(recovery[1]));
+      const course=record&&studioCourses.get(record.courseId);
+      return record&&course?json({courseId:course.id,jobId:record.job.id,course:toStudioSummary(course),job:record.job,replay:true}):json({error:"generation_request_not_found",message:"Practice request not found."},404);
+    }
     if (path === "/v1/learn/courses/generate" && method === "POST") {
+      const requestKey=typeof body.requestKey==="string"?body.requestKey:null;
+      const fingerprint=JSON.stringify({...body,requestKey:undefined,wait:undefined});
+      if(requestKey){
+        const existing=generationRequests.get(requestKey);
+        const course=existing&&studioCourses.get(existing.courseId);
+        if(existing&&course){
+          if(existing.fingerprint!==fingerprint)return json({error:"generation_key_conflict",message:"This Practice key belongs to another course."},409);
+          return json({courseId:course.id,jobId:existing.job.id,course:toStudioSummary(course),job:existing.job,replay:true});
+        }
+      }
+
       if(body.learnerMode==="deep_paid")return json({error:"deep_pass_required",message:"Practice never grants live premium access."},403);
       if (body.learnerMode === "deep_trial" && deepPreviews >= 1) return json({ error: "rate_limited", message: "Your simulated Deep Learn preview allowance is used. Quick Learn is still available." }, 429);
       const detail = buildStudioCourse(String(body.topic ?? "").trim() || "Practical Study Guide");
@@ -1840,6 +1858,7 @@ export function createEducationSimulation() {
         courseStatus: "ready",
         updatedAt: now(),
       };
+      if(requestKey)generationRequests.set(requestKey,{fingerprint,courseId:detail.id,job});
       return json({
         courseId: detail.id,
         jobId: job.id,
