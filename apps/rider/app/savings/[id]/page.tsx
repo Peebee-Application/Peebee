@@ -255,6 +255,7 @@ export default function StageDetailPage() {
       )}
 
       {detail.disputeReviewAvailable && <Link href={`/savings/${stageId}/disputes`} className="block rounded-full border border-[var(--border-faint)] px-4 py-3 text-center text-sm font-bold text-ink">Private cash disputes</Link>}
+       <Link href={`/savings/${stageId}/corrections`} className="block rounded-full border border-[var(--border-faint)] px-4 py-3 text-center text-sm font-bold text-ink">Fines, corrections &amp; my statement</Link>
       {detail.offlineAvailable && <Link href={`/savings/${stageId}/offline`} className="block rounded-full border border-[var(--border-faint)] px-4 py-3 text-center text-sm font-bold text-ink">Offline requests</Link>}
       {detail.financeReviewAvailable && <Link href={`/savings/${stageId}/closeout`} className="block rounded-full border border-[var(--border-faint)] px-4 py-3 text-center text-sm font-bold text-ink">Cycle &amp; share-out</Link>}
 

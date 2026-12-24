@@ -550,6 +550,7 @@ export function registerStageOptionalAdmin(app: Hono) {
           "disputes_live",
           "offline_live",
           "installments_live",
+          "corrections_live",
         ]),
         enabled: z.boolean(),
       })
@@ -561,7 +562,7 @@ export function registerStageOptionalAdmin(app: Hono) {
     if (enabled) {
       if (["repayment_reminders", "default_tracking", "social_fund", "offline_loan_approval", "live_sms"].includes(feature)) {
         if (!(await stageOptionalSchemaReady())) {
-          return c.json({ error: "migration_pending", message: "Apply migration 0293 before enabling this feature." }, 503);
+          return c.json({ error: "migration_pending", message: "Apply migration 0294 before enabling this feature." }, 503);
         }
       }
       if (feature === "live_sms" && !(await smsIsReal())) {
@@ -575,6 +576,9 @@ export function registerStageOptionalAdmin(app: Hono) {
       }
       if (feature === "installments_live" && !(await hasTable("stage_repayment_reminder_preferences"))) {
         return c.json({ error: "migration_pending", message: "Apply migration 0276 before enabling Live installments." }, 503);
+      }
+      if (feature === "corrections_live" && !(await tablesExist(["stage_fine_disputes", "stage_payout_exceptions"]))) {
+        return c.json({ error: "migration_pending", message: "Apply migration 0295 before enabling Live fine disputes & payout recovery." }, 503);
       }
     }
 
