@@ -89,16 +89,34 @@ jobs:
           pnpm --filter customer-mobile exec cap sync android
           (cd apps/customer-mobile/android && bash ./gradlew assembleDebug)
           echo no | avdmanager create avd --force --name peebee-learn-qa --package "system-images;android-35;google_apis;x86_64" --device pixel_6
-          nohup emulator -avd peebee-learn-qa -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          adb wait-for-device
-          for i in $(seq 1 90); do
-            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
-            sleep 2
+          mkdir -p native-qa-results
+          EMULATOR_LOG="$PWD/native-qa-results/android-emulator.log"
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then adb devices -l || true; tail -n 120 "$EMULATOR_LOG" || true; fi' EXIT
+          emulator -version
+          emulator -accel-check
+          emulator -list-avds
+          adb start-server
+          nohup emulator -avd peebee-learn-qa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -accel on -gpu swiftshader_indirect -verbose > "$EMULATOR_LOG" 2>&1 &
+          EMULATOR_PID=$!
+          SERIAL=emulator-5554
+          # Never wait for an absent emulator indefinitely. Preserve its logs
+          # even when boot fails, before the native test can begin.
+          BOOTED=0
+          for i in $(seq 1 120); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Android emulator exited before boot" >&2
+              exit 1
+            fi
+            if [ "$(timeout 8 adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+              BOOTED=1
+              break
+            fi
+            sleep 3
           done
-          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
-          adb shell input keyevent 82
-          adb install apps/customer-mobile/android/app/build/outputs/apk/debug/app-debug.apk
-          adb shell pm path online.peebee.customer
+          test "$BOOTED" = 1
+          timeout 30 adb -s "$SERIAL" shell input keyevent 82
+          timeout 120 adb -s "$SERIAL" install apps/customer-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          timeout 30 adb -s "$SERIAL" shell pm path online.peebee.customer
       - name: Build iOS simulator and launch device
         if: matrix.platform == 'ios'
         shell: bash
