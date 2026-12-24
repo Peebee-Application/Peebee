@@ -10,6 +10,7 @@ import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { uploadResponseHeaders } from "../storage/r2.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { getLearnStudioOptions } from "./ai/config.js";
+import {canReadNarration,narrationCourseScope,signNarrationUrl,signSynthesizedPreview,verifyNarrationUrl} from "./narration-access.js";
 import { readMediaAsset, saveMediaAsset, sha256Hex } from "./ai/media-store.js";
 import { canReadOriginal, signOriginalGrant, verifyOriginalGrant } from "./original-media.js";
 import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
@@ -23,7 +24,7 @@ import { professionalStudioRoutes } from "./professional-routes.js";
 import { learnCommunityRoutes } from "./community-routes.js";
 import { studyRoutes } from "./study-routes.js";
 import { activeDeepPass, getDeepPassSettings, deepPassRoutes } from "./deep-pass.js";
-import { visibleStudyLessons } from "./study-plan.js";
+import { visibleStudyLessons,studyRevision } from "./study-plan.js";
 import {stageDraftSchema} from "./stage-draft-schema.js";
 import {
   getProviderCapabilities,
@@ -123,7 +124,7 @@ learnStudioRoutes.get("/config", async (c) => {
 
 // Gate all database-backed routes on migration 0207 readiness.
 learnStudioRoutes.use("*", async (c, next) => {
-  if (c.req.path.endsWith("/config") || c.req.path.endsWith("/media/search")) return next();
+  if (c.req.path.endsWith("/config")) return next();
   if (!(await learnStudioReady())) {
     return c.json(
       {
@@ -140,9 +141,18 @@ learnStudioRoutes.use("*", async (c, next) => {
 // Public / Anonymous-Capable Endpoints
 // ---------------------------------------------------------------------------
 
+// Mount exact Stage media search before the /media/:id asset route.
+learnStudioRoutes.route("/", learnStageRoutes);
+
 learnStudioRoutes.get("/media/:id/access", async (c) => {
   const record = await oneRow("SELECT * FROM learn_media_assets WHERE id=? LIMIT 1",[c.req.param("id")]);
   const auth = await resolveOptionalAuth(c);
+  if(record && !record.removed_at && !auth?.guestOrderId && !auth?.practice && record.kind==="audio" && record.provider_used!=="creator-upload"){
+    const scope=await narrationCourseScope(record,c.req.query("courseId"),c.req.query("lessonId"));
+    if(!scope || !(await canReadNarration(record,auth,scope)))return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    c.header("Cache-Control","private, no-store");
+    return c.json({url:await signNarrationUrl(record,auth,scope),expiresInSeconds:300});
+  }
   if (!record || record.removed_at || auth?.guestOrderId || auth?.practice || !(await canReadOriginal(record, auth))) {
     return c.json({error:"media_not_found",message:"Media asset not found."},404);
   }
@@ -166,6 +176,17 @@ learnStudioRoutes.get("/media/:id", async (c) => {
     }
   }
   const isOriginal=record?.provider_used==="creator-upload";
+  const isNarration=record.kind==="audio"&&!isOriginal;
+  if(isNarration){
+    const auth=await resolveOptionalAuth(c);
+    if(auth?.guestOrderId||auth?.practice)return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    const grant=c.req.query("grant"),scope=c.req.query("scope");
+    const allowed=grant&&scope?await verifyNarrationUrl(record,scope,grant,auth):Boolean(auth && await (async()=>{
+      const course=await narrationCourseScope(record,c.req.query("courseId"),c.req.query("lessonId"));
+      return course&&await canReadNarration(record,auth,course);
+    })());
+    if(!allowed)return c.json({error:"media_not_found",message:"Media asset not found."},404);
+  }
   if (isOriginal && record) {
     const auth=await resolveOptionalAuth(c);
     const grant=c.req.query("grant");
@@ -182,7 +203,7 @@ learnStudioRoutes.get("/media/:id", async (c) => {
   const rangeHeader=c.req.header("range");
   const total=Number(record?.size_bytes??0);
   let range:{offset:number;length:number}|undefined;
-  if(isOriginal && rangeHeader && Number.isSafeInteger(total) && total>0){
+  if((isOriginal||isNarration) && rangeHeader && Number.isSafeInteger(total) && total>0){
     const m=/^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
     if(m && (m[1] || m[2])){
       const start=m[1]?Number(m[1]):Math.max(0,total-Number(m[2]));
@@ -197,9 +218,10 @@ learnStudioRoutes.get("/media/:id", async (c) => {
   if (!asset) return c.json({ error: "media_not_found", message: "Media asset not found." }, 404);
   const baseHeaders: Record<string, string> = {
     ...uploadResponseHeaders(asset.mimeType, "application/octet-stream"),
-    "Cache-Control": record?.kind === "voice_sample" || isOriginal ? "private, no-store" : "public, max-age=31536000, immutable",
+    "Cache-Control": record?.kind === "voice_sample" || isOriginal || isNarration ? "private, no-store" : "public, max-age=31536000, immutable",
     "Accept-Ranges": "bytes",
   };
+  if(isNarration)baseHeaders["Referrer-Policy"]="no-referrer";
   if(isOriginal) {
     baseHeaders["Referrer-Policy"]="no-referrer";
     baseHeaders["Content-Security-Policy"]="sandbox; default-src 'none'";
@@ -1597,26 +1619,48 @@ authed.get("/courses/:id/offline-bundle", async (c) => {
   if (!course.hasAccess) {
     throw new LearnStudioError(403, "access_required", "Enroll in this course before downloading it for offline study.");
   }
+  if(user.practice)throw new LearnStudioError(403,"offline_practice_unavailable","Practice does not download live course content.");
+  const now=Date.now();
+  const passExpiry=course.schoolPassExpiresAt??"";
+  const passEnd=course.accessViaSchoolPass?Date.parse(passExpiry.includes("T")?passExpiry:passExpiry.replace(" ","T")+"Z"):Infinity;
+  if(course.accessViaSchoolPass&&!Number.isFinite(passEnd))throw new LearnStudioError(403,"offline_pass_unverified","Reconnect to verify the school pass before downloading.");
+  const until=Math.min(now+24*3600*1000,passEnd);
+  if(until<=now)throw new LearnStudioError(403,"offline_pass_expired","Your school pass has expired.");
   const mediaUrls = new Set<string>();
   const requiredAudioUrls = new Set<string>();
   if (course.coverImageUrl) mediaUrls.add(course.coverImageUrl);
   for (const mod of course.modules) {
     for (const les of mod.lessons) {
+      if(les.isLocked)continue;
       if (les.mediaUrl) mediaUrls.add(les.mediaUrl);
       if (les.audioUrl) {
         mediaUrls.add(les.audioUrl);
-        if (les.narrationRequired !== false) {
-          requiredAudioUrls.add(les.audioUrl);
-        }
+        if (les.narrationRequired !== false) requiredAudioUrls.add(les.audioUrl);
+      }
+      for(const sl of les.content.slides??[]){
+        if(sl.media?.url)mediaUrls.add(sl.media.url);
+        for(const item of sl.items??[])if(item.imageUrl)mediaUrls.add(item.imageUrl);
       }
     }
   }
+  // A downloaded course is a study copy, not an author/reviewer or exam answer bundle.
+  const {blueprint:_blueprint,teachingBrief:_brief,...readable}=course;
+  const offlineCourse={...readable,isOwner:false,canClaimCertificate:false,certificate:null,finalExam:null,
+    modules:course.modules.map(m=>({...m,lessons:m.lessons.map(l=>{
+      const {stageData,...rest}=l.content;
+      const stages=stageData?.filter(st=>!st.assessmentWeight&&!st.hardFloorPercent).flatMap(st=>{
+        const slides=st.slides.filter(sl=>sl.template!=="scenario_quiz"&&!sl.quiz);
+        if(!slides.length)return [];
+        for(const sl of slides){if(sl.media?.url)mediaUrls.add(sl.media.url);for(const item of sl.items??[])if(item.imageUrl)mediaUrls.add(item.imageUrl);}
+        const {lessons:_nested,...stRest}=st;return [{...stRest,slides}];
+      });
+      return {...l,quiz:null,attachments:[],content:{...rest,...(stages?.length?{stageData:stages}:{})}};
+    })})),
+  };
+  c.header("Cache-Control","private, no-store");
   return c.json({
-    version: 1,
-    downloadedAt: new Date().toISOString(),
-    course,
-    mediaUrls: [...mediaUrls],
-    requiredAudioUrls: [...requiredAudioUrls],
+    version: 2, downloadedAt: new Date(now).toISOString(),viewerId:user.sub,validUntil:new Date(until).toISOString(),studyRevision:studyRevision(course),
+    course:offlineCourse,mediaUrls:[...mediaUrls],requiredAudioUrls:[...requiredAudioUrls],
   });
 });
 
@@ -1940,7 +1984,9 @@ authed.post("/tts/synthesize", async (c) => {
 
   // Preview/caption clips are kept strictly separate from canonical full-lesson recordings
   // and must never overwrite learn_lessons.audio_url.
-  return c.json(result);
+  const playableUrl=result.audioUrl?await signSynthesizedPreview(result.audioUrl,user):null;
+  c.header("Cache-Control","private, no-store");
+  return c.json({...result,audioUrl:playableUrl});
 });
 
 authed.post("/stt/transcribe", async (c) => {
@@ -2091,8 +2137,6 @@ authed.post("/creator/payouts", async (c) => {
   return c.json(res, 201);
 });
 
-// Mount Peebee Stage endpoints (/media/search, /media/generate, /ai/condense-slide, /preview/:id)
-learnStudioRoutes.route("/", learnStageRoutes);
 // Mount Professional Provider Studio routes (/studio/*)
 learnStudioRoutes.route("/studio", professionalStudioRoutes);
 // Mount Community, Feedback, Verified Reviews, Q&A, Shared Chat & Outcomes routes

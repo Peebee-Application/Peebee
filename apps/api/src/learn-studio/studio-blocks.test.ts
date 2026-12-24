@@ -26,4 +26,9 @@ test("Provider visual block edits preserve stable identity and unrelated lessons
  assert.equal(stageDraftSchema.safeParse(removed.course.stages).success,true);
  assert.equal(stageDraftSchema.safeParse([{...course.stages[0],slides:[{...block("bad"),template:"arbitrary_html"}]}]).success,false);
  assert.equal(stageDraftSchema.safeParse([{...course.stages[0],slides:[{...block("bad"),audioUrl:"javascript:alert(1)"}]}]).success,false);
+ const raster="data:image/webp;base64,"+Buffer.from("RIFF1234WEBPVP8 12345678").toString("base64");
+ const img={kind:"upload",url:raster,alt:"Original creator image",rightsConfirmed:true};
+ assert.equal(stageDraftSchema.safeParse([{...course.stages[0],slides:[{...block("raster"),media:img}]}]).success,true);
+ assert.equal(stageDraftSchema.safeParse([{...course.stages[0],slides:[{...block("raster"),media:{...img,rightsConfirmed:false}}]}]).success,false);
+ assert.equal(stageDraftSchema.safeParse([{...course.stages[0],slides:[{...block("raster"),media:{...img,url:"data:image/svg+xml;base64,PHN2Zz4="}}]}]).success,false);
 });

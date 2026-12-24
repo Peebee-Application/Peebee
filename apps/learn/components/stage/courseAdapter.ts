@@ -99,6 +99,7 @@ function lessonSlideToV2(
   const rawImg = slide.media?.url || lesson.mediaUrl;
   const resolvedUrl = resolveMediaUrl(rawImg);
 
+  const photo=lesson.content.imageSources?.find(source=>source.url===rawImg);
   const media: MediaAsset | undefined = slide.media
     ? {
         ...slide.media,
@@ -106,12 +107,13 @@ function lessonSlideToV2(
       }
     : resolvedUrl
       ? {
-          kind: "ai_generated",
+          kind: photo?"stock":"ai_generated",
           url: resolvedUrl,
-          alt: slide.visualPrompt || slide.heading || lesson.title,
+          alt: photo?.alt||slide.visualPrompt || slide.heading || lesson.title,
           focalPoint: { x: 50, y: 50 },
-          sourceProvider: "studio-curated",
-          attribution: lesson.mediaProvider ? `Visual via ${lesson.mediaProvider}` : undefined,
+          sourceProvider: photo?photo.id.startsWith("met-")?"met-open-access":"wikimedia":"studio-curated",
+          licenseUrl:photo?.licenseUrl,
+          attribution: photo?.attribution??(lesson.mediaProvider ? `Visual via ${lesson.mediaProvider}` : undefined),
         }
       : undefined;
 
@@ -168,6 +170,7 @@ function lessonSlideToV2(
     items,
     decision: slide.decision,
     checklist: slide.checklist,
+    chart: slide.chart,
     sources: slide.sources,
     audioScript,
     captions,
@@ -185,8 +188,14 @@ function lessonSlideToV2(
 
 function extractSourcesFromNotes(lessons: LearnStudioLesson[]): Array<{ title: string; org: string; note: string }> {
   const found: Array<{ title: string; org: string; note: string }> = [];
+  const seenAssets = new Set<string>();
   for (const l of lessons) {
-    const notes = l.content.studyNotes || "";
+    for (const source of l.content.imageSources ?? []) {
+      if (seenAssets.has(source.id)) continue;
+      seenAssets.add(source.id);
+      found.push({ title: source.alt, org: source.creator, note: `${source.license} — ${source.sourceUrl} — ${source.licenseUrl}` });
+    }
+    const notes = (l.content.studyNotes || "").split("Image references:")[0];
     const idx = notes.indexOf("Sources & Further Reading:");
     if (idx < 0) continue;
     const lines = notes
@@ -205,7 +214,7 @@ function extractSourcesFromNotes(lessons: LearnStudioLesson[]): Array<{ title: s
       }
     }
   }
-  return found.slice(0, 6);
+  return found;
 }
 
 /**
@@ -233,15 +242,18 @@ export function courseDetailToStageData(
   }
 
   const allLessons = detail.modules.flatMap((m) => m.lessons);
-  const coverUrl = resolveMediaUrl(detail.coverImageUrl || allLessons[0]?.mediaUrl);
+  const rawCover = detail.coverImageUrl || allLessons[0]?.mediaUrl;
+  const coverPhoto = allLessons.flatMap(l=>l.content.imageSources??[]).find(source=>source.url===rawCover);
+  const coverUrl = resolveMediaUrl(rawCover);
   const coverMedia: MediaAsset | undefined = coverUrl
     ? {
-        kind: "ai_generated",
+        kind: coverPhoto ? "stock" : "ai_generated",
         url: coverUrl,
-        alt: detail.title,
+        alt: coverPhoto?.alt || detail.title,
         focalPoint: { x: 50, y: 45 },
-        sourceProvider: "studio-curated",
-        attribution: detail.coverProvider ? `Visual via ${detail.coverProvider}` : undefined,
+        sourceProvider: coverPhoto ? (coverPhoto.id.startsWith("met-")?"met-open-access":"wikimedia") : "studio-curated",
+        attribution: coverPhoto?.attribution || (detail.coverProvider ? `Visual via ${detail.coverProvider}` : undefined),
+        licenseUrl: coverPhoto?.licenseUrl,
       }
     : undefined;
 

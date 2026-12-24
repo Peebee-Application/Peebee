@@ -74,7 +74,7 @@ export interface PeebeeStagePlayerProps {
   initialTrailerMode?: boolean;
   backHref?: string;
   examHref?: string;
-  onSaveCourse?: (course: CourseData) => Promise<void>;
+  onSaveCourse?: (course: CourseData) => Promise<number|void>;
   onOpenPublish?: () => void;
   onSaveOffline?: () => Promise<string | void>;
   onRetryLessonNarration?: (lessonId: string) => Promise<void> | void;
@@ -98,34 +98,27 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   onRetryLessonNarration,
   studyTarget,onStudyPosition,
 }) => {
-  const assessStorageKey = `peebee_stage_assess_${initialCourse.id}`;
 
   const [course, setCourse] = useState<CourseData>(initialCourse);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [undoStack,setUndoStack]=useState<CourseData[]>([]);
   const [redoStack,setRedoStack]=useState<CourseData[]>([]);
   const [saving, setSaving] = useState(false);
+  const [autoSave,setAutoSave]=useState(false);
+  const [saveStatus,setSaveStatus]=useState("Not edited");
   const courseRef=useRef(course);courseRef.current=course;
   const savingRef=useRef(false);
   const [retryingLessonId, setRetryingLessonId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!hasUnsavedChanges) {
-      setCourse(initialCourse);
+      if(courseRef.current.draftRevision!==initialCourse.draftRevision){setUndoStack([]);setRedoStack([]);}
+      courseRef.current=initialCourse;setCourse(initialCourse);
     }
   }, [initialCourse, hasUnsavedChanges]);
 
-  const [assessments, setAssessments] = useState<Record<number, AssessmentRecord>>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      const saved = localStorage.getItem(assessStorageKey);
-      if (saved) return JSON.parse(saved) as Record<number, AssessmentRecord>;
-    } catch {
-      /* ignore */
-    }
-    return {};
-  });
-
+  // Studio preview grading stays in memory; the server is the authority for formal results.
+  const [assessments,setAssessments]=useState<Record<number,AssessmentRecord>>({});
   const [appMode, setAppMode] = useState<AppMode>(canEdit ? initialMode : "learner");
   useEffect(()=>{if(!canEdit)setAppMode("learner");},[canEdit]);
   const [isTrailerMode, setIsTrailerMode] = useState<boolean>(initialTrailerMode);
@@ -193,14 +186,6 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const ttsCacheRef = useRef<Map<string, string>>(new Map());
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(assessStorageKey, JSON.stringify(assessments));
-    } catch {
-      /* ignore */
-    }
-  }, [assessments, assessStorageKey]);
-
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
     window.setTimeout(() => {
@@ -243,7 +228,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     }
     if (audioElRef.current) {
       audioElRef.current.pause();
-      audioElRef.current.currentTime = 0;
+      try{audioElRef.current.currentTime=0;}catch{/* resource may not be loaded */}
+      audioElRef.current.removeAttribute("src");audioElRef.current.load();
     }
     setAudioLoading(false);
   }, []);
@@ -313,7 +299,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     if(!canEdit||savingRef.current)return;
     const prior=courseRef.current;
     setUndoStack(prev=>[...prev.slice(-19),prior]);setRedoStack([]);
-    courseRef.current=next;setCourse(next);setHasUnsavedChanges(true);
+    courseRef.current=next;setCourse(next);setHasUnsavedChanges(true);setSaveStatus("Unsaved draft");
   };
   const selectAfterEdit=(next:CourseData,id:string)=>{
     stopPlaybackMedia();setIsPlaying(false);setActiveCueIndex(0);setCaptionOverride(null);
@@ -335,31 +321,52 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   const undoEdit=()=>{
     if(saving||!canEdit||!undoStack.length)return;
     const target=undoStack[undoStack.length-1];setUndoStack(prev=>prev.slice(0,-1));setRedoStack(prev=>[...prev.slice(-19),course]);
-    courseRef.current=target;setCourse(target);setHasUnsavedChanges(true);selectAfterEdit(target,currentSlide?.id??"");
+    courseRef.current=target;setCourse(target);setHasUnsavedChanges(true);setSaveStatus("Unsaved draft");selectAfterEdit(target,currentSlide?.id??"");
   };
   const redoEdit=()=>{
     if(saving||!canEdit||!redoStack.length)return;
     const target=redoStack[redoStack.length-1];setRedoStack(prev=>prev.slice(0,-1));setUndoStack(prev=>[...prev.slice(-19),course]);
-    courseRef.current=target;setCourse(target);setHasUnsavedChanges(true);selectAfterEdit(target,currentSlide?.id??"");
+    courseRef.current=target;setCourse(target);setHasUnsavedChanges(true);setSaveStatus("Unsaved draft");selectAfterEdit(target,currentSlide?.id??"");
   };
   const blockControls=currentStage&&currentSlide&&canEdit?<StudioBlockControls stage={currentStage} currentId={currentSlide.id} disabled={saving}
     onSelect={id=>navigateToSlide(currentStage.stageNumber,currentStage.slides.findIndex(sl=>sl.id===id))}
     onAction={blockAction} onUndo={undoEdit} onRedo={redoEdit} canUndo={!!undoStack.length} canRedo={!!redoStack.length}/>:null;
 
-  const handleSaveCourse = async () => {
-    if (!onSaveCourse || savingRef.current) return;
-    savingRef.current=true;setSaving(true);
+  const handleSaveCourse = async (automatic=false) => {
+    if (!onSaveCourse || savingRef.current || !canEdit) return;
+    savingRef.current=true;setSaving(true);setSaveStatus("Saving private draft…");
     try {
-      await onSaveCourse(courseRef.current);
-      setHasUnsavedChanges(false);setUndoStack([]);setRedoStack([]);
-      showToast("Saved changes to course.");
+      const revision=await onSaveCourse(courseRef.current);
+      if(typeof revision==="number"){
+        const saved={...courseRef.current,draftRevision:revision};courseRef.current=saved;setCourse(saved);
+        setUndoStack(prev=>prev.map(item=>({...item,draftRevision:revision})));
+        setRedoStack(prev=>prev.map(item=>({...item,draftRevision:revision})));
+      }else{setUndoStack([]);setRedoStack([]);}
+      setHasUnsavedChanges(false);setSaveStatus("Private draft saved");
+      if(!automatic)showToast("Saved changes to course.");
     } catch {
-      showToast("Could not save changes. Please retry.");
+      setAutoSave(false);setSaveStatus("Save failed · draft not lost. Refresh only after copying your edits.");
+      showToast("Could not save changes. The draft may have changed elsewhere. Your edits remain here.");
     } finally {
       savingRef.current=false;setSaving(false);
     }
   };
+  useEffect(()=>{
+    if(!autoSave||!canEdit||!onSaveCourse||!hasUnsavedChanges||saving||!course.draftRevision||appMode!=="studio")return;
+    const timer=window.setTimeout(()=>void handleSaveCourse(true),2000);
+    return()=>window.clearTimeout(timer);
+  },[autoSave,canEdit,hasUnsavedChanges,course,appMode,saving,onSaveCourse]);
+  useEffect(()=>{
+    if(!hasUnsavedChanges)return;
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue="";};
+    window.addEventListener("beforeunload",warn);return()=>window.removeEventListener("beforeunload",warn);
+  },[hasUnsavedChanges]);
+  const draftSaveControls=canEdit&&onSaveCourse&&course.draftRevision?<div className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+    <label className="flex gap-1.5 items-center"><input type="checkbox" checked={autoSave} onChange={e=>setAutoSave(e.target.checked)}/>Auto-save draft</label>
+    <span role="status">{saveStatus}</span>
+  </div>:null;
 
+  const silentCueIndex=voiceEngine==="silent"?activeCueIndex:0;
   // Saved canonical audio playback engine — NEVER triggers AI speech requests on open, Play, or slide change,
   // and NEVER substitutes a browser voice for missing server narration.
   useEffect(() => {
@@ -402,7 +409,6 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     const audio = audioElRef.current ?? new Audio();
     audioElRef.current = audio;
     audio.preload = "metadata";
-    audio.src = savedAudioUrl;
     setAudioLoading(true);
 
     const onCanPlay = () => {
@@ -435,11 +441,13 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     audio.addEventListener("ended", onEnded);
     audio.addEventListener("error", onError);
 
-    void audio.play().catch(() => {
-      if (!cancelled) {
-        setAudioLoading(false);
-        setIsPlaying(false);
-      }
+    void api.learnStudioAudioPlaybackUrl(savedAudioUrl,{courseId:course.id,lessonId:currentSlide.lessonId}).then(url=>{
+      if(cancelled)return;
+      if(!url)throw new Error("Saved audio is unavailable");
+      audio.src=url;
+      return audio.play();
+    }).catch(()=>{
+      if(!cancelled){setAudioLoading(false);setIsPlaying(false);showToast("Saved audio access could not be verified. Check your connection and try again.");}
     });
 
     return () => {
@@ -450,7 +458,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       audio.removeEventListener("error", onError);
       stopPlaybackMedia();
     };
-  }, [isPlaying, currentSlide, voiceEngine, stopPlaybackMedia, showToast, activeCueIndex]);
+  }, [isPlaying, currentSlide, voiceEngine, stopPlaybackMedia, showToast, silentCueIndex, course.id]);
 
   const handleSelectQuizAnswer = (stageNumber: number, questionId: string, optionId: string) => {
     setAssessments((prev) => {
@@ -1000,8 +1008,10 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
 
         {appMode === "studio" && toolsOpen && (
           <aside className="hidden lg:flex flex-col w-80 xl:w-96 shrink-0 h-full">
-            {blockControls}
+            {draftSaveControls}{blockControls}
             <div className="min-h-0 flex-1 overflow-hidden"><StudioInspector
+              courseId={course.id}
+              draftRevision={course.draftRevision}
               slide={currentSlide}
               activeTab={inspectorTab}
               onChangeTab={setInspectorTab}
@@ -1062,7 +1072,9 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               onClick={(e) => e.stopPropagation()}
               className="w-full h-[72dvh] rounded-t-3xl overflow-hidden shadow-2xl flex flex-col"
             >
-              {blockControls}<div className="flex-1 min-h-0 overflow-hidden"><StudioInspector
+              {draftSaveControls}{blockControls}<div className="flex-1 min-h-0 overflow-hidden"><StudioInspector
+              courseId={course.id}
+              draftRevision={course.draftRevision}
                   slide={currentSlide}
                 activeTab={inspectorTab}
                 onChangeTab={setInspectorTab}

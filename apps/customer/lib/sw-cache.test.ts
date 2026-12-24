@@ -49,7 +49,7 @@ function worker(options?: { fetch?: (input: Request | string, init?: RequestInit
         for (const map of stores.values()) if (map.has(url)) return map.get(url)!.clone();
         return undefined;
       },
-      keys: async () => ["peebee-assets-v1", "peebee-public-v1", "peebee-pages-v13", "peebee-runtime-v12", "peebee-pages-v14", "peebee-runtime-v13", "peebee-pages-v15", "peebee-runtime-v14", "peebee-pages-v16", "peebee-runtime-v15", "peebee-pages-v17", "peebee-runtime-v16", "peebee-pages-v18", "peebee-runtime-v17", "peebee-pages-v19", "peebee-runtime-v18", "peebee-pages-v20", "peebee-runtime-v19", "peebee-pages-v21", "peebee-pages-v22", "peebee-runtime-v20"],
+      keys: async () => ["peebee-assets-v1", "peebee-public-v1", "peebee-pages-v13", "peebee-runtime-v12", "peebee-pages-v14", "peebee-runtime-v13", "peebee-pages-v15", "peebee-runtime-v14", "peebee-pages-v16", "peebee-runtime-v15", "peebee-pages-v17", "peebee-runtime-v16", "peebee-pages-v18", "peebee-runtime-v17", "peebee-pages-v19", "peebee-runtime-v18", "peebee-pages-v20", "peebee-runtime-v19", "peebee-pages-v21", "peebee-pages-v22", "peebee-runtime-v20", "peebee-runtime-v21"],
       delete: async (name: string) => { deletedCaches.push(name); stores.delete(name); return true; },
     },
     fetch: async (input: Request | string, init?: RequestInit) => {
@@ -65,7 +65,7 @@ function worker(options?: { fetch?: (input: Request | string, init?: RequestInit
 test("customer worker drops stale pages and the leaked wallet CSS, and keeps other assets", async () => {
   const w = worker();
   assert.match(source, /peebee-pages-v22/);
-  assert.match(source, /peebee-runtime-v20/);
+  assert.match(source, /peebee-runtime-v21/);
   assert.match(source, /peebee-public-v1/);
   for (const path of PUBLIC_SHARED_EXACT) {
     if ((SW_UNCACHED_PUBLIC as readonly string[]).includes(path)) assert.doesNotMatch(source, new RegExp(`p === "${path.replace(/\//g, "\\/")}"`));
@@ -76,7 +76,7 @@ test("customer worker drops stale pages and the leaked wallet CSS, and keeps oth
   w.handlers.get("activate")!({ waitUntil: (promise: Promise<unknown>) => { done = promise; } });
   await done;
   assert.ok(w.claimed());
-  assert.deepEqual(w.deletedCaches.sort(), ["peebee-pages-v13", "peebee-pages-v14", "peebee-pages-v15", "peebee-pages-v16", "peebee-pages-v17", "peebee-pages-v18", "peebee-pages-v19", "peebee-pages-v20", "peebee-pages-v21", "peebee-runtime-v12", "peebee-runtime-v13", "peebee-runtime-v14", "peebee-runtime-v15", "peebee-runtime-v16", "peebee-runtime-v17", "peebee-runtime-v18", "peebee-runtime-v19"]);
+  assert.deepEqual(w.deletedCaches.sort(), ["peebee-pages-v13", "peebee-pages-v14", "peebee-pages-v15", "peebee-pages-v16", "peebee-pages-v17", "peebee-pages-v18", "peebee-pages-v19", "peebee-pages-v20", "peebee-pages-v21", "peebee-runtime-v12", "peebee-runtime-v13", "peebee-runtime-v14", "peebee-runtime-v15", "peebee-runtime-v16", "peebee-runtime-v17", "peebee-runtime-v18", "peebee-runtime-v19", "peebee-runtime-v20"]);
   const assets = w.stores.get("peebee-assets-v1")!;
   assert.equal(assets.has(w.badUrl), false);
   assert.equal(assets.has(w.leakedUrl), false);
@@ -116,7 +116,7 @@ test("settings and the catalogue survive a 500, and signing out keeps that publi
   w.handlers.get("message")!({ data: "clear-runtime-cache", waitUntil: (promise: Promise<unknown>) => { cleared = promise; } });
   await cleared;
   assert.equal(w.deletedCaches.includes("peebee-public-v1"), false);
-  assert.equal(w.deletedCaches.includes("peebee-runtime-v20"), true);
+  assert.equal(w.deletedCaches.includes("peebee-runtime-v21"), true);
 });
 
 
@@ -156,4 +156,27 @@ test("private Pharmacy reads use the network, while the public directory stays a
   online = false;
   assert.equal(await (await load(directory)).text(), "public-directory");
   await assert.rejects(load(cases), /simulated offline/);
+});
+
+test("Learn private requests and identity are never served from an unscoped service worker cache",async()=>{
+  const base="https://api.peebee.online/v1/";
+  const paths=["learn/courses/private","learn/media/asset?grant=expired","learn/courses/private/offline-bundle","auth/me"];
+  let online=true;
+  const calls:{url:string;cache?:RequestCache}[]=[];
+  const w=worker({publicEntries:paths.map(path=>[base+path,new Response("previous account")]),fetch:async(input,init)=>{
+    calls.push({url:typeof input==="string"?input:input.url,cache:init?.cache});
+    if(!online)throw Error("network unavailable");
+    return new Response("current account");
+  }});
+  function load(url:string){
+    let response:Promise<Response>|undefined;
+    w.handlers.get("fetch")!({request:new Request(url),respondWith:(value:Promise<Response>)=>{response=value;},waitUntil:()=>{}});
+    assert.ok(response);return response;
+  }
+  for(const path of paths){
+    assert.equal(await(await load(base+path)).text(),"current account");
+    assert.equal(calls.at(-1)?.cache,"no-store");
+  }
+  online=false;
+  for(const path of paths)await assert.rejects(load(base+path),/network unavailable/);
 });

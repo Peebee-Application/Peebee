@@ -9,6 +9,8 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
   getOfflineCourse,
   saveCourseOffline,
+  removeOfflineCourse,
+  revokeOfflineMedia,getOfflinePosition,saveOfflinePosition,clearOfflinePosition,
 } from "../../../components/learn-studio/OfflineCourseManager";
 import { PublishModal } from "../../../components/learn-studio/PublishModal";
 import { PeebeeStagePlayer } from "../../../components/stage/PeebeeStagePlayer";
@@ -33,6 +35,8 @@ function CoursePlayerInner() {
   const requestedTrailer = searchParams.get("mode") === "trailer";
 
   const [course, setCourse] = useState<LearnStudioCourseDetail | null>(null);
+  const [offlineUntil,setOfflineUntil]=useState<string|null>(null);
+  const [offlineTarget,setOfflineTarget]=useState<{lessonId:string;blockId:string}|null>(null);
   const study=useStudyPosition(api,course);
   const [blocked, setBlocked] = useState<BlockedNarrationState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -51,6 +55,16 @@ function CoursePlayerInner() {
       }
       try {
         const res = await api.learnStudioCourseDetail(courseId);
+        revokeOfflineMedia();setOfflineUntil(null);setOfflineTarget(null);
+        if(!res.course.hasAccess)removeOfflineCourse(courseId);
+        else{
+          const pending=getOfflinePosition(courseId);
+          if(pending){
+            const revision=Number((res.course.isOwner?res.course.currentRevision:res.course.publishedRevision)||1);
+            if(pending.revision===revision){setOfflineTarget(pending);void api.learnStudioSaveResume(courseId,pending).then(()=>clearOfflinePosition(courseId)).catch(err=>{if(err instanceof ApiError&&[403,404,409,410].includes(err.status))clearOfflinePosition(courseId);});}
+            else clearOfflinePosition(courseId);
+          }
+        }
         setCourse(res.course);
         setBlocked(null);
         setError(null);
@@ -69,12 +83,13 @@ function CoursePlayerInner() {
             return;
           }
         }
-        const cached = getOfflineCourse(courseId);
-        if (cached) {
-          setCourse(cached.course);
-          setBlocked(null);
-        } else if (!silent) {
-          setError(errorMessage(err));
+        // A definitive server denial is never a reason to reopen a private
+        // cached edition. Only a genuine network failure allows leased playback.
+        const cached=err instanceof TypeError?await getOfflineCourse(courseId,u=>api.learnStudioMediaUrl(u)):null;
+        if(cached){setCourse(cached.course);setOfflineUntil(cached.validUntil??null);setBlocked(null);setError(null);const p=getOfflinePosition(courseId);if(p)setOfflineTarget(p);}
+        else{
+          if(err instanceof ApiError&&[401,403,404,410].includes(err.status))removeOfflineCourse(courseId);
+          revokeOfflineMedia();setOfflineUntil(null);setCourse(null);setError(errorMessage(err));
         }
       } finally {
         if (!silent) setLoading(false);
@@ -85,7 +100,16 @@ function CoursePlayerInner() {
 
   useEffect(() => {
     void load(false);
+    const reconnect=()=>void load(true);
+    window.addEventListener("online",reconnect);
+    return()=>{window.removeEventListener("online",reconnect);revokeOfflineMedia();};
   }, [load]);
+  useEffect(()=>{
+    if(!offlineUntil)return;
+    const delay=Math.max(0,Date.parse(offlineUntil)-Date.now());
+    const timer=window.setTimeout(()=>{revokeOfflineMedia();removeOfflineCourse(courseId);setCourse(null);setOfflineUntil(null);setError("Offline access expired. Reconnect to verify access.");},delay);
+    return()=>window.clearTimeout(timer);
+  },[offlineUntil,courseId]);
 
   useEffect(() => {
     const blockedStillWorking =
@@ -128,12 +152,13 @@ function CoursePlayerInner() {
     const patch = buildCoursePatchFromStageData(course, updatedStage);
     const res = await api.learnStudioUpdateCourse(course.id, patch);
     setCourse(res.course);
+    return res.course.currentRevision;
   };
 
   const handleSaveOffline = async (): Promise<string> => {
-    if (!course) return "Course unavailable.";
+    if (!course||offlineUntil) return "Reconnect to download or refresh your offline study access.";
     const bundle = await api.learnStudioOfflineBundle(course.id);
-    const result = await saveCourseOffline(bundle, (p) => api.learnStudioMediaUrl(p));
+    const result = await saveCourseOffline(bundle, (p) => api.learnStudioMediaUrl(p), {authorizeAudio:p=>api.learnStudioAudioPlaybackUrl(p,{courseId:course.id})});
     return result.message;
   };
 
@@ -317,28 +342,29 @@ function CoursePlayerInner() {
 
   return (
     <>
+      {offlineUntil&&<div role="status" className="fixed top-0 left-0 right-0 z-50 bg-gold text-ink-gold text-center text-xs py-1">Offline study copy · reconnect to sync or take assessments</div>}
       <PeebeeStagePlayer
         key={course.id}
         initialCourse={stageData}
         language={course.language}
         visibility={course.visibility}
         isOwner={course.isOwner}
-        canEdit={course.isOwner && course.originMode!==undefined && course.originMode!=="explorer"}
+        canEdit={!offlineUntil&&course.isOwner && course.originMode!==undefined && course.originMode!=="explorer"}
         initialMode={requestedMode}
         initialTrailerMode={requestedTrailer}
         backHref="/"
-        examHref={`/play/${encodeURIComponent(course.id)}/exam`}
+        examHref={offlineUntil?undefined:`/play/${encodeURIComponent(course.id)}/exam`}
         onSaveCourse={course.isOwner && course.originMode!==undefined && course.originMode!=="explorer" ? handleSaveStage : undefined}
         onOpenPublish={course.isOwner ? () => setPublishOpen(true) : undefined}
         onSaveOffline={handleSaveOffline}
         onRetryLessonNarration={course.isOwner ? (lessonId) => handleRetryNarration(lessonId) : undefined}
-        studyTarget={study.target} onStudyPosition={study.save}
+        studyTarget={offlineTarget??study.target} onStudyPosition={offlineUntil?p=>saveOfflinePosition(courseId,p):study.save}
       />
 
       {course.hasAccess && <button type="button" onClick={()=>setResourcesOpen(true)} className="fixed bottom-20 right-4 z-50 rounded-full bg-gold px-4 py-2.5 text-xs font-black text-ink-gold shadow-lg">Study plan & resources</button>}
       {resourcesOpen && <div role="dialog" aria-modal="true" aria-label="Lesson resources" className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"><div className="max-h-[88dvh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-3xl bg-[rgb(var(--surface-base))] p-4 shadow-2xl">
         <button type="button" onClick={()=>setResourcesOpen(false)} className="rounded-full bg-[rgb(var(--surface-muted))] px-3 py-1 text-xs font-bold text-ink">Close</button>
-        <StudyCompanionPanel course={course} api={api} syncWarning={study.syncWarning} onOpenBlock={p=>{study.select(p);setResourcesOpen(false);}} onUpdated={()=>load(true)}/>
+        <StudyCompanionPanel course={course} api={api} syncWarning={study.syncWarning} onOpenBlock={p=>{setOfflineTarget(null);study.select(p);setResourcesOpen(false);}} onUpdated={()=>load(true)}/>
         {(course.originMode!=="explorer"||course.modules.some(m=>m.lessons.some(l=>l.attachments?.length)))&&<CourseResourcesPanel course={course} api={api} onUpdated={()=>load(true)}/>}
       </div></div>}
 

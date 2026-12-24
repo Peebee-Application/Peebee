@@ -16,6 +16,9 @@ import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { getBoolSetting, getNumSetting } from "./entitlements.js";
 import { createLearnAiSuite } from "./ai/index.js";
+import {getOptions} from "../lib/option-settings.js";
+import {generateStudioBlockRewrite} from "./ai/text-provider.js";
+import {rewriteRequestSchema,privateOrUnsafeText} from "./block-rewrite.js";
 import { getLearnStudioOptions } from "./ai/config.js";
 import { saveMediaAsset, sha256Hex } from "./ai/media-store.js";
 import { decodeOriginalUpload, originalMime } from "./original-upload.js";
@@ -765,6 +768,35 @@ professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/assist", async (c)
   });
 });
 
+// Selected block text regeneration is a read-only proposal. Only explicit, reviewed
+// draft saving can apply it, via the existing revision-checked course update.
+professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/rewrite-block",async c=>{
+  const user=c.get("user"),courseId=c.req.param("id"),lessonId=c.req.param("lessonId");
+  await requireProviderStudioAccess(user);
+  if(user.practice)return c.json({error:"practice_only",message:"Real AI requests are not available in Practice."},403);
+  const course=await oneRow("SELECT * FROM learn_courses WHERE id=? LIMIT 1",[courseId]);
+  if(!course||String(course.origin_mode||"explorer")==="explorer"||!(await isCourseStaff(course,user.sub,user.role==="admin")))return c.json({error:"course_not_found",message:"Choose an authorized professional draft."},404);
+  const lesson=await oneRow("SELECT id FROM learn_lessons WHERE id=? AND course_id=?",[lessonId,courseId]);
+  if(!lesson)return c.json({error:"lesson_not_found",message:"Select an authorized teaching lesson."},404);
+  const body=await readJson(c,rewriteRequestSchema);if(!body.ok)return body.res;
+  if(Number(course.current_revision??1)!==body.data.revision)return c.json({error:"revision_changed",message:"This draft changed. Refresh before requesting a rewrite."},409);
+  const {copy}=body.data;
+  if(privateOrUnsafeText([copy.title,copy.subtitle,...copy.items.flatMap(i=>[i.title,i.subtitle])].join(" ")))return c.json({error:"private_text",message:"Remove private identifiers, links and credentials before requesting a rewrite."},400);
+  const opts=await getOptions(["learn_studio_block_rewrite_enabled","learn_studio_block_rewrite_per_day","learn_studio_block_rewrite_global_per_day","learn_studio_block_rewrite_model"]);
+  const daily=Math.max(0,Math.min(50,Number(opts.learn_studio_block_rewrite_per_day)||0)),global=Math.max(0,Math.min(1000,Number(opts.learn_studio_block_rewrite_global_per_day)||0));
+  if(!opts.learn_studio_block_rewrite_enabled||!daily||!global)return c.json({error:"rewrite_disabled",message:"AI rewriting is not enabled. You can still edit the block manually."},403);
+  const quota=await consume(`learn-block-rewrite:${user.sub}`,daily,86400);
+  if(!quota.allowed)return tooManyRequests(c,quota,"Daily Studio rewrite allowance reached.");
+  const total=await consume("learn-block-rewrite:global",global,86400);
+  if(!total.allowed)return tooManyRequests(c,total,"Studio model budget reached.");
+  const proposal=await generateStudioBlockRewrite({provider:String(opts.learn_studio_block_rewrite_model),copy,instruction:body.data.instruction}).catch(()=>null);
+  if(!proposal)return c.json({error:"rewrite_unavailable",message:"No safe rewrite was returned. Keep editing manually or try again later."},503);
+  const current=await oneRow("SELECT current_revision FROM learn_courses WHERE id=?",[courseId]);
+  if(Number(current?.current_revision??0)!==body.data.revision)return c.json({error:"revision_changed",message:"This draft changed while the model was working. Refresh before editing."},409);
+  c.header("Cache-Control","private, no-store");
+  return c.json({blockId:body.data.blockId,lessonId,revision:body.data.revision,proposal,applied:false,mode:"ai_rewrite"});
+});
+
 // Selectively apply lesson assistant proposal to private draft (with undo snapshot)
 professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/apply-proposal", async (c) => {
   const user = c.get("user");
@@ -924,7 +956,9 @@ professionalStudioRoutes.post("/courses/:id/images/generate", async (c) => {
   if (!body.ok) return body.res;
 
   if (body.data.providerTier === "open_default") {
-    const quota = await consume(`learn-open-img:${user.sub}`, 25, 86_400);
+    const limit=Math.max(0,Math.min(200,Math.floor(await getNumSetting("learn_studio_open_images_per_day",25))));
+    if(!limit)throw new LearnStudioError(403,"image_generation_disabled","Image generation is disabled. Search licensed visuals instead.");
+    const quota = await consume(`learn-open-img:${user.sub}`, limit, 86_400);
     if (!quota.allowed) {
       return tooManyRequests(c, quota, "Daily open-source image generation quota reached.");
     }
@@ -943,6 +977,7 @@ professionalStudioRoutes.post("/courses/:id/images/generate", async (c) => {
       providerUsed: img.providerUsed,
       tier: "open_default",
       creditsSpent: 0,
+      source:img.source??null,
     });
   }
 

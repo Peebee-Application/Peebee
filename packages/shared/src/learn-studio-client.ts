@@ -260,6 +260,22 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
       request<LearnStudyTutorReply>(`${root}/courses/${encodeURIComponent(courseId)}/study-tutor`,json({lessonId,question})),
     learnStudioOriginalAssetAccess: (assetId:string) =>
       request<{url:string;expiresInSeconds:number}>(`${root}/media/${encodeURIComponent(assetId)}/access`),
+    learnStudioAudioPlaybackUrl: async (raw:string|null|undefined,context:{courseId?:string;lessonId?:string}={})=>{
+      if(!raw)return null;
+      if(raw.startsWith("blob:")||raw.startsWith("data:"))return raw;
+      const origin=typeof window!=="undefined"?window.location.origin:"https://local.invalid";
+      const apiOrigin=new URL(baseUrl||"/",origin);
+      const absolute=/^https?:\/\//i.test(raw)?raw:`${baseUrl}${raw.startsWith("/")?"":"/"}${raw}`;
+      const url=new URL(absolute,origin);
+      const match=/^\/(?:v1|api)\/learn\/media\/([^/]+)$/.exec(url.pathname);
+      if(url.origin!==apiOrigin.origin||!match)return absolute;
+      if(url.searchParams.get("grant")&&url.searchParams.get("scope")==="~tts-preview")return absolute;
+      const q=new URLSearchParams();
+      if(context.courseId)q.set("courseId",context.courseId);
+      if(context.lessonId)q.set("lessonId",context.lessonId);
+      const result=await request<{url:string;expiresInSeconds:number}>(`${root}/media/${encodeURIComponent(decodeURIComponent(match[1]))}/access?${q}`);
+      return /^https?:\/\//i.test(result.url)?result.url:`${baseUrl}${result.url.startsWith("/")?"":"/"}${result.url}`;
+    },
     learnStudioMediaUrl: (pathOrUrl: string | null | undefined) => {
       if (!pathOrUrl) return null;
       if (/^https?:\/\//i.test(pathOrUrl) || pathOrUrl.startsWith("data:") || pathOrUrl.startsWith("blob:")) {
@@ -321,12 +337,10 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
         true,
       ),
 
-    learnStudioMediaSearch: (query: string, provider: "all" | "wikimedia" | "openverse" = "all") => {
+    learnStudioMediaSearch: (query: string, provider: "all" | "wikimedia" | "openverse" | "met-open-access" = "all") => {
       const qs = new URLSearchParams({ q: query, provider });
       return request<{ query: string; results: MediaSearchResult[]; providersUsed: string[] }>(
         `${root}/media/search?${qs.toString()}`,
-        undefined,
-        true,
       );
     },
 
@@ -343,12 +357,18 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
           url: string;
           thumbUrl: string;
           alt: string;
-          sourceProvider: "flux-schnell";
+          sourceProvider: "flux-schnell"|"wikimedia"|"met-open-access";
+          licenseUrl?:string;
           attribution: string;
           promptUsed: string;
         }>;
         providerUsed: string;
       }>(`${root}/media/generate`, json(input)),
+
+    learnStudioRewriteBlock: (courseId:string,lessonId:string,input:{
+      revision:number;blockId:string;instruction:"clarify"|"shorten"|"make_practical";confirmEducationalText:true;
+      copy:{title:string;subtitle:string;items:{id:string;title:string;subtitle:string}[]};
+    })=>request<{blockId:string;lessonId:string;revision:number;proposal:{title:string;subtitle:string;items:{id:string;title:string;subtitle:string}[]};applied:false;mode:"ai_rewrite"}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/rewrite-block`,json(input)),
 
     learnStudioCondenseSlide: (input: {
       title: string;
