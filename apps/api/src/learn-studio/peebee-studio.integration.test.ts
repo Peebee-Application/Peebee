@@ -458,6 +458,13 @@ test("Slice B: Peebee Schools, shared checkout subscription, newly published cou
   const newCourseDetail = await json(await apiReq(learnerToken, `/learn/courses/${newCourseId}`));
   assert.equal(newCourseDetail.course.hasAccess, true, "Active subscriber must unlock newly published school course without repurchasing");
   assert.equal(newCourseDetail.course.accessViaSchoolPass, true);
+  // Direct assessment submission (without explicit enrollment) must not persist paid-course access.
+  const assessment = newCourseDetail.course.finalExam;
+  assert.ok(assessment?.id);
+  const directAttempt = await apiReq(learnerToken, `/learn/assessments/${assessment.id}/submit`, "POST", { answers: {} });
+  assert.equal(directAttempt.status, 200);
+  const passEnrollment = (await db.execute({ sql: "SELECT has_paid_course FROM learn_enrollments WHERE user_id = 'learner_biz' AND course_id = ?", args: [newCourseId] })).rows[0];
+  assert.equal(passEnrollment.has_paid_course, 0);
 
   // 6) Expire the school subscription -> school-pass courses lock, individually purchased Course 1 stays accessible!
   await db.execute({

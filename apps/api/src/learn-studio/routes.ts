@@ -98,6 +98,7 @@ learnStudioRoutes.get("/config", async (c) => {
     meritScorePct: cfg.meritScorePct,
     distinctionScorePct: cfg.distinctionScorePct,
     maxModules: cfg.maxModules,
+    deepTrialPerDay: cfg.deepTrialPerDay,
     minPayoutUgx: cfg.minPayoutUgx,
     providers: {
       text: cfg.textProvider,
@@ -135,15 +136,23 @@ learnStudioRoutes.use("*", async (c, next) => {
 
 learnStudioRoutes.get("/media/:id", async (c) => {
   const mediaId = c.req.param("id");
-  const removed = await oneRow("SELECT removed_at FROM learn_media_assets WHERE id = ? LIMIT 1", [mediaId]).catch(() => null);
-  if (removed?.removed_at) {
+  const hasRemoval = await hasColumn("learn_media_assets", "removed_at");
+  const record = await oneRow(`SELECT id, kind, owner_id, course_id${hasRemoval ? ", removed_at" : ""} FROM learn_media_assets WHERE id = ? LIMIT 1`, [mediaId]);
+  if (record?.removed_at) {
     return c.json({ error: "asset_removed", message: "This media asset has been removed by Peebee Admin." }, 410);
+  }
+  // Voice samples are private biometric-like recordings, not public course assets.
+  if (record?.kind === "voice_sample") {
+    const viewer = await resolveOptionalAuth(c);
+    if (!viewer || (viewer.sub !== String(record.owner_id ?? "") && viewer.role !== "admin")) {
+      return c.json({ error: "media_not_found", message: "Media asset not found." }, 404);
+    }
   }
   const asset = await readMediaAsset(mediaId);
   if (!asset) return c.json({ error: "media_not_found", message: "Media asset not found." }, 404);
   const baseHeaders: Record<string, string> = {
     ...uploadResponseHeaders(asset.mimeType, "application/octet-stream"),
-    "Cache-Control": "public, max-age=31536000, immutable",
+    "Cache-Control": record?.kind === "voice_sample" ? "private, no-store" : "public, max-age=31536000, immutable",
     "Accept-Ranges": "bytes",
   };
   const rangeHeader = c.req.header("range");
@@ -506,6 +515,10 @@ authed.use("*", requireAuth);
 
 const generateSchema = z.object({
   topic: z.string().trim().min(2).max(2000),
+  learnerMode: z.enum(["quick", "deep_trial"]).optional(),
+  priorKnowledge: z.string().trim().max(400).optional(),
+  curriculum: z.string().trim().max(160).optional(),
+  studyTime: z.string().trim().max(120).optional(),
   audience: z.string().trim().max(200).default("Curious adult reading for themselves"),
   learningGoal: z.string().trim().max(500).optional(),
   misconceptions: z.string().trim().max(500).optional(),
@@ -562,6 +575,10 @@ authed.post("/courses/generate", async (c) => {
     const rawTopic = String(form.get("topic") || (audioBytes ? "Voice Note Course" : "")).trim();
     parsedInput = generateSchema.parse({
       topic: rawTopic,
+      learnerMode: form.get("learnerMode") ? String(form.get("learnerMode")) : undefined,
+      priorKnowledge: form.get("priorKnowledge") ? String(form.get("priorKnowledge")) : undefined,
+      curriculum: form.get("curriculum") ? String(form.get("curriculum")) : undefined,
+      studyTime: form.get("studyTime") ? String(form.get("studyTime")) : undefined,
       audience: form.get("audience") ? String(form.get("audience")) : undefined,
       learningGoal: form.get("learningGoal") ? String(form.get("learningGoal")) : undefined,
       misconceptions: form.get("misconceptions") ? String(form.get("misconceptions")) : undefined,
@@ -581,6 +598,18 @@ authed.post("/courses/generate", async (c) => {
     parsedInput = body.data;
   }
 
+  if (parsedInput.learnerMode === "deep_trial") {
+    if (cfg.deepTrialPerDay <= 0) throw new LearnStudioError(403, "deep_trial_unavailable", "Deep Learn previews are not currently available.");
+    const trial = await consume(`learn-deep-preview:${user.sub}`, cfg.deepTrialPerDay, 86_400);
+    if (!trial.allowed) return tooManyRequests(c, trial, "Your free Deep Learn preview allowance is used for today. Quick Learn is still available.");
+    parsedInput.depth = "deep";
+    // Personalized preview is free and bounded; never grant a premium entitlement or charge money.
+  } else if (parsedInput.learnerMode === "quick") {
+    parsedInput.depth = "short";
+    parsedInput.audience = "Everyday self-learner";
+    parsedInput.learningGoal = undefined;
+    parsedInput.misconceptions = undefined;
+  }
   const [creator, learnSettings, schema] = await Promise.all([
     ensureLearnUser(user.sub),
     getLearnSettings(),
@@ -645,6 +674,10 @@ authed.post("/courses/generate", async (c) => {
 
   const durableJobPayload = JSON.stringify({
     includeAudio,
+    learnerMode: parsedInput.learnerMode,
+    priorKnowledge: parsedInput.priorKnowledge,
+    curriculum: parsedInput.curriculum,
+    studyTime: parsedInput.studyTime,
     useVoiceClone: parsedInput.useVoiceClone,
     language: resolvedLanguage,
     requireCompleteNarration,
@@ -685,6 +718,10 @@ authed.post("/courses/generate", async (c) => {
     courseId,
     userId: user.sub,
     generationProfile: "explorer",
+    learnerMode: parsedInput.learnerMode,
+    priorKnowledge: parsedInput.priorKnowledge,
+    curriculum: parsedInput.curriculum,
+    studyTime: parsedInput.studyTime,
     requireCompleteNarration,
     topic: parsedInput.topic,
     audience: parsedInput.audience,
@@ -1431,7 +1468,7 @@ authed.post("/courses/:id/enroll", async (c) => {
   }
 
   if (!existing) {
-    const freeCert = isOwner || String(course.monetization_type) !== "certificate_paid" ? 1 : 0;
+    const freeCert = isOwner || Number(course.certificate_price_amount ?? 0) <= 0 ? 1 : 0;
     // IMPORTANT: enrolling via a school pass on a paid course MUST keep has_paid_course = 0
     // so when the school pass expires, access ends (while individual purchases stay permanent).
     const paidFlag = !requiresCoursePay || isOwner ? 1 : 0;
@@ -1546,10 +1583,10 @@ authed.post("/lessons/:id/complete", async (c) => {
   ]);
   if (!enrollment) {
     const eid = newId("lenr");
-    const isPaidViaPass = detail.monetizationType === "paid" && detail.priceAmount > 0 && !detail.isOwner && Boolean(detail.accessViaSchoolPass);
     await db.execute({
-      sql: "INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, ?, 1)",
-      args: [eid, user.sub, courseId, isPaidViaPass ? 0 : 1],
+      sql: "INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, ?, ?)",
+      args: [eid, user.sub, courseId, detail.isOwner || detail.monetizationType !== "paid" || detail.priceAmount <= 0 ? 1 : 0,
+        detail.isOwner || detail.certificatePriceAmount <= 0 ? 1 : 0],
     });
     enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE id = ?", [eid]);
   }
@@ -1634,18 +1671,46 @@ authed.post("/assessments/:id/submit", async (c) => {
   if (!enrollment) {
     const eid = newId("lenr");
     await db.execute({
-      sql: "INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, 1, 1)",
-      args: [eid, user.sub, courseId],
+      sql: "INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, ?, ?)",
+      args: [eid, user.sub, courseId, courseDetail.isOwner || courseDetail.monetizationType !== "paid" || courseDetail.priceAmount <= 0 ? 1 : 0,
+        courseDetail.isOwner || courseDetail.certificatePriceAmount <= 0 ? 1 : 0],
     });
     enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE id = ?", [eid]);
   }
   const enrollmentId = String(enrollment!.id);
 
-  const qRes = await db.execute({
-    sql: "SELECT * FROM learn_questions WHERE assessment_id = ? ORDER BY order_index ASC",
-    args: [assessmentId],
-  });
-  const questions = qRes.rows as Row[];
+  const approved = await oneRow("SELECT live_snapshot_json, published_revision, current_revision FROM learn_courses WHERE id = ?", [courseId]);
+  let questions: Row[] | null = null;
+  let approvedPassScore: number | undefined;
+  if (approved?.live_snapshot_json && !courseDetail.isOwner) {
+    try {
+      const snapshot = JSON.parse(String(approved.live_snapshot_json)) as {
+        finalExam?: import("@peebee/shared").LearnStudioAssessment;
+        modules?: import("@peebee/shared").LearnStudioModule[];
+      };
+      const candidates = [snapshot.finalExam, ...(snapshot.modules ?? []).flatMap(module => module.lessons.map(lesson => lesson.quiz))];
+      const reviewed = candidates.find(item => item?.id === assessmentId);
+      if (reviewed?.questions.length && reviewed.questions.every(question => Number.isInteger(question.correctIndex))) {
+        questions = reviewed.questions.map(question => ({
+          id: question.id, correct_index: question.correctIndex, prompt: question.prompt,
+          topic_tag: question.topicTag, explanation: question.explanation,
+        }));
+        approvedPassScore = reviewed.passScorePct;
+      } else if (Number(approved.published_revision) !== Number(approved.current_revision) || snapshot.finalExam) {
+        throw new LearnStudioError(409, "assessment_revision_pending", "The reviewed assessment is not available. Ask your educator to publish a reviewed revision.");
+      }
+    } catch (err) {
+      if (err instanceof LearnStudioError) throw err;
+      throw new LearnStudioError(409, "assessment_revision_pending", "The reviewed assessment is not available.");
+    }
+  }
+  if (!questions) {
+    const qRes = await db.execute({
+      sql: "SELECT * FROM learn_questions WHERE assessment_id = ? ORDER BY order_index ASC",
+      args: [assessmentId],
+    });
+    questions = qRes.rows as Row[];
+  }
   if (questions.length === 0) {
     throw new LearnStudioError(400, "empty_assessment", "This assessment has no questions yet.");
   }
@@ -1670,16 +1735,18 @@ authed.post("/assessments/:id/submit", async (c) => {
       prompt: String(q.prompt),
       topicTag,
       selectedIndex,
-      correctIndex,
+      correctIndex: String(assess.type) === "final_exam" && !courseDetail.isOwner ? -1 : correctIndex,
       correct,
-      explanation: String(q.explanation || ""),
+      explanation: String(assess.type) === "final_exam" && !courseDetail.isOwner
+        ? (correct ? "Correct." : "Review this topic before your next attempt.")
+        : String(q.explanation || ""),
     });
   }
 
   const scorePct = Math.round((correctCount / questions.length) * 100);
   const cfg = await getLearnStudioOptions();
   const rating = computeAssessmentRating(scorePct, {
-    passScorePct: Number(assess.pass_score_pct ?? cfg.passScorePct),
+    passScorePct: Number(approvedPassScore ?? assess.pass_score_pct ?? cfg.passScorePct),
     meritScorePct: cfg.meritScorePct,
     distinctionScorePct: cfg.distinctionScorePct,
   });
@@ -1712,7 +1779,6 @@ authed.post("/assessments/:id/submit", async (c) => {
     });
     const canClaim =
       courseDetail.isOwner ||
-      courseDetail.monetizationType !== "certificate_paid" ||
       courseDetail.certificatePriceAmount <= 0 ||
       Number(enrollment!.has_paid_certificate) === 1;
 

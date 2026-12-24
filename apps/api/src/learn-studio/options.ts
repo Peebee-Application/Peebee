@@ -310,6 +310,14 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
     500,
   ),
   integer(
+    "learn_studio_deep_trial_per_day",
+    "Deep Learn preview generations per account per day",
+    "Number of free personalized learning previews. Paid Deep Learn checkout remains gated; set 0 to disable previews.",
+    1,
+    0,
+    5,
+  ),
+  integer(
     "learn_studio_tts_requests_per_hour",
     "TTS synthesis requests per account per hour",
     "Hourly rate limit per user for audio synthesis requests.",

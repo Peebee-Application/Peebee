@@ -27,6 +27,10 @@ type Request = <T>(path: string, init?: RequestInit, anonymous?: boolean) => Pro
 
 export type GenerateCourseInput = {
   topic: string;
+  learnerMode?: "quick" | "deep_trial";
+  priorKnowledge?: string;
+  curriculum?: string;
+  studyTime?: string;
   audience?: string;
   learningGoal?: string;
   misconceptions?: string;
@@ -94,6 +98,10 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
       if (input.audioFile) {
         const form = new FormData();
         form.append("topic", input.topic);
+        if (input.learnerMode) form.append("learnerMode", input.learnerMode);
+        if (input.priorKnowledge) form.append("priorKnowledge", input.priorKnowledge);
+        if (input.curriculum) form.append("curriculum", input.curriculum);
+        if (input.studyTime) form.append("studyTime", input.studyTime);
         if (input.audience) form.append("audience", input.audience);
         if (input.learningGoal) form.append("learningGoal", input.learningGoal);
         if (input.misconceptions) form.append("misconceptions", input.misconceptions);

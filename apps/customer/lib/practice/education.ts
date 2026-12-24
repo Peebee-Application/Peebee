@@ -159,6 +159,7 @@ export function createEducationSimulation() {
   const workspaces = new Map<string, LearningWorkspace>();
   const jobs = new Map<string, LearningJob>();
   const studioCourses = new Map<string, LearnStudioCourseDetail>();
+  let deepPreviews = 0;
   const studioCertificates = new Map<string, LearnStudioCertificate>();
 
   const toStudioSummary = (course: LearnStudioCourseDetail): LearnStudioCourseSummary => {
@@ -1699,6 +1700,7 @@ export function createEducationSimulation() {
         meritScorePct: 80,
         distinctionScorePct: 90,
         maxModules: 8,
+        deepTrialPerDay: 1,
         minPayoutUgx: 20000,
         providers: { text: "ai", image: "ai", video: "none", tts: "browser", stt: "browser" },
         supportedLanguages: ["English", "Luganda", "Swahili"],
@@ -1713,7 +1715,14 @@ export function createEducationSimulation() {
     }
 
     if (path === "/v1/learn/courses/generate" && method === "POST") {
+      if (body.learnerMode === "deep_trial" && deepPreviews >= 1) return json({ error: "rate_limited", message: "Your simulated Deep Learn preview allowance is used. Quick Learn is still available." }, 429);
       const detail = buildStudioCourse(String(body.topic ?? "").trim() || "Practical Study Guide");
+      if (body.learnerMode === "deep_trial") {
+        deepPreviews++;
+        detail.moduleLength = "deep";
+        detail.audience = String(body.audience ?? detail.audience);
+        detail.description = `Practice preview · tailored study for ${detail.audience}. ${String(body.curriculum || "")} ${String(body.studyTime || "")}`.trim();
+      }
       studioCourses.set(detail.id, detail);
       const job: LearnStudioJobStatus = {
         id: id("job"),
