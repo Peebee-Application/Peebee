@@ -40,6 +40,7 @@
     "./reviewed-quick-packs": "./src/reviewed-quick-packs.ts",
     "./learn-interactions": "./src/learn-interactions.ts",
     "./learn-original-captions": "./src/learn-original-captions.ts",
+    "./learn-resumable-upload": "./src/learn-resumable-upload.ts",
     "./learn-studio-block-operations": "./src/learn-stage/studio-block-operations.ts",
     "./learn-stage/SlideChartRenderer": "./src/learn-stage/SlideChartRenderer.tsx",
     "./learn-stage/GoDeeperPanel": "./src/learn-stage/GoDeeperPanel.tsx",

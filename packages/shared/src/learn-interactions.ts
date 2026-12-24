@@ -38,6 +38,7 @@ export function clearLearnFormativeState(storage:Store|undefined=storeDefault())
  if(typeof window!=="undefined")try{
    window.sessionStorage.removeItem("peebee_learn_active_gen_course_v1");
    window.sessionStorage.removeItem("peebee_learn_pending_generation_request_v1");
+   for(let i=window.sessionStorage.length-1;i>=0;i--){const key=window.sessionStorage.key(i);if(key?.startsWith("peebee_learn_original_upload_v1:"))window.sessionStorage.removeItem(key);}
  }catch{}
 }
 export const checklistSelectionKey=(slideId:string,itemId:string)=>JSON.stringify([slideId,itemId]);

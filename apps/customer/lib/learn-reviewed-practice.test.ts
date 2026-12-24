@@ -51,3 +51,13 @@ test("Practice learners cannot masquerade as providers to add original media cap
  assert.equal(request(`/v1/learn/studio/courses/${d.courseId}/assets`,"POST",{lessonId,kind:"video",rightsConfirmed:true,mimeType:"video/mp4",dataBase64:"AAAA"}).status,403);
  assert.equal(request(`/v1/learn/studio/courses/${d.courseId}/lessons/${lessonId}/assets/fake/accessibility`,"PATCH",{expectedRevision:1,transcript:"Private",captionsVtt:"",captionLanguage:"en"}).status,404);
 });
+
+test("Practice refuses large originals without making an actual storage request",async()=>{
+ const practice=createEducationSimulation();const request=(path:string,method="GET",body:Record<string,unknown>={})=>practice(new URL(path,"https://practice.invalid"),method,body)!;
+ const d=await request("/v1/learn/courses/generate","POST",{topic:"Cooking",learnerMode:"quick"}).json() as any;
+ const root=`/v1/learn/studio/courses/${d.courseId}/resumable-assets`;
+ const config=await request(root+"/config").json() as any;
+ assert.equal(config.enabled,false);assert.equal(config.maxBytes,9_000_000);
+ assert.equal(request(root,"POST",{bytes:10_000_000,rightsConfirmed:true}).status,403);
+ assert.equal(request(root+"/fake/parts/1","PUT",{}).status,403);
+});

@@ -206,7 +206,7 @@ app.use("*", (c, next) => {
       return undefined;
     },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization", "X-Chat-Secret", "X-Merchant-Id", "X-File-Name", "X-Phone-Proof", "X-Upload-Length", "X-Security-Grant", "X-Provider-Service", "X-Provider-Account"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Chat-Secret", "X-Merchant-Id", "X-File-Name", "X-Phone-Proof", "X-Upload-Length", "X-Learn-Upload-Session", "X-Security-Grant", "X-Provider-Service", "X-Provider-Account"],
     exposeHeaders: ["X-Peebee-Stale", "X-Peebee-Stale-At"],
   })(c, next);
 });

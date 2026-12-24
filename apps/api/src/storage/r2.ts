@@ -14,7 +14,16 @@ export type R2Object = {
   range?: { offset: number; length: number };
 };
 
+export type R2UploadedPart={partNumber:number;etag:string};
+export type R2MultipartUpload={
+  uploadId:string;
+  uploadPart(partNumber:number,value:ArrayBuffer|ArrayBufferView|ReadableStream):Promise<R2UploadedPart>;
+  complete(parts:R2UploadedPart[]):Promise<unknown>;
+  abort():Promise<void>;
+};
 export type R2Bucket = {
+  createMultipartUpload?(key:string,options?:{httpMetadata?:{contentType?:string}}):Promise<R2MultipartUpload>;
+  resumeMultipartUpload?(key:string,uploadId:string):R2MultipartUpload;
   put(
     key: string,
     value: ArrayBuffer | ArrayBufferView | ReadableStream | string,
