@@ -2,6 +2,7 @@
 
 import { ApiError, type AppMode, type CourseData, type LearnCourseNarrationReadiness, type LearnStudioCourseDetail } from "@peebee/shared";
 import { Loader2 } from "lucide-react";
+import {studyRevision} from "@peebee/shared/learn-study-plan";
 import {CourseResourcesPanel,StudyCompanionPanel,useStudyPosition} from "@peebee/shared/learn-stage";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -358,6 +359,7 @@ function CoursePlayerInner() {
         onOpenPublish={course.isOwner ? () => setPublishOpen(true) : undefined}
         onSaveOffline={handleSaveOffline}
         onRetryLessonNarration={course.isOwner ? (lessonId) => handleRetryNarration(lessonId) : undefined}
+        formativeScope={course.viewerId&&course.hasAccess&&(!course.isOwner||course.originMode==="explorer")?{viewerId:course.viewerId,courseId:course.id,revision:studyRevision(course)}:null}
         studyTarget={offlineTarget??study.target} onStudyPosition={offlineUntil?p=>saveOfflinePosition(courseId,p):study.save}
       />
 

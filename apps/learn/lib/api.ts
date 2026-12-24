@@ -1,3 +1,4 @@
+import {clearLearnFormativeState} from "@peebee/shared/learn-interactions";
 import {purgeOfflineCourses} from "../components/learn-studio/OfflineCourseManager";
 import {clearOfflineSession} from "./offline-session";
 import { providerPath } from "@peebee/shared/provider-path";
@@ -19,7 +20,7 @@ export const api = createApiClient({
   getToken: getStoredToken,
   onUnauthorized() {
     if (typeof window === "undefined") return;
-    purgeOfflineCourses();clearOfflineSession();
+    purgeOfflineCourses();clearOfflineSession();clearLearnFormativeState();
     navigator.serviceWorker?.controller?.postMessage("clear-runtime-cache");
     try {
       window.localStorage.removeItem(TOKEN_KEY);

@@ -1,5 +1,6 @@
 "use client";
 
+import {clearLearnFormativeState} from "@peebee/shared/learn-interactions";
 import { resetNotificationSnapshots } from "@peebee/shared";
 
 import type { AuthUser } from "@peebee/shared";
@@ -10,6 +11,7 @@ import { leavePracticeForLiveSession, revokeToken } from "./live-session";
 import { unsubscribeFromPush } from "./push";
 import { AUTH_CHANGE_EVENT } from "./cart";
 import { clearExploreWelcome, queueExploreWelcome } from "./explore-welcome";
+import {isCustomerUiPractice} from "./practice/mode";
 
 type AuthState = {
   user: AuthUser | null;
@@ -40,6 +42,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  useEffect(()=>{
+    const switched=(event:StorageEvent)=>{
+      if(event.key===TOKEN_KEY&&!isCustomerUiPractice()&&event.oldValue!==event.newValue){
+        clearLearnFormativeState();window.location.reload();
+      }
+    };
+    window.addEventListener("storage",switched);return()=>window.removeEventListener("storage",switched);
+  },[]);
+
   // Per-user state on this device (the marketplace bag, lib/cart.ts) re-reads when the account changes.
   const userId = user?.id ?? null;
   useEffect(() => {
@@ -53,6 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try { previousUserId = (JSON.parse(window.localStorage.getItem(USER_KEY) ?? "null") as AuthUser | null)?.id ?? null; }
     catch { /* An invalid saved session is replaced. */ }
     if (previousUserId && previousUserId !== nextUser.id) {
+      clearLearnFormativeState();
       void clearPersonalStale(previousUserId);
       navigator.serviceWorker?.controller?.postMessage("clear-runtime-cache");
     }
@@ -109,6 +121,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // out on its own.
     navigator.serviceWorker?.controller?.postMessage("clear-runtime-cache");
     // Reads the account id from storage before the lines below remove it.
+    clearLearnFormativeState();
     void clearPersonalStale(null);
     window.localStorage.removeItem(TOKEN_KEY);
     window.localStorage.removeItem(USER_KEY);

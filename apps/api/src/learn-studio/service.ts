@@ -692,6 +692,7 @@ export async function getCourseDetail(
 
   return {
     ...(isOwner?summary:publicLearnSummary(summary)),
+    viewerId:viewerUserId,
     narration,
     isOwner,
     hasAccess,

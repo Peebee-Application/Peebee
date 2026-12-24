@@ -31,4 +31,6 @@ const slide=z.object({
 });
 export const stageDraftSchema=z.array(z.object({stageNumber:z.number().int().positive(),moduleNumber:z.number().int().positive(),moduleTitle:short,title:short,shortTitle:short,assessmentWeight:z.number().min(0).max(100).optional(),hardFloorPercent:z.number().min(0).max(100).optional(),slides:z.array(slide).min(1).max(60)})).min(1).max(80)
   .refine(stages=>new Set(stages.map(st=>st.stageNumber)).size===stages.length,"Stage numbers must be unique")
+  .refine(stages=>{const ids=stages.flatMap(st=>st.slides.map(sl=>sl.id));return new Set(ids).size===ids.length;},"Block IDs must be unique within the draft")
+  .refine(stages=>stages.every(st=>st.slides.every(sl=>[sl.items,sl.checklist,sl.poll?.options,sl.decision?.choices].every(group=>!group||new Set(group.map(item=>item.id)).size===group.length))),"Interactive item IDs must be unique within a block")
   .refine(stages=>JSON.stringify(stages).length<=1_500_000,"Stage draft is too large");
