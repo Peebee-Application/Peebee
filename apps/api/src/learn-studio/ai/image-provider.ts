@@ -79,7 +79,9 @@ export class SwappableImageProvider implements ImageProvider {
       return { url: "", providerUsed: "disabled" };
     }
 
-    const cacheKey = await sha256Hex(`img:v2:${this.name}:${prompt.trim()}`);
+    // Generated illustrations may contain course-specific material; do not reuse
+    // their private bytes or prompt fingerprint across unrelated courses.
+    const cacheKey = await sha256Hex(`img:v3:${context?.courseId ?? "isolated"}:${this.name}:${prompt.trim()}`);
     const cached = await findCachedMedia(cacheKey);
     if (cached) {
       return { url: cached.url, providerUsed: cached.providerUsed };

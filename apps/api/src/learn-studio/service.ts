@@ -287,6 +287,8 @@ export function mapPublicLearnCourseRow(row:Row):LearnStudioCourseSummary{
   return publicLearnSummary(mapCourseSummary(snapshot?{
     ...row,title:typeof snapshot.title==="string"?snapshot.title:row.title,
     description:typeof snapshot.description==="string"?snapshot.description:row.description,
+    cover_image_url:typeof snapshot.coverImageUrl==="string"?snapshot.coverImageUrl:null,
+    cover_provider:typeof snapshot.coverProvider==="string"?snapshot.coverProvider:null,
   }:row));
 }
 
@@ -305,7 +307,7 @@ export async function getCourseDetail(
   viewerUserId: string | null,
   bySlug = false,
   viewerRole: string | null = null,
-  opts?: { allowIncompleteForEditor?: boolean },
+  opts?: { allowIncompleteForEditor?: boolean; skipPreviewAnalytics?:boolean },
 ): Promise<LearnStudioCourseDetail> {
   const where = bySlug ? "c.slug = ?" : "c.id = ?";
   const hasSchoolCol = await hasColumn("learn_courses", "school_id");
@@ -584,6 +586,8 @@ export async function getCourseDetail(
         ...courseRow,
         title: typeof liveSnapshot.title === "string" ? liveSnapshot.title : courseRow.title,
         description: typeof liveSnapshot.description === "string" ? liveSnapshot.description : courseRow.description,
+        cover_image_url: typeof liveSnapshot.coverImageUrl==="string"?liveSnapshot.coverImageUrl:null,
+        cover_provider: typeof liveSnapshot.coverProvider==="string"?liveSnapshot.coverProvider:null,
         about_json: liveSnapshot.about ? JSON.stringify(liveSnapshot.about) : courseRow.about_json,
       }
     : courseRow;
@@ -676,7 +680,7 @@ export async function getCourseDetail(
   });
 
   // Record privacy-safe preview analytics for non-owner viewing a paid course preview
-  if (!isOwner && !hasAccess && Number(courseRow.price_amount ?? 0) > 0 && String(courseRow.status) === "published") {
+  if (!opts?.skipPreviewAnalytics && !isOwner && !hasAccess && Number(courseRow.price_amount ?? 0) > 0 && String(courseRow.status) === "published") {
     void recordOutcomeEvent({
       eventType: "paid_preview_viewed",
       courseId,

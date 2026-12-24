@@ -321,22 +321,10 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     }
 
     if (input.includeVideo && ai.config.videoProvider !== "disabled") {
-      const leadLesson = preparedModules[0]?.lessons[0];
-      if (leadLesson) {
-        mediaTasks.push(
-          ai.video
-            .generateVideo(leadLesson.videoPrompt || `Short visual explainer: ${leadLesson.title}`)
-            .then((vid) => {
-              leadLesson.videoUrl = vid.url;
-              leadLesson.videoProvider = vid.providerUsed;
-              providers.video = vid.providerUsed;
-            })
-            .catch(() => {
-              leadLesson.videoUrl = null;
-              leadLesson.videoProvider = "animated-slide-fallback";
-            }),
-        );
-      }
+      // External generated video currently has no verified private storage or
+      // entitlement-aware delivery. Use the existing animated lesson renderer.
+      providers.video="private-video-not-ready";
+      logStage("slides","Generated video unavailable; using the interactive lesson","private-video-not-ready");
     }
 
     if (mediaTasks.length > 0) {

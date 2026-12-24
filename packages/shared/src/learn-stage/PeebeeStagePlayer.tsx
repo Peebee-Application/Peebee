@@ -46,6 +46,8 @@ import { StudioInspector } from "./StudioInspector.js";
 type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
 import {StudioBlockControls,editStudioBlocks,type StudioBlockAction} from "./StudioBlockControls.js";
 
+import {useAuthorizedSlideVisuals} from "./visual-display.js";
+
 type ViewLayoutMode = "desktop" | "mobile" | "compare";
 
 interface FlatSlideRef {
@@ -208,6 +210,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     () => currentStage?.slides[currentSlideIndex] ?? currentStage?.slides[0],
     [currentStage, currentSlideIndex],
   );
+
+  const visualSlide=useAuthorizedSlideVisuals(currentSlide,api,course.id);
 
   const flatIndex = useMemo(() => {
     if (!currentSlide) return 0;
@@ -612,7 +616,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       {/* Full-Bleed Slide Canvas + Bottom Blur-Fade & Play-Only Captions */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
         <SlideRenderer
-          slide={currentSlide}
+          slide={visualSlide??currentSlide}
           stageNumber={currentStage.stageNumber}
           conditionMode={conditionMode}
           isStudioMode={appMode === "studio"}

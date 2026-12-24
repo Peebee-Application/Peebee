@@ -19,6 +19,7 @@ import { createLearnAiSuite } from "./ai/index.js";
 import {getOptions} from "../lib/option-settings.js";
 import {generateStudioBlockRewrite} from "./ai/text-provider.js";
 import {rewriteRequestSchema,privateOrUnsafeText} from "./block-rewrite.js";
+import {safePublicVisualQuery} from "./ai/licensed-images.js";
 import {lessonProposalEditSchema,issueLessonUndo,verifyLessonUndo} from "./lesson-proposal.js";
 import { getLearnStudioOptions } from "./ai/config.js";
 import { saveMediaAsset, sha256Hex } from "./ai/media-store.js";
@@ -968,6 +969,7 @@ professionalStudioRoutes.post("/courses/:id/images/generate", async (c) => {
   );
   if (!body.ok) return body.res;
 
+  if(user.practice||!safePublicVisualQuery(body.data.prompt))return c.json({error:"invalid_prompt",message:"Use a public educational subject without private identifiers. Real image requests are unavailable in Practice."},400);
   if (body.data.providerTier === "open_default") {
     const limit=Math.max(0,Math.min(200,Math.floor(await getNumSetting("learn_studio_open_images_per_day",25))));
     if(!limit)throw new LearnStudioError(403,"image_generation_disabled","Image generation is disabled. Search licensed visuals instead.");
@@ -1025,31 +1027,11 @@ professionalStudioRoutes.post("/courses/:id/images/generate", async (c) => {
     );
   }
 
-  await executeBatch([
-    {
-      sql: `UPDATE learn_ai_credit_balances
-            SET credits_balance = credits_balance - ?, total_spent = total_spent + ?, updated_at = datetime('now')
-            WHERE user_id = ? AND credits_balance >= ?`,
-      args: [creditCost, creditCost, user.sub, creditCost],
-    },
-    requireChangedRow,
-    {
-      sql: `INSERT INTO learn_ai_credit_ledger (id, user_id, delta, reason, provider, course_id)
-            VALUES (?, ?, ?, 'premium_image_generation', ?, ?)`,
-      args: [newId("lacl"), user.sub, -creditCost, body.data.providerTier, courseId],
-    },
-  ]);
+  // There is no dedicated verified premium image adapter/settlement path in
+  // this release. Never debit credits and then call the open-source image
+  // route under a premium provider label, even after explicit confirmation.
+  return c.json({error:"premium_provider_not_ready",message:"The selected premium image provider is not verified for billing. No credits were spent. Use licensed originals or the open image route.",creditsSpent:0,creditsRemaining:balance},503);
 
-  const ai = await createLearnAiSuite(courseId);
-  const img = await ai.image.generateImage(body.data.prompt, { courseId, label: body.data.prompt });
-  return c.json({
-    ok: true,
-    url: img.url,
-    providerUsed: body.data.providerTier,
-    tier: body.data.providerTier,
-    creditsSpent: creditCost,
-    creditsRemaining: balance - creditCost,
-  });
 });
 
 // 7. Advanced Provider Assessments (MCQ, short answer, fill-in-the-blank, ordering, matching, open_ended)

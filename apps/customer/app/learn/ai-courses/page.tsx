@@ -336,6 +336,7 @@ export default function AiCoursesArchivePage() {
                     title={course.title}
                     description={course.description}
                     coverUrl={thumbUrl}
+                    coverAccess={{api,courseId:course.id}}
                     badge={course.category}
                     topRightBadges={
                       <>
