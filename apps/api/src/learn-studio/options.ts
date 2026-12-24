@@ -45,6 +45,7 @@ export const LEARN_STUDIO_OPTIONS: SettingDef[] = [
   bool("learn_studio_reviewed_quick_packs_enabled","Reviewed free learning packs","Uses narrowly matched reviewed Quick Learn topics and a representative S4 physics Deep preview. No new text generation; other topics continue through the configured model.",true),
   integer("learn_studio_visual_search_per_day","Licensed visual searches per provider","Per-account lookup limit for public image collections in Studio.",80,1,500),
   integer("learn_studio_open_images_per_day","Studio open visual generation allowance","Per-provider daily open visual requests across Studio routes, including each variant. Zero disables generation.",25,0,200),
+  bool("learn_studio_wallet_refunds_enabled","Controlled Learn wallet refunds","Off until Admin finance acceptance and deployment approval. Refunds require the original authenticated live wallet debit and sufficient verified creator funds.",false),
   bool("learn_studio_deep_paid_enabled","Paid Deep Learn generation","Off until verified purchase and entitlement acceptance; free previews continue independently.",false),
   bool("learn_studio_deep_web_checkout_enabled","Deep Learn standalone web wallet checkout","Off until checkout, refunds and the Google Play channel separation have been accepted. Requires deployment readiness as well.",false),
   integer("learn_studio_deep_price_ugx","Deep Learn pass price","An explicit fixed-term price in UGX; zero means not offered.",0,0,10000000,"UGX"),
