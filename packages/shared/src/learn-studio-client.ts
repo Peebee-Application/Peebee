@@ -53,6 +53,7 @@ export type GenerateCourseInput = {
 };
 
 export type UpdateLearnCourseInput = {
+  expectedRevision?:number;
   title?: string;
   description?: string;
   category?: string;
@@ -88,6 +89,21 @@ export type LearnCheckoutInput = {
   paymentRef?: string;
 };
 
+export type RelatedPaidCourseItem = {
+  id: string;
+  slug: string;
+  title: string;
+  creatorName: string;
+  intendedOutcome: string;
+  priceAmount: number;
+  currency: string;
+  hasFreePreview: boolean;
+  coverImageUrl: string | null;
+  ratingAvg: number;
+  ratingCount: number;
+  category: string;
+};
+
 export type DeepLearnPassReceipt = { id:string; amountUgx:number; durationDays:number; startsAt:string; expiresAt:string; status:string };
 export type DeepLearnPassStatus = {activePass:DeepLearnPassReceipt|null;generationEnabled:boolean;webCheckoutAvailable:boolean;priceUgx:number;durationDays:number;autoRenews:false};
 
@@ -99,6 +115,7 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
   });
 
   return {
+    learnStudioRelatedPaid: (courseId: string) => request<{recommendations: RelatedPaidCourseItem[]}>(`${root}/courses/${encodeURIComponent(courseId)}/related-paid`),
     learnStudioDeepPass: () => request<DeepLearnPassStatus>(`${root}/deep-pass`),
     learnStudioPurchaseDeepPass: (input:{requestKey:string;expectedPriceUgx:number;expectedDurationDays:number;confirm:true}) => request<{receipt:DeepLearnPassReceipt;replay:boolean;autoRenews:false}>(`${root}/deep-pass/purchase`,json(input)),
     learnStudioConfig: () => request<LearnStudioConfig>(`${root}/config`, undefined, true),
@@ -177,6 +194,8 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
     learnStudioCourseDetail: (courseId: string) =>
       request<{ course: LearnStudioCourseDetail }>(`${root}/courses/${encodeURIComponent(courseId)}`),
 
+    learnStudioSubmitReview:(courseId:string)=>request<{ok:boolean;revisionNumber:number;reviewStatus:string}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/submit-review`,json({})),
+    learnStudioPublishReviewed:(courseId:string,input:{visibility:"public"|"unlisted";monetizationType:"free"|"paid"|"certificate_paid";priceAmount:number;certificatePriceAmount:number})=>request<{course:LearnStudioCourseDetail;publishedRevision:number}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/publish`,json(input)),
     learnStudioUpdateCourse: (courseId: string, patch: UpdateLearnCourseInput) =>
       request<{ course: LearnStudioCourseDetail }>(`${root}/courses/${encodeURIComponent(courseId)}`, json(patch, "PATCH")),
 

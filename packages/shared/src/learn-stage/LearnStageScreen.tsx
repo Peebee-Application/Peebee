@@ -19,6 +19,7 @@ import {CourseResourcesPanel} from "./CourseResourcesPanel.js";
 import {StudyCompanionPanel,useStudyPosition} from "./StudyCompanionPanel.js";
 export {StudyCompanionPanel,useStudyPosition} from "./StudyCompanionPanel.js";
 export {CourseResourcesPanel} from "./CourseResourcesPanel.js";
+export {StudioBlockControls,editStudioBlocks,type StudioBlockAction} from "./StudioBlockControls.js";
 import { buildCoursePatchFromStageData, courseDetailToStageData } from "./courseAdapter.js";
 
 type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
@@ -353,6 +354,7 @@ export function LearnStageScreen({
             {(course.originMode ?? "explorer") === "explorer" && (
               <GoDeeperPanel
                 courseId={course.id}
+                loadRecommendations={api.learnStudioRelatedPaid}
                 apiBase={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1/learn`}
               />
             )}

@@ -22,6 +22,7 @@ export function PublishModal({
   const [priceAmount, setPriceAmount] = useState<number>(isExplorer ? 0 : (course.priceAmount || 15000));
   const [certPriceAmount, setCertPriceAmount] = useState<number>(isExplorer ? 0 : (course.certificatePriceAmount || 10000));
   const [saving, setSaving] = useState(false);
+  const [reviewSubmitted,setReviewSubmitted]=useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,13 +44,21 @@ export function PublishModal({
     setSaving(true);
     setError(null);
     try {
-      const res = await api.learnStudioUpdateCourse(course.id, {
-        visibility,
-        status: visibility === "private" ? "ready" : "published",
-        monetizationType: isExplorer ? "free" : monetizationType,
+      if(!isExplorer&&visibility!=="private"&&course.reviewStatus!=="approved"){
+        if(course.reviewStatus==="pending_review"){setError("This edition is already awaiting review. Publish after approval.");return;}
+        await api.learnStudioSubmitReview(course.id);
+        setReviewSubmitted(true);
+        const current=await api.learnStudioCourseDetail(course.id);onSaved(current.course);
+        return;
+      }
+      const terms={
+        monetizationType: isExplorer ? "free" as const : monetizationType,
         priceAmount: !isExplorer && monetizationType === "paid" ? Math.max(0, Math.round(priceAmount)) : 0,
         certificatePriceAmount: !isExplorer && monetizationType === "certificate_paid" ? Math.max(0, Math.round(certPriceAmount)) : 0,
-      });
+      };
+      const res=!isExplorer&&visibility!=="private"
+        ?await api.learnStudioPublishReviewed(course.id,{...terms,visibility})
+        :await api.learnStudioUpdateCourse(course.id,{visibility,status:visibility==="private"?"ready":"published",...terms});
       onSaved(res.course);
       onClose();
     } catch (err) {
@@ -192,8 +201,8 @@ export function PublishModal({
           <button type="button" onClick={onClose} className="min-h-12 flex-1 rounded-2xl border border-[var(--border-faint)] font-bold text-ink">
             Cancel
           </button>
-          <button type="button" disabled={saving} onClick={() => void handleSave()} className="min-h-12 flex-1 rounded-2xl bg-gold font-bold text-ink-gold disabled:opacity-50">
-            {saving ? "Saving…" : visibility === "private" ? "Save as Private" : "Publish Course"}
+          <button type="button" disabled={saving||reviewSubmitted} onClick={() => void handleSave()} className="min-h-12 flex-1 rounded-2xl bg-gold font-bold text-ink-gold disabled:opacity-50">
+            {reviewSubmitted?"Submitted for review":saving ? "Saving…" : !isExplorer&&visibility!=="private"&&course.reviewStatus!=="approved"?"Submit for review" : visibility === "private" ? "Save as Private" : "Publish Course"}
           </button>
         </div>
       </div>

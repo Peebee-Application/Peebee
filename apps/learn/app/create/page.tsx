@@ -82,6 +82,7 @@ function StudioCourseEditor({ courseId }: { courseId: string }) {
     setNotice(null);
     try {
       const res = await api.learnStudioUpdateCourse(course.id, {
+        expectedRevision:course.currentRevision,
         title: course.title,
         description: course.description,
         category: course.category,
