@@ -30,6 +30,7 @@
     "./learn-artwork": "./src/learn-artwork.ts",
     "./learn-thumb": "./src/LearnThumb.tsx",
     "./school-formal-results": "./src/SchoolFormalResultsPanel.tsx",
+    "./school-lesson-workspace": "./src/SchoolLessonWorkspacePanel.tsx",
     "./school-classroom-readiness": "./src/SchoolClassroomReadinessPanel.tsx",
     "./school-attendance": "./src/SchoolAttendancePanel.tsx",
     "./school-chat": "./src/SchoolChat.tsx",
