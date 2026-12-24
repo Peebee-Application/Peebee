@@ -62,8 +62,20 @@ jobs:
           set -e
           test -e /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
-          (set +o pipefail; yes | sdkmanager --licenses >/dev/null)
-          sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          SDK="$RUNNER_TEMP/android-sdk"
+          TOOLS="$RUNNER_TEMP/android-command-line-tools.zip"
+          mkdir -p "$SDK/cmdline-tools"
+          curl --fail --location --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip -o "$TOOLS"
+          echo "7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee  $TOOLS" | sha256sum --check
+          unzip -q "$TOOLS" -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          export PATH="$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:$SDK/emulator:$PATH"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          printf '%s\n' "$SDK/platform-tools" "$SDK/emulator" "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          (set +o pipefail; yes | sdkmanager --sdk_root="$SDK" --licenses >/dev/null)
+          sdkmanager --sdk_root="$SDK" "platforms;android-36" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
           pnpm --filter customer-mobile exec cap sync android
           (cd apps/customer-mobile/android && bash ./gradlew assembleDebug)
           echo no | avdmanager create avd --force --name peebee-learn-qa --package "system-images;android-35;google_apis;x86_64" --device pixel_6
