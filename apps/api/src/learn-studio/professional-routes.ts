@@ -19,6 +19,7 @@ import { createLearnAiSuite } from "./ai/index.js";
 import {getOptions} from "../lib/option-settings.js";
 import {generateStudioBlockRewrite} from "./ai/text-provider.js";
 import {rewriteRequestSchema,privateOrUnsafeText} from "./block-rewrite.js";
+import {lessonProposalEditSchema,issueLessonUndo,verifyLessonUndo} from "./lesson-proposal.js";
 import { getLearnStudioOptions } from "./ai/config.js";
 import { saveMediaAsset, sha256Hex } from "./ai/media-store.js";
 import { decodeOriginalUpload, originalMime } from "./original-upload.js";
@@ -754,9 +755,11 @@ professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/assist", async (c)
   return c.json({
     ok: true,
     proposalId,
+    revision:Number(course.current_revision??1),
+    source:"guided_template",
     scopedTo: { courseId, lessonId, lessonTitle, selectedMaterialsCount: body.data.selectedMaterials.length },
     applied: false,
-    note: "Review proposed changes below and selectively apply them. Nothing has been saved or published yet.",
+    note: "This is a guided template, not a model-generated or verified lesson. Review and replace placeholder examples before applying. Nothing has been saved or published yet.",
     proposal: {
       slide: proposedSlide,
       studyNotesAddition:
@@ -812,37 +815,47 @@ professionalStudioRoutes.post("/courses/:id/lessons/:lessonId/apply-proposal", a
   const lesson = await oneRow("SELECT * FROM learn_lessons WHERE id = ? AND course_id = ? LIMIT 1", [lessonId, courseId]);
   if (!lesson) throw new LearnStudioError(404, "lesson_not_found", "Lesson not found.");
 
-  const body = await readJson(
-    c,
-    z.object({
-      appendSlide: z.any().optional(),
-      appendStudyNotes: z.string().max(4000).optional(),
-      restoreContent: z.any().optional(), // supports Undo!
-    }),
-  );
-  if (!body.ok) return body.res;
+  const body=await readJson(c,lessonProposalEditSchema);if(!body.ok)return body.res;
+  const revision=Number(course.current_revision??1);
+  if(body.data.expectedRevision!==revision)return c.json({error:"revision_changed",message:"The draft changed. Request a new proposal before editing."},409);
+  const previousContent=lesson.content_json?JSON.parse(String(lesson.content_json)):{slides:[],studyNotes:""};
+  if(!previousContent||typeof previousContent!=="object"||Array.isArray(previousContent))return c.json({error:"invalid_draft",message:"Open the visual Studio to repair this legacy draft."},409);
+  // The saved visual course snapshot is the rendered authority. Appending to
+  // legacy slide data after visual authoring would silently hide the edit.
+  const first=await oneRow(`SELECT l.content_json FROM learn_lessons l JOIN learn_modules m ON m.id=l.module_id
+    WHERE l.course_id=? ORDER BY m.order_index,l.order_index LIMIT 1`,[courseId]);
+  if(first?.content_json&&JSON.parse(String(first.content_json)).stageData?.length)return c.json({error:"visual_draft_active",message:"This course uses a visual draft. Edit individual blocks in the visual Studio."},409);
+  const scope={courseId,lessonId,userId:user.sub,revision};
+  let nextContent:unknown;
+  if(body.data.restoreContent){
+    if(!await verifyLessonUndo(scope,body.data.restoreContent,body.data.undoGrant!))return c.json({error:"invalid_undo",message:"Undo is expired, changed or belongs to another draft."},409);
+    nextContent=body.data.restoreContent;
+  }else{
+    const slides=Array.isArray(previousContent.slides)?previousContent.slides:[];
+    if(body.data.appendSlide&&(slides.length>=60||slides.some((sl:{id?:string})=>sl?.id===body.data.appendSlide!.id)))return c.json({error:"invalid_slide",message:"Slide identity already exists or the lesson has reached its block limit."},409);
+    nextContent={...previousContent,slides:body.data.appendSlide?[...slides,body.data.appendSlide]:slides,
+      studyNotes:body.data.appendStudyNotes?`${String(previousContent.studyNotes||"")}\n\n${body.data.appendStudyNotes}`.trim():previousContent.studyNotes??""};
+  }
+  const serialized=JSON.stringify(nextContent);
+  if(serialized.length>1_500_000||JSON.stringify(previousContent).length>1_500_000)return c.json({error:"draft_too_large",message:"This draft exceeds the supported size."},400);
+  // Issue the inverse grant before committing so token failures cannot leave
+  // an applied mutation with no undo response.
+  const undoGrant=await issueLessonUndo({...scope,revision:revision+1},previousContent);
+  try{
+    await executeBatch([
+      {sql:"UPDATE learn_courses SET current_revision=current_revision+1,review_status='draft',updated_at=datetime('now') WHERE id=? AND current_revision=?",args:[courseId,revision]},
+      requireChangedRow,
+      {sql:"UPDATE learn_lessons SET content_json=? WHERE id=? AND course_id=?",args:[serialized,lessonId,courseId]},
+      requireChangedRow
+    ]);
+  }catch(err){
+    const latest=await oneRow("SELECT current_revision FROM learn_courses WHERE id=?",[courseId]);
+    if(Number(latest?.current_revision)!==revision)return c.json({error:"revision_changed",message:"The draft changed before saving. Refresh before editing."},409);
+    throw err;
+  }
+  c.header("Cache-Control","private, no-store");
+  return c.json({ok:true,lessonId,revision:revision+1,content:nextContent,undoSnapshot:previousContent,undoGrant});
 
-  const previousContent = lesson.content_json ? JSON.parse(String(lesson.content_json)) : { slides: [], studyNotes: "" };
-  const nextContent = body.data.restoreContent
-    ? body.data.restoreContent
-    : {
-        ...previousContent,
-        slides: body.data.appendSlide
-          ? [...(Array.isArray(previousContent.slides) ? previousContent.slides : []), body.data.appendSlide]
-          : previousContent.slides ?? [],
-        studyNotes: body.data.appendStudyNotes
-          ? `${String(previousContent.studyNotes || "")}\n\n${body.data.appendStudyNotes}`.trim()
-          : previousContent.studyNotes ?? "",
-      };
-
-  // Atomically invalidate review for every edit, including a not-yet-published draft.
-  await executeBatch([
-    {sql:"UPDATE learn_courses SET current_revision=current_revision+1,review_status='draft',updated_at=datetime('now') WHERE id=? AND current_revision=?",args:[courseId,Number(course.current_revision??1)]},
-    requireChangedRow,
-    {sql:"UPDATE learn_lessons SET content_json=? WHERE id=? AND course_id=?",args:[JSON.stringify(nextContent),lessonId,courseId]},
-    requireChangedRow
-  ]);
-  return c.json({ ok: true, lessonId, content: nextContent, undoSnapshot: previousContent });
 });
 
 // 5. Upload lesson materials with REQUIRED creator rights confirmation

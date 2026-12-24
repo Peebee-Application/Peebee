@@ -27,6 +27,7 @@ import type {
 } from "@peebee/shared/ai-providers";
 import config from "./creator.fixture.json";
 import {buildStudyPlan,groundedReview,studyBlocks,visibleStudyLessons} from "@peebee/shared/learn-study-plan";
+import {matchReviewedQuickPack} from "@peebee/shared/reviewed-quick-packs";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -1797,6 +1798,29 @@ export function createEducationSimulation() {
       if(body.learnerMode==="deep_paid")return json({error:"deep_pass_required",message:"Practice never grants live premium access."},403);
       if (body.learnerMode === "deep_trial" && deepPreviews >= 1) return json({ error: "rate_limited", message: "Your simulated Deep Learn preview allowance is used. Quick Learn is still available." }, 429);
       const detail = buildStudioCourse(String(body.topic ?? "").trim() || "Practical Study Guide");
+      const reviewed=(body.learnerMode??"quick")==="quick"&&!body.curriculum?matchReviewedQuickPack(String(body.topic??""),String(body.language??"English")):null;
+      if(reviewed){
+        const courseId=detail.id;
+        const questions=(input:typeof reviewed.finalExam,qid:string)=>input.map((q,i)=>({...q,id:`${qid}-${i}`,assessmentId:qid,orderIndex:i}));
+        detail.title=reviewed.title;detail.description=reviewed.description;detail.category=reviewed.category;
+        detail.safetyDisclaimer=reviewed.safetyDisclaimer;detail.llmProviderUsed="reviewed-pack";
+        detail.coverImageUrl=null;detail.coverProvider=null;
+        detail.modules=reviewed.modules.map((mod,mi)=>{
+          const moduleId=`${courseId}-pack-${mi}`;
+          return {id:moduleId,courseId,title:mod.title,summary:mod.summary,orderIndex:mi,lessons:mod.lessons.map((les,li)=>{
+            const lessonId=`${moduleId}-${li}`,qid=`${lessonId}-quiz`;
+            return {id:lessonId,courseId,moduleId,title:les.title,orderIndex:li,lessonType:les.lessonType,
+              content:{slides:les.slides,studyNotes:les.studyNotes,poll:les.poll},audioScript:les.audioScript,
+              audioUrl:null,audioProvider:null,mediaUrl:null,mediaProvider:null,videoUrl:null,videoProvider:null,transcriptText:les.audioScript,transcriptProvider:"reviewed-pack",
+              estimatedMinutes:les.estimatedMinutes,isCompleted:false,isFreePreview:mi===0,pollResponse:null,reflectionResponse:null,
+              quiz:{id:qid,courseId,lessonId,type:"lesson_quiz",title:"Check understanding",timeLimitMinutes:5,passScorePct:60,questions:questions(les.questions,qid),latestAttempt:null}};
+          })};
+        });
+        detail.moduleCount=detail.modules.length;detail.lessonCount=detail.modules.reduce((n,m)=>n+m.lessons.length,0);
+        const examId=`${courseId}-pack-review`;
+        detail.finalExam={id:examId,courseId,lessonId:null,type:"final_exam",title:"Optional sponge cake review",timeLimitMinutes:10,passScorePct:60,questions:questions(reviewed.finalExam,examId),latestAttempt:null};
+      }
+
       if (body.learnerMode === "deep_trial") {
         deepPreviews++;
         detail.moduleLength = "deep";

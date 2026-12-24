@@ -11,6 +11,8 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000";
 
 type AssistProposal = {
   proposalId: string;
+  revision:number;
+  source:"guided_template";
   note: string;
   proposal: {
     slide?: { id: string; heading: string; bullets: string[]; takeaway: string; chart?: SlideChartData };
@@ -37,7 +39,7 @@ export default function ProviderLessonWorkspacePage() {
   const [prompt, setPrompt] = useState("");
   const [loading, setLoading] = useState(false);
   const [proposal, setProposal] = useState<AssistProposal | null>(null);
-  const [undoSnapshot, setUndoSnapshot] = useState<unknown | null>(null);
+  const [undoSnapshot, setUndoSnapshot] = useState<{content:unknown;grant:string;revision:number}|null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   // Editable chart builder state (bar, pie/donut, line)
@@ -98,6 +100,7 @@ export default function ProviderLessonWorkspacePage() {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
         body: JSON.stringify({
+          expectedRevision:proposal.revision,
           appendSlide: applySlide ? proposal.proposal.slide : undefined,
           appendStudyNotes: applyNotes ? proposal.proposal.studyNotesAddition ?? undefined : undefined,
         }),
@@ -105,9 +108,9 @@ export default function ProviderLessonWorkspacePage() {
     );
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      setUndoSnapshot(data.undoSnapshot ?? null);
+      setUndoSnapshot(data.undoGrant&&typeof data.revision==="number"?{content:data.undoSnapshot,grant:data.undoGrant,revision:data.revision}:null);
       setProposal(null);
-      setStatusMsg("Applied to private draft (live version untouched). You can undo anytime.");
+      setStatusMsg("Applied to private draft (live version untouched). Undo is available for this revision for 30 minutes.");
     } else {
       setStatusMsg(data.message || "Could not apply proposal.");
     }
@@ -120,20 +123,20 @@ export default function ProviderLessonWorkspacePage() {
       {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
-        body: JSON.stringify({ restoreContent: undoSnapshot }),
+        body: JSON.stringify({ expectedRevision:undoSnapshot.revision, restoreContent:undoSnapshot.content,undoGrant:undoSnapshot.grant }),
       },
     );
     if (res.ok) {
       setUndoSnapshot(null);
       setStatusMsg("Previous lesson draft restored.");
-    }
+    }else{const data=await res.json().catch(()=>({}));setStatusMsg(data.message||"Undo could not be applied.");}
   };
 
   const assistantPanel = (
     <div className="flex h-full flex-col gap-3 p-4">
       <div className="flex items-center justify-between">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Lesson-aware AI Assistant</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Guided lesson template assistant</p>
           <h2 className="text-sm font-black">Scoped to this lesson only</h2>
         </div>
         {mobileDrawerOpen && (
