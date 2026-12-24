@@ -3501,6 +3501,33 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async carpoolSetStatus(tripId: string, status: "departed" | "completed" | "cancelled") {
       return request<{ ok: true }>(`/v1/car/carpool/trips/${tripId}/status`, { method: "POST", body: JSON.stringify({ status }) });
     },
+    async rideshareRoutes(near?: { lat: number; lng: number }) {
+      const params = new URLSearchParams(near ? { lat: String(near.lat), lng: String(near.lng) } : {});
+      return request<{ routes: import("./rideshare-routes.js").RideshareRouteSummary[]; nearLabel: string | null }>(`/v1/car/rideshare/routes${near ? `?${params}` : ""}`);
+    },
+    async rideshareRoute(from: string, to: string, date: string) {
+      return request<import("./rideshare-routes.js").RideshareRouteDetail>(`/v1/car/rideshare/route?${new URLSearchParams({ from, to, date })}`);
+    },
+    async rideshareFollow(from: string, to: string, follow: boolean, notifyOn?: string) {
+      return follow
+        ? request<{ ok: true }>("/v1/car/rideshare/follows", { method: "POST", body: JSON.stringify({ from, to, ...(notifyOn ? { notifyOn } : {}) }) })
+        : request<{ ok: true }>(`/v1/car/rideshare/follows?${new URLSearchParams({ from, to })}`, { method: "DELETE" });
+    },
+    async rideshareMyRoutes() {
+      return request<import("./rideshare-routes.js").RideshareMyRoutes>("/v1/car/rideshare/my-routes");
+    },
+    async rideshareDriverChecks() {
+      return request<import("./rideshare-routes.js").RideshareDriverChecks>("/v1/car/rideshare/driver-checks");
+    },
+    async rideshareUpcoming() {
+      return request<{ trip: import("./rideshare-routes.js").RideshareUpcomingTrip | null }>("/v1/car/rideshare/upcoming");
+    },
+    async rideshareAddRoute(input: import("./rideshare-routes.js").RideshareRouteInput) {
+      return request<{ id: string; trips: number }>("/v1/car/rideshare/my-routes", { method: "POST", body: JSON.stringify(input) });
+    },
+    async rideshareSetRouteStatus(routeId: string, status: "live" | "paused") {
+      return request<{ ok: true }>(`/v1/car/rideshare/my-routes/${encodeURIComponent(routeId)}/status`, { method: "POST", body: JSON.stringify({ status }) });
+    },
     async rentalSearch(startsAt: string, endsAt: string) {
       const params = new URLSearchParams({ startsAt, endsAt });
       return request<{ days: number; vehicles: RentalVehicle[] }>(`/v1/car/rentals/listings?${params}`);

@@ -1,4 +1,4 @@
-import { StandaloneRideBooking } from "../../../components/StandaloneBooking";
+import { VipFlow } from "../../../components/rides-flow/VipFlow";
 
 export const metadata = {
   title: "VIP ride | Peebee",
@@ -6,5 +6,5 @@ export const metadata = {
 };
 
 export default function LuxuryRidePage() {
-  return <StandaloneRideBooking mode="car" service="luxury" />;
+  return <VipFlow />;
 }

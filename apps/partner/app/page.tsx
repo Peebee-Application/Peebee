@@ -104,6 +104,7 @@ function CarLanding() {
       status: { tone: me?.online ? "green" : "neutral", text: me?.online ? "Online" : "Offline" } });
     arms.push({ id: "jobs", href: "/jobs", mode: "driver", module: "ride.car", title: "Ride requests", purpose: "Jobs near you that you can take.", icon: Search,
       status: me?.online ? count(jobs, "request", "requests") ?? { tone: "green", text: "Online" } : { tone: "neutral", text: "Offline" } });
+    arms.push({ id: "routes", href: "/routes", mode: "driver", module: "ride.car.carpool", title: "My routes", purpose: "Regular routes passengers book seats on.", icon: Route });
     arms.push({ id: "trips", href: "/trips", mode: "driver", module: "ride.car.carpool", title: "Rideshare trips", purpose: "Manage the shared trips you publish.", icon: Route });
   } else {
     arms.push({ id: "apply-driver", href: "/dashboard", mode: "driver", title: driver === "none" ? "Apply to drive" : "Driving", purpose: driver === "none" ? "Take ride requests and earn with a car." : "Your driver application.", icon: LayoutGrid, status: driverRole, quiet: driver === "none" });

@@ -25,6 +25,7 @@ import "./cart-reveal.css";
 import "./buy-refresh.css";
 import "./product-page.css";
 import "./practice-theme.css";
+import "@peebee/shared/rides-flow.css";
 import { AppShell } from "../components/AppShell";
 import { CallOverlay } from "../components/CallOverlay";
 import { InstallPrompt } from "../components/InstallPrompt";

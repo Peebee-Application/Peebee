@@ -3,6 +3,7 @@ import { practiceDeliveryPosition } from "./practice-delivery.js";
 import { endServerPractice, isServerPractice } from "./practice-server.js";
 import { practiceTalentRequest, resetPracticeTalent } from "./practice-talent.js";
 import { carpoolDayBounds, kampalaCarpoolDate } from "./carpool-time.js";
+import { practiceRideshareRoutesRequest } from "./rideshare-routes.js";
 import { practiceTaxipressRequest, rememberPracticeTaxipressOptions, resetPracticeTaxipress } from "./practice-taxipress.js";
 import { practiceAccountsPayload, practiceLookup, practiceWalletExtra } from "./practice-accounts.js";
 import { practiceWalletView, practiceWalletBalance, practiceWalletSpend, practiceWalletRefund, resetPracticeWallet } from "./practice-wallet.js";
@@ -396,8 +397,8 @@ type PracticeState = {
   isRide: boolean;
   rideService?: "boda" | "car" | null;
   carCategoryId: string | null;
-  moveBooking?: { categoryId: string; scheduledFor: string | null; cargoDescription: string | null; requestId: string | null; fingerprint: string; walletPaid: number };
-  vipBooking?: { categoryId: string; scheduledFor: string | null; hireHours: number; eventNote: string | null; requestId: string | null; fingerprint: string; walletPaid: number };
+  moveBooking?: { categoryId: string; scheduledFor: string | null; cargoDescription: string | null; requestId: string | null; fingerprint: string; walletPaid: number; prepaid?: boolean };
+  vipBooking?: { categoryId: string; scheduledFor: string | null; hireHours: number; eventNote: string | null; requestId: string | null; fingerprint: string; walletPaid: number; prepaid?: boolean };
   ambulanceRequest?: { categoryId: string; id: string | null; fingerprint: string; requestedAt: number };
   carServiceTier: "convenient" | "comfort";
   carVehicleSize: "normal" | "large";
@@ -1756,11 +1757,23 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/fund`) {
     if (state.rideshareHold?.status === "cancelled") return practiceError("This practice seat hold has ended.");
+    // Scheduled VIP and Move bookings are paid up front in the step-by-step flows; matching still waits for pickup.
     const move = activeMove();
-    if (move?.scheduledFor && !state.riderClaimed && state.hasOrder) return jsonResponse({ error: "dispatch_not_open", message: "The scheduled Move will match nearer pickup." }, 409);
     const vip = currentVip();
-    if (vip?.scheduledFor && state.hasOrder && !state.riderClaimed) return jsonResponse({ error: "dispatch_not_open", message: "The scheduled VIP ride will match nearer pickup." }, 409);
     if (pendingAmbulance() && state.hasOrder && !state.riderClaimed) return jsonResponse({ error: "crew_not_accepted", message: "Wait for a simulated crew to accept before trying payment." }, 409);
+    const scheduledBooking = move?.scheduledFor ? move : vip?.scheduledFor ? vip : null;
+    // Already paid up front: never charge twice, whether or not the driver has been matched yet.
+    if (scheduledBooking?.prepaid && state.hasOrder) return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail });
+    if (scheduledBooking && state.hasOrder && !state.riderClaimed) {
+      // Pay up front but stay in Create, so the driver is still matched nearer pickup.
+      if (role === "customer" && body.paymentMethod === "wallet") {
+        const label = move?.scheduledFor ? "Peebee move" : "Peebee ride";
+        if (!practiceWalletSpend(state.total, label)) return jsonResponse({ error: "insufficient_funds", message: "Your practice wallet has UGX " + practiceWalletBalance().toLocaleString("en-UG") + ". This order needs UGX " + state.total.toLocaleString("en-UG") + "." }, 409);
+      }
+      const paidUpFront = { ...scheduledBooking, prepaid: true, walletPaid: role === "customer" && body.paymentMethod === "wallet" ? state.total : scheduledBooking.walletPaid };
+      save({ ...(move?.scheduledFor ? { moveBooking: paidUpFront } : { vipBooking: paidUpFront }), paymentRail: body.paymentMethod === "cash" ? "float" : "escrow" } as Partial<PracticeState>);
+      return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail, payment: { id: "practice-collection", status: "successful", network: "mtn" } });
+    }
     if (state.autoAdvanceAt != null || !["Create", "Match", "Fund"].includes(state.stage)) return jsonResponse({ order: orderFor(state), funded: true, rail: state.paymentRail });
     if (role === "customer" && body.paymentMethod === "wallet") {
       // Anything paid from the wallet really spends the practice wallet: shop and food orders, rides, cars and trucks.
@@ -2364,6 +2377,12 @@ export function createPracticeFetch(role: PracticeRole, realFetch: typeof fetch 
     if (url.pathname === "/v1/order-photos/config") return jsonResponse({ available: true, maxPhotos: 4, maxMb: 6, noteMax: 80 });
     if (url.pathname === "/v1/order-photos/uploads" && method === "POST") return jsonResponse({ key: `order-photos/practice/${Math.random().toString(36).slice(2)}.jpg` }, 201);
     if (/^\/v1\/orders\/[^/]+\/photos$/.test(url.pathname)) return method === "POST" ? jsonResponse({ photos: [] }, 201) : jsonResponse({ photos: [], available: true });
+    // Route-based Rideshare: the routes, drivers and seats are the Practice world's own.
+    if (url.pathname.startsWith("/v1/car/rideshare/") || /^\/v1\/car\/carpool\/trips\/rsp-|^\/v1\/orders\/practice-rs-/.test(url.pathname)) {
+      if (sandbox) return realFetch(input, init);
+      const rideshare = practiceRideshareRoutesRequest(url.pathname, method, parseBody(init), url.searchParams);
+      if (rideshare) return rideshare;
+    }
     const sample = handlePracticeRequest(role, url.pathname, method, parseBody(init), url.searchParams);
     // Taxipress's routes and taxis are the sample's, but the options staff control (luggage, assistance, languages, cash, limits)
     // are the platform's real settings, so what admin changes shows up here too.

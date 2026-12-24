@@ -349,15 +349,17 @@ test("Cars and trucks practice: Entebbe drivers, a truck for a move, wallet paym
   const match = await post("/v1/orders/practice-order/match");
   assert.equal(((await match.json()) as { order: any }).order.rider_id, null, "payment polling does not dispatch a truck");
   const wallet = (await get("/v1/wallet")).balance as number;
-  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet" })).status, 409);
-  assert.equal((await get("/v1/wallet")).balance, wallet);
+  // The step-by-step Move flow pays up front; paying early must not dispatch the truck before pickup.
+  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet" })).status, 200);
+  assert.equal((await get("/v1/wallet")).balance, wallet - quote.fare);
+  assert.equal((await get("/v1/orders/practice-order")).order.rider_id, null, "paying early does not dispatch a truck");
   const clock = Date.now;
   try {
     Date.now = () => Date.parse(scheduledFor) - 30 * 60_000;
     const opened = await get("/v1/orders/practice-order");
     assert.equal(opened.order.rider_id, "practice-car-driver-cargo-truck-3t");
     assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet", useWallet: true })).status, 200);
-    assert.equal((await get("/v1/wallet")).balance, wallet - quote.fare);
+    assert.equal((await get("/v1/wallet")).balance, wallet - quote.fare, "a paid Move is not charged again");
     await post("/v1/orders/practice-order/customer-cancel");
     await post("/v1/orders/practice-order/customer-cancel");
     assert.equal((await get("/v1/wallet")).balance, wallet, "Practice cancellation refunds the wallet once");
@@ -466,12 +468,14 @@ test("VIP Practice compares hours, keeps the limousine and keeps scheduled dispa
   assert.equal(info.driverName, undefined);
   assert.equal((await (await post("/v1/orders/practice-order/match")).json() as { order: any }).order.rider_id, null);
   const wallet = (await get("/v1/wallet")).balance;
-  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet" })).status, 409);
-  assert.equal((await get("/v1/wallet")).balance, wallet);
+  // The step-by-step VIP flow pays up front; paying early must not dispatch the car before pickup.
+  assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet" })).status, 200);
+  assert.equal((await get("/v1/wallet")).balance, wallet - 440_000);
+  assert.equal((await get("/v1/orders/practice-order")).order.rider_id, null, "paying early does not dispatch the VIP car");
   t.mock.method(Date, "now", () => Date.parse(scheduledFor) - 30 * 60_000);
   assert.match((await get("/v1/car/bookings/practice-order/info")).vehicleName, /Stretch Limousine/);
   assert.equal((await post("/v1/orders/practice-order/fund", { paymentMethod: "wallet" })).status, 200);
-  assert.equal((await get("/v1/wallet")).balance, wallet - 440_000);
+  assert.equal((await get("/v1/wallet")).balance, wallet - 440_000, "a paid VIP booking is not charged again");
   await post("/v1/orders/practice-order/customer-cancel");
   await post("/v1/orders/practice-order/customer-cancel");
   assert.equal((await get("/v1/wallet")).balance, wallet);

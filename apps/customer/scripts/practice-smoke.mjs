@@ -114,24 +114,38 @@ try {
   assert.ok(await page.evaluate(() => window.__peebeePracticeSession.requests.some((request) => request.path.endsWith("/fund") && request.method === "POST" && request.status === 200)));
   await assertIsolated("ride booking/payment");
 
-  // Ride Share regression: a confirmed two-seat simulated payment must never offer Pay now again.
+  // Ride Share by route: a confirmed two-seat simulated payment must book once and never offer Pay now again.
   await open("/carpool");
   await page.getByRole("heading",{name:"Rideshare",exact:true}).waitFor();
-  const photo=page.locator('img[src="/vehicles/practice/toyota-wish-2013.webp"]').first();
+  await page.getByRole("button",{name:/^See route/}).click();
+  // Only a bookable driver card counts: on an empty day the "next trip" preview can show the same photo.
+  const photo=page.locator('.rr-drv img[src="/vehicles/practice/toyota-wish-2013.webp"]').first();
+  // Daniel Kato's 06:30 weekday trip (Toyota Wish, UGX 6,000 a seat) leaves today's list 30 minutes after
+  // departure, and it does not run at weekends. When it is not listed, open the next day that has it.
+  await page.locator(".rr-route-days").waitFor();
+  await page.locator(".rr-drv, .rr-empty").first().waitFor();
+  if (!(await photo.isVisible())) {
+    const days=page.locator(".rr-route-days");
+    for (let i=1;i<12&&!(await photo.isVisible());i++) {
+      await days.getByRole("button").last().click();
+      const sheet=page.getByRole("dialog",{name:"Pick a date"});
+      await sheet.waitFor();
+      await sheet.locator("button.rfx-choice").nth(i).click();
+      await sheet.waitFor({ state: "hidden" });
+      await page.locator(".rr-drv, .rr-empty").first().waitFor();
+      await page.waitForTimeout(300);
+    }
+  }
   await photo.waitFor({ state: "visible" });
   await page.waitForFunction(() => [...document.images].some(img => img.getAttribute("src") === "/vehicles/practice/toyota-wish-2013.webp" && img.complete && img.naturalWidth > 0));
   assert.equal(await page.getByRole("link", { name: "Photo credits" }).getAttribute("href"), "/vehicles/practice/credits.html");
-  const rideShares=page.getByRole("combobox",{name:/Seats for/});
-  await rideShares.first().click();
-  await page.getByRole("option",{name:/2 seat/}).click();
-  await page.getByRole("button",{name:/Book · UGX 12,000/}).first().click();
-  await page.waitForURL(url=>url.pathname==="/orders/practice-order/pay",{timeout:60000});
-  await page.getByRole("region",{name:"Rideshare reservation"}).getByText(/UGX 12,000/).waitFor();
-  await page.getByRole("group",{name:"Payment method"}).getByText("Wallet",{exact:true}).click();
-  await page.getByRole("button",{name:/Slide to confirm: Pay, Wallet/}).press("Enter");
-  await page.waitForURL(url=>url.pathname==="/orders/practice-order",{timeout:60000});
-  await page.getByRole("heading",{name:"Ride booked",exact:true}).waitFor();
-  await page.getByText("Payment confirmed · seats booked.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:/^Choose seats/}).click();
+  await page.getByRole("button",{name:"More seats",exact:true}).click();
+  await page.getByRole("button",{name:/^Continue, 2 seats · UGX 12,000/}).click();
+  await page.getByRole("radiogroup",{name:"Pay with"}).getByRole("radio",{name:/Wallet/}).click();
+  await page.getByRole("switch",{name:"I agree to the ride rules"}).click();
+  await page.getByRole("button",{name:/Slide to confirm: Pay, UGX 12,000 · Wallet/}).press("Enter");
+  await page.getByText("Boarding PIN",{exact:false}).first().waitFor({ timeout: 60000 });
   assert.equal(await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("button",{name:"Pay now",exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>window.__peebeePracticeSession.requests.filter(r=>r.path.endsWith("/fund")&&r.method==="POST").length),1);
   await assertIsolated("Ride Share booked payment state");
