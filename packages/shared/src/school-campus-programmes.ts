@@ -1,0 +1,5 @@
+export type CampusProgrammeInput={intakeId:string;faculty:string;department:string;programmeCode:string;programmeName:string;minimumCredits:number;subjects:{classId:string;credits:number}[]};
+export type CampusProgramme=CampusProgrammeInput & {id:string;version:number;status:"proposed"|"approved"|"rejected";intakeLabel:string;periodRef:string;subjectNames:{classId:string;name:string;credits:number}[]};
+export type CampusRegistration={id:string;programmeId:string;admissionId:string;learnerRef:string;termLabel:string;version:number;status:"proposed"|"approved"|"rejected"|"revoked"};
+export type CampusProgrammeDesk={ready:boolean;enabled:boolean;owner:boolean;coordinator:boolean;registrar:boolean;intakes:{id:string;intakeLabel:string;periodRef:string;periodStart:string}[];classes:{id:string;name:string}[];admissions:{id:string;learnerRef:string;termLabel:string;status:string}[];programmes:CampusProgramme[];registrations:CampusRegistration[]};
+export type CampusLearnerProgramme={schoolName:string;learnerRef:string;termLabel:string;programme:CampusProgramme};

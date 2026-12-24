@@ -7,6 +7,7 @@ import {inPractice} from "../db/practice-context.js";
 import {hasTable} from "../lib/schema.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
 import {newId} from "../lib/ids.js";
+import {readPolicy} from "./subscription-routes.js";
 import {calendarSchemaReady} from "./academic-calendar.js";
 import {staffReady,schoolActorSQL,schoolActor} from "./staff-access.js";
 
@@ -107,6 +108,7 @@ routes.post("/schools/:schoolId/academic-timetable/cohorts/:cohortId/members",re
  if(!await ready())return unavailable(c);
  const school=c.req.param("schoolId")??"",actor=c.get("user").sub,hid=c.req.param("cohortId")??"";if(!await owner(school,actor))return denied(c);
  const p=z.object({admissionId:id,revision:rev}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
+ if((await readPolicy()).policy.requireCampusProgramme&&(!await hasTable("school_campus_programmes")||!await hasTable("school_campus_registrations"))&&(await db.execute({sql:"SELECT stage FROM school_academic_admissions WHERE id=? AND school_id=? AND environment='sandbox'",args:[p.data.admissionId,school]})).rows[0]?.stage==="compass")return conflict(c,"Campus programme registration schema is not ready.");
  const mid=newId("acm");
  const w=await db.execute({sql:`INSERT OR IGNORE INTO school_academic_cohort_members(id,cohort_id,school_id,class_id,environment,admission_id,learner_ref,status,changed_by)
  SELECT ?,h.id,h.school_id,h.class_id,'sandbox',a.id,a.learner_ref,'active',? FROM school_academic_cohorts h JOIN edu_classes k ON k.id=h.class_id AND k.school_id=h.school_id AND k.stream=h.stage AND k.kind='class'

@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync,readdirSync} from "node:fs";
+import {join} from "node:path";
+import {createClient,type Client,type InArgs} from "@libsql/client/node";
+import app from "../app.js";
+import {signToken} from "../auth/jwt.js";
+import {setD1Binding,type D1Database} from "../db/client.js";
+import {splitSqlStatements} from "../db/split-sql.js";
+import {resetSchemaCache} from "../lib/schema.js";
+import {invalidateSettingsCache,setPlatformEnvironment} from "../lib/settings.js";
+process.env.JWT_SECRET="synthetic-campus-programmes-only";
+function bind(client:Client){const prepare=(sql:string)=>({sql,args:[] as unknown[],bind(...args:unknown[]){this.args=args;return this;},async all(){const r=await client.execute({sql:this.sql,args:this.args as InArgs});return {results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:Number(r.lastInsertRowid??0)}};}});setD1Binding({prepare,async batch(st:{sql:string;args:InArgs}[]){return (await client.batch(st,"write")).map(r=>({results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:Number(r.lastInsertRowid??0)}}));}} as unknown as D1Database);}
+test("Campus programme-specific semester, current coordinator and registrar review, exact credits and private registration",async()=>{
+ const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0334_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
+ bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
+ const tokens:Record<string,string>={};
+ for(const [uid,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["coordinator","customer",null,3],["registrar","customer",null,4],["learner","customer",null,5],["outsider","customer",null,6]] as const){await client.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role,admin_role,phone_verified_at) VALUES(?,?,?,?,?,?,?)",args:[uid,"+25677000334"+n,uid,"synthetic",role,adminRole,"2026-01-01"]});tokens[uid]=await signToken({sub:uid,role});}
+ await client.execute("INSERT INTO edu_schools(id,owner_id,name,slug,kind,streams) VALUES('s','owner','Fictional university','fictional','school','compass'),('other','outsider','Other','other','school','compass')");
+ await client.execute("INSERT INTO school_pilot_profiles(school_id,environment,revision,country_code,campus_label,stages,delivery_models,enrolment_limit,status,reviewed_by) VALUES('s','sandbox',1,'UG','Demo university','compass','physical,virtual',50,'pilot_approved','admin'),('other','sandbox',1,'UG','Other','compass','physical',20,'pilot_approved','admin')");
+ await client.execute("INSERT INTO edu_classes(id,school_id,stream,kind,name,capacity) VALUES('c1','s','compass','class','Research methods',20),('c2','s','compass','class','Applied studies',20),('c3','s','compass','class','Outside curriculum',20),('foreign','other','compass','class','Foreign subject',20)");
+ const day=(n:number)=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
+ await client.execute({sql:"INSERT INTO school_academic_calendar_intakes(id,school_id,environment,stage,period_kind,period_ref,intake_label,period_start,period_end,application_open,application_close,reporting_date,status,changed_by) VALUES('intake','s','sandbox','compass','semester','Semester 1','Demo programme intake',?,?,?,?,?,'open','owner')",args:[day(5),day(60),day(-1),day(10),day(5)]});
+ await client.execute("INSERT INTO school_academic_admissions(id,school_id,environment,learner_ref,stage,delivery_model,term_label,status,actor_id) VALUES('ad','s','sandbox','DEMO-LEARNER','compass','virtual','Demo programme intake','applied','owner'),('peer','s','sandbox','DEMO-PEER','compass','physical','Demo programme intake','applied','owner')");
+ const base="/schools/s/campus-programmes",policy="/admin/school-subscriptions/policy",staff="/schools/s/staff-appointments";
+ async function call(path:string,who:string,body?:unknown,method=body===undefined?"GET":"POST"){const r=await app.request("/v1"+path,{method,headers:{"Content-Type":"application/json","Authorization":"Bearer "+tokens[who]},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,json:await r.json() as Record<string,any>,headers:r.headers};}
+ assert.equal((await call(base,"owner")).json.ready,false);
+ for(const sql of splitSqlStatements(readFileSync(join(dir,"0334_school_campus_programmes.sql"),"utf8")))await client.execute(sql);resetSchemaCache();
+ const initial=await call(policy,"admin",{revision:0,enabled:true,allowSchoolOverrides:false,allowStaffDesks:true,allowSchoolProgression:true,plans:[]},"PUT");assert.equal(initial.status,200);
+ assert.equal((await call(base,"owner")).json.enabled,false);
+ const enabled=await call(policy,"admin",{...initial.json.policy,allowCampusProgrammes:true,requireCampusProgramme:true},"PUT");assert.equal(enabled.status,200,JSON.stringify(enabled.json));
+ for(const [accountId,role] of [["coordinator","academic_coordinator"],["registrar","registrar"]]){const invite=await call(staff,"owner",{accountId,role});assert.equal(invite.status,201);assert.equal((await call("/school-staff/me/"+invite.json.id+"/accept",accountId,{revision:1})).status,200);assert.equal((await call(staff+"/"+invite.json.id+"/review","owner",{revision:2,status:"verified",identityConfirmed:true})).status,200);}
+ assert.equal((await client.execute("UPDATE school_academic_admissions SET status='enrolled',revision=revision+1 WHERE id='ad'")).rowsAffected,0,"required programme registration cannot be bypassed");
+ const draft={intakeId:"intake",faculty:"Fictional faculty",department:"Fictional department",programmeCode:"DEMO-ST",programmeName:"Fictional Studies",minimumCredits:5,subjects:[{classId:"c1",credits:3},{classId:"c2",credits:4}],confirmed:true};
+ assert.equal((await call(base,"owner",draft)).status,404);assert.equal((await call(base,"registrar",draft)).status,404);assert.equal((await call(base,"coordinator",{...draft,subjects:[{classId:"foreign",credits:7}]})).status,409);
+ const proposed=await call(base,"coordinator",draft);assert.equal(proposed.status,201,JSON.stringify(proposed.json));const pid=proposed.json.id;
+ assert.equal((await call(base,"registrar")).json.programmes.length,0,"registrar cannot view unapproved draft");assert.equal((await call(base,"coordinator")).json.admissions.length,0,"curriculum staff cannot inspect learner roster");
+ const review=(who:string,v=1)=>call(base+"/"+pid+"/review",who,{version:v,approve:true,confirmed:true});
+ assert.equal((await review("coordinator")).status,404);assert.equal((await review("owner",2)).status,409);assert.equal((await review("owner")).status,200);
+ const approved=(await call(base,"registrar")).json.programmes[0];assert.equal(approved.programmeName,draft.programmeName);assert.equal(approved.subjectNames[0].name,"Research methods");assert.equal(approved.minimumCredits,5);
+ await client.execute("UPDATE edu_classes SET name='Later class name' WHERE id='c1'");
+ assert.equal((await call(base,"registrar")).json.programmes[0].subjectNames[0].name,"Research methods","frozen display names");
+ const policyBody={intakeId:"intake",minimumPercent:60,requireExamPass:true,minimumCredits:5,subjects:draft.subjects};
+ assert.equal((await call("/schools/s/progression/policies","owner",{...policyBody,minimumCredits:6})).status,409,"curriculum mismatch cannot freeze progression");
+ assert.equal((await call("/schools/s/progression/policies","owner",policyBody)).status,201);
+ assert.equal((await call("/schools/other/campus-programmes","coordinator")).status,404);
+ const reg={programmeId:pid,admissionId:"ad",confirmed:true};
+ assert.equal((await call(base+"/registrations","coordinator",reg)).status,404);
+ const rr=await call(base+"/registrations","registrar",reg);assert.equal(rr.status,201,JSON.stringify(rr.json));const rid=rr.json.id;
+ assert.equal((await call(base+"/registrations","registrar",reg)).status,409);
+ assert.equal((await client.execute("UPDATE school_academic_admissions SET status='enrolled',revision=revision+1 WHERE id='ad'")).rowsAffected,0);
+ const approve={version:1,decision:"approve",confirmed:true};
+ assert.equal((await call(base+"/registrations/"+rid+"/review","registrar",approve)).status,404);assert.equal((await call(base+"/registrations/"+rid+"/review","owner",approve)).status,200);
+ assert.equal((await client.execute("UPDATE school_academic_admissions SET status='enrolled',revision=revision+1 WHERE id='ad'")).rowsAffected,1);
+ assert.equal((await client.execute("UPDATE school_academic_admissions SET status='enrolled',revision=revision+1 WHERE id='peer'")).rowsAffected,0);
+ await client.execute("INSERT INTO school_academic_cohorts(id,school_id,class_id,environment,stage,delivery_model,cohort_ref,created_by) VALUES('co1','s','c1','sandbox','compass','virtual','DEMO-C1','owner'),('co3','s','c3','sandbox','compass','virtual','DEMO-C3','owner')");
+ assert.equal((await client.execute("INSERT INTO school_academic_cohort_members(id,cohort_id,school_id,class_id,environment,admission_id,learner_ref,status,changed_by) VALUES('bad','co3','s','c3','sandbox','ad','DEMO-LEARNER','active','owner')")).rowsAffected,0,"outside programme class denied");
+ assert.equal((await client.execute("INSERT INTO school_academic_cohort_members(id,cohort_id,school_id,class_id,environment,admission_id,learner_ref,status,changed_by) VALUES('good','co1','s','c1','sandbox','ad','DEMO-LEARNER','active','owner')")).rowsAffected,1);
+
+ await client.execute("INSERT INTO school_academic_account_roles(id,school_id,environment,owner_id,account_id,role,admission_id,status,changed_by) VALUES('role','s','sandbox','owner','learner','student','ad','verified','owner')");
+ const mine=await call("/academic/me/campus-programmes","learner");assert.equal(mine.json.programmes.length,1);assert.equal(mine.json.programmes[0].programme.minimumCredits,5);assert.equal(mine.headers.get("Cache-Control"),"private, no-store");
+ assert.equal((await call("/academic/me/campus-programmes","outsider")).json.programmes.length,0);
+ assert.equal((await call(base+"/registrations/"+rid+"/review","owner",{version:1,decision:"revoke",confirmed:true})).status,200);
+ assert.equal((await call("/academic/me/campus-programmes","learner")).json.programmes.length,0);
+ assert.equal((await client.execute("UPDATE school_academic_admissions SET status='completed',revision=revision+1 WHERE id='ad'")).rowsAffected,0,"revoked registration cannot complete");
+ assert.equal(Number((await client.execute("SELECT COUNT(*) n FROM wallet_ledger")).rows[0].n),0);
+ await setPlatformEnvironment("live");assert.equal((await call(base,"owner")).json.ready,false);assert.equal((await call("/academic/me/campus-programmes","learner")).json.ready,false);
+ client.close();resetSchemaCache();invalidateSettingsCache();setD1Binding(undefined);
+});
