@@ -453,7 +453,16 @@ export function RideHome() {
             icon: chosen.icon,
             disabled: !!chosen.blocked || chosen.pending,
             onClick: () => {
-              if (route.destination && route.pickup) setHandoff(chosen.handoff);
+              if (!route.destination || !route.pickup) return;
+              // VIP and Move continue in their own step-by-step flows, carrying this trip with them.
+              if (chosen.handoff.service === "luxury" || chosen.handoff.cargo) {
+                saveSelfDriveRoute(route);
+                const flow = chosen.handoff.cargo ? "peebee_move_flow_v1" : "peebee_vip_flow_v1";
+                try { window.sessionStorage.removeItem(flow); } catch { /* Storage can be unavailable. */ }
+                router.push(chosen.handoff.cargo ? "/ride/move" : "/ride/luxury");
+                return;
+              }
+              setHandoff(chosen.handoff);
             },
           }
         : { tone: "step" as const, label: "Checking prices…", disabled: true, onClick: () => {} }

@@ -3,6 +3,7 @@ import { practiceDeliveryPosition } from "./practice-delivery.js";
 import { endServerPractice, isServerPractice } from "./practice-server.js";
 import { practiceTalentRequest, resetPracticeTalent } from "./practice-talent.js";
 import { carpoolDayBounds, kampalaCarpoolDate } from "./carpool-time.js";
+import { practiceRideshareRoutesRequest } from "./rideshare-routes.js";
 import { practiceTaxipressRequest, rememberPracticeTaxipressOptions, resetPracticeTaxipress } from "./practice-taxipress.js";
 import { practiceAccountsPayload, practiceLookup, practiceWalletExtra } from "./practice-accounts.js";
 import { practiceWalletView, practiceWalletBalance, practiceWalletSpend, practiceWalletRefund, resetPracticeWallet } from "./practice-wallet.js";
@@ -2364,6 +2365,12 @@ export function createPracticeFetch(role: PracticeRole, realFetch: typeof fetch 
     if (url.pathname === "/v1/order-photos/config") return jsonResponse({ available: true, maxPhotos: 4, maxMb: 6, noteMax: 80 });
     if (url.pathname === "/v1/order-photos/uploads" && method === "POST") return jsonResponse({ key: `order-photos/practice/${Math.random().toString(36).slice(2)}.jpg` }, 201);
     if (/^\/v1\/orders\/[^/]+\/photos$/.test(url.pathname)) return method === "POST" ? jsonResponse({ photos: [] }, 201) : jsonResponse({ photos: [], available: true });
+    // Route-based Rideshare: the routes, drivers and seats are the Practice world's own.
+    if (url.pathname.startsWith("/v1/car/rideshare/") || /^\/v1\/car\/carpool\/trips\/rsp-|^\/v1\/orders\/practice-rs-/.test(url.pathname)) {
+      if (sandbox) return realFetch(input, init);
+      const rideshare = practiceRideshareRoutesRequest(url.pathname, method, parseBody(init), url.searchParams);
+      if (rideshare) return rideshare;
+    }
     const sample = handlePracticeRequest(role, url.pathname, method, parseBody(init), url.searchParams);
     // Taxipress's routes and taxis are the sample's, but the options staff control (luggage, assistance, languages, cash, limits)
     // are the platform's real settings, so what admin changes shows up here too.
