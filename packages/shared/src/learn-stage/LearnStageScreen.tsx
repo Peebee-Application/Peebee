@@ -19,6 +19,7 @@ import {CourseResourcesPanel} from "./CourseResourcesPanel.js";
 import {StudyCompanionPanel,useStudyPosition} from "./StudyCompanionPanel.js";
 export {StudyCompanionPanel,useStudyPosition} from "./StudyCompanionPanel.js";
 export {CourseResourcesPanel} from "./CourseResourcesPanel.js";
+export {useAuthorizedSlideVisuals,useLearnVisualDisplayUrl,LearnVisualImage} from "./visual-display.js";
 export {StudioBlockControls,editStudioBlocks,type StudioBlockAction} from "./StudioBlockControls.js";
 import { buildCoursePatchFromStageData, courseDetailToStageData } from "./courseAdapter.js";
 

@@ -13,6 +13,8 @@ import { getLearnStudioOptions } from "./ai/config.js";
 import {canReadNarration,narrationCourseScope,signNarrationUrl,signSynthesizedPreview,verifyNarrationUrl} from "./narration-access.js";
 import { readMediaAsset, saveMediaAsset, sha256Hex } from "./ai/media-store.js";
 import { canReadOriginal, signOriginalGrant, verifyOriginalGrant } from "./original-media.js";
+import {canReadGeneratedVisual,generatedVisualScope,isGeneratedVisual,signGeneratedVisual,verifyGeneratedVisual} from "./visual-access.js";
+import {safePublicVisualQuery} from "./ai/licensed-images.js";
 import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
 import { getLearnSettings } from "../education/settings.js";
 import { buildCertificateSvg } from "./certificate-svg.js";
@@ -28,6 +30,7 @@ import { visibleStudyLessons,studyRevision } from "./study-plan.js";
 import {stageDraftSchema} from "./stage-draft-schema.js";
 import {
   getProviderCapabilities,
+  getNumSetting,
   recordOutcomeEvent,
   requireProviderSellAccess,
   requireProviderStudioAccess,
@@ -153,6 +156,11 @@ learnStudioRoutes.get("/media/:id/access", async (c) => {
     c.header("Cache-Control","private, no-store");
     return c.json({url:await signNarrationUrl(record,auth,scope),expiresInSeconds:300});
   }
+  if(record&&!record.removed_at&&!auth?.guestOrderId&&!auth?.practice&&isGeneratedVisual(record)){
+    const scope=await generatedVisualScope(record,c.req.query("courseId"),c.req.query("lessonId"));
+    if(!scope||!await canReadGeneratedVisual(record,auth,scope))return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    c.header("Cache-Control","private, no-store");return c.json({url:await signGeneratedVisual(record,auth,scope),expiresInSeconds:300});
+  }
   if (!record || record.removed_at || auth?.guestOrderId || auth?.practice || !(await canReadOriginal(record, auth))) {
     return c.json({error:"media_not_found",message:"Media asset not found."},404);
   }
@@ -177,6 +185,7 @@ learnStudioRoutes.get("/media/:id", async (c) => {
   }
   const isOriginal=record?.provider_used==="creator-upload";
   const isNarration=record.kind==="audio"&&!isOriginal;
+  const isVisual=isGeneratedVisual(record);
   if(isNarration){
     const auth=await resolveOptionalAuth(c);
     if(auth?.guestOrderId||auth?.practice)return c.json({error:"media_not_found",message:"Media asset not found."},404);
@@ -184,6 +193,16 @@ learnStudioRoutes.get("/media/:id", async (c) => {
     const allowed=grant&&scope?await verifyNarrationUrl(record,scope,grant,auth):Boolean(auth && await (async()=>{
       const course=await narrationCourseScope(record,c.req.query("courseId"),c.req.query("lessonId"));
       return course&&await canReadNarration(record,auth,course);
+    })());
+    if(!allowed)return c.json({error:"media_not_found",message:"Media asset not found."},404);
+  }
+  if(isVisual){
+    const auth=await resolveOptionalAuth(c);
+    if(auth?.guestOrderId||auth?.practice)return c.json({error:"media_not_found",message:"Media asset not found."},404);
+    const grant=c.req.query("grant"),scope=c.req.query("scope");
+    const allowed=grant&&scope?await verifyGeneratedVisual(record,auth,scope,grant):Boolean(await (async()=>{
+      const course=await generatedVisualScope(record,c.req.query("courseId"),c.req.query("lessonId"));
+      return course&&await canReadGeneratedVisual(record,auth,course);
     })());
     if(!allowed)return c.json({error:"media_not_found",message:"Media asset not found."},404);
   }
@@ -203,7 +222,7 @@ learnStudioRoutes.get("/media/:id", async (c) => {
   const rangeHeader=c.req.header("range");
   const total=Number(record?.size_bytes??0);
   let range:{offset:number;length:number}|undefined;
-  if((isOriginal||isNarration) && rangeHeader && Number.isSafeInteger(total) && total>0){
+  if((isOriginal||isNarration||isVisual) && rangeHeader && Number.isSafeInteger(total) && total>0){
     const m=/^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
     if(m && (m[1] || m[2])){
       const start=m[1]?Number(m[1]):Math.max(0,total-Number(m[2]));
@@ -218,10 +237,11 @@ learnStudioRoutes.get("/media/:id", async (c) => {
   if (!asset) return c.json({ error: "media_not_found", message: "Media asset not found." }, 404);
   const baseHeaders: Record<string, string> = {
     ...uploadResponseHeaders(asset.mimeType, "application/octet-stream"),
-    "Cache-Control": record?.kind === "voice_sample" || isOriginal || isNarration ? "private, no-store" : "public, max-age=31536000, immutable",
+    "Cache-Control": record?.kind === "voice_sample" || isOriginal || isNarration || isVisual ? "private, no-store" : "public, max-age=31536000, immutable",
     "Accept-Ranges": "bytes",
   };
-  if(isNarration)baseHeaders["Referrer-Policy"]="no-referrer";
+  if(isNarration||isVisual)baseHeaders["Referrer-Policy"]="no-referrer";
+  if(isVisual){baseHeaders["Content-Security-Policy"]="sandbox; default-src 'none'";if(!/^(image\/(jpeg|png|webp)|video\/(mp4|webm|quicktime))$/.test(asset.mimeType))baseHeaders["Content-Type"]="application/octet-stream";}
   if(isOriginal) {
     baseHeaders["Referrer-Policy"]="no-referrer";
     baseHeaders["Content-Security-Policy"]="sandbox; default-src 'none'";
@@ -507,7 +527,7 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
   const courseId = c.req.param("id");
   const viewer=await resolveOptionalAuth(c);
   const source = await oneRow(
-    "SELECT id, title, prompt_topic, category, language, creator_id, visibility, status FROM learn_courses WHERE id = ? LIMIT 1",
+    "SELECT id, title, prompt_topic, category, language, creator_id, visibility, status,live_snapshot_json FROM learn_courses WHERE id = ? LIMIT 1",
     [courseId],
   );
   if (!source || (String(source.creator_id)!==viewer?.sub && viewer?.role!=="admin" &&
@@ -519,7 +539,10 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
     "the", "and", "for", "with", "from", "that", "this", "into", "about", "your", "how",
     "what", "when", "where", "why", "guide", "intro", "introduction", "basics", "course", "learn",
   ]);
-  const rawTokens = `${String(source.title || "")} ${String(source.creator_id)===viewer?.sub?source.prompt_topic||"":""} ${String(source.category || "")}`
+  const ownsSource=String(source.creator_id)===viewer?.sub;
+  let approvedSourceTitle=String(source.title||"");
+  if(!ownsSource&&typeof source.live_snapshot_json==="string")try{approvedSourceTitle=String(JSON.parse(source.live_snapshot_json).title||approvedSourceTitle);}catch{}
+  const rawTokens = `${approvedSourceTitle} ${ownsSource?source.prompt_topic||"":""} ${String(source.category || "")}`
     .toLowerCase()
     .replace(/[^a-z0-9\s]+/g, " ")
     .split(/\s+/)
@@ -547,7 +570,11 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
 
   const scored = (res.rows as Row[])
     .map((row) => {
-      const haystack = `${String(row.title || "")} ${String(row.prompt_topic || "")} ${String(row.description || "")} ${String(row.category || "")} ${String(row.about_json || "")}`.toLowerCase();
+      const published=mapPublicLearnCourseRow(row);
+      let snapshot:Record<string,any>|null=null;
+      try {snapshot=typeof row.live_snapshot_json==="string"?JSON.parse(row.live_snapshot_json):null;}catch{}
+      const publishedAbout=snapshot?JSON.stringify(snapshot.about??{}):String(row.about_json||"");
+      const haystack=`${published.title} ${published.description} ${published.category} ${publishedAbout}`.toLowerCase();
       let score = 0;
       for (const kw of keywords) {
         if (haystack.includes(kw)) score += 3;
@@ -555,10 +582,10 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
       if (sourceCategory && sourceCategory !== "general" && String(row.category || "").toLowerCase() === sourceCategory) {
         score += 2;
       }
-      let intendedOutcome = String(row.description || "").slice(0, 220);
-      if (typeof row.about_json === "string" && row.about_json.trim()) {
+      let intendedOutcome = published.description.slice(0, 220);
+      if (publishedAbout.trim()) {
         try {
-          const about = JSON.parse(row.about_json) as { intendedOutcome?: string };
+          const about = JSON.parse(publishedAbout) as { intendedOutcome?: string };
           if (about.intendedOutcome) intendedOutcome = about.intendedOutcome;
         } catch {
           // ignore
@@ -569,7 +596,7 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
         item: {
           id: String(row.id),
           slug: String(row.slug),
-          title: String(row.title),
+          title: published.title,
           creatorName:
             String(row.origin_mode) === "admin"
               ? "Course by Peebee"
@@ -577,8 +604,8 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
           intendedOutcome,
           priceAmount: Number(row.price_amount ?? 0),
           currency: String(row.currency || "UGX"),
-          hasFreePreview: Number(row.free_preview_count ?? 0) > 0,
-          coverImageUrl: row.cover_image_url ? String(row.cover_image_url) : null,
+          hasFreePreview: snapshot&&Array.isArray(snapshot.modules)?snapshot.modules.some((m:any)=>Array.isArray(m?.lessons)&&m.lessons.some((l:any)=>l?.isFreePreview)):Number(row.free_preview_count??0)>0,
+          coverImageUrl: published.coverImageUrl,
           ratingAvg: Number(row.rating_avg ?? 0),
           ratingCount: Number(row.rating_count ?? 0),
           category: String(row.category || "General"),
@@ -1527,21 +1554,27 @@ authed.post("/courses/:id/lessons/:lessonId/regenerate-media", async (c) => {
   const learnUser = await ensureLearnUser(user.sub);
 
   if (body.data.kind === "image") {
-    const img = await ai.image.generateImage(`Educational illustration for ${String(lesson.title)} (${String(course.title)})`);
-    await db.execute({
-      sql: "UPDATE learn_lessons SET media_url = ?, media_provider = ? WHERE id = ?",
-      args: [img.url, img.providerUsed, lessonId],
-    });
-    return c.json({ lessonId, mediaUrl: img.url, providerUsed: img.providerUsed });
+    if(user.practice)return c.json({error:"practice_only",message:"Real media generation is unavailable in Practice."},403);
+    const limit=Math.max(0,Math.min(200,Math.floor(await getNumSetting("learn_studio_open_images_per_day",25))));
+    if(!limit)return c.json({error:"image_generation_disabled",message:"Image generation is disabled."},403);
+    const prompt=`Educational illustration for ${String(lesson.title)} (${String(course.title)})`;
+    if(!safePublicVisualQuery(prompt))return c.json({error:"invalid_prompt",message:"Use an educational subject without personal information."},400);
+    const quota=await consume(`learn-open-img:${user.sub}`,limit,86400);
+    if(!quota.allowed)return tooManyRequests(c,quota,"Daily Studio visual generation quota reached.");
+    const img = await ai.image.generateImage(prompt,{courseId,label:String(lesson.title)});
+    if(!img.url)return c.json({error:"image_unavailable",message:"No eligible image was returned; the existing lesson is unchanged."},503);
+    const content=JSON.parse(String(lesson.content_json||"{}"));
+    if(img.source)content.imageSources=[...(content.imageSources??[]).filter((s:{id:string})=>s.id!==img.source!.id),img.source];
+    const revision=Number(course.current_revision??1);
+    await executeBatch([
+      {sql:"UPDATE learn_courses SET current_revision=current_revision+1,review_status='draft',updated_at=datetime('now') WHERE id=? AND current_revision=?",args:[courseId,revision]},requireChangedRow,
+      {sql:"UPDATE learn_lessons SET media_url=?,media_provider=?,content_json=? WHERE id=? AND course_id=?",args:[img.url,img.providerUsed,JSON.stringify(content),lessonId,courseId]},requireChangedRow,
+    ]);
+    return c.json({lessonId,mediaUrl:img.url,providerUsed:img.providerUsed});
   }
 
   if (body.data.kind === "video") {
-    const vid = await ai.video.generateVideo(`Short visual explainer for ${String(lesson.title)} (${String(course.title)})`);
-    await db.execute({
-      sql: "UPDATE learn_lessons SET video_url = ?, video_provider = ? WHERE id = ?",
-      args: [vid.url, vid.providerUsed, lessonId],
-    });
-    return c.json({ lessonId, mediaUrl: vid.url, providerUsed: vid.providerUsed });
+    return c.json({error:"private_video_not_ready",message:"Generated video is unavailable until private storage and delivery are verified. Upload your own original lesson video instead."},503);
   }
 
   const schema = await hasNarrationSchema();

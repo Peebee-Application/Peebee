@@ -1,4 +1,5 @@
 "use client";
+import {LearnVisualImage,useLearnVisualDisplayUrl} from "@peebee/shared/learn-stage";
 
 import { Select } from "@peebee/shared/select";
 import React, { useEffect, useRef, useState } from 'react';
@@ -114,6 +115,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   onPreviewCueAudio,
   onCloseMobile,
 }) => {
+  const selectedVisual=useLearnVisualDisplayUrl(slide.media?.url,api,courseId,slide.lessonId);
   const charWarnings = getSlideCharWarnings(slide);
   const getCopy=(s:CourseSlideV2)=>({title:s.title,subtitle:s.subtitle??"",items:(s.items??[]).map(i=>({id:i.id,title:i.title,subtitle:i.subtitle??""}))});
   const [rewriteMode,setRewriteMode]=useState<"clarify"|"shorten"|"make_practical">("clarify");
@@ -769,7 +771,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   }`}
                 >
                   <img
-                    src={slide.media.url}
+                    src={selectedVisual??undefined}
                     alt={slide.media.alt}
                     referrerPolicy="no-referrer"
                     style={{
@@ -1052,7 +1054,8 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                         className="text-left rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 hover:border-emerald-500 transition-colors"
                       >
                         <div className="h-24 bg-slate-900 overflow-hidden">
-                          <img
+                          <LearnVisualImage
+                            api={api} courseId={courseId} lessonId={slide.lessonId}
                             src={cand.thumbUrl}
                             alt={cand.alt}
                             referrerPolicy="no-referrer"

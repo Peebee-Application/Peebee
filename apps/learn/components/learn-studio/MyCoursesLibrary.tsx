@@ -244,6 +244,7 @@ export function MyCoursesLibrary({
                 href={canOpen ? courseHref : undefined}
                 title={course.title}
                 coverUrl={thumbUrl}
+                    coverAccess={{api,courseId:course.id}}
                 badge={course.category}
                 progressPct={progress}
                 className={`${cardCls} ${isCarousel ? "pb-ai-rail-card" : ""}`}

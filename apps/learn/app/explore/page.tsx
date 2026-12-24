@@ -163,6 +163,7 @@ export default function ExplorePage() {
                 title={course.title}
                 description={course.description}
                 coverUrl={cover}
+                    coverAccess={{api,courseId:course.id}}
                 coverNode={
                   !cover ? (
                     <div className="flex h-full w-full items-center justify-center bg-[rgb(var(--surface-muted))]">

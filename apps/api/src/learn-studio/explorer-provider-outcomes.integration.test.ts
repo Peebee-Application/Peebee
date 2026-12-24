@@ -437,10 +437,13 @@ test("Slice C & D: Lesson assistant proposals, open-source vs premium image conf
     providerTier: "premium_gemini",
     confirmPremiumSpend: true,
   });
-  assert.equal(confirmedPremium.status, 200);
-  const confirmedPremiumData = await json(confirmedPremium);
-  assert.equal(confirmedPremiumData.creditsSpent, 2);
-  assert.equal(confirmedPremiumData.creditsRemaining, 3);
+  assert.equal(confirmedPremium.status,503);
+  const confirmedPremiumData=await json(confirmedPremium);
+  assert.equal(confirmedPremiumData.error,"premium_provider_not_ready");
+  assert.equal(confirmedPremiumData.creditsSpent,0);
+  assert.equal(confirmedPremiumData.creditsRemaining,5);
+  assert.equal((await db.execute("SELECT credits_balance FROM learn_ai_credit_balances WHERE user_id='prov_cd_1'")).rows[0].credits_balance,5);
+  assert.equal((await db.execute("SELECT id FROM learn_ai_credit_ledger WHERE user_id='prov_cd_1' AND reason='premium_image_generation'")).rows.length,0);
 
   // Attach an approved private resource; outsiders cannot read a locked lesson.
   await db.execute({sql:"UPDATE learn_lessons SET is_free_preview=CASE WHEN id=? THEN 0 ELSE 1 END WHERE course_id=?",args:[lessonId,courseId]});

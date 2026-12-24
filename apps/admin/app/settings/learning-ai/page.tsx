@@ -42,6 +42,8 @@ type LearnAiPayload = {
     enabled: boolean;
     creditCost: number;
     supportedProviders: string[];
+    ready?:boolean;
+    readinessMessage?:string;
   };
   catalog: {
     objectives: ObjectiveDef[];
@@ -530,10 +532,10 @@ export default function LearningAiSettingsPage() {
               <div>
                 <p className="text-sm font-bold text-ink">Enable optional premium image providers (OpenAI / Gemini)</p>
                 <p className="text-xs text-ink-500">
-                  Off by default. Requires separate premium image credits and explicit creator confirmation before every spend.
+                  {data?.premiumImageProviders?.ready ? "Requires separate premium image credits and explicit creator confirmation." : (data?.premiumImageProviders?.readinessMessage||"Premium image billing is not ready. No credits can be charged.")}
                 </p>
               </div>
-              <Switch checked={premiumImagesEnabled} onChange={(e) => setPremiumImagesEnabled(e.target.checked)} aria-label="Enable optional premium image providers" />
+              <Switch checked={premiumImagesEnabled} onChange={(e) => setPremiumImagesEnabled(e.target.checked)} aria-label="Configure optional premium image providers" disabled={data?.premiumImageProviders?.ready!==true} />
             </div>
             <label className="block max-w-xs space-y-1 text-xs font-bold text-ink">
               <span>Credits per premium image</span>

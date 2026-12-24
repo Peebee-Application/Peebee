@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { Chip, Notice, Skeleton, cardCls } from "../../../components/ui";
 import { api, errorMessage } from "../../../lib/api";
 import { useLearnAuth } from "../../../lib/auth-context";
+import {LearnVisualImage} from "@peebee/shared/learn-stage";
 
 export default function CourseSlugLandingPage() {
   const params = useParams<{ slug: string }>();
@@ -128,7 +129,7 @@ export default function CourseSlugLandingPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-5 pb-10">
       <section className={`${cardCls} overflow-hidden`}>
-        {cover && <img src={cover} alt={course.title} className="max-h-64 w-full object-cover" />}
+        {cover && <LearnVisualImage api={api} courseId={course.id} src={cover} alt={course.title} className="max-h-64 w-full object-cover" />}
         <div className="space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-2">
