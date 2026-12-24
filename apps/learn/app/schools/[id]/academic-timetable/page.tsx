@@ -2,13 +2,14 @@
 import {useEffect,useState} from "react";
 import {useParams} from "next/navigation";
 import Link from "next/link";
+import {SchoolClassroomReadinessPanel} from "@peebee/shared/school-classroom-readiness";
 import {SchoolAttendancePanel} from "@peebee/shared/school-attendance";
 import {isPracticeMode,type AcademicTimetableView,type SchoolDeliveryModel,type AcademicAttendanceMode,type AcademicSessionKind} from "@peebee/shared";
 import {api,errorMessage} from "../../../../lib/api";
 
 export default function AcademicTimetablePage(){
  const {id}=useParams<{id:string}>();
- const [view,setView]=useState<AcademicTimetableView|null>(null),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[attendanceSession,setAttendanceSession]=useState("");
+ const [view,setView]=useState<AcademicTimetableView|null>(null),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[attendanceSession,setAttendanceSession]=useState(""),[classroom,setClassroom]=useState("");
  const [roomRef,setRoomRef]=useState("DEMO-"),[roomCapacity,setRoomCapacity]=useState(10),[editRoom,setEditRoom]=useState(""),[editCap,setEditCap]=useState(10);
  const [classId,setClassId]=useState(""),[cohortRef,setCohortRef]=useState("DEMO-"),[delivery,setDelivery]=useState<SchoolDeliveryModel>("rotating_hybrid"),[groupId,setGroupId]=useState(""),[admissionId,setAdmissionId]=useState("");
  const [selected,setSelected]=useState<Record<string,AcademicAttendanceMode>>({}),[sessionRef,setSessionRef]=useState("DEMO-"),[kind,setKind]=useState<AcademicSessionKind>("lesson"),[start,setStart]=useState(""),[end,setEnd]=useState(""),[room,setRoom]=useState("");
@@ -59,6 +60,6 @@ export default function AcademicTimetablePage(){
  <button disabled={busy||!currentPreview.available} className="rounded-xl bg-gold text-black p-3" onClick={()=>{if(seriesInput){setPreview(null);void act(()=>api.schoolScheduleAcademicSeries(id,seriesInput),"All weekly sessions scheduled; each has its own frozen roster and audit record.")}}}>Confirm all {weeks} sessions</button></div>}
  </>}
  </section>
- <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Scheduled academic sessions</h2>{view.sessions.map(s=><div className="border-t pt-2" key={s.id}><p className="font-semibold">{s.sessionRef} · {s.kind} · {s.status}</p><p>{s.startsAt}–{s.endsAt} UTC</p><p>{s.onsiteSeats} on-site · {s.onlineSeats} online · {view.rooms.find(r=>r.id===s.roomId)?.roomRef??"Remote only"}</p>{s.status==="scheduled"&&<button disabled={busy} className="rounded-xl border p-3" onClick={()=>void act(()=>api.schoolCancelAcademicEvent(id,s.id,s.revision),"Session cancelled; historical roster retained.")}>Cancel session</button>}{s.status==="scheduled"&&<button className="rounded-xl border p-2" onClick={()=>setAttendanceSession(attendanceSession===s.id?"":s.id)}>{attendanceSession===s.id?"Close attendance":"Review attendance"}</button>}</div>)}</section>{attendanceSession&&<SchoolAttendancePanel key={attendanceSession} sessionId={attendanceSession} api={api} blocked={isPracticeMode} errorMessage={errorMessage}/> }
- </>}</main>
+ <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Scheduled academic sessions</h2>{view.sessions.map(s=><div className="border-t pt-2" key={s.id}><p className="font-semibold">{s.sessionRef} · {s.kind} · {s.status}</p><p>{s.startsAt}–{s.endsAt} UTC</p><p>{s.onsiteSeats} on-site · {s.onlineSeats} online · {view.rooms.find(r=>r.id===s.roomId)?.roomRef??"Remote only"}</p>{s.status==="scheduled"&&<button disabled={busy} className="rounded-xl border p-3" onClick={()=>void act(()=>api.schoolCancelAcademicEvent(id,s.id,s.revision),"Session cancelled; historical roster retained.")}>Cancel session</button>}{s.status==="scheduled"&&s.kind==="lesson"&&s.onlineSeats>0&&<button className="rounded-xl border p-2" onClick={()=>setClassroom(classroom===s.id?"":s.id)}>{classroom===s.id?"Close classroom readiness":"Classroom readiness"}</button>}{s.status==="scheduled"&&<button className="rounded-xl border p-2" onClick={()=>setAttendanceSession(attendanceSession===s.id?"":s.id)}>{attendanceSession===s.id?"Close attendance":"Review attendance"}</button>}</div>)}</section>{attendanceSession&&<SchoolAttendancePanel key={attendanceSession} sessionId={attendanceSession} api={api} blocked={isPracticeMode} errorMessage={errorMessage}/> }
+ {classroom&&<SchoolClassroomReadinessPanel key={classroom} sessionId={classroom} api={api} blocked={isPracticeMode} errorMessage={errorMessage}/>} </>}</main>
 }
