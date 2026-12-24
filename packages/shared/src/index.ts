@@ -442,3 +442,5 @@ export * from "./sprouts-diary.js";
 export * from "./sprouts-incidents.js";
 
 export * from "./sprouts-roll-call.js";
+
+export * from "./school-interim-report-types.js";

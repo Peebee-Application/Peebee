@@ -17,7 +17,7 @@ function bind(client:Client){
 test("academic account bindings require independent acceptance and review; session visibility follows current school and memberships",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
  for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")).sort()){
-  if(f.startsWith("0304_"))continue;
+  if(f.startsWith("0304_")||f==="0316_school_interim_academic_reports.sql")continue;
   for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  }
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
@@ -36,6 +36,11 @@ test("academic account bindings require independent acceptance and review; sessi
  const base='/schools/s/academic-accounts',me='/academic/me';
  async function call(path:string,who:string,body?:unknown){const r=await app.request('/v1'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tokens[who]},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,json:await r.json() as Record<string,any>};}
  assert.equal((await call(base,'owner')).json.ready,false);
+ const interim='/schools/s/admissions/a1/interim-report',myReports='/academic/me/interim-reports';
+ assert.equal((await call(interim,'owner')).json.ready,false);
+ assert.equal((await call(myReports,'student')).json.ready,false);
+ for(const q of splitSqlStatements(readFileSync(join(dir,'0316_school_interim_academic_reports.sql'),'utf8')))await client.execute(q);
+
  for(const q of splitSqlStatements(readFileSync(join(dir,'0304_school_academic_account_roles.sql'),'utf8')))await client.execute(q);resetSchemaCache();
  assert.equal((await call(base,'other')).status,404);
  assert.equal((await call(base,'owner',{role:'student',accountId:'unverified',admissionId:'a1'})).status,409);
@@ -78,11 +83,34 @@ test("academic account bindings require independent acceptance and review; sessi
  const pending=(await call(marks,'owner')).json.rows[0];assert.equal(pending.pendingPoints,75);
  assert.deepEqual((await call(marks,'student')).json.rows,[],"unreleased mark not visible");
  assert.equal((await call(marks,'peer')).status,404);
+ assert.equal((await call(interim,'teacher')).status,404);
+ assert.equal((await call(interim,'peer')).status,404);
+ assert.equal((await call('/schools/s/admissions/c1a/interim-report','owner')).json.preview.stage,'academy');
+ assert.equal((await call('/schools/s/admissions/d1/interim-report','owner')).json.preview.stage,'compass');
+ const notReady=(await call(interim,'owner')).json.preview;
+ assert.equal(notReady.dueCount,1);assert.equal(notReady.releasedCount,0);
+ const issue=(p:any,who='owner')=>call(interim,who,{admissionRevision:p.admissionRevision,snapshot:p.snapshot,reviewConfirmed:true});
+ assert.equal((await issue(notReady)).status,409);
+ assert.equal((await call(myReports,'student')).json.reports.length,0);
+
  assert.equal((await call(marks+'/'+pending.id+'/review','teacher',{revision:1,approve:true})).status,409);
  assert.equal((await call(marks+'/'+pending.id+'/review','owner',{revision:1,approve:true})).status,200);
  assert.deepEqual((await call(marks,'student')).json.rows,[{approvedPoints:75}]);
+ const firstPreview=(await call(interim,'owner')).json.preview;
+ assert.equal(firstPreview.rows[0].points,75);
+ assert.equal(firstPreview.dueCount,1);assert.equal(firstPreview.releasedCount,1);
+ assert.equal((await issue(firstPreview,'teacher')).status,409);
+ const firstReport=await issue(firstPreview);assert.equal(firstReport.status,201,JSON.stringify(firstReport.json));
+ assert.equal((await issue(firstPreview)).json.id,firstReport.json.id,"exact repeat does not mint another report");
+ assert.equal((await call(myReports,'student')).json.reports[0].rows[0].points,75);
+ assert.equal((await call(myReports,'peer')).json.reports.length,0);
+ assert.equal((await call(myReports,'teacher')).json.reports.length,0);
+
  assert.equal((await call(marks+'/submit','teacher',{...firstMark,revision:2,points:80,reason:'moderated_mark'})).status,200);
  assert.deepEqual((await call(marks,'student')).json.rows,[{approvedPoints:75}],"pending correction leaves old result intact");
+ assert.equal((await issue(firstPreview)).status,409,"pending correction blocks new reports");
+ assert.equal((await call(myReports,'student')).json.reports[0].rows[0].points,75,"historical issued version stays intact");
+
  assert.equal((await call(marks+'/'+pending.id+'/review','owner',{revision:3,approve:false})).status,200);
  assert.deepEqual((await call(marks,'student')).json.rows,[{approvedPoints:75}]);
  assert.equal((await call(marks+'/submit','teacher',{...firstMark,revision:4,points:80,reason:'appeal_review'})).status,200);
@@ -91,6 +119,13 @@ test("academic account bindings require independent acceptance and review; sessi
  await client.execute("UPDATE users SET status='active' WHERE id='teacher'");
  assert.equal((await call(marks+'/'+pending.id+'/review','owner',{revision:5,approve:true})).status,200);
  assert.deepEqual((await call(marks,'student')).json.rows,[{approvedPoints:80}]);
+ assert.equal((await issue(firstPreview)).status,409,"stale reviewed snapshot cannot be issued");
+ const updatedPreview=(await call(interim,'owner')).json.preview;
+ const updatedReport=await issue(updatedPreview);assert.equal(updatedReport.status,201,JSON.stringify(updatedReport.json));
+ const history=(await call(myReports,'student')).json.reports;
+ assert.deepEqual(history.map((r:any)=>[r.version,r.rows[0].points]),[[2,80],[1,75]]);
+ assert.equal(history[0].issuedBy,undefined);
+
  assert.equal(Number((await client.execute("SELECT COUNT(*) n FROM school_exam_result_audit")).rows[0].n),6);
  // Classroom readiness is deliberately separate from attendance, streaming and paid access.
  const priorLiveRooms=Number((await client.execute("SELECT COUNT(*) n FROM edu_live_sessions")).rows[0].n);
@@ -123,9 +158,9 @@ test("academic account bindings require independent acceptance and review; sessi
  assert.equal((await call(room,'student')).status,404,"cancelled lesson cannot expose readiness");
  await client.execute("UPDATE school_academic_cohort_members SET status='removed',revision=2 WHERE id='m'");assert.equal((await call(me,'student')).json.sessions.length,0);assert.equal((await call(room,'student')).status,404);assert.equal((await call(marks,'student')).status,404);
  await client.execute("UPDATE users SET status='suspended' WHERE id='teacher'");assert.equal((await call(me,'teacher')).status,403);await client.execute("UPDATE users SET status='active' WHERE id='teacher'");
- await client.execute("UPDATE edu_schools SET owner_id='other' WHERE id='s'");assert.equal((await call(me,'teacher')).json.roles.length,0);assert.equal((await call(base,'other')).json.roles.length,2);
+ await client.execute("UPDATE edu_schools SET owner_id='other' WHERE id='s'");assert.equal((await call(me,'teacher')).json.roles.length,0);assert.equal((await call(base,'other')).json.roles.length,2);assert.equal((await call(myReports,'student')).json.reports.length,0);assert.equal((await call(interim,'owner')).status,404);
  assert.equal((await call(base+'/'+tc.json.id+'/review','other',{revision:3,status:'revoked',identityConfirmed:false})).status,200);
  assert.equal(Number((await client.execute('SELECT COUNT(*) n FROM school_academic_account_audit')).rows[0].n),7);
- await setPlatformEnvironment('live');assert.equal((await call(me,'student')).json.ready,false);assert.equal((await call(room,'owner')).json.ready,false);
+ await setPlatformEnvironment('live');assert.equal((await call(myReports,'student')).json.ready,false);assert.equal((await issue(updatedPreview)).status,409);assert.equal((await call(me,'student')).json.ready,false);assert.equal((await call(room,'owner')).json.ready,false);
  client.close();
 });

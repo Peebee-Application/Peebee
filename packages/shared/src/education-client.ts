@@ -432,6 +432,15 @@ export function educationMethods(request: RequestFn) {
     async myAcademicAttendance() {
       return request<{ready:boolean;rows:AcademicPersonalAttendance[]}>("/v1/academic/me/attendance");
     },
+    async schoolInterimReport(schoolId:string,admissionId:string) {
+      return request<import("./school-interim-report-types.js").SchoolReportView>(`/v1/schools/${encodeURIComponent(schoolId)}/admissions/${encodeURIComponent(admissionId)}/interim-report`);
+    },
+    async schoolIssueInterimReport(schoolId:string,admissionId:string,admissionRevision:number,snapshot:string) {
+      return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/admissions/${encodeURIComponent(admissionId)}/interim-report`,{method:"POST",body:JSON.stringify({admissionRevision,snapshot,reviewConfirmed:true})});
+    },
+    async mySchoolInterimReports() {
+      return request<import("./school-interim-report-types.js").MySchoolReportsView>("/v1/academic/me/interim-reports");
+    },
     async schoolFormalResults(sessionId:string) {
       return request<import("./school-formal-results-types.js").FormalResultsView>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/formal-results`);
     },
