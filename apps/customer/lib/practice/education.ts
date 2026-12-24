@@ -1764,6 +1764,10 @@ export function createEducationSimulation() {
       return json({error:"unsupported_practice_action"},400);
     }
 
+    if(/^\/v1\/learn\/studio\/courses\/[^/]+\/resumable-assets\/config$/.test(path)&&method==="GET")
+      return json({enabled:false,partBytes:8*1024*1024,maxBytes:9_000_000,sessionHours:24});
+    if(/^\/v1\/learn\/studio\/courses\/[^/]+\/resumable-assets(?:\/|$)/.test(path))
+      return json({error:"resumable_unavailable",message:"Practice never sends original files to real storage."},403);
     const originalUpload=/^\/v1\/learn\/studio\/courses\/([^/]+)\/assets$/.exec(path);
     if(originalUpload && method==="POST"){
       const course=studioCourses.get(decodeURIComponent(originalUpload[1]));
@@ -1807,6 +1811,8 @@ export function createEducationSimulation() {
       return json({url,expiresInSeconds:300});
     }
 
+    if(path==="/v1/learn/deep-pass/play-config")return json({purchaseAvailable:false,recoveryAvailable:false,productId:null,accountBinding:null,durationDays:null,autoRenews:false});
+    if(path==="/v1/learn/deep-pass/play-verify")return json({error:"play_checkout_unavailable",message:"Practice cannot verify real Google Play purchases."},403);
     if(path==="/v1/learn/deep-pass")return json({activePass:null,generationEnabled:false,webCheckoutAvailable:false,priceUgx:0,durationDays:30,autoRenews:false});
     if(path==="/v1/learn/deep-pass/purchase")return json({error:"deep_checkout_unavailable",message:"Real Deep Learn payments are unavailable in Practice."},403);
     const recovery=/^\/v1\/learn\/generation-requests\/([^/]+)$/.exec(path);

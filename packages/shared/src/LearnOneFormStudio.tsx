@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CourseDepth, LearnStudioCourseSummary, LearnStudioJobStatus } from "./ai/providers.js";
 import {ApiError,friendlyErrorMessage} from "./api-client.js";
+import {LearnPlayPass} from "./LearnPlayPass.js";
 import type {GenerateCourseInput,learnStudioMethods} from "./learn-studio-client.js";
 
 const LEARNER_PROFILES = [
@@ -638,6 +639,7 @@ export function LearnOneFormStudio({
             </>}
             {purchaseError&&<p role="alert" className="text-sm text-red-600">{purchaseError}</p>}
           </section>}
+          {!webStorefront&&<LearnPlayPass api={api} active={!!pass?.activePass} onVerified={()=>{void api.learnStudioDeepPass().then(current=>{setPass(current);if(current.generationEnabled)setLearnerMode("deep_paid");}).catch(()=>undefined);}}/>}
           {pass?.activePass&&<p className="text-xs text-ink-500">Deep Learn pass valid until {pass.activePass.expiresAt.slice(0,10)} UTC. No automatic renewal.</p>}
           <div className="field-box flex items-end gap-1 rounded-2xl border border-[var(--border-faint)] px-3 py-2">
             <textarea

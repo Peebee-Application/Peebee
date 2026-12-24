@@ -2257,6 +2257,7 @@ authed.post("/users/me/voice-sample", async (c) => {
 
 authed.post("/checkout", async (c) => {
   const user = c.get("user");
+  if(user.practice||user.guestOrderId)throw new LearnStudioError(403,"practice_payment_unavailable","Practice or guest sessions cannot perform live Learn wallet operations.");
   const body = await readJson(
     c,
     z.object({
@@ -2289,6 +2290,7 @@ authed.get("/creator/earnings", async (c) => {
 
 authed.post("/creator/payouts", async (c) => {
   const user = c.get("user");
+  if(user.practice||user.guestOrderId)throw new LearnStudioError(403,"practice_payment_unavailable","Practice or guest sessions cannot perform live Learn wallet operations.");
   const body = await readJson(
     c,
     z.object({

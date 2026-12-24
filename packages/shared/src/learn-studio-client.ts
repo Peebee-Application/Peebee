@@ -1,3 +1,4 @@
+import type {ResumableUploadConfig,ResumableOriginalSession,ResumableOriginalPart} from "./learn-resumable-upload.js";
 import type {
   CaptionCue,
   CourseDepth,
@@ -105,7 +106,7 @@ export type RelatedPaidCourseItem = {
   category: string;
 };
 
-export type DeepLearnPassReceipt = { id:string; amountUgx:number; durationDays:number; startsAt:string; expiresAt:string; status:string };
+export type DeepLearnPassReceipt = { id:string; source?:"wallet"|"google_play"; amountUgx:number|null; durationDays:number; startsAt:string; expiresAt:string; status:string };
 export type DeepLearnPassStatus = {activePass:DeepLearnPassReceipt|null;generationEnabled:boolean;webCheckoutAvailable:boolean;priceUgx:number;durationDays:number;autoRenews:false};
 
 export function learnStudioMethods(request: Request, baseUrl: string) {
@@ -118,6 +119,8 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
   return {
     learnStudioRelatedPaid: (courseId: string) => request<{recommendations: RelatedPaidCourseItem[]}>(`${root}/courses/${encodeURIComponent(courseId)}/related-paid`),
     learnStudioDeepPass: () => request<DeepLearnPassStatus>(`${root}/deep-pass`),
+    learnStudioDeepPlayConfig:()=>request<{purchaseAvailable:boolean;recoveryAvailable:boolean;productId:string|null;accountBinding:string|null;durationDays:number|null;packageName?:string;autoRenews:false}>(`${root}/deep-pass/play-config`),
+    learnStudioVerifyDeepPlay:(purchaseToken:string)=>request<{state:"pending"|"active";receipt?:DeepLearnPassReceipt;message?:string;autoRenews?:false}>(`${root}/deep-pass/play-verify`,json({purchaseToken,confirm:true})),
     learnStudioPurchaseDeepPass: (input:{requestKey:string;expectedPriceUgx:number;expectedDurationDays:number;confirm:true}) => request<{receipt:DeepLearnPassReceipt;replay:boolean;autoRenews:false}>(`${root}/deep-pass/purchase`,json(input)),
     learnStudioConfig: () => request<LearnStudioConfig>(`${root}/config`, undefined, true),
 
@@ -257,6 +260,16 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
 
     learnStudioUploadOriginalAsset: (courseId:string,input:{lessonId:string;kind:LessonAttachment["kind"];title:string;mimeType:string;dataBase64:string;rightsConfirmed:boolean}) =>
       request<{ok:true;assetId:string;attachment:LessonAttachment}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/assets`,json(input)),
+    learnStudioResumableOriginalConfig:(courseId:string)=>
+      request<ResumableUploadConfig>(`${root}/studio/courses/${encodeURIComponent(courseId)}/resumable-assets/config`),
+    learnStudioBeginOriginalUpload:(courseId:string,input:{lessonId:string;kind:"video"|"audio";title:string;mimeType:string;bytes:number;fingerprint:string;rightsConfirmed:true})=>
+      request<ResumableOriginalSession>(`${root}/studio/courses/${encodeURIComponent(courseId)}/resumable-assets`,json(input)),
+    learnStudioOriginalUploadPart:(courseId:string,session:ResumableOriginalSession,partNumber:number,body:Blob)=>
+      request<ResumableOriginalPart>(`${root}/studio/courses/${encodeURIComponent(courseId)}/resumable-assets/${encodeURIComponent(session.assetId)}/parts/${partNumber}`,{method:"PUT",headers:{"Content-Type":"application/octet-stream","X-Learn-Upload-Session":session.sessionToken},body}),
+    learnStudioCompleteOriginalUpload:(courseId:string,session:ResumableOriginalSession,parts:ResumableOriginalPart[])=>
+      request<{ok:true;assetId:string;attachment:LessonAttachment;replay:boolean}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/resumable-assets/${encodeURIComponent(session.assetId)}/complete`,{...json({parts}),headers:{"Content-Type":"application/json","X-Learn-Upload-Session":session.sessionToken}}),
+    learnStudioCancelOriginalUpload:(courseId:string,session:ResumableOriginalSession)=>
+      request<{ok:true;canceled:true}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/resumable-assets/${encodeURIComponent(session.assetId)}/cancel`,{...json({}),headers:{"Content-Type":"application/json","X-Learn-Upload-Session":session.sessionToken}}),
     learnStudioSaveOriginalAccessibility:(courseId:string,lessonId:string,attachmentId:string,input:{expectedRevision:number;transcript:string;captionLanguage:string;captionsVtt:string})=>
       request<{ok:true;revision:number;attachment:LessonAttachment}>(`${root}/studio/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/assets/${encodeURIComponent(attachmentId)}/accessibility`,json(input,"PATCH")),
     learnStudioStudyPlan:(courseId:string)=>

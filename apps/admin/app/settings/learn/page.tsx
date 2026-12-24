@@ -1,6 +1,7 @@
 "use client";
 
 import { Fold } from "../../../components/Fold";
+import {LearnRefundPanel} from "./LearnRefundPanel";
 import { ModuleState } from "../../../components/ModuleState";
 import { EDUCATION_STREAMS, hasPermission, type EducationStream, type LearnSettings, type SchoolStatus, type StudioSchool } from "@peebee/shared";
 import { AlertCircle, CheckCircle2, GraduationCap, Layers, ShieldAlert, Video, Wallet } from "lucide-react";
@@ -483,6 +484,7 @@ export default function LearnSettingsPage() {
             </div>
           </Fold>
 
+          {hasPermission(user?.adminRole??null,"merchant_finance.manage")&&<LearnRefundPanel />}
           <Fold head={<div>
               <h2 className="text-base font-bold text-ink">Limits</h2>
               <p className="text-xs text-ink-500">How much one educator can build</p>

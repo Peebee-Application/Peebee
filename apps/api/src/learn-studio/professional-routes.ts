@@ -25,6 +25,8 @@ import {lessonProposalEditSchema,issueLessonUndo,verifyLessonUndo} from "./lesso
 import { getLearnStudioOptions } from "./ai/config.js";
 import { saveMediaAsset, sha256Hex } from "./ai/media-store.js";
 import { decodeOriginalUpload, originalMime } from "./original-upload.js";
+import {originalResumableRoutes} from "./original-resumable.js";
+import {controlledLearnRefundRoutes} from "./controlled-refunds.js";
 import { resolveAllowedCourseLanguage } from "./learning-ai-config.js";
 import { runCourseGenerationJob } from "./pipeline.js";
 import {
@@ -450,6 +452,7 @@ async function expandBlueprintIntoCourse(params: {
 // Authenticated Provider Studio Routes (/v1/learn/studio/*)
 // ---------------------------------------------------------------------------
 professionalStudioRoutes.use("*", requireAuth);
+professionalStudioRoutes.route("/",originalResumableRoutes);
 
 professionalStudioRoutes.get("/subscription", async (c) => {
   const user = c.get("user");
@@ -1541,6 +1544,7 @@ professionalStudioRoutes.post("/courses/:id/withdraw", async (c) => {
 // Admin Shared Professional Generation & Asset Moderation (/v1/admin/learn-studio/*)
 // ---------------------------------------------------------------------------
 adminProfessionalStudioRoutes.use("*", requireAuth, requireRole("admin"));
+adminProfessionalStudioRoutes.route("/",controlledLearnRefundRoutes);
 
 /**
  * Shared Professional generation endpoint for Admin single, batch, and scheduled jobs.
