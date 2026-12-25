@@ -56,6 +56,11 @@ test("Campus exact research registration, independent milestone and examiner rev
  assert.ok(!JSON.stringify((await call(base,'owner')).json).includes('Synthetic research evidence'));
  assert.ok(!JSON.stringify((await call(me,'examiner')).json).includes('Synthetic research evidence'),'pending evidence not available to examiner');
  const supReview=(who:string,submissionId:string,planRevision:number,decision='accepted')=>call(me+'/'+pid+'/submissions/'+submissionId+'/review',who,{revision:1,planRevision,decision,feedback:'Fictional supervisor feedback',confirmed:true});
+ const disabled=await call(policy,"admin",{...en.json.policy,allowCampusResearch:false},"PUT");assert.equal(disabled.status,200);
+ assert.equal((await call(me,'learner')).json.plans.length,0,'disabled research hides private outputs');
+ assert.equal((await supReview('supervisor',s1,2)).status,409);
+ assert.equal((await call(base,'owner')).json.plans.length,1,'owner retains withdrawal and status view');
+ assert.equal((await call(policy,"admin",{...disabled.json.policy,allowCampusResearch:true},"PUT")).status,200);
  assert.equal((await supReview('examiner',s1,2)).status,409);assert.equal((await supReview('supervisor',s1,2,'revision_requested')).status,200);assert.equal((await supReview('supervisor',s1,2)).status,409);
  const s2=await submit('learner',m1.id,{...payload,requestId:'22222222-2222-4222-8222-222222222222'});assert.equal(s2.status,201);assert.equal((await supReview('supervisor',s2.json.id,2)).status,200);
  const fin=(who:string,rev:number,outcome='completed',targetSubmissionId?:string)=>call(me+'/'+pid+'/final-review',who,{revision:rev,outcome,feedback:'Fictional examiner review',confirmed:true,...(targetSubmissionId?{targetSubmissionId}:{})});
@@ -69,6 +74,9 @@ test("Campus exact research registration, independent milestone and examiner rev
  const history=(await call(me,'learner')).json.plans[0];assert.equal(history.status,'completed');assert.equal(history.finalFeedback,'Fictional examiner review');assert.equal(history.editable,false);
  assert.equal((await submit('learner',m1.id,{...payload,planRevision:4,requestId:'55555555-5555-4555-8555-555555555555'})).status,409);
  assert.equal((await call(base,'bursar')).status,404);
+ await client.execute("UPDATE school_academic_account_roles SET status='revoked',revision=revision+1,changed_by='owner' WHERE id='sv'");
+ assert.equal((await call(me,'supervisor')).json.plans.length,0);
+ assert.equal((await call(me,'learner')).json.plans[0].status,'completed','own completed history is retained despite revoked supervisor');
  await client.execute("UPDATE school_campus_registrations SET status='revoked',revoked_at=datetime('now') WHERE id='reg'");
  assert.equal((await call(me,'learner')).json.plans.length,0);
  assert.equal((await call(me,'supervisor')).json.plans.length,0);
