@@ -21,10 +21,10 @@ export function useFlowState<T extends object>(key: string, initial: T): [T, (ne
   useEffect(() => {
     try {
       const raw = window.sessionStorage.getItem(scopedKey(key));
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore the step from sessionStorage after hydration
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<T> & { pin?: unknown };
         delete parsed.pin;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- restore the step from sessionStorage after hydration
         setState({ ...initial, ...parsed });
       }
     } catch { /* Storage can be unavailable; start fresh. */ }

@@ -145,7 +145,7 @@ try {
   await page.getByRole("radiogroup",{name:"Pay with"}).getByRole("radio",{name:/Wallet/}).click();
   await page.getByRole("switch",{name:"I agree to the ride rules"}).click();
   await page.getByRole("button",{name:/Slide to confirm: Pay, UGX 12,000 · Wallet/}).press("Enter");
-  await page.getByText("Boarding PIN",{exact:false}).first().waitFor({ timeout: 60000 });
+  await page.getByText("Trip completion PIN",{exact:false}).first().waitFor({ timeout: 60000 });
   assert.equal(await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("button",{name:"Pay now",exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>window.__peebeePracticeSession.requests.filter(r=>r.path.endsWith("/fund")&&r.method==="POST").length),1);
   await assertIsolated("Ride Share booked payment state");
