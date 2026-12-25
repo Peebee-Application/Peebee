@@ -128,11 +128,13 @@ async function topUpCarRides(target: number): Promise<number> {
  */
 export async function runDemoCustomerAutopilot(limit = 20): Promise<number> {
   const res = await db.execute({
-    sql: `SELECT o.id, o.stage, o.customer_id, o.pin_code,
+    sql: `SELECT o.id, o.stage, o.customer_id, o.pin_code, o.is_ride,
             EXISTS (SELECT 1 FROM order_ratings r WHERE r.order_id = o.id) AS rated
           FROM orders o
           WHERE o.customer_id >= 'prac_' AND o.customer_id < 'prac' || char(96) AND o.rider_id IS NOT NULL
-            AND (o.stage IN ('Match', 'Deliver', 'Arrived', 'PickedUp')
+            AND (o.stage = 'Match'
+                 OR (o.is_ride = 1 AND o.stage = 'PickedUp')
+                 OR (COALESCE(o.is_ride, 0) = 0 AND o.stage IN ('Deliver', 'Arrived', 'PickedUp'))
                  OR (o.stage = 'Settle' AND NOT EXISTS (SELECT 1 FROM order_ratings r WHERE r.order_id = o.id)))
           ORDER BY o.updated_at LIMIT ?`,
     args: [limit],

@@ -46,11 +46,12 @@ export async function runDemoDriverAutopilot(limit = 12): Promise<number> {
   // Drive the rides they have been picked for.
   const driving = await db.execute({
     sql: `SELECT o.id, o.stage, o.rider_id FROM orders o JOIN car_bookings b ON b.order_id = o.id
-          WHERE o.rider_id LIKE ${DEMO_DRIVER} AND o.rider_id <> ? AND o.stage IN ('Shop', 'Handover') ORDER BY o.updated_at LIMIT ?`,
+          WHERE o.rider_id LIKE ${DEMO_DRIVER} AND o.rider_id <> ? AND o.stage IN ('Shop', 'Deliver', 'Arrived', 'Handover') ORDER BY o.updated_at LIMIT ?`,
     args: [PERSONA, limit],
   });
   for (const ride of driving.rows) {
-    const path = String(ride.stage) === "Shop" ? "deliver" : "settle";
+    const stage = String(ride.stage);
+    const path = stage === "Shop" ? "deliver" : stage === "Deliver" ? "arrived" : stage === "Arrived" ? "picked-up" : "settle";
     try {
       const answer = await call(String(ride.rider_id), `/orders/${String(ride.id)}/${path}`, path === "deliver" ? { etaMinutes: 10 } : {});
       if (answer.status < 300) steps++;

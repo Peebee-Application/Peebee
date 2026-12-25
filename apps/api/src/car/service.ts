@@ -1,10 +1,10 @@
 import { visibleInWorld } from "../practice/people.js";
 import { roundFare } from "@peebee/shared";
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getCarSettings, getPlatformEnvironment, type CarShares } from "../lib/settings.js";
-import { creditProviderWorkWallet, debitProviderWorkWallet, providerWorkWalletBalance } from "../wallet/provider-work-wallet.js";
+import { creditProviderWorkWallet, debitProviderWorkWallet, providerWalletCreditStatements, providerWorkWalletBalance } from "../wallet/provider-work-wallet.js";
 import { newId } from "../lib/ids.js";
 import { acceptsTier, standardCategoryOnly, type CarServiceTier } from "./tiers.js";
 
@@ -14,6 +14,17 @@ type Row = Record<string, unknown>;
 export async function isCarOrder(orderId: string): Promise<boolean> {
   if (!(await hasTable("car_bookings"))) return false;
   const res = await db.execute({ sql: "SELECT 1 FROM car_bookings WHERE order_id = ?", args: [orderId] });
+  return res.rows.length > 0;
+}
+
+/** True when this order is an Ambulance booking (which always requires independent crew acceptance). */
+export async function isAmbulanceOrder(orderId: string): Promise<boolean> {
+  if (!(await hasTable("car_bookings")) || !(await hasColumn("vehicle_categories", "service_group"))) return false;
+  const res = await db.execute({
+    sql: `SELECT 1 FROM car_bookings b JOIN vehicle_categories c ON c.id = b.category_id
+          WHERE b.order_id = ? AND c.service_group = 'ambulance' LIMIT 1`,
+    args: [orderId],
+  });
   return res.rows.length > 0;
 }
 
@@ -111,12 +122,14 @@ export function categoryFare(category: Row, distanceKm: number | null, hireHours
 /** How many online, free drivers with an approved vehicle of this category are within `radiusKm` of a point. */
 export async function nearbyCategoryDrivers(categoryId: string, lat: number, lng: number, radiusKm: number): Promise<number> {
   const environment = await getPlatformEnvironment();
+  const freshnessClause = environment === "sandbox" ? "" : "AND s.updated_at >= datetime('now', '-30 minutes')";
   const result = await db.execute({
     sql: `SELECT s.lat, s.lng FROM car_driver_state s
           JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
+            AND (p.licence_expiry IS NULL OR date(p.licence_expiry) >= date('now'))
           JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved' AND v.category_id = ?
           JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.driver_id = s.driver_id AND a.status = 'active'
-          WHERE s.online = 1 AND s.lat IS NOT NULL AND s.lng IS NOT NULL AND ${visibleInWorld(environment, "s.driver_id")}
+          WHERE s.online = 1 AND s.lat IS NOT NULL AND s.lng IS NOT NULL ${freshnessClause} AND ${visibleInWorld(environment, "s.driver_id")}
             AND s.driver_id NOT IN (SELECT rider_id FROM orders WHERE rider_id IS NOT NULL AND environment = ? AND stage NOT IN ('Settle', 'Cancelled'))`,
     args: [categoryId, environment],
   });
@@ -148,14 +161,17 @@ export async function findCarCandidate(
   const size = booking.vehicle_size === "large" ? "large" : "normal";
   const preference = tier && await hasColumn("vehicles", "accepts_convenient");
   const standardOnly = await standardCategoryOnly("cat");
+  const orderEnv = String(order.environment) === "sandbox" ? "sandbox" : "live";
+  const freshnessClause = orderEnv === "sandbox" ? "" : "AND s.updated_at >= datetime('now', '-30 minutes')";
   const eligible = await db.execute({
     sql: `SELECT u.id, u.name, s.lat, s.lng${tier ? ", v.service_class, v.seat_capacity" : ""}${preference ? ", v.accepts_convenient" : ""} FROM car_driver_state s
           JOIN users u ON u.id = s.driver_id
           JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
+            AND (p.licence_expiry IS NULL OR date(p.licence_expiry) >= date('now'))
           JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved' ${tier ? "" : "AND v.category_id = ?"}
           ${tier ? `JOIN vehicle_categories cat ON cat.id = v.category_id AND cat.kind = 'passenger'${standardOnly}` : ""}
           JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.driver_id = s.driver_id AND a.status = 'active'
-          WHERE s.online = 1 AND ${visibleInWorld(String(order.environment) === "sandbox" ? "sandbox" : "live", "s.driver_id")}
+          WHERE s.online = 1 ${freshnessClause} AND ${visibleInWorld(orderEnv, "s.driver_id")}
           AND u.id NOT IN (SELECT rider_id FROM orders WHERE rider_id IS NOT NULL AND stage NOT IN ('Settle', 'Cancelled') AND environment = ?)
           AND u.id NOT IN (SELECT rider_id FROM order_rider_exclusions WHERE order_id = ?)`,
     args: [...(tier ? [] : [String(booking.category_id)]), String(order.environment), orderId],
@@ -182,10 +198,10 @@ export async function findCarCandidate(
  * the platform's part stays with Peebee. Runs once — a booking already settled
  * is left alone.
  */
-export async function settleCarBooking(order: Row, pool: number, actorId: string): Promise<void> {
+export async function settleCarBooking(order: Row, pool: number, actorId: string, leadingStatements: DbStatement[] = []): Promise<boolean> {
   const orderId = String(order.id);
   const booking = (await db.execute({ sql: "SELECT * FROM car_bookings WHERE order_id = ?", args: [orderId] })).rows[0] as Row | undefined;
-  if (!booking || booking.settled_at) return;
+  if (!booking || booking.settled_at) return false;
 
   const category = (await db.execute({ sql: "SELECT * FROM vehicle_categories WHERE id = ?", args: [String(booking.category_id)] })).rows[0] as Row | undefined;
   const shares = resolveShares(category, (await getCarSettings()).shares);
@@ -210,19 +226,62 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
   const driverAmount = parts.driver + (ownerId ? 0 : parts.owner);
   const effectiveShares = deal?.feeType === "share" ? { owner: 0, driver: 0, platform: shares.platform } : shares;
 
-  // Claim the booking first so a retry can never pay twice.
-  const claimed = await db.execute({
+  const driverCreditStmts = driverAmount > 0
+    ? await providerWalletCreditStatements({
+        providerType: "car", providerId: driverId, amount: driverAmount, environment,
+        referenceType: "car_order", referenceId: orderId, idempotencyKey: `car-settlement:${orderId}:driver`,
+        actorId, note: "Peebee Car ride — driver share",
+      })
+    : [];
+  const ownerCreditStmts = ownerId && ownerAmount > 0
+    ? await providerWalletCreditStatements({
+        providerType: "car", providerId: ownerId, amount: ownerAmount, environment,
+        referenceType: "car_order", referenceId: orderId, idempotencyKey: `car-settlement:${orderId}:owner`,
+        actorId, note: "Peebee Car ride — owner share",
+      })
+    : [];
+
+  const claimBookingStmt: DbStatement = {
     sql: `UPDATE car_bookings SET status = 'completed', settled_at = datetime('now'), updated_at = datetime('now'),
             vehicle_id = ?, owner_id = ?, driver_id = ?, share_owner_percent = ?, share_driver_percent = ?, share_platform_percent = ?,
             pool_amount = ?, owner_amount = ?, driver_amount = ?, platform_amount = ?
           WHERE order_id = ? AND settled_at IS NULL`,
     args: [vehicleId, ownerId, driverId, effectiveShares.owner, effectiveShares.driver, effectiveShares.platform, pool, ownerAmount, driverAmount, parts.platform, orderId],
-  });
-  if (claimed.rowsAffected === 0) return;
+  };
+  const rentStmt: DbStatement[] = parts.rentCollected > 0 && assignment
+    ? [{ sql: "UPDATE vehicle_assignments SET rent_paid_total = rent_paid_total + ? WHERE id = ?", args: [parts.rentCollected, String(assignment.assignment_id)] }]
+    : [];
+  const eventStmt: DbStatement = {
+    sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Settle', ?, ?)",
+    args: [
+      newId("evt"),
+      orderId,
+      `Car ride split — owner ${ownerAmount.toLocaleString("en-UG")}, driver ${driverAmount.toLocaleString("en-UG")}, platform ${parts.platform.toLocaleString("en-UG")} (UGX)`,
+      actorId,
+    ],
+  };
 
-  if (parts.rentCollected > 0 && assignment) {
-    await db.execute({ sql: "UPDATE vehicle_assignments SET rent_paid_total = rent_paid_total + ? WHERE id = ?", args: [parts.rentCollected, String(assignment.assignment_id)] });
+  if (driverCreditStmts !== null && ownerCreditStmts !== null) {
+    await executeBatch([
+      ...leadingStatements,
+      claimBookingStmt,
+      requireChangedRow,
+      ...rentStmt,
+      ...driverCreditStmts,
+      ...ownerCreditStmts,
+      eventStmt,
+    ]);
+    return true;
   }
+
+  // Fallback when provider_wallets migration has not landed yet.
+  await executeBatch([
+    ...leadingStatements,
+    claimBookingStmt,
+    requireChangedRow,
+    ...rentStmt,
+    eventStmt,
+  ]);
   if (driverAmount > 0) await creditProviderWorkWallet({
     providerType: "car", providerId: driverId, amount: driverAmount, environment,
     referenceType: "car_order", referenceId: orderId, idempotencyKey: `car-settlement:${orderId}:driver`,
@@ -233,15 +292,7 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     referenceType: "car_order", referenceId: orderId, idempotencyKey: `car-settlement:${orderId}:owner`,
     actorId, note: "Peebee Car ride — owner share", legacyUserId: ownerId,
   });
-  await db.execute({
-    sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Settle', ?, ?)",
-    args: [
-      newId("evt"),
-      orderId,
-      `Car ride split — owner ${ownerAmount.toLocaleString("en-UG")}, driver ${driverAmount.toLocaleString("en-UG")}, platform ${parts.platform.toLocaleString("en-UG")} (UGX)`,
-      actorId,
-    ],
-  });
+  return true;
 }
 
 /** Records which vehicle and owner a car ride was given to, the moment a driver is assigned — so the owner sees it live. */

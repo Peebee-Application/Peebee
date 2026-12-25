@@ -4,7 +4,7 @@ import type { CarCategory } from "@peebee/shared";
 import { PracticeVehiclePhotoCredits } from "../PracticeVehiclePhoto";
 import { Baby, CalendarDays, Crown, Droplet, FileText, Flower2, MessageCircle, Phone, Plane, Timer, User } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
@@ -46,21 +46,26 @@ export function VipFlow() {
   const dest = route?.destination.label ?? "Choose where to";
   const extrasNote = s.extras.length ? `Extras: ${s.extras.join(", ")}` : "";
 
+  const requestKeyRef = useRef<{ sig: string; id: string } | null>(null);
   async function book() {
     if (!chosen || !route || busy) return;
     setBusy(true); setError(null);
     try {
       const p = route.pickup, d = route.destination;
+      const sig = JSON.stringify([chosen.id, hours, extrasNote, s.when, p.lat, p.lng, d.lat, d.lng, total]);
+      if (!requestKeyRef.current || requestKeyRef.current.sig !== sig) {
+        requestKeyRef.current = { sig, id: crypto.randomUUID() };
+      }
       const { order } = await api.bookCar({
         categoryId: chosen.id, ...(hours > 0 ? { hireHours: hours } : {}), ...(extrasNote ? { note: extrasNote } : {}),
         pickupArea: p.area ?? undefined, pickupAddress: p.address ?? p.label, pickupLat: p.lat, pickupLng: p.lng,
         destinationArea: d.area ?? undefined, destinationAddress: d.address ?? d.label, destinationLat: d.lat, destinationLng: d.lng,
         ...(s.when.mode === "later" ? { scheduledFor: kampalaInstant(s.when.day, s.when.time).toISOString() } : {}),
-        vipRequestId: crypto.randomUUID(), vipExpectedFare: total,
+        vipRequestId: requestKeyRef.current.id, vipExpectedFare: total,
       } as Parameters<typeof api.bookCar>[0]);
       const paid = await payForOrder(order.id, pay, total, user?.phone ?? null);
       if (paid === "redirect") return;
-      if (paid === "failed") { router.push(`/orders/${order.id}/pay`); return; }
+      if (paid !== "paid") { router.push(`/orders/${order.id}/pay`); return; }
       patch({ step: "confirmed", orderId: order.id });
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }

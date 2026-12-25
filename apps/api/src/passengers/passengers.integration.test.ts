@@ -108,8 +108,9 @@ test("ride for someone else: passengers, the order, and the passenger's trip lin
 
   await t.test("the admin switch turns it off", async () => {
     await setSetting("ride_for_other_enabled", "0");
-    const off = (await json(await call("POST", "/orders", "cust", { listId: await newList("cust"), ...trip, passenger: { name: "Brian", phone: "0701000111" } }))).order;
-    assert.equal(off.passenger_name, null);
+    const res = await call("POST", "/orders", "cust", { listId: await newList("cust"), ...trip, passenger: { name: "Brian", phone: "0701000111" } });
+    assert.equal(res.status, 409);
+    assert.equal((await json(res)).error, "feature_unavailable");
     await setSetting("ride_for_other_enabled", "1");
   });
 

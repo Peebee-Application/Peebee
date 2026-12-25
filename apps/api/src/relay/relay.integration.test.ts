@@ -224,8 +224,11 @@ test("relay delivery: boda -> matatu -> boda with coded handoffs and split payou
       await setPlatformEnvironment("sandbox");
       await client.execute({ sql: "UPDATE users SET wallet_balance_sandbox = ? WHERE id = 'customer'", args: [total] });
       await client.execute({ sql: "UPDATE orders SET rider_id = 'first', stage = 'Match', environment = 'sandbox' WHERE id = ?", args: [orderId] });
-      assert.equal((await call("customer", `orders/${orderId}/fund`, { paymentMethod: "wallet", useWallet: true, acceptedAmount: total })).status, 200);
-      await setPlatformEnvironment("live");
+      try {
+        assert.equal((await call("customer", `orders/${orderId}/fund`, { paymentMethod: "wallet", useWallet: true, acceptedAmount: total })).status, 200);
+      } finally {
+        await setPlatformEnvironment("live");
+      }
       await client.execute({ sql: "UPDATE orders SET stage = 'Deliver', pin_code = '4321', environment = 'live' WHERE id = ?", args: [orderId] });
       const view = (await (await call("first", `orders/${orderId}`)).json()) as { relay: { legs: { handoffCode?: string }[] } };
       leg1Code = view.relay.legs[0].handoffCode!;

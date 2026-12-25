@@ -1,12 +1,12 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getCarSettings, getPlatformEnvironment, type CarDealSettings } from "../lib/settings.js";
 import { notifyUser } from "../lib/webpush.js";
-import { creditProviderWorkWallet, debitProviderWorkWallet } from "../wallet/provider-work-wallet.js";
+import { creditProviderWorkWallet, debitProviderWorkWallet, providerWalletCreditStatements, providerWalletDebitStatements } from "../wallet/provider-work-wallet.js";
 import { dealOf, endAssignment, rentDue, type DealTerms } from "./service.js";
 import { vehiclePhotoIds } from "./routes.js";
 
@@ -147,7 +147,12 @@ dealRoutes.post("/car/deals/requests/:id/decision", async (c) => {
   const user = c.get("user");
   const parsed = z.object({ accept: z.boolean() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
-  const req = (await db.execute({ sql: "SELECT * FROM driver_requests WHERE id = ? AND owner_id = ?", args: [id, user.sub] })).rows[0] as Row | undefined;
+  const environment = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";
+  const reqHasEnv = await hasColumn("driver_requests", "environment");
+  const req = (await db.execute({
+    sql: `SELECT * FROM driver_requests WHERE id = ? AND owner_id = ?${reqHasEnv ? " AND environment = ?" : ""}`,
+    args: reqHasEnv ? [id, user.sub, environment] : [id, user.sub],
+  })).rows[0] as Row | undefined;
   if (!req) return c.json({ error: "not_found" }, 404);
   if (req.status !== "pending") return c.json({ error: "invalid_status", message: "This application has already been answered." }, 409);
 
@@ -171,11 +176,12 @@ dealRoutes.post("/car/deals/requests/:id/decision", async (c) => {
   const t = checked.terms;
 
   // The unique "one active driver per vehicle" index makes this atomic.
+  const asgHasEnv = await hasColumn("vehicle_assignments", "environment");
   const created = await db.execute({
-    sql: `INSERT INTO vehicle_assignments (id, vehicle_id, driver_id, assigned_by, fee_type, owner_share_percent, rent_amount, rent_period)
-          SELECT ?, ?, ?, ?, ?, ?, ?, ?
+    sql: `INSERT INTO vehicle_assignments (id, vehicle_id, driver_id, assigned_by, fee_type, owner_share_percent, rent_amount, rent_period${asgHasEnv ? ", environment" : ""})
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?${asgHasEnv ? ", ?" : ""}
           WHERE NOT EXISTS (SELECT 1 FROM vehicle_assignments WHERE vehicle_id = ? AND status = 'active')`,
-    args: [newId("vasg"), String(req.vehicle_id), String(req.driver_id), user.sub, t.feeType, t.ownerSharePercent, t.rentAmount, t.rentPeriod, String(req.vehicle_id)],
+    args: [newId("vasg"), String(req.vehicle_id), String(req.driver_id), user.sub, t.feeType, t.ownerSharePercent, t.rentAmount, t.rentPeriod, ...(asgHasEnv ? [environment] : []), String(req.vehicle_id)],
   });
   if (created.rowsAffected === 0) return c.json({ error: "has_driver", message: "This car already has a driver." }, 409);
   await db.execute({ sql: "UPDATE driver_requests SET status = 'accepted', decided_at = datetime('now') WHERE id = ?", args: [id] });
@@ -238,9 +244,11 @@ dealRoutes.post("/car/deals/cars/:vehicleId/request", async (c) => {
   })).rows[0] as Row | undefined;
   if (!car) return c.json({ error: "not_available", message: "That car isn't open to drivers right now." }, 404);
   if (car.owner_id === user.sub) return c.json({ error: "own_vehicle", message: "That's your own car." }, 409);
+  const environment = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";
+  const reqHasEnv = await hasColumn("driver_requests", "environment");
   const created = await db.execute({
-    sql: `INSERT OR IGNORE INTO driver_requests (id, vehicle_id, driver_id, owner_id, fee_type, owner_share_percent, rent_amount, rent_period) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [newId("dreq"), vehicleId, user.sub, String(car.owner_id), String(car.fee_type), (car.owner_share_percent as number | null) ?? null, (car.rent_amount as number | null) ?? null, (car.rent_period as string | null) ?? null],
+    sql: `INSERT OR IGNORE INTO driver_requests (id, vehicle_id, driver_id, owner_id, fee_type, owner_share_percent, rent_amount, rent_period${reqHasEnv ? ", environment" : ""}) VALUES (?, ?, ?, ?, ?, ?, ?, ?${reqHasEnv ? ", ?" : ""})`,
+    args: [newId("dreq"), vehicleId, user.sub, String(car.owner_id), String(car.fee_type), (car.owner_share_percent as number | null) ?? null, (car.rent_amount as number | null) ?? null, (car.rent_period as string | null) ?? null, ...(reqHasEnv ? [environment] : [])],
   });
   if (created.rowsAffected === 0) return c.json({ error: "already_applied", message: "You've already applied for this car." }, 409);
   notifyUser(String(car.owner_id), { providerService: "car", title: "A driver wants to drive your car", body: "Review the application and accept or decline.", url: "/rentals", tag: `deal-req-${vehicleId}` }).catch(() => {});
@@ -288,17 +296,50 @@ dealRoutes.post("/car/deals/rent/pay", async (c) => {
   const user = c.get("user");
   const parsed = z.object({ assignmentId: z.string().min(1) }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
+  const environment = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";
+  const hasAsgEnv = await hasColumn("vehicle_assignments", "environment");
+  const hasSandboxRentCol = await hasColumn("vehicle_assignments", "rent_paid_total_sandbox");
   const a = (await db.execute({
-    sql: `SELECT a.*, v.owner_id FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id WHERE a.id = ? AND a.driver_id = ? AND a.status = 'active'`,
-    args: [parsed.data.assignmentId, user.sub],
+    sql: `SELECT a.*, v.owner_id FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id WHERE a.id = ? AND a.driver_id = ? AND a.status = 'active'${hasAsgEnv ? " AND a.environment = ?" : ""}`,
+    args: hasAsgEnv ? [parsed.data.assignmentId, user.sub, environment] : [parsed.data.assignmentId, user.sub],
   })).rows[0] as Row | undefined;
   if (!a) return c.json({ error: "not_found" }, 404);
   const deal = dealOf(a);
-  const prevPaid = Number(a.rent_paid_total ?? 0);
+  const rentCol = environment === "sandbox" && hasSandboxRentCol ? "rent_paid_total_sandbox" : "rent_paid_total";
+  const prevPaid = Number(a[rentCol] ?? 0);
   const owed = deal ? rentDue(deal, fromDb(String(a.assigned_at)), prevPaid) : 0;
   if (owed <= 0) return c.json({ error: "nothing_owed", message: "No rent is owed right now." }, 409);
-  const environment = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";
-  const keyBase = `car-assignment-rent:${a.id}:paid-${prevPaid}`;
+  const keyBase = `car-assignment-rent:${a.id}:${environment}:paid-${prevPaid}`;
+  const debitStmts = await providerWalletDebitStatements({
+    providerType: "car", providerId: user.sub, amount: owed, environment, kind: "adjustment",
+    referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `${keyBase}:driver`,
+    actorId: user.sub, note: "Car rent paid",
+  });
+  const creditStmts = await providerWalletCreditStatements({
+    providerType: "car", providerId: String(a.owner_id), amount: owed, environment, kind: "earning",
+    referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `${keyBase}:owner`,
+    actorId: user.sub, note: "Car rent received",
+  });
+  if (debitStmts && creditStmts) {
+    try {
+      await executeBatch([
+        ...debitStmts,
+        ...creditStmts,
+        {
+          sql: `UPDATE vehicle_assignments SET ${rentCol} = COALESCE(${rentCol}, 0) + ? WHERE id = ? AND status = 'active' AND COALESCE(${rentCol}, 0) = ?`,
+          args: [owed, String(a.id), prevPaid],
+        },
+        requireChangedRow,
+      ]);
+      return c.json({ ok: true, paid: owed });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? "");
+      if (msg.includes("abort_atomic_write") || msg.includes("bad JSON path")) {
+        return c.json({ error: "insufficient_wallet", message: `You need UGX ${owed.toLocaleString("en-UG")} in your wallet. It is also taken from your next ride earnings.` }, 402);
+      }
+      throw err;
+    }
+  }
   const balance = await debitProviderWorkWallet({
     providerType: "car", providerId: user.sub, amount: owed, environment, kind: "transfer_out",
     referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `${keyBase}:driver`,
@@ -311,7 +352,7 @@ dealRoutes.post("/car/deals/rent/pay", async (c) => {
     legacyUserId: String(a.owner_id), actorId: user.sub, note: "Car rent received",
   });
   await db.execute({
-    sql: "UPDATE vehicle_assignments SET rent_paid_total = COALESCE(rent_paid_total, 0) + ? WHERE id = ? AND status = 'active' AND COALESCE(rent_paid_total, 0) = ?",
+    sql: `UPDATE vehicle_assignments SET ${rentCol} = COALESCE(${rentCol}, 0) + ? WHERE id = ? AND status = 'active' AND COALESCE(${rentCol}, 0) = ?`,
     args: [owed, String(a.id), prevPaid],
   });
   return c.json({ ok: true, paid: owed });

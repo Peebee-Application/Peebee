@@ -9,7 +9,7 @@ import { Hono, type Context } from "hono";
 import { roadKm } from "../lib/road-distance.js";
 import { z } from "zod";
 import type { InArgs } from "@libsql/client";
-import { db, executeBatch, requireChangedRow } from "../db/client.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { decideShoppingSubstitutions, isConcierge, orderTotal, proposeShoppingSubstitutions, settleLegacyShopping, shoppingFunding, ShoppingConflict, validateShoppingTotal } from "./shopping-integrity.js";
 import { releaseLegacyReserve, combinedFare, quoteIssue, resolveIssue, reservedFare } from "./bundle-resolution.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
@@ -58,7 +58,7 @@ import {
   validateOffer,
   validateStops,
 } from "./ride-extras.js";
-import { findCarCandidate, isCarOrder, settleCarBooking, stampCarBooking } from "../car/service.js";
+import { findCarCandidate, isAmbulanceOrder, isCarOrder, settleCarBooking, stampCarBooking } from "../car/service.js";
 import { getApplicantProfile } from "./applicant-profile.js";
 import { buildLugandaListNarration } from "./list-narration.js";
 import { synthesizeLuganda } from "../speech/gemini.js";
@@ -178,6 +178,11 @@ function assertCustomer(order: Row, userId: string) {
 }
 function assertRider(order: Row, userId: string) {
   if (order.rider_id !== userId) throw new HttpError(403, "Not your assigned order");
+}
+async function assertOrderEnvironment(order: Row): Promise<void> {
+  const currentEnv = await getPlatformEnvironment();
+  const orderEnv = order.environment === "sandbox" ? "sandbox" : "live";
+  if (orderEnv !== currentEnv) throw new HttpError(404, "not_found");
 }
 
 /**
@@ -433,15 +438,18 @@ export async function createOrderFromInput(
   car?: { fare: number; matchingMode: MatchingMode; matchingDeadlineAt?: string; /** Seat tickets and rides booked for later may sit beside an on-demand ride. */ allowConcurrent?: boolean; /** Keep the order out of rider matching until its service-specific reservation is attached. */ deferredMatching?: boolean; /** Only Move supplies a stable key and booking fields. */ request?: { key: string; extra: ReadonlyArray<string | null> } },
 ) {
   const user = c.get("user");
+  const currentEnv = await getPlatformEnvironment();
   const requestKey = car?.request?.key ?? (!car && c.req.path === "/v1/orders" ? c.req.header("Idempotency-Key")?.trim() : undefined);
   if (requestKey && requestKey.length > 120) return c.json({ error: "invalid_idempotency_key" }, 400);
   const digest = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))).map(byte => byte.toString(16).padStart(2,"0")).join("");
-  const requestOrderId = requestKey ? `ord_${await digest(`${user.sub}:${requestKey}`)}` : null;
+  const requestOrderId = requestKey ? `ord_${await digest(`${user.sub}:${currentEnv}:${requestKey}`)}` : null;
   const fingerprint = requestKey ? await digest(JSON.stringify(car?.request ? [d, car.request.extra] : d)) : null;
   const replayCreation = async () => {
     if (!requestOrderId) return null;
     const saved = await getOrder(requestOrderId);
     if (!saved) return null;
+    const savedEnv = saved.environment === "sandbox" ? "sandbox" : "live";
+    if (savedEnv !== currentEnv) return null;
     const event = (await db.execute({ sql: "SELECT 1 FROM order_events WHERE id=? AND order_id=?", args: [`create-request:${requestOrderId}:${fingerprint}`, requestOrderId] })).rows[0];
     return event ? c.json({ order: saved },200) : c.json({ error: "idempotency_key_reused", message: "This request key was already used for another order input." },409);
   };
@@ -473,6 +481,8 @@ export async function createOrderFromInput(
   const listRow = list.rows[0];
   if (!listRow) return c.json({ error: "list_not_found" }, 404);
   if (listRow.customer_id !== user.sub) return c.json({ error: "forbidden" }, 403);
+  const listEnvironment = (listRow.environment as string | undefined) === "sandbox" ? "sandbox" : "live";
+  if (listEnvironment !== currentEnv) return c.json({ error: "list_not_found" }, 404);
 
   // A parcel ride's cost is distance × the admin-set rate per km, computed
   // from pickup/destination coords whenever both were pinned on the map —
@@ -492,6 +502,12 @@ export async function createOrderFromInput(
   // migrations/0025_order_delivery_fee.sql.
   let deliveryFee: number | null = null;
   const isRide = d.type === "parcel" && d.isRide === true;
+  if (isRide && !car && (d.pickupLat == null || d.pickupLng == null || d.destinationLat == null || d.destinationLng == null)) {
+    return c.json({ error: "invalid_coordinates", message: "Pin both pickup and destination on the map to request a ride." }, 400);
+  }
+  if (isRide && d.passenger && !(await rideForOtherAvailable())) {
+    return c.json({ error: "feature_unavailable", message: "Booking a ride for someone else isn't available right now." }, 409);
+  }
   // A goods parcel too far for one boda is relayed boda -> matatu -> boda,
   // each leg priced at its own rate (see ../relay/service.ts).
   let relayPlan: RelayPlan | null = null;
@@ -925,7 +941,10 @@ orderRoutes.get("/orders/:id", async (c) => {
   if (order.customer_id !== user.sub && order.rider_id !== user.sub && user.role !== "admin") {
     return c.json({ error: "forbidden" }, 403);
   }
-  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) {
+  const currentEnv = await getPlatformEnvironment();
+  const orderEnv = order.environment === "sandbox" ? "sandbox" : "live";
+  const authorizedHistoricalRead = user.role === "admin" && hasPermission(isAdminRole(user.adminRole) ? user.adminRole : null, "payments.manage") && c.req.query("historical") === "1";
+  if (orderEnv !== currentEnv && !authorizedHistoricalRead) {
     return c.json({ error: "not_found" }, 404);
   }
   // A sandbox relay parcel: the demo riders, matatu and station take their next step as it's watched.
@@ -1510,6 +1529,7 @@ orderRoutes.post("/orders/:id/match", async (c) => {
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
   try {
+    await assertOrderEnvironment(order);
     assertCustomer(order, user.sub);
   } catch (e) {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
@@ -1527,8 +1547,9 @@ orderRoutes.post("/orders/:id/match", async (c) => {
 
   const mode = order.matching_mode as MatchingMode;
   // A live order is only ever given to a rider who said yes (claimed it, or applied and was chosen) — unless the admin
-  // allows automatic assignment. The sandbox world has no real riders to wait for, so its demo orders always auto-assign.
-  const mayAssignUnaccepted = order.environment === "sandbox" || (await getMatchingSettings()).autoAssignWithoutAcceptance;
+  // allows automatic assignment. Live ambulance dispatches ALWAYS require independent crew acceptance.
+  const isAmbulance = order.environment !== "sandbox" && (await isAmbulanceOrder(id));
+  const mayAssignUnaccepted = !isAmbulance && (order.environment === "sandbox" || (await getMatchingSettings()).autoAssignWithoutAcceptance);
 
   if (mode === "customer_selects") {
     // The customer picks (see /orders/:id/applicants) — this poll only ever
@@ -1606,6 +1627,12 @@ orderRoutes.post("/orders/:id/claim", requireRole("rider"), async (c) => {
   const user = c.get("user");
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
+  try {
+    await assertOrderEnvironment(order);
+  } catch (e) {
+    if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
+    throw e;
+  }
   if (order.customer_id === user.sub) return c.json({ error: "self_transaction", message: "You can't deliver your own order from another Peebee app profile." }, 409);
   if (await isSecondaryBundleOrder(id, order)) return c.json({ error: "bundled_stop", message: "Claim the combined delivery from its first pickup." }, 409);
   if (await isBundleWindowOpen(order)) return c.json({ error: "bundle_window_open", message: "This order is waiting for the customer's pickup choice." }, 409);
@@ -2282,16 +2309,30 @@ orderRoutes.get("/orders/:id/breakdown", async (c) => {
 orderRoutes.post("/orders/:id/fund", async (c) => {
   const id = c.req.param("id");
   const user = c.get("user");
-  const order = await getOrder(id);
+  let order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
   try {
+    await assertOrderEnvironment(order);
     assertCustomer(order, user.sub);
   } catch (e) {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
     throw e;
   }
-  if (order.environment !== (await getPlatformEnvironment())) {
-    return c.json({ error: "not_found" }, 404);
+  // Ride Share: revalidate seat hold expiry before accepting payment so an expired hold can never be funded.
+  if (await hasTable("carpool_seats")) {
+    const seatRow = (await db.execute({ sql: "SELECT id, status, trip_id FROM carpool_seats WHERE order_id = ? LIMIT 1", args: [id] })).rows[0] as Row | undefined;
+    if (seatRow) {
+      const { releaseStaleSeats } = await import("../car/carpool.js");
+      await releaseStaleSeats();
+      const freshSeat = (await db.execute({
+        sql: "SELECT cs.status, t.status AS trip_status, t.depart_at FROM carpool_seats cs JOIN carpool_trips t ON t.id = cs.trip_id WHERE cs.id = ?",
+        args: [String(seatRow.id)],
+      })).rows[0] as Row | undefined;
+      order = (await getOrder(id)) ?? order;
+      if (!freshSeat || freshSeat.status !== "booked" || order.stage === "Cancelled" || freshSeat.trip_status === "cancelled" || freshSeat.trip_status === "completed") {
+        return c.json({ error: "hold_expired", message: "Your seat hold expired or the trip is no longer available. Search again to book a seat." }, 409);
+      }
+    }
   }
   if (order.restaurant_id) {
     if (!(await isServiceEnabled("food"))) return servicePaused(c, "food");
@@ -2338,6 +2379,9 @@ orderRoutes.post("/orders/:id/fund", async (c) => {
     return c.json(order.is_ride
       ? { error: "ride_requires_prepay", message: "Pay in the app now. If you'd rather pay cash, choose a rider first." }
       : { error: "relay_requires_prepay", message: "Relay deliveries are paid in the app, not in cash." }, 409);
+  }
+  if (parsed.data.paymentMethod === "cash" && await isCarOrder(id)) {
+    return c.json({ error: "car_requires_prepay", message: "Car and Ride Share trips are paid in the app, not in cash." }, 409);
   }
   // TaxiPress: the cash switch and the per-passenger cash-booking limit apply here too.
   const taxipress = await taxipressPayRules(id, String(order.customer_id));
@@ -3481,6 +3525,7 @@ orderRoutes.post("/orders/:id/deliver", async (c) => {
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
   try {
+    await assertOrderEnvironment(order);
     assertRider(order, user.sub);
   } catch (e) {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
@@ -3572,6 +3617,7 @@ orderRoutes.post("/orders/:id/arrived", async (c) => {
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
   try {
+    await assertOrderEnvironment(order);
     assertRider(order, user.sub);
   } catch (e) {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
@@ -3618,6 +3664,7 @@ orderRoutes.post("/orders/:id/picked-up", async (c) => {
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
   try {
+    await assertOrderEnvironment(order);
     assertRider(order, user.sub);
   } catch (e) {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
@@ -3656,13 +3703,25 @@ orderRoutes.post("/orders/:id/handover", async (c) => {
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
   try {
+    await assertOrderEnvironment(order);
     assertCustomer(order, user.sub);
   } catch (e) {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
     throw e;
   }
-  if (!["Deliver", "Arrived", "PickedUp", "Handover", "Settle"].includes(order.stage as string)) {
-    return c.json({ error: "invalid_stage", message: `Cannot hand over from stage ${order.stage}` }, 409);
+  // Passenger rides must be picked up before handover — never allow completing from en-route (Deliver) or Arrived.
+  const allowedStages = order.is_ride
+    ? ["PickedUp", "Handover", "Settle"]
+    : ["Deliver", "Arrived", "PickedUp", "Handover", "Settle"];
+  if (!allowedStages.includes(order.stage as string)) {
+    return c.json({ error: "invalid_stage", message: order.is_ride ? "The rider must arrive and pick you up before completing the ride." : `Cannot hand over from stage ${order.stage}` }, 409);
+  }
+  // Multi-stop rides must complete all agreed intermediate stops before final handover.
+  if (order.is_ride && Number(order.stop_count ?? 0) > 0 && !["Handover", "Settle"].includes(String(order.stage))) {
+    const stops = await loadStops(id);
+    if (stops.some((stop) => stop.status !== "done")) {
+      return c.json({ error: "stops_incomplete", message: "Complete all agreed stops before ending the ride." }, 409);
+    }
   }
 
   if (order.type === "parcel" && await import("../work/laundry-orders.js").then((m) => m.isLaundryPickupOrder(String(id)))) {
@@ -3699,6 +3758,12 @@ orderRoutes.post("/orders/:id/cash-paid", async (c) => {
   const user = c.get("user");
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
+  try {
+    await assertOrderEnvironment(order);
+  } catch (e) {
+    if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
+    throw e;
+  }
   if (user.role !== "customer" || order.customer_id !== user.sub) return c.json({ error: "forbidden" }, 403);
   if (!order.is_ride || order.payment_rail !== "float") return c.json({ error: "not_cash_ride" }, 409);
   if (!["Handover", "Settle"].includes(String(order.stage))) return c.json({ error: "invalid_stage", message: "Confirm arrival before acknowledging cash payment." }, 409);
@@ -3726,6 +3791,12 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
   const user = c.get("user");
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
+  try {
+    await assertOrderEnvironment(order);
+  } catch (e) {
+    if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
+    throw e;
+  }
   const adminCanSettle = user.role === "admin" && hasPermission(isAdminRole(user.adminRole) ? user.adminRole : null, "payments.manage");
   if (order.rider_id !== user.sub && !adminCanSettle) {
     return c.json({ error: "forbidden", message: "Only the assigned rider or authorized Finance admin can settle this order" }, 403);
@@ -3778,47 +3849,42 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
   }
 
   const total = (order.final_total as number | null) ?? (order.estimated_total as number | null) ?? 0;
-
-  // Atomically claim the Handover -> Settle transition before moving any money
-  // so concurrent settle requests cannot double-credit rider payouts or
-  // double-debit cash fees.
-  const claim = await db.execute({
+  const claimStmt: DbStatement = {
     sql: "UPDATE orders SET stage = 'Settle', final_total = ?, updated_at = datetime('now') WHERE id = ? AND stage = 'Handover'",
     args: [total, id],
-  });
-  if (claim.rowsAffected === 0) {
+  };
+  let claimedAtomically = false;
+  const claimOrderNow = async () => {
+    if (claimedAtomically) return true;
+    const claim = await db.execute({ sql: claimStmt.sql, args: (claimStmt.args ?? []) as InArgs });
+    if (claim.rowsAffected === 0) return false;
+    claimedAtomically = true;
+    return true;
+  };
+  const atomicAbortResult = async () => {
     const fresh = await getOrder(id);
     if (fresh?.stage === "Settle") return c.json({ order: fresh });
     return c.json({ error: "invalid_stage", message: `Cannot settle from stage ${fresh?.stage ?? order.stage}` }, 409);
-  }
+  };
 
   let released = 0;
   let payout = 0;
   // Where the money went, recorded once the order is settled (Admin → Money flow).
   let splitFacts: SplitFacts | null = null;
   if (order.payment_rail === "escrow" && order.rider_id) {
-    // Release only what escrow actually holds, never `final_total`. An
-    // approved fee proposal or substitution raises `final_total` after the
-    // collection has already happened, with no top-up charged — paying that
-    // out would hand the rider money the platform never received, which is
-    // exactly the hole a rider colluding with a throwaway customer account
-    // would mint from. Anything agreed above what was collected is a debt to
-    // settle out of band, so it's logged rather than silently paid.
+    // Release only what escrow actually holds, never `final_total`.
     const collectedRes = await db.execute({
       sql: `SELECT COALESCE(SUM(CASE WHEN type='refund' THEN -amount ELSE amount END), 0) as collected FROM payments
             WHERE order_id = ? AND type IN ('collection','refund') AND status = 'successful'`,
       args: [id],
     });
-    const protectedFare=order.store_id ? await reservedFare(id) : 0;
-    released = Math.max(0,Number((collectedRes.rows[0] as Row)?.collected ?? 0)) + protectedFare;
+    const protectedFare = order.store_id ? await reservedFare(id) : 0;
+    released = Math.max(0, Number((collectedRes.rows[0] as Row)?.collected ?? 0)) + protectedFare;
 
-    // Whatever monetization fees were locked in at Fund time (see
-    // ../lib/monetization.ts) come out of the rider's payout here — never
-    // recomputed against today's rates, so a mid-order rate change can't
-    // retroactively change what this order owes the rider.
     const feesRes = await db.execute({ sql: "SELECT * FROM order_fees WHERE order_id = ?", args: [id] });
     const feesRow = feesRes.rows[0] as Row | undefined;
     if (order.funds_model === "merchant_allocations_v1") {
+      if (!(await claimOrderNow())) return atomicAbortResult();
       if (order.restaurant_id) {
         await releaseFoodMerchantPaymentOnSettlement(id, user.sub);
       }
@@ -3847,26 +3913,38 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
           })
         : released;
 
-      // A car ride's pool is shared between its owner, driver and the
-      // platform instead of going to a rider's wallet (see car/service.ts).
-      // A relayed parcel's pool is shared between its riders and the matatu.
+      const isRelay = (await hasTable("order_relay_legs"))
+        && (await db.execute({ sql: "SELECT 1 FROM order_relay_legs WHERE order_id = ? LIMIT 1", args: [id] })).rows.length > 0;
+      const car = !isRelay && (await isCarOrder(id));
       try {
-        if (await settleRelayPayouts(order, payout, user.sub)) {
-          await logEvent(id, "Settle", "Relay payout shared between the riders and the matatu operator", user.sub);
-        } else if (payout > 0 && (await isCarOrder(id))) {
-          await settleCarBooking(order, payout, user.sub);
-        } else if (payout > 0 || protectedFare>0) {
+        if (isRelay) {
+          if (!(await claimOrderNow())) return atomicAbortResult();
+          if (await settleRelayPayouts(order, payout, user.sub)) {
+            await logEvent(id, "Settle", "Relay payout shared between the riders and the matatu operator", user.sub);
+          }
+        } else if (payout > 0 && car) {
+          const settledNow = await settleCarBooking(order, payout, user.sub, [claimStmt, requireChangedRow]);
+          if (settledNow) claimedAtomically = true;
+          else if (!(await claimOrderNow())) return atomicAbortResult();
+        } else {
           const balanceColumn = order.environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
-          const credit = {
+          const credit: DbStatement = {
             sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} + ?, updated_at = datetime('now') WHERE user_id = ?`,
             args: [payout, order.rider_id as string],
           };
-          if(protectedFare) await releaseLegacyReserve(order,protectedFare,[credit,requireChangedRow]);
-          else await db.execute(credit);
+          if (protectedFare) {
+            await releaseLegacyReserve(order, protectedFare, [claimStmt, requireChangedRow, ...(payout > 0 ? [credit, requireChangedRow] : [])]);
+            claimedAtomically = true;
+          } else {
+            await executeBatch([claimStmt, requireChangedRow, ...(payout > 0 ? [credit, requireChangedRow] : [])]);
+            claimedAtomically = true;
+          }
         }
-      } catch(error){
-        // A protected direct credit is atomic and each relay leg has its own payout key.
-        if(protectedFare) await db.execute({sql:"UPDATE orders SET stage='Handover' WHERE id=? AND stage='Settle'",args:[id]});
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error ?? "");
+        if (msg.includes("abort_atomic_write") || msg.includes("bad JSON path")) {
+          return atomicAbortResult();
+        }
         throw error;
       }
     }
@@ -3944,8 +4022,23 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
     cashOwed = fees.serviceFee + fees.deliveryCommission;
     const cashExtra = await extraCommissionFor(order, Math.max(0, total - cashDiscount));
     cashOwed += cashExtra;
+    const balanceColumn = order.environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+    try {
+      const cashDebit: DbStatement[] = cashOwed > 0
+        ? [{ sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} - ?, updated_at = datetime('now') WHERE user_id = ?`, args: [cashOwed, order.rider_id as string] }]
+        : [];
+      await executeBatch([claimStmt, requireChangedRow, ...cashDebit]);
+      claimedAtomically = true;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error ?? "");
+      if (msg.includes("abort_atomic_write") || msg.includes("bad JSON path")) return atomicAbortResult();
+      throw error;
+    }
     const cashOutcome = await settleOffersForOrder(order, cashOwed);
-    cashOwed = Math.max(0, cashOwed - cashOutcome.commissionRelief);
+    if (cashOutcome.commissionRelief > 0) {
+      await creditActiveWallet("rider", String(order.rider_id), cashOutcome.commissionRelief, order.environment === "sandbox" ? "sandbox" : "live", "Commission excused", id).catch(() => {});
+      cashOwed = Math.max(0, cashOwed - cashOutcome.commissionRelief);
+    }
     splitFacts = {
       collected: Math.max(0, total - cashDiscount), legacyCommission: fees.deliveryCommission, extraCommission: cashExtra, commissionRelief: cashOutcome.commissionRelief,
       serviceFee: fees.serviceFee, processingFeeCustomer: 0, discount: await platformDiscountOf(id),
@@ -3953,11 +4046,6 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
     if (cashOutcome.notes.length > 0) await logEvent(id, "Settle", `Offers: ${cashOutcome.notes.join("; ")}`, user.sub);
 
     if (cashOwed > 0) {
-      const balanceColumn = order.environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
-      await db.execute({
-        sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} - ?, updated_at = datetime('now') WHERE user_id = ?`,
-        args: [cashOwed, order.rider_id as string],
-      });
       await notifyUser(order.rider_id as string, {
         title: "Platform fee deducted from a cash order",
         body: `${formatAmount(cashOwed)} from this delivery came out of your wallet — check your balance.`,
@@ -3966,6 +4054,7 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
       }).catch(() => {});
     }
   }
+  if (!claimedAtomically && !(await claimOrderNow())) return atomicAbortResult();
 
   // Stage was already atomically flipped from Handover -> Settle above before moving funds.
   // Rider incentives this ride earns, and the reward for whoever invited this customer (ride counts now include this ride).

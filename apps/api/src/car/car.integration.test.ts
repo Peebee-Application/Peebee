@@ -397,7 +397,8 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
 
     await client.execute({ sql: "UPDATE car_bookings SET scheduled_for = datetime('now', '+40 minutes') WHERE order_id = ?", args: [orderId] });
     assert.equal((await json(await call("GET", "/car/driver/jobs", "drv"))).jobs.length, 1, "open within the opening window");
-    assert.equal((await call("POST", `/car/orders/${orderId}/apply`, "drv", {})).status, 200);
+    const applyOpen = await call("POST", `/car/orders/${orderId}/apply`, "drv", {});
+    assert.equal(applyOpen.status, 200, JSON.stringify(await applyOpen.clone().json()));
     assert.equal((await call("POST", `/orders/${orderId}/applicants/drv/select`, "cust")).status, 200);
 
     // Driver is 55 km away with 10 minutes to go: the check warns the customer once.
@@ -560,8 +561,9 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     const held=await call("POST",`/car/carpool/trips/${lifecycleId}/seats`,"cust",{seats:1});
     assert.equal(held.status,201);
     const heldId=String((await json(held)).order.id);
-    assert.equal((await call("POST",`/car/carpool/trips/${lifecycleId}/status`,"drv",{status:"departed"})).status,409,"unpaid seats must be resolved before departure");
-    await client.execute({sql:"INSERT INTO payments(id,order_id,type,amount,status) VALUES('synthetic-trip-paid',?,'collection',15000,'successful')",args:[heldId]});
+    assert.equal((await call("POST", `/car/carpool/trips/${lifecycleId}/status`, "drv", { status: "departed" })).status, 409, "unpaid seats must be resolved before departure");
+    await client.execute({ sql: "UPDATE carpool_trips SET depart_at = datetime('now', '+15 minutes') WHERE id = ?", args: [lifecycleId] });
+    await client.execute({ sql: "INSERT INTO payments(id,order_id,type,amount,status) VALUES('synthetic-trip-paid',?,'collection',15000,'successful')", args: [heldId] });
     await client.execute({sql:"UPDATE orders SET stage='Deliver' WHERE id=?",args:[heldId]});
     assert.equal((await call("POST",`/car/carpool/trips/${lifecycleId}/status`,"drv",{status:"departed"})).status,200);
     assert.equal((await call("POST",`/car/carpool/trips/${lifecycleId}/status`,"drv",{status:"completed"})).status,409,"passenger must finish independently");
@@ -977,7 +979,8 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
     args: [],
   });
 
-  // Approved vehicle & rental listing
+  // Approved owner, vehicle & rental listing
+  await client.execute("INSERT INTO car_partners (user_id, owner_status, driver_status) VALUES ('owner', 'approved', 'none')");
   await client.execute({
     sql: "INSERT INTO vehicles (id, owner_id, category_id, plate, make, model, year, colour, status) VALUES ('v-test-1', 'owner', 'peebee-cargo-van', 'UBB 123A', 'Toyota', 'HiAce', 2020, 'White', 'approved')",
     args: [],

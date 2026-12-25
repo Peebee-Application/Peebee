@@ -1,4 +1,4 @@
-import { db, executeBatch, requireChangedRow } from "../db/client.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
@@ -66,6 +66,9 @@ export async function confirmBoarding(driverId: string, rawCode: string): Promis
     args: [code],
   })).rows[0] as Row | undefined;
   if (!booking) throw new TaxipressError(404, "code_not_found", "That code doesn't match a ticket.");
+  const currentEnv = await getPlatformEnvironment();
+  const bookingEnv = booking.environment === "sandbox" ? "sandbox" : "live";
+  if (bookingEnv !== currentEnv) throw new TaxipressError(404, "code_not_found", "That code doesn't match a ticket.");
   const open = await openTicketOf(String(booking.id));
   if (open?.expired) throw new TaxipressError(409, "ticket_expired", "This open ticket has expired.");
   if (String(booking.queue_id) !== entry.id) {
@@ -122,8 +125,21 @@ export async function confirmBoarding(driverId: string, rawCode: string): Promis
     driverAmount = fare - takenFromDriver;
   }
 
-  // Atomically claim the booking, record the settlement, and close out the order
-  // in one batch so a mid-flight failure never strands the driver unpaid.
+  // Atomically claim the booking, record the settlement, close out the order, AND update the driver's wallet
+  // in one batch so a wallet-write failure never leaves the booking boarded/settled while the driver is unpaid.
+  const balanceColumn = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+  const walletStatements: DbStatement[] = [];
+  if (method === "app" && driverAmount > 0) {
+    walletStatements.push(
+      { sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} + ?, updated_at = datetime('now') WHERE user_id = ?`, args: [driverAmount, driverId] },
+      requireChangedRow,
+    );
+  } else if (method === "cash" && takenFromDriver > 0) {
+    walletStatements.push(
+      { sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} - ?, updated_at = datetime('now') WHERE user_id = ?`, args: [takenFromDriver, driverId] },
+      requireChangedRow,
+    );
+  }
   try {
     await executeBatch([
       { sql: "UPDATE taxipress_bookings SET status = 'boarded', updated_at = datetime('now') WHERE id = ? AND status = 'booked'", args: [String(booking.id)] },
@@ -135,6 +151,7 @@ export async function confirmBoarding(driverId: string, rawCode: string): Promis
       },
       { sql: "UPDATE orders SET stage = 'Settle', final_total = ?, updated_at = datetime('now') WHERE id = ? AND stage != 'Cancelled'", args: [fare, orderId] },
       { sql: "UPDATE lists SET status = 'delivered', updated_at = datetime('now') WHERE id = ?", args: [String(order.list_id)] },
+      ...walletStatements,
       {
         sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Settle', ?, ?)",
         args: [
@@ -153,10 +170,9 @@ export async function confirmBoarding(driverId: string, rawCode: string): Promis
   }
 
   let driverBalance: number | null = null;
-  if (method === "app") {
-    if (driverAmount > 0) driverBalance = await creditRiderWorkWallet(driverId, driverAmount, environment);
-  } else if (takenFromDriver > 0) {
-    driverBalance = await debitRiderWorkWalletAllowNegative(driverId, takenFromDriver, environment);
+  if ((method === "app" && driverAmount > 0) || (method === "cash" && takenFromDriver > 0)) {
+    const balRow = (await db.execute({ sql: `SELECT ${balanceColumn} AS balance FROM riders WHERE user_id = ?`, args: [driverId] })).rows[0] as Row | undefined;
+    driverBalance = balRow ? Number(balRow.balance ?? 0) : null;
   }
 
   await notifyUser(String(booking.passenger_id), { title: "Welcome aboard", body: "Your seat is confirmed. Have a good trip.", url: `/ride/taxipress/ticket/${String(booking.id)}`, tag: `taxipress-board-${String(booking.id)}` }).catch(() => {});

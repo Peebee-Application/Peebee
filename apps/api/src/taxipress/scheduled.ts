@@ -26,9 +26,9 @@ export async function scheduledDeparturesReady() {
 async function expireUnpaidFutureTickets() {
   if (!(await scheduledDeparturesReady())) return;
   await db.execute({sql:`UPDATE taxipress_future_tickets SET state='cancelled',cancel_reason='payment_deadline'
-    WHERE state='reserved' AND EXISTS (SELECT 1 FROM taxipress_departures d WHERE d.id=departure_id AND d.queue_id IS NULL
-      AND (datetime(pay_by)<=datetime('now') OR datetime(d.departs_at,'-'||d.cutoff_minutes||' minutes')<=datetime('now')))
-    AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id=order_id AND p.type='collection' AND p.status IN ('pending','unknown','successful'))`,args:[]});
+    WHERE state='reserved' AND EXISTS (SELECT 1 FROM taxipress_departures d WHERE d.id=taxipress_future_tickets.departure_id AND d.queue_id IS NULL
+      AND (datetime(taxipress_future_tickets.pay_by)<=datetime('now') OR datetime(d.departs_at,'-'||d.cutoff_minutes||' minutes')<=datetime('now')))
+    AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id=taxipress_future_tickets.order_id AND p.type='collection' AND p.status IN ('pending','unknown','successful'))`,args:[]});
 }
 
 export async function departuresForCustomers(routeId: string | null, from: string | null, to: string | null) {
@@ -138,8 +138,13 @@ export async function bookFutureDeparture(c: Context, input: { departureId: stri
   const settings = await getTaxipressSettings();
   if (!settings.enabled || !settings.scheduledDeparturesEnabled || !(await scheduledDeparturesReady())) throw new TaxipressError(409,"schedule_off","Future bookings are not available right now.");
   if (!Number.isInteger(input.seats) || input.seats < 1 || input.seats > settings.maxSeatsPerBooking) throw new TaxipressError(400,"invalid_seat_count",`Book between 1 and ${settings.maxSeatsPerBooking} seats.`);
-  const prior = (await db.execute({ sql: "SELECT id,order_id FROM taxipress_future_tickets WHERE passenger_id=? AND environment=? AND request_id=?",args:[user.sub,(await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live",input.requestId] })).rows[0] as Row | undefined;
-  if (prior) return { ticketId:String(prior.id),orderId:String(prior.order_id),reused:true };
+  const prior = (await db.execute({ sql: "SELECT id,order_id,departure_id,seats FROM taxipress_future_tickets WHERE passenger_id=? AND environment=? AND request_id=?",args:[user.sub,(await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live",input.requestId] })).rows[0] as Row | undefined;
+  if (prior) {
+    if (String(prior.departure_id) !== input.departureId || Number(prior.seats) !== input.seats) {
+      throw new TaxipressError(409, "idempotency_key_reused", "This request key was already used for a different scheduled booking.");
+    }
+    return { ticketId:String(prior.id),orderId:String(prior.order_id),reused:true };
+  }
   const d = (await db.execute({ sql: `SELECT d.*,r.direction,r.relay_route_id,r.fare_per_seat AS live_fare,
       rr.stage_a_name,rr.stage_a_lat,rr.stage_a_lng,rr.stage_b_name,rr.stage_b_lat,rr.stage_b_lng,
       t.user_id AS driver_id,t.plate,t.seat_layout
@@ -208,9 +213,10 @@ export async function customerFutureTickets(passengerId: string) {
 }
 
 export async function cancelFutureTicket(passengerId: string, ticketId: string) {
+  const currentEnv = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";
   const row = (await db.execute({sql:`SELECT f.*,d.departs_at,d.free_cancel_minutes,d.retention_percent,d.fee_to,d.taxi_id,d.queue_id
     FROM taxipress_future_tickets f JOIN taxipress_departures d ON d.id=f.departure_id
-    WHERE f.id=? AND f.passenger_id=? AND f.state='reserved' AND d.state='published' AND d.queue_id IS NULL`,args:[ticketId,passengerId]})).rows[0] as Row | undefined;
+    WHERE f.id=? AND f.passenger_id=? AND f.environment=? AND f.state='reserved' AND d.state='published' AND d.queue_id IS NULL`,args:[ticketId,passengerId,currentEnv]})).rows[0] as Row | undefined;
   if (!row) throw new TaxipressError(404,"ticket_not_cancellable","This scheduled ticket can no longer be cancelled here.");
   const departMs = Date.parse(String(row.departs_at).replace(" ","T") + (String(row.departs_at).endsWith("Z") ? "" : "Z"));
   const minutesLeft = (departMs-Date.now())/60000;
@@ -250,7 +256,8 @@ export async function sweepScheduledDepartures() {
     const pending=(await db.execute({sql:"SELECT 1 FROM payments WHERE order_id=? AND type='collection' AND status IN ('pending','unknown') LIMIT 1",args:[String(t.order_id)]})).rows.length>0;
     if(pending) continue;
     const result=await refundOrderToWallet({orderId:String(t.order_id),customerId:String(t.passenger_id),actorId:String(t.passenger_id),environment:String(t.environment)==="sandbox"?"sandbox":"live",note:"Scheduled departure cancelled by Peebee"}).catch(()=>null);
-    const amount=result&&"refunded" in result?result.refunded:0;
+    if(!result) continue;
+    const amount="refunded" in result?result.refunded:0;
     const change=await db.execute({sql:`UPDATE taxipress_future_tickets SET state='cancelled',cancel_reason='departure_cancelled',cancel_fee=0
       WHERE id=? AND state='reserved'`,args:[String(t.id)]});
     if(change.rowsAffected){cancelled++;if(amount>0)refunded++;await notifyUser(String(t.passenger_id),{title:"Scheduled departure cancelled",body:amount>0?"Peebee cancelled this departure. Your payment was refunded to your wallet.":"Peebee cancelled this departure. Check your booking for the latest update.",url:"/ride/taxipress/ticket/"+String(t.id),tag:"taxipress-future-cancel-"+String(t.id)}).catch(()=>{});}

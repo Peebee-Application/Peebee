@@ -1,8 +1,10 @@
-import { db, executeBatch } from "../db/client.js";
+import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
 import { notifyUser } from "../lib/webpush.js";
 import { refundToWallet } from "../wallet/service.js";
+import { creditPaidForOrder } from "../offers/credit.js";
 import { creditRiderWorkWallet } from "../wallet/rider-work-wallet.js";
 import { bookingsReady } from "./bookings.js";
 import { openTicketColumnsReady, openTicketOf } from "./open-tickets.js";
@@ -41,28 +43,6 @@ async function endBooking(
   const settings = await getTaxipressSettings();
   const bookingId = String(row.id);
   const orderId = String(row.order_id);
-  const claim = {
-    sql: "UPDATE taxipress_bookings SET status = ?, updated_at = datetime('now') WHERE id = ? AND status = 'booked' AND queue_id = ?",
-    args: [kind === "no_show" ? "no_show" : "cancelled", bookingId,String(row.queue_id)],
-  };
-  // Claim the outbound and refund its unused return in one transaction. A boarding
-  // race must not refund a return when the outbound cancellation lost its claim.
-  let claimed: number;
-  if (await returnsReady()) {
-    try {
-      const changes = await executeBatch([claim, {
-        sql: `UPDATE taxipress_return_packages SET return_state = 'cancelled',
-          refund_percent = CASE WHEN ? = 'taxi_removed' THEN 100 ELSE refund_percent END
-          WHERE outbound_booking_id = ? AND state = 'ready' AND return_state = 'pending' AND changes() = 1`,
-        args: [kind, bookingId],
-      }]);
-      claimed = changes[0];
-    } catch {
-      throw new ReturnError(409, 'payment_pending', 'The package payment is still pending. Refresh its status before cancelling.');
-    }
-  } else claimed = (await db.execute(claim)).rowsAffected;
-  if (claimed === 0) throw new TaxipressError(409, "not_cancellable", "This booking has already been dealt with.");
-
   const method = row.payment_method === "cash" ? "cash" : "app";
   const collected = method === "app" ? await collectedFor(orderId) : 0;
   const fee = collected > 0 ? feeOf(Number(row.amount), feePercent, collected) : 0;
@@ -70,30 +50,89 @@ async function endBooking(
   const environment = row.environment === "sandbox" ? "sandbox" : "live";
   const driverId = (row.driver_id as string | null) ?? null;
 
-  await db.execute({
-    sql: `INSERT INTO taxipress_refunds (id, booking_id, order_id, passenger_id, driver_id, kind, payment_method, collected, refunded, fee, fee_to, environment)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [newId("tpf"), bookingId, orderId, String(row.passenger_id), driverId, kind, method, collected, refunded, fee, settings.feeTo, environment],
-  });
-  await db.execute({ sql: "UPDATE orders SET stage = 'Cancelled', updated_at = datetime('now') WHERE id = ? AND stage != 'Settle'", args: [orderId] });
-  if (opts.releaseSeats) {
-    await db.execute({ sql: "UPDATE taxipress_queue SET seats_booked = MAX(0, seats_booked - ?), updated_at = datetime('now') WHERE id = ?", args: [Number(row.seats), String(row.queue_id)] });
-  }
+  const hasTravelCharge = refunded > 0 && (await hasTable("travel_charges"))
+    && (await db.execute({ sql: "SELECT 1 FROM travel_charges WHERE order_id = ?", args: [orderId] })).rows.length > 0;
+  const creditBack = refunded > 0 && !hasTravelCharge ? Math.min(refunded, await creditPaidForOrder(orderId).catch(() => 0)) : 0;
+  const useInlineWalletRefund = refunded > 0 && !hasTravelCharge && creditBack === 0;
 
+  const claim: DbStatement = {
+    sql: "UPDATE taxipress_bookings SET status = ?, updated_at = datetime('now') WHERE id = ? AND status = 'booked' AND queue_id = ?",
+    args: [kind === "no_show" ? "no_show" : "cancelled", bookingId, String(row.queue_id)],
+  };
+  const batch: DbStatement[] = [claim, requireChangedRow];
+  if (await returnsReady()) {
+    batch.push({
+      sql: `UPDATE taxipress_return_packages SET return_state = 'cancelled',
+        refund_percent = CASE WHEN ? = 'taxi_removed' THEN 100 ELSE refund_percent END
+        WHERE outbound_booking_id = ? AND state = 'ready' AND return_state = 'pending'`,
+      args: [kind, bookingId],
+    });
+  }
+  batch.push(
+    {
+      sql: `INSERT INTO taxipress_refunds (id, booking_id, order_id, passenger_id, driver_id, kind, payment_method, collected, refunded, fee, fee_to, environment)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [newId("tpf"), bookingId, orderId, String(row.passenger_id), driverId, kind, method, collected, refunded, fee, settings.feeTo, environment],
+    },
+    { sql: "UPDATE orders SET stage = 'Cancelled', updated_at = datetime('now') WHERE id = ? AND stage != 'Settle'", args: [orderId] },
+  );
+  if (opts.releaseSeats) {
+    batch.push({ sql: "UPDATE taxipress_queue SET seats_booked = MAX(0, seats_booked - ?), updated_at = datetime('now') WHERE id = ?", args: [Number(row.seats), String(row.queue_id)] });
+  }
   if (refunded > 0) {
-    await db.execute({
+    batch.push({
       sql: `INSERT INTO payments (id, order_id, type, provider, provider_ref, amount, currency, status) VALUES (?, ?, 'refund', 'wallet', NULL, ?, 'UGX', 'successful')`,
       args: [newId("pay"), orderId, refunded],
     });
-    await refundToWallet(String(row.passenger_id), refunded, { orderId, environment, note: opts.note, actorId: String(row.passenger_id) });
+    if (useInlineWalletRefund) {
+      const balCol = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+      const withKey = await hasColumn("wallet_ledger", "idempotency_key");
+      batch.push(
+        { sql: `UPDATE users SET ${balCol} = ${balCol} + ?, updated_at = datetime('now') WHERE id = ?`, args: [refunded, String(row.passenger_id)] },
+        requireChangedRow,
+        withKey
+          ? {
+              sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, order_id, note, actor_id, environment, idempotency_key)
+                    SELECT ?, ?, 'refund', ?, ${balCol}, ?, ?, ?, ?, ? FROM users WHERE id = ?`,
+              args: [newId("wl"), String(row.passenger_id), refunded, orderId, opts.note, String(row.passenger_id), environment, `taxipress-refund:${bookingId}`, String(row.passenger_id)],
+            }
+          : {
+              sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, order_id, note, actor_id, environment)
+                    SELECT ?, ?, 'refund', ?, ${balCol}, ?, ?, ?, ? FROM users WHERE id = ?`,
+              args: [newId("wl"), String(row.passenger_id), refunded, orderId, opts.note, String(row.passenger_id), environment, String(row.passenger_id)],
+            },
+      );
+    }
   }
   if (fee > 0 && settings.feeTo === "driver" && driverId) {
-    await creditRiderWorkWallet(driverId, fee, environment);
+    const riderBalCol = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+    batch.push({
+      sql: `UPDATE riders SET ${riderBalCol} = ${riderBalCol} + ?, updated_at = datetime('now') WHERE user_id = ?`,
+      args: [fee, driverId],
+    });
   }
-  await db.execute({
+  batch.push({
     sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Cancelled', ?, ?)",
     args: [newId("evt"), orderId, `${opts.note}${refunded > 0 ? ` — ${ugx(refunded)} refunded` : ""}${fee > 0 ? `, ${ugx(fee)} kept` : ""}`, String(row.passenger_id)],
   });
+
+  try {
+    await executeBatch(batch);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    if (msg.includes("abort_atomic_write") || msg.includes("bad JSON path")) {
+      const fresh = (await db.execute({ sql: "SELECT status FROM taxipress_bookings WHERE id = ?", args: [bookingId] })).rows[0] as Row | undefined;
+      if (!fresh || fresh.status !== "booked") throw new TaxipressError(409, "not_cancellable", "This booking has already been dealt with.");
+    }
+    if (msg.includes("return_package_payment_pending") || msg.includes("payment_pending")) {
+      throw new ReturnError(409, "payment_pending", "The package payment is still pending. Refresh its status before cancelling.");
+    }
+    throw err;
+  }
+
+  if (refunded > 0 && !useInlineWalletRefund) {
+    await refundToWallet(String(row.passenger_id), refunded, { orderId, environment, note: opts.note, actorId: String(row.passenger_id) });
+  }
   return { kind, refunded, fee };
 }
 
@@ -107,7 +146,8 @@ export async function cancelTermsOf(booking: { status: string; queueStatus: stri
 /** A passenger cancels a seat before boarding. */
 export async function cancelBooking(passengerId: string, bookingId: string): Promise<BookingOutcome> {
   if (!(await refundsReady())) throw new TaxipressError(503, "taxipress_unavailable", "Cancellation isn't set up yet.");
-  const row = (await db.execute({ sql: `${BOOKING} WHERE b.id = ? AND b.passenger_id = ?`, args: [bookingId, passengerId] })).rows[0] as Row | undefined;
+  const currentEnv = await getPlatformEnvironment();
+  const row = (await db.execute({ sql: `${BOOKING} WHERE b.id = ? AND b.passenger_id = ? AND b.environment = ?`, args: [bookingId, passengerId, currentEnv] })).rows[0] as Row | undefined;
   if (!row) throw new TaxipressError(404, "not_found", "That booking wasn't found.");
   const method = row.payment_method === "cash" ? "cash" : "app";
   const open = (await openTicketOf(bookingId)) != null;
