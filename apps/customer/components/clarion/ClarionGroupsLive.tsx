@@ -268,6 +268,7 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   let navAction: NavPrimaryAction | null = null;
   if (sheet === "join" && preview) navAction = { label: joinLabel(preview), icon: Check, disabled: busy, busy, onClick: () => join(preview.id) };
   else if (sheet === "poll" && focusedPost) navAction = { label: "Vote", icon: Vote, disabled: vote === null || busy, onClick: async () => { if (vote === null) return; await action("/posts/" + focusedPost.id + "/vote", { option: vote }); setSheet(null); } };
+  else if (sheet === "offer" && focusedPost?.my_handover_status === "collected") navAction = { label: "Done", icon: Check, onClick: () => setSheet(null) };
   else if (sheet === "offer" && focusedPost) { const mine = focusedPost.my_reservation === "reserved"; navAction = { label: mine ? "Cancel reservation" : "Reserve one", icon: mine ? Check : ChevronRight, disabled: busy || (!mine && focusedPost.offer_reserved >= (focusedPost.offer_quantity ?? 0)), onClick: async () => { await action("/posts/" + focusedPost.id + "/" + (mine ? "cancel-reservation" : "reserve")); setSheet(null); } }; }
   else if (sheet === "handover") navAction = { label: "Done", icon: Check, onClick: () => setSheet(null) };
   else if (sheet === "share") navAction = { label: "Share", icon: Share2, onClick: share };

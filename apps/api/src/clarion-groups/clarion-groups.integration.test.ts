@@ -349,6 +349,7 @@ test("Groups hardening: preview enabled=1, archive obligations, honest 503s, han
     const offerId = ((await offerRes.json()) as { id: string }).id;
     const beforeReserve = (await (await call(`/clarion/groups/${pubId}`, "GET", "hm1")).json()) as { posts: { id: string; pickup_location: string | null }[] };
     assert.equal(beforeReserve.posts.find(p => p.id === offerId)?.pickup_location, null, "unreserved member must not see private pickup location");
+    assert.equal(JSON.stringify(beforeReserve).includes("Secret Gate B Room 4"), false, "raw private field must never leak in serialized room");
     assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/reserve`, "POST", "hm1")).status, 200);
     assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/reserve`, "POST", "hm2")).status, 200);
     const afterReserve = (await (await call(`/clarion/groups/${pubId}`, "GET", "hm1")).json()) as { posts: { id: string; pickup_location: string | null; my_handover_status: string }[] };
@@ -357,7 +358,9 @@ test("Groups hardening: preview enabled=1, archive obligations, honest 503s, han
 
     // Mark hm1 ready then collected, mark hm2 no_show (returns stock)
     assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/handover/hm1`, "POST", "howner", { status: "ready" })).status, 200);
-    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/handover/hm1`, "POST", "howner", { status: "collected", discrepancyNote: "Picked up on time" })).status, 200);
+    const handoverRequests = await Promise.all([0,1].map(() => call(`/clarion/groups/${pubId}/posts/${offerId}/handover/hm1`, "POST", "howner", { status: "collected", discrepancyNote: "Picked up on time" })));
+    assert.deepEqual(handoverRequests.map(r=>r.status).sort(),[200,409],"parallel collect races cannot increment stock twice");
+    assert.equal(Number((await client.execute({sql:"SELECT offer_collected FROM clarion_group_posts WHERE id=?",args:[offerId]})).rows[0].offer_collected),1);
     assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/cancel-reservation`, "POST", "hm1")).status, 409, "cannot cancel a collected item");
     assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/handover/hm1`, "POST", "howner", { status: "collected" })).status, 409, "cannot double-collect");
     assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/handover/hm2`, "POST", "howner", { status: "no_show", discrepancyNote: "Did not arrive" })).status, 200);
@@ -369,11 +372,44 @@ test("Groups hardening: preview enabled=1, archive obligations, honest 503s, han
     assert.equal(handoverList.summary.unreserved, 1);
     assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/handover`, "GET", "hm1")).status, 404, "member cannot read handover list");
 
-    // 5. Delete offer resets offer_reserved to 0
+    // Re-reservation after a no-show resets stale handover status.
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/reserve`, "POST", "hm2")).status, 200);
+    const fresh = await (await call(`/clarion/groups/${pubId}`, "GET", "hm2")).json();
+    assert.equal(fresh.posts.find((p:{id:string})=>p.id===offerId).my_handover_status,"reserved");
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/handover/hm2`, "POST", "howner", {status:"ready"})).status,200);
+
+    // 5. Delete offer releases only uncollected holds, preserves collected evidence.
     assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}`, "DELETE", "howner")).status, 200);
     const postRow = (await client.execute({ sql: "SELECT offer_reserved, status FROM clarion_group_posts WHERE id=?", args: [offerId] })).rows[0];
-    assert.equal(Number(postRow?.offer_reserved), 0);
+    assert.equal(Number(postRow?.offer_reserved), 1);
+    const afterHide = await (await call(`/clarion/groups/${pubId}/posts/${offerId}/handover`, "GET", "howner")).json();
+    assert.equal(afterHide.summary.collected,1);
+    assert.equal(afterHide.summary.reserved,0);
+    assert.equal(afterHide.summary.unreserved,0);
+    assert.equal(afterHide.items.find((i:{user_id:string})=>i.user_id==="hm2").handover_status,"cancelled");
     assert.equal(postRow?.status, "hidden");
+
+    // A collection racing a member cancellation cannot both win, nor return a consumed item to stock.
+    const raceId = ((await (await call(`/clarion/groups/${pubId}/posts`,"POST","howner",{kind:"offer",title:"Race kit",body:"One only",quantity:1})).json()) as {id:string}).id;
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${raceId}/reserve`,"POST","hm2")).status,200);
+    const race = await Promise.all([
+      call(`/clarion/groups/${pubId}/posts/${raceId}/handover/hm2`,"POST","howner",{status:"collected"}),
+      call(`/clarion/groups/${pubId}/posts/${raceId}/cancel-reservation`,"POST","hm2"),
+    ]);
+    assert.equal(race.filter(r=>r.status===200).length,1);
+    const raceRow=(await client.execute({sql:"SELECT offer_reserved,offer_collected FROM clarion_group_posts WHERE id=?",args:[raceId]})).rows[0];
+    assert.ok([0,1].includes(Number(raceRow.offer_reserved)));
+    assert.equal(Number(raceRow.offer_reserved),Number(raceRow.offer_collected));
+    const raceH=(await client.execute({sql:"SELECT handover_status FROM clarion_group_reservation_handovers WHERE post_id=? AND user_id='hm2'",args:[raceId]})).rows[0];
+    assert.equal(raceH.handover_status,Number(raceRow.offer_collected)===1?"collected":"cancelled");
+
+    // "Mark all read" must never change notifications belonging to another environment.
+    const sandboxUnread = Number((await client.execute("SELECT COUNT(*) AS n FROM clarion_group_notifications WHERE user_id='hm1' AND read_at IS NULL")).rows[0].n);
+    assert.ok(sandboxUnread>0);
+    await setPlatformEnvironment("live");
+    assert.equal((await call("/clarion/groups/notifications/read","POST","hm1",{})).status,200);
+    assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM clarion_group_notifications WHERE user_id='hm1' AND read_at IS NULL")).rows[0].n),sandboxUnread);
+    await setPlatformEnvironment("sandbox");
 
     // 6. Like works when table exists, returns 503 when table is absent (no false success)
     const artId = ((await (await call(`/clarion/groups/${pubId}/posts`, "POST", "howner", { kind: "article", title: "Like test", body: "Hello" })).json()) as { id: string }).id;
@@ -395,6 +431,19 @@ test("Groups hardening: preview enabled=1, archive obligations, honest 503s, han
     // 8. Archive succeeds once unresolved refund is cleared and entitlement expired
     await client.execute({ sql: "UPDATE clarion_group_refunds SET status='refunded' WHERE membership_id=?", args: [membershipId] });
     assert.equal((await call(`/clarion/groups/${pubId}/archive`, "POST", "howner")).status, 200);
+
+    // Production deploys may precede manual D1 migration. Old-schema ordinary reservation still works.
+    await client.execute("DROP TABLE clarion_group_reservation_handovers");
+    await client.execute("ALTER TABLE clarion_group_posts DROP COLUMN offer_pickup_location");
+    await client.execute("ALTER TABLE clarion_group_posts DROP COLUMN offer_collected");
+    resetSchemaCache();
+    const oldId=((await (await call("/clarion/groups","POST","howner",{name:"Old schema group",admission:"open"})).json()) as {id:string}).id;
+    assert.equal((await call(`/clarion/groups/${oldId}/join`,"POST","hm1")).status,200);
+    assert.equal((await call(`/clarion/groups/${oldId}/posts`,"POST","howner",{kind:"offer",title:"Private location",body:"Not yet",quantity:1,pickupLocation:"Do not silently discard"})).status,503);
+    const legacy=((await (await call(`/clarion/groups/${oldId}/posts`,"POST","howner",{kind:"offer",title:"Legacy kit",body:"Old deployment",quantity:1})).json()) as {id:string}).id;
+    assert.equal((await call(`/clarion/groups/${oldId}/posts/${legacy}/reserve`,"POST","hm1")).status,200);
+    assert.equal((await call(`/clarion/groups/${oldId}/posts/${legacy}/handover/hm1`,"POST","howner",{status:"collected"})).status,503);
+    assert.equal((await call(`/clarion/groups/${oldId}/posts/${legacy}/cancel-reservation`,"POST","hm1")).status,200);
   } finally {
     setR2Binding(undefined); setD1Binding(undefined); client.close();
   }
