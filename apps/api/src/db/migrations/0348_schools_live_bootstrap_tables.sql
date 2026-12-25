@@ -190,19 +190,6 @@ CREATE TABLE IF NOT EXISTS "school_campus_research_submissions"(
  feedback TEXT,reviewed_by TEXT,reviewed_at TEXT,
  UNIQUE(plan_id,request_id),UNIQUE(milestone_id,attempt)
 );
-CREATE TABLE IF NOT EXISTS school_chat_messages (
-  id TEXT PRIMARY KEY,
-  school_id TEXT NOT NULL REFERENCES edu_schools(id) ON DELETE CASCADE,
-  customer_id TEXT NOT NULL REFERENCES users(id),
-  sender_role TEXT NOT NULL CHECK (sender_role IN ('customer', 'school')),
-  body TEXT,
-  type TEXT NOT NULL DEFAULT 'text' CHECK (type IN ('text', 'call')),
-  call_id TEXT,
-  call_status TEXT,
-  call_duration_seconds INTEGER,
-  read INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
 CREATE TABLE IF NOT EXISTS "school_classroom_commissioning" (
  id TEXT PRIMARY KEY,school_id TEXT NOT NULL REFERENCES edu_schools(id),environment TEXT NOT NULL CHECK(environment IN ('sandbox','live')),owner_id TEXT NOT NULL REFERENCES users(id),
  version INTEGER NOT NULL CHECK(version>=1),revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>=1),profile_revision INTEGER NOT NULL,offer_id TEXT NOT NULL REFERENCES school_subscription_offers(id),
@@ -1117,8 +1104,6 @@ CREATE TABLE IF NOT EXISTS "sprouts_transport_manifests"(
 CREATE INDEX IF NOT EXISTS idx_school_academic_admissions_roster ON school_academic_admissions(school_id,environment,status,learner_ref);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_school_academic_guardian_active ON school_academic_guardian_links(school_id,environment,owner_id,admission_id,account_id) WHERE status!='revoked';
 CREATE INDEX IF NOT EXISTS idx_school_calendar_period ON school_academic_calendar_intakes(school_id,environment,stage,period_ref);
-CREATE INDEX IF NOT EXISTS idx_school_chat_customer ON school_chat_messages(customer_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_school_chat_pair ON school_chat_messages(school_id, customer_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_school_classroom_pending_commissioning ON school_classroom_commissioning(school_id,environment,owner_id) WHERE status='proposed';
 CREATE INDEX IF NOT EXISTS idx_school_connect_orders_school
   ON school_classroom_connect_orders(school_id, environment, status, created_at DESC);
