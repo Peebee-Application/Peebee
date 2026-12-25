@@ -106,6 +106,7 @@ import { getStaySettings, staySettingsSchema } from "../stay/settings.js";
 import { getShoppingFeatureSettings, setShoppingFeatureSettings, shoppingFeaturesSchema } from "./shopping-features.js";
 import { getProductVariationSettings, productVariationsSchema, setProductVariationSettings } from "./product-variations.js";
 import { getHomeTemplatesSettings, homeTemplatesSchema } from "./home-templates.js";
+import { getLearnTemplatesSettings, learnTemplatesConfigSchema } from "./learn-templates.js";
 import { getRideTrackingSettings, rideTrackingSchema } from "./ride-tracking.js";
 import { verificationAvailable } from "../account/number-verification.js";
 import { getStreamImportsConfig, streamImportsSchema } from "../stream-imports/settings.js";
@@ -292,6 +293,7 @@ export async function fullSettings() {
     spaces: await getSpacesConfig(),
     stay: await getStaySettings(),
     homeTemplates: await getHomeTemplatesSettings(),
+    learnTemplates: await getLearnTemplatesSettings(),
     rideTracking: await getRideTrackingSettings(),
     timeFees: await getTimeFeeSettings(),
     jobExpiry: await getJobExpirySettings(),
@@ -603,6 +605,7 @@ const updateSchema = z.object({
   spaces: spacesConfig.optional(),
   stay: staySettingsSchema.optional(),
   homeTemplates: homeTemplatesSchema.optional(),
+  learnTemplates: learnTemplatesConfigSchema.optional(),
   rideTracking: rideTrackingSchema.optional(),
   rideRatePerKm: z.number().positive().max(1_000_000).optional(),
   rideMinimumFare: z.number().int().nonnegative().max(1_000_000).optional(),
@@ -999,6 +1002,9 @@ settingsRoutes.put(
       // Older admin clients omit cities. Keep configured coverage on template-only updates.
       const config = parsed.data.homeTemplates;
       await setSetting("home_templates_config", JSON.stringify({ ...config, cities: config.cities ?? before.homeTemplates?.cities }));
+    }
+    if (parsed.data.learnTemplates) {
+      await setSetting("learn_templates_config", JSON.stringify(parsed.data.learnTemplates));
     }
     if (parsed.data.rideTracking) await setSetting("ride_tracking", JSON.stringify(parsed.data.rideTracking));
     if (parsed.data.jobExpiry) await setJobExpirySettings(parsed.data.jobExpiry);
