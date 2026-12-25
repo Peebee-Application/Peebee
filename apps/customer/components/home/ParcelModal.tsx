@@ -25,6 +25,11 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
   const [route, setRoute] = useState<PlaceResult | null>(null);
   const [choosing, setChoosing] = useState(true);
   const [description, setDescription] = useState("");
+  const [showDetails, setShowDetails] = useState(false);
+  const [recipientName, setRecipientName] = useState("");
+  const [recipientPhone, setRecipientPhone] = useState("");
+  const [parcelSize, setParcelSize] = useState<"small" | "medium" | "large">("small");
+  const [fragile, setFragile] = useState(false);
   const [estimatedTotal, setEstimatedTotal] = useState("");
   const [voiceNote, setVoiceNote] = useState<Blob | null>(null);
   // Only the minimum fee is needed, to round a typed estimate when the map has no pins.
@@ -182,6 +187,19 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
           relayMeetStageId: meeting ? pickMeetStageId(meetStages, meetStageId) : undefined,
           estimatedTotal: navFare!,
           parcelReview: { amount: navFare!, relayPlanKey: relayed ? relay?.planKey : undefined, lastMile: handoff },
+          ...(recipientName.trim() ? {
+            parcelRecipient: {
+              name: recipientName.trim(),
+              ...(recipientPhone.trim() ? { phone: recipientPhone.trim() } : {}),
+            },
+          } : {}),
+          ...(showDetails || fragile || parcelSize !== "small" ? {
+            parcelMeta: {
+              size: parcelSize,
+              fragile,
+              prohibitedAccepted: true,
+            },
+          } : {}),
         };
         const fingerprint = JSON.stringify(input);
         if (draft.input !== fingerprint) {
@@ -238,6 +256,81 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
         />
 
         <p id="parcel-description-help" className="text-xs text-ink-500">Describe the parcel briefly, without phone numbers or private instructions.</p>
+
+        <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
+          <button
+            type="button"
+            disabled={busy || attempt.current != null}
+            aria-expanded={showDetails}
+            onClick={() => setShowDetails((v) => !v)}
+            className="flex w-full items-center justify-between text-left text-sm font-bold text-ink"
+          >
+            <span>Recipient &amp; handling (optional)</span>
+            <span className="text-xs font-semibold text-gold">{showDetails ? "Hide" : "Add"}</span>
+          </button>
+          {showDetails && (
+            <div className="space-y-3 pt-1">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="parcel-recipient-name" className="block text-xs font-semibold text-ink-500">Recipient name</label>
+                  <input
+                    id="parcel-recipient-name"
+                    disabled={busy || attempt.current != null}
+                    maxLength={120}
+                    value={recipientName}
+                    onChange={(e) => setRecipientName(e.target.value)}
+                    placeholder="Who will receive it?"
+                    className="mt-1 w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm outline-none focus:border-gold"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="parcel-recipient-phone" className="block text-xs font-semibold text-ink-500">Recipient phone (optional)</label>
+                  <input
+                    id="parcel-recipient-phone"
+                    disabled={busy || attempt.current != null}
+                    maxLength={24}
+                    inputMode="tel"
+                    value={recipientPhone}
+                    onChange={(e) => setRecipientPhone(e.target.value)}
+                    placeholder="e.g. 0772..."
+                    className="mt-1 w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm outline-none focus:border-gold"
+                  />
+                </div>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold text-ink-500">Package size</p>
+                <div className="filter-bar flex gap-1.5" role="radiogroup" aria-label="Package size">
+                  {(["small", "medium", "large"] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      role="radio"
+                      aria-checked={parcelSize === sz}
+                      data-active={parcelSize === sz}
+                      disabled={busy || attempt.current != null}
+                      onClick={() => setParcelSize(sz)}
+                      className="min-h-9 flex-1 rounded-full px-3 text-xs font-bold capitalize"
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-semibold text-ink">
+                <input
+                  type="checkbox"
+                  disabled={busy || attempt.current != null}
+                  checked={fragile}
+                  onChange={(e) => setFragile(e.target.checked)}
+                />
+                Fragile — handle with care
+              </label>
+              <p className="text-[11px] text-ink-500">
+                No cash, illegal items, weapons, or hazardous goods. Valuables require sender confirmation at handover.
+              </p>
+            </div>
+          )}
+        </div>
 
         {quoteFailed ? (
           <div className="flex items-center gap-2 rounded-xl border border-gold bg-gold/10 p-3">

@@ -954,6 +954,12 @@ const DEFAULTS = {
   relay_pay_before_rider: "1",
   /** "Direct" (one rider all the way) is promised in under this many hours. */
   direct_delivery_max_hours: "3",
+  /** Require sender 6-digit pickup code confirmation before starting goods parcel delivery. */
+  parcel_require_pickup_code: "0",
+  /** Max wrong handoff/collection code attempts before lockout. */
+  relay_max_code_attempts: "5",
+  /** Handoff code lifetime in hours. */
+  relay_handoff_code_ttl_hours: "48",
   // Taxipress: scheduled shared-taxi seats on fixed routes. Off until staff turn it on.
   taxipress_enabled: "0",
   taxipress_scheduled_enabled: "0",

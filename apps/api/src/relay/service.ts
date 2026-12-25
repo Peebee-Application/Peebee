@@ -553,7 +553,13 @@ async function payLeg(order: Row, leg: Row, amount: number, actorId: string): Pr
   const isBoda = leg.kind === "boda";
   const relayWalletReady = !isBoda && amount > 0 && await hasTable("provider_wallets");
   if (relayWalletReady) await ensureProviderWorkWallet("relay", providerId, environment);
-  const mark = { sql: "UPDATE order_relay_legs SET paid_amount = ?, paid_at = datetime('now') WHERE id = ? AND paid_at IS NULL", args: [amount, String(leg.id)] };
+  const hasSettlement = await hasColumn("order_relay_legs", "settlement_status");
+  const mark = {
+    sql: hasSettlement
+      ? "UPDATE order_relay_legs SET paid_amount = ?, paid_at = datetime('now'), settlement_status = 'settled', settlement_error = NULL, settlement_attempts = COALESCE(settlement_attempts, 0) + 1 WHERE id = ? AND paid_at IS NULL"
+      : "UPDATE order_relay_legs SET paid_amount = ?, paid_at = datetime('now') WHERE id = ? AND paid_at IS NULL",
+    args: [amount, String(leg.id)],
+  };
   if (amount <= 0) {
     await db.execute(mark);
     return 0;
@@ -608,17 +614,73 @@ async function payLeg(order: Row, leg: Row, amount: number, actorId: string): Pr
   } catch (error) {
     const current = (await db.execute({ sql: "SELECT paid_at,paid_amount FROM order_relay_legs WHERE id=?", args: [String(leg.id)] })).rows[0];
     if (current?.paid_at) return Number(current.paid_amount ?? 0);
+    if (hasSettlement) {
+      await db.execute({
+        sql: "UPDATE order_relay_legs SET settlement_status = 'retry_pending', settlement_error = ?, settlement_attempts = COALESCE(settlement_attempts, 0) + 1 WHERE id = ? AND paid_at IS NULL",
+        args: [error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500), String(leg.id)],
+      }).catch(() => {});
+    }
     throw error;
   }
 }
 
-async function payLegAtHandoff(orderId: string, legNumber: number, actorId: string): Promise<void> {
+async function payLegAtHandoff(orderId: string, legNumber: number, actorId: string): Promise<{ settled: boolean; pending: boolean; error?: string }> {
   const order = (await db.execute({ sql: "SELECT * FROM orders WHERE id = ?", args: [orderId] })).rows[0] as Row | undefined;
-  if (!order || order.payment_rail !== "escrow" || !(await getRelaySettings()).releasePerLeg) return;
+  if (!order || order.payment_rail !== "escrow" || !(await getRelaySettings()).releasePerLeg) return { settled: false, pending: false };
   const legs = boughtLegs(await relayLegs(String(order.id)), await relayRow(String(order.id)));
   const leg = legs.find((row) => Number(row.leg) === legNumber);
-  if (!leg) return;
-  await payLeg(order, leg, relayLegShare(order,await relayPayoutPool(order), legs, legNumber), actorId);
+  if (!leg) return { settled: false, pending: false };
+  try {
+    await payLeg(order, leg, relayLegShare(order, await relayPayoutPool(order), legs, legNumber), actorId);
+    return { settled: true, pending: false };
+  } catch (err) {
+    // Physical custody is already durably recorded — never undo custody to repair finance.
+    const message = err instanceof Error ? err.message : String(err);
+    await logOrderEvent(orderId, `Leg ${legNumber} settlement queued for retry (${message.slice(0, 120)})`, actorId).catch(() => {});
+    return { settled: false, pending: true, error: message };
+  }
+}
+
+/** Idempotent recovery for any relay legs or station-collected orders whose physical custody completed
+ * while financial settlement failed or remained pending. Never re-pays a settled leg. */
+export async function retryPendingRelaySettlement(orderId: string, actorId: string): Promise<{
+  orderId: string;
+  legsSettled: number;
+  orderSettled: boolean;
+  remainingPending: number;
+}> {
+  const order = await orderRow(orderId);
+  if (!order) throw new RelayError(404, "not_found", "Order not found.");
+  const all = await relayLegs(orderId);
+  if (!all.length) throw new RelayError(404, "not_relayed", "This order is not a relay order.");
+  const relay = await relayRow(orderId);
+  const legs = boughtLegs(all, relay);
+  let legsSettled = 0;
+  let orderSettled = false;
+
+  // If the customer already collected at station/stage, finish the full collected settlement idempotently.
+  if (relay?.released_at && relay.released_to === "customer" && order.stage !== "Settle") {
+    const res = await finishCollectedOrder(orderId, actorId);
+    orderSettled = res.settled;
+  } else if (order.payment_rail === "escrow") {
+    const pool = await relayPayoutPool(order);
+    const last = legs.find((row) => Number(row.leg) === 3);
+    let paid = legs.filter((r) => r.paid_at).reduce((s, r) => s + Number(r.paid_amount ?? 0), 0);
+    for (const leg of legs) {
+      if (leg.paid_at || leg.status !== "done") continue;
+      const share = !last && Number(leg.leg) === 2
+        ? Math.max(0, pool - paid)
+        : Number(leg.leg) === 3
+          ? Math.max(0, pool - paid)
+          : relayLegShare(order, pool, legs, Number(leg.leg));
+      const amount = await payLeg(order, { ...leg, provider_id: leg.provider_id ?? (Number(leg.leg) === 3 ? order.rider_id : null) }, share, actorId);
+      paid += amount;
+      legsSettled += 1;
+    }
+  }
+  const refreshed = boughtLegs(await relayLegs(orderId), relay);
+  const remainingPending = refreshed.filter((l) => l.status === "done" && !l.paid_at).length;
+  return { orderId, legsSettled, orderSettled, remainingPending };
 }
 
 /** At settle: pays any leg not paid at its handoff, then the last rider (if
@@ -677,15 +739,23 @@ async function closeMerchantEscrow(order: Row, actorId: string): Promise<void> {
 // ---------------------------------------------------------------------------
 
 export class RelayError extends Error {
-  constructor(public status: 400 | 403 | 404 | 409, public code: string, message: string) {
+  constructor(public status: 400 | 403 | 404 | 409 | 429, public code: string, message: string) {
     super(message);
   }
 }
 
+export type BagPropagationResult = {
+  total: number;
+  succeeded: number;
+  failed: Array<{ orderId: string; error: string }>;
+  partialException: boolean;
+};
+
 // ---------------------------------------------------------------------------
 // A multi-store bag on a relay: every store's order has its own legs, but they
 // travel together. A handoff made with any one of their codes moves all of them,
-// and the people involved hear about it once.
+// and the people involved hear about it once. Any partial failure is recorded in
+// relay_bag_transitions and parcel_incidents rather than silently swallowed.
 // ---------------------------------------------------------------------------
 
 const alongForTheRide = new AsyncLocalStorage<true>();
@@ -695,12 +765,13 @@ function tell(userId: string, payload: Parameters<typeof notifyUser>[1]): Promis
   return alongForTheRide.getStore() ? Promise.resolve() : notifyUser(userId, payload);
 }
 
-/** The other orders of the same bag riding this relay. */
+/** The other orders of the same bag riding this relay — scoped to the same customer and environment. */
 export async function relayMates(orderId: string): Promise<string[]> {
   if (!(await hasColumn("orders", "delivery_bundle_id"))) return [];
   const rows = (await db.execute({
     sql: `SELECT o.id FROM orders o JOIN orders me ON me.id = ?
           WHERE me.delivery_bundle_id IS NOT NULL AND o.delivery_bundle_id = me.delivery_bundle_id AND o.id != me.id
+            AND o.customer_id = me.customer_id AND o.environment = me.environment
             AND o.stage != 'Cancelled' AND EXISTS (SELECT 1 FROM order_relay_legs l WHERE l.order_id = o.id)
           ORDER BY o.created_at, o.id`,
     args: [orderId],
@@ -708,14 +779,64 @@ export async function relayMates(orderId: string): Promise<string[]> {
   return rows.map((row) => String(row.id));
 }
 
-/** Repeats a handoff for the bag's other orders (only from the first call, never from theirs). */
-async function alongWithMates(orderId: string, step: (mateId: string) => Promise<unknown>): Promise<void> {
-  if (alongForTheRide.getStore()) return;
-  for (const mateId of await relayMates(orderId)) {
-    await alongForTheRide.run(true, () => step(mateId)).catch((err) => {
-      console.warn(`Relay bag order ${mateId} didn't follow ${orderId}:`, err instanceof Error ? err.message : err);
-    });
+/** Repeats a handoff for the bag's other orders (only from the first call, never from theirs).
+ * Records durable transition state and opens a bag_partial_exception incident on any partial failure. */
+async function alongWithMates(
+  orderId: string,
+  action: string,
+  actorId: string,
+  step: (mateId: string) => Promise<unknown>,
+): Promise<BagPropagationResult | undefined> {
+  if (alongForTheRide.getStore()) return undefined;
+  const mates = await relayMates(orderId);
+  if (!mates.length) return undefined;
+  const lead = await orderRow(orderId);
+  const bundleId = lead?.delivery_bundle_id ? String(lead.delivery_bundle_id) : orderId;
+  const env = lead?.environment === "sandbox" ? "sandbox" : "live";
+  const trackTransitions = await hasTable("relay_bag_transitions");
+  const transitionId = newId("rbt");
+  if (trackTransitions) {
+    await db.execute({
+      sql: `INSERT INTO relay_bag_transitions (id, bundle_id, lead_order_id, action, status, total_children, succeeded_children, actor_id)
+            VALUES (?, ?, ?, ?, 'in_progress', ?, 1, ?)`,
+      args: [transitionId, bundleId, orderId, action, mates.length + 1, actorId],
+    }).catch(() => {});
   }
+  const failed: Array<{ orderId: string; error: string }> = [];
+  let succeeded = 1; // lead order already succeeded
+  for (const mateId of mates) {
+    try {
+      await alongForTheRide.run(true, () => step(mateId));
+      succeeded += 1;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      failed.push({ orderId: mateId, error: msg });
+      console.warn(`Relay bag order ${mateId} didn't follow ${orderId} (${action}):`, msg);
+    }
+  }
+  const partialException = failed.length > 0;
+  if (trackTransitions) {
+    await db.execute({
+      sql: `UPDATE relay_bag_transitions SET status = ?, succeeded_children = ?, failed_children_json = ?, updated_at = datetime('now') WHERE id = ?`,
+      args: [partialException ? "partial_exception" : "completed", succeeded, failed.length ? JSON.stringify(failed) : null, transitionId],
+    }).catch(() => {});
+  }
+  if (partialException && (await hasTable("parcel_incidents"))) {
+    await db.execute({
+      sql: `INSERT INTO parcel_incidents (id, order_id, environment, kind, status, custodian_type, custodian_id, reported_by, evidence_json, notes)
+            VALUES (?, ?, ?, 'bag_partial_exception', 'open', 'unknown', ?, ?, ?, ?)`,
+      args: [
+        newId("pinc"),
+        orderId,
+        env,
+        actorId,
+        actorId,
+        JSON.stringify({ bundleId, action, transitionId, failed }),
+        `Multi-store bag ${bundleId} partial exception during ${action}: ${failed.length} of ${mates.length + 1} child orders failed.`,
+      ],
+    }).catch(() => {});
+  }
+  return { total: mates.length + 1, succeeded, failed, partialException };
 }
 
 const legOf = async (orderId: string, leg: number) =>
@@ -728,23 +849,150 @@ async function logOrderEvent(orderId: string, note: string, actorId: string) {
   });
 }
 
+async function setCustodyState(orderId: string, state: string): Promise<void> {
+  if (!(await hasColumn("orders", "parcel_custody_state"))) return;
+  await db.execute({
+    sql: "UPDATE orders SET parcel_custody_state = ?, updated_at = datetime('now') WHERE id = ?",
+    args: [state, orderId],
+  }).catch(() => {});
+}
+
+async function assertUserNotSuspended(userId: string): Promise<void> {
+  const row = (await db.execute({ sql: "SELECT status FROM users WHERE id = ?", args: [userId] })).rows[0] as Row | undefined;
+  if (!row || row.status === "suspended") {
+    throw new RelayError(403, "account_suspended", "Your account is suspended. Contact support.");
+  }
+}
+
+async function assertOrderMatchesWorld(order: Row | undefined): Promise<Row> {
+  if (!order) throw new RelayError(404, "not_found", "Order not found.");
+  const currentEnv = await getPlatformEnvironment();
+  const orderEnv = order.environment === "sandbox" ? "sandbox" : "live";
+  if (orderEnv !== currentEnv) throw new RelayError(404, "not_found", "Order not found.");
+  return order;
+}
+
+/** Records a failed code attempt and blocks brute-force guessing once attempts reach maxCodeAttempts. */
+async function recordFailedCodeAttempt(
+  table: "order_relay_legs" | "order_relay",
+  whereCol: "id" | "order_id",
+  whereVal: string,
+  attemptCol: "handoff_code_attempts" | "collect_code_attempts" | "release_code_attempts",
+): Promise<void> {
+  if (!(await hasColumn(table, attemptCol))) return;
+  const { maxCodeAttempts } = await getRelaySettings();
+  await db.execute({
+    sql: `UPDATE ${table} SET ${attemptCol} = COALESCE(${attemptCol}, 0) + 1 WHERE ${whereCol} = ?`,
+    args: [whereVal],
+  });
+  const row = (await db.execute({
+    sql: `SELECT ${attemptCol} AS attempts FROM ${table} WHERE ${whereCol} = ?`,
+    args: [whereVal],
+  })).rows[0] as Row | undefined;
+  if (Number(row?.attempts ?? 0) >= maxCodeAttempts) {
+    throw new RelayError(429, "too_many_attempts", "Too many wrong code attempts. Contact support or request a fresh code.");
+  }
+}
+
+async function assertCodeNotLockedOrExpired(
+  row: Row,
+  attemptCol: "handoff_code_attempts" | "collect_code_attempts" | "release_code_attempts",
+): Promise<void> {
+  const { maxCodeAttempts } = await getRelaySettings();
+  if (row[attemptCol] != null && Number(row[attemptCol]) >= maxCodeAttempts) {
+    throw new RelayError(429, "too_many_attempts", "Too many wrong code attempts. Contact support or request a fresh code.");
+  }
+  if (row.handoff_code_expires_at) {
+    const exp = Date.parse(String(row.handoff_code_expires_at).replace(" ", "T") + (String(row.handoff_code_expires_at).includes("Z") ? "" : "Z"));
+    if (Number.isFinite(exp) && Date.now() > exp) {
+      throw new RelayError(400, "code_expired", "This handoff code has expired. Request a fresh code.");
+    }
+  }
+}
+
+/** Rotates handoff/release codes on last-mile rider reassignment so a previous rider cannot reuse a stale code. */
+export async function rotateRelayCodesOnReassign(orderId: string): Promise<void> {
+  const relay = await relayRow(orderId);
+  const freshCode = newHandoffCode();
+  const hasRevoked = await hasColumn("order_relay_legs", "handoff_code_revoked_at");
+  const hasRelAttempts = await hasColumn("order_relay", "release_code_attempts");
+  if (relay?.drop_mode === "station") {
+    await db.execute({
+      sql: hasRelAttempts
+        ? "UPDATE order_relay SET release_code = ?, release_code_attempts = 0 WHERE order_id = ? AND released_at IS NULL"
+        : "UPDATE order_relay SET release_code = ? WHERE order_id = ? AND released_at IS NULL",
+      args: [freshCode, orderId],
+    });
+  } else {
+    await db.execute({
+      sql: hasRevoked
+        ? "UPDATE order_relay_legs SET handoff_code = ?, handoff_code_attempts = 0, handoff_code_revoked_at = datetime('now') WHERE order_id = ? AND leg = 2 AND status IN ('in_transit', 'arrived')"
+        : "UPDATE order_relay_legs SET handoff_code = ? WHERE order_id = ? AND leg = 2 AND status IN ('in_transit', 'arrived')",
+      args: [freshCode, orderId],
+    });
+  }
+}
+
+/** Safely releases an uncollected last-mile relay leg when the assigned rider cancels BEFORE collecting the parcel.
+ * Keeps orders.stage = 'Deliver', rotates handoff/release codes, and returns leg 3 to 'open'. */
+export async function releaseUncollectedLastMileLeg(orderId: string, riderId: string): Promise<boolean> {
+  const leg3 = await legOf(orderId, 3);
+  if (!leg3 || leg3.provider_id !== riderId || leg3.status !== "assigned") return false;
+  const changes = await executeBatch([
+    {
+      sql: "UPDATE order_relay_legs SET status = 'open', provider_id = NULL WHERE id = ? AND status = 'assigned' AND provider_id = ?",
+      args: [String(leg3.id), riderId],
+    },
+    {
+      sql: "UPDATE orders SET rider_id = NULL, updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND stage = 'Deliver'",
+      args: [orderId, riderId],
+    },
+  ]);
+  if (!changes[0] || !changes[1]) return false;
+  await rotateRelayCodesOnReassign(orderId);
+  await logOrderEvent(orderId, "Last-mile rider released uncollected pickup — code rotated and leg reopened", riderId);
+  return true;
+}
+
 export async function approvedOperator(userId: string): Promise<Row | null> {
   if (!(await relayReady())) return null;
-  const row = (await db.execute({ sql: "SELECT * FROM relay_operators WHERE user_id = ? AND status = 'approved'", args: [userId] })).rows[0] as Row | undefined;
+  const row = (await db.execute({
+    sql: `SELECT ro.* FROM relay_operators ro JOIN users u ON u.id = ro.user_id
+          WHERE ro.user_id = ? AND ro.status = 'approved' AND COALESCE(u.status, 'active') != 'suspended'`,
+    args: [userId],
+  })).rows[0] as Row | undefined;
+  return row ?? null;
+}
+
+/** Allows a suspended operator to retain scoped read/handover access ONLY for parcels already in their physical custody. */
+export async function operatorWithActiveCustody(userId: string): Promise<Row | null> {
+  if (!(await relayReady())) return null;
+  const row = (await db.execute({
+    sql: `SELECT ro.* FROM relay_operators ro
+          WHERE ro.user_id = ? AND EXISTS (
+            SELECT 1 FROM order_relay_legs l JOIN orders o ON o.id = l.order_id
+            WHERE l.leg = 2 AND l.provider_id = ro.user_id AND l.status IN ('in_transit', 'arrived') AND o.environment = ?
+          )`,
+    args: [userId, await getPlatformEnvironment()],
+  })).rows[0] as Row | undefined;
   return row ?? null;
 }
 
 /** Handoff 1: the matatu operator enters the first rider's code and takes the parcel. */
-export async function receiveAtMatatu(operatorId: string, code: string): Promise<{ orderId: string }> {
+export async function receiveAtMatatu(operatorId: string, code: string): Promise<{ orderId: string; settlementPending?: boolean; bagStatus?: BagPropagationResult }> {
   const operator = await approvedOperator(operatorId);
   if (!operator) throw new RelayError(403, "not_operator", "Only an approved matatu operator can receive relay parcels.");
+  const route = (await db.execute({ sql: "SELECT active FROM relay_routes WHERE id = ?", args: [String(operator.route_id)] })).rows[0] as Row | undefined;
+  if (!route || !route.active) throw new RelayError(403, "route_inactive", "Your assigned relay route is currently inactive.");
+  const currentEnv = await getPlatformEnvironment();
   const leg1 = (await db.execute({
     sql: `SELECT l.*, o.rider_id, o.stage, o.customer_id, o.environment, o.payment_rail
           FROM order_relay_legs l JOIN orders o ON o.id = l.order_id
-          WHERE l.leg = 1 AND l.status != 'done' AND l.handoff_code = ? AND l.route_id = ?`,
-    args: [code.trim(), String(operator.route_id)],
+          WHERE l.leg = 1 AND l.status != 'done' AND l.handoff_code = ? AND l.route_id = ? AND o.environment = ?`,
+    args: [code.trim(), String(operator.route_id), currentEnv],
   })).rows[0] as Row | undefined;
   if (!leg1) throw new RelayError(404, "code_not_found", "That code doesn't match a parcel for your route.");
+  await assertCodeNotLockedOrExpired(leg1, "handoff_code_attempts");
   if (leg1.stage !== "Deliver" || !leg1.rider_id) {
     throw new RelayError(409, "not_on_the_way", "The rider hasn't set off with this parcel yet.");
   }
@@ -787,8 +1035,9 @@ export async function receiveAtMatatu(operatorId: string, code: string): Promise
     { sql: "DELETE FROM rider_order_locks WHERE rider_id = ? AND order_id = ?", args: [firstRider, orderId] },
   ]);
   if (!changes[0]) throw new RelayError(409, "already_received", "This parcel has already been handed over.");
+  await setCustodyState(orderId, "with_operator");
   await logOrderEvent(orderId, `Parcel handed to matatu ${operator.vehicle_plate} at ${leg1.to_name}`, operatorId);
-  await payLegAtHandoff(orderId, 1, operatorId);
+  const payout = await payLegAtHandoff(orderId, 1, operatorId);
 
   const notes: Promise<unknown>[] = [
     tell(firstRider, { title: "Handoff confirmed", body: `The matatu took the parcel at ${leg1.to_name}. You're free for your next job.`, url: "/", tag: `relay-${orderId}` }),
@@ -804,11 +1053,11 @@ export async function receiveAtMatatu(operatorId: string, code: string): Promise
     }));
   }
   await Promise.allSettled([...notes, ...(toStation ? [] : [notifyRidersOfLastMile(orderId)])]);
-  await alongWithMates(orderId, async (mateId) => {
+  const bagStatus = await alongWithMates(orderId, "receive_matatu", operatorId, async (mateId) => {
     const mateLeg = await legOf(mateId, 1);
     if (mateLeg?.handoff_code) await receiveAtMatatu(operatorId, String(mateLeg.handoff_code));
   });
-  return { orderId };
+  return { orderId, ...(payout.pending ? { settlementPending: true } : {}), ...(bagStatus ? { bagStatus } : {}) };
 }
 
 /** Riders near the drop stage hear about the last-mile leg as soon as the parcel is on the matatu. */
@@ -843,6 +1092,12 @@ async function claimLastMileOne(riderId: string, legId: string, opts: { demo?: b
     args: [legId],
   })).rows[0] as Row | undefined;
   if (!leg) throw new RelayError(404, "not_found", "This relay pickup no longer exists.");
+  if (!opts.demo) {
+    const currentEnv = await getPlatformEnvironment();
+    const legEnv = leg.environment === "sandbox" ? "sandbox" : "live";
+    if (legEnv !== currentEnv) throw new RelayError(404, "not_found", "This relay pickup no longer exists.");
+    await assertUserNotSuspended(riderId);
+  }
   if (leg.status !== "open") throw new RelayError(409, "already_claimed", "Another rider already took this pickup.");
   const rider = (await db.execute({ sql: "SELECT verified, is_online, stage_lat, stage_lng FROM riders WHERE user_id = ?", args: [riderId] })).rows[0] as Row | undefined;
   if (!rider?.verified) throw new RelayError(403, "not_verified", "Only verified riders can take relay pickups.");
@@ -886,20 +1141,25 @@ async function claimLastMileOne(riderId: string, legId: string, opts: { demo?: b
 }
 
 /** Handoff 2: the last rider enters the operator's code and takes the parcel. */
-async function collectFromMatatuOne(riderId: string, legId: string, code: string): Promise<{ orderId: string }> {
+async function collectFromMatatuOne(riderId: string, legId: string, code: string): Promise<{ orderId: string; settlementPending?: boolean }> {
   const leg3 = (await db.execute({ sql: "SELECT * FROM order_relay_legs WHERE id = ? AND leg = 3", args: [legId] })).rows[0] as Row | undefined;
   if (!leg3) throw new RelayError(404, "not_found", "This relay pickup no longer exists.");
   if (leg3.provider_id !== riderId || leg3.status !== "assigned") {
     throw new RelayError(403, "not_your_pickup", "This pickup isn't assigned to you.");
   }
   const orderId = String(leg3.order_id);
+  const order = await assertOrderMatchesWorld(await orderRow(orderId));
   const relay = await relayRow(orderId);
   if (relay?.drop_mode === "station") return collectFromStation(riderId, leg3, relay, code);
   const leg2 = (await db.execute({ sql: "SELECT * FROM order_relay_legs WHERE order_id = ? AND leg = 2", args: [orderId] })).rows[0] as Row | undefined;
   if (!leg2 || !["in_transit", "arrived"].includes(String(leg2.status))) {
     throw new RelayError(409, "not_on_matatu", "The parcel isn't on the matatu yet.");
   }
-  if (String(leg2.handoff_code) !== code.trim()) throw new RelayError(400, "code_mismatch", "That code doesn't match. Ask the matatu operator for theirs.");
+  await assertCodeNotLockedOrExpired(leg2, "handoff_code_attempts");
+  if (String(leg2.handoff_code) !== code.trim()) {
+    await recordFailedCodeAttempt("order_relay_legs", "id", String(leg2.id), "handoff_code_attempts");
+    throw new RelayError(400, "code_mismatch", "That code doesn't match. Ask the matatu operator for theirs.");
+  }
   const changes = await executeBatch([
     {
       sql: `UPDATE order_relay_legs SET status = 'done', handed_over_at = datetime('now'), handed_over_to = ?
@@ -912,9 +1172,9 @@ async function collectFromMatatuOne(riderId: string, legId: string, code: string
     },
   ]);
   if (!changes[0]) throw new RelayError(409, "already_collected", "This parcel was already collected.");
+  await setCustodyState(orderId, "with_last_rider");
   await logOrderEvent(orderId, `Last-mile rider collected the parcel from the matatu at ${leg3.from_name}`, riderId);
-  const order = (await db.execute({ sql: "SELECT * FROM orders WHERE id = ?", args: [orderId] })).rows[0] as Row;
-  await payLegAtHandoff(orderId, 2, riderId);
+  const payout = await payLegAtHandoff(orderId, 2, riderId);
   if (order.customer_id) {
     await tell(String(order.customer_id), {
       title: "Your parcel is on the last stretch",
@@ -923,7 +1183,7 @@ async function collectFromMatatuOne(riderId: string, legId: string, code: string
       tag: `order-${orderId}`,
     }).catch(() => {});
   }
-  return { orderId };
+  return { orderId, ...(payout.pending ? { settlementPending: true } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -937,13 +1197,36 @@ async function orderRow(orderId: string): Promise<Row> {
 }
 
 /** The matatu drops the parcel: the attendant enters the operator's code and keeps it in the shop. */
-async function receiveAtStationOne(staff: StationStaff, code: string): Promise<{ orderId: string }> {
+async function receiveAtStationOne(staff: StationStaff, code: string): Promise<{ orderId: string; settlementPending?: boolean }> {
+  const currentEnv = await getPlatformEnvironment();
+  const isDemoOutlet = staff.outletId.startsWith(DEMO_OUTLET_PREFIX);
+  const outlet = (await db.execute({
+    sql: "SELECT * FROM fuel_station_outlets WHERE id = ?",
+    args: [staff.outletId],
+  })).rows[0] as Row | undefined;
+  if (!outlet) throw new RelayError(403, "station_not_found", "Station outlet not found.");
+  const allowedModes = currentEnv === "sandbox" ? [RELAY_DROP_LIVE, RELAY_DROP_SANDBOX] : [RELAY_DROP_LIVE];
+  if (!allowedModes.includes(Number(outlet.relay_drop)) || (!isDemoOutlet && outlet.status !== "active")) {
+    throw new RelayError(403, "station_not_eligible", "This station is not currently accepting new relay parcels in this environment.");
+  }
+  if (outlet.relay_max_parcels != null && Number(outlet.relay_max_parcels) > 0) {
+    const heldCount = Number((await db.execute({
+      sql: "SELECT COUNT(*) AS n FROM order_relay r JOIN orders o ON o.id = r.order_id WHERE r.outlet_id = ? AND r.held_at IS NOT NULL AND r.released_at IS NULL AND o.environment = ?",
+      args: [staff.outletId, currentEnv],
+    })).rows[0]?.n ?? 0);
+    if (heldCount >= Number(outlet.relay_max_parcels)) {
+      throw new RelayError(409, "station_at_capacity", "This station has reached its parcel storage capacity.");
+    }
+  }
   const leg2 = (await db.execute({
-    sql: `SELECT l.*, r.last_mile, r.outlet_id FROM order_relay_legs l JOIN order_relay r ON r.order_id = l.order_id
-          WHERE l.leg = 2 AND l.status IN ('in_transit', 'arrived') AND l.handoff_code = ? AND r.drop_mode = 'station' AND r.outlet_id = ?`,
-    args: [code.trim(), staff.outletId],
+    sql: `SELECT l.*, r.last_mile, r.outlet_id FROM order_relay_legs l
+          JOIN order_relay r ON r.order_id = l.order_id
+          JOIN orders o ON o.id = l.order_id
+          WHERE l.leg = 2 AND l.status IN ('in_transit', 'arrived') AND l.handoff_code = ? AND r.drop_mode = 'station' AND r.outlet_id = ? AND o.environment = ?`,
+    args: [code.trim(), staff.outletId, currentEnv],
   })).rows[0] as Row | undefined;
   if (!leg2) throw new RelayError(404, "code_not_found", "That code doesn't match a parcel coming to this station.");
+  await assertCodeNotLockedOrExpired(leg2, "handoff_code_attempts");
   const orderId = String(leg2.order_id);
   const meeting = await relayRow(orderId);
   if (meeting?.meet_stage_id && !meeting.missed_at) {
@@ -960,8 +1243,9 @@ async function receiveAtStationOne(staff: StationStaff, code: string): Promise<{
     { sql: "UPDATE order_relay_legs SET status = 'open' WHERE order_id = ? AND leg = 3 AND status = 'waiting' AND ? = 'door'", args: [orderId, String(leg2.last_mile)] },
   ]);
   if (!changes[0]) throw new RelayError(409, "already_received", "This parcel is already at the station.");
+  await setCustodyState(orderId, "at_station");
   await logOrderEvent(orderId, `Parcel dropped at ${leg2.to_name} and kept by ${staff.name}`, holder);
-  await payLegAtHandoff(orderId, 2, holder);
+  const payout = await payLegAtHandoff(orderId, 2, holder);
 
   const order = await orderRow(orderId);
   const relay = await relayRow(orderId);
@@ -978,7 +1262,7 @@ async function receiveAtStationOne(staff: StationStaff, code: string): Promise<{
   }
   if (relay?.last_mile === "door") notes.push(notifyRidersOfLastMile(orderId));
   await Promise.allSettled(notes);
-  return { orderId };
+  return { orderId, ...(payout.pending ? { settlementPending: true } : {}) };
 }
 
 /** A rider collects at the station: they enter the code the attendant shows them. */
@@ -986,7 +1270,11 @@ async function collectFromStation(riderId: string, leg3: Row, relay: Row, code: 
   const orderId = String(leg3.order_id);
   if (!relay.held_at) throw new RelayError(409, "not_at_station", "The parcel hasn't reached the station yet.");
   if (relay.released_at) throw new RelayError(409, "already_collected", "This parcel was already collected.");
-  if (String(relay.release_code) !== code.trim()) throw new RelayError(400, "code_mismatch", "That code doesn't match. Ask the pump attendant for the parcel's code.");
+  await assertCodeNotLockedOrExpired(relay, "release_code_attempts");
+  if (String(relay.release_code) !== code.trim()) {
+    await recordFailedCodeAttempt("order_relay", "order_id", orderId, "release_code_attempts");
+    throw new RelayError(400, "code_mismatch", "That code doesn't match. Ask the pump attendant for the parcel's code.");
+  }
   const changes = await executeBatch([
     {
       sql: "UPDATE order_relay SET released_at = datetime('now'), released_to = 'rider', released_by = ? WHERE order_id = ? AND released_at IS NULL",
@@ -998,6 +1286,7 @@ async function collectFromStation(riderId: string, leg3: Row, relay: Row, code: 
     },
   ]);
   if (!changes[0]) throw new RelayError(409, "already_collected", "This parcel was already collected.");
+  await setCustodyState(orderId, "with_last_rider");
   await logOrderEvent(orderId, `Rider collected the parcel at ${leg3.from_name}`, riderId);
   const order = await orderRow(orderId);
   if (order.customer_id) {
@@ -1011,14 +1300,18 @@ async function collectFromStation(riderId: string, leg3: Row, relay: Row, code: 
   return { orderId };
 }
 
-/** The customer collects in person: the attendant enters the customer's code. The order is done. */
-async function releaseToCustomerOne(staff: StationStaff, code: string): Promise<{ orderId: string }> {
+/** The customer collects in person: the attendant enters the customer's code. The order is done.
+ * Existing held parcels can always be released even if the station stops accepting new drops. */
+async function releaseToCustomerOne(staff: StationStaff, code: string): Promise<{ orderId: string; settlementPending?: boolean }> {
+  const currentEnv = await getPlatformEnvironment();
   const relay = (await db.execute({
-    sql: `SELECT * FROM order_relay WHERE collect_code = ? AND outlet_id = ? AND drop_mode = 'station'
-          AND held_at IS NOT NULL AND released_at IS NULL AND last_mile != 'door'`,
-    args: [code.trim(), staff.outletId],
+    sql: `SELECT r.* FROM order_relay r JOIN orders o ON o.id = r.order_id
+          WHERE r.collect_code = ? AND r.outlet_id = ? AND r.drop_mode = 'station'
+            AND r.held_at IS NOT NULL AND r.released_at IS NULL AND r.last_mile != 'door' AND o.environment = ?`,
+    args: [code.trim(), staff.outletId, currentEnv],
   })).rows[0] as Row | undefined;
   if (!relay) throw new RelayError(404, "code_not_found", "That code doesn't match a parcel waiting here for collection.");
+  await assertCodeNotLockedOrExpired(relay, "collect_code_attempts");
   const orderId = String(relay.order_id);
   const holder = `${staff.kind}:${staff.id}`;
   const released = await db.execute({
@@ -1026,86 +1319,218 @@ async function releaseToCustomerOne(staff: StationStaff, code: string): Promise<
     args: [holder, orderId],
   });
   if (!released.rowsAffected) throw new RelayError(409, "already_collected", "This parcel was already collected.");
+  await setCustodyState(orderId, "delivered");
   await logOrderEvent(orderId, `Customer collected the parcel at the station (${staff.name})`, holder);
-  await finishCollectedOrder(orderId, holder);
+  const settled = await finishCollectedOrder(orderId, holder);
   const order = await orderRow(orderId);
   if (order.customer_id) {
     await tell(String(order.customer_id), { title: "Collected — thank you!", body: "Your parcel was handed to you at the petrol station.", url: `/orders/${orderId}`, tag: `order-${orderId}` }).catch(() => {});
   }
-  return { orderId };
+  return { orderId, ...(settled.pending ? { settlementPending: true } : {}) };
 }
 
-/** Settles an order the customer collected at the station: pays the legs they bought and closes it. */
-async function finishCollectedOrder(orderId: string, actorId: string): Promise<void> {
+/** Settles an order the customer collected at the station: pays the legs they bought and closes it.
+ * If payout fails, physical custody remains delivered and settlement is safely retryable via retryPendingRelaySettlement. */
+async function finishCollectedOrder(orderId: string, actorId: string): Promise<{ settled: boolean; pending: boolean }> {
   const order = await orderRow(orderId);
-  if (order.payment_rail === "escrow") {
-    if (order.funds_model === MERCHANT_MODEL) {
-      const { refundUnusedOrderPrincipal } = await import("../merchants/service.js");
-      await refundUnusedOrderPrincipal(orderId, userActor(actorId) ?? String(order.customer_id));
+  try {
+    if (order.payment_rail === "escrow") {
+      if (order.funds_model === MERCHANT_MODEL) {
+        const { refundUnusedOrderPrincipal } = await import("../merchants/service.js");
+        await refundUnusedOrderPrincipal(orderId, userActor(actorId) ?? String(order.customer_id));
+      }
+      await settleRelayPayouts(order, await relayPayoutPool(order), actorId);
     }
-    await settleRelayPayouts(order, await relayPayoutPool(order), actorId);
+    const total = Number(order.final_total ?? order.estimated_total ?? 0);
+    await db.execute({ sql: "UPDATE orders SET stage = 'Settle', final_total = ?, updated_at = datetime('now') WHERE id = ?", args: [total, orderId] });
+    await db.execute({ sql: "UPDATE lists SET status = 'delivered', updated_at = datetime('now') WHERE id = ?", args: [String(order.list_id)] });
+    await db.execute({
+      sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Settle', ?, ?)",
+      args: [newId("evt"), orderId, "Order complete — collected at the petrol station", actorId],
+    });
+    return { settled: true, pending: false };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await logOrderEvent(orderId, `Collection recorded; financial settlement pending retry (${msg.slice(0, 120)})`, actorId).catch(() => {});
+    return { settled: false, pending: true };
   }
-  const total = Number(order.final_total ?? order.estimated_total ?? 0);
-  await db.execute({ sql: "UPDATE orders SET stage = 'Settle', final_total = ?, updated_at = datetime('now') WHERE id = ?", args: [total, orderId] });
-  await db.execute({ sql: "UPDATE lists SET status = 'delivered', updated_at = datetime('now') WHERE id = ?", args: [String(order.list_id)] });
-  await db.execute({
-    sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Settle', ?, ?)",
-    args: [newId("evt"), orderId, "Order complete — collected at the petrol station", actorId],
-  });
 }
 
-/** The customer chose to collect (or hasn't chosen) and now wants a rider to bring it. They pay the last leg from their wallet. */
-async function sendRiderFromStationOne(customerId: string, orderId: string): Promise<{ orderId: string; charged: number }> {
-  const order = await orderRow(orderId);
-  if (!order || order.customer_id !== customerId) throw new RelayError(404, "not_found", "Order not found.");
+/** The customer chose to collect (or hasn't chosen) and now wants a rider to bring it.
+ * Uses an explicit recoverable intent (relay_last_mile_intents) so collection remains valid until funded,
+ * never double-debits on retry, and refunds automatically if the parcel was concurrently collected. */
+async function sendRiderFromStationOne(
+  customerId: string,
+  orderId: string,
+  opts: { idempotencyKey?: string; expectedFee?: number } = {},
+): Promise<{ orderId: string; charged: number; intentId?: string; status?: string }> {
+  const order = await assertOrderMatchesWorld(await orderRow(orderId));
+  if (order.customer_id !== customerId) throw new RelayError(404, "not_found", "Order not found.");
+  if (["Cancelled", "Settle"].includes(String(order.stage))) {
+    throw new RelayError(409, "invalid_stage", "This order can no longer be changed.");
+  }
   const relay = await relayRow(orderId);
-  if (relay?.drop_mode !== "station" || relay.last_mile === "door") throw new RelayError(409, "not_available", "A rider is already arranged for this parcel.");
-  if (relay.released_at) throw new RelayError(409, "already_collected", "This parcel was already collected.");
+  if (relay?.drop_mode !== "station") throw new RelayError(409, "not_available", "A rider is already arranged for this parcel.");
   const leg3 = (await relayLegs(orderId)).find((leg) => Number(leg.leg) === 3);
   if (!leg3) throw new RelayError(409, "not_available", "This parcel can't be sent with a rider.");
   const fee = Number(leg3.fee);
-  const environment = order.environment === "sandbox" ? "sandbox" : "live";
-  const switched = await db.execute({
-    sql: "UPDATE order_relay SET last_mile = 'door' WHERE order_id = ? AND last_mile != 'door' AND released_at IS NULL",
-    args: [orderId],
-  });
-  if (!switched.rowsAffected) throw new RelayError(409, "not_available", "A rider is already arranged for this parcel.");
-  const { payFromWallet } = await import("../wallet/service.js");
-  const paymentId = fee > 0 ? await payFromWallet({ userId: customerId, amount: fee, orderId, environment, note: `Rider from the petrol station, order ${orderId}` }) : "free";
-  if (!paymentId) {
-    await db.execute({ sql: "UPDATE order_relay SET last_mile = ? WHERE order_id = ?", args: [String(relay.last_mile), orderId] });
-    throw new RelayError(409, "insufficient_wallet_balance", `Top up your wallet with at least UGX ${fee.toLocaleString("en-UG")} to send a rider.`);
+  if (opts.expectedFee != null && opts.expectedFee !== fee) {
+    throw new RelayError(409, "quote_changed", `The last-mile fee is UGX ${fee.toLocaleString("en-UG")}. Review and confirm again.`);
   }
-  await db.execute({
-    sql: "UPDATE orders SET estimated_total = COALESCE(estimated_total, 0) + ?, delivery_fee = COALESCE(delivery_fee, 0) + ?, updated_at = datetime('now') WHERE id = ?",
-    args: [fee, fee, orderId],
-  });
-  if (fee > 0 && order.funds_model === MERCHANT_MODEL) {
-    // The extra payment funds the order's delivery escrow, as the original collection did.
-    await postLedgerTransaction({
-      kind: "relay_last_leg_funded",
-      idempotencyKey: `relay-last-leg:${orderId}`,
-      environment,
-      referenceType: "order",
-      referenceId: orderId,
-      actorId: customerId,
-      postings: [
-        { ownerType: "provider", ownerId: "collections", purpose: "clearing", environment, amount: -fee },
-        { ownerType: "order", ownerId: orderId, purpose: "settlement_escrow", environment, amount: fee },
-      ],
+  const environment = order.environment === "sandbox" ? "sandbox" : "live";
+  const hasIntents = await hasTable("relay_last_mile_intents");
+  const explicitKey = opts.idempotencyKey?.trim() || null;
+  const idempotencyKey = explicitKey ?? `send-rider:${orderId}:${newId("k")}`;
+
+  if (hasIntents) {
+    const existing = (await db.execute({
+      sql: explicitKey
+        ? "SELECT * FROM relay_last_mile_intents WHERE order_id = ? AND (idempotency_key = ? OR status IN ('funded', 'committed')) ORDER BY created_at DESC LIMIT 1"
+        : "SELECT * FROM relay_last_mile_intents WHERE order_id = ? AND status IN ('pending', 'funded', 'committed') ORDER BY created_at DESC LIMIT 1",
+      args: explicitKey ? [orderId, explicitKey] : [orderId],
+    })).rows[0] as Row | undefined;
+    if (existing?.status === "committed") {
+      return { orderId, charged: Number(existing.quoted_fee), intentId: String(existing.id), status: "committed" };
+    }
+    if (existing?.status === "funded") {
+      // Resume atomic commit without charging the wallet a second time.
+      return commitFundedLastMileIntent(order, relay, leg3, existing, customerId, environment);
+    }
+    if (existing?.status === "pending") {
+      throw new RelayError(409, "upgrade_in_progress", "A last-mile rider request is already in progress for this parcel.");
+    }
+  }
+
+  if (relay.last_mile === "door") throw new RelayError(409, "not_available", "A rider is already arranged for this parcel.");
+  if (relay.released_at) throw new RelayError(409, "already_collected", "This parcel was already collected.");
+
+  const intentId = newId("rlmi");
+  if (hasIntents) {
+    await db.execute({
+      sql: `INSERT INTO relay_last_mile_intents (id, order_id, bundle_id, customer_id, environment, version, quoted_fee, status, idempotency_key)
+            VALUES (?, ?, ?, ?, ?, 1, ?, 'pending', ?)
+            ON CONFLICT(idempotency_key) DO UPDATE SET status = 'pending', quoted_fee = excluded.quoted_fee, error_message = NULL, updated_at = datetime('now')
+            WHERE relay_last_mile_intents.status = 'failed'`,
+      args: [intentId, orderId, order.delivery_bundle_id ? String(order.delivery_bundle_id) : null, customerId, environment, fee, idempotencyKey],
+    }).catch(() => {
+      throw new RelayError(409, "upgrade_in_progress", "A last-mile rider request is already in progress for this parcel.");
     });
   }
-  await logOrderEvent(orderId, `Customer sent for a rider from the station (UGX ${fee.toLocaleString("en-UG")})`, customerId);
-  if (relay.held_at) {
-    await db.execute({ sql: "UPDATE order_relay_legs SET status = 'open' WHERE id = ? AND status = 'waiting'", args: [String(leg3.id)] });
-    await notifyRidersOfLastMile(orderId);
+
+  const { payFromWallet } = await import("../wallet/service.js");
+  const paymentId = fee > 0
+    ? await payFromWallet({ userId: customerId, amount: fee, orderId, environment, note: `Rider from the petrol station, order ${orderId}` })
+    : "free";
+  if (!paymentId) {
+    if (hasIntents) {
+      await db.execute({
+        sql: "UPDATE relay_last_mile_intents SET status = 'failed', error_message = 'insufficient_wallet_balance', updated_at = datetime('now') WHERE id = ?",
+        args: [intentId],
+      }).catch(() => {});
+    }
+    throw new RelayError(409, "insufficient_wallet_balance", `Top up your wallet with at least UGX ${fee.toLocaleString("en-UG")} to send a rider.`);
   }
-  return { orderId, charged: fee };
+
+  if (hasIntents) {
+    await db.execute({
+      sql: "UPDATE relay_last_mile_intents SET status = 'funded', payment_id = ?, updated_at = datetime('now') WHERE id = ?",
+      args: [paymentId, intentId],
+    });
+  }
+
+  const intentRow: Row = { id: intentId, quoted_fee: fee, payment_id: paymentId };
+  return commitFundedLastMileIntent(order, relay, leg3, intentRow, customerId, environment);
 }
 
-/** Who may watch a relayed order: the customer, everyone who carries or holds it, the seller, and staff. */
+async function commitFundedLastMileIntent(
+  order: Row,
+  relay: Row,
+  leg3: Row,
+  intent: Row,
+  customerId: string,
+  environment: "live" | "sandbox",
+): Promise<{ orderId: string; charged: number; intentId?: string; status: string }> {
+  const orderId = String(order.id);
+  const fee = Number(intent.quoted_fee);
+  const hasIntents = await hasTable("relay_last_mile_intents");
+  const commitStatements: import("../db/client.js").DbStatement[] = [
+    {
+      sql: "UPDATE order_relay SET last_mile = 'door' WHERE order_id = ? AND last_mile != 'door' AND released_at IS NULL",
+      args: [orderId],
+    },
+    requireChangedRow,
+    {
+      sql: "UPDATE orders SET estimated_total = COALESCE(estimated_total, 0) + ?, delivery_fee = COALESCE(delivery_fee, 0) + ?, updated_at = datetime('now') WHERE id = ?",
+      args: [fee, fee, orderId],
+    },
+    ...(relay.held_at ? [{
+      sql: "UPDATE order_relay_legs SET status = 'open' WHERE id = ? AND status = 'waiting'",
+      args: [String(leg3.id)],
+    }] : []),
+    ...(hasIntents ? [{
+      sql: "UPDATE relay_last_mile_intents SET status = 'committed', updated_at = datetime('now') WHERE id = ?",
+      args: [String(intent.id)],
+    }] : []),
+  ];
+
+  try {
+    if (fee > 0 && order.funds_model === MERCHANT_MODEL) {
+      await postLedgerTransaction({
+        kind: "relay_last_leg_funded",
+        idempotencyKey: `relay-last-leg:${orderId}`,
+        environment,
+        referenceType: "order",
+        referenceId: orderId,
+        actorId: customerId,
+        postings: [
+          { ownerType: "provider", ownerId: "collections", purpose: "clearing", environment, amount: -fee },
+          { ownerType: "order", ownerId: orderId, purpose: "settlement_escrow", environment, amount: fee },
+        ],
+        additionalStatements: commitStatements,
+      });
+    } else {
+      await executeBatch(commitStatements);
+    }
+  } catch (err) {
+    // If the parcel was concurrently collected or already switched to door, refund the newly debited wallet amount!
+    const freshRelay = await relayRow(orderId);
+    if (freshRelay?.released_at || freshRelay?.last_mile === "door") {
+      if (fee > 0) {
+        const { refundToWallet } = await import("../wallet/service.js");
+        await refundToWallet(customerId, fee, {
+          orderId,
+          environment,
+          note: `Automatic refund: parcel ${orderId} changed before last-mile dispatch`,
+          actorId: customerId,
+        });
+      }
+      if (hasIntents) {
+        await db.execute({
+          sql: "UPDATE relay_last_mile_intents SET status = 'refunded', error_message = 'concurrent_state_change', updated_at = datetime('now') WHERE id = ?",
+          args: [String(intent.id)],
+        }).catch(() => {});
+      }
+      throw new RelayError(409, freshRelay?.released_at ? "already_collected" : "not_available",
+        freshRelay?.released_at ? "This parcel was already collected. Your wallet was refunded." : "A rider is already arranged. Your wallet was refunded.");
+    }
+    throw err;
+  }
+
+  await logOrderEvent(orderId, `Customer sent for a rider from the station (UGX ${fee.toLocaleString("en-UG")})`, customerId);
+  if (relay.held_at) {
+    await notifyRidersOfLastMile(orderId);
+  }
+  return { orderId, charged: fee, ...(hasIntents ? { intentId: String(intent.id) } : {}), status: "committed" };
+}
+
+/** Who may watch a relayed order: the customer, everyone who carries or holds it, the seller, and staff.
+ * Non-admin actors are strictly scoped to the active platform environment. */
 export async function canWatchRelay(order: Row, userId: string, role: string): Promise<boolean> {
-  if (role === "admin" || order.customer_id === userId || order.rider_id === userId) return true;
+  if (role === "admin") return true;
+  const currentEnv = await getPlatformEnvironment();
+  const orderEnv = order.environment === "sandbox" ? "sandbox" : "live";
+  if (orderEnv !== currentEnv) return false;
+  if (order.customer_id === userId || order.rider_id === userId) return true;
   const legs = await relayLegs(String(order.id));
   if (legs.some((leg) => leg.provider_id === userId)) return true;
   if (order.restaurant_id) {
@@ -1188,34 +1613,41 @@ export async function noticeMatatuArrived(orderId: string): Promise<void> {
 }
 
 /** Handoff at the stage: the operator enters the customer's code and gives them the parcel. The order is done. */
-async function handToCustomerAtStageOne(operatorId: string, code: string): Promise<{ orderId: string }> {
+async function handToCustomerAtStageOne(operatorId: string, code: string): Promise<{ orderId: string; settlementPending?: boolean }> {
+  const currentEnv = await getPlatformEnvironment();
   const relay = (await db.execute({
-    sql: `SELECT r.*, l.id AS leg2_id FROM order_relay r JOIN order_relay_legs l ON l.order_id = r.order_id AND l.leg = 2
+    sql: `SELECT r.*, l.id AS leg2_id FROM order_relay r
+          JOIN order_relay_legs l ON l.order_id = r.order_id AND l.leg = 2
+          JOIN orders o ON o.id = r.order_id
           WHERE r.collect_code = ? AND r.meet_stage_id IS NOT NULL AND r.missed_at IS NULL AND r.released_at IS NULL
-            AND l.provider_id = ? AND l.status IN ('in_transit', 'arrived')`,
-    args: [code.trim(), operatorId],
+            AND l.provider_id = ? AND l.status IN ('in_transit', 'arrived') AND o.environment = ?`,
+    args: [code.trim(), operatorId, currentEnv],
   })).rows[0] as Row | undefined;
   if (!relay) throw new RelayError(404, "code_not_found", "That code doesn't match a customer meeting your matatu.");
+  await assertCodeNotLockedOrExpired(relay, "collect_code_attempts");
   const orderId = String(relay.order_id);
   const changes = await executeBatch([
     { sql: "UPDATE order_relay SET released_at = datetime('now'), released_to = 'customer', released_by = ? WHERE order_id = ? AND released_at IS NULL", args: [operatorId, orderId] },
     { sql: "UPDATE order_relay_legs SET status = 'done', handed_over_at = datetime('now'), handed_over_to = ? WHERE id = ?", args: [`customer:${orderId}`, String(relay.leg2_id)] },
   ]);
   if (!changes[0]) throw new RelayError(409, "already_collected", "This parcel was already collected.");
+  await setCustodyState(orderId, "delivered");
   await logOrderEvent(orderId, `Customer collected the parcel from the matatu at ${relay.meet_stage_name}`, operatorId);
-  await finishCollectedOrder(orderId, operatorId);
+  const settled = await finishCollectedOrder(orderId, operatorId);
   const order = await orderRow(orderId);
   if (order.customer_id) {
     await tell(String(order.customer_id), { title: "Collected — thank you!", body: `You collected your parcel at ${relay.meet_stage_name}.`, url: `/orders/${orderId}`, tag: `order-${orderId}` }).catch(() => {});
   }
-  return { orderId };
+  return { orderId, ...(settled.pending ? { settlementPending: true } : {}) };
 }
 
 /** The customer wasn't at the stage. If admin allows it, the parcel goes on to the petrol station near them. */
 async function customerMissedMatatuOne(operatorId: string, legId: string): Promise<{ orderId: string; station: string }> {
+  const currentEnv = await getPlatformEnvironment();
   const leg2 = (await db.execute({
-    sql: "SELECT * FROM order_relay_legs WHERE id = ? AND leg = 2 AND provider_id = ? AND status IN ('in_transit', 'arrived')",
-    args: [legId, operatorId],
+    sql: `SELECT l.* FROM order_relay_legs l JOIN orders o ON o.id = l.order_id
+          WHERE l.id = ? AND l.leg = 2 AND l.provider_id = ? AND l.status IN ('in_transit', 'arrived') AND o.environment = ?`,
+    args: [legId, operatorId, currentEnv],
   })).rows[0] as Row | undefined;
   if (!leg2) throw new RelayError(404, "not_found", "This parcel isn't on your matatu.");
   const orderId = String(leg2.order_id);
@@ -1252,67 +1684,240 @@ async function customerMissedMatatuOne(operatorId: string, legId: string): Promi
 
 // The handoffs, each moving a whole multi-store bag when its orders share the relay.
 
-export async function claimLastMile(riderId: string, legId: string, opts: { demo?: boolean } = {}): Promise<{ orderId: string }> {
+export async function claimLastMile(riderId: string, legId: string, opts: { demo?: boolean } = {}): Promise<{ orderId: string; bagStatus?: BagPropagationResult }> {
   const result = await claimLastMileOne(riderId, legId, opts);
-  await alongWithMates(result.orderId, async (mateId) => {
+  const bagStatus = await alongWithMates(result.orderId, "claim_last_mile", riderId, async (mateId) => {
     const leg = await legOf(mateId, 3);
     if (leg?.status === "open") await claimLastMileOne(riderId, String(leg.id), opts);
   });
-  return result;
+  return { ...result, ...(bagStatus ? { bagStatus } : {}) };
 }
 
-export async function collectFromMatatu(riderId: string, legId: string, code: string): Promise<{ orderId: string }> {
+export async function collectFromMatatu(riderId: string, legId: string, code: string): Promise<{ orderId: string; settlementPending?: boolean; bagStatus?: BagPropagationResult }> {
   const result = await collectFromMatatuOne(riderId, legId, code);
-  await alongWithMates(result.orderId, async (mateId) => {
+  const bagStatus = await alongWithMates(result.orderId, "collect_matatu", riderId, async (mateId) => {
     const leg = await legOf(mateId, 3);
     if (!leg || leg.status !== "assigned" || leg.provider_id !== riderId) return;
     const relay = await relayRow(mateId);
     const mateCode = relay?.drop_mode === "station" ? relay.release_code : (await legOf(mateId, 2))?.handoff_code;
     if (mateCode) await collectFromMatatuOne(riderId, String(leg.id), String(mateCode));
   });
-  return result;
+  return { ...result, ...(bagStatus ? { bagStatus } : {}) };
 }
 
-export async function receiveAtStation(staff: StationStaff, code: string): Promise<{ orderId: string }> {
+export async function receiveAtStation(staff: StationStaff, code: string): Promise<{ orderId: string; settlementPending?: boolean; bagStatus?: BagPropagationResult }> {
   const result = await receiveAtStationOne(staff, code);
-  await alongWithMates(result.orderId, async (mateId) => {
+  const bagStatus = await alongWithMates(result.orderId, "receive_station", `${staff.kind}:${staff.id}`, async (mateId) => {
     const leg = await legOf(mateId, 2);
     if (leg?.handoff_code) await receiveAtStationOne(staff, String(leg.handoff_code));
   });
-  return result;
+  return { ...result, ...(bagStatus ? { bagStatus } : {}) };
 }
 
-export async function releaseToCustomer(staff: StationStaff, code: string): Promise<{ orderId: string }> {
+export async function releaseToCustomer(staff: StationStaff, code: string): Promise<{ orderId: string; settlementPending?: boolean; bagStatus?: BagPropagationResult }> {
   const result = await releaseToCustomerOne(staff, code);
-  await alongWithMates(result.orderId, async (mateId) => {
+  const bagStatus = await alongWithMates(result.orderId, "release_customer", `${staff.kind}:${staff.id}`, async (mateId) => {
     const relay = await relayRow(mateId);
     if (relay?.collect_code) await releaseToCustomerOne(staff, String(relay.collect_code));
   });
-  return result;
+  return { ...result, ...(bagStatus ? { bagStatus } : {}) };
 }
 
-export async function sendRiderFromStation(customerId: string, orderId: string): Promise<{ orderId: string; charged: number }> {
-  const result = await sendRiderFromStationOne(customerId, orderId);
-  await alongWithMates(orderId, (mateId) => sendRiderFromStationOne(customerId, mateId));
-  return result;
+export async function sendRiderFromStation(
+  customerId: string,
+  orderId: string,
+  opts: { idempotencyKey?: string; expectedFee?: number } = {},
+): Promise<{ orderId: string; charged: number; intentId?: string; status?: string; bagStatus?: BagPropagationResult }> {
+  const result = await sendRiderFromStationOne(customerId, orderId, opts);
+  const bagStatus = await alongWithMates(orderId, "send_rider", customerId, (mateId) =>
+    sendRiderFromStationOne(customerId, mateId, opts.idempotencyKey ? { idempotencyKey: `${opts.idempotencyKey}:${mateId}` } : {}),
+  );
+  return { ...result, ...(bagStatus ? { bagStatus } : {}) };
 }
 
-export async function handToCustomerAtStage(operatorId: string, code: string): Promise<{ orderId: string }> {
+export async function handToCustomerAtStage(operatorId: string, code: string): Promise<{ orderId: string; settlementPending?: boolean; bagStatus?: BagPropagationResult }> {
   const result = await handToCustomerAtStageOne(operatorId, code);
-  await alongWithMates(result.orderId, async (mateId) => {
+  const bagStatus = await alongWithMates(result.orderId, "hand_stage", operatorId, async (mateId) => {
     const relay = await relayRow(mateId);
     if (relay?.collect_code) await handToCustomerAtStageOne(operatorId, String(relay.collect_code));
   });
-  return result;
+  return { ...result, ...(bagStatus ? { bagStatus } : {}) };
 }
 
-export async function customerMissedMatatu(operatorId: string, legId: string): Promise<{ orderId: string; station: string }> {
+export async function customerMissedMatatu(operatorId: string, legId: string): Promise<{ orderId: string; station: string; bagStatus?: BagPropagationResult }> {
   const result = await customerMissedMatatuOne(operatorId, legId);
-  await alongWithMates(result.orderId, async (mateId) => {
+  const bagStatus = await alongWithMates(result.orderId, "missed_matatu", operatorId, async (mateId) => {
     const leg = await legOf(mateId, 2);
     if (leg && leg.provider_id === operatorId && ["in_transit", "arrived"].includes(String(leg.status))) await customerMissedMatatuOne(operatorId, String(leg.id));
   });
-  return result;
+  return { ...result, ...(bagStatus ? { bagStatus } : {}) };
+}
+
+// ---------------------------------------------------------------------------
+// Parcel & Relay Incidents, Exceptions & Bag Reconciliation
+// ---------------------------------------------------------------------------
+
+export const PARCEL_INCIDENT_KINDS = [
+  "return_requested",
+  "returned",
+  "lost",
+  "damaged",
+  "refused",
+  "unclaimed",
+  "bag_partial_exception",
+  "support_escalation",
+] as const;
+
+export type ParcelIncidentKind = (typeof PARCEL_INCIDENT_KINDS)[number];
+
+const CUSTODY_FOR_INCIDENT: Partial<Record<ParcelIncidentKind, string>> = {
+  return_requested: "return_pending",
+  returned: "returned",
+  lost: "lost",
+  damaged: "damaged",
+  refused: "refused",
+  unclaimed: "unclaimed",
+  support_escalation: "escalated",
+};
+
+/** Infers the accountable custodian of an order from its current relay/order state. */
+async function inferCustodian(order: Row): Promise<{ type: string; id: string | null }> {
+  const orderId = String(order.id);
+  const relay = await relayRow(orderId);
+  if (relay?.held_at && !relay.released_at) return { type: "station", id: String(relay.outlet_id ?? "") || null };
+  const legs = await relayLegs(orderId);
+  const leg2 = legs.find((l) => Number(l.leg) === 2 && ["in_transit", "arrived"].includes(String(l.status)));
+  if (leg2?.provider_id) return { type: "operator", id: String(leg2.provider_id) };
+  if (order.rider_id) return { type: "rider", id: String(order.rider_id) };
+  return { type: "customer", id: String(order.customer_id ?? "") || null };
+}
+
+export async function reportParcelIncident(input: {
+  orderId: string;
+  actorId: string;
+  actorRole: string;
+  kind: ParcelIncidentKind;
+  notes?: string;
+  evidence?: Record<string, unknown>;
+}): Promise<Row> {
+  if (!(await hasTable("parcel_incidents"))) {
+    throw new RelayError(409, "incidents_unavailable", "Apply migration 0346 first to record parcel incidents.");
+  }
+  const order = await orderRow(input.orderId);
+  if (!order) throw new RelayError(404, "not_found", "Order not found.");
+  if (input.actorRole !== "admin") {
+    await assertOrderMatchesWorld(order);
+    const allowed = await canWatchRelay(order, input.actorId, input.actorRole);
+    if (!allowed) throw new RelayError(403, "forbidden", "You are not part of this delivery.");
+  }
+  const custodian = await inferCustodian(order);
+  const id = newId("pinc");
+  const env = order.environment === "sandbox" ? "sandbox" : "live";
+  await db.execute({
+    sql: `INSERT INTO parcel_incidents (id, order_id, environment, kind, status, custodian_type, custodian_id, reported_by, evidence_json, notes)
+          VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`,
+    args: [id, input.orderId, env, input.kind, custodian.type, custodian.id, input.actorId, input.evidence ? JSON.stringify(input.evidence) : null, input.notes ?? null],
+  });
+  const nextCustody = CUSTODY_FOR_INCIDENT[input.kind];
+  if (nextCustody) await setCustodyState(input.orderId, nextCustody);
+  await logOrderEvent(input.orderId, `Parcel incident recorded: ${input.kind}${input.notes ? ` — ${input.notes.slice(0, 120)}` : ""}`, input.actorId);
+  return (await db.execute({ sql: "SELECT * FROM parcel_incidents WHERE id = ?", args: [id] })).rows[0] as Row;
+}
+
+export async function resolveParcelIncident(input: {
+  incidentId: string;
+  actorId: string;
+  status: "investigating" | "resolved" | "closed";
+  resolutionNote: string;
+}): Promise<Row> {
+  if (!(await hasTable("parcel_incidents"))) {
+    throw new RelayError(409, "incidents_unavailable", "Apply migration 0346 first.");
+  }
+  const existing = (await db.execute({ sql: "SELECT * FROM parcel_incidents WHERE id = ?", args: [input.incidentId] })).rows[0] as Row | undefined;
+  if (!existing) throw new RelayError(404, "not_found", "Incident not found.");
+  const resolvedAt = input.status === "investigating" ? null : new Date().toISOString();
+  await db.execute({
+    sql: `UPDATE parcel_incidents SET status = ?, resolution_note = ?, resolved_by = ?, resolved_at = COALESCE(?, resolved_at), updated_at = datetime('now') WHERE id = ?`,
+    args: [input.status, input.resolutionNote, input.actorId, resolvedAt, input.incidentId],
+  });
+  await logOrderEvent(String(existing.order_id), `Parcel incident ${input.incidentId} updated to ${input.status}: ${input.resolutionNote.slice(0, 120)}`, input.actorId);
+  return (await db.execute({ sql: "SELECT * FROM parcel_incidents WHERE id = ?", args: [input.incidentId] })).rows[0] as Row;
+}
+
+/** Finance-only approval for refund/compensation on a parcel incident. Credits the customer wallet once. */
+export async function approveIncidentCompensation(input: {
+  incidentId: string;
+  financeActorId: string;
+  amount: number;
+  note: string;
+}): Promise<Row> {
+  if (!(await hasTable("parcel_incidents"))) {
+    throw new RelayError(409, "incidents_unavailable", "Apply migration 0346 first.");
+  }
+  const existing = (await db.execute({ sql: "SELECT * FROM parcel_incidents WHERE id = ?", args: [input.incidentId] })).rows[0] as Row | undefined;
+  if (!existing) throw new RelayError(404, "not_found", "Incident not found.");
+  if (existing.compensation_approved_at) {
+    throw new RelayError(409, "already_compensated", "Compensation has already been approved for this incident.");
+  }
+  const order = await orderRow(String(existing.order_id));
+  if (!order) throw new RelayError(404, "not_found", "Order not found.");
+  const env = order.environment === "sandbox" ? "sandbox" : "live";
+  const claimed = await db.execute({
+    sql: `UPDATE parcel_incidents SET compensation_amount = ?, compensation_approved_by = ?, compensation_approved_at = datetime('now'),
+          resolution_note = COALESCE(resolution_note || ' | ', '') || ?, status = 'resolved', updated_at = datetime('now')
+          WHERE id = ? AND compensation_approved_at IS NULL`,
+    args: [input.amount, input.financeActorId, input.note, input.incidentId],
+  });
+  if (!claimed.rowsAffected) throw new RelayError(409, "already_compensated", "Compensation has already been approved for this incident.");
+  if (input.amount > 0 && order.customer_id) {
+    const { refundToWallet } = await import("../wallet/service.js");
+    await refundToWallet(String(order.customer_id), input.amount, {
+      orderId: String(order.id),
+      environment: env,
+      note: `Parcel incident compensation (${input.incidentId}): ${input.note}`,
+      actorId: input.financeActorId,
+    });
+  }
+  await logOrderEvent(String(order.id), `Finance approved compensation of UGX ${input.amount.toLocaleString("en-UG")} for incident ${input.incidentId}`, input.financeActorId);
+  return (await db.execute({ sql: "SELECT * FROM parcel_incidents WHERE id = ?", args: [input.incidentId] })).rows[0] as Row;
+}
+
+/** Inspects and marks reconciled any multi-store bag relay transition exceptions. */
+export async function reconcileRelayBag(bundleId: string, actorId: string): Promise<{
+  bundleId: string;
+  children: Array<{ orderId: string; stage: string; leg1Status: string | null; leg2Status: string | null; leg3Status: string | null }>;
+  reconciledTransitions: number;
+}> {
+  const rows = (await db.execute({
+    sql: `SELECT o.id, o.stage,
+                 (SELECT status FROM order_relay_legs WHERE order_id = o.id AND leg = 1) AS leg1_status,
+                 (SELECT status FROM order_relay_legs WHERE order_id = o.id AND leg = 2) AS leg2_status,
+                 (SELECT status FROM order_relay_legs WHERE order_id = o.id AND leg = 3) AS leg3_status
+          FROM orders o WHERE o.delivery_bundle_id = ? ORDER BY o.created_at, o.id`,
+    args: [bundleId],
+  })).rows as Row[];
+  let reconciledTransitions = 0;
+  if (await hasTable("relay_bag_transitions")) {
+    const res = await db.execute({
+      sql: "UPDATE relay_bag_transitions SET status = 'reconciled', updated_at = datetime('now') WHERE bundle_id = ? AND status = 'partial_exception'",
+      args: [bundleId],
+    });
+    reconciledTransitions = res.rowsAffected;
+  }
+  if (rows.length) {
+    await logOrderEvent(String(rows[0].id), `Admin reconciled multi-store relay bag ${bundleId}`, actorId).catch(() => {});
+  }
+  return {
+    bundleId,
+    children: rows.map((r) => ({
+      orderId: String(r.id),
+      stage: String(r.stage),
+      leg1Status: (r.leg1_status as string | null) ?? null,
+      leg2Status: (r.leg2_status as string | null) ?? null,
+      leg3Status: (r.leg3_status as string | null) ?? null,
+    })),
+    reconciledTransitions,
+  };
 }
 
 /** The matatu reached the drop: the bag's other orders arrive with it (the route handler tells people once). */
