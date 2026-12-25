@@ -38,6 +38,19 @@ function setAt(obj: ChannelsConfig, path: string, value: unknown): ChannelsConfi
   return next as ChannelsConfig;
 }
 
+function ProjectPilotAccountPicker({value,disabled,onChange}:{value:string;disabled:boolean;onChange:(v:string)=>void}){
+  const [query,setQuery]=useState(""),[account,setAccount]=useState<{id:string;name:string}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  const accounts=value.split(",").map(v=>v.trim()).filter(Boolean);
+  async function lookup(){if(!query.trim()||busy)return;setBusy(true);setError("");setAccount(null);try{const found=await api.adminResolveProjectPilotAccount(query.trim());setAccount(found.account);}catch{setError("No unique active real customer was found. Use their verified email or exact account ID.");}finally{setBusy(false);}}
+  return <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
+    <Field id="pilot-account-lookup" label="Resolve an approved pilot customer" hint="Exact verified email or account ID. This lookup does not contact them or enable live Projects."><input id="pilot-account-lookup" value={query} disabled={busy||disabled} onChange={e=>{setQuery(e.target.value);setAccount(null);setError("");}} placeholder="Verified email or account ID" className="w-full text-sm text-ink outline-none"/></Field>
+    <button type="button" className="rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm font-semibold" disabled={busy||disabled||!query.trim()} onClick={()=>void lookup()}>{busy?"Checking…":"Find account"}</button>
+    {error&&<p role="alert" className="text-sm text-ink">{error}</p>}
+    {account&&<div className="space-y-1"><p className="text-sm font-semibold">{account.name}</p><p className="break-all text-xs text-ink-500">Account ID: {account.id}</p><button type="button" className="rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm font-semibold" disabled={disabled||accounts.includes(account.id)||accounts.length>=20} onClick={()=>{onChange([...accounts,account.id].join(","));setQuery("");setAccount(null);}}>Add to approved accounts (unsaved)</button></div>}
+    <p className="text-xs text-ink-500">{accounts.length} selected. Review the saved approved IDs and save settings explicitly.</p>
+  </div>;
+}
+
 function FieldControl({
   field,
   value,
@@ -267,6 +280,7 @@ export default function ClarionSettings({ area }: { area: ClarionArea }) {
                 </Pill>
               </div>
               )}
+              {area==="projects"&&hasPermission(user?.adminRole??null,"customers.view")&&<ProjectPilotAccountPicker value={config.projects.livePilotAccountIds} disabled={!canManage||saving} onChange={v=>setConfig(c=>c?setAt(c,"projects.livePilotAccountIds",v):c)}/>}
               {fields.map((f) => (
                 <FieldControl
                   key={f.path}

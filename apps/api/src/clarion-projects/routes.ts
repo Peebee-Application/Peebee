@@ -13,7 +13,8 @@ import { requirePermission } from "../admin/permissions.js";
 import { logActivity } from "../admin/activity.js";
 import { clientIp,consume,hashKey,tooManyRequests } from "../lib/ratelimit.js";
 import { getR2Bucket, r2IsReady } from "../storage/r2.js";
-import { findActiveUserWithRoleById } from "../auth/roles.js";
+import { findActiveUserWithRoleById, peebeeRolePredicate } from "../auth/roles.js";
+import { isDemoUserId } from "../practice/people.js";
 
 export const clarionProjectsRoutes = new Hono();
 const base = "/clarion/projects";
@@ -49,7 +50,7 @@ async function ready(c:Context,allowLive=false):Promise<ProjectEnvironment>{
       // Pilot overrides every broad/guest setting and fails closed before its additive migration.
       const ids=new Set(cfg.projects.livePilotAccountIds.split(",").filter(Boolean));
       const u=await auth(c);
-      if(ids.size<2||ids.size>20||!u||!ids.has(u)||!await findActiveUserWithRoleById(u,"customer")||!await hasColumn("clarion_projects","live_pilot"))throw unavailable();
+      if(ids.size<2||ids.size>20||!u||!ids.has(u)||!await activePilotAccount(u)||!await hasColumn("clarion_projects","live_pilot"))throw unavailable();
       requestPilotAccounts.set(c,ids);
     }else if(!cfg.projects.livePlanningEnabled)throw unavailable();
   }
@@ -62,6 +63,27 @@ function protectedRoute(fn:(c:Context)=>Promise<Response>,allowLive=false): Hand
 }
 const protectedPlanningRoute=(fn:(c:Context)=>Promise<Response>)=>protectedRoute(fn,true);
 const get=async<T>(sql:string,args:(string|number|null)[]=[])=>((await db.execute({sql,args})).rows[0] as unknown as T|undefined)??null;
+// The explicit demo-account mark is essential for a real pilot, not merely a practice token check.
+async function activePilotAccount(userId:string){
+  if(!id.safeParse(userId).success||isDemoUserId(userId)||!await hasColumn("users","is_demo"))return null;
+  return get<{id:string;name:string}>(`SELECT u.id,u.name FROM users u WHERE u.id=? AND u.status='active' AND u.is_demo=0 AND ${await peebeeRolePredicate("u","customer")}`,[userId]);
+}
+// Exact identifier lookup by authorized operators, before enabling the pilot; never a public directory.
+clarionProjectsRoutes.post("/admin/clarion/projects/pilot-account/resolve",requireAuth,requireRole("admin"),requirePermission("settings.manage"),requirePermission("customers.view"),async c=>{
+  c.header("Cache-Control","private, no-store");
+  try{
+    if(inPractice()||await getPlatformEnvironment()!=="live")throw unavailable();
+    const b=await body(c,z.object({identifier:z.string().trim().min(1).max(254)}).strict());
+    let accountId:string;
+    if(b.identifier.includes("@")){
+      if(!z.string().email().safeParse(b.identifier).success)throw invalid("Enter an exact verified email address or account ID.");
+      const found=(await db.execute({sql:"SELECT id FROM users WHERE lower(email)=lower(?) AND email_verified_at IS NOT NULL LIMIT 2",args:[b.identifier]})).rows;
+      if(found.length!==1)throw unavailable();accountId=String(found[0].id);
+    }else accountId=b.identifier;
+    const account=await activePilotAccount(accountId);if(!account)throw unavailable();
+    return c.json({account});
+  }catch(e){return fail(c,e);}
+});
 async function body<T>(c:Context,schema:z.ZodType<T>):Promise<T>{const result=schema.safeParse(await c.req.json().catch(()=>null));if(!result.success)throw invalid("Check the submitted information.");return result.data;}
 function audit(projectId:string, actor:string, action:string, target:string|null=null, details:string|null=null):DbStatement{
   return {sql:"INSERT INTO clarion_project_audit(id,project_id,actor_id,action,target_id,details) VALUES(?,?,?,?,?,?)",args:[newId("pja"),projectId,actor,action,target,details]};
@@ -268,7 +290,7 @@ clarionProjectsRoutes.post(base+"/:projectId/invite",...customer,protectedPlanni
   const a=await project(c);owner(a);editor(a);
   if(a.p.finance_mode==="pooled"&&await hasTable("clarion_project_finance_rules")&&await get("SELECT project_id FROM clarion_project_finance_rules WHERE project_id=?",[a.p.id]))throw conflict("Configure pooled members and approvers before proposing financial terms. Later changes require governance.");
   const b=await body(c,z.object({userId:id,role:z.enum(roles)}).strict());
-  if((pilot(c)&&(!pilotAccounts(c)!.has(b.userId)||["approver","treasurer"].includes(b.role)))||b.userId===actor(c)||!await findActiveUserWithRoleById(b.userId,"customer")||a.p.group_id&&!await groupRole(a.p.group_id,b.userId,env(c)))throw unavailable();
+  if((pilot(c)&&(!pilotAccounts(c)!.has(b.userId)||!await activePilotAccount(b.userId)||["approver","treasurer"].includes(b.role)))||b.userId===actor(c)||!await findActiveUserWithRoleById(b.userId,"customer")||a.p.group_id&&!await groupRole(a.p.group_id,b.userId,env(c)))throw unavailable();
   await batchChange([{sql:"INSERT INTO clarion_project_members(project_id,user_id,role,status) VALUES(?,?,?,'invited') ON CONFLICT(project_id,user_id) DO UPDATE SET role=excluded.role,status='invited' WHERE clarion_project_members.status='revoked'",args:[a.p.id,b.userId,b.role]},requireChangedRow,audit(a.p.id,actor(c),"invited",b.userId,b.role)]);
   return c.json({ok:true});
 }));

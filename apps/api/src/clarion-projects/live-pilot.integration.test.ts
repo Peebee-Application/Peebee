@@ -24,18 +24,26 @@ test("restricted live pilot: schema readiness, private real-route lifecycle, two
   async batch(statements:{sql:string;args:InArgs}[]){const rows=await client.batch(statements,"write");return rows.map(r=>({results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:0}}));}
  } as unknown as D1Database);
  resetSchemaCache();invalidateSettingsCache();
- const users=["pilot-owner","pilot-member","pilot-not-invited","pilot-excluded"],tokens:Record<string,string>={};
+ const users=["pilot-owner","pilot-member","pilot-not-invited","pilot-excluded","pilot-marked-demo"],tokens:Record<string,string>={};
  for(const [i,u] of users.entries()){
-  await client.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role) VALUES(?,?,?,?,?)",args:[u,"+25670022200"+i,u,"h","customer"]});tokens[u]=await signToken({sub:u,role:"customer"});
+  await client.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role,email,email_verified_at,is_demo) VALUES(?,?,?,?,?,?,?,?)",args:[u,"+25670022200"+i,u,"h","customer",u+"@example.test",i===2?null:"2026-12-25",i===4?1:0]});tokens[u]=await signToken({sub:u,role:"customer"});
  }
+ await client.execute("INSERT INTO users(id,phone,name,password_hash,role,admin_role) VALUES('pilot-admin','+25670022299','Synthetic administrator','h','admin','super_admin')");tokens["pilot-admin"]=await signToken({sub:"pilot-admin",role:"admin"});
  const app=new Hono().route("/v1",clarionProjectsRoutes).route("/v1",projectFinanceRoutes);
  const call=(path:string,method="GET",user?:string,body?:unknown)=>app.request("/v1/clarion/projects"+path,{method,headers:{...(user?{Authorization:"Bearer "+tokens[user]}:{}),"Content-Type":"application/json"},...(body!==undefined?{body:JSON.stringify(body)}:{})});
  const post=(path:string,user:string,body:unknown)=>call(path,"POST",user,body);
+ const resolve=(identifier:string,user?:string)=>app.request("/v1/admin/clarion/projects/pilot-account/resolve",{method:"POST",headers:{...(user?{Authorization:"Bearer "+tokens[user]}:{}),"Content-Type":"application/json"},body:JSON.stringify({identifier})});
  const result=async(res:Response,status:number)=>{const data=await res.json();assert.equal(res.status,status,JSON.stringify(data));return data;};
  const input={title:"Pilot operational acceptance",objective:"Coordinate materials",audience:"private",financeMode:"none",complexity:"collaborative"};
  const owner="pilot-owner",member="pilot-member",uninvited="pilot-not-invited",excluded="pilot-excluded",ids=[owner,member,uninvited].join(",");
  try{
   await setPlatformEnvironment("live");await result(await call("","GET",owner),404);
+  assert.equal((await resolve("pilot-owner@example.test")).status,401);
+  assert.equal((await resolve("pilot-owner@example.test",owner)).status,403);
+  const resolved=await result(await resolve("PILOT-OWNER@example.test","pilot-admin"),200);assert.deepEqual(resolved.account,{id:owner,name:owner});
+  assert.deepEqual((await result(await resolve(member,"pilot-admin"),200)).account,{id:member,name:member});
+  await result(await resolve("pilot-not-invited@example.test","pilot-admin"),404);await result(await resolve("pilot-marked-demo@example.test","pilot-admin"),404);
+  await result(await resolve("pilot-marked-demo","pilot-admin"),404);
   // Broad mode is unchanged pre-migration; the pilot itself fails closed.
   await saveChannelsConfig({projects:{livePlanningEnabled:true}});
   const existing=(await result(await post("",owner,{...input,audience:"public",publicSummary:"Separate pre-pilot project"}),201)).id;
@@ -44,6 +52,8 @@ test("restricted live pilot: schema readiness, private real-route lifecycle, two
   await result(await call("","GET",owner),404);
   await migrate(migration);resetSchemaCache();
   await result(await call(""),404);await result(await call("","GET",excluded),404);
+  await saveChannelsConfig({projects:{livePilotAccountIds:ids+",pilot-marked-demo"}});await result(await call("","GET","pilot-marked-demo"),404);
+  await saveChannelsConfig({projects:{livePilotAccountIds:ids}});
   await result(await runInPractice(()=>call("","GET",owner)),404);
   await result(await call("/"+existing,"GET",owner),404);
   const directory=await result(await call("","GET",owner),200);assert.equal(directory.sandbox,false);assert.equal(directory.privatePilot,true);assert.deepEqual(directory.projects,[]);assert.equal(directory.canCreate,true);assert.ok(!JSON.stringify(directory).includes(member));
@@ -89,7 +99,7 @@ test("restricted live pilot: schema readiness, private real-route lifecycle, two
   await saveChannelsConfig({projects:{livePilotAccountIds:[owner,uninvited].join(",")}});
   await result(await call(p,"GET",member),404);await result(await call("/portfolio","GET",member),404);
   await saveChannelsConfig({projects:{livePilotAccountIds:ids}});
-  await setPlatformEnvironment("sandbox");await saveChannelsConfig({projects:{sandboxEnabled:true}});await result(await call(p,"GET",owner),404);
+  await setPlatformEnvironment("sandbox");await saveChannelsConfig({projects:{sandboxEnabled:true}});await result(await call(p,"GET",owner),404);await result(await resolve(member,"pilot-admin"),404);
   await setPlatformEnvironment("live");await saveChannelsConfig({projects:{livePilotEnabled:false}});await result(await call("","GET",owner),404);
   // Broad release must be explicitly set again and may not convert pilot data to public.
   await saveChannelsConfig({projects:{livePlanningEnabled:true}});await result(await call("/"+existing),200);await result(await call(p),404);
