@@ -4,6 +4,7 @@ import { requireAuth } from "../../auth/middleware.js";
 import { db } from "../../db/client.js";
 import { inPractice } from "../../db/practice-context.js";
 import { hasTable } from "../../lib/schema.js";
+import {onsiteLocationGuard} from "./on-campus.js";
 import { getPlatformEnvironment } from "../../lib/settings.js";
 import { newId } from "../../lib/ids.js";
 const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["sprouts_daily_diary","sprouts_daily_diary_corrections","sprouts_care_visits","sprouts_responsibility","sprouts_staff_memberships","sprouts_room_positions","sprouts_rooms","sprouts_guardians","sprouts_custody_cases","school_academic_admissions","school_pilot_profiles"].map(hasTable))).every(Boolean);
@@ -17,7 +18,7 @@ const currentSchool="s.status='active' AND p.environment='sandbox' AND p.country
 const admitted="EXISTS(SELECT 1 FROM school_academic_admissions a WHERE a.school_id=v.school_id AND a.learner_ref=v.learner_ref AND a.environment='sandbox' AND a.stage='sprouts' AND a.status='enrolled')";
 const schoolJoin="JOIN edu_schools s ON s.id=v.school_id JOIN school_pilot_profiles p ON p.school_id=s.id";
 const caregiverJoins="JOIN sprouts_responsibility r ON r.visit_id=v.id AND r.school_id=v.school_id AND r.environment='sandbox' JOIN sprouts_staff_memberships m ON m.id=r.current_member_id AND m.school_id=v.school_id AND m.environment='sandbox' JOIN users u ON u.id=m.staff_id JOIN sprouts_room_positions x ON x.visit_id=v.id AND x.school_id=v.school_id AND x.environment='sandbox' JOIN sprouts_rooms b ON b.id=x.current_room_id AND b.school_id=v.school_id AND b.environment='sandbox'";
-const caregiver=`m.staff_id=? AND m.role='caregiver' AND m.status='verified' AND m.owner_id=s.owner_id AND u.status='active' AND u.role='customer' AND (u.phone_verified_at IS NOT NULL OR u.email_verified_at IS NOT NULL) AND b.status='active' AND v.state IN ('in_care','held') AND NOT EXISTS(SELECT 1 FROM sprouts_guardians g WHERE g.school_id=v.school_id AND g.guardian_id=u.id AND g.environment='sandbox' AND g.status!='revoked')`;
+const caregiver=`m.staff_id=? AND m.role='caregiver' AND m.status='verified' AND m.owner_id=s.owner_id AND u.status='active' AND u.role='customer' AND (u.phone_verified_at IS NOT NULL OR u.email_verified_at IS NOT NULL) AND b.status='active' AND x.responsibility_revision=r.revision AND x.proposed_room_id IS NULL AND v.state IN ('in_care','held') AND NOT EXISTS(SELECT 1 FROM sprouts_guardians g WHERE g.school_id=v.school_id AND g.guardian_id=u.id AND g.environment='sandbox' AND g.status!='revoked')`;
 const core=`v.environment='sandbox' AND ${currentSchool} AND ${admitted}`;
 const diaryJoin="JOIN sprouts_daily_diary d ON d.visit_id=v.id AND d.school_id=v.school_id AND d.environment='sandbox' LEFT JOIN sprouts_daily_diary_corrections c ON c.entry_id=d.id AND c.school_id=d.school_id AND c.environment='sandbox'";
 const fields="d.id,d.visit_id,d.school_id,v.learner_ref,d.category,d.outcome,d.recorded_at,c.corrected_at";
@@ -26,19 +27,19 @@ export const sproutsDiaryRoutes=new Hono();
 const routes=sproutsDiaryRoutes;
 routes.get("/sprouts/staff/diary",requireAuth,async c=>{
  if(!await ready())return c.json({ready:false,visits:[],entries:[]});
- const actor=c.get("user").sub;
- const visits=await db.execute({sql:`SELECT v.id AS visit_id,v.school_id,v.learner_ref,r.revision,b.id AS room_id,b.room_ref FROM sprouts_care_visits v ${schoolJoin} ${caregiverJoins} WHERE ${core} AND ${caregiver} LIMIT 500`,args:[actor]});
- const entries=await db.execute({sql:`SELECT ${fields} FROM sprouts_care_visits v ${schoolJoin} ${caregiverJoins} ${diaryJoin} WHERE ${core} AND ${caregiver} ORDER BY d.recorded_at DESC,d.id DESC LIMIT 500`,args:[actor]});
+ const actor=c.get("user").sub,campus=await onsiteLocationGuard();
+ const visits=await db.execute({sql:`SELECT v.id AS visit_id,v.school_id,v.learner_ref,r.revision,b.id AS room_id,b.room_ref FROM sprouts_care_visits v ${schoolJoin} ${caregiverJoins} WHERE ${core} AND ${caregiver} AND ${campus} LIMIT 500`,args:[actor]});
+ const entries=await db.execute({sql:`SELECT ${fields} FROM sprouts_care_visits v ${schoolJoin} ${caregiverJoins} ${diaryJoin} WHERE ${core} AND ${caregiver} AND ${campus} ORDER BY d.recorded_at DESC,d.id DESC LIMIT 500`,args:[actor]});
  return c.json({ready:true,visits:visits.rows.map(r=>({visitId:String(r.visit_id),schoolId:String(r.school_id),learnerRef:String(r.learner_ref),responsibilityRevision:Number(r.revision),roomId:String(r.room_id),roomRef:String(r.room_ref)})),entries:entries.rows.map(entry)});
 });
 routes.post("/sprouts/staff/visits/:visitId/diary",requireAuth,async c=>{
  if(!await ready())return unavailable(c);
- const actor=c.get("user").sub,visit=c.req.param("visitId")??"",p=record.safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
+ const campus=await onsiteLocationGuard(),actor=c.get("user").sub,visit=c.req.param("visitId")??"",p=record.safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
  const q=p.data,entryId=newId("sdi");
- const w=await db.execute({sql:`INSERT OR IGNORE INTO sprouts_daily_diary(id,school_id,environment,visit_id,request_id,member_id,responsibility_revision,room_id,category,outcome) SELECT ?,v.school_id,'sandbox',v.id,?,m.id,r.revision,b.id,?,? FROM sprouts_care_visits v ${schoolJoin} ${caregiverJoins} WHERE v.id=? AND ${core} AND ${caregiver} AND r.revision=? AND b.id=?`,args:[entryId,q.requestId,q.category,q.outcome,visit,actor,q.responsibilityRevision,q.roomId]});
+ const w=await db.execute({sql:`INSERT OR IGNORE INTO sprouts_daily_diary(id,school_id,environment,visit_id,request_id,member_id,responsibility_revision,room_id,category,outcome) SELECT ?,v.school_id,'sandbox',v.id,?,m.id,r.revision,b.id,?,? FROM sprouts_care_visits v ${schoolJoin} ${caregiverJoins} WHERE v.id=? AND ${core} AND ${caregiver} AND ${campus} AND r.revision=? AND b.id=?`,args:[entryId,q.requestId,q.category,q.outcome,visit,actor,q.responsibilityRevision,q.roomId]});
  if(w.rowsAffected===1)return c.json({ok:true,id:entryId},201);
  // An exact retry can recover the ID; changed payload or authority never writes again.
- const prior=(await db.execute({sql:`SELECT d.id FROM sprouts_care_visits v ${schoolJoin} ${caregiverJoins} ${diaryJoin} WHERE v.id=? AND ${core} AND ${caregiver} AND r.revision=? AND b.id=? AND d.request_id=? AND d.member_id=m.id AND d.responsibility_revision=r.revision AND d.room_id=b.id AND d.category=? AND d.outcome=? AND c.entry_id IS NULL`,args:[visit,actor,q.responsibilityRevision,q.roomId,q.requestId,q.category,q.outcome]})).rows[0];
+ const prior=(await db.execute({sql:`SELECT d.id FROM sprouts_care_visits v ${schoolJoin} ${caregiverJoins} ${diaryJoin} WHERE v.id=? AND ${core} AND ${caregiver} AND ${campus} AND r.revision=? AND b.id=? AND d.request_id=? AND d.member_id=m.id AND d.responsibility_revision=r.revision AND d.room_id=b.id AND d.category=? AND d.outcome=? AND c.entry_id IS NULL`,args:[visit,actor,q.responsibilityRevision,q.roomId,q.requestId,q.category,q.outcome]})).rows[0];
  return prior?c.json({ok:true,id:String(prior.id)}):conflict(c);
 });
 routes.get("/sprouts/family/diary",requireAuth,async c=>{
