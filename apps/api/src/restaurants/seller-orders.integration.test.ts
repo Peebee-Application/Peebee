@@ -194,11 +194,8 @@ test("Food seller inbox isolates businesses/environments, paginates and excludes
     assert.equal(closedByHours.is_open, 0, "closing time persists a closed business");
     assert.equal(((await (await call()).json()) as FoodSellerOrders).counts.active, 51);
     await setPlatformEnvironment("sandbox");
-    const sandbox = (await (await call()).json()) as FoodSellerOrders;
-    assert.deepEqual(
-      sandbox.orders.map((order) => order.id),
-      ["sandbox-order"],
-    );
+    const sandbox = await call();
+    assert.equal(sandbox.status, 404, "switching to sandbox must not expose a live-environment restaurant");
     await setPlatformEnvironment("live");
     await client.execute(
       "UPDATE restaurants SET status='suspended' WHERE id='food-a'",

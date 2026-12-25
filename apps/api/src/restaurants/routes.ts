@@ -49,6 +49,8 @@ const profileSchema = z.object({
   // schedule — is_open below is a pure manual toggle in that case.
   openTime: timeOfDay.nullable().optional(),
   closeTime: timeOfDay.nullable().optional(),
+  premisePrivacy: z.enum(["public_storefront", "private_home"]).optional(),
+  coarseArea: z.string().max(120).optional(),
 });
 
 /**
@@ -171,37 +173,70 @@ restaurantRoutes.patch("/restaurants/me", requireAuth, requireRole("customer"), 
   const existing = await ownedRestaurantRows(user.sub);
   if (existing.rows.length === 0) return c.json({ error: "not_found" }, 404);
 
+  const currentRow = existing.rows[0] as Row;
   const fields: Record<string, unknown> = {};
   if(d.themeScene!==undefined||d.themeMode!==undefined){
     if(!await hasColumn("restaurants","theme_scene")||!await hasColumn("restaurants","theme_mode"))return c.json({error:"food_style_unavailable",message:"Food business themes are being enabled. Please try again shortly."},503);
     if(d.themeScene!==undefined)fields.theme_scene=d.themeScene;
     if(d.themeMode!==undefined)fields.theme_mode=d.themeMode;
   }
+  const hasPrivacyCols = await hasColumn("restaurants", "premise_privacy");
+  const hasReviewCol = await hasColumn("restaurants", "review_required_reason");
+  let materialChangeReason: string | null = null;
   if (d.businessType !== undefined) {
-    if (await hasColumn("restaurants", "business_type")) fields.business_type = d.businessType;
+    if (await hasColumn("restaurants", "business_type")) {
+      fields.business_type = d.businessType;
+      if (currentRow.status === "active" && currentRow.business_type && currentRow.business_type !== d.businessType) {
+        materialChangeReason = `Category changed from ${currentRow.business_type} to ${d.businessType}`;
+      }
+    }
     else if (d.businessType !== "restaurant") return c.json({error:"food_categories_unavailable", message:"Food categories are being enabled. Please try again shortly."}, 503);
   }
   if (d.name != null) fields.name = d.name;
   if (d.description != null) fields.description = d.description;
   if (d.cuisine != null) fields.cuisine = d.cuisine;
   if (d.phone != null) fields.phone = d.phone;
-  if (d.address != null) fields.address = d.address;
+  if (d.address != null) {
+    fields.address = d.address;
+    if (currentRow.status === "active" && currentRow.address && currentRow.address !== d.address) {
+      materialChangeReason = materialChangeReason ? `${materialChangeReason}; address changed` : "Pickup address changed";
+    }
+  }
   if (d.lat != null) fields.lat = d.lat;
   if (d.lng != null) fields.lng = d.lng;
+  if (hasPrivacyCols && d.premisePrivacy !== undefined) fields.premise_privacy = d.premisePrivacy;
+  if (hasPrivacyCols && d.coarseArea !== undefined) fields.coarse_area = d.coarseArea;
   if (d.isOpen != null) {
     fields.is_open = d.isOpen ? 1 : 0;
     if (await hasColumn("restaurants", "manual_availability_at")) fields.manual_availability_at = new Date().toISOString();
   }
   if (d.openTime !== undefined) fields.open_time = d.openTime;
   if (d.closeTime !== undefined) fields.close_time = d.closeTime;
+  if (materialChangeReason) {
+    fields.status = "pending_approval";
+    if (hasReviewCol) fields.review_required_reason = materialChangeReason;
+  }
 
   const keys = Object.keys(fields);
   if (keys.length > 0) {
     const setClause = keys.map((k) => `${k} = ?`).join(", ");
-    await db.execute({
-      sql: `UPDATE restaurants SET ${setClause}${keys.every(key=>key.startsWith("theme_"))?"":", updated_at = datetime('now')"} WHERE owner_id = ? AND id = ?`,
-      args: [...keys.map((k) => fields[k]), user.sub, String(existing.rows[0].id)] as never,
-    });
+    const statements = [
+      {
+        sql: `UPDATE restaurants SET ${setClause}${keys.every(key=>key.startsWith("theme_"))?"":", updated_at = datetime('now')"} WHERE owner_id = ? AND id = ?`,
+        args: [...keys.map((k) => fields[k]), user.sub, String(currentRow.id)] as never,
+      },
+    ];
+    if (currentRow.outlet_id && (d.name != null || d.phone != null || d.address != null || d.lat != null || d.lng != null)) {
+      statements.push({
+        sql: `UPDATE merchant_outlets
+              SET name = COALESCE(?, name), phone = COALESCE(?, phone), address = COALESCE(?, address),
+                  lat = COALESCE(?, lat), lng = COALESCE(?, lng), updated_at = datetime('now')
+              WHERE id = ?`,
+        args: [d.name ?? null, d.phone ?? null, d.address ?? null, d.lat ?? null, d.lng ?? null, String(currentRow.outlet_id)] as never,
+      });
+    }
+    if (statements.length > 1) await executeBatch(statements);
+    else await db.execute(statements[0]);
   }
 
   const res = await ownedRestaurantRows(user.sub);
@@ -216,8 +251,8 @@ restaurantRoutes.get("/admin/restaurants", requireAuth, requireRole("admin"), re
   const status = c.req.query("status")?.trim();
   const requested = c.req.query("environment");
   const viewing = requested === "live" || requested === "sandbox" ? requested : await getPlatformEnvironment();
-  const conditions: string[] = [demoPeopleFilter(viewing, "r.id")];
-  const args: string[] = [];
+  const conditions: string[] = ["r.environment = ?", demoPeopleFilter(viewing, "r.id")];
+  const args: string[] = [viewing];
   if (status) {
     conditions.push("r.status = ?");
     args.push(status);
@@ -246,13 +281,14 @@ restaurantRoutes.post(
     const parsed = statusSchema.safeParse(await c.req.json().catch(() => ({})));
     if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
 
-    const before = await db.execute({ sql: "SELECT * FROM restaurants WHERE id = ?", args: [id] });
+    const environment = await getPlatformEnvironment();
+    const before = await db.execute({ sql: "SELECT * FROM restaurants WHERE id = ? AND environment = ?", args: [id, environment] });
     const restaurant = before.rows[0] as Row | undefined;
     if (!restaurant) return c.json({ error: "not_found" }, 404);
 
     await db.execute({
-      sql: "UPDATE restaurants SET status = ?, updated_at = datetime('now') WHERE id = ?",
-      args: [parsed.data.status, id],
+      sql: "UPDATE restaurants SET status = ?, updated_at = datetime('now') WHERE id = ? AND environment = ?",
+      args: [parsed.data.status, id, environment],
     });
 
     await logActivity({
@@ -268,5 +304,59 @@ restaurantRoutes.post(
 
     const updated = await db.execute({ sql: "SELECT * FROM restaurants WHERE id = ?", args: [id] });
     return c.json({ restaurant: updated.rows[0] });
+  },
+);
+
+const safetyIncidentSchema = z.object({
+  severity: z.enum(["low", "medium", "high", "critical"]),
+  reason: z.string().trim().min(5).max(1000),
+  stopSale: z.boolean().default(true),
+});
+
+restaurantRoutes.post(
+  "/admin/restaurants/:id/safety-incident",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("restaurants.manage"),
+  async (c) => {
+    if (!(await hasTable("food_safety_incidents"))) {
+      return c.json({ error: "safety_incidents_unavailable" }, 503);
+    }
+    const id = c.req.param("id") as string;
+    const admin = c.get("user");
+    const parsed = safetyIncidentSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+    const environment = await getPlatformEnvironment();
+    const before = await db.execute({ sql: "SELECT * FROM restaurants WHERE id = ? AND environment = ?", args: [id, environment] });
+    const restaurant = before.rows[0] as Row | undefined;
+    if (!restaurant) return c.json({ error: "not_found" }, 404);
+
+    const incidentId = newId("fsi");
+    const statements = [
+      {
+        sql: `INSERT INTO food_safety_incidents (id, restaurant_id, environment, severity, reason, stop_sale, reported_by)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        args: [incidentId, id, environment, parsed.data.severity, parsed.data.reason, parsed.data.stopSale ? 1 : 0, admin.sub],
+      },
+      ...(parsed.data.stopSale
+        ? [{
+            sql: "UPDATE restaurants SET status = 'suspended', is_open = 0, updated_at = datetime('now') WHERE id = ? AND environment = ?",
+            args: [id, environment],
+          }]
+        : []),
+    ];
+    if (statements.length > 1) await executeBatch(statements);
+    else await db.execute(statements[0]);
+    await logActivity({
+      actor: { sub: admin.sub, name: admin.name, adminRole: isAdminRole(admin.adminRole) ? admin.adminRole : null },
+      action: "restaurant.safety_incident",
+      entityType: "restaurant",
+      entityId: id,
+      summary: `${restaurant.name} — food safety incident (${parsed.data.severity})${parsed.data.stopSale ? " with immediate stop-sale" : ""}`,
+      before: { status: restaurant.status, is_open: restaurant.is_open },
+      after: { incidentId, severity: parsed.data.severity, stopSale: parsed.data.stopSale },
+      ip: clientIp(c),
+    });
+    return c.json({ incidentId, stopSaleApplied: parsed.data.stopSale }, 201);
   },
 );

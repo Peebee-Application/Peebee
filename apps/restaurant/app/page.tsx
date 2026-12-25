@@ -45,17 +45,37 @@ function OrderCard({
   history,
   selected = false,
   onSelect,
+  onUpdated,
   detail = false,
 }: {
   order: FoodSellerOrder;
   history: boolean;
   selected?: boolean;
   onSelect?: () => void;
+  onUpdated?: () => void;
   /** The desktop detail panel: always expanded. */
   detail?: boolean;
 }) {
+  const [acting, setActing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const awaiting = order.stage === "Create" || order.stage === "Match";
+  const funded = order.funded ?? !["Create", "Match", "Fund", "Cancelled"].includes(order.stage);
+  const sellerStatus = order.sellerStatus ?? (funded ? "pending_acceptance" : null);
   const count = order.items.reduce((sum, item) => sum + item.quantity, 0);
+
+  async function runAction(fn: () => Promise<unknown>) {
+    setActing(true);
+    setActionError(null);
+    try {
+      await fn();
+      onUpdated?.();
+    } catch (err) {
+      setActionError(errorMessage(err));
+    } finally {
+      setActing(false);
+    }
+  }
+
   return (
     <article
       className={`home-card food-order-card space-y-3 !p-4${selected ? " is-selected" : ""}`}
@@ -93,6 +113,71 @@ function OrderCard({
         <p className="pv-info pv-info--neutral">
           <Clock className="h-5 w-5 shrink-0" aria-hidden /> Do not prepare yet: waiting for confirmation.
         </p>
+      )}
+      {!history && funded && ["Shop", "Approve", "Substitute"].includes(order.stage) && (
+        <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
+          {order.pickupCode && (
+            <p className="text-base font-bold">
+              Pickup handover code: <span className="tracking-widest text-gold">{order.pickupCode}</span>
+            </p>
+          )}
+          {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
+          <div className="flex flex-wrap gap-2">
+            {sellerStatus === "pending_acceptance" && (
+              <>
+                <button
+                  type="button"
+                  disabled={acting}
+                  onClick={() => void runAction(() => api.acceptFoodOrder(order.id, 20))}
+                  className="pv-button pv-button--primary pv-button--sm"
+                >
+                  {acting ? "Working…" : "Accept order"}
+                </button>
+                <button
+                  type="button"
+                  disabled={acting}
+                  onClick={() => void runAction(() => api.rejectFoodOrder(order.id, "Unable to fulfill right now"))}
+                  className="pv-button pv-button--quiet pv-button--sm"
+                >
+                  Decline &amp; refund
+                </button>
+              </>
+            )}
+            {sellerStatus === "accepted" && (
+              <button
+                type="button"
+                disabled={acting}
+                onClick={() => void runAction(() => api.markFoodOrderPreparing(order.id))}
+                className="pv-button pv-button--primary pv-button--sm"
+              >
+                {acting ? "Working…" : "Start preparing"}
+              </button>
+            )}
+            {(sellerStatus === "accepted" || sellerStatus === "preparing") && (
+              <button
+                type="button"
+                disabled={acting}
+                onClick={() => void runAction(() => api.markFoodOrderReady(order.id, 1))}
+                className="pv-button pv-button--primary pv-button--sm"
+              >
+                {acting ? "Working…" : "Mark ready for pickup"}
+              </button>
+            )}
+            {sellerStatus === "ready" && !order.sellerConfirmedAt && (
+              <button
+                type="button"
+                disabled={acting}
+                onClick={() => void runAction(() => api.confirmFoodOrderPickup(order.id, { pickupCode: order.pickupCode ?? undefined }))}
+                className="pv-button pv-button--primary pv-button--sm"
+              >
+                {acting ? "Working…" : "Confirm pickup handover"}
+              </button>
+            )}
+            {order.sellerConfirmedAt && !order.riderConfirmedAt && (
+              <p className="text-sm text-ink-500">Pickup confirmed by kitchen · waiting for rider confirmation.</p>
+            )}
+          </div>
+        </div>
       )}
       <details open={detail || (!history && !awaiting)}>
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 text-lg font-bold">
@@ -193,14 +278,11 @@ function OrdersInbox() {
     setError(null);
     void load();
     const refresh = () => {
-      if (
-        document.visibilityState === "visible" &&
-        (!latestFeed.current || latestFeed.current.orders.length <= 50)
-      )
+      if (document.visibilityState === "visible")
         void load(undefined, true);
     };
     const interval =
-      view === "active" ? setInterval(refresh, 30000) : undefined;
+      view === "active" ? setInterval(refresh, 10000) : undefined;
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
@@ -269,6 +351,7 @@ function OrdersInbox() {
           history={view === "history"}
           selected={selected?.id === order.id}
           onSelect={() => setSelectedId(order.id)}
+          onUpdated={() => void load(undefined, true)}
         />
       ))}
       {feed?.nextCursor && (
@@ -291,7 +374,7 @@ function OrdersInbox() {
         <div className="pv-stat pv-stat--wide pv-stat--ink"><span>Item subtotal for orders shown</span><strong>{money(value)}</strong></div>
       </div>
       {selected ? (
-        <OrderCard order={selected} history={view === "history"} detail />
+        <OrderCard order={selected} history={view === "history"} detail onUpdated={() => void load(undefined, true)} />
       ) : (
         <div className="home-card p-6 text-center text-base text-ink-500">Select an order to see its items.</div>
       )}

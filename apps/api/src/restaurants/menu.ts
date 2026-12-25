@@ -180,6 +180,12 @@ const itemSchema = z.object({
   // Promotional pill shown on the customer-facing card — see
   // apps/customer/app/restaurants/[id]/page.tsx. Null clears it.
   badge: z.enum(["sale", "new", "trending"]).nullable().optional(),
+  ingredientsText: z.string().max(1000).nullable().optional(),
+  allergens: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+  allergenStatus: z.enum(["declared", "none_known", "unknown"]).optional(),
+  stockQuantity: z.number().int().nonnegative().max(10000).nullable().optional(),
+  handlingFlags: z.array(z.enum(["cold", "fragile", "sealed_upright", "made_to_order"])).max(10).optional(),
+  leadTimeMinutes: z.number().int().positive().max(10080).nullable().optional(),
 });
 
 async function assertCategoryOwnership(restaurantId: string, categoryId: string | null | undefined) {
@@ -204,9 +210,15 @@ menuRoutes.post("/restaurants/me/menu/items", requireAuth, requireRole("customer
   const id = newId("mit");
   const hasFeatured=await hasColumn("menu_items","is_featured");
   if(parsed.data.featured&&!hasFeatured)return c.json({error:"featured_unavailable",message:"Featured dishes are being enabled. Please try again shortly."},503);
+  const hasSafetyMeta = await hasColumn("menu_items", "allergen_status");
+  const safetyCols = hasSafetyMeta
+    ? ", ingredients_text, allergens_json, allergen_status, stock_quantity, handling_flags_json, lead_time_minutes"
+    : "";
+  const safetyPlaceholders = hasSafetyMeta ? ", ?, ?, ?, ?, ?, ?" : "";
+  const allergenStatus = parsed.data.allergenStatus ?? (parsed.data.allergens?.length ? "declared" : "unknown");
   await db.execute({
-    sql: `INSERT INTO menu_items (id, restaurant_id, category_id, name, description, price, available, prep_time_minutes, sort_order, badge${hasFeatured?",is_featured":""})
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?${hasFeatured?",?":""})`,
+    sql: `INSERT INTO menu_items (id, restaurant_id, category_id, name, description, price, available, prep_time_minutes, sort_order, badge${hasFeatured?",is_featured":""}${safetyCols})
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?${hasFeatured?",?":""}${safetyPlaceholders})`,
     args: [
       id,
       restaurantId,
@@ -219,6 +231,16 @@ menuRoutes.post("/restaurants/me/menu/items", requireAuth, requireRole("customer
       parsed.data.sortOrder ?? 0,
       parsed.data.badge ?? null,
       ...(hasFeatured?[parsed.data.featured?1:0]:[]),
+      ...(hasSafetyMeta
+        ? [
+            parsed.data.ingredientsText ?? null,
+            parsed.data.allergens ? JSON.stringify(parsed.data.allergens) : null,
+            allergenStatus,
+            parsed.data.stockQuantity ?? null,
+            parsed.data.handlingFlags ? JSON.stringify(parsed.data.handlingFlags) : null,
+            parsed.data.leadTimeMinutes ?? null,
+          ]
+        : []),
     ],
   });
   const res = await db.execute({ sql: "SELECT * FROM menu_items WHERE id = ?", args: [id] });

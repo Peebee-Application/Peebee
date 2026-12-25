@@ -1,5 +1,7 @@
 import { finishBundleReturns } from "./bundle-issues.js";
 import { assertListPurchasesReadyForDelivery, releaseListPurchases } from "../merchants/list-purchases.js";
+import { releaseFoodMerchantPaymentOnSettlement } from "../merchants/service.js";
+import { demoFoodRestaurant } from "@peebee/shared/demo-food";
 import { getAttentionSettings } from "./attention.js";
 import { primeDemoAccounts, ridersForThisWorld } from "../practice/people.js";
 import { settleLoyalty } from "../marketplace/loyalty.js";
@@ -11,6 +13,7 @@ import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { decideShoppingSubstitutions, isConcierge, orderTotal, proposeShoppingSubstitutions, settleLegacyShopping, shoppingFunding, ShoppingConflict, validateShoppingTotal } from "./shopping-integrity.js";
 import { releaseLegacyReserve, combinedFare, quoteIssue, resolveIssue, reservedFare } from "./bundle-resolution.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
+import { hasPermission, isAdminRole } from "@peebee/shared";
 import { haversineKm } from "../lib/geo.js";
 import { newId, newPin, newShareToken } from "../lib/ids.js";
 import { passengerSchema, rideForOtherAvailable } from "../passengers/routes.js";
@@ -922,6 +925,9 @@ orderRoutes.get("/orders/:id", async (c) => {
   if (order.customer_id !== user.sub && order.rider_id !== user.sub && user.role !== "admin") {
     return c.json({ error: "forbidden" }, 403);
   }
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) {
+    return c.json({ error: "not_found" }, 404);
+  }
   // A sandbox relay parcel: the demo riders, matatu and station take their next step as it's watched.
   if (order.environment === "sandbox" && order.type === "parcel" && (await stepSandboxRelay(id).catch(() => null))) {
     order = (await getOrder(id)) ?? order;
@@ -1014,6 +1020,9 @@ orderRoutes.get("/orders/:id/voice-note", async (c) => {
   if (!order) return c.json({ error: "not_found" }, 404);
   if (order.customer_id !== user.sub && order.rider_id !== user.sub && user.role !== "admin") {
     return c.json({ error: "forbidden" }, 403);
+  }
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) {
+    return c.json({ error: "not_found" }, 404);
   }
   const key = order.voice_note_key as string | null;
   if (!key) return c.json({ error: "not_found" }, 404);
@@ -1207,6 +1216,9 @@ orderRoutes.get("/orders/:id/list-audio", async (c) => {
   if (!order) return c.json({ error: "not_found" }, 404);
   if (order.customer_id !== user.sub && order.rider_id !== user.sub && user.role !== "admin") {
     return c.json({ error: "forbidden" }, 403);
+  }
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) {
+    return c.json({ error: "not_found" }, 404);
   }
 
   const lugandaSettings = await getLugandaAudioSettings();
@@ -1998,6 +2010,12 @@ orderRoutes.post("/orders/:id/cancel", async (c) => {
   if (!CANCELLABLE_STAGES.includes(order.stage as string)) {
     return c.json({ error: "invalid_stage", message: `Cannot cancel from stage ${order.stage}` }, 409);
   }
+  if (order.restaurant_id && (["Deliver", "Arrived"].includes(String(order.stage)) || order.food_pickup_rider_confirmed_at)) {
+    return c.json({
+      error: "custody_pending",
+      message: "Food is already in your custody or out for delivery. Contact support or follow the return/exception flow instead of cancelling.",
+    }, 409);
+  }
 
   const custodyCheck = !!order.delivery_bundle_id && await hasTable("bundle_pickup_confirmations");
   if (custodyCheck) {
@@ -2271,6 +2289,23 @@ orderRoutes.post("/orders/:id/fund", async (c) => {
   } catch (e) {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
     throw e;
+  }
+  if (order.environment !== (await getPlatformEnvironment())) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  if (order.restaurant_id) {
+    if (!(await isServiceEnabled("food"))) return servicePaused(c, "food");
+    const restRes = await db.execute({
+      sql: "SELECT status, environment FROM restaurants WHERE id = ?",
+      args: [String(order.restaurant_id)],
+    });
+    const rest = restRes.rows[0] as Row | undefined;
+    if (!rest || rest.status !== "active" || rest.environment !== order.environment) {
+      return c.json({
+        error: "restaurant_unavailable",
+        message: "This restaurant is no longer accepting new payments or orders.",
+      }, 409);
+    }
   }
   // A relay order may be paid as soon as it is placed (admin switch), before any rider:
   const returnBody=await c.req.raw.clone().json().catch(()=>({}));
@@ -3128,6 +3163,9 @@ orderRoutes.get("/orders/:id/fee-proposals/:proposalId/voice-note", async (c) =>
   if (order.customer_id !== user.sub && order.rider_id !== user.sub && user.role !== "admin") {
     return c.json({ error: "forbidden" }, 403);
   }
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) {
+    return c.json({ error: "not_found" }, 404);
+  }
 
   const propRes = await db.execute({
     sql: "SELECT reason_voice_key FROM fee_proposals WHERE id = ? AND order_id = ?",
@@ -3257,7 +3295,7 @@ orderRoutes.post("/orders/:id/bundle-return", requireRole("rider"), async (c) =>
   if (!order) return c.json({ error: "not_found" }, 404);
   try { assertRider(order, c.get("user").sub); }
   catch (error) { if (error instanceof HttpError) return c.json({ error: error.message }, error.status); throw error; }
-  if (!order.delivery_bundle_id || !order.store_id) return c.json({ error: "return_unavailable", message: "Contact support to arrange this return." }, 409);
+  if (!order.delivery_bundle_id || (!order.store_id && !order.restaurant_id)) return c.json({ error: "return_unavailable", message: "Contact support to arrange this return." }, 409);
   const open = (await db.execute({ sql: "SELECT id,code FROM bundle_custody_returns WHERE order_id=? AND rider_id=? AND status='requested'", args: [String(order.id), c.get("user").sub] })).rows[0];
   if (open) return c.json({ id: open.id, code: open.code });
   const id = newId("return"), code = newPin();
@@ -3322,7 +3360,7 @@ orderRoutes.post("/orders/:id/bundle-issue", requireRole("rider"), async (c) => 
   try { assertRider(order, c.get("user").sub); }
   catch (error) { if (error instanceof HttpError) return c.json({ error: error.message }, error.status); throw error; }
   if (!order.delivery_bundle_id || !["Shop", "Approve", "Substitute"].includes(String(order.stage))) return c.json({ error: "invalid_stage" }, 409);
-  if(!order.store_id || order.payment_rail!=="escrow") return c.json({error:"support_required",message:"For cash or non-store orders, contact support before changing a pickup."},409);
+  if ((!order.store_id && !order.restaurant_id) || order.payment_rail !== "escrow") return c.json({error:"support_required",message:"For cash or non-store orders, contact support before changing a pickup."},409);
   const parsed = z.object({ kind: z.enum(["delay", "unavailable"]), detail: z.string().trim().min(1).max(300), itemId: z.string().min(1).optional(), quantity: z.number().int().positive().optional() }).refine((value) => value.kind !== "unavailable" || (!!value.itemId && !!value.quantity), { message: "Choose the unavailable item and quantity." }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   if (parsed.data.kind === "unavailable") {
@@ -3394,6 +3432,49 @@ orderRoutes.post("/orders/:id/confirm-pickup", requireRole("rider"), async (c) =
   return c.json({ ok: true });
 });
 
+orderRoutes.post("/orders/:id/food-pickup", requireRole("rider"), async (c) => {
+  if (!(await hasColumn("orders", "food_seller_status"))) {
+    return c.json({ error: "food_lifecycle_unavailable" }, 503);
+  }
+  const id = c.req.param("id")!;
+  const user = c.get("user");
+  const order = await getOrder(id);
+  if (!order) return c.json({ error: "not_found" }, 404);
+  if (order.environment !== (await getPlatformEnvironment())) return c.json({ error: "not_found" }, 404);
+  try { assertRider(order, user.sub); }
+  catch (e) { if (e instanceof HttpError) return c.json({ error: e.message }, e.status); throw e; }
+  if (!order.restaurant_id) return c.json({ error: "not_food_order" }, 400);
+  if (!["Shop", "Substitute", "Approve"].includes(String(order.stage))) {
+    return c.json({ error: "invalid_stage", message: `Cannot confirm pickup from stage ${order.stage}` }, 409);
+  }
+  const parsed = z.object({
+    pickupCode: z.string().min(4).max(12),
+    bagsCount: z.number().int().min(1).max(20).optional(),
+  }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const sellerStatus = String(order.food_seller_status ?? "");
+  if (!["ready", "picked_up"].includes(sellerStatus) || !order.food_pickup_code) {
+    return c.json({ error: "seller_not_ready", message: "Wait for the restaurant to mark the order ready for pickup." }, 409);
+  }
+  if (parsed.data.pickupCode !== String(order.food_pickup_code)) {
+    return c.json({ error: "invalid_pickup_code", message: "Pickup code does not match the restaurant's handover code." }, 409);
+  }
+  const nextStatus = order.food_pickup_seller_confirmed_at ? "picked_up" : "ready";
+  await db.execute({
+    sql: `UPDATE orders SET food_pickup_rider_confirmed_at = COALESCE(food_pickup_rider_confirmed_at, datetime('now')),
+          food_seller_status = ?, food_bags_count = COALESCE(?, food_bags_count), updated_at = datetime('now')
+          WHERE id = ? AND rider_id = ?`,
+    args: [nextStatus, parsed.data.bagsCount ?? null, id, user.sub],
+  });
+  await db.execute({
+    sql: `UPDATE merchant_payments SET rider_confirmed_at = COALESCE(rider_confirmed_at, datetime('now')),
+          updated_at = datetime('now') WHERE order_id = ? AND status IN ('awaiting_confirmation', 'held')`,
+    args: [id],
+  });
+  await logEvent(id, String(order.stage), "Rider confirmed food pickup with handover code", user.sub);
+  return c.json({ ok: true, dualConfirmed: Boolean(order.food_pickup_seller_confirmed_at) });
+});
+
 orderRoutes.post("/orders/:id/deliver", async (c) => {
   const id = c.req.param("id");
   const user = c.get("user");
@@ -3404,6 +3485,9 @@ orderRoutes.post("/orders/:id/deliver", async (c) => {
   } catch (e) {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
     throw e;
+  }
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) {
+    return c.json({ error: "not_found" }, 404);
   }
   if (!["Shop", "Substitute", "Approve"].includes(order.stage as string)) {
     return c.json({ error: "invalid_stage", message: `Cannot start delivery from stage ${order.stage}` }, 409);
@@ -3451,6 +3535,22 @@ orderRoutes.post("/orders/:id/deliver", async (c) => {
   }
 
   try { await assertListPurchasesReadyForDelivery(id); } catch(error) { return c.json({error:"list_purchase_incomplete",message:error instanceof Error?error.message:"Merchant purchases are incomplete."},409); }
+
+  if (order.restaurant_id && !demoFoodRestaurant(String(order.restaurant_id)) && (await hasColumn("orders", "food_seller_status"))) {
+    const sellerStatus = String(order.food_seller_status ?? "pending_acceptance");
+    if (!["ready", "picked_up"].includes(sellerStatus)) {
+      return c.json({
+        error: "seller_not_ready",
+        message: "The restaurant must accept, prepare, and mark this order ready before delivery can begin.",
+      }, 409);
+    }
+    if (!order.food_pickup_seller_confirmed_at || !order.food_pickup_rider_confirmed_at) {
+      return c.json({
+        error: "pickup_custody_required",
+        message: "Both the restaurant and the rider must independently confirm pickup before delivery can begin.",
+      }, 409);
+    }
+  }
 
   const pin = (order.pin_code as string | null) ?? newPin();
   const departed = await db.execute({
@@ -3626,8 +3726,9 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
   const user = c.get("user");
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
-  if (order.rider_id !== user.sub && user.role !== "admin") {
-    return c.json({ error: "forbidden", message: "Only the assigned rider can settle this order" }, 403);
+  const adminCanSettle = user.role === "admin" && hasPermission(isAdminRole(user.adminRole) ? user.adminRole : null, "payments.manage");
+  if (order.rider_id !== user.sub && !adminCanSettle) {
+    return c.json({ error: "forbidden", message: "Only the assigned rider or authorized Finance admin can settle this order" }, 403);
   }
   if (order.stage === "Settle") return c.json({ order });
   if (order.stage !== "Handover") {
@@ -3718,6 +3819,9 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
     const feesRes = await db.execute({ sql: "SELECT * FROM order_fees WHERE order_id = ?", args: [id] });
     const feesRow = feesRes.rows[0] as Row | undefined;
     if (order.funds_model === "merchant_allocations_v1") {
+      if (order.restaurant_id) {
+        await releaseFoodMerchantPaymentOnSettlement(id, user.sub);
+      }
       const deliveryFee = Number(order.delivery_fee ?? 0) + protectedFare;
       const deliveryCommission = Number(feesRow?.delivery_commission ?? 0);
       const riderProcessing = Number(feesRow?.processing_fee_rider ?? 0);
@@ -4044,6 +4148,9 @@ orderRoutes.get("/orders/:id/chat", async (c) => {
   if (order.customer_id !== user.sub && order.rider_id !== user.sub && user.role !== "admin") {
     return c.json({ error: "forbidden" }, 403);
   }
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) {
+    return c.json({ error: "not_found" }, 404);
+  }
 
   // Order progress (stage changes, fee proposals — anything already
   // written to order_events by touchOrder/logEvent) and the order's own
@@ -4109,6 +4216,9 @@ orderRoutes.post("/orders/:id/chat", async (c) => {
   if (!order) return c.json({ error: "not_found" }, 404);
   if (order.customer_id !== user.sub && order.rider_id !== user.sub && user.role !== "admin") {
     return c.json({ error: "forbidden" }, 403);
+  }
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) {
+    return c.json({ error: "not_found" }, 404);
   }
 
   const overall = await consume(`chat:${user.sub}`, CHAT_MESSAGES_PER_HOUR, 60 * 60);
@@ -4211,6 +4321,9 @@ orderRoutes.post("/orders/:id/chat/read", async (c) => {
   if (!order) return c.json({ error: "not_found" }, 404);
   if (order.customer_id !== user.sub && order.rider_id !== user.sub && user.role !== "admin") {
     return c.json({ error: "forbidden" }, 403);
+  }
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) {
+    return c.json({ error: "not_found" }, 404);
   }
 
   const counterpartId = user.sub === order.customer_id ? (order.rider_id as string | null) : (order.customer_id as string);
