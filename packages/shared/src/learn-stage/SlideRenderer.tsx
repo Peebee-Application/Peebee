@@ -22,6 +22,19 @@ import type { AttributionEntry, GradeSummary } from "./grading.js";
 import { SlideChartRenderer } from "./SlideChartRenderer.js";
 import { SlideMediaFrame } from "./SlideMediaFrame.js";
 import { UnifiedIcon } from "./UnifiedIcon.js";
+import {
+  AdaptiveTemplateRenderer,
+  BranchingScenario,
+  DynamicQuizPlayer,
+  ExplorerMap,
+  PlayableNarratedLesson,
+  TEMPLATE_REGISTRY,
+  VariableExplorer,
+  type AdaptiveTemplateId,
+  type TemplateEvidenceEvent,
+} from "../learn-templates/index.js";
+
+const CANONICAL_ADAPTIVE_IDS = new Set<string>(TEMPLATE_REGISTRY.map((t) => t.templateId));
 
 interface SlideRendererProps {
   slide: CourseSlideV2;
@@ -49,6 +62,7 @@ interface SlideRendererProps {
   onJumpToStage: (stageNumber: number) => void;
   gradeSummary: GradeSummary;
   attributions: AttributionEntry[];
+  onEvidence?: (event: TemplateEvidenceEvent) => void;
 }
 
 export const SlideRenderer: React.FC<SlideRendererProps> = ({
@@ -76,6 +90,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   onJumpToStage,
   gradeSummary,
   attributions,
+  onEvidence,
 }) => {
   const [cheatTab, setCheatTab] = useState<"takeaways" | "checklist" | "sources">(slide.checklist?.length?"checklist":"takeaways");
   const [tappedIndex, setTappedIndex] = useState<number | null>(null);
@@ -200,6 +215,104 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
       </button>
     );
   };
+
+  // ================= ALL 40 ADAPTIVE TEMPLATES =================
+  if (slide.template === "playable_narrated_lesson" && slide.narratedLesson) {
+    return (
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
+        <PlayableNarratedLesson data={slide.narratedLesson} blockId={slide.id} onEvidence={onEvidence} />
+      </div>
+    );
+  }
+
+  if (slide.template === "explorer_map" && slide.explorerMap) {
+    return (
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
+        <ExplorerMap data={slide.explorerMap} blockId={slide.id} onEvidence={onEvidence} />
+      </div>
+    );
+  }
+
+  if (slide.template === "variable_explorer" && slide.variableExplorer) {
+    return (
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
+        <VariableExplorer data={slide.variableExplorer} blockId={slide.id} onEvidence={onEvidence} />
+      </div>
+    );
+  }
+
+  if (slide.template === "branching_scenario" && slide.branchingScenario) {
+    return (
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
+        <BranchingScenario data={slide.branchingScenario} blockId={slide.id} onEvidence={onEvidence} />
+      </div>
+    );
+  }
+
+  if (
+    (slide.template === "quick_knowledge_check" ||
+      slide.template === "diagnostic_check" ||
+      slide.template === "exam_simulator") &&
+    slide.dynamicQuiz
+  ) {
+    return (
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
+        <DynamicQuizPlayer data={slide.dynamicQuiz} blockId={slide.id} onEvidence={onEvidence} />
+      </div>
+    );
+  }
+
+  if (CANONICAL_ADAPTIVE_IDS.has(slide.template) && slide.adaptivePayload) {
+    return (
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
+        <AdaptiveTemplateRenderer
+          templateId={slide.template as AdaptiveTemplateId}
+          payload={slide.adaptivePayload}
+          blockId={slide.id}
+          onEvidence={onEvidence}
+        />
+      </div>
+    );
+  }
+
+  // ================= LEGACY FALLBACK FIXES: TEXT_IMAGE_SPLIT & CARDS_GROUP =================
+  if (slide.template === "text_image_split") {
+    return (
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-4">
+        {renderSectionKicker()}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-start">
+          <div className="w-full aspect-[16/10] rounded-[24px] overflow-hidden border border-black/10 dark:border-white/10 shadow-sm relative">
+            <SlideMediaFrame
+              media={displayMedia}
+              theme="amber"
+              conditionMode={conditionMode}
+              fallbackIcon={items[0]?.icon}
+              fallbackTitle={slide.subtitle}
+              activeHotspotIndex={activeHotspotIndex}
+              onSelectHotspot={onSelectHotspot}
+              isStudioMode={isStudioMode}
+              onClickFrame={isStudioMode ? () => onSelectElement({ kind: "media" }) : undefined}
+              className="w-full h-full"
+            />
+          </div>
+          <div className="space-y-2.5">
+            {items.map((item, idx) => renderPeebeeItemRow(item, idx))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (slide.template === "cards_group") {
+    return (
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24 space-y-4">
+        {renderSectionKicker()}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {items.map((item, idx) => renderPeebeeItemRow(item, idx))}
+        </div>
+      </div>
+    );
+  }
 
   // ================= 0. EDITABLE CHART VISUAL =================
   if (slide.template === "chart_visual" && slide.chart) {

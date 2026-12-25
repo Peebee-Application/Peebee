@@ -5,40 +5,47 @@ import { requirePermission } from "../admin/permissions.js";
 import { logActivity } from "../admin/activity.js";
 import { db } from "../db/client.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { hasTable } from "../lib/schema.js";
-import { GLOBAL_SCOPE, supportedModes, type SaccoProduct } from "./policy.js";
+import { inPractice } from "../db/practice-context.js";
+import { GLOBAL_SCOPE, supportedModes, checkoutSchemaReady, type SaccoProduct } from "./policy.js";
 
 export const saccoCheckoutAdmin = new Hono();
 saccoCheckoutAdmin.use("/admin/sacco-checkout/*",requireAuth,requireRole("admin"),requirePermission("settings.manage"));
 const productSchema=z.enum(["circle","stage"]);
-const tableFor=(product:SaccoProduct)=>product==="circle"?"clarion_circles":"stages";
+async function scopes(product:SaccoProduct) {
+  const groups=product==="circle"
+    ? "SELECT DISTINCT c.id,c.name FROM clarion_circles c JOIN clarion_circle_cycles cy ON cy.circle_id=c.id WHERE c.status='active' AND cy.environment='sandbox'"
+    : "SELECT id,name FROM stages WHERE status='active' AND id GLOB 'prac_*'";
+  const cycles=product==="circle"
+    ? "SELECT 'cycle:'||cy.id AS id,c.name||' · '||cy.name AS name FROM clarion_circle_cycles cy JOIN clarion_circles c ON c.id=cy.circle_id WHERE c.status='active' AND cy.environment='sandbox' AND cy.status IN ('proposed','open')"
+    : "SELECT 'cycle:'||cy.id AS id,s.name||' · '||cy.start_date AS name FROM stage_cycles cy JOIN stages s ON s.id=cy.stage_id WHERE s.status='active' AND s.id GLOB 'prac_*' AND cy.status='active'";
+  return (await db.execute(`SELECT * FROM (${groups} UNION ALL ${cycles}) ORDER BY name,id LIMIT 2000`)).rows;
+}
 saccoCheckoutAdmin.get("/admin/sacco-checkout/:product",async c=>{
   const parsed=productSchema.safeParse(c.req.param("product"));
   if(!parsed.success)return c.json({error:"invalid_product"},400);
-  const product=parsed.data;
-  const ready=await hasTable("sacco_checkout_policy");
-  if(!ready)return c.json({ready, supported:supportedModes(product), policies:[],groups:[]});
-  const policies=(await db.execute({sql:"SELECT scope_id,mode,updated_at FROM sacco_checkout_policy WHERE product=? ORDER BY scope_id",args:[product]})).rows;
-  const groups=(await db.execute({sql:`SELECT id,name FROM ${tableFor(product)} ORDER BY name,id LIMIT 1000`,args:[]})).rows;
-  return c.json({ready,environment:await getPlatformEnvironment(),supported:supportedModes(product),policies,groups});
+  const product=parsed.data,environment=await getPlatformEnvironment(),ready=await checkoutSchemaReady();
+  if(inPractice()||!ready||environment!=="sandbox")return c.json({ready,environment,supported:supportedModes(product),policies:[],groups:[]});
+  const groups=await scopes(product);
+  const policies=(await db.execute({sql:`SELECT p.scope_id,p.mode,p.updated_at,p.revision FROM sacco_checkout_policy p
+    WHERE p.product=? AND p.revision=(SELECT MAX(q.revision) FROM sacco_checkout_policy q WHERE q.product=p.product AND q.scope_id=p.scope_id) ORDER BY p.scope_id`,args:[product]})).rows;
+  return c.json({ready,environment,supported:supportedModes(product),policies:policies.filter(p=>p.scope_id===GLOBAL_SCOPE||groups.some(g=>g.id===p.scope_id)),groups});
 });
 saccoCheckoutAdmin.put("/admin/sacco-checkout/:product",async c=>{
   const product=productSchema.safeParse(c.req.param("product"));
-  const input=z.object({scopeId:z.string().min(1).max(100),mode:z.enum(["cash","digital","both"]).nullable()}).strict().safeParse(await c.req.json().catch(()=>null));
+  const input=z.object({scopeId:z.string().min(1).max(160),mode:z.enum(["off","cash","digital","both"]).nullable()}).strict().safeParse(await c.req.json().catch(()=>null));
   if(!product.success||!input.success)return c.json({error:"invalid_request"},400);
-  if(!await hasTable("sacco_checkout_policy"))return c.json({error:"migration_required"},503);
-  if(await getPlatformEnvironment()!=="sandbox")return c.json({error:"sandbox_required",message:"Checkout policy is available in Sandbox only."},409);
+  if(!await checkoutSchemaReady())return c.json({error:"migration_required"},503);
+  if(inPractice()||await getPlatformEnvironment()!=="sandbox")return c.json({error:"sandbox_required",message:"Checkout policy is available in Sandbox only."},409);
   const {scopeId,mode}=input.data;
-  if(mode&&!supportedModes(product.data).includes(mode))return c.json({error:"rail_unavailable",message:"Digital Rider settlement is not implemented."},409);
-  if(scopeId!==GLOBAL_SCOPE){
-    const group=await db.execute({sql:`SELECT 1 FROM ${tableFor(product.data)} WHERE id=?`,args:[scopeId]});
-    if(!group.rows.length)return c.json({error:"group_missing"},404);
-  }
-  const old=(await db.execute({sql:"SELECT mode FROM sacco_checkout_policy WHERE product=? AND scope_id=?",args:[product.data,scopeId]})).rows[0]?.mode??null;
+  if(mode&&!supportedModes(product.data).includes(mode))return c.json({error:"rail_unavailable",message:"Verified digital Rider settlement is not implemented."},409);
+  if(scopeId!==GLOBAL_SCOPE&&!(await scopes(product.data)).some(g=>g.id===scopeId))return c.json({error:"scope_missing"},404);
+  const old=(await db.execute({sql:"SELECT mode,revision FROM sacco_checkout_policy WHERE product=? AND scope_id=? ORDER BY revision DESC LIMIT 1",args:[product.data,scopeId]})).rows[0];
+  if((old?.mode??null)===mode)return c.json({ok:true});
   const actor=c.get("user");
-  if(mode===null)await db.execute({sql:"DELETE FROM sacco_checkout_policy WHERE product=? AND scope_id=?",args:[product.data,scopeId]});
-  else await db.execute({sql:`INSERT INTO sacco_checkout_policy(product,scope_id,mode,updated_by) VALUES(?,?,?,?)
-    ON CONFLICT(product,scope_id) DO UPDATE SET mode=excluded.mode,updated_by=excluded.updated_by,updated_at=datetime('now')`,args:[product.data,scopeId,mode,actor.sub]});
-  await logActivity({actor,action:"sacco_checkout_policy",summary:"Update SACCO checkout policy",before:{product:product.data,scopeId,mode:old},after:{product:product.data,scopeId,mode}});
+  const result=await db.execute({sql:`INSERT INTO sacco_checkout_policy(product,scope_id,mode,updated_by)
+    SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM settings WHERE key='platform_environment' AND value='sandbox')
+    AND COALESCE((SELECT MAX(revision) FROM sacco_checkout_policy WHERE product=? AND scope_id=?),0)=?`,args:[product.data,scopeId,mode,actor.sub,product.data,scopeId,old?.revision??0]});
+  if(!result.rowsAffected)return c.json({error:"policy_changed"},409);
+  await logActivity({actor,action:"sacco_checkout_policy",summary:"Update sandbox SACCO checkout policy",before:{product:product.data,scopeId,mode:old?.mode??null},after:{product:product.data,scopeId,mode}});
   return c.json({ok:true});
 });

@@ -4158,7 +4158,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getStageReports(stageId: string) {
       return request<StageReports>(`/v1/stages/${stageId}/reports`);
     },
-    async createStageContribution(stageId: string, input: { shares: number; method: "cash" | "momo"; idempotencyKey?: string }) {
+    async createStageContribution(stageId: string, input: { policyVersion?:string; shares: number; method: "cash" | "momo"; idempotencyKey?: string }) {
       return request<{ contributionId: string; amount: number; momoRecipientMsisdn: string | null; alreadyRecorded?: boolean }>(`/v1/stages/${stageId}/contributions`, {
         method: "POST",
         body: JSON.stringify(input),
@@ -4551,10 +4551,19 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     ...learnStudioMethods(request, root),
     ...videoAdsMethods(request),
     ...channelsMethods(request),
-    adminSaccoCheckoutConfig(product:"circle"|"stage") {
-      return request<{ready:boolean;environment:"sandbox"|"live";supported:("cash"|"digital"|"both")[];policies:{scope_id:string;mode:"cash"|"digital"|"both";updated_at:string}[];groups:{id:string;name:string}[]}>(`/v1/admin/sacco-checkout/${product}`);
+    adminSaccoLiveAuthorizations() {
+      return request<{ready:boolean;records:{id:string;product:string;status:string;proposed_by:string;approved_by:string|null;evidence:string}[]}>("/v1/admin/sacco-live/authorizations");
     },
-    adminSaveSaccoCheckoutConfig(product:"circle"|"stage",scopeId:string,mode:"cash"|"digital"|"both"|null) {
+    adminProposeSaccoLive(input:{product:string;evidence:Record<string,string>}) {
+      return request<{id:string;status:string}>("/v1/admin/sacco-live/authorizations",{method:"POST",body:JSON.stringify(input)});
+    },
+    adminDecideSaccoLive(id:string,decision:"approve"|"revoke") {
+      return request<{ok:boolean}>(`/v1/admin/sacco-live/authorizations/${encodeURIComponent(id)}/${decision}`,{method:"POST"});
+    },
+    adminSaccoCheckoutConfig(product:"circle"|"stage") {
+      return request<{ready:boolean;environment:"sandbox"|"live";supported:("off"|"cash"|"digital"|"both")[];policies:{scope_id:string;mode:"off"|"cash"|"digital"|"both"|null;revision:number;updated_at:string}[];groups:{id:string;name:string}[]}>(`/v1/admin/sacco-checkout/${product}`);
+    },
+    adminSaveSaccoCheckoutConfig(product:"circle"|"stage",scopeId:string,mode:"off"|"cash"|"digital"|"both"|null) {
       return request<{ok:boolean}>(`/v1/admin/sacco-checkout/${product}`,{method:"PUT",body:JSON.stringify({scopeId,mode})});
     },
     ...clarionCirclesMethods(request),

@@ -37,13 +37,14 @@ const selectPositions=`SELECT v.id AS visit_id,v.school_id,v.learner_ref,v.state
  LEFT JOIN sprouts_responsibility r ON r.visit_id=v.id AND r.school_id=v.school_id AND r.environment='sandbox'
  LEFT JOIN sprouts_rooms a ON a.id=x.current_room_id AND a.school_id=v.school_id AND a.environment='sandbox'
  LEFT JOIN sprouts_rooms b ON b.id=x.proposed_room_id AND b.school_id=v.school_id AND b.environment='sandbox'`;
+const positionsQuery=async()=>await hasTable("sprouts_home_children")?selectPositions.replace("a.room_ref AS current_room_ref","CASE WHEN EXISTS(SELECT 1 FROM sprouts_home_children hc WHERE hc.visit_id=v.id AND hc.school_id=v.school_id AND hc.environment=v.environment AND hc.state='boarded') THEN NULL ELSE a.room_ref END AS current_room_ref"):selectPositions;
 const routes=new Hono();
 routes.get("/schools/:schoolId/sprouts/rooms",requireAuth,async c=>{
  if(!await ready())return c.json({ready:false,rooms:[],positions:[]});
  const school=c.req.param("schoolId")??"",actor=c.get("user").sub;
  if(!await owner(school,actor))return denied(c);
  const all=await db.execute({sql:`SELECT b.*,${occupancy} AS occupancy FROM sprouts_rooms b WHERE b.school_id=? AND b.environment='sandbox' LIMIT 300`,args:[school]});
- const list=await db.execute({sql:`${selectPositions} WHERE v.school_id=? AND v.environment='sandbox' AND v.state IN ('in_care','held') ORDER BY v.received_at DESC LIMIT 500`,args:[school]});
+ const list=await db.execute({sql:`${await positionsQuery()} WHERE v.school_id=? AND v.environment='sandbox' AND v.state IN ('in_care','held') ORDER BY v.received_at DESC LIMIT 500`,args:[school]});
  return c.json({ready:true,rooms:all.rows.map(rooms),positions:list.rows.map(position)});
 });
 routes.post("/schools/:schoolId/sprouts/rooms",requireAuth,async c=>{
@@ -89,14 +90,14 @@ routes.post("/schools/:schoolId/sprouts/visits/:visitId/room",requireAuth,async 
 routes.get("/sprouts/staff/rooms",requireAuth,async c=>{
  if(!await ready())return c.json({ready:false,positions:[]});
  const actor=c.get("user").sub;
- const list=await db.execute({sql:`${selectPositions} WHERE ${activeVisit}
+ const list=await db.execute({sql:`${await positionsQuery()} WHERE ${activeVisit}
  AND EXISTS(SELECT 1 FROM sprouts_staff_memberships m WHERE m.id=r.current_member_id AND m.school_id=v.school_id AND m.staff_id=? AND ${staffSQL}) LIMIT 500`,args:[actor]});
  return c.json({ready:true,positions:list.rows.map(position)});
 });
 routes.get("/sprouts/family/rooms",requireAuth,async c=>{
  if(!await ready())return c.json({ready:false,positions:[]});
  const actor=c.get("user").sub;
- const list=await db.execute({sql:`${selectPositions} WHERE ${activeVisit}
+ const list=await db.execute({sql:`${await positionsQuery()} WHERE ${activeVisit}
  AND EXISTS(SELECT 1 FROM sprouts_guardians g JOIN edu_schools s ON s.id=g.school_id JOIN school_pilot_profiles p ON p.school_id=s.id AND p.environment='sandbox'
  WHERE g.school_id=v.school_id AND g.learner_ref=v.learner_ref AND g.environment='sandbox' AND g.status='verified' AND g.guardian_id=? AND s.owner_id!=g.guardian_id
  AND s.status='active' AND p.country_code='UG' AND p.status='pilot_approved') LIMIT 200`,args:[actor]});

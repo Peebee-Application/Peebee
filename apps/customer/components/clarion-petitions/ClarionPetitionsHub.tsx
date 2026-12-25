@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useClarionSingleView } from "../clarion/clarion-single-view";
+import { useRegisterClarionHeader } from "../clarion/clarion-header-context";
 import { PetitionBack, PetitionDock, PetitionSheet, PetitionStatus, PetitionTabs, PetitionTile } from "./PetitionUi";
 import { PetitionCreateWizard } from "./PetitionCreateWizard";
 import { PetitionDetailView } from "./PetitionDetailView";
@@ -44,6 +45,7 @@ export function ClarionPetitionsHub({
   const [petitions, setPetitions] = useState<PublicPetitionView[]>([]);
   const [notices,setNotices]=useState<Awaited<ReturnType<typeof api.clarionPetitionNotices>>["notices"]>([]);
   const [myPetitions, setMyPetitions] = useState<PublicPetitionView[]>([]);
+  const [mySigned, setMySigned] = useState<Awaited<ReturnType<typeof api.clarionPetitionsSigned>>["receipts"]>([]);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [filterOpen,setFilterOpen]=useState(false);
   const [area,setArea]=useState("all");
@@ -66,9 +68,14 @@ export function ClarionPetitionsHub({
       });
       setPetitions(res.petitions);
       if (user) {
-        const [mine,noticeRes] = await Promise.all([api.clarionPetitionsMine().catch(() => ({ petitions: [] })),api.clarionPetitionNotices().catch(()=>({notices:[]}))]);
+        const [mine, noticeRes, signedRes] = await Promise.all([
+          api.clarionPetitionsMine().catch(() => ({ petitions: [] })),
+          api.clarionPetitionNotices().catch(() => ({ notices: [] })),
+          api.clarionPetitionsSigned().catch(() => ({ receipts: [] })),
+        ]);
         setNotices(noticeRes.notices);
         setMyPetitions(mine.petitions.filter((p) => p.environment === environment));
+        setMySigned(signedRes.receipts.filter((r) => r.environment === environment));
       }
     } catch (e) {
       setError(friendlyErrorMessage(e));
@@ -78,6 +85,24 @@ export function ClarionPetitionsHub({
   }, [environment, query, user]);
 
   useEffect(() => { const timer=setTimeout(()=>void load(),150); return()=>clearTimeout(timer); }, [load]);
+
+  const unread=notices.filter(n=>!n.readAt).length;
+  const filterCount=(categoryFilter!=="all"?1:0)+(area!=="all"?1:0)+(status!=="all"?1:0);
+  const inBrowse = !!environment && !openSlug && ["browse","mine","receipt"].includes(view);
+  useRegisterClarionHeader(inBrowse ? {
+    tabs: [
+      { id: "browse", label: "Near me" },
+      { id: "receipt", label: "Signed" },
+      { id: "mine", label: myPetitions.length ? `Mine (${myPetitions.length})` : "Mine" },
+    ],
+    activeTab: view,
+    onSelectTab: id => setView(id as HubView),
+    onOpenFilter: () => setFilterOpen(true),
+    filterCount,
+    filterAriaLabel: "Filters",
+    createAction: { label: "Start a petition", onClick: () => setView("create") },
+    notifications: user ? { count: unread, label: "Notices", onClick: () => setView("notices") } : null,
+  } : null);
 
   if(!environment)return <section className="cp-pet-wrap cc" aria-label="Clarion Petitions"><div className="cp-pet-skeleton" role="status" aria-label="Loading petitions"><span/><span/><span/></div></section>;
   if (openSlug) {
@@ -93,7 +118,6 @@ export function ClarionPetitionsHub({
     );
   }
 
-  const unread=notices.filter(n=>!n.readAt).length;
   const areas=Array.from(new Set(petitions.map(p=>p.affectedAreaLabel))).sort();
   const match=(p:PublicPetitionView)=>(categoryFilter==="all"||p.category===categoryFilter)&&(area==="all"||p.affectedAreaLabel===area)&&(status==="all"||(status==="open"?["collecting","target_reached"].includes(p.status):p.submissions.length>0));
   const filtered=petitions.filter(match);
@@ -102,7 +126,6 @@ export function ClarionPetitionsHub({
   const empty=(title:string,sub?:string)=><div className="cp-pet-empty"><span><ScrollText size={32}/></span><strong>{title}</strong>{sub&&<p>{sub}</p>}</div>;
   const open=(p:PublicPetitionView)=>setOpenSlug(p.slug);
   const noticeList=unreadOnly?notices.filter(n=>!n.readAt):notices;
-  const filterCount=(categoryFilter!=="all"?1:0)+(area!=="all"?1:0)+(status!=="all"?1:0);
   const ago=(iso:string)=>new Date(iso).toLocaleDateString("en-UG",{day:"numeric",month:"short"});
   const noticeIcon=(title:string)=>/signature|goal|target/i.test(title)?Target:/backup/i.test(title)?Users:Megaphone;
   async function markAll(){try{for(const n of notices.filter(n=>!n.readAt))await api.clarionPetitionMarkNoticeRead(n.id);await load()}catch(e){setError(friendlyErrorMessage(e))}}
@@ -117,8 +140,14 @@ export function ClarionPetitionsHub({
       {unread>0?<PetitionDock back={()=>setView("browse")} icon={CheckCheck} action={()=>void markAll()} label="Mark all read"/>:<PetitionBack onBack={()=>setView("browse")}/>}
     </>}
     {["browse","mine","receipt"].includes(view)&&<>
-      <div className="cp-pet-search-row"><PetitionTabs label="Petition views" value={view as "browse"|"receipt"|"mine"} onChange={setView} options={[{value:"browse",label:"Near me"},{value:"receipt",label:"Signed"},{value:"mine",label:"Mine",count:myPetitions.length}]}/><button type="button" className="cp-pet-icon cp-pet-filter" onClick={()=>setFilterOpen(true)} aria-label={filterCount?"Filters, "+filterCount+" on":"Filters"}><SlidersHorizontal size={22}/>{filterCount>0&&<span className="cp-pet-badge">{filterCount}</span>}</button>{user&&<button type="button" className="cp-pet-icon" aria-label={unread?"Notices, "+unread+" unread":"Notices"} onClick={()=>setView("notices")}><Bell size={22}/>{unread>0&&<span className="cp-pet-badge">{unread}</span>}</button>}</div>
-      {view==="receipt"&&<PetitionReceiptPanel onChanged={()=>void load()}/>}
+      {view==="receipt"&&<>
+        {mySigned.length>0&&<div className="cc-card cp-pet-rows">
+          {mySigned.map(r=><button key={r.signatureId} type="button" className="cc-row-btn" onClick={()=>setOpenSlug(r.petitionSlug)}>
+            <span className="cc-sp"><span className="cc-t">{r.petitionTitle}</span><span className="cc-s">{r.signerRef} · {r.signatureState.replace(/_/g," ")} · v{r.versionNumber}</span></span>
+          </button>)}
+        </div>}
+        <PetitionReceiptPanel onChanged={()=>void load()}/>
+      </>}
       {view==="mine"&&(!user?empty("Sign in to see your petitions"):loading?<div className="cp-pet-skeleton" role="status" aria-label="Loading petitions"><span/><span/></div>:!myPetitions.length?empty("No petitions yet","Start one for your area."):<>
         {mineStarted.length>0&&<h3>Started by me</h3>}{mineStarted.map(p=><PetitionTile key={p.id} petition={p} compact onOpen={()=>open(p)}/>)}
         {mineBackup.length>0&&<h3>Backup for</h3>}{mineBackup.map(p=><PetitionTile key={p.id} petition={p} compact onOpen={()=>open(p)}/>)}
@@ -128,7 +157,7 @@ export function ClarionPetitionsHub({
         <div className={showAll?"cp-pet-list":"cp-pet-carousel"}>{(showAll?trending:trending.slice(0,5)).map(p=><PetitionTile key={p.id} petition={p} onOpen={()=>open(p)}/>)}</div>
         <h3>{area==="all"?"Near you":area}</h3>{filtered.map(p=><PetitionTile key={p.id} petition={p} compact onOpen={()=>open(p)}/>)}
       </>}</>}
-      <PetitionDock back={view!=="browse"?()=>setView("browse"):undefined} icon={Plus} action={()=>setView("create")} label="Start a petition"/>
+      {view!=="browse"&&<PetitionBack onBack={()=>setView("browse")}/>}
     </>}
     {error&&<PetitionStatus tone="error">{error}</PetitionStatus>}
     {filterOpen&&<PetitionSheet title="Filter" close={()=>setFilterOpen(false)}>

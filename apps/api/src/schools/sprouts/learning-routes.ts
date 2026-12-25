@@ -3,9 +3,11 @@ import {z} from "zod";
 import {db} from "../../db/client.js";
 import {requireAuth} from "../../auth/middleware.js";
 import {inPractice} from "../../db/practice-context.js";
+import {onsiteLocationGuard} from "./on-campus.js";
 import {hasTable} from "../../lib/schema.js";
 import {getPlatformEnvironment} from "../../lib/settings.js";
 import {newId} from "../../lib/ids.js";
+import {approvedCustomTemplates,customPlanGuard} from "./custom-learning-routes.js";
 import {readPolicy} from "../subscription-routes.js";
 import {SPROUTS_AGE_BANDS,SPROUTS_LEARNING_TEMPLATES,type SproutsLearningProfile,type SproutsLearningPlan,type SproutsLearningObservation,type SproutsLearningAdmission,type SproutsLearningStaffPlan} from "@peebee/shared";
 const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["sprouts_learning_profiles","sprouts_learning_plans","sprouts_learning_observations","sprouts_learning_audit","school_academic_admissions","school_pilot_profiles","sprouts_guardians","sprouts_custody_cases","sprouts_care_visits","sprouts_responsibility","sprouts_staff_memberships","sprouts_room_positions","sprouts_rooms"].map(hasTable))).every(Boolean);
@@ -78,7 +80,7 @@ routes.get("/schools/:schoolId/sprouts/learning",requireAuth,async c=>{
  db.execute({sql:`SELECT l.*,q.band,a.learner_ref,a.term_label ${base} ${profileJoin} ${planJoin} ${ownerOnly} ORDER BY l.plan_day DESC LIMIT 500`,args:[schoolId,actor]}),
  db.execute({sql:`SELECT n.* ${base} ${profileJoin} ${planJoin} JOIN sprouts_learning_observations n ON n.plan_id=l.id AND n.environment=a.environment AND n.school_id=s.id ${where} ORDER BY n.recorded_at DESC LIMIT 500`,args:[schoolId,actor]})]);
  if(!await owner(schoolId,actor))return denied(c);
- return c.json({ready:true,enabled:true,today:today(),latestDay:latestDay(policy.sproutsLearningPlanDaysAhead??30),templates:SPROUTS_LEARNING_TEMPLATES,admissions:a.rows.map(admission),profiles:q.rows.map(prof),plans:l.rows.map(plan),observations:n.rows.map(obs)});
+ return c.json({ready:true,enabled:true,today:today(),latestDay:latestDay(policy.sproutsLearningPlanDaysAhead??30),templates:[...SPROUTS_LEARNING_TEMPLATES,...await approvedCustomTemplates(schoolId,actor)],admissions:a.rows.map(admission),profiles:q.rows.map(prof),plans:l.rows.map(plan),observations:n.rows.map(obs)});
 });
 routes.post("/schools/:schoolId/sprouts/learning/profiles/:profileId/review",requireAuth,async c=>{
  if(!await ready())return stale(c);const schoolId=c.req.param("schoolId")??"",pid=c.req.param("profileId")??"",actor=c.get("user").sub,q=z.object({version,approve:z.boolean(),confirmed:z.literal(true)}).strict().safeParse(await c.req.json().catch(()=>null));if(!q.success)return invalid(c);
@@ -87,13 +89,21 @@ routes.post("/schools/:schoolId/sprouts/learning/profiles/:profileId/review",req
 });
 routes.post("/schools/:schoolId/sprouts/learning/plans",requireAuth,async c=>{
  if(!await ready())return stale(c);const schoolId=c.req.param("schoolId")??"",actor=c.get("user").sub,q=z.object({profileId:id,day,mode:z.enum(["home","onsite"]),templateIds:z.array(id).min(1).max(4).refine(x=>new Set(x).size===x.length),requestId:uuid,confirmed:z.literal(true)}).strict().safeParse(await c.req.json().catch(()=>null));if(!q.success)return invalid(c);
- const i=q.data,templates=i.templateIds.map(t=>SPROUTS_LEARNING_TEMPLATES.find(x=>x.id===t));if(templates.some(x=>!x)||new Set(templates.map(t=>t!.band)).size!==1)return invalid(c);
+ const i=q.data;if(!await owner(schoolId,actor))return stale(c);
+ // Recover only an exact published request, even if a custom version was safely archived later.
+ const prior=(await db.execute({sql:`SELECT l.id,l.templates_json ${base} ${profileJoin} ${planJoin} WHERE s.id=? AND s.owner_id=? AND q.id=? AND ${active} AND ${enabled} AND ${planCurrent} AND l.request_id=? AND l.plan_day=? AND l.mode=?`,args:[schoolId,actor,i.profileId,i.requestId,i.day,i.mode]})).rows[0];
+ if(prior)return JSON.stringify(JSON.parse(String(prior.templates_json)).map((t:{id:string})=>t.id))===JSON.stringify(i.templateIds)?c.json({ok:true,id:String(prior.id)}):stale(c);
+ const curated=new Map(SPROUTS_LEARNING_TEMPLATES.map(t=>[t.id,t]));
+ const customIds=i.templateIds.filter(t=>!curated.has(t));
+ const custom=customIds.length?await approvedCustomTemplates(schoolId,actor):[];
+ const templates=i.templateIds.map(t=>curated.get(t)??custom.find(x=>x.id===t));
+ if(templates.some(x=>!x)||new Set(templates.map(t=>t!.band)).size!==1)return invalid(c);
  const encoded=JSON.stringify(templates),band=templates[0]!.band,pid=newId("sla");
- const scope=`${base} ${profileJoin} WHERE s.id=? AND s.owner_id=? AND q.id=? AND q.band=? AND ${profileCurrent} AND ${active} AND ${enabled} AND (?='home' OR a.delivery_model!='virtual') AND date(?) BETWEEN date('now','+3 hours') AND date('now','+3 hours','+'||${horizon}||' days')`;
- const args=[schoolId,actor,i.profileId,band,i.mode,i.day];
+ const scope=`${base} ${profileJoin} WHERE s.id=? AND s.owner_id=? AND q.id=? AND q.band=? AND ${profileCurrent} AND ${active} AND ${enabled} AND (?='home' OR a.delivery_model!='virtual') AND date(?) BETWEEN date('now','+3 hours') AND date('now','+3 hours','+'||${horizon}||' days') ${customIds.length?"AND "+customPlanGuard:""}`;
+ const args=[schoolId,actor,i.profileId,band,i.mode,i.day,...(customIds.length?[JSON.stringify(customIds)]:[])];
  const w=await db.execute({sql:`INSERT OR IGNORE INTO sprouts_learning_plans(id,school_id,environment,owner_id,admission_id,profile_id,plan_day,mode,templates_json,request_id,status) SELECT ?,s.id,'sandbox',s.owner_id,a.id,q.id,?,?,?,?,'published' ${scope}`,args:[pid,i.day,i.mode,encoded,i.requestId,...args]});
  if(w.rowsAffected===1)return c.json({ok:true,id:pid},201);
- const prior=(await db.execute({sql:`SELECT l.id ${base} ${profileJoin} ${planJoin} WHERE s.id=? AND s.owner_id=? AND q.id=? AND q.band=? AND ${active} AND ${enabled} AND ${planCurrent} AND l.request_id=? AND l.plan_day=? AND l.mode=? AND l.templates_json=?`,args:[schoolId,actor,i.profileId,band,i.requestId,i.day,i.mode,encoded]})).rows[0];return prior?c.json({ok:true,id:String(prior.id)}):stale(c);
+ const replay=(await db.execute({sql:`SELECT l.id ${base} ${profileJoin} ${planJoin} WHERE s.id=? AND s.owner_id=? AND q.id=? AND q.band=? AND ${active} AND ${enabled} AND ${planCurrent} AND l.request_id=? AND l.plan_day=? AND l.mode=? AND l.templates_json=?`,args:[schoolId,actor,i.profileId,band,i.requestId,i.day,i.mode,encoded]})).rows[0];return replay?c.json({ok:true,id:String(replay.id)}):stale(c);
 });
 routes.post("/schools/:schoolId/sprouts/learning/plans/:planId/withdraw",requireAuth,async c=>{
  if(!await ready())return stale(c);const schoolId=c.req.param("schoolId")??"",pid=c.req.param("planId")??"",actor=c.get("user").sub,q=z.object({confirmed:z.literal(true)}).strict().safeParse(await c.req.json().catch(()=>null));if(!q.success)return invalid(c);
@@ -101,7 +111,7 @@ routes.post("/schools/:schoolId/sprouts/learning/plans/:planId/withdraw",require
 });
 routes.get("/sprouts/staff/learning",requireAuth,async c=>{
  if(!await ready())return c.json({ready:false,enabled:false,today:today(),plans:[],observations:[]});const actor=c.get("user").sub,{policy}=await readPolicy();if(!policy.allowSproutsLearning)return c.json({ready:true,enabled:false,today:today(),plans:[],observations:[]});
- const where=`WHERE ${active} AND ${planCurrent} AND ${staff} AND su.id=? AND ${enabled}`;
+ const campus=await onsiteLocationGuard();const where=`WHERE ${active} AND ${planCurrent} AND ${staff} AND ${campus} AND su.id=? AND ${enabled}`;
  const [plans,rows]=await Promise.all([db.execute({sql:`SELECT l.*,q.band,a.learner_ref,a.term_label,v.id AS visit_id,b.id AS room_id,b.room_ref,r.revision AS responsibility_revision ${base} ${profileJoin} ${planJoin} ${staffJoin} ${where} LIMIT 100`,args:[actor]}),db.execute({sql:`SELECT n.* ${base} ${profileJoin} ${planJoin} ${staffJoin} JOIN sprouts_learning_observations n ON n.plan_id=l.id AND n.school_id=s.id AND n.environment=a.environment ${where} AND n.reporter_id=su.id LIMIT 300`,args:[actor]})]);
  const fresh=(await db.execute({sql:`SELECT l.id,v.id AS visit_id,b.id AS room_id,r.revision AS responsibility_revision ${base} ${profileJoin} ${planJoin} ${staffJoin} ${where} LIMIT 100`,args:[actor]})).rows;
  const key=(r:Row)=>[r.id,r.visit_id,r.room_id,r.responsibility_revision].join(":"),current=new Set(fresh.map(key));
@@ -112,11 +122,11 @@ const commonObs=z.object({planId:id,templateId:id,requestId:uuid,outcome,confirm
 const contains="EXISTS(SELECT 1 FROM json_each(l.templates_json) j WHERE json_extract(j.value,'$.id')=?)";
 routes.post("/sprouts/staff/learning/observe",requireAuth,async c=>{
  if(!await ready())return stale(c);const actor=c.get("user").sub,q=commonObs.extend({visitId:id,roomId:id,responsibilityRevision:version}).strict().safeParse(await c.req.json().catch(()=>null));if(!q.success)return invalid(c);const i=q.data,oid=newId("slo");
- const scope=`${base} ${profileJoin} ${planJoin} ${staffJoin} WHERE ${active} AND ${planCurrent} AND ${staff} AND ${enabled} AND l.id=? AND su.id=? AND v.id=? AND b.id=? AND r.revision=? AND ${contains}`;
+ const campus=await onsiteLocationGuard();const scope=`${base} ${profileJoin} ${planJoin} ${staffJoin} WHERE ${active} AND ${planCurrent} AND ${staff} AND ${campus} AND ${enabled} AND l.id=? AND su.id=? AND v.id=? AND b.id=? AND r.revision=? AND ${contains}`;
  const args=[i.planId,actor,i.visitId,i.roomId,i.responsibilityRevision,i.templateId];
  const w=await db.execute({sql:`INSERT OR IGNORE INTO sprouts_learning_observations(id,school_id,environment,plan_id,template_id,source,request_id,reporter_id,visit_id,responsibility_revision,room_id,outcome,status) SELECT ?,s.id,'sandbox',l.id,?,'onsite',?,su.id,v.id,r.revision,b.id,?,'proposed' ${scope}`,args:[oid,i.templateId,i.requestId,i.outcome,...args]});
  if(w.rowsAffected===1)return c.json({ok:true,id:oid},201);
- const prior=(await db.execute({sql:`SELECT n.id ${base} ${profileJoin} ${planJoin} ${staffJoin} JOIN sprouts_learning_observations n ON n.plan_id=l.id AND n.environment=a.environment AND n.school_id=s.id WHERE ${active} AND ${planCurrent} AND ${staff} AND ${enabled} AND l.id=? AND su.id=? AND v.id=? AND b.id=? AND r.revision=? AND ${contains} AND n.reporter_id=su.id AND n.request_id=? AND n.template_id=? AND n.outcome=? AND n.visit_id=v.id AND n.room_id=b.id AND n.responsibility_revision=r.revision`,args:[...args,i.requestId,i.templateId,i.outcome]})).rows[0];
+ const prior=(await db.execute({sql:`SELECT n.id ${base} ${profileJoin} ${planJoin} ${staffJoin} JOIN sprouts_learning_observations n ON n.plan_id=l.id AND n.environment=a.environment AND n.school_id=s.id WHERE ${active} AND ${planCurrent} AND ${staff} AND ${campus} AND ${enabled} AND l.id=? AND su.id=? AND v.id=? AND b.id=? AND r.revision=? AND ${contains} AND n.reporter_id=su.id AND n.request_id=? AND n.template_id=? AND n.outcome=? AND n.visit_id=v.id AND n.room_id=b.id AND n.responsibility_revision=r.revision`,args:[...args,i.requestId,i.templateId,i.outcome]})).rows[0];
  return prior?c.json({ok:true,id:String(prior.id)}):stale(c);
 });
 routes.post("/sprouts/family/learning/observe",requireAuth,async c=>{

@@ -17,6 +17,25 @@ import { researchTopicForCourse } from "./research.js";
 import { curriculumReferences } from "./curriculum-references.js";
 import {validateBlockRewrite,type StudioBlockCopy} from "../block-rewrite.js";
 import {reportedTextUsage,type TextUsage,type TextMetric} from "./text-usage.js";
+import { getEffectiveSelectableTemplates } from "../../settings/learn-templates.js";
+import { getSelectableTemplatesForAI, TEMPLATE_REGISTRY } from "@peebee/shared/learn-templates/registry";
+
+const ALL_SLIDE_TEMPLATES = [
+  "hero_cover",
+  "pointers_grid",
+  "process_flow",
+  "split_spotlight",
+  "stat_impact",
+  "myth_vs_fact",
+  "timeline_story",
+  "interactive_poll",
+  "scenario_quiz",
+  "cheat_sheet",
+  "chart_visual",
+  "text_image_split",
+  "cards_group",
+  ...TEMPLATE_REGISTRY.map((t) => t.templateId),
+] as [string, ...string[]];
 
 const questionSchema = z.object({
   topicTag: z.string().min(1).max(120),
@@ -76,23 +95,7 @@ const slideSchema = z.object({
   bullets: z.array(z.string().min(2).max(400)).min(1).max(6),
   takeaway: z.string().min(2).max(400),
   visualPrompt: z.string().max(400).optional(),
-  template: z
-    .enum([
-      "hero_cover",
-      "pointers_grid",
-      "process_flow",
-      "split_spotlight",
-      "stat_impact",
-      "myth_vs_fact",
-      "timeline_story",
-      "interactive_poll",
-      "scenario_quiz",
-      "cheat_sheet",
-      "chart_visual",
-      "text_image_split",
-      "cards_group",
-    ])
-    .optional(),
+  template: z.enum(ALL_SLIDE_TEMPLATES).optional(),
   theme: z.enum(["emerald", "sky", "amber", "rose", "indigo", "daylight"]).optional(),
   tag: z.string().max(80).optional(),
   subtitle: z.string().max(250).optional(),
@@ -627,10 +630,27 @@ export class SwappableTextProvider implements TextProvider {
       return buildFallbackCourse(meta) as T;
     }
 
-    const [learnAiCfg, learnKeys, dossier] = await Promise.all([
+    const [learnAiCfg, learnKeys, dossier, approvedTemplates] = await Promise.all([
       getLearnAiConfig(),
       getLearnAiKeysDecrypted(),
       researchTopicForCourse(meta.topic),
+      getEffectiveSelectableTemplates().catch(() => getSelectableTemplatesForAI()),
+    ]);
+    const approvedTemplateIds = new Set<string>([
+      "hero_cover",
+      "pointers_grid",
+      "process_flow",
+      "split_spotlight",
+      "stat_impact",
+      "myth_vs_fact",
+      "timeline_story",
+      "interactive_poll",
+      "scenario_quiz",
+      "cheat_sheet",
+      "chart_visual",
+      "text_image_split",
+      "cards_group",
+      ...approvedTemplates.map((t) => t.templateId),
     ]);
 
     const briefBlock = buildLearnerBriefBlock(meta);
@@ -749,21 +769,7 @@ Write rich, conversational, teacher-like scripts and crisp slides for these exac
                   .slice(0, 8);
 
                 const tpl = typeof s.template === "string" ? s.template : mod.lessons[li]?.template || "split_spotlight";
-                const validTpl = [
-                  "hero_cover",
-                  "pointers_grid",
-                  "process_flow",
-                  "split_spotlight",
-                  "stat_impact",
-                  "myth_vs_fact",
-                  "timeline_story",
-                  "interactive_poll",
-                  "scenario_quiz",
-                  "cheat_sheet",
-                  "chart_visual",
-                  "text_image_split",
-                  "cards_group",
-                ].includes(tpl)
+                const validTpl = approvedTemplateIds.has(tpl)
                   ? (tpl as NonNullable<GeneratedCoursePayload["modules"][number]["lessons"][number]["slides"][number]["template"]>)
                   : "split_spotlight";
 

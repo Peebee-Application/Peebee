@@ -155,6 +155,47 @@
 .filter-search.is-open .filter-search-trigger {
   color: rgb(var(--color-ink-500, 92 102 112));
 }
+.filter-search--left .filter-search-tabs {
+  padding-left: 52px;
+  scroll-padding-inline: 52px 64px;
+}
+.filter-search-left-trigger {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 52px;
+  padding-right: 8px;
+  z-index: 2;
+  border: 0;
+  background: linear-gradient(90deg, rgb(var(--color-cream-100, 241 238 228) / 0.72) 60%, rgb(var(--color-cream-100, 241 238 228) / 0) 100%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  mask-image: linear-gradient(90deg, #000 68%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 68%, transparent 100%);
+  display: grid;
+  place-items: center;
+  color: rgb(var(--color-ink, 10 10 10));
+  cursor: pointer;
+}
+.filter-search-filter-trigger {
+  position: relative;
+}
+.filter-search-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgb(var(--color-gold, 201 162 39));
+  color: rgb(var(--color-ink, 10 10 10));
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+}
 .filter-search .filter-search-input {
   flex: 1;
   min-width: 0;

@@ -2,7 +2,7 @@
 export const SPROUTS_AGE_BANDS=["infant","younger_toddler","older_toddler","kindergarten"] as const;
 export type SproutsAgeBand=typeof SPROUTS_AGE_BANDS[number];
 export const SPROUTS_BAND_LABELS:Record<SproutsAgeBand,string>={infant:"Infant · caregiver-led",younger_toddler:"Younger toddler · caregiver-led",older_toddler:"Older toddler · guided play",kindergarten:"Kindergarten · guided early learning"};
-export type SproutsLearningTemplate={id:string;band:SproutsAgeBand;title:string;domain:string;guidance:string;homeExtension:string;printPrompt:string;interaction?:"pair";pairs?:{prompt:string;answer:string}[]};
+export type SproutsLearningTemplate={id:string;band:SproutsAgeBand;title:string;domain:string;language?:string;guidance:string;homeExtension:string;printPrompt:string;interaction?:"pair";pairs?:{prompt:string;answer:string}[]};
 export const SPROUTS_LEARNING_TEMPLATES:readonly SproutsLearningTemplate[]=[
  {id:"infant-voices",band:"infant",title:"Talk and respond",domain:"Communication",guidance:"A familiar adult talks gently during an ordinary care routine, pauses and responds to the baby's cues. Stop if the baby needs rest or comfort. No screen needed.",homeExtension:"Name familiar objects during a calm moment; respond to sounds or expressions.",printPrompt:"What did the baby seem interested in? Describe the interaction without scoring."},
  {id:"infant-faces",band:"infant",title:"Friendly faces",domain:"Social connection",guidance:"A familiar adult uses a gentle expression and waits for the baby's response. Let the baby look away whenever they wish.",homeExtension:"A calm face-to-face moment with a familiar caregiver.",printPrompt:"Record which familiar interaction was comfortable today."},
@@ -24,3 +24,7 @@ export type SproutsLearningObservation={id:string;planId:string;templateId:strin
 export type SproutsLearningStaffPlan=SproutsLearningPlan&{visitId:string;roomId:string;roomRef:string;responsibilityRevision:number};
 export type SproutsLearningView={ready:boolean;enabled:boolean;today:string;latestDay:string;templates:SproutsLearningTemplate[];admissions:SproutsLearningAdmission[];profiles:SproutsLearningProfile[];plans:SproutsLearningPlan[];observations:SproutsLearningObservation[]};
 export type SproutsLearningStaffView={ready:boolean;enabled:boolean;today:string;plans:SproutsLearningStaffPlan[];observations:SproutsLearningObservation[]};
+
+export type SproutsCustomTemplateInput=Omit<SproutsLearningTemplate,"id"|"language">&{language:string;previousId?:string;requestId:string;confirmed:true};
+export type SproutsCustomTemplateVersion={id:string;schoolId:string;version:number;previousId:string|null;status:"proposed"|"approved"|"rejected"|"archived";activity:SproutsLearningTemplate;createdAt:string};
+export type SproutsCustomTemplateDesk={ready:boolean;enabled:boolean;schools:{schoolId:string;name:string}[];versions:SproutsCustomTemplateVersion[]};

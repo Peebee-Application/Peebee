@@ -29,6 +29,7 @@ const AUTH_SCENE_PAGES = [...PUBLIC_PAGES, "/verify", ...UNGATED_PAGES];
 
 function isPublicLearnPath(pathname: string): boolean {
   if (pathname === "/explore") return true;
+  if (pathname === "/templates") return true;
   if (pathname.startsWith("/c/")) return true;
   if (pathname.startsWith("/preview/")) return true;
   if (pathname.startsWith("/verify/") && pathname !== "/verify/confirmed") return true;

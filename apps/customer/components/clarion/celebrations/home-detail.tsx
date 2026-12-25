@@ -138,7 +138,6 @@ export function CelebrationsHomeScreen({
           ]}
         />
       )}
-
       {featured && (
         <div className="cc-char">
           <div className="cc-row" style={{ marginBottom: 14 }}>

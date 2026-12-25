@@ -8,8 +8,9 @@ import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { runInPractice } from "../db/practice-context.js";
-import { setVslaSettings } from "../lib/settings.js";
+import { setPlatformEnvironment,setVslaSettings } from "../lib/settings.js";
 import { resetSchemaCache } from "../lib/schema.js";
+import { saccoCheckoutAdmin } from "../sacco-checkout/admin.js";
 import { stageRoutes } from "./routes.js";
 import { sweepElectionSessions, sweepStageEscalations, sweepStageFines } from "./escalation.js";
 
@@ -34,7 +35,7 @@ test("RSLA: independent review, current quorum, reserved funds and private recor
     }
     bindDatabase(client);
     const app=new Hono();
-    app.route("/v1",stageRoutes);
+    app.route("/v1",stageRoutes).route("/v1",saccoCheckoutAdmin);
     const people=["alice","bob","chair","treasurer","secretary","outsider","system","customer"];
     for(let i=0;i<people.length;i++){
       const id=people[i];
@@ -70,6 +71,33 @@ test("RSLA: independent review, current quorum, reserved funds and private recor
     assert.equal((await runInPractice(()=>call("prac_buyer","/stages/prac_stage_finance/contributions","POST",{shares:1,method:"cash"}))).status,200);
     assert.equal((await call("prac_buyer","/stages/prac_stage_finance")).status,403);
     assert.equal((await call("alice","/stages/prac_stage_finance")).status,403);
+    // Actual Sandbox policy: external MoMo is an unverified outside-app record,
+    // not a digital wallet payment. Pausing new contributions preserves replay.
+    await client.execute("INSERT INTO users(id,email,name,password_hash,role,admin_role) VALUES('sacco-policy-admin','sacco-admin@example.test','Synthetic Admin','x','admin','super_admin')");
+    tokens.set("sacco-policy-admin",await signToken({sub:"sacco-policy-admin",role:"admin"}));
+    await setPlatformEnvironment("sandbox");
+    const settingsPath="/admin/sacco-checkout/stage";
+    assert.equal((await call("sacco-policy-admin",settingsPath,"PUT",{scopeId:"stage",mode:"cash"})).status,404);
+    assert.equal((await call("sacco-policy-admin",settingsPath,"PUT",{scopeId:"*",mode:"digital"})).status,409);
+    assert.equal((await call("sacco-policy-admin",settingsPath,"PUT",{scopeId:"*",mode:"cash"})).status,200);
+    const stagePolicy=(await call("prac_buyer","/stages/prac_stage_finance")).body.checkoutPolicy as {mode:string;version:string};
+    assert.equal(stagePolicy.mode,"cash");
+    const contributionPath="/stages/prac_stage_finance/contributions";
+    const request={shares:2,method:"momo",idempotencyKey:"external-momo-policy-test"};
+    assert.equal((await call("prac_buyer",contributionPath,"POST",request)).status,409);
+    const acceptedRequest={...request,policyVersion:stagePolicy.version};
+    const external=await call("prac_buyer",contributionPath,"POST",acceptedRequest);
+    assert.equal(external.status,200,JSON.stringify(external));
+    const recorded=await client.execute({sql:"SELECT status,method FROM stage_contributions WHERE id=?",args:[String(external.body.contributionId)]});
+    assert.equal(recorded.rows[0].status,"pending");assert.equal(recorded.rows[0].method,"momo");
+    assert.equal(await amount("SELECT COUNT(*) n FROM stage_transactions"),0);
+    assert.equal(await amount("SELECT COUNT(*) n FROM sacco_checkout_acceptances WHERE product='stage'"),1);
+    assert.equal((await call("sacco-policy-admin",settingsPath,"PUT",{scopeId:"cycle:demo_cycle",mode:"off"})).status,200);
+    assert.equal((await call("prac_buyer",contributionPath,"POST",{...acceptedRequest,idempotencyKey:"new-after-pause"})).status,403);
+    const replayExternal=await call("prac_buyer",contributionPath,"POST",acceptedRequest);
+    assert.equal(replayExternal.body.contributionId,external.body.contributionId);
+    await setPlatformEnvironment("live");
+
 
 
     await client.execute("INSERT INTO stages(id,name,approval_status) VALUES ('other','Other Stage','approved'),('archived','Archived Stage','approved')");

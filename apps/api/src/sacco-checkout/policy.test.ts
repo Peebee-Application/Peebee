@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { effectiveMode, permits, supportedModes } from "./policy.js";
 
-test("group policy overrides the global default and can inherit",()=>{
-  assert.equal(effectiveMode("cash","digital"),"digital");
+test("group policy can narrow the global ceiling and can inherit",()=>{
+  assert.equal(effectiveMode("cash","digital"),"off");
   assert.equal(effectiveMode("both",null),"both");
   assert.equal(effectiveMode(null,null),null);
 });
@@ -16,5 +16,5 @@ test("checkout modes restrict new contributions",()=>{
   }
 });
 test("Rider digital settlement cannot be enabled by a setting",()=>{
-  assert.deepEqual(supportedModes("stage"),["cash"]);
+  assert.deepEqual(supportedModes("stage"),["off","cash"]);
 });

@@ -1,4 +1,6 @@
+import {sproutsHomeTransportRoutes} from "./home-transport-routes.js";
 import {sproutsTransportRoutes} from "./transport-routes.js";
+import {sproutsCustomLearningRoutes} from "./custom-learning-routes.js";
 import {sproutsLearningRoutes} from "./learning-routes.js";
 import {sproutsCarePlanRoutes} from "./care-plan-routes.js";
 import {sproutsOutingRoutes} from "./outing-routes.js";
@@ -263,4 +265,6 @@ sproutsCareRoutes.route("/",sproutsRollCallRoutes);
 sproutsCareRoutes.route("/",sproutsOutingRoutes);
 sproutsCareRoutes.route("/",sproutsCarePlanRoutes);
 sproutsCareRoutes.route("/",sproutsLearningRoutes);
+sproutsCareRoutes.route("/",sproutsCustomLearningRoutes);
 sproutsCareRoutes.route("/",sproutsTransportRoutes);
+sproutsCareRoutes.route("/",sproutsHomeTransportRoutes);

@@ -1,5 +1,7 @@
+import type {CampusResearchDesk,CampusResearchPlan,CampusResearchInput} from "./school-campus-research.js";
+import type {SproutsHomeView,SproutsHomeFamilyView,SproutsHomeInput} from "./sprouts-home-transport.js";
 import type {CampusProgrammeInput,CampusProgrammeDesk,CampusLearnerProgramme} from "./school-campus-programmes.js";
-import type {SproutsLearningView,SproutsLearningStaffView,SproutsAgeBand,SproutsLearningObservation} from "./sprouts-learning.js";
+import type {SproutsLearningView,SproutsLearningStaffView,SproutsAgeBand,SproutsLearningObservation,SproutsCustomTemplateDesk,SproutsCustomTemplateInput} from "./sprouts-learning.js";
 import type {SchoolClassroomCommissioningView,SchoolClassroomCommissioningInput} from "./school-classroom-commissioning.js";
 import type {PrivateSchoolClassroomView} from "./school-private-classroom.js";
 import type {SproutsTransportInput,SproutsTransportView} from "./sprouts-transport.js";
@@ -460,6 +462,10 @@ export function educationMethods(request: RequestFn) {
     async academicGuardianDashboard(linkId:string) {return request<SchoolGuardianDashboard>(`/v1/academic/me/guardians/${encodeURIComponent(linkId)}/dashboard`);},
     async schoolSproutsLearning(schoolId:string){return request<SproutsLearningView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/learning`);},
     async familySproutsLearning(){return request<SproutsLearningView>("/v1/sprouts/family/learning");},
+    async staffSproutsCustomTemplates(){return request<SproutsCustomTemplateDesk>("/v1/sprouts/staff/learning/templates");},
+    async schoolSproutsCustomTemplates(schoolId:string){return request<SproutsCustomTemplateDesk>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/learning/templates`);},
+    async proposeSproutsCustomTemplate(schoolId:string,input:SproutsCustomTemplateInput){return request<{ok:true;id:string}>(`/v1/sprouts/staff/learning/templates/${encodeURIComponent(schoolId)}`,{method:"POST",body:JSON.stringify(input)});},
+    async reviewSproutsCustomTemplate(schoolId:string,templateId:string,decision:"approve"|"reject"|"archive"){return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/learning/templates/${encodeURIComponent(templateId)}/review`,{method:"POST",body:JSON.stringify({decision,confirmed:true})});},
     async staffSproutsLearning(){return request<SproutsLearningStaffView>("/v1/sprouts/staff/learning");},
     async proposeSproutsAgeBand(admissionId:string,guardianLinkId:string,band:SproutsAgeBand){return request<{ok:true;id:string}>("/v1/sprouts/family/learning/profile",{method:"POST",body:JSON.stringify({admissionId,guardianLinkId,band,confirmed:true})});},
     async reviewSproutsAgeBand(schoolId:string,profileId:string,version:number,approve:boolean){return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/learning/profiles/${encodeURIComponent(profileId)}/review`,{method:"POST",body:JSON.stringify({version,approve,confirmed:true})});},
@@ -650,6 +656,13 @@ export function educationMethods(request: RequestFn) {
     async sproutsCreateOuting(schoolId:string,visitId:string,destinationRef:string,responsibilityRevision:number) {
       return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/outings`,{method:"POST",body:JSON.stringify({visitId,destinationRef,responsibilityRevision})});
     },
+    async schoolCampusResearch(schoolId:string) {return request<CampusResearchDesk>(`/v1/schools/${encodeURIComponent(schoolId)}/campus-research`);},
+    async createCampusResearch(schoolId:string,input:CampusResearchInput) {return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/campus-research`,{method:"POST",body:JSON.stringify(input)});},
+    async reviewCampusResearch(schoolId:string,planId:string,revision:number,decision:'approve'|'reject'|'withdraw') {return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/campus-research/${encodeURIComponent(planId)}/review`,{method:"POST",body:JSON.stringify({revision,decision,confirmed:true})});},
+    async myCampusResearch() {return request<{ready:boolean;plans:CampusResearchPlan[];maxAttempts:number}>("/v1/academic/me/campus-research");},
+    async submitCampusResearch(planId:string,milestoneId:string,input:{planRevision:number;requestId:string;evidenceRef:string;reflection:string;confirmed:true}) {return request<{ok:true;id:string;replayed?:boolean}>(`/v1/academic/me/campus-research/${encodeURIComponent(planId)}/milestones/${encodeURIComponent(milestoneId)}/submit`,{method:"POST",body:JSON.stringify(input)});},
+    async reviewCampusResearchSubmission(planId:string,submissionId:string,revision:number,planRevision:number,decision:'accepted'|'revision_requested',feedback:string) {return request<{ok:true}>(`/v1/academic/me/campus-research/${encodeURIComponent(planId)}/submissions/${encodeURIComponent(submissionId)}/review`,{method:"POST",body:JSON.stringify({revision,planRevision,decision,feedback,confirmed:true})});},
+    async finalCampusResearchReview(planId:string,revision:number,outcome:'completed'|'revision_requested',feedback:string,targetSubmissionId?:string) {return request<{ok:true}>(`/v1/academic/me/campus-research/${encodeURIComponent(planId)}/final-review`,{method:"POST",body:JSON.stringify({revision,outcome,feedback,confirmed:true,...(targetSubmissionId?{targetSubmissionId}:{})})});},
     async sproutsSchoolTransport(schoolId:string) {return request<SproutsTransportView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/transport`);},
     async createSproutsTransport(schoolId:string,input:SproutsTransportInput) {return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/transport`,{method:"POST",body:JSON.stringify(input)});},
     async sproutsStaffTransport() {return request<SproutsTransportView>("/v1/sprouts/staff/transport");},
@@ -657,6 +670,15 @@ export function educationMethods(request: RequestFn) {
     async markSproutsTransportChild(manifestId:string,childId:string,revision:number,step:'board'|'unboard'|'return') {return request<{ok:true}>(`/v1/sprouts/staff/transport/${encodeURIComponent(manifestId)}/children/${encodeURIComponent(childId)}/${step}`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});},
     async departSproutsTransport(manifestId:string,revision:number) {return request<{ok:true}>(`/v1/sprouts/staff/transport/${encodeURIComponent(manifestId)}/depart`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});},
     async reconcileSproutsTransport(schoolId:string,manifestId:string,revision:number,step:'return'|'complete'|'cancel') {return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/transport/${encodeURIComponent(manifestId)}/${step}`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});},
+    async sproutsHomeSchool(schoolId:string) {return request<SproutsHomeView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/home-transport`);},
+    async sproutsHomeCreate(schoolId:string,input:SproutsHomeInput) {return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/home-transport`,{method:"POST",body:JSON.stringify(input)});},
+    async sproutsHomeStaff() {return request<SproutsHomeView>("/v1/sprouts/staff/home-transport");},
+    async sproutsHomeFamily() {return request<SproutsHomeFamilyView>("/v1/sprouts/family/home-transport");},
+    async sproutsHomeFamilyDecision(childId:string,revision:number,guardianLinkId:string,step:'consent'|'revoke') {return request<{ok:true}>(`/v1/sprouts/family/home-transport/${encodeURIComponent(childId)}/${step}`,{method:"POST",body:JSON.stringify({revision,guardianLinkId,confirmed:true})});},
+    async sproutsHomeSchoolStep(schoolId:string,routeId:string,revision:number,step:'cancel'|'request-campus'|'complete',recoveryMemberId?:string) {return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/home-transport/${encodeURIComponent(routeId)}/${step}`,{method:"POST",body:JSON.stringify({revision,confirmed:true,...(recoveryMemberId?{recoveryMemberId}:{})})});},
+    async sproutsHomeStaffStep(routeId:string,revision:number,step:'accept'|'depart'|'stop'|'resume'|'campus',additional?:{role:'driver'|'attendant'}|{childId:string}) {return request<{ok:true}>(`/v1/sprouts/staff/home-transport/${encodeURIComponent(routeId)}/${step}`,{method:"POST",body:JSON.stringify({revision,confirmed:true,...additional})});},
+    async sproutsHomeChildStep(routeId:string,childId:string,revision:number,step:'board'|'unboard'|'return') {return request<{ok:true}>(`/v1/sprouts/staff/home-transport/${encodeURIComponent(routeId)}/children/${encodeURIComponent(childId)}/${step}`,{method:"POST",body:JSON.stringify({revision,confirmed:true})});},
+    async sproutsHomeRelease(routeId:string,input:{routeRevision:number;childRevision:number;childId:string;pickupId:string;collectorRef:string;token:string;identityConfirmed:true}) {return request<{ok:true}>(`/v1/sprouts/staff/home-transport/${encodeURIComponent(routeId)}/release`,{method:"POST",body:JSON.stringify(input)});},
     async sproutsFamilyCarePlans() {return request<SproutsCarePlanFamilyView>("/v1/sprouts/family/care-plans");},
     async proposeSproutsCarePlan(guardianLinkId:string,requestId:string,content:SproutsCarePlanContent) {return request<{ok:true;id:string}>("/v1/sprouts/family/care-plans",{method:"POST",body:JSON.stringify({guardianLinkId,requestId,content,confirmed:true})});},
     async sproutsSchoolCarePlans(schoolId:string) {return request<SproutsCarePlanFamilyView>(`/v1/schools/${encodeURIComponent(schoolId)}/sprouts/care-plans`);},

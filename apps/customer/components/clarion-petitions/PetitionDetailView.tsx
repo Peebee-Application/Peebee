@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 import {
   friendlyErrorMessage,
+  type PetitionReportView,
   type PublicPetitionView,
   type SignerReceiptView,
 } from "@peebee/shared";
@@ -11,6 +12,7 @@ import {
   Landmark, QrCode, CheckCircle2, Flag, Save, Users, LockKeyhole, ChevronRight, Check, History,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { CcChoices, CcTextField } from "../clarion/circles/controls";
 import { PetitionResults } from "./PetitionResults";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
@@ -43,10 +45,14 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
   const [pdfBusy, setPdfBusy] = useState(false);
   const [draftSummary, setDraftSummary] = useState("");
   const [draftAction, setDraftAction] = useState("");
-  const [sheet,setSheet]=useState<"share"|"details"|"goals"|"comments"|null>(null);
+  const [sheet,setSheet]=useState<"share"|"details"|"goals"|"comments"|"report"|null>(null);
   const [qr,setQr]=useState("");
   const [liveSigningAllowed,setLiveSigningAllowed]=useState(false);
-  useEffect(()=>{void api.clarionPetitionsPublicConfig().then(c=>setLiveSigningAllowed(Boolean(c.liveSigningEnabled))).catch(()=>setLiveSigningAllowed(false));},[]);
+  const [emergencyStopActive,setEmergencyStopActive]=useState(false);
+  const [emergencyStopReason,setEmergencyStopReason]=useState<string|null>(null);
+  const [reportCategory,setReportCategory]=useState<PetitionReportView["category"]>("misleading_claim");
+  const [reportReason,setReportReason]=useState("");
+  useEffect(()=>{void api.clarionPetitionsPublicConfig().then(c=>{setLiveSigningAllowed(Boolean(c.liveSigningEnabled));setEmergencyStopActive(Boolean(c.emergencyStopActive));setEmergencyStopReason(c.emergencyStopReason??null);}).catch(()=>setLiveSigningAllowed(false));},[]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -117,7 +123,7 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
 
   const pct=petition.targetSignatures?Math.min(100,Math.round(100*petition.counts.eligible/petition.targetSignatures)):0;
   const open=["collecting","target_reached"].includes(petition.status);
-  const collecting=open&&(petition.environment==="practice"||liveSigningAllowed);
+  const collecting=open&&!emergencyStopActive&&(petition.environment==="practice"||liveSigningAllowed);
   const shareUrl=()=>new URL(webShareBasePath+"/"+encodeURIComponent(petition.slug)+(petition.environment==="practice"?"?practice=server":""),window.location.origin).href;
   async function showQr(){try{const q=await import("qrcode");setQr(await q.toDataURL(shareUrl(),{width:240,margin:1}));}catch{setShareMsg("QR code unavailable. Copy the link instead.")}}
   const target=petition.targetSignatures;
@@ -147,6 +153,7 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
         {petition.viewerCanManage&&<PetitionIconTile label="Manage" icon={Landmark} onClick={()=>setTab("organizer")}/>}
       </div>
       <PetitionTabs label="Petition views" value={tab as "overview"|"updates"|"timeline"} onChange={setTab} options={[{value:"overview",label:"About"},{value:"updates",label:"Updates",count:updateCount},{value:"timeline",label:"Timeline"}]}/>
+      {emergencyStopActive&&<PetitionStatus tone="error"><AlertTriangle size={18} className="inline"/> Signing is temporarily suspended ({emergencyStopReason??"Admin emergency stop"}). Private receipts, withdrawals, and reporting remain available.</PetitionStatus>}
       {petition.missedHandover&&<PetitionStatus tone="error"><AlertTriangle size={18} className="inline"/> Goal reached, not delivered yet</PetitionStatus>}
       {tab==="overview"&&<section className="cc-card cp-pet-about"><h3>What should change?</h3><p>{petition.requestedAction}</p><h3>About</h3><p>{petition.summary}</p><div className="cp-pet-rows">{row(Users,petition.organizerDisplayName,"Organizer · Version "+petition.currentVersionNumber)}{row(Info,"Details","Who can sign · Privacy · Receiver",()=>setSheet("details"))}</div></section>}
       {tab==="updates"&&<>{!updateCount&&<div className="cp-pet-empty"><span><Megaphone size={30}/></span><strong>No updates yet</strong></div>}<div className="cp-pet-update-grid">{evidence.map(e=><div key={e.id} className="cp-pet-update">{e.publicUrl&&<img src={e.publicUrl} alt={e.title}/>}<strong>{e.title}</strong><small>{e.description}</small></div>)}</div>{publicUpdates.map(e=><div key={e.id} className="cc-card cp-pet-update"><strong>{e.title}</strong><p>{e.body}</p><small>{new Date(e.createdAt).toLocaleDateString("en-UG",{day:"numeric",month:"short"})}</small></div>)}</>}
@@ -156,7 +163,24 @@ export function PetitionDetailView({ slugOrId, onBack, webShareBasePath = "/clar
     </>}
     {error&&<PetitionStatus tone="error">{error}</PetitionStatus>}
     {sheet==="share"&&<PetitionSheet title="Share" close={()=>{setSheet(null);setQr("")}}><div className="cp-pet-choice-grid"><button className="cp-pet-choice" type="button" onClick={whatsapp}><span><MessageCircle size={20}/></span>WhatsApp</button><a className="cp-pet-choice" href={"sms:?body="+encodeURIComponent(shareUrl())}><span><MessageCircle size={20}/></span>SMS</a><button type="button" className="cp-pet-choice" onClick={()=>void copyShareLink()}><span><Link2 size={20}/></span>Copy link</button><button type="button" className="cp-pet-choice" onClick={()=>void showQr()}><span><QrCode size={20}/></span>QR code</button><button type="button" className="cp-pet-choice" onClick={()=>void downloadPublicPdf()} disabled={pdfBusy}><span><Download size={20}/></span>Summary PDF</button></div>{qr&&<img src={qr} alt="Petition share QR code" className="cp-pet-qr"/>}{shareMsg&&<PetitionStatus tone="ok">{shareMsg}</PetitionStatus>}<PetitionDock action={whatsapp} icon={MessageCircle} label="Share on WhatsApp"/></PetitionSheet>}
-    {sheet==="details"&&<PetitionSheet title="Details" close={()=>setSheet(null)}><div className="cc-card cp-pet-rows">{row(Users,"Who can sign",petition.eligibilityDescription)}{row(LockKeyhole,"Privacy",petition.dataDisclosureNotice)}{row(Landmark,"Receiver",(petition.authorityName??"Not confirmed yet")+(petition.authorityOffice?" · "+petition.authorityOffice:""))}{row(ShieldCheck,"Verified signatures",petition.counts.phoneConfirmed.toLocaleString("en-UG")+" phone confirmed · "+petition.counts.pendingReview.toLocaleString("en-UG")+" in review")}{row(History,"Version "+petition.currentVersionNumber,petition.legalFormatProfile.name)}{row(Download,"Summary PDF","Version "+petition.currentVersionNumber,pdfBusy?undefined:()=>void downloadPublicPdf())}</div><PetitionDock action={()=>setSheet(null)} label="Done"/></PetitionSheet>}
+    {sheet==="details"&&<PetitionSheet title="Details" close={()=>setSheet(null)}><div className="cc-card cp-pet-rows">{row(Users,"Who can sign",petition.eligibilityDescription)}{row(LockKeyhole,"Privacy",petition.dataDisclosureNotice)}{row(Landmark,"Receiver",(petition.authorityName??"Not confirmed yet")+(petition.authorityOffice?" · "+petition.authorityOffice:"")+" ("+petition.authorityStatus+")")}{row(ShieldCheck,"Verified signatures",petition.counts.phoneConfirmed.toLocaleString("en-UG")+" phone confirmed · "+petition.counts.pendingReview.toLocaleString("en-UG")+" in review")}{row(History,"Version "+petition.currentVersionNumber,petition.legalFormatProfile.name)}{row(Download,"Summary PDF","Version "+petition.currentVersionNumber,pdfBusy?undefined:()=>void downloadPublicPdf())}{row(Flag,"Report a concern","Privacy leak, impersonation, or misleading claim",()=>setSheet("report"))}</div><PetitionDock action={()=>setSheet(null)} label="Done"/></PetitionSheet>}
+    {sheet==="report"&&<PetitionSheet title="Report a concern" close={()=>setSheet(null)}>
+      <CcChoices label="Reason" value={reportCategory} columns={2} onChange={v=>setReportCategory(v as PetitionReportView["category"])} options={[
+        {value:"privacy_leak",label:"Private info exposed",icon:LockKeyhole},
+        {value:"impersonation",label:"Impersonation",icon:Users},
+        {value:"misleading_claim",label:"Misleading claim",icon:AlertTriangle},
+        {value:"unsafe_attachment",label:"Unsafe attachment",icon:FileText},
+        {value:"abuse",label:"Abuse",icon:Flag},
+        {value:"other",label:"Other",icon:Info},
+      ]}/>
+      <CcTextField label="Details" value={reportReason} onChange={setReportReason} multiline placeholder="Explain what needs review"/>
+      <PetitionDock icon={Flag} disabled={pdfBusy||reportReason.trim().length<5} busy={pdfBusy} label="Submit report" action={async()=>{
+        setPdfBusy(true);setError(null);
+        try{await api.clarionPetitionReport(petition.id,{category:reportCategory,reason:reportReason.trim()});setReportReason("");setSheet(null);setShareMsg("Report logged for lawful moderation review.");}
+        catch(e){setError(friendlyErrorMessage(e));}
+        finally{setPdfBusy(false);}
+      }}/>
+    </PetitionSheet>}
     {sheet==="goals"&&<PetitionSheet title="Signature goals" close={()=>setSheet(null)}><div className="cp-pet-goal-summary"><PetitionRing pct={pct}/><div><strong>{petition.counts.eligible.toLocaleString("en-UG")}{target?" / "+target.toLocaleString("en-UG"):""}</strong>{target&&petition.counts.eligible<target&&<small>{(target-petition.counts.eligible).toLocaleString("en-UG")} to next goal</small>}</div></div><div className="cc-card">{milestones.length?milestones.map(m=><div className="cp-pet-goal" data-reached={petition.counts.eligible>=m} key={m}>{petition.counts.eligible>=m?<CheckCircle2 size={20}/>:m===target?<Flag size={20}/>:<Target size={20}/>}<strong>{m.toLocaleString("en-UG")} {m===1?"signature":"signatures"}</strong><small>{petition.counts.eligible>=m?"Reached":m===target?"Goal":"Next"}</small></div>):<p>No goal set</p>}</div><PetitionDock action={collecting?openSign:()=>setSheet(null)} icon={collecting?PenLine:undefined} label={collecting?"Sign petition":"Done"}/></PetitionSheet>}
   </article>;
 }

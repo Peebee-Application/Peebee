@@ -1,3 +1,4 @@
+import { seedSyntheticAuthorization } from "../sacco-live/test-fixtures.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setD1Binding } from "../db/client.js";
@@ -97,7 +98,8 @@ test("SACCO wallet lifecycle is atomic, private, isolated, and idempotent",async
  const final=await (await call(cycle,"GET",tAdmin)).json();assert.equal(final.cycle.status,"closed");assert.equal(final.reconciliation.balanced,true);
  assert.equal((await client.execute("SELECT SUM(wallet_balance) s FROM users")).rows[0].s,0);
  await setSetting("platform_environment","live");assert.equal((await call(cycle,"GET",tMember)).status,503);
- await setSetting("clarion_circle_finance_live_enabled","1");assert.equal((await call(cycle,"GET",tMember)).status,404);
+ await setSetting("clarion_circle_finance_live_enabled","1");assert.equal((await call(cycle,"GET",tMember)).status,503);
+ await seedSyntheticAuthorization(client,"circle_finance");assert.equal((await call(cycle,"GET",tMember)).status,404);
  }finally{setD1Binding(undefined);client.close();invalidateSettingsCache();resetSchemaCache();}
 });
 test("sandbox external payment stays unconfirmed without provider proof, then settles exactly once", async()=>{
@@ -121,6 +123,16 @@ test("sandbox external payment stays unconfirmed without provider proof, then se
  // The existing deterministic mock adapter settles successful references after its elapsed interval.
  const row=(await client.execute({sql:"SELECT provider,provider_ref FROM clarion_circle_collections WHERE id=?",args:[p.id]})).rows[0];
  assert.ok(String(row.provider).endsWith("_mock"));assert.ok(row.provider_ref);
+ const adapter=getPaymentAdapter(String(row.provider))!, original=adapter.checkStatus;
+ try {
+   const ref=String(row.provider_ref);
+   for(const proof of [{reference:ref,amount:1999,currency:"UGX"},{reference:ref,amount:2000,currency:"USD"},{reference:"wrong-reference",amount:2000,currency:"UGX"}]){
+     adapter.checkStatus=async()=>({status:"SUCCEEDED",transactionReference:ref,verification:proof});
+     const mismatch=await call(cycle+"/collections/"+p.id+"/check","POST",tMember);
+     assert.ok(mismatch.ok,await mismatch.clone().text());assert.equal((await mismatch.json()).status,"review");
+     assert.equal((await (await call(cycle,"GET",tMember)).json()).cycle.pool_balance,0);
+   }
+ }finally{adapter.checkStatus=original;}
  await client.execute({sql:"UPDATE clarion_circle_collections SET created_at=datetime('now','-10 minutes') WHERE id=?",args:[p.id]});
  const result=await call(cycle+"/collections/"+p.id+"/check","POST",tMember);assert.ok(result.ok,await result.clone().text());const status=(await result.json()).status;
  assert.ok(status==="failed"||status==="confirmed");

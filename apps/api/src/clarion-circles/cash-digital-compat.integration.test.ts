@@ -1,3 +1,4 @@
+import { seedSyntheticAuthorization } from "../sacco-live/test-fixtures.js";
 import assert from "node:assert/strict";
 import { readFileSync,readdirSync } from "node:fs";
 import test from "node:test";
@@ -12,6 +13,7 @@ import { invalidateSettingsCache,setSetting } from "../lib/settings.js";
 import { clarionCirclesRoutes } from "./routes.js";
 import { getPaymentAdapter,checkPaymentStatus } from "../payments/service.js";
 import { circleFinanceRoutes } from "./finance-routes.js";
+import { saccoCheckoutAdmin } from "../sacco-checkout/admin.js";
 import { circleLedgerRoutes } from "../clarion-circle-ledger/routes.js";
 
 async function setupTestDb() {
@@ -78,7 +80,7 @@ async function setupTestDb() {
     signToken({ sub: "u_platform_admin", role: "admin" }),
   ]);
 
-  const app = new Hono().route("/v1", clarionCirclesRoutes).route("/v1",circleFinanceRoutes).route("/v1",circleLedgerRoutes);
+  const app = new Hono().route("/v1", clarionCirclesRoutes).route("/v1",circleFinanceRoutes).route("/v1",circleLedgerRoutes).route("/v1",saccoCheckoutAdmin);
   const call = (path: string, method = "GET", token?: string, body?: unknown) =>
     app.request(`/v1${path}`, {
       method,
@@ -98,7 +100,7 @@ async function setupTestDb() {
 
 
 test("physical cash and digital Circle balances remain separate, with retry and independent closeout",async()=>{
- const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider}}=await setupTestDb();
+ const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider,tPlatformAdmin}}=await setupTestDb();
  try{
  await setSetting("platform_environment","sandbox");
  await setSetting("clarion_circle_finance_enabled","1");await setSetting("clarion_circle_invites_enabled","1");
@@ -127,11 +129,27 @@ test("physical cash and digital Circle balances remain separate, with retry and 
  const cashOnly=await (await call(cycle,"GET",tMember)).json();assert.equal(cashOnly.cycle.pool_balance,0);assert.equal(cashOnly.holdings.length,0);assert.equal(cashOnly.journal.length,0);
  const balance=async()=>Number((await client.execute("SELECT wallet_balance_sandbox n FROM users WHERE id='u_member'")).rows[0].n);
  assert.equal(await balance(),100000);
- const digital={kind:"shares",shares:1,method:"wallet",requestKey:"digital-reconnect-001"};
+ const policy="/admin/sacco-checkout/circle";
+ assert.equal((await call(policy,"PUT",tMember,{scopeId:"*",mode:"both"})).status,403);
+ assert.ok((await call(policy,"PUT",tPlatformAdmin,{scopeId:"*",mode:"both"})).ok);
+ assert.ok((await call(policy,"PUT",tPlatformAdmin,{scopeId:circleId,mode:"cash"})).ok);
+ assert.ok((await call(policy,"PUT",tPlatformAdmin,{scopeId:"cycle:"+cy,mode:"digital"})).ok);
+ assert.equal((await call(cycle+"/collections","POST",tMember,{kind:"shares",shares:1,method:"wallet",requestKey:"blocked-digital-001"})).status,403);
+ assert.ok((await call(policy,"PUT",tPlatformAdmin,{scopeId:circleId,mode:"both"})).ok);
+ const paymentPolicy=(await (await call(cycle,"GET",tMember)).json()).checkoutPolicy;
+ assert.equal(paymentPolicy.mode,"digital");
+ const payment={kind:"shares",shares:1,method:"wallet",requestKey:"digital-reconnect-001"};
+ assert.equal((await call(cycle+"/collections","POST",tMember,payment)).status,409);
+ assert.equal((await call(cycle+"/collections","POST",tMember,{...payment,policyVersion:"0:0:0"})).status,409);
+ const digital={...payment,policyVersion:paymentPolicy.version};
  const responses=await Promise.all([call(cycle+"/collections","POST",tMember,digital),call(cycle+"/collections","POST",tMember,digital)]);
  assert.ok(responses.some(r=>r.ok));
  const retried=await call(cycle+"/collections","POST",tMember,digital);assert.ok(retried.ok,await retried.clone().text());assert.equal((await retried.json()).status,"confirmed");
  assert.equal(await balance(),99000);
+ assert.equal((await client.execute("SELECT COUNT(*) n FROM sacco_checkout_acceptances WHERE product='circle'")).rows[0].n,1);
+ assert.ok((await call(policy,"PUT",tPlatformAdmin,{scopeId:"cycle:"+cy,mode:"off"})).ok);
+ assert.equal((await call(cycle+"/collections","POST",tMember,{...digital,requestKey:"new-after-pause"})).status,403);
+ assert.ok((await call(cycle+"/collections","POST",tMember,digital)).ok);
  const after=await (await call(cycle,"GET",tMember)).json();
  assert.equal(after.cycle.pool_balance,1000);assert.equal(after.holdings[0].shares,1);assert.equal(after.holdings[0].paid,1000);assert.equal(after.journal.length,1);assert.equal(after.reconciliation.balanced,true);
  assert.equal((await client.execute("SELECT COUNT(*) n FROM clarion_circle_collections WHERE status='confirmed'")).rows[0].n,1);
@@ -163,7 +181,9 @@ test("physical cash and digital Circle balances remain separate, with retry and 
  await setSetting("platform_environment","live");
  assert.equal((await call(cash+"/statement","GET",tMember)).status,503);
  assert.equal((await call(cycle,"GET",tMember)).status,503);
- await setSetting("clarion_circle_cash_live_enabled","1"); // disposable DB only; never activate production
+ await setSetting("clarion_circle_cash_live_enabled","1");
+ assert.equal((await call(cash+"/statement","GET",tMember)).status,503);
+ await seedSyntheticAuthorization(client,"circle_cash");
  const isolated=await call(cash+"/statement","GET",tMember);assert.ok(isolated.ok);assert.equal((await isolated.json()).confirmedTotalUgx,0);
  await setSetting("platform_environment","sandbox");
  const saved=await (await call(cash+"/statement","GET",tMember)).json();assert.equal(saved.confirmedTotalUgx,10000);assert.equal(saved.recordedPendingUgx,500);

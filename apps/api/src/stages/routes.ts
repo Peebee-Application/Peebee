@@ -1,4 +1,4 @@
-import { checkoutAllowed } from "../sacco-checkout/policy.js";
+import { checkoutSnapshot, checkoutGuard, acceptanceStatement, permits } from "../sacco-checkout/policy.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { demoPeopleFilter, visibleInWorld, isDemoUserId } from "../practice/people.js";
 import { inPractice } from "../db/practice-context.js";
@@ -607,6 +607,7 @@ stageRoutes.get("/stages/:id", async (c) => {
 
   return c.json({
     stage,
+    checkoutPolicy:cycle?await checkoutSnapshot("stage",stageId,cycle.id):null,
     members: membersRes.rows,
     myRole: membership.role,
     cycle: cycle ?? null,
@@ -1406,6 +1407,7 @@ async function scopedRecordId(prefix: string, owner: string, scope: string, key:
 // ---- Contributions (intent -> confirm) ---------------------------------
 
 const contributionSchema = z.object({
+  policyVersion:z.string().regex(/^\d+:\d+:\d+$/).optional(),
   shares: z.number().int().positive(),
   idempotencyKey: idempotencyKeySchema,
   method: z.enum(["cash", "momo"]),
@@ -1425,7 +1427,6 @@ stageRoutes.post("/stages/:id/contributions", async (c) => {
 
   const parsed = contributionSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
-  if(parsed.data.method==="momo"&&!await checkoutAllowed("stage",stageId,"digital"))return c.json({error:"checkout_mode",message:"This stage accepts cash contributions only."},403);
   const amount = parsed.data.shares * cycle.share_price;
   if (!Number.isSafeInteger(amount) || amount <= 0) return c.json({ error: "invalid_amount", message: "Enter a valid whole share amount." }, 400);
 
@@ -1446,16 +1447,21 @@ stageRoutes.post("/stages/:id/contributions", async (c) => {
     if (Number(existing.shares) !== parsed.data.shares || existing.method !== parsed.data.method) return c.json({error:"idempotency_conflict"},409);
     return c.json({ contributionId:id, amount:Number(existing.amount), momoRecipientMsisdn:existing.momo_recipient_msisdn, alreadyRecorded:true });
   }
-  const declared = await db.execute({
-    sql: `INSERT INTO stage_contributions (id, stage_id, cycle_id, member_id, amount, shares, method, momo_recipient_msisdn)
-          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM stage_cycles WHERE id = ? AND status = 'active' AND share_price = ?)
-          AND EXISTS (SELECT 1 FROM stage_members WHERE stage_id = ? AND rider_id = ? AND status = 'active') ON CONFLICT(id) DO NOTHING`,
-    args: [id, stageId, cycle.id, user.sub, amount, parsed.data.shares, parsed.data.method, momoRecipient, cycle.id, cycle.share_price, stageId, user.sub],
-  });
-  if (!declared.rowsAffected) {
+  const checkout=await checkoutSnapshot("stage",stageId,cycle.id);
+  if(checkout&&!permits(checkout.mode,"cash"))return c.json({error:"checkout_mode",message:"New external contribution records are disabled for this stage cycle."},403);
+  if(checkout?.mode&&parsed.data.policyVersion!==checkout.version)return c.json({error:"checkout_policy_changed",message:"Review the exact current external-record policy before contributing."},409);
+  try {
+    await executeBatch([...checkoutGuard("stage",stageId,cycle.id,checkout),{
+      sql: `INSERT INTO stage_contributions (id, stage_id, cycle_id, member_id, amount, shares, method, momo_recipient_msisdn)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM stage_cycles WHERE id = ? AND status = 'active' AND share_price = ?)
+        AND EXISTS (SELECT 1 FROM stage_members WHERE stage_id = ? AND rider_id = ? AND status = 'active') ON CONFLICT(id) DO NOTHING`,
+      args: [id, stageId, cycle.id, user.sub, amount, parsed.data.shares, parsed.data.method, momoRecipient, cycle.id, cycle.share_price, stageId, user.sub],
+    },requireChangedRow,...acceptanceStatement("stage",stageId,cycle.id,user.sub,id,"cash",checkout)]);
+  } catch(err) {
     const existing = (await db.execute({sql:"SELECT shares,method,amount,momo_recipient_msisdn FROM stage_contributions WHERE id=? AND member_id=? AND stage_id=?",args:[id,user.sub,stageId]})).rows[0];
     if (existing && Number(existing.shares) === parsed.data.shares && existing.method === parsed.data.method) return c.json({contributionId:id,amount:Number(existing.amount),momoRecipientMsisdn:existing.momo_recipient_msisdn,alreadyRecorded:true});
-    return c.json({ error: "cycle_changed", message: "Reload the current cycle and try again." }, 409);
+    if(String(err).includes("abort_atomic_write"))return c.json({error:"cycle_changed",message:"Reload the current cycle and checkout policy before retrying."},409);
+    throw err;
   }
   await postSystemMessage(
     stageId,
@@ -1808,7 +1814,6 @@ stageRoutes.post("/stages/loans/:id/repayments", async (c) => {
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
 
   const id = await scopedRecordId("srepay",user.sub,loanId,parsed.data.idempotencyKey);
-  if(parsed.data.method==="momo"&&!await checkoutAllowed("stage",loan.stage_id,"digital"))return c.json({error:"checkout_mode",message:"This stage accepts cash repayments only."},403);
   const existing = (await db.execute({sql:"SELECT amount,method,momo_recipient_msisdn FROM stage_repayments WHERE id=? AND loan_id=?",args:[id,loanId]})).rows[0];
   if (existing) {
     if (Number(existing.amount) !== parsed.data.amount || existing.method !== parsed.data.method) return c.json({error:"idempotency_conflict"},409);

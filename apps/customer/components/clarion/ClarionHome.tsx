@@ -5,7 +5,8 @@ import { Cake } from "lucide-react";
 import { ClarionLanding, ClarionDiscoveryHeading } from "./ClarionLanding";
 import { ClarionPracticeCelebrationsEntry, ClarionCelebrationsPractice } from "./ClarionCelebrationsPractice";
 import type { CauseView } from "@peebee/shared";
-import { ArrowUpRight, HandHeart, LayoutGrid, Plus } from "lucide-react";
+import { ArrowUpRight, Bell, HandHeart, LayoutGrid, Plus } from "lucide-react";
+import { ClarionHeaderProvider, useHasSeenClarionNotification, type ClarionHeaderConfig } from "./clarion-header-context";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../../lib/api";
 import { useChannelsConfig } from "../../lib/channels";
@@ -57,7 +58,10 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
   const [projectsHasFundraising, setProjectsHasFundraising] = useState(false);
   const [projectFilter, setProjectFilter] = useState("all");
   const [singleView, setSingleView] = useState(false);
-  // Keep the selected section tab in view, and clear of the search button drawn over the track's right end.
+  const [headerConfig, setHeaderConfig] = useState<ClarionHeaderConfig | null>(null);
+  const sectionKey = celebrations ? "celebrations" : section;
+  const showNotif = useHasSeenClarionNotification(sectionKey, headerConfig?.notifications?.count ?? 0) && !!headerConfig?.notifications;
+  // Keep the selected tab in view, clear of both the left search trigger and right drawer.
   useEffect(() => {
     const timers = [120, 400, 900].map(delay => window.setTimeout(() => {
       const tab = document.querySelector<HTMLElement>(".clr .filter-search-tab.is-on");
@@ -65,17 +69,20 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
       if (!tab || !track) return;
       const trackRect = track.getBoundingClientRect();
       const tabRect = tab.getBoundingClientRect();
-      const search = tab.closest(".filter-search")?.querySelector<HTMLElement>(".filter-search-drawer");
-      const limit = search ? Math.min(trackRect.right, search.getBoundingClientRect().left) : trackRect.right;
+      const root = tab.closest(".filter-search");
+      const leftTrigger = root?.querySelector<HTMLElement>(".filter-search-left-trigger");
+      const rightDrawer = root?.querySelector<HTMLElement>(".filter-search-drawer");
+      const leftLimit = leftTrigger ? Math.max(trackRect.left, leftTrigger.getBoundingClientRect().right) : trackRect.left;
+      const rightLimit = rightDrawer ? Math.min(trackRect.right, rightDrawer.getBoundingClientRect().left) : trackRect.right;
       const max = track.scrollWidth - track.clientWidth;
       let target = track.scrollLeft;
-      if (tabRect.right > limit - 8) target += tabRect.right - (limit - 8);
-      else if (tabRect.left < trackRect.left + 8) target -= trackRect.left + 8 - tabRect.left;
+      if (tabRect.right > rightLimit - 8) target += tabRect.right - (rightLimit - 8);
+      else if (tabRect.left < leftLimit) target -= leftLimit - tabRect.left;
       target = Math.max(0, Math.min(target, max));
       if (Math.abs(target - track.scrollLeft) > 1) track.scrollLeft = target;
     }, delay));
     return () => timers.forEach(timer => window.clearTimeout(timer));
-  }, [pathname, practice]);
+  }, [pathname, practice, headerConfig?.activeTab]);
 
   // Restore live scroll position when returning from Practice Mode.
   useEffect(() => {
@@ -88,9 +95,41 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
   const showFundraisingTab = Boolean(practice || projectsHasFundraising);
   const introduction = (
     <>
-      {!singleView && <div className="clr-titlerow"><h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1></div>}
+      {!singleView && (
+        <div className="clr-titlerow">
+          <h1 className="page-title">{workspace ? (workspace.kind === "new" ? "Start a Campaign" : workspace.kind === "mine" ? "My campaigns" : "My campaign") : title}</h1>
+          {!onHome && !workspace && (showNotif || headerConfig?.createAction) && (
+            <div className="clr-title-actions">
+              {showNotif && headerConfig?.notifications && (
+                <button
+                  type="button"
+                  className="clr-title-btn"
+                  aria-label={headerConfig.notifications.label ?? "Notifications"}
+                  onClick={headerConfig.notifications.onClick}
+                >
+                  <Bell size={20} aria-hidden />
+                  {headerConfig.notifications.count > 0 && (
+                    <span className="clr-title-badge">{headerConfig.notifications.count}</span>
+                  )}
+                </button>
+              )}
+              {headerConfig?.createAction && (
+                <button
+                  type="button"
+                  className="clr-title-btn clr-title-btn--plus"
+                  aria-label={headerConfig.createAction.label}
+                  onClick={headerConfig.createAction.onClick}
+                >
+                  <Plus size={22} strokeWidth={2.4} aria-hidden />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {!onHome && !workspace && !singleView && <FilterSearchDock className="mt-4">
         {section === "projects" && !celebrations ? <FilterSearchBar
+          searchPosition="left"
           tabs={[
             { id: "all", label: "All projects", icon: <LayoutGrid aria-hidden /> },
             ...(showFundraisingTab ? [{ id: "give", label: "Fundraising", icon: <HandHeart aria-hidden /> }] : []),
@@ -104,16 +143,23 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
           placeholder="Search projects"
           ariaLabel="Project filters"
           searchAriaLabel="Search projects"
+          onFilterClick={headerConfig?.onOpenFilter}
+          filterCount={headerConfig?.filterCount}
+          filterAriaLabel={headerConfig?.filterAriaLabel}
         /> : <FilterSearchBar
-          tabs={practice ? TABS : TABS.filter(tab => tab.id === "all" || tab.id === "campaigns" || tab.id === "projects" || tab.id === "petitions" || tab.id === "dsla" || tab.id === "celebrations" || tab.id === "groups")}
-          activeId={celebrations ? "celebrations" : section}
-          onSelect={id => router.push(id === "all" ? "/clarion" : id === "celebrations" ? (practice ? "/clarion/celebrations?practice=ui" : "/clarion/celebrations") : CLARION_SECTIONS.find(item => item.id === id)!.href)}
+          searchPosition="left"
+          tabs={headerConfig?.tabs ?? [{ id: "all", label: "All", icon: <LayoutGrid aria-hidden /> }]}
+          activeId={headerConfig?.activeTab ?? "all"}
+          onSelect={headerConfig?.onSelectTab ?? (() => {})}
           query={query}
           onQueryChange={setQuery}
           maxLength={60}
           placeholder={`Search ${title.toLowerCase()}`}
-          ariaLabel="Clarion sections"
+          ariaLabel={`${title} filters`}
           searchAriaLabel={`Search ${title.toLowerCase()}`}
+          onFilterClick={headerConfig?.onOpenFilter}
+          filterCount={headerConfig?.filterCount}
+          filterAriaLabel={headerConfig?.filterAriaLabel}
         />}
       </FilterSearchDock>}
     </>
@@ -122,6 +168,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
   if (!initialOpen && /^\/clarion\/petitions\/[^/]+/.test(currentPath)) return null;
   return (
     <div className={singleView ? "clr clr--single" : "clr"}>
+      <ClarionHeaderProvider onConfig={setHeaderConfig}>
       <ClarionSingleViewContext.Provider value={setSingleView}>
       {workspace ? (
         <>{introduction}
@@ -138,6 +185,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
         ) : <ClarionLive section={section} onHome={onHome} query={query} onQueryChange={setQuery} projectFilter={projectFilter} onProjectsSandboxChange={setProjectsHasFundraising} />}</>
       )}
       </ClarionSingleViewContext.Provider>
+      </ClarionHeaderProvider>
     </div>
   );
 }

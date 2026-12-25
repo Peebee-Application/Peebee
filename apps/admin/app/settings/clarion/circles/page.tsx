@@ -1,4 +1,6 @@
 "use client";
+import { SaccoLiveAuthorization } from "../../../../components/SaccoLiveAuthorization";
+
 
 import { hasPermission, type CircleChannelConfig } from "@peebee/shared";
 import { ShieldCheck } from "lucide-react";
@@ -29,6 +31,7 @@ export default function CirclesGovernancePage() {
   async function toggleGovernance(feature:"elections"|"loan_policy"|"installments"|"portfolio"|"fines"){if(!finance)return;setFinanceBusy(true);setFinanceError("");try{await api.adminCircleGovernanceConfig(feature,!({elections:finance.electionsEnabled,loan_policy:finance.loanPolicyEnabled,installments:finance.installmentsEnabled,portfolio:finance.portfolioEnabled,fines:finance.finesEnabled}[feature]));setFinance(await api.adminCircleFinanceConfig());}catch(e){setFinanceError(errorMessage(e));}finally{setFinanceBusy(false);}}
 
   return <SettingsPageShell title="Clarion · Circles" description="SACCO invitations, financial and governance policies, and low-bandwidth previews. Calling credentials and cash records are separate." loading={false}>
+      <SaccoLiveAuthorization/>
       <SaccoCheckoutSettings product="circle"/>
       <section className={CARD}>
         <SectionHead icon={<ShieldCheck className="h-5 w-5"/>} title="SACCO financial operations" hint="Independent sandbox gate for the persistent savings and loan lifecycle. Does not enable live funds or change meeting credentials."/>

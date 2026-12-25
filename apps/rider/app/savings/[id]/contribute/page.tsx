@@ -23,6 +23,8 @@ export default function ContributePage() {
   const { startCall } = useCalls();
   const { user } = useAuth();
   const [shares, setShares] = useState("");
+  const [policy,setPolicy]=useState<{mode:"off"|"cash"|"digital"|"both"|null;version:string}|null>(null);
+  const [acceptedPolicy,setAcceptedPolicy]=useState("");
   const [sharePrice, setSharePrice] = useState(1000);
   const [method, setMethod] = useState<"cash" | "momo">("cash");
   const [busy, setBusy] = useState(false);
@@ -43,6 +45,7 @@ export default function ContributePage() {
     const treasurer = stage?.members.find((m) => m.role === "treasurer");
     setTreasurerId(treasurer?.rider_id ?? null);
     if (stage?.cycle) setSharePrice(stage.cycle.share_price);
+    setPolicy(stage?.checkoutPolicy??null);
     if (settings) setEscalationHours(settings.settings.vslaUnconfirmedIntentEscalationHours);
   },[stageId,user?.id]);
 
@@ -53,6 +56,7 @@ export default function ContributePage() {
       setPending(contributions.contributions.filter(c=>c.status==="pending"&&c.member_id===user?.id));
       setTreasurerId(stage?.members.find(m=>m.role==="treasurer")?.rider_id??null);
       if(stage?.cycle)setSharePrice(stage.cycle.share_price);
+      setPolicy(stage?.checkoutPolicy??null);
       if(settings)setEscalationHours(settings.settings.vslaUnconfirmedIntentEscalationHours);
     }).catch(()=>{});
     return()=>{active=false;};
@@ -61,22 +65,26 @@ export default function ContributePage() {
   const shareCount = Number(shares);
   const previewAmount = shareCount > 0 ? Math.round(shareCount * sharePrice) : 0;
 
+  const policyReady=!policy?.mode||policy.mode==="cash"&&acceptedPolicy===policy.version;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!shareCount || shareCount <= 0) return;
+    if (!shareCount || shareCount <= 0 || !policyReady) return;
     setBusy(true);
     setError(null);
     try {
       const scope = `contribution:${user?.id}:${stageId}`;
-      const res = await api.createStageContribution(stageId, { shares: shareCount, method, idempotencyKey:rslaIntentKey(scope,{shares:shareCount,method}) });
+      const res = await api.createStageContribution(stageId, { shares: shareCount, method, ...(policy?.mode?{policyVersion:policy.version}:{}), idempotencyKey:rslaIntentKey(scope,{shares:shareCount,method}) });
       clearRslaIntentKey(scope);
       setShares("");
+      setAcceptedPolicy("");
       if (!res.alreadyRecorded && method === "momo" && res.momoRecipientMsisdn) {
         window.location.href = providerPath(`tel:*165*3*${res.momoRecipientMsisdn}*${res.amount}%23`);
       }
       await loadPending();
     } catch (err) {
       setError(errorMessage(err));
+      await loadPending().catch(()=>{});
     } finally {
       setBusy(false);
     }
@@ -141,10 +149,11 @@ export default function ContributePage() {
           This is a record only — no money moves through the app. The cash or MoMo transfer goes straight to your
           treasurer.
         </p>
+        {policy?.mode&&<div className="space-y-2 text-sm">{policy.mode==="cash"?<label className="flex items-start gap-2"><input type="checkbox" checked={acceptedPolicy===policy.version} onChange={e=>setAcceptedPolicy(e.target.checked?policy.version:"")}/>I accept the current external cash/MoMo recording policy. No wallet funds are moved.</label>:<p role="status">New contribution records are paused. Existing receipts and repayments remain available.</p>}</div>}
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <button
           type="submit"
-          disabled={busy || !shares}
+          disabled={busy || !shares || !policyReady}
           className="min-h-12 w-full rounded-full bg-gold px-4 text-base font-bold text-ink-gold disabled:opacity-60"
         >
           {busy ? "Saving…" : method === "momo" ? "Continue to mobile money" : "Save intent"}

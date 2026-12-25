@@ -6,7 +6,7 @@ import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 
 type Product="circle"|"stage";
-type Mode="cash"|"digital"|"both";
+type Mode="off"|"cash"|"digital"|"both";
 type Config=Awaited<ReturnType<typeof api.adminSaccoCheckoutConfig>>;
 
 export function SaccoCheckoutSettings({product}:{product:Product}) {
@@ -35,7 +35,7 @@ export function SaccoCheckoutSettings({product}:{product:Product}) {
   }
   return <section className="space-y-3 rounded-xl border border-ink-200 p-4">
     <h2 className="font-bold">Checkout transaction policy</h2>
-    <p className="text-sm">Sandbox only. Set a default for all groups or override it for one group. Changes apply to new contributions. Existing obligations retain their settlement workflow.</p>
+    <p className="text-sm">Sandbox only. Set a product-wide limit and narrower group or cycle permissions. A narrower scope cannot expand a global limit. Changes apply to new contributions. Existing obligations retain their settlement workflow.</p>
     {config&&!config.ready&&<p>Apply migration 0337 before configuring policies.</p>}
     {config?.ready&&config.environment!=="sandbox"&&<p>Switch to Sandbox to edit checkout policies.</p>}
     {config?.ready&&config.environment==="sandbox"&&<>
@@ -45,13 +45,13 @@ export function SaccoCheckoutSettings({product}:{product:Product}) {
           {config.groups.map(g=><option key={g.id} value={g.id}>{g.name} · {g.id}</option>)}
         </select>
       </label>
-      <label className="block text-sm">Transaction mode
+      <label className="block text-sm">Permitted new contributions
         <select className="block w-full rounded border p-2" value={mode} onChange={e=>setMode(e.target.value as Mode|"")}>
           <option value="">{scope==="*"?"Existing behavior":"Inherit global policy"}</option>
-          {config.supported.map(m=><option key={m} value={m}>{m==="cash"?"Cash only":m==="digital"?"Digital only":"Cash and digital"}</option>)}
+          {config.supported.map(m=><option key={m} value={m}>{m==="off"?"Pause new contributions":m==="cash"?(product==="stage"?"External cash and MoMo records":"Physical cash claims only"):m==="digital"?"Verified digital shares only":"Physical cash claims and verified digital shares"}</option>)}
         </select>
       </label>
-      {product==="stage"&&<p className="text-sm">Rider digital settlement is unavailable until its custody and provider integration is implemented.</p>}
+      {product==="stage"&&<p className="text-sm">External cash and external MoMo are records only; neither is verified Peebee money. Digital Rider settlement is unavailable until its custody and provider integration is implemented.</p>}
       {product==="circle"&&<p className="text-sm">Cash uses the separate sandbox cash review workflow. Cash reviews do not settle digital loans or increase the digital pool.</p>}
       <button type="button" className="rounded border px-3 py-2" disabled={!canEdit||busy} onClick={()=>void save()}>Save policy</button>
     </>}

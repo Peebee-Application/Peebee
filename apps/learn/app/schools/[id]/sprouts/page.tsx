@@ -7,6 +7,7 @@ import { api,errorMessage } from "../../../../lib/api";
 import {SproutsOutingRehearsal} from "../../../../components/schools/SproutsOutingRehearsal";
 import {SproutsRollCall} from "../../../../components/schools/SproutsRollCall";
 import {SproutsIncidents} from "../../../../components/schools/SproutsIncidents";
+import {SproutsHomeOwner} from "../../../../components/schools/SproutsHomeTransport";
 import {SproutsTransport} from "../../../../components/schools/SproutsTransport";
 import {SproutsCarePlans} from "../../../../components/schools/SproutsCarePlans";
 import {SproutsDiary} from "../../../../components/schools/SproutsDiary";
@@ -74,6 +75,7 @@ export default function SproutsCarePage(){
  <SproutsIncidents schoolId={id}/>
  <SproutsRollCall schoolId={id}/>
  <SproutsTransport schoolId={id}/>
+ <SproutsHomeOwner schoolId={id}/>
  <SproutsOutingRehearsal schoolId={id}/>
  </main>
 }

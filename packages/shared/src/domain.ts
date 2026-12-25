@@ -855,6 +855,7 @@ export type DeliverySettings = {
   spaces?: import("./spaces.js").SpacesConfig;
   stay?: import("./stay.js").StaySettings;
   homeTemplates?: import("./home-templates.js").HomeTemplatesSettings;
+  learnTemplates?: import("./learn-templates/types.js").LearnTemplatesConfig;
   rideTracking?: import("./ride-tracking.js").RideTrackingSettings;
   /** A passenger ride's own per-km rate and floor — priced the same way as
    * a parcel (distance × rate, never below the floor) but tracked
@@ -2669,6 +2670,7 @@ export type StageCycle = {
 };
 
 export type StageDetail = {
+  checkoutPolicy?: {mode:"off"|"cash"|"digital"|"both"|null;version:string}|null;
   stage: Stage;
   members: StageMemberSummary[];
   myRole: StageMemberRole;
