@@ -32,6 +32,7 @@
     "./school-formal-results": "./src/SchoolFormalResultsPanel.tsx",
     "./sprouts-guided-activity": "./src/SproutsGuidedActivity.tsx",
     "./school-statement-summary": "./src/SchoolStatementSummary.tsx",
+    "./campus-research-workspace": "./src/CampusResearchWorkspace.tsx",
     "./school-lesson-workspace": "./src/SchoolLessonWorkspacePanel.tsx",
     "./school-classroom-readiness": "./src/SchoolClassroomReadinessPanel.tsx",
     "./school-attendance": "./src/SchoolAttendancePanel.tsx",
