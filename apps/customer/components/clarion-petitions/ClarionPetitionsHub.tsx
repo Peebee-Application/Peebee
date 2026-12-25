@@ -45,6 +45,7 @@ export function ClarionPetitionsHub({
   const [petitions, setPetitions] = useState<PublicPetitionView[]>([]);
   const [notices,setNotices]=useState<Awaited<ReturnType<typeof api.clarionPetitionNotices>>["notices"]>([]);
   const [myPetitions, setMyPetitions] = useState<PublicPetitionView[]>([]);
+  const [mySigned, setMySigned] = useState<Awaited<ReturnType<typeof api.clarionPetitionsSigned>>["receipts"]>([]);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [filterOpen,setFilterOpen]=useState(false);
   const [area,setArea]=useState("all");
@@ -67,9 +68,14 @@ export function ClarionPetitionsHub({
       });
       setPetitions(res.petitions);
       if (user) {
-        const [mine,noticeRes] = await Promise.all([api.clarionPetitionsMine().catch(() => ({ petitions: [] })),api.clarionPetitionNotices().catch(()=>({notices:[]}))]);
+        const [mine, noticeRes, signedRes] = await Promise.all([
+          api.clarionPetitionsMine().catch(() => ({ petitions: [] })),
+          api.clarionPetitionNotices().catch(() => ({ notices: [] })),
+          api.clarionPetitionsSigned().catch(() => ({ receipts: [] })),
+        ]);
         setNotices(noticeRes.notices);
         setMyPetitions(mine.petitions.filter((p) => p.environment === environment));
+        setMySigned(signedRes.receipts.filter((r) => r.environment === environment));
       }
     } catch (e) {
       setError(friendlyErrorMessage(e));
@@ -93,7 +99,7 @@ export function ClarionPetitionsHub({
     onSelectTab: id => setView(id as HubView),
     onOpenFilter: () => setFilterOpen(true),
     filterCount,
-    filterAriaLabel: "Filter petitions",
+    filterAriaLabel: "Filters",
     createAction: { label: "Start a petition", onClick: () => setView("create") },
     notifications: user ? { count: unread, label: "Notices", onClick: () => setView("notices") } : null,
   } : null);
@@ -134,7 +140,14 @@ export function ClarionPetitionsHub({
       {unread>0?<PetitionDock back={()=>setView("browse")} icon={CheckCheck} action={()=>void markAll()} label="Mark all read"/>:<PetitionBack onBack={()=>setView("browse")}/>}
     </>}
     {["browse","mine","receipt"].includes(view)&&<>
-      {view==="receipt"&&<PetitionReceiptPanel onChanged={()=>void load()}/>}
+      {view==="receipt"&&<>
+        {mySigned.length>0&&<div className="cc-card cp-pet-rows">
+          {mySigned.map(r=><button key={r.signatureId} type="button" className="cc-row-btn" onClick={()=>setOpenSlug(r.petitionSlug)}>
+            <span className="cc-sp"><span className="cc-t">{r.petitionTitle}</span><span className="cc-s">{r.signerRef} · {r.signatureState.replace(/_/g," ")} · v{r.versionNumber}</span></span>
+          </button>)}
+        </div>}
+        <PetitionReceiptPanel onChanged={()=>void load()}/>
+      </>}
       {view==="mine"&&(!user?empty("Sign in to see your petitions"):loading?<div className="cp-pet-skeleton" role="status" aria-label="Loading petitions"><span/><span/></div>:!myPetitions.length?empty("No petitions yet","Start one for your area."):<>
         {mineStarted.length>0&&<h3>Started by me</h3>}{mineStarted.map(p=><PetitionTile key={p.id} petition={p} compact onOpen={()=>open(p)}/>)}
         {mineBackup.length>0&&<h3>Backup for</h3>}{mineBackup.map(p=><PetitionTile key={p.id} petition={p} compact onOpen={()=>open(p)}/>)}

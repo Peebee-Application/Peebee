@@ -61,7 +61,7 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
   const [headerConfig, setHeaderConfig] = useState<ClarionHeaderConfig | null>(null);
   const sectionKey = celebrations ? "celebrations" : section;
   const showNotif = useHasSeenClarionNotification(sectionKey, headerConfig?.notifications?.count ?? 0) && !!headerConfig?.notifications;
-  // Keep the selected section tab in view, and clear of the search button drawn over the track's right end.
+  // Keep the selected tab in view, clear of both the left search trigger and right drawer.
   useEffect(() => {
     const timers = [120, 400, 900].map(delay => window.setTimeout(() => {
       const tab = document.querySelector<HTMLElement>(".clr .filter-search-tab.is-on");
@@ -69,17 +69,20 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
       if (!tab || !track) return;
       const trackRect = track.getBoundingClientRect();
       const tabRect = tab.getBoundingClientRect();
-      const search = tab.closest(".filter-search")?.querySelector<HTMLElement>(".filter-search-drawer");
-      const limit = search ? Math.min(trackRect.right, search.getBoundingClientRect().left) : trackRect.right;
+      const root = tab.closest(".filter-search");
+      const leftTrigger = root?.querySelector<HTMLElement>(".filter-search-left-trigger");
+      const rightDrawer = root?.querySelector<HTMLElement>(".filter-search-drawer");
+      const leftLimit = leftTrigger ? Math.max(trackRect.left, leftTrigger.getBoundingClientRect().right) : trackRect.left;
+      const rightLimit = rightDrawer ? Math.min(trackRect.right, rightDrawer.getBoundingClientRect().left) : trackRect.right;
       const max = track.scrollWidth - track.clientWidth;
       let target = track.scrollLeft;
-      if (tabRect.right > limit - 8) target += tabRect.right - (limit - 8);
-      else if (tabRect.left < trackRect.left + 8) target -= trackRect.left + 8 - tabRect.left;
+      if (tabRect.right > rightLimit - 8) target += tabRect.right - (rightLimit - 8);
+      else if (tabRect.left < leftLimit) target -= leftLimit - tabRect.left;
       target = Math.max(0, Math.min(target, max));
       if (Math.abs(target - track.scrollLeft) > 1) track.scrollLeft = target;
     }, delay));
     return () => timers.forEach(timer => window.clearTimeout(timer));
-  }, [pathname, practice]);
+  }, [pathname, practice, headerConfig?.activeTab]);
 
   // Restore live scroll position when returning from Practice Mode.
   useEffect(() => {

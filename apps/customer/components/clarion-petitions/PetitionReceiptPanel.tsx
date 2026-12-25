@@ -171,6 +171,21 @@ export function PetitionReceiptPanel({ initialReceipt, onChanged }: Props) {
         <PetitionTabs label="Receipt views" value={tab} onChange={setTab} options={[{value:"details",label:"Details"},{value:"history",label:"History",count:receipt.amendments.length}]}/>
         {tab==="details"&&<>
           {(receipt.duplicateReason||receipt.postSubmissionNote)&&<PetitionStatus tone="error">{receipt.duplicateReason??receipt.postSubmissionNote}</PetitionStatus>}
+          {receipt.disclosureSummary&&<div className="cc-card cp-pet-detail-list">
+            <strong>Disclosure &amp; control summary</strong>
+            <small>Already disclosed to: {receipt.disclosureSummary.alreadyDisclosedTo} ({receipt.disclosureSummary.disclosedFields.join(", ")})</small>
+            <small>What Peebee changed: {receipt.disclosureSummary.peebeeChanged}</small>
+            <small>Outside Peebee&apos;s control: {receipt.disclosureSummary.outsidePeebeeControl}</small>
+          </div>}
+          {receipt.postSubmissionRequests&&receipt.postSubmissionRequests.length>0&&<div className="cc-card cp-pet-detail-list">
+            <strong>Documented authority requests</strong>
+            {receipt.postSubmissionRequests.map(req=><div key={req.id} className="cp-pet-signer">
+              <div className="cp-pet-pills"><span className="cp-pet-pill">{req.kind}</span><span className="cp-pet-pill cp-pet-pill--gold">{req.status.replace(/_/g," ")}</span></div>
+              <small>{req.verifiedProcedure}</small>
+              {req.authorityReference&&<small>Authority ref: {req.authorityReference}</small>}
+              {req.dispositionNote&&<small>Disposition: {req.dispositionNote}</small>}
+            </div>)}
+          </div>}
           {receipt.signatureState==="superseded_reconsent_required"&&<div className="cc-card cp-pet-rows">
             {!renewal?row(RefreshCw,"Petition changed","Read the new version",()=>void handleReconsent()):<>
               <strong>{renewal.title}</strong><p>{renewal.requestedAction}</p>

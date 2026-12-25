@@ -156,8 +156,8 @@
   color: rgb(var(--color-ink-500, 92 102 112));
 }
 .filter-search--left .filter-search-tabs {
-  padding-left: 44px;
-  scroll-padding-inline: 44px 64px;
+  padding-left: 52px;
+  scroll-padding-inline: 52px 64px;
 }
 .filter-search-left-trigger {
   position: absolute;
