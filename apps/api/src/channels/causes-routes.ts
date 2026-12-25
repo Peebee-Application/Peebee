@@ -90,8 +90,9 @@ causesRoutes.post("/creator/causes/:id/updates", requireAuth, async (c) => {
 /** Moves money raised into the creator's balance (they must be verified). */
 causesRoutes.post("/creator/causes/:id/release", requireAuth, async (c) => {
   try {
-    const body = z.object({ amountUgx: z.number().optional() }).safeParse(await c.req.json().catch(() => ({})));
-    return c.json(await releaseCause(c.get("user").sub, c.req.param("id") as string, body.success ? body.data.amountUgx : undefined));
+    const body = z.object({ amountUgx: z.number().int().positive().optional() }).strict().safeParse(await c.req.json().catch(() => null));
+    if (!body.success) throw new ChannelsError("invalid_body", "Enter a positive whole UGX amount or explicitly request the available balance.", 400);
+    return c.json(await releaseCause(c.get("user").sub, c.req.param("id") as string, body.data.amountUgx));
   } catch (err) {
     return fail(c, err);
   }
