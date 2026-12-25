@@ -223,6 +223,9 @@ const checkoutSchema = z.object({
   destinationLat: z.number().optional(),
   destinationLng: z.number().optional(),
   paymentRail: z.enum(["escrow", "float"]).default("escrow"),
+  fulfillmentMode: z.enum(["delivery", "collection"]).default("delivery"),
+  expectedTotal: z.number().int().nonnegative().optional(),
+  idempotencyKey: z.string().trim().min(1).max(120).optional(),
   bundleWithOrderId: z.string().min(1).optional(),
 });
 
@@ -235,6 +238,35 @@ customerRestaurantRoutes.post("/restaurants/:id/order", requireAuth, requireRole
   const d = parsed.data;
 
   const environment = await getPlatformEnvironment();
+  const idempotencyKey = (c.req.header("Idempotency-Key")?.trim() || d.idempotencyKey?.trim() || null);
+  const payloadHash = JSON.stringify({
+    restaurantId,
+    items: d.items.map((it) => ({ menuItemId: it.menuItemId, quantity: it.quantity, choiceIds: [...(it.choiceIds ?? [])].sort() })),
+    destinationArea: d.destinationArea ?? null,
+    destinationAddress: d.destinationAddress ?? null,
+    destinationLat: d.destinationLat ?? null,
+    destinationLng: d.destinationLng ?? null,
+    paymentRail: d.paymentRail,
+    fulfillmentMode: d.fulfillmentMode,
+    bundleWithOrderId: d.bundleWithOrderId ?? null,
+  });
+  const hasIdempotency = await hasColumn("orders", "food_checkout_idempotency_key");
+  if (idempotencyKey && hasIdempotency) {
+    const existingRes = await db.execute({
+      sql: `SELECT o.*, c.name as customer_name, r.name as rider_name FROM orders o
+            LEFT JOIN users c ON c.id = o.customer_id
+            LEFT JOIN users r ON r.id = o.rider_id
+            WHERE o.customer_id = ? AND o.restaurant_id = ? AND o.environment = ? AND o.food_checkout_idempotency_key = ? LIMIT 1`,
+      args: [user.sub, restaurantId, environment, idempotencyKey],
+    });
+    const existing = existingRes.rows[0] as Row | undefined;
+    if (existing) {
+      if (existing.food_checkout_payload_hash && String(existing.food_checkout_payload_hash) !== payloadHash) {
+        return c.json({ error: "idempotency_conflict", message: "This Idempotency-Key was already used with a different order payload." }, 409);
+      }
+      return c.json({ order: existing, idempotentReplay: true }, 200);
+    }
+  }
   const demoRestaurant = environment === "sandbox" ? demoFoodRestaurant(restaurantId) : undefined;
   const demoItems = demoRestaurant ? demoFoodMenu(restaurantId)!.categories.flatMap((category) => category.items) : undefined;
   const restaurantRes = demoRestaurant ? { rows: [{ ...demoRestaurant }] } : await db.execute({
@@ -273,6 +305,17 @@ customerRestaurantRoutes.post("/restaurants/:id/order", requireAuth, requireRole
   // price deltas) are the restaurant's to set, never trusted from the
   // client, which only ever sends *which* item/choices, not what they cost.
   const lineItems: { name: string; quantity: number; unitPrice: number; menuItemId:string }[] = [];
+  const requestedByItem = new Map<string, number>();
+  for (const line of d.items) {
+    const nextQty = (requestedByItem.get(line.menuItemId) ?? 0) + line.quantity;
+    if (nextQty > 50) {
+      return c.json({ error: "quantity_limit_exceeded", message: "Maximum 50 units of a single dish per order." }, 400);
+    }
+    requestedByItem.set(line.menuItemId, nextQty);
+  }
+  const hasStock = await hasColumn("menu_items", "stock_quantity");
+  const stockDeductions: Array<{ menuItemId: string; quantity: number }> = [];
+  const checkedStock = new Set<string>();
   for (const line of d.items) {
     const itemRes = demoItems ? { rows: demoItems.filter((item) => item.id === line.menuItemId) } : await db.execute({
       sql: "SELECT * FROM menu_items WHERE id = ? AND restaurant_id = ? AND available = 1",
@@ -280,6 +323,17 @@ customerRestaurantRoutes.post("/restaurants/:id/order", requireAuth, requireRole
     });
     const item = itemRes.rows[0] as Row | undefined;
     if (!item) return c.json({ error: "item_unavailable", message: "One of the items in your cart is no longer available" }, 409);
+    if (!demoItems && hasStock && item.stock_quantity != null && !checkedStock.has(line.menuItemId)) {
+      checkedStock.add(line.menuItemId);
+      const totalRequested = requestedByItem.get(line.menuItemId) ?? line.quantity;
+      if (Number(item.stock_quantity) < totalRequested) {
+        return c.json({
+          error: "insufficient_stock",
+          message: `Only ${Number(item.stock_quantity)} remaining for ${item.name}.`,
+        }, 409);
+      }
+      stockDeductions.push({ menuItemId: line.menuItemId, quantity: totalRequested });
+    }
 
     const optionsRes = demoItems ? { rows: demoItems.find((item) => item.id === line.menuItemId)!.options } : await db.execute({
       sql: "SELECT * FROM menu_item_options WHERE menu_item_id = ? ORDER BY sort_order",
@@ -355,7 +409,20 @@ customerRestaurantRoutes.post("/restaurants/:id/order", requireAuth, requireRole
     if (bundleWith) return c.json({ error: "bundle_location_required", message: "Both pickup locations and your delivery location need map coordinates to calculate the added route fee." }, 400);
     deliveryFee = roundFare(shoppingDeliveryFee);
   }
+  if (d.fulfillmentMode === "collection") {
+    deliveryFee = 0;
+  }
   const estimatedTotal = itemsTotal + deliveryFee;
+  if (d.expectedTotal != null && d.expectedTotal !== estimatedTotal) {
+    return c.json({
+      error: "price_changed",
+      message: "The menu price or delivery fee has changed. Please review and confirm the updated total.",
+      expectedTotal: d.expectedTotal,
+      currentTotal: estimatedTotal,
+      itemsTotal,
+      deliveryFee,
+    }, 409);
+  }
 
   const maxOrderValue = await getMaxOrderValue();
   if (estimatedTotal > maxOrderValue) {
@@ -380,53 +447,74 @@ customerRestaurantRoutes.post("/restaurants/:id/order", requireAuth, requireRole
   if (demoRestaurant && !await ensureSandboxDemoRestaurant(demoRestaurant)) {
     return c.json({ error: "demo_restaurant_unavailable", message: "This sandbox restaurant is unavailable. Try another demo menu." }, 409);
   }
-  await db.execute({
-    sql: "INSERT INTO lists (id, customer_id, title, status, environment) VALUES (?, ?, ?, 'active', ?)",
-    args: [listId, user.sub, restaurant.name as string, environment],
-  });
-
-  const tracksMenuItems=await hasColumn("list_items","source_menu_item_id");
-  for (const li of lineItems) {
-    await db.execute({
-      sql: `INSERT INTO list_items (id, list_id, name, quantity, unit_price${tracksMenuItems?",source_menu_item_id":""}) VALUES (?, ?, ?, ?, ?${tracksMenuItems?",?":""})`,
-      args: [newId("item"), listId, li.name, li.quantity, li.unitPrice,...(tracksMenuItems?[li.menuItemId]:[])],
-    });
-  }
-
+  const tracksMenuItems = await hasColumn("list_items", "source_menu_item_id");
   const orderId = newId("ord");
   const supportsBundleHold = await hasColumn("orders", "delivery_bundle_hold");
-  const holdForPickupChoice = supportsBundleHold && restaurantLat != null && restaurantLng != null && d.destinationLat != null && d.destinationLng != null ? 1 : 0;
-  await db.execute({
-    sql: `INSERT INTO orders (
-            id, list_id, customer_id, stage, type, payment_rail, estimated_total, delivery_fee,
-            pickup_area, pickup_address, pickup_lat, pickup_lng,
-            destination_area, destination_address, destination_lat, destination_lng, distance_km,
-            matching_mode, matching_deadline_at, environment, restaurant_id${supportsBundleHold ? ",delivery_bundle_hold" : ""}
-          )
-          VALUES (?, ?, ?, 'Create', 'shopping', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${supportsBundleHold ? ",?" : ""})`,
-    args: [
-      orderId,
-      listId,
-      user.sub,
-      d.paymentRail,
-      estimatedTotal,
-      deliveryFee,
-      (restaurant.address as string | null) ?? null,
-      (restaurant.address as string | null) ?? null,
-      restaurantLat,
-      restaurantLng,
-      d.destinationArea ?? null,
-      d.destinationAddress ?? null,
-      d.destinationLat ?? null,
-      d.destinationLng ?? null,
-      distanceKm,
-      matchingMode,
-      matchingDeadlineAt,
-      environment,
-      restaurantId,
-      ...(supportsBundleHold ? [holdForPickupChoice] : []),
-    ],
-  });
+  const hasFulfillmentMode = await hasColumn("orders", "food_fulfillment_mode");
+  const holdForPickupChoice = supportsBundleHold && d.fulfillmentMode !== "collection" && restaurantLat != null && restaurantLng != null && d.destinationLat != null && d.destinationLng != null ? 1 : 0;
+  const isPrivateHome = restaurant.premise_privacy === "private_home" || (restaurant.business_type === "kitchen" && restaurant.premise_privacy !== "public_storefront");
+  const publicPickupArea = isPrivateHome
+    ? ((restaurant.coarse_area as string | null) ?? "Private home kitchen (exact address shared after assignment)")
+    : ((restaurant.address as string | null) ?? null);
+  const extraOrderCols = [
+    ...(supportsBundleHold ? ["delivery_bundle_hold"] : []),
+    ...(hasFulfillmentMode ? ["food_fulfillment_mode"] : []),
+    ...(hasIdempotency && idempotencyKey ? ["food_checkout_idempotency_key", "food_checkout_payload_hash"] : []),
+  ];
+  const extraOrderVals = [
+    ...(supportsBundleHold ? [holdForPickupChoice] : []),
+    ...(hasFulfillmentMode ? [d.fulfillmentMode] : []),
+    ...(hasIdempotency && idempotencyKey ? [idempotencyKey, payloadHash] : []),
+  ];
+  await executeBatch([
+    ...stockDeductions.map((sd) => ({
+      sql: "UPDATE menu_items SET stock_quantity = stock_quantity - ?, available = CASE WHEN stock_quantity - ? <= 0 THEN 0 ELSE available END, updated_at = datetime('now') WHERE id = ? AND stock_quantity >= ?",
+      args: [sd.quantity, sd.quantity, sd.menuItemId, sd.quantity],
+    })),
+    {
+      sql: "INSERT INTO lists (id, customer_id, title, status, environment) VALUES (?, ?, ?, 'active', ?)",
+      args: [listId, user.sub, restaurant.name as string, environment],
+    },
+    ...lineItems.map((li) => ({
+      sql: `INSERT INTO list_items (id, list_id, name, quantity, unit_price${tracksMenuItems ? ",source_menu_item_id" : ""}) VALUES (?, ?, ?, ?, ?${tracksMenuItems ? ",?" : ""})`,
+      args: [newId("item"), listId, li.name, li.quantity, li.unitPrice, ...(tracksMenuItems ? [li.menuItemId] : [])],
+    })),
+    {
+      sql: `INSERT INTO orders (
+              id, list_id, customer_id, stage, type, payment_rail, estimated_total, delivery_fee,
+              pickup_area, pickup_address, pickup_lat, pickup_lng,
+              destination_area, destination_address, destination_lat, destination_lng, distance_km,
+              matching_mode, matching_deadline_at, environment, restaurant_id${extraOrderCols.length ? `,${extraOrderCols.join(",")}` : ""}
+            )
+            VALUES (?, ?, ?, 'Create', 'shopping', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${extraOrderCols.length ? `,${extraOrderCols.map(() => "?").join(",")}` : ""})`,
+      args: [
+        orderId,
+        listId,
+        user.sub,
+        d.paymentRail,
+        estimatedTotal,
+        deliveryFee,
+        publicPickupArea,
+        (restaurant.address as string | null) ?? null,
+        restaurantLat,
+        restaurantLng,
+        d.destinationArea ?? null,
+        d.destinationAddress ?? null,
+        d.destinationLat ?? null,
+        d.destinationLng ?? null,
+        distanceKm,
+        matchingMode,
+        matchingDeadlineAt,
+        environment,
+        restaurantId,
+        ...extraOrderVals,
+      ],
+    },
+    {
+      sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Create', ?, ?)",
+      args: [newId("evt"), orderId, `Food order created from ${restaurant.name}`, user.sub],
+    },
+  ]);
   if (bundleWith && deliveryBundleId) {
     // Link both seller orders together only while the first is still unpaid
     // and available. A rider cannot be split across the two pickups.
@@ -439,10 +527,6 @@ customerRestaurantRoutes.post("/restaurants/:id/order", requireAuth, requireRole
       return c.json({ error: "bundle_order_unavailable", message: "That order has already moved forward. Please check out separately." }, 409);
     }
   }
-  await db.execute({
-    sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Create', ?, ?)",
-    args: [newId("evt"), orderId, `Food order created from ${restaurant.name}`, user.sub],
-  });
 
   await snapshotTimeFees(orderId, deliveryFee);
   const orderRes = await db.execute({

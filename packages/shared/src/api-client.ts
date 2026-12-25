@@ -1831,6 +1831,42 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       if (cursor) query.set('cursor', cursor);
       return request<import('./food-orders.js').FoodSellerOrders>(`/v1/restaurants/me/orders?${query}`);
     },
+    async acceptFoodOrder(orderId: string, prepMinutes?: number) {
+      return request<{ ok: boolean; sellerStatus: string }>(`/v1/restaurants/me/orders/${encodeURIComponent(orderId)}/accept`, {
+        method: "POST",
+        body: JSON.stringify(prepMinutes != null ? { prepMinutes } : {}),
+      });
+    },
+    async rejectFoodOrder(orderId: string, reason: string) {
+      return request<{ ok: boolean; sellerStatus: string }>(`/v1/restaurants/me/orders/${encodeURIComponent(orderId)}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      });
+    },
+    async markFoodOrderPreparing(orderId: string) {
+      return request<{ ok: boolean; sellerStatus: string }>(`/v1/restaurants/me/orders/${encodeURIComponent(orderId)}/preparing`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+    },
+    async markFoodOrderReady(orderId: string, bagsCount?: number) {
+      return request<{ ok: boolean; sellerStatus: string; pickupCode: string }>(`/v1/restaurants/me/orders/${encodeURIComponent(orderId)}/ready`, {
+        method: "POST",
+        body: JSON.stringify(bagsCount != null ? { bagsCount } : {}),
+      });
+    },
+    async confirmFoodOrderPickup(orderId: string, input?: { pickupCode?: string; bagsCount?: number }) {
+      return request<{ ok: boolean; sellerStatus: string; dualConfirmed: boolean }>(`/v1/restaurants/me/orders/${encodeURIComponent(orderId)}/confirm-pickup`, {
+        method: "POST",
+        body: JSON.stringify(input ?? {}),
+      });
+    },
+    async confirmRiderFoodPickup(orderId: string, pickupCode: string, bagsCount?: number) {
+      return request<{ ok: boolean; dualConfirmed: boolean }>(`/v1/orders/${encodeURIComponent(orderId)}/food-pickup`, {
+        method: "POST",
+        body: JSON.stringify({ pickupCode, ...(bagsCount != null ? { bagsCount } : {}) }),
+      });
+    },
     async updateRestaurant(input: Partial<{
       themeScene: import("./colour-scenes.js").ColourScene;
       themeMode: "auto" | "light" | "dark";

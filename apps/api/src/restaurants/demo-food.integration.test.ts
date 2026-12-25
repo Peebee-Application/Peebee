@@ -93,7 +93,15 @@ test("demo food supports sandbox payment and rider fulfillment without affecting
     assert.equal(funded.status,200,await funded.clone().text());
     assert.equal((await funded.json() as {order:{stage:string}}).order.stage,"Shop");
     assert.equal(Number((await client.execute({sql:"SELECT principal_allocated FROM order_budgets WHERE order_id=?",args:[order.id]})).rows[0].principal_allocated),52000);
-    assert.equal(Number((await client.execute({sql:"SELECT available FROM merchant_balances WHERE merchant_id=? AND environment='sandbox'",args:[`${first}-merchant`]})).rows[0].available),52000);
+    // Principal must be HELD (not prematurely available/withdrawable) and confirmations must NOT be fabricated at funding time.
+    const balanceRow = (await client.execute({sql:"SELECT available, held FROM merchant_balances WHERE merchant_id=? AND environment='sandbox'",args:[`${first}-merchant`]})).rows[0];
+    assert.equal(Number(balanceRow.available), 0, "Seller principal must not be withdrawable before confirmed handover");
+    assert.equal(Number(balanceRow.held), 52000, "Seller principal must be held pending custody confirmation");
+    const mpayRow = (await client.execute({sql:"SELECT status, rider_confirmed_at, merchant_confirmed_at, risk_reason FROM merchant_payments WHERE order_id=?",args:[order.id]})).rows[0];
+    assert.equal(mpayRow.status, "held");
+    assert.equal(mpayRow.rider_confirmed_at, null, "Must not fabricate rider confirmation at funding time");
+    assert.equal(mpayRow.merchant_confirmed_at, null, "Must not fabricate seller confirmation at funding time");
+    assert.notEqual(mpayRow.risk_reason, "restaurant_order_confirmed");
     assert.equal((await call(`/orders/${order.id}/fund`,"POST",{paymentMethod:"wallet",useWallet:true,acceptedAmount:quote.wallet})).status,409,"Funding cannot debit twice");
     assert.equal(Number((await client.execute("SELECT wallet_balance FROM users WHERE id='cust'")).rows[0].wallet_balance),765432);
     assert.equal(Number((await client.execute("SELECT wallet_balance_sandbox FROM users WHERE id='cust'")).rows[0].wallet_balance_sandbox),1000000-quote.wallet);

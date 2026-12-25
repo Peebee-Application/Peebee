@@ -18,6 +18,7 @@ import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
 import { notifyUser } from "../lib/webpush.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 
@@ -68,8 +69,23 @@ async function restaurantByOwner(ownerId: string): Promise<Row | undefined> {
 }
 
 async function restaurantById(id: string): Promise<Row | undefined> {
-  const res = await db.execute({ sql: "SELECT * FROM restaurants WHERE id = ?", args: [id] });
+  const environment = await getPlatformEnvironment();
+  const res = await db.execute({ sql: "SELECT * FROM restaurants WHERE id = ? AND environment = ?", args: [id, environment] });
   return res.rows[0] as Row | undefined;
+}
+
+async function hasCustomerRestaurantRelationship(restaurantId: string, customerId: string, environment: string): Promise<boolean> {
+  const [thread, order] = await Promise.all([
+    db.execute({
+      sql: "SELECT 1 FROM restaurant_chat_messages WHERE restaurant_id = ? AND customer_id = ? LIMIT 1",
+      args: [restaurantId, customerId],
+    }),
+    db.execute({
+      sql: "SELECT 1 FROM orders WHERE restaurant_id = ? AND customer_id = ? AND environment = ? LIMIT 1",
+      args: [restaurantId, customerId, environment],
+    }),
+  ]);
+  return thread.rows.length > 0 || order.rows.length > 0;
 }
 
 async function storeMedia(
@@ -105,6 +121,13 @@ restaurantChatRoutes.get("/restaurants/:id/chat", requireAuth, async (c) => {
   const user = c.get("user");
   const restaurant = await restaurantById(restaurantId);
   if (!restaurant) return c.json({ error: "not_found" }, 404);
+  if (restaurant.status !== "active") {
+    const existing = await db.execute({
+      sql: "SELECT 1 FROM restaurant_chat_messages WHERE restaurant_id = ? AND customer_id = ? AND hidden_for_customer = 0 LIMIT 1",
+      args: [restaurantId, user.sub],
+    });
+    if (existing.rows.length === 0) return c.json({ error: "not_found" }, 404);
+  }
 
   const res = await db.execute({
     sql: `${THREAD_SELECT} WHERE m.restaurant_id = ? AND m.customer_id = ? AND m.hidden_for_customer = 0
@@ -114,6 +137,7 @@ restaurantChatRoutes.get("/restaurants/:id/chat", requireAuth, async (c) => {
   return c.json({
     restaurantName: restaurant.name,
     restaurantOwnerId: restaurant.owner_id,
+    readOnly: restaurant.status !== "active",
     messages: res.rows,
   });
 });
@@ -129,7 +153,7 @@ restaurantChatRoutes.post("/restaurants/:id/chat", requireAuth, requireRole("cus
   const restaurantId = c.req.param("id") as string;
   const user = c.get("user");
   const restaurant = await restaurantById(restaurantId);
-  if (!restaurant) return c.json({ error: "not_found" }, 404);
+  if (!restaurant || restaurant.status !== "active") return c.json({ error: "not_found" }, 404);
 
   if ((c.req.header("content-type") ?? "").includes("multipart/form-data")) {
     const stored = await storeMedia(c, `restaurants/${restaurantId}/chat/${user.sub}`);
@@ -194,6 +218,7 @@ restaurantChatRoutes.post("/restaurants/:id/chat/read", requireAuth, requireRole
  * (orders/routes.ts), so the Chat tab can show both in one list. */
 restaurantChatRoutes.get("/restaurants/chats/mine", requireAuth, requireRole("customer"), async (c) => {
   const user = c.get("user");
+  const environment = await getPlatformEnvironment();
 
   const res = await db.execute({
     sql: `SELECT m.restaurant_id, r.name as restaurant_name,
@@ -201,10 +226,10 @@ restaurantChatRoutes.get("/restaurants/chats/mine", requireAuth, requireRole("cu
                  SUM(CASE WHEN m.sender_role = 'restaurant' AND m.read = 0 THEN 1 ELSE 0 END) as unread_count
           FROM restaurant_chat_messages m
           JOIN restaurants r ON r.id = m.restaurant_id
-          WHERE m.customer_id = ?
+          WHERE m.customer_id = ? AND r.environment = ?
           GROUP BY m.restaurant_id
           ORDER BY last_at DESC`,
-    args: [user.sub],
+    args: [user.sub, environment],
   });
 
   const threads = await Promise.all(
@@ -256,6 +281,10 @@ restaurantChatRoutes.get("/restaurants/me/chat/:customerId", requireAuth, requir
   const user = c.get("user");
   const restaurant = await restaurantByOwner(user.sub);
   if (!restaurant) return c.json({ error: "not_found" }, 404);
+  const environment = String(restaurant.environment ?? (await getPlatformEnvironment()));
+  if (!(await hasCustomerRestaurantRelationship(String(restaurant.id), customerId, environment))) {
+    return c.json({ error: "not_found" }, 404);
+  }
 
   const res = await db.execute({
     sql: `${THREAD_SELECT} WHERE m.restaurant_id = ? AND m.customer_id = ? AND m.hidden_for_restaurant = 0
@@ -273,7 +302,11 @@ restaurantChatRoutes.post("/restaurants/me/chat/:customerId", requireAuth, requi
   const customerId = c.req.param("customerId") as string;
   const user = c.get("user");
   const restaurant = await restaurantByOwner(user.sub);
-  if (!restaurant) return c.json({ error: "not_found" }, 404);
+  if (!restaurant || restaurant.status !== "active") return c.json({ error: "not_found" }, 404);
+  const environment = String(restaurant.environment ?? (await getPlatformEnvironment()));
+  if (!(await hasCustomerRestaurantRelationship(String(restaurant.id), customerId, environment))) {
+    return c.json({ error: "forbidden", message: "You can only message customers who have contacted your business or placed an order." }, 403);
+  }
 
   if ((c.req.header("content-type") ?? "").includes("multipart/form-data")) {
     const stored = await storeMedia(c, `restaurants/${restaurant.id}/chat/${customerId}`);

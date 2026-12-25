@@ -384,7 +384,7 @@ export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
   } else {
     body = <>
       {nearbySection}
-      <div className="fsh-seal"><b><ShieldCheck size={18} aria-hidden="true" />Spill-Proof &amp; Freshness Guarantee</b><p>Drinks are freshly prepared and sealed in specialized spill-proof packaging to maintain optimal temperature and freshness during transit.</p><ul><li><Snowflake size={13} aria-hidden="true" />Kept cold</li><li><Lock size={13} aria-hidden="true" />Sealed</li><li><Leaf size={13} aria-hidden="true" />Fresh</li></ul></div>
+      <div className="fsh-seal"><b><ShieldCheck size={18} aria-hidden="true" />Freshly prepared &amp; sealed for transit</b><p>Juice bars prepare drinks to order and pack them upright in sealed containers. Check each bar&apos;s menu for ingredients and allergens.</p><ul><li><Snowflake size={13} aria-hidden="true" />Chilled handling</li><li><Lock size={13} aria-hidden="true" />Sealed lid</li><li><Leaf size={13} aria-hidden="true" />Made to order</li></ul></div>
       {openFilterBar}
       {featured.length > 0 && <Section title="Featured drinks" aside={`${featured.length} drinks`}><Rail dishes={featured.slice(0, 8)} label="Featured drinks" /></Section>}
       <Link href="/bakeries" className="fsh-combo"><span className="fsh-combo__ic"><Link2 size={18} aria-hidden="true" /></span><span><b>Pair it with a bakery</b><small className="fsh-muted">Combine baskets from two places into one delivery</small></span><ChevronRight size={18} className="fsh-muted" aria-hidden="true" /></Link>
