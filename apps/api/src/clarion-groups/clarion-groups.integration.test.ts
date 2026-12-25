@@ -276,3 +276,126 @@ test("Groups: admission, roles, chat, posts, votes, stock and prepaid membership
     setR2Binding(undefined); setD1Binding(undefined); client.close();
   }
 });
+
+test("Groups hardening: preview enabled=1, archive obligations, honest 503s, handover lifecycle, private pickup", async () => {
+  process.env.JWT_SECRET = "synthetic-groups-hardening-secret";
+  const client = createClient({ url: "file::memory:" });
+  const folder = new URL("../db/migrations/", import.meta.url);
+  for (const file of readdirSync(folder).filter(f => f.endsWith(".sql")).sort()) {
+    for (const sql of splitSqlStatements(readFileSync(new URL(file, folder), "utf8"))) await client.execute(sql);
+  }
+  setD1Binding({
+    prepare(sql: string) { return { bind(...args: unknown[]) { return { sql, args, async all() {
+      const r = await client.execute({ sql, args: args as InArgs });
+      return { results: r.rows, success: true, meta: { changes: r.rowsAffected, last_row_id: 0 } };
+    } }; } }; },
+    async batch(statements: { sql: string; args: InArgs }[]) {
+      const rows = await client.batch(statements, "write");
+      return rows.map(r => ({ results: r.rows, success: true, meta: { changes: r.rowsAffected, last_row_id: 0 } }));
+    },
+  } as unknown as D1Database);
+  resetSchemaCache(); invalidateSettingsCache();
+  await client.execute("INSERT INTO users(id,phone,name,password_hash,role) VALUES ('howner','+256700000011','Owner','h','customer'),('hm1','+256700000012','Member One','h','customer'),('hm2','+256700000013','Member Two','h','customer')");
+  const tokens: Record<string, string> = {};
+  for (const u of ["howner", "hm1", "hm2"]) tokens[u] = await signToken({ sub: u, role: "customer" });
+  const app = new Hono().route("/v1", clarionGroupsRoutes).route("/v1", walletRoutes);
+  const call = (path: string, method = "GET", user?: string, body?: unknown) => app.request("/v1" + path, {
+    method, headers: { ...(user ? { Authorization: `Bearer ${tokens[user]}` } : {}), "Content-Type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  try {
+    await setPlatformEnvironment("sandbox");
+    await saveChannelsConfig({ groups: { enabled: true, paidEnabled: true, refundsEnabled: true, allowedAdmissions: ["open", "approval", "private"] } });
+    await client.execute("INSERT INTO personal_wallets(user_id,activated_by) VALUES ('howner','howner'),('hm1','hm1'),('hm2','hm2')");
+    await client.execute("UPDATE users SET wallet_balance_sandbox=50000 WHERE id='hm1'");
+
+    // Create public group + private group
+    const pubId = ((await (await call("/clarion/groups", "POST", "howner", { name: "Hardening Public", description: "Public preview test", admission: "open" })).json()) as { id: string }).id;
+    const privId = ((await (await call("/clarion/groups", "POST", "howner", { name: "Hardening Private", admission: "private" })).json()) as { id: string }).id;
+    assert.equal((await call(`/clarion/groups/${pubId}/join`, "POST", "hm1")).status, 200);
+    assert.equal((await call(`/clarion/groups/${pubId}/join`, "POST", "hm2")).status, 200);
+
+    // 1. Paid-group public preview (unauthenticated) uses enabled=1 and hides private group
+    assert.equal((await call(`/clarion/groups/${pubId}/billing/plan`, "POST", "howner", { tier: "vip", enabled: true, priceUgx: 15000, periodDays: 30, benefits: "VIP coaching" })).status, 200);
+    const previewRes = await call(`/clarion/groups/${pubId}/preview`);
+    assert.equal(previewRes.status, 200);
+    const previewJson = (await previewRes.json()) as { preview: { id: string; paidTiers: { tier: string; price_ugx: number; benefits: string }[] } };
+    assert.equal(previewJson.preview.id, pubId);
+    assert.equal(previewJson.preview.paidTiers.length, 1);
+    assert.equal(previewJson.preview.paidTiers[0].tier, "vip");
+    assert.equal(previewJson.preview.paidTiers[0].price_ugx, 15000);
+    assert.equal(previewJson.preview.paidTiers[0].benefits, "VIP coaching");
+    assert.equal((await call(`/clarion/groups/${privId}/preview`)).status, 404, "private group preview must never leak");
+
+    // 2. Archive blocked by active paid membership EVEN when paidEnabled is turned OFF
+    const payRes = await call("/wallet/transfer", "POST", "hm1", { groupMembership: { groupId: pubId, tier: "vip", periodDays: 30 }, amount: 15000, idempotencyKey: "gmem_hardening_archive_1" });
+    assert.equal(payRes.status, 201);
+    const membershipId = ((await payRes.json()) as { membershipId: string }).membershipId;
+    await saveChannelsConfig({ groups: { paidEnabled: false } });
+    const blockedActive = await call(`/clarion/groups/${pubId}/archive`, "POST", "howner");
+    assert.equal(blockedActive.status, 409);
+    assert.equal(((await blockedActive.json()) as { error: string }).error, "active_paid_memberships");
+
+    // 3. Archive blocked by unresolved refund even after period expires
+    assert.equal((await call(`/clarion/groups/refunds/${membershipId}/request`, "POST", "hm1", { reason: "Testing unresolved refund archive block" })).status, 200);
+    await client.execute("UPDATE clarion_group_paid_memberships SET current_period_end='2000-01-01T00:00:00Z'");
+    const blockedRefund = await call(`/clarion/groups/${pubId}/archive`, "POST", "howner");
+    assert.equal(blockedRefund.status, 409);
+    assert.equal(((await blockedRefund.json()) as { error: string }).error, "pending_group_refunds");
+
+    // 4. Offer private pickup location & full handover lifecycle
+    const offerRes = await call(`/clarion/groups/${pubId}/posts`, "POST", "howner", { kind: "offer", title: "Seed kits", body: "Free kits", quantity: 2, pickupDate: "2026-12-30", pickupTime: "morning", pickupLocation: "Secret Gate B Room 4" });
+    assert.equal(offerRes.status, 201);
+    const offerId = ((await offerRes.json()) as { id: string }).id;
+    const beforeReserve = (await (await call(`/clarion/groups/${pubId}`, "GET", "hm1")).json()) as { posts: { id: string; pickup_location: string | null }[] };
+    assert.equal(beforeReserve.posts.find(p => p.id === offerId)?.pickup_location, null, "unreserved member must not see private pickup location");
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/reserve`, "POST", "hm1")).status, 200);
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/reserve`, "POST", "hm2")).status, 200);
+    const afterReserve = (await (await call(`/clarion/groups/${pubId}`, "GET", "hm1")).json()) as { posts: { id: string; pickup_location: string | null; my_handover_status: string }[] };
+    assert.equal(afterReserve.posts.find(p => p.id === offerId)?.pickup_location, "Secret Gate B Room 4");
+    assert.equal(afterReserve.posts.find(p => p.id === offerId)?.my_handover_status, "reserved");
+
+    // Mark hm1 ready then collected, mark hm2 no_show (returns stock)
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/handover/hm1`, "POST", "howner", { status: "ready" })).status, 200);
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/handover/hm1`, "POST", "howner", { status: "collected", discrepancyNote: "Picked up on time" })).status, 200);
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/cancel-reservation`, "POST", "hm1")).status, 409, "cannot cancel a collected item");
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/handover/hm1`, "POST", "howner", { status: "collected" })).status, 409, "cannot double-collect");
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/handover/hm2`, "POST", "howner", { status: "no_show", discrepancyNote: "Did not arrive" })).status, 200);
+
+    const handoverList = (await (await call(`/clarion/groups/${pubId}/posts/${offerId}/handover`, "GET", "howner")).json()) as { summary: { offered: number; unreserved: number; reserved: number; collected: number; cancelled: number } };
+    assert.equal(handoverList.summary.offered, 2);
+    assert.equal(handoverList.summary.collected, 1);
+    assert.equal(handoverList.summary.cancelled, 1);
+    assert.equal(handoverList.summary.unreserved, 1);
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}/handover`, "GET", "hm1")).status, 404, "member cannot read handover list");
+
+    // 5. Delete offer resets offer_reserved to 0
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${offerId}`, "DELETE", "howner")).status, 200);
+    const postRow = (await client.execute({ sql: "SELECT offer_reserved, status FROM clarion_group_posts WHERE id=?", args: [offerId] })).rows[0];
+    assert.equal(Number(postRow?.offer_reserved), 0);
+    assert.equal(postRow?.status, "hidden");
+
+    // 6. Like works when table exists, returns 503 when table is absent (no false success)
+    const artId = ((await (await call(`/clarion/groups/${pubId}/posts`, "POST", "howner", { kind: "article", title: "Like test", body: "Hello" })).json()) as { id: string }).id;
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${artId}/like`, "POST", "hm1")).status, 200);
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${artId}/like`, "DELETE", "hm1")).status, 200);
+    await client.execute("DROP TABLE clarion_group_post_likes");
+    await client.execute("DROP TABLE clarion_group_notifications");
+    resetSchemaCache();
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${artId}/like`, "POST", "hm1")).status, 503);
+    assert.equal((await call(`/clarion/groups/${pubId}/posts/${artId}/like`, "DELETE", "hm1")).status, 503);
+    assert.equal((await call("/clarion/groups/notifications/read", "POST", "hm1", {})).status, 503);
+
+    // 7. Pagination cursor & mine=1
+    const page1 = (await (await call("/clarion/groups?limit=1", "GET", "hm1")).json()) as { groups: { id: string }[]; nextCursor: string | null };
+    assert.equal(page1.groups.length, 1);
+    const mineList = (await (await call("/clarion/groups?mine=1", "GET", "hm1")).json()) as { groups: { id: string }[] };
+    assert.equal(mineList.groups.some(g => g.id === pubId), true);
+
+    // 8. Archive succeeds once unresolved refund is cleared and entitlement expired
+    await client.execute({ sql: "UPDATE clarion_group_refunds SET status='refunded' WHERE membership_id=?", args: [membershipId] });
+    assert.equal((await call(`/clarion/groups/${pubId}/archive`, "POST", "howner")).status, 200);
+  } finally {
+    setR2Binding(undefined); setD1Binding(undefined); client.close();
+  }
+});

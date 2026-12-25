@@ -5,11 +5,11 @@ import { PbProgress, PbSegmented } from "../../ui/PeebeeControls";
 import { RelatedDeliveryProjects } from "../RelatedDeliveryProjects";
 import { GroupImage } from "../GroupPhotoPicker";
 import { Avatar, MemberStack, Thumb } from "./GroupBits";
-import { admissionLabels, kindLabels, offerLeft, pollOptions, roleLabels, tierLabels, type Detail, type Post, type Target } from "./model";
+import { admissionLabels, handoverLabels, kindLabels, offerLeft, pollOptions, pollPercentages, roleLabels, tierLabels, type Detail, type Post, type Target } from "./model";
 
 export type RoomView = "chat" | "posts" | "info";
 type Handlers = {
-  openOffer: (p: Post) => void; openPoll: (p: Post, option?: number) => void; openComments: (id: string) => void; openActions: (t: Target) => void; toggleLike: (p: Post) => void;
+  openOffer: (p: Post) => void; openHandover?: (p: Post) => void; openPoll: (p: Post, option?: number) => void; openComments: (id: string) => void; openActions: (t: Target) => void; toggleLike: (p: Post) => void;
   share: () => void; openMembers: () => void; openMembership: () => void; openManage: () => void; openReports: () => void; openInvite: () => void; openReceipts: () => void;
   leave: () => void; refresh: () => void; releaseHeld: (postId: string) => void; quickMessage: (text: string) => void;
 };
@@ -36,7 +36,7 @@ export function GroupRoom({ detail, view, setView, message, setMessage, busy, mo
     </section>}
     {view === "posts" && <section className="gx-sec" aria-label="Posts and polls">
       {!detail.posts.length && <div className="gx-empty"><span className="pb-ico"><Newspaper size={32} aria-hidden /></span><h2>No posts yet</h2></div>}
-      {detail.posts.map(p => <PostCard key={p.id} p={p} busy={busy} h={h} canShare={group.admission !== "private"} menu={more({ kind: "post", targetId: p.id }, "Post options")} />)}
+      {detail.posts.map(p => <PostCard key={p.id} p={p} busy={busy} moderator={moderator} h={h} canShare={group.admission !== "private"} menu={more({ kind: "post", targetId: p.id }, "Post options")} />)}
     </section>}
     {view === "info" && <section className="gx-sec" aria-label="Group info">
       {group.description && <p className="gx-lead">{group.description}</p>}
@@ -62,18 +62,19 @@ function InfoRow({ icon, label, sub, onClick, danger }: { icon: ReactNode; label
 
 const kindIcon = { article: Newspaper, announcement: Megaphone, poll: BarChart3, offer: Gift } as const;
 const pickupLabel = (p: Post) => [p.pickup_date, p.pickup_time ? p.pickup_time[0].toUpperCase() + p.pickup_time.slice(1) : ""].filter(Boolean).join(" · ");
-function PostCard({ p, busy, h, menu, canShare }: { p: Post; busy: boolean; h: Handlers; menu: ReactNode; canShare: boolean }) {
+function PostCard({ p, busy, moderator, h, menu, canShare }: { p: Post; busy: boolean; moderator: boolean; h: Handlers; menu: ReactNode; canShare: boolean }) {
   const Icon = kindIcon[p.kind];
-  const options = pollOptions(p), total = p.poll_results?.reduce((s, r) => s + r.votes, 0) ?? 0, voted = p.my_vote !== null;
+  const options = pollOptions(p), counts = options.map((_, i) => p.poll_results?.find(x => x.option === i)?.votes ?? 0), total = counts.reduce((s, n) => s + n, 0), pcts = pollPercentages(counts), voted = p.my_vote !== null;
   const left = offerLeft(p), soldOut = p.my_reservation !== "reserved" && p.offer_reserved >= (p.offer_quantity ?? 0);
+  const collected = p.my_handover_status === "collected";
   const pickup = p.kind === "offer" ? pickupLabel(p) : "";
   return <article className="gx-card gx-post" aria-label={p.title}>
     <div className="gx-row"><Avatar name={p.author_name} /><div className="gx-sp"><div className="gx-t">{p.author_name ?? "Member"}</div><div className="gx-s gx-row" style={{ gap: 6 }}><Icon size={14} aria-hidden />{kindLabels[p.kind]}{p.visibility_tier !== "free" && <><LockKeyhole size={14} aria-label="Members only" />{tierLabels[p.visibility_tier as "standard"]}</>}</div></div>{p.visibility_tier === "vip" && <span className="gx-pill gx-pill--gold"><Crown size={14} aria-hidden />VIP</span>}{menu}</div>
     {p.thumbnail && <GroupImage src={p.thumbnail} alt="" className="ph" />}
     <h3>{p.title}</h3>
     {p.body && <p className="body">{p.body}</p>}
-    {p.kind === "poll" && <div className="pb-list" role="group" aria-label="Poll options">{options.map((o, i) => { const votes = p.poll_results?.find(x => x.option === i)?.votes ?? 0, pct = total ? Math.round(votes / total * 100) : 0; return <button key={i} type="button" className="gx-opt" aria-pressed={p.my_vote === i} disabled={busy || voted} onClick={() => h.openPoll(p, i)}>{voted && <i style={{ width: pct + "%" }} />}<span>{o}</span>{voted && <span>{pct}%</span>}</button>; })}{voted && <p role="status" className="gx-s">Vote recorded.</p>}</div>}
-    {p.kind === "offer" && <div className="gx-sec">{pickup && <p className="gx-s">Pick-up: {pickup}</p>}<div className="gx-row"><span className="gx-sp gx-t">{left} left</span><span className="gx-s">of {p.offer_quantity ?? 0}</span></div><PbProgress value={left} max={Math.max(1, p.offer_quantity ?? 0)} label="Items left" /><button type="button" className={"pb-btn" + (p.my_reservation === "reserved" ? "" : " pb-btn--gold")} disabled={busy || soldOut} onClick={() => h.openOffer(p)}>{p.my_reservation === "reserved" ? "Cancel reservation" : soldOut ? "All reserved" : "Reserve one"}</button></div>}
+    {p.kind === "poll" && <div className="pb-list" role="group" aria-label="Poll options">{options.map((o, i) => { const votes = counts[i], pct = pcts[i]; return <button key={i} type="button" className="gx-opt" aria-pressed={p.my_vote === i} disabled={busy || voted} onClick={() => h.openPoll(p, i)}>{voted && <i style={{ width: pct + "%" }} />}<span>{o}</span>{voted && <span>{votes} · {pct}%</span>}</button>; })}{voted && <p role="status" className="gx-s">Vote recorded · {total} {total === 1 ? "vote" : "votes"}.</p>}</div>}
+    {p.kind === "offer" && <div className="gx-sec">{pickup && <p className="gx-s">Pick-up: {pickup}</p>}{p.my_handover_status && <div className="gx-row"><span className={"gx-pill " + (collected ? "gx-pill--green" : p.my_handover_status === "ready" ? "gx-pill--gold" : "")}>{handoverLabels[p.my_handover_status]}</span>{p.pickup_location && <span className="gx-s">{p.pickup_location}</span>}</div>}<div className="gx-row"><span className="gx-sp gx-t">{left} left</span><span className="gx-s">of {p.offer_quantity ?? 0}{(p.offer_collected ?? 0) > 0 ? ` · ${p.offer_collected} collected` : ""}</span></div><PbProgress value={left} max={Math.max(1, p.offer_quantity ?? 0)} label="Items left" /><div className={moderator && h.openHandover ? "pb-pair" : undefined}><button type="button" className={"pb-btn" + (p.my_reservation === "reserved" || collected ? "" : " pb-btn--gold")} disabled={busy || soldOut || collected} onClick={() => h.openOffer(p)}>{collected ? "Collected" : p.my_reservation === "reserved" ? "Cancel reservation" : soldOut ? "All reserved" : "Reserve one"}</button>{moderator && h.openHandover && <button type="button" className="pb-btn" disabled={busy} onClick={() => h.openHandover?.(p)}>Handovers</button>}</div></div>}
     <div className="gx-acts"><button type="button" aria-pressed={!!p.liked_by_me} onClick={() => h.toggleLike(p)}><Heart size={18} fill={p.liked_by_me ? "currentColor" : "none"} aria-hidden />{p.like_count ?? 0}</button><button type="button" onClick={() => h.openComments(p.id)}><MessageCircle size={18} aria-hidden />Comments</button>{canShare && <button type="button" onClick={h.share}><Share2 size={18} aria-hidden />Share</button>}</div>
   </article>;
 }

@@ -13,16 +13,22 @@ import { GroupRoom, type RoomView } from "./groups/GroupRoom";
 import { CreateGroupFlow, GroupSettingsScreen, PostComposer, type GroupDetails, type TierDraft } from "./groups/GroupForms";
 import { InviteScreen, ManageDashboard, MemberSheetBody, MembersScreen, type MemberTab } from "./groups/GroupAdmin";
 import { ReportsScreen } from "./groups/GroupAdmin";
-import { admissionLabels, initialPolicy, offerLeft, pollOptions, roleRank, shareUrl, timeAgo, type Content, type Detail, type GroupInvite, type GroupNotification, type GroupSummary, type Member, type Policy, type Post, type Report, type Role, type Target, type Tier } from "./groups/model";
+import { admissionLabels, handoverLabels, initialPolicy, offerLeft, pollOptions, roleRank, shareUrl, timeAgo, type Content, type Detail, type GroupInvite, type GroupNotification, type GroupPreview, type GroupSummary, type HandoverItem, type HandoverSummary, type Member, type Policy, type Post, type Report, type Role, type Target, type Tier } from "./groups/model";
 import "./groups/groups.css";
 
 type Screen = "home" | "preview" | "room" | "create" | "compose" | "manage" | "members" | "reports" | "settings" | "tiers" | "membership" | "receipts" | "invite" | "done";
 type Pushed = Exclude<Screen, "home" | "preview" | "room">;
 type DoneKind = "joined" | "requested" | "created";
-type SheetName = "join" | "poll" | "offer" | "share" | "member" | "actions" | "report" | null;
+type SheetName = "join" | "poll" | "offer" | "handover" | "share" | "member" | "actions" | "report" | null;
+
+function dedupeGroups(list: GroupSummary[]): GroupSummary[] {
+  const seen = new Set<string>();
+  return list.filter(g => (seen.has(g.id) ? false : (seen.add(g.id), true)));
+}
 
 export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: string; onQueryChange?: (q: string) => void }) {
-  const [groups, setGroups] = useState<GroupSummary[]>([]), [policy, setPolicy] = useState<Policy>(initialPolicy), [loading, setLoading] = useState(true);
+  const [groups, setGroups] = useState<GroupSummary[]>([]), [myGroups, setMyGroups] = useState<GroupSummary[]>([]), [nextCursor, setNextCursor] = useState<string | null>(null), [loadingMore, setLoadingMore] = useState(false);
+  const [policy, setPolicy] = useState<Policy>(initialPolicy), [loading, setLoading] = useState(true);
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
   // Groups has its own search field; keep it local so typing never expands the shared Clarion section search above it.
   // A query typed in the shared section search still filters the list until the groups field is used.
@@ -33,12 +39,13 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   const [stack, setStack] = useState<Pushed[]>([]), [done, setDone] = useState<DoneKind>("joined");
   const [sheet, setSheet] = useState<SheetName>(null), [modal, setModal] = useState<"leave" | "remove" | "decline" | "archive" | "deletePost" | null>(null);
   const [message, setMessage] = useState(""), [focusedPost, setFocusedPost] = useState<Post | null>(null), [editingPost, setEditingPost] = useState<Post | null>(null), [vote, setVote] = useState<number | null>(null);
+  const [handoverItems, setHandoverItems] = useState<HandoverItem[]>([]), [handoverSummary, setHandoverSummary] = useState<HandoverSummary | null>(null), [handoverReadyFlag, setHandoverReadyFlag] = useState(true), [handoverNote, setHandoverNote] = useState("");
   const [invites, setInvites] = useState<GroupInvite[]>([]), [notifications, setNotifications] = useState<GroupNotification[]>([]), [unreadCount, setUnreadCount] = useState(0);
   const [commentsFor, setCommentsFor] = useState(""), [comments, setComments] = useState<Content[]>([]), [canComment, setCanComment] = useState(false), [comment, setComment] = useState(""), [drawer, setDrawer] = useState(false);
   const [memberTab, setMemberTab] = useState<MemberTab>("all"), [memberSearch, setMemberSearch] = useState(""), [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [contacts, setContacts] = useState<{ recipientId: string; name: string }[]>([]), [contactIds, setContactIds] = useState<string[]>([]), [contactSearch, setContactSearch] = useState("");
   const [reports, setReports] = useState<Report[]>([]), [reportTarget, setReportTarget] = useState<Target | null>(null), [scope, setScope] = useState<"group" | "platform">("group"), [reason, setReason] = useState("");
-  const current = useRef(""), messageAttempt = useRef<{ text: string; key: string } | null>(null), loadVersion = useRef(0);
+  const current = useRef(""), messageAttempt = useRef<{ text: string; key: string } | null>(null), loadVersion = useRef(0), searchVersion = useRef(0);
   const groupPath = (groupId = selected) => "/" + encodeURIComponent(groupId);
   const screen: Screen = stack.length ? stack[stack.length - 1] : preview ? "preview" : selected ? "room" : "home";
   const push = (s: Pushed) => { setSheet(null); setNotice(""); setStack(a => [...a.filter(x => x !== s), s]); };
@@ -52,14 +59,35 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
     setInvites(inv.invites ?? []); setNotifications(notif.notifications ?? []); setUnreadCount(notif.unreadCount ?? 0);
   }, []);
   const load = useCallback(async (qStr = search, admFilter = filter) => {
+    const ver = ++searchVersion.current;
     const params = new URLSearchParams();
     if (qStr.trim()) params.set("q", qStr.trim());
     if (admFilter !== "all") params.set("admission", admFilter);
     const qs = params.toString() ? "?" + params.toString() : "";
-    const r = await api.clarionGroups<{ groups: GroupSummary[]; policy: Policy }>(qs);
-    setGroups(r.groups); setPolicy(r.policy ?? initialPolicy);
+    const [r, mineRes] = await Promise.all([
+      api.clarionGroups<{ groups: GroupSummary[]; nextCursor?: string | null; policy: Policy }>(qs),
+      api.clarionGroups<{ groups: GroupSummary[] }>("?mine=1&limit=100").catch(() => ({ groups: [] })),
+    ]);
+    if (ver !== searchVersion.current) return;
+    setGroups(dedupeGroups(r.groups));
+    setMyGroups(dedupeGroups(mineRes.groups));
+    setNextCursor(r.nextCursor ?? null);
+    setPolicy(r.policy ?? initialPolicy);
     void loadAlerts();
   }, [search, filter, loadAlerts]);
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const params = new URLSearchParams({ cursor: nextCursor });
+      if (search.trim()) params.set("q", search.trim());
+      if (filter !== "all") params.set("admission", filter);
+      const r = await api.clarionGroups<{ groups: GroupSummary[]; nextCursor?: string | null }>("?" + params.toString());
+      setGroups(prev => dedupeGroups([...prev, ...r.groups]));
+      setNextCursor(r.nextCursor ?? null);
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setLoadingMore(false); }
+  }, [nextCursor, loadingMore, search, filter]);
   const refresh = useCallback(async (groupId: string) => {
     const version = ++loadVersion.current;
     try { const next = await api.clarionGroups<Detail>("/" + encodeURIComponent(groupId)); if (current.current === groupId && version === loadVersion.current) setDetail(next); }
@@ -67,11 +95,59 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   }, []);
   useEffect(() => {
     let active = true; const open = new URLSearchParams(window.location.search).get("open");
-    void api.clarionGroups<{ groups: GroupSummary[]; policy: Policy }>().then(async r => {
-      if (!active) return; setGroups(r.groups); setPolicy(r.policy ?? initialPolicy);
+    void Promise.all([
+      api.clarionGroups<{ groups: GroupSummary[]; nextCursor?: string | null; policy: Policy }>(),
+      api.clarionGroups<{ groups: GroupSummary[] }>("?mine=1&limit=100").catch(() => ({ groups: [] })),
+    ]).then(async ([r, mineRes]) => {
+      if (!active) return;
+      setGroups(dedupeGroups(r.groups));
+      setMyGroups(dedupeGroups(mineRes.groups));
+      setNextCursor(r.nextCursor ?? null);
+      setPolicy(r.policy ?? initialPolicy);
       void loadAlerts();
-      if (open) { const match = r.groups.find(g => g.id === open); if (match?.my_status === "active") { current.current = open; const room = await api.clarionGroups<Detail>("/" + encodeURIComponent(open)); if (active && current.current === open) { setSelected(open); setDetail(room); } } else if (match && match.my_status !== "removed") setPreview(match); else setError("This group is unavailable or needs an invitation."); }
-    }).catch(e => { if (active) setError(errorMessage(e)); }).finally(() => { if (active) setLoading(false); });
+      if (open) {
+        const match = [...mineRes.groups, ...r.groups].find(g => g.id === open);
+        if (match?.my_status === "active") {
+          current.current = open;
+          const room = await api.clarionGroups<Detail>("/" + encodeURIComponent(open));
+          if (active && current.current === open) { setSelected(open); setDetail(room); }
+          return;
+        }
+        // Try direct room access first (covers joined groups beyond page 1), then fall back to public preview endpoint.
+        try {
+          current.current = open;
+          const room = await api.clarionGroups<Detail>("/" + encodeURIComponent(open));
+          if (active && current.current === open) { setSelected(open); setDetail(room); }
+          return;
+        } catch {
+          current.current = "";
+        }
+        if (match && match.my_status !== "removed") {
+          setPreview(match);
+        } else {
+          try {
+            const pRes = await api.clarionGroups<{ preview: GroupPreview }>("/" + encodeURIComponent(open) + "/preview");
+            if (active && pRes.preview) {
+              setPreview({ id: pRes.preview.id, name: pRes.preview.name, description: pRes.preview.description, cover: pRes.preview.cover, admission: pRes.preview.admission, my_status: null, my_role: null });
+            }
+          } catch {
+            if (active) setError("This group is unavailable or needs an invitation.");
+          }
+        }
+      }
+    }).catch(async e => {
+      if (!active) return;
+      if (open) {
+        try {
+          const pRes = await api.clarionGroups<{ preview: GroupPreview }>("/" + encodeURIComponent(open) + "/preview");
+          if (active && pRes.preview) {
+            setPreview({ id: pRes.preview.id, name: pRes.preview.name, description: pRes.preview.description, cover: pRes.preview.cover, admission: pRes.preview.admission, my_status: null, my_role: null });
+            return;
+          }
+        } catch { /* fall through to error */ }
+      }
+      setError(errorMessage(e));
+    }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [loadAlerts]);
   useEffect(() => {
@@ -113,11 +189,43 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
     });
   }
   async function toggleLike(p: Post) {
-    const nextLiked = !p.liked_by_me;
-    const nextCount = Math.max(0, (p.like_count ?? 0) + (nextLiked ? 1 : -1));
+    const prevLiked = !!p.liked_by_me;
+    const prevCount = p.like_count ?? 0;
+    const nextLiked = !prevLiked;
+    const nextCount = Math.max(0, prevCount + (nextLiked ? 1 : -1));
+    setError("");
     setDetail(d => d ? { ...d, posts: d.posts.map(x => x.id === p.id ? { ...x, liked_by_me: nextLiked, like_count: nextCount } : x) } : d);
-    try { await api.clarionGroups(groupPath() + "/posts/" + encodeURIComponent(p.id) + "/like", (nextLiked ? "POST" : "DELETE") as "POST"); }
-    catch { void refresh(selected); }
+    try {
+      const res = await api.clarionGroups<{ ok: boolean; liked: boolean; like_count: number }>(groupPath() + "/posts/" + encodeURIComponent(p.id) + "/like", (nextLiked ? "POST" : "DELETE") as "POST");
+      setDetail(d => d ? { ...d, posts: d.posts.map(x => x.id === p.id ? { ...x, liked_by_me: !!res.liked, like_count: Number(res.like_count ?? nextCount) } : x) } : d);
+    } catch (e) {
+      setDetail(d => d ? { ...d, posts: d.posts.map(x => x.id === p.id ? { ...x, liked_by_me: prevLiked, like_count: prevCount } : x) } : d);
+      setError(errorMessage(e));
+    }
+  }
+  async function loadHandovers(postId: string) {
+    const r = await api.clarionGroups<{ handoverReady: boolean; summary: HandoverSummary; items: HandoverItem[] }>(groupPath() + "/posts/" + encodeURIComponent(postId) + "/handover");
+    setHandoverReadyFlag(r.handoverReady !== false);
+    setHandoverSummary(r.summary);
+    setHandoverItems(r.items);
+  }
+  function openHandover(p: Post) {
+    setFocusedPost(p);
+    setHandoverItems([]);
+    setHandoverSummary(null);
+    setHandoverNote("");
+    setSheet("handover");
+    void run(() => loadHandovers(p.id));
+  }
+  async function updateHandover(userId: string, status: "ready" | "collected" | "no_show" | "expired") {
+    if (!focusedPost) return;
+    await run(async () => {
+      await api.clarionGroups(groupPath() + "/posts/" + encodeURIComponent(focusedPost.id) + "/handover/" + encodeURIComponent(userId), "POST", { status, ...(handoverNote.trim() ? { discrepancyNote: handoverNote.trim() } : {}) });
+      setHandoverNote("");
+      await loadHandovers(focusedPost.id);
+      await refresh(selected);
+      setNotice("Updated: " + handoverLabels[status] + ".");
+    });
   }
   async function acceptInvite(groupId: string) { await run(async () => { await api.clarionGroups("/invites/accept", "POST", { groupId }); await load(); await openRoom(groupId); setNotice("Joined."); }); }
   async function declineInvite(groupId: string) { await run(async () => { await api.clarionGroups("/invites/decline", "POST", { groupId }); await loadAlerts(); setNotice("Declined."); }); }
@@ -161,13 +269,14 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   if (sheet === "join" && preview) navAction = { label: joinLabel(preview), icon: Check, disabled: busy, busy, onClick: () => join(preview.id) };
   else if (sheet === "poll" && focusedPost) navAction = { label: "Vote", icon: Vote, disabled: vote === null || busy, onClick: async () => { if (vote === null) return; await action("/posts/" + focusedPost.id + "/vote", { option: vote }); setSheet(null); } };
   else if (sheet === "offer" && focusedPost) { const mine = focusedPost.my_reservation === "reserved"; navAction = { label: mine ? "Cancel reservation" : "Reserve one", icon: mine ? Check : ChevronRight, disabled: busy || (!mine && focusedPost.offer_reserved >= (focusedPost.offer_quantity ?? 0)), onClick: async () => { await action("/posts/" + focusedPost.id + "/" + (mine ? "cancel-reservation" : "reserve")); setSheet(null); } }; }
+  else if (sheet === "handover") navAction = { label: "Done", icon: Check, onClick: () => setSheet(null) };
   else if (sheet === "share") navAction = { label: "Share", icon: Share2, onClick: share };
   else if (sheet === "member") navAction = { label: "Done", icon: Check, onClick: () => setSheet(null) };
   else if (sheet === "report") navAction = { label: "Send report", icon: Send, disabled: busy || reason.trim().length < 3, busy, onClick: () => void run(async () => { await api.clarionGroups(groupPath() + "/report", "POST", { ...reportTarget, scope, reason: reason.trim() }); setSheet(null); setReason(""); setNotice(scope === "group" ? "Sent to group admins." : "Sent to Peebee."); }) };
   else if (sheet === "actions") navAction = null;
   else if (screen === "preview" && preview) navAction = preview.my_status === "removed" ? null : preview.my_status === "pending" && preview.admission !== "private" ? { label: "Withdraw request", icon: UserMinus, disabled: busy, onClick: () => void run(async () => { await api.clarionGroups(groupPath(preview.id) + "/leave", "POST"); setPreview(null); await load(); setNotice("Request withdrawn."); }) } : { label: preview.admission === "private" ? "Accept invitation" : preview.admission === "approval" ? "Request to join" : "Join group", icon: Users, disabled: busy, onClick: () => setSheet("join") };
   else if (screen === "room" && detail) navAction = view === "chat" ? { label: "Send", icon: Send, disabled: !message.trim() || busy, onClick: () => sendMessage() } : view === "posts" ? (canPublish ? { label: "New post", icon: Plus, onClick: () => push("compose") } : null) : owner && detail.group.admission === "private" && detail.policy.profilesReady ? { label: "Invite", icon: UserPlus, onClick: openInvite } : detail.group.admission !== "private" ? { label: "Share", icon: Share2, onClick: () => setSheet("share") } : null;
-  else if (screen === "manage") navAction = { label: "New post", icon: Plus, onClick: () => push("compose"), companion: { label: "View", onClick: () => setStack([]) } };
+  else if (screen === "manage") navAction = { label: "New post", actionsLabel: "Group management actions", icon: Plus, onClick: () => push("compose"), companion: { label: "View", onClick: () => setStack([]) } };
   else if (screen === "members" && owner && detail?.group.admission === "private" && detail.policy.profilesReady) navAction = { label: "Invite", icon: UserPlus, onClick: openInvite };
   else if (screen === "invite") navAction = { label: contactIds.length ? "Invite " + contactIds.length : "Invite", icon: UserPlus, disabled: busy || !contactIds.length, busy, onClick: inviteSelected };
   else if (screen === "done") navAction = done === "requested" ? { label: "Done", icon: Check, onClick: () => { setStack([]); setPreview(null); } } : { label: "Open group", icon: ChevronRight, onClick: () => setStack([]) };
@@ -175,14 +284,14 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
 
   const focusedOptions = focusedPost ? pollOptions(focusedPost) : [];
   const handlers = {
-    openOffer: (p: Post) => { setFocusedPost(p); setSheet("offer"); }, openPoll: (p: Post, option?: number) => { setFocusedPost(p); setVote(option ?? p.my_vote); setSheet("poll"); },
+    openOffer: (p: Post) => { setFocusedPost(p); setSheet("offer"); }, openHandover, openPoll: (p: Post, option?: number) => { setFocusedPost(p); setVote(option ?? p.my_vote); setSheet("poll"); },
     openComments, openActions: (t: Target) => { setReportTarget(t); setSheet("actions"); }, toggleLike, share: () => setSheet("share"),
     openMembers: () => openMembers("all"), openMembership: () => push(owner ? "tiers" : "membership"), openManage, openReports: () => { push("reports"); void run(loadReports); }, openInvite, openReceipts: () => push("receipts"),
     leave: () => setModal("leave"), refresh: () => void run(() => refresh(selected)), releaseHeld: (pid: string) => void action("/posts/" + pid + "/cancel-reservation"), quickMessage: (t: string) => setMessage(t),
   };
 
   let body: ReactNode = null;
-  if (screen === "home") body = <GroupsHome groups={groups.filter(g => g.my_status !== "removed")} loading={loading} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onOpen={showGroup} onCreate={() => push("create")} onReceipts={() => push("receipts")} invites={invites} notifications={notifications} unreadCount={unreadCount} onAcceptInvite={acceptInvite} onDeclineInvite={declineInvite} onOpenAlerts={markAlertsRead} onOpenNotification={n => { const g = groups.find(x => x.id === n.group_id); if (g) showGroup(g); }} />;
+  if (screen === "home") body = <GroupsHome groups={groups.filter(g => g.my_status !== "removed")} myGroups={myGroups.filter(g => g.my_status !== "removed")} loading={loading} loadingMore={loadingMore} hasMore={!!nextCursor} onLoadMore={() => void loadMore()} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onOpen={showGroup} onCreate={() => push("create")} onReceipts={() => push("receipts")} invites={invites} notifications={notifications} unreadCount={unreadCount} onAcceptInvite={acceptInvite} onDeclineInvite={declineInvite} onOpenAlerts={markAlertsRead} onOpenNotification={n => { const g = [...myGroups, ...groups].find(x => x.id === n.group_id); if (g) showGroup(g); else void run(() => openRoom(n.group_id)); }} />;
   else if (screen === "preview" && preview) body = <article className="gx gx-preview" aria-labelledby="group-preview-title" data-groups-screen="preview">
     <div className="gx-cover"><Thumb cover={preview.cover} name={preview.name} /><div className="tl"><span /><span className="gx-pill gx-pill--glass">{admissionLabels[preview.admission]}</span></div></div>
     <h1 id="group-preview-title" className="gx-title">{preview.name}</h1>
@@ -211,7 +320,7 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   const postTitle = detail?.posts.find(p => p.id === commentsFor)?.title;
   return <div>
     {body}
-    {(notice || error) && <div className="gx gx-status-wrap"><Status notice={notice} error={error} /></div>}
+    {(notice || error) && <div className="gx gx-status-wrap"><Status notice={notice} error={error} onDismiss={() => { setNotice(""); setError(""); }} /></div>}
     <Sheet open={sheet === "join"} title="Join" onClose={() => setSheet(null)}>
       {preview && <><PbChoiceCard icon={Users} title="Free" sub="Chat and posts" amount="Free" selected onSelect={() => undefined} />{preview.admission === "approval" && <div className="gx-hint-row"><BellRing size={18} aria-hidden />An admin approves requests</div>}</>}
     </Sheet>
@@ -223,7 +332,27 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
         <div className="gx-amount"><b>{offerLeft(focusedPost)}</b><small>left of {focusedPost.offer_quantity ?? 0}</small></div>
         <PbProgress value={offerLeft(focusedPost)} max={Math.max(1, focusedPost.offer_quantity ?? 0)} label="Items left" />
         {focusedPost.body && <p className="gx-lead">{focusedPost.body}</p>}
-        <div className="gx-row"><span className="gx-pill gx-pill--gold">Free</span><span className="gx-pill">One each</span>{focusedPost.my_reservation === "reserved" && <span className="gx-pill gx-pill--green">Reserved</span>}</div></>}
+        {focusedPost.pickup_location && <p className="gx-status">Pick-up location: {focusedPost.pickup_location}</p>}
+        <div className="gx-row"><span className="gx-pill gx-pill--gold">Free</span><span className="gx-pill">One each</span>{focusedPost.my_handover_status && <span className={"gx-pill " + (focusedPost.my_handover_status === "collected" || focusedPost.my_handover_status === "reserved" ? "gx-pill--green" : "gx-pill--gold")}>{handoverLabels[focusedPost.my_handover_status]}</span>}</div></>}
+    </Sheet>
+    <Sheet open={sheet === "handover"} title="Resource handovers" onClose={() => setSheet(null)}>
+      {!handoverReadyFlag && <p className="gx-status">Handover tracking migration is pending.</p>}
+      {handoverSummary && <div className="gx-tiles gx-tiles--3">
+        <div className="gx-tile"><small>Offered</small><b>{handoverSummary.offered}</b></div>
+        <div className="gx-tile"><small>Reserved</small><b>{handoverSummary.reserved}</b></div>
+        <div className="gx-tile"><small>Collected</small><b>{handoverSummary.collected}</b></div>
+      </div>}
+      {handoverSummary && <p className="gx-s">Unreserved: {handoverSummary.unreserved} · Ready: {handoverSummary.ready} · Cancelled/Expired: {handoverSummary.cancelled}</p>}
+      {handoverReadyFlag && <label className="gx-sec"><span className="pb-label">Discrepancy note (optional)</span><input className="gx-field" placeholder="e.g. Damaged pack replaced" value={handoverNote} maxLength={300} onChange={e => setHandoverNote(e.target.value)} /></label>}
+      {!handoverItems.length && !busy && <div className="gx-empty"><h2>No reservations yet</h2></div>}
+      {handoverItems.length > 0 && <div className="pb-list">{handoverItems.map(item => <div key={item.user_id} className="gx-card gx-sec">
+        <div className="gx-row"><Avatar name={item.member_name} /><div className="gx-sp"><div className="gx-t">{item.member_name}</div><div className="gx-s">{handoverLabels[item.handover_status]} · Qty {item.quantity}{item.discrepancy_note ? ` · ${item.discrepancy_note}` : ""}</div></div></div>
+        {handoverReadyFlag && item.reservation_status === "reserved" && item.handover_status !== "collected" && <div className="pb-pair">
+          {item.handover_status !== "ready" && <button type="button" className="pb-btn" disabled={busy} onClick={() => void updateHandover(item.user_id, "ready")}>Mark ready</button>}
+          <button type="button" className="pb-btn pb-btn--gold" disabled={busy} onClick={() => void updateHandover(item.user_id, "collected")}>Collected</button>
+          <button type="button" className="pb-btn pb-btn--red-outline" disabled={busy} onClick={() => void updateHandover(item.user_id, "no_show")}>No-show</button>
+        </div>}
+      </div>)}</div>}
     </Sheet>
     <Sheet open={sheet === "share"} title="Share" onClose={() => setSheet(null)}>
       <div className="pb-list"><button type="button" className="gx-card gx-card--button" onClick={copyLink}><span className="pb-ico pb-ico--grey"><Copy size={22} aria-hidden /></span><span className="gx-sp gx-t">Copy link</span></button>
