@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useClarionSingleView } from "../clarion/clarion-single-view";
+import { useRegisterClarionHeader } from "../clarion/clarion-header-context";
 import { PetitionBack, PetitionDock, PetitionSheet, PetitionStatus, PetitionTabs, PetitionTile } from "./PetitionUi";
 import { PetitionCreateWizard } from "./PetitionCreateWizard";
 import { PetitionDetailView } from "./PetitionDetailView";
@@ -107,6 +108,21 @@ export function ClarionPetitionsHub({
   const noticeIcon=(title:string)=>/signature|goal|target/i.test(title)?Target:/backup/i.test(title)?Users:Megaphone;
   async function markAll(){try{for(const n of notices.filter(n=>!n.readAt))await api.clarionPetitionMarkNoticeRead(n.id);await load()}catch(e){setError(friendlyErrorMessage(e))}}
   const mineStarted=myPetitions.filter(p=>!p.viewerIsBackup),mineBackup=myPetitions.filter(p=>p.viewerIsBackup);
+  const inBrowse = !!environment && !openSlug && ["browse","mine","receipt"].includes(view);
+  useRegisterClarionHeader(inBrowse ? {
+    tabs: [
+      { id: "browse", label: "Near me" },
+      { id: "receipt", label: "Signed" },
+      { id: "mine", label: myPetitions.length ? `Mine (${myPetitions.length})` : "Mine" },
+    ],
+    activeTab: view,
+    onSelectTab: id => setView(id as HubView),
+    onOpenFilter: () => setFilterOpen(true),
+    filterCount,
+    filterAriaLabel: "Filter petitions",
+    createAction: { label: "Start a petition", onClick: () => setView("create") },
+    notifications: user ? { count: unread, label: "Notices", onClick: () => setView("notices") } : null,
+  } : null);
   return <section className="cp-pet-wrap cp-pet-home cc" aria-label="Clarion Petitions">
     {view==="notices"&&<div className="cp-pet-toolbar"><h2>Notices</h2></div>}
     {view==="create"&&(user?<PetitionCreateWizard environment={environment} onCreated={p=>{setView("browse");open(p);void load()}} onCancel={()=>setView("browse")}/>:<>{empty("Sign in to start a petition")}<PetitionBack onBack={()=>setView("browse")}/></>)}
@@ -117,7 +133,6 @@ export function ClarionPetitionsHub({
       {unread>0?<PetitionDock back={()=>setView("browse")} icon={CheckCheck} action={()=>void markAll()} label="Mark all read"/>:<PetitionBack onBack={()=>setView("browse")}/>}
     </>}
     {["browse","mine","receipt"].includes(view)&&<>
-      <div className="cp-pet-search-row"><PetitionTabs label="Petition views" value={view as "browse"|"receipt"|"mine"} onChange={setView} options={[{value:"browse",label:"Near me"},{value:"receipt",label:"Signed"},{value:"mine",label:"Mine",count:myPetitions.length}]}/><button type="button" className="cp-pet-icon cp-pet-filter" onClick={()=>setFilterOpen(true)} aria-label={filterCount?"Filters, "+filterCount+" on":"Filters"}><SlidersHorizontal size={22}/>{filterCount>0&&<span className="cp-pet-badge">{filterCount}</span>}</button>{user&&<button type="button" className="cp-pet-icon" aria-label={unread?"Notices, "+unread+" unread":"Notices"} onClick={()=>setView("notices")}><Bell size={22}/>{unread>0&&<span className="cp-pet-badge">{unread}</span>}</button>}</div>
       {view==="receipt"&&<PetitionReceiptPanel onChanged={()=>void load()}/>}
       {view==="mine"&&(!user?empty("Sign in to see your petitions"):loading?<div className="cp-pet-skeleton" role="status" aria-label="Loading petitions"><span/><span/></div>:!myPetitions.length?empty("No petitions yet","Start one for your area."):<>
         {mineStarted.length>0&&<h3>Started by me</h3>}{mineStarted.map(p=><PetitionTile key={p.id} petition={p} compact onOpen={()=>open(p)}/>)}
@@ -128,7 +143,7 @@ export function ClarionPetitionsHub({
         <div className={showAll?"cp-pet-list":"cp-pet-carousel"}>{(showAll?trending:trending.slice(0,5)).map(p=><PetitionTile key={p.id} petition={p} onOpen={()=>open(p)}/>)}</div>
         <h3>{area==="all"?"Near you":area}</h3>{filtered.map(p=><PetitionTile key={p.id} petition={p} compact onOpen={()=>open(p)}/>)}
       </>}</>}
-      <PetitionDock back={view!=="browse"?()=>setView("browse"):undefined} icon={Plus} action={()=>setView("create")} label="Start a petition"/>
+      {view!=="browse"&&<PetitionBack onBack={()=>setView("browse")}/>}
     </>}
     {error&&<PetitionStatus tone="error">{error}</PetitionStatus>}
     {filterOpen&&<PetitionSheet title="Filter" close={()=>setFilterOpen(false)}>
