@@ -8,7 +8,7 @@ import { newId } from "../lib/ids.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { completeRental, rentalSettlementPending } from "./selfdrive.js";
-import { getCarSettings } from "../lib/settings.js";
+import { getCarSettings, getPlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { documentKinds, vehiclePhotoIds } from "./routes.js";
 import { endAssignment } from "./service.js";
@@ -320,13 +320,14 @@ carAdminRoutes.get("/admin/car/rentals", requirePermission("car.view"), async (c
   return c.json({ rentals: res.rows.map(({ settled_at, deposit_status, ...r }) => ({ ...r, settlement_pending: rentalSettlementPending({ ...r, settled_at, deposit_status }) })) });
 });
 
-/** An admin rules on a damage claim: how much of the deposit the owner keeps (0 up to the claim). */
-carAdminRoutes.post("/admin/car/rentals/:id/resolve", requirePermission("car.manage"), async (c) => {
+/** An admin with Finance authority rules on a damage claim: how much of the deposit the owner keeps (0 up to the claim). */
+carAdminRoutes.post("/admin/car/rentals/:id/resolve", requirePermission("payments.manage"), async (c) => {
   const id = c.req.param("id") as string;
   const user = c.get("user");
   const parsed = z.object({ damageAmount: z.number().int().min(0) }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
-  const rental = (await db.execute({ sql: "SELECT damage_claim FROM rentals WHERE id = ? AND status = 'disputed'", args: [id] })).rows[0] as Row | undefined;
+  const environment = await getPlatformEnvironment();
+  const rental = (await db.execute({ sql: "SELECT damage_claim FROM rentals WHERE id = ? AND status = 'disputed' AND environment = ?", args: [id, environment] })).rows[0] as Row | undefined;
   if (!rental) return c.json({ error: "not_found", message: "No disputed rental with that id." }, 404);
   if (parsed.data.damageAmount > Number(rental.damage_claim)) return c.json({ error: "above_claim", message: "The owner only claimed UGX " + Number(rental.damage_claim).toLocaleString("en-UG") + "." }, 400);
   const done = await completeRental(id, ["disputed"], parsed.data.damageAmount, user.sub);

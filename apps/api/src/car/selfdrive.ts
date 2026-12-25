@@ -36,8 +36,14 @@ selfDriveRoutes.use("/car/rentals/*", requireAuth);
 selfDriveRoutes.use("/car/rentals/*", async (c, next) => {
   if (!(await hasTable("car_bookings")) || !(await hasTable("rentals"))) return c.json({ error: "selfdrive_unavailable", message: "Self-drive isn't ready yet." }, 503);
   const s = await getCarSettings();
+  const isNewBookingOrListing = (c.req.method === "POST" && c.req.path === "/v1/car/rentals")
+    || (c.req.method === "GET" && c.req.path === "/v1/car/rentals/listings")
+    || (c.req.method === "PUT" && c.req.path.startsWith("/v1/car/rentals/listings/"));
   if (!s.enabled || !s.selfDrive.enabled || s.selfDrive.platformPercent == null) {
-    return c.json({ error: "selfdrive_disabled", message: "Self-drive isn't available right now." }, 403);
+    // Pausing self-drive blocks new bookings/listings without stranding active rentals from cancelling, inspecting, or returning.
+    if (isNewBookingOrListing || !s.enabled || s.selfDrive.platformPercent == null) {
+      return c.json({ error: "selfdrive_disabled", message: "Self-drive isn't available right now." }, 403);
+    }
   }
   await next();
 });
@@ -312,10 +318,11 @@ selfDriveRoutes.post("/car/rentals/:id/decision", async (c) => {
   const user = c.get("user");
   const parsed = z.object({ approve: z.boolean() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
-  const rental = (await db.execute({ sql: "SELECT * FROM rentals WHERE id = ? AND owner_id = ?", args: [id, user.sub] })).rows[0] as Row | undefined;
+  const environment = await getPlatformEnvironment();
+  const rental = (await db.execute({ sql: "SELECT * FROM rentals WHERE id = ? AND owner_id = ? AND environment = ?", args: [id, user.sub, environment] })).rows[0] as Row | undefined;
   if (!rental) return c.json({ error: "not_found" }, 404);
   const next = parsed.data.approve ? "approved" : "declined";
-  const flipped = await db.execute({ sql: "UPDATE rentals SET status = ?, updated_at = datetime('now') WHERE id = ? AND status = 'requested'", args: [next, id] });
+  const flipped = await db.execute({ sql: "UPDATE rentals SET status = ?, updated_at = datetime('now') WHERE id = ? AND status = 'requested' AND environment = ?", args: [next, id, environment] });
   if (flipped.rowsAffected === 0) return c.json({ error: "invalid_status", message: "This request has already been answered." }, 409);
   if (!parsed.data.approve) await refundAll(rental, user.sub, "Self-drive request declined — returned");
   notifyUser(String(rental.renter_id), {
@@ -330,14 +337,23 @@ selfDriveRoutes.post("/car/rentals/:id/decision", async (c) => {
 selfDriveRoutes.post("/car/rentals/:id/handover", async (c) => {
   const id = c.req.param("id") as string;
   const user = c.get("user");
-  const rental = (await db.execute({ sql: "SELECT starts_at, ends_at, vehicle_id FROM rentals WHERE id = ? AND owner_id = ? AND status = 'approved'", args: [id, user.sub] })).rows[0] as Row | undefined;
+  const environment = await getPlatformEnvironment();
+  const rental = (await db.execute({ sql: "SELECT starts_at, ends_at, vehicle_id FROM rentals WHERE id = ? AND owner_id = ? AND environment = ? AND status = 'approved'", args: [id, user.sub, environment] })).rows[0] as Row | undefined;
   if (!rental) return c.json({ error: "invalid_status", message: "Only an approved rental can be handed over." }, 409);
   const s = await getCarSettings();
   const isDemo = String(rental.vehicle_id ?? "").startsWith("demo-rent-");
-  if (s.selfDrive.inspectionsRequired && !isDemo && (await hasTable("rental_inspections"))) {
-    const inspected = (await db.execute({ sql: "SELECT id FROM rental_inspections WHERE rental_id = ? AND phase = 'pickup' LIMIT 1", args: [id] })).rows[0];
+  if (s.selfDrive.inspectionsRequired && !isDemo) {
+    if (!(await hasTable("rental_inspections")) || !(await hasTable("rental_inspection_photos"))) {
+      return c.json({ error: "inspections_unavailable", message: "Pickup inspection storage is required before handover." }, 503);
+    }
+    const inspected = (await db.execute({
+      sql: `SELECT i.id FROM rental_inspections i
+            JOIN rental_inspection_photos p ON p.inspection_id = i.id
+            WHERE i.rental_id = ? AND i.phase = 'pickup' LIMIT 1`,
+      args: [id],
+    })).rows[0];
     if (!inspected) {
-      return c.json({ error: "inspection_required", message: "A 360° pickup photo walkaround inspection must be recorded before vehicle handover." }, 409);
+      return c.json({ error: "inspection_required", message: "A 360° pickup photo walkaround inspection with photos must be recorded before vehicle handover." }, 409);
     }
   }
   const duration = fromDb(String(rental.ends_at)).getTime() - fromDb(String(rental.starts_at)).getTime();
@@ -371,14 +387,23 @@ selfDriveRoutes.post("/car/rentals/:id/return", async (c) => {
   const user = c.get("user");
   const parsed = z.object({ damageClaim: z.number().int().min(0).max(1_000_000_000).optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
-  const rental = (await db.execute({ sql: "SELECT * FROM rentals WHERE id = ? AND owner_id = ?", args: [id, user.sub] })).rows[0] as Row | undefined;
+  const environment = await getPlatformEnvironment();
+  const rental = (await db.execute({ sql: "SELECT * FROM rentals WHERE id = ? AND owner_id = ? AND environment = ?", args: [id, user.sub, environment] })).rows[0] as Row | undefined;
   if (!rental) return c.json({ error: "not_found" }, 404);
   const s = await getCarSettings();
   const isDemo = String(rental.vehicle_id ?? "").startsWith("demo-rent-");
-  if (s.selfDrive.inspectionsRequired && !isDemo && (await hasTable("rental_inspections"))) {
-    const inspected = (await db.execute({ sql: "SELECT id FROM rental_inspections WHERE rental_id = ? AND phase = 'return' LIMIT 1", args: [id] })).rows[0];
+  if (s.selfDrive.inspectionsRequired && !isDemo) {
+    if (!(await hasTable("rental_inspections")) || !(await hasTable("rental_inspection_photos"))) {
+      return c.json({ error: "inspections_unavailable", message: "Return inspection storage is required before completing return." }, 503);
+    }
+    const inspected = (await db.execute({
+      sql: `SELECT i.id FROM rental_inspections i
+            JOIN rental_inspection_photos p ON p.inspection_id = i.id
+            WHERE i.rental_id = ? AND i.phase = 'return' LIMIT 1`,
+      args: [id],
+    })).rows[0];
     if (!inspected) {
-      return c.json({ error: "inspection_required", message: "A 360° return photo walkaround inspection must be recorded before completing return." }, 409);
+      return c.json({ error: "inspection_required", message: "A 360° return photo walkaround inspection with photos must be recorded before completing return." }, 409);
     }
   }
   const claim = Math.min(parsed.data.damageClaim ?? 0, Number(rental.deposit_amount));
@@ -470,12 +495,22 @@ selfDriveRoutes.post("/car/rentals", requireRole("customer"), async (c) => {
     const renterProfile = (await db.execute({ sql: "SELECT status FROM selfdrive_renter_kyc WHERE user_id = ?", args: [user.sub] })).rows[0] as Row | undefined;
     if (renterProfile?.status !== "approved") return c.json({ error: "verification_required", message: renterProfile?.status === "pending" ? "Your renter identity and residence documents are under review. You can book after approval." : renterProfile?.status === "rejected" ? "Update your renter identity and residence documents before booking." : "Complete your renter identity and residence profile before booking." }, 409);
   }
-  // The licence must cover the whole rental.
-  if (new Date(`${d.licenceExpiry}T23:59:59Z`).getTime() < end.getTime()) return c.json({ error: "licence_expires", message: "Your licence expires before the rental ends." }, 400);
+  // The licence expiry must be a real calendar date and cover the whole rental.
+  const [expYear, expMonth, expDay] = d.licenceExpiry.split("-").map(Number);
+  const expiryDate = new Date(Date.UTC(expYear, expMonth - 1, expDay, 23, 59, 59));
+  const validCalendarDate = Number.isFinite(expiryDate.getTime())
+    && expiryDate.getUTCFullYear() === expYear
+    && expiryDate.getUTCMonth() + 1 === expMonth
+    && expiryDate.getUTCDate() === expDay;
+  if (!validCalendarDate) return c.json({ error: "invalid_licence_expiry", message: "Enter a valid licence expiry date." }, 400);
+  if (expiryDate.getTime() < end.getTime()) return c.json({ error: "licence_expires", message: "Your licence expires before the rental ends." }, 400);
 
   const listing = (await db.execute({
-    sql: `SELECT l.daily_price, l.deposit_amount, v.owner_id${await hasColumn("rental_listings", "hourly_enabled") ? ", l.hourly_enabled, l.half_day_enabled, l.full_day_enabled" : ""} FROM rental_listings l JOIN vehicles v ON v.id = l.vehicle_id AND v.status = 'approved' WHERE l.vehicle_id = ? AND l.active = 1${await hasColumn("rental_listings", "environment") ? " AND l.environment = ?" : ""}`,
-    args: [d.vehicleId, ...(await hasColumn("rental_listings", "environment") ? [await getPlatformEnvironment()] : [])],
+    sql: `SELECT l.daily_price, l.deposit_amount, v.owner_id${await hasColumn("rental_listings", "hourly_enabled") ? ", l.hourly_enabled, l.half_day_enabled, l.full_day_enabled" : ""}
+          FROM rental_listings l JOIN vehicles v ON v.id = l.vehicle_id AND v.status = 'approved'
+          ${isSandboxDemo ? "" : "JOIN car_partners op ON op.user_id = v.owner_id AND op.owner_status = 'approved'"}
+          WHERE l.vehicle_id = ? AND l.active = 1${await hasColumn("rental_listings", "environment") ? " AND l.environment = ?" : ""}`,
+    args: [d.vehicleId, ...(await hasColumn("rental_listings", "environment") ? [environment] : [])],
   })).rows[0] as Row | undefined;
   if (!listing) return c.json({ error: "not_available", message: "That vehicle isn't available for hire." }, 404);
   if (listing.owner_id === user.sub) return c.json({ error: "own_vehicle", message: "You can't rent your own vehicle." }, 409);
@@ -521,10 +556,19 @@ selfDriveRoutes.post("/car/rentals", requireRole("customer"), async (c) => {
         ],
       });
       if (await hasColumn("rentals", "deposit_ledger_tx")) {
-        await db.execute({ sql: "UPDATE rentals SET deposit_ledger_tx = ?, deposit_status = 'held' WHERE id = ?", args: [tx.id, id] }).catch(() => {});
+        await db.execute({ sql: "UPDATE rentals SET deposit_ledger_tx = ?, deposit_status = 'held' WHERE id = ?", args: [tx.id, id] });
       }
     } catch (err) {
-      console.warn("Ledger deposit hold failed:", err);
+      console.error("Ledger deposit hold failed — rolling back rental and refunding wallet:", err);
+      await creditWallet(user.sub, rent + deposit, {
+        type: "adjustment",
+        environment,
+        actorId: user.sub,
+        note: "Self-drive rental rolled back — deposit hold failed",
+        idempotencyKey: `car-rental-hold-rollback:${id}`,
+      }).catch((refundErr) => console.error("Failed to refund rolled-back rental:", refundErr));
+      await db.execute({ sql: "DELETE FROM rentals WHERE id = ?", args: [id] }).catch(() => {});
+      return c.json({ error: "deposit_hold_failed", message: "Could not secure the refundable deposit. No charge was kept; please try again." }, 500);
     }
   }
   if (!isSandboxDemo) notifyUser(String(listing.owner_id), { title: "New car rental request", body: `${period.replace("_", " ")} · UGX ${rent.toLocaleString("en-UG")}. Approve or decline it.`, url: "/rentals", tag: `rental-${id}` }).catch(() => {});
@@ -544,9 +588,10 @@ selfDriveRoutes.get("/car/rentals/mine", async (c) => {
 selfDriveRoutes.post("/car/rentals/:id/cancel", async (c) => {
   const id = c.req.param("id") as string;
   const user = c.get("user");
-  const rental = (await db.execute({ sql: "SELECT * FROM rentals WHERE id = ? AND renter_id = ?", args: [id, user.sub] })).rows[0] as Row | undefined;
+  const environment = await getPlatformEnvironment();
+  const rental = (await db.execute({ sql: "SELECT * FROM rentals WHERE id = ? AND renter_id = ? AND environment = ?", args: [id, user.sub, environment] })).rows[0] as Row | undefined;
   if (!rental) return c.json({ error: "not_found" }, 404);
-  const flipped = await db.execute({ sql: "UPDATE rentals SET status = 'cancelled', updated_at = datetime('now') WHERE id = ? AND status IN ('requested', 'approved')", args: [id] });
+  const flipped = await db.execute({ sql: "UPDATE rentals SET status = 'cancelled', updated_at = datetime('now') WHERE id = ? AND status IN ('requested', 'approved') AND environment = ?", args: [id, environment] });
   if (flipped.rowsAffected === 0) return c.json({ error: "invalid_status", message: "This rental can't be cancelled now." }, 409);
   await refundAll(rental, user.sub, "Self-drive rental cancelled — returned");
   return c.json({ ok: true });
@@ -588,7 +633,8 @@ selfDriveRoutes.post("/car/rentals/:id/inspections", async (c) => {
   if (!(await hasTable("rental_inspections")) || !(await hasTable("rental_inspection_photos"))) {
     return c.json({ error: "inspections_unavailable", message: "Vehicle inspections are not available yet." }, 503);
   }
-  const rental = (await db.execute({ sql: "SELECT * FROM rentals WHERE id = ?", args: [rentalId] })).rows[0] as Row | undefined;
+  const environment = await getPlatformEnvironment();
+  const rental = (await db.execute({ sql: "SELECT * FROM rentals WHERE id = ? AND environment = ?", args: [rentalId, environment] })).rows[0] as Row | undefined;
   if (!rental) return c.json({ error: "not_found" }, 404);
   const isRenter = user.sub === rental.renter_id;
   const isOwner = user.sub === rental.owner_id;
@@ -652,11 +698,24 @@ selfDriveRoutes.post("/car/rentals/:id/inspections", async (c) => {
     }
   }
 
+  // Lock inspection evidence once handover/completion has occurred so historical evidence cannot be tampered with.
+  if (phase === "pickup" && ["active", "disputed", "completed", "cancelled", "declined"].includes(String(rental.status))) {
+    return c.json({ error: "inspection_locked", message: "Pickup inspection evidence is locked after handover." }, 409);
+  }
+  if (phase === "return" && ["completed", "cancelled", "declined"].includes(String(rental.status))) {
+    return c.json({ error: "inspection_locked", message: "Return inspection evidence is locked after completion." }, 409);
+  }
   // Create or update the inspection
   const existing = (await db.execute({
     sql: "SELECT id FROM rental_inspections WHERE rental_id = ? AND phase = ? AND inspector_role = ?",
     args: [rentalId, phase, role],
   })).rows[0] as Row | undefined;
+  const existingPhotoCount = existing
+    ? Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM rental_inspection_photos WHERE inspection_id = ?", args: [String(existing.id)] })).rows[0] as Row | undefined)?.n ?? 0)
+    : 0;
+  if (incomingPhotos.length === 0 && existingPhotoCount === 0 && (await getCarSettings()).selfDrive.inspectionsRequired) {
+    return c.json({ error: "photos_required", message: "Attach at least one inspection photo to record the walkaround." }, 400);
+  }
   const inspectionId = existing ? String(existing.id) : newId("rinsp");
 
   if (existing) {

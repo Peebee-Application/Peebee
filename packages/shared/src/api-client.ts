@@ -3474,6 +3474,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async carDriverApply(orderId: string, bidAmount?: number) {
       return request<{ ok: true }>(`/v1/car/orders/${orderId}/apply`, { method: "POST", body: JSON.stringify({ bidAmount }) });
     },
+    async carDriverClaim(orderId: string) {
+      return request<{ ok: true; orderId: string }>(`/v1/car/orders/${orderId}/claim`, { method: "POST" });
+    },
     async carBookingInfo(orderId: string) {
       return request<{ car: true; scheduledFor: string | null; categoryName?: string; vehicleKind?: string | null; cargoDescription?: string | null; hireHours?: number; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string }>(`/v1/car/bookings/${orderId}/info`);
     },
@@ -3486,8 +3489,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         : { fromLat: String(q.fromLat), fromLng: String(q.fromLng), toLat: String(q.toLat), toLng: String(q.toLng), ...(q.date ? { date: q.date } : {}) });
       return request<{ trips: CarpoolTrip[]; maxSeatsPerBooking: number }>(`/v1/car/carpool/trips?${params}`);
     },
-    async carpoolBook(tripId: string, seats: number, nearLabel?: string, expectedSeatPrice?: number) {
-      return request<{ order: OrderRow }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/seats`, { method: "POST", body: JSON.stringify({ seats, nearLabel, expectedSeatPrice }) });
+    async carpoolBook(tripId: string, seats: number, nearLabel?: string, expectedSeatPrice?: number, dropoffLabel?: string) {
+      return request<{ order: OrderRow }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/seats`, {
+        method: "POST",
+        body: JSON.stringify({ seats, nearLabel, pickupLabel: nearLabel, dropoffLabel, expectedSeatPrice }),
+      });
     },
     async carpoolMySeats(orderId?: string) {
       return request<{ holds: CarpoolSeatHold[] }>(`/v1/car/carpool/my-seats${orderId ? `?orderId=${encodeURIComponent(orderId)}` : ""}`);

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { SharedTrip } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { hasColumn } from "../lib/schema.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
 import { loadStops } from "../orders/ride-extras.js";
 
 /**
@@ -17,7 +18,7 @@ tripRoutes.get("/:token", async (c) => {
   const token = c.req.param("token");
   if (token.length < 24 || !(await hasColumn("orders", "share_token"))) return c.json({ error: "not_found" }, 404);
   const res = await db.execute({
-    sql: `SELECT o.id, ${(await hasColumn("orders", "stop_count")) ? "o.stop_count" : "0 AS stop_count"}, o.stage, o.passenger_name, o.pickup_area, o.pickup_address, o.pickup_lat, o.pickup_lng,
+    sql: `SELECT o.id, o.environment, ${(await hasColumn("orders", "stop_count")) ? "o.stop_count" : "0 AS stop_count"}, o.stage, o.passenger_name, o.pickup_area, o.pickup_address, o.pickup_lat, o.pickup_lng,
                  o.destination_area, o.destination_address, o.rider_lat, o.rider_lng, o.rider_location_updated_at,
                  o.eta_minutes, r.name AS rider_name
           FROM orders o LEFT JOIN users r ON r.id = o.rider_id
@@ -26,6 +27,13 @@ tripRoutes.get("/:token", async (c) => {
   });
   const row = res.rows[0] as Record<string, unknown> | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
+  const currentEnv = await getPlatformEnvironment();
+  const orderEnv = row.environment === "sandbox" ? "sandbox" : "live";
+  if (orderEnv !== currentEnv) return c.json({ error: "not_found" }, 404);
+  // Revoke public share links once the trip ends or is cancelled so route and passenger details don't linger.
+  if (row.stage === "Settle" || row.stage === "Cancelled") {
+    return c.json({ error: "trip_ended", message: "This trip link has expired." }, 404);
+  }
 
   // A live pin is only trustworthy while it's fresh; a frozen one reads as offline.
   const reported = row.rider_location_updated_at ? Date.parse(`${String(row.rider_location_updated_at).replace(" ", "T")}Z`) : NaN;

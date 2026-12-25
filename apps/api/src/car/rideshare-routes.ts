@@ -231,7 +231,9 @@ rideshareRouteRoutes.get("/car/rideshare/my-routes", async (c) => {
     });
   }
   const week = (await db.execute({
-    sql: `SELECT COALESCE(SUM(cs.seats), 0) AS seats, COALESCE(SUM(cs.amount), 0) AS amount FROM carpool_seats cs JOIN carpool_trips t ON t.id = cs.trip_id
+    sql: `SELECT COALESCE(SUM(cs.seats), 0) AS seats,
+                 COALESCE(SUM(CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id = cs.order_id AND p.type = 'collection' AND p.status = 'successful') THEN cs.amount ELSE 0 END), 0) AS amount
+          FROM carpool_seats cs JOIN carpool_trips t ON t.id = cs.trip_id
           WHERE t.driver_id = ? AND t.environment = ? AND cs.status = 'booked' AND t.depart_at >= datetime('now', '-7 days')`,
     args: [user.sub, environment],
   })).rows[0] as Row | undefined;
@@ -257,7 +259,7 @@ rideshareRouteRoutes.post("/car/rideshare/my-routes", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const d = parsed.data;
   const car = (await db.execute({
-    sql: `SELECT v.id AS vehicle_id, v.category_id, cat.kind, cat.seats FROM car_driver_state s
+    sql: `SELECT v.id AS vehicle_id, v.category_id, cat.kind, cat.seats, p.licence_expiry FROM car_driver_state s
           JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
           JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved'
           JOIN vehicle_categories cat ON cat.id = v.category_id
@@ -266,34 +268,56 @@ rideshareRouteRoutes.post("/car/rideshare/my-routes", async (c) => {
     args: [user.sub],
   })).rows[0] as Row | undefined;
   if (!car) return c.json({ error: "no_vehicle", message: "Add your driving permit and an approved car to publish." }, 409);
+  if (car.licence_expiry && Date.parse(`${String(car.licence_expiry).slice(0, 10)}T23:59:59Z`) < Date.now()) {
+    return c.json({ error: "licence_expired", message: "Your driving permit has expired. Renew it before publishing a route." }, 403);
+  }
   if (car.kind !== "passenger") return c.json({ error: "not_a_passenger_vehicle", message: "Rideshare needs a passenger car." }, 409);
-  const maxSeats = car.seats != null ? Math.max(0, Number(car.seats) - 1) : 60;
+  if (car.seats == null || !Number.isFinite(Number(car.seats)) || Number(car.seats) <= 1) {
+    return c.json({ error: "unknown_capacity", message: "This vehicle's passenger capacity must be configured before offering seats." }, 400);
+  }
+  const maxSeats = Math.max(0, Number(car.seats) - 1);
   if (d.seats > maxSeats) return c.json({ error: "too_many_seats", message: `This car can offer up to ${maxSeats} seats.` }, 400);
+  const environment = await getPlatformEnvironment();
+  const mask = daysToMask(d.days);
+  const conflict = await db.execute({
+    sql: `SELECT id FROM rideshare_routes
+          WHERE environment = ? AND status = 'live' AND (driver_id = ? OR vehicle_id = ?)
+            AND depart_time = ? AND (days_mask & ?) != 0 LIMIT 1`,
+    args: [environment, user.sub, String(car.vehicle_id), d.departTime, mask],
+  });
+  if (conflict.rows.length > 0) {
+    return c.json({ error: "schedule_conflict", message: "You or this vehicle already have an overlapping live route at that departure time." }, 409);
+  }
   const id = newId("rsr");
   await db.execute({
     sql: `INSERT INTO rideshare_routes (id, driver_id, vehicle_id, category_id, origin_label, origin_lat, origin_lng, dest_label, dest_lat, dest_lng,
             stops_json, days_mask, depart_time, seats, seat_price, status, insurance_confirmed_at, terms_accepted_at, environment)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'live', datetime('now'), datetime('now'), ?)`,
     args: [id, user.sub, String(car.vehicle_id), String(car.category_id), d.originLabel, d.originLat, d.originLng, d.destLabel, d.destLat, d.destLng,
-      JSON.stringify(d.stops), daysToMask(d.days), d.departTime, d.seats, d.seatPrice, await getPlatformEnvironment()],
+      JSON.stringify(d.stops), mask, d.departTime, d.seats, d.seatPrice, environment],
   });
   const trips = await materializeRouteTrips(id);
   return c.json({ id, trips }, 201);
 });
 
-/** Pause a route (its future unbooked trips are withdrawn) or put it live again. */
+/** Pause a route (its future unbooked trips are withdrawn, and booked trips stop accepting new seats) or put it live again. */
 rideshareRouteRoutes.post("/car/rideshare/my-routes/:id/status", async (c) => {
   const body = z.object({ status: z.enum(["live", "paused"]) }).safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: "invalid_body" }, 400);
   const id = c.req.param("id");
+  const environment = await getPlatformEnvironment();
   const res = await db.execute({
-    sql: "UPDATE rideshare_routes SET status = ?, updated_at = datetime('now') WHERE id = ? AND driver_id = ? AND status != 'deleted'",
-    args: [body.data.status, id, c.get("user").sub],
+    sql: "UPDATE rideshare_routes SET status = ?, updated_at = datetime('now') WHERE id = ? AND driver_id = ? AND environment = ? AND status != 'deleted'",
+    args: [body.data.status, id, c.get("user").sub, environment],
   });
   if (!res.rowsAffected) return c.json({ error: "not_found" }, 404);
   if (body.data.status === "paused") {
-    await db.execute({ sql: "UPDATE carpool_trips SET status = 'cancelled', updated_at = datetime('now') WHERE route_id = ? AND status = 'open' AND seats_taken = 0 AND depart_at > datetime('now')", args: [id] });
-  } else await materializeRouteTrips(id);
+    await db.execute({ sql: "UPDATE carpool_trips SET status = 'cancelled', updated_at = datetime('now') WHERE route_id = ? AND environment = ? AND status = 'open' AND seats_taken = 0 AND depart_at > datetime('now')", args: [id, environment] });
+  } else {
+    // Reopen future empty trips that were withdrawn when pausing, then materialize any new dates in the horizon.
+    await db.execute({ sql: "UPDATE carpool_trips SET status = 'open', updated_at = datetime('now') WHERE route_id = ? AND environment = ? AND status = 'cancelled' AND seats_taken = 0 AND depart_at > datetime('now')", args: [id, environment] });
+    await materializeRouteTrips(id);
+  }
   return c.json({ ok: true });
 });
 

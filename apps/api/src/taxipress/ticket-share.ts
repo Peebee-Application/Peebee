@@ -104,6 +104,13 @@ export type SendResult = { ok: true; code: string; publicViewToken: string; onPe
  */
 export async function sendTicket(bookingId: string, buyerId: string, person: { name: string; phone: string }): Promise<SendResult | { error: string; message: string; status: 404 | 409 | 403 }> {
   if (!(await getTaxipressSettings()).ticketSharingEnabled) return { error: "sharing_off", message: "Sending tickets isn't available right now.", status: 403 };
+  const currentEnv = await getPlatformEnvironment();
+  // Only the actual buyer (never a shared recipient) may send or redirect a ticket.
+  const ownRow = (await db.execute({
+    sql: "SELECT id FROM taxipress_bookings WHERE id = ? AND passenger_id = ? AND environment = ?",
+    args: [bookingId, buyerId, currentEnv],
+  })).rows[0];
+  if (!ownRow) return { error: "not_found", message: "That ticket wasn't found.", status: 404 };
   const booking = await bookingFor(bookingId, buyerId);
   if (!booking) return { error: "not_found", message: "That ticket wasn't found.", status: 404 };
   if (booking.status !== "booked") return { error: "not_sendable", message: "A ticket that has boarded or been cancelled can't be sent.", status: 409 };

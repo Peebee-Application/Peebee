@@ -46,6 +46,19 @@ export default function JobsPage() {
     }
   }
 
+  async function claim(job: CarDriverJob) {
+    setBusyId(job.id);
+    setError("");
+    try {
+      await api.carDriverClaim(job.id);
+      load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   if (mode !== "driver") {
     return <p className="px-4 py-5 text-lg text-ink-500">Switch to Driver to see ride requests.</p>;
   }
@@ -104,7 +117,13 @@ export default function JobsPage() {
               </button>
             </>
           ) : (
-            <p className="text-lg text-ink-500">Goes to the nearest driver automatically.</p>
+            <button
+              disabled={busyId === job.id}
+              onClick={() => claim(job)}
+              className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold disabled:opacity-50"
+            >
+              {busyId === job.id ? "Accepting…" : job.categoryKind === "ambulance" ? "Accept ambulance dispatch" : "Accept ride"}
+            </button>
           )}
         </section>
       ))}

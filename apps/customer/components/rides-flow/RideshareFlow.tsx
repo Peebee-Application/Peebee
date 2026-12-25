@@ -89,10 +89,10 @@ export function RideshareFlow() {
     if (!trip || busy) return;
     setBusy(true); setError(null);
     try {
-      const { order } = await api.carpoolBook(trip.tripId, s.seats, s.pickup ?? trip.pickup, trip.seatPrice);
+      const { order } = await api.carpoolBook(trip.tripId, s.seats, s.pickup ?? trip.pickup, trip.seatPrice, s.dropoff ?? trip.dropoff);
       const paid = await payForOrder(order.id, pay, total, user?.phone ?? null);
       if (paid === "redirect") return;
-      if (paid === "failed") { router.push(`/orders/${order.id}/pay`); return; }
+      if (paid !== "paid") { router.push(`/orders/${order.id}/pay`); return; }
       patch({ step: "booked", orderId: order.id, pin: order.pin_code ?? null });
     } catch (e) {
       setError(errorMessage(e));
@@ -131,7 +131,7 @@ export function RideshareFlow() {
     if (s.step !== "tracking" || !s.orderId) return;
     const id = s.orderId;
     const timer = window.setInterval(() => {
-      api.getOrder(id).then((o) => { if (["Delivered", "Completed", "Done"].includes(String(o.order?.stage ?? ""))) patch({ step: "rate" }); }).catch(() => undefined);
+      api.getOrder(id).then((o) => { if (["Handover", "Settle"].includes(String(o.order?.stage ?? ""))) patch({ step: "rate" }); }).catch(() => undefined);
     }, 20_000);
     return () => window.clearInterval(timer);
   }, [s.step, s.orderId, patch]);
@@ -167,7 +167,7 @@ export function RideshareFlow() {
       {s.step === "booked" && trip && (
         <>
           <Success icon={Check} title="Seats booked" sub={`${relDay(dayOfIso(trip.departAt))} · ${kampalaTime(trip.departAt)} · ${firstName} picks you up`} />
-          {s.pin && <div className="rfx-card rfx-center"><div className="rfx-s" style={{ marginBottom: 10 }}>Boarding PIN</div><div className="rd-pin">{s.pin.split("").map((d, i) => <span key={i}>{d}</span>)}</div></div>}
+          {s.pin && <div className="rfx-card rfx-center"><div className="rfx-s" style={{ marginBottom: 10 }}>Trip completion PIN</div><div className="rd-pin">{s.pin.split("").map((d, i) => <span key={i}>{d}</span>)}</div></div>}
           <div className="rfx-card">
             <RouteBox a={s.pickup ?? trip.pickup} b={s.dropoff ?? trip.dropoff} right={<span />} />
             <div style={{ height: 12 }} />

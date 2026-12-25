@@ -444,9 +444,17 @@ export async function leaveLine(driverId: string, reason = "left"): Promise<void
   await afterTaxiLeft(entry.id);
 }
 
-/** Staff: take a taxi out of the line (a taxi On Road is ended as cancelled too). */
+/** Staff: take a taxi out of the line (protects taxis with boarded passengers). */
 export async function removeFromLine(queueId: string, reason = "removed_by_staff"): Promise<void> {
   await requireReady();
+  const entry = (await db.execute({ sql: `SELECT id, status FROM taxipress_queue WHERE id = ? AND status IN ${ACTIVE}`, args: [queueId] })).rows[0] as Row | undefined;
+  if (!entry) throw new TaxipressError(404, "not_found", "That taxi isn't in a line.");
+  if (await hasTable("taxipress_bookings")) {
+    const aboard = (await db.execute({ sql: "SELECT COUNT(*) AS n FROM taxipress_bookings WHERE queue_id = ? AND status = 'boarded'", args: [queueId] })).rows[0] as Row;
+    if (Number(aboard.n) > 0) {
+      throw new TaxipressError(409, "passengers_on_board", "This taxi has passengers already boarded. Resolve active passengers before removing it.");
+    }
+  }
   const moved = await db.execute({
     sql: `UPDATE taxipress_queue SET status = 'cancelled', ended_reason = ?, updated_at = datetime('now') WHERE id = ? AND status IN ${ACTIVE}`,
     args: [reason, queueId],

@@ -279,8 +279,11 @@ carRoutes.post("/car/driver/online", async (c) => {
   const user = c.get("user");
   const parsed = onlineSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
-  const partner = (await db.execute({ sql: "SELECT driver_status FROM car_partners WHERE user_id = ?", args: [user.sub] })).rows[0] as Row | undefined;
+  const partner = (await db.execute({ sql: "SELECT driver_status, licence_expiry FROM car_partners WHERE user_id = ?", args: [user.sub] })).rows[0] as Row | undefined;
   if (partner?.driver_status !== "approved") return c.json({ error: "not_a_driver", message: "You need to be an approved driver first." }, 403);
+  if (parsed.data.online && partner.licence_expiry && Date.parse(`${String(partner.licence_expiry).slice(0, 10)}T23:59:59Z`) < Date.now()) {
+    return c.json({ error: "licence_expired", message: "Your driving permit has expired. Renew it before going online." }, 403);
+  }
 
   // A driver in a Taxipress line (or on its road) isn't given car rides as well.
   if (parsed.data.online && (await isInLine(user.sub))) {
@@ -317,21 +320,24 @@ carRoutes.post("/car/driver/location", async (c) => {
 });
 
 /** The driver's own state: online with an approved, assigned vehicle. */
-async function onlineDriver(userId: string): Promise<{ vehicleId: string; categoryId: string; categoryKind: unknown; serviceClass: unknown; acceptsConvenient: unknown; seatCapacity: unknown; lat: number | null; lng: number | null } | null> {
+async function onlineDriver(userId: string): Promise<{ vehicleId: string; ownerId: string; categoryId: string; categoryKind: unknown; serviceClass: unknown; acceptsConvenient: unknown; seatCapacity: unknown; lat: number | null; lng: number | null } | null> {
   const preference = await hasColumn("vehicles", "accepts_convenient");
   const kindSql = await effectiveKindSql("cat");
+  const environment = await getPlatformEnvironment();
+  const freshnessClause = environment === "sandbox" ? "" : "AND s.updated_at >= datetime('now', '-30 minutes')";
   const res = await db.execute({
-    sql: `SELECT s.vehicle_id, s.lat, s.lng, v.category_id, ${kindSql} AS category_kind, v.service_class, v.seat_capacity, ${preference ? "v.accepts_convenient" : "0 AS accepts_convenient"} FROM car_driver_state s
+    sql: `SELECT s.vehicle_id, s.lat, s.lng, v.owner_id, v.category_id, ${kindSql} AS category_kind, v.service_class, v.seat_capacity, ${preference ? "v.accepts_convenient" : "0 AS accepts_convenient"} FROM car_driver_state s
           JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
+            AND (p.licence_expiry IS NULL OR date(p.licence_expiry) >= date('now'))
           JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved'
           JOIN vehicle_categories cat ON cat.id = v.category_id
           JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.driver_id = s.driver_id AND a.status = 'active'
-          WHERE s.driver_id = ? AND s.online = 1`,
+          WHERE s.driver_id = ? AND s.online = 1 ${freshnessClause}`,
     args: [userId],
   });
   const row = res.rows[0] as Row | undefined;
   if (!row) return null;
-  return { vehicleId: String(row.vehicle_id), categoryId: String(row.category_id), categoryKind: row.category_kind, serviceClass: row.service_class, acceptsConvenient: row.accepts_convenient, seatCapacity: row.seat_capacity, lat: row.lat as number | null, lng: row.lng as number | null };
+  return { vehicleId: String(row.vehicle_id), ownerId: String(row.owner_id), categoryId: String(row.category_id), categoryKind: row.category_kind, serviceClass: row.service_class, acceptsConvenient: row.accepts_convenient, seatCapacity: row.seat_capacity, lat: row.lat as number | null, lng: row.lng as number | null };
 }
 
 /** Open car rides for the driver's vehicle category, nearest first. */
@@ -371,13 +377,17 @@ carRoutes.get("/car/driver/jobs", async (c) => {
       const km = point && driver.lat != null && driver.lng != null ? haversineKm(point.lat, point.lng, driver.lat, driver.lng) : null;
       const radius = currentVisibilityRadiusKm(o.updated_at as string);
       const bidding = computeBidding(o, bidCtx.settings, modes);
+      const firstName = typeof o.customer_name === "string" && o.customer_name.trim() ? o.customer_name.trim().split(/\s+/)[0] : null;
       return {
         km,
         job: {
           id: o.id,
-          customerName: o.customer_name,
-          pickupAddress: o.pickup_address,
-          destinationAddress: o.destination_address,
+          // Unassigned pool withholds full customer name and exact street addresses until a driver/crew claims the job.
+          customerName: firstName,
+          pickupAddress: o.pickup_area ?? null,
+          destinationAddress: o.destination_area ?? null,
+          pickupArea: o.pickup_area ?? null,
+          destinationArea: o.destination_area ?? null,
           distanceKm: o.distance_km,
           fare: o.estimated_total,
           serviceTier: o.service_tier ?? null,
@@ -402,6 +412,7 @@ carRoutes.get("/car/driver/jobs", async (c) => {
 /** The driver's ride in progress (if any) and their recent finished rides. */
 carRoutes.get("/car/driver/active", async (c) => {
   const user = c.get("user");
+  const environment = await getPlatformEnvironment();
   // A ride booked for someone else: the driver meets the passenger, not the booker.
   const passengerSelect = (await hasColumn("orders", "passenger_name")) ? "o.passenger_name, o.passenger_phone" : "NULL AS passenger_name, NULL AS passenger_phone";
   const notesSelect = (await hasColumn("car_bookings", "trip_note")) ? "b.trip_note, b.hire_hours" : "NULL AS trip_note, NULL AS hire_hours";
@@ -412,16 +423,16 @@ carRoutes.get("/car/driver/active", async (c) => {
                  (SELECT ${activeKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${notesSelect},
                  ${passengerSelect}
           FROM orders o JOIN car_bookings b ON b.order_id = o.id JOIN users cu ON cu.id = o.customer_id
-          WHERE o.rider_id = ? AND o.stage NOT IN ('Settle', 'Cancelled') LIMIT 1`,
-    args: [user.sub],
+          WHERE o.rider_id = ? AND o.environment = ? AND o.stage NOT IN ('Settle', 'Cancelled') LIMIT 1`,
+    args: [user.sub, environment],
   });
   const recent = await db.execute({
     sql: `SELECT b.order_id, b.driver_amount, b.settled_at, o.pickup_address, o.destination_address
           FROM car_bookings b JOIN orders o ON o.id = b.order_id
-          WHERE b.driver_id = ? AND b.status = 'completed' ORDER BY b.settled_at DESC LIMIT 20`,
-    args: [user.sub],
+          WHERE b.driver_id = ? AND b.environment = ? AND b.status = 'completed' ORDER BY b.settled_at DESC LIMIT 20`,
+    args: [user.sub, environment],
   });
-  const earned = (await db.execute({ sql: "SELECT COALESCE(SUM(driver_amount), 0) AS total FROM car_bookings WHERE driver_id = ? AND status = 'completed'", args: [user.sub] })).rows[0] as Row;
+  const earned = (await db.execute({ sql: "SELECT COALESCE(SUM(driver_amount), 0) AS total FROM car_bookings WHERE driver_id = ? AND environment = ? AND status = 'completed'", args: [user.sub, environment] })).rows[0] as Row;
   return c.json({ active: active.rows[0] ?? null, recent: recent.rows, totalEarned: Number(earned.total) });
 });
 
@@ -436,9 +447,10 @@ carRoutes.post("/car/orders/:id/apply", async (c) => {
   const driver = await onlineDriver(user.sub);
   if (!driver) return c.json({ error: "not_online", message: "Go online with your assigned vehicle first." }, 409);
 
+  const environment = await getPlatformEnvironment();
   const tierColumn = await hasColumn("car_bookings", "service_tier");
   const sizeColumn = await hasColumn("car_bookings", "vehicle_size");
-  const booking = (await db.execute({ sql: `SELECT o.*, b.category_id${tierColumn ? ", b.service_tier" : ""}${sizeColumn ? ", b.vehicle_size" : ""} FROM orders o JOIN car_bookings b ON b.order_id = o.id WHERE o.id = ?`, args: [id] })).rows[0] as Row | undefined;
+  const booking = (await db.execute({ sql: `SELECT o.*, b.category_id${tierColumn ? ", b.service_tier" : ""}${sizeColumn ? ", b.vehicle_size" : ""} FROM orders o JOIN car_bookings b ON b.order_id = o.id WHERE o.id = ? AND o.environment = ?`, args: [id, environment] })).rows[0] as Row | undefined;
   const settings = await getCarSettings();
   const eligible = booking && (booking.service_tier
     ? driver.categoryKind === "passenger" && driver.lat != null && driver.lng != null && acceptsTier({ service_class: driver.serviceClass, accepts_convenient: driver.acceptsConvenient, seat_capacity: driver.seatCapacity, lat: driver.lat, lng: driver.lng }, booking.service_tier as CarServiceTier, settings.servicePricing!.xlMinSeats, booking.service_tier === "xl" ? "large" : booking.vehicle_size === "large" ? "large" : "normal")
@@ -485,6 +497,75 @@ carRoutes.post("/car/orders/:id/apply", async (c) => {
 
   // Stamp which vehicle (and so which owner) is taking the ride.
   return c.json({ ok: true });
+});
+
+/**
+ * Genuine independent acceptance for first-to-claim Car and Ambulance dispatches.
+ * An eligible online driver/crew actively claims the open job; no silent auto-assignment.
+ */
+carRoutes.post("/car/orders/:id/claim", async (c) => {
+  const id = c.req.param("id") as string;
+  const user = c.get("user");
+  const driver = await onlineDriver(user.sub);
+  if (!driver) return c.json({ error: "not_online", message: "Go online with an eligible vehicle and current location first." }, 409);
+
+  const environment = await getPlatformEnvironment();
+  const tierColumn = await hasColumn("car_bookings", "service_tier");
+  const sizeColumn = await hasColumn("car_bookings", "vehicle_size");
+  const booking = (await db.execute({
+    sql: `SELECT o.*, b.category_id${tierColumn ? ", b.service_tier" : ""}${sizeColumn ? ", b.vehicle_size" : ""}
+          FROM orders o JOIN car_bookings b ON b.order_id = o.id
+          WHERE o.id = ? AND o.environment = ?`,
+    args: [id, environment],
+  })).rows[0] as Row | undefined;
+  const settings = await getCarSettings();
+  const eligible = booking && (booking.service_tier
+    ? driver.categoryKind === "passenger" && driver.lat != null && driver.lng != null && acceptsTier({ service_class: driver.serviceClass, accepts_convenient: driver.acceptsConvenient, seat_capacity: driver.seatCapacity, lat: driver.lat, lng: driver.lng }, booking.service_tier as CarServiceTier, settings.servicePricing!.xlMinSeats, booking.service_tier === "xl" ? "large" : booking.vehicle_size === "large" ? "large" : "normal")
+    : booking.category_id === driver.categoryId);
+  if (!eligible || !booking) return c.json({ error: "not_found" }, 404);
+  if (booking.customer_id === user.sub) return c.json({ error: "self_transaction", message: "You can't accept your own booking." }, 409);
+  if (booking.rider_id === user.sub && !["Settle", "Cancelled"].includes(String(booking.stage))) {
+    return c.json({ ok: true, orderId: id });
+  }
+  if (booking.rider_id || !["Create", "Match"].includes(String(booking.stage))) {
+    return c.json({ error: "already_claimed", message: "This job has already been accepted." }, 409);
+  }
+  if (booking.matching_mode !== "first_to_claim") {
+    return c.json({ error: "wrong_mode", message: "This ride takes applications — use /apply instead." }, 409);
+  }
+  const excluded = await db.execute({ sql: "SELECT 1 FROM order_rider_exclusions WHERE order_id = ? AND rider_id = ?", args: [id, user.sub] });
+  if (excluded.rows.length > 0) return c.json({ error: "not_eligible", message: "You previously declined this job." }, 403);
+
+  const point = orderMatchPoint(booking);
+  const km = point && driver.lat != null && driver.lng != null ? haversineKm(point.lat, point.lng, driver.lat, driver.lng) : null;
+  if (km != null && km > settings.maxPickupKm) return c.json({ error: "too_far", message: "This pickup is outside your range." }, 409);
+
+  try {
+    await executeBatch([
+      {
+        sql: `UPDATE orders SET rider_id = ?, stage = 'Match', updated_at = datetime('now')
+              WHERE id = ? AND environment = ? AND rider_id IS NULL AND stage IN ('Create', 'Match')
+                AND NOT EXISTS (SELECT 1 FROM orders busy WHERE busy.rider_id = ? AND busy.environment = ? AND busy.stage NOT IN ('Settle', 'Cancelled'))`,
+        args: [user.sub, id, environment, user.sub, environment],
+      },
+      requireChangedRow,
+      {
+        sql: `UPDATE car_bookings SET vehicle_id = ?, owner_id = ?, driver_id = ?, updated_at = datetime('now') WHERE order_id = ?`,
+        args: [driver.vehicleId, driver.ownerId, user.sub, id],
+      },
+      {
+        sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Match', 'Driver accepted job', ?)",
+        args: [newId("evt"), id, user.sub],
+      },
+    ]);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    if (msg.includes("abort_atomic_write") || msg.includes("bad JSON path")) {
+      return c.json({ error: "already_claimed", message: "This job is no longer available or you already have an active ride." }, 409);
+    }
+    throw err;
+  }
+  return c.json({ ok: true, orderId: id });
 });
 
 // ---- Customer: quote and book --------------------------------------------------
@@ -534,7 +615,9 @@ carRoutes.post("/car/quote", async (c) => {
   }
   const category = await activeCategory(parsed.data.categoryId!);
   if (!category) return c.json({ error: "invalid_category" }, 400);
-  if (parsed.data.hireHours && category.service_group !== "luxury") return c.json({ error: "hire_not_offered", message: "Hiring by the hour is only for Luxury cars." }, 400);
+  if (parsed.data.hireHours && (category.service_group !== "luxury" || !(Number(category.rate_per_hour) > 0))) {
+    return c.json({ error: "hire_not_offered", message: "Hiring by the hour isn't offered for this car." }, 400);
+  }
   return c.json({ fare: categoryFare(category, distanceKm, parsed.data.hireHours), distanceKm: Math.round(distanceKm * 10) / 10 });
 });
 
@@ -565,20 +648,15 @@ carRoutes.post("/car/bookings", async (c) => {
   if (parsed.data.vipRequestId && !isVip) return c.json({ error: "invalid_category", message: "Choose an available VIP car." }, 400);
   if (parsed.data.ambulanceRequestId && !isAmbulance) return c.json({ error: "invalid_category", message: "Choose an ambulance option for this request." }, 400);
   const environment = await getPlatformEnvironment();
-  // The retry uses the same customer and environment, and the same itinerary.
+  // Bind request keys strictly to (customer, environment, kind, requestId) so same UUID + changed payload returns 409.
   const specialKind = isVip && parsed.data.vipRequestId ? "vip" : isAmbulance && parsed.data.ambulanceRequestId ? "ambulance" : null;
-  const specialList = specialKind
+  const specialRequestId = specialKind === "vip" ? parsed.data.vipRequestId! : specialKind === "ambulance" ? parsed.data.ambulanceRequestId! : null;
+  const specialKey = specialKind && specialRequestId ? `${specialKind}:${specialRequestId}` : null;
+  const specialList = specialKey
     ? `list_${specialKind}_${Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([
-        user.sub, environment, specialKind === "vip" ? { ...parsed.data, vipExpectedFare: undefined } : parsed.data,
+        user.sub, environment, specialKey,
       ])))), (byte) => byte.toString(16).padStart(2, "0")).join("")}`
     : null;
-  if (specialList) {
-    const prior = (await db.execute({
-      sql: "SELECT o.* FROM orders o JOIN car_bookings b ON b.order_id = o.id WHERE o.list_id = ? AND o.customer_id = ? AND o.environment = ? LIMIT 1",
-      args: [specialList, user.sub, environment],
-    })).rows[0];
-    if (prior) return c.json({ order: prior }, 200);
-  }
 
   // "Later": a pickup time inside the admin's window. "Now": needs book-now switched on.
   let scheduledAt: string | null = null;
@@ -674,7 +752,11 @@ carRoutes.post("/car/bookings", async (c) => {
       // An ambulance goes to the nearest free one at once; otherwise the customer's own choice in their account decides.
       matchingMode: rideMatchingMode,
       allowConcurrent: Boolean(scheduledAt),
-      ...(cargoKey ? { request: { key: `${environment}:${cargoKey}`, extra: [String(category.id), t.scheduledFor ?? null, t.cargoDescription ?? null] } } : {}),
+      ...(cargoKey
+        ? { request: { key: `${environment}:${cargoKey}`, extra: [String(category.id), t.scheduledFor ?? null, t.cargoDescription ?? null] } }
+        : specialKey
+          ? { request: { key: `${environment}:${specialKey}`, extra: [String(category.id), t.scheduledFor ?? null, t.hireHours != null ? String(t.hireHours) : null, t.note ?? null] } }
+          : {}),
       // The customer's pick window starts when the ride opens to drivers, not at booking.
       matchingDeadlineAt:
         scheduledAt && rideMatchingMode === "customer_selects"
@@ -698,13 +780,19 @@ carRoutes.post("/car/bookings", async (c) => {
   const hoursReady = await hasColumn("car_bookings", "hire_hours");
   const withSchedule = scheduledAt != null;
   const tripNote = (isCargo ? t.cargoDescription : t.note) ?? null;
-  await db.execute({
-    sql: `INSERT INTO car_bookings (id, order_id, customer_id, category_id, environment${isTier ? ", service_tier, vehicle_size" : ""}${withSchedule ? ", scheduled_for" : ""}${noteReady ? ", trip_note" : ""}${hoursReady ? ", hire_hours" : ""})
-          VALUES (?, ?, ?, ?, ?${isTier ? ", ?, ?" : ""}${withSchedule ? ", ?" : ""}${noteReady ? ", ?" : ""}${hoursReady ? ", ?" : ""}) ON CONFLICT(order_id) DO NOTHING`,
-    args: [newId("cbk"), String(body.order.id), user.sub, String(category.id), environment, ...(isTier ? [parsed.data.serviceTier!, vehicleSize] : []),
-      ...(withSchedule ? [scheduledAt] : []), ...(noteReady ? [tripNote] : []), ...(hoursReady ? [t.hireHours ?? null] : [])],
-  });
-  if (specialList || isAmbulance) return c.json({ order: body.order }, response.status >= 400 ? 200 : 201);
+  try {
+    await db.execute({
+      sql: `INSERT INTO car_bookings (id, order_id, customer_id, category_id, environment${isTier ? ", service_tier, vehicle_size" : ""}${withSchedule ? ", scheduled_for" : ""}${noteReady ? ", trip_note" : ""}${hoursReady ? ", hire_hours" : ""})
+            VALUES (?, ?, ?, ?, ?${isTier ? ", ?, ?" : ""}${withSchedule ? ", ?" : ""}${noteReady ? ", ?" : ""}${hoursReady ? ", ?" : ""}) ON CONFLICT(order_id) DO NOTHING`,
+      args: [newId("cbk"), String(body.order.id), user.sub, String(category.id), environment, ...(isTier ? [parsed.data.serviceTier!, vehicleSize] : []),
+        ...(withSchedule ? [scheduledAt] : []), ...(noteReady ? [tripNote] : []), ...(hoursReady ? [t.hireHours ?? null] : [])],
+    });
+  } catch (err) {
+    // Prevent an orphan generic order from leaking into Boda matching if car_bookings fails.
+    await db.execute({ sql: "UPDATE orders SET stage = 'Cancelled', updated_at = datetime('now') WHERE id = ? AND stage IN ('Create', 'Scheduled')", args: [String(body.order.id)] }).catch(() => {});
+    throw err;
+  }
+  if (specialList || isAmbulance) return c.json({ order: body.order }, response.status === 200 || response.status >= 400 ? 200 : 201);
   return response;
 });
 
@@ -1070,8 +1158,11 @@ carRoutes.get("/car/vehicles/:id/photos/:photoId", async (c) => {
 carRoutes.post("/car/vehicles/:id/drive", async (c) => {
   const vehicleId = c.req.param("id") as string;
   const user = c.get("user");
-  const partner = (await db.execute({ sql: "SELECT driver_status FROM car_partners WHERE user_id = ?", args: [user.sub] })).rows[0] as Row | undefined;
+  const partner = (await db.execute({ sql: "SELECT driver_status, licence_expiry FROM car_partners WHERE user_id = ?", args: [user.sub] })).rows[0] as Row | undefined;
   if (partner?.driver_status !== "approved") return c.json({ error: "not_a_driver", message: "You need to be an approved driver first." }, 403);
+  if (partner.licence_expiry && Date.parse(`${String(partner.licence_expiry).slice(0, 10)}T23:59:59Z`) < Date.now()) {
+    return c.json({ error: "licence_expired", message: "Your driving permit has expired. Renew it before driving." }, 403);
+  }
   const vehicle = (await db.execute({ sql: "SELECT status FROM vehicles WHERE id = ? AND owner_id = ?", args: [vehicleId, user.sub] })).rows[0] as Row | undefined;
   if (!vehicle) return c.json({ error: "not_found" }, 404);
   if (vehicle.status !== "approved") return c.json({ error: "vehicle_not_approved", message: "Your vehicle needs Peebee's approval before you can drive it." }, 409);
