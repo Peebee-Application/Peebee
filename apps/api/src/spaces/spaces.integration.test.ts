@@ -246,6 +246,7 @@ test("Verification, booking and custody boundaries", async () => {
       (await bookings(other)).find((b: { id: string }) => b.id === booking).detail.pickup_job,
       job.job.id,
     );
+    assert.equal((await act(rival,"release",{photo:handover.id,count:"6",temperature:"cold",condition:"clean"})).status,409,"cannot release goods while linked Work pickup is active");
     assert.equal((await act(other, "report", { message: "Incorrect location" })).status, 200);
     assert.deepEqual(await listings(), []);
     const {

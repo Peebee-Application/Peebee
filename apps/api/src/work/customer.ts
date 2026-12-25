@@ -228,13 +228,26 @@ customerRoutes.post("/jobs", async (c) => {
   const environment = await getPlatformEnvironment();
   const id = newId("wjob");
   try {
-    await db.execute({
+    const pickupGuard = d.spacePickup ? ` WHERE EXISTS (
+      SELECT 1 FROM space_bookings b JOIN spaces s ON s.id=b.space_id
+      JOIN space_events i ON i.booking=b.id AND i.kind='intake' AND i.confirmed_at IS NOT NULL
+      WHERE b.id=? AND b.customer=? AND s.environment=? AND s.cluster='storage' AND b.status='confirmed'
+        AND b.starts<=unixepoch()*1000+999 AND unixepoch(i.recorded_at)*1000+999>=b.starts
+        AND CAST(json_extract(i.payload,'$.count') AS INTEGER) BETWEEN 1 AND CAST(json_extract(b.detail,'$.quantity') AS INTEGER)
+        AND NOT EXISTS(SELECT 1 FROM space_events r WHERE r.booking=b.id AND r.kind='release')
+      )` : "";
+    // A pickup and a return can race. A conditional INSERT claims the live
+    // custody record atomically; the handover endpoint refuses return while
+    // this job is pending/active. No wallet debit if this claim loses.
+    const inserted = await db.execute({
       sql: `INSERT INTO work_jobs (id, customer_id, service_id, service_type, service_name, pricing_mode, matching_mode, status, quantity, details,
               address, area, lat, lng, scheduled_for, unit_price_ugx, callout_fee_ugx, price_ugx, commission_percent, idempotency_key, environment)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            SELECT ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${pickupGuard}`,
       args: [id, user.sub, service.id, service.type, service.name, pricingMode, matchingMode, quantity, fullDetails, d.address, d.area ?? null, d.lat ?? null, d.lng ?? null,
-        scheduledFor, unitPrice, callout, price, commissionFor(service, settings), d.idempotencyKey ?? null, environment],
+        scheduledFor, unitPrice, callout, price, commissionFor(service, settings), d.idempotencyKey ?? null, environment,
+        ...(d.spacePickup ? [d.spacePickup.booking,user.sub,environment] : [])],
     });
+    if (!inserted.rowsAffected) return c.json({error:"unavailable",message:"The storage pickup is no longer available."},409);
   } catch (err) {
     const again = d.idempotencyKey && (await db.execute({ sql: "SELECT * FROM work_jobs WHERE customer_id = ? AND idempotency_key = ?", args: [user.sub, d.idempotencyKey] })).rows[0];
     if (again) return c.json({ job: await jobView(again as Row, "customer"), actions: customerActions(again as Row, settings), repeated: true });

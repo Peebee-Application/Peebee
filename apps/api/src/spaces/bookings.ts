@@ -70,7 +70,7 @@ app.get("/", async (c) => {
                 : {}),
             },
       occupancyStatus: status === "closed" ? "closed" : status === "cancelled" ? "cancelled" : release ? "returned" : intake?.confirmed_at ? "in_possession" : intake ? "handover_pending" : status === "confirmed" ? "awaiting_arrival" : "not_confirmed",
-      initialPaymentRefunded: !!initialRefund,
+      initialPaymentRefunded: role === "manager" ? undefined : !!initialRefund,
       access:
         status === "confirmed" && !release && (
           role !== "customer" || outstandingPossession ||
@@ -547,6 +547,7 @@ app.post("/:id", async (c) => {
     // Closure is distinct from a refund. A jointly confirmed return is
     // required, and only the owner/customer can close the reservation.
     if (!paid || manager || Object.keys(p).length) return bad();
+    const closedAt = Date.now();
     try {
       await executeBatch([
         {sql: `UPDATE space_bookings SET status='closed',access_json=NULL
@@ -560,7 +561,7 @@ app.post("/:id", async (c) => {
             blocked_until_ms=min(blocked_until_ms,max(start_ms+1,?)+(blocked_until_ms-end_ms)),
             end_ms=min(end_ms,max(start_ms+1,?))
             WHERE id=? AND listing_id=? AND status='confirmed'`,
-          args:[Date.now(),Date.now(),id,r.space_id],
+          args:[closedAt,closedAt,id,r.space_id],
         },requireChangedRow] : []),
         event,
       ]);
