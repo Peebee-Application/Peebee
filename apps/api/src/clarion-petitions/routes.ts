@@ -28,6 +28,7 @@ import {
   LIVE_PETITION_OPERATIONS_APPROVED,
   listPetitionNotices, markPetitionNoticeRead, listPetitionRetention,setPetitionRetentionHold,purgeDuePetitionRegister,
   listMyPetitions,
+  listMySignedPetitions,
   listPetitionPackages,
   listPetitions,
   lookupSignerReceipt,
@@ -193,6 +194,17 @@ clarionPetitionsRoutes.get("/clarion/petitions/mine", requireAuth, async (c) => 
     const user = c.get("user");
     const petitions = await listMyPetitions({ userId: user.sub, role: permissionScopedRole(user) });
     return c.json({ petitions });
+  } catch (err) {
+    return handleError(c, err);
+  }
+});
+
+clarionPetitionsRoutes.get("/clarion/petitions/signed", requireAuth, async (c) => {
+  try {
+    const user = c.get("user");
+    const receipts = await listMySignedPetitions(user.sub);
+    c.header("Cache-Control", "private, no-store");
+    return c.json({ receipts });
   } catch (err) {
     return handleError(c, err);
   }
@@ -457,6 +469,11 @@ clarionPetitionsRoutes.post("/clarion/petitions/:slugOrId/phone-code", async (c)
     if (!["collecting","target_reached"].includes(petition.status)) return c.json({error:"not_collecting"},409);
     if (petition.environment === "live" && !(LIVE_PETITION_OPERATIONS_APPROVED && config.liveEnabled && config.liveSigningEnabled && petition.authorityStatus==="verified" && petition.legalFormatProfile.confirmationStatus==="confirmed" && petition.legalFormatProfile.acceptsDigitalAssent)) return c.json({error:"live_signing_disabled"},403);
     if (petition.environment==="practice" && !/^\+256700910\d{3}$/.test(phone)) return c.json({error:"synthetic_phone_required",message:"Use a fictional Practice phone +256700910000–999."},400);
+    const ipLimit = await consume(`pet:otp-ip:${await hashKey(clientIp(c))}`, Math.max(config.rateLimitOtpPerHour * 2, 10), 3600);
+    if (!ipLimit.allowed) {
+      c.header("Retry-After", String(ipLimit.retryAfterSeconds));
+      return c.json({ error: "rate_limited", message: "Too many verification code requests from this network. Try again later." }, 429);
+    }
     const limit = await consume(`pet:otp:${await hashKey(phone)}`, config.rateLimitOtpPerHour, 3600);
     if (!limit.allowed) {
       c.header("Retry-After", String(limit.retryAfterSeconds));

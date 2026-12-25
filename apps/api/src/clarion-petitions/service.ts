@@ -3235,37 +3235,92 @@ export async function listAuditLog(petitionId?: string): Promise<PetitionAuditLo
   }));
 }
 
-// ── Scheduled Sweep: Missed Handover Reminders ──────────────────────────────
+// ── Signed-In User's Own Signatures ─────────────────────────────────────────
 
-export async function sweepClarionPetitions(): Promise<{ missedHandoversFlagged: number }> {
-  if (!(await isPetitionsSchemaReady())) return { missedHandoversFlagged: 0 };
+export async function listMySignedPetitions(userId: string): Promise<SignerReceiptView[]> {
+  if (!(await isPetitionsSchemaReady())) return [];
+  const platform = await getPlatformEnvironment();
+  const env: PetitionEnvironment = platform === "live" ? "live" : "practice";
+  const res = await db.execute({
+    sql: `SELECT * FROM clarion_petition_signatures
+          WHERE user_id = ? AND environment = ?
+          ORDER BY created_at DESC LIMIT 50`,
+    args: [userId, env],
+  });
+  const out: SignerReceiptView[] = [];
+  for (const row of res.rows) {
+    out.push(await buildReceiptView(row as Record<string, unknown>));
+  }
+  return out;
+}
+
+// ── Scheduled Sweep: Delivery & Missed Handover Reminders ───────────────────
+
+export async function sweepClarionPetitions(): Promise<{ missedHandoversFlagged: number; deliveryRemindersSent: number }> {
+  if (!(await isPetitionsSchemaReady())) return { missedHandoversFlagged: 0, deliveryRemindersSent: 0 };
   const config = await getClarionPetitionsConfig();
   const res = await db.execute({
     sql: `SELECT * FROM clarion_petitions
-          WHERE status IN ('target_reached', 'closed', 'ready')
-            AND planned_submission_at IS NOT NULL
-            AND missed_handover_notified_at IS NULL`,
+          WHERE status IN ('collecting', 'target_reached', 'closed', 'ready')
+            AND planned_submission_at IS NOT NULL`,
     args: [],
   });
 
   let flagged = 0;
+  let reminders = 0;
+  const nowMs = Date.now();
+  const dayMs = 24 * 3600 * 1000;
+
   for (const row of res.rows) {
-    if (!isMissedHandover(row as Record<string, unknown>, config.backupReminderGraceHours)) continue;
     const petitionId = String(row.id);
-    await queueOrganizerNotices(petitionId,"handover_overdue","Petition handover overdue","Review the petition and agree a submission date or close as not submitted. Nothing is sent automatically.");
-    await db.execute({
-      sql: "UPDATE clarion_petitions SET missed_handover_notified_at = datetime('now'), updated_at = datetime('now') WHERE id = ?",
-      args: [petitionId],
-    });
-    await addTimelineEvent({
-      petitionId,
-      eventType: "missed_handover_reminder",
-      visibility: "public",
-      title: "Target reached, not submitted — handover overdue",
-      body: "The planned submission date passed without a recorded handover. Organizer and backup should review overdue handover in the app. No automatic submission or automatic register transfer occurs.",
-      actorRole: "system",
-    });
-    flagged++;
+    const status = String(row.status);
+    const plannedMs = Date.parse(String(row.planned_submission_at));
+    if (Number.isFinite(plannedMs)) {
+      const daysUntil = (plannedMs - nowMs) / dayMs;
+      if (daysUntil > 0 && daysUntil <= 3) {
+        await queueOrganizerNotices(
+          petitionId,
+          "delivery_due_3d",
+          "Planned delivery date in 3 days",
+          "Review readiness, pending signer exceptions, and two-person export approval ahead of your planned handover. Nothing is sent automatically.",
+        );
+        reminders++;
+      } else if (daysUntil <= 0 && daysUntil > -1) {
+        await queueOrganizerNotices(
+          petitionId,
+          "delivery_due_today",
+          "Planned delivery date is today",
+          "Prepare your approved package and record handover once delivered, or update your delivery date. Signing is not auto-closed.",
+        );
+        reminders++;
+      }
+    }
+
+    if (
+      !row.missed_handover_notified_at &&
+      ["target_reached", "closed", "ready"].includes(status) &&
+      isMissedHandover(row as Record<string, unknown>, config.backupReminderGraceHours)
+    ) {
+      await queueOrganizerNotices(
+        petitionId,
+        "handover_overdue",
+        "Petition handover overdue",
+        "Review the petition and agree a submission date or close as not submitted. Nothing is sent automatically.",
+      );
+      await db.execute({
+        sql: "UPDATE clarion_petitions SET missed_handover_notified_at = datetime('now'), updated_at = datetime('now') WHERE id = ?",
+        args: [petitionId],
+      });
+      await addTimelineEvent({
+        petitionId,
+        eventType: "missed_handover_reminder",
+        visibility: "public",
+        title: "Target reached, not submitted — handover overdue",
+        body: "The planned submission date passed without a recorded handover. Organizer and backup should review overdue handover in the app. No automatic submission or automatic register transfer occurs.",
+        actorRole: "system",
+      });
+      flagged++;
+    }
   }
-  return { missedHandoversFlagged: flagged };
+  return { missedHandoversFlagged: flagged, deliveryRemindersSent: reminders };
 }

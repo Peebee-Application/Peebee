@@ -183,11 +183,7 @@ try {
   assert.equal(await tabs.count(), 0, "Clarion Home is not a filter catalogue");
   async function goClarionHome() {
     if (new URL(page.url()).pathname !== "/clarion") {
-      const allSections = page.getByRole("tab", { name: "All", exact: true });
-      if (await allSections.isVisible()) {
-        await allSections.click();
-        await page.waitForURL(url => url.pathname === "/clarion");
-      } else if (await navBack().isVisible()) {
+      if (await navBack().isVisible()) {
         await navBack().click();
         try { await page.waitForURL(url => url.pathname === "/clarion", { timeout: 3000 }); }
         catch { await open("/clarion"); }
@@ -216,13 +212,18 @@ try {
     assert.equal(await clarionMenu.getByRole("link", { name: "Campaigns", exact: true }).count(), 1, `Clarion sections should stay in the dock at ${width}px`);
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  // The Circles tab must not sit under the search button.
-  const circlesTab = tabs.getByRole("tab", { name: "Circles", exact: true });
+  // The active filter tab on Circles must not sit under the search button or drawer.
   await selectClarion("Circles");
   await page.waitForFunction(() => {
-    const tab = [...document.querySelectorAll('.clr .filter-search-tab')].find(item => item.textContent?.trim() === 'Circles');
-    const drawer = tab?.closest('.filter-search')?.querySelector('.filter-search-drawer');
-    return !!tab && !!drawer && tab.getBoundingClientRect().right <= drawer.getBoundingClientRect().left + 1;
+    const tab = document.querySelector('.clr .filter-search-tab.is-on') ?? document.querySelector('.clr .filter-search-tab');
+    const root = tab?.closest('.filter-search');
+    if (!tab || !root) return false;
+    const tabRect = tab.getBoundingClientRect();
+    const leftTrigger = root.querySelector('.filter-search-left-trigger');
+    const drawer = root.querySelector('.filter-search-drawer');
+    if (leftTrigger && tabRect.left < leftTrigger.getBoundingClientRect().right - 1) return false;
+    if (drawer && tabRect.right > drawer.getBoundingClientRect().left + 1) return false;
+    return Boolean(leftTrigger || drawer);
   }, undefined, { timeout: 3000 });
 
   // Use the app's back chevron after entering from Clarion Home.
@@ -241,7 +242,7 @@ try {
     if (route === "/clarion/petitions") {
       // Practice uses the live Petitions screens with demo data and no explainer copy.
       const petitions = page.getByRole("region",{name:"Clarion Petitions",exact:true});
-      await petitions.getByRole("tab",{name:"Near me",exact:true}).waitFor();
+      await page.getByRole("tab",{name:"Near me",exact:true}).waitFor();
       assert.equal(await petitions.getByText(/Fictional|synthetic|Practice Pilot/).count(), 0, "Petitions practice shows no explainer copy");
     } else {
       // The Practice shell is ready before individual sections hydrate.
@@ -573,8 +574,8 @@ try {
   await selectClarion("Circles");
   await page.getByRole("button", { name: "Open Kitoro Market Women", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: /sacco/i }).count(), 0);
-  // Start a Circle: a 4-step wizard driven from the dock.
-  await navAction("Start a Circle").click();
+  // Start a Circle: a 4-step wizard opened from the top-right plus action.
+  await page.getByRole("button", { name: "Start a Circle", exact: true }).click();
   await page.getByRole("heading", { name: "New circle", exact: true }).waitFor();
   await expectBar("new circle form", false);
   await page.getByLabel("Circle name").fill("Friends Circle");
@@ -815,6 +816,7 @@ try {
 
   await open("/clarion/groups");
   await page.getByRole("heading", { name: "Discover", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Open search groups", exact: true }).click();
   await page.getByPlaceholder("Search groups").fill("Growers");
   await page.locator(".gx-mini").filter({ hasText: "Entebbe Community Growers" }).click();
   const groupChannels = page.getByRole("group", { name: "Group channels", exact: true });
@@ -840,7 +842,7 @@ try {
   await assertIsolated("group activity and free membership");
 
   await open("/clarion/groups");
-  await dock.getByRole("button", { name: "Create group", exact: true }).click();
+  await page.getByRole("button", { name: "Create group", exact: true }).click();
   await page.getByLabel("Group name", { exact: true }).fill("Practice photo group");
   await dock.getByRole("button", { name: "Next", exact: true }).click();
   await page.getByLabel("Upload cover photo", { exact: true }).setInputFiles({
@@ -864,7 +866,7 @@ try {
   await page.locator('img[alt="Selected group photo"]').waitFor();
   await page.locator('img[alt="Selected group photo"]').evaluate(img=>img.decode());
   for(let i=0;i<4;i++) await dock.getByRole("button", { name: "Next", exact: true }).click();
-  await dock.getByRole("button", { name: "Create group", exact: true }).click();
+  await page.getByRole("button", { name: "Create group", exact: true }).click();
   await page.getByText("Your group is ready", { exact: true }).waitFor();
   await dock.getByRole("button", { name: "Open group", exact: true }).click();
   await page.getByRole("heading", { name: "Practice photo group", exact: true }).waitFor();

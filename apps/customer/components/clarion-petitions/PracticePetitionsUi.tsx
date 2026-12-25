@@ -167,7 +167,7 @@ export function PracticePetitionsBrowse({
           onSelectTab: (id) => setView(id as "browse" | "signed" | "mine" | "notices"),
           onOpenFilter: () => setFilterOpen(true),
           filterCount,
-          filterAriaLabel: "Filter petitions",
+          filterAriaLabel: "Filters",
           createAction: { label: "Start a petition", onClick: onCreate },
           notifications: { count: 0, label: "Notices", onClick: () => setView("notices") },
         }

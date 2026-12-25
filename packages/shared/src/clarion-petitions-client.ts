@@ -116,6 +116,9 @@ export function clarionPetitionsMethods(request: Req) {
     clarionPetitionsMine() {
       return request<{ petitions: PublicPetitionView[] }>("/v1/clarion/petitions/mine");
     },
+    clarionPetitionsSigned() {
+      return request<{ receipts: SignerReceiptView[] }>("/v1/clarion/petitions/signed");
+    },
 
     // ── Profile Structured Address (Opt-In) ───────────────────────────────
     clarionUserAddressGet() {
