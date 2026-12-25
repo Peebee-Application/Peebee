@@ -17,7 +17,7 @@ const mocks={
  '../../lib/clarion-web-surface':`import {createContext} from 'react'; export const ClarionWebSurface=createContext(false);`,
  'next/navigation':`export const useSearchParams=()=>new URLSearchParams(window.location.search);`,
 };
-const {outputFiles}=await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {ClarionCelebrationsLive} from './components/clarion/ClarionCelebrationsLive';import {CelebrationGuest} from './components/clarion/CelebrationGuest';import {ClarionHeaderProvider} from './components/clarion/clarion-header-context';import {useNavPrimaryAction} from './lib/nav-primary-action';function Host(){const action=useNavPrimaryAction();const [header,setHeader]=React.useState(null);return <ClarionHeaderProvider onConfig={setHeader}><div className="clr">{header?.createAction&&<button type="button" onClick={header.createAction.onClick}>{header.createAction.label}</button>}<ClarionCelebrationsLive/></div><nav aria-label="Primary navigation" style={{position:'fixed',bottom:0,left:0,right:0,zIndex:115,background:'#111',padding:8}}>{action&&<button type="button" disabled={action.disabled} onClick={action.onClick}>{action.label}</button>}</nav></ClarionHeaderProvider>;}window.fixtureGuest=location.pathname.startsWith('/guest/');createRoot(document.getElementById('root')).render(window.fixtureGuest?<CelebrationGuest/>:<Host/>);`,loader:'tsx',resolveDir:root},bundle:true,write:false,platform:'browser',jsx:'automatic',loader:{'.css':'empty'},define:{'process.env.NEXT_PUBLIC_API_URL':JSON.stringify('http://fixture-api.invalid')},plugins:[{name:'celebration-fixture',setup(b){b.onResolve({filter:/.*/},args=>mocks[args.path]?{path:args.path,namespace:'fixture'}:undefined);b.onLoad({filter:/.*/,namespace:'fixture'},args=>({contents:mocks[args.path],resolveDir:root}));}}]});
+const {outputFiles}=await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {ClarionCelebrationsLive} from './components/clarion/ClarionCelebrationsLive';import {CelebrationGuest} from './components/clarion/CelebrationGuest';import {useNavPrimaryAction} from './lib/nav-primary-action';import {ClarionWebSurface} from './lib/clarion-web-surface';import {ClarionHeaderProvider} from './components/clarion/clarion-header-context';function Host(){const action=useNavPrimaryAction();const [header,setHeader]=React.useState(null);const web=location.pathname.startsWith('/clarion-web');return <><div className="clr"><ClarionWebSurface.Provider value={web}><ClarionHeaderProvider onConfig={setHeader}>{!web&&header&&<><div role="tablist" aria-label="Celebrations filters">{header.tabs?.map(t=><button key={t.id} role="tab" aria-selected={header.activeTab===t.id} onClick={()=>header.onSelectTab?.(t.id)}>{t.label}</button>)}</div>{header.createAction&&<button onClick={header.createAction.onClick}>{header.createAction.label}</button>}</>}<ClarionCelebrationsLive/></ClarionHeaderProvider></ClarionWebSurface.Provider></div><nav aria-label="Primary navigation" style={{position:'fixed',bottom:0,left:0,right:0,zIndex:115,background:'#111',padding:8}}>{action&&<button type="button" disabled={action.disabled} onClick={action.onClick}>{action.label}</button>}</nav></>;}window.fixtureGuest=location.pathname.startsWith('/guest/');createRoot(document.getElementById('root')).render(window.fixtureGuest?<CelebrationGuest/>:<Host/>);`,loader:'tsx',resolveDir:root},bundle:true,write:false,platform:'browser',jsx:'automatic',loader:{'.css':'empty'},define:{'process.env.NEXT_PUBLIC_API_URL':JSON.stringify('http://fixture-api.invalid')},plugins:[{name:'celebration-fixture',setup(b){b.onResolve({filter:/.*/},args=>args.path==='./lib/clarion-web-surface'?{path:'../../lib/clarion-web-surface',namespace:'fixture'}:mocks[args.path]?{path:args.path,namespace:'fixture'}:undefined);b.onLoad({filter:/.*/,namespace:'fixture'},args=>({contents:mocks[args.path],resolveDir:root}));}}]});
 const cssPaths=readdirSync(join(root,'.next/static'),{recursive:true}).filter(p=>p.endsWith('.css'));
 const css=cssPaths.map(p=>readFileSync(join(root,'.next/static',p),'utf8')).join('\n');
 
@@ -64,12 +64,27 @@ await context.route('**/*',async route=>{
 const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
 const open=async path=>{await page.goto(origin+path,{timeout:60000});await page.addStyleTag({content:css});await page.addScriptTag({content:outputFiles[0].text});};
 try {
+ // Public web surfaces have no app header registration. The real inline
+ // occasion filters must feed the same Live list state.
+ await open('/clarion-web/celebrations');
+ const webFilters=page.getByRole('tablist',{name:'Filter by occasion'});
+ await webFilters.getByRole('tab',{name:'Wedding',exact:true}).click();
+ await page.locator('.celebration-event-card').filter({hasText:'Sample wedding'}).waitFor();
+ assert.equal(await page.locator('.celebration-event-card').count(),1);
+ await webFilters.getByRole('tab',{name:'All',exact:true}).click();
+ await page.waitForFunction(n=>document.querySelectorAll('.celebration-event-card').length===n,existingOccasions.length);
  // Wait for list and verify all occasion covers render cleanly without horizontal overflow.
  await open('/clarion/celebrations');
  await page.getByRole('heading',{name:'Your celebrations'}).waitFor({timeout:60000});
  for(const example of existingOccasions){await page.locator('.celebration-event-card').filter({hasText:example.title}).locator('.celebration-cover[data-occasion="'+example.occasion+'"]').waitFor();}
  for(const width of [320,390,1024]){await page.setViewportSize({width,height:844});assert.ok(await page.locator('.celebration-event-card').first().evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
  await page.setViewportSize({width:390,height:844});
+ const appFilters=page.getByRole('tablist',{name:'Celebrations filters'});
+ await appFilters.getByRole('tab',{name:'Wedding',exact:true}).click();
+ await page.locator('.celebration-event-card').filter({hasText:'Sample wedding'}).waitFor();
+ assert.equal(await page.locator('.celebration-event-card').count(),1);
+ await appFilters.getByRole('tab',{name:'All',exact:true}).click();
+ await page.waitForFunction(n=>document.querySelectorAll('.celebration-event-card').length===n,existingOccasions.length);
  // 4-step create wizard
  await page.getByRole('button',{name:/Create celebration/i}).first().click();
  await page.getByRole('heading',{name:'New celebration'}).waitFor();

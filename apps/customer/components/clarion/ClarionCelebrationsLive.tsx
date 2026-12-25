@@ -92,9 +92,9 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
   const [creating, setCreating] = useState(false);
   const [loading, setLoading] = useState(true);
   const [events, setEvents] = useState<EventSummary[]>([]);
+  const [occasionFilter, setOccasionFilter] = useState<"all" | OccasionKey>("all");
   const [profilesReady, setProfilesReady] = useState(false);
   const [selected, setSelected] = useState("");
-  const [occasionFilter, setOccasionFilter] = useState<OccasionKey | "all">("all");
   const [sub, setSub] = useState<HostSub>("hub");
   const detailRequest = useRef(0);
   const actionLock = useRef(false);
@@ -527,10 +527,9 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
   }
 
   if (!selected) {
-    const visibleEvents = events.filter(
-      (item) =>
-        (occasionFilter === "all" || (item.occasion ?? item.template) === occasionFilter) &&
-        item.title.toLowerCase().includes(query.trim().toLowerCase()),
+    const visibleEvents = events.filter((item) =>
+      (occasionFilter === "all" || (item.occasion ?? item.template) === occasionFilter) &&
+      item.title.toLowerCase().includes(query.trim().toLowerCase()),
     );
     const cards: CelebrationCardVM[] = visibleEvents.map((item) => ({
       id: item.id,
@@ -553,6 +552,9 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
         <CelebrationsHomeScreen
           loading={loading}
           items={cards}
+          showFilterChips={web}
+          occasionFilter={occasionFilter}
+          onOccasionFilter={setOccasionFilter}
           onOpen={(id) => {
             setSelected(id);
             setSub("hub");
@@ -568,7 +570,7 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
               title={events.length ? "No matching celebrations" : "No celebrations yet"}
               sub={
                 events.length
-                  ? "Try a different search term."
+                  ? "Try a different occasion or search term."
                   : "Create a private celebration to invite loved ones, collect wishes, and manage check-in."
               }
               onCreate={() => setCreating(true)}
