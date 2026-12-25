@@ -1,3 +1,11 @@
+import type {
+  BranchingScenarioData,
+  DynamicQuizData,
+  ExplorerMapData,
+  PlayableNarratedLessonData,
+  VariableExplorerData,
+} from "../learn-templates/types.js";
+
 /**
  * Swappable AI provider adapter interfaces and shared domain contracts
  * for Peebee Learn AI Course Studio & Marketplace.
@@ -280,7 +288,14 @@ export type SlideTemplate =
   | "cheat_sheet"
   | "chart_visual"
   | "text_image_split"
-  | "cards_group";
+  | "cards_group"
+  | "playable_narrated_lesson"
+  | "explorer_map"
+  | "variable_explorer"
+  | "branching_scenario"
+  | "quick_knowledge_check"
+  | "diagnostic_check"
+  | "exam_simulator";
 
 export type SlideTheme = "emerald" | "sky" | "amber" | "rose" | "indigo" | "daylight";
 export type IconPack = "health" | "phosphor" | "lucide" | "emoji";
@@ -384,6 +399,12 @@ export interface CourseSlideV2 {
   checklist?: { id: string; text: string }[];
   sources?: { title: string; org: string; note: string }[];
   chart?: SlideChartData;
+  templateVersion?: string;
+  narratedLesson?: PlayableNarratedLessonData;
+  explorerMap?: ExplorerMapData;
+  variableExplorer?: VariableExplorerData;
+  branchingScenario?: BranchingScenarioData;
+  dynamicQuiz?: DynamicQuizData;
   audioScript: string;
   captions: CaptionCue[];
   defaultSearchQuery?: string;
