@@ -80,34 +80,8 @@ export function ClarionPetitionsHub({
 
   useEffect(() => { const timer=setTimeout(()=>void load(),150); return()=>clearTimeout(timer); }, [load]);
 
-  if(!environment)return <section className="cp-pet-wrap cc" aria-label="Clarion Petitions"><div className="cp-pet-skeleton" role="status" aria-label="Loading petitions"><span/><span/><span/></div></section>;
-  if (openSlug) {
-    return (
-      <PetitionDetailView
-        slugOrId={openSlug}
-        webShareBasePath={webShareBasePath}
-        onBack={() => {
-          setOpenSlug(null);
-          void load();
-        }}
-      />
-    );
-  }
-
   const unread=notices.filter(n=>!n.readAt).length;
-  const areas=Array.from(new Set(petitions.map(p=>p.affectedAreaLabel))).sort();
-  const match=(p:PublicPetitionView)=>(categoryFilter==="all"||p.category===categoryFilter)&&(area==="all"||p.affectedAreaLabel===area)&&(status==="all"||(status==="open"?["collecting","target_reached"].includes(p.status):p.submissions.length>0));
-  const filtered=petitions.filter(match);
-  const trending=[...filtered].sort((a,b)=>b.counts.eligible-a.counts.eligible);
-  const icons=[Lightbulb,GraduationCap,Droplets,Trees,Bus,Stethoscope,Store];
-  const empty=(title:string,sub?:string)=><div className="cp-pet-empty"><span><ScrollText size={32}/></span><strong>{title}</strong>{sub&&<p>{sub}</p>}</div>;
-  const open=(p:PublicPetitionView)=>setOpenSlug(p.slug);
-  const noticeList=unreadOnly?notices.filter(n=>!n.readAt):notices;
   const filterCount=(categoryFilter!=="all"?1:0)+(area!=="all"?1:0)+(status!=="all"?1:0);
-  const ago=(iso:string)=>new Date(iso).toLocaleDateString("en-UG",{day:"numeric",month:"short"});
-  const noticeIcon=(title:string)=>/signature|goal|target/i.test(title)?Target:/backup/i.test(title)?Users:Megaphone;
-  async function markAll(){try{for(const n of notices.filter(n=>!n.readAt))await api.clarionPetitionMarkNoticeRead(n.id);await load()}catch(e){setError(friendlyErrorMessage(e))}}
-  const mineStarted=myPetitions.filter(p=>!p.viewerIsBackup),mineBackup=myPetitions.filter(p=>p.viewerIsBackup);
   const inBrowse = !!environment && !openSlug && ["browse","mine","receipt"].includes(view);
   useRegisterClarionHeader(inBrowse ? {
     tabs: [
@@ -123,6 +97,33 @@ export function ClarionPetitionsHub({
     createAction: { label: "Start a petition", onClick: () => setView("create") },
     notifications: user ? { count: unread, label: "Notices", onClick: () => setView("notices") } : null,
   } : null);
+
+  if(!environment)return <section className="cp-pet-wrap cc" aria-label="Clarion Petitions"><div className="cp-pet-skeleton" role="status" aria-label="Loading petitions"><span/><span/><span/></div></section>;
+  if (openSlug) {
+    return (
+      <PetitionDetailView
+        slugOrId={openSlug}
+        webShareBasePath={webShareBasePath}
+        onBack={() => {
+          setOpenSlug(null);
+          void load();
+        }}
+      />
+    );
+  }
+
+  const areas=Array.from(new Set(petitions.map(p=>p.affectedAreaLabel))).sort();
+  const match=(p:PublicPetitionView)=>(categoryFilter==="all"||p.category===categoryFilter)&&(area==="all"||p.affectedAreaLabel===area)&&(status==="all"||(status==="open"?["collecting","target_reached"].includes(p.status):p.submissions.length>0));
+  const filtered=petitions.filter(match);
+  const trending=[...filtered].sort((a,b)=>b.counts.eligible-a.counts.eligible);
+  const icons=[Lightbulb,GraduationCap,Droplets,Trees,Bus,Stethoscope,Store];
+  const empty=(title:string,sub?:string)=><div className="cp-pet-empty"><span><ScrollText size={32}/></span><strong>{title}</strong>{sub&&<p>{sub}</p>}</div>;
+  const open=(p:PublicPetitionView)=>setOpenSlug(p.slug);
+  const noticeList=unreadOnly?notices.filter(n=>!n.readAt):notices;
+  const ago=(iso:string)=>new Date(iso).toLocaleDateString("en-UG",{day:"numeric",month:"short"});
+  const noticeIcon=(title:string)=>/signature|goal|target/i.test(title)?Target:/backup/i.test(title)?Users:Megaphone;
+  async function markAll(){try{for(const n of notices.filter(n=>!n.readAt))await api.clarionPetitionMarkNoticeRead(n.id);await load()}catch(e){setError(friendlyErrorMessage(e))}}
+  const mineStarted=myPetitions.filter(p=>!p.viewerIsBackup),mineBackup=myPetitions.filter(p=>p.viewerIsBackup);
   return <section className="cp-pet-wrap cp-pet-home cc" aria-label="Clarion Petitions">
     {view==="notices"&&<div className="cp-pet-toolbar"><h2>Notices</h2></div>}
     {view==="create"&&(user?<PetitionCreateWizard environment={environment} onCreated={p=>{setView("browse");open(p);void load()}} onCancel={()=>setView("browse")}/>:<>{empty("Sign in to start a petition")}<PetitionBack onBack={()=>setView("browse")}/></>)}
