@@ -270,7 +270,8 @@ try {
     if (route === "/clarion/petitions") {
       // Practice uses the live Petitions screens with demo data and no explainer copy.
       const petitions = page.getByRole("region",{name:"Clarion Petitions",exact:true});
-      await petitions.getByRole("tab",{name:"Near me",exact:true}).waitFor();
+      await petitions.waitFor();
+      await page.getByRole("tablist", { name: "Petitions filters" }).getByRole("tab", { name: "Near me", exact: true }).waitFor();
       assert.equal(await petitions.getByText(/Fictional|synthetic|Practice Pilot/).count(), 0, "Petitions practice shows no explainer copy");
     } else {
       // The Practice shell is ready before individual sections hydrate.
@@ -602,8 +603,8 @@ try {
   await selectClarion("Circles");
   await page.getByRole("button", { name: "Open Kitoro Market Women", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: /sacco/i }).count(), 0);
-  // Start a Circle: a 4-step wizard driven from the dock.
-  await navAction("Start a Circle").click();
+  // The current section header opens the four-step wizard; subsequent actions use the dock.
+  await page.locator(".clr-title-actions").getByRole("button", { name: "Start a Circle", exact: true }).click();
   await page.getByRole("heading", { name: "New circle", exact: true }).waitFor();
   await expectBar("new circle form", false);
   await page.getByLabel("Circle name").fill("Friends Circle");
@@ -879,7 +880,7 @@ try {
   await assertIsolated("group activity and free membership");
 
   await open("/clarion/groups");
-  await dock.getByRole("button", { name: "Create group", exact: true }).click();
+  await page.locator(".clr-title-actions").getByRole("button", { name: "Create group", exact: true }).click();
   await page.getByLabel("Group name", { exact: true }).fill("Practice photo group");
   await dock.getByRole("button", { name: "Next", exact: true }).click();
   await page.getByLabel("Upload cover photo", { exact: true }).setInputFiles({
