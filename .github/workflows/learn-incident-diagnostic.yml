@@ -20,7 +20,7 @@ jobs:
           import os, json, urllib.request, urllib.error
           url = "https://api.cloudflare.com/client/v4/accounts/" + os.environ["CLOUDFLARE_ACCOUNT_ID"] + "/d1/database/4c80fcd2-0c4e-4594-a598-2b93ae36040d/query"
           def query(label,sql):
-              assert sql.strip().upper().startswith("SELECT ")
+              assert sql.strip().upper().split()[0] == "SELECT"
               req = urllib.request.Request(url, data=json.dumps({"sql":sql}).encode(), headers={"Authorization":"Bearer "+os.environ["CLOUDFLARE_API_TOKEN"],"Content-Type":"application/json"},method="POST")
               try:
                   with urllib.request.urlopen(req, timeout=25) as res:
