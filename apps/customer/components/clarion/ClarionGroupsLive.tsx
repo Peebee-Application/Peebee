@@ -209,7 +209,7 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
 
   const liveMember = selectedMember && detail ? detail.members.find(m => m.user_id === selectedMember.user_id) ?? selectedMember : null;
   const postTitle = detail?.posts.find(p => p.id === commentsFor)?.title;
-  return <div className="gx-host">
+  return <div>
     {body}
     {(notice || error) && <div className="gx gx-status-wrap"><Status notice={notice} error={error} /></div>}
     <Sheet open={sheet === "join"} title="Join" onClose={() => setSheet(null)}>
