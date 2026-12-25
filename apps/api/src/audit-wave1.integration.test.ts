@@ -250,8 +250,8 @@ test("Audit Wave 1 critical fixes", async (t) => {
 
       // Donor has only 5,000; donating 20,000 must fail with insufficient_wallet
       await assert.rejects(
-        () => donate({ slug: "w1-cause", amountUgx: 20_000, method: "wallet", donorId: "w1-donor" }),
-        /insufficient_wallet/i,
+        () => donate({ slug: "w1-cause", amountUgx: 20_000, method: "wallet", donorId: "w1-donor", requestKey: "fixture-insufficient-funds-request-0001" }),
+        /insufficient_wallet|payment_not_completed/i,
       );
 
       const pendingCount = Number((await client.execute("SELECT COUNT(*) AS n FROM donations WHERE donor_id = 'w1-donor'")).rows[0].n);

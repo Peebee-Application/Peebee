@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setup, type Json } from "./test-harness.js";
@@ -52,7 +53,7 @@ test("clarion updates: milestones, photo, video and gallery updates, and emoji r
 
   // A donation crosses 25% and the UGX 300,000 milestone.
   await w.fund("fan", 400_000);
-  const gift = await w.call("/public/causes/" + cause.slug + "/donate", { token: w.fan, body: { amountUgx: 320_000, method: "wallet", name: "Joseph" } });
+  const gift = await w.call("/public/causes/" + cause.slug + "/donate", { token: w.fan, body: { requestKey: randomUUID(), amountUgx: 320_000, method: "wallet", name: "Joseph" } });
   assert.equal(gift.json.status, "successful", gift.text);
 
   const list = await w.call("/public/clarion/cause/" + cause.id + "/updates", { token: w.creator });

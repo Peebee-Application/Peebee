@@ -69,6 +69,7 @@ function CausesTab({ canReview }: { canReview: boolean }) {
   const [status, setStatus] = useState("submitted");
   const read = useCallback(async () => (await api.adminChannelCauses(status)).causes, [status]);
   const { rows, failed, reload: load } = useReviewRows(read);
+  const [refundReview, setRefundReview] = useState<Record<string, Awaited<ReturnType<typeof api.adminCauseRefunds>>["refunds"]>>({});
   return (
     <div className="space-y-3">
       <div className="filter-bar flex flex-wrap gap-2">
@@ -85,19 +86,22 @@ function CausesTab({ canReview }: { canReview: boolean }) {
               <p className="text-sm font-bold text-ink">{c.title}</p>
               <p className="text-xs text-ink-500">{c.ownerName} · @{c.channelHandle} · goal {ugx(c.goalUgx)} · {c.daysLeft ? `${c.daysLeft} days left` : "ends " + when(c.endsAt)}{c.beneficiary ? ` · for ${c.beneficiary}` : ""}</p>
               <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">{c.story}</p>
-              <p className="mt-1 text-xs text-ink-500">Raised {ugx(c.raisedUgx)} from {c.donorCount} donors{c.releasedUgx ? ` · released ${ugx(c.releasedUgx)}` : ""}</p>
+              <p className="mt-1 text-xs text-ink-500">Raised {ugx(c.raisedUgx)} from {c.donorCount} contributions{c.releasedUgx ? ` · released ${ugx(c.releasedUgx)}` : ""}</p>
             </div>
             <Pill>{c.status}</Pill>
           </div>
+          {c.refundUnderReview && <p className="mt-2 text-sm text-ink">Refund review: {c.refundPendingCount ?? 0} unresolved. Only confirmed refunds count as returned.</p>}
           {canReview && (
             <div className="mt-2 flex flex-wrap gap-2">
               {c.status === "submitted" && <Act label="Approve" tone="gold" onRun={() => api.adminReviewCause(c.id, "approve")} done={load} />}
               {c.status === "submitted" && <Act label="Reject" tone="red" needsReason="What should the creator fix? They are shown this." onRun={(r) => api.adminReviewCause(c.id, "reject", r)} done={load} />}
               {["live", "ended", "closed"].includes(c.status) && <Act label="Freeze" tone="red" needsReason="Why is this cause being frozen? Giving and releases stop." onRun={(r) => api.adminFreezeCause(c.id, true, r)} done={load} />}
-              {c.status === "frozen" && <Act label="Unfreeze" tone="gold" onRun={() => api.adminFreezeCause(c.id, false)} done={load} />}
-              {["live", "frozen", "ended"].includes(c.status) && <Act label="Refund everyone" tone="red" needsReason="Why are all donors being refunded?" onRun={(r) => api.adminRefundCause(c.id, r ?? "")} done={load} />}
+              {c.status === "frozen" && !c.refundUnderReview && <Act label="Unfreeze" tone="gold" onRun={() => api.adminFreezeCause(c.id, false)} done={load} />}
+              {["live", "frozen", "ended", "closed"].includes(c.status) && <Act label={c.refundUnderReview ? "Reconcile refunds" : "Start refund review"} tone="red" needsReason="Why are all donors being refunded?" onRun={(r) => api.adminRefundCause(c.id, r ?? "")} done={load} />}
+              {c.refundUnderReview && <Act label="View refund evidence" onRun={async () => { const result = await api.adminCauseRefunds(c.id); setRefundReview(prev => ({ ...prev, [c.id]: result.refunds })); }} done={load} />}
             </div>
           )}
+          {refundReview[c.id]?.map(r => <p key={r.donation_id} className="mt-1 break-all text-xs text-ink-500">{r.method} · {ugx(r.amount_ugx + r.tip_ugx)} · {r.state} · {r.donation_id} · {r.provider_ref ?? "No provider reference"}</p>)}
         </div>
       ))}
     </div>

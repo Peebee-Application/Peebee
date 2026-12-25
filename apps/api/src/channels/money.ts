@@ -40,6 +40,7 @@ export async function creditCreator(input: {
   note?: string;
   clearingPurpose?: string;
   environment?: PlatformEnvironment;
+  additionalStatements?: DbStatement[];
 }): Promise<{ netUgx: number; feeUgx: number; duplicate: boolean }> {
   const environment = input.environment ?? (await getPlatformEnvironment());
   const gross = Math.round(input.grossUgx);
@@ -73,7 +74,7 @@ export async function creditCreator(input: {
     referenceId: input.sourceId,
     description: input.note,
     postings,
-    additionalStatements: statements,
+    additionalStatements: [...(input.additionalStatements ?? []), ...statements],
   });
   return { netUgx: net, feeUgx: fee, duplicate: tx.duplicate };
 }

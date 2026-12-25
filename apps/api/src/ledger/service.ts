@@ -120,6 +120,7 @@ export async function reverseLedgerTransaction(input: {
   transactionId: string;
   idempotencyKey: string;
   actorId?: string;
+  additionalStatements?: DbStatement[];
 }): Promise<{ id: string; duplicate: boolean }> {
   const transaction = await db.execute({
     sql: "SELECT * FROM ledger_transactions WHERE id = ?",
@@ -141,6 +142,7 @@ export async function reverseLedgerTransaction(input: {
     referenceId: row.reference_id ? String(row.reference_id) : undefined,
     description: `Reversal of ${input.transactionId}`,
     reversalOf: input.transactionId,
+    additionalStatements: input.additionalStatements,
     actorId: input.actorId,
     postings: entries.rows.map((entry) => ({
       ownerType: entry.owner_type as LedgerOwnerType,

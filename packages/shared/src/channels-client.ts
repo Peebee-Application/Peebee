@@ -91,7 +91,7 @@ export type CauseView = {
   updates: Array<{ id: string; body: string; createdAt: string }>;
   milestones?: ClarionMilestones | null;
   donors: Array<{ name: string; amountUgx: number; message: string | null; createdAt: string; seq?: number; repeat?: boolean }>;
-  rejectionReason?: string | null; releasedUgx?: number; refundedUgx?: number; releasableUgx?: number;
+  refundUnderReview?: boolean; refundPendingCount?: number | null; rejectionReason?: string | null; releasedUgx?: number; refundedUgx?: number; releasableUgx?: number;
 };
 
 export type CauseInput = { title: string; story: string; coverPath?: string | null; beneficiary?: string; goalUgx: number; days: number; fundingMode?: string; commentPolicy?: ClarionCommentPolicy; milestones?: ClarionMilestones | null };
@@ -106,7 +106,7 @@ export type ClarionEngagement = {
 };
 export type ClarionComment = { id: string; authorName: string; body: string; badge: string | null; creator: boolean; createdAt: string; mine: boolean };
 
-export type DonateInput = { amountUgx: number; tipUgx?: number; name?: string; anonymous?: boolean; message?: string; method: "wallet" | "momo" | "card"; msisdn?: string };
+export type DonateInput = { requestKey: string; amountUgx: number; tipUgx?: number; name?: string; anonymous?: boolean; message?: string; method: "wallet" | "momo" | "card"; msisdn?: string };
 
 export type KycState = {
   status: "none" | "pending" | "approved" | "rejected" | "expired";
@@ -315,12 +315,13 @@ export function channelsMethods(request: Request) {
     postClarionComment(type: ClarionEntityType, id: string, body: string) { return send<{ comment: ClarionComment; comments: number }>("POST", `/v1/clarion/engagement/${enc(type)}/${enc(id)}/comments`, { body }); },
     publicCauses() { return request<{ causes: CauseView[] }>("/v1/public/causes"); },
     publicCause(slug: string) { return request<{ cause: CauseView }>(`/v1/public/causes/${enc(slug)}`); },
-    donateToCause(slug: string, input: DonateInput) { return send<{ code: string; status: "pending" | "successful"; redirectUrl: string | null }>("POST", `/v1/public/causes/${enc(slug)}/donate`, input); },
+    donateToCause(slug: string, input: DonateInput) { return send<{ code: string; status: "pending" | "successful" | "failed" | "refunded"; redirectUrl: string | null; amountUgx: number }>("POST", `/v1/public/causes/${enc(slug)}/donate`, input); },
+    recoverDonationRequest(slug: string, requestKey: string) { return send<{ donation: { code: string; status: string; redirectUrl: string | null; amountUgx: number } | null }>("POST", `/v1/public/causes/${enc(slug)}/donation-lookup`, { requestKey }); },
     reportCause(slug: string, reason: string, details?: string) { return send<{ ok: true }>("POST", `/v1/public/causes/${enc(slug)}/report`, { reason, details }); },
     clarionUpdates(entityType: ClarionUpdateEntityType, id: string) { return request<ClarionUpdatesResponse>(`/v1/public/clarion/${enc(entityType)}/${enc(id)}/updates`); },
     postClarionUpdate(entityType: ClarionUpdateEntityType, id: string, input: ClarionUpdateInput) { return send<{ id: string }>("POST", `/v1/creator/clarion/${enc(entityType)}/${enc(id)}/updates`, input); },
     reactToClarion(targetType: "update" | "media", targetId: string, emoji: string) { return send<{ reacted: boolean; reactions: ClarionReactionCount[]; mine: string[] }>("POST", "/v1/clarion/reactions", { targetType, targetId, emoji }); },
-    donationStatus(code: string) { return request<{ code: string; status: string; amountUgx: number; tipUgx: number; causeTitle: string; causeSlug: string; createdAt: string }>(`/v1/public/donations/${enc(code)}`); },
+    donationStatus(code: string) { return request<{ code: string; status: string; refundStatus?: string | null; amountUgx: number; tipUgx: number; causeTitle: string; causeSlug: string; createdAt: string }>(`/v1/public/donations/${enc(code)}`); },
 
     clarionProjects<T>(path = "", method: "GET" | "POST" = "GET", body?: unknown) {
       const url = "/v1/clarion/projects" + path;
@@ -402,7 +403,8 @@ export function channelsMethods(request: Request) {
     adminChannelCauses(status = "submitted") { return request<{ causes: Array<CauseView & { ownerName: string; channelHandle: string }> }>(`/v1/admin/channels/causes${q({ status })}`); },
     adminReviewCause(id: string, decision: "approve" | "reject", reason?: string) { return send<{ ok: true }>("POST", `/v1/admin/channels/causes/${enc(id)}/review`, { decision, reason }); },
     adminFreezeCause(id: string, frozen: boolean, reason?: string) { return send<{ ok: true }>("POST", `/v1/admin/channels/causes/${enc(id)}/freeze`, { frozen, reason }); },
-    adminRefundCause(id: string, reason: string) { return send<{ refunded: number }>("POST", `/v1/admin/channels/causes/${enc(id)}/refund-all`, { reason }); },
+    adminRefundCause(id: string, reason: string) { return send<{ refunded: number; pending: number }>("POST", `/v1/admin/channels/causes/${enc(id)}/refund-all`, { reason }); },
+    adminCauseRefunds(id: string) { return request<{ refunds: Array<{ donation_id: string; state: string; reason: string; provider: string | null; provider_ref: string | null; updated_at: string; amount_ugx: number; tip_ugx: number; method: string }> }>(`/v1/admin/channels/causes/${enc(id)}/refunds`); },
     adminChannelWithdrawals() {
       return request<{ withdrawals: Array<{ id: string; userName: string; phone: string; amountUgx: number; status: string; network: string | null; environment: string; createdAt: string }> }>("/v1/admin/channels/withdrawals");
     },

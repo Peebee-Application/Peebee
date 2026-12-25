@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { addVideo, setup, type Json } from "./test-harness.js";
@@ -485,7 +486,7 @@ test("withdrawing: the only place verification is asked, and it is enforced", as
   if (settled.json.status === "successful") assert.equal((await tryWithdraw(5_000)).json.error, "daily_cap");
 });
 
-test("causes: immediate launch, public giving without an account, held funds, release and refunds", async () => {
+test("causes: independent approval, public giving without an account, held funds, release and refunds", async () => {
   const w = await world();
   await openChannel(w);
   await w.configure(w.admin, { causes: { enabled: true, holdDays: 2, requireApproval: true, reviewEditsAfterApproval: true }, kyc: { withdrawalsEnabled: true, payoutAccountCooldownDays: 0 } });
@@ -495,26 +496,27 @@ test("causes: immediate launch, public giving without an account, held funds, re
   const made = await mk();
   assert.equal(made.status, 201, made.text);
   const cause = made.json.cause;
-  assert.equal(cause.status, "live");
-  assert.equal((await w.call(`/public/causes/${cause.slug}`)).status, 200, "a new call is public immediately");
+  assert.equal(cause.status, "submitted");
+  assert.equal((await w.call(`/public/causes/${cause.slug}`)).status, 404, "approval-required calls are not public");
   const repeated = (await w.call(`/creator/causes/${cause.id}/submit`, { token: w.creator })).json.cause;
-  assert.equal(repeated.status, "live");
+  assert.equal(repeated.status, "submitted");
   assert.equal(repeated.publishedAt, cause.publishedAt);
   assert.equal(repeated.endsAt, cause.endsAt);
   const review = (token: string, body: Json) => w.call(`/admin/channels/causes/${cause.id}/review`, { method: "POST", token, body });
-  assert.equal((await review(w.admin, { decision: "approve" })).json.error, "not_waiting");
+  assert.equal((await review(w.admin, { decision: "approve" })).status, 200);
 
   // Optional approval for material edits still requires staff and a reason for rejection.
   const edit = (story: string) => w.call(`/creator/causes/${cause.id}`, { method: "PATCH", token: w.creator, body: { story } });
   assert.equal((await edit("The roof leaks and we need to replace every damaged panel before the rains.")).json.cause.status, "submitted");
   assert.equal((await w.call(`/public/causes/${cause.slug}`)).status, 404, "reviewed edits are not public while waiting");
-  assert.equal((await w.call(`/public/causes/${cause.slug}/donate`, { body: { amountUgx: 5000, method: "momo", msisdn: "0772123456" } })).json.error, "not_accepting");
+  assert.equal((await w.call(`/public/causes/${cause.slug}/donate`, { body: { requestKey: randomUUID(), amountUgx: 5000, method: "momo", msisdn: "0772123456" } })).json.error, "not_accepting");
   assert.equal((await review(w.creator, { decision: "approve" })).status, 403);
   assert.equal((await review(w.admin, { decision: "reject" })).json.error, "reason_required");
   assert.equal((await review(w.admin, { decision: "reject", reason: "Add proof of the damage" })).status, 200);
   assert.equal((await w.call("/creator/causes", { token: w.creator })).json.causes[0].rejectionReason, "Add proof of the damage");
   await edit("The school roof leaks badly. Here is a photo and a quote from the builder for the full replacement.");
-  assert.equal((await w.call(`/creator/causes/${cause.id}/submit`, { token: w.creator })).json.cause.status, "live");
+  assert.equal((await w.call(`/creator/causes/${cause.id}/submit`, { token: w.creator })).json.cause.status, "submitted");
+  assert.equal((await review(w.admin, { decision: "approve" })).status, 200);
   assert.equal((await edit("A second quote clarifies the delivery date and the materials for the new roof.")).json.cause.status, "submitted");
   assert.equal((await review(w.admin, { decision: "approve" })).status, 200);
 
@@ -524,14 +526,14 @@ test("causes: immediate launch, public giving without an account, held funds, re
   assert.equal(page.json.cause.status, "live");
   assert.equal(page.json.cause.channel.handle, "amina");
   assert.equal((await w.call("/public/causes")).json.causes.length, 1);
-  assert.equal((await w.call(`/public/causes/${cause.slug}/donate`, { body: { amountUgx: 10, method: "momo", msisdn: "0772123456" } })).json.error, "invalid_amount");
-  assert.equal((await w.call(`/public/causes/${cause.slug}/donate`, { body: { amountUgx: 5000, method: "wallet" } })).json.error, "sign_in_required");
-  assert.equal((await w.call(`/public/causes/${cause.slug}/donate`, { body: { amountUgx: 5000, method: "momo", msisdn: "123" } })).json.error, "invalid_number");
+  assert.equal((await w.call(`/public/causes/${cause.slug}/donate`, { body: { requestKey: randomUUID(), amountUgx: 10, method: "momo", msisdn: "0772123456" } })).json.error, "invalid_amount");
+  assert.equal((await w.call(`/public/causes/${cause.slug}/donate`, { body: { requestKey: randomUUID(), amountUgx: 5000, method: "wallet" } })).json.error, "sign_in_required");
+  assert.equal((await w.call(`/public/causes/${cause.slug}/donate`, { body: { requestKey: randomUUID(), amountUgx: 5000, method: "momo", msisdn: "123" } })).json.error, "invalid_number");
 
   async function giveAsGuest(amountUgx: number, extra: Json = {}) {
     for (let attempt = 0; attempt < 8; attempt++) {
       // Separate simulated guests from the owner's earlier validation requests.
-      const d = await w.call(`/public/causes/${cause.slug}/donate`, { headers: { "cf-connecting-ip": extra.anonymous ? "192.0.2.2" : "192.0.2.1" }, body: { amountUgx, method: "momo", msisdn: "0772123456", ...extra } });
+      const d = await w.call(`/public/causes/${cause.slug}/donate`, { headers: { "cf-connecting-ip": extra.anonymous ? "192.0.2.2" : "192.0.2.1" }, body: { requestKey: randomUUID(), amountUgx, method: "momo", msisdn: "0772123456", ...extra } });
       assert.equal(d.status, 201, d.text);
       assert.equal(d.json.status, "pending");
       await w.client.execute({ sql: "UPDATE donations SET created_at = datetime('now', '-1 minute') WHERE code = ?", args: [d.json.code] });
@@ -546,7 +548,7 @@ test("causes: immediate launch, public giving without an account, held funds, re
   assert.equal((await w.call(`/public/donations/${code}`)).json.status, "successful");
   assert.equal((await w.call(`/public/donations/${code}`)).json.status, "successful", "polling again changes nothing");
   await w.fund("fan", 40_000);
-  const walletGift = await w.call(`/public/causes/${cause.slug}/donate`, { token: w.fan, body: { amountUgx: 30_000, method: "wallet", name: "Joseph" } });
+  const walletGift = await w.call(`/public/causes/${cause.slug}/donate`, { token: w.fan, body: { requestKey: randomUUID(), amountUgx: 30_000, method: "wallet", name: "Joseph" } });
   assert.equal(walletGift.json.status, "successful");
   assert.equal(await w.wallet("fan"), 10_000);
 
@@ -559,7 +561,7 @@ test("causes: immediate launch, public giving without an account, held funds, re
   // Funds are held, then released only to a verified creator.
   const owner = (await w.call("/creator/causes", { token: w.creator })).json.causes[0];
   assert.equal(owner.releasableUgx, 0, "held for the fraud window");
-  await w.client.execute("UPDATE donations SET created_at = datetime('now', '-3 days')");
+  await w.client.execute("UPDATE donations SET created_at = datetime('now', '-3 days'), updated_at = datetime('now', '-3 days')");
   assert.equal((await w.call("/creator/causes", { token: w.creator })).json.causes[0].releasableUgx, 180_000);
   const noKyc = await w.call(`/creator/causes/${cause.id}/release`, { token: w.creator, body: {} });
   assert.equal(noKyc.json.error, "kyc_required");
@@ -581,7 +583,7 @@ test("causes: immediate launch, public giving without an account, held funds, re
   // Freezing stops giving and releasing.
   assert.equal((await w.call(`/admin/channels/causes/${cause.id}/freeze`, { method: "POST", token: w.admin, body: { frozen: true } })).json.error, "reason_required");
   await w.call(`/admin/channels/causes/${cause.id}/freeze`, { method: "POST", token: w.admin, body: { frozen: true, reason: "Under review" } });
-  assert.equal((await w.call(`/public/causes/${cause.slug}/donate`, { body: { amountUgx: 5000, method: "momo", msisdn: "0772123456" } })).json.error, "not_accepting");
+  assert.equal((await w.call(`/public/causes/${cause.slug}/donate`, { body: { requestKey: randomUUID(), amountUgx: 5000, method: "momo", msisdn: "0772123456" } })).json.error, "not_accepting");
   assert.equal((await w.call(`/creator/causes/${cause.id}/release`, { token: w.creator, body: {} })).json.error, "frozen");
   await w.call(`/admin/channels/causes/${cause.id}/freeze`, { method: "POST", token: w.admin, body: { frozen: false } });
 
@@ -591,7 +593,7 @@ test("causes: immediate launch, public giving without an account, held funds, re
 
 test("causes: large goals can launch without verification; withdrawals stay gated and missed goals refund", async () => {
   const w = await world();
-  await w.configure(w.admin, { causes: { enabled: true, allowAllOrNothing: true, requireKycAboveGoalUgx: 2_000_000, holdDays: 0 }, kyc: { required: true, withdrawalsEnabled: true, payoutAccountCooldownDays: 0 } });
+  await w.configure(w.admin, { causes: { enabled: true, requireApproval: false, allowAllOrNothing: true, requireKycAboveGoalUgx: 2_000_000, holdDays: 0 }, kyc: { required: true, withdrawalsEnabled: true, payoutAccountCooldownDays: 0 } });
   const mk = (body: Json) => w.call("/creator/causes", { token: w.creator, body: { title: "Medical fund for a child", story: "A long story about why this fund matters and how the money will be used by the family.", days: 10, ...body } });
   const launched = await mk({ goalUgx: 5_000_000 });
   assert.equal(launched.status, 201, launched.text);
@@ -619,7 +621,7 @@ test("causes: large goals can launch without verification; withdrawals stay gate
   assert.equal(small.fundingMode, "all_or_nothing");
   assert.equal(small.status, "live");
   await w.fund("fan", 100_000);
-  assert.equal((await w.call(`/public/causes/${small.slug}/donate`, { token: w.fan, body: { amountUgx: 60_000, tipUgx: 1_000, method: "wallet" } })).json.status, "successful");
+  assert.equal((await w.call(`/public/causes/${small.slug}/donate`, { token: w.fan, body: { requestKey: randomUUID(), amountUgx: 60_000, tipUgx: 1_000, method: "wallet" } })).json.status, "successful");
   assert.equal(await w.wallet("fan"), 39_000);
   assert.equal((await w.call(`/creator/causes/${small.id}/release`, { token: w.creator, body: {} })).json.error, "kyc_required");
 
