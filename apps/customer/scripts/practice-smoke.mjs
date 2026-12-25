@@ -855,7 +855,8 @@ try {
 
   await open("/clarion/groups");
   await page.getByRole("heading", { name: "Discover", exact: true }).waitFor();
-  await page.getByPlaceholder("Search groups").fill("Growers");
+  await page.getByRole("button", { name: "Open search groups", exact: true }).click();
+  await page.getByRole("searchbox", { name: "Search groups", exact: true }).fill("Growers");
   await page.locator(".gx-mini").filter({ hasText: "Entebbe Community Growers" }).click();
   const groupChannels = page.getByRole("group", { name: "Group channels", exact: true });
   assert.equal(await groupChannels.getByRole("button", { name: "Chat", exact: true }).getAttribute("aria-pressed"), "true");
