@@ -36,18 +36,18 @@ END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_route_scope BEFORE UPDATE OF school_id,environment,owner_id,vehicle_ref,care_day,driver_member_id,attendant_member_id,capacity,roster_json ON sprouts_home_routes BEGIN SELECT RAISE(ABORT,'immutable home route'); END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_child_scope BEFORE UPDATE OF route_id,school_id,environment,visit_id,responsibility_revision,stop_ref ON sprouts_home_children BEGIN SELECT RAISE(ABORT,'immutable home child'); END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_route_transition BEFORE UPDATE ON sprouts_home_routes WHEN NEW.revision!=OLD.revision+1 OR NEW.driver_accepted<OLD.driver_accepted OR NEW.attendant_accepted<OLD.attendant_accepted OR NOT (
- (OLD.status='planned' AND NEW.status IN('planned','moving','cancelled')) OR
+ (OLD.status='planned' AND NEW.status IN('planned','moving','cancelled','campus_pending')) OR
  (OLD.status='moving' AND NEW.status IN('stopped','campus_pending')) OR
  (OLD.status='stopped' AND NEW.status IN('moving','campus_pending')) OR
  (OLD.status='campus_pending' AND NEW.status IN('campus_pending','campus')) OR
- (OLD.status='campus' AND NEW.status='completed')
+ (OLD.status='campus' AND NEW.status IN('completed','campus_pending'))
 ) BEGIN SELECT RAISE(ABORT,'invalid home route transition'); END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_route_reconcile BEFORE UPDATE OF status ON sprouts_home_routes WHEN NEW.status!=OLD.status AND (
  (SELECT COUNT(*) FROM sprouts_home_children c WHERE c.route_id=OLD.id)!=json_array_length(OLD.roster_json) OR
  (OLD.status='planned' AND NEW.status='moving' AND (NEW.driver_accepted!=1 OR NEW.attendant_accepted!=1 OR EXISTS(SELECT 1 FROM sprouts_home_children c WHERE c.route_id=OLD.id AND (c.state!='boarded' OR c.consent!='consented')))) OR
  (NEW.status='stopped' AND NOT EXISTS(SELECT 1 FROM sprouts_home_children c WHERE c.route_id=OLD.id AND c.id=NEW.stop_child_id AND c.state='boarded')) OR
  (NEW.status='campus' AND NEW.recovery_member_id IS NULL) OR
- (NEW.status='completed' AND EXISTS(SELECT 1 FROM sprouts_home_children c WHERE c.route_id=OLD.id AND c.state NOT IN('released','returned'))) OR
+ (NEW.status='completed' AND EXISTS(SELECT 1 FROM sprouts_home_children c WHERE c.route_id=OLD.id AND c.state NOT IN('released','returned','cancelled'))) OR
  (NEW.status='cancelled' AND EXISTS(SELECT 1 FROM sprouts_home_children c WHERE c.route_id=OLD.id AND c.state!='expected'))
 ) BEGIN SELECT RAISE(IGNORE); END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_child_transition BEFORE UPDATE ON sprouts_home_children WHEN NEW.revision!=OLD.revision+1 OR NOT (
@@ -57,7 +57,21 @@ CREATE TRIGGER IF NOT EXISTS sprouts_home_child_transition BEFORE UPDATE ON spro
 BEGIN SELECT RAISE(ABORT,'invalid home child transition'); END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_route_audit AFTER UPDATE OF revision ON sprouts_home_routes BEGIN
  INSERT INTO sprouts_home_audit(id,route_id,revision,action,actor_id) VALUES(NEW.id||'-'||NEW.revision,NEW.id,NEW.revision,CASE WHEN NEW.status!=OLD.status THEN NEW.status WHEN NEW.driver_accepted>OLD.driver_accepted THEN 'driver_accepted' WHEN NEW.attendant_accepted>OLD.attendant_accepted THEN 'attendant_accepted' ELSE 'recovery_reassigned' END,NEW.changed_by);
- UPDATE sprouts_home_children SET state='cancelled',revision=revision+1,changed_by=NEW.changed_by,changed_at=datetime('now') WHERE route_id=NEW.id AND NEW.status='cancelled' AND state='expected';
+ UPDATE sprouts_home_children SET state='cancelled',revision=revision+1,changed_by=NEW.changed_by,changed_at=datetime('now') WHERE route_id=NEW.id AND (NEW.status='cancelled' OR (OLD.status='planned' AND NEW.status='campus_pending')) AND state='expected';
+END;
+CREATE TRIGGER IF NOT EXISTS sprouts_home_return_gate BEFORE UPDATE OF state ON sprouts_home_children
+WHEN OLD.state='boarded' AND NEW.state='returned' AND NOT EXISTS(
+ SELECT 1 FROM sprouts_home_routes t JOIN sprouts_staff_memberships m ON m.id=t.recovery_member_id
+ JOIN users u ON u.id=m.staff_id JOIN sprouts_responsibility r ON r.visit_id=OLD.visit_id AND r.school_id=OLD.school_id AND r.environment=OLD.environment
+ JOIN sprouts_care_visits v ON v.id=r.visit_id AND v.school_id=r.school_id AND v.environment=r.environment
+ WHERE t.id=OLD.route_id AND t.status='campus' AND m.school_id=t.school_id AND m.environment=t.environment
+ AND m.status='verified' AND m.staff_id=NEW.changed_by AND u.status='active' AND (u.phone_verified_at IS NOT NULL OR u.email_verified_at IS NOT NULL)
+ AND v.state IN('in_care','held'))
+BEGIN SELECT RAISE(IGNORE); END;
+CREATE TRIGGER IF NOT EXISTS sprouts_home_return_responsibility AFTER UPDATE OF state ON sprouts_home_children
+WHEN OLD.state='boarded' AND NEW.state='returned' BEGIN
+ UPDATE sprouts_responsibility SET current_member_id=(SELECT recovery_member_id FROM sprouts_home_routes WHERE id=NEW.route_id),proposed_member_id=NULL,revision=revision+1,changed_by=NEW.changed_by,changed_at=datetime('now')
+ WHERE visit_id=NEW.visit_id AND school_id=NEW.school_id AND environment=NEW.environment;
 END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_child_audit AFTER UPDATE OF revision ON sprouts_home_children BEGIN
  INSERT INTO sprouts_home_audit(id,route_id,child_id,revision,action,actor_id) VALUES(NEW.id||'-'||NEW.revision,NEW.route_id,NEW.id,NEW.revision,CASE WHEN NEW.state!=OLD.state THEN NEW.state ELSE NEW.consent END,NEW.changed_by);
@@ -85,10 +99,10 @@ CREATE TRIGGER IF NOT EXISTS sprouts_home_no_outing BEFORE INSERT ON sprouts_out
 WHEN EXISTS(SELECT 1 FROM sprouts_home_children c WHERE c.visit_id=NEW.visit_id AND c.school_id=NEW.school_id AND c.environment=NEW.environment AND c.state IN('expected','boarded'))
 BEGIN SELECT RAISE(ABORT,'home route already reserved'); END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_no_room BEFORE UPDATE ON sprouts_room_positions
-WHEN EXISTS(SELECT 1 FROM sprouts_home_children c JOIN sprouts_home_routes t ON t.id=c.route_id WHERE c.visit_id=OLD.visit_id AND c.state='boarded' AND t.status NOT IN('campus','completed'))
+WHEN EXISTS(SELECT 1 FROM sprouts_home_children c JOIN sprouts_home_routes t ON t.id=c.route_id WHERE c.visit_id=OLD.visit_id AND c.state='boarded' AND t.status!='completed')
 BEGIN SELECT RAISE(IGNORE); END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_no_transfer BEFORE UPDATE ON sprouts_responsibility
-WHEN EXISTS(SELECT 1 FROM sprouts_home_children c JOIN sprouts_home_routes t ON t.id=c.route_id WHERE c.visit_id=OLD.visit_id AND c.state='boarded' AND t.status NOT IN('campus','completed'))
+WHEN EXISTS(SELECT 1 FROM sprouts_home_children c JOIN sprouts_home_routes t ON t.id=c.route_id WHERE c.visit_id=OLD.visit_id AND c.state='boarded' AND t.status!='completed')
 BEGIN SELECT RAISE(IGNORE); END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_drill_block BEFORE UPDATE OF status ON sprouts_roll_call_drills
 WHEN NEW.status='completed' AND EXISTS(SELECT 1 FROM sprouts_roll_call_roster q JOIN sprouts_home_children c ON c.visit_id=q.visit_id WHERE q.drill_id=OLD.id AND c.state='boarded')
@@ -97,3 +111,12 @@ CREATE TRIGGER IF NOT EXISTS sprouts_home_route_no_delete BEFORE DELETE ON sprou
 CREATE TRIGGER IF NOT EXISTS sprouts_home_child_no_delete BEFORE DELETE ON sprouts_home_children BEGIN SELECT RAISE(ABORT,'immutable home child'); END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_audit_no_update BEFORE UPDATE ON sprouts_home_audit BEGIN SELECT RAISE(ABORT,'immutable home audit'); END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_audit_no_delete BEFORE DELETE ON sprouts_home_audit BEGIN SELECT RAISE(ABORT,'immutable home audit'); END;
+CREATE TRIGGER IF NOT EXISTS sprouts_home_no_crew_new_visit BEFORE INSERT ON sprouts_responsibility
+WHEN EXISTS(SELECT 1 FROM sprouts_home_routes t WHERE t.school_id=NEW.school_id AND t.environment=NEW.environment
+ AND t.status IN('moving','stopped','campus_pending') AND (NEW.current_member_id IN(t.driver_member_id,t.attendant_member_id) OR NEW.proposed_member_id IN(t.driver_member_id,t.attendant_member_id)))
+BEGIN SELECT RAISE(IGNORE); END;
+CREATE TRIGGER IF NOT EXISTS sprouts_home_no_crew_reassignment BEFORE UPDATE ON sprouts_responsibility
+WHEN EXISTS(SELECT 1 FROM sprouts_home_routes t WHERE t.school_id=NEW.school_id AND t.environment=NEW.environment
+ AND t.status IN('moving','stopped','campus_pending') AND (NEW.current_member_id IN(t.driver_member_id,t.attendant_member_id) OR NEW.proposed_member_id IN(t.driver_member_id,t.attendant_member_id))
+ AND NOT EXISTS(SELECT 1 FROM sprouts_home_children c WHERE c.route_id=t.id AND c.visit_id=NEW.visit_id AND c.state='boarded'))
+BEGIN SELECT RAISE(IGNORE); END;

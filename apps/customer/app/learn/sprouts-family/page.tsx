@@ -2,6 +2,7 @@
 import {MySchoolTuition} from "../school-schedule/MySchoolTuition";
 import {SproutsFamilyLearning} from "./SproutsFamilyLearning";
 import {SproutsFamilyCarePlans} from "./SproutsFamilyCarePlans";
+import {SproutsHomeFamily} from "./SproutsHomeFamily";
 import {SproutsFamilyOutings} from "./SproutsFamilyOutings";
 import { useEffect,useState } from "react";
 import { isPracticeMode,type SproutsCareView,type SproutsCustodyFamilyView,type SproutsCustodyReason,type SproutsFamilyRoomsView,type SproutsDiaryView,type SproutsFamilyIncidentView } from "@peebee/shared";
@@ -38,6 +39,7 @@ export default function SproutsFamilyPage(){
  {diary?.ready&&!restricted&&<section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Daily care diary</h2>{diary.entries.filter(e=>e.schoolId===g.schoolId&&e.learnerRef===g.learnerRef).map(e=><div key={e.id} className="border-t pt-2"><p className="font-semibold">{e.category}</p><p className="text-sm">{e.correctedAt?"Corrected by school — entry withdrawn":e.outcome} · {e.recordedAt} UTC</p></div>)}</section>}
  {!restricted&&<SproutsFamilyCarePlans schoolId={g.schoolId} learnerRef={g.learnerRef} guardianLinkId={g.id}/>}
  {!restricted&&<SproutsFamilyOutings schoolId={g.schoolId} learnerRef={g.learnerRef}/>}
+ {!restricted&&<SproutsHomeFamily schoolId={g.schoolId} learnerRef={g.learnerRef} guardianLinkId={g.id}/>}
  {incidents?.ready&&!restricted&&<section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">School care notices</h2>{incidents.notices.filter(n=>n.schoolId===g.schoolId&&n.learnerRef===g.learnerRef).map(n=><div key={n.id} className="border-t pt-2"><p className="font-semibold">{n.category.replaceAll("_"," ")}</p><p className="text-sm">{n.completedAt?"School documented follow-up":"School reviewing follow-up"} · reported {n.createdAt} UTC</p></div>)}</section>}
  <section className="rounded-2xl border p-4 space-y-3"><h2 className="font-bold">Approved pickup roster</h2><p className="text-sm">A new collector must be independently reviewed by the school before the collection day.</p>
  <label className="block">Fictional collector reference<input className="w-full rounded-xl border p-3" value={collectorRef} onChange={e=>setCollectorRef(e.target.value.toUpperCase())}/></label>
@@ -49,7 +51,7 @@ export default function SproutsFamilyPage(){
  <label className="block">Today's open visit<select className="w-full rounded-xl border p-3" value={visit} onChange={e=>{setVisit(e.target.value);setPass(null)}}><option value="">Choose</option>{visits.filter(v=>v.careDay===view.day&&v.state==="in_care").map(v=><option key={v.id} value={v.id}>{v.learnerRef} · {v.careDay}</option>)}</select></label>
  <label className="block">Previously approved collector<select className="w-full rounded-xl border p-3" value={collector} onChange={e=>{setCollector(e.target.value);setPass(null)}}><option value="">Choose</option>{collectors.filter(c=>c.status==="approved"&&c.approvedDay&&c.approvedDay<view.day).map(c=><option key={c.id} value={c.id}>{c.collectorRef}</option>)}</select></label>
  <button disabled={busy||restricted||!visit||!collector} onClick={()=>void act(async()=>setPass(await api.sproutsAuthorizePickup(link,collector,visit)),"Synthetic pickup authorized for this occasion only.")} className="rounded-xl bg-gold px-4 py-3 text-black font-semibold disabled:opacity-50">Authorize this pickup</button>
- {pass&&!restricted&&<div className="rounded-xl border p-3 space-y-2"><p>Single-use sandbox pass. Expires {pass.expiresAt} UTC.</p><QrCode value={pass.token} size={160} label="Single-use sandbox pickup QR" /><p className="font-mono text-sm break-all">{pass.token}</p><button type="button" className="rounded-xl border p-2" onClick={()=>void navigator.clipboard?.writeText(pass.token)}>Copy pass</button></div>}
+ {pass&&!restricted&&<div className="rounded-xl border p-3 space-y-2"><p>Single-use sandbox pass. Expires {pass.expiresAt} UTC.</p><p className="break-all">Authorization reference: {pass.id}</p><QrCode value={pass.token} size={160} label="Single-use sandbox pickup QR" /><p className="font-mono text-sm break-all">{pass.token}</p><button type="button" className="rounded-xl border p-2" onClick={()=>void navigator.clipboard?.writeText(pass.token)}>Copy pass</button></div>}
  {current.map(a=><div key={a.id} className="text-sm border-t pt-2"><p>Pending authorization until {a.expiresAt} UTC</p><button disabled={busy} className="rounded-xl border p-2" onClick={()=>void act(async()=>{await api.sproutsRevokePickup(a.id);setPass(null)},"Pickup revoked.")}>Revoke pickup</button></div>)}
  </section></>}
  </>}<SproutsFamilyLearning/></div>
