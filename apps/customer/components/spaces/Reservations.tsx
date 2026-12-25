@@ -34,7 +34,7 @@ function statusPillClass(status: string) {
   return "sp-pill sp-pill--gold";
 }
 
-export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean }) {
+export function Reservations({ cluster, low, paused = false }: { cluster?: Cluster; low: boolean; paused?: boolean }) {
   const [rows, set] = useState<Reservation[]>([]);
   const [msg, show] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "pending" | "owner">("all");
@@ -270,13 +270,13 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
 
               {(
                 <div className="sp-stack-sm">
-                  {r.status === "requested" && !client && (
+                  {!paused && r.status === "requested" && !client && (
                     <button type="button" className="ph-primary" onClick={() => void act("accept")}>
                       Accept request
                     </button>
                   )}
 
-                  {client &&
+                  {!paused && client &&
                     r.status === "accepted" &&
                     (r.detail.sandbox === "yes" ? (
                       <form
@@ -368,7 +368,7 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                                     )}
                                 </>
                               )}
-                            {e.kind === "extension" && r.role === "owner" && !e.confirmed_at && (
+                            {!paused && e.kind === "extension" && r.role === "owner" && !e.confirmed_at && (
                               <button
                                 type="button"
                                 className="sp-btn-sm sp-btn-sm--gold"
@@ -377,7 +377,7 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                                 Approve extension
                               </button>
                             )}
-                            {paid && client &&
+                            {!paused && paid && client &&
                               (e.kind === "rent_invoice" || (e.kind === "extension" && e.confirmed_at)) &&
                               !r.events.some((x) => x.kind === "receipt" && x.payload.event === e.id) &&
                               (r.detail.environment === "live" ? (
@@ -428,12 +428,12 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                   {paid && release && r.occupancyStatus && !manager && <button type="button" className="sp-btn-sm sp-btn-sm--gold self-start" onClick={() => {
                     if (window.confirm("Both sides have confirmed return. Close this reservation and remove private access?")) void act("close");
                   }}>Close reservation</button>}
-                  {paid && client && r.detail.kit && <MoveInKit booking={r} />}
+                  {!paused && paid && client && r.detail.kit && <MoveInKit booking={r} />}
                   {paid &&
                     client &&
                     storage &&
                     intake?.confirmed_at &&
-                    (r.detail.pickup_job || !r.events.some((e) => e.kind === "release")) && (
+                    (r.detail.pickup_job || (!paused && !r.events.some((e) => e.kind === "release"))) && (
                       <StoragePickup booking={r} />
                     )}
 
@@ -472,7 +472,7 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                     </form>
                   )}
 
-                  {paid && client && r.cluster !== "stay" && r.detail.kind !== "viewing" && (
+                  {!paused && paid && client && r.cluster !== "stay" && r.detail.kind !== "viewing" && (
                     <form
                       className="sp-divider sp-stack-sm pt-3"
                       onSubmit={(e) => {

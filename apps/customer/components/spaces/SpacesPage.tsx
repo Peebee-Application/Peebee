@@ -2,6 +2,7 @@
 
 import { BedDouble, Building2, CalendarCheck, ChevronRight, Home, Plus, ShieldCheck, Warehouse } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { isPracticeMode } from "@peebee/shared";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
@@ -25,25 +26,29 @@ const CATEGORY_META = [
 ] as const;
 
 export function SpacesPage({ category }: { category?: string }) {
+  const router = useRouter();
   const menu = useHomeMenu();
   const page = SPACE_PAGES.find((p) => p.id === category);
   const available = useSyncExternalStore(subscribe, getAvailable, () => false);
   const enabled = useSpacesEnabled(menu.navigation.spacesEnabled && available);
   const stayEnabled = useStayCatalogueEnabled((!page || page.id === "stay") && menu.navigation.spacesEnabled && available);
-  const showStay = page?.id === "stay" && stayEnabled;
+  const showStay = page?.id === "stay" && stayEnabled && enabled;
   const isHub = !page && menu.navigation.spacesEnabled;
+  const queryRecovery = useSyncExternalStore(subscribe, () => new URLSearchParams(window.location.search).has("bookings"), () => false);
   const [panel, setPanel] = useState<"bookings" | "host" | null>(null);
   const [hosting, setHosting] = useState<string | null>(null);
-  useRegisterNavBack(isHub && panel !== null, () => {
+  const recovery = panel === "bookings" || queryRecovery;
+  useRegisterNavBack(recovery || (isHub && panel !== null), () => {
+    if (queryRecovery) { router.replace(category ? "/spaces/"+category : "/spaces"); setPanel(null); return; }
     if (hosting) setHosting(null);
     else setPanel(null);
   }, -1);
 
-  if (isHub && panel !== null) {
+  if (recovery || (isHub && panel !== null)) {
     return <section className="sp-page">
-      <h1 className="page-title">{panel === "bookings" ? "Bookings & viewings" : "List a space"}</h1>
-      {panel === "bookings" ? (
-        getStoredToken() ? <Reservations low={false} /> : <div className="ph-empty"><p>Sign in to view your Spaces bookings.</p><Link className="ph-primary" href="/login">Sign in</Link></div>
+      <h1 className="page-title">{recovery ? "Bookings & viewings" : "List a space"}</h1>
+      {recovery ? (
+        getStoredToken() ? <Reservations low={false} cluster={page?.id} paused={!enabled} /> : <div className="ph-empty"><p>Sign in to view your Spaces bookings.</p><Link className="ph-primary" href="/login">Sign in</Link></div>
       ) : hosting === "stay" ? <StayCatalogue initialHost onHostClose={() => setHosting(null)} /> : hosting === "homes" || hosting === "offices" || hosting === "storage" ? (
         <SpaceCatalogue key={hosting} cluster={hosting} initialHost />
       ) : (
@@ -64,7 +69,7 @@ export function SpacesPage({ category }: { category?: string }) {
     <section className="sp-page">
       <h1 className="page-title">{page?.label ?? menu.navigation.spacesLabel}</h1>
 
-      {isHub && (
+      {isHub && enabled && (
         <div className="sp-hero" aria-label="Spaces spotlight">
           <div className="sp-hero-meta">
             <span className="sp-hero-badge">
@@ -102,7 +107,7 @@ export function SpacesPage({ category }: { category?: string }) {
         </div>
       )}
 
-      {menu.navigation.spacesEnabled && (
+      {menu.navigation.spacesEnabled && enabled && (
         <div className="sp-stack-sm">
           <h2 className="ph-section-title">{isHub ? "Browse categories" : "More in Spaces"}</h2>
           <div className="ph-service-grid" aria-label="Spaces categories">
@@ -131,12 +136,13 @@ export function SpacesPage({ category }: { category?: string }) {
         </div>
       )}
 
-      {isHub && (
+      {(isHub || !enabled) && (
         <div className="sp-stack-sm">
           <h2 className="ph-section-title">Your spaces</h2>
+          {!enabled && <p className="text-sm text-ink-500">New reservations are unavailable. Manage existing bookings, refunds and handovers here.</p>}
           <ul className="ph-list-rows">
             <li>
-              <button type="button" disabled={!enabled && !stayEnabled} onClick={() => setPanel("bookings")}>
+              <button type="button" onClick={() => setPanel("bookings")}>
                 <span className="ph-icon-chip">
                   <CalendarCheck size={22} aria-hidden />
                 </span>
@@ -147,8 +153,8 @@ export function SpacesPage({ category }: { category?: string }) {
                 <ChevronRight size={20} className="text-ink-500" aria-hidden />
               </button>
             </li>
-            <li>
-              <button type="button" disabled={!enabled && !stayEnabled} onClick={() => setPanel("host")}>
+            {isHub && enabled && <li>
+              <button type="button" onClick={() => setPanel("host")}>
                 <span className="ph-icon-chip">
                   <Plus size={22} aria-hidden />
                 </span>
@@ -158,7 +164,7 @@ export function SpacesPage({ category }: { category?: string }) {
                 </span>
                 <ChevronRight size={20} className="text-ink-500" aria-hidden />
               </button>
-            </li>
+            </li>}
           </ul>
         </div>
       )}
