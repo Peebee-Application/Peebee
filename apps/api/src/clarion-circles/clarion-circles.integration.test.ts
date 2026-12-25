@@ -505,8 +505,8 @@ test("Clarion Circle meetings scheduler: 15/10/5m fake-clock reminders, retries,
     await call(`/clarion/circles/${circleId}/members`, "POST", tokens.tAdmin, { userId: "u_member", role: "member" });
     await call(`/clarion/circles/${circleId}/members`, "POST", tokens.tAdmin, { userId: "u_removed", role: "member" });
 
-    // Schedule meeting at T0 = 2026-12-25T10:00:00.000Z with autoStart = true
-    const t0 = new Date("2026-12-25T10:00:00.000Z");
+    // Keep T0 in the future relative to fixture creation; scheduler ticks still use a fake clock.
+    const t0 = new Date(Date.now() + 60 * 60_000);
     const mRes = await call(`/clarion/circles/${circleId}/meetings`, "POST", tokens.tAdmin, {
       title: "Auto-Start Weekly Sync",
       scheduledStartAt: t0.toISOString(),
@@ -589,7 +589,7 @@ test("Clarion Circle meetings scheduler: 15/10/5m fake-clock reminders, retries,
     assert.equal(joinAbsentHost.status, 200);
 
     // Test reschedule & cancellation invalidation + no-show expiry on a second meeting
-    const t2 = new Date("2026-12-26T10:00:00.000Z");
+    const t2 = new Date(t0.getTime() + 24 * 60 * 60_000);
     const m2Res = await call(`/clarion/circles/${circleId}/meetings`, "POST", tokens.tAdmin, {
       title: "Manual Start Meeting",
       scheduledStartAt: t2.toISOString(),
@@ -598,7 +598,7 @@ test("Clarion Circle meetings scheduler: 15/10/5m fake-clock reminders, retries,
     const m2Id = ((await m2Res.json()) as { meeting: { id: string } }).meeting.id;
 
     // Reschedule +1 hour -> bumps schedule_version to 2
-    const t2New = new Date("2026-12-26T11:00:00.000Z");
+    const t2New = new Date(t2.getTime() + 60 * 60_000);
     const updRes = await call(`/clarion/circles/${circleId}/meetings/${m2Id}`, "PATCH", tokens.tAdmin, {
       scheduledStartAt: t2New.toISOString(),
     });
