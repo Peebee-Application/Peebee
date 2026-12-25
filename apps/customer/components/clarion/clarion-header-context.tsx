@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { FilterTabOption } from "../FilterSearchBar";
 
 export interface ClarionHeaderConfig {
@@ -32,10 +32,26 @@ export function ClarionHeaderProvider({
 
 export function useRegisterClarionHeader(config: ClarionHeaderConfig | null) {
   const setConfig = useContext(ClarionHeaderContext);
+  const configRef = useRef(config);
+  configRef.current = config;
+
+  const tabsKey = config?.tabs?.map((t) => `${t.id}:${t.label}`).join("|") ?? "";
+  const activeTab = config?.activeTab ?? "";
+  const hasFilter = Boolean(config?.onOpenFilter);
+  const filterCount = config?.filterCount ?? 0;
+  const filterAriaLabel = config?.filterAriaLabel ?? "";
+  const createLabel = config?.createAction?.label ?? "";
+  const notifCount = config?.notifications ? config.notifications.count : -1;
+  const notifLabel = config?.notifications?.label ?? "";
+  const isActive = config !== null;
+
   useEffect(() => {
-    setConfig(config);
+    setConfig(configRef.current);
+  }, [setConfig, isActive, tabsKey, activeTab, hasFilter, filterCount, filterAriaLabel, createLabel, notifCount, notifLabel]);
+
+  useEffect(() => {
     return () => setConfig(null);
-  });
+  }, [setConfig]);
 }
 
 /**
