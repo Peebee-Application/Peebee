@@ -19,7 +19,7 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  const client=createClient({url:"file::memory:"});
  const dir=join(process.cwd(),"src/db/migrations");
  for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")).sort()){
-  if(f==="0314_sprouts_incident_review.sql"||f==="0315_sprouts_roll_call_drill.sql"||f==="0317_sprouts_outing_rehearsals.sql"||f.startsWith("0328_"))continue;
+  if(f==="0314_sprouts_incident_review.sql"||f==="0315_sprouts_roll_call_drill.sql"||f==="0317_sprouts_outing_rehearsals.sql"||f.startsWith("0328_")||f.startsWith("0338_"))continue;
   for(const q of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(q);
  }
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
@@ -49,6 +49,7 @@ test("guardian approval, prior-day collector, separate occasion consent, atomic 
  assert.equal((await call(family+"/outings","guardian")).json.ready,false);
  for(const q of splitSqlStatements(readFileSync(join(dir,"0317_sprouts_outing_rehearsals.sql"),"utf8")))await client.execute(q);
  for(const q of splitSqlStatements(readFileSync(join(dir,"0328_sprouts_transport_manifests.sql"),"utf8")))await client.execute(q);
+ for(const q of splitSqlStatements(readFileSync(join(dir,"0338_sprouts_home_transport.sql"),"utf8")))await client.execute(q);
 
  resetSchemaCache();
  assert.equal((await call("/admin/sprouts-safety","owner",{pickupMinutes:15},"PUT")).status,403);

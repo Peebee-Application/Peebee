@@ -34,11 +34,12 @@ async function withTransport(rows:Record<string,unknown>[]) {
 const action=z.object({revision:z.number().int().min(1),confirmed:z.literal(true)}).strict();
 const create=z.object({visitId:z.string().min(1).max(160),destinationRef:z.string().regex(/^DEMO-[A-Z0-9_-]{1,32}$/),responsibilityRevision:z.number().int().min(1)}).strict();
 export const sproutsOutingRoutes=new Hono();const routes=sproutsOutingRoutes;
+const homeFree=async()=>await hasTable('sprouts_home_children')?"AND NOT EXISTS(SELECT 1 FROM sprouts_home_children h WHERE h.visit_id=v.id AND h.school_id=v.school_id AND h.environment=v.environment AND h.state IN('expected','boarded'))":"";
 routes.get("/schools/:schoolId/sprouts/outings",requireAuth,async c=>{
  if(!await ready())return c.json({ready:false,visits:[],outings:[]});
  const sid=c.req.param("schoolId")??"",actor=c.get("user").sub;
  if(!(await db.execute({sql:`SELECT s.id FROM edu_schools s JOIN school_pilot_profiles p ON p.school_id=s.id WHERE s.id=? AND ${school} AND ${owner}`,args:[sid,actor]})).rows[0])return denied(c);
- const visits=await db.execute({sql:`SELECT v.id,v.learner_ref,r.revision FROM sprouts_care_visits v ${core} ${staffJoin} WHERE s.id=? AND ${school} AND ${owner} AND ${active} AND v.state='in_care' AND ${enrolled} AND ${staff} AND ${noDispute}`,args:[sid,actor]});
+ const visits=await db.execute({sql:`SELECT v.id,v.learner_ref,r.revision FROM sprouts_care_visits v ${core} ${staffJoin} WHERE s.id=? AND ${school} AND ${owner} AND ${active} AND v.state='in_care' AND ${enrolled} AND ${staff} AND ${noDispute} ${await homeFree()}`,args:[sid,actor]});
  const list=await db.execute({sql:`SELECT ${fields} FROM sprouts_care_visits v ${core} ${outingJoin} WHERE s.id=? AND ${school} AND ${owner} ORDER BY (o.status='outbound') DESC,(o.status='returned') DESC,o.changed_at DESC LIMIT 500`,args:[sid,actor]});
  return c.json({ready:true,visits:visits.rows.map(r=>({visitId:String(r.id),learnerRef:String(r.learner_ref),responsibilityRevision:Number(r.revision)})),outings:await withTransport(list.rows)});
 });
@@ -47,7 +48,7 @@ routes.post("/schools/:schoolId/sprouts/outings",requireAuth,async c=>{
  const id=newId("sout");
  const w=await db.execute({sql:`INSERT OR IGNORE INTO sprouts_outing_rehearsals(id,school_id,environment,visit_id,destination_ref,opened_by,escort_member_id,responsibility_revision,status,changed_by)
  SELECT ?,s.id,'sandbox',v.id,?,s.owner_id,m.id,r.revision,'proposed',s.owner_id FROM sprouts_care_visits v ${core} ${staffJoin}
- WHERE v.id=? AND s.id=? AND ${school} AND ${owner} AND ${active} AND v.state='in_care' AND ${enrolled} AND ${staff} AND ${noDispute} AND r.revision=?`,args:[id,p.data.destinationRef,p.data.visitId,sid,actor,p.data.responsibilityRevision]});
+ WHERE v.id=? AND s.id=? AND ${school} AND ${owner} AND ${active} AND v.state='in_care' AND ${enrolled} AND ${staff} AND ${noDispute} ${await homeFree()} AND r.revision=?`,args:[id,p.data.destinationRef,p.data.visitId,sid,actor,p.data.responsibilityRevision]});
  return w.rowsAffected===1?c.json({ok:true,id},201):stale(c);
 });
 routes.get("/sprouts/family/outings",requireAuth,async c=>{
