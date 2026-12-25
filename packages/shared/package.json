@@ -50,6 +50,7 @@
     "./learn-resumable-upload": "./src/learn-resumable-upload.ts",
     "./learn-studio-block-operations": "./src/learn-stage/studio-block-operations.ts",
     "./learn-stage/SlideChartRenderer": "./src/learn-stage/SlideChartRenderer.tsx",
+    "./learn-stage/SlideRenderer": "./src/learn-stage/SlideRenderer.tsx",
     "./learn-stage/GoDeeperPanel": "./src/learn-stage/GoDeeperPanel.tsx",
     "./learn-stage/CourseCommunityPanels": "./src/learn-stage/CourseCommunityPanels.tsx",
     "./learn-stage.css": "./learn-stage.css",

@@ -318,20 +318,29 @@ export const PlayableNarratedLesson: React.FC<PlayableNarratedLessonProps> = ({
                   Chapter {activeSegmentIndex + 1} of {segments.length}
                 </span>
                 <span aria-hidden>·</span>
-                <span className="truncate max-w-[200px] sm:max-w-[280px]">
+                <span className="max-w-[200px] truncate sm:max-w-[280px]">
                   {activeSegment?.chapterTitle}
                 </span>
               </div>
 
-              {/* Synced Caption Overlay */}
+              {/* Synced Caption Overlay on Tablet/Desktop */}
               {activeSegment && (
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-4 pb-3.5 pt-10 text-[#F7F3EE]">
-                  <p className="text-sm font-semibold leading-snug sm:text-[15px]">
+                <div className="hidden sm:block sm:absolute sm:inset-x-0 sm:bottom-0 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-4 pb-3.5 pt-10 text-[#F7F3EE]">
+                  <p className="text-[15px] font-semibold leading-snug">
                     {activeSegment.caption}
                   </p>
                 </div>
               )}
             </div>
+
+            {/* Dedicated Non-Overlapping Caption Bar on Phone */}
+            {activeSegment && (
+              <div className="border-t border-white/10 bg-[#141414] px-4 py-3 text-[#F7F3EE] sm:hidden">
+                <p className="text-sm font-semibold leading-snug">
+                  {activeSegment.caption}
+                </p>
+              </div>
+            )}
 
             {/* Scrubber & Primary Transport Controls */}
             <div className="space-y-3 p-4">

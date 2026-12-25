@@ -1,0 +1,238 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { CheckCircle2, Monitor, ShieldCheck, Smartphone, Tablet } from "lucide-react";
+import {
+  AUDIENCE_STAGE_TAGS,
+  AdaptiveTemplateRenderer,
+  TEMPLATE_FAMILIES,
+  TEMPLATE_REGISTRY,
+  type AdaptiveTemplateId,
+  type AudienceStageTag,
+  type TemplateFamilyId,
+  type TemplateReleaseStatus,
+} from "@peebee/shared/learn-templates";
+
+/**
+ * Phase 3 — Admin Template Control Centre
+ * Browse all 40 templates by family, stage, and status; preview live at Phone,
+ * Tablet, or Desktop width; inspect evidence/privacy policy; approve or disable
+ * AI generation availability with audit notes.
+ */
+export default function AdminLearnTemplatesControlPage() {
+  const [familyFilter, setFamilyFilter] = useState<TemplateFamilyId | "all">("all");
+  const [stageFilter, setStageFilter] = useState<AudienceStageTag | "all">("all");
+  const [selectedId, setSelectedId] = useState<AdaptiveTemplateId>("playable_narrated_lesson");
+  const [viewport, setViewport] = useState<"desktop" | "tablet" | "phone">("desktop");
+  const [overrides, setOverrides] = useState<
+    Record<string, { releaseStatus: TemplateReleaseStatus; aiSelectable: boolean }>
+  >({});
+  const [auditLog, setAuditLog] = useState<string[]>([]);
+
+  const filtered = useMemo(
+    () =>
+      TEMPLATE_REGISTRY.filter((tpl) => {
+        if (familyFilter !== "all" && tpl.family !== familyFilter) return false;
+        if (
+          stageFilter !== "all" &&
+          !tpl.stages.includes(stageFilter) &&
+          !tpl.stages.includes("universal")
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [familyFilter, stageFilter],
+  );
+
+  const selected =
+    TEMPLATE_REGISTRY.find((t) => t.templateId === selectedId) ?? filtered[0] ?? TEMPLATE_REGISTRY[0];
+
+  const effectiveStatus = (tplId: string, base: TemplateReleaseStatus) =>
+    overrides[tplId]?.releaseStatus ?? base;
+  const effectiveAi = (tplId: string, base: boolean) =>
+    overrides[tplId]?.aiSelectable ?? base;
+
+  const setTemplateRelease = (
+    tplId: string,
+    releaseStatus: TemplateReleaseStatus,
+    aiSelectable: boolean,
+  ) => {
+    setOverrides((prev) => ({ ...prev, [tplId]: { releaseStatus, aiSelectable } }));
+    setAuditLog((prev) => [
+      `${new Date().toLocaleTimeString()} · ${tplId} → status=${releaseStatus}, aiSelectable=${aiSelectable}`,
+      ...prev,
+    ]);
+  };
+
+  const previewMaxWidth =
+    viewport === "phone" ? "max-w-[390px]" : viewport === "tablet" ? "max-w-[820px]" : "max-w-full";
+
+  return (
+    <main className="mx-auto max-w-[1400px] space-y-5 p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold">Learn Template Control Centre</h1>
+          <p className="mt-1 text-sm text-[rgb(var(--color-ink-500))]">
+            Review all 40 adaptive templates, inspect evidence and privacy policies, preview responsive layouts, and control AI generation availability.
+          </p>
+        </div>
+        <div className="filter-bar" role="tablist" aria-label="Preview viewport">
+          <button type="button" role="tab" aria-selected={viewport === "phone"} onClick={() => setViewport("phone")}>
+            <Smartphone className="h-4 w-4" aria-hidden /> Phone
+          </button>
+          <button type="button" role="tab" aria-selected={viewport === "tablet"} onClick={() => setViewport("tablet")}>
+            <Tablet className="h-4 w-4" aria-hidden /> Tablet
+          </button>
+          <button type="button" role="tab" aria-selected={viewport === "desktop"} onClick={() => setViewport("desktop")}>
+            <Monitor className="h-4 w-4" aria-hidden /> Desktop
+          </button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="space-y-2.5">
+        <div className="filter-bar" role="tablist" aria-label="Filter by family">
+          <button type="button" role="tab" aria-selected={familyFilter === "all"} onClick={() => setFamilyFilter("all")}>
+            All Families (40)
+          </button>
+          {TEMPLATE_FAMILIES.map((f) => (
+            <button key={f.id} type="button" role="tab" aria-selected={familyFilter === f.id} onClick={() => setFamilyFilter(f.id)}>
+              {f.code}. {f.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="filter-bar" role="tablist" aria-label="Filter by audience stage">
+          <button type="button" role="tab" aria-selected={stageFilter === "all"} onClick={() => setStageFilter("all")}>
+            All Stages
+          </button>
+          {AUDIENCE_STAGE_TAGS.map((st) => (
+            <button key={st.id} type="button" role="tab" aria-selected={stageFilter === st.id} onClick={() => setStageFilter(st.id)}>
+              {st.shortCode} · {st.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+        {/* Left: Catalogue List */}
+        <aside className="max-h-[760px] space-y-1.5 overflow-y-auto rounded-[22px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3.5 shadow-[var(--shadow-card)] lg:col-span-4">
+          {filtered.map((tpl) => {
+            const st = effectiveStatus(tpl.templateId, tpl.releaseStatus);
+            const ai = effectiveAi(tpl.templateId, tpl.aiSelectable);
+            return (
+              <button
+                key={tpl.templateId}
+                type="button"
+                onClick={() => setSelectedId(tpl.templateId)}
+                className={`w-full rounded-2xl border p-3 text-left transition ${
+                  selected.templateId === tpl.templateId
+                    ? "border-[#C9A227] bg-[#C9A227]/12"
+                    : "border-transparent hover:bg-[rgb(var(--surface-muted))]"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+                  <span>{tpl.number} {tpl.label}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] uppercase ${
+                      st === "released"
+                        ? "bg-[#1B7A4E]/15 text-[#1B7A4E]"
+                        : st === "disabled"
+                          ? "bg-rose-500/15 text-rose-600"
+                          : "bg-[#C9A227]/15 text-[#9A7815]"
+                    }`}
+                  >
+                    {st}{ai ? " · AI" : ""}
+                  </span>
+                </div>
+                <p className="mt-0.5 line-clamp-1 text-[11px] text-[rgb(var(--color-ink-500))]">
+                  {tpl.learningPurpose}
+                </p>
+              </button>
+            );
+          })}
+        </aside>
+
+        {/* Right: Policy Controls + Live Responsive Preview */}
+        <div className="space-y-4 lg:col-span-8">
+          <div className="rounded-[22px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 shadow-[var(--shadow-card)] space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold">
+                  #{selected.number} {selected.label} (v{selected.version})
+                </h2>
+                <p className="text-xs text-[rgb(var(--color-ink-500))]">{selected.learningPurpose}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTemplateRelease(selected.templateId, "released", true)}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1B7A4E] px-4 text-xs font-extrabold text-white"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Approve for AI
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTemplateRelease(selected.templateId, "beta", false)}
+                  className="min-h-[38px] rounded-full border border-[var(--border-faint)] px-3.5 text-xs font-bold"
+                >
+                  Set Beta (Preview Only)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTemplateRelease(selected.templateId, "disabled", false)}
+                  className="min-h-[38px] rounded-full border border-rose-500/40 bg-rose-500/10 px-3.5 text-xs font-bold text-rose-600"
+                >
+                  Rollback / Disable
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+              <div className="rounded-xl bg-[rgb(var(--surface-muted))] p-3">
+                <div className="font-extrabold">Evidence Policy</div>
+                <p className="mt-1 opacity-80">{selected.evidencePolicy.summary}</p>
+              </div>
+              <div className="rounded-xl bg-[rgb(var(--surface-muted))] p-3">
+                <div className="flex items-center gap-1 font-extrabold">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#1B7A4E]" aria-hidden />
+                  Privacy & Retention
+                </div>
+                <p className="mt-1 opacity-80">
+                  {selected.evidencePolicy.privacyScope} · {selected.evidencePolicy.retentionNote}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[rgb(var(--surface-muted))] p-3">
+                <div className="font-extrabold">Legacy Aliases</div>
+                <p className="mt-1 font-mono-tabular opacity-80">
+                  {selected.legacyAliases.length ? selected.legacyAliases.join(", ") : "None"}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Live Viewport-Constrained Renderer */}
+          <div className="rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
+            <div className={`mx-auto w-full rounded-[22px] bg-[rgb(var(--color-cream,247_243_238))] p-4 shadow-md transition-all dark:bg-[#121212] ${previewMaxWidth}`}>
+              <AdaptiveTemplateRenderer key={selected.templateId} templateId={selected.templateId} />
+            </div>
+          </div>
+
+          {auditLog.length > 0 && (
+            <div className="rounded-[20px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 text-xs">
+              <div className="mb-1.5 font-extrabold uppercase text-[rgb(var(--color-ink-500))]">
+                Session Approval Audit Log
+              </div>
+              <ul className="space-y-1 font-mono-tabular text-[11px]">
+                {auditLog.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}
