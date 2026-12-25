@@ -35,7 +35,7 @@ export async function isGovernanceSchemaReady(): Promise<boolean> {
   return tablesExist(GOVERNANCE_TABLES);
 }
 
-async function ensureGovernanceSchemaReady(): Promise<void> {
+export async function ensureGovernanceSchemaReady(): Promise<void> {
   if (!(await isGovernanceSchemaReady())) {
     throw new PetitionError(
       "governance_schema_not_ready",
@@ -81,12 +81,19 @@ export async function computeConsentSnapshotHash(opts: {
   fieldScope: PetitionRequiredField[];
 }): Promise<string> {
   const sigRes = await db.execute({
-    sql: `SELECT id, signer_ref, version_id, signature_state, consent_text_hash, consent_recipient, consent_scope_json, updated_at
+    sql: `SELECT id, signer_ref, version_id, signature_state, consent_text_hash, consent_recipient, consent_scope_json, consent_assent, consent_disclosure, updated_at
           FROM clarion_petition_signatures
           WHERE petition_id = ? AND version_id = ? AND signature_state = 'eligible'
           ORDER BY id ASC`,
     args: [opts.petitionId, opts.versionId],
   });
+  const expectedRecipient = opts.recipientAuthorityName.trim() + (opts.recipientOffice?.trim() ? " — " + opts.recipientOffice.trim() : "");
+  const expectedScope = [...new Set(opts.fieldScope)].sort();
+  if (sigRes.rows.some((row) => Number(row.consent_assent) !== 1 ||
+      Number(row.consent_disclosure) !== 1 || String(row.consent_recipient) !== expectedRecipient ||
+      JSON.stringify([...new Set(safeJsonParse<PetitionRequiredField[]>(row.consent_scope_json, []))].sort()) !== JSON.stringify(expectedScope))) {
+    throw new PetitionError("consent_snapshot_mismatch", "An eligible signature does not match the recipient and scope of this register. Review consent before export.", 409);
+  }
   const payload = {
     petitionId: opts.petitionId,
     versionId: opts.versionId,
@@ -176,8 +183,8 @@ export async function requestRestrictedRegisterExport(
   if (petition.status === "draft") {
     throw new PetitionError("draft_cannot_export_register", "Cannot request a restricted signer register for a draft petition.", 409);
   }
-  const recipientAuthorityName = (input.recipientAuthorityName?.trim() || petition.authorityName || "").trim();
-  const recipientOffice = input.recipientOffice !== undefined ? input.recipientOffice?.trim() || null : petition.authorityOffice;
+  const recipientAuthorityName = (petition.authorityName || "").trim();
+  const recipientOffice = petition.authorityOffice?.trim() || null;
   if (!recipientAuthorityName || (petition.environment === "live" && petition.authorityStatus !== "verified")) {
     throw new PetitionError(
       "unresolved_recipient",
@@ -186,27 +193,37 @@ export async function requestRestrictedRegisterExport(
     );
   }
 
-  const allowedScope = new Set(petition.requiredFields);
-  const requestedScope: PetitionRequiredField[] =
-    input.fieldScope && input.fieldScope.length > 0
-      ? input.fieldScope.filter((f) => allowedScope.has(f))
-      : [...petition.requiredFields];
-  if (requestedScope.length === 0) {
-    throw new PetitionError("invalid_field_scope", "Requested field scope must be within the petition's consented fields.", 400);
+  // The immutable register PDF contains the version's full consented field scope.
+  // Until the renderer supports field projection, never approve a different or
+  // smaller scope under a misleading label, or substitute a different recipient.
+  if ((input.recipientAuthorityName !== undefined && input.recipientAuthorityName.trim() !== recipientAuthorityName) ||
+      (input.recipientOffice !== undefined && (input.recipientOffice?.trim() || null) !== recipientOffice)) {
+    throw new PetitionError("recipient_consent_mismatch", "The receiver must match the petition version's consented authority and office.", 409);
+  }
+  const requestedScope = [...new Set(petition.requiredFields)];
+  if (!requestedScope.length || (input.fieldScope !== undefined &&
+      (input.fieldScope.length !== requestedScope.length || new Set(input.fieldScope).size !== requestedScope.length ||
+       input.fieldScope.some((field) => !requestedScope.includes(field))))) {
+    throw new PetitionError("invalid_field_scope", "This register exports only the exact consented field scope of the current petition version.", 400);
   }
 
-  const pkg = await createRestrictedPackageSnapshot(petitionId, actor, {
-    purpose: input.purpose.trim(),
-    ipHash,
-  });
-
-  const consentSnapshotHash = await computeConsentSnapshotHash({
+  const snapshotOptions = {
     petitionId,
     versionId: petition.currentVersionId,
     recipientAuthorityName,
     recipientOffice,
     fieldScope: requestedScope,
+  };
+  const consentSnapshotHash = await computeConsentSnapshotHash(snapshotOptions);
+  const pkg = await createRestrictedPackageSnapshot(petitionId, actor, {
+    purpose: input.purpose.trim(),
+    ipHash,
   });
+
+  if (pkg.versionId !== petition.currentVersionId ||
+      await computeConsentSnapshotHash(snapshotOptions) !== consentSnapshotHash) {
+    throw new PetitionError("export_request_stale", "Petition version or consent changed while preparing the register. Request a fresh export.", 409);
+  }
 
   const reqId = makeId("pexr");
   await db.execute({
@@ -316,7 +333,7 @@ export async function decideRestrictedExportRequest(
   }
 
   const res = await db.execute({
-    sql: `SELECT r.*, p.current_version_id, p.environment, p.authority_name, p.authority_office,
+    sql: `SELECT r.*, p.current_version_id, p.environment, p.authority_name, p.authority_office, p.required_fields_json,
                  k.integrity_sha256 AS current_pkg_hash
           FROM clarion_petition_export_requests r
           JOIN clarion_petitions p ON p.id = r.petition_id
@@ -342,6 +359,8 @@ export async function decideRestrictedExportRequest(
   const fieldScope = safeJsonParse<PetitionRequiredField[]>(row.field_scope_json, []);
 
   if (input.decision === "approved") {
+    requireLiveOperations(String(row.environment));
+    assertExportRecipientAndScope(row, fieldScope);
     // Verify package hash, version, and live consent snapshot still match
     if (String(row.current_version_id) !== String(row.version_id) || String(row.current_pkg_hash) !== String(row.package_hash)) {
       await db.execute({
@@ -374,21 +393,24 @@ export async function decideRestrictedExportRequest(
     const ttlMinutes = Math.max(2, Math.min(60, input.expiresInMinutes ?? config.registerExportTtlMinutes));
     const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000).toISOString();
 
-    await db.execute({
+    await assertNotEmergencyStopped();
+    const decision = await db.execute({
       sql: `UPDATE clarion_petition_export_requests
             SET status = 'approved', approved_by_user_id = ?, approved_by_role = ?,
                 decision_note = ?, decided_at = datetime('now'), expires_at = ?
-            WHERE id = ?`,
+            WHERE id = ? AND status = 'pending_approval'`,
       args: [reviewer.userId, reviewer.role, input.note.trim().slice(0, 400), expiresAt, exportRequestId],
     });
+    if (decision.rowsAffected !== 1) throw new PetitionError("already_decided", "Export request changed before approval.", 409);
   } else {
-    await db.execute({
+    const decision = await db.execute({
       sql: `UPDATE clarion_petition_export_requests
             SET status = 'rejected', approved_by_user_id = ?, approved_by_role = ?,
                 decision_note = ?, decided_at = datetime('now')
-            WHERE id = ?`,
+            WHERE id = ? AND status = 'pending_approval'`,
       args: [reviewer.userId, reviewer.role, input.note.trim().slice(0, 400), exportRequestId],
     });
+    if (decision.rowsAffected !== 1) throw new PetitionError("already_decided", "Export request changed before rejection.", 409);
   }
 
   await addPetitionAudit({
@@ -470,16 +492,27 @@ export async function revokeRestrictedExportRequest(
  * Validates that an approved export request is still active, non-expired,
  * non-revoked, matches the requester, and matches the live consent snapshot.
  */
+function assertExportRecipientAndScope(row: Record<string, unknown>, fieldScope: PetitionRequiredField[]): void {
+  const scope = [...new Set(safeJsonParse<PetitionRequiredField[]>(row.required_fields_json, []))].sort();
+  if (String(row.recipient_authority_name) !== String(row.authority_name) ||
+      (row.recipient_office || null) !== (row.authority_office || null) ||
+      !scope.length || JSON.stringify([...fieldScope].sort()) !== JSON.stringify(scope)) {
+    throw new PetitionError("export_scope_stale", "The approved register must match the current consented recipient and full field scope. Request a fresh export.", 409);
+  }
+}
+
 export async function validateApprovedExportForDownload(opts: {
   exportRequestId: string;
   packageId: string;
   actorUserId: string;
+  countDownload?: boolean;
 }): Promise<{ petitionId: string; packageId: string; recipientAuthorityName: string }> {
   await ensureGovernanceSchemaReady();
   await assertNotEmergencyStopped();
 
   const res = await db.execute({
-    sql: `SELECT r.*, p.current_version_id, k.integrity_sha256 AS current_pkg_hash
+    sql: `SELECT r.*, p.current_version_id, p.environment, p.authority_name, p.authority_office, p.required_fields_json,
+                 k.integrity_sha256 AS current_pkg_hash
           FROM clarion_petition_export_requests r
           JOIN clarion_petitions p ON p.id = r.petition_id
           JOIN clarion_petition_packages k ON k.id = r.package_id
@@ -515,6 +548,8 @@ export async function validateApprovedExportForDownload(opts: {
   }
 
   const fieldScope = safeJsonParse<PetitionRequiredField[]>(row.field_scope_json, []);
+  requireLiveOperations(String(row.environment));
+  assertExportRecipientAndScope(row, fieldScope);
   const currentSnapshot = await computeConsentSnapshotHash({
     petitionId: String(row.petition_id),
     versionId: String(row.version_id),
@@ -530,10 +565,16 @@ export async function validateApprovedExportForDownload(opts: {
     throw new PetitionError("consent_snapshot_changed", "Signatures or consent changed since approval. Request fresh approval.", 409);
   }
 
-  await db.execute({
-    sql: "UPDATE clarion_petition_export_requests SET download_count = download_count + 1 WHERE id = ?",
-    args: [opts.exportRequestId],
-  });
+  await assertNotEmergencyStopped();
+  if (opts.countDownload !== false) {
+    const updated = await db.execute({
+      sql: "UPDATE clarion_petition_export_requests SET download_count = download_count + 1 WHERE id = ? AND status = 'approved' AND julianday(expires_at) > julianday('now')",
+      args: [opts.exportRequestId],
+    });
+    if (updated.rowsAffected !== 1) {
+      throw new PetitionError("export_not_approved", "The export approval has been revoked, changed or expired.", 403);
+    }
+  }
 
   return {
     petitionId: String(row.petition_id),

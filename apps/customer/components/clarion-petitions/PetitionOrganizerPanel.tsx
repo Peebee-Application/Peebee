@@ -263,14 +263,10 @@ export function PetitionOrganizerPanel({ petition, onUpdated, onBack }: Props) {
 
   const deliver = () =>
     void run(async () => {
-      const approved = exportRequests.find((r) => r.status === "approved");
-      let pkgId = approved?.packageId ?? null;
-      if (!pkgId) {
-        const pkgs = (await api.clarionPetitionListPackages(petition.id)).packages.filter(
-          (p) => p.packageKind === "restricted_register",
-        );
-        pkgId = pkgs[0]?.id ?? null;
-      }
+      const { exportRequests: freshRequests } = await api.clarionPetitionListExportRequests(petition.id);
+      setExportRequests(freshRequests);
+      const approved = freshRequests.find((r) => r.status === "approved" && !!r.expiresAt && Date.parse(r.expiresAt) > Date.now());
+      const pkgId = approved?.packageId ?? null;
       if (!pkgId) {
         throw new Error("Request and obtain an approved restricted register package before recording formal delivery.");
       }

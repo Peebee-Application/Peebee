@@ -38,7 +38,7 @@ import { getClarionPetitionsConfig } from "./settings.js";
 import {
   assertNotEmergencyStopped,
   invalidateStaleExportRequests,
-  isGovernanceSchemaReady,
+  ensureGovernanceSchemaReady,
   listPostSubmissionRequestsBySignature,
   recordPostSubmissionAuthorityRequest,
   validateApprovedExportForDownload,
@@ -2502,13 +2502,12 @@ export async function createPetitionPackage(
     await assertNotEmergencyStopped();
     if (!actor) throw new PetitionError("auth_required", "Authentication required for restricted register export.", 401);
     await requireOrganizerOrAdmin(petitionId, actor, { requireRegisterAccess: true });
-    if (await isGovernanceSchemaReady()) {
-      throw new PetitionError(
-        "two_person_approval_required",
-        "Restricted signer register exports require two-person approval. Submit an export request for independent reviewer approval first.",
-        403,
-      );
-    }
+    await ensureGovernanceSchemaReady();
+    throw new PetitionError(
+      "two_person_approval_required",
+      "Restricted signer register exports require two-person approval. Submit an export request for independent reviewer approval first.",
+      403,
+    );
   }
 
   const petition = await getPetitionBySlugOrId(petitionId, actor);
@@ -2517,11 +2516,7 @@ export async function createPetitionPackage(
   const packageId = makeId("ppkg");
   const packageCode = `CLR-PKG-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
 
-  const eligibleSigners =
-    input.packageKind === "restricted_register"
-      ? (await getRestrictedRegister(petitionId, actor!, input.purpose || "Generate restricted submission package", ipHash))
-          .signers.filter((s) => s.signatureState === "eligible" && s.versionNumber===petition.currentVersionNumber)
-      : [];
+  const eligibleSigners: RestrictedSignerRow[] = [];
 
   const amendRes = await db.execute({
     sql: `SELECT a.kind, a.post_submission, a.reason, a.created_at, s.signer_ref
@@ -2533,7 +2528,7 @@ export async function createPetitionPackage(
   const manifest = {
     petition:{...await getPetitionBySlugOrId(petitionId,null),timeline:petition.timeline.filter(t=>t.visibility==="public")},
     signers:eligibleSigners,
-    amendmentManifest:(input.packageKind==="restricted_register"?amendRes.rows:[]).map(a=>({signerRef:String(a.signer_ref),kind:String(a.kind),postSubmission:Number(a.post_submission)===1,reason:null,createdAt:String(a.created_at)})),
+    amendmentManifest: [],
     petitionId,
     versionId: petition.currentVersionId,
     versionNumber: petition.currentVersionNumber,
@@ -2575,10 +2570,10 @@ export async function createPetitionPackage(
     petitionId,
     actorUserId: actor?.userId ?? null,
     actorRole: actor?.role ?? "public",
-    action: input.packageKind === "restricted_register" ? "restricted_package_generated" : "public_pdf_generated",
+    action: "public_pdf_generated",
     targetType: "package",
     targetId: packageId,
-    purpose: input.purpose?.trim() || (input.packageKind === "restricted_register" ? "Submission package export" : "Public summary download"),
+    purpose: input.purpose?.trim() || "Public summary download",
     ipHash,
   });
 
@@ -2645,21 +2640,21 @@ export async function renderPackagePdfByToken(
     await assertNotEmergencyStopped();
     await assertRegisterRetained(petitionId);
     const config = await getClarionPetitionsConfig();
-    if (verified.tokenEpoch !== undefined && verified.tokenEpoch !== config.restrictedTokenEpoch) {
+    await ensureGovernanceSchemaReady();
+    if (verified.tokenEpoch !== config.restrictedTokenEpoch) {
       throw new PetitionError("token_revoked", "This restricted download link has been revoked.", 403);
     }
     if(!actor||actor.userId!==verified.actorId||actor.userId!==String(pkg.generated_by_user_id)) throw new PetitionError("forbidden","Sign in as the authorized exporting account.",403);
     await requireOrganizerOrAdmin(petitionId,actor,{requireRegisterAccess:true});
-    if (await isGovernanceSchemaReady()) {
-      if (!verified.exportRequestId) {
-        throw new PetitionError("two_person_approval_required", "Restricted register download requires an independently approved export request.", 403);
-      }
-      await validateApprovedExportForDownload({
-        exportRequestId: verified.exportRequestId,
-        packageId,
-        actorUserId: actor.userId,
-      });
+    if (!verified.exportRequestId) {
+      throw new PetitionError("two_person_approval_required", "Restricted register download requires an independently approved export request.", 403);
     }
+    await validateApprovedExportForDownload({
+      exportRequestId: verified.exportRequestId,
+      packageId,
+      actorUserId: actor.userId,
+      countDownload: false,
+    });
   }
   await getPetitionBySlugOrId(petitionId,actor);
   const manifestText=String(pkg.manifest_json);
@@ -2668,7 +2663,7 @@ export async function renderPackagePdfByToken(
   if(!manifest.petition||!Array.isArray(manifest.signers)) throw new PetitionError("obsolete_package","Generate a new immutable export.",409);
   const petition=manifest.petition;
 
-  await addPetitionAudit({
+  const auditDownload = () => addPetitionAudit({
     petitionId,
     actorUserId: verified.actorId === "public" ? null : verified.actorId,
     actorRole: verified.actorId === "public" ? "public" : "authorized",
@@ -2702,9 +2697,22 @@ export async function renderPackagePdfByToken(
       legalFormatProfile: petition.legalFormatProfile,
       timeline: petition.timeline.filter((t) => t.visibility === "public"),
     });
+    await auditDownload();
     return { bytes, filename: `${petition.slug}-public-summary.pdf`, packageKind };
   }
 
+  // An intervening signature or correction between package preparation and
+  // consent hashing must not leave a stale register apparently approved.
+  const currentSigners = (await getRestrictedRegister(petitionId, actor!, "Validate restricted export snapshot")).signers
+    .filter((signer) => signer.signatureState === "eligible" && signer.versionNumber === Number(pkg.version_number));
+  if (JSON.stringify(manifest.signers) !== JSON.stringify(currentSigners)) {
+    throw new PetitionError("stale_package", "Signer details or eligibility changed. Request a fresh export.", 409);
+  }
+  await validateApprovedExportForDownload({
+    exportRequestId: verified.exportRequestId!,
+    packageId,
+    actorUserId: actor!.userId,
+  });
   const bytes = generateRestrictedRegisterPdf({
     packageCode: String(pkg.package_code),
     isPracticeSample: Number(pkg.is_practice_sample) === 1,
@@ -2722,6 +2730,7 @@ export async function renderPackagePdfByToken(
     signers:manifest.signers,
     amendmentManifest:manifest.amendmentManifest,
   });
+  await auditDownload();
   return { bytes, filename: `${petition.slug}-restricted-register.pdf`, packageKind };
 }
 
@@ -2797,40 +2806,67 @@ export async function recordPetitionSubmission(
   const manifest=JSON.parse(manifestText) as {signers:RestrictedSignerRow[]};
   const current=(await getRestrictedRegister(petitionId,actor,"Validate exact submission snapshot")).signers.filter(s=>s.signatureState==="eligible"&&s.versionNumber===Number(row.current_version_number));
   if(JSON.stringify(manifest.signers)!==JSON.stringify(current)) throw new PetitionError("stale_package","Signer details or eligibility changed. Generate a fresh export.",409);
+  // Preparing a snapshot is not authorization to disclose it through handover.
+  await ensureGovernanceSchemaReady();
+  const approval = await db.execute({
+    sql: "SELECT id FROM clarion_petition_export_requests WHERE petition_id = ? AND package_id = ? AND requested_by_user_id = ? AND status = 'approved' LIMIT 1",
+    args: [petitionId, input.packageId, actor.userId],
+  });
+  if (!approval.rows[0]) throw new PetitionError("two_person_approval_required", "Formal handover requires an active independent approval for this exact register and requester.", 403);
+  await validateApprovedExportForDownload({
+    exportRequestId: String(approval.rows[0].id),
+    packageId: input.packageId,
+    actorUserId: actor.userId,
+    countDownload: false,
+  });
   const subId=makeId("psub");
   const submittedAt = input.submittedAt || new Date().toISOString();
-  await db.execute({
-    sql: `INSERT INTO clarion_petition_submissions (
-            id, petition_id, package_id, version_id, recipient_authority_name, recipient_office,
-            channel, submitted_at, submitted_by_user_id, provenance_note, follow_up_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      subId,
-      petitionId,
-      input.packageId,
-      String(pkg.version_id),
-      input.recipientAuthorityName.trim(),
-      input.recipientOffice?.trim() || null,
-      input.channel,
-      submittedAt,
-      actor.userId,
-      input.provenanceNote?.trim() || null,
-      input.followUpAt ?? null,
-    ],
-  });
-
-  // Stamp eligible signatures included in this immutable package
-  await db.execute({
-    sql: `UPDATE clarion_petition_signatures
-          SET submitted_in_package_id = COALESCE(submitted_in_package_id, ?), updated_at = datetime('now')
-          WHERE petition_id = ? AND version_id=? AND signature_state='eligible' AND signer_ref IN (SELECT value FROM json_each(?))`,
-    args: [input.packageId,petitionId,String(pkg.version_id),JSON.stringify(manifest.signers.map(s=>s.signerRef))],
-  });
-
-  await db.execute({
-    sql: "UPDATE clarion_petitions SET status = 'submitted', follow_up_at = COALESCE(?, follow_up_at), updated_at = datetime('now') WHERE id = ?",
-    args: [input.followUpAt ?? null, petitionId],
-  });
+  await assertNotEmergencyStopped();
+  try {
+    await executeBatch([{
+      sql: `INSERT INTO clarion_petition_submissions (
+              id, petition_id, package_id, version_id, recipient_authority_name, recipient_office,
+              channel, submitted_at, submitted_by_user_id, provenance_note, follow_up_at
+            ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            WHERE EXISTS (
+              SELECT 1 FROM clarion_petition_export_requests
+              WHERE id = ? AND status = 'approved' AND julianday(expires_at) > julianday('now')
+            ) AND EXISTS (
+              SELECT 1 FROM clarion_petitions
+              WHERE id = ? AND current_version_id = ? AND status IN ('closed','ready')
+            )`,
+      args: [
+        subId,
+        petitionId,
+        input.packageId,
+        String(pkg.version_id),
+        input.recipientAuthorityName.trim(),
+        input.recipientOffice?.trim() || null,
+        input.channel,
+        submittedAt,
+        actor.userId,
+        input.provenanceNote?.trim() || null,
+        input.followUpAt ?? null,
+        String(approval.rows[0].id),
+        petitionId,
+        String(pkg.version_id),
+      ],
+    }, requireChangedRow, {
+      // Stamp eligible signatures included in this immutable package in the same transaction.
+      sql: `UPDATE clarion_petition_signatures
+            SET submitted_in_package_id = COALESCE(submitted_in_package_id, ?), updated_at = datetime('now')
+            WHERE petition_id = ? AND version_id=? AND signature_state='eligible' AND signer_ref IN (SELECT value FROM json_each(?))`,
+      args: [input.packageId,petitionId,String(pkg.version_id),JSON.stringify(manifest.signers.map(s=>s.signerRef))],
+    }, {
+      sql: "UPDATE clarion_petitions SET status = 'submitted', follow_up_at = COALESCE(?, follow_up_at), updated_at = datetime('now') WHERE id = ?",
+      args: [input.followUpAt ?? null, petitionId],
+    }, requireChangedRow]);
+  } catch (error) {
+    if (String(error).includes("abort_atomic_write") || String(error).includes("JSON path")) {
+      throw new PetitionError("submission_changed", "Register approval or petition state changed before handover. Review and retry.", 409);
+    }
+    throw error;
+  }
 
   await addTimelineEvent({
     petitionId,
