@@ -316,7 +316,7 @@ export function PracticePetitionDetail({
 
   const engagement = useClarionEngagement("petition", listing.id);
   const [comments, setComments] = useState(false);
-  const p = fixture(listing, simApprovedBonus - simWithdrawn);
+  const p = fixture(listing, simApprovedBonus);
   const target = p.targetSignatures;
   const pct = target ? Math.min(100, Math.round((100 * p.counts.eligible) / target)) : 0;
   const receiptCode = extra.receiptCode ?? "PRC-PET-" + listing.id.slice(0, 4).toUpperCase() + "-2026";
@@ -433,7 +433,7 @@ export function PracticePetitionDetail({
                 {listing.eligibility && (
                   <div className="cc-card">
                     <CcToggle
-                      label={"I live or operate in " + listing.area}
+                      label={"I live in " + listing.area}
                       sub={listing.eligibility}
                       checked={!!extra.eligibleConfirmed}
                       onChange={(on) => onUpdate({ ...extra, eligibleConfirmed: on })}
@@ -452,10 +452,11 @@ export function PracticePetitionDetail({
                   <small>Digital assent simulation only — never sent to a real authority.</small>
                 </div>
                 <div className="cc-card cp-pet-rows">
-                  <CcToggle icon={PenLine} label="Explicit digital assent: I support this petition" checked={assent} onChange={setAssent} />
+                  <CcToggle icon={PenLine} label="I support this petition" sub="Explicit digital assent" checked={assent} onChange={setAssent} />
                   <CcToggle
                     icon={Eye}
-                    label="Explicit disclosure consent: share my name and area with the receiver"
+                    label="Share my name and area with the receiver"
+                    sub="Explicit disclosure consent"
                     checked={disclose}
                     onChange={setDisclose}
                   />

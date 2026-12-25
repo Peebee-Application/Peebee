@@ -220,7 +220,8 @@ export function PetitionSignSheet({ petition, isSignedIn, onSigned, onBack }: Pr
       </>}
     </>}
     {step===3&&<>
-      {phoneProofToken&&<span className="cp-pet-pill cp-pet-pill--gold"><CheckCircle2 size={15} aria-hidden/>Phone control confirmed (self-declared address)</span>}
+      {phoneProofToken&&<span className="cp-pet-pill cp-pet-pill--gold"><CheckCircle2 size={15} aria-hidden/>Phone confirmed</span>}
+      <p className="cp-pet-sub">Self-declared Ugandan address — phone verification confirms phone control, not legal residence or identity.</p>
       <CcChoices
         label="Your connection to this area"
         value={signerRelationship}
