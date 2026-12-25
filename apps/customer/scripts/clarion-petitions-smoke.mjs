@@ -48,6 +48,9 @@ try{
  await page.goto(origin+"/clarion-web/petitions/streetlights-for-nakiwogo?practice=server",{waitUntil:"domcontentloaded",timeout:120000});
  await page.getByRole("article",{name:/Streetlights for Nakiwogo/i}).getByRole("heading",{name:/Streetlights for Nakiwogo/i}).waitFor({timeout:45000});
  await page.locator(".cp-pet-detail-hero").waitFor({timeout:45000});
+ // Shared petition links on phones use the app presentation: the shared bottom nav carries Sign.
+ await navBtn("Sign petition").waitFor({timeout:45000});
+ assert.equal(await nav.count(),1,"shared petition link renders the shared bottom nav");
  assert.equal(real.filter(x=>x.includes("/sign")).length,writesBefore,"Viewing a shared link does not submit a signature");
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,"mobile web horizontal overflow");
  await page.setViewportSize({width:1280,height:900});
@@ -71,6 +74,11 @@ try{
    await page.getByText("Sample draft saved in this Practice session. Nothing was published or sent.",{exact:true}).waitFor();
  }
  await page.setViewportSize({width:390,height:844});
+ // The web Petitions create page on phones shows the wizard with its nav actions.
+ await page.goto(origin+"/clarion-web/create?type=petition&practice=ui",{waitUntil:"domcontentloaded",timeout:120000});
+ await page.getByRole("heading",{name:"What is it about?"}).waitFor({timeout:45000});
+ await navBtn("Next").waitFor({timeout:45000});
+ await nav.getByRole("button",{name:"Back",exact:true}).waitFor({timeout:45000});
  await page.goto(origin+"/clarion/petitions?practice=ui",{waitUntil:"domcontentloaded",timeout:120000});
  await page.waitForTimeout(1200);
  assert.equal(real.length,before,"UI-only Practice never reaches Petitions backend");

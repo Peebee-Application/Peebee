@@ -44,8 +44,7 @@ export default async function Page({ params, searchParams }: Props) {
           </WebDetailFrame>
         }
       >
-        <div className="px-4 pb-10 pt-4">
-          <h1 className="page-title mb-4">Petitions</h1>
+        <div className="px-5 pb-10 pt-2">
           <PetitionDetailView slugOrId={resolvedSlug} webShareBasePath="/clarion-web/petitions" />
         </div>
       </PhoneClarion>
