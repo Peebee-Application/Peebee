@@ -17,7 +17,7 @@ function bind(client:Client){
 }
 test("frozen school progression criteria, exact roster/evidence, independent decision and finalization, stage credit calculation, private completed student history, and independently released academic statements",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")&&!x.startsWith("0326_")&&!x.startsWith("0332_")&&!x.startsWith("0334_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")&&!x.startsWith("0348_")&&!x.startsWith("0326_")&&!x.startsWith("0332_")&&!x.startsWith("0334_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
  const tokens:Record<string,string>={};
  for(const [uid,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["examiner","customer",null,3],["learner","customer",null,4],["campus","customer",null,5],["outsider","customer",null,6],["teacher","customer",null,7],["registrar","customer",null,8],["guardian","customer",null,9]] as const){

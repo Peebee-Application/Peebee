@@ -19,7 +19,7 @@ function bind(client:Client){
 test("actual sandbox academic admission, owner scope, readiness, subscription, capacity, distinct roster count and immutable estimates",async()=>{
  const client=createClient({url:"file::memory:"});
  const dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")).sort()){
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")&&!x.startsWith("0348_")).sort()){
   for(const q of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(q);
  }
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
