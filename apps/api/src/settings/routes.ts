@@ -1,3 +1,4 @@
+import { sandboxDuty } from "../sacco-live/sandbox-scope.js";
 import {spacesConfig,getSpacesConfig} from "../spaces/config.js";
 import {identityKey,policySchema,policy as identityPolicy,ready as identityReady,now as identityNow} from "../identity/policy.js";
 import {configured as identityVendors} from "../identity/vendors.js";
@@ -197,6 +198,7 @@ settingsRoutes.put("/admin/staff/:id/financial-access", requireAuth, requireRole
   const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_setting", message: "Choose whether to grant Financials access." }, 400);
   const id = c.req.param("id") ?? "";
+  if(sandboxDuty(id))return c.json({error:"sandbox_scope",message:"Sandbox identities cannot receive production Financials access."},403);
   const key = financialAccessKey + id;
   const staff = (await db.execute({
     sql: `SELECT u.admin_role, access.value FROM users u

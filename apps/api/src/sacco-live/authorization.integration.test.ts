@@ -8,6 +8,9 @@ import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { invalidateSettingsCache } from "../lib/settings.js";
 import { signToken } from "../auth/jwt.js";
+import { saccoSandbox } from "./sandbox.js";
+import { requireAuth } from "../auth/middleware.js";
+import { sandboxMayCall } from "./sandbox-scope.js";
 import { saccoLiveAdmin } from "./admin.js";
 import { hasLiveAuthorization } from "./authorization.js";
 
@@ -45,4 +48,32 @@ test("live authorization requires independent super admins and revocation closes
   assert.equal((await post("/"+id+"/revoke",0)).status,200);
   assert.equal(await hasLiveAuthorization("circle_finance"),false);
  } finally {setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();client.close();}
+});
+
+test("sandbox identities can rehearse approvals but cannot access production admin routes",async()=>{
+ process.env.JWT_SECRET="synthetic-sacco-sandbox-test";
+ const client=createClient({url:"file::memory:"});
+ try{
+  const folder=new URL("../db/migrations/",import.meta.url);
+  for(const f of readdirSync(folder).filter(f=>f.endsWith(".sql")).sort())
+   for(const sql of splitSqlStatements(readFileSync(new URL(f,folder),"utf8")))await client.execute(sql);
+  bind(client);
+  const finance="sacco_test_finance_test",accounting="sacco_test_accounting_test";
+  await client.execute({sql:"INSERT INTO users(id,name,email,password_hash,role,admin_role) VALUES(?,?,?,'h','admin',NULL),(?,?,?,'h','admin',NULL)",args:[finance,"Finance","finance@example.test",accounting,"Accounting","accounting@example.test"]});
+  const app=new Hono().get("/v1/admin/private",requireAuth,c=>c.json({ok:true})).route("/v1",saccoSandbox).route("/v1",saccoLiveAdmin);
+  const tokens=await Promise.all([finance,accounting].map(sub=>signToken({sub,role:"admin"})));
+  const call=(path:string,who:number,method="POST",body?:unknown)=>app.request("/v1"+path,{method,headers:{Authorization:"Bearer "+tokens[who],"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
+  const base="/admin/sacco-sandbox/records";
+  assert.equal((await call("/admin/private",0,"GET")).status,403);
+  assert.equal((await call("/admin/sacco-live/authorizations",0,"GET")).status,403);
+  assert.equal((await call(base,1,"POST",{product:"circle_finance"})).status,403);
+  const r=await call(base,0,"POST",{product:"circle_finance"});assert.equal(r.status,201,await r.clone().text());
+  const {id}=await r.json();
+  assert.equal((await call(base+"/"+id+"/approve",0)).status,403);
+  assert.equal((await call(base+"/"+id+"/approve",1)).status,200);
+  assert.equal((await call(base+"/"+id+"/approve",1)).status,409);
+  assert.equal(await hasLiveAuthorization("circle_finance"),false);
+  assert.equal((await client.execute("SELECT COUNT(*) AS n FROM sacco_live_authorizations")).rows[0].n,0);
+  assert.equal(sandboxMayCall(finance,"customer","GET","/v1/auth/me"),false);
+ }finally{setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();client.close();}
 });

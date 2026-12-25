@@ -18,6 +18,7 @@ function InviteForm({ onInvited, onCancel }: { onInvited: () => void; onCancel: 
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [role, setRole] = useState<AdminRole>("customer_manager");
+  const [sandboxDuty,setSandboxDuty]=useState<""|"finance"|"accounting">("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ emailFailed?: boolean; tempPassword?: string } | null>(null);
@@ -27,7 +28,7 @@ function InviteForm({ onInvited, onCancel }: { onInvited: () => void; onCancel: 
     setError(null);
     setBusy(true);
     try {
-      const res = await api.adminInviteStaff({ name, email, phone: phone || undefined, adminRole: role });
+      const res = await api.adminInviteStaff({ name, email, phone: phone || undefined, adminRole: role, sandboxDuty:sandboxDuty||undefined });
       if (res.emailFailed) {
         setResult({ emailFailed: true, tempPassword: res.tempPassword });
       } else {
@@ -99,7 +100,13 @@ function InviteForm({ onInvited, onCancel }: { onInvited: () => void; onCancel: 
       </div>
       <div className="space-y-2">
         <label className="text-xs font-semibold text-ink-500">Role</label>
-        {ADMIN_ROLES.map((r) => (
+        <Select aria-label="Account scope" value={sandboxDuty||"production"} onValueChange={v=>setSandboxDuty(v==="production"?"":v as "finance"|"accounting")}>
+          <option value="production">Production staff</option>
+          <option value="finance">SACCO sandbox Finance</option>
+          <option value="accounting">SACCO sandbox Accounting</option>
+        </Select>
+        {sandboxDuty&&<p className="text-xs text-ink-500">Test desk only. Cannot access live financial approvals or production admin data.</p>}
+        {!sandboxDuty&&ADMIN_ROLES.map((r) => (
           <label
             key={r}
             className={`flex items-start gap-2.5 rounded-xl border p-2.5 ${role === r ? "border-gold bg-gold/10" : "border-[var(--border-faint)]"}`}
@@ -126,6 +133,7 @@ function StaffRow({ member, onChanged }: { member: StaffMember; onChanged: () =>
   const [error, setError] = useState<string | null>(null);
   const [confirmSuspend, setConfirmSuspend] = useState(false);
   const isSelf = member.id === me?.id;
+  const sandbox=member.id.startsWith("sacco_test_");
 
   async function changeRole(role: string) {
     setBusy(true);
@@ -201,8 +209,8 @@ function StaffRow({ member, onChanged }: { member: StaffMember; onChanged: () =>
         </span>
       </div>
 
-      <Select aria-label="Admin role"
-        value={member.admin_role}
+      {sandbox?<p className="text-sm font-semibold">SACCO sandbox · {member.id.startsWith("sacco_test_finance_")?"Finance":"Accounting"}</p>:<Select aria-label="Admin role"
+        value={member.admin_role??undefined}
         disabled={busy || isSelf}
         onValueChange={(value) => changeRole(value)}
         className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2 text-sm outline-none focus:border-gold disabled:opacity-60"
@@ -212,9 +220,9 @@ function StaffRow({ member, onChanged }: { member: StaffMember; onChanged: () =>
             {ADMIN_ROLE_LABELS[r]}
           </option>
         ))}
-      </Select>
+      </Select>}
 
-      {member.admin_role !== "super_admin" && (
+      {!sandbox&&member.admin_role !== "super_admin" && (
         <label className="flex min-h-10 items-center justify-between gap-3 text-sm font-semibold text-ink">
           Financial model access
           <input type="checkbox" checked={!!member.financial_access} disabled={busy} onChange={() => void toggleFinancialAccess()} />

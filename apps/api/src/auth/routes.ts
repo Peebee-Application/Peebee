@@ -1,3 +1,4 @@
+import { sandboxDuty } from "../sacco-live/sandbox-scope.js";
 import bcrypt from "bcryptjs";
 import { Hono } from "hono";
 import { createRemoteJWKSet, jwtVerify } from "jose";
@@ -217,7 +218,8 @@ authRoutes.post("/login", async (c) => {
   if (!hasRequestedRole && requestedRole === "admin") {
     return c.json({ error: "admin_access_required", message: "Admin access must be granted by Peebee staff." }, 403);
   }
-  if (requestedRole === "admin" && !isAdminRole(row.admin_role)) {
+  if (sandboxDuty(row.id) && requestedRole !== "admin") return c.json({error:"sandbox_scope"},403);
+  if (requestedRole === "admin" && !isAdminRole(row.admin_role) && !sandboxDuty(row.id)) {
     return c.json({ error: "admin_access_required", message: "Admin access must be granted by Peebee staff." }, 403);
   }
   if (!hasRequestedRole && !(await hasTable("user_roles"))) {

@@ -1,3 +1,4 @@
+import { sandboxDuty } from "../sacco-live/sandbox-scope.js";
 import { isAdminRole } from "@peebee/shared";
 
 type UserRow = {
@@ -33,7 +34,7 @@ export function toAuthUser(row: Record<string, unknown>, activeRole?: "customer"
     // password — the random value set at creation was never shown to
     // anyone, so "change password" would have nothing to check it against.
     passwordSet: r.password_set_at != null,
-    adminRole: isAdminRole(r.admin_role) ? r.admin_role : null,
+    adminRole: !sandboxDuty(r.id) && isAdminRole(r.admin_role) ? r.admin_role : null,
     forcePasswordChange: r.force_password_change === 1,
     hasProfilePhoto: r.profile_photo_key != null,
   };

@@ -1,3 +1,4 @@
+import { saccoSandbox } from "./sacco-live/sandbox.js";
 import { saccoLiveAdmin } from "./sacco-live/admin.js";
 import {spacesRoutes} from "./spaces/routes.js";
 import { identityRoutes } from "./identity/routes.js";
@@ -430,6 +431,7 @@ app.route("/v1", clarionEngagementRoutes);
 app.route("/v1", clarionCirclesRoutes);
 app.route("/v1", circleFinanceRoutes);
 app.route("/v1", saccoLiveAdmin);
+app.route("/v1", saccoSandbox);
 app.route("/v1", circleLedgerRoutes);
 app.route("/v1", celebrationRoutes);
 app.route("/v1", clarionGroupsRoutes);

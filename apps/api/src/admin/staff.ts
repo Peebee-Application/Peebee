@@ -1,3 +1,4 @@
+import { sandboxDuty, type SandboxDuty } from "../sacco-live/sandbox-scope.js";
 /**
  * Staff account management — inviting, listing, changing role/status, and
  * resetting a forgotten password. Route wiring lives in admin/routes.ts;
@@ -54,23 +55,24 @@ export async function inviteStaff(input: {
   email: string;
   phone?: string;
   adminRole: AdminRole;
+  sandboxDuty?: SandboxDuty;
   invitedBy: string;
 }): Promise<InviteStaffResult> {
   const clash = await db.execute({
-    sql: "SELECT id FROM users WHERE email = ? OR (? IS NOT NULL AND phone = ?)",
+    sql: "SELECT id FROM users WHERE lower(email) = lower(?) OR (? IS NOT NULL AND phone = ?)",
     args: [input.email, input.phone ?? null, input.phone ?? null],
   });
   if (clash.rows.length > 0) return { ok: false, error: "email_taken" };
 
   const tempPassword = randomToken(15);
   const passwordHash = await bcrypt.hash(tempPassword, 10);
-  const id = crypto.randomUUID();
+  const id = input.sandboxDuty ? "sacco_test_"+input.sandboxDuty+"_"+crypto.randomUUID() : crypto.randomUUID();
 
   await db.execute({
     sql: `INSERT INTO users (id, name, email, phone, password_hash, role, admin_role, force_password_change,
                               invited_by, invited_at, email_verified_at)
           VALUES (?, ?, ?, ?, ?, 'admin', ?, 1, ?, datetime('now'), datetime('now'))`,
-    args: [id, input.name, input.email, input.phone ?? null, passwordHash, input.adminRole, input.invitedBy],
+    args: [id, input.name, input.email, input.phone ?? null, passwordHash, input.sandboxDuty ? null : input.adminRole, input.invitedBy],
   });
   await ensureAccountCode(id);
 
@@ -78,7 +80,7 @@ export async function inviteStaff(input: {
     await sendStaffInviteEmail(
       input.email,
       input.name,
-      ADMIN_ROLE_LABELS[input.adminRole],
+      input.sandboxDuty ? "SACCO sandbox "+input.sandboxDuty : ADMIN_ROLE_LABELS[input.adminRole],
       tempPassword,
       `${appBaseUrl("admin")}/login`,
     );
@@ -117,7 +119,7 @@ export async function resetStaffPassword(userId: string): Promise<ResetStaffPass
       await sendStaffInviteEmail(
         row.email as string,
         row.name as string,
-        ADMIN_ROLE_LABELS[row.admin_role as AdminRole],
+        sandboxDuty(userId) ? "SACCO sandbox "+sandboxDuty(userId) : ADMIN_ROLE_LABELS[row.admin_role as AdminRole],
         tempPassword,
         `${appBaseUrl("admin")}/login`,
       );
