@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { normalizeUsername, USERNAME_PATTERN, type AccountUsername } from "./account-username.js";
-import type { createApiClient } from "./api-client.js";
+import { friendlyErrorMessage, type createApiClient } from "./api-client.js";
 
 type Props = {
   api: Pick<ReturnType<typeof createApiClient>, "accountUsername" | "saveAccountUsername">;
@@ -46,7 +46,7 @@ export function AccountUsernameSettings({ api, className, inputClassName, button
       setDraft(saved.username);
       setNotice(`@${saved.username} saved.`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save your username.");
+      setError(friendlyErrorMessage(cause));
     } finally {
       setBusy(false);
     }
