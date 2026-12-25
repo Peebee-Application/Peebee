@@ -72,6 +72,9 @@ CREATE TRIGGER IF NOT EXISTS sprouts_home_return_responsibility AFTER UPDATE OF 
 WHEN OLD.state='boarded' AND NEW.state='returned' BEGIN
  UPDATE sprouts_responsibility SET current_member_id=(SELECT recovery_member_id FROM sprouts_home_routes WHERE id=NEW.route_id),proposed_member_id=NULL,revision=revision+1,changed_by=NEW.changed_by,changed_at=datetime('now')
  WHERE visit_id=NEW.visit_id AND school_id=NEW.school_id AND environment=NEW.environment;
+ -- Last pre-trip room is no longer a verified physical location. Staff must separately confirm the next room.
+ UPDATE sprouts_room_positions SET current_room_id=NULL,proposed_room_id=NULL,proposed_member_id=NULL,responsibility_revision=(SELECT revision FROM sprouts_responsibility WHERE visit_id=NEW.visit_id),revision=revision+1,changed_by=NEW.changed_by,changed_at=datetime('now')
+ WHERE visit_id=NEW.visit_id AND school_id=NEW.school_id AND environment=NEW.environment;
 END;
 CREATE TRIGGER IF NOT EXISTS sprouts_home_child_audit AFTER UPDATE OF revision ON sprouts_home_children BEGIN
  INSERT INTO sprouts_home_audit(id,route_id,child_id,revision,action,actor_id) VALUES(NEW.id||'-'||NEW.revision,NEW.route_id,NEW.id,NEW.revision,CASE WHEN NEW.state!=OLD.state THEN NEW.state ELSE NEW.consent END,NEW.changed_by);
@@ -120,3 +123,13 @@ WHEN EXISTS(SELECT 1 FROM sprouts_home_routes t WHERE t.school_id=NEW.school_id 
  AND t.status IN('moving','stopped','campus_pending') AND (NEW.current_member_id IN(t.driver_member_id,t.attendant_member_id) OR NEW.proposed_member_id IN(t.driver_member_id,t.attendant_member_id))
  AND NOT EXISTS(SELECT 1 FROM sprouts_home_children c WHERE c.route_id=t.id AND c.visit_id=NEW.visit_id AND c.state='boarded'))
 BEGIN SELECT RAISE(IGNORE); END;
+-- Preserve the existing room audit, but an intentionally unconfirmed post-route
+-- location must not be represented as a confirmed physical room.
+DROP TRIGGER IF EXISTS sprouts_room_moved;
+CREATE TRIGGER IF NOT EXISTS sprouts_room_moved AFTER UPDATE OF revision ON sprouts_room_positions
+WHEN NEW.revision!=OLD.revision BEGIN
+ INSERT INTO sprouts_room_audit(id,school_id,environment,object_kind,object_id,revision,action,actor_id,room_id)
+ VALUES(NEW.visit_id||'-'||NEW.revision,NEW.school_id,NEW.environment,'visit',NEW.visit_id,NEW.revision,
+ CASE WHEN NEW.proposed_room_id IS NOT NULL THEN 'proposed' WHEN NEW.current_room_id IS NULL THEN 'unconfirmed' ELSE 'confirmed' END,
+ NEW.changed_by,COALESCE(NEW.proposed_room_id,NEW.current_room_id));
+END;

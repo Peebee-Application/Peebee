@@ -37,6 +37,7 @@ test('home route: consent, stationary stop, atomic existing pass, safe campus re
  assert.equal((await call('/schools/s/sprouts/visits/visit1/release','owner',payload)).status,409);
  const release=(who:string,routeRevision:number,childRevision:number,extra={})=>call(staff+'/'+tid+'/release',who,{...payload,routeRevision,childRevision,childId:c1.id,...extra});
  assert.equal((await depart(3)).status,200);
+ assert.equal((await call('/sprouts/family/rooms','parent')).json.positions[0].currentRoomRef,null,'room must not claim child is on campus while aboard');
  assert.equal((await release('attendant',4,3)).status,409,'while moving');
  const stop=(who:string,revision:number,childId:string)=>call(staff+'/'+tid+'/stop',who,{revision,childId,confirmed:true});
  assert.equal((await stop('attendant',4,c1.id)).status,409);assert.equal((await stop('driver',4,c1.id)).status,200);
@@ -63,6 +64,7 @@ test('home route: consent, stationary stop, atomic existing pass, safe campus re
  t=await manifest();assert.equal(t.status,'completed');assert.equal(t.children.find((x:any)=>x.id===c2.id).state,'returned');
  assert.equal((await client.execute("SELECT state FROM sprouts_care_visits WHERE id='visit2'")).rows[0].state,'in_care');
  assert.equal((await client.execute("SELECT current_member_id FROM sprouts_responsibility WHERE visit_id='visit2'")).rows[0].current_member_id,'r');
+ assert.equal((await client.execute("SELECT current_room_id FROM sprouts_room_positions WHERE visit_id='visit2'")).rows[0].current_room_id,null,'recovery requires new physical room confirmation');
  await setPlatformEnvironment('live');assert.equal((await call(own,'owner')).json.ready,false);assert.equal((await call(own,'owner',create)).status,409);
  client.close();
 });
