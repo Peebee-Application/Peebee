@@ -1,0 +1,163 @@
+name: Learn native UI acceptance (isolated)
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/learn-native-ui-acceptance.yml'
+      - 'apps/customer-mobile/tests/maestro/**'
+permissions:
+  contents: read
+concurrency:
+  group: learn-native-acceptance-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-latest
+          - platform: ios
+            # Intel simulator's WebKit GPU process repeatedly became unresponsive.
+            # Use the standard Apple-silicon hosted runner for an independent attempt.
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      # No production API writes, credentials or OTA. Test the local bundled
+      # Practice simulator, never publish these modified builds.
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:9
+      ALLOW_LOCAL_API: '1'
+      PEEBEE_ANDROID_INTERNAL_TEST: '1'
+      MAESTRO_CLI_NO_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter customer-mobile build
+      - name: Prepare isolated test entry
+        run: |
+          # Capacitor's iOS 7.x router serves root index.html for extensionless
+          # routes. A root redirect to /learn/create/ therefore loops back into
+          # itself. Serve the real exported Learn route instead, and set its
+          # URL before the existing Practice bootstrap and Next hydration.
+          python - <<'PY'
+          from pathlib import Path
+          www = Path("apps/customer-mobile/www")
+          html = (www / "learn/create/index.html").read_text()
+          marker = '<script id="theme-init">'
+          assert marker in html and "__peebeePracticeSession" in html
+          prefix = '<script>try{history.replaceState(null,"","/learn/create/?practice=ui&topic=How%20do%20I%20bake%20a%20sponge%20cake%3F");}catch(e){document.addEventListener("DOMContentLoaded",function(){var p=document.createElement("p");p.textContent="QA entry routing failed: "+e.name;document.body.appendChild(p);});}</script>'
+          html = html.replace(marker, prefix + marker, 1)
+          (www / "index.html").write_text(html)
+          PY
+      - name: Install checksum-pinned Maestro CLI
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.10.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
+          python -c 'import hashlib,sys; data=open(sys.argv[1],"rb"); h=hashlib.file_digest(data,"sha256").hexdigest(); assert h=="29b675e10cc12080e445e9bfb2e2b4e4dfb9c0f2e30d5884120d258b5e1cd991", h' "$RUNNER_TEMP/maestro.zip"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Build Android debug and boot emulator
+        if: matrix.platform == 'android'
+        shell: bash
+        run: |
+          set -e
+          test -e /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          # The hosted runner lacks libpulse.so.0 even with -no-audio:
+          # QEMU links it at process startup. Install the OS runtime library.
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libpulse0
+          SDK="$RUNNER_TEMP/android-sdk"
+          TOOLS="$RUNNER_TEMP/android-command-line-tools.zip"
+          mkdir -p "$SDK/cmdline-tools"
+          curl --fail --location --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip -o "$TOOLS"
+          echo "7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee  $TOOLS" | sha256sum --check
+          unzip -q "$TOOLS" -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          export PATH="$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:$SDK/emulator:$PATH"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          printf '%s\n' "$SDK/platform-tools" "$SDK/emulator" "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          (set +o pipefail; yes | sdkmanager --sdk_root="$SDK" --licenses >/dev/null)
+          sdkmanager --sdk_root="$SDK" "platforms;android-36" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          pnpm --filter customer-mobile exec cap sync android
+          (cd apps/customer-mobile/android && bash ./gradlew assembleDebug)
+          mkdir -p native-qa-results
+          EMULATOR_LOG="$PWD/native-qa-results/android-emulator.log"
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then adb devices -l || true; tail -n 120 "$EMULATOR_LOG" || true; fi' EXIT
+          # Force SDK tools and emulator to use the same isolated device directory.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/learn-android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          set -o pipefail
+          echo no | avdmanager create avd --force --name peebee-learn-qa --package "system-images;android-35;google_apis;x86_64" --device pixel_6 --path "$ANDROID_AVD_HOME/peebee-learn-qa.avd" 2>&1 | tee "$EMULATOR_LOG"
+          avdmanager list avd 2>&1 | tee -a "$EMULATOR_LOG"
+          test -s "$ANDROID_AVD_HOME/peebee-learn-qa.avd/config.ini"
+          test -s "$ANDROID_AVD_HOME/peebee-learn-qa.ini"
+          (emulator -version && emulator -accel-check && emulator -list-avds) 2>&1 | tee -a "$EMULATOR_LOG"
+          emulator -list-avds | grep -Fx peebee-learn-qa
+          adb start-server
+          nohup emulator -avd peebee-learn-qa -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -accel on -gpu swiftshader_indirect -verbose >> "$EMULATOR_LOG" 2>&1 &
+          EMULATOR_PID=$!
+          SERIAL=emulator-5554
+          # Never wait for an absent emulator indefinitely. Preserve its logs
+          # even when boot fails, before the native test can begin.
+          BOOTED=0
+          for i in $(seq 1 120); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Android emulator exited before boot" >&2
+              exit 1
+            fi
+            if [ "$(timeout 8 adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+              BOOTED=1
+              break
+            fi
+            sleep 3
+          done
+          test "$BOOTED" = 1
+          timeout 30 adb -s "$SERIAL" shell input keyevent 82
+          timeout 120 adb -s "$SERIAL" install apps/customer-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          timeout 30 adb -s "$SERIAL" shell pm path online.peebee.customer
+      - name: Build iOS simulator and launch device
+        if: matrix.platform == 'ios'
+        shell: bash
+        run: |
+          set -e
+          pnpm --filter customer-mobile exec cap copy ios
+          pnpm --filter customer-mobile exec cap update ios
+          cd apps/customer-mobile/ios/App
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath build/qa CODE_SIGNING_ALLOWED=NO build
+          DEVICE="$(xcrun simctl list devices available -j | python -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in sorted(d.items(), reverse=True) if "iOS" in k for x in v if x["name"].startswith("iPhone")))' )"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" build/qa/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl get_app_container "$DEVICE" online.peebee.customer app
+      - name: Run installed native app with human-style UI actions
+        shell: bash
+        run: |
+          mkdir -p native-qa-results
+          cd native-qa-results
+          maestro --version
+          maestro test --format junit --output results.xml "$GITHUB_WORKSPACE/apps/customer-mobile/tests/maestro/learn-quick.yaml"
+      - name: Preserve evidence (tests and screenshots, no app bundles)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: learn-native-ui-${{ matrix.platform }}
+          path: |
+            native-qa-results/
+            ~/.maestro/tests/
+          if-no-files-found: warn
