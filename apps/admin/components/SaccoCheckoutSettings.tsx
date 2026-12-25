@@ -36,7 +36,7 @@ export function SaccoCheckoutSettings({product}:{product:Product}) {
   return <section className="space-y-3 rounded-xl border border-ink-200 p-4">
     <h2 className="font-bold">Checkout transaction policy</h2>
     <p className="text-sm">Sandbox only. Set a default for all groups or override it for one group. Changes apply to new contributions. Existing obligations retain their settlement workflow.</p>
-    {config&&!config.ready&&<p>Apply migration 0336 before configuring policies.</p>}
+    {config&&!config.ready&&<p>Apply migration 0337 before configuring policies.</p>}
     {config?.ready&&config.environment!=="sandbox"&&<p>Switch to Sandbox to edit checkout policies.</p>}
     {config?.ready&&config.environment==="sandbox"&&<>
       <label className="block text-sm">Scope

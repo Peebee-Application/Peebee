@@ -12,11 +12,9 @@ const page=await ctx.newPage();page.on("pageerror",e=>errors.push(e.message));
 const nav=page.getByRole("navigation",{name:"Primary navigation",exact:true});
 const navBtn=name=>nav.getByRole("button",{name,exact:true});
 try{
- // The web create page (/clarion-web/create) renders no shared bottom nav, so the wizard's nav
- // actions never appear there. Start from the app's Petitions hub, which uses the same wizard.
- await page.goto(origin+"/clarion/petitions",{waitUntil:"domcontentloaded",timeout:120000});
- await page.getByRole("region",{name:"Clarion Petitions",exact:true}).getByRole("tab",{name:"Near me",exact:true}).waitFor({timeout:45000});
- await navBtn("Start a petition").click();
+ // The web create page (/clarion-web/create?type=petition) shows the same wizard on phones, with
+ // Next and Save private draft in the shared bottom nav.
+ await page.goto(origin+"/clarion-web/create?type=petition",{waitUntil:"domcontentloaded",timeout:120000});
  await page.getByRole("heading",{name:"What is it about?"}).waitFor({timeout:45000});
  await page.locator("#cw-title").fill("Synthetic private browser petition");
  await navBtn("Next").click();
@@ -28,6 +26,9 @@ try{
  const draft=page.getByRole("region",{name:"Private petition draft",exact:true});
  await draft.getByRole("heading",{name:"Synthetic private browser petition",exact:true}).waitFor({timeout:45000});
  await draft.getByText("Private draft",{exact:true}).waitFor({timeout:45000});
+ assert.match(page.url(),/\/clarion-web\/petitions\//,"saving the private draft opens the web draft page");
+ // The web draft page carries Save draft in the shared bottom nav.
+ await navBtn("Save draft").waitFor({timeout:45000});
  assert.equal(await page.getByRole("button",{name:/Publish|Sign with|Share/}).count(),0);
  assert.equal(await page.getByLabel("Recipient email").count(),0);
  const pendingDownload=page.waitForEvent("download");

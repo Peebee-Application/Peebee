@@ -1,22 +1,22 @@
 "use client";
 
-import { BadgeDollarSign, BellRing, ChevronRight, MessageCircle, Truck, Wallet } from "lucide-react";
+import { BadgeDollarSign, BookOpen, BellRing, ChevronRight, MessageCircle, Truck, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { NotificationSettings } from "../../components/NotificationSettings";
 import { api } from "../../lib/api";
 import { loadOrderFeed } from "../../lib/order-feed";
 
-type Activity = { id: string; href: string; title: string; detail: string; kind: "fee" | "message" | "order" | "wallet" };
+type Activity = { id: string; href: string; title: string; detail: string; kind: "fee" | "message" | "order" | "wallet" | "learn" };
 
-const ICON = { fee: BadgeDollarSign, message: MessageCircle, order: Truck, wallet: Wallet } as const;
+const ICON = { fee: BadgeDollarSign, message: MessageCircle, order: Truck, wallet: Wallet, learn: BookOpen } as const;
 
 /** No separate notification inbox exists on the server; this gathers the
  * things that need you from live data: a rider's fee proposal, unread
  * messages and orders still in progress. */
 async function loadActivity(): Promise<Activity[]> {
-  const [active, threads, restaurantThreads, feed, walletAlerts] = await Promise.allSettled([
-    api.getActiveOrder(), api.getChatThreads(), api.getMyRestaurantChatThreads(), loadOrderFeed(), api.getWalletAlerts(),
+  const [active, threads, restaurantThreads, feed, walletAlerts, learn] = await Promise.allSettled([
+    api.getActiveOrder(), api.getChatThreads(), api.getMyRestaurantChatThreads(), loadOrderFeed(), api.getWalletAlerts(), api.learnStudioGenerationNotifications(),
   ]);
   const items: Activity[] = [];
   if (active.status === "fulfilled" && active.value.pendingFeeProposal && active.value.activeOrder) {
@@ -36,6 +36,9 @@ async function loadActivity(): Promise<Activity[]> {
     for (const alert of walletAlerts.value.alerts) {
       items.push({ id: `wallet-${alert.id}`, kind: "wallet", href: "/wallet", title: alert.title, detail: alert.body });
     }
+  }
+  if(learn.status==="fulfilled") for (const course of learn.value.notifications) {
+    items.push({id:`learn-${course.courseId}`,kind:"learn",href:`/learn/play/${encodeURIComponent(course.courseId)}`,title:"Your AI course is ready",detail:course.title});
   }
   if (feed.status === "fulfilled") {
     for (const list of feed.value.inProgress) {

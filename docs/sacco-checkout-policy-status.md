@@ -2,7 +2,7 @@
 
 This is a sandbox-only foundation. It does not enable live payments.
 
-Migration 0336_sacco_checkout_policy.sql must be applied manually before
+Migration 0337_sacco_checkout_policy.sql must be applied manually before
 editing policies. Existing behavior remains in place when the migration is
 absent or no policy is set. Group policies override the product-wide policy.
 The policy applies to new contributions. Existing obligations can still be

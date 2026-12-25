@@ -29,6 +29,7 @@ import { ensureLearnUser, oneRow } from "./service.js";
 export type GenerationJobInput = {
   jobId: string;
   runNonce?:string;
+  durableQueue?:boolean;
   courseId: string;
   userId: string;
   generationProfile?: "explorer" | "professional";
@@ -109,7 +110,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     stageLog.push({ stage, label, ...(provider ? { provider } : {}), at: new Date().toISOString() });
   };
 
-  const leaseAcquired = await acquireNarrationJobLease(input.jobId,input.runNonce);
+  const leaseAcquired = await acquireNarrationJobLease(input.jobId,input.runNonce,input.durableQueue);
   if (!leaseAcquired) {
     return;
   }

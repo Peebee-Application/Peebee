@@ -859,7 +859,7 @@ function LearnHome() {
 
       <LearnOneFormModal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => { setCreateOpen(false); void reloadAiCourses(); }}
         api={api}
         playHref={(id) => `/learn/play/${encodeURIComponent(id)}`}
         onCourseReady={(id) => router.push(`/learn/play/${encodeURIComponent(id)}`)}

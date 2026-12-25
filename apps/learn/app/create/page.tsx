@@ -514,6 +514,7 @@ function CreateRouter() {
       autoStart={params.get("auto") === "1"}
       title="Create a course"
       playHref={(id) => `/play/${encodeURIComponent(id)}`}
+      onBackground={() => router.push("/my-courses")}
       onCourseReady={(id) => router.push(`/play/${encodeURIComponent(id)}`)}
     /></>
   );
