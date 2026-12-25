@@ -22,7 +22,7 @@ export function clarionWebsiteUrl(raw: unknown): string {
 }
 
 export type ChannelsConfig = {
-  projects: { guestResourcesEnabled:boolean; guestOffersPerHour:number; guestMaxQuantity:number; livePlanningEnabled: boolean; sandboxEnabled: boolean; sandboxWalletEnabled:boolean; sandboxProviderEnabled:boolean; supplierConfirmMinutes:number };
+  projects: { guestResourcesEnabled:boolean; guestOffersPerHour:number; guestMaxQuantity:number; livePlanningEnabled: boolean; livePilotEnabled:boolean; livePilotAccountIds:string; sandboxEnabled: boolean; sandboxWalletEnabled:boolean; sandboxProviderEnabled:boolean; supplierConfirmMinutes:number };
   celebrations: { enabled: boolean; giftsEnabled:boolean; birthdayRemindersEnabled:boolean; birthdayRemindersPush:boolean; birthdayReminderHour:number; passSeconds: number; venueAfterRsvp: boolean };
   groups: { enabled: boolean; paidEnabled:boolean; refundsEnabled:boolean; allowComplimentaryTiers:boolean; maxTierPriceUgx:number; minTierPeriodDays:number; maxTierPeriodDays:number; chatPerMinute:number; reportsPerHour:number; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
   practiceDiscovery: { enabled: boolean; disabledExamples: string[] };
@@ -270,7 +270,9 @@ export const CHANNELS_FIELDS: ChannelsField[] = [
   B("causes", "projects.guestResourcesEnabled", "Public guest resource commitments", "Enable signed-out public non-money pledges for explicitly configured live resource requests. No payments or messages.", false),
   N("causes", "projects.guestOffersPerHour", "Guest resource requests per hour", "Rate limit per guest connection; receipt retries reuse the original pledge.", 8, 1, 60, "requests"),
   N("causes", "projects.guestMaxQuantity", "Guest resource quantity per pledge", "Maximum quantity in a single guest pledge.", 20, 1, 100000, "units"),
-  B("causes", "projects.livePlanningEnabled", "Clarion Projects live planning", "Enable real non-money project planning, resources and progress only. Financial features remain unavailable.", false),
+  B("causes", "projects.livePilotEnabled", "Restricted live Projects pilot", "Takes precedence over broad live planning. Only explicitly approved signed-in accounts can create or participate in private non-money pilot projects. Leave off until migrations and pilot accounts are verified.", false),
+  { section: "causes", path: "projects.livePilotAccountIds", label: "Approved Projects pilot account IDs", hint: "Comma-separated exact customer account IDs, 2–20 approved participants. Not phone numbers or names. Invalid input fails closed. Never exposed publicly.", kind: "text", default: "", maxLength: 2048 },
+  B("causes", "projects.livePlanningEnabled", "Clarion Projects broad live planning", "Separate broader release of real non-money planning, resources and progress. Keep off during the restricted pilot. Financial features remain unavailable.", false),
   B("causes", "projects.sandboxEnabled", "Clarion Projects sandbox", "Allows persistent synthetic delivery planning in the sandbox only. Pooled payments remain inactive.", false),
   B("causes", "groups.enabled", "Free Clarion Groups pilot", "Persistent free membership, chat, posts, polls and reservations. Paid tiers remain unavailable.", false),
   B("causes","groups.paidEnabled","Paid Clarion Groups","Enable prepaid paid memberships only after verified checkout/receipt and operating checks.",false),
@@ -489,6 +491,13 @@ function coerce(field: ChannelsField, raw: unknown): unknown {
       return [...new Set(raw.filter((v): v is string => typeof v === "string" && allowed.has(v)))];
     }
     case "text":
+      if (field.path === "projects.livePilotAccountIds") {
+        if (typeof raw !== "string" || raw.length > field.maxLength || !raw.trim()) return "";
+        const ids=raw.split(",").map(v=>v.trim());
+        // Never truncate a user ID or silently accept part of a malformed list.
+        if (ids.length>20 || ids.some(v=>! /^[a-zA-Z0-9_-]{1,100}$/.test(v))) return "";
+        return [...new Set(ids)].join(",");
+      }
       return field.path.startsWith("website.") ? clarionWebsiteUrl(raw) : typeof raw === "string" ? raw.slice(0, field.maxLength) : field.default;
   }
 }
@@ -505,6 +514,11 @@ export function sanitizeChannelsConfig(input: unknown): ChannelsConfig {
   const out: Record<string, unknown> = {};
   for (const f of CHANNELS_FIELDS) setAt(out, f.path, coerce(f, getAt(input, f.path)));
   const cfg = out as ChannelsConfig;
+  // A pilot must never silently leave a broad/public launch enabled when stopped.
+  if (cfg.projects.livePilotEnabled) {
+    cfg.projects.livePlanningEnabled=false;
+    cfg.projects.guestResourcesEnabled=false;
+  }
   // Structural rails: ranges that make sense only together.
   if (cfg.general.handleMaxLength < cfg.general.handleMinLength) cfg.general.handleMaxLength = cfg.general.handleMinLength;
   if (cfg.monetization.maxTierPriceUgx < cfg.monetization.minTierPriceUgx) cfg.monetization.maxTierPriceUgx = cfg.monetization.minTierPriceUgx;

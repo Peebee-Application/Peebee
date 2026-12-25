@@ -21,7 +21,7 @@ const templates = ["general","construction","events","community","education","ag
 const suggestedMilestones:Record<typeof templates[number],string[]>={general:[],construction:["Confirm site and scope","Prepare materials and labour","Inspect work","Hand over completed build"],events:["Confirm venue","Book catering and décor","Confirm arrangements","Deliver celebration"],community:["Confirm scope and partners","Coordinate resources","Verify completed work"],education:["Define learner needs","Arrange resources","Deliver activity","Review outcomes"],agriculture:["Prepare land and inputs","Plant or establish","Monitor production","Harvest and distribute"],business:["Define capital and scope","Acquire equipment","Begin operations","Review actual performance"]};
 const roles = ["manager","member","approver","treasurer","inspector"] as const;
 type Role = "owner" | typeof roles[number];
-type Project = { id:string; owner_id:string; group_id:string|null; title:string; objective:string; description:string; template:string; audience:"private"|"members"|"public"; finance_mode:"none"|"self"|"external"|"pooled"; status:string; target_date:string|null; public_summary:string; community_monitor:number; environment:string; closeout_note:string|null; asset_owner:string|null; maintenance_note:string|null; complexity:"simple"|"collaborative"|"advanced"; source_reference:string|null };
+type Project = { live_pilot?:number; id:string; owner_id:string; group_id:string|null; title:string; objective:string; description:string; template:string; audience:"private"|"members"|"public"; finance_mode:"none"|"self"|"external"|"pooled"; status:string; target_date:string|null; public_summary:string; community_monitor:number; environment:string; closeout_note:string|null; asset_owner:string|null; maintenance_note:string|null; complexity:"simple"|"collaborative"|"advanced"; source_reference:string|null };
 type Access = { p: Project; role: Role|null; invited:boolean };
 const unavailable = () => new ChannelsError("project_unavailable","This project is unavailable.",404);
 const invalid = (message: string) => new ChannelsError("invalid_project_action",message,400);
@@ -35,17 +35,30 @@ const qty = z.number().int().positive().max(100_000);
 const tables = ["clarion_projects","clarion_project_members","clarion_project_milestones","clarion_project_updates","clarion_project_resources","clarion_project_resource_offers","clarion_project_expenses","clarion_project_links","clarion_project_audit","clarion_project_supplier_invites","clarion_project_supplier_responses","clarion_project_inspections"];
 type ProjectEnvironment = "live"|"sandbox";
 const requestEnvironment=new WeakMap<Context,ProjectEnvironment>();
+const requestPilotAccounts=new WeakMap<Context,Set<string>>();
 const env=(c:Context):ProjectEnvironment=>requestEnvironment.get(c)??"sandbox";
-async function ready(allowLive=false):Promise<ProjectEnvironment>{
+const pilotAccounts=(c:Context)=>requestPilotAccounts.get(c);
+const pilot=(c:Context)=>!!pilotAccounts(c);
+const pilotFilter=(c:Context)=>pilot(c)?" AND live_pilot=1 AND audience='private' AND group_id IS NULL":"";
+async function ready(c:Context,allowLive=false):Promise<ProjectEnvironment>{
   const cfg=await getChannelsConfig();
   const environment=await getPlatformEnvironment();
-  if(inPractice()||(environment==="sandbox"?!cfg.projects.sandboxEnabled:(!allowLive||!cfg.projects.livePlanningEnabled))) throw unavailable();
+  if(inPractice()||(environment==="sandbox"?!cfg.projects.sandboxEnabled:!allowLive))throw unavailable();
+  if(environment==="live"){
+    if(cfg.projects.livePilotEnabled){
+      // Pilot overrides every broad/guest setting and fails closed before its additive migration.
+      const ids=new Set(cfg.projects.livePilotAccountIds.split(",").filter(Boolean));
+      const u=await auth(c);
+      if(ids.size<2||ids.size>20||!u||!ids.has(u)||!await findActiveUserWithRoleById(u,"customer")||!await hasColumn("clarion_projects","live_pilot"))throw unavailable();
+      requestPilotAccounts.set(c,ids);
+    }else if(!cfg.projects.livePlanningEnabled)throw unavailable();
+  }
   for(const table of tables) if(!await hasTable(table))throw unavailable();
   if(!await hasColumn("clarion_projects","complexity")||!await hasColumn("clarion_project_expenses","expense_date")||!await hasColumn("clarion_project_expenses","duplicate_reference_flag")||!await hasColumn("clarion_project_links","active"))throw unavailable();
   return environment;
 }
 function protectedRoute(fn:(c:Context)=>Promise<Response>,allowLive=false): Handler {
-  return async c=>{c.header("Cache-Control","private, no-store");try{requestEnvironment.set(c,await ready(allowLive));return await fn(c);}catch(e){return fail(c,e);}};
+  return async c=>{c.header("Cache-Control","private, no-store");try{requestEnvironment.set(c,await ready(c,allowLive));return await fn(c);}catch(e){return fail(c,e);}};
 }
 const protectedPlanningRoute=(fn:(c:Context)=>Promise<Response>)=>protectedRoute(fn,true);
 const get=async<T>(sql:string,args:(string|number|null)[]=[])=>((await db.execute({sql,args})).rows[0] as unknown as T|undefined)??null;
@@ -59,9 +72,9 @@ async function groupRole(groupId:string,userId:string,environment:ProjectEnviron
     JOIN clarion_group_profiles profile ON profile.group_id=g.id
     WHERE g.id=? AND m.user_id=? AND m.status='active' AND g.status='active' AND profile.environment=? AND (m.role!='owner' OR g.owner_id=m.user_id)`,[groupId,userId,environment]))?.role??null;
 }
-async function access(projectId:string,userId:string|null,environment:ProjectEnvironment="sandbox"):Promise<Access>{
-  if(!id.safeParse(projectId).success)throw unavailable();
-  const p=await get<Project>("SELECT * FROM clarion_projects WHERE id=? AND environment=? AND (?='sandbox' OR finance_mode='none')",[projectId,environment,environment]);if(!p)throw unavailable();
+async function access(projectId:string,userId:string|null,environment:ProjectEnvironment="sandbox",approvedPilotAccounts?:Set<string>):Promise<Access>{
+  if(!id.safeParse(projectId).success||(approvedPilotAccounts&&(!userId||!approvedPilotAccounts.has(userId))))throw unavailable();
+  const p=await get<Project>("SELECT * FROM clarion_projects WHERE id=? AND environment=? AND (?='sandbox' OR finance_mode='none')"+(approvedPilotAccounts?" AND live_pilot=1 AND audience='private' AND group_id IS NULL":""),[projectId,environment,environment]);if(!p)throw unavailable();
   let role:Role|null=null,invited=false;
   if(userId){
     const gRole=p.group_id?await groupRole(p.group_id,userId,environment):null;
@@ -84,9 +97,10 @@ function owner(a:Access){if(a.role!=="owner")throw unavailable();}
 async function auth(c:Context){const user=await resolveOptionalAuth(c);return user?.role==="customer"?user.sub:null;}
 const actor=(c:Context)=>c.get("user").sub;
 const customer=[requireAuth,requireRole("customer")] as const;
-const project=(c:Context)=>access(c.req.param("projectId")!,actor(c),env(c));
+const accessFor=(c:Context,p:string,u:string|null)=>access(p,u,env(c),pilotAccounts(c));
+const project=(c:Context)=>accessFor(c,c.req.param("projectId")!,actor(c));
 function publicSummary(p:Project){return {id:p.id,title:p.title,objective:p.public_summary,template:p.template,audience:p.audience,status:p.status,target_date:p.target_date,community_monitor:!!p.community_monitor,source_reference:p.community_monitor?p.source_reference:null};}
-function personalSummary(a:Access){const p=a.p;return {...publicSummary(p),objective:p.objective,finance_mode:p.finance_mode,role:a.role,invited:a.invited,group_owned:!!p.group_id,complexity:p.complexity};}
+function personalSummary(a:Access){const p=a.p;return {...publicSummary(p),objective:p.objective,finance_mode:p.finance_mode,role:a.role,invited:a.invited,group_owned:!!p.group_id,complexity:p.complexity,privatePilot:!!p.live_pilot};}
 async function batchChange(statements:DbStatement[]){try{await executeBatch(statements);}catch{throw conflict("The record changed. Refresh and try again.");}}
 async function computeForecast(p:Project,milestones:Record<string,unknown>[],tasks:Record<string,unknown>[],sandbox:boolean){
   const today=new Date().toISOString().slice(0,10);
@@ -116,22 +130,23 @@ clarionProjectsRoutes.get(base,protectedPlanningRoute(async c=>{
   const userId=await auth(c);
   const hasGroups=await hasTable("clarion_group_members");
   const groupClause=hasGroups?" OR group_id IN (SELECT group_id FROM clarion_group_members WHERE user_id=? AND status='active')":"";
-  const rows=(await db.execute({sql:`SELECT id FROM clarion_projects WHERE environment=? AND (?='sandbox' OR finance_mode='none') AND ((audience='public' AND status!='draft') OR owner_id=? OR id IN (SELECT project_id FROM clarion_project_members WHERE user_id=? AND status IN ('active','invited'))${groupClause}) ORDER BY created_at DESC LIMIT 100`,args:hasGroups?[env(c),env(c),userId,userId,userId]:[env(c),env(c),userId,userId]})).rows;
+  const rows=(await db.execute({sql:`SELECT id FROM clarion_projects WHERE environment=? AND (?='sandbox' OR finance_mode='none')${pilotFilter(c)} AND ((audience='public' AND status!='draft') OR owner_id=? OR id IN (SELECT project_id FROM clarion_project_members WHERE user_id=? AND status IN ('active','invited'))${groupClause}) ORDER BY created_at DESC LIMIT 100`,args:hasGroups?[env(c),env(c),userId,userId,userId]:[env(c),env(c),userId,userId]})).rows;
   const entries=[];
-  for(const row of rows){const a=await access(String(row.id),userId,env(c));if(a.role)entries.push(personalSummary(a));else if(a.invited)entries.push({id:a.p.id,title:a.p.title,invited:true,audience:a.p.audience});else if(canRead(a))entries.push(publicSummary(a.p));}
-  return c.json({projects:entries,sandbox:env(c)==="sandbox",canCreate:!!userId});
+  for(const row of rows){const a=await accessFor(c,String(row.id),userId);if(a.role)entries.push(personalSummary(a));else if(a.invited)entries.push({id:a.p.id,title:a.p.title,invited:true,audience:a.p.audience});else if(canRead(a))entries.push(publicSummary(a.p));}
+  return c.json({projects:entries,sandbox:env(c)==="sandbox",privatePilot:pilot(c),canCreate:!!userId});
 }));
 const projectInput=z.object({title:text(120),objective:text(500),description:z.string().trim().max(2000).default(""),template:z.enum(templates).default("general"),audience:audience.default("private"),financeMode:z.enum(["none","self","external","pooled"]).default("none"),targetDate:date.nullable().default(null),publicSummary:z.string().trim().max(500).default(""),communityMonitor:z.boolean().default(false),groupId:id.nullable().default(null),complexity:z.enum(["simple","collaborative","advanced"]).default("simple"),sourceReference:z.string().trim().max(500).nullable().default(null),seedMilestones:z.boolean().default(false)}).strict();
 clarionProjectsRoutes.post(base,...customer,protectedPlanningRoute(async c=>{
   const b=await body(c,projectInput),u=actor(c),p=newId("proj");
   if(env(c)==="live"&&b.financeMode!=="none")throw unavailable();
+  if(pilot(c)&&(b.audience!=="private"||b.groupId||b.communityMonitor||b.publicSummary))throw unavailable();
   if(b.groupId&&await groupRole(b.groupId,u,env(c))!=="owner")throw unavailable();
   if(b.audience==="public"&&!b.publicSummary)throw invalid("Preview and enter the public description first.");
   if(b.communityMonitor&&b.audience!=="public")throw invalid("Community monitoring uses the public observation view.");
   await executeBatch([
-    {sql:"INSERT INTO clarion_projects(id,owner_id,group_id,title,objective,description,template,audience,finance_mode,target_date,public_summary,community_monitor,environment,complexity,source_reference) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",args:[p,u,b.groupId,b.title,b.objective,b.description,b.template,b.audience,b.financeMode,b.targetDate,b.publicSummary,b.communityMonitor?1:0,env(c),b.complexity,b.communityMonitor?b.sourceReference:null]},
+    {sql:`INSERT INTO clarion_projects(id,owner_id,group_id,title,objective,description,template,audience,finance_mode,target_date,public_summary,community_monitor,environment,complexity,source_reference${pilot(c)?",live_pilot":""}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${pilot(c)?",1":""})`,args:[p,u,b.groupId,b.title,b.objective,b.description,b.template,b.audience,b.financeMode,b.targetDate,b.publicSummary,b.communityMonitor?1:0,env(c),b.complexity,b.communityMonitor?b.sourceReference:null]},
     ...(b.seedMilestones?suggestedMilestones[b.template].map(title=>({sql:"INSERT INTO clarion_project_milestones(id,project_id,title) VALUES(?,?,?)",args:[newId("pmile"),p,title]})):[]),
-    audit(p,u,"created"),
+    audit(p,u,pilot(c)?"live_pilot_created":"created"),
   ]);
   return c.json({id:p},201);
 }));
@@ -141,6 +156,7 @@ clarionProjectsRoutes.post(base+"/:projectId/draft",...customer,protectedPlannin
   if(await hasTable("clarion_project_group_mandates")&&await get("SELECT id FROM clarion_project_group_mandates WHERE project_id=? AND status IN ('pending','approved')",[a.p.id]))throw conflict("Cancel the group mandate and propose a fresh one before changing the project draft.");
   const b=await body(c,projectInput);
   if(env(c)==="live"&&b.financeMode!=="none")throw unavailable();
+  if(a.p.live_pilot&&(b.audience!=="private"||b.groupId||b.communityMonitor||b.publicSummary))throw unavailable();
   if(b.groupId!==a.p.group_id)throw conflict("Ownership transfer is a separate action.");
   if(b.audience==="public"&&!b.publicSummary)throw invalid("Enter and review the public summary.");
   if(b.communityMonitor&&b.audience!=="public")throw invalid("Community monitoring needs public visibility.");
@@ -154,8 +170,8 @@ clarionProjectsRoutes.post(base+"/:projectId/draft",...customer,protectedPlannin
 clarionProjectsRoutes.get(base+"/portfolio",...customer,protectedPlanningRoute(async c=>{
  const u=actor(c),hasGroups=await hasTable("clarion_group_members");
  const groupClause=hasGroups?" OR group_id IN (SELECT group_id FROM clarion_group_members WHERE user_id=? AND status='active')":"";
- const rows=(await db.execute({sql:`SELECT id FROM clarion_projects WHERE environment=? AND (?='sandbox' OR finance_mode='none') AND (owner_id=? OR id IN (SELECT project_id FROM clarion_project_members WHERE user_id=? AND status='active')${groupClause}) ORDER BY created_at DESC LIMIT 100`,args:hasGroups?[env(c),env(c),u,u,u]:[env(c),env(c),u,u]})).rows;
- const items=[];for(const row of rows){const a=await access(String(row.id),u,env(c));if(!a.role)continue;
+ const rows=(await db.execute({sql:`SELECT id FROM clarion_projects WHERE environment=? AND (?='sandbox' OR finance_mode='none')${pilotFilter(c)} AND (owner_id=? OR id IN (SELECT project_id FROM clarion_project_members WHERE user_id=? AND status='active')${groupClause}) ORDER BY created_at DESC LIMIT 100`,args:hasGroups?[env(c),env(c),u,u,u]:[env(c),env(c),u,u]})).rows;
+ const items=[];for(const row of rows){const a=await accessFor(c,String(row.id),u);if(!a.role)continue;
  const p=a.p,progress=await get<{total:number;done:number;overdue:number}>("SELECT COUNT(*) total,COALESCE(SUM(status='done'),0) done,COALESCE(SUM(status!='done' AND due_date<date('now')),0) overdue FROM clarion_project_milestones WHERE project_id=?",[p.id]);
  const actions:string[]=[];if(["draft","active","paused","blocked"].includes(p.status)){
  if(p.status==="draft"&&a.role==="owner")actions.push("Review draft");
@@ -165,18 +181,18 @@ clarionProjectsRoutes.get(base+"/portfolio",...customer,protectedPlanningRoute(a
  if(await hasTable("clarion_project_revisions")&&await get("SELECT v.user_id FROM clarion_project_revision_votes v JOIN clarion_project_revisions r ON r.id=v.revision_id WHERE r.project_id=? AND r.status='pending' AND v.user_id=? AND v.decision IS NULL LIMIT 1",[p.id,u]))actions.push("Review proposed change");
  if(a.role==="approver"&&await hasTable("clarion_project_spending_requests")&&await get("SELECT s.id FROM clarion_project_spending_requests s WHERE s.project_id=? AND s.status='requested' AND s.disputed=0 AND s.requester!=? AND s.payee!=? AND NOT EXISTS(SELECT 1 FROM clarion_project_spending_votes v WHERE v.request_id=s.id AND v.approver=?) LIMIT 1",[p.id,u,u,u]))actions.push("Review spending request");
  }
- const final=await access(p.id,u,env(c));if(final.role!==a.role)continue;
+ const final=await accessFor(c,p.id,u);if(final.role!==a.role)continue;
  items.push({id:p.id,title:p.title,status:p.status,role:a.role,target_date:p.target_date,group_owned:!!p.group_id,progress,actions});
  }return c.json({items,sandbox:env(c)==="sandbox",truncated:rows.length===100});
 }));
 clarionProjectsRoutes.get(base+"/notifications",...customer,protectedPlanningRoute(async c=>{
  const u=actor(c),hasGroups=await hasTable("clarion_group_members"),hasTasks=await hasTable("clarion_project_tasks"),hasGuest=env(c)==="live"&&await hasTable("clarion_project_guest_pledges");
  const groupClause=hasGroups?" OR group_id IN (SELECT group_id FROM clarion_group_members WHERE user_id=? AND status='active')":"";
- const rows=(await db.execute({sql:`SELECT id FROM clarion_projects WHERE environment=? AND (?='sandbox' OR finance_mode='none') AND (owner_id=? OR id IN (SELECT project_id FROM clarion_project_members WHERE user_id=? AND status IN ('active','invited'))${groupClause}) ORDER BY created_at DESC LIMIT 100`,args:hasGroups?[env(c),env(c),u,u,u]:[env(c),env(c),u,u]})).rows;
+ const rows=(await db.execute({sql:`SELECT id FROM clarion_projects WHERE environment=? AND (?='sandbox' OR finance_mode='none')${pilotFilter(c)} AND (owner_id=? OR id IN (SELECT project_id FROM clarion_project_members WHERE user_id=? AND status IN ('active','invited'))${groupClause}) ORDER BY created_at DESC LIMIT 100`,args:hasGroups?[env(c),env(c),u,u,u]:[env(c),env(c),u,u]})).rows;
  const notifications:{id:string;projectId:string;projectTitle:string;kind:string;message:string;targetId:string|null}[]=[];
  const today=new Date().toISOString().slice(0,10),soon=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
  for(const row of rows){
-  const a=await access(String(row.id),u,env(c)),p=a.p;
+  const a=await accessFor(c,String(row.id),u),p=a.p;
   if(a.invited&&!["completed","cancelled"].includes(p.status)){notifications.push({id:"inv:"+p.id,projectId:p.id,projectTitle:p.title,kind:"invitation_pending",message:"You have a pending project invitation.",targetId:null});continue;}
   if(!a.role||!["draft","active","paused","blocked"].includes(p.status))continue;
   const isEditor=["owner","manager"].includes(a.role);
@@ -209,7 +225,7 @@ clarionProjectsRoutes.get(base+"/my-group-funding",...customer,protectedRoute(as
  return c.json({receipts:rows,sandbox:true});
 }));
 clarionProjectsRoutes.get(base+"/:projectId",protectedPlanningRoute(async c=>{
-  const u=await auth(c),a=await access(c.req.param("projectId")!,u,env(c));if(!canRead(a))throw unavailable();
+  const u=await auth(c),a=await accessFor(c,c.req.param("projectId")!,u);if(!canRead(a))throw unavailable();
   const p=a.p,inside=!!a.role,hasTasks=inside&&await hasTable("clarion_project_tasks");
   const [milestones,tasks,updates,resources,expenses,offers,members,links,supplierResponses,inspections]=await Promise.all([
     inside?db.execute({sql:"SELECT id,title,workstream,due_date,depends_on,status,evidence FROM clarion_project_milestones WHERE project_id=? ORDER BY created_at,id",args:[p.id]}):Promise.resolve({rows:[]}),
@@ -227,7 +243,7 @@ clarionProjectsRoutes.get(base+"/:projectId",protectedPlanningRoute(async c=>{
   const forecast=inside?await computeForecast(p,milestones.rows as Record<string,unknown>[],tasks.rows as Record<string,unknown>[],env(c)==="sandbox"):null;
   // Re-evaluate revocation/visibility after potentially sensitive reads.
   const ownership=inside?(p.group_id?await get<{name:string}>("SELECT name FROM clarion_groups WHERE id=?",[p.group_id]):await get<{name:string}>("SELECT name FROM users WHERE id=?",[p.owner_id])):null;
-  const final=await access(p.id,u,env(c));if(!canRead(final)||final.role!==a.role||final.p.audience!==p.audience||final.p.status!==p.status)throw unavailable();
+  const final=await accessFor(c,p.id,u);if(!canRead(final)||final.role!==a.role||final.p.audience!==p.audience||final.p.status!==p.status)throw unavailable();
   return c.json({project:inside?{...personalSummary(a),description:p.description,owner_label:ownership?.name??null,group_id:a.role==="owner"?p.group_id:null,public_summary:p.public_summary,closeout_note:p.closeout_note,asset_owner:p.asset_owner,maintenance_note:p.maintenance_note}:publicSummary(p),milestones:milestones.rows,tasks:tasks.rows,forecast,updates:updates.rows,resources:resources.rows,expenses:expenses.rows,offers:offers.rows,members:members.rows,links:links.rows,supplierResponses:supplierResponses.rows,inspections:inspections.rows,sandbox:env(c)==="sandbox"});
 }));
 clarionProjectsRoutes.post(base+"/:projectId/state",...customer,protectedPlanningRoute(async c=>{
@@ -252,7 +268,7 @@ clarionProjectsRoutes.post(base+"/:projectId/invite",...customer,protectedPlanni
   const a=await project(c);owner(a);editor(a);
   if(a.p.finance_mode==="pooled"&&await hasTable("clarion_project_finance_rules")&&await get("SELECT project_id FROM clarion_project_finance_rules WHERE project_id=?",[a.p.id]))throw conflict("Configure pooled members and approvers before proposing financial terms. Later changes require governance.");
   const b=await body(c,z.object({userId:id,role:z.enum(roles)}).strict());
-  if(b.userId===actor(c)||!await findActiveUserWithRoleById(b.userId,"customer")||a.p.group_id&&!await groupRole(a.p.group_id,b.userId,env(c)))throw unavailable();
+  if((pilot(c)&&(!pilotAccounts(c)!.has(b.userId)||["approver","treasurer"].includes(b.role)))||b.userId===actor(c)||!await findActiveUserWithRoleById(b.userId,"customer")||a.p.group_id&&!await groupRole(a.p.group_id,b.userId,env(c)))throw unavailable();
   await batchChange([{sql:"INSERT INTO clarion_project_members(project_id,user_id,role,status) VALUES(?,?,?,'invited') ON CONFLICT(project_id,user_id) DO UPDATE SET role=excluded.role,status='invited' WHERE clarion_project_members.status='revoked'",args:[a.p.id,b.userId,b.role]},requireChangedRow,audit(a.p.id,actor(c),"invited",b.userId,b.role)]);
   return c.json({ok:true});
 }));
@@ -288,7 +304,7 @@ clarionProjectsRoutes.post(base+"/:projectId/milestones/:milestoneId/tasks",...c
   if(!await get("SELECT id FROM clarion_project_milestones WHERE project_id=? AND id=?",[a.p.id,m]))throw unavailable();
   const b=await body(c,z.object({title:text(160),assigneeId:id.nullable().default(null),dueDate:date.nullable().default(null)}).strict());
   if(b.assigneeId){
-    const targetAccess=await access(a.p.id,b.assigneeId,env(c));
+    const targetAccess=await accessFor(c,a.p.id,b.assigneeId);
     if(!targetAccess.role)throw invalid("Tasks can only be assigned to active project participants.");
   }
   const t=newId("ptask");
@@ -428,13 +444,13 @@ clarionProjectsRoutes.get(base+"/linked/:kind/:targetId",protectedRoute(async c=
   if(kind==="group"){
     if(!u||!await groupRole(target,u))throw unavailable();
     const rows=(await db.execute({sql:"SELECT id FROM clarion_projects WHERE group_id=? AND environment='sandbox' ORDER BY created_at DESC LIMIT 100",args:[target]})).rows;
-    for(const row of rows){const a=await access(String(row.id),u,env(c));if(canRead(a))found.push({title:a.p.title,summary:a.role?a.p.objective:a.p.public_summary,id:a.p.id,status:a.p.status,previewOnly:false});}
+    for(const row of rows){const a=await accessFor(c,String(row.id),u);if(canRead(a))found.push({title:a.p.title,summary:a.role?a.p.objective:a.p.public_summary,id:a.p.id,status:a.p.status,previewOnly:false});}
     if(!await groupRole(target,u,env(c)))throw unavailable();
   }else{
     if(!await get("SELECT id FROM causes WHERE id=? AND environment='sandbox' AND status='live'",[target]))throw unavailable();
     const links=(await db.execute({sql:"SELECT project_id,audience,preview_title,preview_summary FROM clarion_project_links WHERE kind='campaign' AND target_id=? AND active=1",args:[target]})).rows;
     for(const link of links){
-      const a=await access(String(link.project_id),u,env(c));
+      const a=await accessFor(c,String(link.project_id),u);
       if(a.role){found.push({title:a.p.title,summary:a.p.objective,id:a.p.id,status:a.p.status,previewOnly:false});continue;}
       if(link.audience!=="public")continue;
       if(a.p.audience==="public"&&a.p.status!=="draft"){found.push({title:a.p.title,summary:a.p.public_summary,id:a.p.id,status:a.p.status,previewOnly:false});continue;}
@@ -647,7 +663,7 @@ clarionProjectsRoutes.post(base+"/:projectId/reuse",...customer,protectedPlannin
  if(tasks.length>200)throw conflict("Choose a smaller reusable plan.");
  const remap=new Map(milestones.map(m=>[String(m.id),newId("pmile")]));
  const final=await project(c);owner(final);
- await executeBatch([{sql:"INSERT INTO clarion_projects(id,owner_id,group_id,title,objective,description,template,audience,finance_mode,public_summary,community_monitor,environment,complexity) VALUES(?,?,NULL,?,?,'',?,'private','none','',0,?,?)",args:[target,u,b.title,b.objective,source.template,currentEnv,source.complexity]},
+ await executeBatch([{sql:`INSERT INTO clarion_projects(id,owner_id,group_id,title,objective,description,template,audience,finance_mode,public_summary,community_monitor,environment,complexity${pilot(c)?",live_pilot":""}) VALUES(?,?,NULL,?,?,'',?,'private','none','',0,?,?${pilot(c)?",1":""})`,args:[target,u,b.title,b.objective,source.template,currentEnv,source.complexity]},
  ...milestones.map(m=>({sql:"INSERT INTO clarion_project_milestones(id,project_id,title,workstream) VALUES(?,?,?,?)",args:[remap.get(String(m.id))!,target,String(m.title),String(m.workstream)]})),
  ...milestones.filter(m=>m.depends_on&&remap.has(String(m.depends_on))).map(m=>({sql:"UPDATE clarion_project_milestones SET depends_on=? WHERE project_id=? AND id=?",args:[remap.get(String(m.depends_on))!,target,remap.get(String(m.id))!]})),
  ...tasks.filter(t=>remap.has(String(t.milestone_id))).map(t=>({sql:"INSERT INTO clarion_project_tasks(id,project_id,milestone_id,title) VALUES(?,?,?,?)",args:[newId("ptask"),target,remap.get(String(t.milestone_id))!,String(t.title)]})),
@@ -656,7 +672,7 @@ clarionProjectsRoutes.post(base+"/:projectId/reuse",...customer,protectedPlannin
 }));
 // Report has explicit audience; public projection is never a redacted private report.
 async function buildProjectReport(c:Context){
- const u=await auth(c),currentEnv=env(c),a=await access(c.req.param("projectId")!,u,currentEnv),p=a.p,mode=c.req.query("audience")??"public";
+ const u=await auth(c),currentEnv=env(c),a=await accessFor(c,c.req.param("projectId")!,u),p=a.p,mode=c.req.query("audience")??"public";
  if(!["public","members"].includes(mode))throw invalid("Choose the report audience.");
  const inside=mode==="members";if(inside?!a.role:!(p.audience==="public"&&p.status!=="draft"))throw unavailable();
  const summary=inside?{title:p.title,objective:p.objective,status:p.status,targetDate:p.target_date,closeout:p.closeout_note,custodian:p.asset_owner,maintenance:p.maintenance_note}: {title:p.title,objective:p.public_summary,status:p.status,targetDate:p.target_date,communityMonitoring:!!p.community_monitor};
@@ -674,7 +690,7 @@ async function buildProjectReport(c:Context){
  financial={mode:"sandbox pooled",balance,budget};
  }else if(sandbox&&inside&&(p.finance_mode==="external"||p.finance_mode==="self"))financial={mode:"reported outside Peebee",totals:await get("SELECT COALESCE(SUM(amount_ugx),0) reported,COALESCE(SUM(CASE WHEN delivery='confirmed' THEN amount_ugx ELSE 0 END),0) delivery_confirmed,COALESCE(SUM(CASE WHEN review='disputed' THEN 1 ELSE 0 END),0) disputes FROM clarion_project_expenses WHERE project_id=?",[p.id])};
  const forecast=inside?await computeForecast(p,milestones.rows as Record<string,unknown>[],tasks.rows as Record<string,unknown>[],sandbox):null;
- const final=await access(p.id,u,currentEnv);if(final.role!==a.role||final.p.audience!==p.audience||final.p.status!==p.status)throw unavailable();
+ const final=await accessFor(c,p.id,u);if(final.role!==a.role||final.p.audience!==p.audience||final.p.status!==p.status)throw unavailable();
  const institutionReports=sandbox&&await hasTable("clarion_project_institution_reports")&&p.audience==="public"&&p.status!=="draft"?await institutionProjection(p.id):[];
  return {institutionReports,audience:mode,generatedAt:new Date().toISOString(),period:"All recorded project activity through generation date; latest 100 published updates",summary,updates:updates.rows,resources:resources.rows,milestones:milestones.rows,tasks:tasks.rows,forecast,financial,sandbox};
 }
@@ -854,7 +870,7 @@ clarionProjectsRoutes.post(associationPath+"/:associationId/withdraw",...custome
 clarionProjectsRoutes.get(base+"/source-related/:kind/:sourceId",...customer,protectedRoute(async c=>{
  await associationsReady();const kind=c.req.param("kind"),source=c.req.param("sourceId")!,u=actor(c);if(kind!=="celebration"&&kind!=="circle")throw unavailable();if(!await sourceAuthority(kind,source,u))throw unavailable();
  const rows=(await db.execute({sql:"SELECT project_id FROM clarion_project_association_plans WHERE kind=? AND source_id=? AND state='linked' AND created_by=?",args:[kind,source,u]})).rows,projects=[];
- for(const row of rows){const a=await access(String(row.project_id),u,env(c));if(a.role)projects.push({id:a.p.id,title:a.p.title,summary:a.p.objective,status:a.p.status,previewOnly:false});}
+ for(const row of rows){const a=await accessFor(c,String(row.project_id),u);if(a.role)projects.push({id:a.p.id,title:a.p.title,summary:a.p.objective,status:a.p.status,previewOnly:false});}
  if(!await sourceAuthority(kind,source,u))throw unavailable();return c.json({projects});
 }));
 clarionProjectsRoutes.post(associationPath+"/order",...customer,protectedRoute(async c=>{
@@ -897,10 +913,10 @@ async function institutionReady(){if(!await hasTable("clarion_project_institutio
 async function institutionProjection(p:string){return (await db.execute({sql:`SELECT r.id,r.report_date,r.body,r.public_reference,r.created_at,c.organization_label,c.state AS authority_state
  FROM clarion_project_institution_reports r JOIN clarion_project_institution_claims c ON c.id=r.claim_id AND c.project_id=r.project_id WHERE r.project_id=? AND c.state IN ('sandbox_approved','revoked') ORDER BY r.created_at DESC LIMIT 100`,args:[p]})).rows;}
 clarionProjectsRoutes.get(institutionPath,protectedRoute(async c=>{
- await institutionReady();const u=await auth(c),a=await access(c.req.param("projectId")!,u,env(c));if(a.p.audience!=="public"||!canRead(a))throw unavailable();
+ await institutionReady();const u=await auth(c),a=await accessFor(c,c.req.param("projectId")!,u);if(a.p.audience!=="public"||!canRead(a))throw unavailable();
  const claim=a.role==="owner"?await get("SELECT id,organization_label,public_reference,authority_explanation,state,review_reason FROM clarion_project_institution_claims WHERE project_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1",[a.p.id]):null;
  const reports=a.p.status!=="draft"?await institutionProjection(a.p.id):[];
- const current=await access(a.p.id,u,env(c));if(current.role!==a.role||current.p.audience!=="public"||!canRead(current))throw unavailable();
+ const current=await accessFor(c,a.p.id,u);if(current.role!==a.role||current.p.audience!=="public"||!canRead(current))throw unavailable();
  return c.json({claim,reports,sandbox:true,realAuthorityVerified:false});
 }));
 clarionProjectsRoutes.post(institutionPath,...customer,protectedRoute(async c=>{
@@ -947,6 +963,7 @@ const hashPartnerToken=(value:string)=>createHash("sha256").update(value).digest
 // general Groups catalogue or any private membership/role list. This narrow
 // read-only Projects transport works in server Sandbox, never UI Practice/live.
 clarionProjectsRoutes.get(base+"/eligible-owning-groups/list",...customer,protectedPlanningRoute(async c=>{
+ if(pilot(c))return c.json({groups:[]});
  if(!await hasTable("clarion_group_profiles"))throw unavailable();const u=actor(c);
  const rows=(await db.execute({sql:"SELECT g.id,g.name FROM clarion_groups g JOIN clarion_group_profiles gp ON gp.group_id=g.id AND gp.environment=? JOIN clarion_group_members gm ON gm.group_id=g.id AND gm.user_id=g.owner_id AND gm.status='active' AND gm.role='owner' WHERE g.owner_id=? AND g.status='active' ORDER BY g.name,g.id LIMIT 100",args:[env(c),u]})).rows;
  return c.json({groups:rows});
@@ -1071,7 +1088,7 @@ clarionProjectsRoutes.post(assetPath+"/report/:reportId/review",...customer,prot
 const guestSecret=z.string().regex(/^[a-f0-9]{64}$/);
 const guestHash=(token:string)=>createHash("sha256").update(token).digest("hex");
 async function guestReady(c:Context){
- if(env(c)!=="live"||!await hasTable("clarion_project_guest_options")||!await hasTable("clarion_project_guest_pledges")||!await hasTable("clarion_project_guest_events"))throw unavailable();
+ if(pilot(c)||env(c)!=="live"||!await hasTable("clarion_project_guest_options")||!await hasTable("clarion_project_guest_pledges")||!await hasTable("clarion_project_guest_events"))throw unavailable();
  return (await getChannelsConfig()).projects;
 }
 type GuestPledge={id:string;resource_id:string;project_title:string;resource_title:string;unit:string;quantity:number;received:number;status:string;instructions:string|null;review_state:string;review_note:string|null;resolution:string|null;project_active:number;project_id:string};
@@ -1094,14 +1111,14 @@ async function guestThrottle(c:Context,kind:string,limit:number){
  return result.allowed?null:tooManyRequests(c,result,"Too many requests. Keep your private receipt and try again later.");
 }
 clarionProjectsRoutes.get(base+"/:projectId/guest-resources",protectedPlanningRoute(async c=>{
- const cfg=await guestReady(c),u=await auth(c),a=await access(c.req.param("projectId")!,u,env(c));
+ const cfg=await guestReady(c),u=await auth(c),a=await accessFor(c,c.req.param("projectId")!,u);
  if(!canRead(a))throw unavailable();
  const coordinator=a.role==="owner"||a.role==="manager";
  const options=cfg.guestResourcesEnabled&&a.p.status==="active"&&a.p.audience==="public"?(await db.execute({sql:`SELECT r.id AS resource_id,g.accepted,g.general_area,g.window_label FROM clarion_project_guest_options g JOIN clarion_project_resources r ON r.id=g.resource_id
  WHERE r.project_id=? AND r.audience='public' AND g.enabled=1`,args:[a.p.id]})).rows:[];
  const pledges=coordinator?(await db.execute({sql:`SELECT q.id,q.resource_id,q.resource_title,q.unit,q.quantity,q.received,q.status,q.review_state,q.review_note,q.resolution FROM clarion_project_guest_pledges q
  JOIN clarion_project_resources r ON r.id=q.resource_id WHERE r.project_id=? ORDER BY q.created_at DESC LIMIT 200`,args:[a.p.id]})).rows:[];
- const final=await access(a.p.id,u,env(c));if(final.role!==a.role||final.p.audience!==a.p.audience||final.p.status!==a.p.status)throw unavailable();
+ const final=await accessFor(c,a.p.id,u);if(final.role!==a.role||final.p.audience!==a.p.audience||final.p.status!==a.p.status)throw unavailable();
  return c.json({options,pledges,canConfigure:coordinator&&cfg.guestResourcesEnabled&&a.p.audience==="public",maxQuantity:cfg.guestMaxQuantity});
 }));
 clarionProjectsRoutes.post(base+"/:projectId/guest-resources/:resourceId/configure",...customer,protectedPlanningRoute(async c=>{

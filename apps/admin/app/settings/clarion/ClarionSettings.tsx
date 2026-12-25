@@ -134,7 +134,7 @@ function FieldControl({
 const pages = {
   calls: { label: "Campaigns & calls", title: "Fundraising", hint: "Set approval rules, goals, payment methods, fees and releases." },
   celebrations: { label: "Celebrations", title: "Invitations and gifts", hint: "Manage RSVPs, guest passes, venue visibility, wallet gifts and birthday reminders." },
-  projects: { label: "Projects", title: "Project settings", hint: "Set live delivery planning, supplier confirmations and sandbox payment controls." },
+  projects: { label: "Projects", title: "Project settings", hint: "Configure the restricted private live pilot, broad nonfinancial planning, supplier confirmations and sandbox-only payment controls." },
   groups: { label: "Groups", title: "Group membership and activity", hint: "Manage free and paid tiers, admission, publishing, offers and moderation limits." },
   website: { label: "Website links", title: "Clarion website footer", hint: "Set official social profiles and app store links. Empty links leave the icons visible without a destination." },
 } satisfies Record<ClarionArea, { label: string; title: string; hint: string }>;
