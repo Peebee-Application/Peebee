@@ -1,3 +1,4 @@
+import { hasLiveAuthorization } from "../sacco-live/authorization.js";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 import { getPlatformEnvironment, getSetting } from "../lib/settings.js";
@@ -23,7 +24,7 @@ async function available() {
   const env = await getPlatformEnvironment();
   return env === "sandbox"
     ? (await getSetting("clarion_circle_finance_enabled")) === "1"
-    : (await getSetting("clarion_circle_finance_live_enabled")) === "1";
+    : (await getSetting("clarion_circle_finance_live_enabled")) === "1" && await hasLiveAuthorization("circle_finance");
 }
 async function activeEnv(): Promise<"sandbox" | "live"> {
   return (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";

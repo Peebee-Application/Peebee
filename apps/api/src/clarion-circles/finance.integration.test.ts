@@ -1,3 +1,4 @@
+import { seedSyntheticAuthorization } from "../sacco-live/test-fixtures.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setD1Binding } from "../db/client.js";
@@ -97,7 +98,8 @@ test("SACCO wallet lifecycle is atomic, private, isolated, and idempotent",async
  const final=await (await call(cycle,"GET",tAdmin)).json();assert.equal(final.cycle.status,"closed");assert.equal(final.reconciliation.balanced,true);
  assert.equal((await client.execute("SELECT SUM(wallet_balance) s FROM users")).rows[0].s,0);
  await setSetting("platform_environment","live");assert.equal((await call(cycle,"GET",tMember)).status,503);
- await setSetting("clarion_circle_finance_live_enabled","1");assert.equal((await call(cycle,"GET",tMember)).status,404);
+ await setSetting("clarion_circle_finance_live_enabled","1");assert.equal((await call(cycle,"GET",tMember)).status,503);
+ await seedSyntheticAuthorization(client,"circle_finance");assert.equal((await call(cycle,"GET",tMember)).status,404);
  }finally{setD1Binding(undefined);client.close();invalidateSettingsCache();resetSchemaCache();}
 });
 test("sandbox external payment stays unconfirmed without provider proof, then settles exactly once", async()=>{
