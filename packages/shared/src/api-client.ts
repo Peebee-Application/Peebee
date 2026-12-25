@@ -4551,6 +4551,15 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     ...learnStudioMethods(request, root),
     ...videoAdsMethods(request),
     ...channelsMethods(request),
+    adminSaccoLiveAuthorizations() {
+      return request<{ready:boolean;records:{id:string;product:string;status:string;proposed_by:string;approved_by:string|null;evidence:string}[]}>("/v1/admin/sacco-live/authorizations");
+    },
+    adminProposeSaccoLive(input:{product:string;evidence:Record<string,string>}) {
+      return request<{id:string;status:string}>("/v1/admin/sacco-live/authorizations",{method:"POST",body:JSON.stringify(input)});
+    },
+    adminDecideSaccoLive(id:string,decision:"approve"|"revoke") {
+      return request<{ok:boolean}>(`/v1/admin/sacco-live/authorizations/${encodeURIComponent(id)}/${decision}`,{method:"POST"});
+    },
     ...clarionCirclesMethods(request),
     ...clarionPetitionsMethods(request),
     /** A job photo as a Blob (private: the request carries the sign-in header, so it can't be a plain image URL). */

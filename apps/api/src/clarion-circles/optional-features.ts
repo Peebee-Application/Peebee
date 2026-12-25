@@ -1,3 +1,4 @@
+import { hasLiveAuthorization } from "../sacco-live/authorization.js";
 import type { Hono, Context } from "hono";
 import { z } from "zod";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
@@ -46,7 +47,7 @@ export type CircleOptionalFeatureKey = keyof typeof circleOptionalSettingKeys;
 export async function circleLiveFinanceAllowed(env?: PlatformEnvironment): Promise<boolean> {
   const environment = env ?? (await getPlatformEnvironment());
   if (environment === "sandbox") return true;
-  return (await getSetting("clarion_circle_finance_live_enabled")) === "1";
+  return (await getSetting("clarion_circle_finance_live_enabled")) === "1" && await hasLiveAuthorization("circle_finance");
 }
 
 export async function optionalSchemaReady(): Promise<boolean> {
@@ -972,6 +973,7 @@ export function registerCircleOptionalFeatureRoutes(app: Hono) {
       if (liveEnabled && !(await hasTable("clarion_circle_cycles"))) {
         fail(503, "migration_pending", "Apply Circle finance migration 0232 before enabling Live finance.");
       }
+      if (liveEnabled && !await hasLiveAuthorization("circle_finance")) fail(409,"live_authorization_required","Independent live financial authorization is required.");
       const before = (await getSetting("clarion_circle_finance_live_enabled")) === "1";
       await setSetting("clarion_circle_finance_live_enabled", liveEnabled ? "1" : "0");
       await logActivity({
@@ -996,6 +998,7 @@ export function registerCircleOptionalFeatureRoutes(app: Hono) {
       if (liveEnabled && !ready) {
         fail(503, "migration_pending", "Apply Circle cash migrations 0229 and 0254 before enabling Live cash records.");
       }
+      if (liveEnabled && !await hasLiveAuthorization("circle_cash")) fail(409,"live_authorization_required","Independent live cash authorization is required.");
       const before = (await getSetting("clarion_circle_cash_live_enabled")) === "1";
       await setSetting("clarion_circle_cash_live_enabled", liveEnabled ? "1" : "0");
       await logActivity({

@@ -1,3 +1,4 @@
+import { hasLiveAuthorization } from "../sacco-live/authorization.js";
 import { Hono,type Context,type Handler } from "hono";
 import { z } from "zod";
 import { requireAuth,requireRole } from "../auth/middleware.js";
@@ -30,7 +31,7 @@ async function schemaReady(){return await hasTable("clarion_circle_cash_entries"
 async function ready():Promise<{cfg:CashConfig;environment:PlatformEnvironment}>{
  if(inPractice())throw refuse(409,"practice_only","Practice cannot access persistent cash records.");
  const environment=await getPlatformEnvironment(),cfg=await config();
- const enabled=environment==="sandbox"?cfg.enabled:(await getSetting("clarion_circle_cash_live_enabled"))==="1";
+ const enabled=environment==="sandbox"?cfg.enabled:(await getSetting("clarion_circle_cash_live_enabled"))==="1"&&await hasLiveAuthorization("circle_cash");
  if(!enabled||!await schemaReady())throw refuse(503,"cash_records_off","Circle cash recording is unavailable.");
  return {cfg,environment};
 }

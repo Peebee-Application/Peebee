@@ -1,3 +1,4 @@
+import { hasLiveAuthorization } from "../sacco-live/authorization.js";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 import { getPlatformEnvironment, getSetting,getWalletSettings, type PlatformEnvironment } from "../lib/settings.js";
@@ -41,6 +42,7 @@ async function financeEnvironment(){
   if(inPractice())reject(409,"practice_only","Simulated Practice cannot access financial records.");
   const environment=await getPlatformEnvironment();
   if(await getSetting(environment==="sandbox"?"clarion_circle_finance_enabled":"clarion_circle_finance_live_enabled")!=="1"||!(await hasTable("clarion_circle_cycles")))reject(503,"finance_unavailable","Circle finance is not enabled.");
+  if(environment==="live"&&!await hasLiveAuthorization("circle_finance"))reject(503,"live_authorization_required","Live financial authorization is required.");
   return environment;
 }
 async function gate(circleId:string,userId:string,allowFormer=false){
