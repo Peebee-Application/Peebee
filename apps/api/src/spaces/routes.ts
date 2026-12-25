@@ -18,7 +18,10 @@ export const spacesRoutes = new Hono();
 const app = spacesRoutes;
 app.use("*", async (c, next) => {
   c.header("Cache-Control", "private, no-store");
-  if (inPractice() || !(await getSpacesConfig()).enabled)
+  // Suspension stops new commercial activity, not access to existing bookings,
+  // private evidence, verified refunds or incident recovery.
+  const recovery = /\/spaces\/(?:bookings(?:\/[^/]+)?|checkout\/[^/]+(?:\/resolve)?|support(?:\/[^/]+)?|admin(?:\/[^/]+)?|media(?:\/[^/]+\/(?:private|admin))?)\/?$/.test(c.req.path);
+  if (inPractice() || (!(await getSpacesConfig()).enabled && !recovery))
     return c.json({ error: "closed", message: "Spaces is currently unavailable." }, 503);
   return (
     (await migrationPending(
@@ -118,12 +121,14 @@ app.post("/support/:id", ...admin, async (c) => {
   if (!input.success || contact(input.data.message)) return c.json({ error: "invalid_message" }, 400);
   const row = (
     await db.execute({
-      sql: "SELECT e.*,s.cluster FROM space_events e JOIN space_bookings b ON b.id=e.booking JOIN spaces s ON s.id=b.space_id WHERE s.environment=? AND e.id=? AND e.kind IN ('report','support') AND e.confirmed_at IS NULL",
+      sql: "SELECT e.*,s.cluster,s.owner_id,b.customer,s.authorized_manager_id FROM space_events e JOIN space_bookings b ON b.id=e.booking JOIN spaces s ON s.id=b.space_id WHERE s.environment=? AND e.id=? AND e.kind IN ('report','support') AND e.confirmed_at IS NULL",
       args: [await env(), c.req.param("id")!],
     })
   ).rows[0];
   if (!row) return c.notFound();
   const actor = c.get("user").sub;
+  if ([row.actor, row.owner_id, row.customer, row.authorized_manager_id].includes(actor))
+    return c.json({ error: "independent_review_required" }, 403);
   await executeBatch([
     {
       sql: "UPDATE space_events SET confirmed_at=CURRENT_TIMESTAMP,confirmed_by=? WHERE id=? AND confirmed_at IS NULL",

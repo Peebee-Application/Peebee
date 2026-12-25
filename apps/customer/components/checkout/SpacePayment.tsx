@@ -17,6 +17,8 @@ type SpaceCheckoutQuote = {
   deposit: number;
   fee: number;
   currency?: string;
+  paid?: boolean;
+  receipt?: string;
 };
 
 export function SpacePayment({ id, children }: { id: string; children?: ReactNode }) {
@@ -42,6 +44,10 @@ export function SpacePayment({ id, children }: { id: string; children?: ReactNod
         api.getWallet(),
         api.getPaymentOptions().catch(() => ({ card: { available: false } })),
       ]);
+      if (q.paid) {
+        router.replace(`/spaces/${encodeURIComponent(q.cluster)}?bookings=1`);
+        return;
+      }
       setQuote(q);
       setBalance(Number(wallet.balance ?? 0));
       setCardAvailable(Boolean(options?.card?.available));
@@ -50,10 +56,11 @@ export function SpacePayment({ id, children }: { id: string; children?: ReactNod
     } finally {
       setLoading(false);
     }
-  }, [id, item]);
+  }, [id, item, router]);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   const shortfall = quote && balance !== null ? Math.max(0, quote.amount - balance) : 0;

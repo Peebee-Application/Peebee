@@ -122,3 +122,7 @@ Apply reviewed `0222_talent_planned_end.sql` only after checking `talent_jobs.pl
 **Institutional Sprouts learning (0333):** `apps/api/src/db/migrations/0333_sprouts_developmental_learning.sql` adds sandbox-only independently reviewed developmental age bands, immutable guided plans and private reviewed observations. Requires earlier Sprouts guardian, staff, room and admission migrations. Default-off Admin policy; no real child data, diagnosis, credential, media or operational activation. Apply manually only with separate database authorization.
 
 **Campus programme and registrations (0334):** `apps/api/src/db/migrations/0334_school_campus_programmes.sql` adds fictional faculty/department/programme-specific immutable semester curriculum, current role-verified registration and credit policy guards. Manual additive after 0319/0320/0326, independent Admin switches default off. No actual accreditation, tuition, student data or live operation; only separately approved database application.
+
+### Spaces critical recovery
+
+- `apps/api/src/db/migrations/0370_spaces_recovery_guards.sql`: narrow ledger-backed cancelled Stay interval repair and overdue Storage custody guard; additive and repeatable. Review and apply manually using the database migration workflow. See `docs/spaces-critical-remediation.md` for verification and containment.

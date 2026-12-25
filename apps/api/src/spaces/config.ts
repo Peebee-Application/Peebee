@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { spacesDefaults } from "@peebee/shared";
-import { getSetting } from "../lib/settings.js";
+import { getSetting, getPlatformEnvironment } from "../lib/settings.js";
 import { hasTable } from "../lib/schema.js";
 const mapping = z
   .string()
@@ -20,6 +20,7 @@ export const spacesConfig = z
     gasBurnerProductId: mapping,
     sandboxPayment: z.boolean(),
     smsFallback: z.boolean().default(false),
+    accessLeadMinutes: z.number().int().min(0).max(1440).default(60),
     reviewMonths: z.number().int().min(6).max(12),
     halfDayHours: hours,
     dayHours: hours,
@@ -37,6 +38,7 @@ export async function getSpacesConfig() {
 }
 export const active = "status='verified_active' AND expires>unixepoch() AND blacklisted=0";
 export async function stayGate() {
+  if (!(await getSpacesConfig()).enabled && (await getPlatformEnvironment()) === "live") return " AND 0";
   if (!(await getSpacesConfig()).enabled) return "";
   if (!(await hasTable("spaces"))) return " AND 0";
   return (
