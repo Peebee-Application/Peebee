@@ -179,8 +179,8 @@ export async function reviewCause(causeId: string, decision: "approve" | "reject
 export async function freezeCause(causeId: string, frozen: boolean): Promise<void> {
   if (!frozen && !(await hasTable("campaign_refund_cases"))) throw new ChannelsError("refund_review_unavailable", "Unfreezing requires the campaign refund safety migration.", 503);
   const res = await db.execute({
-    sql: frozen ? "UPDATE causes SET status = 'frozen', updated_at = datetime('now') WHERE id = ? AND environment = ? AND status IN ('live', 'ended', 'closed')"
-      : "UPDATE causes SET status = CASE WHEN ends_at > datetime('now') THEN 'live' ELSE 'ended' END, updated_at = datetime('now') WHERE id = ? AND environment = ? AND status = 'frozen' AND NOT EXISTS (SELECT 1 FROM campaign_refund_cases WHERE cause_id = causes.id AND environment = causes.environment)",
+    sql: frozen ? "UPDATE causes SET ended_at = CASE WHEN status IN ('ended', 'closed') THEN COALESCE(ended_at, datetime('now')) ELSE ended_at END, status = 'frozen', updated_at = datetime('now') WHERE id = ? AND environment = ? AND status IN ('live', 'ended', 'closed')"
+      : "UPDATE causes SET status = CASE WHEN ended_at IS NOT NULL AND ended_at < ends_at THEN 'closed' WHEN ended_at IS NOT NULL OR ends_at <= datetime('now') THEN 'ended' ELSE 'live' END, updated_at = datetime('now') WHERE id = ? AND environment = ? AND status = 'frozen' AND NOT EXISTS (SELECT 1 FROM campaign_refund_cases WHERE cause_id = causes.id AND environment = causes.environment)",
     args: [causeId, await getPlatformEnvironment()],
   });
   if (!res.rowsAffected) throw new ChannelsError("not_found", "Nothing to change.", 409);
