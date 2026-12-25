@@ -1,12 +1,14 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
 import {requireAuth} from "../../auth/middleware.js";
-import {db} from "../../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "../live-authorization.js";
+const db=createSchoolDb(["sprouts"]);
 import {inPractice} from "../../db/practice-context.js";
 import {hasTable} from "../../lib/schema.js";
 import {getPlatformEnvironment} from "../../lib/settings.js";
 import {newId} from "../../lib/ids.js";
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["sprouts_incident_reports","sprouts_incident_reviews","sprouts_incident_followups","sprouts_care_visits","sprouts_responsibility","sprouts_staff_memberships","sprouts_room_positions","sprouts_rooms","sprouts_guardians","sprouts_custody_cases","school_academic_admissions","school_pilot_profiles"].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(["sprouts_incident_reports","sprouts_incident_reviews","sprouts_incident_followups","sprouts_care_visits","sprouts_responsibility","sprouts_staff_memberships","sprouts_room_positions","sprouts_rooms","sprouts_guardians","sprouts_custody_cases","school_academic_admissions","school_pilot_profiles"].map(hasTable))).every(Boolean);
 const unavailable=(c:Context)=>c.json({error:"sandbox_only",message:"Care concerns are a synthetic workflow only."},409);
 const conflict=(c:Context)=>c.json({error:"incident_changed",message:"Care assignment, report or authorization changed. Refresh."},409);
 const denied=(c:Context)=>c.json({error:"not_found",message:"Care concern unavailable."},404);

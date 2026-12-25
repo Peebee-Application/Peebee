@@ -1,7 +1,9 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
 import {requireAuth} from "../auth/middleware.js";
-import {db} from "../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb} from "./live-authorization.js";
+const db=createSchoolDb(["sprouts","foundations","academy","campus"]);
 import {newId} from "../lib/ids.js";
 import {readPolicy} from "./subscription-routes.js";
 import {staffReady,staffPolicySQL,staffVerifiedUserSQL,appointmentCurrentSQL,noAcademicConflict} from "./staff-access.js";

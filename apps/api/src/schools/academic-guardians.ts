@@ -1,6 +1,8 @@
 import {Hono,type Context} from 'hono';
 import {z} from 'zod';
-import {db} from '../db/client.js';
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["foundations","academy"]);
 import {requireAuth} from '../auth/middleware.js';
 import {inPractice} from '../db/practice-context.js';
 import {getPlatformEnvironment} from '../lib/settings.js';
@@ -9,7 +11,7 @@ import {newId} from '../lib/ids.js';
 import {readPolicy} from './subscription-routes.js';
 import type {SchoolGuardianLink,SchoolGuardianDashboard} from '@peebee/shared';
 const id=z.string().min(1).max(160),revision=z.number().int().min(1);
-const ready=async()=>await getPlatformEnvironment()==='sandbox'&&!inPractice()&&(await Promise.all(['school_academic_guardian_links','school_academic_guardian_audit','school_academic_account_roles','school_academic_admissions','school_pilot_profiles','school_academic_sessions','school_academic_cohort_members','school_academic_attendance','school_exam_results','school_exam_rules'].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(['school_academic_guardian_links','school_academic_guardian_audit','school_academic_account_roles','school_academic_admissions','school_pilot_profiles','school_academic_sessions','school_academic_cohort_members','school_academic_attendance','school_exam_results','school_exam_rules'].map(hasTable))).every(Boolean);
 const enabled=`COALESCE((SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.allowSchoolGuardianAccess') ELSE 0 END FROM settings WHERE key='school_subscription_sandbox_policy'),0)=1 AND (SELECT value FROM settings WHERE key='platform_environment')='sandbox'`;
 const active=`s.status='active' AND s.kind!='independent_tutor' AND p.environment='sandbox' AND p.status='pilot_approved'`;
 const verified=(alias:string)=>`${alias}.status='active' AND ${alias}.role='customer' AND (${alias}.phone_verified_at IS NOT NULL OR ${alias}.email_verified_at IS NOT NULL)`;

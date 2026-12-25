@@ -5,14 +5,16 @@ import {requireAuth,requireRole} from "../auth/middleware.js";
 import {requirePermission} from "../admin/permissions.js";
 import {logActivity} from "../admin/activity.js";
 import {clientIp} from "../lib/ratelimit.js";
-import {db} from "../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["sprouts","foundations","academy","campus"]);
 import {inPractice} from "../db/practice-context.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
 import {hasTable} from "../lib/schema.js";
 import {newId} from "../lib/ids.js";
 import {staffReady,schoolActorSQL} from "./staff-access.js";
 export const calendarSchemaReady=async()=>(await Promise.all(["school_academic_calendar_intakes","school_academic_calendar_policy","school_academic_calendar_audit","school_academic_admissions","school_pilot_profiles"].map(hasTable))).every(Boolean);
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&await calendarSchemaReady();
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&await calendarSchemaReady();
 const unavailable=(c:Context)=>c.json({error:"sandbox_only",message:"The academic calendar is not available outside the sandbox pilot."},409);
 const denied=(c:Context)=>c.json({error:"not_found",message:"School calendar not available to this account."},404);
 const conflict=(c:Context,message="Calendar or school readiness changed. Refresh and review.")=>c.json({error:"calendar_conflict",message},409);

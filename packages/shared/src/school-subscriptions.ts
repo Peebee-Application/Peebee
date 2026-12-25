@@ -92,10 +92,10 @@ export function estimateSchoolSubscription(plan: SchoolSubscriptionPlan, count: 
 }
 
 export type SchoolSubscriptionOffer = {
-  id: string; schoolId: string; schoolName: string; environment: "sandbox";
+  id: string; schoolId: string; schoolName: string; environment: "sandbox" | "live";
   revision: number; policyRevision: number; plan: SchoolSubscriptionPlan;
   stage: AcademicSchoolStage; deliveryModel: SchoolDeliveryModel;
-  estimate: SchoolSubscriptionEstimate; customized: boolean; countBasis?: "planned" | "sandbox_roster";
+  estimate: SchoolSubscriptionEstimate; customized: boolean; countBasis?: "planned" | "sandbox_roster" | "active_roster";
   status: "proposed" | "accepted" | "withdrawn";
   createdAt: string; acceptedAt: string | null;
 };
@@ -121,7 +121,7 @@ export type SchoolSubscriptionCyclePreview = {
  settlementEligible?:boolean;settlement?:SchoolSubscriptionSettlement;
 };
 export type SchoolSubscriptionSettlement = {
- id:string;amountUgx:number;settledAt:string;method:"sandbox_wallet"|"zero_charge";reconciled:boolean;
+ id:string;amountUgx:number;settledAt:string;method:"sandbox_wallet"|"wallet"|"mtn_momo"|"airtel_money"|"card"|"zero_charge";reconciled:boolean;
 };
 export type SchoolSubscriptionCycleView = {
  ready:boolean;enabled:boolean;rosterStudents:number;contracts:SchoolSubscriptionContractPreview[];cycles:SchoolSubscriptionCyclePreview[];

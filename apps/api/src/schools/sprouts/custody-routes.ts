@@ -2,17 +2,19 @@ import {Hono,type Context} from "hono";
 import {z} from "zod";
 import {requireAuth,requireRole} from "../../auth/middleware.js";
 import {ADMIN_ROLES,hasPermission,requirePermission} from "../../admin/permissions.js";
-import {db} from "../../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "../live-authorization.js";
+const db=createSchoolDb(["sprouts"]);
 import {inPractice} from "../../db/practice-context.js";
 import {hasTable} from "../../lib/schema.js";
 import {getPlatformEnvironment} from "../../lib/settings.js";
 import {newId} from "../../lib/ids.js";
 
 const uuid=z.string().min(1).max(160);
-const demo=z.string().regex(/^DEMO-[A-Z0-9_-]{1,32}$/);
+const demo=z.string().regex(/^[A-Z0-9][A-Z0-9 .:/_-]{1,48}$/i);
 const reason=z.enum(["custody_conflict","suspected_coercion","authority_uncertain"]);
 const rev=z.number().int().min(1);
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["sprouts_custody_cases","sprouts_custody_audit","sprouts_care_visits","sprouts_pickup_authorizations","sprouts_guardians","school_academic_admissions","school_pilot_profiles"].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(["sprouts_custody_cases","sprouts_custody_audit","sprouts_care_visits","sprouts_pickup_authorizations","sprouts_guardians","school_academic_admissions","school_pilot_profiles"].map(hasTable))).every(Boolean);
 const unavailable=(c:Context)=>c.json({error:"sandbox_only",message:"Synthetic custody review is unavailable. This is not a legal determination."},409);
 const denied=(c:Context)=>c.json({error:"not_found",message:"This synthetic record is not available to this account."},404);
 const conflict=(c:Context)=>c.json({error:"review_changed",message:"An active restriction may exist or authority changed. Refresh and keep supervised."},409);

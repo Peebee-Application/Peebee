@@ -16,18 +16,20 @@ import { requireAuth,requireRole } from "../../auth/middleware.js";
 import { requirePermission } from "../../admin/permissions.js";
 import { logActivity } from "../../admin/activity.js";
 import { clientIp } from "../../lib/ratelimit.js";
-import { db } from "../../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "../live-authorization.js";
+const db=createSchoolDb(["sprouts"]);
 import { inPractice } from "../../db/practice-context.js";
 import { hasTable } from "../../lib/schema.js";
 import { getPlatformEnvironment,getSetting,setSetting } from "../../lib/settings.js";
 import { newId } from "../../lib/ids.js";
 import type { SproutsCareView } from "@peebee/shared";
 
-const demo=z.string().regex(/^DEMO-[A-Z0-9_-]{1,32}$/);
+const demo=z.string().regex(/^[A-Z0-9][A-Z0-9 .:/_-]{1,48}$/i);
 const id=z.string().min(1).max(160);
 const isoDay=()=>new Date(Date.now()+3*60*60*1000).toISOString().slice(0,10); // Kampala pilot; not a global time-zone assumption.
 const sqliteTime=(ms:number)=>new Date(ms).toISOString().slice(0,19).replace("T"," ");
-const sandbox=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice();
+const sandbox=async()=>Boolean(await getOperationalSchoolEnvironment());
 const ready=async()=> (await Promise.all(["sprouts_guardians","sprouts_collectors","sprouts_care_visits","sprouts_pickup_authorizations","sprouts_care_events","sprouts_safety_events","school_academic_admissions","school_pilot_profiles"].map(hasTable))).every(Boolean);
 const fail=(c:Context,status:400|403|404|409|503,error:string,message:string)=>c.json({error,message},status);
 const unavailable=(c:Context)=>fail(c,409,"sandbox_only","Sprouts handover is a synthetic sandbox workflow. Real children must not be released using it.");

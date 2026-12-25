@@ -16,7 +16,7 @@ function bind(client:Client){
 }
 test("four independent institutional staff desks: verified registrar, bursar, coordinator and examiner scopes, financial and academic separation, revocation",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0320_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")&&!x.startsWith("0320_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
  const tokens:Record<string,string>={};
  for(const [id,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["registrar","customer",null,3],["bursar","customer",null,4],["other","customer",null,5],["student","customer",null,6],["teacher","customer",null,7],["unverified","customer",null,8],["both","customer",null,9],["coordinator","customer",null,10],["examiner","customer",null,11]] as const){

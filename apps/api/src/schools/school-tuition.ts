@@ -1,6 +1,9 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
-import {db,executeBatch,requireChangedRow} from "../db/client.js";
+import {requireChangedRow} from "../db/client.js";
+import {getSchoolEnvironment,createSchoolDb,createSchoolExecuteBatch,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["tuition_billing"]);
+const executeBatch=createSchoolExecuteBatch(["tuition_billing"]);
 import {requireAuth} from "../auth/middleware.js";
 import {inPractice} from "../db/practice-context.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
@@ -10,7 +13,7 @@ import {staffAuthoritySQL,staffVerifiedUserSQL,staffReady} from "./staff-access.
 import {primaryWalletMovementStatements,isAtomicAbort} from "../wallet/service.js";
 import {readPolicy} from "./subscription-routes.js";
 import {SCHOOL_TUITION_CATEGORIES,type SchoolTuitionCandidate,type SchoolTuitionDesk,type SchoolTuitionRecord,type SchoolTuitionReceipt} from "@peebee/shared";
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&await staffReady()&&(await Promise.all(["school_tuition_obligations","school_tuition_obligation_audit","school_academic_admissions","school_academic_guardian_links","sprouts_guardians","sprouts_custody_cases"].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&await staffReady()&&(await Promise.all(["school_tuition_obligations","school_tuition_obligation_audit","school_academic_admissions","school_academic_guardian_links","sprouts_guardians","sprouts_custody_cases"].map(hasTable))).every(Boolean);
 const setting=(k:string)=>`(SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.${k}') END FROM settings WHERE key='school_subscription_sandbox_policy')`;
 const enabled=`COALESCE(${setting("allowSchoolTuition")},0)=1 AND (SELECT value FROM settings WHERE key='platform_environment')='sandbox'`;
 const cap=`COALESCE(${setting("schoolTuitionMaxGrossUgx")},10000000)`;
@@ -110,7 +113,7 @@ routes.post("/academic/me/tuition-obligations/:id/pay",requireAuth,async c=>{
  const retry=async()=>{const r=(await db.execute({sql:`${cte} SELECT r.*,(${debitProof("r")}) AS reconciled FROM school_tuition_sandbox_receipts r JOIN school_tuition_obligations t ON t.id=r.obligation_id AND t.school_id=r.school_id AND t.environment=r.environment AND t.owner_id=r.owner_id AND t.payer_id=r.payer_id WHERE ${permit} AND r.request_id=? AND r.amount_ugx=? AND r.expected_balance_ugx=?`,args:[...args,f.requestId,f.amountUgx,f.expectedBalanceUgx]})).rows[0];return r?{id:String(r.id),reconciled:Number(r.reconciled)===1}:null};
  const prior=await retry();if(prior)return c.json({ok:true,receipt:prior});
  const {policy,raw}=await readPolicy();if(!policy.allowSchoolTuitionSettlement||!policy.allowSchoolTuition)return stale(c);
- const rid=newId("str"),movements=await primaryWalletMovementStatements({userId:actor,amount:f.amountUgx,environment:"sandbox",type:"order_payment",note:"Fictional school tuition receipt "+rid,idempotencyKey:key});
+ const rid=newId("str"),movements=await primaryWalletMovementStatements({userId:actor,amount:f.amountUgx,environment:(await getSchoolEnvironment())??"sandbox",type:"order_payment",note:"Fictional school tuition receipt "+rid,idempotencyKey:key});
  if(!movements)return c.json({error:"tuition_wallet_inactive",message:"Activate your personal sandbox wallet before paying."},409);
  try{
  await executeBatch([{sql:`${cte} INSERT INTO school_tuition_sandbox_receipts(id,obligation_id,school_id,environment,owner_id,payer_id,obligation_revision,amount_ugx,expected_balance_ugx,request_id,ledger_key)
@@ -140,7 +143,7 @@ routes.post("/schools/:schoolId/tuition-obligations/:id/refunds/:refundId/review
  if(row.status!=="proposed"||Number(row.revision)!==f.revision)return stale(c);
  const fresh=`EXISTS(SELECT 1 ${joins} WHERE ${scope} AND f.id=t.id AND f.proposed_by!=caller.id ${f.approve?`AND ${staffAuthoritySQL("s.id","f.proposed_by","bursar")} AND (${debitProof("r")}) AND r.amount_ugx=? AND r.payer_id=?`:""})`;
  const statement={sql:`UPDATE school_tuition_sandbox_refunds AS t SET status=?,revision=revision+1,reviewed_by=?,reviewed_at=datetime('now'),review_reason=?,ledger_key=? WHERE t.id=? AND t.revision=? AND t.status='proposed' AND (SELECT value FROM settings WHERE key='platform_environment')='sandbox' AND ${fresh}`,args:[f.approve?"approved":"rejected",actor,f.reason,f.approve?key:null,fid,f.revision,actor,fid,school,tid,...(f.approve?[Number(row.amount_ugx),String(row.payer_id)]:[])]};
- const movements=f.approve?await primaryWalletMovementStatements({userId:String(row.payer_id),amount:Number(row.amount_ugx),environment:"sandbox",type:"refund",note:"Fictional school tuition receipt reversal "+fid,idempotencyKey:key}):[];
+ const movements=f.approve?await primaryWalletMovementStatements({userId:String(row.payer_id),amount:Number(row.amount_ugx),environment:(await getSchoolEnvironment())??"sandbox",type:"refund",note:"Fictional school tuition receipt reversal "+fid,idempotencyKey:key}):[];
  if(!movements)return stale(c);
  try{await executeBatch([statement,requireChangedRow,...movements]);}catch(e){const prior=(await db.execute({sql:`SELECT f.*,CASE WHEN f.status='approved' THEN (${refundProof("f","r")}) ELSE 0 END AS refund_ok ${joins} WHERE ${scope}`,args:[actor,fid,school,tid]})).rows[0];if(prior&&f.approve&&prior.status==="approved"&&Number(prior.refund_ok)===1&&Number(prior.revision)===f.revision+1&&String(prior.review_reason)===f.reason)return c.json({ok:true});if(isAtomicAbort(e)||String(e).includes("UNIQUE constraint"))return stale(c);throw e}
  return c.json({ok:true});

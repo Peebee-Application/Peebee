@@ -16,7 +16,7 @@ function bind(client:Client){
 }
 test("on-site and virtual cohorts share one event; simultaneous capacity, room and learner overlap, frozen roster and cancellation",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")).sort()){
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")).sort()){
   if(f==="0309_school_academic_timetable.sql"||f.startsWith("0334_"))continue;
   for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  }

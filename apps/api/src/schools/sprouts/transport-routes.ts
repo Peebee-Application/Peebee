@@ -1,6 +1,8 @@
 import {Hono,type Context} from 'hono';
 import {z} from 'zod';
-import {db} from '../../db/client.js';
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "../live-authorization.js";
+const db=createSchoolDb(["sprouts"]);
 import {requireAuth} from '../../auth/middleware.js';
 import {inPractice} from '../../db/practice-context.js';
 import {getPlatformEnvironment} from '../../lib/settings.js';
@@ -8,8 +10,8 @@ import {hasTable} from '../../lib/schema.js';
 import {newId} from '../../lib/ids.js';
 import {readPolicy} from '../subscription-routes.js';
 import type {SproutsTransportManifest,SproutsTransportChild} from '@peebee/shared';
-const id=z.string().min(1).max(160),revision=z.number().int().min(1),demo=z.string().regex(/^DEMO-[A-Z0-9_-]{1,32}$/);
-const ready=async()=>await getPlatformEnvironment()==='sandbox'&&!inPractice()&&(await Promise.all(['sprouts_transport_manifests','sprouts_transport_children','sprouts_transport_audit','sprouts_outing_rehearsals','sprouts_custody_cases','sprouts_staff_memberships','sprouts_responsibility','sprouts_guardians','sprouts_care_visits','sprouts_room_positions','sprouts_rooms','school_pilot_profiles','school_academic_admissions'].map(hasTable))).every(Boolean);
+const id=z.string().min(1).max(160),revision=z.number().int().min(1),demo=z.string().regex(/^[A-Z0-9][A-Z0-9 .:/_-]{1,48}$/i);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(['sprouts_transport_manifests','sprouts_transport_children','sprouts_transport_audit','sprouts_outing_rehearsals','sprouts_custody_cases','sprouts_staff_memberships','sprouts_responsibility','sprouts_guardians','sprouts_care_visits','sprouts_room_positions','sprouts_rooms','school_pilot_profiles','school_academic_admissions'].map(hasTable))).every(Boolean);
 const enabled=`COALESCE((SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.allowSproutsTransport') ELSE 0 END FROM settings WHERE key='school_subscription_sandbox_policy'),0)=1 AND (SELECT value FROM settings WHERE key='platform_environment')='sandbox'`;
 const maxChildren=`COALESCE((SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.sproutsTransportMaxChildren') ELSE 0 END FROM settings WHERE key='school_subscription_sandbox_policy'),12)`;
 const school=`s.status='active' AND p.environment='sandbox' AND p.country_code='UG' AND p.status='pilot_approved' AND instr(','||p.stages||',',',sprouts,')>0`;

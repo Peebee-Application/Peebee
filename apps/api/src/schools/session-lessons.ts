@@ -1,7 +1,9 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
 import {requireAuth} from "../auth/middleware.js";
-import {db} from "../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["sprouts","foundations","academy","campus"]);
 import {inPractice} from "../db/practice-context.js";
 import {hasTable} from "../lib/schema.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
@@ -9,7 +11,7 @@ import {newId} from "../lib/ids.js";
 import {academicAccountCurrentSQL} from "./academic-account-roles.js";
 import {readPolicy} from "./subscription-routes.js";
 import {SCHOOL_LESSON_TEMPLATES,type SchoolLessonStage,type SchoolLessonView} from "@peebee/shared";
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["school_session_lesson_plans","school_session_lesson_versions","school_session_lesson_responses","school_session_lesson_audit","school_academic_account_roles","school_academic_sessions","school_academic_cohort_members","school_academic_admissions"].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(["school_session_lesson_plans","school_session_lesson_versions","school_session_lesson_responses","school_session_lesson_audit","school_academic_account_roles","school_academic_sessions","school_academic_cohort_members","school_academic_admissions"].map(hasTable))).every(Boolean);
 const enabledSQL=`COALESCE((SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.allowSchoolLessonWorkspace') ELSE 0 END FROM settings WHERE key='school_subscription_sandbox_policy'),0)=1 AND (SELECT value FROM settings WHERE key='platform_environment')='sandbox'`;
 const scope=`x.environment='sandbox' AND x.status='scheduled' AND x.kind IN ('lesson','practical','activity') AND x.stage IN ('foundations','academy','compass')`;
 const owner=`EXISTS(SELECT 1 FROM edu_schools s JOIN school_pilot_profiles p ON p.school_id=s.id AND p.environment='sandbox' WHERE s.id=x.school_id AND s.owner_id=? AND s.status='active' AND s.kind!='independent_tutor' AND p.status='pilot_approved' AND instr(','||p.stages||',',','||x.stage||',')>0)`;

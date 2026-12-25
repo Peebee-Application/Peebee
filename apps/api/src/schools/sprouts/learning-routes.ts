@@ -1,6 +1,8 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
-import {db} from "../../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "../live-authorization.js";
+const db=createSchoolDb(["sprouts"]);
 import {requireAuth} from "../../auth/middleware.js";
 import {inPractice} from "../../db/practice-context.js";
 import {onsiteLocationGuard} from "./on-campus.js";
@@ -10,7 +12,7 @@ import {newId} from "../../lib/ids.js";
 import {approvedCustomTemplates,customPlanGuard} from "./custom-learning-routes.js";
 import {readPolicy} from "../subscription-routes.js";
 import {SPROUTS_AGE_BANDS,SPROUTS_LEARNING_TEMPLATES,type SproutsLearningProfile,type SproutsLearningPlan,type SproutsLearningObservation,type SproutsLearningAdmission,type SproutsLearningStaffPlan} from "@peebee/shared";
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["sprouts_learning_profiles","sprouts_learning_plans","sprouts_learning_observations","sprouts_learning_audit","school_academic_admissions","school_pilot_profiles","sprouts_guardians","sprouts_custody_cases","sprouts_care_visits","sprouts_responsibility","sprouts_staff_memberships","sprouts_room_positions","sprouts_rooms"].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(["sprouts_learning_profiles","sprouts_learning_plans","sprouts_learning_observations","sprouts_learning_audit","school_academic_admissions","school_pilot_profiles","sprouts_guardians","sprouts_custody_cases","sprouts_care_visits","sprouts_responsibility","sprouts_staff_memberships","sprouts_room_positions","sprouts_rooms"].map(hasTable))).every(Boolean);
 const id=z.string().min(1).max(160),uuid=z.string().uuid(),version=z.number().int().min(1),outcome=z.enum(["participated","observed","adapted","declined"]);
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(x=>{const d=new Date(x+"T00:00:00Z");return !Number.isNaN(d.valueOf())&&d.toISOString().slice(0,10)===x});
 const today=()=>new Date(Date.now()+10800000).toISOString().slice(0,10),latestDay=(n:number)=>new Date(Date.now()+10800000+n*86400000).toISOString().slice(0,10);
