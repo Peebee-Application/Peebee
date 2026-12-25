@@ -531,7 +531,7 @@ export async function syncCourseNarrationSummary(
  * Acquires a durable lease on the course's latest generation job so refreshes, reconnects,
  * cron ticks, and retry clicks never duplicate narration synthesis.
  */
-export async function acquireNarrationJobLease(jobId: string,runNonce?:string): Promise<boolean> {
+export async function acquireNarrationJobLease(jobId: string,runNonce?:string,queuedOnly=false): Promise<boolean> {
   const schema = await hasNarrationSchema();
   if (!schema.jobCols) return true;
   const res = await db.execute({
@@ -540,7 +540,8 @@ export async function acquireNarrationJobLease(jobId: string,runNonce?:string): 
               updated_at = datetime('now')
           WHERE id = ?
             AND (running_lock_until IS NULL OR running_lock_until <= datetime('now'))
-            ${runNonce?"AND json_extract(job_payload_json, '$.runNonce') = ?":""}`,
+            ${runNonce?"AND json_extract(job_payload_json, '$.runNonce') = ?":""}
+            ${queuedOnly?"AND status='queued' AND COALESCE(error_message,'')=''":""}`,
     args: runNonce?[jobId,runNonce]:[jobId],
   });
   return (res.rowsAffected ?? 0) > 0;

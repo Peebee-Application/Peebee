@@ -28,7 +28,7 @@ export async function sweepDurableLearnGeneration(
       AND NOT EXISTS(SELECT 1 FROM learn_generation_jobs active WHERE active.status='running'
         AND active.running_lock_until>datetime('now') AND json_valid(active.job_payload_json)
         AND json_extract(active.job_payload_json,'$.durableQueued')=1)
-    ORDER BY j.created_at ASC LIMIT 1`});
+    ORDER BY j.created_at ASC LIMIT 1`,args:[]});
   const row = rows.rows[0];
   if (!row) { await notifyCompletedDurableLearn(sendReady); return { processed: 0 }; }
   if (!(await getLearnStudioOptions()).enabled) return { processed: 0 };
@@ -39,7 +39,7 @@ export async function sweepDurableLearnGeneration(
   const requireCompleteNarration=Boolean(payload.requireCompleteNarration)||(await getLearnSettings()).requireCompleteNarration;
   const courseId=String(row.course_id),userId=String(row.user_id),jobId=String(row.id);
   await runCourseGenerationJob({...data,courseId,userId,jobId,runNonce:payload.runNonce,
-    generationProfile:"explorer",language:data.language||String(row.course_language||"English"),
+    generationProfile:"explorer",durableQueue:true,language:data.language||String(row.course_language||"English"),
     includeAudio:requireCompleteNarration||data.includeAudio,includeVideo:false,requireCompleteNarration});
   await notifyCompletedDurableLearn(sendReady);
   return { processed: 1 };
@@ -53,7 +53,7 @@ export async function notifyCompletedDurableLearn(sendReady: typeof notifyUser=n
     WHERE j.status='completed' AND c.status IN ('ready','published') AND c.creator_id=j.user_id
       AND json_valid(j.job_payload_json) AND json_extract(j.job_payload_json,'$.durableQueued')=1
       AND json_extract(j.job_payload_json,'$.readyNoticeAt') IS NULL
-    ORDER BY j.updated_at ASC LIMIT 3`});
+    ORDER BY j.updated_at ASC LIMIT 3`,args:[]});
   for(const row of rows.rows){
     const payload=generationPayload(row);
     const courseId=String(row.course_id),userId=String(row.user_id),jobId=String(row.id);
