@@ -6,17 +6,47 @@ import {
   resolveLearnTemplatesConfig,
 } from "./learn-templates.js";
 
-test("learnTemplatesConfigSchema validates known IDs and rejects unknown template IDs", () => {
-  const valid = learnTemplatesConfigSchema.safeParse({
+const ALL_GATES = {
+  schemaValidated: true,
+  visualChecked: true,
+  a11yChecked: true,
+  educatorReviewed: true,
+};
+
+test("learnTemplatesConfigSchema rejects promoting a beta template without all 4 release gates", () => {
+  const missingGates = learnTemplatesConfigSchema.safeParse({
     overrides: {
-      interactive_timeline: { releaseStatus: "released", aiSelectable: true, pinnedVersion: "1.0.0" },
+      interactive_timeline: { releaseStatus: "released", aiSelectable: true },
     },
   });
-  assert.equal(valid.success, true);
+  assert.equal(missingGates.success, false);
+
+  const partialGates = learnTemplatesConfigSchema.safeParse({
+    overrides: {
+      interactive_timeline: {
+        releaseStatus: "released",
+        aiSelectable: true,
+        releaseGates: { ...ALL_GATES, educatorReviewed: false },
+      },
+    },
+  });
+  assert.equal(partialGates.success, false);
+
+  const completeGates = learnTemplatesConfigSchema.safeParse({
+    overrides: {
+      interactive_timeline: {
+        releaseStatus: "released",
+        aiSelectable: true,
+        pinnedVersion: "1.0.0",
+        releaseGates: ALL_GATES,
+      },
+    },
+  });
+  assert.equal(completeGates.success, true);
 
   const invalid = learnTemplatesConfigSchema.safeParse({
     overrides: {
-      invented_ai_template: { releaseStatus: "released", aiSelectable: true },
+      invented_ai_template: { releaseStatus: "released", aiSelectable: true, releaseGates: ALL_GATES },
     },
   });
   assert.equal(invalid.success, false);
@@ -40,7 +70,7 @@ test("resolveEffectiveSelectableTemplates applies Admin approvals and rollbacks 
 
   const overridden = resolveEffectiveSelectableTemplates({
     overrides: {
-      interactive_timeline: { releaseStatus: "released", aiSelectable: true },
+      interactive_timeline: { releaseStatus: "released", aiSelectable: true, releaseGates: ALL_GATES },
       explorer_map: { releaseStatus: "disabled", aiSelectable: false },
     },
   });

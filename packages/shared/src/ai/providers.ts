@@ -1,7 +1,9 @@
 import type {
+  AdaptiveTemplateId,
   BranchingScenarioData,
   DynamicQuizData,
   ExplorerMapData,
+  LegacySlideTemplateId,
   PlayableNarratedLessonData,
   VariableExplorerData,
 } from "../learn-templates/types.js";
@@ -275,27 +277,7 @@ export type GenerationStage =
   | "ready"
   | "failed";
 
-export type SlideTemplate =
-  | "hero_cover"
-  | "pointers_grid"
-  | "process_flow"
-  | "split_spotlight"
-  | "stat_impact"
-  | "myth_vs_fact"
-  | "timeline_story"
-  | "interactive_poll"
-  | "scenario_quiz"
-  | "cheat_sheet"
-  | "chart_visual"
-  | "text_image_split"
-  | "cards_group"
-  | "playable_narrated_lesson"
-  | "explorer_map"
-  | "variable_explorer"
-  | "branching_scenario"
-  | "quick_knowledge_check"
-  | "diagnostic_check"
-  | "exam_simulator";
+export type SlideTemplate = LegacySlideTemplateId | AdaptiveTemplateId;
 
 export type SlideTheme = "emerald" | "sky" | "amber" | "rose" | "indigo" | "daylight";
 export type IconPack = "health" | "phosphor" | "lucide" | "emoji";
@@ -400,6 +382,7 @@ export interface CourseSlideV2 {
   sources?: { title: string; org: string; note: string }[];
   chart?: SlideChartData;
   templateVersion?: string;
+  adaptivePayload?: Record<string, unknown>;
   narratedLesson?: PlayableNarratedLessonData;
   explorerMap?: ExplorerMapData;
   variableExplorer?: VariableExplorerData;

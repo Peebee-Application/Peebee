@@ -11,12 +11,23 @@ import {
 import { getSetting } from "../lib/settings.js";
 
 const VALID_TEMPLATE_IDS = new Set<string>(TEMPLATE_REGISTRY.map((t) => t.templateId));
+const BASELINE_RELEASED_IDS = new Set<string>(
+  TEMPLATE_REGISTRY.filter((t) => t.releaseStatus === "released").map((t) => t.templateId),
+);
+
+const releaseGatesSchema = z.object({
+  schemaValidated: z.boolean(),
+  visualChecked: z.boolean(),
+  a11yChecked: z.boolean(),
+  educatorReviewed: z.boolean(),
+});
 
 const overrideEntrySchema = z
   .object({
     releaseStatus: z.enum(["released", "beta", "disabled"]),
     aiSelectable: z.boolean(),
     pinnedVersion: z.string().trim().min(1).max(32).optional(),
+    releaseGates: releaseGatesSchema.optional(),
   })
   .transform((entry) => ({
     ...entry,
@@ -29,13 +40,28 @@ export const learnTemplatesConfigSchema = z
     overrides: z.record(z.string(), overrideEntrySchema).default({}),
   })
   .superRefine((val, ctx) => {
-    for (const key of Object.keys(val.overrides)) {
+    for (const [key, entry] of Object.entries(val.overrides)) {
       if (!VALID_TEMPLATE_IDS.has(key)) {
         ctx.addIssue({
           code: "custom",
           path: ["overrides", key],
           message: `Unknown adaptive template ID: ${key}`,
         });
+        continue;
+      }
+      if (
+        entry.releaseStatus === "released" &&
+        entry.aiSelectable &&
+        !BASELINE_RELEASED_IDS.has(key)
+      ) {
+        const g = entry.releaseGates;
+        if (!g || !g.schemaValidated || !g.visualChecked || !g.a11yChecked || !g.educatorReviewed) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["overrides", key, "releaseGates"],
+            message: `Template "${key}" requires all 4 release gates (schema, visual, accessibility, educator review) before AI approval.`,
+          });
+        }
       }
     }
   });

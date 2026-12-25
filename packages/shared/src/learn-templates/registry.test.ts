@@ -83,4 +83,96 @@ test("dynamic quiz evaluator marks all supported question types accurately", () 
   assert.equal(evaluateQuestionLocal(qs[4], { value: "12", unit: "W" }).correct, false);
   assert.equal(evaluateQuestionLocal(qs[5], [0, 1, 2, 3]).correct, true); // ordering
   assert.equal(evaluateQuestionLocal(qs[6], [0, 1, 2]).correct, true); // matching
+
+  // Expanded formats: classification, diagram_label, multi_step, spoken_performance
+  assert.equal(
+    evaluateQuestionLocal(
+      {
+        id: "q-cls",
+        type: "classification",
+        prompt: "Classify",
+        points: 2,
+        categories: ["Conductor", "Insulator"],
+        itemsToClassify: [
+          { id: "i1", label: "Copper", correctCategory: "Conductor" },
+          { id: "i2", label: "Rubber", correctCategory: "Insulator" },
+        ],
+      },
+      { i1: "Conductor", i2: "Insulator" },
+    ).correct,
+    true,
+  );
+
+  assert.equal(
+    evaluateQuestionLocal(
+      {
+        id: "q-diag",
+        type: "diagram_label",
+        prompt: "Label",
+        points: 2,
+        diagramTargets: [{ id: "t1", label: "Part A", accepted: ["Xylem"] }],
+      },
+      { t1: "  xylem " },
+    ).correct,
+    true,
+  );
+
+  assert.equal(
+    evaluateQuestionLocal(
+      {
+        id: "q-spoken",
+        type: "spoken_performance",
+        prompt: "Read aloud",
+        points: 5,
+        requiresConsent: true,
+      },
+      { text: "Recorded transcript", consented: true },
+    ).pendingReview,
+    true,
+  );
+});
+
+import {
+  createEmptyEvidenceState,
+  flushEvidenceQueue,
+  recordEvidenceEvent,
+} from "./evidence-store.js";
+
+test("offline evidence store deduplicates replays, never downgrades progress, and flushes cleanly", async () => {
+  let state = createEmptyEvidenceState("user-1", "course-1");
+  const evStudied = {
+    eventId: "ev-1",
+    attemptId: "att-1",
+    blockId: "blk-1",
+    templateId: "explorer_map" as const,
+    templateVersion: "1.0.0",
+    stage: "studied" as const,
+    timestamp: "2026-12-25T04:00:00Z",
+    privacyScope: "learner_private" as const,
+  };
+  state = recordEvidenceEvent(state, evStudied);
+  assert.equal(state.pendingQueue.length, 1);
+  assert.equal(state.blocks["blk-1"].highestStage, "studied");
+
+  // Replaying same eventId does not double-count
+  state = recordEvidenceEvent(state, evStudied);
+  assert.equal(state.pendingQueue.length, 1);
+
+  // Lower stage event never downgrades highestStage
+  state = recordEvidenceEvent(state, { ...evStudied, eventId: "ev-2", stage: "visited" });
+  assert.equal(state.blocks["blk-1"].highestStage, "studied");
+  assert.equal(state.pendingQueue.length, 2);
+
+  // Failed sync keeps offline queue intact
+  await assert.rejects(() =>
+    flushEvidenceQueue(state, async () => {
+      throw new Error("offline");
+    }),
+  );
+  assert.equal(state.pendingQueue.length, 2);
+
+  // Successful sync flushes queue and marks blocks synced
+  const flushed = await flushEvidenceQueue(state, async () => {});
+  assert.equal(flushed.pendingQueue.length, 0);
+  assert.equal(flushed.blocks["blk-1"].synced, true);
 });

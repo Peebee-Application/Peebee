@@ -19,6 +19,7 @@ import type {
   DynamicQuizAnswer,
   DynamicQuizData,
   DynamicQuizQuestion,
+  ServerQuizResult,
   TemplateEvidenceEvent,
 } from "./types.js";
 import { VoiceDictationField } from "./VoiceDictationField.js";
@@ -28,12 +29,13 @@ export interface DynamicQuizPlayerProps {
   blockId?: string;
   attemptId?: string;
   onEvidence?: (event: TemplateEvidenceEvent) => void;
+  /** Server-authoritative submission handler for official assessments. */
   onSubmitServer?: (payload: {
     quizId: string;
     attemptId: string;
     policyVersion: string;
     answers: Record<string, DynamicQuizAnswer>;
-  }) => Promise<void>;
+  }) => Promise<ServerQuizResult | void>;
 }
 
 const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
@@ -51,11 +53,20 @@ export function evaluateQuestionLocal(
   answer: DynamicQuizAnswer,
 ): { correct: boolean; pendingReview?: boolean; correctSummary: string } {
   switch (q.type) {
-    case "single": {
+    case "single":
+    case "evidence_interpretation":
+    case "scenario_priority": {
       const idx = q.correctIndex ?? 0;
       return {
         correct: answer === idx,
         correctSummary: q.options?.[idx] ?? "",
+      };
+    }
+    case "image_choice": {
+      const idx = q.correctIndex ?? 0;
+      return {
+        correct: answer === idx,
+        correctSummary: q.imageOptions?.[idx]?.label ?? q.options?.[idx] ?? "",
       };
     }
     case "multiple": {
@@ -84,7 +95,7 @@ export function evaluateQuestionLocal(
     }
     case "numerical": {
       const raw =
-        typeof answer === "object" && answer !== null && !Array.isArray(answer)
+        typeof answer === "object" && answer !== null && !Array.isArray(answer) && "value" in answer
           ? answer.value
           : typeof answer === "string"
             ? answer
@@ -93,15 +104,15 @@ export function evaluateQuestionLocal(
       const target = q.numericAnswer ?? 0;
       const tol = q.numericTolerance ?? 0.01;
       return {
-        correct: String(raw).trim() !== "" && Number.isFinite(parsed) && Math.abs(parsed - target) <= tol,
+        correct:
+          String(raw).trim() !== "" && Number.isFinite(parsed) && Math.abs(parsed - target) <= tol,
         correctSummary: `${target}${q.unit ? ` ${q.unit}` : ""}`,
       };
     }
     case "ordering": {
       const opts = q.options ?? [];
       const order = Array.isArray(answer) ? answer : [];
-      const correct =
-        order.length === opts.length && order.every((pos, idx) => pos === idx);
+      const correct = order.length === opts.length && order.every((pos, idx) => pos === idx);
       return {
         correct,
         correctSummary: opts.join(" → "),
@@ -117,12 +128,60 @@ export function evaluateQuestionLocal(
         correctSummary: pairs.map((p) => `${p.left} — ${p.right}`).join("; "),
       };
     }
-    case "extended_response": {
-      const text = typeof answer === "string" ? answer.trim() : "";
+    case "classification": {
+      const items = q.itemsToClassify ?? [];
+      const map =
+        answer && typeof answer === "object" && !Array.isArray(answer)
+          ? (answer as Record<string, string>)
+          : {};
+      const correct =
+        items.length > 0 && items.every((it) => map[it.id] === it.correctCategory);
+      return {
+        correct,
+        correctSummary: items.map((it) => `${it.label} → ${it.correctCategory}`).join("; "),
+      };
+    }
+    case "diagram_label": {
+      const targets = q.diagramTargets ?? [];
+      const map =
+        answer && typeof answer === "object" && !Array.isArray(answer)
+          ? (answer as Record<string, string>)
+          : {};
+      const correct =
+        targets.length > 0 &&
+        targets.every((t) => t.accepted.map(norm).includes(norm(map[t.id] ?? "")));
+      return {
+        correct,
+        correctSummary: targets.map((t) => `${t.label}: ${t.accepted[0]}`).join("; "),
+      };
+    }
+    case "multi_step": {
+      const steps = q.stepPrompts ?? [];
+      const map =
+        answer && typeof answer === "object" && !Array.isArray(answer)
+          ? (answer as Record<string, string>)
+          : {};
+      const correct =
+        steps.length > 0 &&
+        steps.every((st) => st.accepted.map(norm).includes(norm(map[st.id] ?? "")));
+      return {
+        correct,
+        correctSummary: steps.map((st, i) => `Step ${i + 1}: ${st.accepted[0]}`).join("; "),
+      };
+    }
+    case "extended_response":
+    case "spoken_performance":
+    case "practical_portfolio": {
+      const text =
+        typeof answer === "string"
+          ? answer.trim()
+          : answer && typeof answer === "object" && "text" in answer
+            ? String(answer.text).trim()
+            : "";
       return {
         correct: false,
         pendingReview: text.length > 0,
-        correctSummary: "Educator rubric review required.",
+        correctSummary: "Educator rubric review required (never auto-graded).",
       };
     }
   }
@@ -134,8 +193,27 @@ function isQuestionAnswered(q: DynamicQuizQuestion, answer: DynamicQuizAnswer): 
   if (q.type === "matching") return Array.isArray(answer) && answer.every((v) => v >= 0);
   if (q.type === "ordering") return Array.isArray(answer) && answer.length > 0;
   if (q.type === "numerical") {
-    const val = typeof answer === "object" && !Array.isArray(answer) ? answer.value : String(answer);
+    const val =
+      typeof answer === "object" && !Array.isArray(answer) && "value" in answer
+        ? answer.value
+        : String(answer);
     return val.trim().length > 0;
+  }
+  if (q.type === "classification") {
+    const map = answer as Record<string, string>;
+    return (q.itemsToClassify ?? []).every((it) => Boolean(map?.[it.id]));
+  }
+  if (q.type === "diagram_label") {
+    const map = answer as Record<string, string>;
+    return (q.diagramTargets ?? []).every((t) => Boolean(map?.[t.id]?.trim()));
+  }
+  if (q.type === "multi_step") {
+    const map = answer as Record<string, string>;
+    return (q.stepPrompts ?? []).every((st) => Boolean(map?.[st.id]?.trim()));
+  }
+  if (q.type === "spoken_performance" || q.type === "practical_portfolio") {
+    const obj = answer as { text?: string; consented?: boolean };
+    return Boolean(obj?.text?.trim()) && (!q.requiresConsent || Boolean(obj?.consented));
   }
   if (typeof answer === "string") return answer.trim().length > 0;
   return true;
@@ -149,6 +227,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
   onSubmitServer,
 }) => {
   const draftKey = `peebee:quiz-draft:${data.id}:${attemptId}`;
+  const deadlineKey = `peebee:quiz-deadline:${data.id}:${attemptId}`;
   const isFormal = data.mode === "formal";
 
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -166,10 +245,35 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
   const [revealedHints, setRevealedHints] = useState<Record<string, boolean>>({});
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState<number>(
-    data.timeLimitMinutes ? data.timeLimitMinutes * 60 : 0,
-  );
+  const [serverResult, setServerResult] = useState<ServerQuizResult | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [selectedLeftMatch, setSelectedLeftMatch] = useState<number | null>(null);
+
+  // Refresh-proof authoritative deadline for formal timed exams
+  const [expiresAtMs, setExpiresAtMs] = useState<number | null>(() => {
+    if (!isFormal || !data.timeLimitMinutes) return null;
+    if (data.serverExpiresAt) {
+      const parsed = Date.parse(data.serverExpiresAt);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    if (typeof window !== "undefined") {
+      try {
+        const stored = Number(window.localStorage.getItem(deadlineKey));
+        if (Number.isFinite(stored) && stored > 0) return stored;
+        const created = Date.now() + data.timeLimitMinutes * 60 * 1000;
+        window.localStorage.setItem(deadlineKey, String(created));
+        return created;
+      } catch {
+        // fallback below
+      }
+    }
+    return Date.now() + data.timeLimitMinutes * 60 * 1000;
+  });
+
+  const [secondsLeft, setSecondsLeft] = useState<number>(() => {
+    if (!expiresAtMs) return data.timeLimitMinutes ? data.timeLimitMinutes * 60 : 0;
+    return Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
+  });
 
   const questions = data.questions;
   const activeQuestion = questions[currentIndex];
@@ -212,28 +316,6 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blockId, data.id]);
 
-  // Formal exam countdown timer
-  useEffect(() => {
-    if (!isFormal || !data.timeLimitMinutes || submitted) return;
-    const timer = window.setInterval(() => {
-      setSecondsLeft((s) => {
-        if (s <= 1) {
-          window.clearInterval(timer);
-          setSubmitted(true);
-          return 0;
-        }
-        return s - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isFormal, data.timeLimitMinutes, submitted]);
-
-  const setAnswer = (questionId: string, val: DynamicQuizAnswer) => {
-    if (submitted) return;
-    setAnswers((prev) => ({ ...prev, [questionId]: val }));
-    emitEvidence("interacted", { questionId });
-  };
-
   const results = useMemo(() => {
     let earned = 0;
     let total = 0;
@@ -255,22 +337,25 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
     [answers, questions],
   );
 
-  const handleFinalSubmit = async () => {
+  const handleFinalSubmit = useCallback(async () => {
     if (submitted || submitting) return;
     setSubmitting(true);
+    setSubmitError(null);
     try {
       if (onSubmitServer) {
-        await onSubmitServer({
+        const srv = await onSubmitServer({
           quizId: data.id,
           attemptId,
           policyVersion: data.policyVersion,
           answers,
         });
+        if (srv) setServerResult(srv);
       }
       setSubmitted(true);
       if (typeof window !== "undefined") {
         try {
           window.localStorage.removeItem(draftKey);
+          window.localStorage.removeItem(deadlineKey);
         } catch {
           // ignore
         }
@@ -279,11 +364,47 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
         policyVersion: data.policyVersion,
         answeredCount,
         totalQuestions: questions.length,
-        scorePercent: results.pct,
+        serverGraded: Boolean(onSubmitServer),
       });
+    } catch {
+      setSubmitError("Could not reach the assessment server. Your answers are saved locally — please retry submission.");
     } finally {
       setSubmitting(false);
     }
+  }, [
+    answeredCount,
+    answers,
+    attemptId,
+    data.id,
+    data.policyVersion,
+    deadlineKey,
+    draftKey,
+    emitEvidence,
+    onSubmitServer,
+    questions.length,
+    submitted,
+    submitting,
+  ]);
+
+  // Refresh-proof countdown tick against persisted/server deadline
+  useEffect(() => {
+    if (!isFormal || !expiresAtMs || submitted) return;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
+      setSecondsLeft(remaining);
+      if (remaining <= 0) {
+        void handleFinalSubmit();
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [expiresAtMs, handleFinalSubmit, isFormal, submitted]);
+
+  const setAnswer = (questionId: string, val: DynamicQuizAnswer) => {
+    if (submitted) return;
+    setAnswers((prev) => ({ ...prev, [questionId]: val }));
+    emitEvidence("interacted", { questionId });
   };
 
   const handleRetry = () => {
@@ -293,17 +414,21 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
     setCheckedPracticeIds({});
     setRevealedHints({});
     setSubmitted(false);
+    setServerResult(null);
     setCurrentIndex(0);
-    if (data.timeLimitMinutes) setSecondsLeft(data.timeLimitMinutes * 60);
+    if (data.timeLimitMinutes && !isFormal) {
+      const nextDeadline = Date.now() + data.timeLimitMinutes * 60 * 1000;
+      setExpiresAtMs(nextDeadline);
+      setSecondsLeft(data.timeLimitMinutes * 60);
+    }
   };
 
   const canShowFeedbackFor = (qId: string) => {
-    if (submitted) return true;
+    if (submitted) return !isFormal || Boolean(serverResult) || Boolean(data.isPracticeSandbox);
     if (isFormal) return false;
     return Boolean(data.showImmediateFeedback && checkedPracticeIds[qId]);
   };
 
-  // Deterministic initial shuffled order for ordering questions (rotated by 1 so it's never pre-solved)
   const getOrderValue = (q: DynamicQuizQuestion): number[] => {
     const existing = answers[q.id];
     if (Array.isArray(existing) && existing.length === (q.options?.length ?? 0)) {
@@ -320,6 +445,8 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
 
     switch (q.type) {
       case "single":
+      case "evidence_interpretation":
+      case "scenario_priority":
         return (
           <div className="space-y-2.5" role="radiogroup" aria-label={q.prompt}>
             {(q.options ?? []).map((opt, idx) => {
@@ -362,6 +489,43 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
             })}
           </div>
         );
+
+      case "image_choice": {
+        const opts: { id: string; label: string; imageUrl?: string; alt: string }[] =
+          q.imageOptions ?? (q.options ?? []).map((o, i) => ({ id: String(i), label: o, alt: o }));
+        return (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label={q.prompt}>
+            {opts.map((opt, idx) => {
+              const selected = val === idx;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={locked}
+                  onClick={() => setAnswer(q.id, idx)}
+                  className={`overflow-hidden rounded-[20px] border p-3 text-left transition ${
+                    selected
+                      ? "border-[#C9A227] bg-[#C9A227]/12 ring-2 ring-[#C9A227]/35"
+                      : "border-[var(--border-faint,rgba(10,10,10,0.1))] hover:border-[#C9A227]"
+                  }`}
+                >
+                  {opt.imageUrl && (
+                    <img src={opt.imageUrl} alt={opt.alt} className="mb-2 aspect-[16/10] w-full rounded-xl object-cover" />
+                  )}
+                  <div className="flex items-center gap-2 text-sm font-bold">
+                    <span className="rounded-lg bg-[rgb(var(--surface-muted))] px-2 py-0.5 text-xs font-black">
+                      {LETTERS[idx] ?? idx + 1}
+                    </span>
+                    <span>{opt.label}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        );
+      }
 
       case "multiple": {
         const picked = Array.isArray(val) ? val : [];
@@ -467,7 +631,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
 
       case "numerical": {
         const currentStr =
-          typeof val === "object" && val !== null && !Array.isArray(val)
+          typeof val === "object" && val !== null && !Array.isArray(val) && "value" in val
             ? val.value
             : typeof val === "string"
               ? val
@@ -546,12 +710,11 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
       case "matching": {
         const pairs = q.pairs ?? [];
         const picks: number[] = Array.isArray(val) ? val : pairs.map(() => -1);
-        // Display right side rotated so learners actually match
         const rightOrder = pairs.map((_, i) => (i + 1) % pairs.length);
         return (
           <div className="space-y-3">
             <p className="text-xs font-semibold text-[rgb(var(--color-ink-500,92_102_112))]">
-              Tap an item on the left, then tap its matching partner on the right (keyboard & touch friendly)
+              Tap an item on the left, then tap its matching partner on the right
             </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-2">
@@ -613,6 +776,70 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
         );
       }
 
+      case "classification": {
+        const map =
+          val && typeof val === "object" && !Array.isArray(val) ? (val as Record<string, string>) : {};
+        return (
+          <div className="space-y-2.5">
+            {(q.itemsToClassify ?? []).map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-[var(--border-faint)] p-3.5"
+              >
+                <span className="text-sm font-bold">{item.label}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {(q.categories ?? []).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      disabled={locked}
+                      onClick={() => setAnswer(q.id, { ...map, [item.id]: cat })}
+                      aria-pressed={map[item.id] === cat}
+                      className={`rounded-full border px-3 py-1 text-xs font-extrabold ${
+                        map[item.id] === cat
+                          ? "border-[#C9A227] bg-[#C9A227] text-[#0A0A0A]"
+                          : "border-[var(--border-faint)]"
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      }
+
+      case "diagram_label":
+      case "multi_step": {
+        const entries =
+          q.type === "diagram_label"
+            ? (q.diagramTargets ?? []).map((t) => ({ id: t.id, title: t.label }))
+            : (q.stepPrompts ?? []).map((s, i) => ({ id: s.id, title: `Step ${i + 1}: ${s.prompt}` }));
+        const map =
+          val && typeof val === "object" && !Array.isArray(val) ? (val as Record<string, string>) : {};
+        return (
+          <div className="space-y-3">
+            {entries.map((entry) => (
+              <div key={entry.id} className="space-y-1.5">
+                <label className="block text-xs font-extrabold">{entry.title}</label>
+                <div className="field-box rounded-2xl border border-[var(--border-faint)] p-3">
+                  <input
+                    type="text"
+                    disabled={locked}
+                    value={map[entry.id] ?? ""}
+                    onChange={(e) => setAnswer(q.id, { ...map, [entry.id]: e.target.value })}
+                    placeholder="Enter response…"
+                    className="w-full text-sm font-medium outline-none"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      }
+
       case "extended_response": {
         const text = typeof val === "string" ? val : "";
         const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
@@ -636,8 +863,61 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
           </div>
         );
       }
+
+      case "spoken_performance":
+      case "practical_portfolio": {
+        const current =
+          val && typeof val === "object" && "text" in val
+            ? (val as { text: string; consented: boolean })
+            : { text: "", consented: false };
+        return (
+          <div className="space-y-3">
+            <div className="rounded-2xl border border-[#C9A227]/35 bg-[#C9A227]/10 p-3 text-xs font-semibold">
+              {q.type === "spoken_performance"
+                ? "Spoken Performance Assessment — reviewed by an authorized educator. Accessible typed response always available; no automatic accent grading."
+                : "Practical / Portfolio Evidence — permissioned educator review required; no automatic credential from completion."}
+            </div>
+            <VoiceDictationField
+              id={`${blockId}-${q.id}`}
+              value={current.text}
+              onChange={(next) => setAnswer(q.id, { ...current, text: next })}
+              ariaLabel={q.prompt}
+              multiline
+              rows={4}
+              disabled={locked}
+              isPracticeSandbox={Boolean(data.isPracticeSandbox)}
+              practiceSampleText="Completed demonstration following safety and rubric steps."
+            />
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => setAnswer(q.id, { ...current, consented: !current.consented })}
+              aria-pressed={current.consented}
+              className="flex w-full items-start gap-2.5 rounded-xl border border-[var(--border-faint)] p-3 text-left text-xs font-semibold"
+            >
+              <span
+                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                  current.consented
+                    ? "border-[#1B7A4E] bg-[#1B7A4E] text-white"
+                    : "border-[var(--border-faint)]"
+                }`}
+              >
+                {current.consented ? "✓" : ""}
+              </span>
+              <span>
+                I give explicit consent to share this submission with my authorized educator/examiner under course retention policy.
+              </span>
+            </button>
+          </div>
+        );
+      }
     }
   };
+
+  const displayScorePct = serverResult ? serverResult.scorePercent : results.pct;
+  const displayEarned = serverResult ? serverResult.earned : results.earned;
+  const displayTotal = serverResult ? serverResult.total : results.total;
+  const displayPassed = serverResult ? serverResult.passed : results.passed;
 
   return (
     <section
@@ -672,11 +952,17 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
         )}
       </div>
 
+      {submitError && (
+        <div role="alert" className="mb-4 rounded-2xl border border-rose-500/45 bg-rose-500/10 px-4 py-3 text-xs font-bold text-rose-600 dark:text-rose-400">
+          {submitError}
+        </div>
+      )}
+
       {/* Submitted Result Banner */}
       {submitted && (
         <div
           className={`mb-4 rounded-[24px] border p-5 space-y-3 ${
-            results.passed
+            displayPassed
               ? "border-[#1B7A4E]/45 bg-[#1B7A4E]/12"
               : "border-[#C9A227]/50 bg-[#C9A227]/15"
           }`}
@@ -686,12 +972,18 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
               <Award className="h-6 w-6 text-[#C9A227]" aria-hidden />
               <div>
                 <div className="text-lg font-black">
-                  Score: {results.pct}% ({results.earned}/{results.total} pts)
+                  {isFormal && !serverResult && !data.isPracticeSandbox
+                    ? "Submission Recorded — Awaiting Official Server Grading"
+                    : `Score: ${displayScorePct}% (${displayEarned}/${displayTotal} pts)`}
                 </div>
                 <div className="text-xs font-semibold opacity-85">
-                  {results.passed
-                    ? `Passed (threshold: ${data.passingScorePercent}%)`
-                    : `Review explanations below (passing threshold: ${data.passingScorePercent}%)`}
+                  {serverResult
+                    ? `Server-verified grade (${serverResult.policyVersion})`
+                    : isFormal
+                      ? "Sandbox preview only — official formal exams are graded exclusively on the server."
+                      : displayPassed
+                        ? `Passed (threshold: ${data.passingScorePercent}%)`
+                        : `Review explanations below (passing threshold: ${data.passingScorePercent}%)`}
                 </div>
               </div>
             </div>
@@ -709,15 +1001,11 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
         </div>
       )}
 
-      {/* Adaptive 3-breakpoint composition:
-          - Phone: Single focused question + compact progress + Next/Prev
-          - Tablet / Desktop: Focused Question Column (8 cols) + Navigator & Policy Panel (4 cols) */}
+      {/* Adaptive 3-breakpoint composition */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-start">
-        {/* Main Question Column */}
         <div className="space-y-4 md:col-span-8">
           {activeQuestion && (
             <div className="rounded-[24px] border border-[var(--border-faint,rgba(10,10,10,0.08))] bg-[rgb(var(--surface-card,255_255_255))] p-5 shadow-[var(--shadow-card)] space-y-4">
-              {/* Question meta bar */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="rounded-full bg-[rgb(var(--surface-muted,242_242_242))] px-3 py-1 font-mono-tabular text-xs font-extrabold">
@@ -725,7 +1013,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                   </span>
                   <span className="text-xs font-bold text-[rgb(var(--color-ink-500,92_102_112))]">
                     {activeQuestion.points} {activeQuestion.points === 1 ? "pt" : "pts"} ·{" "}
-                    {activeQuestion.type.replace("_", " ")}
+                    {activeQuestion.type.replace(/_/g, " ")}
                   </span>
                 </div>
                 <button
@@ -760,7 +1048,6 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
 
               {renderQuestionInput(activeQuestion)}
 
-              {/* Practice Hint & Immediate Check (STRICTLY disabled in Formal mode) */}
               {!isFormal && !submitted && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                   {data.allowHints && activeQuestion.hint ? (
@@ -804,7 +1091,6 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                 </div>
               )}
 
-              {/* Feedback Panel (shown only when permitted by policy) */}
               {canShowFeedbackFor(activeQuestion.id) && (
                 <div
                   className={`rounded-2xl border p-3.5 text-xs leading-relaxed ${
@@ -824,7 +1110,6 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                 </div>
               )}
 
-              {/* Prev / Next / Submit Navigation */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-faint,rgba(10,10,10,0.08))] pt-4">
                 <button
                   type="button"
@@ -850,7 +1135,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                     <button
                       type="button"
                       disabled={submitting || answeredCount === 0}
-                      onClick={handleFinalSubmit}
+                      onClick={() => void handleFinalSubmit()}
                       className="inline-flex min-h-[44px] items-center gap-2 rounded-2xl bg-[#C9A227] px-6 text-xs font-extrabold text-[#0A0A0A] disabled:opacity-40"
                     >
                       <span>
@@ -866,7 +1151,6 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
           )}
         </div>
 
-        {/* Question Navigator & Assessment Policy Sidebar */}
         <aside className="space-y-3.5 md:col-span-4">
           <div className="rounded-[22px] border border-[var(--border-faint,rgba(10,10,10,0.08))] bg-[rgb(var(--surface-card,255_255_255))] p-4 shadow-[var(--shadow-card)] space-y-3">
             <div className="flex items-center justify-between">
@@ -883,7 +1167,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                 const answered = isQuestionAnswered(q, answers[q.id]);
                 const isCurrent = idx === currentIndex;
                 const isFlagged = Boolean(flagged[q.id]);
-                const showResult = submitted;
+                const showResult = submitted && (!isFormal || Boolean(serverResult));
                 const isRight = showResult && results.byId[q.id]?.correct;
                 return (
                   <button
@@ -920,7 +1204,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
               <button
                 type="button"
                 disabled={submitting || answeredCount === 0}
-                onClick={handleFinalSubmit}
+                onClick={() => void handleFinalSubmit()}
                 className="min-h-[44px] w-full rounded-2xl border border-[#C9A227] bg-[#C9A227]/15 text-xs font-extrabold text-[#9A7815] transition hover:bg-[#C9A227] hover:text-[#0A0A0A] disabled:opacity-40 dark:text-[#E0B93D]"
               >
                 Finish & Submit ({answeredCount}/{questions.length})
@@ -938,7 +1222,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
             </p>
             <p>
               {isFormal
-                ? "Hints and answer keys stay locked until final submission. Drafts save automatically."
+                ? "Timer persists across refresh via deadline timestamp. Official grades require server submission."
                 : "Practice mode provides immediate explanations and retry without affecting official grades."}
             </p>
           </div>
