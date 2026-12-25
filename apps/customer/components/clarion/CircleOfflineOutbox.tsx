@@ -20,6 +20,7 @@ export function CircleOfflineOutbox({circleId,userId}:{circleId:string;userId:st
  const prefix=scope(userId,circleId);
  const [cap,setCap]=useState<Capability|null>(null),[items,setItems]=useState<LocalItem[]>([]);
  const [reviews,setReviews]=useState<CircleOfflineBootstrap["enrollments"]>([]),[canReview,setCanReview]=useState(false);
+ const [policyConsent,setPolicyConsent]=useState("");
  const [kind,setKind]=useState<CircleOfflineFeature>("cash_contribution"),[amount,setAmount]=useState(""),[reference,setReference]=useState(""),[loanId,setLoanId]=useState(""),[accountCode,setAccountCode]=useState("");
  const [error,setError]=useState(""),[online,setOnline]=useState(true),[note,setNote]=useState<Record<string,string>>({}),[identity,setIdentity]=useState<Record<string,boolean>>({});
  const flushing=useRef(false);
@@ -71,6 +72,8 @@ export function CircleOfflineOutbox({circleId,userId}:{circleId:string;userId:st
  async function queue(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setError("");
   if(!cap?.cycleId||!chosen||isPracticeMode())return;
+  const policyKey=cap.checkoutPolicy?.mode?cap.cycleId+":"+cap.checkoutPolicy.version:"";
+  if(chosen==="cash_contribution"&&policyKey&&policyConsent!==policyKey){setError("Review the current physical cash claim policy.");return;}
   const uuid=crypto.randomUUID(),common={uuid,ownerUserId:userId,circleId,cycleId:cap.cycleId};
   let intent:CircleOfflineIntent;
   if(chosen==="enrollment"){
@@ -80,10 +83,10 @@ export function CircleOfflineOutbox({circleId,userId}:{circleId:string;userId:st
    const amountUgx=Number(amount),handoverReference=reference.trim().replace(/\s+/g," ").toUpperCase();
    if(!Number.isSafeInteger(amountUgx)||amountUgx<=0||amountUgx>cap.maxCash||handoverReference.length<3)return;
    if(chosen==="cash_repayment"&&!cap.loans.includes(loanId||cap.loans[0]))return;
-   intent=chosen==="cash_contribution"?{...common,kind:chosen,amountUgx,handoverReference}:{...common,kind:chosen,loanId:loanId||cap.loans[0],amountUgx,handoverReference};
+   intent=chosen==="cash_contribution"?{...common,kind:chosen,...(cap.checkoutPolicy?.mode?{policyVersion:cap.checkoutPolicy.version}:{}),amountUgx,handoverReference}:{...common,kind:chosen,loanId:loanId||cap.loans[0],amountUgx,handoverReference};
   }
   try{save(prefix,{uuid,kind:chosen,cycleId:common.cycleId,createdAt:Date.now(),state:"queued",intent});}catch{setError("Device storage is unavailable. No request was sent.");return;}
-  setAmount("");setReference("");setAccountCode("");setLoanId("");refresh();void flush();
+  setAmount("");setReference("");setAccountCode("");setLoanId("");setPolicyConsent("");refresh();void flush();
  }
  function retryFailed(item:LocalItem){
   if(item.state!=="failed"||!item.intent||!cap||cap.cycleId!==item.cycleId||!cap.flags[item.kind])return;
@@ -99,7 +102,7 @@ export function CircleOfflineOutbox({circleId,userId}:{circleId:string;userId:st
  <label>Request type<CcNativeSelect value={chosen} onChange={e=>setKind(e.target.value as CircleOfflineFeature)}>{options.map(k=><option key={k} value={k}>{titles[k]}</option>)}</CcNativeSelect></label>
  <small>Prepared while connected to {cap.circleName} · {cap.cycleName}. The server rechecks all rules before recording.</small>
  {chosen==="enrollment"?<><label>Peebee account code<input required minLength={3} maxLength={80} value={accountCode} onChange={e=>setAccountCode(e.target.value)}/></label><small>Queue a prospect only. Another finance officer verifies identity online; the prospective member must accept the exact current cycle rules in their own account. Never enter a name, contact number or identity document here.</small></>:<><label>Amount UGX<CcNumberInput required min={1} max={cap.maxCash} value={amount} onChange={e=>setAmount(e.target.value)}/></label><label>Unique cash receipt reference<input required minLength={3} maxLength={100} value={reference} onChange={e=>setReference(e.target.value)}/></label>{chosen==="cash_repayment"&&<label>My loan reference<CcNativeSelect value={loanId||cap.loans[0]} onChange={e=>setLoanId(e.target.value)}>{cap.loans.map(id=><option key={id} value={id}>{id}</option>)}</CcNativeSelect></label>}<small>Independent physical cash review is required after sync. This does not credit shares or wallets or reduce a digital loan.</small></>}
- <button className="clr-btn">Save offline request</button></form>}
+ {chosen==="cash_contribution"&&cap.checkoutPolicy?.mode&&<label><CcNativeCheckbox checked={policyConsent===cap.cycleId+":"+cap.checkoutPolicy.version} onChange={e=>setPolicyConsent(e.target.checked?cap.cycleId+":"+cap.checkoutPolicy!.version:"")}/> I accept the current physical cash recording policy. This is not a verified digital share purchase.</label>}<button className="clr-btn">Save offline request</button></form>}
  {items.map(i=><div className="clm-agenda-card" key={i.uuid}><strong>{titles[i.kind]} · {i.state==="synced"?"Server received":i.state==="failed"?"Needs review":i.state==="syncing"?"Syncing":"Queued on this device"}</strong>{i.intent&&i.intent.kind!=="enrollment"&&<span>UGX {i.intent.amountUgx} · {i.intent.handoverReference}</span>}{i.result&&<small>{i.result.id} · {i.result.state==="recorded"?"At sync: awaiting independent review; latest status in cash statement":i.result.state==="pending_identity"?"Awaiting online identity review":i.result.state}</small>}{i.error&&<small>{i.error}</small>}{i.state==="failed"&&i.intent&&cap?.cycleId===i.cycleId&&cap.flags[i.kind]&&<button className="clr-btn" disabled={!online} onClick={()=>retryFailed(i)}>Retry unchanged request</button>}{(i.state==="failed"||i.state==="synced")&&<button className="clr-btn" onClick={()=>discard(i)}>Clear local copy</button>}</div>)}
  {items.some(i=>i.state==="queued"||i.state==="syncing")&&<button className="clr-btn" disabled={!online} onClick={()=>void flush()}>Sync queued requests</button>}
  {reviews.length>0&&<div className="clm-stack"><strong>Prospective member review (online only)</strong>{reviews.map(r=><div key={r.id} className="clm-agenda-card"><strong>{r.target_name} · {r.status}</strong><small>{r.invitation_status??(r.contact_verified?"Verified account contact; identity still requires independent review":"Account contact verification required")}</small>{canReview&&!r.submitted_by_me&&r.status==="pending_identity"&&<><label>Identity review reference (no documents or ID number)<input value={note[r.id]??""} maxLength={200} onChange={e=>setNote(v=>({...v,[r.id]:e.target.value}))}/></label><label><CcNativeCheckbox checked={!!identity[r.id]} onChange={e=>setIdentity(v=>({...v,[r.id]:e.target.checked}))}/> I independently checked the person's identity under the Circle's rules.</label><button className="clr-btn" disabled={!online||!r.contact_verified||!identity[r.id]||(note[r.id]??"").trim().length<3} onClick={()=>void review(r.id,"invite")}>Approve reviewed prospect for invitation</button><button className="clr-btn" disabled={!online||(note[r.id]??"").trim().length<3} onClick={()=>void review(r.id,"reject")}>Reject prospect</button></>}</div>)}</div>}

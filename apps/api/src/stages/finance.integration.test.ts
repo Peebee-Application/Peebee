@@ -4,12 +4,14 @@ import { join } from "node:path";
 import test from "node:test";
 import { createClient, type Client, type InArgs } from "@libsql/client/node";
 import { Hono } from "hono";
+import bcrypt from "bcryptjs";
 import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { runInPractice } from "../db/practice-context.js";
-import { setVslaSettings } from "../lib/settings.js";
+import { setPlatformEnvironment,setVslaSettings } from "../lib/settings.js";
 import { resetSchemaCache } from "../lib/schema.js";
+import { saccoCheckoutAdmin } from "../sacco-checkout/admin.js";
 import { stageRoutes } from "./routes.js";
 import { sweepElectionSessions, sweepStageEscalations, sweepStageFines } from "./escalation.js";
 
@@ -24,17 +26,16 @@ function bindDatabase(client:Client) {
   }} as unknown as D1Database);
   resetSchemaCache();
 }
-test("RSLA: independent review, current quorum, reserved funds and private records",async()=>{
+for(const upgrade of [false,true])test("RSLA: independent review, current quorum, reserved funds and private records ("+(upgrade?"upgrade existing stage":"fresh schema")+")",async()=>{
   process.env.JWT_SECRET="stage-finance-test-secret";
   const client=createClient({url:"file::memory:"});
   try {
     const dir=join(process.cwd(),"src/db/migrations");
-    for(const file of readdirSync(dir).filter(f=>f.endsWith(".sql")).sort()) {
+    for(const file of readdirSync(dir).filter(f=>f.endsWith(".sql")&&(!upgrade||!f.startsWith("0337_"))).sort()) {
       for(const sql of splitSqlStatements(readFileSync(join(dir,file),"utf8"))) await client.execute(sql);
     }
     bindDatabase(client);
-    const app=new Hono();
-    app.route("/v1",stageRoutes);
+    const app=upgrade?(await import("../app.js")).default:new Hono().route("/v1",stageRoutes).route("/v1",saccoCheckoutAdmin);
     const people=["alice","bob","chair","treasurer","secretary","outsider","system","customer"];
     for(let i=0;i<people.length;i++){
       const id=people[i];
@@ -48,7 +49,14 @@ test("RSLA: independent review, current quorum, reserved funds and private recor
     await client.execute("INSERT INTO stage_loan_approval_workflow(id,cycle_id,role,approvals_required,rejections_required) VALUES('wf1','cycle','chairman',1,1),('wf2','cycle','treasurer',1,1)");
     await client.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('vsla_cash_double_check_required','1'),('vsla_contribution_recorder_role','treasurer_only')");
     const tokens=new Map<string,string>();
-    for(const id of people.filter(id=>id!=="system"))tokens.set(id,await signToken({sub:id,role:id==="customer"?"customer":"rider",phone:"0772000000"}));
+    const password="isolated-regression-only";
+    const login=async(id:string,role:"customer"|"rider"|"admin",email=id+"@example.test")=>{
+      if(!upgrade)return signToken({sub:id,role,phone:"0772000000"});
+      await client.execute({sql:"UPDATE users SET email=?,password_hash=? WHERE id=?",args:[email,await bcrypt.hash(password,4),id]});
+      const res=await app.request("/v1/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({identifier:email,password,role})});
+      assert.equal(res.status,200,await res.clone().text());return String((await res.json()).token);
+    };
+    for(const id of people.filter(id=>id!=="system"))tokens.set(id,await login(id,id==="customer"?"customer":"rider"));
     async function call(who:string,path:string,method="GET",body?:unknown){
       const res=await app.request("/v1"+path,{method,headers:{Authorization:"Bearer "+tokens.get(who),"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
       const raw=await res.text(); let parsed:Record<string,unknown>={};
@@ -65,11 +73,46 @@ test("RSLA: independent review, current quorum, reserved funds and private recor
     await client.execute("INSERT INTO stages(id,name,approval_status,rsla_launched_at) VALUES('prac_stage_finance','Demo Stage','approved',datetime('now'))");
     await client.execute("INSERT INTO stage_members(id,stage_id,rider_id,role) VALUES('demo_member','prac_stage_finance','prac_buyer','member')");
     await client.execute("INSERT INTO stage_cycles(id,stage_id,start_date,end_date,share_price) VALUES('demo_cycle','prac_stage_finance','2026-01-01','2027-01-01',1000)");
-    tokens.set("prac_buyer",await signToken({sub:"prac_buyer",role:"rider"}));
+    tokens.set("prac_buyer",await login("prac_buyer","rider"));
     assert.equal((await runInPractice(()=>call("prac_buyer","/stages/stage/join","POST"))).status,403);
     assert.equal((await runInPractice(()=>call("prac_buyer","/stages/prac_stage_finance/contributions","POST",{shares:1,method:"cash"}))).status,200);
     assert.equal((await call("prac_buyer","/stages/prac_stage_finance")).status,403);
     assert.equal((await call("alice","/stages/prac_stage_finance")).status,403);
+    // Actual Sandbox policy: external MoMo is an unverified outside-app record,
+    // not a digital wallet payment. Pausing new contributions preserves replay.
+    await client.execute("INSERT INTO users(id,email,name,password_hash,role,admin_role) VALUES('sacco-policy-admin','sacco-admin@example.test','Synthetic Admin','x','admin','super_admin')");
+    tokens.set("sacco-policy-admin",await login("sacco-policy-admin","admin","sacco-admin@example.test"));
+    await setPlatformEnvironment("sandbox");
+    const settingsPath="/admin/sacco-checkout/stage";
+    if(upgrade){
+      assert.equal((await call("sacco-policy-admin",settingsPath)).body.ready,false);
+      const prior=await amount("SELECT COUNT(*) n FROM stage_contributions");
+      for(const sql of splitSqlStatements(readFileSync(join(dir,"0337_sacco_checkout_policy.sql"),"utf8")))await client.execute(sql);
+      assert.equal(await amount("SELECT COUNT(*) n FROM stage_contributions"),prior);
+      assert.equal(await amount("SELECT COUNT(*) n FROM stage_transactions"),0);
+      assert.equal((await call("sacco-policy-admin",settingsPath)).body.ready,true);
+    }
+    assert.equal((await call("sacco-policy-admin",settingsPath,"PUT",{scopeId:"stage",mode:"cash"})).status,404);
+    assert.equal((await call("sacco-policy-admin",settingsPath,"PUT",{scopeId:"*",mode:"digital"})).status,409);
+    assert.equal((await call("sacco-policy-admin",settingsPath,"PUT",{scopeId:"*",mode:"cash"})).status,200);
+    const stagePolicy=(await call("prac_buyer","/stages/prac_stage_finance")).body.checkoutPolicy as {mode:string;version:string};
+    assert.equal(stagePolicy.mode,"cash");
+    const contributionPath="/stages/prac_stage_finance/contributions";
+    const request={shares:2,method:"momo",idempotencyKey:"external-momo-policy-test"};
+    assert.equal((await call("prac_buyer",contributionPath,"POST",request)).status,409);
+    const acceptedRequest={...request,policyVersion:stagePolicy.version};
+    const external=await call("prac_buyer",contributionPath,"POST",acceptedRequest);
+    assert.equal(external.status,200,JSON.stringify(external));
+    const recorded=await client.execute({sql:"SELECT status,method FROM stage_contributions WHERE id=?",args:[String(external.body.contributionId)]});
+    assert.equal(recorded.rows[0].status,"pending");assert.equal(recorded.rows[0].method,"momo");
+    assert.equal(await amount("SELECT COUNT(*) n FROM stage_transactions"),0);
+    assert.equal(await amount("SELECT COUNT(*) n FROM sacco_checkout_acceptances WHERE product='stage'"),1);
+    assert.equal((await call("sacco-policy-admin",settingsPath,"PUT",{scopeId:"cycle:demo_cycle",mode:"off"})).status,200);
+    assert.equal((await call("prac_buyer",contributionPath,"POST",{...acceptedRequest,idempotencyKey:"new-after-pause"})).status,403);
+    const replayExternal=await call("prac_buyer",contributionPath,"POST",acceptedRequest);
+    assert.equal(replayExternal.body.contributionId,external.body.contributionId);
+    await setPlatformEnvironment("live");
+
 
 
     await client.execute("INSERT INTO stages(id,name,approval_status) VALUES ('other','Other Stage','approved'),('archived','Archived Stage','approved')");

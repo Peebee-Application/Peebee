@@ -1,3 +1,4 @@
+import { checkoutSnapshot, checkoutGuard, acceptanceStatement, permits } from "../sacco-checkout/policy.js";
 import { db,executeBatch,requireChangedRow,type DbStatement } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 import { getPlatformEnvironment,getSetting } from "../lib/settings.js";
@@ -33,13 +34,14 @@ export async function bootstrap(circleId:string,actor:string){
  const member=await requireActiveMembership(circleId,actor);
  const cycle=await first("SELECT c.id,c.name,EXISTS(SELECT 1 FROM clarion_circle_finance_acceptances a WHERE a.cycle_id=c.id AND a.user_id=?) accepted FROM clarion_circle_cycles c WHERE c.circle_id=? AND c.environment='sandbox' AND c.status='open'",[actor,circleId]);
  const circle=await first("SELECT name FROM clarion_circles WHERE id=?",[circleId]);
- const flags={cash_contribution:!!cycle&&cycle.accepted===1&&await featureEnabled("cash_contribution"),cash_repayment:!!cycle&&cycle.accepted===1&&await featureEnabled("cash_repayment"),enrollment:!!cycle&&member.role==="admin"&&await featureEnabled("enrollment")};
+ const checkout=cycle?await checkoutSnapshot("circle",circleId,String(cycle.id)):null;
+ const flags={cash_contribution:!!cycle&&cycle.accepted===1&&permits(checkout?.mode??null,"cash")&&await featureEnabled("cash_contribution"),cash_repayment:!!cycle&&cycle.accepted===1&&await featureEnabled("cash_repayment"),enrollment:!!cycle&&member.role==="admin"&&await featureEnabled("enrollment")};
  const loans=flags.cash_repayment?await rows("SELECT id FROM clarion_circle_loans WHERE cycle_id=? AND user_id=? AND status='disbursed' AND repaid<amount+interest_amount",[cycle!.id,actor]):[];
  const financeOfficer=await isFinanceOfficer(circleId,actor);
  // Review history remains available after disabling new submissions.
  const enrollments=member.role==="admin"?await rows(`SELECT e.id,e.status,e.created_at,e.reviewed_at,COALESCE(u.name,'Peebee member') target_name, e.submitted_by=? submitted_by_me,e.review_note,i.status invitation_status,CASE WHEN u.phone_verified_at IS NOT NULL OR u.email_verified_at IS NOT NULL THEN 1 ELSE 0 END contact_verified
  FROM clarion_circle_offline_enrollments e JOIN users u ON u.id=e.target_id LEFT JOIN clarion_circle_member_invitations i ON i.id=e.invitation_id WHERE e.circle_id=? AND e.environment='sandbox' AND (e.submitted_by=? OR ?=1) ORDER BY e.created_at DESC LIMIT 100`,[actor,circleId,actor,financeOfficer?1:0]):[];
- return {environment:"sandbox" as const,circleId,circleName:String(circle?.name??"Circle"),ownerUserId:actor,cycleId:cycle?.id??null,cycleName:cycle?.name??null,flags,loans:loans.map(l=>String(l.id)),maxCash:(await cashConfig()).maxCashUgx,canReview:financeOfficer,enrollments};
+ return {environment:"sandbox" as const,circleId,circleName:String(circle?.name??"Circle"),ownerUserId:actor,cycleId:cycle?.id??null,cycleName:cycle?.name??null,checkoutPolicy:checkout,flags,loans:loans.map(l=>String(l.id)),maxCash:(await cashConfig()).maxCashUgx,canReview:financeOfficer,enrollments};
 }
 async function cashReplay(circle:string,actor:string,input:Extract<CircleOfflineIntent,{kind:"cash_contribution"|"cash_repayment"}>){
  const prior=await first(`SELECT i.*,e.delta_ugx,e.handover_reference,r.decision FROM clarion_circle_offline_cash_intents i JOIN clarion_circle_cash_entries e ON e.id=i.cash_entry_id LEFT JOIN clarion_circle_cash_reviews r ON r.entry_id=e.id WHERE i.circle_id=? AND i.environment='sandbox' AND i.user_id=? AND i.client_uuid=?`,[circle,actor,input.uuid]);
@@ -49,17 +51,20 @@ async function cashReplay(circle:string,actor:string,input:Extract<CircleOffline
 }
 async function syncCash(circleId:string,actor:string,input:Extract<CircleOfflineIntent,{kind:"cash_contribution"|"cash_repayment"}>){
  const replay=await cashReplay(circleId,actor,input);if(replay)return replay;
+ const checkout=input.kind==="cash_contribution"?await checkoutSnapshot("circle",circleId,input.cycleId):null;
+ if(checkout&&!permits(checkout.mode,"cash"))fail(403,"checkout_mode","New physical contribution claims are disabled for this Circle cycle.");
+ if(checkout?.mode&&(input.kind!=="cash_contribution"||input.policyVersion!==checkout.version))fail(409,"checkout_policy_changed","Checkout policy changed; review the current policy online before submitting a new claim.");
  if(!await featureEnabled(input.kind))fail(403,"offline_feature_off","This offline cash option is disabled. No record was created.");
  await requireActiveMembership(circleId,actor);
  const cfg=await cashConfig();if(input.amountUgx>cfg.maxCashUgx)fail(400,"amount_limit","Cash record exceeds the configured limit.");
  const entry=newId("cash"),intent=newId("cio"),loanId=input.kind==="cash_repayment"?input.loanId:null;
  const note=input.kind==="cash_contribution"?"Offline physical cash contribution; not digital shares.":"Offline physical cash repayment claim; loan reference "+loanId+". Digital obligation is not reduced by cash review.";
  try{
- await atomic([memberGuard(circleId,actor),cycleGuard(circleId,input.cycleId,actor),toggleGuard(input.kind),
+ await atomic([memberGuard(circleId,actor),cycleGuard(circleId,input.cycleId,actor),toggleGuard(input.kind),...checkoutGuard("circle",circleId,input.cycleId,checkout),
  st("SELECT CASE WHEN EXISTS(SELECT 1 FROM settings WHERE key='clarion_circle_cash_config' AND json_extract(value,'$.maxCashUgx')>=?) THEN 1 ELSE json_extract('{}','abort_atomic_write') END",input.amountUgx),
  ...(loanId?[st("SELECT CASE WHEN EXISTS(SELECT 1 FROM clarion_circle_loans WHERE id=? AND cycle_id=? AND user_id=? AND status='disbursed' AND amount+interest_amount-repaid>=?+COALESCE((SELECT SUM(e.delta_ugx) FROM clarion_circle_offline_cash_intents i JOIN clarion_circle_cash_entries e ON e.id=i.cash_entry_id LEFT JOIN clarion_circle_cash_reviews r ON r.entry_id=e.id WHERE i.loan_id=clarion_circle_loans.id AND i.environment='sandbox' AND (r.decision IS NULL OR r.decision='confirmed')),0)) THEN 1 ELSE json_extract('{}','abort_atomic_write') END",loanId,input.cycleId,actor,input.amountUgx)]:[]),
  st("INSERT INTO clarion_circle_cash_entries(id,circle_id,member_id,submitted_by,kind,delta_ugx,idempotency_key,note,environment,handover_reference) VALUES(?,?,?,?,'record',?,?,?,'sandbox',?)",entry,circleId,actor,actor,input.amountUgx,"sandbox:offline:"+input.uuid,note,input.handoverReference),
- st("INSERT INTO clarion_circle_offline_cash_intents(id,circle_id,cycle_id,user_id,environment,client_uuid,kind,loan_id,cash_entry_id) VALUES(?,?,?,?,'sandbox',?,?,?,?)",intent,circleId,input.cycleId,actor,input.uuid,input.kind,loanId,entry)]);
+ st("INSERT INTO clarion_circle_offline_cash_intents(id,circle_id,cycle_id,user_id,environment,client_uuid,kind,loan_id,cash_entry_id) VALUES(?,?,?,?,'sandbox',?,?,?,?)",intent,circleId,input.cycleId,actor,input.uuid,input.kind,loanId,entry),...acceptanceStatement("circle",circleId,input.cycleId,actor,entry,"cash",checkout)]);
  }catch(err){const winner=await cashReplay(circleId,actor,input);if(winner)return winner;throw err;}
  return {id:entry,state:"recorded",replay:false};
 }
