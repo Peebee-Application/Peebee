@@ -14,6 +14,8 @@ import { clarionPetitionsRoutes } from "./routes.js";
 import {
   amendPetitionVersion,
   createPetitionPackage,
+  createRestrictedPackageSnapshot,
+  signDownloadToken,
   getPetitionBySlugOrId,
   getRestrictedRegister,
   listPetitionNotices,
@@ -37,11 +39,12 @@ import {
   updatePostSubmissionRequest,
 } from "./governance.js";
 
-async function setupMemoryDb() {
+async function setupMemoryDb(skipGovernance = false) {
   process.env.JWT_SECRET = "synthetic-petition-test-secret";
   const client = createClient({ url: "file::memory:" });
   const folder = new URL("../db/migrations/", import.meta.url);
   for (const file of readdirSync(folder).filter((f) => f.endsWith(".sql")).sort()) {
+    if (skipGovernance && file === "0341_clarion_petitions_governance.sql") continue;
     for (const sql of splitSqlStatements(readFileSync(new URL(file, folder), "utf8"))) {
       await client.execute(sql);
     }
@@ -244,6 +247,19 @@ test("Uganda synthetic pilot: isolated OTP, consent, idempotent receipt, two-per
     assert.match(pubPdfText, /^%PDF-1.4/);
     assert.doesNotMatch(pubPdfText, /Synthetic Resident Ninety Eight|700910098/);
 
+    // Changing the receiver or claiming a partial scope must not prepare a full private register.
+    const packageCount = Number((await client.execute("SELECT COUNT(*) AS n FROM clarion_petition_packages")).rows[0].n);
+    await assert.rejects(requestRestrictedRegisterExport(petition.id, adminRequester, {
+      purpose: "Wrong receiver", recipientAuthorityName: "Different authority",
+    }), /consented authority and office/i);
+    await assert.rejects(requestRestrictedRegisterExport(petition.id, adminRequester, {
+      purpose: "Wrong office", recipientOffice: "Unconsented office",
+    }), /consented authority and office/i);
+    await assert.rejects(requestRestrictedRegisterExport(petition.id, adminRequester, {
+      purpose: "Misleading scope", fieldScope: ["legal_name"],
+    }), /exact consented field scope/i);
+    assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM clarion_petition_packages")).rows[0].n), packageCount);
+
     // Request restricted export -> self-approval blocked -> independent approval succeeds
     const expReq = await requestRestrictedRegisterExport(petition.id, adminRequester, {
       purpose: "Synthetic submission package verification",
@@ -376,10 +392,20 @@ test("Post-submission withdrawal, authority correction tracking, and Emergency S
 
     // Two-person approved export + formal Practice submission handover
     const exp = await requestRestrictedRegisterExport(petition.id, admin1, { purpose: "Formal Practice handover" });
+    await setPetitionLifecycleStatus(petition.id, admin1, { status: "closed" });
+    const submission = {
+      packageId: exp.pkg.id,
+      recipientAuthorityName: petition.authorityName,
+      recipientOffice: petition.authorityOffice,
+      channel: "practice_simulation" as const,
+    };
+    // A generated snapshot is not an approved disclosure authorization.
+    await assert.rejects(recordPetitionSubmission(petition.id, admin1, submission), /active independent approval/i);
     await decideRestrictedExportRequest(exp.exportRequest.id, admin2, { decision: "approved", note: "Approved by reviewer 2" });
+    // A different account (including the independent reviewer) cannot reuse the requester's approval.
+    await assert.rejects(recordPetitionSubmission(petition.id, admin2, submission), /active independent approval/i);
     const dl = await issueApprovedExportDownloadLink(petition.id, exp.exportRequest.id, admin1);
     const dlToken = new URL("http://localhost" + dl.downloadPath).searchParams.get("token")!;
-    await setPetitionLifecycleStatus(petition.id, admin1, { status: "closed" });
     await recordPetitionSubmission(petition.id, admin1, {
       packageId: exp.pkg.id,
       recipientAuthorityName: petition.authorityName,
@@ -553,6 +579,30 @@ test("Backup organizer permissions, authority addition request, evidence privacy
     );
     assert.equal((await req(`/clarion/petitions/${pet.id}/register?purpose=check`, "GET", undefined, bakToken)).status, 200);
 
+    // Exercise the actual authenticated export endpoints with owner, independent
+    // admin and backup identities; export requests cannot misstate the scope.
+    const exportPath = `/clarion/petitions/${pet.id}/export-requests`;
+    assert.equal((await req(exportPath, "POST", { purpose: "Wrong recipient", recipientAuthorityName: "Another council" }, orgToken)).status, 409);
+    assert.equal((await req(exportPath, "POST", { purpose: "Wrong scope", fieldScope: ["legal_name"] }, orgToken)).status, 400);
+    const requested = await req(exportPath, "POST", { purpose: "Synthetic authenticated export" }, orgToken);
+    assert.equal(requested.status, 201, await requested.clone().text());
+    const { exportRequest } = await requested.json();
+    const downloadPath = `${exportPath}/${exportRequest.id}/download-link`;
+    assert.equal((await req(downloadPath, "POST", {}, orgToken)).status, 403);
+    const decidePath = `/admin/clarion/petitions/export-requests/${exportRequest.id}/decide`;
+    const decision = { decision: "approved", note: "Independent synthetic review" };
+    assert.equal((await req(decidePath, "POST", decision, orgToken)).status, 403);
+    assert.equal((await req(decidePath, "POST", decision, admToken)).status, 200);
+    assert.equal((await req(downloadPath, "POST", {}, bakToken)).status, 403);
+    const approvedLink = await req(downloadPath, "POST", {}, orgToken);
+    assert.equal(approvedLink.status, 200, await approvedLink.clone().text());
+    const { downloadPath: privatePath } = await approvedLink.json();
+    assert.equal((await req(privatePath.slice(3))).status, 403);
+    const privatePdf = await req(privatePath.slice(3), "GET", undefined, orgToken);
+    assert.equal(privatePdf.status, 200, await privatePdf.clone().text());
+    assert.match(privatePdf.headers.get("Cache-Control") ?? "", /private, no-store/);
+    assert.equal(Buffer.from(await privatePdf.arrayBuffer()).subarray(0, 4).toString(), "%PDF");
+
     // 3. Evidence defaults to pending & hidden from public until admin approves privacy review
     const evRes = await req(
       `/clarion/petitions/${pet.id}/evidence`,
@@ -585,6 +635,36 @@ test("Backup organizer permissions, authority addition request, evidence privacy
       (await req(`/admin/clarion/petitions/reports/${reportId}/decide`, "POST", { status: "reviewed", note: "Reviewed and logged" }, admToken)).status,
       200,
     );
+  } finally {
+    setD1Binding(undefined);
+    client.close();
+  }
+});
+
+
+test("Restricted registers fail closed before governance migration; public aggregates still work", async () => {
+  const { client } = await setupMemoryDb(true);
+  const admin = { userId: "practice-pre-migration-admin", role: "admin" };
+  try {
+    await setPlatformEnvironment("sandbox");
+    const petition = await getPetitionBySlugOrId("streetlights-for-nakiwogo");
+    await assert.rejects(
+      createPetitionPackage(petition.id, admin, { packageKind: "restricted_register" }),
+      /governance migration/i,
+    );
+    // Rehearse an older immutable package and already issued legacy token:
+    // absence of the new table must never fall back to a one-person export.
+    const legacyPkg = await createRestrictedPackageSnapshot(petition.id, admin, { purpose: "Synthetic legacy package" });
+    const legacyToken = signDownloadToken({
+      packageId: legacyPkg.id,
+      packageKind: "restricted_register",
+      actorId: admin.userId,
+      exp: Date.now() + 60_000,
+    });
+    await assert.rejects(renderPackagePdfByToken(legacyPkg.id, legacyToken, null, admin), /governance migration/i);
+    const publicPkg = await createPetitionPackage(petition.id, null, { packageKind: "public_summary" });
+    const publicPdf = await renderPackagePdfByToken(publicPkg.pkg.id, publicPkg.pkg.downloadToken!, null, null);
+    assert.equal(Buffer.from(publicPdf.bytes).subarray(0, 4).toString(), "%PDF");
   } finally {
     setD1Binding(undefined);
     client.close();
