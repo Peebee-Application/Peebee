@@ -72,6 +72,35 @@ export default function AdminLearnTemplatesControlPage() {
   const effectiveAi = (tplId: AdaptiveTemplateId, base: boolean) =>
     overrides[tplId]?.aiSelectable ?? base;
 
+  const currentGates = overrides[selected.templateId]?.releaseGates ?? {
+    schemaValidated: selected.releaseStatus === "released",
+    visualChecked: selected.releaseStatus === "released",
+    a11yChecked: selected.releaseStatus === "released",
+    educatorReviewed: selected.releaseStatus === "released",
+  };
+  const allGatesMet =
+    selected.releaseStatus === "released" ||
+    (currentGates.schemaValidated &&
+      currentGates.visualChecked &&
+      currentGates.a11yChecked &&
+      currentGates.educatorReviewed);
+
+  const toggleGate = (
+    gate: "schemaValidated" | "visualChecked" | "a11yChecked" | "educatorReviewed",
+  ) => {
+    const existing = overrides[selected.templateId];
+    const nextGates = { ...currentGates, [gate]: !currentGates[gate] };
+    setOverrides((prev) => ({
+      ...prev,
+      [selected.templateId]: {
+        releaseStatus: existing?.releaseStatus ?? (selected.releaseStatus === "released" ? "released" : "beta"),
+        aiSelectable: existing?.aiSelectable ?? selected.aiSelectable,
+        pinnedVersion: existing?.pinnedVersion,
+        releaseGates: nextGates,
+      },
+    }));
+  };
+
   const setTemplateRelease = async (
     tplId: AdaptiveTemplateId,
     releaseStatus: "released" | "beta" | "disabled",
@@ -82,6 +111,7 @@ export default function AdminLearnTemplatesControlPage() {
       [tplId]: {
         releaseStatus,
         aiSelectable: releaseStatus === "released" ? aiSelectable : false,
+        releaseGates: currentGates,
       },
     };
     setOverrides(nextOverrides);
@@ -208,9 +238,10 @@ export default function AdminLearnTemplatesControlPage() {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || !allGatesMet}
                   onClick={() => void setTemplateRelease(selected.templateId, "released", true)}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1B7A4E] px-4 text-xs font-extrabold text-white disabled:opacity-50"
+                  title={!allGatesMet ? "Complete all 4 release-gate checks below before approving for AI" : undefined}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1B7A4E] px-4 text-xs font-extrabold text-white disabled:opacity-40"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Approve for AI
                 </button>
@@ -230,6 +261,41 @@ export default function AdminLearnTemplatesControlPage() {
                 >
                   Rollback / Disable
                 </button>
+              </div>
+            </div>
+
+            {/* Mandatory 4-Gate Release Evidence Checklist */}
+            <div className="rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-3.5 space-y-2">
+              <div className="flex items-center justify-between text-xs font-extrabold">
+                <span>Release-Gate Evidence Attestation (required before AI approval)</span>
+                <span className={allGatesMet ? "text-[#1B7A4E]" : "text-[#9A7815]"}>
+                  {allGatesMet ? "All 4 gates verified" : "Incomplete"}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    { key: "schemaValidated", label: "1. Schema & fallback validated" },
+                    { key: "visualChecked", label: "2. Visual P/T/D & dark screenshots checked" },
+                    { key: "a11yChecked", label: "3. Keyboard, contrast & non-drag a11y verified" },
+                    { key: "educatorReviewed", label: "4. Educator pedagogy review signed off" },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => toggleGate(item.key)}
+                    aria-pressed={currentGates[item.key]}
+                    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
+                      currentGates[item.key]
+                        ? "border-[#1B7A4E] bg-[#1B7A4E]/12 text-[#1B7A4E]"
+                        : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))]"
+                    }`}
+                  >
+                    <span className="font-mono-tabular">{currentGates[item.key] ? "[✓]" : "[ ]"}</span>
+                    <span>{item.label}</span>
+                  </button>
+                ))}
               </div>
             </div>
 

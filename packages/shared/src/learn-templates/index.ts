@@ -1,7 +1,10 @@
 export * from "./types.js";
 export * from "./registry.js";
 export * from "./formula-engine.js";
+export * from "./evidence-store.js";
 export * from "./fixtures.js";
+export { ProviderTemplatePicker } from "./ProviderTemplatePicker.js";
+export type { ProviderTemplatePickerProps } from "./ProviderTemplatePicker.js";
 export * from "./families/GeneralTemplates.js";
 export * from "./families/DiscoverTemplates.js";
 export * from "./families/UnderstandTemplates.js";

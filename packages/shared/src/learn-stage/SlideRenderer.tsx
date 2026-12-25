@@ -23,12 +23,18 @@ import { SlideChartRenderer } from "./SlideChartRenderer.js";
 import { SlideMediaFrame } from "./SlideMediaFrame.js";
 import { UnifiedIcon } from "./UnifiedIcon.js";
 import {
+  AdaptiveTemplateRenderer,
   BranchingScenario,
   DynamicQuizPlayer,
   ExplorerMap,
   PlayableNarratedLesson,
+  TEMPLATE_REGISTRY,
   VariableExplorer,
+  type AdaptiveTemplateId,
+  type TemplateEvidenceEvent,
 } from "../learn-templates/index.js";
+
+const CANONICAL_ADAPTIVE_IDS = new Set<string>(TEMPLATE_REGISTRY.map((t) => t.templateId));
 
 interface SlideRendererProps {
   slide: CourseSlideV2;
@@ -56,6 +62,7 @@ interface SlideRendererProps {
   onJumpToStage: (stageNumber: number) => void;
   gradeSummary: GradeSummary;
   attributions: AttributionEntry[];
+  onEvidence?: (event: TemplateEvidenceEvent) => void;
 }
 
 export const SlideRenderer: React.FC<SlideRendererProps> = ({
@@ -83,6 +90,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   onJumpToStage,
   gradeSummary,
   attributions,
+  onEvidence,
 }) => {
   const [cheatTab, setCheatTab] = useState<"takeaways" | "checklist" | "sources">(slide.checklist?.length?"checklist":"takeaways");
   const [tappedIndex, setTappedIndex] = useState<number | null>(null);
@@ -208,11 +216,11 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
     );
   };
 
-  // ================= PHASE 1 ADAPTIVE TEMPLATES =================
+  // ================= ALL 40 ADAPTIVE TEMPLATES =================
   if (slide.template === "playable_narrated_lesson" && slide.narratedLesson) {
     return (
       <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
-        <PlayableNarratedLesson data={slide.narratedLesson} blockId={slide.id} />
+        <PlayableNarratedLesson data={slide.narratedLesson} blockId={slide.id} onEvidence={onEvidence} />
       </div>
     );
   }
@@ -220,7 +228,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   if (slide.template === "explorer_map" && slide.explorerMap) {
     return (
       <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
-        <ExplorerMap data={slide.explorerMap} blockId={slide.id} />
+        <ExplorerMap data={slide.explorerMap} blockId={slide.id} onEvidence={onEvidence} />
       </div>
     );
   }
@@ -228,7 +236,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   if (slide.template === "variable_explorer" && slide.variableExplorer) {
     return (
       <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
-        <VariableExplorer data={slide.variableExplorer} blockId={slide.id} />
+        <VariableExplorer data={slide.variableExplorer} blockId={slide.id} onEvidence={onEvidence} />
       </div>
     );
   }
@@ -236,7 +244,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   if (slide.template === "branching_scenario" && slide.branchingScenario) {
     return (
       <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
-        <BranchingScenario data={slide.branchingScenario} blockId={slide.id} />
+        <BranchingScenario data={slide.branchingScenario} blockId={slide.id} onEvidence={onEvidence} />
       </div>
     );
   }
@@ -249,7 +257,20 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
   ) {
     return (
       <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
-        <DynamicQuizPlayer data={slide.dynamicQuiz} blockId={slide.id} />
+        <DynamicQuizPlayer data={slide.dynamicQuiz} blockId={slide.id} onEvidence={onEvidence} />
+      </div>
+    );
+  }
+
+  if (CANONICAL_ADAPTIVE_IDS.has(slide.template) && slide.adaptivePayload) {
+    return (
+      <div className="h-full w-full overflow-y-auto studio-scroll px-4 pt-4 pb-24">
+        <AdaptiveTemplateRenderer
+          templateId={slide.template as AdaptiveTemplateId}
+          payload={slide.adaptivePayload}
+          blockId={slide.id}
+          onEvidence={onEvidence}
+        />
       </div>
     );
   }
