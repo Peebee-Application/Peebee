@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
 import { useRegisterClarionHeader } from "./clarion-header-context";
-import { OCCASION_LIST, type OccasionKey } from "./celebrations/types";
+import { OCCASION_LIST } from "./celebrations/types";
 import { openCustomerPractice } from "../../lib/practice/mode";
 import { readClarionPracticeSlice, writeClarionPracticeSlice } from "../../lib/practice/clarion-session";
 import { BirthdayRemindersRail, type BirthdayReminderItem } from "./ClarionBirthdayReminders";
@@ -287,7 +287,7 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
   }
 
   // Register bottom-nav primary CTA for every screen & sheet
-  useRegisterClarionHeader(!selected && !creating && !inviteCardOpen ? {
+  useRegisterClarionHeader(!fixture && !creating && !inviteCardOpen ? {
     tabs: [
       { id: "all", label: "All" },
       ...OCCASION_LIST.map((o) => ({ id: o.key, label: o.label, icon: <o.icon size={16} aria-hidden /> })),

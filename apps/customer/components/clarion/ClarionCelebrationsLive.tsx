@@ -9,7 +9,7 @@ import { shareLink } from "../../lib/channels";
 import { ClarionWebSurface } from "../../lib/clarion-web-surface";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
 import { useRegisterClarionHeader } from "./clarion-header-context";
-import { OCCASION_LIST, type OccasionKey } from "./celebrations/types";
+import { OCCASION_LIST } from "./celebrations/types";
 import { openCustomerPractice } from "../../lib/practice/mode";
 import { ClarionBirthdayReminders } from "./ClarionBirthdayReminders";
 import { useClarionSingleView } from "./clarion-single-view";
@@ -94,6 +94,7 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [profilesReady, setProfilesReady] = useState(false);
   const [selected, setSelected] = useState("");
+  const [occasionFilter, setOccasionFilter] = useState<OccasionKey | "all">("all");
   const [sub, setSub] = useState<HostSub>("hub");
   const detailRequest = useRef(0);
   const actionLock = useRef(false);
@@ -526,7 +527,11 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
   }
 
   if (!selected) {
-    const visibleEvents = events.filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase()));
+    const visibleEvents = events.filter(
+      (item) =>
+        (occasionFilter === "all" || (item.occasion ?? item.template) === occasionFilter) &&
+        item.title.toLowerCase().includes(query.trim().toLowerCase()),
+    );
     const cards: CelebrationCardVM[] = visibleEvents.map((item) => ({
       id: item.id,
       title: item.title,
