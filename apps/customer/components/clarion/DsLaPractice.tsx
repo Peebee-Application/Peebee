@@ -12,6 +12,7 @@ import {
   type DsLaAction, type DsLaGroup, type PracticeOffice, type PracticeSettings,
 } from "../../lib/dsla-practice";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterClarionHeader } from "./clarion-header-context";
 import { readClarionPracticeSlice, writeClarionPracticeSlice } from "../../lib/practice/clarion-session";
 import { CircleMeetingPractice, initialMeeting, type PracticeMeeting } from "./CircleMeetingPractice";
 import { ClarionEngagementBar } from "./ClarionEngagement";
@@ -75,10 +76,12 @@ export function DsLaPractice({ groups, setGroups, query = "", initialId, initial
   const invitations = practiceInvitations().filter(inv => !declined.includes(inv.id) && !groups.some(g => g.id === inv.id));
   const pendingInvite = invitations.find(inv => inv.id === invite) ?? null;
 
-  useRegisterNavPrimaryAction(!group && !creating
-    ? pendingInvite
-      ? { tone: "gold", label: "Accept", icon: Check, onClick: () => { const g = joinFromInvitation(pendingInvite); setGroups(cur => [...cur, g]); setInvite(null); setId(g.id); scrollToTop(); } }
-      : { tone: "gold", label: "Start a Circle", icon: Plus, onClick: () => { setCreating(true); scrollToTop(); } }
+  useRegisterClarionHeader(!group && !creating && !pendingInvite ? {
+    createAction: { label: "Start a Circle", onClick: () => { setCreating(true); scrollToTop(); } },
+  } : null);
+
+  useRegisterNavPrimaryAction(!group && !creating && pendingInvite
+    ? { tone: "gold", label: "Accept", icon: Check, onClick: () => { const g = joinFromInvitation(pendingInvite); setGroups(cur => [...cur, g]); setInvite(null); setId(g.id); scrollToTop(); } }
     : null, 1);
 
   function create(v: NewCircle) {

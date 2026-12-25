@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 import {useState} from "react";
 import {useClarionSingleView} from "../clarion/clarion-single-view";
+import {useRegisterClarionHeader} from "../clarion/clarion-header-context";
 import {Bell,Plus,ScrollText,SlidersHorizontal,MapPin,MessageCircle,Share2,Megaphone,Info,PenLine,FileText,CheckCircle2,Flag,Target,Lightbulb,GraduationCap,Droplets,Trees,Bus,Stethoscope,Store,LayoutGrid,Link2,Users,Landmark,LockKeyhole,ChevronRight,Check,Copy,Undo2,UserRound,Phone,Eye,Home,type LucideIcon} from "lucide-react";
 import {PetitionCodeInput,PetitionDock,PetitionIconTile,PetitionProgress,PetitionRing,PetitionSheet,PetitionStatus,PetitionSteps,PetitionTabs,PetitionTile,goals} from "./PetitionUi";
 import {CcChoices,CcConfirm,CcSelect,CcToggle} from "../clarion/circles/controls";
@@ -26,12 +27,24 @@ export function PracticePetitionsBrowse({listings,signed,created,onOpen,onCreate
   const tiles=(ds:DemoListing[],compact=false)=>ds.map(d=><PetitionTile key={d.id} petition={fixture(d)} compact={compact} onOpen={()=>onOpen(d)}/>);
   const filterCount=(topic!=="all"?1:0)+(area!=="all"?1:0)+(status!=="all"?1:0);
   const mine=filtered.filter(p=>created(p.id)),mySigned=filtered.filter(p=>signed(p.id));
+  useRegisterClarionHeader(view!=="notices" ? {
+    tabs: [
+      { value: "browse", label: "Near me" },
+      { value: "signed", label: mySigned.length ? `Signed (${mySigned.length})` : "Signed" },
+      { value: "mine", label: mine.length ? `Mine (${mine.length})` : "Mine" },
+    ].map(t => ({ id: t.value, label: t.label })),
+    activeTab: view,
+    onSelectTab: id => setView(id as "browse"|"signed"|"mine"|"notices"),
+    onOpenFilter: () => setFilterOpen(true),
+    filterCount,
+    filterAriaLabel: "Filter petitions",
+    createAction: { label: "Start a petition", onClick: onCreate },
+    notifications: { count: 0, label: "Notices", onClick: () => setView("notices") },
+  } : null);
   return <section className="cp-pet-wrap cp-pet-home cc" aria-label="Clarion Petitions" data-petitions-ui-practice="browse">
     {view==="notices"&&<div className="cp-pet-toolbar"><h2>Notices</h2></div>}
     {view==="notices"?<><div className="cp-pet-empty"><span><Bell size={30}/></span><strong>No notices yet</strong></div><PetitionDock back={()=>setView("browse")} icon={Plus} action={onCreate} label="Start a petition"/></>:<>
-      <div className="cp-pet-search-row"><PetitionTabs label="Petition views" value={view} onChange={setView} options={[{value:"browse",label:"Near me"},{value:"signed",label:"Signed",count:mySigned.length},{value:"mine",label:"Mine",count:mine.length}]}/><button type="button" className="cp-pet-icon cp-pet-filter" aria-label={filterCount?"Filters, "+filterCount+" on":"Filters"} onClick={()=>setFilterOpen(true)}><SlidersHorizontal size={22}/>{filterCount>0&&<span className="cp-pet-badge">{filterCount}</span>}</button><button type="button" className="cp-pet-icon" aria-label="Notices" onClick={()=>setView("notices")}><Bell size={22}/></button></div>
       {view==="browse"?(filtered.length?<><div className="cp-pet-section-head"><h3>Trending</h3><button type="button" onClick={()=>setShowAll(v=>!v)}>{showAll?"Show less":"See all"}</button></div><div className={showAll?"cp-pet-list":"cp-pet-carousel"}>{tiles(showAll?trending:trending.slice(0,5))}</div><h3>{area==="all"?"Near you":area}</h3>{tiles(filtered,true)}</>:empty("No petitions yet","Try another topic or area.")):view==="signed"?(mySigned.length?tiles(mySigned,true):empty("Nothing signed yet")):(mine.length?<><h3>Started by me</h3>{tiles(mine,true)}</>:empty("No petitions yet","Start one for your area."))}
-      <PetitionDock back={view!=="browse"?()=>setView("browse"):undefined} icon={Plus} action={onCreate} label="Start a petition"/>
     </>}
     {filterOpen&&<PetitionSheet title="Filter" close={()=>setFilterOpen(false)}>
       <CcChoices label="Topic" value={topic} columns={2} onChange={setTopic} options={[{value:"all",label:"All topics",icon:LayoutGrid},...topics.map((c,i)=>({value:c,label:c,icon:ICONS[i%ICONS.length]}))]}/>

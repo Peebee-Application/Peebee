@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, X } from "lucide-react";
+import { Search, SlidersHorizontal, X } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useStickyExpand } from "./buy/motion";
 
@@ -37,6 +37,14 @@ export interface FilterSearchBarProps {
   leadingPreview?: ReactNode;
   /** Called when the user pastes an image directly into the search input. */
   onImagePaste?: (file: File) => void;
+  /** Position of the search trigger: "right" (default) or "left" (static over fading tabs). */
+  searchPosition?: "right" | "left";
+  /** Optional filter button handler rendered on the right when searchPosition is "left" or alongside search. */
+  onFilterClick?: () => void;
+  /** Number of active filters to badge on the filter button. */
+  filterCount?: number;
+  /** Accessible label for the filter button. */
+  filterAriaLabel?: string;
 }
 
 /**
@@ -80,6 +88,10 @@ export function FilterSearchBar({
   activeOverlay,
   leadingPreview,
   onImagePaste,
+  searchPosition = "right",
+  onFilterClick,
+  filterCount = 0,
+  filterAriaLabel = "Filter",
 }: FilterSearchBarProps) {
   const [localOpen, setLocalOpen] = useState(() => query.trim().length > 0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -119,8 +131,22 @@ export function FilterSearchBar({
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [isOpen, alwaysOpen, query, keepOpenWhen, containerRef, setOpen]);
 
+  const isLeftSearch = searchPosition === "left";
+
   return (
-    <div ref={rootRef} className={`filter-search ${expanded ? "is-open" : ""}${className ? ` ${className}` : ""}`}>
+    <div ref={rootRef} className={`filter-search ${isLeftSearch ? "filter-search--left " : ""}${expanded ? "is-open" : ""}${className ? ` ${className}` : ""}`}>
+      {isLeftSearch && !expanded && (
+        <button
+          type="button"
+          aria-label={`Open ${searchAriaLabel.toLowerCase()}`}
+          aria-expanded={expanded}
+          onClick={() => setOpen(true)}
+          className="filter-search-left-trigger"
+        >
+          <Search size={20} strokeWidth={2.2} aria-hidden />
+        </button>
+      )}
+
       {tabs.length > 0 && (
         <div role="tablist" aria-label={ariaLabel} className="filter-search-tabs">
           {tabs.map((tab) => {
@@ -142,23 +168,34 @@ export function FilterSearchBar({
         </div>
       )}
 
-      <div className={`filter-search-drawer ${expanded ? "field-box" : ""}`}>
-        {expanded && activeOverlay ? (
-          activeOverlay
-        ) : (
-          <>
+      {(!isLeftSearch || expanded || onFilterClick) && (
+        <div className={`filter-search-drawer ${expanded ? "field-box" : ""}`}>
+          {expanded && activeOverlay ? (
+            activeOverlay
+          ) : !expanded && isLeftSearch && onFilterClick ? (
             <button
               type="button"
-              aria-label={expanded ? searchAriaLabel : `Open ${searchAriaLabel.toLowerCase()}`}
-              aria-expanded={expanded}
-              onClick={() => {
-                if (!expanded) setOpen(true);
-                else inputRef.current?.focus();
-              }}
-              className="filter-search-trigger"
+              aria-label={filterCount > 0 ? `${filterAriaLabel}, ${filterCount} active` : filterAriaLabel}
+              onClick={onFilterClick}
+              className="filter-search-trigger filter-search-filter-trigger"
             >
-              <Search size={21} strokeWidth={2.2} aria-hidden />
+              <SlidersHorizontal size={21} strokeWidth={2.2} aria-hidden />
+              {filterCount > 0 && <span className="filter-search-badge">{filterCount}</span>}
             </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                aria-label={expanded ? searchAriaLabel : `Open ${searchAriaLabel.toLowerCase()}`}
+                aria-expanded={expanded}
+                onClick={() => {
+                  if (!expanded) setOpen(true);
+                  else inputRef.current?.focus();
+                }}
+                className="filter-search-trigger"
+              >
+                <Search size={21} strokeWidth={2.2} aria-hidden />
+              </button>
 
             {expanded && (
               <>
@@ -216,7 +253,8 @@ export function FilterSearchBar({
             )}
           </>
         )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

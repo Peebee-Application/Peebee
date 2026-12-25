@@ -7,6 +7,7 @@ import { ClipboardList, HandHeart, Plus, Share2, ChevronRight, RefreshCw } from 
 import { useCallback,useEffect,useState,useRef,type FormEvent,type ReactNode } from "react";
 import { api,errorMessage } from "../../lib/api";
 import { useRegisterNavBack,useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterClarionHeader } from "./clarion-header-context";
 import { BottomDrawer } from "../BottomDrawer";
 import { shareClarionLink } from "./ClarionEngagement";
 import { ProjectSupplierConfirmation } from "./ProjectSupplierConfirmation";
@@ -101,7 +102,8 @@ export function ClarionProjectsLive({query="",fallback=null,desktop=false,filter
  useClarionSingleView(!desktop&&!!detail);
  useRegisterNavBack(!!selected||!!sheet,sheet?()=>setSheet(null):close,3);
  const p=detail?.project,editor=p?.role==="owner"||p?.role==="manager",owner=p?.role==="owner",active=p?.status==="active";
- useRegisterNavPrimaryAction(!desktop&&!sheet?(!selected&&directory?.canCreate?{label:"Create project",icon:Plus,onClick:()=>setSheet("create")}:owner&&p?.status==="draft"?{label:p.finance_mode==="pooled"?"Review funding rules":"Review and publish",onClick:()=>p.finance_mode==="pooled"?setTab("expenses"):setSheet("state")}:editor&&active&&!(tab==="expenses"&&p?.finance_mode==="pooled")?{label:tab==="progress"?"Add milestone":tab==="expenses"?"Record expense":"Add update",icon:Plus,onClick:()=>setSheet(tab==="progress"?"milestone":tab==="expenses"?"expense":"update")}:null):null,3);
+ useRegisterClarionHeader(!desktop&&!sheet&&!selected&&directory?.canCreate?{createAction:{label:"Create project",onClick:()=>setSheet("create")}}:null);
+ useRegisterNavPrimaryAction(!desktop&&!sheet?(owner&&p?.status==="draft"?{label:p.finance_mode==="pooled"?"Review funding rules":"Review and publish",onClick:()=>p.finance_mode==="pooled"?setTab("expenses"):setSheet("state")}:editor&&active&&!(tab==="expenses"&&p?.finance_mode==="pooled")?{label:tab==="progress"?"Add milestone":tab==="expenses"?"Record expense":"Add update",icon:Plus,onClick:()=>setSheet(tab==="progress"?"milestone":tab==="expenses"?"expense":"update")}:null):null,3);
  async function post(suffix:string,data:unknown){await run(async()=>{await api.clarionProjects(path(selected)+suffix,"POST",data);setSheet(null);await refresh(selected);setNotice("Saved.");});}
  async function create(input:unknown){await run(async()=>{const r=await api.clarionProjects<{id:string}>("","POST",input);setSheet(null);await load();await open(r.id);setNotice("Draft created. Review the details before publishing.");});}
  async function offer(data:FormData){const quantity=Number(data.get("quantity"));if(!offerAttempt.current||offerAttempt.current.qty!==quantity||offerAttempt.current.resource!==resourceId)offerAttempt.current={qty:quantity,resource:resourceId,key:crypto.randomUUID().replaceAll("-","")};await run(async()=>{await api.clarionProjects(path(selected)+"/resources/"+resourceId+"/offer","POST",{quantity,requestId:offerAttempt.current!.key});offerAttempt.current=null;setSheet(null);await refresh(selected);setNotice("Commitment recorded. No money was collected.");});}
