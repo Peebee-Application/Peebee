@@ -179,6 +179,8 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
         narration: LearnCourseNarrationReadiness;
       }>(`${root}/courses/${encodeURIComponent(courseId)}/narration/retry`, json(input ?? {})),
 
+    learnStudioGenerationNotifications: () => request<{notifications:Array<{courseId:string;title:string;readyAt:string}>}>(`${root}/generation-notifications`),
+
     learnStudioMyCourses: () =>
       request<{ created: LearnStudioCourseSummary[]; enrolled: LearnStudioCourseSummary[] }>(`${root}/courses`),
 

@@ -11,8 +11,8 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import type { LearnStudioCourseDetail, LearnStudioCourseSummary } from "../ai/providers.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { LearnStudioCourseDetail, LearnStudioCourseSummary, LearnStudioJobStatus } from "../ai/providers.js";
 import { friendlyErrorMessage } from "../api-client.js";
 import type { learnStudioMethods } from "../learn-studio-client.js";
 import { CourseCard, CourseGlassBadge } from "./CourseCard.js";
@@ -50,11 +50,34 @@ export function SharedMyCoursesLibrary({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const [jobs,setJobs]=useState<Record<string,LearnStudioJobStatus>>({});
+  const refreshRef=useRef(onRefresh);
+  useEffect(()=>{refreshRef.current=onRefresh;},[onRefresh]);
+  const pendingKey=createdCourses.filter(c=>c.status==="generating"||c.status==="failed").map(c=>c.id).slice(0,10).join("|");
+  useEffect(()=>{
+    if(!pendingKey)return;
+    let active=true,busy=false;
+    const poll=async()=>{
+      if(busy)return;busy=true;
+      try{
+        const results=await Promise.all(pendingKey.split("|").map(id=>api.learnStudioCourseStatus(id).then(r=>[id,r.job] as const).catch(()=>null)));
+        if(!active)return;
+        const entries=results.filter((r):r is NonNullable<typeof r>=>r!==null);
+        setJobs(prev=>({...prev,...Object.fromEntries(entries)}));
+        if(entries.some(([,j])=>j.status==="completed"&&j.narration?.canOpenCourse!==false)) {
+          setNotice("Your AI course is ready to study.");
+          await refreshRef.current();
+        }
+      }finally{busy=false;}
+    };
+    void poll();const interval=setInterval(()=>void poll(),8000);
+    return()=>{active=false;clearInterval(interval);};
+  },[api,pendingKey]);
   const activeCourses = useMemo(() => {
     const seen = new Set<string>();
     const list: LearnStudioCourseSummary[] = [];
     for (const c of [...createdCourses, ...enrolledCourses]) {
-      if (!seen.has(c.id) && (c.status === "ready" || c.status === "published" || c.status === "generating")) {
+      if (!seen.has(c.id) && (c.status === "ready" || c.status === "published" || c.status === "generating" || (c.status === "failed" && createdCourses.some(owned=>owned.id===c.id)))) {
         seen.add(c.id);
         list.push(c);
       }
@@ -179,6 +202,21 @@ export function SharedMyCoursesLibrary({
         className={isCarousel ? "pb-ai-rail" : "grid gap-3 sm:grid-cols-2"}
       >
         {visibleCourses.map((course) => {
+          const generation=jobs[course.id];
+          if((course.status==="generating"||course.status==="failed") && createdCourses.some(c=>c.id===course.id)){
+            const failed=generation?.status==="failed"||generation?.interrupted||course.status==="failed";
+            const pct=Math.max(0,Math.min(100,generation?.progressPct??0));
+            const stage=generation?.stageLog?.at(-1)?.label??"Waiting for generation to start";
+            return <article key={course.id} aria-label={course.title+" generation status"} className={`${isCarousel?"pb-ai-rail-card ":""}rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 space-y-3`}>
+              <span className="text-xs font-bold text-gold">{failed?"Needs attention":generation?.status==="queued"?"Queued":"Creating course"}</span>
+              <h3 className="font-extrabold text-ink">{course.title}</h3>
+              <p className="text-xs text-ink-500">{failed?(generation?.errorMessage||"Check generation status or retry when available."):stage}</p>
+              <div role="progressbar" aria-label="Course generation progress" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]"><div className="h-full rounded-full bg-gold" style={{width:pct+"%"}}/></div>
+              <p className="text-xs font-bold text-ink-500">{pct}% generated</p>
+              {generation?.retryEligible&&<button disabled={busyId===course.id} type="button" onClick={async()=>{setBusyId(course.id);try{const r=await api.learnStudioRetryGeneration(course.id,{confirm:true,wait:false});setJobs(prev=>({...prev,[course.id]:r.job}));await refreshRef.current();}catch(err){setError(friendlyErrorMessage(err));}finally{setBusyId(null);}}} className="rounded-xl bg-gold px-3 py-2 text-xs font-bold text-ink-gold">Retry same course</button>}
+              {generation?.narration?.phase==="needs_attention"&&<button type="button" onClick={async()=>{try{await api.learnStudioRetryNarration(course.id,{wait:false});await refreshRef.current();}catch(err){setError(friendlyErrorMessage(err));}}} className="rounded-xl bg-gold px-3 py-2 text-xs font-bold text-ink-gold">Retry missing audio</button>}
+            </article>;
+          }
           const progress = course.progressPct ?? 0;
           const isCreator = Boolean(
             currentUserId &&

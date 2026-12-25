@@ -31,6 +31,7 @@ import { sweepSupportChats } from "./support-chat/alerts.js";
 import { sweepLearningJobs } from "./education/creator-ai.js";
 import { sweepPeebeeCourseStudioJobs } from "./learn-studio/scheduled-jobs.js";
 import { sweepLearnNarrationJobs } from "./learn-studio/narration.js";
+import { sweepDurableLearnGeneration } from "./learn-studio/durable-generation.js";
 import {sweepExpiredOriginalUploads} from "./learn-studio/original-resumable.js";
 import {sweepPlayPassVerification} from "./learn-studio/play-pass.js";
 import { expireStaleVouchers } from "./gas/vouchers.js";
@@ -214,6 +215,8 @@ export default {
       return;
     }
     heartbeatRunning = true;
+    // Separate scheduled work so a lengthy AI job never delays payment sweeps.
+    ctx.waitUntil(runOrBackoff("Queued Learn generation failed:", () => sweepDurableLearnGeneration()));
     ctx.waitUntil(
       (async () => {
         await runHeartbeat();

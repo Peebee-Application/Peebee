@@ -137,6 +137,7 @@ export function LearnOneFormStudio({
   playHref,
   onCourseReady,
   onGeneratingChange,
+  onBackground,
 }: {
   api: LearnStudioApi;
   initialTopic?: string;
@@ -147,6 +148,7 @@ export function LearnOneFormStudio({
   playHref: (courseId: string) => string;
   onCourseReady: (courseId: string) => void;
   onGeneratingChange?: (generating: boolean) => void;
+  onBackground?: () => void;
 }) {
   const [topic, setTopic] = useState(initialTopic);
   const [learnerMode, setLearnerMode] = useState<"quick" | "deep_trial" | "deep_paid">("quick");
@@ -567,6 +569,10 @@ export function LearnOneFormStudio({
             />
           </div>
 
+          {courseId && job && onBackground && <div className="space-y-2">
+            <button type="button" onClick={() => { clearSavedGeneration(); onBackground(); }} className="inline-flex min-h-11 w-full items-center justify-center rounded-2xl bg-gold px-4 text-sm font-extrabold text-ink-gold">Continue in background</button>
+            <p className="text-xs text-ink-500">Your course is saved in AI Courses. You can return later; we'll notify you when it's ready if notifications are enabled.</p>
+          </div>}
           {job?.cancelEligible&&courseId&&<div className="flex flex-wrap items-center gap-2 text-xs text-ink-500">
             <button type="button" disabled={generationControlBusy} className="rounded-xl border border-[var(--border-faint)] px-3 py-2 font-bold disabled:opacity-50" onClick={()=>void handleGenerationControl("cancel")}>Stop generation</button>
             <span>Stops further work; a request already in progress may finish.</span>
@@ -922,6 +928,7 @@ export function LearnOneFormModal({
           compact
           playHref={playHref}
           onGeneratingChange={setBusy}
+          onBackground={() => { setBusy(false); onClose(); }}
           onCourseReady={(id) => {
             setBusy(false);
             onClose();

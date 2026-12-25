@@ -37,6 +37,7 @@ function Create() {
       title="Create a course"
       customerTitleOnly
       playHref={(id) => `/learn/play/${encodeURIComponent(id)}`}
+      onBackground={() => router.push("/learn/ai-courses")}
       onCourseReady={(id) => router.push(`/learn/play/${encodeURIComponent(id)}`)}
     />
   );

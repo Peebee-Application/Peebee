@@ -21,6 +21,8 @@ import { buildCertificateSvg } from "./certificate-svg.js";
 import { resolveAllowedCourseLanguage } from "./learning-ai-config.js";
 import { hasNarrationSchema, renderCourseNarration, syncCourseNarrationSummary } from "./narration.js";
 import { runCourseGenerationJob,type GenerationJobInput } from "./pipeline.js";
+import { generateSchema } from "./generation-input.js";
+import { canDeferGeneration } from "./durable-generation.js";
 import {GENERATION_CANCELLED,generationPayload,preContentLifecycle} from "./generation-lifecycle.js";
 import { learnStageRoutes } from "./stage-routes.js";
 import { professionalStudioRoutes } from "./professional-routes.js";
@@ -627,27 +629,7 @@ learnStudioRoutes.get("/courses/:id/related-paid", async (c) => {
 const authed = new Hono();
 authed.use("*", requireAuth);
 
-const generateSchema = z.object({
-  topic: z.string().trim().min(2).max(2000),
-  requestKey:z.string().regex(/^[A-Za-z0-9_-]{16,100}$/).optional(),
-  learnerMode: z.enum(["quick", "deep_trial", "deep_paid"]).optional(),
-  priorKnowledge: z.string().trim().max(400).optional(),
-  curriculum: z.string().trim().max(160).optional(),
-  studyTime: z.string().trim().max(120).optional(),
-  audience: z.string().trim().max(200).default("Curious adult reading for themselves"),
-  learningGoal: z.string().trim().max(500).optional(),
-  misconceptions: z.string().trim().max(500).optional(),
-  language: z.string().trim().min(1).max(60).optional(),
-  depth: z.enum(["short", "standard", "deep"]).default("standard"),
-  preset: z.enum(["mobile_default", "strict_academic"]).default("mobile_default"),
-  category: z.string().trim().max(80).optional(),
-  difficulty: z.string().trim().max(40).optional(),
-  includeImages: z.boolean().default(true),
-  includeAudio: z.boolean().default(true),
-  includeVideo: z.boolean().default(false),
-  useVoiceClone: z.boolean().default(false),
-  wait: z.boolean().optional(),
-});
+
 
 function inferPromptLanguage(
   topic: string,
@@ -849,9 +831,11 @@ authed.post("/courses/generate", async (c) => {
     });
   }
 
+  const shouldWait = parsedInput.wait !== false && c.req.query("async") !== "1";
+  const defer = !shouldWait && !audioBytes && schema.jobCols && canDeferGeneration(c);
   const runNonce=schema.jobCols?crypto.randomUUID():undefined;
   const durableJobPayload = JSON.stringify({
-    runNonce,retryCount:0,requestFingerprint, typedInput:!audioBytes?{...parsedInput,requestKey:undefined,wait:undefined,language:resolvedLanguage,includeAudio,requireCompleteNarration}:null,
+    runNonce,retryCount:0,requestFingerprint,durableQueued:defer, typedInput:!audioBytes?{...parsedInput,requestKey:undefined,wait:undefined,language:resolvedLanguage,includeAudio,requireCompleteNarration}:null,
     includeAudio,
     learnerMode: parsedInput.learnerMode,
     priorKnowledge: parsedInput.priorKnowledge,
@@ -899,6 +883,7 @@ authed.post("/courses/generate", async (c) => {
     throw err;
   }
 
+  if (!defer) {
   const runPromise = runCourseGenerationJob({
     jobId,runNonce,
     courseId,
@@ -926,7 +911,6 @@ authed.post("/courses/generate", async (c) => {
     audioMimeType,
   });
 
-  const shouldWait = parsedInput.wait !== false && c.req.query("async") !== "1";
   if (shouldWait) {
     await runPromise;
   } else {
@@ -937,6 +921,7 @@ authed.post("/courses/generate", async (c) => {
     }
   }
 
+  }
   const [courseRow,job]=await Promise.all([
     generationSummaryRow(courseId,user.sub),
     getGenerationJobStatus(courseId, user.sub),
@@ -952,6 +937,17 @@ authed.post("/courses/generate", async (c) => {
     },
     shouldWait ? 201 : 202,
   );
+});
+
+authed.get("/generation-notifications", async c=>{
+  const user=c.get("user"),schema=await hasNarrationSchema();
+  if(!schema.jobCols)return c.json({notifications:[]});
+  const {rows}=await db.execute({sql:`SELECT c.id AS courseId,c.title,json_extract(j.job_payload_json,'$.readyNoticeAt') AS readyAt
+    FROM learn_generation_jobs j JOIN learn_courses c ON c.id=j.course_id
+    WHERE j.user_id=? AND c.creator_id=? AND j.status='completed' AND c.status IN ('ready','published')
+      AND json_valid(j.job_payload_json) AND json_extract(j.job_payload_json,'$.readyNoticeAt') IS NOT NULL
+    ORDER BY readyAt DESC LIMIT 20`,args:[user.sub,user.sub]});
+  return c.json({notifications:rows});
 });
 
 authed.get("/courses/:id/status", async (c) => {
@@ -1015,7 +1011,8 @@ authed.post("/courses/:id/generation/retry",async c=>{
   const all=await consume("learn-gen-retry:global",global,86400);
   if(!all.allowed)return tooManyRequests(c,all,"Generation retries are at capacity; try later.");
   const runNonce=crypto.randomUUID();
-  const nextPayload=JSON.stringify({...payload,runNonce,retryCount:Number(payload.retryCount??0)+1,cancelledAt:undefined});
+  const defer = !retry.data.wait && canDeferGeneration(c);
+  const nextPayload=JSON.stringify({...payload,runNonce,retryCount:Number(payload.retryCount??0)+1,cancelledAt:undefined,durableQueued:defer,readyNoticeAt:undefined});
   try{
     await executeBatch([
       {sql:`UPDATE learn_generation_jobs SET stage='research',progress_pct=5,status='queued',error_message=NULL,running_lock_until=NULL,job_payload_json=?,
@@ -1027,12 +1024,14 @@ authed.post("/courses/:id/generation/retry",async c=>{
     ]);
   }catch{return c.json({error:"generation_changed",message:"The original request changed. Check its status; no new generation was started."},409);}
   const requireCompleteNarration=Boolean(payload.requireCompleteNarration)||(await getLearnSettings()).requireCompleteNarration;
+  if (!defer) {
   const run=runCourseGenerationJob({
     ...data,courseId,jobId:String(job.id),userId:user.sub,runNonce,generationProfile:"explorer",
     language:data.language||String(course.language||"English"),includeAudio:requireCompleteNarration||data.includeAudio,
     includeVideo:false,requireCompleteNarration,
   } satisfies GenerationJobInput);
   if(retry.data.wait)await run;else try{c.executionCtx.waitUntil(run);}catch{void run;}
+  }
   return c.json({ok:true,courseId,job:await getGenerationJobStatus(courseId,user.sub)},retry.data.wait?200:202);
 });
 
