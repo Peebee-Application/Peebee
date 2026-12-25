@@ -184,8 +184,11 @@ form.clr-panel{margin-top:20px}
 .clr-update > div{min-width:0}
 .clr-update + .clr-amounts,.clr-panel > .clr-update{margin-top:0}
 
-/* Room at the end of the tab track so the last tab (Circles) can scroll clear of the search button. */
-.clr .filter-search-tabs{padding-right:64px;scroll-padding-inline:8px 64px}
+/* Clarion's collapsed search is on the left. Reserve space outside the
+   scrolling viewport for the fixed controls, not scrollable end padding:
+   tabs must never slide beneath either the search or optional filter button. */
+.clr .filter-search--left:not(.is-open) .filter-search-tabs{margin-left:48px;padding:0;scroll-padding-inline:0}
+.clr .filter-search--left:not(.is-open):has(.filter-search-drawer) .filter-search-tabs{margin-right:54px}
 
 /* Clarion start CTA: long labels ("Start a Campaign", "Start a Petition") stay on one line on narrow phones. */
 @media (max-width: 379px) {
