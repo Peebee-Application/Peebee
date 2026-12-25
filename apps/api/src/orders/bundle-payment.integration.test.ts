@@ -8,6 +8,7 @@ import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
 import { reconcilePayment } from "../payments/reconciliation.js";
+import { setSetting } from "../lib/settings.js";
 import { riderRoutes } from "../riders/routes.js";
 import { orderRoutes } from "./routes.js";
 
@@ -150,6 +151,8 @@ test("a combined delivery is paid once and every pickup is funded together", asy
     });
 
     await t.test("one Mobile Money request covers the total and both pickups follow its result", async () => {
+      await setSetting("platform_environment", "sandbox");
+      try {
       const { lead, second } = await bundle("sandbox");
       const res = await request(`${lead}/fund`, { paymentMethod: "mobile_money", msisdn: "256772123456", acceptedAmount: 50000 });
       assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
@@ -170,15 +173,23 @@ test("a combined delivery is paid once and every pickup is funded together", asy
       assert.deepEqual((await client.execute({ sql: "SELECT status FROM payments WHERE order_id IN (?, ?) ORDER BY order_id", args: [lead, second] })).rows.map((r) => r.status), ["successful", "successful"]);
       assert.equal(await reconcilePayment(payment.id, "test"), "successful", "repeat checks are harmless");
       assert.equal((await client.execute({ sql: "SELECT COUNT(*) AS n FROM order_events WHERE order_id = ? AND stage = 'Shop'", args: [second] })).rows[0].n, 1);
+      } finally {
+        await setSetting("platform_environment", "live");
+      }
     });
 
     await t.test("a failed Mobile Money request fails the linked payment of every pickup", async () => {
+      await setSetting("platform_environment", "sandbox");
+      try {
       const { lead, second } = await bundle("sandbox");
       const res = await request(`${lead}/fund`, { paymentMethod: "mobile_money", msisdn: "256772123456" });
       const { payment } = await res.json() as { payment: { id: string } };
       await client.execute({ sql: "UPDATE payments SET provider_ref = ?, created_at = datetime('now', '-1 hour') WHERE id = ?", args: [refWithOutcome(false), payment.id] });
       assert.equal(await reconcilePayment(payment.id, "test"), "failed");
       assert.deepEqual((await client.execute({ sql: "SELECT status FROM payments WHERE order_id IN (?, ?) ORDER BY order_id", args: [lead, second] })).rows.map((r) => r.status), ["failed", "failed"]);
+      } finally {
+        await setSetting("platform_environment", "live");
+      }
     });
 
     await t.test("a combined delivery that was part-paid under the old flow still pays pickup by pickup", async () => {

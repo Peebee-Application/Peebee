@@ -238,11 +238,18 @@ try {
   await t.test("sandbox payout and refund never touch live balances",async()=>{
     await order("sandbox","Handover");await client.execute("UPDATE orders SET environment='sandbox',final_total=12000 WHERE id='sandbox'");
     await client.execute("INSERT INTO payments(id,order_id,type,provider,amount,currency,status) VALUES('sandbox-paid','sandbox','collection','wallet',13000,'UGX','successful')");
-    const live=await balance(),userLive=(await client.execute("SELECT wallet_balance FROM users WHERE id='audit-customer'")).rows[0].wallet_balance;
-    assert.equal((await post('orders/sandbox/settle',{},rider)).status,200);
-    assert.equal(await balance(),live);assert.equal((await client.execute("SELECT wallet_balance FROM users WHERE id='audit-customer'")).rows[0].wallet_balance,userLive);
-    assert.equal((await client.execute("SELECT wallet_balance_sandbox FROM riders WHERE user_id='audit-rider'")).rows[0].wallet_balance_sandbox,12000);
-    assert.equal((await client.execute("SELECT wallet_balance_sandbox FROM users WHERE id='audit-customer'")).rows[0].wallet_balance_sandbox,1000);
+    await client.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('platform_environment', 'sandbox')");
+    invalidateSettingsCache();
+    try {
+      const live=await balance(),userLive=(await client.execute("SELECT wallet_balance FROM users WHERE id='audit-customer'")).rows[0].wallet_balance;
+      assert.equal((await post('orders/sandbox/settle',{},rider)).status,200);
+      assert.equal(await balance(),live);assert.equal((await client.execute("SELECT wallet_balance FROM users WHERE id='audit-customer'")).rows[0].wallet_balance,userLive);
+      assert.equal((await client.execute("SELECT wallet_balance_sandbox FROM riders WHERE user_id='audit-rider'")).rows[0].wallet_balance_sandbox,12000);
+      assert.equal((await client.execute("SELECT wallet_balance_sandbox FROM users WHERE id='audit-customer'")).rows[0].wallet_balance_sandbox,1000);
+    } finally {
+      await client.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('platform_environment', 'live')");
+      invalidateSettingsCache();
+    }
   });
   await t.test("Admin maximum rejects newly created orders over the ceiling",async()=>{
     await client.execute("INSERT INTO lists(id,customer_id,title) VALUES('ceiling','audit-customer','Over the ceiling')");

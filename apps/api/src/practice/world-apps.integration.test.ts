@@ -98,6 +98,8 @@ test("a partner drives a demo customer's ride all the way: offer, be chosen, be 
   assert.ok(await autopilot() >= 1, "the customer pays");
   assert.equal(await stage(), "Shop");
   await act(`/orders/${orderId}/deliver`, { etaMinutes: 8 });
+  await act(`/orders/${orderId}/arrived`);
+  await act(`/orders/${orderId}/picked-up`);
   assert.ok(await autopilot() >= 1, "the customer gives the PIN");
   assert.equal(await stage(), "Handover");
   await act(`/orders/${orderId}/settle`);
@@ -205,7 +207,7 @@ test("demo car drivers take a ride all the way, by themselves", async () => {
   assert.equal((await tick()).drivers, 0, "a ride that has only just been asked for is left for a practising partner first");
   await db.execute({ sql: "UPDATE orders SET created_at = datetime('now', '-10 minutes') WHERE id = ?", args: [orderId] });
   const stages: string[] = [];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 15; i++) {
     await tick();
     const stage = String((await db.execute({ sql: "SELECT stage FROM orders WHERE id = ?", args: [orderId] })).rows[0]!.stage);
     if (stages[stages.length - 1] !== stage) stages.push(stage);

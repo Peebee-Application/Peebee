@@ -3817,8 +3817,8 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
           })
         : released;
 
-      const isRelay = (await hasTable("relay_legs"))
-        && (await db.execute({ sql: "SELECT 1 FROM relay_legs WHERE order_id = ? LIMIT 1", args: [id] })).rows.length > 0;
+      const isRelay = (await hasTable("order_relay_legs"))
+        && (await db.execute({ sql: "SELECT 1 FROM order_relay_legs WHERE order_id = ? LIMIT 1", args: [id] })).rows.length > 0;
       const car = !isRelay && (await isCarOrder(id));
       try {
         if (isRelay) {
