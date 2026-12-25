@@ -16,7 +16,7 @@ const mocks={
  "../../lib/practice/mode":`export const isCustomerUiPractice=()=>false;`,
  "@peebee/shared":`export class ApiError extends Error{}`,
 };
-const {outputFiles}=await build({stdin:{contents:`import React,{useState} from "react";import {createRoot} from "react-dom/client";import {ClarionGroupsLive} from "./components/clarion/ClarionGroupsLive";import {useNavPrimaryAction,useNavBack} from "./lib/nav-primary-action";import {ClarionSingleViewContext} from "./components/clarion/clarion-single-view";function Host(){const action=useNavPrimaryAction(),back=useNavBack(),[single,setSingle]=useState(false),[query,setQuery]=useState("");return <ClarionSingleViewContext.Provider value={setSingle}><div className="clr">{!single&&<h1 className="page-title">Groups</h1>}<ClarionGroupsLive query={query} onQueryChange={setQuery}/></div><nav aria-label="Primary navigation" className="customer-nav" style={{position:"fixed",bottom:0,left:0,right:0,display:"flex",gap:8,padding:8}}>{back&&<button onClick={back}>Back</button>}{action&&<button disabled={action.disabled} onClick={action.onClick}>{action.label}</button>}</nav></ClarionSingleViewContext.Provider>}createRoot(document.getElementById("root")).render(<Host/>);`,loader:"tsx",resolveDir:root},bundle:true,write:false,platform:"browser",jsx:"automatic",loader:{".css":"empty"},define:{"process.env.NEXT_PUBLIC_API_URL":JSON.stringify("http://fixture-api.invalid")},plugins:[{name:"groups-fixture",setup(b){b.onResolve({filter:/.*/},args=>mocks[args.path]?{path:args.path,namespace:"fixture"}:undefined);b.onLoad({filter:/.*/,namespace:"fixture"},args=>({contents:mocks[args.path],resolveDir:root}));}}]});
+const {outputFiles}=await build({stdin:{contents:`import React,{useState} from "react";import {createRoot} from "react-dom/client";import {ClarionGroupsLive} from "./components/clarion/ClarionGroupsLive";import {useNavPrimaryAction,useNavBack} from "./lib/nav-primary-action";import {ClarionSingleViewContext} from "./components/clarion/clarion-single-view";import {ClarionHeaderProvider} from "./components/clarion/clarion-header-context";function Host(){const action=useNavPrimaryAction(),back=useNavBack(),[single,setSingle]=useState(false),[query,setQuery]=useState(""),[header,setHeader]=useState(null);return <ClarionSingleViewContext.Provider value={setSingle}><div className="clr"><ClarionHeaderProvider onConfig={setHeader}>{!single&&<><h1 className="page-title">Groups</h1>{header&&<><div role="tablist" aria-label="Groups filters">{header.tabs?.map(t=><button key={t.id} role="tab" aria-selected={header.activeTab===t.id} onClick={()=>header.onSelectTab?.(t.id)}>{t.label}</button>)}</div><input type="search" aria-label="Search groups" placeholder="Search groups" value={query} onChange={e=>setQuery(e.target.value)}/>{header.onOpenFilter&&<button onClick={header.onOpenFilter}>{header.filterAriaLabel}</button>}{header.createAction&&<button onClick={header.createAction.onClick}>{header.createAction.label}</button>}</>}</>}<ClarionGroupsLive query={query} onQueryChange={setQuery}/></ClarionHeaderProvider></div><nav aria-label="Primary navigation" className="customer-nav" style={{position:"fixed",bottom:0,left:0,right:0,display:"flex",gap:8,padding:8}}>{back&&<button onClick={back}>Back</button>}{action&&<button disabled={action.disabled} onClick={action.onClick}>{action.label}</button>}</nav></ClarionSingleViewContext.Provider>}createRoot(document.getElementById("root")).render(<Host/>);`,loader:"tsx",resolveDir:root},bundle:true,write:false,platform:"browser",jsx:"automatic",loader:{".css":"empty"},define:{"process.env.NEXT_PUBLIC_API_URL":JSON.stringify("http://fixture-api.invalid")},plugins:[{name:"groups-fixture",setup(b){b.onResolve({filter:/.*/},args=>mocks[args.path]?{path:args.path,namespace:"fixture"}:undefined);b.onLoad({filter:/.*/,namespace:"fixture"},args=>({contents:mocks[args.path],resolveDir:root}));}}]});
 const css=readdirSync(join(root,".next/static"),{recursive:true}).filter(p=>p.endsWith(".css")).map(p=>readFileSync(join(root,".next/static",p),"utf8")).join("\n");
 
 const origin=process.env.GROUPS_URL??"http://localhost:3110";
@@ -77,7 +77,7 @@ try{
  await nav("Request to join");
  await page.getByText("Request sent",{exact:true}).waitFor();
  await nav("Done");
- await page.getByRole("group",{name:"Group filters"}).getByRole("button",{name:"All",exact:true}).click();
+ await page.getByRole("tablist",{name:"Groups filters"}).getByRole("tab",{name:"All",exact:true}).click();
  await page.locator(".gx-mini").filter({hasText:"Entebbe Community Growers"}).click();
  const channels=page.getByRole("group",{name:"Group channels"});
  await channels.getByRole("button",{name:"Chat",exact:true}).waitFor();
@@ -107,7 +107,7 @@ try{
  await channels.getByRole("button",{name:"Chat",exact:true}).click();
  await page.screenshot({path:"/tmp/groups-ui-chat-dark.png",fullPage:true});
  await nav("Back");
- await nav("Create group");
+ await page.getByRole("button",{name:"Create group",exact:true}).click();
  await page.getByLabel("Group name").fill("Device photo group");
  await nav("Next");
  await page.getByLabel("Upload cover photo").setInputFiles({name:"cover.png",mimeType:"image/png",buffer:fixtureImage});
