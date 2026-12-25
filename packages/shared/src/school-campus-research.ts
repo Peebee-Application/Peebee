@@ -1,0 +1,8 @@
+export const CAMPUS_RESEARCH_KINDS=['proposal','literature','methodology','analysis','draft','defence','final','other'] as const;
+export type CampusResearchKind=typeof CAMPUS_RESEARCH_KINDS[number];
+export type ResearchMilestoneInput={kind:CampusResearchKind;label:string;dueDay:string};
+export type CampusResearchInput={registrationId:string;supervisorRoleId:string;examinerAppointmentId:string;title:string;milestones:ResearchMilestoneInput[];confirmed:true};
+export type CampusResearchSubmission={id:string;attempt:number;revision:number;status:'submitted'|'accepted'|'revision_requested';submittedAt:string;evidenceRef?:string;reflection?:string;feedback?:string;examinerFeedback?:string;reopened:boolean};
+export type CampusResearchMilestone=ResearchMilestoneInput&{id:string;position:number;submissions:CampusResearchSubmission[]};
+export type CampusResearchPlan={id:string;schoolId:string;schoolName:string;registrationId:string;programmeName:string;termLabel:string;learnerRef:string;title:string;status:'proposed'|'approved'|'rejected'|'withdrawn'|'completed';revision:number;role:'owner'|'coordinator'|'student'|'supervisor'|'examiner';milestones:CampusResearchMilestone[];editable:boolean};
+export type CampusResearchDesk={ready:boolean;enabled:boolean;owner:boolean;coordinator:boolean;maxMilestones:number;maxAttempts:number;plans:CampusResearchPlan[];registrations:{id:string;learnerRef:string;programmeName:string;intakeStart:string;intakeEnd:string;studentId:string;programmeId:string}[];supervisors:{roleId:string;accountId:string;className:string;programmeIds:string[]}[];examiners:{appointmentId:string;accountId:string}[]};
