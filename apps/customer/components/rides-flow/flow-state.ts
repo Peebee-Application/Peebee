@@ -55,7 +55,7 @@ export async function payForOrder(orderId: string, method: PayMethod, amount: nu
         payment?: { status?: string };
       };
     if (result.redirectUrl && /^https:\/\//.test(result.redirectUrl)) { window.location.href = result.redirectUrl; return "redirect"; }
-    if (result.funded === true || result.order?.stage === "Shop" || result.payment?.status === "successful") {
+    if (result.funded === true || result.order?.stage === "Shop" || result.payment?.status === "successful" || result.payment?.status === "succeeded") {
       return "paid";
     }
     return "pending";
