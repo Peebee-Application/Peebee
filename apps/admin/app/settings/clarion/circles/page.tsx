@@ -1,5 +1,6 @@
-import { SaccoLiveAuthorization } from "../../../../components/SaccoLiveAuthorization";
 "use client";
+import { SaccoLiveAuthorization } from "../../../../components/SaccoLiveAuthorization";
+
 
 import { hasPermission, type CircleChannelConfig } from "@peebee/shared";
 import { ShieldCheck } from "lucide-react";
