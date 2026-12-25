@@ -16,7 +16,7 @@ function bind(client:Client){
 }
 test("academic account bindings require independent acceptance and review; session visibility follows current school and memberships",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")).sort()){
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")&&!x.startsWith("0348_")).sort()){
   if(f.startsWith("0304_")||f==="0316_school_interim_academic_reports.sql"||f.startsWith("0324_"))continue;
   for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  }

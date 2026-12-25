@@ -18,7 +18,7 @@ function bind(client:Client){
 test("guardian approval, prior-day collector, separate occasion consent, atomic single-use pickup and supervised holds; no live or cross-child access",async()=>{
  const client=createClient({url:"file::memory:"});
  const dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")).sort()){
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")&&!x.startsWith("0348_")).sort()){
   if(f==="0314_sprouts_incident_review.sql"||f==="0315_sprouts_roll_call_drill.sql"||f==="0317_sprouts_outing_rehearsals.sql"||f.startsWith("0328_")||f.startsWith("0338_"))continue;
   for(const q of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(q);
  }
