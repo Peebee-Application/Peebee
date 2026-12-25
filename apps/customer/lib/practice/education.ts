@@ -1728,6 +1728,17 @@ export function createEducationSimulation() {
       });
     }
 
+    if (path === "/v1/learn/generation-notifications" && method === "GET") {
+      const ids = new Set<string>();
+      const notifications = [...generationRequests.values()].flatMap(record => {
+        const course = studioCourses.get(record.courseId);
+        if (!course || record.job.status !== "completed" || record.job.narration?.canOpenCourse === false || ids.has(record.courseId)) return [];
+        ids.add(record.courseId);
+        return [{ courseId: record.courseId, title: course.title, readyAt: record.job.updatedAt }];
+      });
+      return json({ notifications });
+    }
+
     if (path === "/v1/learn/courses") {
       return json({
         created: [...studioCourses.values()].map(toStudioSummary),
