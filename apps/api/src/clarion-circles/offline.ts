@@ -1,3 +1,4 @@
+import { checkoutAllowed } from "../sacco-checkout/policy.js";
 import { db,executeBatch,requireChangedRow,type DbStatement } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 import { getPlatformEnvironment,getSetting } from "../lib/settings.js";
@@ -49,6 +50,7 @@ async function cashReplay(circle:string,actor:string,input:Extract<CircleOffline
 }
 async function syncCash(circleId:string,actor:string,input:Extract<CircleOfflineIntent,{kind:"cash_contribution"|"cash_repayment"}>){
  const replay=await cashReplay(circleId,actor,input);if(replay)return replay;
+ if(input.kind==="cash_contribution"&&!await checkoutAllowed("circle",circleId,"cash"))fail(403,"checkout_mode","Cash contributions are disabled for this Circle.");
  if(!await featureEnabled(input.kind))fail(403,"offline_feature_off","This offline cash option is disabled. No record was created.");
  await requireActiveMembership(circleId,actor);
  const cfg=await cashConfig();if(input.amountUgx>cfg.maxCashUgx)fail(400,"amount_limit","Cash record exceeds the configured limit.");

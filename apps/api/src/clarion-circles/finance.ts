@@ -1,3 +1,4 @@
+import { checkoutAllowed } from "../sacco-checkout/policy.js";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 import { getPlatformEnvironment, getSetting,getWalletSettings, type PlatformEnvironment } from "../lib/settings.js";
@@ -217,6 +218,7 @@ export async function startCollection(circleId:string,cycleId:string,userId:stri
  if(input.kind==="shares"&&!whole(input.shares))reject(400,"invalid_shares","Choose a whole number of shares.");
  if(existing){if(existing.amount!==amount||existing.kind!==input.kind||existing.method!==input.method||String(existing.loan_id??"")!==String(input.loanId??""))reject(409,"idempotency_conflict","Use a new key for a different payment.");return collectionStatus(circleId,cycleId,userId,String(existing.id));}
  const preparedGuard=await preparedMenuGuard(circleId,cycleId,userId,input.requestKey,input.kind,amount,input.kind==="shares"?Number(input.shares):0,input.loanId);
+ if(input.kind==="shares"&&!await checkoutAllowed("circle",circleId,"digital"))reject(403,"checkout_mode","Digital contributions are disabled for this Circle.");
  if(cycle.status!=="open")reject(409,"closed","Cycle not open.");
  if(input.kind==="repayment"){
  const loan=await first("SELECT * FROM clarion_circle_loans WHERE id=? AND cycle_id=? AND user_id=? AND status='disbursed'",[input.loanId,cycleId,userId]);

@@ -1,3 +1,4 @@
+import { checkoutAllowed } from "../sacco-checkout/policy.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { demoPeopleFilter, visibleInWorld, isDemoUserId } from "../practice/people.js";
 import { inPractice } from "../db/practice-context.js";
@@ -1424,6 +1425,7 @@ stageRoutes.post("/stages/:id/contributions", async (c) => {
 
   const parsed = contributionSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
+  if(parsed.data.method==="momo"&&!await checkoutAllowed("stage",stageId,"digital"))return c.json({error:"checkout_mode",message:"This stage accepts cash contributions only."},403);
   const amount = parsed.data.shares * cycle.share_price;
   if (!Number.isSafeInteger(amount) || amount <= 0) return c.json({ error: "invalid_amount", message: "Enter a valid whole share amount." }, 400);
 
@@ -1806,6 +1808,7 @@ stageRoutes.post("/stages/loans/:id/repayments", async (c) => {
   if (!parsed.success) return c.json({ error: "validation_error", details: parsed.error.flatten() }, 400);
 
   const id = await scopedRecordId("srepay",user.sub,loanId,parsed.data.idempotencyKey);
+  if(parsed.data.method==="momo"&&!await checkoutAllowed("stage",loan.stage_id,"digital"))return c.json({error:"checkout_mode",message:"This stage accepts cash repayments only."},403);
   const existing = (await db.execute({sql:"SELECT amount,method,momo_recipient_msisdn FROM stage_repayments WHERE id=? AND loan_id=?",args:[id,loanId]})).rows[0];
   if (existing) {
     if (Number(existing.amount) !== parsed.data.amount || existing.method !== parsed.data.method) return c.json({error:"idempotency_conflict"},409);
