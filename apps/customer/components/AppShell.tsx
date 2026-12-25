@@ -40,13 +40,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => { noteModuleVisit(pathname, orderGroup); }, [pathname, orderGroup]);
   const navigationOverlayOpen = useSyncExternalStore(subscribeToNavigationOverlay, isNavigationOverlayOpen, () => false);
   const phone = useClarionPhone();
+  // Read ?type= from the address bar so the root shell doesn't need useSearchParams (which forces a Suspense bailout).
+  const createType = useSyncExternalStore(subscribeToLocationSearch, readCreateType, () => null);
   const detail = /^\/clarion-web\/(campaigns|projects|celebrations|groups|petitions)\/([a-z-]+)\/?$/.exec(pathname);
   const sample = phone && detail && isCustomerUiPractice()
     ? getWebPracticeExample(detail[1] as Parameters<typeof getWebPracticeExample>[0], detail[2])
     : null;
+  // Shared petition links and the web Petitions create page use the app presentation on phones,
+  // so the shared bottom nav carries Sign, Next, Save draft and Publish.
+  const petitionWebApp = /^\/clarion-web\/petitions\/[^/]+\/?$/.test(pathname)
+    || (pathname.replace(/\/$/, "") === "/clarion-web/create" && createType === "petition");
   const mobileClarion = phone && (
     /^\/clarion-web(?:\/(?:campaigns|projects|celebrations|groups|petitions|circles))?\/?$/.test(pathname)
     || Boolean(sample?.listing || (sample && detail?.[1] === "celebrations"))
+    || petitionWebApp
   );
   if (isClarionWeb(pathname) && !mobileClarion) return gated;
   // A standalone visitor can always browse public discovery without an account.
@@ -105,6 +112,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </GuestAccessProvider>
   );
 }
+
+// Next.js client navigation goes through history.pushState/replaceState, so watch those plus Back/Forward.
+const subscribeToLocationSearch = (change: () => void) => {
+  const history = window.history;
+  const push = history.pushState, replace = history.replaceState;
+  const notify = () => queueMicrotask(change);
+  history.pushState = function (...args) { const result = push.apply(this, args); notify(); return result; };
+  history.replaceState = function (...args) { const result = replace.apply(this, args); notify(); return result; };
+  window.addEventListener("popstate", change);
+  return () => {
+    if (history.pushState !== push) history.pushState = push;
+    if (history.replaceState !== replace) history.replaceState = replace;
+    window.removeEventListener("popstate", change);
+  };
+};
+const readCreateType = () => new URLSearchParams(window.location.search).get("type");
 
 function PublicClarionAccess({ children }: { children: React.ReactNode }) { return children; }
 
