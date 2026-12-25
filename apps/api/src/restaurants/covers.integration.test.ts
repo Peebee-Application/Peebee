@@ -63,7 +63,11 @@ assert.equal((await get(other)).status,403);assert.equal((await get(finance)).st
 await client.execute("UPDATE restaurants SET status='active' WHERE id='food'");const publicCover=await get(other);assert.equal(publicCover.status,200);assert.equal(publicCover.headers.get('Cache-Control'),'private, no-store');assert.equal(await publicCover.text(),'photo-bytes');
 await client.execute("UPDATE restaurants SET environment='sandbox' WHERE id='food'");assert.equal((await get(other)).status,403);assert.equal((await get(owner)).status,200);
 const logoForm=new FormData();logoForm.append('file',new File(['logo-bytes'],'logo.png',{type:'image/png'}));
-const logoSaved=await app.request('/v1/restaurants/me/logo',{method:'POST',headers:{Authorization:`Bearer ${owner}`},body:logoForm});assert.equal(logoSaved.status,200);
+assert.equal((await app.request('/v1/restaurants/me/logo',{method:'POST',headers:{Authorization:`Bearer ${owner}`},body:logoForm})).status,404);
+await setPlatformEnvironment('sandbox');
+const logoFormSandbox=new FormData();logoFormSandbox.append('file',new File(['logo-bytes'],'logo.png',{type:'image/png'}));
+const logoSaved=await app.request('/v1/restaurants/me/logo',{method:'POST',headers:{Authorization:`Bearer ${owner}`},body:logoFormSandbox});assert.equal(logoSaved.status,200);
+await setPlatformEnvironment('live');
 const logoState=(await client.execute("SELECT logo_key,cover_key,updated_at FROM restaurants WHERE id='food'")).rows[0];assert.equal(logoState.cover_key,first.coverKey);assert.equal(logoState.updated_at,'2026-10-06 08:00:00');assert(String(logoState.logo_key).includes('/logos/'));
 assert.equal((await app.request('/v1/restaurants/food/logo',{headers:{Authorization:`Bearer ${other}`}})).status,403);
 await client.execute("UPDATE restaurants SET cover_key=NULL,environment='live' WHERE id='food'");
