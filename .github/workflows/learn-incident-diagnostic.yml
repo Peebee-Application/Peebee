@@ -1,0 +1,59 @@
+name: Learn generation incident read-only diagnosis
+on:
+  push:
+    branches: [codex/atlas-learn-generation-diagnostic]
+    paths: [.github/workflows/learn-incident-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 5b3ae942adb5457f1fa4d7f5effbf3ff
+    steps:
+      - name: Read aggregate Learn failure diagnostics only
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, json, urllib.request, urllib.error
+          url = "https://api.cloudflare.com/client/v4/accounts/" + os.environ["CLOUDFLARE_ACCOUNT_ID"] + "/d1/database/4c80fcd2-0c4e-4594-a598-2b93ae36040d/query"
+          def query(label,sql):
+              assert sql.strip().upper().startswith("SELECT ")
+              req = urllib.request.Request(url, data=json.dumps({"sql":sql}).encode(), headers={"Authorization":"Bearer "+os.environ["CLOUDFLARE_API_TOKEN"],"Content-Type":"application/json"},method="POST")
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as res:
+                      data=json.load(res)
+                  if not data.get("success"):
+                      print(label, "query failed; no contents returned")
+                      return
+                  print(label, json.dumps([item.get("results",[]) for item in data.get("result",[])]))
+              except urllib.error.HTTPError as exc:
+                  print(label, "HTTP",exc.code)
+              except Exception as exc:
+                  print(label, type(exc).__name__)
+          query("schema", """SELECT
+            (SELECT count(*) FROM pragma_table_info('learn_courses') WHERE name IN ('require_complete_narration','narration_revision','narration_status','narration_total_lessons','narration_ready_lessons','narration_failed_lessons')) AS course_columns_of_6,
+            (SELECT count(*) FROM pragma_table_info('learn_lessons') WHERE name IN ('narration_required','narration_status','narration_error','narration_revision','narration_script_hash','narration_asset_id','narration_language','narration_voice','narration_size_bytes','narration_updated_at')) AS lesson_columns_of_10,
+            (SELECT count(*) FROM pragma_table_info('learn_generation_jobs') WHERE name IN ('require_complete_narration','narration_revision','narration_total_lessons','narration_ready_lessons','narration_failed_lessons','running_lock_until','job_payload_json')) AS job_columns_of_7""")
+          query("Napoleon recent jobs", """SELECT j.status,j.stage,j.progress_pct,
+            CASE WHEN j.error_message IS NULL OR j.error_message='' THEN 'none'
+             WHEN lower(j.error_message) LIKE '%configured learning ai routes%' THEN 'AI text pipeline'
+             WHEN lower(j.error_message) LIKE '%narration%' OR lower(j.error_message) LIKE '%audio%' THEN 'narration or audio'
+             WHEN lower(j.error_message) LIKE '%schema%' OR lower(j.error_message) LIKE '%column%' OR lower(j.error_message) LIKE '%no such table%' THEN 'database schema'
+             WHEN lower(j.error_message) LIKE '%timeout%' OR lower(j.error_message) LIKE '%timed out%' THEN 'timeout'
+             WHEN lower(j.error_message) LIKE '%quota%' OR lower(j.error_message) LIKE '%limit%' THEN 'quota / limit'
+             WHEN lower(j.error_message) LIKE '%json%' OR lower(j.error_message) LIKE '%validation%' THEN 'validation'
+             ELSE 'other; not logged' END AS failure_category,count(*) AS jobs
+            FROM learn_generation_jobs j JOIN learn_courses c ON c.id=j.course_id
+            WHERE lower(c.prompt_topic) LIKE '%napoleon%' AND j.created_at>=datetime('now','-12 hours')
+            GROUP BY 1,2,3,4 ORDER BY jobs DESC LIMIT 20""")
+          query("Napoleon route metrics", """SELECT json_extract(m.value,'$.task') AS phase,
+            CASE WHEN json_extract(m.value,'$.outcome')='completed' THEN 'completed' ELSE 'not completed' END AS outcome,
+            count(*) AS calls
+            FROM learn_generation_jobs j JOIN learn_courses c ON c.id=j.course_id,
+            json_each(CASE WHEN json_valid(j.providers_json) AND json_valid(json_extract(j.providers_json,'$.textMetrics')) THEN json_extract(j.providers_json,'$.textMetrics') ELSE '[]' END) m
+            WHERE lower(c.prompt_topic) LIKE '%napoleon%' AND j.created_at>=datetime('now','-12 hours')
+            GROUP BY 1,2 LIMIT 12""")
+          PY
