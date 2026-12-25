@@ -790,11 +790,13 @@ try {
   await open("/clarion/celebrations");
   const celebrationFilters = page.getByRole("tablist", { name: "Celebrations filters" });
   await celebrationFilters.getByRole("tab", { name: "Wedding", exact: true }).click();
-  await celebrationFilters.getByRole("tab", { name: "Wedding", exact: true }).getAttribute("aria-selected").then(v => assert.equal(v, "true"));
+  // Header registration is effect-driven; await the actual selected state.
+  await celebrationFilters.getByRole("tab", { name: "Wedding", exact: true, selected: true }).waitFor();
   await page.locator('.celebration-event-card .celebration-cover[data-occasion="wedding"]').first().waitFor();
   assert.equal(await page.locator('.celebration-event-card .celebration-cover:not([data-occasion="wedding"])').count(), 0);
   assert.equal(await page.getByRole("tablist", { name: "Filter by occasion" }).count(), 0, "App must not duplicate its header filters");
   await celebrationFilters.getByRole("tab", { name: "All", exact: true }).click();
+  await celebrationFilters.getByRole("tab", { name: "All", exact: true, selected: true }).waitFor();
   await page.locator('.celebration-event-card .celebration-cover[data-occasion="birthday"]').first().waitFor();
   await assertIsolated("Celebrations occasion filters");
   await open("/clarion/celebrations?open=birthday");
