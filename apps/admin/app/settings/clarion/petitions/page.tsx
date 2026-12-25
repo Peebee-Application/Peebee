@@ -3,20 +3,26 @@
 import {
   hasPermission,
   sanitizeClarionPetitionsConfig,
+  type AuthorityAdditionRequestView,
   type AuthorityDirectoryEntry,
   type ClarionPetitionsConfig,
   type PetitionAuditLogEntry,
+  type PetitionEvidenceView,
+  type PetitionExportRequestView,
+  type PetitionReportView,
   type PetitionRequiredField,
   type PetitionReviewItemView,
+  type PostSubmissionRequestStatus,
+  type PostSubmissionRequestView,
 } from "@peebee/shared";
-import { AlertCircle, CheckCircle2, ClipboardCheck, FileText, ShieldCheck, Users } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, ClipboardCheck, FileText, Lock, ShieldCheck, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { CARD, Field, Pill, SectionHead, SwitchRow } from "../../../../components/channels/ui";
 import { SettingsPageShell, SettingsSaveBar } from "../../../../components/SettingsPageShell";
 import { api, errorMessage } from "../../../../lib/api";
 import { useAuth } from "../../../../lib/auth-context";
 
-type TabId = "policy" | "authorities" | "reviews" | "audit" | "retention";
+type TabId = "policy" | "authorities" | "exports" | "reviews" | "moderation" | "audit" | "retention";
 
 const ALL_FIELDS: { value: PetitionRequiredField; label: string }[] = [
   { value: "legal_name", label: "Legal name" },
@@ -46,6 +52,13 @@ export default function ClarionPetitionsAdminPage() {
   const [retention,setRetention]=useState<Awaited<ReturnType<typeof api.adminClarionPetitionRetention>>["cases"]>([]);
   const [retentionNotes,setRetentionNotes]=useState<Record<string,string>>({});
   const [auditEntries, setAuditEntries] = useState<PetitionAuditLogEntry[]>([]);
+  const [exportRequests, setExportRequests] = useState<PetitionExportRequestView[]>([]);
+  const [authorityRequests, setAuthorityRequests] = useState<AuthorityAdditionRequestView[]>([]);
+  const [evidenceQueue, setEvidenceQueue] = useState<(PetitionEvidenceView & { petitionTitle: string })[]>([]);
+  const [reports, setReports] = useState<PetitionReportView[]>([]);
+  const [postSubRequests, setPostSubRequests] = useState<PostSubmissionRequestView[]>([]);
+  const [emergencyReason, setEmergencyReason] = useState("");
+  const [reactivatePhrase, setReactivatePhrase] = useState("");
   const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
   const [newAuth, setNewAuth] = useState({
     name: "",
@@ -61,6 +74,7 @@ export default function ClarionPetitionsAdminPage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadedAtMs, setLoadedAtMs] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -71,15 +85,26 @@ export default function ClarionPetitionsAdminPage() {
       setSchemaReady(res.schemaReady);
       setLiveOperationsApproved(res.liveOperationsApproved);
       setStats(res.stats);
+      setLoadedAtMs(Date.now());
       if (res.schemaReady) {
-        const [revRes, audRes,retRes] = await Promise.all([
+        const [revRes, audRes, retRes, expRes, authReqRes, evRes, repRes, psRes] = await Promise.all([
           api.adminClarionPetitionsReviews(),
           api.adminClarionPetitionsAuditLog(),
           api.adminClarionPetitionRetention(),
+          api.adminClarionPetitionsExportRequests().catch(() => ({ exportRequests: [] })),
+          api.adminClarionPetitionsAuthorityRequests().catch(() => ({ authorityRequests: [] })),
+          api.adminClarionPetitionsEvidence().catch(() => ({ evidence: [] })),
+          api.adminClarionPetitionsReports().catch(() => ({ reports: [] })),
+          api.adminClarionPetitionsPostSubmissionRequests().catch(() => ({ requests: [] })),
         ]);
         setReviews(revRes.reviews);
         setAuditEntries(audRes.entries);
         setRetention(retRes.cases);
+        setExportRequests(expRes.exportRequests);
+        setAuthorityRequests(authReqRes.authorityRequests);
+        setEvidenceQueue(evRes.evidence);
+        setReports(repRes.reports);
+        setPostSubRequests(psRes.requests);
       }
     } catch (e) {
       setError(errorMessage(e));
@@ -89,7 +114,8 @@ export default function ClarionPetitionsAdminPage() {
   }, []);
 
   useEffect(() => {
-    void load();
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
   }, [load]);
 
   async function saveConfig(e: React.FormEvent) {
@@ -182,11 +208,13 @@ export default function ClarionPetitionsAdminPage() {
       <div className="filter-bar mb-6" role="tablist" aria-label="Clarion Petitions admin sections">
         {(
           [
-            ["policy", "Policy & Gates"],
-            ["authorities", "Authorities & Legal Formats"],
+            ["policy", "Policy & Stop"],
+            ["authorities", `Authorities (${authorityRequests.filter((r) => r.status === "pending").length})`],
+            ["exports", `Export Approvals (${exportRequests.filter((r) => r.status === "pending_approval").length})`],
             ["reviews", `Review Queue (${reviews.filter((r) => r.status === "pending").length})`],
-            ["audit", "Register Audit Log"],
-            ["retention","Retention & holds"],
+            ["moderation", `Evidence & Reports (${evidenceQueue.filter((e) => e.moderationStatus === "pending").length + reports.filter((r) => r.status === "pending").length})`],
+            ["retention", `Retention & Post-Sub (${postSubRequests.filter((r) => r.status === "pending_review").length})`],
+            ["audit", "Audit Log"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -384,7 +412,270 @@ export default function ClarionPetitionsAdminPage() {
           </section>
 
           {canManage && <SettingsSaveBar busy={saving} error={null} saved={saved} />}
+
+          <section className={CARD}>
+            <SectionHead
+              icon={<AlertTriangle className="h-5 w-5 text-red-600" />}
+              title="Emergency Stop & Incident Suspension"
+              hint="Immediately suspends new publications, signing, restricted register exports/downloads and submission handovers, and revokes all active restricted download tokens without destroying evidence. Reactivation requires an independent approver."
+            />
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Pill tone={config.emergencyStopActive ? "grey" : "green"}>
+                {config.emergencyStopActive ? "EMERGENCY STOP ACTIVE" : "Operations normal"}
+              </Pill>
+              <Pill tone="grey">Token epoch: {config.restrictedTokenEpoch}</Pill>
+              {config.emergencyStopActivatedAt && <span className="text-ink-500">Activated: {config.emergencyStopActivatedAt}</span>}
+            </div>
+            {config.emergencyStopReason && (
+              <p className="mt-2 rounded-xl bg-red-50 p-3 text-xs text-red-700">
+                Active incident reason: {config.emergencyStopReason}
+              </p>
+            )}
+            {canManage && (
+              <div className="mt-4 space-y-3">
+                <input
+                  placeholder="Incident reason / investigation summary"
+                  value={emergencyReason}
+                  onChange={(e) => setEmergencyReason(e.target.value)}
+                  className="w-full rounded-xl px-3 py-2 text-sm text-ink"
+                />
+                {config.emergencyStopActive && (
+                  <input
+                    placeholder='Type "AUTHORIZE PETITION REACTIVATION" to reopen (independent approver required)'
+                    value={reactivatePhrase}
+                    onChange={(e) => setReactivatePhrase(e.target.value)}
+                    className="w-full rounded-xl px-3 py-2 text-sm text-ink"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setError(null);
+                    try {
+                      await api.adminClarionPetitionsEmergencyStop({
+                        active: !config.emergencyStopActive,
+                        reason: emergencyReason.trim(),
+                        ownerConfirmation: config.emergencyStopActive ? reactivatePhrase.trim() : undefined,
+                      });
+                      setEmergencyReason("");
+                      setReactivatePhrase("");
+                      await load();
+                    } catch (err) {
+                      setError(errorMessage(err));
+                    }
+                  }}
+                  className={`rounded-full px-4 py-2 text-xs font-bold ${
+                    config.emergencyStopActive ? "bg-green text-white" : "bg-red-600 text-white"
+                  }`}
+                >
+                  {config.emergencyStopActive ? "Authorize Reactivation" : "Activate Emergency Stop & Revoke Tokens"}
+                </button>
+              </div>
+            )}
+          </section>
         </form>
+      )}
+
+      {tab === "exports" && (
+        <section className={CARD}>
+          <SectionHead
+            icon={<Lock className="h-5 w-5" />}
+            title="Restricted Register Export Approvals (Two-Person Control)"
+            hint="Requester can NEVER approve their own export. Approval binds to package hash, recipient, field scope, consent snapshot, and short-lived expiry."
+          />
+          {exportRequests.length === 0 ? (
+            <p className="text-sm text-ink-500">No restricted export requests yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {exportRequests.map((req) => (
+                <div key={req.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-ink">
+                      {req.petitionTitle ?? req.petitionId} · {req.packageCode ?? req.packageId}
+                    </p>
+                    <Pill tone={req.status === "approved" ? "green" : "grey"}>{req.status.replace(/_/g, " ")}</Pill>
+                  </div>
+                  <p className="mt-1 text-xs text-ink-500">
+                    Recipient: {req.recipientAuthorityName} {req.recipientOffice ? `(${req.recipientOffice})` : ""} · Requester: {req.requestedByUserId} · Scope: {req.fieldScope.join(", ")}
+                  </p>
+                  <p className="mt-1 text-xs text-ink">Purpose: {req.purpose}</p>
+                  <p className="mt-1 text-[11px] text-ink-500">Package hash: {req.packageHash.slice(0, 20)}…</p>
+                  {req.status === "pending_approval" && canManage && (
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <input
+                        placeholder="Independent review audit note"
+                        value={decisionNotes[req.id] ?? ""}
+                        onChange={(e) => setDecisionNotes({ ...decisionNotes, [req.id]: e.target.value })}
+                        className="min-w-[220px] flex-1 rounded-xl px-3 py-1.5 text-xs text-ink"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setError(null);
+                          try {
+                            await api.adminClarionPetitionsDecideExportRequest(req.id, {
+                              decision: "approved",
+                              note: (decisionNotes[req.id] || "").trim() || "Independently verified and approved.",
+                            });
+                            await load();
+                          } catch (err) {
+                            setError(errorMessage(err));
+                          }
+                        }}
+                        className="rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-ink"
+                      >
+                        Approve disclosure
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setError(null);
+                          try {
+                            await api.adminClarionPetitionsDecideExportRequest(req.id, {
+                              decision: "rejected",
+                              note: (decisionNotes[req.id] || "").trim() || "Rejected during review.",
+                            });
+                            await load();
+                          } catch (err) {
+                            setError(errorMessage(err));
+                          }
+                        }}
+                        className="rounded-full bg-red-600 px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                  {req.status === "approved" && canManage && (
+                    <div className="mt-3">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setError(null);
+                          try {
+                            await api.adminClarionPetitionsRevokeExportRequest(req.id, "Revoked by admin");
+                            await load();
+                          } catch (err) {
+                            setError(errorMessage(err));
+                          }
+                        }}
+                        className="rounded-full bg-red-600 px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        Revoke access now
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === "moderation" && (
+        <div className="space-y-6">
+          <section className={CARD}>
+            <SectionHead
+              icon={<FileText className="h-5 w-5" />}
+              title="Evidence Privacy Moderation Queue"
+              hint="Uploaded evidence stays hidden from the public until privacy-reviewed and approved."
+            />
+            {evidenceQueue.length === 0 ? (
+              <p className="text-sm text-ink-500">No evidence items queued.</p>
+            ) : (
+              <div className="space-y-3">
+                {evidenceQueue.map((ev) => (
+                  <div key={ev.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-bold text-ink">
+                        {ev.petitionTitle} · {ev.title} ({ev.kind})
+                      </p>
+                      <Pill tone={ev.moderationStatus === "approved" ? "green" : "grey"}>{ev.moderationStatus}</Pill>
+                    </div>
+                    {ev.description && <p className="mt-1 text-xs text-ink-500">{ev.description}</p>}
+                    {ev.moderationStatus === "pending" && canManage && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {(["approved", "redacted", "rejected"] as const).map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={async () => {
+                              setError(null);
+                              try {
+                                await api.adminClarionPetitionsApproveEvidence(ev.id, {
+                                  moderationStatus: st,
+                                  note: `Marked ${st} by admin`,
+                                });
+                                await load();
+                              } catch (err) {
+                                setError(errorMessage(err));
+                              }
+                            }}
+                            className={`rounded-full px-3 py-1.5 text-xs font-bold ${
+                              st === "approved" ? "bg-gold text-ink" : "bg-ink/10 text-ink"
+                            }`}
+                          >
+                            {st}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className={CARD}>
+            <SectionHead
+              icon={<AlertTriangle className="h-5 w-5" />}
+              title="Lawful Moderation & Abuse Reports"
+              hint="Review reported privacy leaks, impersonation, or misleading claims without suppressing legitimate viewpoints."
+            />
+            {reports.length === 0 ? (
+              <p className="text-sm text-ink-500">No reports filed.</p>
+            ) : (
+              <div className="space-y-3">
+                {reports.map((rep) => (
+                  <div key={rep.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-bold text-ink">
+                        {rep.petitionTitle ?? rep.petitionId} · {rep.category.replace(/_/g, " ")}
+                      </p>
+                      <Pill tone={rep.status === "pending" ? "grey" : "green"}>{rep.status}</Pill>
+                    </div>
+                    <p className="mt-1 text-xs text-ink">{rep.reason}</p>
+                    {rep.status === "pending" && canManage && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {(["reviewed", "action_taken", "dismissed"] as const).map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={async () => {
+                              setError(null);
+                              try {
+                                await api.adminClarionPetitionsDecideReport(rep.id, {
+                                  status: st,
+                                  note: `Resolved as ${st}`,
+                                });
+                                await load();
+                              } catch (err) {
+                                setError(errorMessage(err));
+                              }
+                            }}
+                            className="rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-ink"
+                          >
+                            {st.replace(/_/g, " ")}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
       {config && tab === "authorities" && (
@@ -493,6 +784,34 @@ export default function ClarionPetitionsAdminPage() {
             </div>
           </section>
 
+          {authorityRequests.length > 0 && (
+            <section className={CARD}>
+              <SectionHead
+                icon={<Users className="h-5 w-5" />}
+                title="Pending Organizer Authority Requests"
+                hint="Verify jurisdiction, office, and contact channel before adding to the directory."
+              />
+              <div className="space-y-3">
+                {authorityRequests.map((req) => (
+                  <div key={req.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-bold text-ink">{req.authorityName} ({req.level})</p>
+                      <Pill tone={req.status === "approved" ? "green" : "grey"}>{req.status}</Pill>
+                    </div>
+                    <p className="mt-1 text-xs text-ink-500">{req.office || "Office unspecified"} · {req.areaLabel} · {req.environment.toUpperCase()}</p>
+                    {req.notes && <p className="mt-1 text-xs text-ink">{req.notes}</p>}
+                    {req.status === "pending" && canManage && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button type="button" onClick={async () => { setError(null); try { await api.adminClarionPetitionsDecideAuthorityRequest(req.id, { decision: "approved", note: "Added as unconfirmed pending office reply", confirmationStatus: "unconfirmed" }); await load(); } catch (err) { setError(errorMessage(err)); } }} className="rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-ink">Approve (unconfirmed)</button>
+                        <button type="button" onClick={async () => { setError(null); try { await api.adminClarionPetitionsDecideAuthorityRequest(req.id, { decision: "rejected", note: "Insufficient authority details" }); await load(); } catch (err) { setError(errorMessage(err)); } }} className="rounded-full bg-red-600 px-3 py-1.5 text-xs font-bold text-white">Reject</button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {canManage && <SettingsSaveBar busy={saving} error={null} saved={saved} />}
         </form>
       )}
@@ -554,10 +873,57 @@ export default function ClarionPetitionsAdminPage() {
         </section>
       )}
 
-      {tab==="retention"&&<section className={CARD}><SectionHead icon={<ShieldCheck className="h-5 w-5"/>} title="Retention & legal holds" hint="Closure-anchored deadlines. Only due synthetic registers can be disposed here; no live disposal is enabled."/>
+      {tab==="retention"&&<div className="space-y-6">
+        <section className={CARD}>
+          <SectionHead icon={<FileText className="h-5 w-5"/>} title="Post-Submission Authority Correction & Withdrawal Requests" hint="Track documented correction/withdrawal notices to confirmed authorities after handover. Peebee never contacts authorities automatically."/>
+          {postSubRequests.length === 0 ? (
+            <p className="text-sm text-ink-500">No post-submission authority requests.</p>
+          ) : (
+            <div className="space-y-3">
+              {postSubRequests.map((r) => (
+                <div key={r.id} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-ink">{r.petitionTitle ?? r.petitionId} · {r.kind.toUpperCase()} ({r.signerRef})</p>
+                    <Pill tone={r.status === "acknowledged_by_authority" ? "green" : "grey"}>{r.status.replace(/_/g, " ")}</Pill>
+                  </div>
+                  <p className="mt-1 text-xs text-ink-500">Recipient: {r.recipientAuthorityName} · {r.verifiedProcedure}</p>
+                  <p className="mt-1 text-xs text-ink">{r.minimumDisclosureSummary}</p>
+                  {canManage && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {(["approved_for_dispatch", "dispatched_manually", "declined_by_authority", "unresolved"] as PostSubmissionRequestStatus[]).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={async () => {
+                            setError(null);
+                            try {
+                              await api.adminClarionPetitionsUpdatePostSubmissionRequest(r.id, {
+                                status: st,
+                                dispositionNote: `Status updated to ${st}`,
+                              });
+                              await load();
+                            } catch (err) {
+                              setError(errorMessage(err));
+                            }
+                          }}
+                          className="rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-ink"
+                        >
+                          {st.replace(/_/g, " ")}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className={CARD}><SectionHead icon={<ShieldCheck className="h-5 w-5"/>} title="Retention & legal holds" hint="Closure-anchored deadlines. Only due synthetic registers can be disposed here; no live disposal is enabled."/>
       {retention.length===0&&<p className="text-sm text-ink-500">No terminal petition retention cases.</p>}
-      {retention.map(r=><div key={r.petitionId} className="mt-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-3"><strong>{r.title}</strong><p className="text-sm">{r.environment} · Due {r.dueAt} · {r.purgedAt?"Disposed":r.holdReason?"On hold":"Retained"}</p>{!r.purgedAt&&canManage&&<div className="flex flex-wrap gap-2"><input aria-label="Hold reason" placeholder="Legal hold reason" value={retentionNotes[r.petitionId]??""} onChange={e=>setRetentionNotes({...retentionNotes,[r.petitionId]:e.target.value})}/><button type="button" onClick={async()=>{try{await api.adminClarionPetitionRetentionHold(r.petitionId,retentionNotes[r.petitionId]??"");await load();}catch(e){setError(errorMessage(e));}}}>Apply hold</button>{r.holdReason&&<button type="button" onClick={async()=>{try{await api.adminClarionPetitionRetentionHold(r.petitionId,null);await load();}catch(e){setError(errorMessage(e));}}}>Release hold</button>}{r.environment==="practice"&&!r.holdReason&&Date.parse(r.dueAt.replace(" ","T")+"Z")<=Date.now()&&<button type="button" className="text-red-700" onClick={async()=>{if(!window.confirm("Dispose this due synthetic register permanently? Historical counts are retained."))return;try{await api.adminClarionPetitionDisposePracticeRegister(r.petitionId);await load();}catch(e){setError(errorMessage(e));}}}>Dispose due synthetic register</button>}</div>}</div>)}
-      </section>}
+      {retention.map(r=><div key={r.petitionId} className="mt-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-3"><strong>{r.title}</strong><p className="text-sm">{r.environment} · Due {r.dueAt} · {r.purgedAt?"Disposed":r.holdReason?"On hold":"Retained"}</p>{!r.purgedAt&&canManage&&<div className="flex flex-wrap gap-2"><input aria-label="Hold reason" placeholder="Legal hold reason" value={retentionNotes[r.petitionId]??""} onChange={e=>setRetentionNotes({...retentionNotes,[r.petitionId]:e.target.value})}/><button type="button" onClick={async()=>{try{await api.adminClarionPetitionRetentionHold(r.petitionId,retentionNotes[r.petitionId]??"");await load();}catch(e){setError(errorMessage(e));}}}>Apply hold</button>{r.holdReason&&<button type="button" onClick={async()=>{try{await api.adminClarionPetitionRetentionHold(r.petitionId,null);await load();}catch(e){setError(errorMessage(e));}}}>Release hold</button>}{r.environment==="practice"&&!r.holdReason&&loadedAtMs>0&&Date.parse(r.dueAt.replace(" ","T")+"Z")<=loadedAtMs&&<button type="button" className="text-red-700" onClick={async()=>{if(!window.confirm("Dispose this due synthetic register permanently? Historical counts are retained."))return;try{await api.adminClarionPetitionDisposePracticeRegister(r.petitionId);await load();}catch(e){setError(errorMessage(e));}}}>Dispose due synthetic register</button>}</div>}</div>)}
+      </section>
+      </div>}
       {tab === "audit" && (
         <section className={CARD}>
           <SectionHead
