@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync,readdirSync} from "node:fs";
+import {join} from "node:path";
+import {createClient,type Client,type InArgs} from "@libsql/client/node";
+import app from "../app.js";
+import {signToken} from "../auth/jwt.js";
+import {setD1Binding,type D1Database} from "../db/client.js";
+import {splitSqlStatements} from "../db/split-sql.js";
+import {resetSchemaCache} from "../lib/schema.js";
+import {invalidateSettingsCache,setPlatformEnvironment} from "../lib/settings.js";
+process.env.JWT_SECRET="synthetic-school-tuition-only";
+function bind(client:Client){const prepare=(sql:string)=>({sql,args:[] as unknown[],bind(...args:unknown[]){this.args=args;return this;},async all(){const r=await client.execute({sql:this.sql,args:this.args as InArgs});return {results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:Number(r.lastInsertRowid??0)}};}});setD1Binding({prepare,async batch(st:{sql:string;args:InArgs}[]){return (await client.batch(st,"write")).map(r=>({results:r.rows,success:true,meta:{changes:r.rowsAffected,last_row_id:Number(r.lastInsertRowid??0)}}));}} as unknown as D1Database);}
+
+test("school tuition independent review, exact payer, immutable waiver and private school records",async()=>{
+ const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0335_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
+ bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
+ const tokens:Record<string,string>={};
+ for(const [uid,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["bursar","customer",null,3],["student","customer",null,4],["guardian","customer",null,5],["outsider","customer",null,6],["sprouts","customer",null,7]] as const){await client.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role,admin_role,phone_verified_at) VALUES(?,?,?,?,?,?,?)",args:[uid,"+25677000335"+n,uid,"synthetic",role,adminRole,"2026-01-01"]});tokens[uid]=await signToken({sub:uid,role});}
+ await client.execute("INSERT INTO edu_schools(id,owner_id,name,slug,kind,streams) VALUES('s','owner','Fictional school','fictional','school','sprouts,foundations,academy,compass'),('other','outsider','Other','other','school','compass')");
+ await client.execute("INSERT INTO school_pilot_profiles(school_id,environment,revision,country_code,campus_label,stages,delivery_models,enrolment_limit,status,reviewed_by) VALUES('s','sandbox',1,'UG','Demo school','sprouts,foundations,academy,compass','physical,virtual,rotating_hybrid',50,'pilot_approved','admin'),('other','sandbox',1,'UG','Other','compass','physical',20,'pilot_approved','admin')");
+ await client.execute("INSERT INTO school_academic_admissions(id,school_id,environment,learner_ref,stage,delivery_model,term_label,status,actor_id) VALUES('c','s','sandbox','DEMO-CAMPUS','compass','virtual','Term 1','enrolled','owner'),('f','s','sandbox','DEMO-PRIMARY','foundations','rotating_hybrid','Term 1','enrolled','owner'),('sp','s','sandbox','DEMO-SPROUTS','sprouts','physical','Term 1','enrolled','owner'),('un','s','sandbox','DEMO-UNENROLLED','compass','virtual','Term 1','applied','owner')");
+ await client.execute("INSERT INTO school_academic_account_roles(id,school_id,environment,owner_id,account_id,role,admission_id,status,changed_by) VALUES('student-link','s','sandbox','owner','student','student','c','verified','owner')");
+ await client.execute("INSERT INTO school_academic_guardian_links(id,school_id,environment,owner_id,admission_id,account_id,status,changed_by) VALUES('guardian-link','s','sandbox','owner','f','guardian','verified','owner')");
+ await client.execute("INSERT INTO sprouts_guardians(id,school_id,learner_ref,environment,guardian_id,status,invited_by,verified_by,verified_at) VALUES('sprouts-link','s','DEMO-SPROUTS','sandbox','sprouts','verified','owner','owner',datetime('now'))");
+ const base="/schools/s/tuition-obligations",policy="/admin/school-subscriptions/policy",staff="/schools/s/staff-appointments";
+ async function call(path:string,who:string,body?:unknown,method=body===undefined?"GET":"POST"){const r=await app.request("/v1"+path,{method,headers:{"Content-Type":"application/json","Authorization":"Bearer "+tokens[who]},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,json:await r.json() as Record<string,any>,headers:r.headers};}
+ assert.equal((await call(base,"owner")).json.ready,false);
+ for(const sql of splitSqlStatements(readFileSync(join(dir,"0335_school_tuition_obligations.sql"),"utf8")))await client.execute(sql);resetSchemaCache();
+ const init=await call(policy,"admin",{revision:0,enabled:true,allowSchoolOverrides:false,allowStaffDesks:true,allowSchoolGuardianAccess:true,plans:[]},"PUT");assert.equal(init.status,200);
+ assert.equal((await call(base,"owner")).json.enabled,false);
+ const active=await call(policy,"admin",{...init.json.policy,allowSchoolTuition:true,schoolTuitionMaxGrossUgx:1000000},"PUT");assert.equal(active.status,200);
+ const invite=await call(staff,"owner",{accountId:"bursar",role:"bursar"});assert.equal(invite.status,201);assert.equal((await call("/school-staff/me/"+invite.json.id+"/accept","bursar",{revision:1})).status,200);assert.equal((await call(staff+"/"+invite.json.id+"/review","owner",{revision:2,status:"verified",identityConfirmed:true})).status,200);
+ const desk=await call(base,"bursar");assert.equal(desk.status,200,JSON.stringify(desk.json));assert.equal(desk.json.candidates.length,3);assert.equal((await call(base,"owner")).json.candidates.length,0);assert.equal((await call(base,"outsider")).status,404);
+ const due=new Date(Date.now()+86400000*8).toISOString().slice(0,10);
+ const draft={admissionId:"c",payerKind:"student",payerLinkId:"student-link",category:"tuition",label:"Term tuition",grossUgx:900000,waiverUgx:200000,waiverReason:"Hybrid reduction",dueDay:due,confirmed:true};
+ assert.equal((await call(base,"owner",draft)).status,404);assert.equal((await call(base,"bursar",{...draft,admissionId:"un"})).status,409);assert.equal((await call(base,"bursar",{...draft,grossUgx:1000001})).status,409);assert.equal((await call(base,"bursar",{...draft,waiverUgx:1000000})).status,400);
+ const created=await call(base,"bursar",draft);assert.equal(created.status,201,JSON.stringify(created.json));let tid=created.json.id;
+ assert.equal((await call(base,"bursar",draft)).status,409);assert.equal((await call(base,"bursar",{...draft,label:"Duplicate term amount"})).status,409);assert.equal((await call("/academic/me/tuition-obligations","student")).json.records.length,0);
+ const review=(who:string,decision:string,revision=1)=>call(base+"/"+tid+"/review",who,{revision,decision,reason:"Independent review",confirmed:true});
+ assert.equal((await review("bursar","issue")).status,404);assert.equal((await review("owner","issue",2)).status,409);
+ assert.equal((await review("owner","issue")).status,200);
+ const mine=await call("/academic/me/tuition-obligations","student");assert.equal(mine.status,200,JSON.stringify(mine.json));assert.equal(mine.json.records[0].netUgx,700000);assert.equal(mine.headers.get("Cache-Control"),"private, no-store");assert.equal(mine.json.records[0].payerId,undefined);
+ assert.equal((await call("/academic/me/tuition-obligations","outsider")).json.records.length,0);
+ assert.equal((await call("/academic/me/tuition-obligations","guardian")).json.records.length,0);
+ await assert.rejects(client.execute("UPDATE school_tuition_obligations SET gross_ugx=1 WHERE id='"+tid+"'"),/immutable|invalid tuition transition/);
+ const guardian=await call(base,"bursar",{...draft,admissionId:"f",payerKind:"academic_guardian",payerLinkId:"guardian-link"});assert.equal(guardian.status,201);
+ await client.execute("UPDATE school_academic_guardian_links SET status='revoked' WHERE id='guardian-link'");
+ tid=guardian.json.id;assert.equal((await review("owner","issue")).status,409);assert.equal((await review("owner","reject")).status,200);
+ const sprouts=await call(base,"bursar",{...draft,admissionId:"sp",payerKind:"sprouts_guardian",payerLinkId:"sprouts-link"});assert.equal(sprouts.status,201);tid=sprouts.json.id;assert.equal((await review("owner","issue")).status,200);
+ assert.equal((await call("/academic/me/tuition-obligations","sprouts")).json.records.length,1);
+ await client.execute("INSERT INTO sprouts_custody_cases(id,school_id,learner_ref,environment,reason,status,opened_by,decision_by) VALUES('case','s','DEMO-SPROUTS','sandbox','custody_conflict','open','sprouts','sprouts')");assert.equal((await call("/academic/me/tuition-obligations","sprouts")).json.records.length,0);
+ await client.execute("UPDATE sprouts_guardians SET status='revoked' WHERE id='sprouts-link'");assert.equal((await call("/academic/me/tuition-obligations","sprouts")).json.records.length,0);
+ const off=await call(policy,"admin",{...active.json.policy,allowSchoolTuition:false},"PUT");assert.equal(off.status,200);
+ tid=created.json.id;assert.equal((await review("owner","void",2)).status,200);assert.equal((await call("/academic/me/tuition-obligations","student")).json.records.length,0);
+ assert.equal((await client.execute("SELECT COUNT(*) n FROM school_tuition_obligation_audit WHERE obligation_id='"+tid+"'")).rows[0].n,3);
+ await setPlatformEnvironment("live");assert.equal((await call(base,"owner")).json.ready,false);assert.equal((await call("/academic/me/tuition-obligations","student")).json.ready,false);
+ client.close();resetSchemaCache();invalidateSettingsCache();
+});

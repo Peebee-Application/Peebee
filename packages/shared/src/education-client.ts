@@ -5,6 +5,7 @@ import type {PrivateSchoolClassroomView} from "./school-private-classroom.js";
 import type {SproutsTransportInput,SproutsTransportView} from "./sprouts-transport.js";
 import type {SproutsCarePlanContent,SproutsCarePlanFamilyView,SproutsCarePlanStaffView} from "./sprouts-care-plan.js";
 import type {SchoolGuardianLink,SchoolGuardianDashboard} from "./school-guardian-types.js";
+import type {SchoolTuitionDesk,SchoolTuitionDraft,SchoolTuitionRecord} from "./school-tuition-types.js";
 import type {SchoolStatementDesk,MySchoolStatements} from "./school-statement-types.js";
 import type {SchoolProgressionDeskView,SchoolProgressionPolicyInput,SchoolProgressionView,SchoolProgressionDecision,SchoolProgressionOutcome} from "./school-progression-types.js";
 import type {SchoolLessonView,SchoolLessonDraft} from "./school-lesson-workspace-types.js";
@@ -473,6 +474,10 @@ export function educationMethods(request: RequestFn) {
     async campusProposeRegistration(schoolId:string,programmeId:string,admissionId:string){return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/campus-programmes/registrations`,{method:"POST",body:JSON.stringify({programmeId,admissionId,confirmed:true})});},
     async campusReviewRegistration(schoolId:string,registrationId:string,version:number,decision:"approve"|"reject"|"revoke"){return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/campus-programmes/registrations/${encodeURIComponent(registrationId)}/review`,{method:"POST",body:JSON.stringify({version,decision,confirmed:true})});},
     async myCampusProgrammes(){return request<{ready:boolean;programmes:CampusLearnerProgramme[]}>("/v1/academic/me/campus-programmes");},
+    async schoolTuitionDesk(schoolId:string){return request<SchoolTuitionDesk>(`/v1/schools/${encodeURIComponent(schoolId)}/tuition-obligations`);},
+    async schoolTuitionPropose(schoolId:string,draft:SchoolTuitionDraft){return request<{id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/tuition-obligations`,{method:"POST",body:JSON.stringify(draft)});},
+    async schoolTuitionReview(schoolId:string,id:string,revision:number,decision:"issue"|"reject"|"void",reason:string){return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/tuition-obligations/${encodeURIComponent(id)}/review`,{method:"POST",body:JSON.stringify({revision,decision,reason,confirmed:true})});},
+    async mySchoolTuition(){return request<{ready:boolean;records:SchoolTuitionRecord[]}>(`/v1/academic/me/tuition-obligations`);},
     async schoolAcademicStatements(schoolId:string){return request<SchoolStatementDesk>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-statements`);},
     async schoolProposeStatement(schoolId:string,decisionId:string,decisionRevision:number,snapshot:string){return request<{ok:true;id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-statements`,{method:"POST",body:JSON.stringify({decisionId,decisionRevision,snapshot,reviewConfirmed:true})});},
     async schoolReviewStatement(schoolId:string,statementId:string,revision:number,decision:"release"|"reject"|"revoke",reason:string){return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-statements/${encodeURIComponent(statementId)}/review`,{method:"POST",body:JSON.stringify({revision,decision,reason,reviewConfirmed:true})});},

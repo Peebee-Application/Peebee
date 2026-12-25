@@ -1,4 +1,5 @@
 "use client";
+import {MySchoolTuition} from "../school-schedule/MySchoolTuition";
 import {SproutsFamilyLearning} from "./SproutsFamilyLearning";
 import {SproutsFamilyCarePlans} from "./SproutsFamilyCarePlans";
 import {SproutsFamilyOutings} from "./SproutsFamilyOutings";
@@ -23,7 +24,7 @@ export default function SproutsFamilyPage(){
  const collectors=view?.collectors.filter(x=>x.learnerRef===g?.learnerRef&&x.schoolId===g?.schoolId&&x.guardianLinkId===g?.id)??[];
  const visits=view?.visits.filter(x=>x.learnerRef===g?.learnerRef&&x.schoolId===g?.schoolId)??[];
  const current=view?.pickups.filter(x=>x.guardianLinkId===link&&x.status==="authorized")??[];
- return <div className="mx-auto max-w-2xl space-y-4 px-4 pb-10"><h1 className="page-title">Sprouts family</h1>
+ return <div className="mx-auto max-w-2xl space-y-4 px-4 pb-10"><h1 className="page-title">Sprouts family</h1><MySchoolTuition kind="sprouts_guardian"/>
  <p className="text-sm text-ink-500">Sandbox demonstration only. Never use this to collect a real child.</p>
  {err&&<p role="alert" className="text-red-600">{err}</p>}{notice&&<p role="status">{notice}</p>}
  {!view?.ready?<p>No sandbox family care available.</p>:<>
