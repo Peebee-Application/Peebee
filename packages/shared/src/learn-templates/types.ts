@@ -37,10 +37,18 @@ export type LearningModeTag =
 
 export type TemplateReleaseStatus = "released" | "beta" | "planned" | "disabled";
 
+export interface TemplateReleaseGates {
+  schemaValidated: boolean;
+  visualChecked: boolean;
+  a11yChecked: boolean;
+  educatorReviewed: boolean;
+}
+
 export interface LearnTemplateOverride {
   releaseStatus: "released" | "beta" | "disabled";
   aiSelectable: boolean;
   pinnedVersion?: string;
+  releaseGates?: TemplateReleaseGates;
 }
 
 export interface LearnTemplatesConfig {
@@ -344,17 +352,25 @@ export interface BranchingScenarioData {
   nodes: ScenarioNode[];
 }
 
-/** Dynamic Quiz Engine (Shared across Assess templates & inline checks) */
+/** Dynamic Quiz Engine (Shared across Assess templates & inline checks — 16+ formats) */
 export type DynamicQuestionType =
   | "single"
   | "multiple"
   | "true_false"
+  | "image_choice"
+  | "matching"
+  | "classification"
+  | "ordering"
   | "fill_blank"
   | "short_answer"
-  | "ordering"
-  | "matching"
   | "numerical"
-  | "extended_response";
+  | "diagram_label"
+  | "evidence_interpretation"
+  | "multi_step"
+  | "scenario_priority"
+  | "extended_response"
+  | "spoken_performance"
+  | "practical_portfolio";
 
 export interface DynamicQuizQuestion {
   id: string;
@@ -364,10 +380,12 @@ export interface DynamicQuizQuestion {
   points: number;
   hint?: string;
   explanation?: string;
-  /** single, multiple, ordering */
+  /** single, multiple, ordering, scenario_priority, evidence_interpretation */
   options?: string[];
   correctIndex?: number;
   correctIndexes?: number[];
+  /** image_choice */
+  imageOptions?: { id: string; label: string; imageUrl?: string; alt: string }[];
   /** true_false */
   answerBool?: boolean;
   /** fill_blank, short_answer */
@@ -375,14 +393,22 @@ export interface DynamicQuizQuestion {
   allowDictation?: boolean;
   /** matching */
   pairs?: { left: string; right: string }[];
+  /** classification */
+  categories?: string[];
+  itemsToClassify?: { id: string; label: string; correctCategory: string }[];
+  /** diagram_label */
+  diagramTargets?: { id: string; label: string; accepted: string[] }[];
+  /** multi_step */
+  stepPrompts?: { id: string; prompt: string; accepted: string[] }[];
   /** numerical */
   numericAnswer?: number;
   numericTolerance?: number;
   unit?: string;
-  /** extended_response */
+  /** extended_response, spoken_performance, practical_portfolio */
   minWords?: number;
   maxWords?: number;
   rubricCriteria?: string[];
+  requiresConsent?: boolean;
 }
 
 export type DynamicQuizAnswer =
@@ -390,9 +416,21 @@ export type DynamicQuizAnswer =
   | number[]
   | boolean
   | string
+  | Record<string, string>
   | { value: string; unit?: string }
+  | { text: string; consented: boolean }
   | null
   | undefined;
+
+export interface ServerQuizResult {
+  earned: number;
+  total: number;
+  scorePercent: number;
+  passed: boolean;
+  serverGradedAt: string;
+  policyVersion: string;
+  results?: Record<string, { correct: boolean; explanation?: string }>;
+}
 
 export interface DynamicQuizData {
   id: string;
@@ -402,6 +440,8 @@ export interface DynamicQuizData {
   policyVersion: string;
   passingScorePercent: number;
   timeLimitMinutes?: number;
+  /** Authoritative ISO deadline from server for formal timed exams */
+  serverExpiresAt?: string;
   allowHints?: boolean;
   allowRetry?: boolean;
   showImmediateFeedback?: boolean;
