@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Monitor, ShieldCheck, Smartphone, Tablet } from "lucide-react";
 import {
   AUDIENCE_STAGE_TAGS,
@@ -9,25 +9,44 @@ import {
   TEMPLATE_REGISTRY,
   type AdaptiveTemplateId,
   type AudienceStageTag,
+  type LearnTemplateOverride,
   type TemplateFamilyId,
   type TemplateReleaseStatus,
 } from "@peebee/shared/learn-templates";
+import { api } from "../../../lib/api";
 
 /**
  * Phase 3 — Admin Template Control Centre
  * Browse all 40 templates by family, stage, and status; preview live at Phone,
  * Tablet, or Desktop width; inspect evidence/privacy policy; approve or disable
- * AI generation availability with audit notes.
+ * AI generation availability persisted in `settings` (`learn_templates_config`).
  */
 export default function AdminLearnTemplatesControlPage() {
   const [familyFilter, setFamilyFilter] = useState<TemplateFamilyId | "all">("all");
   const [stageFilter, setStageFilter] = useState<AudienceStageTag | "all">("all");
   const [selectedId, setSelectedId] = useState<AdaptiveTemplateId>("playable_narrated_lesson");
   const [viewport, setViewport] = useState<"desktop" | "tablet" | "phone">("desktop");
-  const [overrides, setOverrides] = useState<
-    Record<string, { releaseStatus: TemplateReleaseStatus; aiSelectable: boolean }>
-  >({});
+  const [overrides, setOverrides] = useState<Partial<Record<AdaptiveTemplateId, LearnTemplateOverride>>>({});
+  const [saving, setSaving] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [auditLog, setAuditLog] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void api
+      .getSettings()
+      .then(({ settings }) => {
+        if (active && settings.learnTemplates?.overrides) {
+          setOverrides(settings.learnTemplates.overrides);
+        }
+      })
+      .catch(() => {
+        if (active) setStatusMessage("Loaded default registry (settings endpoint unavailable in offline preview).");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filtered = useMemo(
     () =>
@@ -48,19 +67,41 @@ export default function AdminLearnTemplatesControlPage() {
   const selected =
     TEMPLATE_REGISTRY.find((t) => t.templateId === selectedId) ?? filtered[0] ?? TEMPLATE_REGISTRY[0];
 
-  const effectiveStatus = (tplId: string, base: TemplateReleaseStatus) =>
+  const effectiveStatus = (tplId: AdaptiveTemplateId, base: TemplateReleaseStatus) =>
     overrides[tplId]?.releaseStatus ?? base;
-  const effectiveAi = (tplId: string, base: boolean) =>
+  const effectiveAi = (tplId: AdaptiveTemplateId, base: boolean) =>
     overrides[tplId]?.aiSelectable ?? base;
 
-  const setTemplateRelease = (
-    tplId: string,
-    releaseStatus: TemplateReleaseStatus,
+  const setTemplateRelease = async (
+    tplId: AdaptiveTemplateId,
+    releaseStatus: "released" | "beta" | "disabled",
     aiSelectable: boolean,
   ) => {
-    setOverrides((prev) => ({ ...prev, [tplId]: { releaseStatus, aiSelectable } }));
+    const nextOverrides: Partial<Record<AdaptiveTemplateId, LearnTemplateOverride>> = {
+      ...overrides,
+      [tplId]: {
+        releaseStatus,
+        aiSelectable: releaseStatus === "released" ? aiSelectable : false,
+      },
+    };
+    setOverrides(nextOverrides);
+    setSaving(true);
+    setStatusMessage(null);
+    try {
+      const { settings } = await api.adminUpdateSettings({
+        learnTemplates: { overrides: nextOverrides },
+      });
+      if (settings.learnTemplates?.overrides) {
+        setOverrides(settings.learnTemplates.overrides);
+      }
+      setStatusMessage(`Saved ${tplId} (${releaseStatus}) to settings and recorded in activity log.`);
+    } catch {
+      setStatusMessage(`Updated locally; sign in as Admin with settings.manage to persist ${tplId}.`);
+    } finally {
+      setSaving(false);
+    }
     setAuditLog((prev) => [
-      `${new Date().toLocaleTimeString()} · ${tplId} → status=${releaseStatus}, aiSelectable=${aiSelectable}`,
+      `${new Date().toLocaleTimeString()} · ${tplId} → status=${releaseStatus}, aiSelectable=${releaseStatus === "released" ? aiSelectable : false}`,
       ...prev,
     ]);
   };
@@ -167,27 +208,36 @@ export default function AdminLearnTemplatesControlPage() {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => setTemplateRelease(selected.templateId, "released", true)}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1B7A4E] px-4 text-xs font-extrabold text-white"
+                  disabled={saving}
+                  onClick={() => void setTemplateRelease(selected.templateId, "released", true)}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1B7A4E] px-4 text-xs font-extrabold text-white disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Approve for AI
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTemplateRelease(selected.templateId, "beta", false)}
-                  className="min-h-[38px] rounded-full border border-[var(--border-faint)] px-3.5 text-xs font-bold"
+                  disabled={saving}
+                  onClick={() => void setTemplateRelease(selected.templateId, "beta", false)}
+                  className="min-h-[38px] rounded-full border border-[var(--border-faint)] px-3.5 text-xs font-bold disabled:opacity-50"
                 >
                   Set Beta (Preview Only)
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTemplateRelease(selected.templateId, "disabled", false)}
-                  className="min-h-[38px] rounded-full border border-rose-500/40 bg-rose-500/10 px-3.5 text-xs font-bold text-rose-600"
+                  disabled={saving}
+                  onClick={() => void setTemplateRelease(selected.templateId, "disabled", false)}
+                  className="min-h-[38px] rounded-full border border-rose-500/40 bg-rose-500/10 px-3.5 text-xs font-bold text-rose-600 disabled:opacity-50"
                 >
                   Rollback / Disable
                 </button>
               </div>
             </div>
+
+            {statusMessage && (
+              <div className="rounded-xl bg-[rgb(var(--surface-muted))] px-3.5 py-2 text-xs font-semibold">
+                {statusMessage}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
               <div className="rounded-xl bg-[rgb(var(--surface-muted))] p-3">

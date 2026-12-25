@@ -43,6 +43,7 @@
     "./learn-course-player": "./src/LearnCoursePlayer.tsx",
     "./learn-stage": "./src/learn-stage/LearnStageScreen.tsx",
     "./learn-templates": "./src/learn-templates/index.ts",
+    "./learn-templates/registry": "./src/learn-templates/registry-entry.ts",
     "./learn-study-plan": "./src/learn-study-plan.ts",
     "./reviewed-quick-packs": "./src/reviewed-quick-packs.ts",
     "./learn-interactions": "./src/learn-interactions.ts",

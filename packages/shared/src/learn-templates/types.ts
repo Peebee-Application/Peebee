@@ -37,6 +37,16 @@ export type LearningModeTag =
 
 export type TemplateReleaseStatus = "released" | "beta" | "planned" | "disabled";
 
+export interface LearnTemplateOverride {
+  releaseStatus: "released" | "beta" | "disabled";
+  aiSelectable: boolean;
+  pinnedVersion?: string;
+}
+
+export interface LearnTemplatesConfig {
+  overrides: Partial<Record<AdaptiveTemplateId, LearnTemplateOverride>>;
+}
+
 export type EvidenceStage =
   | "visited"
   | "interacted"

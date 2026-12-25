@@ -76,6 +76,7 @@ const DEFAULTS = {
   spaces_config: JSON.stringify(spacesDefaults),
   stay_config: JSON.stringify(DEFAULT_STAY_SETTINGS),
   home_templates_config: JSON.stringify(DEFAULT_HOME_TEMPLATES),
+  learn_templates_config: JSON.stringify({ overrides: {} }),
   time_fees: JSON.stringify(DEFAULT_TIME_FEES),
   /** Offers, rider incentives, the rider discount wallet and customer wallet credit: JSON, edited in Admin → Offers.
    * See packages/shared/src/offers.ts for the shape and the recommended defaults. */
