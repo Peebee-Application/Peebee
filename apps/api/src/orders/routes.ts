@@ -10,7 +10,6 @@ import { roadKm } from "../lib/road-distance.js";
 import { z } from "zod";
 import type { InArgs } from "@libsql/client";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
-import { hasPermission } from "../admin/permissions.js";
 import { decideShoppingSubstitutions, isConcierge, orderTotal, proposeShoppingSubstitutions, settleLegacyShopping, shoppingFunding, ShoppingConflict, validateShoppingTotal } from "./shopping-integrity.js";
 import { releaseLegacyReserve, combinedFare, quoteIssue, resolveIssue, reservedFare } from "./bundle-resolution.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
@@ -944,7 +943,7 @@ orderRoutes.get("/orders/:id", async (c) => {
   }
   const currentEnv = await getPlatformEnvironment();
   const orderEnv = order.environment === "sandbox" ? "sandbox" : "live";
-  const authorizedHistoricalRead = user.role === "admin" && hasPermission(user.adminRole, "payments.manage") && c.req.query("historical") === "1";
+  const authorizedHistoricalRead = user.role === "admin" && hasPermission(isAdminRole(user.adminRole) ? user.adminRole : null, "payments.manage") && c.req.query("historical") === "1";
   if (orderEnv !== currentEnv && !authorizedHistoricalRead) {
     return c.json({ error: "not_found" }, 404);
   }
