@@ -36,6 +36,7 @@ export default function RelayDeliveryPage() {
   const canOperators = hasPermission(role, "riders.view");
   const canVerify = hasPermission(role, "riders.verify");
   const canOrders = hasPermission(role, "orders.view");
+  const canFinance = hasPermission(role, "payments.manage");
 
   const tabs = ([
     ["settings", "Settings", canSettings],
@@ -78,7 +79,7 @@ export default function RelayDeliveryPage() {
           {active === "routes" && <RoutesTab />}
           {active === "stations" && <StationsTab />}
           {active === "operators" && <OperatorsTab canVerify={canVerify} />}
-          {active === "orders" && <OrdersTab />}
+          {active === "orders" && <OrdersTab canFinance={canFinance} />}
         </>
       )}
     </SettingsPageShell>
@@ -125,6 +126,9 @@ function SettingsTab() {
   const [demoStep, setDemoStep] = useState("");
   const [payFirst, setPayFirst] = useState(true);
   const [directHours, setDirectHours] = useState("");
+  const [reqPickupCode, setReqPickupCode] = useState(false);
+  const [maxAttempts, setMaxAttempts] = useState("5");
+  const [codeTtl, setCodeTtl] = useState("48");
   const [ready, setReady] = useState(true);
   const [stationsReady, setStationsReady] = useState(true);
   const [stagesReady, setStagesReady] = useState(true);
@@ -149,6 +153,9 @@ function SettingsTab() {
     setDemoStep(String(s.sandboxDemoStepSeconds ?? 20));
     setPayFirst(s.payBeforeRider ?? true);
     setDirectHours(String(s.directMaxHours ?? 3));
+    setReqPickupCode(s.requireParcelPickupCode ?? false);
+    setMaxAttempts(String(s.maxCodeAttempts ?? 5));
+    setCodeTtl(String(s.handoffCodeTtlHours ?? 48));
   }
 
   useEffect(() => {
@@ -186,6 +193,9 @@ function SettingsTab() {
         sandboxDemoStepSeconds: Number(demoStep),
         payBeforeRider: payFirst,
         directMaxHours: Number(directHours),
+        requireParcelPickupCode: reqPickupCode,
+        maxCodeAttempts: Number(maxAttempts),
+        handoffCodeTtlHours: Number(codeTtl),
       });
       load(res.settings);
       setSaved(true);
@@ -295,6 +305,23 @@ function SettingsTab() {
           </Field>
           <Field label="Send 'arriving soon' this many minutes before">
             <input inputMode="numeric" required value={noticeMin} onChange={(e) => setNoticeMin(digits(e.target.value))} className={inputCls} />
+          </Field>
+        </div>
+      </Fold>
+      <Fold title="Custody &amp; code security">
+        <label className="flex items-center gap-2 text-sm font-bold text-ink">
+          <Switch checked={reqPickupCode} onChange={(e) => setReqPickupCode(e.target.checked)} />
+          Require sender pickup code before parcel delivery starts
+        </label>
+        <p className="text-xs text-ink-500">
+          When enabled, riders must confirm the sender&apos;s 6-digit pickup code before moving a goods parcel to Deliver.
+        </p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Max wrong code attempts (3–20)">
+            <input inputMode="numeric" required value={maxAttempts} onChange={(e) => setMaxAttempts(digits(e.target.value))} className={inputCls} />
+          </Field>
+          <Field label="Handoff code lifetime (hours, 1–168)">
+            <input inputMode="numeric" required value={codeTtl} onChange={(e) => setCodeTtl(digits(e.target.value))} className={inputCls} />
           </Field>
         </div>
       </Fold>
@@ -989,18 +1016,37 @@ function OperatorsTab({ canVerify }: { canVerify: boolean }) {
   );
 }
 
-function OrdersTab() {
+function OrdersTab({ canFinance }: { canFinance: boolean }) {
   const [orders, setOrders] = useState<RelayAdminOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadOrders = useCallback(() => {
+    setLoading(true);
     api
       .adminListRelayOrders()
       .then((res) => setOrders(res.orders))
       .catch((err) => setError(errorMessage(err)))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadOrders();
+  }, [loadOrders]);
+
+  async function retrySettlement(orderId: string) {
+    setRetryingId(orderId);
+    setError(null);
+    try {
+      await api.adminRetryRelaySettlement(orderId);
+      loadOrders();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setRetryingId(null);
+    }
+  }
 
   if (loading) return <p className="text-sm text-ink-500">Loading…</p>;
 
@@ -1009,7 +1055,9 @@ function OrdersTab() {
       <ErrorNote message={error} />
       {orders.length === 0 && <p className="text-sm text-ink-500">No relayed orders yet.</p>}
       <ul className="space-y-2">
-        {orders.map((o) => (
+        {orders.map((o) => {
+          const hasPendingSettlement = o.legs.some((l) => l.settlementStatus === "retry_pending" || (l.status === "done" && !l.paidAt));
+          return (
           <li key={o.id} className="home-card space-y-2">
             <div className="flex items-start justify-between gap-2">
               <Link href={`/orders/${o.id}`} className="text-sm font-semibold text-ink underline-offset-2 hover:underline">
@@ -1027,7 +1075,10 @@ function OrdersTab() {
                     <p className="text-xs font-semibold text-ink">
                       {l.leg}. {l.kind === "matatu" ? "Matatu" : "Boda"} · {l.fromName} → {l.toName}
                     </p>
-                    <Badge>{l.status}</Badge>
+                    <div className="flex items-center gap-1.5">
+                      {l.settlementStatus === "retry_pending" && <Badge>settlement retry</Badge>}
+                      <Badge>{l.status}</Badge>
+                    </div>
                   </div>
                   <p className="text-[11px] text-ink-500">
                     {l.providerName ?? "No provider yet"} · fee {ugx(l.fee)} · handed over {when(l.handedOverAt)} · paid {l.paidAmount == null ? "—" : `${ugx(l.paidAmount)}${l.paidAt ? ` on ${when(l.paidAt)}` : ""}`}
@@ -1035,8 +1086,21 @@ function OrdersTab() {
                 </li>
               ))}
             </ol>
+            {canFinance && hasPendingSettlement && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={retryingId === o.id}
+                  onClick={() => void retrySettlement(o.id)}
+                  className={`${smallBtn} bg-gold text-ink-gold disabled:opacity-50`}
+                >
+                  {retryingId === o.id ? "Retrying…" : "Retry settlement"}
+                </button>
+              </div>
+            )}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </div>
   );

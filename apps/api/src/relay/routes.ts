@@ -18,13 +18,20 @@ import { ensureProviderWorkWallet, providerWorkWalletBalance } from "../wallet/p
 import { personalWalletIsActive } from "../wallet/personal-wallet.js";
 import {
   approvedOperator,
+  approveIncidentCompensation,
   canWatchRelay,
   claimLastMile,
   customerMissedMatatu,
   handToCustomerAtStage,
   noticeMatatuApproach,
   noticeMatatuArrived,
+  operatorWithActiveCustody,
+  PARCEL_INCIDENT_KINDS,
+  reconcileRelayBag,
   relayMeetReady,
+  reportParcelIncident,
+  resolveParcelIncident,
+  retryPendingRelaySettlement,
   stationDisplayName,
   collectFromMatatu,
   planRelay,
@@ -126,17 +133,29 @@ relayRoutes.get("/relay/orders/:id/track", async (c) => {
     args: [c.req.param("id") as string],
   })).rows[0] as Row | undefined;
   if (!order) return c.json({ error: "not_found" }, 404);
+  if (user.role !== "admin") {
+    const currentEnv = await getPlatformEnvironment();
+    const orderEnv = order.environment === "sandbox" ? "sandbox" : "live";
+    if (orderEnv !== currentEnv) return c.json({ error: "not_found" }, 404);
+  }
   if (!(await canWatchRelay(order, user.sub, user.role))) return c.json({ error: "forbidden" }, 403);
   const relay = await relayView(order, user.sub);
   if (!relay) return c.json({ error: "not_relayed" }, 404);
   const events = await db.execute({ sql: "SELECT stage, note, created_at FROM order_events WHERE order_id = ? ORDER BY created_at", args: [String(order.id)] });
+  const isOwnerOrAdmin = user.role === "admin" || order.customer_id === user.sub;
+  const activeStage = !["Settle", "Cancelled"].includes(String(order.stage));
   return c.json({
     order: {
       id: order.id, stage: order.stage, type: order.type, createdAt: order.created_at,
       pickupArea: order.pickup_area, destinationArea: order.destination_area,
-      customerName: order.customer_name, riderName: order.rider_name,
-      // Live position: the boda carrying it, or the matatu while it's on board.
-      lat: order.rider_lat ?? null, lng: order.rider_lng ?? null, locationAt: order.rider_location_updated_at ?? null,
+      customerName: isOwnerOrAdmin || activeStage ? order.customer_name : null,
+      riderName: order.rider_name,
+      custodyState: order.parcel_custody_state ?? null,
+      recipientName: isOwnerOrAdmin || activeStage ? (order.parcel_recipient_name ?? null) : null,
+      // Minimize exact location once the order is settled or cancelled.
+      lat: activeStage ? (order.rider_lat ?? null) : null,
+      lng: activeStage ? (order.rider_lng ?? null) : null,
+      locationAt: activeStage ? (order.rider_location_updated_at ?? null) : null,
     },
     relay,
     events: events.rows,
@@ -145,8 +164,38 @@ relayRoutes.get("/relay/orders/:id/track", async (c) => {
 
 /** The customer switches to door delivery from the station, paying the last leg from their wallet. */
 relayRoutes.post("/relay/orders/:id/send-rider", async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { expectedFee?: unknown };
+  const parsed = z.object({ expectedFee: z.number().int().nonnegative().optional() }).safeParse(body);
+  if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
   try {
-    return c.json(await sendRiderFromStation(c.get("user").sub, c.req.param("id") as string));
+    return c.json(await sendRiderFromStation(c.get("user").sub, c.req.param("id") as string, {
+      idempotencyKey: c.req.header("Idempotency-Key")?.trim() || undefined,
+      expectedFee: parsed.data.expectedFee,
+    }));
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+
+/** Report a parcel/relay custody exception (return, lost, damaged, refused, unclaimed, escalation). */
+relayRoutes.post("/relay/orders/:id/incidents", async (c) => {
+  const user = c.get("user");
+  const parsed = z.object({
+    kind: z.enum(PARCEL_INCIDENT_KINDS),
+    notes: z.string().trim().max(500).optional(),
+    evidence: z.record(z.string(), z.unknown()).optional(),
+  }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  try {
+    const incident = await reportParcelIncident({
+      orderId: c.req.param("id") as string,
+      actorId: user.sub,
+      actorRole: user.role,
+      kind: parsed.data.kind,
+      notes: parsed.data.notes,
+      evidence: parsed.data.evidence,
+    });
+    return c.json({ incident }, 201);
   } catch (e) {
     return fail(c, e);
   }
@@ -155,6 +204,7 @@ relayRoutes.post("/relay/orders/:id/send-rider", async (c) => {
 /** A seller's relayed orders, so they can follow each one to the customer. */
 relayRoutes.get("/relay/merchant/orders", async (c) => {
   const user = c.get("user");
+  const currentEnv = await getPlatformEnvironment();
   const res = await db.execute({
     sql: `SELECT DISTINCT o.id, o.stage, o.created_at, o.destination_area, st.name AS store_name, c.name AS customer_name
           FROM orders o
@@ -162,8 +212,9 @@ relayRoutes.get("/relay/merchant/orders", async (c) => {
           JOIN stores st ON st.id = o.store_id
           JOIN merchant_members mm ON mm.merchant_id = st.merchant_id AND mm.user_id = ? AND mm.status = 'active'
           LEFT JOIN users c ON c.id = o.customer_id
+          WHERE o.environment = ?
           ORDER BY o.created_at DESC LIMIT 50`,
-    args: [user.sub],
+    args: [user.sub, currentEnv],
   }).catch(() => ({ rows: [] }));
   return c.json({ orders: res.rows });
 });
@@ -297,11 +348,15 @@ relayRoutes.post("/relay/operator/apply", async (c) => {
   return c.json({ ok: true }, 201);
 });
 
-/** Parcels on the operator's matatu, and the ones riders are bringing to it. */
+/** Parcels on the operator's matatu, and the ones riders are bringing to it.
+ * Scoped to the active environment. A suspended operator who still carries parcels
+ * retains read-only/handover access to `carrying` (with `incoming: []`) so parcels are never stranded. */
 relayRoutes.get("/relay/operator/parcels", async (c) => {
   const user = c.get("user");
-  const operator = await approvedOperator(user.sub);
+  const approved = await approvedOperator(user.sub);
+  const operator = approved ?? (await operatorWithActiveCustody(user.sub));
   if (!operator) return c.json({ error: "not_operator", message: "Your operator account isn't approved yet." }, 403);
+  const currentEnv = await getPlatformEnvironment();
   // A customer meeting the matatu at a stage: hand it to them with their code (no handoff code to show then).
   const meetReady = await relayMeetReady();
   const meetColumns = meetReady
@@ -310,36 +365,40 @@ relayRoutes.get("/relay/operator/parcels", async (c) => {
          CASE WHEN r.meet_stage_id IS NOT NULL AND r.missed_at IS NULL THEN cu.phone END AS customer_phone,
          CASE WHEN r.meet_stage_id IS NOT NULL AND r.missed_at IS NULL THEN cu.id END AS customer_id`
     : "";
-  const meetJoin = meetReady ? "LEFT JOIN order_relay r ON r.order_id = l.order_id LEFT JOIN orders mo ON mo.id = l.order_id LEFT JOIN users cu ON cu.id = mo.customer_id" : "";
+  const meetJoin = meetReady ? "LEFT JOIN order_relay r ON r.order_id = l.order_id LEFT JOIN users cu ON cu.id = mo.customer_id" : "";
   const [carrying, incoming, recent] = await Promise.all([
     db.execute({
       sql: `SELECT l.id, l.order_id, l.route_id, l.from_name, l.from_lat, l.from_lng, l.to_name, l.to_lat, l.to_lng, l.status, l.handoff_code, l.started_at,
                    last.status AS last_mile_status, u.name AS last_rider_name${meetColumns}
             FROM order_relay_legs l
+            JOIN orders mo ON mo.id = l.order_id
             LEFT JOIN order_relay_legs last ON last.order_id = l.order_id AND last.leg = 3
             LEFT JOIN users u ON u.id = last.provider_id
             ${meetJoin}
-            WHERE l.leg = 2 AND l.provider_id = ? AND l.status IN ('in_transit', 'arrived') ORDER BY l.started_at`,
-      args: [user.sub],
+            WHERE l.leg = 2 AND l.provider_id = ? AND l.status IN ('in_transit', 'arrived') AND mo.environment = ? ORDER BY l.started_at`,
+      args: [user.sub, currentEnv],
     }),
-    db.execute({
-      sql: `SELECT l.order_id, l.to_name AS stage_name, o.stage, u.name AS rider_name
-            FROM order_relay_legs l JOIN orders o ON o.id = l.order_id LEFT JOIN users u ON u.id = o.rider_id
-            WHERE l.leg = 1 AND l.status != 'done' AND l.route_id = ? AND o.stage IN ('Match', 'Fund', 'Shop', 'Deliver') AND o.environment = ?
-            ORDER BY o.updated_at DESC LIMIT 30`,
-      args: [String(operator.route_id), await getPlatformEnvironment()],
-    }),
+    approved
+      ? db.execute({
+          sql: `SELECT l.order_id, l.to_name AS stage_name, o.stage, u.name AS rider_name
+                FROM order_relay_legs l JOIN orders o ON o.id = l.order_id LEFT JOIN users u ON u.id = o.rider_id
+                WHERE l.leg = 1 AND l.status != 'done' AND l.route_id = ? AND o.stage IN ('Match', 'Fund', 'Shop', 'Deliver') AND o.environment = ?
+                ORDER BY o.updated_at DESC LIMIT 30`,
+          args: [String(operator.route_id), currentEnv],
+        })
+      : Promise.resolve({ rows: [] }),
     db.execute({
       sql: `SELECT l.id, l.order_id, l.route_id, l.from_name, l.from_lat, l.from_lng, l.to_name, l.to_lat, l.to_lng, l.handed_over_at, l.paid_amount
-            FROM order_relay_legs l WHERE l.leg = 2 AND l.provider_id = ? AND l.status = 'done'
+            FROM order_relay_legs l JOIN orders o ON o.id = l.order_id
+            WHERE l.leg = 2 AND l.provider_id = ? AND l.status = 'done' AND o.environment = ?
             ORDER BY l.handed_over_at DESC LIMIT 20`,
-      args: [user.sub],
+      args: [user.sub, currentEnv],
     }),
   ]);
   // Each parcel's direction along the route ("KLA - EBB"), from where its matatu leg starts and ends.
   const directions = await legDirections([...(carrying.rows as Row[]), ...(recent.rows as Row[])]);
   const withDirection = (rows: Row[]) => rows.map((row) => ({ ...row, direction: directions.get(String(row.id)) ?? null }));
-  return c.json({ carrying: withDirection(carrying.rows as Row[]), incoming: incoming.rows, recent: withDirection(recent.rows as Row[]) });
+  return c.json({ carrying: withDirection(carrying.rows as Row[]), incoming: incoming.rows, recent: withDirection(recent.rows as Row[]), suspendedCustodyOnly: !approved });
 });
 
 relayRoutes.post("/relay/operator/receive", async (c) => {
@@ -353,9 +412,11 @@ relayRoutes.post("/relay/operator/receive", async (c) => {
 });
 
 async function operatorLeg(c: Context): Promise<Row | null> {
+  const currentEnv = await getPlatformEnvironment();
   const row = (await db.execute({
-    sql: "SELECT * FROM order_relay_legs WHERE id = ? AND leg = 2 AND provider_id = ? AND status IN ('in_transit', 'arrived')",
-    args: [c.req.param("id") as string, c.get("user").sub],
+    sql: `SELECT l.* FROM order_relay_legs l JOIN orders o ON o.id = l.order_id
+          WHERE l.id = ? AND l.leg = 2 AND l.provider_id = ? AND l.status IN ('in_transit', 'arrived') AND o.environment = ?`,
+    args: [c.req.param("id") as string, c.get("user").sub, currentEnv],
   })).rows[0] as Row | undefined;
   return row ?? null;
 }
@@ -442,6 +503,9 @@ const settingsSchema = patchSchema(z.object({
   sandboxDemoStepSeconds: z.number().int().min(5).max(600),
   payBeforeRider: z.boolean(),
   directMaxHours: z.number().int().min(1).max(24),
+  requireParcelPickupCode: z.boolean(),
+  maxCodeAttempts: z.number().int().min(3).max(20),
+  handoffCodeTtlHours: z.number().int().min(1).max(168),
 }));
 
 relayRoutes.put("/admin/relay/settings", requirePermission("settings.manage"), async (c) => {
@@ -571,23 +635,139 @@ relayRoutes.post("/admin/relay/operators/:userId/status", requirePermission("rid
   return c.json({ ok: true });
 });
 
-/** Recent relayed orders with every leg, for oversight. */
+/** Recent relayed orders with every leg, for oversight (no personal phone numbers exposed). */
 relayRoutes.get("/admin/relay/orders", requirePermission("orders.view"), async (c) => {
   if (!(await relayReady())) return c.json({ orders: [] });
-  const res = await db.execute(`SELECT l.*, o.stage, o.created_at AS order_created_at, o.environment, u.name AS provider_name
-                                FROM order_relay_legs l JOIN orders o ON o.id = l.order_id LEFT JOIN users u ON u.id = l.provider_id
-                                WHERE l.order_id IN (SELECT order_id FROM order_relay_legs GROUP BY order_id ORDER BY MAX(created_at) DESC LIMIT 50)
-                                ORDER BY o.created_at DESC, l.leg`);
+  const envFilter = c.req.query("environment");
+  const envClause = envFilter === "live" || envFilter === "sandbox" ? " AND o.environment = ?" : "";
+  const args: string[] = envClause ? [envFilter!] : [];
+  const res = await db.execute({
+    sql: `SELECT l.*, o.stage, o.created_at AS order_created_at, o.environment, o.delivery_bundle_id, u.name AS provider_name
+          FROM order_relay_legs l JOIN orders o ON o.id = l.order_id LEFT JOIN users u ON u.id = l.provider_id
+          WHERE l.order_id IN (SELECT order_id FROM order_relay_legs GROUP BY order_id ORDER BY MAX(created_at) DESC LIMIT 50)${envClause}
+          ORDER BY o.created_at DESC, l.leg`,
+    args,
+  });
   const byOrder = new Map<string, Row & { legs: Row[] }>();
   for (const row of res.rows as Row[]) {
     const id = String(row.order_id);
-    if (!byOrder.has(id)) byOrder.set(id, { id, stage: row.stage, createdAt: row.order_created_at, environment: row.environment, legs: [] });
+    if (!byOrder.has(id)) byOrder.set(id, { id, stage: row.stage, createdAt: row.order_created_at, environment: row.environment, bundleId: row.delivery_bundle_id ?? null, legs: [] });
     byOrder.get(id)!.legs.push({
       leg: row.leg, kind: row.kind, fromName: row.from_name, toName: row.to_name, fee: row.fee, status: row.status,
       providerName: row.provider_name, handedOverAt: row.handed_over_at, paidAmount: row.paid_amount, paidAt: row.paid_at,
+      settlementStatus: row.settlement_status ?? (row.paid_at ? "settled" : "pending"),
+      settlementError: row.settlement_error ?? null,
     });
   }
   return c.json({ orders: [...byOrder.values()] });
+});
+
+/** Finance-only: retry pending/failed relay settlement without disturbing physical custody. */
+relayRoutes.post("/admin/relay/orders/:id/retry-settlement", requirePermission("payments.manage"), async (c) => {
+  const orderId = c.req.param("id") as string;
+  try {
+    const result = await retryPendingRelaySettlement(orderId, c.get("user").sub);
+    await logActivity({
+      actor: c.get("user"),
+      action: "relay.settlement.retry",
+      summary: `Retried relay settlement for order ${orderId}`,
+      entityType: "order",
+      entityId: orderId,
+      after: result,
+      ip: ip(c),
+    });
+    return c.json(result);
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+
+/** Operations/Support: inspect parcel and relay incidents. */
+relayRoutes.get("/admin/relay/incidents", requirePermission("orders.view"), async (c) => {
+  if (!(await hasTable("parcel_incidents"))) return c.json({ incidents: [], ready: false });
+  const statusFilter = c.req.query("status");
+  const envFilter = c.req.query("environment");
+  const where: string[] = [];
+  const args: string[] = [];
+  if (statusFilter) { where.push("status = ?"); args.push(statusFilter); }
+  if (envFilter === "live" || envFilter === "sandbox") { where.push("environment = ?"); args.push(envFilter); }
+  const sql = `SELECT * FROM parcel_incidents${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC LIMIT 100`;
+  const res = await db.execute({ sql, args });
+  return c.json({ incidents: res.rows, ready: true });
+});
+
+/** Operations/Support: update or resolve an operational parcel incident (cannot approve financial compensation). */
+relayRoutes.post("/admin/relay/incidents/:id/resolve", requirePermission("orders.view"), async (c) => {
+  const parsed = z.object({
+    status: z.enum(["investigating", "resolved", "closed"]),
+    resolutionNote: z.string().trim().min(3).max(500),
+  }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  try {
+    const incident = await resolveParcelIncident({
+      incidentId: c.req.param("id") as string,
+      actorId: c.get("user").sub,
+      status: parsed.data.status,
+      resolutionNote: parsed.data.resolutionNote,
+    });
+    await logActivity({
+      actor: c.get("user"),
+      action: "parcel.incident.resolve",
+      summary: `Updated parcel incident ${incident.id} to ${parsed.data.status}`,
+      entityType: "parcel_incident",
+      entityId: String(incident.id),
+      after: parsed.data,
+      ip: ip(c),
+    });
+    return c.json({ incident });
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+
+/** Finance-only: approve refund/compensation for a parcel incident. */
+relayRoutes.post("/admin/relay/incidents/:id/compensate", requirePermission("payments.manage"), async (c) => {
+  const parsed = z.object({
+    amount: z.number().int().min(0).max(50_000_000),
+    note: z.string().trim().min(3).max(500),
+  }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  try {
+    const incident = await approveIncidentCompensation({
+      incidentId: c.req.param("id") as string,
+      financeActorId: c.get("user").sub,
+      amount: parsed.data.amount,
+      note: parsed.data.note,
+    });
+    await logActivity({
+      actor: c.get("user"),
+      action: "parcel.incident.compensate",
+      summary: `Approved UGX ${parsed.data.amount.toLocaleString("en-UG")} compensation for incident ${incident.id}`,
+      entityType: "parcel_incident",
+      entityId: String(incident.id),
+      after: parsed.data,
+      ip: ip(c),
+    });
+    return c.json({ incident });
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+
+/** Operations: reconcile a multi-store relay bag after a partial exception. */
+relayRoutes.post("/admin/relay/bags/:bundleId/reconcile", requirePermission("orders.view"), async (c) => {
+  const bundleId = c.req.param("bundleId") as string;
+  const result = await reconcileRelayBag(bundleId, c.get("user").sub);
+  await logActivity({
+    actor: c.get("user"),
+    action: "relay.bag.reconcile",
+    summary: `Reconciled multi-store relay bag ${bundleId}`,
+    entityType: "relay_bag",
+    entityId: bundleId,
+    after: result,
+    ip: ip(c),
+  });
+  return c.json(result);
 });
 
 /** Peebee Gas stations, and whether each accepts relay parcels. */
@@ -608,22 +788,31 @@ relayRoutes.post("/admin/relay/stations/:outletId", requirePermission("settings.
   if (!(await relayStationsReady())) return c.json({ error: "stations_unavailable", message: "Apply migration 0105 first." }, 503);
   const outletId = c.req.param("outletId") as string;
   // `relayDrop: true/false` is kept for older admin builds; `mode` adds sandbox-only stations.
-  const parsed = z.object({ relayDrop: z.boolean().optional(), mode: z.enum(["off", "sandbox", "live"]).optional() })
-    .refine((b) => b.mode != null || b.relayDrop != null)
+  const parsed = z.object({
+    relayDrop: z.boolean().optional(),
+    mode: z.enum(["off", "sandbox", "live"]).optional(),
+    maxParcels: z.number().int().min(1).max(10000).nullable().optional(),
+  })
+    .refine((b) => b.mode != null || b.relayDrop != null || b.maxParcels !== undefined)
     .safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
-  const mode = parsed.data.mode ?? (parsed.data.relayDrop ? "live" : "off");
-  const value = mode === "live" ? RELAY_DROP_LIVE : mode === "sandbox" ? RELAY_DROP_SANDBOX : RELAY_DROP_OFF;
   const before = (await db.execute({ sql: "SELECT id, name, relay_drop, lat, lng FROM fuel_station_outlets WHERE id = ?", args: [outletId] })).rows[0] as Row | undefined;
   if (!before) return c.json({ error: "not_found" }, 404);
-  if (value !== RELAY_DROP_OFF && (before.lat == null || before.lng == null)) {
+  const mode = parsed.data.mode ?? (parsed.data.relayDrop != null ? (parsed.data.relayDrop ? "live" : "off") : undefined);
+  const value = mode != null ? (mode === "live" ? RELAY_DROP_LIVE : mode === "sandbox" ? RELAY_DROP_SANDBOX : RELAY_DROP_OFF) : Number(before.relay_drop);
+  if (mode != null && value !== RELAY_DROP_OFF && (before.lat == null || before.lng == null)) {
     return c.json({ error: "location_required", message: "Set this station's map location first." }, 400);
   }
-  await db.execute({ sql: "UPDATE fuel_station_outlets SET relay_drop = ?, updated_at = datetime('now') WHERE id = ?", args: [value, outletId] });
-  const label = { off: "Closed", sandbox: "Opened (sandbox & practice only)", live: "Opened" }[mode];
+  if (mode != null) {
+    await db.execute({ sql: "UPDATE fuel_station_outlets SET relay_drop = ?, updated_at = datetime('now') WHERE id = ?", args: [value, outletId] });
+  }
+  if (parsed.data.maxParcels !== undefined && (await hasColumn("fuel_station_outlets", "relay_max_parcels"))) {
+    await db.execute({ sql: "UPDATE fuel_station_outlets SET relay_max_parcels = ?, updated_at = datetime('now') WHERE id = ?", args: [parsed.data.maxParcels, outletId] });
+  }
+  const label = mode ? { off: "Closed", sandbox: "Opened (sandbox & practice only)", live: "Opened" }[mode] : "Updated capacity for";
   await logActivity({
     actor: c.get("user"), action: "relay.station", summary: `${label} ${before.name} for relay parcels`,
-    entityType: "fuel_station_outlet", entityId: outletId, before: { relayDrop: before.relay_drop }, after: { relayDrop: value, mode }, ip: ip(c),
+    entityType: "fuel_station_outlet", entityId: outletId, before: { relayDrop: before.relay_drop }, after: { relayDrop: value, mode, maxParcels: parsed.data.maxParcels }, ip: ip(c),
   });
   return c.json({ ok: true });
 });

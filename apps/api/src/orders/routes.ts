@@ -95,7 +95,8 @@ import { isSubscriptionCurrent } from "../riders/subscription.js";
 import { guestStageHook } from "../guest/notify.js";
 import { isGuestOrder, guestReturnUrl } from "../guest/service.js";
 import { getRelaySettings } from "../relay/settings.js";
-import { insertRelayLegs, parcelPlanKey, planRelay, relayChargeFor, relayLegStatements, resolveLastMile, type RelayLastMile, type RelayMeet, relayAwaitingCollection, relayBlocksFinalSteps, relayPaysBeforeRider, relayView, settleRelayPayouts, type RelayPlan } from "../relay/service.js";
+import { randomInt } from "../lib/random.js";
+import { insertRelayLegs, parcelPlanKey, planRelay, relayChargeFor, relayLegStatements, releaseUncollectedLastMileLeg, resolveLastMile, type RelayLastMile, type RelayMeet, relayAwaitingCollection, relayBlocksFinalSteps, relayPaysBeforeRider, relayView, settleRelayPayouts, type RelayPlan } from "../relay/service.js";
 import {
   activateMerchantAllocationsForFundedOrder,
   refundUnusedOrderPrincipal,
@@ -209,7 +210,7 @@ orderRoutes.use("*", async (c, next) => {
     .clone()
     .text()
     .catch(() => "");
-  if (!text.includes("pin_code") && !text.includes("share_token")) return;
+  if (!text.includes("pin_code") && !text.includes("share_token") && !text.includes("parcel_pickup_code")) return;
 
   let body: { order?: Row; orders?: Row[] } | null;
   try {
@@ -220,8 +221,8 @@ orderRoutes.use("*", async (c, next) => {
   if (!body || typeof body !== "object") return;
 
   const strip = (order: Row | undefined) => {
-    if (!order || order.customer_id === user.sub || !("pin_code" in order || "share_token" in order)) return order;
-    const { pin_code: _pin, share_token: _share, ...rest } = order;
+    if (!order || order.customer_id === user.sub || !("pin_code" in order || "share_token" in order || "parcel_pickup_code" in order)) return order;
+    const { pin_code: _pin, share_token: _share, parcel_pickup_code: _pickup, ...rest } = order;
     return rest;
   };
 
@@ -418,6 +419,21 @@ const createOrderSchema = z.object({
     amount: z.number().int().positive(),
     relayPlanKey: z.string().max(80).optional(),
     lastMile: z.enum(["door", "collect", "meet", "pending"]).optional(),
+  }).optional(),
+  /** Optional delegated recipient details for goods parcels (P1 recipient model). */
+  parcelRecipient: z.object({
+    name: z.string().trim().min(1).max(120),
+    phone: z.string().trim().min(6).max(24).optional(),
+  }).optional(),
+  /** Optional package metadata for goods parcels (P1 metadata & handling). */
+  parcelMeta: z.object({
+    count: z.number().int().min(1).max(50).optional(),
+    size: z.enum(["small", "medium", "large"]).optional(),
+    weightKg: z.number().positive().max(200).optional(),
+    fragile: z.boolean().optional(),
+    handlingClass: z.string().trim().max(60).optional(),
+    declaredValue: z.number().int().nonnegative().max(100_000_000).optional(),
+    prohibitedAccepted: z.boolean().optional(),
   }).optional(),
 });
 
@@ -735,6 +751,21 @@ export async function createOrderFromInput(
     args: [d.listId],
   });
   if (!requestOrderId) await logEvent(orderId, initialStage, car?.deferredMatching ? "Scheduled service order created" : "Order created", user.sub);
+  if (d.type === "parcel" && !isRide && (await hasColumn("orders", "parcel_pickup_code"))) {
+    const pickupCode = String(100000 + randomInt(900000));
+    await db.execute({
+      sql: `UPDATE orders SET parcel_pickup_code = ?, parcel_custody_state = 'pending_pickup',
+            parcel_recipient_name = ?, parcel_recipient_phone = ?, parcel_metadata_json = ?
+            WHERE id = ?`,
+      args: [
+        pickupCode,
+        d.parcelRecipient?.name ?? null,
+        d.parcelRecipient?.phone ?? null,
+        d.parcelMeta ? JSON.stringify(d.parcelMeta) : null,
+        orderId,
+      ],
+    });
+  }
   await saveFareBreakdown(orderId, fareBreakdown);
   if (relayPlan) {
     if (!requestOrderId || !d.parcelReview) await insertRelayLegs(orderId, relayPlan, relayLastMile, relayMeet);
@@ -2029,6 +2060,7 @@ orderRoutes.post("/orders/:id/cancel", async (c) => {
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
   try {
+    await assertOrderEnvironment(order);
     assertRider(order, user.sub);
   } catch (e) {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
@@ -2042,6 +2074,20 @@ orderRoutes.post("/orders/:id/cancel", async (c) => {
       error: "custody_pending",
       message: "Food is already in your custody or out for delivery. Contact support or follow the return/exception flow instead of cancelling.",
     }, 409);
+  }
+  // Goods parcels & relay legs: never strand a parcel in custody or rewind a relayed order to Match/Create.
+  if (order.type === "parcel" && !order.is_ride) {
+    if (await releaseUncollectedLastMileLeg(id, user.sub)) {
+      await db.execute({ sql: "INSERT OR IGNORE INTO order_rider_exclusions (order_id, rider_id) VALUES (?, ?)", args: [id, user.sub] });
+      await db.execute({ sql: "DELETE FROM rider_order_locks WHERE rider_id = ? AND order_id = ?", args: [user.sub, id] });
+      return c.json({ order: await getOrder(id) });
+    }
+    if (["Deliver", "Arrived"].includes(String(order.stage)) || order.parcel_pickup_confirmed_at) {
+      return c.json({
+        error: "custody_pending",
+        message: "This parcel is already in your custody or out for delivery. Report a return or custody exception instead of cancelling.",
+      }, 409);
+    }
   }
 
   const custodyCheck = !!order.delivery_bundle_id && await hasTable("bundle_pickup_confirmations");
@@ -3519,6 +3565,44 @@ orderRoutes.post("/orders/:id/food-pickup", requireRole("rider"), async (c) => {
   return c.json({ ok: true, dualConfirmed: Boolean(order.food_pickup_seller_confirmed_at) });
 });
 
+/** Sender-to-rider physical pickup confirmation for goods parcels (direct & relay leg 1). */
+orderRoutes.post("/orders/:id/parcel-pickup", requireRole("rider"), async (c) => {
+  if (!(await hasColumn("orders", "parcel_pickup_code"))) {
+    return c.json({ error: "parcel_pickup_unavailable" }, 503);
+  }
+  const id = c.req.param("id")!;
+  const user = c.get("user");
+  const order = await getOrder(id);
+  if (!order) return c.json({ error: "not_found" }, 404);
+  try {
+    await assertOrderEnvironment(order);
+    assertRider(order, user.sub);
+  } catch (e) {
+    if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
+    throw e;
+  }
+  if (order.type !== "parcel" || order.is_ride) {
+    return c.json({ error: "not_parcel_order" }, 400);
+  }
+  if (!["Shop", "Substitute", "Approve"].includes(String(order.stage))) {
+    return c.json({ error: "invalid_stage", message: `Cannot confirm parcel pickup from stage ${order.stage}` }, 409);
+  }
+  const parsed = z.object({ pickupCode: z.string().trim().min(4).max(12) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  if (!order.parcel_pickup_code || parsed.data.pickupCode !== String(order.parcel_pickup_code)) {
+    return c.json({ error: "invalid_pickup_code", message: "Pickup code does not match the sender's code." }, 400);
+  }
+  await db.execute({
+    sql: `UPDATE orders SET parcel_pickup_confirmed_at = COALESCE(parcel_pickup_confirmed_at, datetime('now')),
+          parcel_pickup_confirmed_by = COALESCE(parcel_pickup_confirmed_by, ?),
+          parcel_custody_state = 'with_rider', updated_at = datetime('now')
+          WHERE id = ? AND rider_id = ?`,
+    args: [user.sub, id, user.sub],
+  });
+  await logEvent(id, String(order.stage), "Rider confirmed parcel pickup with sender code", user.sub);
+  return c.json({ ok: true, custodyState: "with_rider" });
+});
+
 orderRoutes.post("/orders/:id/deliver", async (c) => {
   const id = c.req.param("id");
   const user = c.get("user");
@@ -3597,12 +3681,24 @@ orderRoutes.post("/orders/:id/deliver", async (c) => {
     }
   }
 
+  if (order.type === "parcel" && !order.is_ride && (await hasColumn("orders", "parcel_pickup_confirmed_at"))) {
+    if ((await getRelaySettings()).requireParcelPickupCode && order.parcel_pickup_code && !order.parcel_pickup_confirmed_at) {
+      return c.json({
+        error: "pickup_custody_required",
+        message: "Confirm physical pickup with the sender's code before starting delivery.",
+      }, 409);
+    }
+  }
+
   const pin = (order.pin_code as string | null) ?? newPin();
   const departed = await db.execute({
     sql: `UPDATE orders SET stage = 'Deliver', eta_minutes = ?, pin_code = ?, rider_departed_at = ?, updated_at = datetime('now') WHERE id = ? AND rider_id = ? AND stage = ? AND (type != 'shopping' OR (NOT EXISTS (SELECT 1 FROM substitutions WHERE order_id=orders.id AND status='pending') AND NOT EXISTS (SELECT 1 FROM fee_proposals WHERE order_id=orders.id AND status='pending'))) ${pickupGate ? "AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.delivery_bundle_id=orders.delivery_bundle_id AND o.stage!='Cancelled' AND (NOT EXISTS (SELECT 1 FROM bundle_pickup_confirmations p WHERE p.order_id=o.id AND p.rider_id=o.rider_id AND p.valid=1) OR EXISTS (SELECT 1 FROM bundle_custody_returns cr WHERE cr.order_id=o.id AND cr.status='requested') OR EXISTS (SELECT 1 FROM bundle_delivery_issues bi WHERE bi.order_id=o.id AND bi.status!='resolved') OR EXISTS (SELECT 1 FROM substitutions s WHERE s.order_id=o.id AND s.status='pending') OR EXISTS (SELECT 1 FROM fee_proposals f WHERE f.order_id=o.id AND f.status='pending')))" : ""}`,
     args: [parsed.data.etaMinutes ?? order.eta_minutes ?? (await getDeliverySettings()).deliveryDefaultEtaMinutes, pin, new Date().toISOString(), id, user.sub, String(order.stage)] as InArgs,
   });
   if (!departed.rowsAffected) return c.json({ error: "invalid_stage", message: "This journey has changed. Refresh the order." }, 409);
+  if (order.type === "parcel" && !order.is_ride && (await hasColumn("orders", "parcel_custody_state"))) {
+    await db.execute({ sql: "UPDATE orders SET parcel_custody_state = 'with_rider' WHERE id = ?", args: [id] }).catch(() => {});
+  }
   await logEvent(id, "Deliver", "Rider en route", user.sub);
 
   return c.json({ order: await getOrder(id) });

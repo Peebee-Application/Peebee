@@ -840,6 +840,16 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       /** With relayLastMile "meet": the stage where the customer meets the matatu. */
       relayMeetStageId?: string;
       parcelReview?: { amount: number; relayPlanKey?: string; lastMile?: "door" | "collect" | "meet" | "pending" };
+      parcelRecipient?: { name: string; phone?: string };
+      parcelMeta?: {
+        count?: number;
+        size?: "small" | "medium" | "large";
+        weightKg?: number;
+        fragile?: boolean;
+        handlingClass?: string;
+        declaredValue?: number;
+        prohibitedAccepted?: boolean;
+      };
     }, requestKey?: string) {
       return request<{ order: OrderRow }>("/v1/orders", { method: "POST", body: JSON.stringify(input), ...(requestKey ? { headers: { "Idempotency-Key": requestKey } } : {}) });
     },
@@ -997,8 +1007,55 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return request<RelayTrack>(`/v1/relay/orders/${encodeURIComponent(orderId)}/track`);
     },
     /** Waiting at the petrol station: send a rider to the door, paying the last leg from the wallet. */
-    async sendRelayRider(orderId: string) {
-      return request<{ orderId: string; charged: number }>(`/v1/relay/orders/${encodeURIComponent(orderId)}/send-rider`, { method: "POST", body: "{}" });
+    async sendRelayRider(orderId: string, opts?: { idempotencyKey?: string; expectedFee?: number }) {
+      return request<{ orderId: string; charged: number; intentId?: string; status?: string }>(
+        `/v1/relay/orders/${encodeURIComponent(orderId)}/send-rider`,
+        {
+          method: "POST",
+          body: JSON.stringify(opts?.expectedFee != null ? { expectedFee: opts.expectedFee } : {}),
+          ...(opts?.idempotencyKey ? { headers: { "Idempotency-Key": opts.idempotencyKey } } : {}),
+        },
+      );
+    },
+    async confirmParcelPickup(orderId: string, pickupCode: string) {
+      return request<{ ok: boolean; custodyState: string }>(`/v1/orders/${encodeURIComponent(orderId)}/parcel-pickup`, {
+        method: "POST",
+        body: JSON.stringify({ pickupCode }),
+      });
+    },
+    async reportParcelIncident(orderId: string, input: { kind: import("./relay.js").ParcelIncidentKind; notes?: string; evidence?: Record<string, unknown> }) {
+      return request<{ incident: import("./relay.js").ParcelIncident }>(`/v1/relay/orders/${encodeURIComponent(orderId)}/incidents`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    async adminRetryRelaySettlement(orderId: string) {
+      return request<{ orderId: string; legsSettled: number; orderSettled: boolean; remainingPending: number }>(
+        `/v1/admin/relay/orders/${encodeURIComponent(orderId)}/retry-settlement`,
+        { method: "POST", body: "{}" },
+      );
+    },
+    async adminListParcelIncidents(filters?: { status?: string; environment?: string }) {
+      const q = new URLSearchParams(Object.entries(filters ?? {}).filter((x): x is [string, string] => typeof x[1] === "string" && x[1].length > 0));
+      return request<{ incidents: import("./relay.js").ParcelIncident[]; ready: boolean }>(`/v1/admin/relay/incidents${q.size ? `?${q}` : ""}`);
+    },
+    async adminResolveParcelIncident(incidentId: string, input: { status: "investigating" | "resolved" | "closed"; resolutionNote: string }) {
+      return request<{ incident: import("./relay.js").ParcelIncident }>(`/v1/admin/relay/incidents/${encodeURIComponent(incidentId)}/resolve`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    async adminCompensateParcelIncident(incidentId: string, input: { amount: number; note: string }) {
+      return request<{ incident: import("./relay.js").ParcelIncident }>(`/v1/admin/relay/incidents/${encodeURIComponent(incidentId)}/compensate`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    async adminReconcileRelayBag(bundleId: string) {
+      return request<{ bundleId: string; children: Array<{ orderId: string; stage: string; leg1Status: string | null; leg2Status: string | null; leg3Status: string | null }>; reconciledTransitions: number }>(
+        `/v1/admin/relay/bags/${encodeURIComponent(bundleId)}/reconcile`,
+        { method: "POST", body: "{}" },
+      );
     },
     async listMerchantRelayOrders() {
       return request<{ orders: RelayMerchantOrder[] }>("/v1/relay/merchant/orders");

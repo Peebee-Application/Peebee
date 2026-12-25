@@ -35,6 +35,12 @@ export type RelaySettings = {
   payBeforeRider: boolean;
   /** "Direct" (one rider all the way) is promised in under this many hours (whole hours, 1-24). */
   directMaxHours: number;
+  /** Require the rider to confirm the sender's 6-digit pickup code before starting parcel delivery. */
+  requireParcelPickupCode: boolean;
+  /** Maximum wrong handoff/collection code attempts before locking out a code (3-20). */
+  maxCodeAttempts: number;
+  /** How many hours a handoff code remains valid before expiring (1-168). */
+  handoffCodeTtlHours: number;
 };
 
 const num = (value: string | null, fallback: number) => {
@@ -43,7 +49,7 @@ const num = (value: string | null, fallback: number) => {
 };
 
 export async function getRelaySettings(): Promise<RelaySettings> {
-  const [enabled, minKm, accessKm, radiusKm, perLeg, choice, stationKm, stagePickup, fallback, speed, notice, demo, demoStep, payFirst, directHours] = await Promise.all([
+  const [enabled, minKm, accessKm, radiusKm, perLeg, choice, stationKm, stagePickup, fallback, speed, notice, demo, demoStep, payFirst, directHours, reqPickupCode, maxAttempts, codeTtl] = await Promise.all([
     getSetting("relay_enabled"),
     getSetting("relay_min_distance_km"),
     getSetting("relay_max_access_km"),
@@ -59,8 +65,13 @@ export async function getRelaySettings(): Promise<RelaySettings> {
     getSetting("relay_sandbox_demo_step_seconds"),
     getSetting("relay_pay_before_rider"),
     getSetting("direct_delivery_max_hours"),
+    getSetting("parcel_require_pickup_code"),
+    getSetting("relay_max_code_attempts"),
+    getSetting("relay_handoff_code_ttl_hours"),
   ]);
   const hours = Math.round(Number(directHours));
+  const attempts = Math.round(Number(maxAttempts));
+  const ttl = Math.round(Number(codeTtl));
   return {
     enabled: enabled === "1",
     minDistanceKm: num(minKm, 25),
@@ -77,6 +88,9 @@ export async function getRelaySettings(): Promise<RelaySettings> {
     sandboxDemoStepSeconds: num(demoStep, 20),
     payBeforeRider: payFirst !== "0",
     directMaxHours: hours >= 1 && hours <= 24 ? hours : 3,
+    requireParcelPickupCode: reqPickupCode === "1",
+    maxCodeAttempts: attempts >= 3 && attempts <= 20 ? attempts : 5,
+    handoffCodeTtlHours: ttl >= 1 && ttl <= 168 ? ttl : 48,
   };
 }
 
@@ -96,4 +110,7 @@ export async function setRelaySettings(next: Partial<RelaySettings>): Promise<vo
   if (next.releasePerLeg != null) await setSetting("relay_release_per_leg", next.releasePerLeg ? "1" : "0");
   if (next.payBeforeRider != null) await setSetting("relay_pay_before_rider", next.payBeforeRider ? "1" : "0");
   if (next.directMaxHours != null) await setSetting("direct_delivery_max_hours", String(next.directMaxHours));
+  if (next.requireParcelPickupCode != null) await setSetting("parcel_require_pickup_code", next.requireParcelPickupCode ? "1" : "0");
+  if (next.maxCodeAttempts != null) await setSetting("relay_max_code_attempts", String(next.maxCodeAttempts));
+  if (next.handoffCodeTtlHours != null) await setSetting("relay_handoff_code_ttl_hours", String(next.handoffCodeTtlHours));
 }

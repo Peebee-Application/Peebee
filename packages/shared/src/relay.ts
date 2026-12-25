@@ -171,6 +171,43 @@ export type RelaySettings = {
   payBeforeRider?: boolean;
   /** "Direct" (one rider all the way) is promised in under this many hours (1-24, default 3). */
   directMaxHours?: number;
+  /** Require sender 6-digit pickup confirmation code before a rider starts parcel delivery. */
+  requireParcelPickupCode?: boolean;
+  /** Maximum failed code attempts before locking out a handoff/collection code (3-20). */
+  maxCodeAttempts?: number;
+  /** Hours before a handoff code expires (1-168). */
+  handoffCodeTtlHours?: number;
+};
+
+export type ParcelIncidentKind =
+  | "return_requested"
+  | "returned"
+  | "lost"
+  | "damaged"
+  | "refused"
+  | "unclaimed"
+  | "bag_partial_exception"
+  | "support_escalation";
+
+export type ParcelIncident = {
+  id: string;
+  order_id: string;
+  environment: string;
+  kind: ParcelIncidentKind;
+  status: string;
+  custodian_type: string | null;
+  custodian_id: string | null;
+  reported_by: string;
+  evidence_json: string | null;
+  notes: string | null;
+  resolution_note: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  compensation_amount: number | null;
+  compensation_approved_by: string | null;
+  compensation_approved_at: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 export type RelayRouteStage = {
@@ -183,7 +220,21 @@ export type RelayAdminOrder = {
   stage: string;
   createdAt: string;
   environment: string;
-  legs: Array<{ leg: number; kind: RelayLegKind; fromName: string; toName: string; fee: number; status: RelayLegStatus; providerName: string | null; handedOverAt: string | null; paidAmount: number | null; paidAt: string | null }>;
+  bundleId?: string | null;
+  legs: Array<{
+    leg: number;
+    kind: RelayLegKind;
+    fromName: string;
+    toName: string;
+    fee: number;
+    status: RelayLegStatus;
+    providerName: string | null;
+    handedOverAt: string | null;
+    paidAmount: number | null;
+    paidAt: string | null;
+    settlementStatus?: string;
+    settlementError?: string | null;
+  }>;
 };
 
 /** A relayed order as anyone involved follows it (customer, riders, matatu, seller). */
