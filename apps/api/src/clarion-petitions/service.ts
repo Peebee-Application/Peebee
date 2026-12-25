@@ -35,9 +35,17 @@ import { getPlatformEnvironment } from "../lib/settings.js";
 import { normalizePhone } from "../lib/validation.js";
 import { generatePublicPetitionPdf, generateRestrictedRegisterPdf } from "./pdf.js";
 import { getClarionPetitionsConfig } from "./settings.js";
+import {
+  assertNotEmergencyStopped,
+  invalidateStaleExportRequests,
+  isGovernanceSchemaReady,
+  listPostSubmissionRequestsBySignature,
+  recordPostSubmissionAuthorityRequest,
+  validateApprovedExportForDownload,
+} from "./governance.js";
 
 export const LIVE_PETITION_OPERATIONS_APPROVED = false; // Explicit release review required; this draft must not collect real signatures.
-function requireLiveOperations(environment: string): void {
+export function requireLiveOperations(environment: string): void {
   if (environment === "live" && !LIVE_PETITION_OPERATIONS_APPROVED) {
     throw new PetitionError("live_operations_disabled", "Private draft preparation only. Publishing, signing, inviting backup organizers and submission require authority acceptance and privacy release review.", 403);
   }
@@ -99,10 +107,12 @@ function hmacSecret(): string {
   return process.env.JWT_SECRET;
 }
 
-function signDownloadToken(payload: {
+export function signDownloadToken(payload: {
   packageId: string;
   packageKind: "public_summary" | "restricted_register";
   actorId: string;
+  exportRequestId?: string;
+  tokenEpoch?: number;
   exp: number;
 }): string {
   const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
@@ -114,6 +124,8 @@ export function verifyDownloadToken(token: string): {
   packageId: string;
   packageKind: "public_summary" | "restricted_register";
   actorId: string;
+  exportRequestId?: string;
+  tokenEpoch?: number;
   exp: number;
 } | null {
   const parts = token.split(".");
@@ -129,6 +141,8 @@ export function verifyDownloadToken(token: string): {
       packageId: string;
       packageKind: "public_summary" | "restricted_register";
       actorId: string;
+      exportRequestId?: string;
+      tokenEpoch?: number;
       exp: number;
     };
     if (!parsed.packageId || !parsed.exp || Date.now() > parsed.exp) return null;
@@ -1202,7 +1216,7 @@ export async function createPetitionDraft(
   return getPetitionBySlugOrId(petitionId, actor);
 }
 
-async function requireOrganizerOrAdmin(
+export async function requireOrganizerOrAdmin(
   petitionId: string,
   actor: { userId: string; role: string },
   opts?: { allowAcceptedBackup?: boolean; requireRegisterAccess?: boolean; allowPrivateDraft?: boolean },
@@ -1376,6 +1390,7 @@ export async function publishPetition(
   actor: { userId: string; role: string },
 ): Promise<PublicPetitionView> {
   await ensureSchemaReady();
+  await assertNotEmergencyStopped();
   const config = await getClarionPetitionsConfig();
   const row = await requireOrganizerOrAdmin(petitionId, actor);
   if (String(row.status) !== "draft") {
@@ -1384,6 +1399,13 @@ export async function publishPetition(
   const env = String(row.environment) as PetitionEnvironment;
   if (env === "live" && (!config.liveEnabled || !config.liveCreationEnabled)) {
     throw new PetitionError("live_petitions_disabled", "Live petitions are currently disabled by Admin.", 403);
+  }
+  if (env === "live" && String(row.authority_status) !== "verified") {
+    throw new PetitionError(
+      "unresolved_authority",
+      "A verified receiving authority is required before publishing a live petition. Save as a private draft or request staff authority verification.",
+      409,
+    );
   }
   if((env==="live"&&(!row.backup_organizer_user_id||row.backup_organizer_user_id===actor.userId||row.backup_organizer_status!=="accepted"))||(!row.backup_organizer_name&&!row.backup_organizer_user_id)){
     throw new PetitionError(
@@ -1574,6 +1596,7 @@ export async function amendPetitionVersion(
     invalidatedConsents = upd.rowsAffected;
     await recomputePetitionTargetStatus(petitionId);
   }
+  await invalidateStaleExportRequests(petitionId, `Petition amended to v${nextVersionNumber}`);
 
   await addTimelineEvent({
     petitionId,
@@ -1714,6 +1737,20 @@ async function buildReceiptView(sigRow: Record<string, unknown>, receiptCodePlai
   };
 
   const submittedPkgId = sigRow.submitted_in_package_id ? String(sigRow.submitted_in_package_id) : null;
+  const postSubmissionRequests = submittedPkgId ? await listPostSubmissionRequestsBySignature(String(sigRow.id)) : [];
+  const disclosureScope = safeJsonParse<string[]>(sigRow.consent_scope_json, []);
+  const withdrawn = String(sigRow.signature_state) === "withdrawn";
+  const disclosureSummary = submittedPkgId
+    ? {
+        alreadyDisclosedTo: String(sigRow.consent_recipient),
+        disclosedFields: disclosureScope,
+        peebeeChanged: withdrawn
+          ? "Peebee marked your signature withdrawn, stopped any further unauthorized disclosure, and logged a dated withdrawal addendum."
+          : "Peebee preserved the immutable historical submission snapshot and recorded any correction addenda.",
+        outsidePeebeeControl:
+          "Copies already handed over to the receiving authority cannot be erased by Peebee; official record changes depend on the authority's verified procedure.",
+      }
+    : null;
 
   return {
     signatureId: String(sigRow.id),
@@ -1727,7 +1764,7 @@ async function buildReceiptView(sigRow: Record<string, unknown>, receiptCodePlai
     versionHash: String(verRes.rows[0]?.content_hash ?? sigRow.consent_text_hash),
     requestedActionSnapshot: String(verRes.rows[0]?.requested_action ?? ""),
     recipientSnapshot: String(sigRow.consent_recipient),
-    dataDisclosureScope: safeJsonParse<string[]>(sigRow.consent_scope_json, []),
+    dataDisclosureScope: disclosureScope,
     legalName: String(sigRow.legal_name),
     address,
     formattedAddress: formatUgandaAddress(address),
@@ -1753,6 +1790,8 @@ async function buildReceiptView(sigRow: Record<string, unknown>, receiptCodePlai
       reason: a.reason ? String(a.reason) : null,
       createdAt: String(a.created_at),
     })),
+    disclosureSummary,
+    postSubmissionRequests,
   };
 }
 
@@ -1772,9 +1811,11 @@ export async function signPetition(opts: {
     consentAssent: boolean;
     consentDisclosure: boolean;
     saveToProfile?: boolean;
+    signerRelationship?: string;
   };
 },retryRace=true): Promise<{ receipt: SignerReceiptView; idempotentReplay: boolean }> {
   await ensureSchemaReady();
+  await assertNotEmergencyStopped();
   const config = await getClarionPetitionsConfig();
 
   if (opts.slugOrId === PRACTICE_PILOT_SLUG || opts.slugOrId === "pet_nakiwogo_practice") {
@@ -2050,19 +2091,30 @@ export async function correctSignerReceipt(
   const submittedPkgId = row.submitted_in_package_id ? String(row.submitted_in_package_id) : null;
 
   if (submittedPkgId) {
-    // Post-submission: preserve immutable original package, record dated addendum
+    // Post-submission: preserve immutable original package, record dated addendum + authority correction request
+    const amendId = makeId("pamd");
+    const reasonText = input.reason?.trim() || "Signer post-submission detail correction addendum.";
     await db.execute({
       sql: `INSERT INTO clarion_petition_signature_amendments (id, signature_id, petition_id, package_id, kind, post_submission, payload_json, reason, actor_type, actor_id)
             VALUES (?, ?, ?, ?, 'correction', 1, ?, ?, 'signer', ?)`,
       args: [
-        makeId("pamd"),
+        amendId,
         sigId,
         petitionId,
         submittedPkgId,
         JSON.stringify({ legalName: input.legalName, address: input.address }),
-        input.reason?.trim() || "Signer post-submission detail correction addendum.",
+        reasonText,
         signerRef,
       ],
+    });
+    await recordPostSubmissionAuthorityRequest({
+      petitionId,
+      packageId: submittedPkgId,
+      signatureId: sigId,
+      amendmentId: amendId,
+      kind: "correction",
+      signerRef,
+      reason: reasonText,
     });
     const refreshed = await db.execute({ sql: "SELECT * FROM clarion_petition_signatures WHERE id = ?", args: [sigId] });
     return buildReceiptView(refreshed.rows[0] as Record<string, unknown>);
@@ -2129,6 +2181,7 @@ export async function correctSignerReceipt(
   });
 
   await recomputePetitionTargetStatus(petitionId);
+  await invalidateStaleExportRequests(petitionId, "Signer details corrected before submission");
   const refreshed = await db.execute({ sql: "SELECT * FROM clarion_petition_signatures WHERE id = ?", args: [sigId] });
   return buildReceiptView(refreshed.rows[0] as Record<string, unknown>);
 }
@@ -2142,6 +2195,7 @@ export async function withdrawSignerReceipt(
   const sigId = String(row.id);
   const petitionId = String(row.petition_id);
   const submittedPkgId = row.submitted_in_package_id ? String(row.submitted_in_package_id) : null;
+  const reasonText = input.reason?.trim() || (submittedPkgId ? "Post-submission withdrawal addendum recorded for authority." : "Withdrawn before submission.");
 
   await db.execute({
     sql: `UPDATE clarion_petition_signatures
@@ -2150,19 +2204,34 @@ export async function withdrawSignerReceipt(
     args: [input.reason?.trim() || "Withdrawn by signer", sigId],
   });
 
+  const amendId = makeId("pamd");
   await db.execute({
     sql: `INSERT INTO clarion_petition_signature_amendments (id, signature_id, petition_id, package_id, kind, post_submission, payload_json, reason, actor_type, actor_id)
           VALUES (?, ?, ?, ?, 'withdrawal', ?, '{}', ?, 'signer', ?)`,
     args: [
-      makeId("pamd"),
+      amendId,
       sigId,
       petitionId,
       submittedPkgId,
       submittedPkgId ? 1 : 0,
-      input.reason?.trim() || (submittedPkgId ? "Post-submission withdrawal addendum recorded for authority." : "Withdrawn before submission."),
+      reasonText,
       signerRef,
     ],
   });
+
+  if (submittedPkgId) {
+    await recordPostSubmissionAuthorityRequest({
+      petitionId,
+      packageId: submittedPkgId,
+      signatureId: sigId,
+      amendmentId: amendId,
+      kind: "withdrawal",
+      signerRef,
+      reason: reasonText,
+    });
+  } else {
+    await invalidateStaleExportRequests(petitionId, "Signer withdrew before submission");
+  }
 
   await recomputePetitionTargetStatus(petitionId);
   const refreshed = await db.execute({ sql: "SELECT * FROM clarion_petition_signatures WHERE id = ?", args: [sigId] });
@@ -2259,6 +2328,7 @@ export async function getRestrictedRegister(
   ipHash?: string | null,
 ): Promise<{ signers: RestrictedSignerRow[]; total: number }> {
   await ensureSchemaReady();
+  await assertNotEmergencyStopped();
   await requireOrganizerOrAdmin(petitionId, actor, { requireRegisterAccess: true });
   await assertRegisterRetained(petitionId);
 
@@ -2317,6 +2387,108 @@ export async function getRestrictedRegister(
   return { signers, total: signers.length };
 }
 
+export async function createRestrictedPackageSnapshot(
+  petitionId: string,
+  actor: { userId: string; role: string },
+  opts: { purpose?: string; ipHash?: string | null },
+): Promise<PetitionPackageView> {
+  await ensureSchemaReady();
+  await assertNotEmergencyStopped();
+  await requireOrganizerOrAdmin(petitionId, actor, { requireRegisterAccess: true });
+
+  const petition = await getPetitionBySlugOrId(petitionId, actor);
+  requireLiveOperations(petition.environment);
+  const isPracticeSample = petition.environment === "practice";
+  const packageId = makeId("ppkg");
+  const packageCode = `CLR-PKG-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+
+  const eligibleSigners = (
+    await getRestrictedRegister(petitionId, actor, opts.purpose || "Prepare restricted submission package snapshot", opts.ipHash)
+  ).signers.filter((s) => s.signatureState === "eligible" && s.versionNumber === petition.currentVersionNumber);
+
+  const amendRes = await db.execute({
+    sql: `SELECT a.kind, a.post_submission, a.reason, a.created_at, s.signer_ref
+          FROM clarion_petition_signature_amendments a
+          JOIN clarion_petition_signatures s ON s.id = a.signature_id
+          WHERE a.petition_id = ? ORDER BY a.created_at ASC`,
+    args: [petitionId],
+  });
+  const manifest = {
+    petition: { ...await getPetitionBySlugOrId(petitionId, null), timeline: petition.timeline.filter((t) => t.visibility === "public") },
+    signers: eligibleSigners,
+    amendmentManifest: amendRes.rows.map((a) => ({
+      signerRef: String(a.signer_ref),
+      kind: String(a.kind),
+      postSubmission: Number(a.post_submission) === 1,
+      reason: null,
+      createdAt: String(a.created_at),
+    })),
+    petitionId,
+    versionId: petition.currentVersionId,
+    versionNumber: petition.currentVersionNumber,
+    versionHash: petition.currentVersionHash,
+    packageKind: "restricted_register" as const,
+    isPracticeSample,
+    eligibleSignerRefs: eligibleSigners.map((s) => s.signerRef),
+    amendmentsCount: amendRes.rows.length,
+  };
+  const integritySha256 = sha256Hex(JSON.stringify(manifest));
+
+  await db.execute({
+    sql: `INSERT INTO clarion_petition_packages (
+            id, petition_id, version_id, version_number, environment, package_kind, package_code,
+            is_practice_sample, legal_format_profile_id, legal_format_confirmed,
+            eligible_count, pending_count, withdrawn_count, integrity_sha256, manifest_json, generated_by_user_id
+          ) VALUES (?, ?, ?, ?, ?, 'restricted_register', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      packageId,
+      petitionId,
+      petition.currentVersionId,
+      petition.currentVersionNumber,
+      petition.environment,
+      packageCode,
+      isPracticeSample ? 1 : 0,
+      petition.legalFormatProfile.id,
+      petition.legalFormatProfile.confirmationStatus === "confirmed" ? 1 : 0,
+      petition.counts.eligible,
+      petition.counts.pendingReview,
+      petition.counts.withdrawn,
+      integritySha256,
+      JSON.stringify(manifest),
+      actor.userId,
+    ],
+  });
+
+  await addPetitionAudit({
+    petitionId,
+    actorUserId: actor.userId,
+    actorRole: actor.role,
+    action: "restricted_package_generated",
+    targetType: "package",
+    targetId: packageId,
+    purpose: opts.purpose?.trim() || "Submission package snapshot prepared for independent approval",
+    ipHash: opts.ipHash,
+  });
+
+  return {
+    id: packageId,
+    petitionId,
+    versionId: petition.currentVersionId,
+    versionNumber: petition.currentVersionNumber,
+    environment: petition.environment,
+    packageKind: "restricted_register",
+    packageCode,
+    isPracticeSample,
+    legalFormatProfileId: petition.legalFormatProfile.id,
+    legalFormatConfirmed: petition.legalFormatProfile.confirmationStatus === "confirmed",
+    eligibleCount: petition.counts.eligible,
+    pendingCount: petition.counts.pendingReview,
+    withdrawnCount: petition.counts.withdrawn,
+    integritySha256,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
 export async function createPetitionPackage(
   petitionId: string,
   actor: { userId: string; role: string } | null,
@@ -2327,8 +2499,16 @@ export async function createPetitionPackage(
   const config = await getClarionPetitionsConfig();
 
   if (input.packageKind === "restricted_register") {
+    await assertNotEmergencyStopped();
     if (!actor) throw new PetitionError("auth_required", "Authentication required for restricted register export.", 401);
     await requireOrganizerOrAdmin(petitionId, actor, { requireRegisterAccess: true });
+    if (await isGovernanceSchemaReady()) {
+      throw new PetitionError(
+        "two_person_approval_required",
+        "Restricted signer register exports require two-person approval. Submit an export request for independent reviewer approval first.",
+        403,
+      );
+    }
   }
 
   const petition = await getPetitionBySlugOrId(petitionId, actor);
@@ -2462,9 +2642,24 @@ export async function renderPackagePdfByToken(
   }
 
   if(packageKind==="restricted_register"){
+    await assertNotEmergencyStopped();
     await assertRegisterRetained(petitionId);
+    const config = await getClarionPetitionsConfig();
+    if (verified.tokenEpoch !== undefined && verified.tokenEpoch !== config.restrictedTokenEpoch) {
+      throw new PetitionError("token_revoked", "This restricted download link has been revoked.", 403);
+    }
     if(!actor||actor.userId!==verified.actorId||actor.userId!==String(pkg.generated_by_user_id)) throw new PetitionError("forbidden","Sign in as the authorized exporting account.",403);
     await requireOrganizerOrAdmin(petitionId,actor,{requireRegisterAccess:true});
+    if (await isGovernanceSchemaReady()) {
+      if (!verified.exportRequestId) {
+        throw new PetitionError("two_person_approval_required", "Restricted register download requires an independently approved export request.", 403);
+      }
+      await validateApprovedExportForDownload({
+        exportRequestId: verified.exportRequestId,
+        packageId,
+        actorUserId: actor.userId,
+      });
+    }
   }
   await getPetitionBySlugOrId(petitionId,actor);
   const manifestText=String(pkg.manifest_json);
@@ -2575,6 +2770,7 @@ export async function recordPetitionSubmission(
   },
 ): Promise<{ submission: PetitionSubmissionView; petition: PublicPetitionView }> {
   await ensureSchemaReady();
+  await assertNotEmergencyStopped();
   const row = await requireOrganizerOrAdmin(petitionId, actor, { requireRegisterAccess: true });
   const pkgRes = await db.execute({
     sql: "SELECT * FROM clarion_petition_packages WHERE id = ? AND petition_id = ? LIMIT 1",

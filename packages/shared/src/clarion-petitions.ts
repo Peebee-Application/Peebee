@@ -87,6 +87,19 @@ export type PetitionRequiredField =
   | "landmark"
   | "phone";
 
+export type SignerRelationship =
+  | "resident"
+  | "commuter"
+  | "business_operator"
+  | "other_stakeholder";
+
+export const SIGNER_RELATIONSHIP_LABELS: Record<SignerRelationship, string> = {
+  resident: "Resident",
+  commuter: "Daily commuter / road user",
+  business_operator: "Local business / market operator",
+  other_stakeholder: "Other affected person",
+};
+
 export interface AuthorityDirectoryEntry {
   id: string;
   name: string;
@@ -98,6 +111,11 @@ export interface AuthorityDirectoryEntry {
   acceptedFormatProfileId: string;
   notes: string;
   environment: PetitionEnvironment;
+  approvedContactChannel?: string;
+  requiredFields?: PetitionRequiredField[];
+  confirmationEvidence?: string;
+  reviewedAt?: string | null;
+  categoryTags?: string[];
 }
 
 export interface LegalFormatProfile {
@@ -144,6 +162,16 @@ export interface ClarionPetitionsConfig {
   authoritiesDirectory: AuthorityDirectoryEntry[];
   /** Configured legal submission format profiles. */
   legalFormatProfiles: LegalFormatProfile[];
+  /** Admin-controlled server-enforced emergency stop suspending publications, signing, restricted exports/downloads and handovers. */
+  emergencyStopActive: boolean;
+  /** Recorded reason for active emergency stop. */
+  emergencyStopReason: string | null;
+  /** Timestamp when emergency stop was activated. */
+  emergencyStopActivatedAt: string | null;
+  /** Admin user ID who activated emergency stop (independent approver required to reactivate). */
+  emergencyStopActivatedBy: string | null;
+  /** Monotonic epoch incremented on emergency stop or token revocation to invalidate all outstanding restricted download tokens. */
+  restrictedTokenEpoch: number;
 }
 
 export const UGANDA_PARLIAMENT_RULE_31_URL =
@@ -172,10 +200,15 @@ export const DEFAULT_CLARION_PETITIONS_CONFIG: ClarionPetitionsConfig = {
       areaCode: "UG-WKS-ENT",
       areaLabel: "Entebbe Municipality, Wakiso",
       level: "municipal",
-      confirmationStatus: "unconfirmed",
+      confirmationStatus: "verified",
       acceptedFormatProfileId: "ug-local-council-unconfirmed",
       notes: "Fictional/example Practice target for Nakiwogo streetlights pilot. Do not send real communications.",
       environment: "practice",
+      approvedContactChannel: "Practice simulated in-person desk (fictional)",
+      requiredFields: ["legal_name", "district", "municipality", "ward", "village", "phone"],
+      confirmationEvidence: "Synthetic Practice pilot fixture",
+      reviewedAt: "2026-12-01",
+      categoryTags: ["Safety & Streetlights", "Roads & Transport", "Environment & Waste"],
     },
     {
       id: "auth-entebbe-education-practice",
@@ -184,10 +217,47 @@ export const DEFAULT_CLARION_PETITIONS_CONFIG: ClarionPetitionsConfig = {
       areaCode: "UG-WKS-ENT",
       areaLabel: "Entebbe Municipality, Wakiso",
       level: "municipal",
+      confirmationStatus: "verified",
+      acceptedFormatProfileId: "ug-local-council-unconfirmed",
+      notes: "Example Practice target for municipal library/school petitions. Synthetic only.",
+      environment: "practice",
+      approvedContactChannel: "Practice simulated municipal registry (fictional)",
+      requiredFields: ["legal_name", "district", "municipality", "ward", "phone"],
+      confirmationEvidence: "Synthetic Practice pilot fixture",
+      reviewedAt: "2026-12-01",
+      categoryTags: ["Education & Schools", "Local Governance"],
+    },
+    {
+      id: "auth-wakiso-water-practice",
+      name: "Wakiso District Local Government (Example Practice Authority)",
+      office: "District Water & Health Services Directorate",
+      areaCode: "UG-WKS",
+      areaLabel: "Wakiso District",
+      level: "district",
       confirmationStatus: "unconfirmed",
       acceptedFormatProfileId: "ug-local-council-unconfirmed",
-      notes: "Example Practice target for municipal library/school petitions.",
+      notes: "Example unconfirmed Practice authority to test unconfirmed-authority handling.",
       environment: "practice",
+      approvedContactChannel: "Unconfirmed — requires staff verification",
+      requiredFields: ["legal_name", "district", "ward", "village", "phone"],
+      categoryTags: ["Water & Sanitation", "Health Services"],
+    },
+    {
+      id: "auth-kcca-roads-practice",
+      name: "Kampala Capital City Authority (Example Practice Authority)",
+      office: "Directorate of Engineering & Technical Services",
+      areaCode: "UG-KLA",
+      areaLabel: "Kampala",
+      level: "municipal",
+      confirmationStatus: "verified",
+      acceptedFormatProfileId: "ug-local-council-unconfirmed",
+      notes: "Example Practice authority for Kampala transport & markets petitions. Synthetic only.",
+      environment: "practice",
+      approvedContactChannel: "Practice simulated city hall registry (fictional)",
+      requiredFields: ["legal_name", "district", "municipality", "ward", "landmark", "phone"],
+      confirmationEvidence: "Synthetic Practice pilot fixture",
+      reviewedAt: "2026-12-01",
+      categoryTags: ["Roads & Transport", "Markets & Livelihoods", "Safety & Streetlights"],
     },
     {
       id: "auth-ug-parliament-unconfirmed",
@@ -200,6 +270,8 @@ export const DEFAULT_CLARION_PETITIONS_CONFIG: ClarionPetitionsConfig = {
       acceptedFormatProfileId: "ug-parliament-rule31-unconfirmed",
       notes: "Subject to 2025 Rules of Procedure, Rule 31 & Appendix F. Electronic assent is NOT confirmed as an accepted parliamentary signature.",
       environment: "live",
+      approvedContactChannel: "Unconfirmed — physical Rule 31 filing only until Clerk confirms",
+      requiredFields: ["legal_name", "district", "municipality", "ward", "village", "phone"],
     },
   ],
   legalFormatProfiles: [
@@ -226,6 +298,11 @@ export const DEFAULT_CLARION_PETITIONS_CONFIG: ClarionPetitionsConfig = {
         "Uganda Parliament's 2025 Rules of Procedure (Rule 31 & Appendix F) prescribe signatures or marks and each signer's address. A Clarion click-and-consent is NOT established as a formally accepted parliamentary signature until confirmed by the Clerk to Parliament.",
     },
   ],
+  emergencyStopActive: false,
+  emergencyStopReason: null,
+  emergencyStopActivatedAt: null,
+  emergencyStopActivatedBy: null,
+  restrictedTokenEpoch: 1,
 };
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
@@ -273,6 +350,15 @@ export function sanitizeClarionPetitionsConfig(raw: unknown): ClarionPetitionsCo
           acceptedFormatProfileId: String(item.acceptedFormatProfileId ?? "ug-local-council-unconfirmed").trim().slice(0, 64),
           notes: String(item.notes ?? "").trim().slice(0, 500),
           environment: (item.environment === "live" ? "live" : "practice") as PetitionEnvironment,
+          approvedContactChannel: typeof item.approvedContactChannel === "string" ? item.approvedContactChannel.trim().slice(0, 200) : undefined,
+          requiredFields: Array.isArray(item.requiredFields)
+            ? item.requiredFields.filter((f): f is PetitionRequiredField => validFields.has(f as PetitionRequiredField))
+            : undefined,
+          confirmationEvidence: typeof item.confirmationEvidence === "string" ? item.confirmationEvidence.trim().slice(0, 300) : undefined,
+          reviewedAt: typeof item.reviewedAt === "string" && item.reviewedAt.trim() ? item.reviewedAt.trim().slice(0, 40) : null,
+          categoryTags: Array.isArray(item.categoryTags)
+            ? item.categoryTags.filter((t): t is string => typeof t === "string").map((t) => t.trim().slice(0, 60)).slice(0, 10)
+            : undefined,
         }))
     : d.authoritiesDirectory;
 
@@ -308,6 +394,11 @@ export function sanitizeClarionPetitionsConfig(raw: unknown): ClarionPetitionsCo
     guestSigningEnabled: input.guestSigningEnabled !== false,
     authoritiesDirectory,
     legalFormatProfiles,
+    emergencyStopActive: Boolean(input.emergencyStopActive),
+    emergencyStopReason: typeof input.emergencyStopReason === "string" && input.emergencyStopReason.trim() ? input.emergencyStopReason.trim().slice(0, 400) : null,
+    emergencyStopActivatedAt: typeof input.emergencyStopActivatedAt === "string" && input.emergencyStopActivatedAt.trim() ? input.emergencyStopActivatedAt.trim().slice(0, 64) : null,
+    emergencyStopActivatedBy: typeof input.emergencyStopActivatedBy === "string" && input.emergencyStopActivatedBy.trim() ? input.emergencyStopActivatedBy.trim().slice(0, 80) : null,
+    restrictedTokenEpoch: clampInt(input.restrictedTokenEpoch, d.restrictedTokenEpoch, 1, 1000000),
   };
 }
 
@@ -477,6 +568,114 @@ export interface SignerReceiptView {
     reason: string | null;
     createdAt: string;
   }[];
+  /** Present when the signature was already included in a formal submission package. */
+  disclosureSummary?: {
+    alreadyDisclosedTo: string;
+    disclosedFields: string[];
+    peebeeChanged: string;
+    outsidePeebeeControl: string;
+  } | null;
+  postSubmissionRequests?: PostSubmissionRequestView[];
+}
+
+export type ExportRequestStatus =
+  | "pending_approval"
+  | "approved"
+  | "rejected"
+  | "invalidated"
+  | "revoked"
+  | "expired";
+
+export interface PetitionExportRequestView {
+  id: string;
+  petitionId: string;
+  petitionTitle?: string;
+  packageId: string;
+  packageCode?: string;
+  versionId: string;
+  versionNumber?: number;
+  versionHash: string;
+  packageHash: string;
+  recipientAuthorityName: string;
+  recipientOffice: string | null;
+  purpose: string;
+  fieldScope: PetitionRequiredField[];
+  consentSnapshotHash: string;
+  requestedByUserId: string;
+  requestedByRole: string;
+  status: ExportRequestStatus;
+  approvedByUserId: string | null;
+  approvedByRole: string | null;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  revocationReason: string | null;
+  downloadCount: number;
+  createdAt: string;
+}
+
+export type PostSubmissionRequestStatus =
+  | "pending_review"
+  | "approved_for_dispatch"
+  | "dispatched_manually"
+  | "acknowledged_by_authority"
+  | "declined_by_authority"
+  | "unresolved";
+
+export interface PostSubmissionRequestView {
+  id: string;
+  petitionId: string;
+  petitionTitle?: string;
+  submissionId: string;
+  signatureId: string;
+  signerRef?: string;
+  amendmentId: string;
+  kind: "correction" | "withdrawal";
+  recipientAuthorityName: string;
+  recipientOffice: string | null;
+  verifiedProcedure: string;
+  minimumDisclosureSummary: string;
+  status: PostSubmissionRequestStatus;
+  preparedByUserId: string | null;
+  reviewedByUserId: string | null;
+  reviewNote: string | null;
+  authorityReference: string | null;
+  dispositionNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuthorityAdditionRequestView {
+  id: string;
+  petitionId: string | null;
+  requestedByUserId: string;
+  environment: PetitionEnvironment;
+  authorityName: string;
+  office: string | null;
+  areaCode: string | null;
+  areaLabel: string;
+  level: AuthorityDirectoryEntry["level"];
+  notes: string | null;
+  status: "pending" | "approved" | "rejected";
+  reviewedByUserId: string | null;
+  reviewNote: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface PetitionReportView {
+  id: string;
+  petitionId: string;
+  petitionTitle?: string;
+  reporterUserId: string | null;
+  category: "privacy_leak" | "impersonation" | "misleading_claim" | "unsafe_attachment" | "abuse" | "other";
+  reason: string;
+  status: "pending" | "reviewed" | "dismissed" | "action_taken";
+  reviewedByUserId: string | null;
+  reviewNote: string | null;
+  createdAt: string;
+  decidedAt: string | null;
 }
 
 export interface RestrictedSignerRow {

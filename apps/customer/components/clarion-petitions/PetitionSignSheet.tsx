@@ -3,15 +3,17 @@
 import {
   friendlyErrorMessage,
   matchesGeographicEligibility,
+  SIGNER_RELATIONSHIP_LABELS,
   type PublicPetitionView,
   type SignerReceiptView,
+  type SignerRelationship,
   type StructuredUgandaAddress,
 } from "@peebee/shared";
 import { CheckCircle2, Eye, Info, PenLine, Phone, RotateCcw, ShieldCheck, UserRound, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { UgandaAddressFields } from "./UgandaAddressFields";
-import { CcTextField, CcToggle } from "../clarion/circles/controls";
+import { CcChoices, CcTextField, CcToggle } from "../clarion/circles/controls";
 import { PetitionCodeInput, PetitionDock, PetitionSheet, PetitionSteps } from "./PetitionUi";
 
 interface Props {
@@ -52,6 +54,7 @@ export function PetitionSignSheet({ petition, isSignedIn, onSigned, onBack }: Pr
   });
   const [saveToProfile, setSaveToProfile] = useState(false);
   const [loadedProfile, setLoadedProfile] = useState(false);
+  const [signerRelationship, setSignerRelationship] = useState<SignerRelationship>("resident");
 
   // Phone verification state (or Assisted Verification for shared phones)
   const [assistedVerification, setAssistedVerification] = useState(false);
@@ -174,6 +177,7 @@ export function PetitionSignSheet({ petition, isSignedIn, onSigned, onBack }: Pr
         consentAssent,
         consentDisclosure,
         saveToProfile: isSignedIn && saveToProfile,
+        signerRelationship,
       });
       // Clear idempotency key after confirmed receipt so a future distinct test/signer starts fresh
       try {
@@ -216,14 +220,31 @@ export function PetitionSignSheet({ petition, isSignedIn, onSigned, onBack }: Pr
       </>}
     </>}
     {step===3&&<>
-      {phoneProofToken&&<span className="cp-pet-pill cp-pet-pill--gold"><CheckCircle2 size={15} aria-hidden/>Phone confirmed</span>}
+      {phoneProofToken&&<span className="cp-pet-pill cp-pet-pill--gold"><CheckCircle2 size={15} aria-hidden/>Phone control confirmed (self-declared address)</span>}
+      <CcChoices
+        label="Your connection to this area"
+        value={signerRelationship}
+        columns={2}
+        onChange={(v) => setSignerRelationship(v as SignerRelationship)}
+        options={(Object.keys(SIGNER_RELATIONSHIP_LABELS) as SignerRelationship[]).map((k) => ({
+          value: k,
+          label: SIGNER_RELATIONSHIP_LABELS[k],
+          icon: Users,
+        }))}
+      />
       <UgandaAddressFields value={address} onChange={setAddress} disabled={!canSign||busy} idPrefix="sign-addr"/>
       {!geoCheck.eligible&&<p className="cp-pet-alert cp-pet-alert--error" role="alert">{geoCheck.reason}</p>}
       {isSignedIn&&petition.environment==="live"&&<div className="cc-card"><CcToggle label="Save to my profile" checked={saveToProfile} onChange={setSaveToProfile}/></div>}
       <PetitionDock back={()=>setStep(2)} action={()=>setStep(4)} disabled={!geoCheck.eligible} label="Next"/>
     </>}
     {step===4&&<>
-      <div className="cc-card cp-pet-confirm-head"><strong>{petition.title}</strong><small>Version {petition.currentVersionNumber}</small></div>
+      <div className="cc-card cp-pet-confirm-head">
+        <strong>{petition.title}</strong>
+        <small>Version {petition.currentVersionNumber} · Hash {petition.currentVersionHash.slice(0, 10)}</small>
+        <small>Receiver: {petition.authorityName ?? "Unresolved"} ({petition.authorityStatus})</small>
+        <small>Requested action: {petition.requestedAction.slice(0, 140)}{petition.requestedAction.length > 140 ? "…" : ""}</small>
+        <small>Digital assent recorded by Peebee ({petition.legalFormatProfile.acceptsDigitalAssent ? "digital assent confirmed" : "digital assent NOT yet formally confirmed by authority"}).</small>
+      </div>
       <div className="cc-card cp-pet-rows">
         <CcToggle icon={PenLine} label="Explicit digital assent: I support this petition" checked={consentAssent} disabled={!canSign||busy} onChange={setConsentAssent}/>
         <CcToggle icon={Eye} label="Explicit disclosure consent: share my name and area with the receiver" checked={consentDisclosure} disabled={!canSign||busy} onChange={setConsentDisclosure}/>

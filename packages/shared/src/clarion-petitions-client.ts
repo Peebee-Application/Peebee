@@ -1,20 +1,27 @@
 import type {
   AcknowledgmentProofType,
+  AuthorityAdditionRequestView,
+  AuthorityDirectoryEntry,
   ClarionPetitionsConfig,
   EligibilityMode,
   PetitionAuditLogEntry,
   PetitionEnvironment,
   PetitionEvidenceView,
+  PetitionExportRequestView,
   PetitionOutcomeStatus,
   PetitionPackageView,
+  PetitionReportView,
   PetitionRequiredField,
   PetitionReviewItemView,
   PetitionStatus,
   PetitionSubmissionView,
+  PostSubmissionRequestStatus,
+  PostSubmissionRequestView,
   PublicPetitionView,
   RestrictedSignerRow,
   SavedUserAddressView,
   SignerReceiptView,
+  SignerRelationship,
   SubmissionChannel,
 } from "./clarion-petitions.js";
 import type { StructuredUgandaAddress } from "./uganda-areas.js";
@@ -59,6 +66,7 @@ export interface SignPetitionInput {
   consentAssent: boolean;
   consentDisclosure: boolean;
   saveToProfile?: boolean;
+  signerRelationship?: SignerRelationship;
 }
 
 export function clarionPetitionsMethods(request: Req) {
@@ -78,6 +86,8 @@ export function clarionPetitionsMethods(request: Req) {
         authoritiesDirectory: ClarionPetitionsConfig["authoritiesDirectory"];
         legalFormatProfiles: ClarionPetitionsConfig["legalFormatProfiles"];
         retentionDays: number;
+        emergencyStopActive: boolean;
+        emergencyStopReason: string | null;
       }>("/v1/clarion/petitions/config");
     },
 
@@ -279,6 +289,77 @@ export function clarionPetitionsMethods(request: Req) {
       );
     },
 
+    // ── Two-Person Restricted Export Approval, Authority Requests & Reports ─
+    clarionPetitionRequestExport(
+      petitionId: string,
+      input: {
+        purpose: string;
+        recipientAuthorityName?: string;
+        recipientOffice?: string | null;
+        fieldScope?: PetitionRequiredField[];
+      },
+    ) {
+      return request<{ exportRequest: PetitionExportRequestView; pkg: PetitionPackageView }>(
+        `/v1/clarion/petitions/${encodeURIComponent(petitionId)}/export-requests`,
+        { method: "POST", body: JSON.stringify(input) },
+      );
+    },
+
+    clarionPetitionListExportRequests(petitionId: string) {
+      return request<{ exportRequests: PetitionExportRequestView[] }>(
+        `/v1/clarion/petitions/${encodeURIComponent(petitionId)}/export-requests`,
+      );
+    },
+
+    clarionPetitionIssueExportDownload(petitionId: string, exportRequestId: string) {
+      return request<{ downloadPath: string; expiresAt: string; packageCode: string }>(
+        `/v1/clarion/petitions/${encodeURIComponent(petitionId)}/export-requests/${encodeURIComponent(exportRequestId)}/download-link`,
+        { method: "POST" },
+      );
+    },
+
+    clarionPetitionRevokeExportRequest(petitionId: string, exportRequestId: string, reason?: string) {
+      return request<{ exportRequest: PetitionExportRequestView }>(
+        `/v1/clarion/petitions/${encodeURIComponent(petitionId)}/export-requests/${encodeURIComponent(exportRequestId)}/revoke`,
+        { method: "POST", body: JSON.stringify({ reason }) },
+      );
+    },
+
+    clarionPetitionRequestAuthority(input: {
+      petitionId?: string | null;
+      environment: PetitionEnvironment;
+      authorityName: string;
+      office?: string | null;
+      areaCode?: string | null;
+      areaLabel: string;
+      level: AuthorityDirectoryEntry["level"];
+      notes?: string | null;
+    }) {
+      return request<{ authorityRequest: AuthorityAdditionRequestView }>(
+        "/v1/clarion/petitions/authority-requests",
+        { method: "POST", body: JSON.stringify(input) },
+      );
+    },
+
+    clarionPetitionReport(
+      petitionId: string,
+      input: {
+        category: PetitionReportView["category"];
+        reason: string;
+      },
+    ) {
+      return request<{ report: PetitionReportView }>(
+        `/v1/clarion/petitions/${encodeURIComponent(petitionId)}/report`,
+        { method: "POST", body: JSON.stringify(input) },
+      );
+    },
+
+    clarionPetitionPostSubmissionRequests(petitionId: string) {
+      return request<{ requests: PostSubmissionRequestView[] }>(
+        `/v1/clarion/petitions/${encodeURIComponent(petitionId)}/post-submission-requests`,
+      );
+    },
+
     // ── Submission, Acknowledgment, Redirection & Outcome ─────────────────
     clarionPetitionRecordSubmission(
       petitionId: string,
@@ -411,6 +492,118 @@ export function clarionPetitionsMethods(request: Req) {
     adminClarionPetitionsAuditLog(petitionId?: string) {
       const qs = petitionId ? `?petitionId=${encodeURIComponent(petitionId)}` : "";
       return request<{ entries: PetitionAuditLogEntry[] }>(`/v1/admin/clarion/petitions/audit${qs}`);
+    },
+
+    adminClarionPetitionsExportRequests(status?: string) {
+      const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+      return request<{ exportRequests: PetitionExportRequestView[] }>(
+        `/v1/admin/clarion/petitions/export-requests${qs}`,
+      );
+    },
+
+    adminClarionPetitionsDecideExportRequest(
+      exportRequestId: string,
+      input: {
+        decision: "approved" | "rejected";
+        note: string;
+        expiresInMinutes?: number;
+      },
+    ) {
+      return request<{ exportRequest: PetitionExportRequestView }>(
+        `/v1/admin/clarion/petitions/export-requests/${encodeURIComponent(exportRequestId)}/decide`,
+        { method: "POST", body: JSON.stringify(input) },
+      );
+    },
+
+    adminClarionPetitionsRevokeExportRequest(exportRequestId: string, reason: string) {
+      return request<{ exportRequest: PetitionExportRequestView }>(
+        `/v1/admin/clarion/petitions/export-requests/${encodeURIComponent(exportRequestId)}/revoke`,
+        { method: "POST", body: JSON.stringify({ reason }) },
+      );
+    },
+
+    adminClarionPetitionsEvidence(status?: string) {
+      const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+      return request<{ evidence: (PetitionEvidenceView & { petitionTitle: string })[] }>(
+        `/v1/admin/clarion/petitions/evidence${qs}`,
+      );
+    },
+
+    adminClarionPetitionsAuthorityRequests(status?: string) {
+      const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+      return request<{ authorityRequests: AuthorityAdditionRequestView[] }>(
+        `/v1/admin/clarion/petitions/authority-requests${qs}`,
+      );
+    },
+
+    adminClarionPetitionsDecideAuthorityRequest(
+      requestId: string,
+      input: {
+        decision: "approved" | "rejected";
+        note: string;
+        confirmationStatus?: "verified" | "unconfirmed";
+        approvedContactChannel?: string;
+        confirmationEvidence?: string;
+      },
+    ) {
+      return request<{ authorityRequest: AuthorityAdditionRequestView }>(
+        `/v1/admin/clarion/petitions/authority-requests/${encodeURIComponent(requestId)}/decide`,
+        { method: "POST", body: JSON.stringify(input) },
+      );
+    },
+
+    adminClarionPetitionsReports(status?: string) {
+      const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+      return request<{ reports: PetitionReportView[] }>(
+        `/v1/admin/clarion/petitions/reports${qs}`,
+      );
+    },
+
+    adminClarionPetitionsDecideReport(
+      reportId: string,
+      input: { status: "reviewed" | "dismissed" | "action_taken"; note: string },
+    ) {
+      return request<{ report: PetitionReportView }>(
+        `/v1/admin/clarion/petitions/reports/${encodeURIComponent(reportId)}/decide`,
+        { method: "POST", body: JSON.stringify(input) },
+      );
+    },
+
+    adminClarionPetitionsPostSubmissionRequests(status?: string) {
+      const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+      return request<{ requests: PostSubmissionRequestView[] }>(
+        `/v1/admin/clarion/petitions/post-submission-requests${qs}`,
+      );
+    },
+
+    adminClarionPetitionsUpdatePostSubmissionRequest(
+      requestId: string,
+      input: {
+        status: PostSubmissionRequestStatus;
+        reviewNote?: string | null;
+        authorityReference?: string | null;
+        dispositionNote?: string | null;
+      },
+    ) {
+      return request<{ request: PostSubmissionRequestView }>(
+        `/v1/admin/clarion/petitions/post-submission-requests/${encodeURIComponent(requestId)}`,
+        { method: "POST", body: JSON.stringify(input) },
+      );
+    },
+
+    adminClarionPetitionsEmergencyStop(input: {
+      active: boolean;
+      reason: string;
+      ownerConfirmation?: string;
+    }) {
+      return request<{
+        emergencyStopActive: boolean;
+        emergencyStopReason: string | null;
+        restrictedTokenEpoch: number;
+      }>("/v1/admin/clarion/petitions/emergency-stop", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
     },
   };
 }
