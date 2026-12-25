@@ -60,12 +60,17 @@ node --import tsx --test --test-concurrency=4 \
   src/sacco-live/*.test.ts src/sacco-checkout/*.test.ts
 ```
 
-26 tests passed, including Circle cash/digital isolation; independently
+28 tests passed, including Circle cash/digital isolation; independently
 reviewed loan and share-out workflow; member retention and private statements;
 provider amount, currency and reference mismatches; Rider external records,
 elections, disputes, corrections, installments and closeout; optional features;
 policy inheritance, stale consent, incomplete schema and live revocation.
-The provider tests use a controlled mock adapter, not a real provider rail.
+The Circle cash/digital and Rider finance lifecycle tests run in both a
+fresh schema and an existing populated database upgraded with 0337. The
+upgrade variants obtain role-scoped sessions through the real /v1/auth/login
+handler and use the full production Hono app in-process, not a browser or
+Practice session. The provider tests use a controlled mock adapter, not a
+real provider rail.
 
 Remaining acceptance: full failure injection at all transitions; separate
 physical custody cycle vs digital custody contract; real provider proof and
@@ -74,3 +79,21 @@ Rider and Admin web/mobile/native acceptance with independently approved
 synthetic accounts; exact-head CI/security/builds and independent review;
 migration dry-run and forward repair; operator authorization. Do not
 activate any live capability or execute a financial pilot on this evidence.
+
+Existing production deployment (read-only Cloudflare deployment query):
+all four Workers reported a single version serving 100% of traffic.
+
+| Worker | Active version ID |
+|---|---|
+| peebee-api | `b6e40be6-0a36-46bd-be5b-837ba6662a6f` |
+| peebee-customer | `c5798cd7-7b52-4feb-aaae-3771fee63664` |
+| peebee-rider | `21aa84b0-94ea-4db8-b0ac-2b507fd04205` |
+| peebee-admin | `512576bd-6c43-4878-b575-dc1ae8193c9a` |
+
+[Baseline main CI](https://github.com/Peebee-Application/Peebee/actions/runs/51789119032),
+[Cloudflare deploy](https://github.com/Peebee-Application/Peebee/actions/runs/51789119123),
+[Provider deploy](https://github.com/Peebee-Application/Peebee/actions/runs/51789119053)
+and [iOS build](https://github.com/Peebee-Application/Peebee/actions/runs/51789119081)
+succeeded on the baseline Git commit. Worker annotations did not expose a
+Git SHA, so these are independently observed active IDs, not proof of exact
+source identity. Neither of the SACCO PR updates was deployed.
