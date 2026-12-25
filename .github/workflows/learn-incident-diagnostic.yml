@@ -38,6 +38,7 @@ jobs:
             (SELECT count(*) FROM pragma_table_info('learn_lessons') WHERE name IN ('narration_required','narration_status','narration_error','narration_revision','narration_script_hash','narration_asset_id','narration_language','narration_voice','narration_size_bytes','narration_updated_at')) AS lesson_columns_of_10,
             (SELECT count(*) FROM pragma_table_info('learn_generation_jobs') WHERE name IN ('require_complete_narration','narration_revision','narration_total_lessons','narration_ready_lessons','narration_failed_lessons','running_lock_until','job_payload_json')) AS job_columns_of_7""")
           query("Napoleon recent jobs", """SELECT j.status,j.stage,j.progress_pct,
+            CASE WHEN j.updated_at>=datetime('now','-1 minute') THEN 'under 1 minute' WHEN j.updated_at>=datetime('now','-5 minutes') THEN '1-5 minutes' ELSE 'over 5 minutes' END AS last_update_age,
             CASE WHEN j.error_message IS NULL OR j.error_message='' THEN 'none'
              WHEN lower(j.error_message) LIKE '%configured learning ai routes%' THEN 'AI text pipeline'
              WHEN lower(j.error_message) LIKE '%narration%' OR lower(j.error_message) LIKE '%audio%' THEN 'narration or audio'
@@ -48,7 +49,7 @@ jobs:
              ELSE 'other; not logged' END AS failure_category,count(*) AS jobs
             FROM learn_generation_jobs j JOIN learn_courses c ON c.id=j.course_id
             WHERE lower(c.prompt_topic) LIKE '%napoleon%' AND j.created_at>=datetime('now','-12 hours')
-            GROUP BY 1,2,3,4 ORDER BY jobs DESC LIMIT 20""")
+            GROUP BY 1,2,3,4,5 ORDER BY jobs DESC LIMIT 20""")
           query("Napoleon route metrics", """SELECT json_extract(m.value,'$.task') AS phase,
             CASE WHEN json_extract(m.value,'$.outcome')='completed' THEN 'completed' ELSE 'not completed' END AS outcome,
             count(*) AS calls
