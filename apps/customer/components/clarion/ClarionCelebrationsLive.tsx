@@ -8,6 +8,8 @@ import { api, getStoredToken } from "../../lib/api";
 import { shareLink } from "../../lib/channels";
 import { ClarionWebSurface } from "../../lib/clarion-web-surface";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterClarionHeader } from "./clarion-header-context";
+import { OCCASION_LIST, type OccasionKey } from "./celebrations/types";
 import { openCustomerPractice } from "../../lib/practice/mode";
 import { ClarionBirthdayReminders } from "./ClarionBirthdayReminders";
 import { useClarionSingleView } from "./clarion-single-view";
@@ -407,11 +409,19 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
   useClarionSingleView(!!selected || creating);
   useRegisterNavBack(!!selected && !creating, handleBack, 3);
 
+  useRegisterClarionHeader(!web && !creating && !selected ? {
+    tabs: [
+      { id: "all", label: "All" },
+      ...OCCASION_LIST.map((o) => ({ id: o.key, label: o.label, icon: <o.icon size={16} aria-hidden /> })),
+    ],
+    activeTab: occasionFilter,
+    onSelectTab: (id) => setOccasionFilter(id as OccasionKey | "all"),
+    createAction: { label: "Create celebration", onClick: () => { setError(""); setNotice(""); setCreating(true); } },
+  } : null);
+
   let navAction: NavPrimaryAction | null = null;
   if (!web && !creating) {
-    if (!selected) {
-      navAction = { tone: "gold", label: "Create celebration", icon: Plus, onClick: () => { setError(""); setNotice(""); setCreating(true); } };
-    } else if (detail) {
+    if (selected && detail) {
       if (inviteReadyOpen) {
         navAction = {
           tone: "gold",
