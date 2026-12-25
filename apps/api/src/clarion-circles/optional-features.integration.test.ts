@@ -1,3 +1,4 @@
+import { seedSyntheticAuthorization } from "../sacco-live/test-fixtures.js";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -191,7 +192,9 @@ test("SACCO & Rider RSLA optional features default OFF, enforce independent appr
     })).status, 403);
     assert.equal((await sweepSaccoRepaymentReminders()).circlesReminded, 0);
 
-    // 2. Admin unlocks Live Circle finance + enables optional Clarion features
+    // 2. Synthetic independent approvals are required before live switches.
+    await seedSyntheticAuthorization(client,"circle_finance");
+    await seedSyntheticAuthorization(client,"circle_cash");
     assert.equal((await call("adm", "/admin/clarion/circle-finance/live-config", "PUT", { liveEnabled: true })).status, 200);
     assert.equal((await call("adm", "/admin/clarion/circle-cash/live-config", "PUT", { liveEnabled: true })).status, 200);
     for (const feature of ["repayment_reminders", "default_tracking", "social_fund", "geo_enrollment", "offline_loan_approval", "live_sms", "live_ussd"]) {

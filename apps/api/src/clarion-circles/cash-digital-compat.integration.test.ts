@@ -1,3 +1,4 @@
+import { seedSyntheticAuthorization } from "../sacco-live/test-fixtures.js";
 import assert from "node:assert/strict";
 import { readFileSync,readdirSync } from "node:fs";
 import test from "node:test";
@@ -163,7 +164,9 @@ test("physical cash and digital Circle balances remain separate, with retry and 
  await setSetting("platform_environment","live");
  assert.equal((await call(cash+"/statement","GET",tMember)).status,503);
  assert.equal((await call(cycle,"GET",tMember)).status,503);
- await setSetting("clarion_circle_cash_live_enabled","1"); // disposable DB only; never activate production
+ await setSetting("clarion_circle_cash_live_enabled","1");
+ assert.equal((await call(cash+"/statement","GET",tMember)).status,503);
+ await seedSyntheticAuthorization(client,"circle_cash");
  const isolated=await call(cash+"/statement","GET",tMember);assert.ok(isolated.ok);assert.equal((await isolated.json()).confirmedTotalUgx,0);
  await setSetting("platform_environment","sandbox");
  const saved=await (await call(cash+"/statement","GET",tMember)).json();assert.equal(saved.confirmedTotalUgx,10000);assert.equal(saved.recordedPendingUgx,500);
