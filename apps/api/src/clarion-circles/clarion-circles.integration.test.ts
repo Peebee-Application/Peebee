@@ -505,14 +505,18 @@ test("Clarion Circle meetings scheduler: 15/10/5m fake-clock reminders, retries,
     await call(`/clarion/circles/${circleId}/members`, "POST", tokens.tAdmin, { userId: "u_member", role: "member" });
     await call(`/clarion/circles/${circleId}/members`, "POST", tokens.tAdmin, { userId: "u_removed", role: "member" });
 
-    // Schedule meeting at T0 = 2026-12-25T10:00:00.000Z with autoStart = true
-    const t0 = new Date("2026-12-25T10:00:00.000Z");
+    // The schedule HTTP route uses the real clock; keep T0 in its future even on later CI dates.
+    // Sweeps below still use explicit fake-clock offsets from this single anchor.
+    const t0 = new Date(Date.now() + 24 * 60 * 60_000);
     const mRes = await call(`/clarion/circles/${circleId}/meetings`, "POST", tokens.tAdmin, {
       title: "Auto-Start Weekly Sync",
       scheduledStartAt: t0.toISOString(),
       autoStart: true,
     });
-    const meetingId = ((await mRes.json()) as { meeting: { id: string } }).meeting.id;
+    assert.equal(mRes.status, 201);
+    const scheduled = (await mRes.json()) as { meeting: { id: string; status: string } };
+    assert.equal(scheduled.meeting.status, "scheduled");
+    const meetingId = scheduled.meeting.id;
 
     const sentPushes: Array<{ userId: string; title: string; url: string }> = [];
     let failNextPush = true;
@@ -589,7 +593,7 @@ test("Clarion Circle meetings scheduler: 15/10/5m fake-clock reminders, retries,
     assert.equal(joinAbsentHost.status, 200);
 
     // Test reschedule & cancellation invalidation + no-show expiry on a second meeting
-    const t2 = new Date("2026-12-26T10:00:00.000Z");
+    const t2 = new Date(t0.getTime() + 24 * 60 * 60_000);
     const m2Res = await call(`/clarion/circles/${circleId}/meetings`, "POST", tokens.tAdmin, {
       title: "Manual Start Meeting",
       scheduledStartAt: t2.toISOString(),
@@ -598,7 +602,7 @@ test("Clarion Circle meetings scheduler: 15/10/5m fake-clock reminders, retries,
     const m2Id = ((await m2Res.json()) as { meeting: { id: string } }).meeting.id;
 
     // Reschedule +1 hour -> bumps schedule_version to 2
-    const t2New = new Date("2026-12-26T11:00:00.000Z");
+    const t2New = new Date(t2.getTime() + 60 * 60_000);
     const updRes = await call(`/clarion/circles/${circleId}/meetings/${m2Id}`, "PATCH", tokens.tAdmin, {
       scheduledStartAt: t2New.toISOString(),
     });
@@ -606,7 +610,7 @@ test("Clarion Circle meetings scheduler: 15/10/5m fake-clock reminders, retries,
     const updBody = (await updRes.json()) as { meeting: { scheduleVersion: number } };
     assert.equal(updBody.meeting.scheduleVersion, 2);
 
-    // At old T2 - 14m: should NOT fire any reminder because meeting moved to 11:00
+    // At old T2 - 14m: should NOT fire any reminder because meeting moved one hour later
     const rOld = await sweepClarionCircleMeetings({
       now: new Date(t2.getTime() - 14 * 60_000),
       pushSender: fakePushSender,
