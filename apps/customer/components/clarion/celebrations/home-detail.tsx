@@ -127,6 +127,17 @@ export function CelebrationsHomeScreen({
 
   return (
     <div className="cc cc-root">
+      {showFilterChips && onOccasionFilter && (
+        <CcChips
+          label="Filter by occasion"
+          value={occasionFilter ?? "all"}
+          onChange={onOccasionFilter}
+          options={[
+            { value: "all" as const, label: "All" },
+            ...OCCASION_LIST.map((o) => ({ value: o.key, label: o.label, icon: o.icon })),
+          ]}
+        />
+      )}
       {featured && (
         <div className="cc-char">
           <div className="cc-row" style={{ marginBottom: 14 }}>
