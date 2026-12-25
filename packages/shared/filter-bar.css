@@ -168,7 +168,11 @@
   padding-right: 8px;
   z-index: 2;
   border: 0;
-  background: linear-gradient(90deg, rgb(var(--color-cream-100, 241 238 228)) 68%, rgb(var(--color-cream-100, 241 238 228) / 0) 100%);
+  background: linear-gradient(90deg, rgb(var(--color-cream-100, 241 238 228) / 0.72) 60%, rgb(var(--color-cream-100, 241 238 228) / 0) 100%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  mask-image: linear-gradient(90deg, #000 68%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 68%, transparent 100%);
   display: grid;
   place-items: center;
   color: rgb(var(--color-ink, 10 10 10));
