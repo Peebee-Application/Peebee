@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterClarionHeader } from "./clarion-header-context";
 import { CircleInvitationInbox, CircleInviteManager } from "./CircleInvitations";
 import { CircleElections } from "./CircleElections";
 import { CircleOfflineOutbox, CircleOfflineSaved } from "./CircleOfflineOutbox";
@@ -188,9 +189,12 @@ export function ClarionCirclesLive({ query }: { query: string }) {
     else closeCircle();
   }, 4);
 
+  const inCircleHome = !selectedCircle && !selectedCircleId && !formerSelected && !creating;
+  useRegisterClarionHeader(inCircleHome && user ? {
+    createAction: { label: "Start a Circle", onClick: () => setCreating(true) },
+  } : null);
   let action: NavPrimaryAction | null = null;
-  if (!selectedCircle && !selectedCircleId && !formerSelected && !creating && user) action = { tone: "gold", label: "Start a Circle", icon: Plus, onClick: () => setCreating(true) };
-  else if (selectedCircle && !openMeetingId) {
+  if (selectedCircle && !openMeetingId) {
     if (sub === "hub") action = { tone: "gold", label: "Buy shares", onClick: () => go("money"), companion: { label: "Request loan", onClick: () => { go("money"); setFinancePanel("loan"); } } };
     else if (sub === "members" && admin) action = { tone: "gold", label: "Invite members", icon: UserPlus, onClick: () => setInviteOpen(true) };
     else if (sub === "meetings" && admin) action = { tone: "gold", label: "Schedule meeting", icon: CalendarPlus, onClick: () => go("schedule") };

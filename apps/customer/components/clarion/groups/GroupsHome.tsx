@@ -1,8 +1,9 @@
 "use client";
-import { Bell, ChevronRight, Receipt, DoorOpen, Grid2X2, LockKeyhole, Search, SlidersHorizontal, UserCheck, Users, X } from "lucide-react";
+import { Bell, ChevronRight, Receipt, DoorOpen, Grid2X2, LockKeyhole, UserCheck, Users } from "lucide-react";
 import { useState } from "react";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../lib/nav-primary-action";
-import { PbBadge, PbChoiceCard } from "../../ui/PeebeeControls";
+import { useRegisterClarionHeader } from "../clarion-header-context";
+import { PbChoiceCard } from "../../ui/PeebeeControls";
 import { Sheet, Thumb } from "./GroupBits";
 import { admissionLabels, timeAgo, type GroupInvite, type GroupNotification, type GroupSummary } from "./model";
 
@@ -13,8 +14,8 @@ export function stateLabel(g: GroupSummary) {
   return g.my_status === "active" ? "Member" : g.my_status === "pending" ? (g.admission === "private" ? "Invitation" : "Waiting for approval") : g.my_status === "removed" ? "Unavailable" : g.admission === "approval" ? "Ask to join" : "Free to join";
 }
 
-export function GroupsHome({ groups, loading, search, setSearch, filter, setFilter, onOpen, onReceipts, invites = [], notifications = [], unreadCount = 0, onAcceptInvite, onDeclineInvite, onOpenAlerts, onOpenNotification }: {
-  groups: GroupSummary[]; loading: boolean; search: string; setSearch: (q: string) => void; filter: GroupFilter; setFilter: (f: GroupFilter) => void; onOpen: (g: GroupSummary) => void; onReceipts: () => void;
+export function GroupsHome({ groups, loading, search, setSearch, filter, setFilter, onOpen, onCreate, onReceipts, invites = [], notifications = [], unreadCount = 0, onAcceptInvite, onDeclineInvite, onOpenAlerts, onOpenNotification }: {
+  groups: GroupSummary[]; loading: boolean; search: string; setSearch: (q: string) => void; filter: GroupFilter; setFilter: (f: GroupFilter) => void; onOpen: (g: GroupSummary) => void; onCreate?: () => void; onReceipts: () => void;
   invites?: GroupInvite[]; notifications?: GroupNotification[]; unreadCount?: number;
   onAcceptInvite?: (groupId: string) => void; onDeclineInvite?: (groupId: string) => void; onOpenAlerts?: () => void; onOpenNotification?: (n: GroupNotification) => void;
 }) {
@@ -26,15 +27,19 @@ export function GroupsHome({ groups, loading, search, setSearch, filter, setFilt
   const pending = groups.filter(g => g.my_status === "pending" && !invites.some(i => i.group_id === g.id));
   const discover = shown.filter(g => !g.my_status);
   const alertCount = unreadCount + invites.length + pending.length;
+  useRegisterClarionHeader({
+    tabs: FILTERS.map(f => ({ id: f.value, label: f.label, icon: f.value === "all" ? <Grid2X2 size={16} aria-hidden /> : undefined })),
+    activeTab: filter,
+    onSelectTab: id => setFilter(id as GroupFilter),
+    onOpenFilter: () => setSheet("filter"),
+    filterCount: filter !== "all" ? 1 : 0,
+    filterAriaLabel: "Filter groups",
+    createAction: onCreate ? { label: "Create group", onClick: onCreate } : null,
+    notifications: { count: alertCount, label: "Invitations and requests", onClick: () => { setSheet("alerts"); onOpenAlerts?.(); } },
+  });
   useRegisterNavPrimaryAction(sheet === "filter" ? { label: "Show " + shown.length, icon: ChevronRight, onClick: () => setSheet(null), companion: { label: "Clear", onClick: () => { setFilter("all"); setSearch(""); } } } : sheet === "alerts" ? { label: "Done", icon: ChevronRight, onClick: () => setSheet(null) } : null, 4);
   useRegisterNavBack(!!sheet, () => setSheet(null), 4);
   return <section className="gx gx-home" aria-label="Groups" data-groups-screen="home">
-    <div className="gx-top">
-      <label className="gx-search field-box"><Search size={20} aria-hidden /><span className="sr-only">Search groups</span><input placeholder="Search groups" value={search} onChange={e => setSearch(e.target.value)} />{search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}><X size={18} /></button>}</label>
-      <button type="button" className="gx-ib" aria-label="Filter groups" onClick={() => setSheet("filter")}><SlidersHorizontal size={22} /></button>
-      <button type="button" className="gx-ib" aria-label="Invitations and requests" onClick={() => { setSheet("alerts"); onOpenAlerts?.(); }}><Bell size={22} /><PbBadge count={alertCount} label={alertCount + " waiting"} /></button>
-    </div>
-    <div role="group" aria-label="Group filters" className="filter-bar gx-filters">{FILTERS.map(f => <button key={f.value} type="button" aria-pressed={filter === f.value} onClick={() => setFilter(f.value)}>{f.value === "all" && <Grid2X2 size={16} aria-hidden />}{f.label}</button>)}</div>
     {loading ? <div role="status" aria-label="Loading groups" className="gx-sec"><div className="gx-skel" style={{ height: 24, width: 140 }} /><div className="gx-bleed">{[0, 1, 2].map(i => <div key={i} className="gx-skel" style={{ flex: "none", width: 136, height: 132 }} />)}</div><div className="gx-skel" style={{ height: 240 }} /><div className="gx-skel" style={{ height: 240 }} /></div> : <>
       {mine.length > 0 && <section className="gx-sec" aria-label="Your groups"><h2 className="gx-h2">Your groups</h2>
         <div className="gx-bleed" role="list" aria-label="Your groups list">{mine.map(g => <button key={g.id} role="listitem" type="button" className="gx-mini" onClick={() => onOpen(g)} aria-label={g.name}><Thumb cover={g.cover} name={g.name} /><b>{g.name}</b></button>)}</div></section>}
