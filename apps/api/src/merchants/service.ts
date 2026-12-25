@@ -415,14 +415,26 @@ export async function finalizeMerchantPayment(paymentId: string, actorId: string
 
 export async function createRestaurantAllocation(orderId: string): Promise<void> {
   const result = await db.execute({
-    sql: `SELECT o.*, r.merchant_id, r.outlet_id, m.trust_tier
+    sql: `SELECT o.*, r.merchant_id, r.outlet_id, r.status AS restaurant_status, r.environment AS restaurant_environment,
+                 m.trust_tier, m.status AS merchant_status, m.environment AS merchant_environment,
+                 mo.status AS outlet_status
           FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
           JOIN merchants m ON m.id = r.merchant_id
+          JOIN merchant_outlets mo ON mo.id = r.outlet_id AND mo.merchant_id = m.id
           WHERE o.id = ?`,
     args: [orderId],
   });
   const order = result.rows[0] as Row | undefined;
   if (!order?.merchant_id || !order.outlet_id || !order.rider_id) return;
+  if (String(order.restaurant_environment) !== String(order.environment) || String(order.merchant_environment) !== String(order.environment)) {
+    throw new Error("Restaurant merchant environment does not match order environment");
+  }
+  if (String(order.restaurant_status) !== "active") {
+    throw new Error("Restaurant is not active for order allocation");
+  }
+  if (String(order.merchant_status) !== "active" || String(order.outlet_status) !== "active") {
+    throw new Error("Merchant or outlet is not active for order allocation");
+  }
   const related = await db.execute({
     sql: "SELECT 1 FROM merchant_members WHERE merchant_id = ? AND user_id = ? AND status = 'active' LIMIT 1",
     args: [String(order.merchant_id), String(order.rider_id)],
@@ -431,15 +443,19 @@ export async function createRestaurantAllocation(orderId: string): Promise<void>
   const principal = Math.max(0, Number(order.final_total ?? order.estimated_total ?? 0) - Number(order.delivery_fee ?? 0));
   if (principal <= 0) return;
   const policy = await resolveMerchantPolicy(String(order.merchant_id), String(order.trust_tier));
-  const riskState = policy.settlementReleaseMode === "manual_hold" ? "held" : "passed";
-  const riskReason = riskState === "held" ? "merchant_policy_manual_hold" : "restaurant_order_confirmed";
+  // Never fabricate seller/rider confirmation timestamps at funding time, and
+  // never mark seller principal as withdrawable/available before real handover.
+  const riskState = "held";
+  const riskReason = policy.settlementReleaseMode === "manual_hold"
+    ? "merchant_policy_manual_hold"
+    : "awaiting_custody_confirmation";
   const paymentId = `mpay_restaurant_${orderId}`;
   await db.execute({
     sql: `INSERT OR IGNORE INTO merchant_payments
           (id, order_id, merchant_id, outlet_id, amount, status, confirmation_mode, rider_id, initiated_by,
            rider_confirmed_at, merchant_confirmed_at, risk_state, evidence_mode, risk_reason,
            policy_version, idempotency_key, environment)
-          VALUES (?, ?, ?, ?, ?, 'awaiting_confirmation', 'merchant_request', ?, ?, datetime('now'), datetime('now'),
+          VALUES (?, ?, ?, ?, ?, 'awaiting_confirmation', 'dual_confirm', ?, ?, NULL, NULL,
                    ?, 'dynamic_request', ?, ?, ?, ?)`,
     args: [
       paymentId,
@@ -457,4 +473,119 @@ export async function createRestaurantAllocation(orderId: string): Promise<void>
     ],
   });
   await finalizeMerchantPayment(paymentId, String(order.customer_id));
+}
+
+/** Reverses any un-settled merchant allocations for an order that is being
+ * cancelled and refunded, so a full buyer refund never leaves an orphaned
+ * merchant payable or balance. Idempotent per merchant_payment row. */
+export async function reverseMerchantAllocationsForCancelledOrder(orderId: string, actorId: string): Promise<number> {
+  const rows = (await db.execute({
+    sql: `SELECT id, merchant_id, amount, status, environment
+          FROM merchant_payments
+          WHERE order_id = ? AND status IN ('awaiting_confirmation', 'held', 'available')`,
+    args: [orderId],
+  })).rows as Row[];
+  let reversedTotal = 0;
+  for (const row of rows) {
+    const paymentId = String(row.id);
+    const merchantId = String(row.merchant_id);
+    const amount = Number(row.amount);
+    const status = String(row.status);
+    const environment = row.environment as PlatformEnvironment;
+    if (status === "awaiting_confirmation") {
+      await db.execute({
+        sql: "UPDATE merchant_payments SET status = 'reversed', updated_at = datetime('now') WHERE id = ? AND status = 'awaiting_confirmation'",
+        args: [paymentId],
+      });
+      continue;
+    }
+    const sourcePurpose = status === "available" ? "payable_available" : "payable_held";
+    const balanceColumn = status === "available" ? "available" : "held";
+    await postLedgerTransaction({
+      kind: "merchant_payment_reversed",
+      idempotencyKey: `merchant-payment:${paymentId}:cancel-reverse`,
+      environment,
+      referenceType: "merchant_payment",
+      referenceId: paymentId,
+      description: "Merchant allocation reversed on order cancellation",
+      actorId,
+      postings: [
+        { ownerType: "merchant", ownerId: merchantId, purpose: sourcePurpose, environment, amount: -amount },
+        { ownerType: "order", ownerId: orderId, purpose: "shopping_principal", environment, amount },
+      ],
+      additionalStatements: [
+        {
+          sql: `UPDATE merchant_balances SET ${balanceColumn} = MAX(0, ${balanceColumn} - ?), updated_at = datetime('now')
+                WHERE merchant_id = ? AND environment = ?`,
+          args: [amount, merchantId, environment],
+        },
+        {
+          sql: `UPDATE order_budgets
+                SET principal_allocated = MAX(0, principal_allocated - ?),
+                    principal_refunded = MIN(principal_funded - MAX(0, principal_allocated - ?), principal_refunded + ?),
+                    status = 'refunded',
+                    updated_at = datetime('now')
+                WHERE order_id = ?`,
+          args: [amount, amount, amount, orderId],
+        },
+        {
+          sql: "UPDATE merchant_payments SET status = 'reversed', updated_at = datetime('now') WHERE id = ? AND status IN ('held', 'available')",
+          args: [paymentId],
+        },
+      ],
+    });
+    reversedTotal += amount;
+  }
+  return reversedTotal;
+}
+
+/** Releases a held food merchant payable to available ONLY after real
+ * independent seller + rider custody confirmation and final order settlement,
+ * unless the merchant policy requires manual hold. Idempotent per payment. */
+export async function releaseFoodMerchantPaymentOnSettlement(orderId: string, actorId: string): Promise<boolean> {
+  const rows = (await db.execute({
+    sql: `SELECT id, merchant_id, amount, environment, rider_confirmed_at, merchant_confirmed_at, risk_reason
+          FROM merchant_payments
+          WHERE order_id = ? AND status = 'held'`,
+    args: [orderId],
+  })).rows as Row[];
+  let released = false;
+  for (const row of rows) {
+    if (row.risk_reason === "merchant_policy_manual_hold") continue;
+    if (!row.rider_confirmed_at || !row.merchant_confirmed_at) continue;
+    const paymentId = String(row.id);
+    const merchantId = String(row.merchant_id);
+    const amount = Number(row.amount);
+    const environment = row.environment as PlatformEnvironment;
+    await postLedgerTransaction({
+      kind: "merchant_payment_released",
+      idempotencyKey: `merchant-payment:${paymentId}:release-settled`,
+      environment,
+      referenceType: "merchant_payment",
+      referenceId: paymentId,
+      description: "Held food principal released after confirmed custody and customer handover",
+      actorId,
+      postings: [
+        { ownerType: "merchant", ownerId: merchantId, purpose: "payable_held", environment, amount: -amount },
+        { ownerType: "merchant", ownerId: merchantId, purpose: "payable_available", environment, amount },
+      ],
+      additionalStatements: [
+        {
+          sql: `UPDATE merchant_balances
+                SET held = MAX(0, held - ?), available = available + ?, updated_at = datetime('now')
+                WHERE merchant_id = ? AND environment = ?`,
+          args: [amount, amount, merchantId, environment],
+        },
+        {
+          sql: `UPDATE merchant_payments
+                SET status = 'available', risk_state = 'passed', risk_reason = 'custody_and_handover_verified',
+                    available_at = datetime('now'), updated_at = datetime('now')
+                WHERE id = ? AND status = 'held'`,
+          args: [paymentId],
+        },
+      ],
+    });
+    released = true;
+  }
+  return released;
 }

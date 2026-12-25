@@ -3,6 +3,7 @@ import { db, executeBatch, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { getTimeFeeSettings } from "../lib/settings.js";
 import { reconcilePayment } from "../payments/reconciliation.js";
+import { reverseMerchantAllocationsForCancelledOrder } from "../merchants/service.js";
 import {hasTable} from '../lib/schema.js';
 
 type Row = Record<string, unknown>;
@@ -251,5 +252,11 @@ export async function cancelCustomerOrder(
       args: [newId("evt"), opts.eventNote ?? (quote.cancellationDue ? `Cancelled by customer. Cancellation fee: ${money(quote.cancellationDue)}.` : "Cancelled by customer. No cancellation fee."), actorId, id, token],
     },
   ]);
-  return changes[0] ? { fee: quote.cancellationDue } : { error: "The journey changed. Refresh the order and review the cancellation again." };
+  if (changes[0]) {
+    await reverseMerchantAllocationsForCancelledOrder(id, String(actorId ?? "system")).catch((error) => {
+      console.error("Failed to reverse merchant allocations for cancelled order", id, error);
+    });
+    return { fee: quote.cancellationDue };
+  }
+  return { error: "The journey changed. Refresh the order and review the cancellation again." };
 }

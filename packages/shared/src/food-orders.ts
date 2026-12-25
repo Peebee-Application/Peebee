@@ -1,3 +1,12 @@
+export type FoodSellerStatus =
+  | "pending_acceptance"
+  | "accepted"
+  | "preparing"
+  | "ready"
+  | "picked_up"
+  | "rejected"
+  | "cancelled";
+
 /** Seller-facing food queue. Keep customer PINs, payment secrets and GPS out. */
 export type FoodSellerOrder = {
   id: string;
@@ -9,6 +18,14 @@ export type FoodSellerOrder = {
   updatedAt: string;
   items: { name: string; quantity: number; unitPrice: number | null }[];
   itemsTotal: number | null;
+  sellerStatus?: FoodSellerStatus | null;
+  prepMinutes?: number | null;
+  pickupCode?: string | null;
+  fulfillmentMode?: "delivery" | "collection";
+  bagsCount?: number | null;
+  sellerConfirmedAt?: string | null;
+  riderConfirmedAt?: string | null;
+  funded?: boolean;
 };
 export type FoodSellerOrders = {
   orders: FoodSellerOrder[];

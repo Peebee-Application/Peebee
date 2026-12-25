@@ -8,6 +8,7 @@
 import { Hono } from "hono";
 import { demoFoodMenu, demoFoodPhotoPath, demoFoodRestaurant } from "@peebee/shared/demo-food";
 import { db } from "../db/client.js";
+import { hasColumn } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 
@@ -31,7 +32,12 @@ publicShareRoutes.get("/public/food/:restaurantId/items/:itemId", async (c) => {
   const { restaurantId, itemId } = c.req.param();
   const environment = await getPlatformEnvironment();
   const origin = new URL(c.req.url).origin;
-  c.header("Cache-Control", "public, max-age=300");
+  if (environment === "sandbox") {
+    c.header("Cache-Control", "no-store");
+    c.header("X-Robots-Tag", "noindex, nofollow");
+  } else {
+    c.header("Cache-Control", "public, max-age=300");
+  }
 
   if (environment === "sandbox" && restaurantId.startsWith("demo-food-")) {
     const restaurant = demoFoodRestaurant(restaurantId);
@@ -54,13 +60,17 @@ publicShareRoutes.get("/public/food/:restaurantId/items/:itemId", async (c) => {
     return c.json(dish);
   }
 
+  const hasPrivacy = await hasColumn("restaurants", "premise_privacy");
+  const privacySelect = hasPrivacy ? ", r.premise_privacy, r.coarse_area" : "";
   const row = (await db.execute({
-    sql: `SELECT i.*, mc.name AS category_name, r.name AS restaurant_name, r.cuisine, r.address, r.business_type, r.is_open
+    sql: `SELECT i.*, mc.name AS category_name, r.name AS restaurant_name, r.cuisine, r.address, r.business_type, r.is_open${privacySelect}
           FROM menu_items i JOIN restaurants r ON r.id = i.restaurant_id LEFT JOIN menu_categories mc ON mc.id = i.category_id
           WHERE i.id = ? AND i.restaurant_id = ? AND r.status = 'active' AND r.environment = ?`,
     args: [itemId, restaurantId, environment],
   })).rows[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
+  const isPrivateHome = row.premise_privacy === "private_home" || (row.business_type === "kitchen" && row.premise_privacy !== "public_storefront");
+  const publicAddress = isPrivateHome ? ((row.coarse_area as string | null) ?? null) : ((row.address as string | null) ?? null);
   const options = (await db.execute({ sql: "SELECT * FROM menu_item_options WHERE menu_item_id = ? ORDER BY sort_order", args: [itemId] })).rows as Row[];
   const choices = options.length
     ? (await db.execute({
@@ -70,7 +80,7 @@ publicShareRoutes.get("/public/food/:restaurantId/items/:itemId", async (c) => {
     : [];
   const dish: PublicDish = {
     restaurant: {
-      id: restaurantId, name: String(row.restaurant_name), cuisine: (row.cuisine as string | null) ?? null, address: (row.address as string | null) ?? null,
+      id: restaurantId, name: String(row.restaurant_name), cuisine: (row.cuisine as string | null) ?? null, address: publicAddress,
       businessType: (row.business_type as string | null) ?? null, isOpen: !!row.is_open,
     },
     item: {

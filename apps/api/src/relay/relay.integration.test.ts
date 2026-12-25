@@ -11,7 +11,7 @@ import { splitSqlStatements } from "../db/split-sql.js";
 import { orderRoutes } from "../orders/routes.js";
 import { relayRoutes } from "./routes.js";
 import { resetSchemaCache } from "../lib/schema.js";
-import { setSetting } from "../lib/settings.js";
+import { setPlatformEnvironment } from "../lib/settings.js";
 import { reconcilePayment } from "../payments/reconciliation.js";
 
 // The payment mocks settle from a hash of the provider reference; pick references that do / don't succeed.
@@ -221,13 +221,13 @@ test("relay delivery: boda -> matatu -> boda with coded handoffs and split payou
       // Paid from the wallet with merchant payments on: a parcel has no shopping principal and must still fund.
       // (Sandbox, where merchant payments need no custody approval.)
       await client.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('merchant_sandbox_enabled', '1')");
+      await setPlatformEnvironment("sandbox");
       await client.execute({ sql: "UPDATE users SET wallet_balance_sandbox = ? WHERE id = 'customer'", args: [total] });
       await client.execute({ sql: "UPDATE orders SET rider_id = 'first', stage = 'Match', environment = 'sandbox' WHERE id = ?", args: [orderId] });
-      await setSetting("platform_environment", "sandbox");
       try {
         assert.equal((await call("customer", `orders/${orderId}/fund`, { paymentMethod: "wallet", useWallet: true, acceptedAmount: total })).status, 200);
       } finally {
-        await setSetting("platform_environment", "live");
+        await setPlatformEnvironment("live");
       }
       await client.execute({ sql: "UPDATE orders SET stage = 'Deliver', pin_code = '4321', environment = 'live' WHERE id = ?", args: [orderId] });
       const view = (await (await call("first", `orders/${orderId}`)).json()) as { relay: { legs: { handoffCode?: string }[] } };

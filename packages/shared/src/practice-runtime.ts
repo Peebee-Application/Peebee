@@ -1074,9 +1074,9 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
       const options = (["normal", "large"] as const).flatMap((size) => (["convenient", "comfort"] as const).map((tier) => ({ size, tier, fare: roundFare(baseFare * (size === "large" ? 1.5 : 1) * (tier === "comfort" ? 1.3 : 1), 0), nearby: 2 })));
       return jsonResponse({ distanceKm: Math.round(distanceKm * 10) / 10, options });
     }
-    if (path === "/v1/restaurants") return jsonResponse({ restaurants: DEMO_FOOD_RESTAURANTS });
+    if (path === "/v1/restaurants") return jsonResponse({ restaurants: DEMO_FOOD_RESTAURANTS.map((r) => ({ ...r, demo_checkout_enabled: true })) });
     const detail = path.match(/^\/v1\/restaurants\/(demo-food-[^/]+)$/);
-    if (detail && demoFoodRestaurant(detail[1])) return jsonResponse({ restaurant: demoFoodRestaurant(detail[1]) });
+    if (detail && demoFoodRestaurant(detail[1])) return jsonResponse({ restaurant: { ...demoFoodRestaurant(detail[1])!, demo_checkout_enabled: true } });
     const menu = path.match(/^\/v1\/restaurants\/(demo-food-[^/]+)\/menu$/);
     if (menu && demoFoodMenu(menu[1])) return jsonResponse(demoFoodMenu(menu[1]));
     const photo = path.match(/^\/v1\/restaurants\/menu-items\/([^/]+)\/photo$/);
