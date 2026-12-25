@@ -51,7 +51,7 @@ test('Sprouts learning: independently reviewed age band, exact adult-guided plan
  const v=await call(own,'owner'),today=v.json.today;assert.equal(v.status,200,JSON.stringify(v.json));assert.equal(v.json.templates.length,12);
  const lib=staff+'/templates',ownerLib=own+'/templates';
  assert.equal((await call(lib,'caregiver')).json.ready,false);
- for(const q of splitSqlStatements(readFileSync(join(dir,'0341_sprouts_custom_templates.sql'),'utf8')))await client.execute(q);resetSchemaCache();
+ for(const q of splitSqlStatements(readFileSync(join(dir,'0344_sprouts_custom_templates.sql'),'utf8')))await client.execute(q);resetSchemaCache();
  const custom={band:'kindergarten',title:'Count baskets together',domain:'Early numeracy',language:'Luganda',guidance:'An adult guides the learner using large picture cards.',homeExtension:'Count familiar pictures together.',printPrompt:'Draw two baskets and count them.',interaction:'pair',pairs:[{prompt:'●',answer:'emu'},{prompt:'● ●',answer:'bbiri'}],requestId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',confirmed:true};
  assert.equal((await call(lib+'/s','caregiver',custom)).status,409,'default off');
  const customPolicy=await call(policy,'admin',{...enabled.json.policy,allowSproutsCustomTemplates:true,sproutsCustomTemplateLimit:3},'PUT');assert.equal(customPolicy.status,200);

@@ -7,9 +7,11 @@ import {
   QrCode, ScrollText, Share2, UserPlus,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
-import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
+import { useContext, useEffect, useState } from "react";
+import { ClarionLink as Link, ClarionWebSurface, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterClarionHeader } from "./clarion-header-context";
+import { OCCASION_LIST } from "./celebrations/types";
 import { openCustomerPractice } from "../../lib/practice/mode";
 import { readClarionPracticeSlice, writeClarionPracticeSlice } from "../../lib/practice/clarion-session";
 import { BirthdayRemindersRail, type BirthdayReminderItem } from "./ClarionBirthdayReminders";
@@ -133,6 +135,7 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
   const queryOpen = useSearchParams().get("open");
   const open = initialOpen ?? queryOpen;
   const router = useRouter();
+  const web = useContext(ClarionWebSurface);
 
   const [customEvents, setCustomEvents] = useState<CustomCelebration[]>([]);
   const [results, setResults] = useState<Record<string, PracticeState>>(
@@ -285,6 +288,16 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
   }
 
   // Register bottom-nav primary CTA for every screen & sheet
+  useRegisterClarionHeader(!web && !fixture && !creating && !inviteCardOpen ? {
+    tabs: [
+      { id: "all", label: "All" },
+      ...OCCASION_LIST.map((o) => ({ id: o.key, label: o.label, icon: <o.icon size={16} aria-hidden /> })),
+    ],
+    activeTab: occasionFilter,
+    onSelectTab: (id) => setOccasionFilter(id as OccasionKey | "all"),
+    createAction: { label: "Create celebration", onClick: () => setCreating(true) },
+  } : null);
+
   let navAction: NavPrimaryAction | null = null;
   if (!creating) {
     if (!fixture) {
@@ -298,8 +311,6 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
           },
           companion: { label: "Decline", onClick: () => setInviteCardOpen(false) },
         };
-      } else {
-        navAction = { tone: "gold", label: "Create celebration", icon: Plus, onClick: () => setCreating(true) };
       }
     } else if (isPrivateLocked) {
       navAction = verifyStep === "method"
@@ -605,7 +616,7 @@ export function ClarionCelebrationsPractice({ query, initialOpen }: { query: str
           }
           onOpenInvite={() => setInviteCardOpen(true)}
           onOpen={(id) => router.push(practiceHref(id))}
-          showFilterChips
+          showFilterChips={web}
           occasionFilter={occasionFilter}
           onOccasionFilter={setOccasionFilter}
           remindersSlot={

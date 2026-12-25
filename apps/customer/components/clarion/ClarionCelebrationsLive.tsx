@@ -8,6 +8,8 @@ import { api, getStoredToken } from "../../lib/api";
 import { shareLink } from "../../lib/channels";
 import { ClarionWebSurface } from "../../lib/clarion-web-surface";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterClarionHeader } from "./clarion-header-context";
+import { OCCASION_LIST } from "./celebrations/types";
 import { openCustomerPractice } from "../../lib/practice/mode";
 import { ClarionBirthdayReminders } from "./ClarionBirthdayReminders";
 import { useClarionSingleView } from "./clarion-single-view";
@@ -90,6 +92,7 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
   const [creating, setCreating] = useState(false);
   const [loading, setLoading] = useState(true);
   const [events, setEvents] = useState<EventSummary[]>([]);
+  const [occasionFilter, setOccasionFilter] = useState<"all" | OccasionKey>("all");
   const [profilesReady, setProfilesReady] = useState(false);
   const [selected, setSelected] = useState("");
   const [sub, setSub] = useState<HostSub>("hub");
@@ -407,11 +410,19 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
   useClarionSingleView(!!selected || creating);
   useRegisterNavBack(!!selected && !creating, handleBack, 3);
 
+  useRegisterClarionHeader(!web && !creating && !selected ? {
+    tabs: [
+      { id: "all", label: "All" },
+      ...OCCASION_LIST.map((o) => ({ id: o.key, label: o.label, icon: <o.icon size={16} aria-hidden /> })),
+    ],
+    activeTab: occasionFilter,
+    onSelectTab: (id) => setOccasionFilter(id as OccasionKey | "all"),
+    createAction: { label: "Create celebration", onClick: () => { setError(""); setNotice(""); setCreating(true); } },
+  } : null);
+
   let navAction: NavPrimaryAction | null = null;
   if (!web && !creating) {
-    if (!selected) {
-      navAction = { tone: "gold", label: "Create celebration", icon: Plus, onClick: () => { setError(""); setNotice(""); setCreating(true); } };
-    } else if (detail) {
+    if (selected && detail) {
       if (inviteReadyOpen) {
         navAction = {
           tone: "gold",
@@ -516,7 +527,10 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
   }
 
   if (!selected) {
-    const visibleEvents = events.filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase()));
+    const visibleEvents = events.filter((item) =>
+      (occasionFilter === "all" || (item.occasion ?? item.template) === occasionFilter) &&
+      item.title.toLowerCase().includes(query.trim().toLowerCase()),
+    );
     const cards: CelebrationCardVM[] = visibleEvents.map((item) => ({
       id: item.id,
       title: item.title,
@@ -538,6 +552,9 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
         <CelebrationsHomeScreen
           loading={loading}
           items={cards}
+          showFilterChips={web}
+          occasionFilter={occasionFilter}
+          onOccasionFilter={setOccasionFilter}
           onOpen={(id) => {
             setSelected(id);
             setSub("hub");
@@ -553,7 +570,7 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
               title={events.length ? "No matching celebrations" : "No celebrations yet"}
               sub={
                 events.length
-                  ? "Try a different search term."
+                  ? "Try a different occasion or search term."
                   : "Create a private celebration to invite loved ones, collect wishes, and manage check-in."
               }
               onCreate={() => setCreating(true)}
