@@ -2,7 +2,9 @@ import {Hono,type Context} from "hono";
 import {z} from "zod";
 import {requireAuth,requireRole} from "../auth/middleware.js";
 import {requirePermission} from "../admin/permissions.js";
-import {db} from "../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["sprouts","foundations","academy","campus"]);
 import {inPractice} from "../db/practice-context.js";
 import {hasTable} from "../lib/schema.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
@@ -11,13 +13,13 @@ import {readPolicy} from "./subscription-routes.js";
 import {calendarSchemaReady} from "./academic-calendar.js";
 import {staffReady,schoolActorSQL,schoolActor} from "./staff-access.js";
 
-const ref=z.string().regex(/^DEMO-[A-Z0-9_-]{1,32}$/);
+const ref=z.string().regex(/^[A-Z0-9][A-Z0-9 .:/_-]{1,48}$/i);
 const id=z.string().min(1).max(160);
 const rev=z.number().int().min(1);
 const cap=z.number().int().min(1).max(1_000_000);
 const model=z.enum(["physical","virtual","rotating_hybrid"]);
 const stageSet="'foundations','academy','compass'";
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["school_timetable_capacity","school_timetable_rooms","school_academic_cohorts","school_academic_cohort_members","school_academic_sessions","school_timetable_audit","school_pilot_profiles","school_academic_admissions","edu_classes"].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(["school_timetable_capacity","school_timetable_rooms","school_academic_cohorts","school_academic_cohort_members","school_academic_sessions","school_timetable_audit","school_pilot_profiles","school_academic_admissions","edu_classes"].map(hasTable))).every(Boolean);
 const denied=(c:Context)=>c.json({error:"not_found",message:"This school timetable is not available to this account."},404);
 const unavailable=(c:Context)=>c.json({error:"sandbox_only",message:"Academic timetable planning is synthetic sandbox only."},409);
 const conflict=(c:Context,message="Readiness, roster, timetable or capacity changed. Refresh and review.")=>c.json({error:"timetable_conflict",message},409);

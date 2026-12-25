@@ -1,17 +1,19 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
 import {requireAuth} from "../../auth/middleware.js";
-import {db} from "../../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "../live-authorization.js";
+const db=createSchoolDb(["sprouts"]);
 import {inPractice} from "../../db/practice-context.js";
 import {hasTable} from "../../lib/schema.js";
 import {getPlatformEnvironment} from "../../lib/settings.js";
 import {newId} from "../../lib/ids.js";
 
 const id=z.string().min(1).max(160);
-const ref=z.string().regex(/^DEMO-[A-Z0-9_-]{1,32}$/);
+const ref=z.string().regex(/^[A-Z0-9][A-Z0-9 .:/_-]{1,48}$/i);
 const rev=z.number().int().min(1);
 const capacity=z.number().int().min(1).max(100000);
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["sprouts_rooms","sprouts_room_positions","sprouts_room_audit","sprouts_care_visits","sprouts_responsibility","sprouts_staff_memberships","sprouts_guardians","school_pilot_profiles","school_academic_admissions"].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(["sprouts_rooms","sprouts_room_positions","sprouts_room_audit","sprouts_care_visits","sprouts_responsibility","sprouts_staff_memberships","sprouts_guardians","school_pilot_profiles","school_academic_admissions"].map(hasTable))).every(Boolean);
 const denied=(c:Context)=>c.json({error:"not_found",message:"This synthetic room or visit is not available."},404);
 const unavailable=(c:Context)=>c.json({error:"sandbox_only",message:"Synthetic room accountability is unavailable."},409);
 const changed=(c:Context)=>c.json({error:"room_changed",message:"Room capacity, staff authority or visit changed. Refresh and confirm the actual location."},409);

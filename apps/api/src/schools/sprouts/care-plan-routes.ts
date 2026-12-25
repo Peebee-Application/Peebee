@@ -1,6 +1,8 @@
 import {Hono,type Context} from 'hono';
 import {z} from 'zod';
-import {db} from '../../db/client.js';
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "../live-authorization.js";
+const db=createSchoolDb(["sprouts"]);
 import {requireAuth} from '../../auth/middleware.js';
 import {inPractice} from '../../db/practice-context.js';
 import {getPlatformEnvironment} from '../../lib/settings.js';
@@ -11,7 +13,7 @@ import {SPROUTS_FOOD_AVOID,SPROUTS_CARE_SUPPORT,type SproutsCarePlan,type Sprout
 const id=z.string().min(1).max(160),rev=z.number().int().min(1);
 const unique=<T>(x:T[])=>new Set(x).size===x.length;
 const content=z.object({foodAvoid:z.array(z.enum(SPROUTS_FOOD_AVOID)).max(9).refine(unique),support:z.array(z.enum(SPROUTS_CARE_SUPPORT)).max(7).refine(unique),dietaryPreference:z.enum(['none_declared','vegetarian','vegan','school_plan']),emergencyPlanOnFile:z.boolean()}).strict();
-const ready=async()=>await getPlatformEnvironment()==='sandbox'&&!inPractice()&&(await Promise.all(['sprouts_individual_care_plans','sprouts_care_plan_acknowledgments','sprouts_guardians','sprouts_custody_cases','sprouts_care_visits','sprouts_responsibility','sprouts_staff_memberships','sprouts_room_positions','sprouts_rooms','school_academic_admissions','school_pilot_profiles'].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(['sprouts_individual_care_plans','sprouts_care_plan_acknowledgments','sprouts_guardians','sprouts_custody_cases','sprouts_care_visits','sprouts_responsibility','sprouts_staff_memberships','sprouts_room_positions','sprouts_rooms','school_academic_admissions','school_pilot_profiles'].map(hasTable))).every(Boolean);
 const enabledSQL=`COALESCE((SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.allowSproutsCarePlans') ELSE 0 END FROM settings WHERE key='school_subscription_sandbox_policy'),0)=1 AND (SELECT value FROM settings WHERE key='platform_environment')='sandbox'`;
 const school=`s.status='active' AND p.environment='sandbox' AND p.country_code='UG' AND p.status='pilot_approved' AND instr(','||p.stages||',',',sprouts,')>0`;
 const verified=(alias:string)=>`${alias}.status='active' AND ${alias}.role='customer' AND (${alias}.phone_verified_at IS NOT NULL OR ${alias}.email_verified_at IS NOT NULL)`;

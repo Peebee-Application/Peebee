@@ -8,6 +8,8 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CoverPicker } from "../../../components/studio/CoverPicker";
 import { SchoolClassroomCommissioning } from "../../../components/schools/SchoolClassroomCommissioning";
+import { SchoolClassroomConnect } from "../../../components/schools/SchoolClassroomConnect";
+import { SchoolLiveStatus } from "../../../components/schools/SchoolLiveStatus";
 import {SchoolTuitionDesk} from "../../../components/schools/SchoolTuitionDesk";
 import { SchoolSubscription } from "../../../components/schools/SchoolSubscription";
 import { SchoolStaffAppointments } from "../../../components/schools/SchoolStaffAppointments";
@@ -116,8 +118,10 @@ export default function SchoolPage() {
   return (
     <div className={hosted ? "pz-page" : "space-y-5 pb-6"}>
       <Crumbs items={[{ label: "Schools", href: "/schools" }, { label: school.name }]} />
+      <SchoolLiveStatus schoolId={school.id} />
       <SchoolSubscription schoolId={school.id} /><SchoolTuitionDesk schoolId={school.id}/>
       <SchoolClassroomCommissioning schoolId={school.id} />
+      <SchoolClassroomConnect schoolId={school.id} />
       <SchoolAdmissions schoolId={school.id} />
       <SchoolStaffAppointments schoolId={school.id} />
       <div className={hosted ? "pv-cols-main-side ln-school-detail" : "contents"}>

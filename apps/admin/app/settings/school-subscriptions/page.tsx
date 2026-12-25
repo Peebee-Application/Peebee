@@ -8,6 +8,8 @@ import { SchoolTimetableCapacity } from "./SchoolTimetableCapacity";
 import { SchoolCyclePreviews } from "./SchoolCyclePreviews";
 import { SchoolCalendarPolicy } from "./SchoolCalendarPolicy";
 import { SchoolClassroomCommissioning } from "./SchoolClassroomCommissioning";
+import { SchoolLiveAuthorizations } from "./SchoolLiveAuthorizations";
+import { SchoolMediaProviders } from "./SchoolMediaProviders";
 import { SchoolReadiness } from "./SchoolReadiness";
 import { SproutsCustodyReview } from "./SproutsCustodyReview";
 import { SproutsSafety } from "./SproutsSafety";
@@ -65,7 +67,8 @@ export default function SchoolSubscriptionsPage() {
     setView(next); setPolicy(next.policy); setCustom(null);
   }
   useEffect(() => { void load().catch(e=>setError(requestErrorMessage(e))); },[]);
-  const canEdit = permitted && view?.ready && view.environment === "sandbox" && !busy;
+  const canEdit = permitted && view?.ready && (view.environment === "sandbox" || view.environment === "live") && !busy;
+  const isSuperAdmin = user?.adminRole === "super_admin";
   const savedPlans = (view?.policy.plans ?? []).filter(p=>p.enabled && p.stages.includes(stage) && p.deliveryModels.includes(deliveryModel));
   const base = savedPlans.find(p=>p.id===planId);
   const current = view?.offers.find(o=>o.schoolId===schoolId);
@@ -98,8 +101,8 @@ export default function SchoolSubscriptionsPage() {
     {notice && <p role="status" className="rounded-xl border p-3">{notice}</p>}
     {!view || !policy ? <p>Loading school subscription policy…</p> : <>
       <section className="rounded-2xl border border-[var(--border)] bg-surface p-4 space-y-3">
-        <h2 className="font-bold text-lg">Pilot status</h2>
-        <p>{view.environment !== "sandbox" ? "Live: no subscription charging or activation. Change to Sandbox to configure test terms." : !view.ready ? "Migration required before sandbox planning." : "Sandbox: forecast and optional test-wallet settlement. No real money or access changes."}</p>
+        <h2 className="font-bold text-lg">Environment &amp; operational policy ({view.environment})</h2>
+        <p>{view.environment === "live" ? "Live mode: real school operations remain off by default per institution and capability scope until verified evidence and independent two-person Super Admin authorization are active." : !view.ready ? "Migration required before school planning." : "Sandbox: forecast and optional test-wallet settlement. Isolated from live schools."}</p>
         <label className="flex gap-2"><input type="checkbox" checked={policy.enabled} disabled={!canEdit} onChange={e=>setPolicy({...policy,enabled:e.target.checked})}/>Enable sandbox school proposals</label>
         <label className="flex gap-2"><input type="checkbox" checked={policy.allowSchoolProgression===true} disabled={!canEdit} onChange={e=>setPolicy({...policy,allowSchoolProgression:e.target.checked,requireCampusProgramme:e.target.checked?policy.requireCampusProgramme:false})}/>Enable formal school progression review (Sandbox only)</label>
         <label className="flex gap-2"><input type="checkbox" checked={policy.allowSchoolAcademicStatements===true} disabled={!canEdit} onChange={e=>setPolicy({...policy,allowSchoolAcademicStatements:e.target.checked})}/>Enable independently reviewed academic statements (Sandbox only)</label>
@@ -142,7 +145,9 @@ export default function SchoolSubscriptionsPage() {
         </div>)}
         <button disabled={!canEdit} className="rounded-xl bg-gold px-5 py-3 font-semibold text-black disabled:opacity-50" onClick={()=>void save()}>Save policy</button>
       </section>
-      {view.environment === "sandbox" && view.ready && <section className="rounded-2xl border border-[var(--border)] p-4 space-y-4">
+      <SchoolLiveAuthorizations canManage={permitted} isSuperAdmin={isSuperAdmin} />
+      <SchoolMediaProviders canManage={permitted} isSuperAdmin={isSuperAdmin} />
+      {view.ready && <section className="rounded-2xl border border-[var(--border)] p-4 space-y-4">
         <h2 className="font-bold text-lg">School-specific proposal</h2>
         <p className="text-sm text-ink-500">Uses the last saved policy. Estimated headcount is not billable enrolment. A school owner can acknowledge the exact terms; optional sandbox settlement is separate; no live billing or activation.</p>
         <div className="grid gap-4 md:grid-cols-2">
@@ -159,9 +164,9 @@ export default function SchoolSubscriptionsPage() {
         {current && <p className="text-sm">Current proposal revision {current.revision}: {current.status}; {fmt(current.estimate.totalUgx)}. A new proposal does not rewrite its history.</p>}
         <button disabled={!canEdit || !view.policy.enabled || !estimate || !school} onClick={()=>void propose()} className="rounded-xl bg-gold px-5 py-3 font-semibold text-black disabled:opacity-50">Create proposal</button>
       </section>}
-      {view.environment === "sandbox" && <><SproutsSafety canManage={!!canEdit} /><SproutsCustodyReview canManage={!!canEdit} /></>}
-      {school && view.environment === "sandbox" && <><SchoolClassroomCommissioning key={"commissioning-"+school.id} schoolId={school.id} schoolName={school.name} canManage={!!canEdit}/><SchoolReadiness key={school.id} school={school} canManage={!!canEdit} onSaved={load} /><SchoolCalendarPolicy key={"calendar-"+school.id} schoolId={school.id} canManage={!!canEdit} /><SchoolCyclePreviews key={"cycles-"+school.id} schoolId={school.id} canManage={!!canEdit} policyRevision={view.policy.revision}/>{school.stages.some(s=>s!=="sprouts")&&<SchoolTimetableCapacity key={"capacity-"+school.id} schoolId={school.id} canManage={!!canEdit}/>}</>}
-      {!!view.offers.length && <section className="space-y-3"><h2 className="font-bold text-lg">Current sandbox proposals</h2>{view.offers.map(o=><div key={o.id} className="rounded-xl border p-3"><p className="font-semibold">{o.schoolName} · {o.plan.name}</p><p>{nameFor(o.stage)} · {nameFor(o.deliveryModel)} · {nameFor(o.plan.mode)} · revision {o.revision} · {o.status}</p><p>{fmt(o.estimate.totalUgx)} / {o.estimate.periodDays} days (estimate)</p><p>Planned classroom delivery: {SCHOOL_CLASSROOM_PROVIDER_LABELS[o.plan.classroomProvider??"interactive_only"]}</p></div>)}</section>}
+      {view.ready && <><SproutsSafety canManage={!!canEdit} /><SproutsCustodyReview canManage={!!canEdit} /></>}
+      {school && view.ready && <><SchoolClassroomCommissioning key={"commissioning-"+school.id} schoolId={school.id} schoolName={school.name} canManage={!!canEdit}/><SchoolReadiness key={school.id} school={school} canManage={!!canEdit} onSaved={load} /><SchoolCalendarPolicy key={"calendar-"+school.id} schoolId={school.id} canManage={!!canEdit} /><SchoolCyclePreviews key={"cycles-"+school.id} schoolId={school.id} canManage={!!canEdit} policyRevision={view.policy.revision}/>{school.stages.some(s=>s!=="sprouts")&&<SchoolTimetableCapacity key={"capacity-"+school.id} schoolId={school.id} canManage={!!canEdit}/>}</>}
+      {!!view.offers.length && <section className="space-y-3"><h2 className="font-bold text-lg">Current {view.environment} proposals</h2>{view.offers.map(o=><div key={o.id} className="rounded-xl border p-3"><p className="font-semibold">{o.schoolName} · {o.plan.name}</p><p>{nameFor(o.stage)} · {nameFor(o.deliveryModel)} · {nameFor(o.plan.mode)} · revision {o.revision} · {o.status}</p><p>{fmt(o.estimate.totalUgx)} / {o.estimate.periodDays} days (estimate)</p><p>Planned classroom delivery: {SCHOOL_CLASSROOM_PROVIDER_LABELS[o.plan.classroomProvider??"interactive_only"]}</p></div>)}</section>}
     </>}
   </main>;
 }

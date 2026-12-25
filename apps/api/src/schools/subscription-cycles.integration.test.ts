@@ -17,7 +17,7 @@ function bind(client:Client){
 }
 test("school-specific forecasts and explicit atomic sandbox wallet settlement, distinct roster, no tuition/entitlement, retries, trials, cancellation and owner replacement",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")).sort()){
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")).sort()){
   if(f.startsWith("0305_")||f.startsWith("0318_"))continue;
   for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  }

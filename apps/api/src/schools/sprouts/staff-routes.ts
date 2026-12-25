@@ -1,7 +1,9 @@
 import { Hono,type Context } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../../auth/middleware.js";
-import { db } from "../../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "../live-authorization.js";
+const db=createSchoolDb(["sprouts"]);
 import { inPractice } from "../../db/practice-context.js";
 import { hasTable } from "../../lib/schema.js";
 import { getPlatformEnvironment } from "../../lib/settings.js";
@@ -9,7 +11,7 @@ import { newId } from "../../lib/ids.js";
 
 const id=z.string().min(1).max(160);
 const revision=z.number().int().min(1);
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["sprouts_staff_memberships","sprouts_responsibility","sprouts_staff_audit","sprouts_guardians","sprouts_care_events","sprouts_care_visits","school_pilot_profiles","school_academic_admissions"].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(["sprouts_staff_memberships","sprouts_responsibility","sprouts_staff_audit","sprouts_guardians","sprouts_care_events","sprouts_care_visits","school_pilot_profiles","school_academic_admissions"].map(hasTable))).every(Boolean);
 const unavailable=(c:Context)=>c.json({error:"sandbox_only",message:"Synthetic Sprouts responsibility is unavailable. Never use it for real children."},409);
 const denied=(c:Context)=>c.json({error:"not_found",message:"Not available to this account."},404);
 const conflict=(c:Context)=>c.json({error:"responsibility_changed",message:"Current authority, visit or revision has changed. Refresh and review."},409);

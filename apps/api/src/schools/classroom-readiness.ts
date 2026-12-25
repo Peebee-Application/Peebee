@@ -1,13 +1,15 @@
 import {Hono,type Context} from 'hono';
 import {z} from 'zod';
 import {requireAuth} from '../auth/middleware.js';
-import {db} from '../db/client.js';
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["private_classroom"]);
 import {inPractice} from '../db/practice-context.js';
 import {hasTable} from '../lib/schema.js';
 import {getPlatformEnvironment} from '../lib/settings.js';
 import {academicAccountCurrentSQL} from './academic-account-roles.js';
 
-const ready=async()=>await getPlatformEnvironment()==='sandbox'&&!inPractice()&&(await Promise.all(['school_classroom_readiness','school_classroom_readiness_audit','school_academic_account_roles','school_academic_sessions','school_academic_admissions','school_academic_cohort_members','school_pilot_profiles','edu_classes'].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(['school_classroom_readiness','school_classroom_readiness_audit','school_academic_account_roles','school_academic_sessions','school_academic_admissions','school_academic_cohort_members','school_pilot_profiles','edu_classes'].map(hasTable))).every(Boolean);
 const unavailable=(c:Context)=>c.json({error:'sandbox_only',message:'Classroom readiness planning is synthetic sandbox only.'},409);
 const denied=(c:Context)=>c.json({error:'not_found',message:'Classroom readiness is unavailable to this account.'},404);
 const conflict=(c:Context)=>c.json({error:'classroom_readiness_changed',message:'Current school, teacher, session or readiness revision changed. Refresh and review.'},409);

@@ -1,6 +1,8 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
-import {db} from "../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["campus"]);
 import {requireAuth} from "../auth/middleware.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
 import {inPractice} from "../db/practice-context.js";
@@ -9,7 +11,7 @@ import {newId} from "../lib/ids.js";
 import {staffReady,staffAuthoritySQL,staffVerifiedUserSQL} from "./staff-access.js";
 import {readPolicy} from "./subscription-routes.js";
 import type {CampusProgramme,CampusRegistration,CampusProgrammeDesk} from "@peebee/shared";
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["school_campus_programmes","school_campus_registrations","school_campus_audit","school_academic_calendar_intakes","school_academic_admissions","school_progression_policies","school_academic_account_roles","school_pilot_profiles","school_academic_cohort_members"].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(["school_campus_programmes","school_campus_registrations","school_campus_audit","school_academic_calendar_intakes","school_academic_admissions","school_progression_policies","school_academic_account_roles","school_pilot_profiles","school_academic_cohort_members"].map(hasTable))).every(Boolean);
 const id=z.string().min(1).max(160),label=z.string().trim().min(1).max(120),version=z.number().int().min(1);
 const input=z.object({intakeId:id,faculty:label,department:label,programmeCode:z.string().trim().min(1).max(40),programmeName:label,minimumCredits:z.number().int().min(1).max(10000),subjects:z.array(z.object({classId:id,credits:z.number().int().min(1).max(1000)}).strict()).min(1).max(100).refine(x=>new Set(x.map(y=>y.classId)).size===x.length),confirmed:z.literal(true)}).strict().refine(x=>x.minimumCredits<=x.subjects.reduce((n,b)=>n+b.credits,0));
 const enabled=`COALESCE((SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.allowCampusProgrammes') ELSE 0 END FROM settings WHERE key='school_subscription_sandbox_policy'),0)=1 AND (SELECT value FROM settings WHERE key='platform_environment')='sandbox'`;

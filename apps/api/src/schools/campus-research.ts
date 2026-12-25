@@ -1,6 +1,8 @@
 import {Hono,type Context} from 'hono';
 import {z} from 'zod';
-import {db} from '../db/client.js';
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["campus"]);
 import {requireAuth} from '../auth/middleware.js';
 import {getPlatformEnvironment} from '../lib/settings.js';
 import {inPractice} from '../db/practice-context.js';
@@ -10,8 +12,8 @@ import {staffReady,staffAuthoritySQL,staffVerifiedUserSQL,appointmentCurrentSQL}
 import {readPolicy} from './subscription-routes.js';
 import {CAMPUS_RESEARCH_KINDS,type CampusResearchDesk,type CampusResearchPlan,type CampusResearchMilestone} from '@peebee/shared';
 type Row=Record<string,unknown>;
-const ready=async()=>await getPlatformEnvironment()==='sandbox'&&!inPractice()&&await staffReady()&&(await Promise.all(['school_campus_research_plans','school_campus_research_milestones','school_campus_research_submissions','school_campus_research_final_reviews','school_campus_research_audit','school_campus_registrations','school_campus_programmes','school_academic_calendar_intakes','school_academic_admissions','school_academic_account_roles','school_pilot_profiles'].map(hasTable))).every(Boolean);
-const id=z.string().min(1).max(160),revision=z.number().int().min(1),fiction=z.string().trim().regex(/^DEMO-[A-Z0-9][A-Z0-9 _-]{0,110}$/),evidence=z.string().regex(/^DEMO-[A-Z0-9_-]{1,60}$/);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&await staffReady()&&(await Promise.all(['school_campus_research_plans','school_campus_research_milestones','school_campus_research_submissions','school_campus_research_final_reviews','school_campus_research_audit','school_campus_registrations','school_campus_programmes','school_academic_calendar_intakes','school_academic_admissions','school_academic_account_roles','school_pilot_profiles'].map(hasTable))).every(Boolean);
+const id=z.string().min(1).max(160),revision=z.number().int().min(1),fiction=z.string().trim().regex(/^[A-Z0-9][A-Z0-9 .:/_-]{1,115}$/i),evidence=z.string().regex(/^[A-Z0-9][A-Z0-9 .:/_-]{1,64}$/i);
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(x=>{const d=new Date(x+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===x});
 const text=z.string().trim().min(1).max(500);
 const policy=(key:string,defaultValue:number)=>`COALESCE((SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.${key}') ELSE 0 END FROM settings WHERE key='school_subscription_sandbox_policy'),${defaultValue})`;

@@ -14,7 +14,7 @@ function bind(client:Client){const prepare=(sql:string)=>({sql,args:[] as unknow
 
 test("sandbox partial tuition receipts, idempotent debit, independent reversal, no owner payout or live funds",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0335_")&&!x.startsWith("0336_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")&&!x.startsWith("0335_")&&!x.startsWith("0336_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
  const tokens:Record<string,string>={};
  for(const [uid,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["bursar","customer",null,3],["student","customer",null,4],["guardian","customer",null,5],["outsider","customer",null,6],["sprouts","customer",null,7]] as const){await client.execute({sql:"INSERT INTO users(id,phone,name,password_hash,role,admin_role,phone_verified_at) VALUES(?,?,?,?,?,?,?)",args:[uid,"+25677000335"+n,uid,"synthetic",role,adminRole,"2026-01-01"]});tokens[uid]=await signToken({sub:uid,role});}

@@ -1,14 +1,16 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
 import {requireAuth} from "../auth/middleware.js";
-import {db} from "../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["sprouts","foundations","academy","campus"]);
 import {inPractice} from "../db/practice-context.js";
 import {hasTable} from "../lib/schema.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
 import {newId} from "../lib/ids.js";
 import {academicAccountCurrentSQL} from "./academic-account-roles.js";
 
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["school_interim_reports","school_academic_sessions","school_academic_admissions","school_academic_account_roles","school_academic_cohort_members","school_academic_attendance","school_exam_rules","school_exam_results","school_pilot_profiles","edu_classes"].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(["school_interim_reports","school_academic_sessions","school_academic_admissions","school_academic_account_roles","school_academic_cohort_members","school_academic_attendance","school_exam_rules","school_exam_results","school_pilot_profiles","edu_classes"].map(hasTable))).every(Boolean);
 const unavailable=(c:Context)=>c.json({error:"sandbox_only",message:"Synthetic interim reports only."},409);
 const denied=(c:Context)=>c.json({error:"not_found",message:"Academic report unavailable."},404);
 const stale=(c:Context)=>c.json({error:"report_changed",message:"Results, attendance or authority changed. Refresh the preview."},409);

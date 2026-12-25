@@ -1,6 +1,8 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
-import {db} from "../../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "../live-authorization.js";
+const db=createSchoolDb(["sprouts"]);
 import {requireAuth} from "../../auth/middleware.js";
 import {inPractice} from "../../db/practice-context.js";
 import {hasTable} from "../../lib/schema.js";
@@ -9,7 +11,7 @@ import {newId} from "../../lib/ids.js";
 import {readPolicy} from "../subscription-routes.js";
 import {SPROUTS_AGE_BANDS,type SproutsCustomTemplateVersion,type SproutsLearningTemplate} from "@peebee/shared";
 
-export const customTemplatesReady=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["sprouts_custom_templates","sprouts_custom_template_audit","sprouts_learning_plans","sprouts_staff_memberships","sprouts_guardians","school_pilot_profiles"].map(hasTable))).every(Boolean);
+export const customTemplatesReady=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(["sprouts_custom_templates","sprouts_custom_template_audit","sprouts_learning_plans","sprouts_staff_memberships","sprouts_guardians","school_pilot_profiles"].map(hasTable))).every(Boolean);
 const cfg=(key:string,fallback:number)=>`COALESCE((SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.${key}') END FROM settings WHERE key='school_subscription_sandbox_policy'),${fallback})`;
 export const customEnabled=`${cfg("allowSproutsLearning",0)}=1 AND ${cfg("allowSproutsCustomTemplates",0)}=1 AND (SELECT value FROM settings WHERE key='platform_environment')='sandbox'`;
 const cap=cfg("sproutsCustomTemplateLimit",100);

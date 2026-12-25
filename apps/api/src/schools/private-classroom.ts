@@ -1,7 +1,9 @@
 import {Hono,type Context} from 'hono';
 import {z} from 'zod';
 import {requireAuth} from '../auth/middleware.js';
-import {db} from '../db/client.js';
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["private_classroom"]);
 import {inPractice} from '../db/practice-context.js';
 import {hasTable} from '../lib/schema.js';
 import {getPlatformEnvironment} from '../lib/settings.js';
@@ -10,7 +12,7 @@ import {academicAccountCurrentSQL} from './academic-account-roles.js';
 import {readPolicy} from './subscription-routes.js';
 import type {PrivateSchoolClassroomView,PrivateSchoolQuestion,PrivateSchoolPoll,SchoolClassroomDeliveryProvider} from '@peebee/shared';
 const tables=['school_private_classrooms','school_private_classroom_participants','school_private_classroom_questions','school_private_classroom_polls','school_private_classroom_votes','school_private_classroom_audit','school_classroom_commissioning','school_classroom_readiness','school_academic_account_roles','school_academic_sessions','school_academic_admissions','school_academic_cohort_members','school_pilot_profiles','school_subscription_offers','edu_classes'];
-const ready=async()=>await getPlatformEnvironment()==='sandbox'&&!inPractice()&&(await Promise.all(tables.map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(tables.map(hasTable))).every(Boolean);
 const empty=():PrivateSchoolClassroomView=>({ready:false,enabled:false,refreshSeconds:5,role:null,canOpen:false,canClose:false,readinessRevision:null,room:null,questions:[],polls:[],media:{available:false,reason:'pilot_media_locked'}});
 const denied=(c:Context)=>c.json({error:'not_found',message:'Private school classroom unavailable.'},404);
 const stale=(c:Context)=>c.json({error:'private_classroom_changed',message:'Classroom, school, policy, readiness, roster or revision changed. Refresh your school schedule.'},409);

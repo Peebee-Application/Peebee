@@ -463,3 +463,4 @@ export * from "./school-private-classroom.js";
 export * from "./school-classroom-commissioning.js";
 
 export * from "./school-tuition-types.js";
+export * from "./school-live-operations.js";

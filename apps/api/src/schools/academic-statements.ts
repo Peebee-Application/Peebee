@@ -1,6 +1,8 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
-import {db} from "../db/client.js";
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["sprouts","foundations","academy","campus"]);
 import {requireAuth} from "../auth/middleware.js";
 import {inPractice} from "../db/practice-context.js";
 import {getPlatformEnvironment} from "../lib/settings.js";
@@ -10,7 +12,7 @@ import {staffAuthoritySQL,staffVerifiedUserSQL,staffReady} from "./staff-access.
 import {readPolicy} from "./subscription-routes.js";
 import type {SchoolStatementDesk,SchoolStatementRecord,SchoolStatementSnapshot} from "@peebee/shared";
 const tables=["school_academic_statements","school_academic_statement_audit","school_progression_decisions","school_progression_policies","school_academic_calendar_intakes","school_academic_admissions","school_academic_account_roles","school_pilot_profiles"];
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(tables.map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(tables.map(hasTable))).every(Boolean);
 const policy=(key:string)=>`COALESCE((SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.${key}') ELSE 0 END FROM settings WHERE key='school_subscription_sandbox_policy'),0)=1 AND (SELECT value FROM settings WHERE key='platform_environment')='sandbox'`;
 const enabled=policy("allowSchoolAcademicStatements"),ownerVerified=`o.status='active' AND (o.phone_verified_at IS NOT NULL OR o.email_verified_at IS NOT NULL)`;
 const schoolCurrent=`s.status='active' AND s.kind!='independent_tutor' AND p.environment='sandbox' AND p.status='pilot_approved' AND ${ownerVerified}`;

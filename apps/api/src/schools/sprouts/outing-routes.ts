@@ -1,13 +1,15 @@
 import {Hono,type Context} from "hono";
 import {z} from "zod";
 import {requireAuth} from "../../auth/middleware.js";
-import {db} from "../../db/client.js";
+
+import {getOperationalSchoolEnvironment,createSchoolDb,schoolRefSchema} from "../live-authorization.js";
+const db=createSchoolDb(["sprouts"]);
 import {inPractice} from "../../db/practice-context.js";
 import {hasTable} from "../../lib/schema.js";
 import {getPlatformEnvironment} from "../../lib/settings.js";
 import {newId} from "../../lib/ids.js";
 
-const ready=async()=>await getPlatformEnvironment()==="sandbox"&&!inPractice()&&(await Promise.all(["sprouts_outing_rehearsals","sprouts_outing_events","sprouts_care_visits","sprouts_responsibility","sprouts_staff_memberships","sprouts_guardians","sprouts_custody_cases","school_pilot_profiles","school_academic_admissions"].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(["sprouts_outing_rehearsals","sprouts_outing_events","sprouts_care_visits","sprouts_responsibility","sprouts_staff_memberships","sprouts_guardians","sprouts_custody_cases","school_pilot_profiles","school_academic_admissions"].map(hasTable))).every(Boolean);
 const unavailable=(c:Context)=>c.json({error:"sandbox_only",message:"Fictional outing rehearsal only."},409);
 const denied=(c:Context)=>c.json({error:"not_found",message:"Outing unavailable."},404);
 const stale=(c:Context)=>c.json({error:"outing_changed",message:"Consent, responsibility or care status changed. Refresh and retain supervised care."},409);
@@ -32,7 +34,7 @@ async function withTransport(rows:Record<string,unknown>[]) {
  return result.map(r=>{const t=data.rows.find(v=>v.outing_id===r.id);return t?{...r,transport:{manifestId:String(t.manifest_id),vehicleRef:String(t.vehicle_ref),driverName:String(t.driver_name),attendantName:String(t.attendant_name),status:String(t.status),childState:String(t.state)}}:r});
 }
 const action=z.object({revision:z.number().int().min(1),confirmed:z.literal(true)}).strict();
-const create=z.object({visitId:z.string().min(1).max(160),destinationRef:z.string().regex(/^DEMO-[A-Z0-9_-]{1,32}$/),responsibilityRevision:z.number().int().min(1)}).strict();
+const create=(env:"sandbox"|"live")=>z.object({visitId:z.string().min(1).max(160),destinationRef:schoolRefSchema(env,32),responsibilityRevision:z.number().int().min(1)}).strict();
 export const sproutsOutingRoutes=new Hono();const routes=sproutsOutingRoutes;
 const homeFree=async()=>await hasTable('sprouts_home_children')?"AND NOT EXISTS(SELECT 1 FROM sprouts_home_children h WHERE h.visit_id=v.id AND h.school_id=v.school_id AND h.environment=v.environment AND h.state IN('expected','boarded'))":"";
 routes.get("/schools/:schoolId/sprouts/outings",requireAuth,async c=>{
@@ -44,7 +46,7 @@ routes.get("/schools/:schoolId/sprouts/outings",requireAuth,async c=>{
  return c.json({ready:true,visits:visits.rows.map(r=>({visitId:String(r.id),learnerRef:String(r.learner_ref),responsibilityRevision:Number(r.revision)})),outings:await withTransport(list.rows)});
 });
 routes.post("/schools/:schoolId/sprouts/outings",requireAuth,async c=>{
- if(!await ready())return unavailable(c);const sid=c.req.param("schoolId")??"",actor=c.get("user").sub,p=create.safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
+ const env=await getOperationalSchoolEnvironment();if(!env||!await ready())return unavailable(c);const sid=c.req.param("schoolId")??"",actor=c.get("user").sub,p=create(env).safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
  const id=newId("sout");
  const w=await db.execute({sql:`INSERT OR IGNORE INTO sprouts_outing_rehearsals(id,school_id,environment,visit_id,destination_ref,opened_by,escort_member_id,responsibility_revision,status,changed_by)
  SELECT ?,s.id,'sandbox',v.id,?,s.owner_id,m.id,r.revision,'proposed',s.owner_id FROM sprouts_care_visits v ${core} ${staffJoin}

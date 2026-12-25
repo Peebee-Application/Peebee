@@ -1361,6 +1361,33 @@ export function educationMethods(request: RequestFn) {
     async adminLearnSchools() {
       return request<{ ok: true; schools: (StudioSchool & { ownerName: string; ownerId: string })[] }>("/v1/admin/learn-schools");
     },
+    async schoolLiveAuthorizations(schoolId: string) {
+      return request<import("./school-live-operations.js").SchoolLiveAuthorizationsOwnerView>(`/v1/schools/${encodeURIComponent(schoolId)}/live-authorizations`);
+    },
+    async schoolSubscriptionEntitlement(schoolId: string) {
+      return request<{ ready: boolean; environment: "live" | "sandbox" | null; entitlement: import("./school-live-operations.js").SchoolSubscriptionEntitlement | null; intents: import("./school-live-operations.js").SchoolSubscriptionPaymentIntent[] }>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/entitlement`);
+    },
+    async paySchoolSubscriptionCycleIntent(schoolId: string, contractId: string, body: { cycleId: string; cycleRevision: number; expectedAmountUgx: number; method: import("./school-live-operations.js").SchoolPaymentMethod; fundingPolicy?: import("./school-live-operations.js").SchoolFundingPolicy; payerPhone?: string; requestId: string; confirmed: true }) {
+      return request<{ ok: true; intent: import("./school-live-operations.js").SchoolSubscriptionPaymentIntent; replayed?: boolean }>(`/v1/schools/${encodeURIComponent(schoolId)}/subscription/cycles/${encodeURIComponent(contractId)}/pay-intent`, { method: "POST", body: JSON.stringify(body) });
+    },
+    async schoolClassroomConnectOrders(schoolId: string) {
+      return request<{ ready: boolean; environment: "live" | "sandbox" | null; orders: import("./school-live-operations.js").SchoolClassroomConnectOrder[] }>(`/v1/schools/${encodeURIComponent(schoolId)}/classroom-connect`);
+    },
+    async createSchoolClassroomConnectOrder(schoolId: string, body: { siteRef: string; pathway: "existing_equipment" | "targeted_upgrade" | "full_transformation"; customerFundedOnly: true; equipmentCompatibility: import("./school-live-operations.js").SchoolClassroomConnectOrder["equipmentCompatibility"]; serviceQuoteUgx: number; equipmentBudgetEstimateUgx: number; supportTier: "standard" | "priority" | "managed"; supportNotes?: string }) {
+      return request<{ ok: true; id: string; status: string }>(`/v1/schools/${encodeURIComponent(schoolId)}/classroom-connect`, { method: "POST", body: JSON.stringify(body) });
+    },
+    async myTuitionPaymentIntents() {
+      return request<{ ready: boolean; environment: "live" | "sandbox" | null; intents: import("./school-live-operations.js").SchoolTuitionPaymentIntent[]; receipts: Array<{ id: string; obligationId: string; schoolId: string; amountUgx: number; method: string; provider: string | null; providerRef: string | null; paidAt: string; refund: { id: string; status: string; revision: number; reviewedAt: string | null } | null }> }>("/v1/academic/me/tuition-payment-intents");
+    },
+    async payTuitionObligationIntent(obligationId: string, body: { revision: number; amountUgx: number; expectedBalanceUgx: number; method: "wallet" | "mtn_momo" | "airtel_money" | "card"; payerPhone?: string; requestId: string; confirmed: true }) {
+      return request<{ ok: true; intent: import("./school-live-operations.js").SchoolTuitionPaymentIntent; receiptId?: string; replayed?: boolean }>(`/v1/academic/me/tuition-obligations/${encodeURIComponent(obligationId)}/pay-intent`, { method: "POST", body: JSON.stringify(body) });
+    },
+    async requestPrivateClassroomMediaToken(sessionId: string, roomId: string) {
+      return request<{ ok: true; mode: string; lowBandwidthAudioOnlyAvailable?: boolean; lowBandwidthRecovery?: boolean; media: { provider: string; hlsUrl: string; playerUrl: string; expiresAt: string } | null; message?: string }>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/media/viewer-token`, { method: "POST", body: "{}" });
+    },
+    async emergencyStopPrivateClassroomMedia(sessionId: string, roomId: string, reason: string) {
+      return request<{ ok: true; status: "stopped" }>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/media/emergency-stop`, { method: "POST", body: JSON.stringify({ reason, confirmed: true }) });
+    },
     async adminSetLearnSchoolStatus(id: string, status: SchoolStatus) {
       return request<{ ok: true; status: SchoolStatus }>(`/v1/admin/learn-schools/${encodeURIComponent(id)}/status`, {
         method: "POST",

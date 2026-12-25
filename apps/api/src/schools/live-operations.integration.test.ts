@@ -1,0 +1,721 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createClient, type InArgs } from "@libsql/client";
+import { generateKeyPair, exportJWK } from "jose";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import app from "../app.js";
+import { setD1Binding } from "../db/client.js";
+import { splitSqlStatements } from "../db/split-sql.js";
+import { resetSchemaCache } from "../lib/schema.js";
+import { invalidateSettingsCache, setPlatformEnvironment } from "../lib/settings.js";
+import { signToken } from "../auth/jwt.js";
+
+process.env.JWT_SECRET = "schools-live-operations-test-secret";
+
+const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migrations");
+
+function bind(client: ReturnType<typeof createClient>) {
+  setD1Binding({
+    prepare(sql: string) {
+      let args: InArgs = [];
+      const stmt = {
+        bind(...v: unknown[]) {
+          args = v as InArgs;
+          return stmt;
+        },
+        async all() {
+          const r = await client.execute({ sql, args });
+          return { results: r.rows, success: true, meta: { changes: r.rowsAffected } };
+        },
+        async run() {
+          const r = await client.execute({ sql, args });
+          return { results: r.rows, success: true, meta: { changes: r.rowsAffected } };
+        },
+        async first() {
+          const r = await client.execute({ sql, args });
+          return r.rows[0] ?? null;
+        },
+      };
+      return stmt;
+    },
+    async batch(stmts: Array<{ all: () => Promise<unknown> }>) {
+      const out = [];
+      for (const s of stmts) out.push(await s.all());
+      return out;
+    },
+  } as unknown as Parameters<typeof setD1Binding>[0]);
+}
+
+async function call(path: string, userId: string, body?: unknown, method?: string, role: "customer" | "admin" = "customer", adminRole?: string) {
+  const token = await signToken({ sub: userId, role, ...(adminRole ? { adminRole } : {}) } as Parameters<typeof signToken>[0]);
+  const res = await app.request(path, {
+    method: method ?? (body === undefined ? "GET" : "POST"),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  return { status: res.status, json: await res.json().catch(() => null) };
+}
+
+const VALID_EVIDENCE = {
+  institutionRegistrationRef: "MOES-UG-2026-4410",
+  leadershipVerificationRef: "NIN-LEAD-99210",
+  safeguardingPolicyRef: "SG-POL-2026-01",
+  staffVettingRef: "VET-STAFF-2026-88",
+  dataProtectionRef: "PDPO-UG-2026-12",
+  incidentRecoveryRef: "IRP-SCHOOL-2026-04",
+};
+
+test("live-school authorization, all-stage live operations, billing, tuition, private media, and Classroom Connect", async () => {
+  const client = createClient({ url: ":memory:" });
+  const files = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
+  for (const f of files) {
+    for (const stmt of splitSqlStatements(readFileSync(join(migrationsDir, f), "utf8"))) {
+      await client.execute(stmt);
+    }
+  }
+  const fkErrors = (await client.execute("PRAGMA foreign_key_check")).rows;
+  assert.equal(fkErrors.length, 0, "migration upgrade must have zero foreign key errors");
+
+  bind(client);
+  resetSchemaCache();
+  invalidateSettingsCache();
+  await setPlatformEnvironment("live");
+
+  // Seed users: 2 superadmins, 2 school owners, 1 bursar, 1 teacher, 1 student, 1 installer
+  for (const [id, role, adminRole, phone] of [
+    ["adm1", "admin", "super_admin", "+256700000001"],
+    ["adm2", "admin", "super_admin", "+256700000002"],
+    ["ownerA", "customer", null, "+256700000010"],
+    ["ownerB", "customer", null, "+256700000011"],
+    ["bursarA", "customer", null, "+256700000012"],
+    ["teacherA", "customer", null, "+256700000013"],
+    ["studentA", "customer", null, "+256700000014"],
+    ["installerA", "customer", null, "+256700000015"],
+  ] as const) {
+    await client.execute({
+      sql: `INSERT INTO users(id, phone, name, password_hash, role, status, admin_role, phone_verified_at, wallet_balance, wallet_balance_sandbox)
+            VALUES(?, ?, ?, 'test-hash', ?, 'active', ?, datetime('now'), 500000, 500000)`,
+      args: [id, phone, id, role, adminRole],
+    });
+    if (role === "customer") {
+      await client.execute({
+        sql: "INSERT INTO personal_wallets(user_id, activated_at) VALUES(?, datetime('now'))",
+        args: [id],
+      });
+    }
+  }
+
+  // Seed 2 academic schools
+  for (const [sid, oid, name] of [
+    ["schoolA", "ownerA", "Kampala Horizon School"],
+    ["schoolB", "ownerB", "Entebbe Lake Academy"],
+  ] as const) {
+    await client.execute({
+      sql: `INSERT INTO edu_schools(id, owner_id, name, slug, kind, streams, status)
+            VALUES(?, ?, ?, ?, 'school', 'sprouts,foundations,academy,compass', 'active')`,
+      args: [sid, oid, name, sid],
+    });
+  }
+
+  // 1. DEFAULT-OFF IN LIVE MODE: unapproved school cannot configure live readiness, offers, billing, or Classroom Connect
+  const denyReadiness = await call(
+    "/v1/admin/school-admissions/schoolA/readiness",
+    "adm1",
+    {
+      revision: 0,
+      countryCode: "UG",
+      campusLabel: "Main Campus",
+      stages: ["foundations", "academy", "compass"],
+      deliveryModels: ["physical", "virtual", "rotating_hybrid"],
+      enrolmentLimit: 200,
+      status: "pilot_approved",
+    },
+    "PUT",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(denyReadiness.status, 409, "live readiness must fail closed without live authorization");
+
+  const denyConnect = await call("/v1/schools/schoolA/classroom-connect", "ownerA", {
+    siteRef: "CAMPUS-BLOCK-A",
+    pathway: "targeted_upgrade",
+    customerFundedOnly: true,
+    equipmentCompatibility: {
+      powerVerified: true,
+      internetUplinkKbps: 15000,
+      audioCaptureReady: true,
+      cameraMountReady: true,
+      lightingChecked: true,
+      notes: "Checked",
+    },
+    serviceQuoteUgx: 450000,
+    equipmentBudgetEstimateUgx: 1200000,
+    supportTier: "standard",
+  });
+  assert.equal(denyConnect.status, 403, "Classroom Connect must fail closed without live authorization");
+
+  // 2. LIVE AUTHORIZATION: reject DEMO- evidence, reject self-approval, accept independent two-person approval
+  const demoRejected = await call(
+    "/v1/admin/schools/live-authorizations",
+    "adm1",
+    {
+      schoolId: "schoolA",
+      scope: "foundations",
+      institutionVerificationRef: "DEMO-INST-1",
+      safeguardingReadinessRef: "SG-2026-01",
+      staffVerificationRef: "STF-2026-01",
+      evidence: VALID_EVIDENCE,
+      validDays: 90,
+    },
+    "POST",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(demoRejected.status, 400, "synthetic DEMO- references must be rejected in live authorizations");
+
+  const scopesToApprove = [
+    "sprouts",
+    "foundations",
+    "academy",
+    "campus",
+    "subscription_billing",
+    "tuition_billing",
+    "private_classroom",
+    "classroom_recording",
+    "classroom_connect",
+  ] as const;
+
+  const authIds: Record<string, string> = {};
+  for (const scope of scopesToApprove) {
+    const prop = await call(
+      "/v1/admin/schools/live-authorizations",
+      "adm1",
+      {
+        schoolId: "schoolA",
+        scope,
+        institutionVerificationRef: `MOES-REG-${scope.toUpperCase()}`,
+        safeguardingReadinessRef: `SG-READY-${scope.toUpperCase()}`,
+        staffVerificationRef: `STAFF-VET-${scope.toUpperCase()}`,
+        evidence: VALID_EVIDENCE,
+        validDays: 180,
+      },
+      "POST",
+      "admin",
+      "super_admin",
+    );
+    assert.equal(prop.status, 201, `propose ${scope}: ${JSON.stringify(prop.json)}`);
+    authIds[scope] = prop.json.id;
+
+    // Self-approval by proposer MUST fail
+    const selfApprove = await call(
+      `/v1/admin/schools/live-authorizations/${prop.json.id}/approve`,
+      "adm1",
+      { revision: 1, reason: "Self attempt", confirmed: true },
+      "POST",
+      "admin",
+      "super_admin",
+    );
+    assert.equal(selfApprove.status, 409, "proposer must not self-approve live authorization");
+
+    // Independent second super_admin approval succeeds
+    const indepApprove = await call(
+      `/v1/admin/schools/live-authorizations/${prop.json.id}/approve`,
+      "adm2",
+      { revision: 1, reason: "Independently verified documents", confirmed: true },
+      "POST",
+      "admin",
+      "super_admin",
+    );
+    assert.equal(indepApprove.status, 200, `approve ${scope}: ${JSON.stringify(indepApprove.json)}`);
+  }
+
+  // Owner can inspect their own live authorizations, but School B cannot inspect School A
+  const ownerAuthView = await call("/v1/schools/schoolA/live-authorizations", "ownerA");
+  assert.equal(ownerAuthView.status, 200);
+  assert.equal(ownerAuthView.json.authorizations.length, scopesToApprove.length);
+  assert.equal((await call("/v1/schools/schoolA/live-authorizations", "ownerB")).status, 404);
+
+  // 3. LIVE POLICY, READINESS, SUBSCRIPTION OFFER, ENROLMENT & SYNTHETIC DEMO- REJECTION
+  const livePlan = {
+    id: "live-campus-plan",
+    name: "Live School Plan",
+    stages: ["sprouts", "foundations", "academy", "compass"],
+    deliveryModels: ["physical", "virtual", "rotating_hybrid"],
+    mode: "hybrid",
+    periodDays: 30,
+    trialDays: 0,
+    graceDays: 7,
+    baseUgx: 50000,
+    perStudentUgx: 5000,
+    includedStudents: 1,
+    minimumUgx: 50000,
+    maximumUgx: 500000,
+    maxStudents: 500,
+    enabled: true,
+    classroomProvider: "private_cloudflare",
+    classroomRecordingRetentionDays: 30,
+  };
+  const savePolicy = await call(
+    "/v1/admin/school-subscriptions/policy",
+    "adm1",
+    {
+      revision: 0,
+      enabled: true,
+      allowSchoolOverrides: false,
+      allowSandboxSettlement: true,
+      allowStaffDesks: true,
+      allowSchoolLessonWorkspace: true,
+      allowSchoolProgression: true,
+      allowSchoolAcademicStatements: true,
+      allowSchoolTuition: true,
+      allowSchoolTuitionSettlement: true,
+      allowCampusProgrammes: true,
+      allowCampusResearch: true,
+      allowSchoolGuardianAccess: true,
+      allowSproutsCarePlans: true,
+      allowSproutsLearning: true,
+      allowSproutsTransport: true,
+      allowSproutsHomeTransport: true,
+      allowPrivateSchoolClassroom: true,
+      requireSchoolClassroomCommissioning: true,
+      plans: [livePlan],
+    },
+    "PUT",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(savePolicy.status, 200, JSON.stringify(savePolicy.json));
+
+  const saveReadiness = await call(
+    "/v1/admin/school-admissions/schoolA/readiness",
+    "adm1",
+    {
+      revision: 0,
+      countryCode: "UG",
+      campusLabel: "Kampala Main Campus",
+      stages: ["sprouts", "foundations", "academy", "compass"],
+      deliveryModels: ["physical", "virtual", "rotating_hybrid"],
+      enrolmentLimit: 200,
+      status: "pilot_approved",
+    },
+    "PUT",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(saveReadiness.status, 200, JSON.stringify(saveReadiness.json));
+
+  const propOffer = await call(
+    "/v1/admin/school-subscriptions/offers",
+    "adm1",
+    {
+      schoolId: "schoolA",
+      policyRevision: 1,
+      expectedOfferRevision: 0,
+      planId: "live-campus-plan",
+      stage: "compass",
+      deliveryModel: "rotating_hybrid",
+      estimatedStudents: 1,
+      countBasis: "planned",
+    },
+    "POST",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(propOffer.status, 201, JSON.stringify(propOffer.json));
+  assert.equal(propOffer.json.offer.environment, "live");
+
+  // School B (unapproved) cannot receive a live offer
+  const propOfferB = await call(
+    "/v1/admin/school-subscriptions/offers",
+    "adm1",
+    {
+      schoolId: "schoolB",
+      policyRevision: 1,
+      expectedOfferRevision: 0,
+      planId: "live-campus-plan",
+      stage: "compass",
+      deliveryModel: "rotating_hybrid",
+      estimatedStudents: 1,
+      countBasis: "planned",
+    },
+    "POST",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(propOfferB.status, 409, "unapproved School B must not receive live offer");
+
+  const acceptOffer = await call(`/v1/schools/schoolA/subscription/${propOffer.json.offer.id}/accept`, "ownerA", {});
+  assert.equal(acceptOffer.status, 200);
+
+  // Reject DEMO- learner ref in live mode; accept real institutional learner ref
+  const badLearner = await call("/v1/schools/schoolA/admissions", "ownerA", {
+    learnerRef: "DEMO-LEARNER-1",
+    stage: "compass",
+    deliveryModel: "rotating_hybrid",
+    termLabel: "2026-T1",
+  });
+  assert.equal(badLearner.status, 400, "live admissions must reject synthetic DEMO- learnerRef");
+
+  const realAdmission = await call("/v1/schools/schoolA/admissions", "ownerA", {
+    learnerRef: "KHS-2026-0001",
+    stage: "compass",
+    deliveryModel: "rotating_hybrid",
+    termLabel: "2026-T1",
+  });
+  assert.equal(realAdmission.status, 201, JSON.stringify(realAdmission.json));
+  const admId = realAdmission.json.admission.id;
+
+  const enroll = await call(`/v1/schools/schoolA/admissions/${admId}/transition`, "ownerA", {
+    revision: 1,
+    status: "enrolled",
+  });
+  assert.equal(enroll.status, 200, JSON.stringify(enroll.json));
+
+  // 4. LIVE INSTITUTIONAL SUBSCRIPTION BILLING & ENTITLEMENT
+  const startContract = await call("/v1/schools/schoolA/subscription/cycles/start", "ownerA", {
+    offerId: propOffer.json.offer.id,
+    offerRevision: 1,
+    previewOnly: true,
+  });
+  assert.equal(startContract.status, 201, JSON.stringify(startContract.json));
+  const contractId = startContract.json.id;
+
+  const quoteCycle = await call(`/v1/schools/schoolA/subscription/cycles/${contractId}/quote`, "ownerA", {
+    revision: 1,
+    cycleNumber: 1,
+    expectedRoster: 1,
+  });
+  assert.equal(quoteCycle.status, 201, JSON.stringify(quoteCycle.json));
+  const cycleId = quoteCycle.json.id;
+
+  const ackCycle = await call(`/v1/schools/schoolA/subscription/cycles/${contractId}/acknowledge`, "ownerA", {
+    cycleId,
+    cycleRevision: 1,
+    contractRevision: 1,
+    previewOnly: true,
+  });
+  assert.equal(ackCycle.status, 200);
+
+  // Forecast acknowledgement NEVER grants entitlement
+  const entBefore = await call("/v1/schools/schoolA/subscription/entitlement", "ownerA");
+  assert.equal(entBefore.json.entitlement, null, "acknowledgement must not grant entitlement");
+
+  // Pay cycle atomically via live wallet (idempotent replay verified)
+  const subReqId = "11111111-1111-4111-8111-111111111111";
+  const paySub = await call(`/v1/schools/schoolA/subscription/cycles/${contractId}/pay-intent`, "ownerA", {
+    cycleId,
+    cycleRevision: 2,
+    expectedAmountUgx: 50000,
+    method: "wallet",
+    fundingPolicy: "owner_wallet",
+    requestId: subReqId,
+    confirmed: true,
+  });
+  assert.equal(paySub.status, 201, JSON.stringify(paySub.json));
+  assert.equal(paySub.json.intent.status, "verified");
+
+  const paySubReplay = await call(`/v1/schools/schoolA/subscription/cycles/${contractId}/pay-intent`, "ownerA", {
+    cycleId,
+    cycleRevision: 2,
+    expectedAmountUgx: 50000,
+    method: "wallet",
+    fundingPolicy: "owner_wallet",
+    requestId: subReqId,
+    confirmed: true,
+  });
+  assert.equal(paySubReplay.status, 200);
+  assert.equal(paySubReplay.json.replayed, true);
+
+  const entAfter = await call("/v1/schools/schoolA/subscription/entitlement", "ownerA");
+  assert.equal(entAfter.json.entitlement.status, "active");
+
+  // 5. LIVE TUITION: BURSAR PROPOSES -> OWNER ISSUES -> STUDENT PAYS PARTIALLY -> REVERSAL WORKS EVEN WHEN SUSPENDED
+  await client.execute({
+    sql: `INSERT INTO school_staff_appointments(id, school_id, environment, owner_id, account_id, role, status, changed_by)
+          VALUES('sta1', 'schoolA', 'live', 'ownerA', 'bursarA', 'bursar', 'invited', 'ownerA')`,
+    args: [],
+  });
+  await client.execute("UPDATE school_staff_appointments SET status='accepted', revision=2, changed_by='bursarA' WHERE id='sta1'");
+  await client.execute("UPDATE school_staff_appointments SET status='verified', revision=3, changed_by='ownerA' WHERE id='sta1'");
+  await client.execute({
+    sql: `INSERT INTO school_academic_account_roles(id, school_id, environment, owner_id, account_id, role, admission_id, status, changed_by)
+          VALUES('sar1', 'schoolA', 'live', 'ownerA', 'studentA', 'student', ?, 'invited', 'ownerA')`,
+    args: [admId],
+  });
+  await client.execute("UPDATE school_academic_account_roles SET status='accepted', revision=2, changed_by='studentA' WHERE id='sar1'");
+  await client.execute("UPDATE school_academic_account_roles SET status='verified', revision=3, changed_by='ownerA' WHERE id='sar1'");
+
+  const propTuition = await call("/v1/schools/schoolA/tuition-obligations", "bursarA", {
+    admissionId: admId,
+    payerKind: "student",
+    payerLinkId: "sar1",
+    category: "tuition",
+    label: "Term 1 Tuition",
+    grossUgx: 200000,
+    waiverUgx: 20000,
+    waiverReason: "Merit scholarship",
+    dueDay: "2030-01-15",
+    confirmed: true,
+  });
+  assert.equal(propTuition.status, 201, JSON.stringify(propTuition.json));
+  const obId = propTuition.json.id;
+
+  const issueTuition = await call(`/v1/schools/schoolA/tuition-obligations/${obId}/review`, "ownerA", {
+    revision: 1,
+    decision: "issue",
+    reason: "Approved term fee",
+    confirmed: true,
+  });
+  assert.equal(issueTuition.status, 200, JSON.stringify(issueTuition.json));
+
+  const tuiReqId = "22222222-2222-4222-8222-222222222222";
+  const payTuition = await call(`/v1/academic/me/tuition-obligations/${obId}/pay-intent`, "studentA", {
+    revision: 2,
+    amountUgx: 80000,
+    expectedBalanceUgx: 180000,
+    method: "wallet",
+    requestId: tuiReqId,
+    confirmed: true,
+  });
+  assert.equal(payTuition.status, 201, JSON.stringify(payTuition.json));
+  const receiptId = payTuition.json.receiptId;
+  assert.ok(receiptId);
+
+  // Suspend tuition_billing live authorization -> new payments MUST fail closed, but safe refund closure MUST still work!
+  const suspendTuition = await call(
+    `/v1/admin/schools/live-authorizations/${authIds.tuition_billing}/suspend`,
+    "adm2",
+    { revision: 2, reason: "Routine financial audit pause", confirmed: true },
+    "POST",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(suspendTuition.status, 200);
+
+  const payWhileSuspended = await call(`/v1/academic/me/tuition-obligations/${obId}/pay-intent`, "studentA", {
+    revision: 2,
+    amountUgx: 50000,
+    expectedBalanceUgx: 100000,
+    method: "wallet",
+    requestId: "33333333-3333-4333-8333-333333333333",
+    confirmed: true,
+  });
+  assert.equal(payWhileSuspended.status, 409, "new tuition payments must fail closed while authorization is suspended");
+
+  // Bursar proposes reversal & owner approves even while suspended (safe closure!)
+  const propRefund = await call("/v1/schools/schoolA/tuition-live-refunds", "bursarA", {
+    receiptId,
+    reason: "Overpayment adjustment",
+    confirmed: true,
+  });
+  assert.equal(propRefund.status, 201, JSON.stringify(propRefund.json));
+
+  const approveRefund = await call(`/v1/schools/schoolA/tuition-live-refunds/${propRefund.json.id}/review`, "ownerA", {
+    revision: 1,
+    approve: true,
+    reason: "Verified refund approved",
+    confirmed: true,
+  });
+  assert.equal(approveRefund.status, 200, JSON.stringify(approveRefund.json));
+
+  // 6. CLASSROOM CONNECT & PRIVATE CLASSROOM MEDIA PROVISIONING + SCOPED TOKEN + EMERGENCY STOP
+  const commChecks = {
+    powerBackup: true,
+    networkAccess: true,
+    audioIntelligible: true,
+    teacherBoardFraming: true,
+    privacySafeguarding: true,
+    staffTraining: true,
+    remoteLearnerSupport: true,
+    offlineContinuity: true,
+    dataBudgetReviewed: true,
+  };
+  const propComm = await call("/v1/schools/schoolA/classroom-commissioning", "ownerA", {
+    pathway: "targeted_upgrade",
+    serviceRef: "CC-SVC-2026-01",
+    siteRef: "KHS-ROOM-101",
+    captureModes: ["fixed_indoor"],
+    checks: commChecks,
+    confirmed: true,
+  });
+  assert.equal(propComm.status, 201, JSON.stringify(propComm.json));
+  const commId = propComm.json.id;
+
+  const approveComm = await call(
+    `/v1/admin/schools/schoolA/classroom-commissioning/${commId}/review`,
+    "adm1",
+    { revision: 1, decision: "approve", confirmed: true },
+    "POST",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(approveComm.status, 200);
+
+  // Classroom Connect commercial order (customer-funded only!)
+  const connectOrder = await call("/v1/schools/schoolA/classroom-connect", "ownerA", {
+    siteRef: "KHS-ROOM-101",
+    pathway: "targeted_upgrade",
+    customerFundedOnly: true,
+    equipmentCompatibility: {
+      powerVerified: true,
+      internetUplinkKbps: 20000,
+      audioCaptureReady: true,
+      cameraMountReady: true,
+      lightingChecked: true,
+      notes: "Dual mic + inverter verified",
+    },
+    serviceQuoteUgx: 350000,
+    equipmentBudgetEstimateUgx: 1800000,
+    supportTier: "priority",
+  });
+  assert.equal(connectOrder.status, 201, JSON.stringify(connectOrder.json));
+  const orderId = connectOrder.json.id;
+
+  const approveOrder = await call(
+    `/v1/admin/schools/schoolA/classroom-connect/${orderId}/transition`,
+    "adm1",
+    { revision: 1, status: "approved", note: "Customer-funded quote verified", confirmed: true },
+    "POST",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(approveOrder.status, 200);
+
+  const assignInstaller = await call(
+    `/v1/admin/schools/schoolA/classroom-connect/${orderId}/transition`,
+    "adm1",
+    { revision: 2, status: "installing", installerAccountId: "installerA", note: "Installer assigned", confirmed: true },
+    "POST",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(assignInstaller.status, 200);
+
+  const markCommissioned = await call(
+    `/v1/admin/schools/schoolA/classroom-connect/${orderId}/transition`,
+    "adm1",
+    { revision: 3, status: "commissioned", commissioningId: commId, trainingCompleted: true, note: "Commissioning linked", confirmed: true },
+    "POST",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(markCommissioned.status, 200);
+
+  // Admin media provider two-person approval + live viewer token + emergency stop
+  const keyId = "0123456789abcdef0123456789abcdef";
+  const inputId = "fedcba9876543210fedcba9876543210";
+  const propProvider = await call(
+    "/v1/admin/schools/media-providers",
+    "adm1",
+    {
+      provider: "private_cloudflare",
+      customerDomain: "customer-peebee123.cloudflarestream.com",
+      signingKeyId: keyId,
+      allowedOrigins: ["learn.peebee.online", "app.peebee.online"],
+      maxBitrateKbps: 1500,
+      lowBandwidthAudioOnly: true,
+      budgetMinutesCap: 5000,
+      tokenTtlSeconds: 120,
+    },
+    "POST",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(propProvider.status, 201, JSON.stringify(propProvider.json));
+
+  const approveProvider = await call(
+    `/v1/admin/schools/media-providers/${propProvider.json.id}/approve`,
+    "adm2",
+    { revision: 1, confirmed: true },
+    "POST",
+    "admin",
+    "super_admin",
+  );
+  assert.equal(approveProvider.status, 200);
+
+  // Seed a live open classroom session + room + joined online student
+  await client.execute({
+    sql: "INSERT INTO edu_classes(id, school_id, name, stream, kind) VALUES('cls1', 'schoolA', 'Physics 101', 'compass', 'class')",
+    args: [],
+  });
+  await client.execute({
+    sql: `INSERT INTO school_academic_account_roles(id, school_id, environment, owner_id, account_id, role, class_id, status, changed_by)
+          VALUES('tr1', 'schoolA', 'live', 'ownerA', 'teacherA', 'teacher', 'cls1', 'invited', 'ownerA')`,
+    args: [],
+  });
+  await client.execute("UPDATE school_academic_account_roles SET status='accepted', revision=2, changed_by='teacherA' WHERE id='tr1'");
+  await client.execute("UPDATE school_academic_account_roles SET status='verified', revision=3, changed_by='ownerA' WHERE id='tr1'");
+  await client.execute({
+    sql: `INSERT INTO school_academic_sessions(id, school_id, class_id, environment, stage, session_ref, kind, starts_at, ends_at, onsite_seats, online_seats, cohort_json, roster_json, status, changed_by)
+          VALUES('sess1', 'schoolA', 'cls1', 'live', 'compass', 'PHY-101-L1', 'lesson', datetime('now','-5 minutes'), datetime('now','+55 minutes'), 0, 50, '[]', '[]', 'scheduled', 'ownerA')`,
+    args: [],
+  });
+  await client.execute({
+    sql: `INSERT INTO school_private_classrooms(id, session_id, school_id, environment, owner_id, teacher_role_id, teacher_role_revision, session_revision, readiness_revision, offer_id, delivery_provider, recording_retention_days, commissioning_id, online_capacity, question_limit, poll_limit, status, opened_by)
+          VALUES('room1', 'sess1', 'schoolA', 'live', 'ownerA', 'tr1', 1, 1, 1, ?, 'private_cloudflare', 30, ?, 50, 5, 10, 'open', 'teacherA')`,
+    args: [propOffer.json.offer.id, commId],
+  });
+  await client.execute({
+    sql: `INSERT INTO school_private_classroom_participants(id, room_id, school_id, environment, student_role_id, student_role_revision, admission_id, account_id)
+          VALUES('part1', 'room1', 'schoolA', 'live', 'sar1', 1, ?, 'studentA')`,
+    args: [admId],
+  });
+
+  // Provision live media with verified recording consent
+  const provMedia = await call("/v1/academic/sessions/sess1/private-classroom/room1/media/provision", "teacherA", {
+    providerInputId: inputId,
+    recordingEnabled: true,
+    recordingConsentVerified: true,
+    lowBandwidthMode: "adaptive",
+    confirmed: true,
+  });
+  assert.equal(provMedia.status, 201, JSON.stringify(provMedia.json));
+
+  // Mint scoped expiring viewer token with ephemeral runtime RS256 JWK (never stored in DB)
+  const { privateKey } = await generateKeyPair("RS256");
+  const prevJwk = process.env.CLOUDFLARE_STREAM_SIGNING_KEY_JWK;
+  process.env.CLOUDFLARE_STREAM_SIGNING_KEY_JWK = JSON.stringify(await exportJWK(privateKey));
+  try {
+    const tokenRes = await call("/v1/academic/sessions/sess1/private-classroom/room1/media/viewer-token", "studentA", {});
+    assert.equal(tokenRes.status, 200, JSON.stringify(tokenRes.json));
+    assert.equal(tokenRes.json.media.provider, "private_cloudflare");
+    assert.ok(String(tokenRes.json.media.hlsUrl).includes("customer-peebee123.cloudflarestream.com"));
+
+    // Unenrolled user (ownerB) MUST be denied viewer token
+    const deniedToken = await call("/v1/academic/sessions/sess1/private-classroom/room1/media/viewer-token", "ownerB", {});
+    assert.equal(deniedToken.status, 403);
+
+    // Grant recording access, then trigger emergency stop -> must halt broadcast AND revoke recording grant
+    const recGrant = await call("/v1/academic/sessions/sess1/private-classroom/room1/media/recording-grants", "ownerA", {
+      accountId: "studentA",
+      role: "student",
+      validHours: 24,
+    });
+    assert.equal(recGrant.status, 201);
+
+    const stopRes = await call("/v1/academic/sessions/sess1/private-classroom/room1/media/emergency-stop", "ownerA", {
+      reason: "Safeguarding precaution",
+      confirmed: true,
+    });
+    assert.equal(stopRes.status, 200);
+
+    // After emergency stop, viewer token MUST be denied and recording grant MUST be revoked
+    const afterStopToken = await call("/v1/academic/sessions/sess1/private-classroom/room1/media/viewer-token", "studentA", {});
+    assert.equal(afterStopToken.status, 403);
+    const grantRow = (await client.execute({ sql: "SELECT status FROM school_classroom_recording_grants WHERE id=?", args: [recGrant.json.id] })).rows[0];
+    assert.equal(grantRow.status, "revoked");
+  } finally {
+    if (prevJwk === undefined) delete process.env.CLOUDFLARE_STREAM_SIGNING_KEY_JWK;
+    else process.env.CLOUDFLARE_STREAM_SIGNING_KEY_JWK = prevJwk;
+  }
+
+  client.close();
+  resetSchemaCache();
+  invalidateSettingsCache();
+  setD1Binding(undefined);
+});

@@ -1,14 +1,16 @@
 import {Hono,type Context} from 'hono';
 import {z} from 'zod';
 import {requireAuth} from '../auth/middleware.js';
-import {db} from '../db/client.js';
+
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+const db=createSchoolDb(["sprouts","foundations","academy","campus"]);
 import {inPractice} from '../db/practice-context.js';
 import {hasTable} from '../lib/schema.js';
 import {getPlatformEnvironment} from '../lib/settings.js';
 import {newId} from '../lib/ids.js';
 import {academicAccountCurrentSQL} from './academic-account-roles.js';
 import {staffReady,staffAuthoritySQL,schoolActor} from './staff-access.js';
-const ready=async()=>await getPlatformEnvironment()==='sandbox'&&!inPractice()&&(await Promise.all(['school_exam_rules','school_exam_results','school_exam_result_audit','school_academic_attendance','school_academic_account_roles','school_academic_sessions','school_academic_admissions','school_academic_cohort_members','school_pilot_profiles','edu_classes'].map(hasTable))).every(Boolean);
+const ready=async()=>Boolean(await getOperationalSchoolEnvironment())&&(await Promise.all(['school_exam_rules','school_exam_results','school_exam_result_audit','school_academic_attendance','school_academic_account_roles','school_academic_sessions','school_academic_admissions','school_academic_cohort_members','school_pilot_profiles','edu_classes'].map(hasTable))).every(Boolean);
 const unavailable=(c:Context)=>c.json({error:'sandbox_only',message:'Formal results are synthetic sandbox only.'},409);
 const denied=(c:Context)=>c.json({error:'not_found',message:'Formal results are unavailable to this account.'},404);
 const conflict=(c:Context)=>c.json({error:'formal_result_changed',message:'Exam, attendance, current authority or revision changed. Refresh and review.'},409);
