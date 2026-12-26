@@ -314,6 +314,7 @@ export type CarSettings = {
   vipLiveAdjustmentsEnabled?: boolean;
   vipQuoteMinutes?: number;
   vipTurnaroundMinutes?: number;
+  vipMaxHireHours?: number;
   shares: { owner: number; driver: number; platform: number };
   /** A driver further than this from the pickup isn't offered the ride. */
   maxPickupKm: number;
@@ -3405,6 +3406,8 @@ export type CarDriverActive = {
     hire_hours?: number | null;
     hire?: ChauffeurHire | null;
     vip_contract?: boolean;
+    vip_requirements?: VipRequirements | null;
+    vip_extras?: VipPricedExtra[];
     /** Set when the ride was booked for someone else — meet and call this person. */
     passenger_name?: string | null;
     passenger_phone?: string | null;

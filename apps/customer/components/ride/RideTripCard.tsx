@@ -9,6 +9,7 @@ import { useCalls } from "../../lib/calls-context";
 import { formatUgx, stageLabel } from "../../lib/order-display";
 import { rideProgress, whenLabel, toLocalInput } from "../../lib/ride-home";
 import { RiderProfileModal } from "../RiderProfileModal";
+import { downloadCalendarEvent } from "../rides-flow/VipFlow";
 
 type CarInfo = Awaited<ReturnType<typeof api.carBookingInfo>>;
 type RiderFacts = { verified: boolean; vehicleInfo: string | null; rating: number | null };
@@ -115,6 +116,9 @@ export function VipBookingSummary({ order, car }: { order: OrderRow; car: CarInf
     <dl className="space-y-1 text-sm">
       {facts.map(([label, fact]) => fact ? <div key={label} className="flex justify-between gap-3"><dt className="shrink-0 text-ink-500">{label}</dt><dd className="min-w-0 break-words text-right text-ink">{fact}</dd></div> : null)}
     </dl>
+    {car.vip?.reserved && car.scheduledFor && car.vip.plannedEndAt && order.stage !== "Cancelled" && <button type="button" className="mt-3 min-h-10 rounded-full bg-gold/15 px-4 text-sm font-bold" onClick={() => {
+      if (car.scheduledFor && car.vip?.plannedEndAt) downloadCalendarEvent(new Date(car.scheduledFor), new Date(car.hire?.endsAt ?? car.vip.plannedEndAt), "VIP booking", "");
+    }}>Add to calendar</button>}
   </section>;
 }
 

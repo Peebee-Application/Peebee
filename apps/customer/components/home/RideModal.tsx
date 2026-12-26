@@ -25,6 +25,10 @@ import { WhoIsRiding } from "../WhoIsRiding";
 import { saveSelfDriveRoute } from "../../lib/selfdrive-route";
 import { useRegisterNavPrimaryAction, useRegisterNavBack, goBackOr } from "../../lib/nav-primary-action";
 
+function scheduleInput(timestamp: number, kampala: boolean) {
+  return kampala ? new Date(timestamp + 3 * 3_600_000).toISOString().slice(0, 16) : toLocalInput(new Date(timestamp));
+}
+
 /** Great-circle distance in km — mirrors apps/api/src/lib/geo.ts, used only
  * for the live fare preview here; the backend recomputes it authoritatively. */
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -170,7 +174,7 @@ export function RideModal({
         if (!cfg.onDemandEnabled && cfg.scheduled) setWhen("later");
         if (cfg.categories) setCategories(cfg.categories);
         if (cfg.emergencyNumber) setEmergencyNumber(cfg.emergencyNumber);
-        if (cfg.maxHireHours) setMaxHireHours(cfg.maxHireHours);
+        if (cfg.maxHireHours != null) setMaxHireHours(cfg.maxHireHours);
         setConfigLoaded(true);
       })
       .catch(() => { setTierPricing(null); setConfigLoaded(true); });
@@ -340,7 +344,7 @@ export function RideModal({
             destinationLat: df.lat,
             destinationLng: df.lng,
             // Ambulance transport only accepts a request for now.
-            ...(carSubMode === "luxury" && when === "later" ? { scheduledFor: new Date(pickupAt).toISOString() } : {}),
+            ...(carSubMode === "luxury" && when === "later" ? { scheduledFor: new Date(`${pickupAt}+03:00`).toISOString() } : {}),
             ...(passenger ? { passenger } : {}),
             ...(isVip ? { vipRequirements, ...(passenger && vipGuestConsent === passenger ? { guestConsent: true as const } : {}) } : {}),
           };
@@ -486,9 +490,9 @@ export function RideModal({
       </div>
       {when === "later" && (
         <>
-          <BookingDateTimePicker label="Pickup time" value={pickupAt || null}
-            min={toLocalInput(new Date(Date.now() + schedule.minLeadMinutes * 60_000 + 59_999))}
-            max={schedule.maxAdvanceHours ? toLocalInput(new Date(Date.now() + schedule.maxAdvanceHours * 3_600_000)) : undefined}
+          <BookingDateTimePicker label={carSubMode === "luxury" ? "Pickup time (EAT)" : "Pickup time"} value={pickupAt || null}
+            min={scheduleInput(Date.now() + schedule.minLeadMinutes * 60_000 + 59_999, carSubMode === "luxury")}
+            max={schedule.maxAdvanceHours ? scheduleInput(Date.now() + schedule.maxAdvanceHours * 3_600_000, carSubMode === "luxury") : undefined}
             onChange={setPickupAt} />
           <p className="text-xs text-ink-500">At least {schedule.minLeadMinutes} minutes ahead{schedule.maxAdvanceHours ? `, up to ${schedule.maxAdvanceHours} hours` : ""}.</p>
         </>

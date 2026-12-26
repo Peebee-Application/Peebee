@@ -85,7 +85,7 @@ carRoutes.get("/car/config", async (c) => {
     : null;
   const selfDrive = settings.selfDrive.enabled && settings.selfDrive.platformPercent != null && (await hasTable("rentals")) ? { maxDays: settings.selfDrive.maxDays } : null;
   const serviceTiers = await hasColumn("car_bookings", "service_tier") && await hasColumn("car_bookings", "vehicle_size") && await hasColumn("vehicles", "accepts_convenient") ? settings.servicePricing : null;
-  return c.json({ onDemandEnabled: settings.onDemandEnabled, matchingMode: settings.matchingMode, emergencyNumber: settings.emergencyNumber ?? "999", maxHireHours: MAX_HIRE_HOURS, scheduled, carpool, selfDrive, serviceTiers, vehiclePhotos: settings.vehiclePhotos, kyc: settings.kyc, deals: settings.deals.enabled && (await hasTable("driver_requests")) && (await hasColumn("vehicle_assignments", "fee_type")) ? { shareEnabled: settings.deals.shareEnabled, rentEnabled: settings.deals.rentEnabled, minOwnerSharePercent: settings.deals.minOwnerSharePercent, maxOwnerSharePercent: settings.deals.maxOwnerSharePercent, maxRentPerDay: settings.deals.maxRentPerDay } : null, categories: await hideSwitchedOffGroups(categories.rows as Row[]) });
+  return c.json({ onDemandEnabled: settings.onDemandEnabled, matchingMode: settings.matchingMode, emergencyNumber: settings.emergencyNumber ?? "999", maxHireHours: settings.vipMaxHireHours, scheduled, carpool, selfDrive, serviceTiers, vehiclePhotos: settings.vehiclePhotos, kyc: settings.kyc, deals: settings.deals.enabled && (await hasTable("driver_requests")) && (await hasColumn("vehicle_assignments", "fee_type")) ? { shareEnabled: settings.deals.shareEnabled, rentEnabled: settings.deals.rentEnabled, minOwnerSharePercent: settings.deals.minOwnerSharePercent, maxOwnerSharePercent: settings.deals.maxOwnerSharePercent, maxRentPerDay: settings.deals.maxRentPerDay } : null, categories: await hideSwitchedOffGroups(categories.rows as Row[]) });
 });
 
 carRoutes.get("/car/service-options", async (c) => {
@@ -458,7 +458,9 @@ carRoutes.get("/car/driver/active", async (c) => {
                  (SELECT ${activeKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${notesSelect},
                  ${passengerSelect}
           FROM orders o JOIN car_bookings b ON b.order_id = o.id JOIN users cu ON cu.id = o.customer_id
-          WHERE o.rider_id = ? AND o.environment = ? AND o.stage NOT IN ('Settle', 'Cancelled') LIMIT 1`,
+          WHERE o.rider_id = ? AND o.environment = ? AND o.stage NOT IN ('Settle', 'Cancelled')
+          ORDER BY CASE WHEN o.stage IN ('Deliver','Arrived','PickedUp','Handover') THEN 0 ELSE 1 END
+          ${await hasColumn("car_bookings", "scheduled_for") ? ", b.scheduled_for" : ""}, o.created_at LIMIT 1`,
     args: [user.sub, environment],
   });
   const recent = await db.execute({
@@ -470,8 +472,14 @@ carRoutes.get("/car/driver/active", async (c) => {
   const earned = (await db.execute({ sql: "SELECT COALESCE(SUM(driver_amount), 0) AS total FROM car_bookings WHERE driver_id = ? AND environment = ? AND status = 'completed'", args: [user.sub, environment] })).rows[0] as Row;
   const current = active.rows[0];
   const hire = current?.hire_hours ? await retainedHire(String(current.id), environment) : null;
-  const vipContract = current?.category_kind === "luxury" ? await isVipContract(String(current.id), environment) : false;
-  return c.json({ active: current ? { ...current, ...(current.category_kind === "luxury" ? { passenger_phone: null } : {}), hire, vip_contract: vipContract } : null, recent: recent.rows, totalEarned: Number(earned.total) });
+  const vip = current?.category_kind === "luxury" && await hasTable("vip_booking_quotes") ? (await db.execute({
+    sql: `SELECT q.requirements_json,q.extras_json FROM vip_booking_quotes q JOIN orders o ON o.id=q.order_id AND o.environment=q.environment
+          WHERE o.id=? AND o.environment=? AND o.rider_id=?`,
+    args: [String(current.id), environment, user.sub],
+  })).rows[0] : undefined;
+  return c.json({ active: current ? { ...current, ...(current.category_kind === "luxury" ? { passenger_phone: null } : {}), hire,
+    vip_contract: Boolean(vip), vip_requirements: vip ? JSON.parse(String(vip.requirements_json)) : null, vip_extras: vip ? JSON.parse(String(vip.extras_json)) : [],
+  } : null, recent: recent.rows, totalEarned: Number(earned.total) });
 });
 
 const driverApplySchema = z.object({ bidAmount: z.number().int().positive().optional() });
@@ -704,6 +712,7 @@ function vipTariff(category: Row, settings: Awaited<ReturnType<typeof getCarSett
     minimumFare: category.minimum_fare, ratePerHour: category.rate_per_hour, avgSpeedKmh: settings.scheduled.avgSpeedKmh,
     shares: resolveShares(category, settings.shares),
     reviewWindowMinutes: settings.vipQuoteMinutes, turnaroundMinutes: settings.vipTurnaroundMinutes,
+    maxHireHours: settings.vipMaxHireHours,
   });
 }
 
@@ -724,7 +733,7 @@ carRoutes.post("/car/vip/quote", requireRole("customer"), async (c) => {
   if (!(await hasTable("vip_booking_quotes"))) return c.json({ error: "vip_unavailable" }, 503);
   const category = await activeCategory(input.categoryId!);
   if (category?.service_group !== "luxury") return c.json({ error: "invalid_category", message: "Choose an available VIP class." }, 409);
-  if (input.hireHours && (!(Number(category.rate_per_hour) > 0) || !(await hasColumn("car_bookings", "hire_hours")))) {
+  if (input.hireHours && (input.hireHours > settings.vipMaxHireHours! || !(Number(category.rate_per_hour) > 0) || !(await hasColumn("car_bookings", "hire_hours")))) {
     return c.json({ error: "hire_not_offered" }, 409);
   }
   if (input.passenger && (!input.guestConsent || !(await rideForOtherAvailable()))) return c.json({ error: "guest_unavailable", message: "Guest booking requires their consent and an approved guest account setting." }, 409);

@@ -1,6 +1,6 @@
 "use client";
 
-import type { CarDriverActive } from "@peebee/shared";
+import { VIP_EXTRA_LABELS, type CarDriverActive } from "@peebee/shared";
 import { MessageCircle, Navigation, Phone } from "lucide-react";
 import { useState } from "react";
 import { api, errorMessage } from "../lib/api";
@@ -70,6 +70,11 @@ export function ActiveRide({ ride, onChange }: { ride: NonNullable<CarDriverActi
       <p className="break-words text-3xl font-extrabold leading-tight text-ink">{place}</p>
       {ride.category_kind === "ambulance" && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300">Emergency. Go straight to the patient.</p>}
       {ride.trip_note && <p className="text-lg text-ink">{ride.trip_note}</p>}
+      {ride.vip_requirements && <div className="space-y-1 text-sm">
+        <p>{ride.vip_requirements.passengers} passengers · {ride.vip_requirements.luggage} luggage pieces{ride.vip_requirements.wheelchairAccessible ? " · wheelchair access required" : ""}</p>
+        {ride.vip_requirements.instructions && <p>{ride.vip_requirements.instructions}</p>}
+        {ride.vip_extras?.map((extra) => <p key={extra.kind}>{VIP_EXTRA_LABELS[extra.kind]} × {extra.quantity}</p>)}
+      </div>}
       {ride.hire_hours ? <p className="text-lg font-bold text-gold">Hired {ride.hire_hours} h after the trip</p> : null}
       <div className="flex items-center gap-3">
         <p className="min-w-0 flex-1 truncate text-xl font-bold text-ink">{who}</p>

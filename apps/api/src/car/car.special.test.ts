@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import { signToken } from "../auth/jwt.js";
 import { setD1Binding, type D1Database } from "../db/client.js";
 import { splitSqlStatements } from "../db/split-sql.js";
-import { setCarSettings, setPlatformEnvironment } from "../lib/settings.js";
+import { setCarSettings, setPlatformEnvironment, setSetting } from "../lib/settings.js";
 import { turnOffIncentives } from "../test-support/no-incentives.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { orderRoutes } from "../orders/routes.js";
@@ -203,6 +203,15 @@ test("retained hire wallet extension, approved early refund and immutable settle
     assert.equal(approved.status, 200, await approved.clone().text());
   }
   assert.equal(Number((await client.execute({ sql: "SELECT COUNT(*) AS n FROM payments WHERE order_id=? AND type='collection'", args: [id] })).rows[0].n), 2);
+  const pause = await call("POST", `/orders/${id}/vip-adjustments/propose`, "lux_drv", { kind:"break", minutes:15, reason:"Agreed break" });
+  assert.equal(pause.status, 201, await pause.clone().text());
+  const pauseId = (await json(pause)).adjustmentId;
+  const paused = await call("POST", `/orders/${id}/vip-adjustments/${pauseId}/decision`, "cust", { approve:true, amount:0 });
+  assert.equal(paused.status, 200, await paused.clone().text());
+  const pausedInfo = await json(await call("GET", `/car/bookings/${id}/info`, "cust"));
+  assert.ok(Date.parse(pausedInfo.hire.pausedUntil) > Date.now());
+  assert.equal(Number((await client.execute({ sql:"SELECT COUNT(*) AS n FROM payments WHERE order_id=? AND type='collection'",args:[id] })).rows[0].n), 2);
+  await client.execute({ sql:"UPDATE vip_hire_adjustments SET decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-16 minutes'),proposed_end_at=strftime('%Y-%m-%dT%H:%M:%fZ',proposed_end_at,'-16 minutes') WHERE id=?",args:[pauseId] });
   const end = await call("POST", `/orders/${id}/vip-adjustments/propose`, "lux_drv", { kind: "early_end", reason: "Guest released the car" });
   assert.equal(end.status, 201, await end.clone().text());
   const endId = (await json(end)).adjustmentId;
@@ -294,6 +303,30 @@ test("VIP reviewed contracts cover each class, both modes, exact capacity, extra
     }
   }
   assert.equal((await client.execute("SELECT COUNT(*) AS count FROM vip_booking_quotes WHERE order_id IS NOT NULL")).rows[0].count, 6);
+});
+
+test("a custom premium class honours guest consent, credential validity, maintenance and quote expiry", async () => {
+  const { client, call, json, driverOnline } = await setup();
+  const categoryId = "vip-test-class";
+  await client.execute("INSERT INTO vehicle_categories(id,kind,service_group,name,seats,rate_per_km,minimum_fare,rate_per_hour) VALUES ('vip-test-class','passenger','luxury','Event touring car',3,3500,82000,50000)");
+  await driverOnline("lux_owner","lux_drv",categoryId,"VIP CUSTOM");
+  await setSetting("ride_for_other_enabled","1");
+  const scheduledFor = new Date(Date.now() + 86_400_000).toISOString();
+  const input = { categoryId, ...trip, scheduledFor, passenger:{name:"Consenting fixture passenger",phone:"+256777555333"} };
+  assert.equal((await call("POST","/car/vip/quote","cust",input)).status,409);
+  const consenting = {...input,guestConsent:true};
+  await client.execute("UPDATE car_partners SET licence_expiry='2000-01-01' WHERE user_id='lux_drv'");
+  assert.equal((await call("POST","/car/vip/quote","cust",consenting)).status,409);
+  await client.execute("UPDATE car_partners SET licence_expiry='2100-01-01' WHERE user_id='lux_drv'");
+  await client.execute({sql:"INSERT INTO vip_vehicle_blackouts (id,vehicle_id,environment,starts_at,ends_at,reason) VALUES ('maintenance','veh_VIP CUSTOM','sandbox',?,?,'Maintenance')",args:[scheduledFor,new Date(Date.parse(scheduledFor)+3_600_000).toISOString()]});
+  assert.equal((await call("POST","/car/vip/quote","cust",consenting)).status,409);
+  await client.execute("DELETE FROM vip_vehicle_blackouts WHERE id='maintenance'");
+  const quote = await json(await call("POST","/car/vip/quote","cust",consenting));
+  assert.equal(quote.fare,82000);
+  assert.equal(quote.passengerCapacity,3);
+  await client.execute({sql:"UPDATE vip_booking_quotes SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?",args:[quote.quoteId]});
+  assert.equal((await call("POST","/car/bookings","cust",{...consenting,vipQuoteId:quote.quoteId,vipExpectedFare:quote.fare})).status,409);
+  assert.equal((await client.execute("SELECT count(*) AS n FROM car_bookings")).rows[0].n,0);
 });
 
 test("ambulance: now only, crew acceptance, private notes and safe request replay", async () => {

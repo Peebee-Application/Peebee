@@ -20,6 +20,7 @@ export function installParcelCharter(c:Context){
   let drafts={parcel:blank(),charter:blank()},owner:string|null|undefined,kind:Kind='parcel';
   let catalog:Catalog|null=null,loading=false,busy=false,error='',generation=0,orderVersion=0;
   let quote:any=null,detail:OrderDetail|null=null,checkout:any=null,carInfo:any=null,photos:any[]=[],applicants:any[]=[],messages:any[]=[],history:any[]=[],historyLoaded=false;
+  let charterGuestConsent=false;
   const photoUrls=new Map<string,string>();
   let poll:ReturnType<typeof setTimeout>|null=null,map:any=null,picker:'pickup'|'destination'='pickup',places:Place[]=[];
   const who=()=>c.user()?.id||null;
@@ -44,7 +45,7 @@ export function installParcelCharter(c:Context){
       }
     }}catch{/* Invalid drafts are ignored. */}
     for(const d of Object.values(drafts)){d.senderName ||=c.user()?.name||'';d.senderPhone ||=c.user()?.phone||'';d.msisdn ||=c.user()?.phone||'';}
-    quote=null;detail=null;checkout=null;history=[];historyLoaded=false;
+    charterGuestConsent=false;quote=null;detail=null;checkout=null;history=[];historyLoaded=false;
   }
   async function request(path:string,body?:object){
     const run=generation,user=who(),service=kind;
@@ -56,11 +57,14 @@ export function installParcelCharter(c:Context){
   function routeInput(){const d=draft();if(!d.pickup||!d.destination)throw new Error('Choose pickup and destination locations.');if(d.pickup.lat===d.destination.lat&&d.pickup.lng===d.destination.lng)throw new Error('Pickup and destination must be different.');return{pickupLat:d.pickup.lat,pickupLng:d.pickup.lng,destinationLat:d.destination.lat,destinationLng:d.destination.lng,pickupAddress:d.pickup.name,destinationAddress:d.destination.name};}
   function charterInput():CarBookingInput & {scheduledFor?:string}{const d=draft(),cat=catalog?.categories.find(x=>x.id===d.categoryId);if(!cat)throw new Error('Choose a currently offered vehicle category.');if(d.hours&&(cat.service_group!=='luxury'||!(Number(cat.rate_per_hour)>0)))throw new Error('This category does not offer hourly hire.');
     if(!d.scheduledFor&&!catalog?.onDemandEnabled)throw new Error('Book-now is disabled. Choose an offered future pickup time.');
+    const guest=cat.service_group==='luxury'&&(d.recipientName.trim()||d.recipientPhone.trim());
+    if(guest&&(!charterGuestConsent||!d.recipientName.trim()||!d.recipientPhone.trim()))throw new Error('Enter guest details and confirm their consent.');
     return{...routeInput(),categoryId:d.categoryId,...(d.hours?{hireHours:d.hours}:{}),...(d.scheduledFor?{scheduledFor:new Date(d.scheduledFor+'+03:00').toISOString()}:{}),note:d.instructions.slice(0,300),
+      ...(guest?{passenger:{name:d.recipientName,phone:d.recipientPhone},guestConsent:true}:{}),
       ...(cat.service_group==='luxury'?{vipRequirements:{passengers:d.passengers,luggage:d.luggage,wheelchairAccessible:d.wheelchairAccessible,extras:extraKinds.filter(key=>d[key]>0).map(key=>({kind:key,quantity:d[key]}))}}:{})};}
   const premiumCharter=()=>kind==='charter'&&catalog?.categories.find(x=>x.id===draft().categoryId)?.service_group==='luxury';
   function vipRequirementsFields(){
-    return `<fieldset><legend>Passenger and equipment requirements</legend><div class="form-grid">${field('passengers','Passengers','number','min="1" max="60"')}${field('luggage','Luggage pieces','number','min="0" max="60"')}${extraKinds.map(key=>field(key,VIP_EXTRA_LABELS[key],'number','min="0" max="60"')).join('')}</div><label><input type="checkbox" data-service-field="wheelchairAccessible" ${draft().wheelchairAccessible?'checked':''}> Wheelchair-accessible vehicle required</label></fieldset>`;
+    return `<fieldset><legend>Passenger and equipment requirements</legend><div class="form-grid">${field('passengers','Passengers','number','min="1" max="60"')}${field('luggage','Luggage pieces','number','min="0" max="60"')}${extraKinds.map(key=>field(key,VIP_EXTRA_LABELS[key],'number','min="0" max="60"')).join('')}</div><label><input type="checkbox" data-service-field="wheelchairAccessible" ${draft().wheelchairAccessible?'checked':''}> Wheelchair-accessible vehicle required</label></fieldset><fieldset><legend>Booking for a guest</legend><div class="form-grid">${field('recipientName','Guest name (optional)','text','maxlength="80"')}${field('recipientPhone','Guest phone (optional)','tel','maxlength="30"')}</div><label><input type="checkbox" id="svc-vip-guest-consent" ${charterGuestConsent?'checked':''}> The guest agreed to share these details for this trip</label></fieldset>`;
   }
   function vipReviewFields(){
     if(!quote?.quoteId)return '';
@@ -181,8 +185,11 @@ export function installParcelCharter(c:Context){
   const originalRender=ui.renderCurrentScreen;
   ui.renderCurrentScreen=(...args:any[])=>{if(map){map.remove();map=null;}originalRender(...args);if(detail&&document.getElementById('svc-location-map')&&ui.L){const o=detail.order;map=ui.L.map('svc-location-map').setView([o.rider_lat,o.rider_lng],15);ui.addTaxibeeMapTiles(map);ui.L.marker([o.rider_lat,o.rider_lng]).addTo(map);}};
   document.addEventListener('click',event=>{const el=(event.target as Element).closest<HTMLElement>('[data-action^="svc-"]');if(!el)return;event.preventDefault();event.stopImmediatePropagation();if(busy)return;const name=el.dataset.action!.slice(4),run=generation,user=who();busy=true;error='';void action(name,el).catch(e=>{if(run===generation&&user===who()){error=e.message;ui.toast(error,'danger');if(screens.has(state.screen))redraw();}}).finally(()=>{if(run===generation){busy=false;if(screens.has(state.screen))redraw();}});},true);
-  document.addEventListener('input',event=>{const el=event.target as HTMLInputElement;if(!el.dataset.serviceField)return;const key=el.dataset.serviceField;if(!(key in draft()))return;(draft() as any)[key]=el.type==='checkbox'?el.checked:countFields.includes(key)?Number(el.value):el.value;if(['msisdn','lastMile','meetStageId'].includes(key))save();else invalidate();});
+  document.addEventListener('input',event=>{const el=event.target as HTMLInputElement;if(!el.dataset.serviceField)return;const key=el.dataset.serviceField;if(!(key in draft()))return;(draft() as any)[key]=el.type==='checkbox'?el.checked:countFields.includes(key)?Number(el.value):el.value;if(['msisdn','lastMile','meetStageId'].includes(key))save();else invalidate();
+    if(kind==='charter'&&['recipientName','recipientPhone'].includes(key)){charterGuestConsent=false;const consent=document.getElementById('svc-vip-guest-consent') as HTMLInputElement|null;if(consent)consent.checked=false;}
+  });
   document.addEventListener('change',event=>{const el=event.target as HTMLInputElement;
+    if(el.id==='svc-vip-guest-consent'){charterGuestConsent=el.checked;invalidate();return;}
     if(el.id==='svc-photo'){const f=el.files?.[0];if(!f||!draft().orderId||!c.user())return;const run=generation,user=who();void api.uploadOrderPhotoToOrder(draft().orderId,f).then(()=>{if(run===generation&&user===who())return loadOrder();}).catch(e=>{if(run===generation)ui.toast(e.message,'danger');});return;}
     if(el.name==='svc-delivery'){draft().delivery=el.value==='rider'?'rider':'relay';save();redraw();}
     if(el.name==='svc-payment'){draft().payment=['mobile','corporate','voucher'].includes(el.value)?el.value as Draft['payment']:'wallet';save();redraw();}

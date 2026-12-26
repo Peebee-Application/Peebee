@@ -31,6 +31,7 @@ export async function retainedHire(orderId: string, environment: string) {
   const pausedUntil = pauseEnd > Date.now() ? new Date(pauseEnd).toISOString() : null;
   return {
     hours, startedAt, endsAt,
+    paidMinutes: hours * 60 + adjustments.reduce((sum, a) => sum + (a.status === "applied" && a.kind === "extension" ? Number(a.duration_minutes) : 0), 0),
     remainingSeconds: endsAt ? Math.max(0, Math.ceil((Date.parse(endsAt) - Math.max(Date.now(), pauseEnd)) / 1000)) : hours * 3600,
     pausedUntil,
     driverConfirmedAt: row.finished_at ? new Date(String(row.finished_at)).toISOString() : null,

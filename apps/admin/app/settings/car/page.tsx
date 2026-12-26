@@ -20,6 +20,7 @@ export default function CarSettingsPage() {
   const [vipLiveAdjustments, setVipLiveAdjustments] = useState(false);
   const [vipQuoteMinutes, setVipQuoteMinutes] = useState("10");
   const [vipTurnaround, setVipTurnaround] = useState("30");
+  const [vipMaxHire, setVipMaxHire] = useState("24");
   const [mode, setMode] = useState<"customer_selects" | "first_to_claim">("customer_selects");
   const [owner, setOwner] = useState("60");
   const [driver, setDriver] = useState("30");
@@ -84,6 +85,7 @@ export default function CarSettingsPage() {
     setVipLiveAdjustments(c.vipLiveAdjustmentsEnabled === true);
     setVipQuoteMinutes(String(c.vipQuoteMinutes ?? 10));
     setVipTurnaround(String(c.vipTurnaroundMinutes ?? 30));
+    setVipMaxHire(String(c.vipMaxHireHours ?? 24));
     setMode(c.matchingMode);
     setOwner(String(c.shares.owner));
     setDriver(String(c.shares.driver));
@@ -166,6 +168,7 @@ export default function CarSettingsPage() {
           vipLiveAdjustmentsEnabled: vipLiveAdjustments,
           vipQuoteMinutes: Number(vipQuoteMinutes),
           vipTurnaroundMinutes: Number(vipTurnaround),
+          vipMaxHireHours: Number(vipMaxHire),
           matchingMode: mode,
           followCustomerChoice: followCustomer,
           shares: { owner: Number(owner), driver: Number(driver), platform: Number(platform) },
@@ -257,6 +260,8 @@ export default function CarSettingsPage() {
           <input id="vip-quote-minutes" type="number" min={1} max={60} required value={vipQuoteMinutes} onChange={(e) => setVipQuoteMinutes(e.target.value)} className={input} />
           <label className="block text-xs font-semibold text-ink-500" htmlFor="vip-turnaround">VIP travel and turnaround buffer in minutes</label>
           <input id="vip-turnaround" type="number" min={0} max={240} required value={vipTurnaround} onChange={(e) => setVipTurnaround(e.target.value)} className={input} />
+          <label className="block text-xs font-semibold text-ink-500" htmlFor="vip-max-hire">Maximum retained hire hours (0 for transfer only)</label>
+          <input id="vip-max-hire" type="number" min={0} max={24} required value={vipMaxHire} onChange={(e) => setVipMaxHire(e.target.value)} className={input} />
           <div className="space-y-1 border-t border-[var(--border-faint)] pt-3">
             <label className="text-xs font-semibold text-ink-500" htmlFor="car-mode">How a driver is found (when the customer hasn&apos;t chosen)</label>
             <Select id="car-mode" value={mode} onValueChange={(value) => setMode(value as typeof mode)} className={input}>

@@ -49,17 +49,21 @@ vipAdjustmentRoutes.post("/orders/:id/vip-adjustments/propose", async (c) => {
     return c.json({ error: "vip_adjustments_paused", message: "Contact Peebee support to review a live service change." }, 409);
   }
   const hire = await retainedHire(id, environment);
-  if (!hire?.startedAt || !hire.endsAt || hire.driverConfirmedAt || hire.adjustment || hire.pausedUntil) return c.json({ error: "vip_adjustment_unavailable" }, 409);
+  if (!hire?.startedAt || !hire.endsAt || hire.driverConfirmedAt || hire.adjustment || (kind !== "dispute" && hire.pausedUntil)) return c.json({ error: "vip_adjustment_unavailable" }, 409);
   const now = Date.now();
   const end = Date.parse(hire.endsAt);
   if (kind !== "dispute" && end <= now) return c.json({ error: "vip_service_expired" }, 409);
-  const hourly = Number(JSON.parse(String(order.tariff_json)).ratePerHour);
+  const tariff = JSON.parse(String(order.tariff_json));
+  const hourly = Number(tariff.ratePerHour);
+  const maxHours = Number(tariff.maxHireHours ?? MAX_HIRE_HOURS);
   const extensionMinutes = kind === "extension" ? (hours ?? 0) * 60 : kind === "break" ? minutes ?? 0 : 0;
-  if (kind === "extension" && (!hours || hourly <= 0 || end + extensionMinutes * 60_000 - Date.parse(hire.startedAt) > MAX_HIRE_HOURS * 3_600_000)) {
+  if (kind === "extension" && (!hours || hourly <= 0 || end + extensionMinutes * 60_000 - Date.parse(hire.startedAt) > maxHours * 3_600_000)) {
     return c.json({ error: "invalid_extension" }, 409);
   }
   if (kind === "break" && (!minutes || end + extensionMinutes * 60_000 - Date.parse(hire.startedAt) > MAX_HIRE_HOURS * 3_600_000)) return c.json({ error: "invalid_break" }, 409);
-  const amount = kind === "extension" ? hourly * (hours ?? 0) : kind === "early_end" ? Math.floor(hourly * (end - now) / 3_600_000) : 0;
+  const amount = kind === "extension" ? hourly * (hours ?? 0) : kind === "early_end"
+    ? Math.floor(hourly * Math.min(end - now, hire.paidMinutes * 60_000) / 3_600_000)
+    : 0;
   const proposedEnd = new Date(kind === "early_end" ? now : end + extensionMinutes * 60_000).toISOString();
   const adjustmentId = crypto.randomUUID();
   const result = await db.execute({

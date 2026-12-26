@@ -504,6 +504,7 @@ const DEFAULTS = {
   car_vip_live_adjustments_enabled: "0",
   car_vip_quote_minutes: "10",
   car_vip_turnaround_minutes: "30",
+  car_vip_max_hire_hours: "24",
   /** How a car ride finds its driver: "customer_selects" (drivers apply/bid,
    * the customer picks) or "first_to_claim" (the nearest eligible driver is
    * assigned automatically). */
@@ -1074,6 +1075,7 @@ export type CarSettings = {
   vipLiveAdjustmentsEnabled?: boolean;
   vipQuoteMinutes?: number;
   vipTurnaroundMinutes?: number;
+  vipMaxHireHours?: number;
   enabled: boolean;
   onDemandEnabled: boolean;
   matchingMode: CarMatchingMode;
@@ -1164,13 +1166,14 @@ export async function getCarServicePricing(): Promise<NonNullable<CarSettings["s
 
 export async function getCarSettings(): Promise<CarSettings> {
   const followCustomerChoiceRaw = await getSetting("car_follow_customer_matching");
-  const [cpBoardingLead, cpDepartEarly, vipLiveBooking, vipQuoteMinutes, vipTurnaroundMinutes, vipLiveAdjustments] = await Promise.all([
+  const [cpBoardingLead, cpDepartEarly, vipLiveBooking, vipQuoteMinutes, vipTurnaroundMinutes, vipLiveAdjustments, vipMaxHireHours] = await Promise.all([
     getSetting("car_carpool_boarding_lead_minutes"),
     getSetting("car_carpool_departure_early_minutes"),
     getSetting("car_vip_live_booking_enabled"),
     getSetting("car_vip_quote_minutes"),
     getSetting("car_vip_turnaround_minutes"),
     getSetting("car_vip_live_adjustments_enabled"),
+    getSetting("car_vip_max_hire_hours"),
   ]);
   const [enabled, onDemand, mode, owner, driver, platform, maxKm, wdEnabled, wdMin, sEnabled, sMax, sLead, sOpen, sWatch, sNoSig, sSpeed, cpEnabled, cpSeats, cpRepeat, cpCutoff, cpPay, cpRadius, sdEnabled, sdPct, sdDays, sdDeposit, sdApprove, sdGrace, sdInspections, sdMinAge, sdEarlyMin, sdLateMin, sdTermsVer, sdTwoParty, vpMax, vpMin, kycOwner, kycDriverId, kycLicence, dEnabled, dShare, dRent, dMin, dMax, dRentMax, emergencyNumber, sandboxDemo, sandboxDemoStep] = await Promise.all([
     getSetting("car_enabled"),
@@ -1240,6 +1243,7 @@ export async function getCarSettings(): Promise<CarSettings> {
     vipLiveAdjustmentsEnabled: vipLiveAdjustments === "1",
     vipQuoteMinutes: clamp(vipQuoteMinutes, 1, 60, 10),
     vipTurnaroundMinutes: clamp(vipTurnaroundMinutes, 0, 240, 30),
+    vipMaxHireHours: clamp(vipMaxHireHours, 0, 24, 24),
     matchingMode: mode === "first_to_claim" ? "first_to_claim" : "customer_selects",
     followCustomerChoice: followCustomerChoiceRaw !== "0",
     shares,
@@ -1310,6 +1314,7 @@ export async function setCarSettings(next: CarSettings): Promise<void> {
   if (next.vipLiveAdjustmentsEnabled != null) await setSetting("car_vip_live_adjustments_enabled", next.vipLiveAdjustmentsEnabled ? "1" : "0");
   if (next.vipQuoteMinutes != null) await setSetting("car_vip_quote_minutes", String(next.vipQuoteMinutes));
   if (next.vipTurnaroundMinutes != null) await setSetting("car_vip_turnaround_minutes", String(next.vipTurnaroundMinutes));
+  if (next.vipMaxHireHours != null) await setSetting("car_vip_max_hire_hours", String(next.vipMaxHireHours));
   await setSetting("car_matching_mode", next.matchingMode);
   if (next.followCustomerChoice != null) await setSetting("car_follow_customer_matching", next.followCustomerChoice ? "1" : "0");
   await setSetting("car_share_owner_percent", String(next.shares.owner));

@@ -40,7 +40,7 @@ export function VipFlow() {
   const { categories, fareOf } = useCategoryQuotes(route, (c) => c.service_group === "luxury" && c.has_vehicles !== 0);
   const sorted = useMemo(() => [...(categories ?? [])].sort((a, b) => fareOf(a, 0) - fareOf(b, 0)), [categories, fareOf]);
   const chosen = s.categoryId ? sorted.find((c) => c.id === s.categoryId) ?? null : sorted[0] ?? null;
-  const hourly = Number(chosen?.rate_per_hour ?? 0) > 0;
+  const hourly = Number(chosen?.rate_per_hour ?? 0) > 0 && maxHireHours > 0;
   const hours = hourly ? s.hours : 0;
   const tripFare = chosen ? fareOf(chosen, 0) : 0;
   const pickup = route?.pickup.label ?? "Current location";
@@ -176,9 +176,13 @@ export function VipFlow() {
 export function addToCalendar(when: When, title: string, place: string, estimatedEndAt?: string | null) {
   if (when.mode !== "later") return;
   const start = kampalaInstant(when.day, when.time);
+  downloadCalendarEvent(start, estimatedEndAt ? new Date(estimatedEndAt) : new Date(start.getTime() + 3_600_000), title, place);
+}
+
+export function downloadCalendarEvent(start: Date, end: Date, title: string, place: string) {
   const fmt = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const escape = (value: string) => value.replace(/[\\;,]/g, "\\$&").replace(/\r?\n/g, "\\n");
-  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", `UID:${crypto.randomUUID()}@peebee.online`, `DTSTAMP:${fmt(new Date())}`, `DTSTART:${fmt(start)}`, `DTEND:${fmt(estimatedEndAt ? new Date(estimatedEndAt) : new Date(start.getTime() + 3_600_000))}`, `SUMMARY:Peebee · ${escape(title)}`, `LOCATION:${escape(place)}`, "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Peebee//Booking//EN", "BEGIN:VEVENT", `UID:${crypto.randomUUID()}@peebee.online`, `DTSTAMP:${fmt(new Date())}`, `DTSTART:${fmt(start)}`, `DTEND:${fmt(end)}`, `SUMMARY:Peebee · ${escape(title)}`, `LOCATION:${escape(place)}`, "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
   a.download = "peebee-ride.ics";
