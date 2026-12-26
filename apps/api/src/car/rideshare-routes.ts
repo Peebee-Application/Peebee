@@ -1,5 +1,5 @@
 import {
-  buildTripStops, carpoolDayBounds, kampalaCarpoolDate, rideshareDeparture, rideshareRouteKey, rideshareScheduleLabel, rideshareUpcomingDays, rideshareWeekday,
+  buildTripStops, carpoolDayBounds, kampalaCarpoolDate, resolveVerifiedTripStops, rideshareDeparture, rideshareRouteKey, rideshareScheduleLabel, rideshareUpcomingDays, rideshareWeekday,
   RIDESHARE_UPCOUNTRY_KM, type RideshareDriverTrip, type RideshareRouteSummary,
 } from "@peebee/shared";
 import { Hono } from "hono";
@@ -12,7 +12,7 @@ import { notifyUser } from "../lib/webpush.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getCarSettings, getPlatformEnvironment } from "../lib/settings.js";
 import {
-  eligibleTripSql, estimateTripDurationMinutes, hasTripScheduleConflict, isPermitValidAt, parseRawStops, routeLiveSql, tripConflictDurationMinutes,
+  effectiveVehicleSeatCapacity, eligibleTripSql, estimateTripDurationMinutes, hasTripScheduleConflict, isInsuranceValidAt, isPermitValidAt, parseRawStops, routeLiveSql, tripConflictDurationMinutes,
 } from "./carpool.js";
 import { toDbTime } from "./scheduled.js";
 
@@ -74,32 +74,46 @@ export function routeTripTimes(route: { days_mask: number; depart_time: string }
     .filter((t): t is { day: string; at: Date } => !!t.at && t.at.getTime() > now.getTime() + cutoffMinutes * 60_000);
 }
 
-/** Turns live routes into carpool trips for the next two weeks. Revalidates driver/vehicle/permit and schedule conflicts. */
+/** Turns live routes into carpool trips for the next two weeks. Revalidates route's frozen vehicle, actual capacity, permit, insurance & conflicts. */
 export async function materializeRouteTrips(routeId?: string): Promise<number> {
   const { carpool, kyc } = await getCarSettings();
-  const hasAssignEnv = await hasColumn("vehicle_assignments", "environment");
-  const hasDur = await hasColumn("carpool_trips", "estimated_duration_min");
-  const hasStopsCol = await hasColumn("carpool_trips", "stops_json");
+  const [hasAssignEnv, hasDur, hasStopsCol, hasVehicleSeatCap, hasVehicleIns, hasFrozenCap] = await Promise.all([
+    hasColumn("vehicle_assignments", "environment"),
+    hasColumn("carpool_trips", "estimated_duration_min"),
+    hasColumn("carpool_trips", "stops_json"),
+    hasColumn("vehicles", "seat_capacity"),
+    hasColumn("vehicles", "insurance_expiry"),
+    hasColumn("carpool_trips", "vehicle_seat_capacity"),
+  ]);
   const routes = (await db.execute({
     sql: `SELECT r.*, p.driver_status, p.licence_expiry, v.status AS vehicle_status,
+                 ${hasVehicleSeatCap ? "v.seat_capacity AS vehicle_seat_capacity" : "NULL AS vehicle_seat_capacity"},
+                 ${hasVehicleIns ? "v.insurance_expiry" : "NULL AS insurance_expiry"},
+                 cat.kind AS cat_kind, cat.seats AS cat_seats,
                  EXISTS(SELECT 1 FROM vehicle_assignments va WHERE va.driver_id = r.driver_id AND va.vehicle_id = r.vehicle_id AND va.status = 'active' ${hasAssignEnv ? "AND va.environment = r.environment" : ""}) AS assigned_ok
           FROM rideshare_routes r
           LEFT JOIN car_partners p ON p.user_id = r.driver_id
           LEFT JOIN vehicles v ON v.id = r.vehicle_id
+          LEFT JOIN vehicle_categories cat ON cat.id = v.category_id
           WHERE r.status = 'live'${routeId ? " AND r.id = ?" : ""}`,
     args: routeId ? [routeId] : [],
   })).rows as Row[];
 
   const statements = [];
   for (const r of routes) {
+    const actualCap = effectiveVehicleSeatCapacity(r.vehicle_seat_capacity, r.cat_seats);
     if (String(r.environment) === "live") {
       if (r.driver_status !== "approved" || r.vehicle_status !== "approved" || Number(r.assigned_ok) !== 1) continue;
+      if (r.cat_kind !== "passenger" || actualCap == null || Number(r.seats) > actualCap - 1) continue;
     }
     const distanceKm = haversineKm(Number(r.origin_lat), Number(r.origin_lng), Number(r.dest_lat), Number(r.dest_lng));
     const durationMin = estimateTripDurationMinutes(distanceKm);
     const stopsJson = String(r.stops_json ?? "[]");
     for (const { day, at } of routeTripTimes({ days_mask: Number(r.days_mask), depart_time: String(r.depart_time) }, new Date(), carpool.cutoffMinutes)) {
-      if (String(r.environment) === "live" && !isPermitValidAt(r.licence_expiry, at.getTime(), kyc.driverLicenceRequired)) continue;
+      if (String(r.environment) === "live") {
+        if (!isPermitValidAt(r.licence_expiry, at.getTime(), kyc.driverLicenceRequired)) continue;
+        if (hasVehicleIns && !isInsuranceValidAt(r.insurance_expiry, at.getTime(), !!kyc.vehicleInsuranceRequired)) continue;
+      }
       const tripId = `rst-${r.id}-${day}`;
       const existing = await db.execute({ sql: "SELECT 1 FROM carpool_trips WHERE id = ? LIMIT 1", args: [tripId] });
       if (existing.rows.length > 0) continue;
@@ -112,9 +126,9 @@ export async function materializeRouteTrips(routeId?: string): Promise<number> {
         durationMin,
       })) continue;
 
-      const extraCols = `${hasDur ? ", estimated_duration_min" : ""}${hasStopsCol ? ", stops_json" : ""}`;
-      const extraPlaceholders = `${hasDur ? ", ?" : ""}${hasStopsCol ? ", ?" : ""}`;
-      const extraArgs = [...(hasDur ? [durationMin] : []), ...(hasStopsCol ? [stopsJson] : [])];
+      const extraCols = `${hasDur ? ", estimated_duration_min" : ""}${hasStopsCol ? ", stops_json" : ""}${hasFrozenCap ? ", vehicle_seat_capacity" : ""}`;
+      const extraPlaceholders = `${hasDur ? ", ?" : ""}${hasStopsCol ? ", ?" : ""}${hasFrozenCap ? ", ?" : ""}`;
+      const extraArgs = [...(hasDur ? [durationMin] : []), ...(hasStopsCol ? [stopsJson] : []), ...(hasFrozenCap ? [actualCap] : [])];
       statements.push({
         sql: `INSERT OR IGNORE INTO carpool_trips (id, driver_id, vehicle_id, category_id, origin_label, origin_lat, origin_lng, dest_label, dest_lat, dest_lng,
                 distance_km, depart_at, seats_total, seat_price, environment, route_id${extraCols})
@@ -208,15 +222,27 @@ rideshareRouteRoutes.get("/car/rideshare/route", async (c) => {
   const hasFollowEnv = ready && (await hasColumn("rideshare_route_follows", "environment"));
   const [eligibleSql, liveRouteClause] = await Promise.all([eligibleTripSql("t"), routeLiveSql("t")]);
 
-  const base = `${tripSelect(ready, hasTripStops)} WHERE t.status = 'open' AND t.seats_taken < t.seats_total AND t.environment = ? AND lower(t.origin_label) = lower(?) AND lower(t.dest_label) = lower(?) AND ${eligibleSql} AND ${liveRouteClause}`;
-  const trips = ((await db.execute({
-    sql: `${base} AND t.depart_at >= ? AND t.depart_at < ? AND t.depart_at >= datetime('now', ?) ORDER BY t.depart_at ASC LIMIT 40`,
-    args: [environment, q.data.from, q.data.to, toDbTime(bounds.start), toDbTime(bounds.end), `+${carpool.cutoffMinutes} minutes`],
+  // Match trips serving the requested from -> to segment (either full origin->dest OR ordered intermediate stops!).
+  const fromNorm = q.data.from.trim().toLowerCase();
+  const toNorm = q.data.to.trim().toLowerCase();
+  const matchesSegment = (trip: RideshareDriverTrip): boolean => {
+    const stops = trip.stops ?? [];
+    const fromStop = stops.find((s) => s.label.toLowerCase() === fromNorm);
+    const toStop = stops.find((s) => s.label.toLowerCase() === toNorm);
+    return !!fromStop && !!toStop && fromStop.order < toStop.order;
+  };
+
+  const base = `${tripSelect(ready, hasTripStops)} WHERE t.status = 'open' AND t.seats_taken < t.seats_total AND t.environment = ? AND ${eligibleSql} AND ${liveRouteClause}`;
+  const dayCandidates = ((await db.execute({
+    sql: `${base} AND t.depart_at >= ? AND t.depart_at < ? AND t.depart_at >= datetime('now', ?) ORDER BY t.depart_at ASC LIMIT 120`,
+    args: [environment, toDbTime(bounds.start), toDbTime(bounds.end), `+${carpool.cutoffMinutes} minutes`],
   })).rows as Row[]).map(tripFromRow);
-  const next = trips.length ? null : ((await db.execute({
-    sql: `${base} AND t.depart_at >= ? AND t.depart_at >= datetime('now', ?) ORDER BY t.depart_at ASC LIMIT 1`,
-    args: [environment, q.data.from, q.data.to, toDbTime(bounds.end), `+${carpool.cutoffMinutes} minutes`],
-  })).rows as Row[]).map(tripFromRow)[0] ?? null;
+  const trips = dayCandidates.filter(matchesSegment).slice(0, 40);
+
+  const next = trips.length ? null : (((await db.execute({
+    sql: `${base} AND t.depart_at >= ? AND t.depart_at >= datetime('now', ?) ORDER BY t.depart_at ASC LIMIT 120`,
+    args: [environment, toDbTime(bounds.end), `+${carpool.cutoffMinutes} minutes`],
+  })).rows as Row[]).map(tripFromRow).find(matchesSegment) ?? null);
 
   const drivers = new Set(trips.map((t) => t.driverId));
   // Legacy summary pickup/dropoff lists derived from the actual eligible trips shown (or origin/dest if none).
@@ -286,8 +312,15 @@ rideshareRouteRoutes.delete("/car/rideshare/follows", async (c) => {
 // ------------------------------------------------------------------ Driver side
 
 async function driverCar(userId: string) {
+  const [hasSeatCap, hasIns] = await Promise.all([
+    hasColumn("vehicles", "seat_capacity"),
+    hasColumn("vehicles", "insurance_expiry"),
+  ]);
   return (await db.execute({
-    sql: `SELECT v.id AS vehicle_id, v.category_id, v.status AS vehicle_status, cat.kind, cat.seats, p.driver_status, p.licence_expiry
+    sql: `SELECT v.id AS vehicle_id, v.category_id, v.status AS vehicle_status,
+                 ${hasSeatCap ? "v.seat_capacity" : "NULL AS seat_capacity"},
+                 ${hasIns ? "v.insurance_expiry" : "NULL AS insurance_expiry"},
+                 cat.kind, cat.seats, p.driver_status, p.licence_expiry
           FROM car_partners p
           LEFT JOIN car_driver_state s ON s.driver_id = p.user_id
           LEFT JOIN vehicles v ON v.id = s.vehicle_id
@@ -304,11 +337,14 @@ rideshareRouteRoutes.get("/car/rideshare/driver-checks", async (c) => {
   const expiry = car?.licence_expiry ? String(car.licence_expiry) : null;
   const validPermit = isPermitValidAt(expiry, Date.now(), kyc.driverLicenceRequired);
   const permit = !car || car.driver_status === "none" ? "missing" : car.driver_status === "approved" ? (validPermit ? "verified" : "expired") : "pending";
-  const vehicle = !car?.vehicle_id ? "missing" : car.vehicle_status === "approved" ? "verified" : "pending";
+  const insExpiry = car?.insurance_expiry ? String(car.insurance_expiry) : null;
+  const validIns = isInsuranceValidAt(insExpiry, Date.now(), !!kyc.vehicleInsuranceRequired);
+  const vehicle = !car?.vehicle_id ? "missing" : car.vehicle_status === "approved" ? (validIns ? "verified" : "expired") : "pending";
+  const actualCap = car ? effectiveVehicleSeatCapacity(car.seat_capacity, car.seats) : null;
   return c.json({
     permit: { status: permit, detail: expiry ? `Expires ${expiry.slice(0, 10)}` : null },
-    vehicle: { status: vehicle, detail: "Logbook & insurance" },
-    maxSeats: car?.seats != null ? Math.max(0, Number(car.seats) - 1) : null,
+    vehicle: { status: vehicle, detail: insExpiry ? `Insurance expires ${insExpiry.slice(0, 10)}` : "Logbook & insurance" },
+    maxSeats: actualCap != null ? Math.max(0, actualCap - 1) : null,
   });
 });
 
@@ -444,10 +480,14 @@ rideshareRouteRoutes.post("/car/rideshare/my-routes", async (c) => {
   const d = parsed.data;
   const environment = await getPlatformEnvironment();
   const { kyc } = await getCarSettings();
-  const hasAssignEnv = await hasColumn("vehicle_assignments", "environment");
+  const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns] = await Promise.all([
+    hasColumn("vehicle_assignments", "environment"),
+    hasColumn("vehicles", "seat_capacity"),
+    hasColumn("vehicles", "insurance_expiry"),
+  ]);
 
   const car = (await db.execute({
-    sql: `SELECT v.id AS vehicle_id, v.category_id, cat.kind, cat.seats, p.licence_expiry FROM car_driver_state s
+    sql: `SELECT v.id AS vehicle_id, v.category_id, ${hasVehicleSeatCap ? "v.seat_capacity" : "NULL AS seat_capacity"}, ${hasVehicleIns ? "v.insurance_expiry" : "NULL AS insurance_expiry"}, cat.kind, cat.seats, p.licence_expiry FROM car_driver_state s
           JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
           JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved'
           JOIN vehicle_categories cat ON cat.id = v.category_id
@@ -459,12 +499,29 @@ rideshareRouteRoutes.post("/car/rideshare/my-routes", async (c) => {
   if (!isPermitValidAt(car.licence_expiry, Date.now(), kyc.driverLicenceRequired)) {
     return c.json({ error: "licence_expired", message: "Your driving permit has expired. Renew it before publishing a route." }, 403);
   }
+  if (hasVehicleIns && !isInsuranceValidAt(car.insurance_expiry, Date.now(), !!kyc.vehicleInsuranceRequired)) {
+    return c.json({ error: "insurance_expired", message: "This vehicle's insurance is missing or expired. Update vehicle insurance before publishing." }, 403);
+  }
   if (car.kind !== "passenger") return c.json({ error: "not_a_passenger_vehicle", message: "Rideshare needs a passenger car." }, 409);
-  if (car.seats == null || !Number.isFinite(Number(car.seats)) || Number(car.seats) <= 1) {
+  const actualCap = effectiveVehicleSeatCapacity(car.seat_capacity, car.seats);
+  if (actualCap == null) {
     return c.json({ error: "unknown_capacity", message: "This vehicle's passenger capacity must be configured before offering seats." }, 400);
   }
-  const maxSeats = Math.max(0, Number(car.seats) - 1);
-  if (d.seats > maxSeats) return c.json({ error: "too_many_seats", message: `This car can offer up to ${maxSeats} seats.` }, 400);
+  const maxSeats = Math.max(0, actualCap - 1);
+  if (d.seats > maxSeats) return c.json({ error: "too_many_seats", message: `This car can offer up to ${maxSeats} seats (driver seat reserved).` }, 400);
+
+  // Reject unverified text-only stops without coordinates (no straight-line fabricated pins).
+  const verifiedStops = resolveVerifiedTripStops({
+    originLabel: d.originLabel, originLat: d.originLat, originLng: d.originLng,
+    destLabel: d.destLabel, destLat: d.destLat, destLng: d.destLng,
+    rawStops: d.stops,
+  });
+  if (verifiedStops.invalidStops.length > 0) {
+    return c.json({
+      error: "unverified_stop_location",
+      message: `Unverified stop location(s): ${verifiedStops.invalidStops.join(", ")}. Select a verified stop or provide exact coordinates.`,
+    }, 400);
+  }
 
   const mask = daysToMask(d.days);
   const distanceKm = haversineKm(d.originLat, d.originLng, d.destLat, d.destLng);
@@ -479,13 +536,14 @@ rideshareRouteRoutes.post("/car/rideshare/my-routes", async (c) => {
     return c.json({ error: "schedule_conflict", message: "You or this vehicle already have an overlapping live route or scheduled trip near that time." }, 409);
   }
 
+  const frozenStops = JSON.stringify(verifiedStops.stops.slice(1, -1).map((s) => ({ id: s.id, label: s.label, lat: s.lat, lng: s.lng })));
   const id = newId("rsr");
   await db.execute({
     sql: `INSERT INTO rideshare_routes (id, driver_id, vehicle_id, category_id, origin_label, origin_lat, origin_lng, dest_label, dest_lat, dest_lng,
             stops_json, days_mask, depart_time, seats, seat_price, status, insurance_confirmed_at, terms_accepted_at, environment)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'live', datetime('now'), datetime('now'), ?)`,
     args: [id, user.sub, String(car.vehicle_id), String(car.category_id), d.originLabel, d.originLat, d.originLng, d.destLabel, d.destLat, d.destLng,
-      JSON.stringify(d.stops), mask, d.departTime, d.seats, d.seatPrice, environment],
+      frozenStops, mask, d.departTime, d.seats, d.seatPrice, environment],
   });
   const trips = await materializeRouteTrips(id);
 
@@ -529,9 +587,38 @@ rideshareRouteRoutes.post("/car/rideshare/my-routes/:id/status", async (c) => {
 
   if (body.data.status === "live") {
     const { kyc } = await getCarSettings();
-    const car = await driverCar(user.sub);
-    if (!car || car.driver_status !== "approved" || car.vehicle_status !== "approved" || !isPermitValidAt(car.licence_expiry, Date.now(), kyc.driverLicenceRequired)) {
-      return c.json({ error: "driver_not_eligible", message: "Your driving permit or vehicle approval must be active before resuming this route." }, 403);
+    const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns] = await Promise.all([
+      hasColumn("vehicle_assignments", "environment"),
+      hasColumn("vehicles", "seat_capacity"),
+      hasColumn("vehicles", "insurance_expiry"),
+    ]);
+    // Revalidate the ROUTE's own vehicle_id, assignment, actual capacity, permit & insurance (not car_driver_state).
+    const routeCar = (await db.execute({
+      sql: `SELECT p.driver_status, p.licence_expiry, v.status AS vehicle_status,
+                   ${hasVehicleSeatCap ? "v.seat_capacity" : "NULL AS seat_capacity"},
+                   ${hasVehicleIns ? "v.insurance_expiry" : "NULL AS insurance_expiry"},
+                   cat.kind, cat.seats,
+                   EXISTS(SELECT 1 FROM vehicle_assignments va WHERE va.driver_id = ? AND va.vehicle_id = v.id AND va.status = 'active' ${hasAssignEnv ? "AND va.environment = ?" : ""}) AS assigned_ok
+            FROM car_partners p
+            JOIN vehicles v ON v.id = ?
+            JOIN vehicle_categories cat ON cat.id = v.category_id
+            WHERE p.user_id = ?`,
+      args: hasAssignEnv ? [user.sub, environment, String(route.vehicle_id), user.sub] : [user.sub, String(route.vehicle_id), user.sub],
+    })).rows[0] as Row | undefined;
+    const actualCap = routeCar ? effectiveVehicleSeatCapacity(routeCar.seat_capacity, routeCar.seats) : null;
+    if (
+      !routeCar ||
+      routeCar.driver_status !== "approved" ||
+      routeCar.vehicle_status !== "approved" ||
+      Number(routeCar.assigned_ok) !== 1 ||
+      routeCar.kind !== "passenger" ||
+      !isPermitValidAt(routeCar.licence_expiry, Date.now(), kyc.driverLicenceRequired) ||
+      (hasVehicleIns && !isInsuranceValidAt(routeCar.insurance_expiry, Date.now(), !!kyc.vehicleInsuranceRequired))
+    ) {
+      return c.json({ error: "driver_not_eligible", message: "Your driving permit, vehicle approval, insurance, or active assignment for this route's vehicle must be valid before resuming." }, 403);
+    }
+    if (actualCap == null || Number(route.seats) > actualCap - 1) {
+      return c.json({ error: "capacity_exceeded", message: `This route offers ${route.seats} seats, which exceeds the vehicle's current passenger capacity (${actualCap ? actualCap - 1 : 0}).` }, 409);
     }
     const distanceKm = haversineKm(Number(route.origin_lat), Number(route.origin_lng), Number(route.dest_lat), Number(route.dest_lng));
     if (await hasRecurringRouteConflict({

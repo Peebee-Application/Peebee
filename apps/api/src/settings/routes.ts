@@ -516,6 +516,7 @@ const updateSchema = z.object({
         matchRadiusKm: z.number().int().min(1).max(200),
         boardingLeadMinutes: z.number().int().min(10).max(360).optional(),
         departureEarlyMinutes: z.number().int().min(5).max(360).optional(),
+        noShowGraceMinutes: z.number().int().min(1).max(120).optional(),
       }),
       selfDrive: z.object({
         enabled: z.boolean(),
@@ -532,7 +533,7 @@ const updateSchema = z.object({
         twoPartyHandoverRequired: z.boolean().optional(),
       }),
       vehiclePhotos: z.object({ max: z.number().int().min(6).max(20), minRequired: z.number().int().min(0).max(20) }),
-      kyc: z.object({ ownerIdRequired: z.boolean(), driverIdRequired: z.boolean(), driverLicenceRequired: z.boolean() }),
+      kyc: z.object({ ownerIdRequired: z.boolean(), driverIdRequired: z.boolean(), driverLicenceRequired: z.boolean(), vehicleInsuranceRequired: z.boolean().optional() }),
       deals: z
         .object({
           enabled: z.boolean(),

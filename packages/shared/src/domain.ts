@@ -327,7 +327,7 @@ export type CarSettings = {
   /** Photos of a vehicle: the most an owner can add (at least 6) and how many an admin needs before approving. */
   vehiclePhotos: { max: number; minRequired: number };
   /** Documents an admin needs on file before approving an owner or driver. */
-  kyc: { ownerIdRequired: boolean; driverIdRequired: boolean; driverLicenceRequired: boolean };
+  kyc: { ownerIdRequired: boolean; driverIdRequired: boolean; driverLicenceRequired: boolean; vehicleInsuranceRequired?: boolean };
   /** Drivers apply to owners' cars on agreed terms. */
   deals: {
     enabled: boolean;
@@ -373,6 +373,8 @@ export type CarSettings = {
     boardingLeadMinutes?: number;
     /** How many minutes before scheduled departure a trip may be marked departed. */
     departureEarlyMinutes?: number;
+    /** Minimum wait minutes at a passenger's pickup stop before a no-show can be recorded. */
+    noShowGraceMinutes?: number;
   };
   scheduled: {
     enabled: boolean;
@@ -3279,6 +3281,11 @@ export type CarpoolMyTrip = {
   seats_taken: number;
   seat_price: number;
   status: "open" | "full" | "departed" | "completed" | "cancelled";
+  disruption_status?: "none" | "disrupting" | "disrupted" | "resolved";
+  disruption_reason?: string | null;
+  current_stop_id?: string | null;
+  current_stop_arrived_at?: string | null;
+  stops?: Array<{ id: string; label: string; lat: number; lng: number; order: number }>;
   passengers: Array<{
     order_id: string;
     seats: number;
@@ -3297,6 +3304,10 @@ export type CarpoolMyTrip = {
     assigned?: boolean;
     pickup_stop_id?: string | null;
     dropoff_stop_id?: string | null;
+    pickup_arrived_at?: string | null;
+    boarded_at?: string | null;
+    dropped_off_at?: string | null;
+    refund_status?: "none" | "pending" | "refunded" | "failed";
     disruption_reason?: string | null;
   }>;
 };

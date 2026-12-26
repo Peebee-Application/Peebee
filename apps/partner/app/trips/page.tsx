@@ -109,8 +109,20 @@ export default function TripsPage() {
     if (busy) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      await api.carpoolMarkNoShow(tripId, orderId, "Passenger no-show at departure");
+      await api.carpoolMarkNoShow(tripId, orderId, "Passenger no-show at pickup stop");
       setNotice("Passenger marked as no-show and seat resolved.");
+      load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally { setBusy(false); }
+  }
+
+  async function arriveStop(tripId: string, stopId: string, stopLabel: string) {
+    if (busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api.carpoolArriveStop(tripId, stopId);
+      setNotice(`Recorded arrival at ${stopLabel}.`);
       load();
     } catch (err) {
       setError(errorMessage(err));
@@ -167,6 +179,30 @@ export default function TripsPage() {
             </div>
             <span className="shrink-0 rounded-full bg-gold/15 px-3 py-1 text-sm font-black uppercase text-ink">{t.status}</span>
           </div>
+          {t.disruption_status && t.disruption_status !== "none" && (
+            <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300">
+              Trip disruption ({t.disruption_status}){t.disruption_reason ? `: ${t.disruption_reason}` : ""} — new bookings paused.
+            </p>
+          )}
+          {t.stops && t.stops.length > 0 && ["open", "full", "departed"].includes(t.status) && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-faint)] pt-2">
+              <span className="text-xs font-semibold uppercase text-ink-500">Stops:</span>
+              {t.stops.map((st) => {
+                const isHere = t.current_stop_id === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    disabled={busy || isHere}
+                    onClick={() => void arriveStop(t.id, st.id, st.label)}
+                    className={`rounded-full px-3 py-1 text-xs font-bold ${isHere ? "bg-green/20 text-green" : "bg-gold/15 text-ink"} disabled:opacity-60`}
+                  >
+                    {isHere ? `At ${st.label}` : `Arrive: ${st.label}`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {t.passengers.map((p) => (
             <div key={p.order_id} className="border-t border-[var(--border-faint)] pt-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

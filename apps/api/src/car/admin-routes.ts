@@ -431,7 +431,7 @@ carAdminRoutes.get("/admin/car/rideshare/trips", requirePermission("car.view"), 
   return c.json({ trips: out });
 });
 
-carAdminRoutes.post("/admin/car/rideshare/trips/:id/passengers/:orderId/cancel", requirePermission("car.manage"), async (c) => {
+carAdminRoutes.post("/admin/car/rideshare/trips/:id/passengers/:orderId/cancel", requirePermission("payments.manage"), async (c) => {
   const tripId = c.req.param("id") as string;
   const orderId = c.req.param("orderId") as string;
   const user = c.get("user");
@@ -459,7 +459,14 @@ carAdminRoutes.post("/admin/car/rideshare/trips/:id/passengers/:orderId/cancel",
   return c.json({ ok: true, refunded: res.refunded });
 });
 
-carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("car.manage"), async (c) => {
+/**
+ * Durable, resumable Admin trip disruption/cancellation (requires independent Finance permission `payments.manage`).
+ * 1. Marks trip `disruption_status = 'disrupting'` immediately so no new bookings/funding can race in.
+ * 2. Preserves any already-boarded (`PickedUp`) passengers in `onboardSeats` rather than stranding them.
+ * 3. Refunds and releases all unboarded seats idempotently.
+ * 4. Only marks trip `cancelled` & disruption `completed` when zero active/onboard/pending seats remain.
+ */
+carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("payments.manage"), async (c) => {
   const tripId = c.req.param("id") as string;
   const user = c.get("user");
   const parsed = z.object({ reason: z.string().trim().min(3).max(240) }).safeParse(await c.req.json().catch(() => ({})));
@@ -473,26 +480,99 @@ carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("
   if (["completed", "cancelled"].includes(String(trip.status))) {
     return c.json({ error: "invalid_status", message: `Trip is already ${trip.status}.` }, 409);
   }
+
+  const [hasDisruptionCol, hasDisruptionsTable, hasCancelReason] = await Promise.all([
+    hasColumn("carpool_trips", "disruption_status"),
+    hasTable("carpool_disruptions"),
+    hasColumn("carpool_trips", "cancel_reason"),
+  ]);
+
+  if (hasDisruptionCol) {
+    await db.execute({
+      sql: "UPDATE carpool_trips SET disruption_status = 'disrupting', disruption_reason = ?, updated_at = datetime('now') WHERE id = ? AND environment = ?",
+      args: [parsed.data.reason, tripId, environment],
+    });
+  }
+
   const activeSeats = (await db.execute({
-    sql: "SELECT order_id FROM carpool_seats WHERE trip_id = ? AND status = 'booked'",
-    args: [tripId],
+    sql: `SELECT cs.order_id, o.stage FROM carpool_seats cs JOIN orders o ON o.id = cs.order_id
+          WHERE cs.trip_id = ? AND cs.status = 'booked' AND o.environment = ?`,
+    args: [tripId, environment],
   })).rows as Row[];
+
+  const disruptionId = newId("cpdis");
+  if (hasDisruptionsTable) {
+    await db.execute({
+      sql: `INSERT INTO carpool_disruptions (id, trip_id, environment, trigger_type, reason, status, total_seats, actor_id)
+            VALUES (?, ?, ?, 'admin_cancel', ?, 'in_progress', ?, ?)`,
+      args: [disruptionId, tripId, environment, parsed.data.reason, activeSeats.length, user.sub],
+    });
+  }
+
   let refundedCount = 0;
+  let cancelledCount = 0;
+  const onboardOrders: string[] = [];
+  const unresolvedOrders: Array<{ orderId: string; error: string }> = [];
+
   for (const s of activeSeats) {
+    const orderId = String(s.order_id);
+    if (["PickedUp", "Handover"].includes(String(s.stage))) {
+      onboardOrders.push(orderId);
+      continue;
+    }
     const res = await cancelCarpoolPassengerBooking({
       tripId,
-      orderId: String(s.order_id),
+      orderId,
       actorId: user.sub,
       actorRole: "admin",
       reason: parsed.data.reason,
       environment,
     });
-    if (!res.ok) return c.json({ error: res.error, message: `Could not cancel passenger order ${s.order_id}: ${res.message}` }, res.status);
+    if (!res.ok) {
+      unresolvedOrders.push({ orderId, error: res.error });
+      continue;
+    }
+    cancelledCount += 1;
     if (res.refunded) refundedCount += 1;
   }
-  const hasCancelReason = await hasColumn("carpool_trips", "cancel_reason");
+
+  const needsAttention = onboardOrders.length > 0 || unresolvedOrders.length > 0;
+  if (hasDisruptionsTable) {
+    await db.execute({
+      sql: `UPDATE carpool_disruptions SET status = ?, resolved_seats = ?, onboard_seats = ?, updated_at = datetime('now') WHERE id = ?`,
+      args: [needsAttention ? "needs_attention" : "completed", cancelledCount, onboardOrders.length, disruptionId],
+    });
+  }
+
+  if (needsAttention) {
+    if (hasDisruptionCol) {
+      await db.execute({
+        sql: "UPDATE carpool_trips SET disruption_status = 'disrupted', updated_at = datetime('now') WHERE id = ? AND environment = ?",
+        args: [tripId, environment],
+      });
+    }
+    await logActivity({
+      actor: user,
+      action: "car.rideshare.trip.disrupt",
+      entityType: "carpool_trip",
+      entityId: tripId,
+      summary: `Disrupted RideShare trip ${tripId}: ${cancelledCount} cancelled (${refundedCount} refunded), ${onboardOrders.length} onboard preserved, ${unresolvedOrders.length} pending`,
+      after: { tripId, disruptionId, reason: parsed.data.reason, cancelledCount, refundedCount, onboardOrders, unresolvedOrders },
+      ip: clientIp(c),
+    });
+    return c.json({
+      ok: true,
+      status: "needs_attention",
+      disruptionId,
+      cancelledSeats: cancelledCount,
+      refundedCount,
+      onboardOrders,
+      unresolvedOrders,
+    });
+  }
+
   await db.execute({
-    sql: `UPDATE carpool_trips SET status = 'cancelled'${hasCancelReason ? ", cancel_reason = 'admin_cancelled'" : ""}, updated_at = datetime('now') WHERE id = ? AND environment = ?`,
+    sql: `UPDATE carpool_trips SET status = 'cancelled'${hasCancelReason ? ", cancel_reason = 'admin_cancelled'" : ""}${hasDisruptionCol ? ", disruption_status = 'resolved'" : ""}, updated_at = datetime('now') WHERE id = ? AND environment = ?`,
     args: [tripId, environment],
   });
   await logActivity({
@@ -500,9 +580,9 @@ carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("
     action: "car.rideshare.trip.cancel",
     entityType: "carpool_trip",
     entityId: tripId,
-    summary: `Cancelled RideShare trip ${tripId} (${activeSeats.length} seats cancelled, ${refundedCount} refunded)`,
-    after: { tripId, reason: parsed.data.reason, cancelledSeats: activeSeats.length, refundedCount },
+    summary: `Cancelled RideShare trip ${tripId} (${cancelledCount} seats cancelled, ${refundedCount} refunded)`,
+    after: { tripId, disruptionId, reason: parsed.data.reason, cancelledSeats: cancelledCount, refundedCount },
     ip: clientIp(c),
   });
-  return c.json({ ok: true, cancelledSeats: activeSeats.length, refundedCount });
+  return c.json({ ok: true, status: "completed", disruptionId, cancelledSeats: cancelledCount, refundedCount });
 });
