@@ -1,15 +1,25 @@
 "use client";
 
+import { isPracticeMode } from "@peebee/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import type { PayMethod } from "./ui";
 
-/** Flow state that survives a reload or a trip to the pay page, scoped per session and never persisting handover PINs. */
+/** Flow state that survives a reload or a trip to the pay page, scoped per authenticated account and world (never persisting handover PINs). */
 function scopedKey(key: string): string {
   try {
-    const token = window.localStorage.getItem("peebee_token") ?? "";
-    const scope = token ? token.slice(-12) : "anon";
-    return `${key}:${scope}`;
+    const token = window.localStorage.getItem("peebee_customer_token") ?? "";
+    const rawUser = window.localStorage.getItem("peebee_customer_user") ?? "";
+    let userId = "anon";
+    if (rawUser) {
+      try {
+        const parsed = JSON.parse(rawUser) as { id?: string };
+        if (parsed?.id) userId = String(parsed.id);
+      } catch { /* ignore malformed user cache */ }
+    }
+    const world = isPracticeMode() ? "practice" : "live";
+    const tokenSig = token ? token.slice(-12) : "noauth";
+    return `${key}:${world}:${userId}:${tokenSig}`;
   } catch {
     return key;
   }
@@ -17,26 +27,30 @@ function scopedKey(key: string): string {
 
 export function useFlowState<T extends object>(key: string, initial: T): [T, (next: T | ((prev: T) => T)) => void] {
   const [state, setState] = useState<T>(initial);
-  const loaded = useRef(false);
+  const loadedKey = useRef<string | null>(null);
   useEffect(() => {
+    const sk = scopedKey(key);
+    loadedKey.current = sk;
     try {
-      const raw = window.sessionStorage.getItem(scopedKey(key));
+      const raw = window.sessionStorage.getItem(sk);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<T> & { pin?: unknown };
         delete parsed.pin;
         // eslint-disable-next-line react-hooks/set-state-in-effect -- restore the step from sessionStorage after hydration
         setState({ ...initial, ...parsed });
+      } else {
+        setState(initial);
       }
     } catch { /* Storage can be unavailable; start fresh. */ }
-    loaded.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   useEffect(() => {
-    if (!loaded.current) return;
+    const sk = scopedKey(key);
+    if (loadedKey.current !== sk) return;
     try {
       const safe = { ...(state as Record<string, unknown>) };
       delete safe.pin;
-      window.sessionStorage.setItem(scopedKey(key), JSON.stringify(safe));
+      window.sessionStorage.setItem(sk, JSON.stringify(safe));
     } catch { /* Ignore quota and privacy errors. */ }
   }, [key, state]);
   const set = useCallback((next: T | ((prev: T) => T)) => setState(next), []);

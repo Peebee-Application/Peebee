@@ -3582,10 +3582,30 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         : { fromLat: String(q.fromLat), fromLng: String(q.fromLng), toLat: String(q.toLat), toLng: String(q.toLng), ...(q.date ? { date: q.date } : {}) });
       return request<{ trips: CarpoolTrip[]; maxSeatsPerBooking: number }>(`/v1/car/carpool/trips?${params}`);
     },
-    async carpoolBook(tripId: string, seats: number, nearLabel?: string, expectedSeatPrice?: number, dropoffLabel?: string) {
-      return request<{ order: OrderRow }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/seats`, {
+    async carpoolBook(tripId: string, seats: number, nearLabel?: string, expectedSeatPrice?: number, dropoffLabel?: string, stops?: { pickupStopId?: string; dropoffStopId?: string }) {
+      return request<{ order: OrderRow; repeated?: boolean }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/seats`, {
         method: "POST",
-        body: JSON.stringify({ seats, nearLabel, pickupLabel: nearLabel, dropoffLabel, expectedSeatPrice }),
+        body: JSON.stringify({
+          seats,
+          nearLabel,
+          pickupLabel: nearLabel,
+          dropoffLabel,
+          pickupStopId: stops?.pickupStopId,
+          dropoffStopId: stops?.dropoffStopId,
+          expectedSeatPrice,
+        }),
+      });
+    },
+    async carpoolCancelPassenger(tripId: string, orderId: string, reason?: string) {
+      return request<{ ok: true; refunded: boolean }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/passengers/${encodeURIComponent(orderId)}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      });
+    },
+    async carpoolMarkNoShow(tripId: string, orderId: string, reason?: string) {
+      return request<{ ok: true }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/passengers/${encodeURIComponent(orderId)}/no-show`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
       });
     },
     async carpoolMySeats(orderId?: string) {

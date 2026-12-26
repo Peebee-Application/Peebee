@@ -134,7 +134,7 @@ export async function cancelCustomerOrder(
   order: Row,
   actorId: string | null,
   acceptedFee: number,
-  opts: { eventNote?: string; restoreDraft?: boolean; customerInitiated?: boolean } = {},
+  opts: { eventNote?: string; restoreDraft?: boolean; customerInitiated?: boolean; waiveFee?: boolean } = {},
 ): Promise<{ error?: string; fee?: number }> {
   if (order.stage === "Cancelled") return {};
   if (opts.customerInitiated && order.stage === "Fund") {
@@ -150,7 +150,8 @@ export async function cancelCustomerOrder(
   }
   const quote = await getOrderTimeFees(order, { customerInitiated: opts.customerInitiated });
   if (!quote.canCancel) return { error: "This order cannot be cancelled now. If a payment is processing, wait for it to finish. Otherwise, contact support." };
-  if (acceptedFee !== quote.cancellationDue) return { error: "The cancellation fee has changed. Please review the amount and confirm again." };
+  const feeDue = opts.waiveFee ? 0 : quote.cancellationDue;
+  if (acceptedFee !== feeDue) return { error: "The cancellation fee has changed. Please review the amount and confirm again." };
   const token = newId("cancel");
   const id = String(order.id);
   const column = order.environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
@@ -240,7 +241,7 @@ export async function cancelCustomerOrder(
         args: [newId("wl"), owner, creditRefundTotal, walletId ?? owner, id, actorId, String(order.environment), walletId ?? null, refundId, creditRefundTotal],
       },
     ] : []),
-    ...chargeStatements(order, token, "cancellation", quote.cancellationDue, actorId),
+    ...chargeStatements(order, token, "cancellation", feeDue, actorId),
     {
       sql: `UPDATE lists SET status = '${opts.restoreDraft ? "draft" : "cancelled"}', updated_at = datetime('now') WHERE id = ? AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND time_action_token = ?)`,
       args: [String(order.list_id), id, token],
