@@ -158,9 +158,16 @@ export function ListItemLine({
             <input
               ref={qtyRef}
               value={quantityValue}
-              onChange={(e) => onChange(budget ? { unitCost: e.target.value.replace(/[^\d]/g, ""), quantity: "1" } : { quantity: e.target.value.replace(/[^\d]/g, "") })}
+              onChange={(e) => {
+                if (budget) {
+                  onChange({ unitCost: e.target.value.replace(/[^\d]/g, ""), quantity: "1" });
+                } else {
+                  const clean = e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
+                  onChange({ quantity: clean });
+                }
+              }}
               onKeyDown={onEnter}
-              inputMode="numeric"
+              inputMode={budget ? "numeric" : "decimal"}
               placeholder={t(budget ? "list_budget_amount" : "list_quantity_label")}
               aria-label={t(budget ? "list_budget_amount" : "list_quantity_label")}
               enterKeyHint={budget ? "done" : "next"}
