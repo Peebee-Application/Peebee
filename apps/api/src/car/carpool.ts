@@ -11,6 +11,7 @@ import { getCarSettings, getPlatformEnvironment } from "../lib/settings.js";
 import { createOrderFromInput } from "../orders/routes.js";
 import { cancelCustomerOrder } from "../orders/time-fees.js";
 import { toDbTime } from "./scheduled.js";
+import { resolveShares } from "./service.js";
 
 type Row = Record<string, unknown>;
 
@@ -71,11 +72,18 @@ export function isPermitValidAt(licenceExpiry: unknown, targetMs: number, requir
   return expiryMs >= Date.now() && expiryMs >= targetMs;
 }
 
-/** Check if a vehicle insurance expiry string (and independent verification when required) is valid at targetMs (and now). */
-export function isInsuranceValidAt(insuranceExpiry: unknown, targetMs: number, requireInsurance: boolean, insuranceVerifiedAt?: unknown): boolean {
+/** Check if a vehicle insurance expiry string (and independent verification + doc evidence when required) is valid at targetMs (and now). */
+export function isInsuranceValidAt(
+  insuranceExpiry: unknown,
+  targetMs: number,
+  requireInsurance: boolean,
+  insuranceVerifiedAt?: unknown,
+  insuranceDocKey?: unknown,
+): boolean {
   const raw = insuranceExpiry == null ? "" : String(insuranceExpiry).trim();
   if (!raw) return !requireInsurance;
   if (requireInsurance && (!insuranceVerifiedAt || !String(insuranceVerifiedAt).trim())) return false;
+  if (requireInsurance && insuranceDocKey !== undefined && (!insuranceDocKey || !String(insuranceDocKey).trim())) return false;
   const isoDay = raw.slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDay)) return false;
   const expiryMs = Date.parse(`${isoDay}T23:59:59Z`);
@@ -107,20 +115,27 @@ export function licenceExpiryValidSql(partnerAlias: string, targetTimeExpr: stri
  */
 export async function eligibleTripSql(tripAlias: string): Promise<string> {
   const { kyc } = await getCarSettings();
-  const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns, hasVehicleInsVerified, hasDisruptionStatus] = await Promise.all([
+  const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns, hasVehicleInsVerified, hasVehicleInsDoc, hasDisruptionStatus] = await Promise.all([
     hasColumn("vehicle_assignments", "environment"),
     hasColumn("vehicles", "seat_capacity"),
     hasColumn("vehicles", "insurance_expiry"),
     hasColumn("vehicles", "insurance_verified_at"),
+    hasColumn("vehicles", "insurance_doc_key"),
     hasColumn("carpool_trips", "disruption_status"),
   ]);
   const assignEnvClause = hasAssignEnv ? `AND va.environment = ${tripAlias}.environment` : "";
   const capExpr = hasVehicleSeatCap ? "COALESCE(v.seat_capacity, cat.seats)" : "cat.seats";
   const permitClause = licenceExpiryValidSql("cp", `datetime(${tripAlias}.depart_at)`, kyc.driverLicenceRequired);
-  const insVerifiedClause = hasVehicleInsVerified && kyc.vehicleInsuranceRequired ? "AND v.insurance_verified_at IS NOT NULL" : "";
-  const insClause = hasVehicleIns
-    ? `AND ${dateExpiryValidSql("v.insurance_expiry", `datetime(${tripAlias}.depart_at)`, !!kyc.vehicleInsuranceRequired)} ${insVerifiedClause}`
+  // RS2R-01: Fail closed in live mode if vehicle insurance is required but schema columns are missing.
+  const insSchemaReady = !kyc.vehicleInsuranceRequired || (hasVehicleIns && hasVehicleInsVerified);
+  const insVerifiedClause = hasVehicleInsVerified && kyc.vehicleInsuranceRequired
+    ? `AND v.insurance_verified_at IS NOT NULL${hasVehicleInsDoc ? " AND v.insurance_doc_key IS NOT NULL AND trim(v.insurance_doc_key) != ''" : ""}`
     : "";
+  const insClause = !insSchemaReady
+    ? "AND 1 = 0"
+    : hasVehicleIns
+      ? `AND ${dateExpiryValidSql("v.insurance_expiry", `datetime(${tripAlias}.depart_at)`, !!kyc.vehicleInsuranceRequired)} ${insVerifiedClause}`
+      : "";
   const disruptionClause = hasDisruptionStatus ? `AND (${tripAlias}.disruption_status IS NULL OR ${tripAlias}.disruption_status = 'none')` : "";
   return `(${disruptionClause ? `${tripAlias}.disruption_status = 'none' AND ` : ""}(${tripAlias}.environment = 'sandbox' OR EXISTS(
     SELECT 1 FROM car_partners cp
@@ -247,6 +262,28 @@ export async function hasTripScheduleConflict(input: {
       args: [input.environment, input.vehicleId, toDbTime(new Date(endMs)), toDbTime(new Date(startMs))],
     })).rows;
     if (rentalOverlap.length > 0) return true;
+  }
+
+  // Also check authoritative carpool_schedule_slots lock table directly.
+  if (await hasTable("carpool_schedule_slots")) {
+    const slotOverlap = (await db.execute({
+      sql: `SELECT 1 FROM carpool_schedule_slots
+            WHERE environment = ?
+              AND ((resource_type = 'driver' AND resource_id = ?) OR (resource_type = 'vehicle' AND resource_id = ?))
+              ${input.excludeTripId ? "AND trip_id != ?" : ""}
+              ${hasRouteId && input.excludeRouteId ? "AND trip_id NOT IN (SELECT id FROM carpool_trips WHERE route_id = ?)" : ""}
+              AND starts_at < ? AND ends_at > ? LIMIT 1`,
+      args: [
+        input.environment,
+        input.driverId,
+        input.vehicleId,
+        ...(input.excludeTripId ? [input.excludeTripId] : []),
+        ...(hasRouteId && input.excludeRouteId ? [input.excludeRouteId] : []),
+        toDbTime(new Date(endMs)),
+        toDbTime(new Date(startMs)),
+      ],
+    })).rows;
+    if (slotOverlap.length > 0) return true;
   }
 
   return false;
@@ -610,6 +647,13 @@ export async function releaseStaleSeats(): Promise<number> {
       if (stillReleasable) throw error;
     }
   }
+  // RS2R-03: Reap any orphan schedule slot locks belonging to already cancelled or completed trips.
+  if (await hasTable("carpool_schedule_slots")) {
+    await db.execute({
+      sql: "DELETE FROM carpool_schedule_slots WHERE trip_id IN (SELECT id FROM carpool_trips WHERE status IN ('cancelled', 'completed'))",
+      args: [],
+    }).catch(() => undefined);
+  }
   return released;
 }
 
@@ -640,12 +684,16 @@ carpoolRoutes.post("/car/carpool/trips", async (c) => {
   const d = parsed.data;
   const { carpool, kyc } = await getCarSettings();
   const environment = await getPlatformEnvironment();
-  const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns, hasVehicleInsVerified] = await Promise.all([
+  const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns, hasVehicleInsVerified, hasVehicleInsDoc] = await Promise.all([
     hasColumn("vehicle_assignments", "environment"),
     hasColumn("vehicles", "seat_capacity"),
     hasColumn("vehicles", "insurance_expiry"),
     hasColumn("vehicles", "insurance_verified_at"),
+    hasColumn("vehicles", "insurance_doc_key"),
   ]);
+  if (environment === "live" && kyc.vehicleInsuranceRequired && (!hasVehicleIns || !hasVehicleInsVerified)) {
+    return c.json({ error: "migration_pending", message: "Vehicle insurance verification schema is not ready for live trips." }, 503);
+  }
 
   const car = (
     await db.execute({
@@ -653,6 +701,7 @@ carpoolRoutes.post("/car/carpool/trips", async (c) => {
                    ${hasVehicleSeatCap ? "v.seat_capacity" : "NULL AS seat_capacity"},
                    ${hasVehicleIns ? "v.insurance_expiry" : "NULL AS insurance_expiry"},
                    ${hasVehicleInsVerified ? "v.insurance_verified_at" : "NULL AS insurance_verified_at"},
+                   ${hasVehicleInsDoc ? "v.insurance_doc_key" : "NULL AS insurance_doc_key"},
                    cat.kind, cat.seats, p.licence_expiry FROM car_driver_state s
             JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
             JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved'
@@ -681,7 +730,7 @@ carpoolRoutes.post("/car/carpool/trips", async (c) => {
   if (!isPermitValidAt(car.licence_expiry, lastDepMs, kyc.driverLicenceRequired)) {
     return c.json({ error: "licence_expired", message: "Your driving permit has expired or expires before the trip date. Renew it before publishing trips." }, 403);
   }
-  if (hasVehicleIns && !isInsuranceValidAt(car.insurance_expiry, lastDepMs, !!kyc.vehicleInsuranceRequired, hasVehicleInsVerified ? car.insurance_verified_at : "legacy")) {
+  if (!isInsuranceValidAt(car.insurance_expiry, lastDepMs, !!kyc.vehicleInsuranceRequired, hasVehicleInsVerified ? car.insurance_verified_at : null, hasVehicleInsDoc ? car.insurance_doc_key : undefined)) {
     return c.json({ error: "insurance_expired", message: "This vehicle's independently verified insurance is missing or expires before the trip date." }, 403);
   }
 
@@ -844,10 +893,12 @@ carpoolRoutes.post("/car/carpool/trips/:id/stops/:stopId/arrive", async (c) => {
     return c.json({ error: "trip_not_departed", message: "Mark the trip departed from origin before recording arrival at downstream stops." }, 409);
   }
 
-  // RS2-02: Distinguish GPS-verified presence from manual offline fallback (never conflate catalog coords with observed GPS).
+  // RS2-02 / RS2R-02: Distinguish GPS-verified presence (within radius AND acceptable accuracy) from manual offline fallback.
   const hasGps = parsed.data.lat != null && parsed.data.lng != null;
   const distanceMeters = hasGps ? Math.round(haversineKm(parsed.data.lat!, parsed.data.lng!, targetStop.lat, targetStop.lng) * 1000) : null;
+  const accuracyMeters = parsed.data.accuracyMeters ?? null;
   const MAX_GPS_RADIUS_METERS = 2000;
+  const MAX_GPS_ACCURACY_METERS = 250;
   if (hasGps && distanceMeters! > MAX_GPS_RADIUS_METERS && !parsed.data.offlineFallback) {
     return c.json({
       error: "stop_location_mismatch",
@@ -855,7 +906,15 @@ carpoolRoutes.post("/car/carpool/trips/:id/stops/:stopId/arrive", async (c) => {
       distanceMeters,
     }, 409);
   }
-  const evidenceSource: "gps_verified" | "manual_offline_fallback" = hasGps && distanceMeters! <= MAX_GPS_RADIUS_METERS
+  if (hasGps && accuracyMeters != null && accuracyMeters > MAX_GPS_ACCURACY_METERS && !parsed.data.offlineFallback) {
+    return c.json({
+      error: "stop_gps_accuracy_low",
+      message: `GPS accuracy is too low (${Math.round(accuracyMeters)}m). Wait for a clearer signal or confirm manual offline arrival.`,
+      accuracyMeters: Math.round(accuracyMeters),
+    }, 409);
+  }
+  const gpsQualityOk = hasGps && distanceMeters! <= MAX_GPS_RADIUS_METERS && (accuracyMeters == null || accuracyMeters <= MAX_GPS_ACCURACY_METERS);
+  const evidenceSource: "gps_verified" | "manual_offline_fallback" = gpsQualityOk && !parsed.data.offlineFallback
     ? "gps_verified"
     : "manual_offline_fallback";
 
@@ -959,7 +1018,8 @@ carpoolRoutes.post("/car/carpool/trips/:id/passengers/:orderId/no-show", async (
   const graceMin = carpool.noShowGraceMinutes ?? 10;
   const pickupArrivedAt = seat.pickup_arrived_at ? String(seat.pickup_arrived_at) : null;
 
-  // RS2-02: Require actual stop-specific arrival before ALL no-shows (including origin) + full wait grace period.
+  // RS2-02 / RS2R-02: Require actual stop-specific arrival before ALL no-shows (including origin) + full wait grace period.
+  let arrivalEvidence: "gps_verified" | "manual_offline_fallback" | "unknown" = "unknown";
   if (hasPickupArrived) {
     if (!pickupArrivedAt) {
       return c.json({ error: "stop_not_arrived", message: "Record arrival at this passenger's pickup stop before marking a no-show." }, 409);
@@ -968,6 +1028,22 @@ carpoolRoutes.post("/car/carpool/trips/:id/passengers/:orderId/no-show", async (
     if (elapsedMs < graceMin * 60_000) {
       const waitLeft = Math.ceil((graceMin * 60_000 - elapsedMs) / 60_000);
       return c.json({ error: "grace_period_active", message: `Wait ${waitLeft} more minute${waitLeft === 1 ? "" : "s"} at this stop before recording a no-show.` }, 409);
+    }
+    if ((await hasTable("carpool_stop_events")) && (await hasColumn("carpool_stop_events", "evidence_source"))) {
+      const stopIdForSeat = hasStopIds && seat.pickup_stop_id ? String(seat.pickup_stop_id) : "origin";
+      const evRow = (await db.execute({
+        sql: "SELECT evidence_source FROM carpool_stop_events WHERE trip_id = ? AND stop_id = ? AND event_type = 'arrived' ORDER BY created_at DESC LIMIT 1",
+        args: [tripId, stopIdForSeat],
+      })).rows[0] as Row | undefined;
+      if (evRow?.evidence_source === "gps_verified" || evRow?.evidence_source === "manual_offline_fallback") {
+        arrivalEvidence = evRow.evidence_source;
+      }
+      if (arrivalEvidence === "manual_offline_fallback" && (!parsed.data.reason || parsed.data.reason.trim().length < 5)) {
+        return c.json({
+          error: "manual_evidence_reason_required",
+          message: "Because stop arrival was recorded offline without verified GPS, provide a brief reason before marking a no-show.",
+        }, 409);
+      }
     }
   } else if (Date.now() < fromDb(String(trip.depart_at)).getTime() + graceMin * 60_000) {
     return c.json({ error: "too_early", message: `You can only record a no-show at least ${graceMin} minutes after scheduled departure.` }, 409);
@@ -982,7 +1058,7 @@ carpoolRoutes.post("/car/carpool/trips/:id/passengers/:orderId/no-show", async (
     environment,
   });
   if (!res.ok) return c.json({ error: res.error, message: res.message }, res.status);
-  return c.json({ ok: true, refunded: res.refunded });
+  return c.json({ ok: true, refunded: res.refunded, arrivalEvidence });
 });
 
 carpoolRoutes.post("/car/carpool/trips/:id/status", async (c) => {
@@ -1288,8 +1364,10 @@ carpoolRoutes.post("/car/carpool/trips/:id/seats", async (c) => {
     const order = ((await response.clone().json()) as { order: Row }).order;
     orderId = String(order.id);
     const vehicle = (await db.execute({ sql: "SELECT owner_id FROM vehicles WHERE id=?", args: [String(trip.vehicle_id)] })).rows[0] as Row | undefined;
+    const category = (await db.execute({ sql: "SELECT * FROM vehicle_categories WHERE id=?", args: [String(trip.category_id)] })).rows[0] as Row | undefined;
     const hasTermsSnap = await hasColumn("carpool_seats", "terms_snapshot_json");
-    const { shares } = await getCarSettings();
+    const { shares: defaultShares } = await getCarSettings();
+    const shares = resolveShares(category, defaultShares);
     const termsSnapshot = JSON.stringify({
       unitPrice: Number(trip.seat_price),
       seats,

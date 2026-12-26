@@ -33,6 +33,9 @@ export default function CarFleetPage() {
   const [kycNotes, setKycNotes] = useState<Record<string, string>>({});
   const [rulings, setRulings] = useState<Record<string, string>>({});
   const [rulingNotes, setRulingNotes] = useState<Record<string, string>>({});
+  const [insExpiry, setInsExpiry] = useState<Record<string, string>>({});
+  const [insDocKey, setInsDocKey] = useState<Record<string, string>>({});
+  const [insSeats, setInsSeats] = useState<Record<string, string>>({});
   const [rentalEnv, setRentalEnv] = useState<"live" | "sandbox" | "all">("live");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -134,6 +137,61 @@ export default function CarFleetPage() {
                 </p>
                 <p className="text-xs text-ink-500">{[v.make, v.model].filter(Boolean).join(" ")} · owner {v.owner_name}</p>
                 {(v.seat_capacity || v.condition_grade || v.last_service_date) && <p className="text-xs text-ink-500">{v.service_class === "comfort" ? "Comfort" : "Convenient"}{v.condition_grade ? ` · ${v.condition_grade} condition` : ""}{v.seat_capacity ? ` · ${v.seat_capacity} seats` : ""}{v.last_service_date ? ` · last serviced ${v.last_service_date}` : ""}</p>}
+                <p className={`text-xs font-medium ${v.insurance_verified_at ? "text-green" : "text-ink-500"}`}>
+                  {v.insurance_verified_at
+                    ? `Insurance verified (expires ${v.insurance_expiry?.slice(0, 10) ?? "—"})${v.insurance_doc_key ? ` · doc ${v.insurance_doc_key}` : ""}`
+                    : v.insurance_expiry
+                      ? `Insurance unverified (stated expiry ${v.insurance_expiry.slice(0, 10)})`
+                      : "Insurance not yet verified"}
+                </p>
+                <div className="grid grid-cols-1 gap-2 rounded-xl border border-[var(--border-faint)] p-2.5 sm:grid-cols-3">
+                  <input
+                    type="date"
+                    aria-label="Insurance expiry"
+                    value={insExpiry[v.id] ?? v.insurance_expiry?.slice(0, 10) ?? ""}
+                    onChange={(e) => setInsExpiry((x) => ({ ...x, [v.id]: e.target.value }))}
+                    className={field}
+                  />
+                  <input
+                    aria-label="Insurance document key"
+                    placeholder="Insurance doc ref / key"
+                    value={insDocKey[v.id] ?? v.insurance_doc_key ?? ""}
+                    onChange={(e) => setInsDocKey((x) => ({ ...x, [v.id]: e.target.value }))}
+                    className={field}
+                  />
+                  <input
+                    inputMode="numeric"
+                    aria-label="Total seat capacity"
+                    placeholder={`Total seats${v.seat_capacity ? ` (${v.seat_capacity})` : ""}`}
+                    value={insSeats[v.id] ?? (v.seat_capacity != null ? String(v.seat_capacity) : "")}
+                    onChange={(e) => setInsSeats((x) => ({ ...x, [v.id]: digits(e.target.value) }))}
+                    className={field}
+                  />
+                  <div className="flex flex-wrap gap-2 sm:col-span-3">
+                    <button
+                      type="button"
+                      disabled={!(insExpiry[v.id] ?? v.insurance_expiry) || !(insDocKey[v.id] ?? v.insurance_doc_key)}
+                      className={`${smallBtn} bg-gold text-ink-gold disabled:opacity-50`}
+                      onClick={() => act(() => api.adminVerifyCarVehicleInsurance(v.id, {
+                        action: "verify",
+                        insuranceExpiry: (insExpiry[v.id] ?? v.insurance_expiry ?? "").slice(0, 10),
+                        insuranceDocKey: (insDocKey[v.id] ?? v.insurance_doc_key ?? "").trim(),
+                        seatCapacity: insSeats[v.id] ? Number(insSeats[v.id]) : (v.seat_capacity ?? undefined),
+                      }))}
+                    >
+                      Verify insurance
+                    </button>
+                    {v.insurance_verified_at && (
+                      <button
+                        type="button"
+                        className={`${smallBtn} bg-gold/15 text-ink`}
+                        onClick={() => act(() => api.adminVerifyCarVehicleInsurance(v.id, { action: "revoke", reason: "Revoked from Admin fleet review" }))}
+                      >
+                        Revoke verification
+                      </button>
+                    )}
+                  </div>
+                </div>
                 {(v.photos?.length ?? 0) > 0 ? (
                   <div className="grid grid-cols-3 gap-2">
                     {v.photos!.map((photoId) => <VehiclePhoto key={photoId} vehicleId={v.id} photoId={photoId} />)}

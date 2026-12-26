@@ -3860,6 +3860,15 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async adminAssignCarDriver(vehicleId: string, driverId: string | null) {
       return request<{ ok: true }>(`/v1/admin/car/vehicles/${vehicleId}/assign`, { method: "POST", body: JSON.stringify({ driverId }) });
     },
+    async adminVerifyCarVehicleInsurance(
+      vehicleId: string,
+      body: { action?: "verify" | "revoke"; insuranceExpiry?: string; insuranceDocKey?: string; seatCapacity?: number; reason?: string },
+    ) {
+      return request<{ ok: true; verified?: boolean; revoked?: boolean }>(`/v1/admin/car/vehicles/${vehicleId}/insurance-verify`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+    },
     async adminCarBookings() {
       return request<{ bookings: AdminCarBooking[] }>("/v1/admin/car/bookings");
     },

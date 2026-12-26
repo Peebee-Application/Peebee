@@ -205,17 +205,33 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
 
   const category = (await db.execute({ sql: "SELECT * FROM vehicle_categories WHERE id = ?", args: [String(booking.category_id)] })).rows[0] as Row | undefined;
   let shares = resolveShares(category, (await getCarSettings()).shares);
-  // RS2-04: For RideShare seat bookings, honor the immutable accepted shares snapshot frozen at booking time.
-  if ((await hasTable("carpool_seats")) && (await hasColumn("carpool_seats", "terms_snapshot_json"))) {
-    const snapRow = (await db.execute({ sql: "SELECT terms_snapshot_json FROM carpool_seats WHERE order_id = ? LIMIT 1", args: [orderId] })).rows[0] as Row | undefined;
-    if (snapRow?.terms_snapshot_json) {
-      try {
-        const snap = JSON.parse(String(snapRow.terms_snapshot_json)) as { shares?: { owner?: number; driver?: number; platform?: number } };
-        const s = snap?.shares;
-        if (s && Number.isFinite(s.owner) && Number.isFinite(s.driver) && Number.isFinite(s.platform) && Number(s.owner) + Number(s.driver) + Number(s.platform) === 100) {
-          shares = { owner: Number(s.owner), driver: Number(s.driver), platform: Number(s.platform) };
+  // RS2-04 / RS2R-04: For RideShare seat bookings, verify real collected payment exists and honor the immutable accepted shares snapshot (fail closed if corrupted).
+  if (await hasTable("carpool_seats")) {
+    const hasTermsSnap = await hasColumn("carpool_seats", "terms_snapshot_json");
+    const snapRow = (await db.execute({
+      sql: `SELECT id${hasTermsSnap ? ", terms_snapshot_json" : ""} FROM carpool_seats WHERE order_id = ? LIMIT 1`,
+      args: [orderId],
+    })).rows[0] as Row | undefined;
+    if (snapRow) {
+      const paid = (await db.execute({
+        sql: "SELECT 1 FROM payments WHERE order_id = ? AND type = 'collection' AND status = 'successful' LIMIT 1",
+        args: [orderId],
+      })).rows.length > 0;
+      if (!paid) return false;
+      if (hasTermsSnap && snapRow.terms_snapshot_json) {
+        let validSnapShares: { owner: number; driver: number; platform: number } | null = null;
+        try {
+          const snap = JSON.parse(String(snapRow.terms_snapshot_json)) as { shares?: { owner?: number; driver?: number; platform?: number } };
+          const s = snap?.shares;
+          if (s && Number.isFinite(s.owner) && Number.isFinite(s.driver) && Number.isFinite(s.platform) && Number(s.owner) + Number(s.driver) + Number(s.platform) === 100) {
+            validSnapShares = { owner: Number(s.owner), driver: Number(s.driver), platform: Number(s.platform) };
+          }
+        } catch {
+          validSnapShares = null;
         }
-      } catch { /* fall back to resolved category/default shares */ }
+        if (!validSnapShares) return false;
+        shares = validSnapShares;
+      }
     }
   }
   const driverId = String(order.rider_id);

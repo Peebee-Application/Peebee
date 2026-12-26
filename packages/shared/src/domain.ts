@@ -2930,6 +2930,10 @@ export type AdminCarVehicle = {
   condition_grade?: "excellent" | "good" | "fair";
   seat_capacity?: number | null;
   last_service_date?: string | null;
+  insurance_expiry?: string | null;
+  insurance_verified_at?: string | null;
+  insurance_verified_by?: string | null;
+  insurance_doc_key?: string | null;
   status: "pending" | "approved" | "rejected" | "suspended";
   driver_id: string | null;
   driver_name: string | null;
