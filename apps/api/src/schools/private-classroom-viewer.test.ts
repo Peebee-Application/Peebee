@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { usableSchoolPrivateViewer } from "../../../../packages/shared/src/school-private-viewer.js";
+import { usableSchoolPrivateViewer } from "@peebee/shared";
 const now = Date.parse("2026-12-26T03:00:00Z");
 const grant = { provider: "private_cloudflare", playerUrl: "https://customer-abc123.cloudflarestream.com/example.payload.signature/iframe", expiresAt: new Date(now+60_000).toISOString() };
 
