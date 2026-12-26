@@ -43,13 +43,10 @@ async function setup(opts: { migrate?: boolean } = {}) {
   const client = createClient({ url: "file::memory:" });
   const migrations = join(process.cwd(), "src/db/migrations");
   for (const file of readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort()) {
-    if (opts.migrate === false && (file.startsWith("0109_") || file.startsWith("0113_") || file.startsWith("0115_") || file.startsWith("0116_") || file.startsWith("0117_") || file.startsWith("0118_") || file.startsWith("0119_") || file.startsWith("0120_") || file.startsWith("0133_") || file.startsWith("0138_") || file.startsWith("0139_") || file.startsWith("0176_") || file.startsWith("0196_"))) continue; // 0133 alters edu_courses (needs 0109); 0138/0139 build on 0133; 0196 alters edu_schools (needs 0109)
-    // Delisting adds a column to the Studio course table; neither exists before 0109.
-    if (opts.migrate === false && file === "0223_learn_course_delisting.sql") continue;
+    // Recreate the actual pre-0109 schema for the upgrade-pending case. Newer
+    // migrations can install triggers that refer to the Studio tables omitted here.
+    if (opts.migrate === false && Number(file.slice(0, 4)) >= 109) continue;
     for (const sql of splitSqlStatements(readFileSync(join(migrations, file), "utf8"))) {
-      // Only this statement in 0208 depends on the deliberately absent 0109 schools table.
-      if (opts.migrate === false && file === "0208_peebee_course_studio.sql" &&
-          sql.includes("ALTER TABLE edu_schools ADD COLUMN is_peebee_school")) continue;
       await client.execute(sql);
     }
   }

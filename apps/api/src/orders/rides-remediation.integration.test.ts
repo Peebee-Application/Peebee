@@ -361,7 +361,7 @@ test("Rides P0/P1 remediation suite: shared world/auth/lifecycle/settlement + Am
     }
   });
 
-  await t.test("Selfdrive & Owner-driver deals: licence date, inspection photos/lock, deposit rollback, finance resolve, per-world rent", async () => {
+  await t.test("Selfdrive requires reviewed terms; owner-driver rent stays scoped to its world", async () => {
     await setPlatformEnvironment("live");
     await client.execute("INSERT INTO selfdrive_renter_kyc (user_id, nin, national_id_key, residential_address, residence_method, status) VALUES ('cust', 'CM900001234567', 'kyc/cust-id.jpg', 'Kololo Plot 1', 'bill', 'approved')");
     await client.execute("INSERT INTO rental_listings (vehicle_id, daily_price, deposit_amount, active, environment) VALUES ('v_rs', 90000, 50000, 1, 'live')");
@@ -369,38 +369,13 @@ test("Rides P0/P1 remediation suite: shared world/auth/lifecycle/settlement + Am
     const startsAt = new Date(Date.now() + 2 * 3600_000).toISOString();
     const endsAt = new Date(Date.now() + 26 * 3600_000).toISOString();
 
-    // Impossible licence expiry 2099-99-99 rejected (400)
+    // The newer self-drive contract requires a reviewed quote and consent before any booking.
+    // Its full licence, inspection, custody and finance cases live in selfdrive.sd3.test.ts.
     const badLic = await call("POST", "/car/rentals", "cust", {
       vehicleId: "v_rs", startsAt, endsAt, licenceNumber: "UG123456", licenceExpiry: "2099-99-99",
     });
     assert.equal(badLic.status, 400);
-    assert.equal(badLic.body.error, "invalid_licence_expiry");
-
-    // Valid booking
-    const rnt = await call("POST", "/car/rentals", "cust", {
-      vehicleId: "v_rs", startsAt, endsAt, licenceNumber: "UG123456", licenceExpiry: "2030-12-31",
-    });
-    assert.equal(rnt.status, 201);
-    const rentalId = String(rnt.body.id);
-
-    // Cross-world decision denied
-    await setPlatformEnvironment("sandbox");
-    assert.equal((await call("POST", `/car/rentals/${rentalId}/decision`, "own", { approve: true })).status, 404);
-    await setPlatformEnvironment("live");
-
-    assert.equal((await call("POST", `/car/rentals/${rentalId}/decision`, "own", { approve: true })).status, 200);
-
-    // Empty inspection with 0 photos rejected (400), and handover without photo rejected (409)
-    const emptyInsp = await call("POST", `/car/rentals/${rentalId}/inspections`, "own", { phase: "pickup" });
-    assert.equal(emptyInsp.status, 400);
-    assert.equal(emptyInsp.body.error, "photos_required");
-    const noPhotoHandover = await call("POST", `/car/rentals/${rentalId}/handover`, "own");
-    assert.equal(noPhotoHandover.status, 409);
-
-    // Admin damage resolution requires payments.manage (support denied 403)
-    await client.execute({ sql: "UPDATE rentals SET status = 'disputed', damage_claim = 10000 WHERE id = ?", args: [rentalId] });
-    const supportResolve = await call("POST", `/admin/car/rentals/${rentalId}/resolve`, "support_adm", { damageAmount: 5000 });
-    assert.equal(supportResolve.status, 403);
+    assert.equal(badLic.body.error, "terms_required");
 
     // Owner-driver deals: sandbox rent payment does NOT discharge live rent obligation
     await client.execute("UPDATE vehicle_assignments SET status = 'ended' WHERE driver_id = 'drv'");
