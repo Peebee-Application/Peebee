@@ -1,15 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../../lib/api";
+import { api, getCustomerSettingsScope } from "../../lib/api";
 import type { PayMethod } from "./ui";
 
-/** Flow state that survives a reload or a trip to the pay page, scoped per session and never persisting handover PINs. */
+/** Flow state that survives a reload or a trip to the pay page, scoped per account and world, never persisting handover PINs. */
 function scopedKey(key: string): string {
   try {
-    const token = window.localStorage.getItem("peebee_token") ?? "";
-    const scope = token ? token.slice(-12) : "anon";
-    return `${key}:${scope}`;
+    const scope = getCustomerSettingsScope();
+    const shortScope = scope.length > 24 ? `${scope.slice(-12)}:${scope.endsWith(":practice") ? "practice" : "live"}` : scope;
+    return `${key}:${shortScope}`;
   } catch {
     return key;
   }

@@ -76,6 +76,8 @@ export default function RentPage() {
   const [tenancyStart, setTenancyStart] = useState("");
   const [tenancyEnd, setTenancyEnd] = useState("");
   const [kycBusy, setKycBusy] = useState(false);
+  const [issuedPins, setIssuedPins] = useState<Record<string, { pin: string; phase: string; expiresAt?: string }>>({});
+  const [disputeNotes, setDisputeNotes] = useState<Record<string, string>>({});
   const [inspectionModal, setInspectionModal] = useState<{
     rentalId: string;
     plate?: string | null;
@@ -192,11 +194,61 @@ export default function RentPage() {
     setError("");
     try {
       const end = rentalEnd();
-      const created = await api.rentalRequest({ vehicleId: v.id, startsAt: new Date(startsAt).toISOString(), endsAt: end.toISOString(), licenceNumber: licence, licenceExpiry: expiry, periodType });
+      const expectedTotal = rentalQuote(v, periodType, hourCount, dayCount) + v.deposit;
+      const requestIdempotencyKey = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `rm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const created = await api.rentalRequest({
+        vehicleId: v.id,
+        startsAt: new Date(startsAt).toISOString(),
+        endsAt: end.toISOString(),
+        licenceNumber: licence,
+        licenceExpiry: expiry,
+        periodType,
+        expectedTotal,
+        quoteVersion: v.quoteVersion,
+        termsAccepted: true,
+        ageConfirmed: true,
+        requestIdempotencyKey,
+      });
       setNotice(created.status === "approved" ? "Demo rental approved. It will start at your selected pickup time." : created.status === "active" ? "Rental confirmed. Your rental clock is running." : "Payment held. Your rental request is with the vehicle owner for approval.");
       setVehicles((current) => current?.filter((vehicle) => vehicle.id !== v.id) ?? current);
       setSelectedVehicle(null);
       setBookingStep(null);
+      loadMine();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function acknowledgeInspection(r: Rental, phase: "pickup" | "return") {
+    setBusy(`ack_${r.id}_${phase}`);
+    setError("");
+    try {
+      const res = await api.getRentalInspections(r.id);
+      const insp = phase === "pickup" ? res.pickup : res.return;
+      if (!insp) { setError(`No ${phase} inspection has been uploaded yet.`); return; }
+      const ack = await api.acknowledgeRentalInspection(r.id, insp.id, insp.version);
+      const pin = ack.handoverPin ?? ack.returnPin;
+      if (pin) setIssuedPins((prev) => ({ ...prev, [`${r.id}:${phase}`]: { pin, phase, expiresAt: ack.expiresAt } }));
+      setNotice(pin ? `Confirmed ${phase} inspection. Share PIN ${pin} with the owner in person.` : `Confirmed ${phase} inspection.`);
+      loadMine();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function submitDisputeNote(rentalId: string) {
+    const note = (disputeNotes[rentalId] ?? "").trim();
+    if (note.length < 5) return;
+    setBusy(`disp_${rentalId}`);
+    setError("");
+    try {
+      await api.submitRentalDisputeResponse(rentalId, note);
+      setNotice("Your response has been added for Peebee review.");
+      setDisputeNotes((prev) => ({ ...prev, [rentalId]: "" }));
       loadMine();
     } catch (err) {
       setError(errorMessage(err));
@@ -524,7 +576,25 @@ export default function RentPage() {
           {r.settlement_pending && <p className="text-xs font-semibold text-ink">Settlement pending. Contact Peebee with rental reference {r.id} if it doesn’t update.</p>}
           {!r.settlement_pending && r.status === "completed" && r.refund_amount != null && <p className="text-xs font-semibold text-ink">Deposit returned: {ugx(r.refund_amount)}</p>}
           {r.status === "completed" && Number(r.overtime_amount ?? 0) > 0 && <p className="text-xs text-ink-500">Overtime fee settled: {ugx(Number(r.overtime_amount))}</p>}
-          {r.status === "disputed" && <p className="text-xs text-ink-500">The owner reported damage. Peebee is reviewing it before your deposit is settled.</p>}
+          {r.status === "disputed" && (
+            <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
+              <p className="text-xs text-ink-500">The owner reported a dispute{r.damage_claim > 0 ? ` (${ugx(r.damage_claim)} claimed)` : ""}. Peebee is reviewing it before your deposit is settled.</p>
+              {r.renter_dispute_note ? (
+                <p className="text-xs font-medium text-ink">Your note: {r.renter_dispute_note}</p>
+              ) : (
+                <div className="flex gap-2">
+                  <input value={disputeNotes[r.id] ?? ""} onChange={(e) => setDisputeNotes((p) => ({ ...p, [r.id]: e.target.value }))} placeholder="Add your response or counter-evidence" className={field} />
+                  <button type="button" disabled={busy === `disp_${r.id}` || (disputeNotes[r.id] ?? "").trim().length < 5} onClick={() => submitDisputeNote(r.id)} className="min-h-9 shrink-0 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold disabled:opacity-50">Send</button>
+                </div>
+              )}
+            </div>
+          )}
+          {issuedPins[`${r.id}:pickup`] && r.status === "approved" && (
+            <p className="rounded-xl bg-gold/15 px-3 py-2 text-xs font-bold text-ink">Handover PIN: {issuedPins[`${r.id}:pickup`].pin} (share in person at pickup)</p>
+          )}
+          {issuedPins[`${r.id}:return`] && r.status === "active" && (
+            <p className="rounded-xl bg-gold/15 px-3 py-2 text-xs font-bold text-ink">Return PIN: {issuedPins[`${r.id}:return`].pin} (share in person on return)</p>
+          )}
 
           <div className="flex flex-wrap gap-2 pt-1">
             {(r.status === "approved" || r.status === "active") && (
@@ -537,15 +607,37 @@ export default function RentPage() {
                 📸 Pickup Inspection (Photos)
               </button>
             )}
-            {r.status === "active" && (
+            {r.status === "approved" && r.pickup_inspection_id && (
               <button
                 type="button"
-                disabled={busy === `insp_${r.id}`}
-                onClick={() => openInspection(r, "return")}
-                className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink hover:bg-gold/25"
+                disabled={busy === `ack_${r.id}_pickup`}
+                onClick={() => acknowledgeInspection(r, "pickup")}
+                className="min-h-9 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold"
               >
-                📸 Return Inspection (Photos)
+                Confirm pickup & get PIN
               </button>
+            )}
+            {r.status === "active" && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy === `insp_${r.id}`}
+                  onClick={() => openInspection(r, "return")}
+                  className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink hover:bg-gold/25"
+                >
+                  📸 Return Inspection (Photos)
+                </button>
+                {r.return_inspection_id && (
+                  <button
+                    type="button"
+                    disabled={busy === `ack_${r.id}_return`}
+                    onClick={() => acknowledgeInspection(r, "return")}
+                    className="min-h-9 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold"
+                  >
+                    Confirm return & get PIN
+                  </button>
+                )}
+              </>
             )}
             {(r.status === "completed" || r.status === "disputed") && (
               <button

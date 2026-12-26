@@ -25,6 +25,7 @@ export default function RentalsPage() {
   const [unavailable, setUnavailable] = useState(false);
   const [draft, setDraft] = useState<Record<string, { price: string; deposit: string; hourly: boolean; halfDay: boolean; fullDay: boolean }>>({});
   const [claims, setClaims] = useState<Record<string, string>>({});
+  const [pins, setPins] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"rentals" | "cars">("rentals");
   const [now, setNow] = useState(Date.now());
@@ -158,18 +159,22 @@ export default function RentalsPage() {
               <button type="button" onClick={() => openInspection(r, "pickup")} className="min-h-14 w-full rounded-full bg-gold/15 px-3 text-lg font-bold text-ink hover:bg-gold/25">
                 📸 Pickup photos
               </button>
-              <button type="button" onClick={() => act(() => api.handoverRental(r.id))} className="min-h-14 w-full rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">
+              <input inputMode="numeric" maxLength={6} value={pins[`h_${r.id}`] ?? ""} onChange={(e) => setPins((x) => ({ ...x, [`h_${r.id}`]: e.target.value.replace(/\D/g, "").slice(0, 6) }))} placeholder="Renter handover PIN (6 digits)" className={field} />
+              <button type="button" onClick={() => act(() => api.handoverRental(r.id, pins[`h_${r.id}`] || undefined))} className="min-h-14 w-full rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">
                 Hand over
               </button>
             </div>
           )}
           {r.status === "active" && (
             <div className="space-y-2">
+              {r.is_overdue && <p className="text-base font-bold text-red-700 dark:text-red-300">Overdue return — vehicle remains in renter custody.</p>}
               <button type="button" onClick={() => openInspection(r, "return")} className="min-h-14 w-full rounded-full bg-gold/15 px-3 text-lg font-bold text-ink hover:bg-gold/25">
                 📸 Return photos
               </button>
+              <input inputMode="numeric" maxLength={6} value={pins[`r_${r.id}`] ?? ""} onChange={(e) => setPins((x) => ({ ...x, [`r_${r.id}`]: e.target.value.replace(/\D/g, "").slice(0, 6) }))} placeholder="Renter return PIN (6 digits)" className={field} />
               <input inputMode="numeric" value={claims[r.id] ?? ""} onChange={(e) => setClaims((x) => ({ ...x, [r.id]: e.target.value.replace(/\D/g, "") }))} placeholder="Damage claim (UGX), if any" className={field} />
-              <button type="button" onClick={() => act(() => api.returnRental(r.id, claims[r.id] ? Number(claims[r.id]) : undefined))} className="min-h-14 w-full rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Car returned</button>
+              <button type="button" onClick={() => act(() => api.returnRental(r.id, claims[r.id] ? Number(claims[r.id]) : undefined, { returnPin: pins[`r_${r.id}`] || undefined }))} className="min-h-14 w-full rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Car returned</button>
+              <button type="button" onClick={() => act(() => api.returnRental(r.id, claims[r.id] ? Number(claims[r.id]) : 0, { disputed: true, disputeReason: "Return disputed by owner" }))} className="min-h-12 w-full rounded-full bg-gold/15 px-3 text-base font-bold text-ink">Escalate return dispute</button>
             </div>
           )}
           {(r.status === "completed" || r.status === "disputed") && (

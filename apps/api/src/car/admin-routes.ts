@@ -7,7 +7,7 @@ import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
-import { completeRental, rentalSettlementPending } from "./selfdrive.js";
+import { completeRental, recoverRentalSettlement, rentalSettlementPending } from "./selfdrive.js";
 import { getCarSettings, getPlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { documentKinds, vehiclePhotoIds } from "./routes.js";
@@ -274,7 +274,13 @@ carAdminRoutes.get("/admin/car/renters/kyc", requirePermission("car.view"), asyn
 
 carAdminRoutes.get("/admin/car/renters/:userId/kyc/:kind", requirePermission("car.view"), async (c) => {
   if (!(await hasTable("selfdrive_renter_kyc"))) return c.json({ error: "not_found" }, 404);
-  const columns: Record<string, string> = { national_id: "national_id_key", rent_receipt: "rent_receipt_key", landlord_letter: "landlord_letter_key", residence_bill: "residence_bill_key" };
+  const columns: Record<string, string> = {
+    national_id: "national_id_key",
+    rent_receipt: "rent_receipt_key",
+    landlord_letter: "landlord_letter_key",
+    residence_bill: "residence_bill_key",
+    ...(await hasColumn("selfdrive_renter_kyc", "permit_photo_key") ? { permit_photo: "permit_photo_key" } : {}),
+  };
   const kind = c.req.param("kind");
   const userId = c.req.param("userId");
   if (!kind || !userId) return c.json({ error: "not_found" }, 404);
@@ -284,6 +290,7 @@ carAdminRoutes.get("/admin/car/renters/:userId/kyc/:kind", requirePermission("ca
   if (!row?.object_key) return c.json({ error: "not_found" }, 404);
   const object = await getR2Bucket().get(String(row.object_key));
   if (!object) return c.json({ error: "not_found" }, 404);
+  await logActivity({ actor: c.get("user"), action: "car.renter_kyc.view_doc", entityType: "user", entityId: userId, summary: `Viewed renter KYC document (${kind})`, ip: clientIp(c) }).catch(() => {});
   const headers = { ...uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream"), "Cache-Control": "private, no-store" };
   return new Response(object.body, { headers });
 });
@@ -309,29 +316,77 @@ carAdminRoutes.post("/admin/car/renters/:userId/kyc/review", requirePermission("
 carAdminRoutes.get("/admin/car/rentals", requirePermission("car.view"), async (c) => {
   if (!(await hasTable("rentals"))) return c.json({ rentals: [] });
   const status = c.req.query("status");
-  const hasDepositStatus = await hasColumn("rentals", "deposit_status");
+  const requestedEnv = c.req.query("environment");
+  const activeEnv = await getPlatformEnvironment();
+  const envFilter = requestedEnv === "all" ? null : requestedEnv === "live" || requestedEnv === "sandbox" ? requestedEnv : activeEnv;
+  const [hasDepositStatus, hasHardening] = await Promise.all([
+    hasColumn("rentals", "deposit_status"),
+    hasColumn("rentals", "funding_status"),
+  ]);
+  const where: string[] = [];
+  const args: string[] = [];
+  if (envFilter) { where.push("r.environment = ?"); args.push(envFilter); }
+  if (status) { where.push("r.status = ?"); args.push(status); }
+  const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
   const res = await db.execute({
-    sql: `SELECT r.id, r.status, r.rent_amount, r.deposit_amount, r.damage_claim, r.damage_final, r.starts_at, r.ends_at, v.plate, r.settled_at, ${hasDepositStatus ? "r.deposit_status" : "NULL AS deposit_status"},
+    sql: `SELECT r.id, r.environment, r.status, r.rent_amount, r.deposit_amount, r.damage_claim, r.damage_final, r.starts_at, r.ends_at, v.plate, r.settled_at,
+                 ${hasDepositStatus ? "r.deposit_status" : "NULL AS deposit_status"},
+                 ${hasHardening ? "r.funded_amount, r.funding_status, r.renter_dispute_note, r.incident_status, r.settlement_error, r.dispute_resolution_note," : ""}
                  o.name AS owner_name, u.name AS renter_name
           FROM rentals r JOIN vehicles v ON v.id = r.vehicle_id JOIN users o ON o.id = r.owner_id JOIN users u ON u.id = r.renter_id
-          ${status ? "WHERE r.status = ?" : ""} ORDER BY r.created_at DESC LIMIT 100`,
-    args: status ? [status] : [],
+          ${whereSql} ORDER BY r.created_at DESC LIMIT 100`,
+    args,
   });
-  return c.json({ rentals: res.rows.map(({ settled_at, deposit_status, ...r }) => ({ ...r, settlement_pending: rentalSettlementPending({ ...r, settled_at, deposit_status }) })) });
+  return c.json({
+    environment: envFilter ?? "all",
+    rentals: res.rows.map(({ settled_at, deposit_status, ...r }) => ({
+      ...r,
+      deposit_status,
+      settlement_pending: rentalSettlementPending({ ...r, settled_at, deposit_status }),
+    })),
+  });
 });
 
 /** An admin with Finance authority rules on a damage claim: how much of the deposit the owner keeps (0 up to the claim). */
 carAdminRoutes.post("/admin/car/rentals/:id/resolve", requirePermission("payments.manage"), async (c) => {
   const id = c.req.param("id") as string;
   const user = c.get("user");
-  const parsed = z.object({ damageAmount: z.number().int().min(0) }).safeParse(await c.req.json().catch(() => ({})));
+  const parsed = z.object({ damageAmount: z.number().int().min(0), resolutionNote: z.string().trim().max(500).optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const environment = await getPlatformEnvironment();
   const rental = (await db.execute({ sql: "SELECT damage_claim FROM rentals WHERE id = ? AND status = 'disputed' AND environment = ?", args: [id, environment] })).rows[0] as Row | undefined;
   if (!rental) return c.json({ error: "not_found", message: "No disputed rental with that id." }, 404);
   if (parsed.data.damageAmount > Number(rental.damage_claim)) return c.json({ error: "above_claim", message: "The owner only claimed UGX " + Number(rental.damage_claim).toLocaleString("en-UG") + "." }, 400);
-  const done = await completeRental(id, ["disputed"], parsed.data.damageAmount, user.sub);
+  const done = await completeRental(id, ["disputed"], parsed.data.damageAmount, user.sub, parsed.data.resolutionNote);
   if (!done) return c.json({ error: "invalid_status", message: "This claim was already settled." }, 409);
   await logActivity({ actor: user, action: "car.rental.resolve", entityType: "rental", entityId: id, summary: `Ruled on a damage claim: owner keeps UGX ${parsed.data.damageAmount.toLocaleString("en-UG")}`, after: parsed.data, ip: clientIp(c) });
   return c.json({ ok: true });
+});
+
+/** Finance-only recovery for historical or interrupted settlements/refunds. Idempotently posts ONLY missing legs. */
+carAdminRoutes.post("/admin/car/rentals/:id/recover-settlement", requirePermission("payments.manage"), async (c) => {
+  const id = c.req.param("id") as string;
+  const user = c.get("user");
+  const environment = await getPlatformEnvironment();
+  const rental = (await db.execute({ sql: "SELECT id, status, environment FROM rentals WHERE id = ? AND environment = ?", args: [id, environment] })).rows[0] as Row | undefined;
+  if (!rental) return c.json({ error: "not_found", message: "No rental found in the active environment." }, 404);
+  try {
+    const result = await recoverRentalSettlement(id, user.sub);
+    await logActivity({
+      actor: user,
+      action: "car.rental.recover_settlement",
+      entityType: "rental",
+      entityId: id,
+      summary: result.recovered ? `Recovered rental settlement legs: ${result.legsPosted.join(", ") || "state finalized"}` : "Rental was already settled",
+      after: result,
+      ip: clientIp(c),
+    });
+    return c.json({ ok: true, ...result });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg === "unfunded_rental") {
+      return c.json({ error: "unfunded_rental", message: "Cannot settle or refund an unfunded rental." }, 409);
+    }
+    throw err;
+  }
 });

@@ -32,6 +32,8 @@ export default function CarFleetPage() {
   const [renterKyc, setRenterKyc] = useState<AdminSelfDriveRenterKyc[]>([]);
   const [kycNotes, setKycNotes] = useState<Record<string, string>>({});
   const [rulings, setRulings] = useState<Record<string, string>>({});
+  const [rulingNotes, setRulingNotes] = useState<Record<string, string>>({});
+  const [rentalEnv, setRentalEnv] = useState<"live" | "sandbox" | "all">("live");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,14 +45,14 @@ export default function CarFleetPage() {
       setVehicles(v.vehicles);
       setBookings(b.bookings);
       setRenterKyc(kyc.applicants);
-      api.adminCarRentals().then((r) => setRentals(r.rentals)).catch(() => setRentals([]));
+      api.adminCarRentals(rentalEnv).then((r) => setRentals(r.rentals)).catch(() => setRentals([]));
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [rentalEnv]);
   useEffect(() => void refresh(), [refresh]);
 
   async function act(fn: () => Promise<unknown>) {
@@ -193,36 +195,64 @@ export default function CarFleetPage() {
         </ul>
       )}
       {tab === "rentals" && (
-        <ul className="space-y-2">
-          {rentals.length === 0 && <li className="text-sm text-ink-500">No rentals yet.</li>}
-          {rentals.map((r) => (
-            <li key={r.id} className="home-card space-y-2">
-              <p className="text-sm font-semibold text-ink">{r.plate} <span className="font-normal text-ink-500">· {r.status}</span></p>
-              <p className="text-xs text-ink-500">Owner {r.owner_name} · renter {r.renter_name} · rent {ugx(r.rent_amount)} · deposit {ugx(r.deposit_amount)}</p>
-              {r.settlement_pending && <p className="text-xs font-semibold text-ink">Settlement pending. Reconcile ledger and wallet entries before crediting again. Reference: {r.id}</p>}
-              {r.status === "disputed" && (
-                <div className="space-y-2 border-t border-[var(--border-faint)] pt-2">
-                  <p className="text-xs text-ink">Owner claims {ugx(r.damage_claim)} for damage. How much of the deposit does the owner keep?</p>
-                  <input
-                    inputMode="numeric"
-                    value={rulings[r.id] ?? ""}
-                    onChange={(e) => setRulings((x) => ({ ...x, [r.id]: digits(e.target.value) }))}
-                    placeholder={`0 – ${r.damage_claim}`}
-                    className={field}
-                  />
-                  <button
-                    type="button"
-                    disabled={(rulings[r.id] ?? "") === ""}
-                    onClick={() => act(() => api.adminResolveRental(r.id, Number(rulings[r.id])))}
-                    className={`${smallBtn} bg-gold text-ink-gold disabled:opacity-50`}
-                  >
-                    Settle
-                  </button>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="space-y-3">
+          <div className="flex gap-2">
+            {(["live", "sandbox", "all"] as const).map((env) => (
+              <button key={env} type="button" onClick={() => setRentalEnv(env)} className={`${smallBtn} ${rentalEnv === env ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}>
+                {env === "all" ? "All worlds" : env === "live" ? "Live" : "Sandbox"}
+              </button>
+            ))}
+          </div>
+          <ul className="space-y-2">
+            {rentals.length === 0 && <li className="text-sm text-ink-500">No rentals in this view.</li>}
+            {rentals.map((r) => (
+              <li key={r.id} className="home-card space-y-2">
+                <p className="text-sm font-semibold text-ink">
+                  {r.plate} <span className="font-normal text-ink-500">· {r.status} · {r.environment ?? "live"}</span>
+                </p>
+                <p className="text-xs text-ink-500">Owner {r.owner_name} · renter {r.renter_name} · rent {ugx(r.rent_amount)} · deposit {ugx(r.deposit_amount)}</p>
+                {r.incident_status && r.incident_status !== "none" && (
+                  <p className="text-xs font-semibold text-red-700 dark:text-red-300">Incident: {r.incident_status.replaceAll("_", " ")}</p>
+                )}
+                {r.settlement_pending && (
+                  <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-2.5">
+                    <p className="text-xs font-semibold text-ink">Settlement pending. Reference: {r.id}{r.settlement_error ? ` · ${r.settlement_error}` : ""}</p>
+                    <button type="button" onClick={() => act(() => api.adminRecoverRentalSettlement(r.id))} className={`${smallBtn} bg-gold text-ink-gold`}>
+                      Recover missing legs
+                    </button>
+                  </div>
+                )}
+                {r.status === "disputed" && (
+                  <div className="space-y-2 border-t border-[var(--border-faint)] pt-2">
+                    <p className="text-xs text-ink">Owner claims {ugx(r.damage_claim)} for damage. How much of the deposit does the owner keep?</p>
+                    {r.renter_dispute_note && <p className="text-xs text-ink-500">Renter response: {r.renter_dispute_note}</p>}
+                    <input
+                      inputMode="numeric"
+                      value={rulings[r.id] ?? ""}
+                      onChange={(e) => setRulings((x) => ({ ...x, [r.id]: digits(e.target.value) }))}
+                      placeholder={`0 – ${r.damage_claim}`}
+                      className={field}
+                    />
+                    <input
+                      value={rulingNotes[r.id] ?? ""}
+                      onChange={(e) => setRulingNotes((x) => ({ ...x, [r.id]: e.target.value }))}
+                      placeholder="Finance rationale (optional)"
+                      className={field}
+                    />
+                    <button
+                      type="button"
+                      disabled={(rulings[r.id] ?? "") === ""}
+                      onClick={() => act(() => api.adminResolveRental(r.id, Number(rulings[r.id]), rulingNotes[r.id] || undefined))}
+                      className={`${smallBtn} bg-gold text-ink-gold disabled:opacity-50`}
+                    >
+                      Settle
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {tab === "renter-kyc" && (
         <ul className="space-y-2">

@@ -14,17 +14,26 @@ import { B4Row, BeforeYouPay, Chips, cx, DAYPART_TIMES, daypartOf, ErrorNote, He
 
 type Step = "dates" | "cars" | "car" | "before" | "payment" | "booked";
 type Filter = "all" | "vip" | "standard" | "suv" | "vans";
-type State = { step: Step; start: string; end: string; time: string; vehicleId: string | null; filter: Filter; rentalId: string | null; replacePermit: boolean };
-const START: State = { step: "dates", start: "", end: "", time: "09:00", vehicleId: null, filter: "all", rentalId: null, replacePermit: false };
+type PeriodType = "hourly" | "half_day" | "full_day";
+type State = { step: Step; start: string; end: string; time: string; periodType: PeriodType; hours: number; vehicleId: string | null; filter: Filter; rentalId: string | null; rentalStatus: string | null; replacePermit: boolean };
+const START: State = { step: "dates", start: "", end: "", time: "09:00", periodType: "full_day", hours: 3, vehicleId: null, filter: "all", rentalId: null, rentalStatus: null, replacePermit: false };
 const BACK: Partial<Record<Step, Step>> = { cars: "dates", car: "cars", before: "car", payment: "before" };
 const FILTERS: Array<{ id: Filter; label: string; icon?: typeof Crown }> = [
   { id: "all", label: "All" }, { id: "vip", label: "VIP", icon: Crown }, { id: "standard", label: "Standard" }, { id: "suv", label: "SUV & 4WD" }, { id: "vans", label: "Vans" },
 ];
+const PERIODS: Array<{ id: PeriodType; label: string }> = [
+  { id: "full_day", label: "Full day" }, { id: "half_day", label: "Half day · 6h" }, { id: "hourly", label: "Hourly" },
+];
 const isSuv = (v: RentalVehicle) => /suv|4wd|4x4/i.test(`${v.bodyType ?? ""} ${v.category}`);
 const isVan = (v: RentalVehicle) => /van|mpv|bus/i.test(`${v.bodyType ?? ""} ${v.category}`) || (v.seats ?? 0) >= 7;
 const matches = (v: RentalVehicle, f: Filter) => f === "all" || (f === "vip" ? !!v.isVip : f === "suv" ? isSuv(v) : f === "vans" ? isVan(v) : !v.isVip && !isSuv(v) && !isVan(v));
-const photo = (v: RentalVehicle) => v.photos?.[0] ?? v.image ?? null;
-const carSub = (v: RentalVehicle) => [v.bodyType ?? v.category, v.seats ? `${v.seats} seats` : null, /manual/i.test((v.features ?? []).join(" ")) ? "Manual" : "Automatic"].filter(Boolean).join(" · ");
+const photo = (v: RentalVehicle) => {
+  if (v.image && (v.image.startsWith("http") || v.image.startsWith("/") || v.image.startsWith("data:"))) return v.image;
+  const first = v.photos?.[0];
+  if (first && (first.startsWith("http") || first.startsWith("/") || first.startsWith("data:"))) return first;
+  return null;
+};
+const carSub = (v: RentalVehicle) => [v.bodyType ?? v.category, v.seats ? `${v.seats} seats` : null, v.features?.find((f) => /manual|automatic/i.test(f)) ?? null].filter(Boolean).join(" · ");
 const daysBetween = (a: string, b: string) => Math.max(1, Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000));
 const rangeText = (a: string, b: string) => {
   const [ad, bd] = [new Date(`${a}T12:00:00Z`), new Date(`${b}T12:00:00Z`)];
@@ -53,17 +62,35 @@ export function SelfDriveFlow() {
   const [nin, setNin] = useState("");
   const [address, setAddress] = useState("");
   const [bill, setBill] = useState<File | null>(null);
+  const [termsVersion, setTermsVersion] = useState<string>("2026-12-v1");
+  const [minRenterAge, setMinRenterAge] = useState<number>(23);
+  const [requestKey] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `sd-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const startsAt = kampalaInstant(start, s.time).toISOString();
-  const endsAt = kampalaInstant(end, s.time).toISOString();
+  const periodType: PeriodType = s.periodType ?? "full_day";
+  const hours = Math.min(24, Math.max(1, s.hours ?? 3));
+  const startDate = kampalaInstant(start, s.time);
+  const startsAt = startDate.toISOString();
+  const endsAt = (
+    periodType === "hourly"
+      ? new Date(startDate.getTime() + hours * 3_600_000)
+      : periodType === "half_day"
+      ? new Date(startDate.getTime() + 6 * 3_600_000)
+      : kampalaInstant(end, s.time)
+  ).toISOString();
   useEffect(() => {
     if (s.step === "dates") return;
     let live = true;
-    api.rentalSearch(startsAt, endsAt).then((r) => live && setCars(r.vehicles)).catch((e) => { if (live) { setCars([]); setError(errorMessage(e)); } });
+    api.rentalSearch(startsAt, endsAt, route?.pickup.area).then((r) => {
+      if (!live) return;
+      if (r.termsVersion) setTermsVersion(r.termsVersion);
+      if (r.minRenterAge) setMinRenterAge(r.minRenterAge);
+      const eligible = r.vehicles.filter((v) => periodType === "hourly" ? v.hourlyEnabled !== false : periodType === "half_day" ? v.halfDayEnabled !== false : v.fullDayEnabled !== false);
+      setCars(eligible);
+    }).catch((e) => { if (live) { setCars([]); setError(errorMessage(e)); } });
     return () => { live = false; };
-  }, [startsAt, endsAt, s.step === "dates"]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [startsAt, endsAt, periodType, s.step === "dates"]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     api.selfDriveRenterProfile().then(setProfile).catch(() => setProfile(null));
     api.myRentals().then((r) => { const last = r.rentals.find((x) => x.licence_number); if (last) setSavedPermit(last); }).catch(() => undefined);
@@ -71,7 +98,13 @@ export function SelfDriveFlow() {
 
   const shown = useMemo(() => (cars ?? []).filter((v) => matches(v, s.filter)), [cars, s.filter]);
   const car = cars?.find((v) => v.id === s.vehicleId) ?? shown[0] ?? null;
-  const rent = car ? car.dailyPrice * days : 0;
+  const rent = car
+    ? periodType === "hourly"
+      ? (car.hourlyPrice ?? Math.round((car.dailyPrice * 1.2) / 24)) * hours
+      : periodType === "half_day"
+      ? (car.halfDayPrice ?? Math.round(car.dailyPrice * 0.6))
+      : car.dailyPrice * days
+    : 0;
   const deposit = car?.deposit ?? 0;
   const verified = profile?.status === "approved";
   const returning = verified && !!savedPermit && !s.replacePermit;
@@ -99,9 +132,26 @@ export function SelfDriveFlow() {
     try {
       const licenceNumber = returning ? savedPermit!.licence_number : permitNo.trim();
       const licenceExpiry = returning ? savedPermit!.licence_expiry.slice(0, 10) : permitExp;
-      const r = await api.rentalRequest({ vehicleId: car.id, startsAt, endsAt, licenceNumber, licenceExpiry, periodType: "full_day" });
-      patch({ step: "booked", rentalId: r.id });
-    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+      const r = await api.rentalRequest({
+        vehicleId: car.id,
+        startsAt,
+        endsAt,
+        licenceNumber,
+        licenceExpiry,
+        periodType,
+        expectedTotal: rent + deposit,
+        quoteVersion: car.quoteVersion,
+        termsAccepted: terms,
+        termsVersion,
+        ageConfirmed: returning || age,
+        requestIdempotencyKey: requestKey,
+      });
+      patch({ step: "booked", rentalId: r.id, rentalStatus: r.status ?? "requested" });
+    } catch (e) {
+      setError(errorMessage(e));
+      // Refresh listings in case the owner updated pricing (quote_changed 409).
+      api.rentalSearch(startsAt, endsAt, route?.pickup.area).then((res) => setCars(res.vehicles)).catch(() => undefined);
+    } finally { setBusy(false); }
   }
 
   const back = BACK[s.step];
@@ -131,6 +181,13 @@ export function SelfDriveFlow() {
       {s.step === "dates" && (
         <>
           <Head title="Self drive" right={<Pill icon={MapPin}>{area}</Pill>} />
+          <Chips items={PERIODS} value={periodType} onChange={(p) => patch({ periodType: p })} />
+          {periodType === "hourly" && (
+            <div className="rfx-card rfx-row">
+              <div className="rfx-sp"><div className="rfx-t">Hours</div><div className="rfx-s">1–24 hours</div></div>
+              <input type="number" min={1} max={24} value={hours} aria-label="Rental hours" onChange={(e) => patch({ hours: Math.min(24, Math.max(1, Number(e.target.value) || 1)) })} className="rfx-field grey" style={{ width: 84, textAlign: "center" }} />
+            </div>
+          )}
           <div className="rfx-tiles">
             <div className="rfx-tile"><small>Pick-up</small><b style={{ fontSize: 17 }}>{dayLong(start)}</b><span className="rfx-s" style={{ fontSize: 13 }}>{clock(s.time)}</span></div>
             <div className="rfx-tile"><small>Return</small><b style={{ fontSize: 17 }}>{dayLong(end)}</b><span className="rfx-s" style={{ fontSize: 13 }}>{clock(s.time)}</span></div>
@@ -179,7 +236,7 @@ export function SelfDriveFlow() {
           {carSummary}
           {returning ? (
             <BeforeYouPay>
-              <B4Row icon={IdCard} title="Driving permit" sub={[savedPermit!.renter_name?.toUpperCase(), `Exp ${savedPermit!.licence_expiry.slice(5, 7)}/${savedPermit!.licence_expiry.slice(0, 4)}`].filter(Boolean).join(" · ")} right={<Ok>Verified</Ok>} />
+              <B4Row icon={IdCard} title="Saved driving permit" sub={[savedPermit!.renter_name?.toUpperCase(), `Exp ${savedPermit!.licence_expiry.slice(5, 7)}/${savedPermit!.licence_expiry.slice(0, 4)}`].filter(Boolean).join(" · ")} right={<Ok>Saved</Ok>} />
               <B4Row icon={Lock} title="Deposit" sub="Refunded on return" right={<b style={{ fontVariantNumeric: "tabular-nums" }}>{ugx(deposit)}</b>} />
               <B4Row icon={FileText} title={"I agree to the rental\u00a0terms"} right={<Toggle on={terms} onChange={setTerms} label="I agree to the rental terms" />} />
             </BeforeYouPay>
@@ -200,7 +257,7 @@ export function SelfDriveFlow() {
               </div>
               <BeforeYouPay>
                 <B4Row icon={Lock} title="Deposit" sub="Refunded on return" right={<b style={{ fontVariantNumeric: "tabular-nums" }}>{ugx(deposit)}</b>} />
-                <B4Row icon={User} title="Aged 23 or older" right={<OkTick on={age} onClick={() => setAge(!age)} label="Aged 23 or older" />} />
+                <B4Row icon={User} title={`Aged ${minRenterAge} or older`} right={<OkTick on={age} onClick={() => setAge(!age)} label={`Aged ${minRenterAge} or older`} />} />
                 <B4Row icon={FileText} title={"I agree to the rental\u00a0terms"} right={<Toggle on={terms} onChange={setTerms} label="I agree to the rental terms" />} />
               </BeforeYouPay>
             </>
@@ -223,7 +280,11 @@ export function SelfDriveFlow() {
       )}
       {s.step === "booked" && car && (
         <>
-          <Success icon={KeyRound} title="Car booked" sub={`Pick-up ${dayLong(start)} · ${clock(s.time)}`} />
+          <Success
+            icon={KeyRound}
+            title={s.rentalStatus === "active" ? "Car ready" : s.rentalStatus === "approved" ? "Rental approved" : "Request sent"}
+            sub={s.rentalStatus === "requested" ? `Payment held · awaiting owner confirmation for ${dayLong(start)}` : `Pick-up ${dayLong(start)} · ${clock(s.time)}`}
+          />
           <div className="rd-car-hero">
             <div className="ph" style={{ height: 170 }}>{photo(car) ? <img src={photo(car)!} alt="" /> : <Car size={56} aria-hidden />}</div>
             <div style={{ padding: "14px 16px" }} className="rfx-row"><div className="rfx-sp"><div className="rfx-t" style={{ fontSize: 19 }}>{car.name}</div><div className="rfx-s">Self drive · {area}</div></div>{car.plate && <span className="rd-plate">{car.plate}</span>}</div>
