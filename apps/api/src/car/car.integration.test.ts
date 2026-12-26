@@ -370,7 +370,7 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     const r2Store = new Map<string, { bytes: ArrayBuffer; type: string }>();
     setR2Binding({
       async put(key, value, options) {
-        const ab = value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : (value as ArrayBuffer);
+        const ab = value instanceof Uint8Array ? (value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) as ArrayBuffer) : (value as ArrayBuffer);
         r2Store.set(key, { bytes: ab, type: options?.httpMetadata?.contentType ?? "image/png" });
       },
       async get(key) { const o = r2Store.get(key); return o ? { body: new Blob([o.bytes]).stream(), httpMetadata: { contentType: o.type } } : null; },
@@ -433,7 +433,7 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     const r2Store = new Map<string, { bytes: ArrayBuffer; type: string }>();
     setR2Binding({
       async put(key, value, options) {
-        const ab = value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : (value as ArrayBuffer);
+        const ab = value instanceof Uint8Array ? (value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) as ArrayBuffer) : (value as ArrayBuffer);
         r2Store.set(key, { bytes: ab, type: options?.httpMetadata?.contentType ?? "image/png" });
       },
       async get(key) { const o = r2Store.get(key); return o ? { body: new Blob([o.bytes]).stream(), httpMetadata: { contentType: o.type } } : null; },
@@ -604,7 +604,7 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     const r2Store = new Map<string, { bytes: ArrayBuffer; type: string }>();
     setR2Binding({
       async put(key, value, options) {
-        const ab = value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : (value as ArrayBuffer);
+        const ab = value instanceof Uint8Array ? (value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) as ArrayBuffer) : (value as ArrayBuffer);
         r2Store.set(key, { bytes: ab, type: options?.httpMetadata?.contentType ?? "image/png" });
       },
       async get(key) { const o = r2Store.get(key); return o ? { body: new Blob([o.bytes]).stream(), httpMetadata: { contentType: o.type } } : null; },
@@ -893,7 +893,7 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     const r2Store = new Map<string, { bytes: ArrayBuffer; type: string }>();
     setR2Binding({
       async put(key, value, options) {
-        const ab = value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : (value as ArrayBuffer);
+        const ab = value instanceof Uint8Array ? (value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) as ArrayBuffer) : (value as ArrayBuffer);
         r2Store.set(key, { bytes: ab, type: options?.httpMetadata?.contentType ?? "image/png" });
       },
       async get(key) { const o = r2Store.get(key); return o ? { body: new Blob([o.bytes]).stream(), httpMetadata: { contentType: o.type } } : null; },
