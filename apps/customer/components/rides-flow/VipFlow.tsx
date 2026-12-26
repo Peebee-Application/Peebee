@@ -12,6 +12,7 @@ import { categoryPhoto, clock, dayLong, defaultWhen, kampalaInstant, useCategory
 import { useFlowState } from "./flow-state";
 import { B4Row, BeforeYouPay, cx, ErrorNote, Head, IcoChip, MiniStep, Pill, RouteBox, Success, Toggle, ugx } from "./ui";
 import { DEFAULT_VIP_REQUIREMENTS, VipQuoteBreakdown, VipRequirementsFields } from "../ride/VipRequirementsFields";
+import { downloadCalendarEvent } from "../../lib/booking-calendar";
 
 type Step = "class" | "schedule" | "checkout" | "confirmed";
 type State = { step: Step; categoryId: string | null; when: When; hours: number; orderId: string | null };
@@ -179,13 +180,3 @@ export function addToCalendar(when: When, title: string, place: string, estimate
   downloadCalendarEvent(start, estimatedEndAt ? new Date(estimatedEndAt) : new Date(start.getTime() + 3_600_000), title, place);
 }
 
-export function downloadCalendarEvent(start: Date, end: Date, title: string, place: string) {
-  const fmt = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const escape = (value: string) => value.replace(/[\\;,]/g, "\\$&").replace(/\r?\n/g, "\\n");
-  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Peebee//Booking//EN", "BEGIN:VEVENT", `UID:${crypto.randomUUID()}@peebee.online`, `DTSTAMP:${fmt(new Date())}`, `DTSTART:${fmt(start)}`, `DTEND:${fmt(end)}`, `SUMMARY:Peebee · ${escape(title)}`, `LOCATION:${escape(place)}`, "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
-  a.download = "peebee-ride.ics";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 0);
-}

@@ -9,7 +9,7 @@ import { useCalls } from "../../lib/calls-context";
 import { formatUgx, stageLabel } from "../../lib/order-display";
 import { rideProgress, whenLabel, toLocalInput } from "../../lib/ride-home";
 import { RiderProfileModal } from "../RiderProfileModal";
-import { downloadCalendarEvent } from "../rides-flow/VipFlow";
+import { downloadCalendarEvent } from "../../lib/booking-calendar";
 
 type CarInfo = Awaited<ReturnType<typeof api.carBookingInfo>>;
 type RiderFacts = { verified: boolean; vehicleInfo: string | null; rating: number | null };
