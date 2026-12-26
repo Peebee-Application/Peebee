@@ -48,6 +48,9 @@ export function MySchoolTuition({ kind }: { kind: SchoolTuitionRecord["payerKind
       scope.current = token;
       setRows([]);
       setIntents([]);
+      setEnv(null);
+      setMethods({});
+      setPhones({});
       setAmounts({});
       setChecks({});
       pending.current = {};
@@ -68,6 +71,9 @@ export function MySchoolTuition({ kind }: { kind: SchoolTuitionRecord["payerKind
         if (iRes?.ready) {
           setIntents(iRes.intents);
           setEnv(iRes.environment);
+        } else {
+          setIntents([]);
+          setEnv(null);
         }
       }
     } catch {
@@ -96,10 +102,10 @@ export function MySchoolTuition({ kind }: { kind: SchoolTuitionRecord["payerKind
   }, [kind]);
 
   async function pay(r: SchoolTuitionRecord) {
-    if (busy || !checks[r.id] || !r.settlementEnabled || !r.balanceUgx) return;
+    if (!env || busy || !checks[r.id] || !r.settlementEnabled || !r.balanceUgx) return;
     const amount = Number(amounts[r.id]);
     if (!Number.isSafeInteger(amount) || amount <= 0 || amount > r.balanceUgx || (r.finalBalanceOnly && amount !== r.balanceUgx)) return;
-    const method: PayMethod = methods[r.id] ?? "wallet";
+    const method: PayMethod = env === "live" ? "wallet" : methods[r.id] ?? "wallet";
     const token = getStoredToken();
     const previous = pending.current[r.id];
     const req =
@@ -157,7 +163,7 @@ export function MySchoolTuition({ kind }: { kind: SchoolTuitionRecord["payerKind
       </p>
       {message && <p role="status">{message}</p>}
       {rows.map((r) => {
-        const method: PayMethod = methods[r.id] ?? "wallet";
+        const method: PayMethod = env === "live" ? "wallet" : methods[r.id] ?? "wallet";
         const obIntents = intents.filter((i) => i.obligationId === r.id);
         return (
           <article className="border-t pt-3 space-y-2" key={r.id}>
@@ -206,7 +212,7 @@ export function MySchoolTuition({ kind }: { kind: SchoolTuitionRecord["payerKind
                 ))}
               </div>
             )}
-            {r.settlementEnabled && !!r.balanceUgx && (
+            {env && r.settlementEnabled && !!r.balanceUgx && (
               <div className="space-y-2">
                 {r.finalBalanceOnly && <p>Pay the remaining balance in full; the installment limit has been reached.</p>}
                 <label className="block text-sm">
@@ -217,9 +223,11 @@ export function MySchoolTuition({ kind }: { kind: SchoolTuitionRecord["payerKind
                     onChange={(e) => setMethods({ ...methods, [r.id]: e.target.value as PayMethod })}
                   >
                     <option value="wallet">Peebee Personal Wallet</option>
-                    <option value="mtn_momo">MTN Mobile Money</option>
-                    <option value="airtel_money">Airtel Money</option>
-                    <option value="card">Card (Flutterwave)</option>
+                    {env === "sandbox" && <>
+                      <option value="mtn_momo">MTN Mobile Money (simulation)</option>
+                      <option value="airtel_money">Airtel Money (simulation)</option>
+                      <option value="card">Card (simulation)</option>
+                    </>}
                   </select>
                 </label>
                 {(method === "mtn_momo" || method === "airtel_money") && (

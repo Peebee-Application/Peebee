@@ -11,6 +11,7 @@ import { splitSqlStatements } from "../db/split-sql.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { invalidateSettingsCache, setPlatformEnvironment } from "../lib/settings.js";
 import { signToken } from "../auth/jwt.js";
+import { adaptSchoolSql } from "./live-authorization.js";
 
 process.env.JWT_SECRET = "schools-live-operations-test-secret";
 
@@ -21,6 +22,7 @@ function bind(client: ReturnType<typeof createClient>) {
     prepare(sql: string) {
       let args: InArgs = [];
       const stmt = {
+        statement: () => ({sql,args}),
         bind(...v: unknown[]) {
           args = v as InArgs;
           return stmt;
@@ -40,10 +42,11 @@ function bind(client: ReturnType<typeof createClient>) {
       };
       return stmt;
     },
-    async batch(stmts: Array<{ all: () => Promise<unknown> }>) {
-      const out = [];
-      for (const s of stmts) out.push(await s.all());
-      return out;
+    async batch(stmts: Array<{ statement: () => {sql:string;args:InArgs} }>) {
+      // D1's production batch is atomic. Use a real SQLite write transaction,
+      // not a sequential mock that could satisfy tests while leaking debits.
+      const results = await client.batch(stmts.map(s=>s.statement()),"write");
+      return results.map(r=>({results:r.rows,success:true,meta:{changes:r.rowsAffected}}));
     },
   } as unknown as Parameters<typeof setD1Binding>[0]);
 }
@@ -308,6 +311,14 @@ test("live-school authorization, all-stage live operations, billing, tuition, pr
     "super_admin",
   );
   assert.equal(saveReadiness.status, 200, JSON.stringify(saveReadiness.json));
+  // Two pilot predicates must both be scoped; a different active stage
+  // cannot keep access to a suspended stage in a shared legacy route.
+  const schoolScoped = adaptSchoolSql("SELECT p.school_id FROM school_pilot_profiles p JOIN school_pilot_profiles pp ON pp.school_id=p.school_id AND pp.status='pilot_approved' WHERE p.school_id='schoolA' AND p.status='pilot_approved'", "live", ["foundations","academy"]);
+  assert.equal((await client.execute(schoolScoped)).rows.length,1);
+  await client.execute("UPDATE school_live_authorizations SET status='suspended' WHERE school_id='schoolA' AND scope='academy'");
+  assert.equal((await client.execute(schoolScoped)).rows.length,0);
+  await client.execute("UPDATE school_live_authorizations SET status='approved' WHERE school_id='schoolA' AND scope='academy'");
+
 
   const propOffer = await call(
     "/v1/admin/school-subscriptions/offers",
@@ -405,6 +416,11 @@ test("live-school authorization, all-stage live operations, billing, tuition, pr
   const entBefore = await call("/v1/schools/schoolA/subscription/entitlement", "ownerA");
   assert.equal(entBefore.json.entitlement, null, "acknowledgement must not grant entitlement");
 
+  // The synthetic settlement endpoint must never debit a live wallet.
+  const legacySub=await call(`/v1/schools/schoolA/subscription/cycles/${contractId}/settle`,"ownerA",{cycleId,cycleRevision:2,expectedAmountUgx:50000,confirmSandboxWallet:true});
+  assert.equal(legacySub.status,409);
+  assert.equal(Number((await client.execute("SELECT count(*) AS n FROM school_subscription_sandbox_settlements")).rows[0].n),0);
+
   // Pay cycle atomically via live wallet (idempotent replay verified)
   const subReqId = "11111111-1111-4111-8111-111111111111";
   const paySub = await call(`/v1/schools/schoolA/subscription/cycles/${contractId}/pay-intent`, "ownerA", {
@@ -473,6 +489,26 @@ test("live-school authorization, all-stage live operations, billing, tuition, pr
   });
   assert.equal(issueTuition.status, 200, JSON.stringify(issueTuition.json));
 
+  const paymentBody={revision:2,amountUgx:80000,expectedBalanceUgx:180000,method:"wallet",requestId:"77777777-7777-4777-8777-777777777777",confirmed:true};
+  // Legacy sandbox wallet transactions cannot be repurposed for a live obligation.
+  assert.equal((await call(`/v1/academic/me/tuition-obligations/${obId}/pay`,"studentA",{revision:2,amountUgx:80000,expectedBalanceUgx:180000,requestId:paymentBody.requestId,confirmSandboxWallet:true})).status,409);
+  // A previously verified role is not permanent authority.
+  await client.execute("UPDATE users SET phone_verified_at=NULL WHERE id='studentA'");
+  assert.equal((await call(`/v1/academic/me/tuition-obligations/${obId}/pay-intent`,"studentA",paymentBody)).status,409);
+  await client.execute("UPDATE users SET phone_verified_at=datetime('now') WHERE id='studentA'");
+  // Simulate a stranded external intent. An admin-entered reference is
+  // not provider proof, must not create a receipt, and prevents recharging.
+  await client.execute({sql:`INSERT INTO school_tuition_payment_intents(id,obligation_id,school_id,environment,owner_id,payer_id,obligation_revision,amount_ugx,expected_balance_ugx,method,provider,provider_ref,request_id,ledger_key,status)
+    VALUES('stranded',?,'schoolA','live','ownerA','studentA',2,80000,180000,'mtn_momo','mtn_mock','TEST-ORIGINAL','88888888-8888-4888-8888-888888888888','test-stranded','pending')`,args:[obId]});
+  const forged=await call("/v1/admin/schools/schoolA/tuition/payment-intents/stranded/reconcile","adm2",
+    {revision:1,outcome:"verified",providerRef:"FAKE-REFERENCE",confirmed:true},"POST","admin","super_admin");
+  assert.equal(forged.status,409);
+  assert.equal(String((await client.execute("SELECT status FROM school_tuition_payment_intents WHERE id='stranded'")).rows[0].status),"pending");
+  assert.equal(Number((await client.execute("SELECT count(*) AS n FROM school_tuition_live_receipts")).rows[0].n),0);
+  assert.equal((await call(`/v1/academic/me/tuition-obligations/${obId}/pay-intent`,"studentA",paymentBody)).status,409);
+  // Controlled fixture only: remove the deliberately stranded intent.
+  await client.execute("DELETE FROM school_tuition_payment_intents WHERE id='stranded'");
+
   const tuiReqId = "22222222-2222-4222-8222-222222222222";
   const payTuition = await call(`/v1/academic/me/tuition-obligations/${obId}/pay-intent`, "studentA", {
     revision: 2,
@@ -485,6 +521,16 @@ test("live-school authorization, all-stage live operations, billing, tuition, pr
   assert.equal(payTuition.status, 201, JSON.stringify(payTuition.json));
   const receiptId = payTuition.json.receiptId;
   assert.ok(receiptId);
+  const tuitionView=await call("/v1/academic/me/tuition-obligations","studentA");
+  assert.equal(tuitionView.json.records.find((r:any)=>r.id===obId).balanceUgx,100000);
+  assert.equal(tuitionView.json.records.find((r:any)=>r.id===obId).receipts[0].reconciled,true);
+  const attempts=await Promise.all(["99999999-9999-4999-8999-999999999999","aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"].map(requestId=>
+    call(`/v1/academic/me/tuition-obligations/${obId}/pay-intent`,"studentA",{revision:2,amountUgx:60000,expectedBalanceUgx:100000,method:"wallet",requestId,confirmed:true})));
+  assert.deepEqual(attempts.map(a=>a.status).sort(),[201,409]);
+  const paid=await client.execute({sql:"SELECT sum(amount_ugx) AS paid FROM school_tuition_live_receipts WHERE obligation_id=?",args:[obId]});
+  assert.equal(Number(paid.rows[0].paid),140000);
+  assert.equal(Number((await client.execute("SELECT wallet_balance FROM users WHERE id='studentA'")).rows[0].wallet_balance),360000);
+
 
   // Suspend tuition_billing live authorization -> new payments MUST fail closed, but safe refund closure MUST still work!
   const suspendTuition = await call(
@@ -496,6 +542,12 @@ test("live-school authorization, all-stage live operations, billing, tuition, pr
     "super_admin",
   );
   assert.equal(suspendTuition.status, 200);
+  const closureDesk = await call("/v1/schools/schoolA/tuition-obligations","bursarA");
+  assert.equal(closureDesk.status,200);
+  assert.equal(closureDesk.json.enabled,false);
+  assert.equal(closureDesk.json.records.find((r:any)=>r.id===obId).receipts.length,2);
+  assert.equal(closureDesk.json.candidates.length,0);
+
 
   const payWhileSuspended = await call(`/v1/academic/me/tuition-obligations/${obId}/pay-intent`, "studentA", {
     revision: 2,
