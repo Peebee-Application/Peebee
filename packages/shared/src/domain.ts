@@ -3056,6 +3056,12 @@ export type SelfDriveRenterKycProfile = {
   tenancyStart: string | null;
   tenancyEnd: string | null;
   reviewNotes: string | null;
+  hasPermitPhoto?: boolean;
+  permitVerified?: boolean;
+  permitNumberMasked?: string | null;
+  permitExpiry?: string | null;
+  permitClass?: string | null;
+  dateOfBirth?: string | null;
 };
 export type AdminSelfDriveRenterKyc = {
   user_id: string; name: string; phone: string | null; nin: string; residentialAddress: string; residenceMethod: SelfDriveResidenceMethod;
@@ -3183,6 +3189,8 @@ export type Rental = {
   renter_dispute_note?: string | null;
   incident_status?: string | null;
   incident_notes?: string | null;
+  keys_returned_confirmed?: boolean;
+  physical_return_confirmed_at?: string | null;
   is_overdue?: boolean;
   pickup_inspection?: RentalInspection | null;
   return_inspection?: RentalInspection | null;
@@ -3205,6 +3213,21 @@ export type OwnerRentalVehicle = {
   condition_grade?: "excellent" | "good" | "fair";
   seat_capacity?: number | null;
   last_service_date?: string | null;
+  pickup_area?: string | null;
+  pickup_address?: string | null;
+  insurance_policy_ref?: string | null;
+  insurance_expires_on?: string | null;
+  roadworthy_expires_on?: string | null;
+};
+
+export type RentalExtension = {
+  id: string;
+  rental_id: string;
+  requested_ends_at: string;
+  additional_rent: number;
+  status: "requested" | "approved" | "declined" | "cancelled";
+  expires_at?: string | null;
+  created_at?: string | null;
 };
 
 export type AdminRental = {

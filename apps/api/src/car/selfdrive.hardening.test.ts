@@ -33,16 +33,19 @@ function bindDatabase(client: Client) {
   } as unknown as D1Database);
 }
 
-function makePngDataUrl(width: number, height: number): string {
+function makePngDataUrl(width: number, height: number, seed = 1): string {
   const buf = Buffer.alloc(64);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]).copy(buf, 0);
   buf.writeUInt32BE(width, 16);
   buf.writeUInt32BE(height, 20);
+  buf[63] = seed;
   return `data:image/png;base64,${buf.toString("base64")}`;
 }
 
-const VALID_PNG = makePngDataUrl(128, 128);
-const TINY_PNG = makePngDataUrl(1, 1);
+const VALID_PNG = makePngDataUrl(128, 128, 1);
+const TINY_PNG = makePngDataUrl(1, 1, 0);
+const DISTINCT_SLOTS_PHOTOS = (baseSeed = 10) =>
+  REQUIRED_INSPECTION_SLOTS.map((slot, idx) => ({ slot, dataUrl: makePngDataUrl(128, 128, baseSeed + idx) }));
 
 async function setupEnv() {
   process.env.JWT_SECRET = "selfdrive-hardening-test-secret";
@@ -191,7 +194,7 @@ test("SD-02: atomic settlement rolls back cleanly on fault, retry succeeds once,
   // Full 7-slot pickup + renter ack + PIN
   const pickupInsp = await json(await call("POST", `/car/rentals/${rid}/inspections`, "owner1", {
     phase: "pickup", odometerKm: 10000, fuelLevelPercent: 100,
-    photos: REQUIRED_INSPECTION_SLOTS.map((slot) => ({ slot, dataUrl: VALID_PNG })),
+    photos: DISTINCT_SLOTS_PHOTOS(10),
   }));
   const { handoverPin } = await json(await call("POST", `/car/rentals/${rid}/inspections/${pickupInsp.inspectionId}/acknowledge`, "renterA", {}));
   assert.equal((await call("POST", `/car/rentals/${rid}/handover`, "owner1", { handoverPin })).status, 200);
@@ -199,7 +202,7 @@ test("SD-02: atomic settlement rolls back cleanly on fault, retry succeeds once,
   // Full 7-slot return + renter ack + PIN
   const retInsp = await json(await call("POST", `/car/rentals/${rid}/inspections`, "owner1", {
     phase: "return", odometerKm: 10120, fuelLevelPercent: 100,
-    photos: REQUIRED_INSPECTION_SLOTS.map((slot) => ({ slot, dataUrl: VALID_PNG })),
+    photos: DISTINCT_SLOTS_PHOTOS(10),
   }));
   const { returnPin } = await json(await call("POST", `/car/rentals/${rid}/inspections/${retInsp.inspectionId}/acknowledge`, "renterA", {}));
 
@@ -226,9 +229,9 @@ test("SD-02: atomic settlement rolls back cleanly on fault, retry succeeds once,
   assert.equal(await bal("renterA"), 880_000);
   assert.equal((await call("POST", `/car/rentals/${rid}/return`, "owner1", { returnPin })).status, 409, "cannot settle twice");
 
-  // Simulate a legacy half-settled row (completed, settled_at NULL, owner already paid in provider_wallet_ledger, renter refund missing)
-  await client.execute(`INSERT INTO rentals (id, vehicle_id, owner_id, renter_id, starts_at, ends_at, days, daily_price, rent_amount, deposit_amount, platform_percent, licence_number, licence_expiry, environment, status, owner_amount, platform_amount, refund_amount, deposit_status, settled_at, funded_amount, funding_status)
-    VALUES ('rnt-legacy-half', 'veh-live-1', 'owner1', 'renterB', datetime('now', '-2 days'), datetime('now', '-1 day'), 1, 120000, 120000, 50000, 10, 'DL888', '2030-01-01', 'live', 'completed', 108000, 12000, 50000, 'held', NULL, 170000, 'funded')`);
+  // Simulate a legacy half-settled row with verified deposit escrow ledger tx (completed, settled_at NULL, owner already paid in provider_wallet_ledger, renter refund missing)
+  await client.execute(`INSERT INTO rentals (id, vehicle_id, owner_id, renter_id, starts_at, ends_at, days, daily_price, rent_amount, deposit_amount, platform_percent, licence_number, licence_expiry, environment, status, owner_amount, platform_amount, refund_amount, deposit_status, deposit_ledger_tx, settled_at, funded_amount, funding_status, funding_provenance)
+    VALUES ('rnt-legacy-half', 'veh-live-1', 'owner1', 'renterB', datetime('now', '-2 days'), datetime('now', '-1 day'), 1, 120000, 120000, 50000, 10, 'DL888', '2030-01-01', 'live', 'completed', 108000, 12000, 50000, 'held', 'ltx-legacy-hold-1', NULL, 170000, 'funded', 'verified_ledger')`);
   await client.execute(`INSERT INTO provider_wallet_ledger (id, provider_type, provider_id, environment, kind, amount, balance_after, reference_type, reference_id, idempotency_key, note)
     VALUES ('pwl-legacy-1', 'car', 'owner1', 'live', 'earning', 108000, 216000, 'rental', 'rnt-legacy-half', 'car-rental-owner-payout:rnt-legacy-half', 'legacy partial')`);
 
@@ -292,7 +295,7 @@ test("SD-03: rejects early handover, pre-handover return photos, 1x1 PNGs, incom
 
   // Upload all 7 required slots -> still rejected until renter acknowledges and provides PIN
   const fullPickup = await json(await call("POST", `/car/rentals/${rid}/inspections`, "owner1", {
-    phase: "pickup", photos: REQUIRED_INSPECTION_SLOTS.map((slot) => ({ slot, dataUrl: VALID_PNG })),
+    phase: "pickup", photos: DISTINCT_SLOTS_PHOTOS(30),
   }));
   const noAck = await call("POST", `/car/rentals/${rid}/handover`, "owner1");
   assert.equal(noAck.status, 409);
@@ -307,7 +310,7 @@ test("SD-03: rejects early handover, pre-handover return photos, 1x1 PNGs, incom
 
   // Unilateral return without renter acknowledgment/PIN rejected; escalating as disputed works
   const fullRet = await json(await call("POST", `/car/rentals/${rid}/inspections`, "owner1", {
-    phase: "return", photos: REQUIRED_INSPECTION_SLOTS.map((slot) => ({ slot, dataUrl: VALID_PNG })),
+    phase: "return", photos: DISTINCT_SLOTS_PHOTOS(40),
   }));
   const unilateralRet = await call("POST", `/car/rentals/${rid}/return`, "owner1", {});
   assert.equal(unilateralRet.status, 409);
@@ -374,7 +377,7 @@ test("SD-05: overdue active custody blocks new bookings and revoked KYC/owner/ve
   }));
   assert.equal((await call("POST", `/car/rentals/${r1.id}/decision`, "owner1", { approve: true })).status, 200);
   const p1 = await json(await call("POST", `/car/rentals/${r1.id}/inspections`, "owner1", {
-    phase: "pickup", photos: REQUIRED_INSPECTION_SLOTS.map((slot) => ({ slot, dataUrl: VALID_PNG })),
+    phase: "pickup", photos: DISTINCT_SLOTS_PHOTOS(30),
   }));
   const { handoverPin } = await json(await call("POST", `/car/rentals/${r1.id}/inspections/${p1.inspectionId}/acknowledge`, "renterA", {}));
   assert.equal((await call("POST", `/car/rentals/${r1.id}/handover`, "owner1", { handoverPin })).status, 200);
@@ -407,10 +410,12 @@ test("SD-05: overdue active custody blocks new bookings and revoked KYC/owner/ve
   assert.equal((await call("POST", `/car/rentals/${r2.id}/cancel`, "renterB")).status, 200, "cancel & refund still allowed after suspension");
 });
 
-test("SD-06: quote price change blocks debit (409), explicit consent enforced, idempotency prevents duplicate booking, kill-switch preserves safe closure", async () => {
+test("SD-06: quote price change blocks debit (409), day-boundary jitter normalized, explicit consent enforced, idempotency prevents duplicate booking, kill-switch preserves safe closure", async () => {
   const { call, json, bal } = await setupEnv();
-  const startsAt = new Date(Date.now() + 3600_000).toISOString();
-  const endsAt = new Date(Date.now() + 3600_000 + 86_400_000).toISOString();
+  const baseNow = Date.now();
+  // Deliberate +5ms jitter over 24h (reproducing the exact SD-06 failure mode!) must still normalize to 1 day (UGX 200,000), never 2 days (UGX 350,000).
+  const startsAt = new Date(baseNow + 3600_000).toISOString();
+  const endsAt = new Date(baseNow + 3600_000 + 86_400_000 + 5).toISOString();
 
   const listed = await json(await call("GET", `/car/rentals/listings?startsAt=${encodeURIComponent(startsAt)}&endsAt=${encodeURIComponent(endsAt)}`, "renterA"));
   const oldQuoteVersion = listed.vehicles[0].quoteVersion as string;
@@ -480,7 +485,7 @@ test("Migration 0351 parity on populated pre-migration database preserves all ro
     ? join(process.cwd(), "src/db/migrations")
     : join(process.cwd(), "apps/api/src/db/migrations");
   const files = readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort();
-  const preFiles = files.filter((f) => f !== "0351_selfdrive_hardening.sql");
+  const preFiles = files.filter((f) => f < "0351_");
   const m0351 = "0351_selfdrive_hardening.sql";
 
   for (const file of preFiles) {

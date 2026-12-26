@@ -388,6 +388,9 @@ carAdminRoutes.post("/admin/car/rentals/:id/recover-settlement", requirePermissi
     if (msg === "unfunded_rental") {
       return c.json({ error: "unfunded_rental", message: "Cannot settle or refund an unfunded rental." }, 409);
     }
+    if (msg === "ambiguous_funding_quarantined") {
+      return c.json({ error: "ambiguous_funding_quarantined", message: "This legacy rental lacks positive ledger funding proof and is quarantined for manual Finance audit." }, 409);
+    }
     throw err;
   }
 });
