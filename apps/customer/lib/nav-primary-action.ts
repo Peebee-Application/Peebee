@@ -17,6 +17,8 @@ type NavCompanionAction = { label: string; disabled?: boolean; onClick: () => vo
 export interface NavPrimaryAction {
   /** Optional second non-commit action displayed in the same dock. */
   companion?: NavCompanionAction;
+  /** Accessible group label when companion + primary buttons are shown together. */
+  actionsLabel?: string;
   /**
    * All actions use the solid gold surface in both themes. "cart" retains
    * its bag treatment; "step" and "gold" preserve callers' existing metadata.
