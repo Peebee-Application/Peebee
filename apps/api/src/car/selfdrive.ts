@@ -826,7 +826,7 @@ selfDriveRoutes.put("/car/rentals/listings/:vehicleId", async (c) => {
     if (hasEnvironment) {
       const existing = (await db.execute({ sql: "SELECT environment FROM rental_listings WHERE vehicle_id = ?", args: [vehicleId] })).rows[0] as Row | undefined;
       if (existing && existing.environment && existing.environment !== environment) {
-        return c.json({ error: "environment_conflict", message: "Apply migration 0349 before editing the same vehicle in both live and sandbox." }, 409);
+        return c.json({ error: "environment_conflict", message: "Apply migration 0351 before editing the same vehicle in both live and sandbox." }, 409);
       }
     }
     if (hasPeriods) {

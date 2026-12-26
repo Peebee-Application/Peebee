@@ -20,6 +20,7 @@ import {
   PromoBanner,
 } from "../../components/marketplace/MarketplaceUI";
 import { CollectionHero, LiveRail, useCollectionTitleFocus } from "../../components/shopping/collection";
+import { GroceryModeHub, type GroceryEntryMode } from "../../components/groceries/MarketSection";
 
 interface MarketplaceStore {
   id: string;
@@ -76,6 +77,7 @@ export default function GroceriesPage() {
   const [liveChannels, setLiveChannels] = useState<LiveStreamChannel[]>([]);
   const [featuredProducts, setFeaturedProducts] = useState<ProductItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("All");
+  const [entryMode, setEntryMode] = useState<GroceryEntryMode>("supermarkets");
   const [searchQuery, setSearchQuery] = useState("");
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("homeQuery");
@@ -131,36 +133,43 @@ export default function GroceriesPage() {
           category: c.category || "groceries",
           live_channel_title: c.live_channel_title,
           live_stream_url: c.live_stream_url,
-          live_viewer_count: c.live_viewer_count || 120,
+          live_viewer_count: Number(c.live_viewer_count) || 0,
         }));
       setLiveChannels(live);
 
-      // Load products from primary grocery stores
+      // Load products across active grocery stores (up to 12) instead of only stores[0]
       if (groceryStores.length > 0) {
-        const primaryStore = groceryStores[0];
-        const prodRes = await api.getMarketplaceStoreProducts(primaryStore.id);
-        const prods: ProductItem[] = (prodRes.products || []).map((p: any) => ({
-          id: p.id,
-          store_id: primaryStore.id,
-          store_name: primaryStore.name,
-          title: p.title,
-          description: p.description,
-          price: Number(p.price) || 0,
-          compare_at_price: p.compare_at_price ? Number(p.compare_at_price) : null,
-          badge: p.badge,
-          image_url: p.image_url,
-          category_name: p.category_name,
-          // Keep options so cards can show "from" pricing and add the default option.
-          variants: Array.isArray(p.variants)
-            ? p.variants.map((v: any) => ({
-                id: String(v.id),
-                title: String(v.title),
-                price: Number(v.price) || 0,
-                compare_at_price: v.compare_at_price ? Number(v.compare_at_price) : null,
-              }))
-            : null,
-        }));
-        setFeaturedProducts(prods);
+        const subset = groceryStores.slice(0, 12);
+        const results = await Promise.all(
+          subset.map(async (st) => {
+            try {
+              const prodRes = await api.getMarketplaceStoreProducts(st.id);
+              return (prodRes.products || []).map((p: any) => ({
+                id: p.id,
+                store_id: st.id,
+                store_name: st.name,
+                title: p.title,
+                description: p.description,
+                price: Number(p.price) || 0,
+                compare_at_price: p.compare_at_price ? Number(p.compare_at_price) : null,
+                badge: p.badge,
+                image_url: p.image_url,
+                category_name: p.category_name,
+                variants: Array.isArray(p.variants)
+                  ? p.variants.map((v: any) => ({
+                      id: String(v.id),
+                      title: String(v.title),
+                      price: Number(v.price) || 0,
+                      compare_at_price: v.compare_at_price ? Number(v.compare_at_price) : null,
+                    }))
+                  : null,
+              }));
+            } catch {
+              return [];
+            }
+          }),
+        );
+        setFeaturedProducts(results.flat());
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -250,7 +259,7 @@ export default function GroceriesPage() {
     <div className="shop-page mx-auto max-w-xl space-y-5 px-4 pb-28 pt-5">
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 id="groceries-title" tabIndex={-1} className="page-title outline-none">Groceries &amp; Supermarkets</h1>
+          <h1 id="groceries-title" tabIndex={-1} className="page-title outline-none">Groceries</h1>
         </div>
         <Link
           href="/shoplist"
@@ -261,6 +270,8 @@ export default function GroceriesPage() {
         </Link>
       </div>
       <ShoppingExtras />
+
+      <GroceryModeHub activeMode={entryMode} onModeChange={setEntryMode} />
 
       <div ref={filterBarRef} className="buy-collection__bar" data-sticky-top-bar="">
         <FilterSearchBar

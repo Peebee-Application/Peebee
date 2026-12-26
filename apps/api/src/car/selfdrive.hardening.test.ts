@@ -474,14 +474,14 @@ test("SD-06: quote price change blocks debit (409), explicit consent enforced, i
   assert.equal(await sweepRentalRequests(), 0);
 });
 
-test("Migration 0349 parity on populated pre-migration database preserves all rows and backfills safely", async () => {
+test("Migration 0351 parity on populated pre-migration database preserves all rows and backfills safely", async () => {
   const client = createClient({ url: "file::memory:" });
   const migrations = existsSync(join(process.cwd(), "src/db/migrations"))
     ? join(process.cwd(), "src/db/migrations")
     : join(process.cwd(), "apps/api/src/db/migrations");
   const files = readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort();
-  const preFiles = files.filter((f) => !f.startsWith("0349_"));
-  const m0349 = files.find((f) => f.startsWith("0349_"))!;
+  const preFiles = files.filter((f) => f !== "0351_selfdrive_hardening.sql");
+  const m0351 = "0351_selfdrive_hardening.sql";
 
   for (const file of preFiles) {
     for (const sql of splitSqlStatements(readFileSync(join(migrations, file), "utf8"))) await client.execute(sql);
@@ -495,8 +495,8 @@ test("Migration 0349 parity on populated pre-migration database preserves all ro
   await client.execute("INSERT INTO rentals (id, vehicle_id, owner_id, renter_id, starts_at, ends_at, days, daily_price, rent_amount, deposit_amount, platform_percent, licence_number, licence_expiry, environment, status, deposit_ledger_tx) VALUES ('r-funded', 'v1', 'o1', 'r1', '2026-12-20 09:00:00', '2026-12-21 09:00:00', 1, 110000, 110000, 50000, 10, 'DL1', '2030-01-01', 'live', 'approved', 'ltx-123')");
   await client.execute("INSERT INTO rentals (id, vehicle_id, owner_id, renter_id, starts_at, ends_at, days, daily_price, rent_amount, deposit_amount, platform_percent, licence_number, licence_expiry, environment, status, deposit_ledger_tx) VALUES ('r-unfunded', 'v1', 'o1', 'r1', '2026-12-22 09:00:00', '2026-12-23 09:00:00', 1, 110000, 110000, 50000, 10, 'DL2', '2030-01-01', 'live', 'requested', NULL)");
 
-  // Apply 0349 on populated database
-  for (const sql of splitSqlStatements(readFileSync(join(migrations, m0349), "utf8"))) await client.execute(sql);
+  // Apply 0351 on populated database
+  for (const sql of splitSqlStatements(readFileSync(join(migrations, m0351), "utf8"))) await client.execute(sql);
 
   const listings = (await client.execute("SELECT * FROM rental_listings WHERE vehicle_id = 'v1'")).rows;
   assert.equal(listings.length, 1);
