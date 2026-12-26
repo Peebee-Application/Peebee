@@ -747,6 +747,14 @@ test("live-school authorization, all-stage live operations, billing, tuition, pr
   providerSigned=true;
   const provMedia=await call(mediaPath,'teacherA',provisionBody);
   assert.equal(provMedia.status, 201, JSON.stringify(provMedia.json));
+  const studentRoom=await call("/v1/academic/sessions/sess1/private-classroom","studentA");
+  assert.equal(studentRoom.status,200,JSON.stringify(studentRoom.json));
+  assert.equal(studentRoom.json.environment,"live");
+  assert.equal(studentRoom.json.room?.hasJoined,true,JSON.stringify(studentRoom.json));
+  assert.equal(studentRoom.json.media.available,true,JSON.stringify(studentRoom.json));
+  assert.equal((await call("/v1/academic/sessions/sess1/private-classroom","ownerB")).status,404);
+  assert.equal((await call("/v1/academic/sessions/sess1/private-classroom","ownerA")).json.media.available,false);
+
   assert.equal((await call(mediaPath,"teacherA",provisionBody)).status,409);
 
   // Mint scoped expiring viewer token with ephemeral runtime RS256 JWK (never stored in DB)
@@ -793,6 +801,10 @@ test("live-school authorization, all-stage live operations, billing, tuition, pr
     // After emergency stop, viewer token MUST be denied and recording grant MUST be revoked
     const afterStopToken = await call("/v1/academic/sessions/sess1/private-classroom/room1/media/viewer-token", "studentA", {});
     assert.equal(afterStopToken.status, 403);
+    const stoppedRoom=await call("/v1/academic/sessions/sess1/private-classroom","studentA");
+    assert.equal(stoppedRoom.status,200,JSON.stringify(stoppedRoom.json));
+    assert.equal(stoppedRoom.json.media.available,false);
+
     const grantRow = (await client.execute({ sql: "SELECT status FROM school_classroom_recording_grants WHERE id=?", args: [recGrant.json.id] })).rows[0];
     assert.equal(grantRow.status, "revoked");
   } finally {
@@ -800,6 +812,18 @@ test("live-school authorization, all-stage live operations, billing, tuition, pr
     else process.env.CLOUDFLARE_STREAM_SIGNING_KEY_JWK = prevJwk;
   }
 
+  // Other stages use the same real authorization boundary, not sandbox data.
+  for (const [stage, deliveryModel] of [["sprouts","physical"],["foundations","virtual"],["academy","rotating_hybrid"]] as const) {
+    const created=await call("/v1/schools/schoolA/admissions","ownerA",{
+      learnerRef:"KHS-TEST-"+stage,stage,deliveryModel,termLabel:"2026-T1"
+    });
+    assert.equal(created.status,201,stage+": "+JSON.stringify(created.json));
+    assert.equal((await call("/v1/schools/schoolA/admissions/"+created.json.admission.id+"/transition","ownerA",{revision:1,status:"enrolled"})).status,200);
+    assert.ok([403,404].includes((await call("/v1/schools/schoolB/admissions","ownerB",{learnerRef:"KHS-TEST-"+stage,stage,deliveryModel,termLabel:"2026-T1"})).status));
+    await client.execute({sql:"UPDATE school_live_authorizations SET status='suspended' WHERE school_id='schoolA' AND scope=?",args:[stage]});
+    assert.equal((await call("/v1/schools/schoolA/admissions","ownerA",{learnerRef:"KHS-TEST-DENIED-"+stage,stage,deliveryModel,termLabel:"2026-T1"})).status,403);
+    await client.execute({sql:"UPDATE school_live_authorizations SET status='approved' WHERE school_id='schoolA' AND scope=?",args:[stage]});
+  }
   client.close();
   resetSchemaCache();
   invalidateSettingsCache();

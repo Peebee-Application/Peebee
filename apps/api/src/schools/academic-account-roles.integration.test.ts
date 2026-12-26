@@ -55,7 +55,7 @@ test("academic account bindings require independent acceptance and review; sessi
  assert.equal((await review(st,1)).status,409);
  assert.equal((await call(me+'/'+st.json.id+'/accept','peer',{revision:1})).status,409);
  for(const [binding,who] of [[st,'student'],[tc,'teacher']] as const){assert.equal((await call(me+'/'+binding.json.id+'/accept',who,{revision:1})).status,200);assert.equal((await review(binding,2,'verified',false)).status,409);assert.equal((await review(binding,2)).status,200);}
- assert.equal((await call(me,'student')).json.roles.length,1);assert.equal((await call(me,'peer')).json.roles.length,0);
+ const joinedAccount=await call(me,'student');assert.equal(joinedAccount.json.environment,'sandbox');assert.equal(joinedAccount.json.roles.length,1);assert.equal((await call(me,'peer')).json.roles.length,0);
  await client.execute("INSERT INTO school_academic_cohorts(id,school_id,class_id,environment,stage,delivery_model,cohort_ref,created_by) VALUES('h','s','c1','sandbox','foundations','rotating_hybrid','DEMO-H','owner')");
  await client.execute("INSERT INTO school_academic_cohort_members(id,cohort_id,school_id,class_id,environment,admission_id,learner_ref,status,changed_by) VALUES('m','h','s','c1','sandbox','a1','DEMO-A1','active','owner')");
  const roster=JSON.stringify([{admissionId:'a1',cohortId:'h',learnerRef:'DEMO-A1',attendance:'online'},{admissionId:'a2',cohortId:'h',learnerRef:'DEMO-A2',attendance:'online'}]);
