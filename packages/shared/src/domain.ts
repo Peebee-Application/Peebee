@@ -363,6 +363,10 @@ export type CarSettings = {
     payWithinMinutes: number;
     /** A passenger's start and end must be within this distance of the trip's. */
     matchRadiusKm: number;
+    /** How many minutes before scheduled departure a driver may start pickup/boarding for a passenger. */
+    boardingLeadMinutes?: number;
+    /** How many minutes before scheduled departure a trip may be marked departed. */
+    departureEarlyMinutes?: number;
   };
   scheduled: {
     enabled: boolean;
@@ -3252,6 +3256,12 @@ export type CarpoolMyTrip = {
     destination_lat: number | null;
     destination_lng: number | null;
     estimated_total: number | null;
+    payment_status?: "paid" | "pending" | "unpaid";
+    boarding_status?: "scheduled" | "boarded" | "no_show" | "cancelled" | "completed";
+    assigned?: boolean;
+    pickup_stop_id?: string | null;
+    dropoff_stop_id?: string | null;
+    disruption_reason?: string | null;
   }>;
 };
 

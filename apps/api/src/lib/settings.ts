@@ -551,6 +551,10 @@ const DEFAULTS = {
   car_carpool_pay_within_minutes: "15",
   /** A passenger's start/end must be within this distance of the trip's. */
   car_carpool_match_radius_km: "10",
+  /** How many minutes before scheduled departure a driver may start pickup/boarding for a passenger. */
+  car_carpool_boarding_lead_minutes: "60",
+  /** How many minutes before scheduled departure a trip may be marked departed. */
+  car_carpool_departure_early_minutes: "60",
   /** Self-drive hire. Needs the platform percentage to be set before it works. */
   car_selfdrive_enabled: "0",
   /** Peebee's share of the rent, in percent. Empty = not decided, so self-drive stays off. */
@@ -1104,6 +1108,8 @@ export type CarCarpoolSettings = {
   cutoffMinutes: number;
   payWithinMinutes: number;
   matchRadiusKm: number;
+  boardingLeadMinutes?: number;
+  departureEarlyMinutes?: number;
 };
 
 export type CarScheduledSettings = {
@@ -1135,6 +1141,10 @@ export async function getCarServicePricing(): Promise<NonNullable<CarSettings["s
 
 export async function getCarSettings(): Promise<CarSettings> {
   const followCustomerChoiceRaw = await getSetting("car_follow_customer_matching");
+  const [cpBoardingLead, cpDepartEarly] = await Promise.all([
+    getSetting("car_carpool_boarding_lead_minutes"),
+    getSetting("car_carpool_departure_early_minutes"),
+  ]);
   const [enabled, onDemand, mode, owner, driver, platform, maxKm, wdEnabled, wdMin, sEnabled, sMax, sLead, sOpen, sWatch, sNoSig, sSpeed, cpEnabled, cpSeats, cpRepeat, cpCutoff, cpPay, cpRadius, sdEnabled, sdPct, sdDays, sdDeposit, sdApprove, sdGrace, sdInspections, vpMax, vpMin, kycOwner, kycDriverId, kycLicence, dEnabled, dShare, dRent, dMin, dMax, dRentMax, emergencyNumber, sandboxDemo, sandboxDemoStep] = await Promise.all([
     getSetting("car_enabled"),
     getSetting("car_ondemand_enabled"),
@@ -1220,6 +1230,8 @@ export async function getCarSettings(): Promise<CarSettings> {
       cutoffMinutes: clamp(cpCutoff, 0, 24 * 60, 15),
       payWithinMinutes: clamp(cpPay, 5, 24 * 60, 15),
       matchRadiusKm: clamp(cpRadius, 1, 200, 10),
+      boardingLeadMinutes: clamp(cpBoardingLead, 10, 360, 60),
+      departureEarlyMinutes: clamp(cpDepartEarly, 5, 360, 60),
     },
     selfDrive: {
       enabled: sdEnabled === "1",
@@ -1288,6 +1300,8 @@ export async function setCarSettings(next: CarSettings): Promise<void> {
     await setSetting("car_carpool_cutoff_minutes", String(cp.cutoffMinutes));
     await setSetting("car_carpool_pay_within_minutes", String(cp.payWithinMinutes));
     await setSetting("car_carpool_match_radius_km", String(cp.matchRadiusKm));
+    if (cp.boardingLeadMinutes != null) await setSetting("car_carpool_boarding_lead_minutes", String(cp.boardingLeadMinutes));
+    if (cp.departureEarlyMinutes != null) await setSetting("car_carpool_departure_early_minutes", String(cp.departureEarlyMinutes));
   }
   const sd = next.selfDrive;
   if (sd) {
