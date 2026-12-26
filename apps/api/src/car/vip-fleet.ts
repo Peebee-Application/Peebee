@@ -81,7 +81,7 @@ export async function supplyQuery(input: {
               SELECT 1 FROM carpool_trips t WHERE t.environment = i.environment AND (t.driver_id = a.driver_id OR t.vehicle_id = v.id)
                 AND t.status IN ('open','full','departed') AND (t.status = 'departed' OR
                   (julianday(t.depart_at) < julianday(?) AND
-                   julianday(t.depart_at) + MAX(90, 30 + ${duration ? "COALESCE(NULLIF(t.estimated_duration_min,0), MAX(45,ROUND(t.distance_km*60/45.0)))" : "MAX(45,ROUND(t.distance_km*60/45.0))"}) / 1440.0 > julianday(?)))
+                   julianday(t.depart_at) + MAX(90, 30 + ${duration ? "COALESCE(NULLIF(t.estimated_duration_min,0), MAX(45,ROUND(COALESCE(t.distance_km,0)*60/45.0)))" : "MAX(45,ROUND(COALESCE(t.distance_km,0)*60/45.0))"}) / 1440.0 > julianday(?)))
             )` : ""}
             ${rentals ? `AND NOT EXISTS (SELECT 1 FROM rentals r WHERE r.vehicle_id = v.id AND r.environment = i.environment
                  AND r.status IN ('approved','active','disputed') AND julianday(r.starts_at) < julianday(?) AND julianday(r.ends_at) > julianday(?))` : ""}

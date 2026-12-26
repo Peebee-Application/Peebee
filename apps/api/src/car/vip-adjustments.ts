@@ -8,6 +8,7 @@ import { getCarSettings, getPlatformEnvironment } from "../lib/settings.js";
 import { primaryWalletMovementStatements } from "../wallet/service.js";
 import { retainedHire } from "./chauffeur.js";
 import { MAX_HIRE_HOURS } from "./service.js";
+import { supplyQuery, vipRequirementsSchema } from "./vip-fleet.js";
 
 export const vipAdjustmentRoutes = new Hono();
 vipAdjustmentRoutes.use("/orders/:id/vip-adjustments/*", requireAuth);
@@ -17,9 +18,11 @@ async function activeHire(id: string, environment: string) {
   if (!(await hasTable("vip_hire_adjustments"))) return null;
   return (await db.execute({
     sql: `SELECT o.id, o.customer_id, o.rider_id, o.estimated_total, o.final_total, o.delivery_fee, o.stage,
-          r.vehicle_id, r.reserve_until, r.assignment_id, q.tariff_json
+          r.vehicle_id, r.reserve_from, r.reserve_until, r.assignment_id,
+          q.tariff_json, q.requirements_json, q.starts_at, b.category_id
           FROM orders o JOIN vip_booking_quotes q ON q.order_id = o.id AND q.environment = o.environment
           JOIN vip_reservations r ON r.order_id = o.id AND r.environment = o.environment AND r.driver_id = o.rider_id
+          JOIN car_bookings b ON b.order_id = o.id AND b.environment = o.environment
           WHERE o.id = ? AND o.environment = ? AND o.stage = 'PickedUp'`,
     args: [id, environment],
   })).rows[0] ?? null;
@@ -100,6 +103,13 @@ vipAdjustmentRoutes.post("/orders/:id/vip-adjustments/:adjustmentId/decision", a
     const amount = Number(adjustment.amount);
     const buffer = (await getCarSettings()).vipTurnaroundMinutes! * 60_000;
     const next = new Date(Date.parse(String(adjustment.proposed_end_at)) + buffer).toISOString();
+    const eligibility = await supplyQuery({
+      environment, orderId: id, categoryId: String(order.category_id), customerId: actor,
+      window: { startsAt: String(order.starts_at), endsAt: String(adjustment.proposed_end_at), reserveFrom: String(order.reserve_from), reserveUntil: next },
+      requirements: vipRequirementsSchema.parse(JSON.parse(String(order.requirements_json))),
+      immediate: false, freshnessMinutes: 0,
+      selection: { vehicleId: String(order.vehicle_id), driverId: String(order.rider_id), assignmentId: String(order.assignment_id) },
+    });
     const disbursement = amount > 0 ? await primaryWalletMovementStatements({
       userId: actor, amount, environment, type: "order_payment", orderId: id,
       note: "Approved chauffeur extension", idempotencyKey: `vip-extension:${adjustmentId}`,
@@ -107,17 +117,8 @@ vipAdjustmentRoutes.post("/orders/:id/vip-adjustments/:adjustmentId/decision", a
     if (!disbursement) return c.json({ error: "wallet_unavailable" }, 409);
     steps.push({
       sql: `UPDATE vip_reservations SET reserve_until = ? WHERE order_id = ? AND environment = ? AND reserve_until = ?
-          AND EXISTS (SELECT 1 FROM vip_vehicle_inventory i JOIN vehicle_assignments a ON a.id = vip_reservations.assignment_id
-            JOIN car_partners d ON d.user_id = vip_reservations.driver_id JOIN vehicles v ON v.id = i.vehicle_id
-            WHERE i.vehicle_id = vip_reservations.vehicle_id AND i.environment = vip_reservations.environment AND i.verified_by IS NOT NULL
-              AND i.verification_expires_at >= ? AND a.status = 'active' AND v.status = 'approved' AND d.driver_status = 'approved' AND date(d.licence_expiry) >= date(?))
-          AND NOT EXISTS (SELECT 1 FROM vip_vehicle_blackouts b WHERE b.vehicle_id = vip_reservations.vehicle_id
-            AND b.environment = vip_reservations.environment AND b.starts_at < ? AND b.ends_at > vip_reservations.reserve_until)
-          AND NOT EXISTS (SELECT 1 FROM vip_reservations r JOIN orders o ON o.id = r.order_id
-            WHERE r.order_id <> vip_reservations.order_id AND r.environment = vip_reservations.environment
-            AND (r.driver_id = vip_reservations.driver_id OR r.vehicle_id = vip_reservations.vehicle_id)
-            AND o.stage NOT IN ('Cancelled', 'Settle') AND r.reserve_from < ? AND r.reserve_until > vip_reservations.reserve_until)`,
-      args: [next, id, environment, String(order.reserve_until), next, next, next, next],
+          AND EXISTS (SELECT 1 FROM (${eligibility.sql}) eligible)`,
+      args: [next, id, environment, String(order.reserve_until), ...eligibility.args],
     }, requireChangedRow, ...disbursement);
     if (amount > 0) steps.push({
       sql: "INSERT INTO payments (id, order_id, type, provider, amount, currency, status) VALUES (?, ?, 'collection', 'wallet', ?, 'UGX', 'successful')",
