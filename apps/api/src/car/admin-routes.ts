@@ -550,10 +550,32 @@ carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("
   }
 
   const needsAttention = onboardOrders.length > 0 || unresolvedOrders.length > 0;
+  // RS2R-04: Compute true canonical cumulative balances across all seats on the trip (resumable across retries/interruptions).
+  const balanceRow = (await db.execute({
+    sql: `SELECT
+            COUNT(*) AS total_seats,
+            SUM(CASE WHEN cs.status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled_seats,
+            SUM(CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id = cs.order_id AND p.type = 'collection' AND p.status = 'successful') THEN 1 ELSE 0 END) AS paid_seats,
+            SUM(CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id = cs.order_id AND p.type = 'refund' AND p.status = 'successful') THEN 1 ELSE 0 END) AS refunded_seats,
+            SUM(CASE WHEN cs.status = 'booked' AND o.stage IN ('PickedUp', 'Handover') THEN 1 ELSE 0 END) AS onboard_seats,
+            SUM(CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id = cs.order_id AND p.status IN ('pending', 'unknown')) THEN 1 ELSE 0 END) AS pending_payment_seats
+          FROM carpool_seats cs JOIN orders o ON o.id = cs.order_id
+          WHERE cs.trip_id = ? AND o.environment = ?`,
+    args: [tripId, environment],
+  })).rows[0] as Row | undefined;
+  const canonicalBalances = {
+    totalSeats: Number(balanceRow?.total_seats ?? 0),
+    cancelledSeats: Number(balanceRow?.cancelled_seats ?? 0),
+    paidSeats: Number(balanceRow?.paid_seats ?? 0),
+    refundedSeats: Number(balanceRow?.refunded_seats ?? 0),
+    onboardSeats: Number(balanceRow?.onboard_seats ?? 0),
+    pendingPaymentSeats: Number(balanceRow?.pending_payment_seats ?? 0),
+  };
+
   if (hasDisruptionsTable) {
     await db.execute({
       sql: `UPDATE carpool_disruptions SET status = ?, resolved_seats = ?, onboard_seats = ?, updated_at = datetime('now') WHERE id = ?`,
-      args: [needsAttention ? "needs_attention" : "completed", cancelledCount, onboardOrders.length, disruptionId],
+      args: [needsAttention ? "needs_attention" : "completed", canonicalBalances.cancelledSeats, canonicalBalances.onboardSeats, disruptionId],
     });
   }
 
@@ -569,8 +591,8 @@ carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("
       action: "car.rideshare.trip.disrupt",
       entityType: "carpool_trip",
       entityId: tripId,
-      summary: `Disrupted RideShare trip ${tripId}: ${cancelledCount} cancelled (${refundedCount} refunded), ${onboardOrders.length} onboard preserved, ${unresolvedOrders.length} pending`,
-      after: { tripId, disruptionId, reason: parsed.data.reason, cancelledCount, refundedCount, onboardOrders, unresolvedOrders },
+      summary: `Disrupted RideShare trip ${tripId}: ${canonicalBalances.cancelledSeats} cancelled (${canonicalBalances.refundedSeats} refunded), ${onboardOrders.length} onboard preserved, ${unresolvedOrders.length} pending`,
+      after: { tripId, disruptionId, reason: parsed.data.reason, cancelledCount, refundedCount, onboardOrders, unresolvedOrders, balances: canonicalBalances },
       ip: clientIp(c),
     });
     return c.json({
@@ -581,6 +603,7 @@ carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("
       refundedCount,
       onboardOrders,
       unresolvedOrders,
+      balances: canonicalBalances,
     });
   }
 
@@ -594,54 +617,97 @@ carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("
     action: "car.rideshare.trip.cancel",
     entityType: "carpool_trip",
     entityId: tripId,
-    summary: `Cancelled RideShare trip ${tripId} (${cancelledCount} seats cancelled, ${refundedCount} refunded)`,
-    after: { tripId, disruptionId, reason: parsed.data.reason, cancelledSeats: cancelledCount, refundedCount },
+    summary: `Cancelled RideShare trip ${tripId} (${canonicalBalances.cancelledSeats} seats cancelled, ${canonicalBalances.refundedSeats} refunded)`,
+    after: { tripId, disruptionId, reason: parsed.data.reason, cancelledSeats: cancelledCount, refundedCount, balances: canonicalBalances },
     ip: clientIp(c),
   });
-  return c.json({ ok: true, status: "completed", disruptionId, cancelledSeats: cancelledCount, refundedCount });
+  return c.json({ ok: true, status: "completed", disruptionId, cancelledSeats: cancelledCount, refundedCount, balances: canonicalBalances });
 });
 
-/** RS2-01: Independent Admin verification of vehicle insurance document & expiry (never a bare driver attestation). */
+/** RS2-01 / RS2R-01: Independent Admin verification & revocation of vehicle insurance document, expiry & seat capacity (with separation of duties). */
 carAdminRoutes.post("/admin/car/vehicles/:id/insurance-verify", requirePermission("car.manage"), async (c) => {
   const id = c.req.param("id") as string;
   const user = c.get("user");
   const parsed = z.object({
-    insuranceExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    action: z.enum(["verify", "revoke"]).default("verify"),
+    insuranceExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     insuranceDocKey: z.string().trim().min(1).max(300).optional(),
     seatCapacity: z.number().int().min(2).max(60).optional(),
+    reason: z.string().trim().max(240).optional(),
   }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
-  const [hasIns, hasInsVerified, hasSeatCap] = await Promise.all([
+  const [hasIns, hasInsVerified, hasInsDoc, hasSeatCap] = await Promise.all([
     hasColumn("vehicles", "insurance_expiry"),
     hasColumn("vehicles", "insurance_verified_at"),
+    hasColumn("vehicles", "insurance_doc_key"),
     hasColumn("vehicles", "seat_capacity"),
   ]);
-  if (!hasIns) return c.json({ error: "migration_pending", message: "Vehicle insurance columns are not available yet." }, 503);
+  if (!hasIns || !hasInsVerified) return c.json({ error: "migration_pending", message: "Vehicle insurance verification columns are not available yet." }, 503);
+
+  const vehicle = (await db.execute({
+    sql: `SELECT id, owner_id${hasInsDoc ? ", insurance_doc_key" : ""} FROM vehicles WHERE id = ?`,
+    args: [id],
+  })).rows[0] as Row | undefined;
+  if (!vehicle) return c.json({ error: "not_found" }, 404);
+
+  // Separation of duties: an admin cannot self-verify insurance on a vehicle they own.
+  if (parsed.data.action === "verify" && String(vehicle.owner_id) === user.sub) {
+    return c.json({ error: "self_verification_forbidden", message: "Another authorized admin must verify insurance on a vehicle you own." }, 403);
+  }
+
+  if (parsed.data.action === "revoke") {
+    await db.execute({
+      sql: "UPDATE vehicles SET insurance_verified_at = NULL, insurance_verified_by = NULL, updated_at = datetime('now') WHERE id = ?",
+      args: [id],
+    });
+    await logActivity({
+      actor: user,
+      action: "car.vehicle.insurance_revoke",
+      entityType: "vehicle",
+      entityId: id,
+      summary: `Revoked vehicle insurance verification${parsed.data.reason ? `: ${parsed.data.reason}` : ""}`,
+      after: parsed.data,
+      ip: clientIp(c),
+    });
+    return c.json({ ok: true, revoked: true });
+  }
+
+  if (!parsed.data.insuranceExpiry) {
+    return c.json({ error: "insurance_expiry_required", message: "Provide a valid YYYY-MM-DD insurance expiry date." }, 400);
+  }
+  const expiryMs = Date.parse(`${parsed.data.insuranceExpiry}T23:59:59Z`);
+  if (!Number.isFinite(expiryMs) || expiryMs < Date.now()) {
+    return c.json({ error: "insurance_already_expired", message: "Cannot verify an insurance policy that is already expired." }, 400);
+  }
+  const effectiveDocKey = parsed.data.insuranceDocKey || (vehicle.insurance_doc_key ? String(vehicle.insurance_doc_key) : "");
+  if (hasInsDoc && !effectiveDocKey) {
+    return c.json({ error: "insurance_doc_required", message: "Attach or reference a valid insurance document key before verifying." }, 400);
+  }
+
   const sets = [
     "insurance_expiry = ?",
-    hasInsVerified ? "insurance_verified_at = datetime('now')" : null,
-    hasInsVerified ? "insurance_verified_by = ?" : null,
-    hasInsVerified && parsed.data.insuranceDocKey ? "insurance_doc_key = ?" : null,
+    "insurance_verified_at = datetime('now')",
+    "insurance_verified_by = ?",
+    hasInsDoc ? "insurance_doc_key = ?" : null,
     hasSeatCap && parsed.data.seatCapacity != null ? "seat_capacity = ?" : null,
     "updated_at = datetime('now')",
   ].filter(Boolean);
   const args: unknown[] = [
     parsed.data.insuranceExpiry,
-    ...(hasInsVerified ? [user.sub] : []),
-    ...(hasInsVerified && parsed.data.insuranceDocKey ? [parsed.data.insuranceDocKey] : []),
+    user.sub,
+    ...(hasInsDoc ? [effectiveDocKey] : []),
     ...(hasSeatCap && parsed.data.seatCapacity != null ? [parsed.data.seatCapacity] : []),
     id,
   ];
-  const res = await db.execute({ sql: `UPDATE vehicles SET ${sets.join(", ")} WHERE id = ?`, args: args as never[] });
-  if (res.rowsAffected === 0) return c.json({ error: "not_found" }, 404);
+  await db.execute({ sql: `UPDATE vehicles SET ${sets.join(", ")} WHERE id = ?`, args: args as never[] });
   await logActivity({
     actor: user,
     action: "car.vehicle.insurance_verify",
     entityType: "vehicle",
     entityId: id,
     summary: `Verified vehicle insurance through ${parsed.data.insuranceExpiry}`,
-    after: parsed.data,
+    after: { ...parsed.data, insuranceDocKey: effectiveDocKey },
     ip: clientIp(c),
   });
-  return c.json({ ok: true });
+  return c.json({ ok: true, verified: true });
 });

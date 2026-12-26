@@ -533,4 +533,132 @@ test("RideShare Phase 2 hardening (P0-1..P1-5): per-vehicle capacity, insurance,
   assert.equal(Number(settledBooking.driver_amount), 3_600, "settlement honors immutable booked 30% driver share (3,600), not mutated 50% (6,000)");
   assert.equal(Number(settledBooking.owner_amount), 7_200, "settlement honors immutable booked 60% owner share (7,200)");
   assert.equal((await call("POST", `/car/carpool/trips/${tripId}/status`, "drv2", { status: "completed" })).status, 200);
+
+  // Re-enable carpool for RS2R-01..RS2R-04 verification checks.
+  await client.execute("UPDATE settings SET value = '1' WHERE key = 'car_carpool_enabled'");
+
+  // RS2R-01: Insurance verify requires doc key, non-expired date, separation of duties, and supports revocation.
+  await client.execute({
+    sql: "INSERT INTO vehicles (id, owner_id, category_id, plate, make, model, seat_capacity, status) VALUES ('veh3', 'super_adm', 'rs2-cat', 'UZZ 333Z', 'Toyota', 'Premio', 5, 'approved')",
+    args: [],
+  });
+  const selfVerify = await call("POST", "/admin/car/vehicles/veh3/insurance-verify", "super_adm", {
+    insuranceExpiry: "2028-12-31",
+    insuranceDocKey: "docs/ins-veh3.pdf",
+  });
+  assert.equal(selfVerify.status, 403, "owner-admin cannot self-verify own vehicle insurance");
+  assert.equal(selfVerify.data.error, "self_verification_forbidden");
+
+  await client.execute("UPDATE vehicles SET owner_id = 'drv2' WHERE id = 'veh3'");
+  const missingDocVerify = await call("POST", "/admin/car/vehicles/veh3/insurance-verify", "super_adm", {
+    insuranceExpiry: "2028-12-31",
+  });
+  assert.equal(missingDocVerify.status, 400, "insurance verification requires document key");
+  assert.equal(missingDocVerify.data.error, "insurance_doc_required");
+
+  const expiredVerify = await call("POST", "/admin/car/vehicles/veh3/insurance-verify", "super_adm", {
+    insuranceExpiry: "2020-01-01",
+    insuranceDocKey: "docs/ins-veh3.pdf",
+  });
+  assert.equal(expiredVerify.status, 400, "cannot verify an already-expired insurance policy");
+  assert.equal(expiredVerify.data.error, "insurance_already_expired");
+
+  // Revoke veh2 insurance -> immediately blocks new live trip publishing!
+  const revokeRes = await call("POST", "/admin/car/vehicles/veh2/insurance-verify", "super_adm", {
+    action: "revoke",
+    reason: "Policy cancelled by insurer",
+  });
+  assert.equal(revokeRes.status, 200);
+  assert.equal(revokeRes.data.revoked, true);
+  const blockedAfterRevoke = await call("POST", "/car/carpool/trips", "drv2", {
+    originLabel: "Kampala", originLat: 0.3136, originLng: 32.5811,
+    destLabel: "Entebbe", destLat: 0.0612, destLng: 32.4637,
+    departAt: new Date(Date.now() + 72 * 3_600_000).toISOString(),
+    seats: 2, seatPrice: 12_000,
+  });
+  assert.equal(blockedAfterRevoke.status, 403, "revoked insurance immediately gates new live sales");
+  assert.equal(blockedAfterRevoke.data.error, "insurance_expired");
+
+  // Re-verify veh2 for RS2R-02, RS2R-03, RS2R-04 checks.
+  assert.equal((await call("POST", "/admin/car/vehicles/veh2/insurance-verify", "super_adm", {
+    insuranceExpiry: "2028-12-31",
+    insuranceDocKey: "docs/ins-veh2-renewed.pdf",
+    seatCapacity: 5,
+  })).status, 200);
+
+  // RS2R-02: Poor GPS accuracy rejected without offlineFallback; manual offline no-show requires explicit reason.
+  const depRs2r = new Date(Date.now() + 35 * 60_000).toISOString();
+  const rs2rTrip = await call("POST", "/car/carpool/trips", "drv2", {
+    originLabel: "Kampala", originLat: 0.3136, originLng: 32.5811,
+    destLabel: "Entebbe", destLat: 0.0612, destLng: 32.4637,
+    departAt: depRs2r, seats: 2, seatPrice: 10_000,
+  });
+  assert.equal(rs2rTrip.status, 201);
+  const rs2rTripId = rs2rTrip.data.ids[0] as string;
+  const lowAccArrive = await call("POST", `/car/carpool/trips/${rs2rTripId}/stops/origin/arrive`, "drv2", {
+    lat: 0.3136, lng: 32.5811, accuracyMeters: 850,
+  });
+  assert.equal(lowAccArrive.status, 409, "low GPS accuracy rejected without explicit offlineFallback");
+  assert.equal(lowAccArrive.data.error, "stop_gps_accuracy_low");
+
+  const bookPc = await call("POST", `/car/carpool/trips/${rs2rTripId}/seats`, "pc", { seats: 1, expectedSeatPrice: 10_000 });
+  assert.equal(bookPc.status, 201);
+  const orderPc = String(bookPc.data.order.id);
+  // RS2R-04: Corrupted terms_snapshot_json fails closed on funding!
+  await client.execute({ sql: "UPDATE carpool_seats SET terms_snapshot_json = '{bad-json' WHERE order_id = ?", args: [orderPc] });
+  const badSnapFund = await call("POST", `/orders/${orderPc}/fund`, "pc", { paymentMethod: "wallet", useWallet: true, acceptedAmount: 10_000 });
+  assert.equal(badSnapFund.status, 409, "corrupted terms_snapshot_json fails closed on funding");
+  assert.equal(badSnapFund.data.error, "invalid_terms_snapshot");
+  // Restore valid snapshot and fund cleanly.
+  await client.execute({
+    sql: "UPDATE carpool_seats SET terms_snapshot_json = ? WHERE order_id = ?",
+    args: [JSON.stringify({ total: 10_000, shares: { owner: 55, driver: 35, platform: 10 } }), orderPc],
+  });
+  assert.equal((await call("POST", `/orders/${orderPc}/fund`, "pc", { paymentMethod: "wallet", useWallet: true, acceptedAmount: 10_000 })).status, 200);
+
+  // Explicit offline fallback arrival -> no-show requires explicit reason (>= 5 chars).
+  const offlineArrive = await call("POST", `/car/carpool/trips/${rs2rTripId}/stops/origin/arrive`, "drv2", {
+    lat: 0.3136, lng: 32.5811, accuracyMeters: 850, offlineFallback: true,
+  });
+  assert.equal(offlineArrive.status, 200);
+  assert.equal(offlineArrive.data.evidenceSource, "manual_offline_fallback");
+  await client.execute({ sql: "UPDATE carpool_seats SET pickup_arrived_at = datetime('now', '-15 minutes') WHERE order_id = ?", args: [orderPc] });
+  const noReasonNoShow = await call("POST", `/car/carpool/trips/${rs2rTripId}/passengers/${orderPc}/no-show`, "drv2", {});
+  assert.equal(noReasonNoShow.status, 409, "manual offline arrival requires explicit reason for no-show");
+  assert.equal(noReasonNoShow.data.error, "manual_evidence_reason_required");
+  const validOfflineNoShow = await call("POST", `/car/carpool/trips/${rs2rTripId}/passengers/${orderPc}/no-show`, "drv2", {
+    reason: "Passenger unreachable by phone after 15m wait",
+  });
+  assert.equal(validOfflineNoShow.status, 200);
+  assert.equal(validOfflineNoShow.data.arrivalEvidence, "manual_offline_fallback");
+  assert.equal((await call("POST", `/car/carpool/trips/${rs2rTripId}/status`, "drv2", { status: "cancelled" })).status, 200);
+
+  // RS2R-03: Recurring route materialization acquires atomic carpool_schedule_slots, pause releases them (no orphans), resume re-acquires them!
+  const routeCreate = await call("POST", "/car/rideshare/my-routes", "drv2", {
+    originLabel: "Kampala", originLat: 0.3136, originLng: 32.5811,
+    destLabel: "Entebbe", destLat: 0.0612, destLng: 32.4637,
+    days: [0, 1, 2, 3, 4, 5, 6], departTime: "07:00", seats: 2, seatPrice: 12_000,
+    insuranceConfirmed: true, termsAccepted: true,
+  });
+  assert.equal(routeCreate.status, 201);
+  const rs2rRouteId = String(routeCreate.data.id);
+  const slotsAfterCreate = (await client.execute({
+    sql: "SELECT COUNT(*) AS n FROM carpool_schedule_slots WHERE trip_id IN (SELECT id FROM carpool_trips WHERE route_id = ?)",
+    args: [rs2rRouteId],
+  })).rows[0] as Record<string, any>;
+  assert.ok(Number(slotsAfterCreate.n) > 0, "recurring materialized trips acquire atomic carpool_schedule_slots locks");
+
+  assert.equal((await call("POST", `/car/rideshare/my-routes/${rs2rRouteId}/status`, "drv2", { status: "paused" })).status, 200);
+  const slotsAfterPause = (await client.execute({
+    sql: "SELECT COUNT(*) AS n FROM carpool_schedule_slots WHERE trip_id IN (SELECT id FROM carpool_trips WHERE route_id = ?)",
+    args: [rs2rRouteId],
+  })).rows[0] as Record<string, any>;
+  assert.equal(Number(slotsAfterPause.n), 0, "pausing route releases all schedule slot locks (zero orphans)");
+
+  assert.equal((await call("POST", `/car/rideshare/my-routes/${rs2rRouteId}/status`, "drv2", { status: "live" })).status, 200);
+  const slotsAfterResume = (await client.execute({
+    sql: "SELECT COUNT(*) AS n FROM carpool_schedule_slots WHERE trip_id IN (SELECT id FROM carpool_trips WHERE route_id = ?)",
+    args: [rs2rRouteId],
+  })).rows[0] as Record<string, any>;
+  assert.ok(Number(slotsAfterResume.n) > 0, "resuming route re-acquires schedule slot locks cleanly");
 });
