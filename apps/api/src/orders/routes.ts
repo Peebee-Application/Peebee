@@ -59,6 +59,7 @@ import {
   validateStops,
 } from "./ride-extras.js";
 import { findCarCandidate, isAmbulanceOrder, isCarOrder, settleCarBooking, stampCarBooking } from "../car/service.js";
+import { isMoveCustodyActive } from "../car/move.js";
 import { getApplicantProfile } from "./applicant-profile.js";
 import { buildLugandaListNarration } from "./list-narration.js";
 import { synthesizeLuganda } from "../speech/gemini.js";
@@ -2073,6 +2074,12 @@ orderRoutes.post("/orders/:id/cancel", async (c) => {
     return c.json({
       error: "custody_pending",
       message: "Food is already in your custody or out for delivery. Contact support or follow the return/exception flow instead of cancelling.",
+    }, 409);
+  }
+  if (await isMoveCustodyActive(id)) {
+    return c.json({
+      error: "custody_pending",
+      message: "Move cargo is already loaded in your custody. Report a vehicle failure or complete an authorized return-to-sender instead of cancelling.",
     }, 409);
   }
   // Goods parcels & relay legs: never strand a parcel in custody or rewind a relayed order to Match/Create.

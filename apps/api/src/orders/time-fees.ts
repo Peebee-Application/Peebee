@@ -1,5 +1,6 @@
 import { timeFeePolicy, type TimeFeePolicy, type OrderTimeFees } from "@peebee/shared";
 import { db, executeBatch, type DbStatement } from "../db/client.js";
+import { isMoveCustodyActive } from "../car/move.js";
 import { newId } from "../lib/ids.js";
 import { getTimeFeeSettings } from "../lib/settings.js";
 import { reconcilePayment } from "../payments/reconciliation.js";
@@ -149,6 +150,9 @@ export async function cancelCustomerOrder(
     }
   }
   const quote = await getOrderTimeFees(order, { customerInitiated: opts.customerInitiated });
+  if (await isMoveCustodyActive(String(order.id))) {
+    return { error: "Cargo is already loaded in driver custody. Use the Move recovery or return workflow instead of cancelling." };
+  }
   if (!quote.canCancel) return { error: "This order cannot be cancelled now. If a payment is processing, wait for it to finish. Otherwise, contact support." };
   if (acceptedFee !== quote.cancellationDue) return { error: "The cancellation fee has changed. Please review the amount and confirm again." };
   const token = newId("cancel");

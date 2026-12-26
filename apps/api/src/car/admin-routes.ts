@@ -41,6 +41,18 @@ const categorySchema = z
     /** Luxury hire: UGX per hour of hire, added to the trip fare. */
     ratePerHour: z.number().int().min(0).max(10_000_000).default(0),
     description: z.string().trim().max(240).nullable().optional(),
+    /** Cargo/Move numeric capacity & freight tariffs (migration 0349). */
+    maxPayloadKg: z.number().int().min(1).max(50_000).nullable().optional(),
+    maxVolumeM3: z.number().positive().max(200).nullable().optional(),
+    maxLengthCm: z.number().int().min(10).max(2000).nullable().optional(),
+    maxWidthCm: z.number().int().min(10).max(600).nullable().optional(),
+    maxHeightCm: z.number().int().min(10).max(600).nullable().optional(),
+    roadDistanceFactor: z.number().min(1).max(3).optional(),
+    helpersSupported: z.boolean().optional(),
+    maxHelpers: z.number().int().min(0).max(6).optional(),
+    helperFeePerHelper: z.number().int().min(0).max(500_000).optional(),
+    stairsFeePerFloor: z.number().int().min(0).max(200_000).optional(),
+    waitingFeePerHour: z.number().int().min(0).max(500_000).optional(),
   })
   .refine((c) => c.serviceGroup === "standard" || c.kind === "passenger", { message: "Luxury and Ambulance categories carry passengers." })
   .refine(
@@ -85,13 +97,19 @@ carAdminRoutes.post("/admin/car/categories", requirePermission("car.manage"), as
   if (await categoryUpgradeNeeded(parsed.data)) return c.json({ error: "upgrade_pending", message: "Luxury and Ambulance categories need a database update first." }, 503);
   const id = newId("vcat");
   const extras = await hasColumn("vehicle_categories", "service_group");
+  const cargoCols = await hasColumn("vehicle_categories", "max_payload_kg");
+  const d = parsed.data;
   await db.execute({
     sql: `INSERT INTO vehicle_categories (id, kind, name, seats, cargo_type, size_label, reference_image_key, rate_per_km, minimum_fare,
-            owner_share_percent, driver_share_percent, platform_share_percent, active, sort${extras ? ", service_group, rate_per_hour, description" : ""})
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${extras ? ", ?, ?, ?" : ""})`,
-    args: [id, ...categoryArgs(parsed.data), ...(extras ? [parsed.data.serviceGroup, parsed.data.ratePerHour, parsed.data.description ?? null] : [])],
+            owner_share_percent, driver_share_percent, platform_share_percent, active, sort${extras ? ", service_group, rate_per_hour, description" : ""}${cargoCols ? ", max_payload_kg, max_volume_m3, max_length_cm, max_width_cm, max_height_cm, road_distance_factor, helpers_supported, max_helpers, helper_fee_per_helper, stairs_fee_per_floor, waiting_fee_per_hour" : ""})
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${extras ? ", ?, ?, ?" : ""}${cargoCols ? ", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" : ""})`,
+    args: [
+      id, ...categoryArgs(d),
+      ...(extras ? [d.serviceGroup, d.ratePerHour, d.description ?? null] : []),
+      ...(cargoCols ? [d.maxPayloadKg ?? null, d.maxVolumeM3 ?? null, d.maxLengthCm ?? null, d.maxWidthCm ?? null, d.maxHeightCm ?? null, d.roadDistanceFactor ?? 1.25, d.helpersSupported ? 1 : 0, d.maxHelpers ?? 0, d.helperFeePerHelper ?? 0, d.stairsFeePerFloor ?? 0, d.waitingFeePerHour ?? 0] : []),
+    ],
   });
-  await logActivity({ actor: c.get("user"), action: "car.category.create", entityType: "vehicle_category", entityId: id, summary: `Added car category ${parsed.data.name}`, after: parsed.data, ip: clientIp(c) });
+  await logActivity({ actor: c.get("user"), action: "car.category.create", entityType: "vehicle_category", entityId: id, summary: `Added car category ${d.name}`, after: d, ip: clientIp(c) });
   return c.json({ id }, 201);
 });
 
@@ -101,14 +119,21 @@ carAdminRoutes.put("/admin/car/categories/:id", requirePermission("car.manage"),
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   if (await categoryUpgradeNeeded(parsed.data)) return c.json({ error: "upgrade_pending", message: "Luxury and Ambulance categories need a database update first." }, 503);
   const extras = await hasColumn("vehicle_categories", "service_group");
+  const cargoCols = await hasColumn("vehicle_categories", "max_payload_kg");
+  const d = parsed.data;
   const res = await db.execute({
     sql: `UPDATE vehicle_categories SET kind = ?, name = ?, seats = ?, cargo_type = ?, size_label = ?, reference_image_key = ?,
             rate_per_km = ?, minimum_fare = ?, owner_share_percent = ?, driver_share_percent = ?, platform_share_percent = ?,
-            active = ?, sort = ?${extras ? ", service_group = ?, rate_per_hour = ?, description = ?" : ""}, updated_at = datetime('now') WHERE id = ?`,
-    args: [...categoryArgs(parsed.data), ...(extras ? [parsed.data.serviceGroup, parsed.data.ratePerHour, parsed.data.description ?? null] : []), id],
+            active = ?, sort = ?${extras ? ", service_group = ?, rate_per_hour = ?, description = ?" : ""}${cargoCols ? ", max_payload_kg = COALESCE(?, max_payload_kg), max_volume_m3 = COALESCE(?, max_volume_m3), max_length_cm = COALESCE(?, max_length_cm), max_width_cm = COALESCE(?, max_width_cm), max_height_cm = COALESCE(?, max_height_cm), road_distance_factor = COALESCE(?, road_distance_factor), helpers_supported = COALESCE(?, helpers_supported), max_helpers = COALESCE(?, max_helpers), helper_fee_per_helper = COALESCE(?, helper_fee_per_helper), stairs_fee_per_floor = COALESCE(?, stairs_fee_per_floor), waiting_fee_per_hour = COALESCE(?, waiting_fee_per_hour), tariff_version = COALESCE(tariff_version, 1) + 1" : ""}, updated_at = datetime('now') WHERE id = ?`,
+    args: [
+      ...categoryArgs(d),
+      ...(extras ? [d.serviceGroup, d.ratePerHour, d.description ?? null] : []),
+      ...(cargoCols ? [d.maxPayloadKg ?? null, d.maxVolumeM3 ?? null, d.maxLengthCm ?? null, d.maxWidthCm ?? null, d.maxHeightCm ?? null, d.roadDistanceFactor ?? null, d.helpersSupported !== undefined ? (d.helpersSupported ? 1 : 0) : null, d.maxHelpers ?? null, d.helperFeePerHelper ?? null, d.stairsFeePerFloor ?? null, d.waitingFeePerHour ?? null] : []),
+      id,
+    ],
   });
   if (res.rowsAffected === 0) return c.json({ error: "not_found" }, 404);
-  await logActivity({ actor: c.get("user"), action: "car.category.update", entityType: "vehicle_category", entityId: id, summary: `Updated car category ${parsed.data.name}`, after: parsed.data, ip: clientIp(c) });
+  await logActivity({ actor: c.get("user"), action: "car.category.update", entityType: "vehicle_category", entityId: id, summary: `Updated car category ${d.name}`, after: d, ip: clientIp(c) });
   return c.json({ ok: true });
 });
 

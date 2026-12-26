@@ -10,7 +10,24 @@ import { formatUgx, stageLabel } from "../../lib/order-display";
 import { rideProgress, whenLabel, toLocalInput } from "../../lib/ride-home";
 import { RiderProfileModal } from "../RiderProfileModal";
 
-type CarInfo = { scheduledFor: string | null; categoryName?: string | null; vehicleKind?: string | null; cargoDescription?: string | null; hireHours?: number; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; driverName?: string };
+type MoveSummaryInfo = {
+  freight_stage?: string;
+  declared_weight_kg?: number | null;
+  package_count?: number | null;
+  helpers_requested?: number;
+  helpers_accepted?: number;
+  transport_fare?: number;
+  helper_fare?: number;
+  access_fare?: number;
+  revised_extras_fare?: number;
+  total_agreed_fare?: number;
+  custody_active?: number;
+  loading_code?: string | null;
+  unloading_code?: string | null;
+  restricted_review_required?: number;
+  restricted_review_status?: string;
+};
+type CarInfo = { scheduledFor: string | null; categoryName?: string | null; vehicleKind?: string | null; cargoDescription?: string | null; move?: MoveSummaryInfo | null; hireHours?: number; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; driverName?: string };
 type RiderFacts = { verified: boolean; vehicleInfo: string | null; rating: number | null };
 
 /** Extra fields some order payloads carry (Peebee Car joins, practice mode). */
@@ -54,19 +71,27 @@ export function useRideTripDetails(order: OrderRow | null) {
 /** Customer-only: never include the cargo note in public trip sharing. */
 export function MoveBookingSummary({ order, car }: { order: OrderRow; car: CarInfo | null }) {
   if (car?.vehicleKind !== "cargo") return null;
+  const mv = car.move;
   const pickupTime = car.scheduledFor
     ? new Intl.DateTimeFormat("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" }).format(new Date(car.scheduledFor))
     : "As soon as a driver is ready";
-  const rows = [
+  const rows: Array<[string, string | null | undefined]> = [
     ["Vehicle", car.categoryName],
+    ...(mv?.freight_stage ? [["Freight status", mv.freight_stage.replace(/_/g, " ")]] as Array<[string, string]> : []),
     ["Pickup", order.pickup_address || order.pickup_area],
     ["Destination", order.destination_address || order.destination_area],
     ["Pickup time (Uganda)", pickupTime],
-    ...(car.cargoDescription ? [["Cargo", car.cargoDescription]] : []),
-    ["Booked fare", formatUgx(Number(order.estimated_total ?? 0))],
+    ...(mv?.declared_weight_kg ? [["Declared load", `${mv.declared_weight_kg} kg${mv.package_count ? ` · ${mv.package_count} pcs` : ""}`]] as Array<[string, string]> : []),
+    ...(mv ? [["Helpers", mv.helpers_accepted ? `${mv.helpers_accepted} contracted (${formatUgx(Number(mv.helper_fare ?? 0))})` : "Customer arranges"]] as Array<[string, string]> : []),
+    ...(mv && Number(mv.access_fare ?? 0) > 0 ? [["Access / stairs", formatUgx(Number(mv.access_fare))]] as Array<[string, string]> : []),
+    ...(mv && Number(mv.revised_extras_fare ?? 0) > 0 ? [["Approved extras", formatUgx(Number(mv.revised_extras_fare))]] as Array<[string, string]> : []),
+    ...(car.cargoDescription ? [["Cargo", car.cargoDescription]] as Array<[string, string]> : []),
+    ["Agreed total", formatUgx(Number(mv?.total_agreed_fare ?? order.final_total ?? order.estimated_total ?? 0))],
+    ...(mv?.loading_code && !mv.custody_active ? [["Sender loading code", mv.loading_code]] as Array<[string, string]> : []),
+    ...(mv?.unloading_code && mv.custody_active ? [["Recipient unloading code", mv.unloading_code]] as Array<[string, string]> : []),
   ];
   return <section className="home-card" aria-label="Move booking details">
-    <h2 className="mb-2 text-sm font-bold text-ink">Move booking details</h2>
+    <h2 className="mb-2 text-sm font-bold text-ink">Move freight details</h2>
     <dl className="space-y-1 text-sm">
       {rows.map(([label, value]) => value ? <div key={label} className="flex justify-between gap-3"><dt className="shrink-0 text-ink-500">{label}</dt><dd className="min-w-0 break-words text-right text-ink">{value}</dd></div> : null)}
     </dl>

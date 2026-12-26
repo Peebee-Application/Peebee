@@ -16,6 +16,7 @@ const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
 export default function JobsPage() {
   const { me, mode } = useAuth();
   const [jobs, setJobs] = useState<CarDriverJob[]>([]);
+  const [filter, setFilter] = useState<"all" | "cargo" | "rides">("all");
   const [bids, setBids] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -71,13 +72,27 @@ export default function JobsPage() {
         </Link>
       )}
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      {me?.online && jobs.length === 0 && (
+      <div className="flex gap-2" role="tablist" aria-label="Filter requests">
+        {([["all", "All"], ["cargo", "Move / Cargo"], ["rides", "Rides"]] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={filter === id}
+            onClick={() => setFilter(id)}
+            className={`min-h-10 rounded-full px-4 text-sm font-bold ${filter === id ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {me?.online && jobs.filter((j) => filter === "all" || (filter === "cargo" ? j.categoryKind === "cargo" : j.categoryKind !== "cargo")).length === 0 && (
         <div className="home-card space-y-2 py-10 text-center">
           <Route className="mx-auto h-10 w-10 text-ink-500/40" aria-hidden />
           <p className="text-lg text-ink-500">Nothing nearby yet</p>
         </div>
       )}
-      {jobs.map((job) => (
+      {jobs.filter((j) => filter === "all" || (filter === "cargo" ? j.categoryKind === "cargo" : j.categoryKind !== "cargo")).map((job) => (
         <section key={job.id} className="home-card space-y-3">
           <div className="flex items-start justify-between gap-3">
             <p className="min-w-0 break-words text-xl font-bold text-ink">{job.destinationAddress ?? "Destination"}</p>
@@ -94,6 +109,20 @@ export default function JobsPage() {
           </p>
           {job.categoryKind === "ambulance" && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300">Emergency ambulance</p>}
           {job.categoryKind === "luxury" && <p className="text-base font-bold text-gold">Luxury{job.hireHours ? ` · hired ${job.hireHours} h` : ""}</p>}
+          {job.categoryKind === "cargo" && (
+            <div className="rounded-xl bg-gold/10 p-3 text-sm space-y-1">
+              <p className="font-bold text-ink">
+                Move / Freight{job.moveSummary ? ` · ${job.moveSummary.declaredWeightKg} kg` : ""}{job.moveSummary?.packageCount ? ` · ${job.moveSummary.packageCount} pcs` : ""}{job.moveSummary?.fragile ? " · Fragile" : ""}
+              </p>
+              {job.moveSummary && (
+                <p className="text-ink-500">
+                  {job.moveSummary.helpersAccepted > 0 ? `${job.moveSummary.helpersAccepted} helper${job.moveSummary.helpersAccepted === 1 ? "" : "s"} (${ugx(job.moveSummary.helperFare)})` : "No helpers contracted"}
+                  {job.moveSummary.accessFare > 0 ? ` · Access ${ugx(job.moveSummary.accessFare)}` : ""}
+                  {` · Est. ${job.moveSummary.estimatedDurationMinutes} min`}
+                </p>
+              )}
+            </div>
+          )}
           {job.serviceTier && <p className="text-base font-bold text-gold">{job.serviceTier === "xl" ? "XL" : job.serviceTier === "comfort" ? "Comfort" : "Convenient"}</p>}
           {job.tripNote && <p className="text-lg text-ink">{job.tripNote}</p>}
           {job.matchingMode === "customer_selects" ? (
@@ -113,7 +142,7 @@ export default function JobsPage() {
                 onClick={() => apply(job)}
                 className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold disabled:opacity-50"
               >
-                {job.applied ? "Applied · waiting" : busyId === job.id ? "Please wait…" : bids[job.id] ? "Apply with my price" : "Apply"}
+                {job.applied ? "Applied · waiting" : busyId === job.id ? "Please wait…" : bids[job.id] ? "Apply with my price" : job.categoryKind === "cargo" ? "Apply for Move job" : "Apply"}
               </button>
             </>
           ) : (
@@ -122,7 +151,7 @@ export default function JobsPage() {
               onClick={() => claim(job)}
               className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold disabled:opacity-50"
             >
-              {busyId === job.id ? "Accepting…" : job.categoryKind === "ambulance" ? "Accept ambulance dispatch" : "Accept ride"}
+              {busyId === job.id ? "Accepting…" : job.categoryKind === "ambulance" ? "Accept ambulance dispatch" : job.categoryKind === "cargo" ? "Accept Move job" : "Accept ride"}
             </button>
           )}
         </section>
