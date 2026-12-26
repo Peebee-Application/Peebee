@@ -84,21 +84,22 @@ export function ageYearsOnDate(dobStr: string, refDate = new Date()): number | n
 const INSPECTION_MAX_BYTES = 8 * 1024 * 1024;
 const MIN_DIMENSION = 64;
 
-/** Parse JPEG SOF0/SOF1/SOF2/SOF3 frame header to extract real pixel dimensions. */
+/** Parse and structurally validate JPEG (SOI -> SOF dimensions -> SOS -> EOI). */
 function decodeJpegDimensions(bytes: Uint8Array): { width: number; height: number } | null {
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  if (bytes.length < 12 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   let offset = 2;
-  while (offset + 4 <= bytes.length) {
+  let dims: { width: number; height: number } | null = null;
+  let sawSos = false;
+  while (offset + 2 <= bytes.length) {
     if (bytes[offset] !== 0xff) return null;
     while (offset < bytes.length && bytes[offset] === 0xff) offset += 1;
     if (offset >= bytes.length) return null;
     const marker = bytes[offset++];
-    // Standalone markers without length
-    if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (marker === 0xd9) break;
     if (offset + 2 > bytes.length) return null;
     const segLen = (bytes[offset] << 8) | bytes[offset + 1];
     if (segLen < 2 || offset + segLen > bytes.length) return null;
-    // SOF0..SOF3, SOF5..SOF7, SOF9..SOF11, SOF13..SOF15
     if (
       (marker >= 0xc0 && marker <= 0xc3)
       || (marker >= 0xc5 && marker <= 0xc7)
@@ -108,14 +109,63 @@ function decodeJpegDimensions(bytes: Uint8Array): { width: number; height: numbe
       if (segLen < 7) return null;
       const height = (bytes[offset + 3] << 8) | bytes[offset + 4];
       const width = (bytes[offset + 5] << 8) | bytes[offset + 6];
-      return { width, height };
+      dims = { width, height };
     }
     offset += segLen;
+    if (marker === 0xda) {
+      // Start of Scan: verify compressed entropy data ends with EOI (FFD9).
+      sawSos = true;
+      let foundEoi = false;
+      for (let i = offset; i < bytes.length - 1; i++) {
+        if (bytes[i] === 0xff && bytes[i + 1] === 0xd9) {
+          foundEoi = true;
+          break;
+        }
+      }
+      if (!foundEoi) return null;
+      break;
+    }
   }
-  return null;
+  return sawSos && dims ? dims : null;
 }
 
-/** Parse WebP VP8 / VP8L / VP8X headers to extract real pixel dimensions. */
+/** Parse and structurally validate PNG chunk chain (Signature -> IHDR -> IDAT+ -> IEND). */
+function decodePngDimensions(bytes: Uint8Array): { width: number; height: number } | null {
+  if (
+    bytes.length < 33
+    || bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47
+    || bytes[4] !== 0x0d || bytes[5] !== 0x0a || bytes[6] !== 0x1a || bytes[7] !== 0x0a
+  ) {
+    return null;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 8;
+  let dims: { width: number; height: number } | null = null;
+  let sawIdat = false;
+  let sawIend = false;
+  while (offset + 12 <= bytes.length) {
+    const chunkLen = view.getUint32(offset, false);
+    const type = String.fromCharCode(bytes[offset + 4], bytes[offset + 5], bytes[offset + 6], bytes[offset + 7]);
+    const nextOffset = offset + 12 + chunkLen;
+    if (nextOffset > bytes.length) return null; // truncated chunk
+    if (offset === 8) {
+      if (type !== "IHDR" || chunkLen !== 13) return null;
+      const width = view.getUint32(offset + 8, false);
+      const height = view.getUint32(offset + 12, false);
+      dims = { width, height };
+    } else if (type === "IDAT") {
+      if (chunkLen > 0) sawIdat = true;
+    } else if (type === "IEND") {
+      if (chunkLen !== 0) return null;
+      sawIend = true;
+      break;
+    }
+    offset = nextOffset;
+  }
+  return dims && sawIdat && sawIend ? dims : null;
+}
+
+/** Parse and structurally validate WebP RIFF container + VP8 / VP8L / VP8X headers. */
 function decodeWebpDimensions(bytes: Uint8Array): { width: number; height: number } | null {
   if (
     bytes.length < 30
@@ -124,7 +174,12 @@ function decodeWebpDimensions(bytes: Uint8Array): { width: number; height: numbe
   ) {
     return null;
   }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const riffSize = view.getUint32(4, true);
+  if (riffSize < 22 || riffSize + 8 > bytes.length + 1) return null;
   const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  const chunkSize = view.getUint32(16, true);
+  if (chunkSize === 0 || 20 + chunkSize > bytes.length + 1) return null;
   if (chunk === "VP8 " && bytes.length >= 30) {
     if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) return null;
     const width = (bytes[26] | (bytes[27] << 8)) & 0x3fff;
@@ -147,21 +202,17 @@ function decodeWebpDimensions(bytes: Uint8Array): { width: number; height: numbe
 }
 
 /**
- * Validates actual decodable image headers and minimum pixel dimensions (>= 64x64)
- * across PNG, JPEG, and WebP (P0-3).
+ * Validates actual decodable image structure and minimum pixel dimensions (>= 64x64)
+ * across PNG (IHDR+IDAT+IEND), JPEG (SOI+SOF+SOS+EOI), and WebP (RIFF+VP8/VP8L/VP8X) (SD3-03).
  */
 export function validateDecodableInspectionImage(bytes: Uint8Array, mime: string): string | null {
   if (bytes.length === 0) return "Empty image file.";
   if (bytes.length > INSPECTION_MAX_BYTES) return "Image exceeds the 8 MB limit.";
   if (mime === "image/png") {
-    if (bytes.length < 24 || bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47) {
-      return "Invalid PNG image.";
-    }
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const width = view.getUint32(16, false);
-    const height = view.getUint32(20, false);
-    if (width < MIN_DIMENSION || height < MIN_DIMENSION) {
-      return `Inspection photo resolution is too small (${width}×${height}; minimum ${MIN_DIMENSION}×${MIN_DIMENSION} pixels).`;
+    const dims = decodePngDimensions(bytes);
+    if (!dims) return "Invalid or truncated PNG image.";
+    if (dims.width < MIN_DIMENSION || dims.height < MIN_DIMENSION) {
+      return `Inspection photo resolution is too small (${dims.width}×${dims.height}; minimum ${MIN_DIMENSION}×${MIN_DIMENSION} pixels).`;
     }
     return null;
   }
