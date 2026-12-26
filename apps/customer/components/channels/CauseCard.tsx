@@ -14,7 +14,7 @@ export function CauseCard({ cause }: { cause: CauseView }) {
       <div className="space-y-2 p-4">
         <h2 className="text-base font-bold text-ink">{cause.title}</h2>
         <ProgressBar percent={cause.percent} />
-        <p className="text-sm text-ink"><strong>{ugx(cause.raisedUgx)}</strong> <span className="text-ink-500">of {ugx(cause.goalUgx)} · {cause.donorCount} donors{cause.status === "live" ? ` · ${cause.daysLeft} days left` : ""}</span></p>
+        <p className="text-sm text-ink"><strong>{ugx(cause.raisedUgx)}</strong> <span className="text-ink-500">of {ugx(cause.goalUgx)} · {cause.donorCount} contributions{cause.status === "live" ? ` · ${cause.daysLeft} days left` : ""}</span></p>
       </div>
     </Link>
   );

@@ -45,11 +45,12 @@ import { timeAgo, ugx, useChannelsConfig } from "../../../lib/channels";
 import { rememberReturnTo } from "../../../lib/return-to";
 import "../../../components/clarion/clarion.css";
 
-type Receipt = { code: string; status: string; amountUgx: number };
+type Receipt = { code: string; status: string; amountUgx: number; refundStatus?: string | null; redirectUrl?: string | null };
 type PayMethod = "momo" | "wallet" | "card";
 type SupporterFilter = "recent" | "top" | "repeat" | "order" | "alpha";
 
 const RECEIPT_KEY = "peebee_donation_receipt";
+const REQUEST_KEY = "peebee_donation_request";
 const DEFAULT_SUPPORTER_FILTERS: SupporterFilter[] = ["recent", "top", "repeat", "order", "alpha"];
 const REPORT_REASONS = [
   "Misleading or false information",
@@ -92,6 +93,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
   const [formError, setFormError] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const giveLock = useRef(false);
+  const requestKey = useRef<string | null>(null);
 
   // Receipt polling state
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -169,24 +171,40 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
 
   // Restore pending donation receipt after reload / card checkout return
   useEffect(() => {
+    let active = true;
+    requestKey.current = null;
+    setReceipt(null);
     try {
-      const saved = window.sessionStorage.getItem(`${RECEIPT_KEY}:${slug}`);
+      const saved = window.sessionStorage.getItem(`${RECEIPT_KEY}:${slug}:${user?.id ?? "guest"}`);
       if (saved) setReceipt(JSON.parse(saved) as Receipt);
-    } catch {
-      /* private mode */
-    }
-  }, [slug]);
+      const key = window.sessionStorage.getItem(`${REQUEST_KEY}:${slug}:${user?.id ?? "guest"}`);
+      if (key) {
+        requestKey.current = key;
+        void api.recoverDonationRequest(slug, key).then(({ donation }) => {
+          if (!active || !donation) return;
+          setReceipt(donation);
+          window.sessionStorage.setItem(`${RECEIPT_KEY}:${slug}:${user?.id ?? "guest"}`, JSON.stringify(donation));
+          if (donation.status !== "pending") { requestKey.current = null; window.sessionStorage.removeItem(`${REQUEST_KEY}:${slug}:${user?.id ?? "guest"}`); }
+        }).catch(() => { /* Retain request key if receipt lookup is unavailable. */ });
+      }
+    } catch { /* private mode */ }
+    return () => { active = false; };
+  }, [slug, user?.id]);
 
   useEffect(() => {
-    if (!receipt || receipt.status !== "pending") return;
+    if (!receipt || (receipt.status !== "pending" && receipt.status !== "successful")) return;
+    let active = true;
     poll.current = setInterval(async () => {
       try {
         const r = await api.donationStatus(receipt.code);
-        if (r.status !== "pending") {
-          const next = { code: r.code, status: r.status, amountUgx: r.amountUgx };
+        if (!active) return;
+        if (r.status !== receipt.status || r.refundStatus !== receipt.refundStatus) {
+          const next = { code: r.code, status: r.status, amountUgx: r.amountUgx, refundStatus: r.refundStatus, redirectUrl: r.status === "pending" ? receipt.redirectUrl : null };
           setReceipt(next);
+          if (receipt.status === "pending" && r.status !== "pending") requestKey.current = null;
           try {
-            window.sessionStorage.setItem(`${RECEIPT_KEY}:${slug}`, JSON.stringify(next));
+            if (receipt.status === "pending" && r.status !== "pending") window.sessionStorage.removeItem(`${REQUEST_KEY}:${slug}:${user?.id ?? "guest"}`);
+            window.sessionStorage.setItem(`${RECEIPT_KEY}:${slug}:${user?.id ?? "guest"}`, JSON.stringify(next));
           } catch {
             /* ignore */
           }
@@ -195,11 +213,12 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
       } catch {
         /* keep trying */
       }
-    }, 4000);
+    }, receipt.status === "pending" ? 7000 : 30000);
     return () => {
+      active = false;
       if (poll.current) clearInterval(poll.current);
     };
-  }, [receipt, slug, load]);
+  }, [receipt, slug, load, user?.id]);
 
   const enabledFilters = useMemo<SupporterFilter[]>(() => {
     const raw = rules?.supporterFilters;
@@ -247,11 +266,17 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
       return;
     }
     if (giveLock.current) return;
+    if (receipt?.status === "pending") { setFormError("A contribution is already being checked. Wait for its receipt before starting another."); return; }
     giveLock.current = true;
     setBusy(true);
     setFormError(null);
     try {
+      // Retain a single key across network failures and refreshes. A new key is created only after a definitive receipt.
+      const storageKey = `${REQUEST_KEY}:${slug}:${user?.id ?? "guest"}`;
+      requestKey.current ??= window.sessionStorage.getItem(storageKey) ?? window.crypto.randomUUID();
+      window.sessionStorage.setItem(storageKey, requestKey.current);
       const r = await api.donateToCause(slug, {
+        requestKey: requestKey.current,
         amountUgx: amount,
         tipUgx: tip,
         name: name.trim() || undefined,
@@ -260,10 +285,11 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
         method,
         msisdn: method === "momo" ? msisdn : undefined,
       });
-      const next = { code: r.code, status: r.status, amountUgx: amount };
+      const next = { code: r.code, status: r.status, amountUgx: r.amountUgx ?? amount, redirectUrl: r.redirectUrl };
       setReceipt(next);
+      if (r.status !== "pending") { requestKey.current = null; window.sessionStorage.removeItem(storageKey); }
       try {
-        window.sessionStorage.setItem(`${RECEIPT_KEY}:${slug}`, JSON.stringify(next));
+        window.sessionStorage.setItem(`${RECEIPT_KEY}:${slug}:${user?.id ?? "guest"}`, JSON.stringify(next));
       } catch {
         /* ignore */
       }
@@ -341,13 +367,14 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
     }
   }
 
-  if (error && !cause && webPath) return <section className="cw-empty"><h1>Campaign not available</h1><p>{error}</p></section>;
+  const privateReceiptSummary = receipt ? <div role="status" className="rounded-2xl p-3 text-sm text-ink"><p>Your saved receipt: {receipt.code}</p><p>{ugx(receipt.amountUgx)} · {receipt.status}</p>{receipt.refundStatus && <p>Refund: {receipt.refundStatus === "confirmed" ? "confirmed" : "under review"}</p>}</div> : null;
+  if (error && !cause && webPath) return <section className="cw-empty"><h1>Campaign not available</h1><p>{error}</p>{privateReceiptSummary}</section>;
   if (error && !cause) {
     return (
       <PublicFrame returnTo={`/give/${slug}`}>
         <div className="space-y-3 p-8 text-center">
           <h1 className="text-lg font-bold text-ink">Cause not found</h1>
-          <p className="text-sm text-ink-500">{error}</p>
+          <p className="text-sm text-ink-500">{error}</p>{privateReceiptSummary}
         </div>
       </PublicFrame>
     );
@@ -367,7 +394,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
   const needsSignIn = !user && rules?.guestDonations === false;
   const totalUpdates = updatesCount ?? cause.updates.length;
   const isLongStory = cause.story.length > 220 || cause.story.split("\n").length > 4;
-  const organizerVerified = Boolean(cause.organizerVerified || cause.channel?.verified);
+  const organizerVerified = Boolean(cause.organizerVerified);
   const organizerName = cause.channel?.displayName ?? "Campaign organizer";
   const previewDonors = cause.donors.slice(0, 3);
   const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
@@ -400,7 +427,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
             name: `Stage ${idx + 1} (${p}% target)`,
             budgetUgx: trancheUgx,
             status,
-            note: status === "done" ? "Target reached · eligible for escrow release" : status === "active" ? "Active funding stage · escrow protected" : "Escrow locked until prior stage completes",
+            note: status === "done" ? "Funding target reached · release subject to policy" : status === "active" ? "Active funding stage" : "Funding target not reached",
           };
         });
         const aboutParagraphs = cause.story
@@ -418,7 +445,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
           step: [Math.min(percents.length, reachedCount + 1), percents.length] as const,
           lead: organizerName,
           leadVerified: organizerVerified,
-          leadBadge: cause.organizerAccountType === "company" ? "Company KYC" : organizerVerified ? "NIN Verified" : "Pending KYC",
+          leadBadge: organizerVerified ? (cause.organizerAccountType === "company" ? "Company identity verified" : "Identity verified") : "Pending KYC",
           contractor: cause.beneficiary ?? null,
           goalUgx: goal,
           raisedUgx: raised,
@@ -451,7 +478,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
         <WebDetailStory title={cause.title} label={isProject ? "Community project" : "Campaign"} image={cause.coverUrl ?? "/clarion/school-kits.webp"}
           action={<>
             <span className="cw-kicker">{statusLabel}</span><h2>{isProject ? "Support this project" : "Support this campaign"}</h2>
-            <p className="cw-total">{ugx(cause.raisedUgx)}</p><p>of {ugx(cause.goalUgx)} goal · {cause.donorCount} supporters</p>
+            <p className="cw-total">{ugx(cause.raisedUgx)}</p><p>of {ugx(cause.goalUgx)} goal · {cause.donorCount} contributions</p>
             {cause.goalUgx > 0 && <progress aria-label="Funding progress" value={Math.max(0, Math.min(100, cause.raisedUgx / cause.goalUgx * 100))} max={100} />}
             {accepting ? <button className="cw-button" type="button" onClick={() => needsSignIn ? signIn() : setGiveOpen(true)}>{needsSignIn ? "Sign in to give" : isProject ? "Fund project" : "Give to this campaign"}</button> : <p>Not accepting contributions.</p>}
             <button className="cw-secondary" type="button" onClick={() => setShareOpen(true)}>Share this page</button>
@@ -583,7 +610,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
                 <div className="cp-meta-left">
                   <span className="inline-flex items-center gap-1.5">
                     <Users size={15} aria-hidden />
-                    {cause.donorCount.toLocaleString("en-UG")} supporter{cause.donorCount === 1 ? "" : "s"}
+                    {cause.donorCount.toLocaleString("en-UG")} contribution{cause.donorCount === 1 ? "" : "s"}
                   </span>
                   {(cause.todayDonorCount ?? 0) > 0 && (
                     <span className="cp-today-pill">
@@ -612,7 +639,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
             >
               <span className="cp-trust-head">
                 <ShieldCheck aria-hidden />
-                Verified &amp; Protected
+                Organizer and fund status
               </span>
               <ChevronDown className="cp-trust-chev" data-open={trustOpen ? "true" : undefined} aria-hidden />
             </button>
@@ -633,7 +660,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
                       {organizerVerified ? (
                         <span className="cp-vbadge cp-vbadge--ok">
                           <BadgeCheck size={12} aria-hidden />
-                          Verified
+                          Identity verified
                         </span>
                       ) : (
                         <span className="cp-vbadge cp-vbadge--pending">Pending</span>
@@ -728,8 +755,12 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
                   Approve the payment prompt if you have not already. We will confirm here automatically. Code:{" "}
                   <strong>{receipt.code}</strong>
                 </p>
+                {safeHttpsUrl(receipt.redirectUrl) && <a className="text-sm font-bold text-gold" href={safeHttpsUrl(receipt.redirectUrl) ?? undefined}>Continue the same payment</a>}
+                <p className="text-xs text-ink-500">Do not start another payment while this one is pending.</p>
               </>
             )}
+            {receipt.status === "refunded" && <p className="text-sm font-bold text-ink">Refund confirmed. Receipt: {receipt.code}</p>}
+            {receipt.refundStatus && receipt.refundStatus !== "confirmed" && <p className="text-sm font-bold text-ink">A refund is under review; money has not yet been confirmed returned.</p>}
             {receipt.status === "successful" && (
               <>
                 <p className="flex items-center gap-2 text-sm font-bold text-green">
@@ -790,7 +821,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
             <div className="cp-sup-left">
               <strong>Supporters</strong>
               <span>
-                {cause.donorCount.toLocaleString("en-UG")} {cause.donorCount === 1 ? "person has" : "people have"} given
+                {cause.donorCount.toLocaleString("en-UG")} contribution{cause.donorCount === 1 ? "" : "s"} received
               </span>
             </div>
             <div className="cp-sup-right">

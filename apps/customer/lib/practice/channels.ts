@@ -19,6 +19,7 @@ export function createChannelsSimulation() {
   let posts: PostView[] = [{ ...structuredClone(feed.posts[0]), id: "practice-own-post", publisher: publisher(), isMine: true, caption: "Welcome to our sample community channel." }];
   const comments = new Map<string, CommentView[]>();
   let causes: CauseView[] = [sampleCause()];
+  const simulatedDonations = new Map<string, { code: string; amountUgx: number; status: "successful"; redirectUrl: null; causeTitle: string; causeSlug: string; tipUgx: number; createdAt: string }>();
   // Clarion updates on practice causes: posted updates, and every reaction keyed by "type:id".
   const clarionPosted = new Map<string, ClarionUpdateView[]>();
   const clarionReactions = new Map<string, { reactions: ClarionReactionCount[]; mine: string[] }>();
@@ -134,7 +135,7 @@ export function createChannelsSimulation() {
       }
       return json({ causes });
     }
-    const causeMatch = /^\/v1\/(public|creator)\/causes\/([^/]+)(?:\/(donate|updates|submit|close|release))?$/.exec(path);
+    const causeMatch = /^\/v1\/(public|creator)\/causes\/([^/]+)(?:\/(donate|donation-lookup|updates|submit|close|release))?$/.exec(path);
     if (causeMatch) {
       const cause = causes.find((entry) => entry.id === causeMatch[2] || entry.slug === causeMatch[2]) ?? causes[0];
       if (method === "PATCH") {
@@ -142,7 +143,20 @@ export function createChannelsSimulation() {
         if (body.commentPolicy === "public" || body.commentPolicy === "supporters_only") setPracticeClarionPolicy("cause", cause.id, body.commentPolicy);
       }
       if (causeMatch[3] === "donate") setPracticeClarionSupporter("cause", cause.id);
-      if (causeMatch[3] === "donate") { cause.raisedUgx += Number(body.amountUgx ?? 0); cause.donorCount++; return json({ code: "practice-donation", status: "successful", redirectUrl: null }); }
+      const donationKey = cause.id + ":" + String(body.requestKey ?? "");
+      if (causeMatch[3] === "donation-lookup") return json({ donation: simulatedDonations.get(donationKey) ?? null });
+      if (causeMatch[3] === "donate") {
+        const previous = simulatedDonations.get(donationKey);
+        if (previous) return previous.amountUgx === Number(body.amountUgx ?? 0) ? json(previous) : json({ error: "idempotency_conflict", message: "This simulated request has another amount." }, 409);
+        if (!body.requestKey) return json({ error: "request_key_required" }, 400);
+        const amountUgx = Number(body.amountUgx ?? 0);
+        cause.raisedUgx += amountUgx;
+        cause.percent = Math.min(100, Math.round(cause.raisedUgx / cause.goalUgx * 100));
+        cause.donorCount++;
+        const donation = { code: id("donation"), status: "successful" as const, redirectUrl: null, amountUgx, tipUgx: Number(body.tipUgx ?? 0), causeTitle: cause.title, causeSlug: cause.slug, createdAt: now() };
+        simulatedDonations.set(donationKey, donation);
+        return json(donation);
+      }
       if (causeMatch[3] === "submit") cause.status = "live";
       if (causeMatch[3] === "close") cause.status = "closed";
       if (causeMatch[3] === "updates") cause.updates.push({ id: id("update"), body: String(body.body ?? ""), createdAt: now() });
@@ -182,7 +196,7 @@ export function createChannelsSimulation() {
       clarionReactions.set(key, next);
       return json({ reacted: !had, ...next });
     }
-    if (path.startsWith("/v1/public/donations/")) return json({ code: "practice-donation", status: "successful", amountUgx: 10000, tipUgx: 0, causeTitle: causes[0].title, causeSlug: causes[0].slug, createdAt: now() });
+    if (path.startsWith("/v1/public/donations/")) { const donation = [...simulatedDonations.values()].find(d => path.endsWith(d.code)); return donation ? json(donation) : json({ error: "not_found" }, 404); }
     if (path === "/v1/live/mine") return json({ live, streams: live ? [{ id: live.id, title: live.title, mine: true }] : [] });
     if (path === "/v1/live/start") { hostAttachments = []; live = { id: id("live"), postId: id("post"), status: "ready", title: String(body.title ?? "Practice broadcast"), provider: "mock", publishUrl: null, mock: true, startedAt: null, endsAt: new Date(Date.now() + 3600000).toISOString() }; return json({ live }); }
     if (path.startsWith("/v1/live/")) {

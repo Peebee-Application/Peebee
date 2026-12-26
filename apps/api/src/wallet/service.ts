@@ -123,13 +123,13 @@ export async function primaryWalletMovementStatements(input: {
   userId: string;
   amount: number;
   environment: PlatformEnvironment;
-  type: "order_payment" | "adjustment" | "refund";
+  type: "order_payment" | "transfer_out" | "adjustment" | "refund";
   note: string;
   counterpartyId?: string;
   actorId?:string;
   idempotencyKey: string;
 }): Promise<DbStatement[] | null> {
-  const debit = input.type === "order_payment";
+  const debit = input.type === "order_payment" || input.type === "transfer_out";
   assertPositiveWholeAmount(input.amount, debit ? "Wallet debit" : "Wallet credit");
   if (debit && !(await personalWalletIsActive(input.userId))) return null;
   const column = balanceColumn(input.environment);

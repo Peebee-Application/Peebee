@@ -19,6 +19,7 @@ async function fixture() {
   } });
   assert.equal(creation.status, 201, creation.text);
   const cause = creation.json.cause;
+  assert.equal((await t.call(`/admin/channels/causes/${cause.id}/review`, { token: admin, body: { decision: "approve" } })).status, 200);
   return { ...t, admin, finance, creator, cause, report: "/public/causes/" + cause.slug + "/report", queue: "/admin/channels/cause-reports" };
 }
 

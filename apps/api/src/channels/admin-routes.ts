@@ -4,7 +4,7 @@ import { CHANNELS_FIELDS, CHANNELS_SECTIONS } from "@peebee/shared";
 import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
@@ -53,8 +53,8 @@ channelsAdminRoutes.get("/admin/channels", ...viewGate, async (c) => {
         openPostReports,
         openCauseReports,
         kycPending: tables.money ? await count("SELECT COUNT(*) AS n FROM creator_kyc WHERE status = 'pending'") : 0,
-        causesWaiting: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'submitted'") : 0,
-        liveCauses: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'live'") : 0,
+        causesWaiting: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'submitted' AND environment = ?", [await getPlatformEnvironment()]) : 0,
+        liveCauses: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'live' AND environment = ?", [await getPlatformEnvironment()]) : 0,
         withdrawalsPending: tables.money ? await count("SELECT COUNT(*) AS n FROM creator_withdrawals WHERE status = 'pending'") : 0,
         creatorBalancesUgx: tables.money ? await count("SELECT COALESCE(SUM(available_ugx), 0) AS n FROM creator_balances") : 0,
         rewardPointsOutstanding: tables.rewards ? await count("SELECT COALESCE(SUM(points), 0) AS n FROM creator_points") : 0,
@@ -334,8 +334,8 @@ channelsAdminRoutes.get("/admin/channels/causes", ...viewGate, async (c) => {
   if (!(await hasTable("causes"))) return c.json({ causes: [] });
   const status = ["submitted", "live", "ended", "closed", "frozen", "rejected", "draft"].includes(c.req.query("status") ?? "") ? (c.req.query("status") as string) : "submitted";
   const rows = (await db.execute({
-    sql: `SELECT c.*, ch.handle, ch.display_name, u.name AS owner_name FROM causes c JOIN channels ch ON ch.id = c.channel_id JOIN users u ON u.id = c.owner_id WHERE c.status = ? ORDER BY c.updated_at DESC LIMIT 100`,
-    args: [status],
+    sql: `SELECT c.*, ch.handle, ch.display_name, u.name AS owner_name FROM causes c JOIN channels ch ON ch.id = c.channel_id JOIN users u ON u.id = c.owner_id WHERE c.status = ? AND c.environment = ? ORDER BY c.updated_at DESC LIMIT 100`,
+    args: [status, await getPlatformEnvironment()],
   })).rows as unknown as Array<CauseRow & Row>;
   const out = [];
   for (const r of rows) out.push({ ...(await serializeCause(r, originOf(c), { owner: true })), ownerName: String(r.owner_name ?? ""), channelHandle: String(r.handle) });
@@ -369,6 +369,17 @@ channelsAdminRoutes.post("/admin/channels/causes/:id/freeze", ...causesGate, asy
   }
 });
 
+/** Staff-only reconciliation queue (does not expose donor contact details). */
+channelsAdminRoutes.get("/admin/channels/causes/:id/refunds", ...causesGate, async (c) => {
+  try {
+    const cause = await getCauseById(c.req.param("id") as string);
+    if (!cause) throw new ChannelsError("not_found", "Cause not found.", 404);
+    if (!(await hasTable("campaign_refund_intents"))) throw new ChannelsError("payments_unavailable", "Refund review is unavailable.", 503);
+    const rows = (await db.execute({ sql: "SELECT r.donation_id, r.state, r.reason, r.provider, r.provider_ref, r.updated_at, d.amount_ugx, d.tip_ugx, d.method FROM campaign_refund_intents r JOIN donations d ON d.id = r.donation_id AND d.environment = r.environment WHERE r.cause_id = ? AND r.environment = ? ORDER BY r.updated_at DESC LIMIT 100", args: [cause.id, cause.environment] })).rows;
+    return c.json({ refunds: rows });
+  } catch (err) { return fail(c, err); }
+});
+
 /** Refunds every donor of a cause (fraud, or a cause taken down). */
 channelsAdminRoutes.post("/admin/channels/causes/:id/refund-all", ...causesGate, async (c) => {
   try {
@@ -378,10 +389,12 @@ channelsAdminRoutes.post("/admin/channels/causes/:id/refund-all", ...causesGate,
     const cause = await getCauseById(id);
     if (!cause) throw new ChannelsError("not_found", "Cause not found.", 404);
     if (Number(cause.released_ugx) > 0) throw new ChannelsError("already_released", "Money has already been released to the creator, so a full refund cannot be made from here.", 409);
-    await db.execute({ sql: "UPDATE causes SET status = 'closed', ended_at = COALESCE(ended_at, datetime('now')), updated_at = datetime('now') WHERE id = ? AND status IN ('live', 'frozen', 'ended')", args: [id] });
+    if (!(await hasTable("campaign_refund_intents")) || !(await hasTable("campaign_refund_cases"))) throw new ChannelsError("payments_unavailable", "Campaign refunds require the safety migration.", 503);
+    await executeBatch([{ sql: "UPDATE causes SET status = 'frozen', ended_at = COALESCE(ended_at, datetime('now')), updated_at = datetime('now') WHERE id = ? AND environment = ? AND released_ugx = 0 AND status IN ('live', 'frozen', 'ended', 'closed')", args: [id, cause.environment] }, requireChangedRow, { sql: "INSERT OR IGNORE INTO campaign_refund_cases (cause_id, environment, reason) VALUES (?, ?, ?)", args: [id, cause.environment, body.data.reason] }]);
     const n = await refundCause(id, body.data.reason);
     await logActivity({ actor: c.get("user"), action: "channels.cause.refund_all", entityType: "cause", entityId: id, summary: `Refunded ${n} donations to "${cause.title}": ${body.data.reason}`, ip: clientIp(c) });
-    return c.json({ refunded: n });
+    const remaining = await count("SELECT COUNT(*) AS n FROM donations WHERE cause_id = ? AND environment = ? AND status IN ('successful','pending')", [id, cause.environment]);
+    return c.json({ refunded: n, pending: remaining });
   } catch (err) {
     return fail(c, err);
   }

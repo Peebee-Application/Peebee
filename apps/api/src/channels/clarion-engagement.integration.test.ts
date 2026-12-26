@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setup, type Json } from "./test-harness.js";
@@ -70,7 +71,7 @@ test("clarion engagement: supporters-only comments", async () => {
   assert.equal(own.json.comment.creator, true);
 
   await w.fund("donor", 20_000);
-  const gift = await w.call(`/public/causes/${w.cause.slug}/donate`, { token: w.donor, body: { amountUgx: 10_000, method: "wallet", name: "Joseph" } });
+  const gift = await w.call(`/public/causes/${w.cause.slug}/donate`, { token: w.donor, body: { requestKey: randomUUID(), amountUgx: 10_000, method: "wallet", name: "Joseph" } });
   assert.equal(gift.json.status, "successful", gift.text);
   assert.equal((await w.call(base, { token: w.donor })).json.engagement.canComment, true);
   const donated = await w.call(`${base}/comments`, { token: w.donor, body: { body: "Donated. Happy to help our lake shore." } });

@@ -112,7 +112,7 @@ export function ClarionCampaignCreate() {
     }
   }
 
-  useRegisterNavPrimaryAction(ready ? { tone: "gold", label: busy ? "Publishing…" : "Publish campaign", icon: Megaphone, disabled: busy || uploading, onClick: () => form.current?.requestSubmit() } : null);
+  useRegisterNavPrimaryAction(ready ? { tone: "gold", label: busy ? "Submitting…" : isCustomerUiPractice() || rules?.requireApproval === false ? "Publish campaign" : "Send for approval", icon: Megaphone, disabled: busy || uploading, onClick: () => form.current?.requestSubmit() } : null);
 
   const gate = <ChannelGate state={state} />;
   if (!ready) return <section className="clr-campaign-form" aria-label="Start a Campaign">{gate}</section>;
@@ -153,7 +153,7 @@ export function ClarionCampaignCreate() {
         </div>
       )}
       <ClarionCommentRules kind="campaign" value={commentPolicy} onChange={setCommentPolicy} />
-      <p className="clr-note"><ShieldCheck size={16} aria-hidden /> Your call goes live immediately. Full verification (ID/NIN, registered phone, proof of address, and bank or mobile money) is required before withdrawing funds.</p>
+      <p className="clr-note"><ShieldCheck size={16} aria-hidden /> {isCustomerUiPractice() ? "This simulated campaign becomes available in Practice only." : rules?.requireApproval === false ? "Your call goes live immediately." : "Your call stays private until staff approve it."} Full verification (ID/NIN, registered phone, proof of address, and bank or mobile money) is required before withdrawing funds.</p>
       {error && <p role="alert" className="clr-note clr-note--error">{error}</p>}
     </form>
   );
@@ -253,12 +253,13 @@ export function ClarionManageCampaign({ id }: { id: string }) {
       <div className="clr-stat">
         <p className="clr-stat-big"><b>{ugx(cause.raisedUgx)}</b><span>of {ugx(cause.goalUgx)}</span></p>
         <GoldBar value={cause.percent} label="Funding progress" />
-        <p className="clr-stat-row"><span><UsersRound aria-hidden />{cause.donorCount} donors</span><span><CalendarClock aria-hidden />{cause.daysLeft} days left</span></p>
+        <p className="clr-stat-row"><span><UsersRound aria-hidden />{cause.donorCount} contributions</span><span><CalendarClock aria-hidden />{cause.daysLeft} days left</span></p>
       </div>
       {msg && <p role="status" className={`clr-note${msg.ok ? "" : " clr-note--error"}`}>{msg.text}</p>}
       {cause.rejectionReason && <p className="clr-note clr-note--error">Needs changes: {cause.rejectionReason}</p>}
       {cause.status === "submitted" && <p className="clr-note"><ShieldCheck size={16} aria-hidden /> Waiting for approval.</p>}
       {cause.status === "frozen" && <p className="clr-note">On hold while Peebee looks into it.</p>}
+      {cause.refundUnderReview && <p className="clr-note">Refund review is active. {cause.refundPendingCount ?? 0} unresolved refund(s); only confirmed refunds have been returned.</p>}
       <p className="clr-summary">{cause.story}</p>
 
       {money && (

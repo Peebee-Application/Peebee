@@ -540,7 +540,7 @@ export function ClarionCampaignDesktop({
                   <div className="flex flex-wrap items-center gap-3 text-xs text-ink-500">
                     <span className="inline-flex items-center gap-1">
                       <Users size={14} aria-hidden />
-                      <b className="text-ink">{cause.donorCount.toLocaleString("en-UG")}</b> donors
+                      <b className="text-ink">{cause.donorCount.toLocaleString("en-UG")}</b> contributions
                     </span>
                     {(cause.todayDonorCount ?? 0) > 0 && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#C9A227]/15 px-3 py-1 text-[11px] font-extrabold text-[#C9A227]">
@@ -603,9 +603,9 @@ export function ClarionCampaignDesktop({
               >
                 <div className="flex items-center gap-2.5">
                   <ShieldCheck size={16} className="text-[#9A7610] dark:text-[#E0B93D]" aria-hidden />
-                  <span className="text-xs font-extrabold">Verified &amp; Protected</span>
+                  <span className="text-xs font-extrabold">Organizer and fund status</span>
                   <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
-                    Escrow
+                    Held funds
                   </span>
                 </div>
                 <ChevronDown size={16} className={`transition-transform duration-200 ${verifiedOpen ? "rotate-180" : ""}`} aria-hidden />
@@ -620,12 +620,8 @@ export function ClarionCampaignDesktop({
                         <b className="block truncate font-extrabold">{organizerName}</b>
                       </div>
                       <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                        <Check size={11} aria-hidden />
-                        {cause.organizerAccountType === "company"
-                          ? "Company KYC"
-                          : organizerVerified
-                            ? "NIN Verified"
-                            : "Pending KYC"}
+                        {organizerVerified && <Check size={11} aria-hidden />}
+                        {organizerVerified ? (cause.organizerAccountType === "company" ? "Company identity verified" : "Identity verified") : "Pending KYC"}
                       </span>
                     </div>
 
@@ -635,8 +631,7 @@ export function ClarionCampaignDesktop({
                         <b className="block truncate font-extrabold">{cause.beneficiary ?? organizerName}</b>
                       </div>
                       <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                        <Check size={11} aria-hidden />
-                        Direct Payout
+                        Named beneficiary
                       </span>
                     </div>
                   </div>
@@ -647,7 +642,7 @@ export function ClarionCampaignDesktop({
                       <b className="font-extrabold text-[#9A7610] dark:text-[#E0B93D]">{ugx(cause.releasedUgx ?? 0)}</b>
                     </div>
                     <span className="inline-flex items-center gap-1 font-extrabold text-[#9A7610] dark:text-[#E0B93D]">
-                      Audit <Check size={12} aria-hidden />
+                      Recorded
                     </span>
                   </div>
                 </div>
@@ -706,7 +701,7 @@ export function ClarionCampaignDesktop({
 
           <DesktopSupportersCard
             title="Supporters"
-            subtitle={`${cause.donorCount.toLocaleString("en-UG")} ${cause.donorCount === 1 ? "person has" : "people have"} given`}
+            subtitle={`${cause.donorCount.toLocaleString("en-UG")} contribution${cause.donorCount === 1 ? "" : "s"} received`}
             items={supporters}
             enabledFilters={enabledFilters}
           />
