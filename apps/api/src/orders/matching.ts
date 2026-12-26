@@ -32,6 +32,39 @@ export function currentVisibilityRadiusKm(becameAvailableAt: string): number | n
   return tierIndex >= RADIUS_TIERS_KM.length ? null : RADIUS_TIERS_KM[tierIndex];
 }
 
+/** Market-stage prioritized radius: opens to riders staged near the chosen market first,
+ * then widens to the configured fallback radius before opening broadly. */
+export function currentMarketVisibilityRadiusKm(
+  becameAvailableAt: string,
+  stageRadiusKm = 1.5,
+  fallbackRadiusKm = 5.0,
+): number | null {
+  const elapsedSeconds = (Date.now() - parseDbTimestamp(becameAvailableAt).getTime()) / 1000;
+  if (elapsedSeconds < TIER_WINDOW_SECONDS) return Math.max(0.5, stageRadiusKm);
+  if (elapsedSeconds < TIER_WINDOW_SECONDS * 2) return Math.max(stageRadiusKm, fallbackRadiusKm);
+  return null;
+}
+
+export async function effectiveVisibilityRadiusKm(order: Record<string, unknown>): Promise<number | null> {
+  if (order.market_id && (await hasColumn("orders", "market_id"))) {
+    const enabled = (await db.execute("SELECT value FROM settings WHERE key = 'groceries_market_stage_priority_enabled'")).rows[0]?.value;
+    if (enabled !== "0") {
+      const mRow = (await db.execute({
+        sql: "SELECT stage_radius_km, fallback_radius_km FROM grocery_markets WHERE id = ? LIMIT 1",
+        args: [String(order.market_id)],
+      })).rows[0] as Record<string, unknown> | undefined;
+      if (mRow) {
+        return currentMarketVisibilityRadiusKm(
+          String(order.updated_at),
+          Number(mRow.stage_radius_km ?? 1.5),
+          Number(mRow.fallback_radius_km ?? 5.0),
+        );
+      }
+    }
+  }
+  return currentVisibilityRadiusKm(String(order.updated_at));
+}
+
 /** The point a rider's proximity is measured against. */
 export function orderMatchPoint(order: Record<string, unknown>): { lat: number; lng: number } | null {
   // Riders are found near where the job starts: a parcel's pickup, or the store or restaurant

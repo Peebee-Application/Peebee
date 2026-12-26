@@ -37,7 +37,7 @@ import { getRideTrackingSettings } from "../settings/ride-tracking.js";
 import { computeCheckoutFees, isCashDepositOk, riderPayout } from "../lib/monetization.js";
 import { notifyUser } from "../lib/webpush.js";
 import { loadPeebeeThread } from "../wallet/alerts.js";
-import { beyondRiderRange, currentVisibilityRadiusKm, orderMatchPoint, ownRangeKm, parseDbTimestamp, riderRangeKm } from "./matching.js";
+import { beyondRiderRange, currentVisibilityRadiusKm, effectiveVisibilityRadiusKm, orderMatchPoint, ownRangeKm, parseDbTimestamp, riderRangeKm } from "./matching.js";
 import { redactOrder } from "./visibility.js";
 import { assignAvailableRider, PAID_ESCROW } from "./assignment.js";
 import { computeBidding, loadBiddingContext, validateBid } from "./bidding.js";
@@ -1492,7 +1492,7 @@ async function findAutoMatchCandidate(
   if (await isCarOrder(id)) return findCarCandidate(id, order);
   const { serviceRangeKm, riderVisibilityRangeKm } = await getDeliverySettings();
   const matchPoint = orderMatchPoint(order);
-  const visibleRadiusKm = currentVisibilityRadiusKm(order.updated_at as string);
+  const visibleRadiusKm = await effectiveVisibilityRadiusKm(order);
   const fullyOpen = visibleRadiusKm == null;
   const ownRangeColumn = (await hasColumn("riders", "visibility_range_km")) ? ", r.visibility_range_km" : "";
 
@@ -1729,7 +1729,7 @@ orderRoutes.post("/orders/:id/claim", requireRole("rider"), async (c) => {
     return c.json({ error: "out_of_range", message: "This job is outside your range." }, 403);
   }
   if (distanceKm != null) {
-    const visibleRadiusKm = currentVisibilityRadiusKm(order.updated_at as string);
+    const visibleRadiusKm = await effectiveVisibilityRadiusKm(order);
     if (visibleRadiusKm != null && distanceKm > visibleRadiusKm) {
       return c.json(
         { error: "not_yet_visible", message: "This order isn't open to your area yet — try again shortly" },
@@ -1840,7 +1840,7 @@ orderRoutes.post("/orders/:id/apply", requireRole("rider"), async (c) => {
     return c.json({ error: "out_of_range", message: "This job is outside your range." }, 403);
   }
   if (distanceKm != null) {
-    const visibleRadiusKm = currentVisibilityRadiusKm(order.updated_at as string);
+    const visibleRadiusKm = await effectiveVisibilityRadiusKm(order);
     if (visibleRadiusKm != null && distanceKm > visibleRadiusKm) {
       return c.json(
         { error: "not_yet_visible", message: "This order isn't open to your area yet — try again shortly" },
