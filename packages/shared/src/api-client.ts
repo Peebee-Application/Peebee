@@ -3603,9 +3603,15 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       });
     },
     async carpoolMarkNoShow(tripId: string, orderId: string, reason?: string) {
-      return request<{ ok: true }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/passengers/${encodeURIComponent(orderId)}/no-show`, {
+      return request<{ ok: true; refunded?: boolean }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/passengers/${encodeURIComponent(orderId)}/no-show`, {
         method: "POST",
         body: JSON.stringify({ reason }),
+      });
+    },
+    async carpoolArriveStop(tripId: string, stopId: string, coords?: { lat: number; lng: number }) {
+      return request<{ ok: true; stopId: string; arrivedAt: string }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/stops/${encodeURIComponent(stopId)}/arrive`, {
+        method: "POST",
+        body: JSON.stringify(coords ?? {}),
       });
     },
     async carpoolMySeats(orderId?: string) {

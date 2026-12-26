@@ -1,4 +1,4 @@
-import { buildTripStops, carpoolDayBounds, kampalaCarpoolDate, type CarpoolSeatHold, type RideshareStop } from "@peebee/shared";
+import { buildTripStops, carpoolDayBounds, kampalaCarpoolDate, resolveVerifiedTripStops, type CarpoolSeatHold, type RideshareStop } from "@peebee/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
@@ -17,6 +17,7 @@ type Row = Record<string, unknown>;
 const RECOVERY_PATTERNS = [
   /^\/v1\/car\/carpool\/my-(seats|trips)$/,
   /^\/v1\/car\/carpool\/trips\/[^/]+\/status$/,
+  /^\/v1\/car\/carpool\/trips\/[^/]+\/stops\/[^/]+\/arrive$/,
   /^\/v1\/car\/carpool\/trips\/[^/]+\/passengers\/[^/]+\/(cancel|no-show)$/,
 ];
 
@@ -50,6 +51,15 @@ export function tripConflictDurationMinutes(distanceKm: number | null | undefine
   return Math.max(90, base + 30);
 }
 
+/** Verified total vehicle seat capacity (preferring actual per-vehicle seat_capacity over category default). */
+export function effectiveVehicleSeatCapacity(vehicleSeatCapacity: unknown, categorySeats: unknown): number | null {
+  const v = vehicleSeatCapacity == null ? NaN : Number(vehicleSeatCapacity);
+  if (Number.isFinite(v) && v > 1) return Math.floor(v);
+  const c = categorySeats == null ? NaN : Number(categorySeats);
+  if (Number.isFinite(c) && c > 1) return Math.floor(c);
+  return null;
+}
+
 /** Check if a driver permit expiry string is valid at targetMs (and now). */
 export function isPermitValidAt(licenceExpiry: unknown, targetMs: number, requireLicence: boolean): boolean {
   const raw = licenceExpiry == null ? "" : String(licenceExpiry).trim();
@@ -61,28 +71,63 @@ export function isPermitValidAt(licenceExpiry: unknown, targetMs: number, requir
   return expiryMs >= Date.now() && expiryMs >= targetMs;
 }
 
-/** SQL fragment asserting a driver's permit is valid at targetTimeExpr (and now). */
-export function licenceExpiryValidSql(partnerAlias: string, targetTimeExpr: string, requireLicence: boolean): string {
-  const validFormat = `length(trim(${partnerAlias}.licence_expiry)) >= 10 AND datetime(substr(trim(${partnerAlias}.licence_expiry), 1, 10) || ' 23:59:59') >= ${targetTimeExpr} AND datetime(substr(trim(${partnerAlias}.licence_expiry), 1, 10) || ' 23:59:59') >= datetime('now')`;
-  if (requireLicence) {
-    return `(${partnerAlias}.licence_expiry IS NOT NULL AND trim(${partnerAlias}.licence_expiry) != '' AND ${validFormat})`;
-  }
-  return `(${partnerAlias}.licence_expiry IS NULL OR trim(${partnerAlias}.licence_expiry) = '' OR (${validFormat}))`;
+/** Check if a vehicle insurance expiry string is valid at targetMs (and now). */
+export function isInsuranceValidAt(insuranceExpiry: unknown, targetMs: number, requireInsurance: boolean): boolean {
+  const raw = insuranceExpiry == null ? "" : String(insuranceExpiry).trim();
+  if (!raw) return !requireInsurance;
+  const isoDay = raw.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDay)) return false;
+  const expiryMs = Date.parse(`${isoDay}T23:59:59Z`);
+  if (!Number.isFinite(expiryMs)) return false;
+  return expiryMs >= Date.now() && expiryMs >= targetMs;
 }
 
-/** Unified eligibility SQL for a carpool_trips alias: approved driver, approved passenger vehicle, active assignment, and valid permit at departure. */
+/** SQL fragment asserting a date column (YYYY-MM-DD) is valid at targetTimeExpr (and now). */
+export function dateExpiryValidSql(colExpr: string, targetTimeExpr: string, required: boolean): string {
+  const validFormat = `length(trim(${colExpr})) >= 10 AND datetime(substr(trim(${colExpr}), 1, 10) || ' 23:59:59') >= ${targetTimeExpr} AND datetime(substr(trim(${colExpr}), 1, 10) || ' 23:59:59') >= datetime('now')`;
+  if (required) {
+    return `(${colExpr} IS NOT NULL AND trim(${colExpr}) != '' AND ${validFormat})`;
+  }
+  return `(${colExpr} IS NULL OR trim(${colExpr}) = '' OR (${validFormat}))`;
+}
+
+/** SQL fragment asserting a driver's permit is valid at targetTimeExpr (and now). */
+export function licenceExpiryValidSql(partnerAlias: string, targetTimeExpr: string, requireLicence: boolean): string {
+  return dateExpiryValidSql(`${partnerAlias}.licence_expiry`, targetTimeExpr, requireLicence);
+}
+
+/**
+ * Unified eligibility SQL for a carpool_trips alias:
+ * - Approved driver with valid permit at departure
+ * - Approved passenger vehicle with verified per-vehicle capacity >= seats_total + 1 (driver seat)
+ * - Valid vehicle insurance at departure (when present or required by Admin)
+ * - Active same-environment vehicle assignment
+ * - No active trip disruption in progress
+ */
 export async function eligibleTripSql(tripAlias: string): Promise<string> {
   const { kyc } = await getCarSettings();
-  const hasAssignEnv = await hasColumn("vehicle_assignments", "environment");
+  const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns, hasDisruptionStatus] = await Promise.all([
+    hasColumn("vehicle_assignments", "environment"),
+    hasColumn("vehicles", "seat_capacity"),
+    hasColumn("vehicles", "insurance_expiry"),
+    hasColumn("carpool_trips", "disruption_status"),
+  ]);
   const assignEnvClause = hasAssignEnv ? `AND va.environment = ${tripAlias}.environment` : "";
+  const capExpr = hasVehicleSeatCap ? "COALESCE(v.seat_capacity, cat.seats)" : "cat.seats";
   const permitClause = licenceExpiryValidSql("cp", `datetime(${tripAlias}.depart_at)`, kyc.driverLicenceRequired);
-  return `(${tripAlias}.environment = 'sandbox' OR EXISTS(
+  const insClause = hasVehicleIns
+    ? `AND ${dateExpiryValidSql("v.insurance_expiry", `datetime(${tripAlias}.depart_at)`, !!kyc.vehicleInsuranceRequired)}`
+    : "";
+  const disruptionClause = hasDisruptionStatus ? `AND (${tripAlias}.disruption_status IS NULL OR ${tripAlias}.disruption_status = 'none')` : "";
+  return `(${disruptionClause ? `${tripAlias}.disruption_status = 'none' AND ` : ""}(${tripAlias}.environment = 'sandbox' OR EXISTS(
     SELECT 1 FROM car_partners cp
     JOIN vehicles v ON v.id = ${tripAlias}.vehicle_id AND v.status = 'approved'
-    JOIN vehicle_categories cat ON cat.id = v.category_id AND cat.kind = 'passenger' AND cat.seats IS NOT NULL AND cat.seats > 1
+    JOIN vehicle_categories cat ON cat.id = v.category_id AND cat.kind = 'passenger'
     JOIN vehicle_assignments va ON va.driver_id = cp.user_id AND va.vehicle_id = v.id AND va.status = 'active' ${assignEnvClause}
-    WHERE cp.user_id = ${tripAlias}.driver_id AND cp.driver_status = 'approved' AND ${permitClause}
-  ))`;
+    WHERE cp.user_id = ${tripAlias}.driver_id AND cp.driver_status = 'approved'
+      AND ${capExpr} IS NOT NULL AND ${capExpr} > 1 AND ${tripAlias}.seats_total <= (${capExpr} - 1)
+      AND ${permitClause} ${insClause}
+  )))`;
 }
 
 /** Unified SQL clause ensuring a trip linked to a recurring route is only bookable/visible while that route is live. */
@@ -128,6 +173,40 @@ export async function hasTripScheduleConflict(input: {
     const otherEnd = otherStart + tripConflictDurationMinutes(Number(row.distance_km ?? 0), hasDur ? (row.estimated_duration_min as number | null) : null) * 60_000;
     if (startMs < otherEnd && otherStart < endMs) return true;
   }
+
+  // Also check cross-service overlap with active scheduled Car bookings for the same driver or vehicle.
+  if (await hasColumn("car_bookings", "scheduled_for")) {
+    const schedBookings = (await db.execute({
+      sql: `SELECT cb.scheduled_for FROM car_bookings cb JOIN orders o ON o.id = cb.order_id
+            WHERE cb.environment = ? AND (cb.driver_id = ? OR cb.vehicle_id = ?)
+              AND cb.scheduled_for IS NOT NULL AND o.stage NOT IN ('Cancelled', 'Settle')
+              AND cb.scheduled_for >= ? AND cb.scheduled_for <= ?`,
+      args: [
+        input.environment,
+        input.driverId,
+        input.vehicleId,
+        toDbTime(new Date(startMs - 4 * 3_600_000)),
+        toDbTime(new Date(endMs + 4 * 3_600_000)),
+      ],
+    })).rows as Row[];
+    for (const row of schedBookings) {
+      const otherStart = fromDb(String(row.scheduled_for)).getTime();
+      const otherEnd = otherStart + 90 * 60_000;
+      if (startMs < otherEnd && otherStart < endMs) return true;
+    }
+  }
+
+  // Also check cross-service overlap with active/approved Self-drive rentals on the same vehicle.
+  if (await hasTable("rentals")) {
+    const rentalOverlap = (await db.execute({
+      sql: `SELECT 1 FROM rentals
+            WHERE environment = ? AND vehicle_id = ? AND status IN ('approved', 'active')
+              AND starts_at < ? AND ends_at > ? LIMIT 1`,
+      args: [input.environment, input.vehicleId, toDbTime(new Date(endMs)), toDbTime(new Date(startMs))],
+    })).rows;
+    if (rentalOverlap.length > 0) return true;
+  }
+
   return false;
 }
 
@@ -241,12 +320,17 @@ export async function assertCarpoolOrderStageAllowed(
   return { ok: true, isCarpool: true, seatId: String(row.seat_id), tripId: String(row.trip_id) };
 }
 
-/** Sync per-seat boarding_status when generic order stages advance. */
+/** Sync per-seat boarding_status and custody timestamps when generic order stages advance. */
 export async function onCarpoolOrderStageChanged(orderId: string, stage: "PickedUp" | "Settle"): Promise<void> {
   if (!(await hasTable("carpool_seats")) || !(await hasColumn("carpool_seats", "boarding_status"))) return;
   const next = stage === "PickedUp" ? "boarded" : "completed";
+  const hasBoardedAt = await hasColumn("carpool_seats", "boarded_at");
+  const hasDroppedAt = await hasColumn("carpool_seats", "dropped_off_at");
+  const tsClause = stage === "PickedUp"
+    ? (hasBoardedAt ? ", boarded_at = COALESCE(boarded_at, datetime('now'))" : "")
+    : (hasDroppedAt ? ", dropped_off_at = COALESCE(dropped_off_at, datetime('now'))" : "");
   await db.execute({
-    sql: "UPDATE carpool_seats SET boarding_status = ? WHERE order_id = ? AND status = 'booked'",
+    sql: `UPDATE carpool_seats SET boarding_status = ?${tsClause} WHERE order_id = ? AND status = 'booked'`,
     args: [next, orderId],
   }).catch(() => undefined);
 }
@@ -303,13 +387,23 @@ export async function cancelCarpoolPassengerBooking(opts: {
     return { ok: false, status: 409, error: "cannot_cancel", message: cancelRes.error };
   }
 
-  const hasBoarding = await hasColumn("carpool_seats", "boarding_status");
-  const hasReason = await hasColumn("carpool_seats", "disruption_reason");
+  const [hasBoarding, hasReason, hasRefundStatus] = await Promise.all([
+    hasColumn("carpool_seats", "boarding_status"),
+    hasColumn("carpool_seats", "disruption_reason"),
+    hasColumn("carpool_seats", "refund_status"),
+  ]);
+  const nextBoarding = opts.reason?.toLowerCase().includes("no-show") ? "no_show" : "cancelled";
+  const nextRefund = paidBefore ? "refunded" : "none";
   const extraSet = [
-    hasBoarding ? "boarding_status = 'cancelled'" : null,
+    hasBoarding ? "boarding_status = ?" : null,
     hasReason ? "disruption_reason = ?" : null,
+    hasRefundStatus ? "refund_status = ?" : null,
   ].filter(Boolean).join(", ");
-  const extraArgs = hasReason ? [opts.reason?.trim() || `${opts.actorRole}_cancelled`] : [];
+  const extraArgs = [
+    ...(hasBoarding ? [nextBoarding] : []),
+    ...(hasReason ? [opts.reason?.trim() || `${opts.actorRole}_cancelled`] : []),
+    ...(hasRefundStatus ? [nextRefund] : []),
+  ];
 
   try {
     await executeBatch([
@@ -441,8 +535,14 @@ export async function releaseStaleSeats(): Promise<number> {
       if (stillUnpaid) throw error;
     }
   }
+  const [hasBoarding, hasRefundStatus] = await Promise.all([
+    hasColumn("carpool_seats", "boarding_status"),
+    hasColumn("carpool_seats", "refund_status"),
+  ]);
   const stale = await db.execute({
-    sql: `SELECT cs.id, cs.trip_id, cs.seats FROM carpool_seats cs JOIN orders o ON o.id = cs.order_id
+    sql: `SELECT cs.id, cs.trip_id, cs.seats,
+                 EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.type='refund' AND p.status='successful') AS refunded
+          FROM carpool_seats cs JOIN orders o ON o.id = cs.order_id
           WHERE cs.status = 'booked' AND o.stage = 'Cancelled'
             AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown'))`,
     args: [],
@@ -451,8 +551,13 @@ export async function releaseStaleSeats(): Promise<number> {
   for (const row of stale.rows as Row[]) {
     // Only the request that flips booked -> cancelled returns the seats.
     try {
+      const seatSet = [
+        "status='cancelled'",
+        hasBoarding ? "boarding_status=CASE WHEN boarding_status='no_show' THEN 'no_show' ELSE 'cancelled' END" : null,
+        hasRefundStatus ? (Number(row.refunded) === 1 ? "refund_status='refunded'" : "refund_status=refund_status") : null,
+      ].filter(Boolean).join(",");
       await executeBatch([
-        { sql: "UPDATE carpool_seats SET status='cancelled' WHERE id=? AND status='booked' AND EXISTS(SELECT 1 FROM orders o WHERE o.id=carpool_seats.order_id AND o.stage='Cancelled' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown')))", args: [String(row.id)] },
+        { sql: `UPDATE carpool_seats SET ${seatSet} WHERE id=? AND status='booked' AND EXISTS(SELECT 1 FROM orders o WHERE o.id=carpool_seats.order_id AND o.stage='Cancelled' AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown')))`, args: [String(row.id)] },
         requireChangedRow,
         { sql: `UPDATE carpool_trips SET seats_taken=MAX(0,seats_taken-?),status=CASE WHEN status='full' THEN 'open' ELSE status END,updated_at=datetime('now') WHERE id=?`, args: [Number(row.seats), String(row.trip_id)] },
         requireChangedRow,
@@ -493,11 +598,15 @@ carpoolRoutes.post("/car/carpool/trips", async (c) => {
   const d = parsed.data;
   const { carpool, kyc } = await getCarSettings();
   const environment = await getPlatformEnvironment();
-  const hasAssignEnv = await hasColumn("vehicle_assignments", "environment");
+  const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns] = await Promise.all([
+    hasColumn("vehicle_assignments", "environment"),
+    hasColumn("vehicles", "seat_capacity"),
+    hasColumn("vehicles", "insurance_expiry"),
+  ]);
 
   const car = (
     await db.execute({
-      sql: `SELECT v.id AS vehicle_id, v.category_id, cat.kind, cat.seats, p.licence_expiry FROM car_driver_state s
+      sql: `SELECT v.id AS vehicle_id, v.category_id, ${hasVehicleSeatCap ? "v.seat_capacity" : "NULL AS seat_capacity"}, ${hasVehicleIns ? "v.insurance_expiry" : "NULL AS insurance_expiry"}, cat.kind, cat.seats, p.licence_expiry FROM car_driver_state s
             JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
             JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved'
             JOIN vehicle_categories cat ON cat.id = v.category_id
@@ -508,11 +617,12 @@ carpoolRoutes.post("/car/carpool/trips", async (c) => {
   ).rows[0] as Row | undefined;
   if (!car) return c.json({ error: "no_vehicle", message: "You need an approved driver account with an assigned vehicle." }, 409);
   if (car.kind !== "passenger") return c.json({ error: "not_a_passenger_vehicle", message: "Carpool needs a passenger car." }, 409);
-  if (car.seats == null || !Number.isFinite(Number(car.seats)) || Number(car.seats) <= 1) {
+  const actualCap = effectiveVehicleSeatCapacity(car.seat_capacity, car.seats);
+  if (actualCap == null) {
     return c.json({ error: "unknown_capacity", message: "This vehicle's passenger capacity must be configured before offering seats." }, 400);
   }
-  const maxSeats = Math.max(0, Number(car.seats) - 1);
-  if (d.seats > maxSeats) return c.json({ error: "too_many_seats", message: `This vehicle can offer up to ${maxSeats} seats.` }, 400);
+  const maxSeats = Math.max(0, actualCap - 1);
+  if (d.seats > maxSeats) return c.json({ error: "too_many_seats", message: `This vehicle can offer up to ${maxSeats} seats (driver seat reserved).` }, 400);
 
   const first = new Date(d.departAt);
   if (Number.isNaN(first.getTime())) return c.json({ error: "invalid_time", message: "That departure time isn't valid." }, 400);
@@ -524,22 +634,41 @@ carpoolRoutes.post("/car/carpool/trips", async (c) => {
   if (!isPermitValidAt(car.licence_expiry, lastDepMs, kyc.driverLicenceRequired)) {
     return c.json({ error: "licence_expired", message: "Your driving permit has expired or expires before the trip date. Renew it before publishing trips." }, 403);
   }
+  if (hasVehicleIns && !isInsuranceValidAt(car.insurance_expiry, lastDepMs, !!kyc.vehicleInsuranceRequired)) {
+    return c.json({ error: "insurance_expired", message: "This vehicle's insurance is missing or expires before the trip date. Update vehicle insurance before publishing." }, 403);
+  }
+
+  // Validate intermediate stops: every stop must have verified coordinates (no straight-line fabricated pins).
+  const verifiedStops = resolveVerifiedTripStops({
+    originLabel: d.originLabel, originLat: d.originLat, originLng: d.originLng,
+    destLabel: d.destLabel, destLat: d.destLat, destLng: d.destLng,
+    rawStops: d.stops,
+  });
+  if (verifiedStops.invalidStops.length > 0) {
+    return c.json({
+      error: "unverified_stop_location",
+      message: `Unverified stop location(s): ${verifiedStops.invalidStops.join(", ")}. Select a verified stop or provide exact coordinates.`,
+    }, 400);
+  }
 
   const distanceKm = haversineKm(d.originLat, d.originLng, d.destLat, d.destLng);
   const durationMin = estimateTripDurationMinutes(distanceKm);
   for (let week = 0; week <= repeat; week += 1) {
     const dep = new Date(first.getTime() + week * 7 * 86400000);
     if (await hasTripScheduleConflict({ environment, driverId: user.sub, vehicleId: String(car.vehicle_id), departAt: dep, distanceKm, durationMin })) {
-      return c.json({ error: "schedule_conflict", message: "You or this vehicle already have another trip scheduled near that time." }, 409);
+      return c.json({ error: "schedule_conflict", message: "You or this vehicle already have another trip or booking scheduled near that time." }, 409);
     }
   }
 
-  const hasDur = await hasColumn("carpool_trips", "estimated_duration_min");
-  const hasStopsCol = await hasColumn("carpool_trips", "stops_json");
-  const frozenStops = JSON.stringify(d.stops ?? []);
-  const extraCols = `${hasDur ? ", estimated_duration_min" : ""}${hasStopsCol ? ", stops_json" : ""}`;
-  const extraPlaceholders = `${hasDur ? ", ?" : ""}${hasStopsCol ? ", ?" : ""}`;
-  const extraArgs = [...(hasDur ? [durationMin] : []), ...(hasStopsCol ? [frozenStops] : [])];
+  const [hasDur, hasStopsCol, hasFrozenCap] = await Promise.all([
+    hasColumn("carpool_trips", "estimated_duration_min"),
+    hasColumn("carpool_trips", "stops_json"),
+    hasColumn("carpool_trips", "vehicle_seat_capacity"),
+  ]);
+  const frozenStops = JSON.stringify(verifiedStops.stops.slice(1, -1).map((s) => ({ id: s.id, label: s.label, lat: s.lat, lng: s.lng })));
+  const extraCols = `${hasDur ? ", estimated_duration_min" : ""}${hasStopsCol ? ", stops_json" : ""}${hasFrozenCap ? ", vehicle_seat_capacity" : ""}`;
+  const extraPlaceholders = `${hasDur ? ", ?" : ""}${hasStopsCol ? ", ?" : ""}${hasFrozenCap ? ", ?" : ""}`;
+  const extraArgs = [...(hasDur ? [durationMin] : []), ...(hasStopsCol ? [frozenStops] : []), ...(hasFrozenCap ? [actualCap] : [])];
 
   const ids: string[] = [];
   for (let week = 0; week <= repeat; week += 1) {
@@ -561,9 +690,13 @@ carpoolRoutes.get("/car/carpool/my-trips", async (c) => {
   const user = c.get("user");
   await releaseStaleSeats();
   const environment = await getPlatformEnvironment();
-  const hasBoarding = await hasColumn("carpool_seats", "boarding_status");
-  const hasStopIds = await hasColumn("carpool_seats", "pickup_stop_id");
-  const hasReason = await hasColumn("carpool_seats", "disruption_reason");
+  const [hasBoarding, hasStopIds, hasReason, hasSeatTs, hasRefundStatus] = await Promise.all([
+    hasColumn("carpool_seats", "boarding_status"),
+    hasColumn("carpool_seats", "pickup_stop_id"),
+    hasColumn("carpool_seats", "disruption_reason"),
+    hasColumn("carpool_seats", "pickup_arrived_at"),
+    hasColumn("carpool_seats", "refund_status"),
+  ]);
   const trips = (await db.execute({
     sql: `SELECT * FROM carpool_trips
           WHERE driver_id = ? AND environment = ? AND (status IN ('open', 'full', 'departed') OR depart_at >= datetime('now', '-2 days'))
@@ -574,27 +707,92 @@ carpoolRoutes.get("/car/carpool/my-trips", async (c) => {
   })).rows as Row[];
   const out = [];
   for (const t of trips) {
-    // Include ALL booked seats on this trip (even if rider_id became detached) so no paid passenger ever vanishes from the manifest.
-    const seats = (await db.execute({
-      sql: `SELECT cs.order_id, cs.seats, cs.amount, u.name, o.stage, o.rider_id, o.pickup_lat, o.pickup_lng, o.destination_lat, o.destination_lng,
-                   o.pickup_address, o.destination_address, o.estimated_total,
-                   ${hasBoarding ? "cs.boarding_status" : "'scheduled' AS boarding_status"},
-                   ${hasStopIds ? "cs.pickup_stop_id, cs.dropoff_stop_id" : "NULL AS pickup_stop_id, NULL AS dropoff_stop_id"},
-                   ${hasReason ? "cs.disruption_reason" : "NULL AS disruption_reason"},
-                   CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown')) THEN 'pending'
-                        WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.type='collection' AND p.status='successful') THEN 'paid'
-                        ELSE 'unpaid' END AS payment_status
-            FROM carpool_seats cs JOIN users u ON u.id = cs.passenger_id JOIN orders o ON o.id = cs.order_id
-            WHERE cs.trip_id = ? AND cs.status = 'booked' AND o.environment = ?`,
-      args: [String(t.id), environment],
-    })).rows as Row[];
+    const [seatsRes, stops] = await Promise.all([
+      db.execute({
+        sql: `SELECT cs.order_id, cs.seats, cs.amount, u.name, o.stage, o.rider_id, o.pickup_lat, o.pickup_lng, o.destination_lat, o.destination_lng,
+                     o.pickup_address, o.destination_address, o.estimated_total,
+                     ${hasBoarding ? "cs.boarding_status" : "'scheduled' AS boarding_status"},
+                     ${hasStopIds ? "cs.pickup_stop_id, cs.dropoff_stop_id" : "NULL AS pickup_stop_id, NULL AS dropoff_stop_id"},
+                     ${hasSeatTs ? "cs.pickup_arrived_at, cs.boarded_at, cs.dropped_off_at" : "NULL AS pickup_arrived_at, NULL AS boarded_at, NULL AS dropped_off_at"},
+                     ${hasRefundStatus ? "cs.refund_status" : "'none' AS refund_status"},
+                     ${hasReason ? "cs.disruption_reason" : "NULL AS disruption_reason"},
+                     CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown')) THEN 'pending'
+                          WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.type='collection' AND p.status='successful') THEN 'paid'
+                          ELSE 'unpaid' END AS payment_status
+              FROM carpool_seats cs JOIN users u ON u.id = cs.passenger_id JOIN orders o ON o.id = cs.order_id
+              WHERE cs.trip_id = ? AND cs.status = 'booked' AND o.environment = ?`,
+        args: [String(t.id), environment],
+      }),
+      resolveTripStops(t),
+    ]);
+    const seats = seatsRes.rows as Row[];
     out.push({
       ...t,
       depart_at: fromDb(String(t.depart_at)).toISOString(),
+      stops,
       passengers: seats.map((s) => ({ ...s, assigned: s.rider_id === user.sub })),
     });
   }
   return c.json({ trips: out });
+});
+
+/** Driver records physical arrival at an ordered stop on their trip, opening stop-specific boarding & grace timers. */
+carpoolRoutes.post("/car/carpool/trips/:id/stops/:stopId/arrive", async (c) => {
+  const tripId = c.req.param("id") as string;
+  const stopId = c.req.param("stopId") as string;
+  const user = c.get("user");
+  const parsed = z.object({ lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional() }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
+  const environment = await getPlatformEnvironment();
+  const { carpool } = await getCarSettings();
+  const trip = (await db.execute({
+    sql: "SELECT * FROM carpool_trips WHERE id = ? AND driver_id = ? AND environment = ?",
+    args: [tripId, user.sub, environment],
+  })).rows[0] as Row | undefined;
+  if (!trip) return c.json({ error: "not_found" }, 404);
+  if (["cancelled", "completed"].includes(String(trip.status))) {
+    return c.json({ error: "invalid_status", message: `Trip is already ${trip.status}.` }, 409);
+  }
+  const leadMin = carpool.boardingLeadMinutes ?? 60;
+  if (fromDb(String(trip.depart_at)).getTime() - Date.now() > leadMin * 60_000) {
+    return c.json({ error: "too_early", message: `Stop arrival opens ${leadMin} minutes before scheduled departure.` }, 409);
+  }
+  const stops = await resolveTripStops(trip);
+  const targetStop = stops.find((s) => s.id === stopId);
+  if (!targetStop) return c.json({ error: "invalid_stop", message: "That stop is not on this trip." }, 400);
+  // Intermediate/destination stop arrivals require the trip to have departed origin first (except origin stop itself).
+  if (targetStop.order > 0 && String(trip.status) !== "departed") {
+    return c.json({ error: "trip_not_departed", message: "Mark the trip departed from origin before recording arrival at downstream stops." }, 409);
+  }
+
+  const nowDb = toDbTime(new Date());
+  const [hasStopCol, hasSeatArrived, hasStopEvents] = await Promise.all([
+    hasColumn("carpool_trips", "current_stop_id"),
+    hasColumn("carpool_seats", "pickup_arrived_at"),
+    hasTable("carpool_stop_events"),
+  ]);
+  const stmts = [];
+  if (hasStopCol) {
+    stmts.push({
+      sql: "UPDATE carpool_trips SET current_stop_id = ?, current_stop_arrived_at = ?, updated_at = datetime('now') WHERE id = ? AND driver_id = ? AND environment = ?",
+      args: [targetStop.id, nowDb, tripId, user.sub, environment],
+    });
+  }
+  if (hasSeatArrived) {
+    stmts.push({
+      sql: `UPDATE carpool_seats SET pickup_arrived_at = COALESCE(pickup_arrived_at, ?)
+            WHERE trip_id = ? AND status = 'booked' AND (pickup_stop_id = ? ${targetStop.id === "origin" ? "OR pickup_stop_id IS NULL" : ""})`,
+      args: [nowDb, tripId, targetStop.id],
+    });
+  }
+  if (hasStopEvents) {
+    stmts.push({
+      sql: "INSERT INTO carpool_stop_events (id, trip_id, stop_id, stop_order, stop_label, event_type, lat, lng, actor_id, environment) VALUES (?, ?, ?, ?, ?, 'arrived', ?, ?, ?, ?)",
+      args: [newId("cse"), tripId, targetStop.id, targetStop.order, targetStop.label, parsed.data.lat ?? targetStop.lat, parsed.data.lng ?? targetStop.lng, user.sub, environment],
+    });
+  }
+  if (stmts.length > 0) await executeBatch(stmts);
+  return c.json({ ok: true, stopId: targetStop.id, arrivedAt: fromDb(nowDb).toISOString() });
 });
 
 /** Driver cancels a single passenger booking on their trip with full atomic refund (no detaching into generic matching). */
@@ -617,7 +815,7 @@ carpoolRoutes.post("/car/carpool/trips/:id/passengers/:orderId/cancel", async (c
   return c.json({ ok: true, refunded: res.refunded });
 });
 
-/** Driver marks an unboarded passenger as a verified no-show after scheduled departure, resolving their seat safely. */
+/** Driver marks an unboarded passenger as a verified no-show ONLY after stop arrival + Admin no-show grace window. */
 carpoolRoutes.post("/car/carpool/trips/:id/passengers/:orderId/no-show", async (c) => {
   const tripId = c.req.param("id") as string;
   const orderId = c.req.param("orderId") as string;
@@ -625,23 +823,50 @@ carpoolRoutes.post("/car/carpool/trips/:id/passengers/:orderId/no-show", async (
   const parsed = z.object({ reason: z.string().trim().max(240).optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
   const environment = await getPlatformEnvironment();
+  const { carpool } = await getCarSettings();
   const trip = (await db.execute({ sql: "SELECT * FROM carpool_trips WHERE id = ? AND driver_id = ? AND environment = ?", args: [tripId, user.sub, environment] })).rows[0] as Row | undefined;
   if (!trip) return c.json({ error: "not_found" }, 404);
-  if (fromDb(String(trip.depart_at)).getTime() > Date.now()) {
-    return c.json({ error: "too_early", message: "You can only record a no-show at or after the scheduled departure time." }, 409);
+
+  const [hasStopIds, hasPickupArrived] = await Promise.all([
+    hasColumn("carpool_seats", "pickup_stop_id"),
+    hasColumn("carpool_seats", "pickup_arrived_at"),
+  ]);
+  const seat = (await db.execute({
+    sql: `SELECT id${hasStopIds ? ", pickup_stop_id" : ""}${hasPickupArrived ? ", pickup_arrived_at" : ""}
+          FROM carpool_seats WHERE trip_id = ? AND order_id = ? AND status = 'booked' LIMIT 1`,
+    args: [tripId, orderId],
+  })).rows[0] as Row | undefined;
+  if (!seat) return c.json({ error: "not_found", message: "Active seat booking not found." }, 404);
+
+  const graceMin = carpool.noShowGraceMinutes ?? 10;
+  const pickupStopId = seat.pickup_stop_id ? String(seat.pickup_stop_id) : "origin";
+  const pickupArrivedAt = seat.pickup_arrived_at ? String(seat.pickup_arrived_at) : null;
+
+  if (pickupStopId !== "origin" && hasPickupArrived) {
+    if (!pickupArrivedAt) {
+      return c.json({ error: "stop_not_arrived", message: "Record arrival at this passenger's pickup stop before marking a no-show." }, 409);
+    }
+    const elapsedMs = Date.now() - fromDb(pickupArrivedAt).getTime();
+    if (elapsedMs < graceMin * 60_000) {
+      const waitLeft = Math.ceil((graceMin * 60_000 - elapsedMs) / 60_000);
+      return c.json({ error: "grace_period_active", message: `Wait ${waitLeft} more minute${waitLeft === 1 ? "" : "s"} at this stop before recording a no-show.` }, 409);
+    }
+  } else {
+    const baselineMs = pickupArrivedAt ? fromDb(pickupArrivedAt).getTime() : fromDb(String(trip.depart_at)).getTime();
+    if (Date.now() < baselineMs + graceMin * 60_000) {
+      return c.json({ error: "too_early", message: `You can only record a no-show at least ${graceMin} minutes after arrival or scheduled departure.` }, 409);
+    }
   }
+
   const res = await cancelCarpoolPassengerBooking({
     tripId,
     orderId,
     actorId: user.sub,
     actorRole: "driver",
-    reason: parsed.data.reason || "Passenger no-show at departure",
+    reason: parsed.data.reason || "Passenger no-show at pickup stop",
     environment,
   });
   if (!res.ok) return c.json({ error: res.error, message: res.message }, res.status);
-  if (await hasColumn("carpool_seats", "boarding_status")) {
-    await db.execute({ sql: "UPDATE carpool_seats SET boarding_status = 'no_show' WHERE trip_id = ? AND order_id = ?", args: [tripId, orderId] }).catch(() => undefined);
-  }
   return c.json({ ok: true, refunded: res.refunded });
 });
 
@@ -945,12 +1170,22 @@ carpoolRoutes.post("/car/carpool/trips/:id/seats", async (c) => {
     const order = ((await response.clone().json()) as { order: Row }).order;
     orderId = String(order.id);
     const vehicle = (await db.execute({ sql: "SELECT owner_id FROM vehicles WHERE id=?", args: [String(trip.vehicle_id)] })).rows[0] as Row | undefined;
-    const seatInsertSql = hasStopCols
-      ? "INSERT INTO carpool_seats(id,trip_id,order_id,passenger_id,seats,amount,pickup_stop_id,dropoff_stop_id) VALUES(?,?,?,?,?,?,?,?)"
-      : "INSERT INTO carpool_seats(id,trip_id,order_id,passenger_id,seats,amount) VALUES(?,?,?,?,?,?)";
-    const seatInsertArgs = hasStopCols
-      ? [newId("cps"), id, orderId, user.sub, seats, amount, pickupStop.id, dropoffStop.id]
-      : [newId("cps"), id, orderId, user.sub, seats, amount];
+    const hasTermsSnap = await hasColumn("carpool_seats", "terms_snapshot_json");
+    const { shares } = await getCarSettings();
+    const termsSnapshot = JSON.stringify({
+      unitPrice: Number(trip.seat_price),
+      seats,
+      total: amount,
+      pickupStop,
+      dropoffStop,
+      vehicleId: String(trip.vehicle_id),
+      vehicleSeatCapacity: trip.vehicle_seat_capacity ?? null,
+      shares,
+      capturedAt: new Date().toISOString(),
+    });
+    const seatCols = ["id", "trip_id", "order_id", "passenger_id", "seats", "amount", ...(hasStopCols ? ["pickup_stop_id", "dropoff_stop_id"] : []), ...(hasTermsSnap ? ["terms_snapshot_json"] : [])];
+    const seatInsertSql = `INSERT INTO carpool_seats(${seatCols.join(",")}) VALUES(${seatCols.map(() => "?").join(",")})`;
+    const seatInsertArgs = [newId("cps"), id, orderId, user.sub, seats, amount, ...(hasStopCols ? [pickupStop.id, dropoffStop.id] : []), ...(hasTermsSnap ? [termsSnapshot] : [])];
 
     await executeBatch([
       {
