@@ -289,3 +289,211 @@ test("RideShare P0/P1 audit remediation: trip-linked lifecycle, permit revalidat
   const p3WalletAfter = (await client.execute("SELECT wallet_balance FROM users WHERE id = 'p3'")).rows[0] as Record<string, any>;
   assert.equal(Number(p3WalletAfter.wallet_balance), 100_000, "admin trip cancellation refunds paid passenger wallet");
 });
+
+test("RideShare Phase 2 hardening (P0-1..P1-5): per-vehicle capacity, insurance, verified stops, segment discovery, stop-level no-show grace, cross-service overlap, mixed onboard disruption, finance auth & disabled recovery", async () => {
+  process.env.JWT_SECRET = "local-rideshare-phase2-test-secret";
+  resetSchemaCache();
+  const client = createClient({ url: "file::memory:" });
+  const migrations = join(process.cwd(), "src/db/migrations");
+  for (const file of readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort()) {
+    for (const sql of splitSqlStatements(readFileSync(join(migrations, file), "utf8"))) {
+      await client.execute(sql);
+    }
+  }
+  bindDatabase(client);
+  await turnOffIncentives();
+  await setPlatformEnvironment("live");
+  await setMatchingModesEnabled(["first_to_claim", "customer_selects"]);
+  await setCarSettings({
+    enabled: true,
+    onDemandEnabled: true,
+    matchingMode: "customer_selects",
+    shares: { owner: 60, driver: 30, platform: 10 },
+    maxPickupKm: 20,
+    withdrawalsEnabled: false,
+    withdrawalMinAmount: 0,
+    scheduled: { enabled: true, maxAdvanceHours: 72, minLeadMinutes: 30, openMinutes: 60, watchMinutes: 30, noSignalMinutes: 10, avgSpeedKmh: 25 },
+    carpool: { enabled: true, maxSeatsPerBooking: 3, maxRepeatWeeks: 2, cutoffMinutes: 15, payWithinMinutes: 15, matchRadiusKm: 15, boardingLeadMinutes: 60, departureEarlyMinutes: 60, noShowGraceMinutes: 10 },
+    selfDrive: { enabled: true, platformPercent: 10, maxDays: 7, minDeposit: 50_000, approveWithinHours: 12, overtimeGraceHours: 3, inspectionsRequired: true },
+    vehiclePhotos: { max: 8, minRequired: 0 },
+    kyc: { ownerIdRequired: false, driverIdRequired: false, driverLicenceRequired: true, vehicleInsuranceRequired: true },
+    deals: { enabled: false, shareEnabled: true, rentEnabled: true, minOwnerSharePercent: 40, maxOwnerSharePercent: 80, maxRentPerDay: 0 },
+  });
+
+  let idx = 30;
+  for (const [id, role, name, adminRole] of [
+    ["pa", "customer", "Alice Pax", null],
+    ["pb", "customer", "Bob Pax", null],
+    ["pc", "customer", "Cara Pax", null],
+    ["drv2", "customer", "Route Driver 2", null],
+    ["own2", "customer", "Car Owner 2", null],
+    ["support_adm", "admin", "Support Only", "support_manager"],
+    ["finance_adm", "admin", "Finance Admin", "finance_manager"],
+  ] as const) {
+    idx += 1;
+    await client.execute({
+      sql: "INSERT INTO users (id, phone, name, password_hash, role, admin_role, wallet_balance, wallet_balance_sandbox) VALUES (?, ?, ?, 'h', ?, ?, 100000, 100000)",
+      args: [id, `+2567020000${idx}`, name, role, adminRole],
+    });
+  }
+  await client.execute("INSERT OR IGNORE INTO personal_wallets (user_id) VALUES ('pa'), ('pb'), ('pc'), ('drv2'), ('own2')");
+  // Category says 7 seats, but actual vehicle seat_capacity is 4 (so max 3 passenger seats after driver!).
+  await client.execute("INSERT OR IGNORE INTO vehicle_categories (id, kind, name, seats, rate_per_km, minimum_fare) VALUES ('rs2-cat', 'passenger', 'MPV', 7, 2000, 8000)");
+  await client.execute("INSERT INTO car_partners (user_id, owner_status, driver_status, licence_expiry) VALUES ('own2', 'approved', 'none', NULL)");
+  await client.execute("INSERT INTO car_partners (user_id, owner_status, driver_status, licence_expiry) VALUES ('drv2', 'none', 'approved', '2030-12-31')");
+  await client.execute("INSERT INTO vehicles (id, owner_id, category_id, plate, make, model, colour, status, seat_capacity, insurance_expiry) VALUES ('veh2', 'own2', 'rs2-cat', 'UBB 456B', 'Suzuki', 'Alto', 'Blue', 'approved', 4, NULL)");
+  await client.execute("INSERT INTO vehicle_assignments (id, vehicle_id, driver_id, status, environment) VALUES ('vasg2', 'veh2', 'drv2', 'active', 'live')");
+  await client.execute("INSERT INTO car_driver_state (driver_id, vehicle_id, online) VALUES ('drv2', 'veh2', 1)");
+
+  const app = new Hono()
+    .route("/v1", orderRoutes)
+    .route("/v1", carpoolRoutes)
+    .route("/v1", rideshareRouteRoutes)
+    .route("/v1", carAdminRoutes);
+
+  const tokens: Record<string, string> = {};
+  for (const [id, role, adminRole] of [
+    ["pa", "customer", undefined],
+    ["pb", "customer", undefined],
+    ["pc", "customer", undefined],
+    ["drv2", "customer", undefined],
+    ["support_adm", "admin", "support_manager"],
+    ["finance_adm", "admin", "finance_manager"],
+  ] as const) {
+    tokens[id] = await signToken({ sub: id, role, ...(adminRole ? { adminRole } : {}) });
+  }
+
+  const call = async (method: string, path: string, actor: string, body?: unknown) => {
+    const res = await app.request(`http://local/v1${path}`, {
+      method,
+      headers: { authorization: `Bearer ${tokens[actor]}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { status: res.status, data: data as Record<string, any> };
+  };
+
+  const baseRoute = {
+    originLabel: "Entebbe", originLat: 0.0512, originLng: 32.4637,
+    destLabel: "Kampala", destLat: 0.3136, destLng: 32.5811,
+    stops: ["Kajjansi", "Freedom City"],
+    days: [0, 1, 2, 3, 4, 5, 6],
+    departTime: "10:00",
+    seats: 3,
+    seatPrice: 12_000,
+    insuranceConfirmed: true,
+    termsAccepted: true,
+  };
+
+  // P0-1a: Missing vehicle insurance when vehicleInsuranceRequired=true -> rejected 403!
+  const noIns = await call("POST", "/car/rideshare/my-routes", "drv2", baseRoute);
+  assert.equal(noIns.status, 403, "missing vehicle insurance must fail closed when required");
+  assert.equal(noIns.data.error, "insurance_expired");
+
+  // Set valid insurance expiry.
+  await client.execute("UPDATE vehicles SET insurance_expiry = '2030-12-31' WHERE id = 'veh2'");
+
+  // P0-1b: Actual per-vehicle seat_capacity=4 (max 3 passenger seats) overrides category seats=7!
+  const tooMany = await call("POST", "/car/rideshare/my-routes", "drv2", { ...baseRoute, seats: 4 });
+  assert.equal(tooMany.status, 400, "cannot exceed actual vehicle seat_capacity - 1 (3)");
+  assert.equal(tooMany.data.error, "too_many_seats");
+
+  // P0-2a: Unverified text-only stop without coordinates -> rejected 400 (no fabricated pins)!
+  const badStopRoute = await call("POST", "/car/rideshare/my-routes", "drv2", { ...baseRoute, stops: ["Mystery Dirt Road"] });
+  assert.equal(badStopRoute.status, 400, "unverified text-only stop without coordinates must be rejected");
+  assert.equal(badStopRoute.data.error, "unverified_stop_location");
+
+  // Publish valid route with verified stops.
+  const pub = await call("POST", "/car/rideshare/my-routes", "drv2", baseRoute);
+  assert.equal(pub.status, 201);
+  const routeId = String(pub.data.id);
+
+  // P0-2b: Intermediate segment search (from=Kajjansi -> to=Kampala) finds the Entebbe -> Kampala trip!
+  const myTripsRes = await call("GET", "/car/carpool/my-trips", "drv2");
+  const firstTrip = (myTripsRes.data.trips as Array<Record<string, any>>)[0]!;
+  const tripId = String(firstTrip.id);
+  const tripDate = String(firstTrip.depart_at).slice(0, 10);
+  const segSearch = await call("GET", `/car/rideshare/route?from=Kajjansi&to=Kampala&date=${tripDate}`, "pa");
+  assert.equal(segSearch.status, 200);
+  assert.ok((segSearch.data.trips as Array<Record<string, any>>).some((t) => t.tripId === tripId), "intermediate stop segment search matches trip");
+
+  // P0-3a: Cross-service overlap: an active Self-drive rental on veh2 blocks one-off RideShare trip at same time!
+  const overlapDepart = new Date(Date.now() + 72 * 3_600_000);
+  await client.execute({
+    sql: `INSERT INTO rentals (id, vehicle_id, owner_id, renter_id, starts_at, ends_at, days, daily_price, rent_amount, deposit_amount, platform_percent, licence_number, licence_expiry, status, environment)
+          VALUES ('rnt-overlap', 'veh2', 'own2', 'pc', ?, ?, 1, 80000, 80000, 50000, 10, 'UG-DL-999', '2030-12-31', 'active', 'live')`,
+    args: [new Date(overlapDepart.getTime() - 3_600_000).toISOString().slice(0, 19).replace("T", " "), new Date(overlapDepart.getTime() + 6 * 3_600_000).toISOString().slice(0, 19).replace("T", " ")],
+  });
+  const conflictWithRental = await call("POST", "/car/carpool/trips", "drv2", {
+    originLabel: "Entebbe", originLat: 0.0512, originLng: 32.4637,
+    destLabel: "Kampala", destLat: 0.3136, destLng: 32.5811,
+    departAt: overlapDepart.toISOString(), seats: 2, seatPrice: 12_000,
+  });
+  assert.equal(conflictWithRental.status, 409, "RideShare trip overlapping active self-drive rental on same vehicle is rejected");
+  assert.equal(conflictWithRental.data.error, "schedule_conflict");
+
+  // P0-1c: Reducing actual vehicle seat_capacity below trip seats_total blocks new bookings immediately!
+  await client.execute("UPDATE vehicles SET seat_capacity = 3 WHERE id = 'veh2'");
+  const reducedCapBook = await call("POST", `/car/carpool/trips/${tripId}/seats`, "pa", { seats: 1, pickupLabel: "Kajjansi", dropoffLabel: "Kampala", expectedSeatPrice: 12_000 });
+  assert.equal(reducedCapBook.status, 409, "reduced actual vehicle capacity invalidates over-capacity trip for new bookings");
+  await client.execute("UPDATE vehicles SET seat_capacity = 4 WHERE id = 'veh2'");
+
+  // Book two passengers: pa at origin (Entebbe -> Kampala), pb at intermediate stop (Kajjansi -> Kampala).
+  const bookPa = await call("POST", `/car/carpool/trips/${tripId}/seats`, "pa", { seats: 1, pickupLabel: "Entebbe", dropoffLabel: "Kampala", expectedSeatPrice: 12_000 });
+  assert.equal(bookPa.status, 201);
+  const orderPa = String(bookPa.data.order.id);
+  const snapRow = (await client.execute({ sql: "SELECT terms_snapshot_json FROM carpool_seats WHERE order_id = ?", args: [orderPa] })).rows[0] as Record<string, any>;
+  assert.ok(snapRow?.terms_snapshot_json && JSON.parse(String(snapRow.terms_snapshot_json)).unitPrice === 12_000, "immutable terms_snapshot_json stored");
+  assert.equal((await call("POST", `/orders/${orderPa}/fund`, "pa", { paymentMethod: "wallet", useWallet: true, acceptedAmount: 12_000 })).status, 200);
+
+  const bookPb = await call("POST", `/car/carpool/trips/${tripId}/seats`, "pb", { seats: 1, pickupLabel: "Kajjansi", dropoffLabel: "Kampala", expectedSeatPrice: 12_000 });
+  assert.equal(bookPb.status, 201);
+  const orderPb = String(bookPb.data.order.id);
+  assert.equal((await call("POST", `/orders/${orderPb}/fund`, "pb", { paymentMethod: "wallet", useWallet: true, acceptedAmount: 12_000 })).status, 200);
+
+  // Move trip into active departure window; board pa at origin & depart trip!
+  await client.execute({ sql: "UPDATE carpool_trips SET depart_at = datetime('now', '+15 minutes') WHERE id = ?", args: [tripId] });
+  assert.equal((await call("POST", `/orders/${orderPa}/deliver`, "drv2", {})).status, 200);
+  assert.equal((await call("POST", `/orders/${orderPa}/arrived`, "drv2", {})).status, 200);
+  assert.equal((await call("POST", `/orders/${orderPa}/picked-up`, "drv2", {})).status, 200);
+  assert.equal((await call("POST", `/car/carpool/trips/${tripId}/status`, "drv2", { status: "departed" })).status, 200);
+
+  // P0-2c: Stop-specific no-show gate for intermediate stop passenger (pb at Kajjansi):
+  // 1) Before arriving at Kajjansi -> 409 stop_not_arrived
+  const noShowBeforeStop = await call("POST", `/car/carpool/trips/${tripId}/passengers/${orderPb}/no-show`, "drv2", {});
+  assert.equal(noShowBeforeStop.status, 409);
+  assert.equal(noShowBeforeStop.data.error, "stop_not_arrived");
+
+  // 2) Record arrival at Kajjansi stop -> immediately trying no-show -> 409 grace_period_active!
+  const kajjansiStop = (firstTrip.stops as Array<{ id: string; label: string }>).find((s) => s.label === "Kajjansi")!;
+  assert.equal((await call("POST", `/car/carpool/trips/${tripId}/stops/${kajjansiStop.id}/arrive`, "drv2", {})).status, 200);
+  const noShowTooSoon = await call("POST", `/car/carpool/trips/${tripId}/passengers/${orderPb}/no-show`, "drv2", {});
+  assert.equal(noShowTooSoon.status, 409);
+  assert.equal(noShowTooSoon.data.error, "grace_period_active");
+
+  // P0-3b & P0-4: Mixed onboard + unboarded Admin disruption + independent Finance permission!
+  // Support admin (no payments.manage) MUST be rejected 403!
+  const supportDenied = await call("POST", `/admin/car/rideshare/trips/${tripId}/cancel`, "support_adm", { reason: "Breakdown" });
+  assert.equal(supportDenied.status, 403, "non-finance admin cannot trigger financial RideShare refunds");
+
+  // Finance admin disrupts trip: unboarded pb is refunded, onboard pa is PRESERVED (needs_attention)!
+  const finDisrupt = await call("POST", `/admin/car/rideshare/trips/${tripId}/cancel`, "finance_adm", { reason: "Vehicle breakdown" });
+  assert.equal(finDisrupt.status, 200);
+  assert.equal(finDisrupt.data.status, "needs_attention", "onboard passenger prevents abrupt trip cancellation");
+  assert.deepEqual(finDisrupt.data.onboardOrders, [orderPa]);
+  assert.equal(finDisrupt.data.refundedCount, 1);
+  const pbWallet = (await client.execute("SELECT wallet_balance FROM users WHERE id = 'pb'")).rows[0] as Record<string, any>;
+  assert.equal(Number(pbWallet.wallet_balance), 100_000, "unboarded pb refunded atomically");
+
+  // P1-5: Disabling Carpool module blocks new bookings (403) while keeping active onboard recovery/my-trips working!
+  await client.execute("UPDATE settings SET value = '0' WHERE key = 'car_carpool_enabled'");
+  const disabledBook = await call("POST", `/car/carpool/trips/${tripId}/seats`, "pc", { seats: 1 });
+  assert.equal(disabledBook.status, 403, "new booking blocked when carpool disabled");
+  const recoveryMyTrips = await call("GET", "/car/carpool/my-trips", "drv2");
+  assert.equal(recoveryMyTrips.status, 200, "driver manifest remains recoverable when carpool disabled");
+  // Complete onboard pa handover + settle cleanly even while module is disabled!
+  const paPin = (await client.execute({ sql: "SELECT pin_code FROM orders WHERE id = ?", args: [orderPa] })).rows[0] as Record<string, any>;
+  assert.equal((await call("POST", `/orders/${orderPa}/handover`, "pa", { pin: String(paPin.pin_code) })).status, 200);
+  assert.equal((await call("POST", `/orders/${orderPa}/settle`, "drv2", {})).status, 200);
+  assert.equal((await call("POST", `/car/carpool/trips/${tripId}/status`, "drv2", { status: "completed" })).status, 200);
+});

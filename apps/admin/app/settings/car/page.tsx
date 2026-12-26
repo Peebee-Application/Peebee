@@ -50,6 +50,7 @@ export default function CarSettingsPage() {
   const [cpRadius, setCpRadius] = useState("10");
   const [cpBoardingLead, setCpBoardingLead] = useState("60");
   const [cpDepartEarly, setCpDepartEarly] = useState("60");
+  const [cpNoShowGrace, setCpNoShowGrace] = useState("10");
   const [sdEnabled, setSdEnabled] = useState(false);
   const [sdPercent, setSdPercent] = useState("");
   const [sdDays, setSdDays] = useState("30");
@@ -69,6 +70,7 @@ export default function CarSettingsPage() {
   const [kycOwner, setKycOwner] = useState(true);
   const [kycDriverId, setKycDriverId] = useState(true);
   const [kycLicence, setKycLicence] = useState(true);
+  const [kycVehicleIns, setKycVehicleIns] = useState(false);
   const [photoMax, setPhotoMax] = useState("8");
   const [photoMin, setPhotoMin] = useState("0");
   const [withdrawals, setWithdrawals] = useState(false);
@@ -115,6 +117,7 @@ export default function CarSettingsPage() {
     setCpRadius(String(c.carpool.matchRadiusKm));
     setCpBoardingLead(String(c.carpool.boardingLeadMinutes ?? 60));
     setCpDepartEarly(String(c.carpool.departureEarlyMinutes ?? 60));
+    setCpNoShowGrace(String(c.carpool.noShowGraceMinutes ?? 10));
     setSdEnabled(c.selfDrive.enabled);
     setSdPercent(c.selfDrive.platformPercent == null ? "" : String(c.selfDrive.platformPercent));
     setSdDays(String(c.selfDrive.maxDays));
@@ -134,6 +137,7 @@ export default function CarSettingsPage() {
     setKycOwner(c.kyc.ownerIdRequired);
     setKycDriverId(c.kyc.driverIdRequired);
     setKycLicence(c.kyc.driverLicenceRequired);
+    setKycVehicleIns(Boolean(c.kyc.vehicleInsuranceRequired));
     setPhotoMax(String(c.vehiclePhotos.max));
     setPhotoMin(String(c.vehiclePhotos.minRequired));
     setWithdrawals(c.withdrawalsEnabled);
@@ -195,6 +199,7 @@ export default function CarSettingsPage() {
             matchRadiusKm: Math.max(1, Number(cpRadius) || 10),
             boardingLeadMinutes: Math.min(360, Math.max(10, Number(cpBoardingLead) || 60)),
             departureEarlyMinutes: Math.min(360, Math.max(5, Number(cpDepartEarly) || 60)),
+            noShowGraceMinutes: Math.min(120, Math.max(1, Number(cpNoShowGrace) || 10)),
           },
           selfDrive: {
             enabled: sdEnabled,
@@ -216,7 +221,7 @@ export default function CarSettingsPage() {
             maxOwnerSharePercent: Math.min(100, Number(dealMax) || 0),
             maxRentPerDay: Math.max(0, Number(dealRentMax) || 0),
           },
-          kyc: { ownerIdRequired: kycOwner, driverIdRequired: kycDriverId, driverLicenceRequired: kycLicence },
+          kyc: { ownerIdRequired: kycOwner, driverIdRequired: kycDriverId, driverLicenceRequired: kycLicence, vehicleInsuranceRequired: kycVehicleIns },
           vehiclePhotos: { max: Math.min(20, Math.max(6, Number(photoMax) || 8)), minRequired: Math.max(0, Number(photoMin) || 0) },
           withdrawalsEnabled: withdrawals,
           withdrawalMinAmount: Math.max(0, Number(withdrawMin) || 0),
@@ -363,6 +368,7 @@ export default function CarSettingsPage() {
               ["Match start/end within (km)", cpRadius, setCpRadius],
               ["Open boarding before departure (min)", cpBoardingLead, setCpBoardingLead],
               ["Allow marking trip departed early (min)", cpDepartEarly, setCpDepartEarly],
+              ["Wait at stop before no-show (min)", cpNoShowGrace, setCpNoShowGrace],
             ].map(([label, value, set]) => (
               <div key={label as string} className="space-y-1">
                 <label className="text-xs font-semibold text-ink-500">{label as string}</label>
@@ -441,6 +447,7 @@ export default function CarSettingsPage() {
             ["Owners: national ID", kycOwner, setKycOwner],
             ["Drivers: national ID", kycDriverId, setKycDriverId],
             ["Drivers: driving licence", kycLicence, setKycLicence],
+            ["Vehicles: verified insurance expiry", kycVehicleIns, setKycVehicleIns],
           ].map(([label, value, set]) => (
             <label key={label as string} className="flex items-center gap-2 text-sm text-ink">
               <Switch checked={value as boolean} onChange={(e) => (set as (v: boolean) => void)(e.target.checked)} />

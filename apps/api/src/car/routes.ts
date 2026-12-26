@@ -603,7 +603,7 @@ carRoutes.post("/car/orders/:id/claim", async (c) => {
     if (!supply || JSON.stringify(supply.extras) !== vipQuote.extras_json || Date.parse(window.endsAt) <= Date.now()) {
       return c.json({ error: "vip_supply_unavailable", message: "This vehicle or chauffeur can no longer cover the reviewed service." }, 409);
     }
-    const check = supplyQuery(spec);
+    const check = await supplyQuery(spec);
     const tariff = JSON.parse(String(vipQuote.tariff_json));
     try {
       await executeBatch([

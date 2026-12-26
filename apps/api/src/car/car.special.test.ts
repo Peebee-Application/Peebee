@@ -15,6 +15,7 @@ import { carAdminRoutes } from "./admin-routes.js";
 import { adminRoutes } from "../admin/routes.js";
 import { carRoutes } from "./routes.js";
 import { categoryFare } from "./service.js";
+import { hasTripScheduleConflict } from "./carpool.js";
 
 const SCHEDULED = { enabled: true, maxAdvanceHours: 72, minLeadMinutes: 30, openMinutes: 60, watchMinutes: 30, noSignalMinutes: 10, avgSpeedKmh: 25 };
 const CARPOOL = { enabled: false, maxSeatsPerBooking: 3, maxRepeatWeeks: 2, cutoffMinutes: 15, payWithinMinutes: 15, matchRadiusKm: 10 };
@@ -255,6 +256,10 @@ test("one reservation wins an overlapping confirmed interval and declined VIP ca
   const second = await book(when, "Second request");
   const firstClaim = await call("POST", `/car/orders/${first}/claim`, "lux_drv");
   assert.equal(firstClaim.status, 200, await firstClaim.clone().text());
+  assert.equal(await hasTripScheduleConflict({
+    environment: "sandbox", driverId: "lux_drv", vehicleId: "veh_VIP A",
+    departAt: new Date(Date.parse(when) + 2 * 3_600_000), distanceKm: 5,
+  }), true, "RideShare sees the retained interval beyond the transfer");
   assert.equal((await call("POST", `/car/orders/${second}/claim`, "lux_drv")).status, 409);
   assert.equal((await call("POST", `/car/vip/recovery/${first}/decline`, "lux_drv")).status, 200);
   assert.equal((await json(await call("GET", `/car/vip/recovery/${first}`, "cust"))).available, true);

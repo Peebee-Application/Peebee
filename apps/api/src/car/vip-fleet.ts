@@ -2,7 +2,7 @@ import { z } from "zod";
 import { db } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
 import { visibleInWorld } from "../practice/people.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 
 export const vipExtraKinds = ["child_seat", "flowers", "airport_meet", "water"] as const;
 const extra = z.enum(vipExtraKinds);
@@ -43,13 +43,16 @@ export function serviceWindow(start: Date, distanceKm: number, hireHours: number
   };
 }
 
-export function supplyQuery(input: {
+export async function supplyQuery(input: {
   environment: World; categoryId: string; window: Window; requirements: VipRequirements;
   customerId: string; immediate: boolean; freshnessMinutes: number;
   selection?: { vehicleId: string; driverId: string; assignmentId: string }; orderId?: string;
   exclude?: { vehicleId: string; driverId: string };
 }) {
   const { environment, window, requirements, selection } = input;
+  const [rideshare, rentals, duration] = await Promise.all([
+    hasTable("carpool_trips"), hasTable("rentals"), hasColumn("carpool_trips", "estimated_duration_min"),
+  ]);
   return {
     sql: `SELECT v.id AS vehicle_id, v.owner_id, a.driver_id, a.id AS assignment_id,
             a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.assigned_at, a.rent_paid_total,
@@ -74,6 +77,14 @@ export function supplyQuery(input: {
               SELECT 1 FROM vip_vehicle_blackouts b WHERE b.vehicle_id = v.id AND b.environment = i.environment
                 AND b.starts_at < ? AND b.ends_at > ?
             )
+            ${rideshare ? `AND NOT EXISTS (
+              SELECT 1 FROM carpool_trips t WHERE t.environment = i.environment AND (t.driver_id = a.driver_id OR t.vehicle_id = v.id)
+                AND t.status IN ('open','full','departed') AND (t.status = 'departed' OR
+                  (julianday(t.depart_at) < julianday(?) AND
+                   julianday(t.depart_at) + MAX(90, 30 + ${duration ? "COALESCE(NULLIF(t.estimated_duration_min,0), MAX(45,ROUND(t.distance_km*60/45.0)))" : "MAX(45,ROUND(t.distance_km*60/45.0))"}) / 1440.0 > julianday(?)))
+            )` : ""}
+            ${rentals ? `AND NOT EXISTS (SELECT 1 FROM rentals r WHERE r.vehicle_id = v.id AND r.environment = i.environment
+                 AND r.status IN ('approved','active','disputed') AND julianday(r.starts_at) < julianday(?) AND julianday(r.ends_at) > julianday(?))` : ""}
             AND NOT EXISTS (
               SELECT 1 FROM vip_reservations r JOIN orders occupied ON occupied.id = r.order_id
               WHERE r.environment = i.environment AND (r.driver_id = a.driver_id OR r.vehicle_id = v.id)
@@ -100,13 +111,16 @@ export function supplyQuery(input: {
       ...(selection ? [selection.vehicleId, selection.driverId, selection.assignmentId] : []),
       ...(input.exclude ? [input.exclude.vehicleId, input.exclude.driverId] : []),
       ...(input.orderId ? [input.orderId] : []),
-      window.reserveUntil, window.reserveFrom, input.orderId ?? "", window.reserveUntil, window.reserveFrom,
+      window.reserveUntil, window.reserveFrom,
+      ...(rideshare ? [window.reserveUntil, window.reserveFrom] : []),
+      ...(rentals ? [window.reserveUntil, window.reserveFrom] : []),
+      input.orderId ?? "", window.reserveUntil, window.reserveFrom,
       input.orderId ?? "", JSON.stringify(requirements.extras)],
   };
 }
 
 export async function findVipSupply(input: Parameters<typeof supplyQuery>[0] & { pickupLat: number; pickupLng: number; maxPickupKm: number; exactExtras?: string }) {
-  const candidates = (await db.execute(supplyQuery(input))).rows;
+  const candidates = (await db.execute(await supplyQuery(input))).rows;
   const eligible = candidates.flatMap((row) => {
     const distance = row.lat != null && row.lng != null
       ? haversineKm(input.pickupLat, input.pickupLng, Number(row.lat), Number(row.lng))
