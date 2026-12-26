@@ -73,7 +73,7 @@ const VALID_EVIDENCE = {
   incidentRecoveryRef: "IRP-SCHOOL-2026-04",
 };
 
-test("live-school authorization, all-stage live operations, billing, tuition, private media, and Classroom Connect", async () => {
+test("live-school authorization, all-stage live operations, billing, tuition, private media, and Classroom Connect", async (t) => {
   const client = createClient({ url: ":memory:" });
   const files = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
   for (const f of files) {
@@ -702,31 +702,52 @@ test("live-school authorization, all-stage live operations, billing, tuition, pr
   });
   await client.execute("UPDATE school_academic_account_roles SET status='accepted', revision=2, changed_by='teacherA' WHERE id='tr1'");
   await client.execute("UPDATE school_academic_account_roles SET status='verified', revision=3, changed_by='ownerA' WHERE id='tr1'");
+  await client.execute("INSERT INTO school_academic_cohorts(id,school_id,class_id,environment,stage,delivery_model,cohort_ref,created_by) VALUES('coh1','schoolA','cls1','live','compass','rotating_hybrid','C-001','ownerA')");
+  await client.execute({sql:"INSERT INTO school_academic_cohort_members(id,cohort_id,school_id,class_id,environment,admission_id,learner_ref,status,changed_by) VALUES('cm1','coh1','schoolA','cls1','live',?,'KHS-2026-0001','active','ownerA')",args:[admId]});
   await client.execute({
     sql: `INSERT INTO school_academic_sessions(id, school_id, class_id, environment, stage, session_ref, kind, starts_at, ends_at, onsite_seats, online_seats, cohort_json, roster_json, status, changed_by)
-          VALUES('sess1', 'schoolA', 'cls1', 'live', 'compass', 'PHY-101-L1', 'lesson', datetime('now','-5 minutes'), datetime('now','+55 minutes'), 0, 50, '[]', '[]', 'scheduled', 'ownerA')`,
-    args: [],
+          VALUES('sess1', 'schoolA', 'cls1', 'live', 'compass', 'PHY-101-L1', 'lesson', datetime('now','-5 minutes'), datetime('now','+55 minutes'), 0, 50, '["coh1"]', ?, 'scheduled', 'ownerA')`,
+    args: [JSON.stringify([{admissionId:admId,cohortId:'coh1',attendance:'online'}])],
   });
+  await client.execute("INSERT INTO school_classroom_readiness(session_id,school_id,environment,owner_id,teacher_role_id,teacher_role_revision,session_revision,status,capture_mode,audio_checked,video_checked,backup_checked,safeguarding_checked,changed_by) VALUES('sess1','schoolA','live','ownerA','tr1',3,1,'approved','fixed_indoor',1,1,1,1,'ownerA')");
   await client.execute({
     sql: `INSERT INTO school_private_classrooms(id, session_id, school_id, environment, owner_id, teacher_role_id, teacher_role_revision, session_revision, readiness_revision, offer_id, delivery_provider, recording_retention_days, commissioning_id, online_capacity, question_limit, poll_limit, status, opened_by)
-          VALUES('room1', 'sess1', 'schoolA', 'live', 'ownerA', 'tr1', 1, 1, 1, ?, 'private_cloudflare', 30, ?, 50, 5, 10, 'open', 'teacherA')`,
+          VALUES('room1', 'sess1', 'schoolA', 'live', 'ownerA', 'tr1', 3, 1, 1, ?, 'private_cloudflare', 30, ?, 50, 5, 10, 'open', 'teacherA')`,
     args: [propOffer.json.offer.id, commId],
   });
   await client.execute({
     sql: `INSERT INTO school_private_classroom_participants(id, room_id, school_id, environment, student_role_id, student_role_revision, admission_id, account_id)
-          VALUES('part1', 'room1', 'schoolA', 'live', 'sar1', 1, ?, 'studentA')`,
+          VALUES('part1', 'room1', 'schoolA', 'live', 'sar1', 3, ?, 'studentA')`,
     args: [admId],
   });
 
-  // Provision live media with verified recording consent
-  const provMedia = await call("/v1/academic/sessions/sess1/private-classroom/room1/media/provision", "teacherA", {
+  // All upstream calls are intercepted; no real credentials or recordings.
+  const accountKey='SCHOOL_CLOUDFLARE_STREAM_ACCOUNT_ID',tokenKey='SCHOOL_CLOUDFLARE_STREAM_API_TOKEN';
+  const prevAccount=process.env[accountKey],prevToken=process.env[tokenKey];
+  delete process.env[accountKey];delete process.env[tokenKey];
+  t.after(()=>{for(const [k,v] of [[accountKey,prevAccount],[tokenKey,prevToken]] as const){if(v===undefined)delete process.env[k];else process.env[k]=v;}});
+  let providerEnabled=true,providerSigned=false,providerUnavailable=false,stopRequests=0;
+  t.mock.method(globalThis,'fetch',async (url:unknown,init?:RequestInit)=>{
+    assert.equal(String(url),`https://api.cloudflare.com/client/v4/accounts/${'a'.repeat(32)}/stream/live_inputs/${inputId}`);
+    if(providerUnavailable)return new Response(null,{status:503});
+    if(init?.method==='PUT'){assert.deepEqual(JSON.parse(String(init.body)),{enabled:false});stopRequests++;providerEnabled=false;}
+    return Response.json({success:true,result:{uid:inputId,enabled:providerEnabled,meta:{name:'School classroom room1'},playback:{hls:`https://customer-peebee123.cloudflarestream.com/${inputId}/manifest/video.m3u8`},recording:{mode:'automatic',requireSignedURLs:providerSigned,allowedOrigins:['learn.peebee.online','app.peebee.online'],hideLiveViewerCount:true},deleteRecordingAfterDays:30}});
+  });
+  const mediaPath="/v1/academic/sessions/sess1/private-classroom/room1/media/provision";
+  const provisionBody = {
     providerInputId: inputId,
     recordingEnabled: true,
     recordingConsentVerified: true,
     lowBandwidthMode: "adaptive",
     confirmed: true,
-  });
+  };
+  assert.equal((await call(mediaPath,'teacherA',provisionBody)).status,503);
+  process.env[accountKey]='a'.repeat(32);process.env[tokenKey]='fictional-test-token';
+  assert.equal((await call(mediaPath,'teacherA',provisionBody)).status,503);
+  providerSigned=true;
+  const provMedia=await call(mediaPath,'teacherA',provisionBody);
   assert.equal(provMedia.status, 201, JSON.stringify(provMedia.json));
+  assert.equal((await call(mediaPath,"teacherA",provisionBody)).status,409);
 
   // Mint scoped expiring viewer token with ephemeral runtime RS256 JWK (never stored in DB)
   const { privateKey } = await generateKeyPair("RS256");
@@ -738,6 +759,13 @@ test("live-school authorization, all-stage live operations, billing, tuition, pr
     assert.equal(tokenRes.json.media.provider, "private_cloudflare");
     assert.ok(String(tokenRes.json.media.hlsUrl).includes("customer-peebee123.cloudflarestream.com"));
 
+    // A frozen roster row cannot restore access after current user verification is withdrawn.
+    await client.execute("UPDATE users SET phone_verified_at=NULL WHERE id='studentA'");
+    assert.equal((await call("/v1/academic/sessions/sess1/private-classroom/room1/media/viewer-token","studentA",{})).status,403);
+    await client.execute("UPDATE users SET phone_verified_at=datetime('now') WHERE id='studentA'");
+    providerSigned=false;
+    assert.equal((await call("/v1/academic/sessions/sess1/private-classroom/room1/media/viewer-token","studentA",{})).status,403);
+    providerSigned=true;
     // Unenrolled user (ownerB) MUST be denied viewer token
     const deniedToken = await call("/v1/academic/sessions/sess1/private-classroom/room1/media/viewer-token", "ownerB", {});
     assert.equal(deniedToken.status, 403);
@@ -750,11 +778,17 @@ test("live-school authorization, all-stage live operations, billing, tuition, pr
     });
     assert.equal(recGrant.status, 201);
 
+    providerUnavailable=true;
+    const unconfirmed=await call("/v1/academic/sessions/sess1/private-classroom/room1/media/emergency-stop","ownerA",{reason:"Safeguarding precaution",confirmed:true});
+    assert.equal(unconfirmed.status,503);
+    assert.equal((await call("/v1/academic/sessions/sess1/private-classroom/room1/media/viewer-token","studentA",{})).status,403);
+    providerUnavailable=false;
     const stopRes = await call("/v1/academic/sessions/sess1/private-classroom/room1/media/emergency-stop", "ownerA", {
       reason: "Safeguarding precaution",
       confirmed: true,
     });
     assert.equal(stopRes.status, 200);
+    assert.equal(stopRequests,1);assert.equal(providerEnabled,false);
 
     // After emergency stop, viewer token MUST be denied and recording grant MUST be revoked
     const afterStopToken = await call("/v1/academic/sessions/sess1/private-classroom/room1/media/viewer-token", "studentA", {});
