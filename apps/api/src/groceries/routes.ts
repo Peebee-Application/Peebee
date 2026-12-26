@@ -7,6 +7,7 @@ import { logActivity } from "../admin/activity.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { newId } from "../lib/ids.js";
 import { getDeliverySettings, getPlatformEnvironment, invalidateSettingsCache } from "../lib/settings.js";
+import { haversineKm } from "../lib/geo.js";
 import { postLedgerTransaction } from "../ledger/service.js";
 import { roundFare } from "@peebee/shared";
 
@@ -26,6 +27,9 @@ async function getGrocerySettings() {
     "groceries_market_cash_reimbursement_enabled",
     "groceries_market_cash_reimbursement_cap_ugx",
     "groceries_market_shortfall_timeout_minutes",
+    "groceries_directory_radius_km",
+    "groceries_market_stage_priority_enabled",
+    "groceries_discovery_unclaimed_visible",
   ];
   const res = await db.execute({
     sql: `SELECT key, value FROM settings WHERE key IN (${keys.map(() => "?").join(",")})`,
@@ -43,6 +47,9 @@ async function getGrocerySettings() {
     cashReimbursementEnabled: (map.get("groceries_market_cash_reimbursement_enabled") ?? "0") === "1",
     cashReimbursementCapUgx: Math.max(0, Number(map.get("groceries_market_cash_reimbursement_cap_ugx") ?? 15000) || 15000),
     shortfallTimeoutMinutes: Math.max(3, Number(map.get("groceries_market_shortfall_timeout_minutes") ?? 10) || 10),
+    directoryRadiusKm: Math.max(1, Number(map.get("groceries_directory_radius_km") ?? 15) || 15),
+    marketStagePriorityEnabled: (map.get("groceries_market_stage_priority_enabled") ?? "1") === "1",
+    discoveryUnclaimedVisible: (map.get("groceries_discovery_unclaimed_visible") ?? "1") === "1",
   };
 }
 
@@ -107,6 +114,227 @@ groceriesRoutes.get("/groceries/home", async (c) => {
   }
 
   return c.json({ settings, supermarkets, groceryShops, markets });
+});
+
+groceriesRoutes.get("/groceries/directory/:mode", async (c) => {
+  const mode = String(c.req.param("mode"));
+  if (!["supermarkets", "shops", "markets"].includes(mode)) {
+    return c.json({ error: "invalid_mode", message: "Mode must be supermarkets, shops, or markets." }, 400);
+  }
+  const settings = await getGrocerySettings();
+  const enabled =
+    mode === "supermarkets" ? settings.supermarketsEnabled
+    : mode === "shops" ? settings.shopsEnabled
+    : settings.marketEnabled;
+  if (!enabled) {
+    return c.json({ mode, enabled: false, radiusKm: settings.directoryRadiusKm, items: [], total: 0, located: false });
+  }
+
+  const environment = await getPlatformEnvironment();
+  const q = String(c.req.query("q") ?? "").trim().toLowerCase();
+  const latRaw = c.req.query("lat");
+  const lngRaw = c.req.query("lng");
+  const lat = latRaw != null && latRaw !== "" && Number.isFinite(Number(latRaw)) ? Number(latRaw) : null;
+  const lng = lngRaw != null && lngRaw !== "" && Number.isFinite(Number(lngRaw)) ? Number(lngRaw) : null;
+  const located = lat != null && lng != null;
+  const radiusKm = Math.max(1, Math.min(100, Number(c.req.query("radiusKm") ?? settings.directoryRadiusKm) || settings.directoryRadiusKm));
+  const limit = Math.max(1, Math.min(100, Number(c.req.query("limit") ?? 40) || 40));
+  const offset = Math.max(0, Number(c.req.query("offset") ?? 0) || 0);
+
+  type DirectoryItem = {
+    id: string;
+    slug: string;
+    entityType: "supermarket" | "grocery_shop" | "market";
+    name: string;
+    branchLabel: string | null;
+    area: string | null;
+    city: string | null;
+    address: string | null;
+    lat: number | null;
+    lng: number | null;
+    distanceKm: number | null;
+    withinCoverage: boolean;
+    openStatus: "open" | "closed" | "unknown";
+    inventoryMode: "stock_managed" | "confirm_availability" | "market_guide";
+    claimStatus: "verified" | "unclaimed" | "candidate";
+    orderingEnabled: boolean;
+    imageUrl: string | null;
+    minOrderAmount: number | null;
+    defaultShoppingFee: number | null;
+    guideCount: number | null;
+    affiliatedVendorCount: number | null;
+    marketDaysLabel: string | null;
+    sourceNote: string | null;
+    sourceDate: string | null;
+  };
+
+  const withDistance = <T extends { lat: number | null; lng: number | null }>(item: T) => {
+    const distanceKm = located && item.lat != null && item.lng != null
+      ? Math.round(haversineKm(lat!, lng!, item.lat, item.lng) * 10) / 10
+      : null;
+    const withinCoverage = !located || distanceKm == null ? true : distanceKm <= radiusKm;
+    return { ...item, distanceKm, withinCoverage };
+  };
+
+  let items: DirectoryItem[] = [];
+
+  if (mode === "markets") {
+    if (await hasTable("grocery_markets")) {
+      const hasVer = await hasColumn("grocery_markets", "verification_status");
+      const mRes = await db.execute({
+        sql: `SELECT m.*,
+                (SELECT COUNT(*) FROM grocery_market_guides g WHERE g.market_id = m.id AND g.availability_signal != 'unavailable') AS guide_count,
+                (SELECT COUNT(*) FROM grocery_market_outlets o WHERE o.market_id = m.id AND o.status = 'active') AS affiliated_vendor_count
+              FROM grocery_markets m
+              WHERE m.active = 1 AND m.environment IN (?, 'live')`,
+        args: [environment],
+      });
+      items = (mRes.rows as Row[]).map((m) =>
+        withDistance({
+          id: String(m.id),
+          slug: String(m.slug),
+          entityType: "market" as const,
+          name: String(m.name),
+          branchLabel: null,
+          area: m.area ? String(m.area) : null,
+          city: m.city ? String(m.city) : "Entebbe",
+          address: m.address ? String(m.address) : null,
+          lat: m.lat != null ? Number(m.lat) : null,
+          lng: m.lng != null ? Number(m.lng) : null,
+          openStatus: "unknown" as const,
+          inventoryMode: "market_guide" as const,
+          claimStatus: hasVer && String(m.verification_status) === "verified" ? ("verified" as const) : ("candidate" as const),
+          orderingEnabled: true,
+          imageUrl: m.image_url ? String(m.image_url) : null,
+          minOrderAmount: null,
+          defaultShoppingFee: Number(m.default_shopping_fee ?? 3000),
+          guideCount: Number(m.guide_count ?? 0),
+          affiliatedVendorCount: Number(m.affiliated_vendor_count ?? 0),
+          marketDaysLabel: m.market_days_label ? String(m.market_days_label) : null,
+          sourceNote: m.source_note ? String(m.source_note) : null,
+          sourceDate: m.source_date ? String(m.source_date) : null,
+        }),
+      );
+    }
+  } else {
+    const entityType = mode === "supermarkets" ? "supermarket" : "grocery_shop";
+    const hasGroceryMode = await hasColumn("stores", "grocery_mode");
+    const hasInvMode = await hasColumn("stores", "inventory_mode");
+    const hasServiceArea = await hasColumn("stores", "service_area");
+
+    const storeSql = hasGroceryMode
+      ? entityType === "supermarket"
+        ? `SELECT s.id, s.slug, s.name, s.address, s.lat, s.lng, s.is_open, s.min_order_amount, s.logo_url, s.banner_url, s.sub_category,
+                  s.grocery_mode, ${hasInvMode ? "s.inventory_mode" : "'stock_managed' AS inventory_mode"},
+                  ${hasServiceArea ? "s.service_area" : "NULL AS service_area"}
+           FROM stores s
+           WHERE s.category = 'groceries' AND s.status = 'active' AND s.environment = ?
+             AND (s.grocery_mode = 'supermarket' OR (s.grocery_mode IS NULL AND lower(COALESCE(s.sub_category,'')) = 'supermarket'))`
+        : `SELECT s.id, s.slug, s.name, s.address, s.lat, s.lng, s.is_open, s.min_order_amount, s.logo_url, s.banner_url, s.sub_category,
+                  s.grocery_mode, ${hasInvMode ? "s.inventory_mode" : "'stock_managed' AS inventory_mode"},
+                  ${hasServiceArea ? "s.service_area" : "NULL AS service_area"}
+           FROM stores s
+           WHERE s.category = 'groceries' AND s.status = 'active' AND s.environment = ?
+             AND s.grocery_mode IN ('grocery_shop', 'specialty')`
+      : `SELECT s.id, s.slug, s.name, s.address, s.lat, s.lng, s.is_open, s.min_order_amount, s.logo_url, s.banner_url, s.sub_category
+         FROM stores s
+         WHERE s.category = 'groceries' AND s.status = 'active' AND s.environment = ?`;
+
+    const storesRes = await db.execute({ sql: storeSql, args: [environment] });
+    for (const s of storesRes.rows as Row[]) {
+      items.push(
+        withDistance({
+          id: String(s.id),
+          slug: String(s.slug ?? s.id),
+          entityType,
+          name: String(s.name),
+          branchLabel: s.service_area ? String(s.service_area) : null,
+          area: s.service_area ? String(s.service_area) : null,
+          city: null,
+          address: s.address ? String(s.address) : null,
+          lat: s.lat != null ? Number(s.lat) : null,
+          lng: s.lng != null ? Number(s.lng) : null,
+          openStatus: Number(s.is_open ?? 0) === 1 ? ("open" as const) : ("closed" as const),
+          inventoryMode: String(s.inventory_mode ?? "stock_managed") === "confirm_availability" ? ("confirm_availability" as const) : ("stock_managed" as const),
+          claimStatus: "verified" as const,
+          orderingEnabled: true,
+          imageUrl: s.logo_url ? String(s.logo_url) : s.banner_url ? String(s.banner_url) : null,
+          minOrderAmount: s.min_order_amount != null ? Number(s.min_order_amount) : null,
+          defaultShoppingFee: null,
+          guideCount: null,
+          affiliatedVendorCount: null,
+          marketDaysLabel: null,
+          sourceNote: "Verified Peebee merchant",
+          sourceDate: null,
+        }),
+      );
+    }
+
+    if (settings.discoveryUnclaimedVisible && (await hasTable("grocery_discovery_listings"))) {
+      const discRes = await db.execute({
+        sql: `SELECT * FROM grocery_discovery_listings
+              WHERE entity_type = ? AND status = 'unclaimed' AND environment IN (?, 'live')`,
+        args: [entityType, environment],
+      });
+      for (const d of discRes.rows as Row[]) {
+        items.push(
+          withDistance({
+            id: String(d.id),
+            slug: String(d.slug),
+            entityType,
+            name: String(d.name),
+            branchLabel: d.branch_label ? String(d.branch_label) : null,
+            area: d.area ? String(d.area) : null,
+            city: d.city ? String(d.city) : "Entebbe",
+            address: d.address ? String(d.address) : null,
+            lat: d.lat != null ? Number(d.lat) : null,
+            lng: d.lng != null ? Number(d.lng) : null,
+            openStatus: "unknown" as const,
+            inventoryMode: "stock_managed" as const,
+            claimStatus: "unclaimed" as const,
+            orderingEnabled: false,
+            imageUrl: d.image_url ? String(d.image_url) : null,
+            minOrderAmount: null,
+            defaultShoppingFee: null,
+            guideCount: null,
+            affiliatedVendorCount: null,
+            marketDaysLabel: null,
+            sourceNote: d.provenance_note ? String(d.provenance_note) : String(d.source_name ?? "Public listing"),
+            sourceDate: d.source_date ? String(d.source_date) : null,
+          }),
+        );
+      }
+    }
+  }
+
+  // Filter BEFORE pagination: text filter on entity name/area/address + coverage filter when located
+  const filtered = items.filter((item) => {
+    if (located && item.distanceKm != null && !item.withinCoverage) return false;
+    if (!q) return true;
+    const hay = `${item.name} ${item.branchLabel ?? ""} ${item.area ?? ""} ${item.city ?? ""} ${item.address ?? ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  // Sort: verified/ordering-enabled first within nearby, then nearest distance, then name
+  filtered.sort((a, b) => {
+    if (a.distanceKm != null && b.distanceKm != null && a.distanceKm !== b.distanceKm) {
+      return a.distanceKm - b.distanceKm;
+    }
+    if (a.orderingEnabled !== b.orderingEnabled) return a.orderingEnabled ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+
+  const paged = filtered.slice(offset, offset + limit);
+  return c.json({
+    mode,
+    enabled: true,
+    located,
+    radiusKm,
+    total: filtered.length,
+    offset,
+    limit,
+    items: paged,
+  });
 });
 
 groceriesRoutes.get("/groceries/search", async (c) => {
@@ -222,6 +450,7 @@ groceriesRoutes.get("/groceries/markets/:id", async (c) => {
   const guides = (await db.execute({
     sql: `SELECT g.*, v.label AS variant_label, v.variety, v.size_label, v.color_label, v.ripeness_label,
                  v.unit_label, v.unit_approximate, v.image_url,
+                 ${await hasColumn("grocery_catalog_variants", "quantity_step") ? "v.quantity_step, v.min_quantity, v.image_is_illustrative, v.quality_options_json," : "1 AS quantity_step, 1 AS min_quantity, 1 AS image_is_illustrative, NULL AS quality_options_json,"}
                  f.id AS family_id, f.name AS family_name, f.category, f.is_perishable, f.cold_chain_required
           FROM grocery_market_guides g
           JOIN grocery_catalog_variants v ON v.id = g.variant_id
@@ -276,6 +505,49 @@ groceriesRoutes.post("/groceries/markets/:id/orders", requireAuth, async (c) => 
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const d = parsed.data;
   const environment = await getPlatformEnvironment();
+  const idempotencyKey = c.req.header("Idempotency-Key")?.trim() || null;
+  const supportsIdem = Boolean(idempotencyKey && (await hasTable("grocery_market_order_requests")));
+  const requestHash = idempotencyKey
+    ? JSON.stringify({ marketId: String(market.id), items: d.items, approvedBudgetUgx: d.approvedBudgetUgx, destinationArea: d.destinationArea, allowOutsideMarket: d.allowOutsideMarket })
+    : "";
+  if (supportsIdem && idempotencyKey) {
+    const prev = (await db.execute({
+      sql: "SELECT request_hash, order_id FROM grocery_market_order_requests WHERE environment = ? AND user_id = ? AND idempotency_key = ?",
+      args: [environment, user.sub, idempotencyKey],
+    })).rows[0] as Row | undefined;
+    if (prev) {
+      if (String(prev.request_hash) !== requestHash) {
+        return c.json({ error: "idempotency_conflict", message: "This Idempotency-Key was already used for a different market basket." }, 409);
+      }
+      const existingOrder = (await db.execute({ sql: "SELECT * FROM orders WHERE id = ?", args: [String(prev.order_id)] })).rows[0];
+      const shoppingFeePrev = Number(market.default_shopping_fee ?? 3000);
+      const deliveryFeePrev = Number(existingOrder?.delivery_fee ?? 0);
+      return c.json({
+        ok: true,
+        idempotentReplay: true,
+        order: existingOrder,
+        market: { id: market.id, name: market.name, shoppingFee: shoppingFeePrev },
+        fees: { shoppingFee: shoppingFeePrev, deliveryFee: deliveryFeePrev, approvedBudgetUgx: d.approvedBudgetUgx, total: Number(existingOrder?.estimated_total ?? 0) },
+      }, 200);
+    }
+  }
+
+  // Validate any specified catalog variantId belongs to an active guide for this market
+  const variantIds = d.items.map((it) => it.variantId).filter((v): v is string => Boolean(v));
+  if (variantIds.length > 0 && (await hasTable("grocery_market_guides"))) {
+    const validRes = await db.execute({
+      sql: `SELECT variant_id FROM grocery_market_guides
+            WHERE market_id = ? AND availability_signal != 'unavailable'
+              AND variant_id IN (${variantIds.map(() => "?").join(",")})`,
+      args: [String(market.id), ...variantIds],
+    });
+    const validSet = new Set((validRes.rows as Row[]).map((r) => String(r.variant_id)));
+    const invalid = variantIds.find((vid) => !validSet.has(vid));
+    if (invalid) {
+      return c.json({ error: "variant_not_in_market", message: `Item variant ${invalid} is not currently available in ${String(market.name)}.` }, 409);
+    }
+  }
+
   const deliverySettings = await getDeliverySettings();
 
   const shoppingFee = Number(market.default_shopping_fee ?? 3000);
@@ -309,19 +581,21 @@ groceriesRoutes.post("/groceries/markets/:id/orders", requireAuth, async (c) => 
           args: [newId("item"), listId, it.name, qtyInt, it.estimatedUnitPrice, it.note ?? null],
         });
   }
+  const hasBudgetCap = await hasColumn("orders", "market_budget_cap_ugx");
   stmts.push(
     {
       sql: `INSERT INTO orders (
               id, list_id, customer_id, stage, type, payment_rail, estimated_total, delivery_fee, shopping_fee,
               pickup_area, pickup_address, pickup_lat, pickup_lng,
               destination_area, destination_address, destination_lat, destination_lng,
-              market_id, allow_outside_market, environment
-            ) VALUES (?, ?, ?, 'Create', 'shopping', 'escrow', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              market_id, allow_outside_market, environment${hasBudgetCap ? ", market_budget_cap_ugx" : ""}
+            ) VALUES (?, ?, ?, 'Create', 'shopping', 'escrow', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${hasBudgetCap ? ", ?" : ""})`,
       args: [
         orderId, listId, user.sub, estimatedTotal, deliveryFee, shoppingFee,
         String(market.name), String(market.address ?? market.area), Number(market.lat), Number(market.lng),
         d.destinationArea, d.destinationAddress ?? null, d.destinationLat ?? null, d.destinationLng ?? null,
         String(market.id), d.allowOutsideMarket ? 1 : 0, environment,
+        ...(hasBudgetCap ? [d.approvedBudgetUgx] : []),
       ],
     },
     {
@@ -329,6 +603,12 @@ groceriesRoutes.post("/groceries/markets/:id/orders", requireAuth, async (c) => 
       args: [newId("evt"), orderId, `Market order created for ${String(market.name)} (budget UGX ${d.approvedBudgetUgx.toLocaleString()}, shopping fee UGX ${shoppingFee.toLocaleString()})`, user.sub],
     },
   );
+  if (supportsIdem && idempotencyKey) {
+    stmts.push({
+      sql: "INSERT OR IGNORE INTO grocery_market_order_requests (environment, user_id, idempotency_key, request_hash, order_id) VALUES (?, ?, ?, ?, ?)",
+      args: [environment, user.sub, idempotencyKey, requestHash, orderId],
+    });
+  }
   await executeBatch(stmts);
   const order = (await db.execute({ sql: "SELECT * FROM orders WHERE id = ?", args: [orderId] })).rows[0];
   return c.json({ ok: true, order, market: { id: market.id, name: market.name, shoppingFee }, fees: { shoppingFee, deliveryFee, approvedBudgetUgx: d.approvedBudgetUgx, total: estimatedTotal } }, 201);
@@ -725,8 +1005,12 @@ groceriesRoutes.post("/admin/groceries/disputes/:id/resolve", requireAuth, requi
   const d = parsed.data;
 
   if (d.status === "resolved_refund" && d.refundAmountUgx > 0) {
-    const order = (await db.execute({ sql: "SELECT customer_id, environment FROM orders WHERE id = ?", args: [String(dispute.order_id)] })).rows[0] as Row | undefined;
+    const order = (await db.execute({ sql: "SELECT customer_id, environment, estimated_total, final_total FROM orders WHERE id = ?", args: [String(dispute.order_id)] })).rows[0] as Row | undefined;
     if (!order) return c.json({ error: "order_not_found" }, 404);
+    const maxRefundable = Math.max(Number(order.final_total ?? 0), Number(order.estimated_total ?? 0));
+    if (maxRefundable > 0 && d.refundAmountUgx > maxRefundable) {
+      return c.json({ error: "refund_exceeds_order_total", message: `Refund cannot exceed the order total of UGX ${maxRefundable.toLocaleString()}.` }, 409);
+    }
     const env = String(order.environment) as "live" | "sandbox";
     const balCol = env === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
     await postLedgerTransaction({
@@ -828,6 +1112,9 @@ const grocerySettingsSchema = z.object({
   cashReimbursementEnabled: z.boolean().optional(),
   cashReimbursementCapUgx: z.number().int().min(0).max(200_000).optional(),
   shortfallTimeoutMinutes: z.number().int().min(3).max(60).optional(),
+  directoryRadiusKm: z.number().min(1).max(100).optional(),
+  marketStagePriorityEnabled: z.boolean().optional(),
+  discoveryUnclaimedVisible: z.boolean().optional(),
 });
 
 groceriesRoutes.put("/admin/groceries/settings", requireAuth, requireRole("admin"), requirePermission("settings.manage"), async (c) => {
@@ -846,6 +1133,9 @@ groceriesRoutes.put("/admin/groceries/settings", requireAuth, requireRole("admin
   if (d.cashReimbursementEnabled !== undefined) updates.push(["groceries_market_cash_reimbursement_enabled", d.cashReimbursementEnabled ? "1" : "0"]);
   if (d.cashReimbursementCapUgx !== undefined) updates.push(["groceries_market_cash_reimbursement_cap_ugx", String(d.cashReimbursementCapUgx)]);
   if (d.shortfallTimeoutMinutes !== undefined) updates.push(["groceries_market_shortfall_timeout_minutes", String(d.shortfallTimeoutMinutes)]);
+  if (d.directoryRadiusKm !== undefined) updates.push(["groceries_directory_radius_km", String(d.directoryRadiusKm)]);
+  if (d.marketStagePriorityEnabled !== undefined) updates.push(["groceries_market_stage_priority_enabled", d.marketStagePriorityEnabled ? "1" : "0"]);
+  if (d.discoveryUnclaimedVisible !== undefined) updates.push(["groceries_discovery_unclaimed_visible", d.discoveryUnclaimedVisible ? "1" : "0"]);
 
   if (updates.length) {
     await executeBatch(updates.map(([k, v]) => ({ sql: "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", args: [k, v] })));
@@ -938,4 +1228,51 @@ groceriesRoutes.post("/admin/groceries/markets/:id/outlets", requireAuth, requir
   });
   await logActivity({ actor: admin, action: "groceries.market_outlet.upsert", summary: `Updated affiliated market outlet for ${marketId}`, entityType: "grocery_market", entityId: marketId, after: d });
   return c.json({ ok: true }, 201);
+});
+
+groceriesRoutes.get("/admin/groceries/discovery", requireAuth, requireRole("admin"), async (c) => {
+  if (!(await hasTable("grocery_discovery_listings"))) return c.json({ listings: [] });
+  const rows = (await db.execute("SELECT * FROM grocery_discovery_listings ORDER BY entity_type, status, name")).rows;
+  return c.json({ listings: rows });
+});
+
+groceriesRoutes.patch("/admin/groceries/discovery/:id", requireAuth, requireRole("admin"), requirePermission("merchants.manage"), async (c) => {
+  if (!(await hasTable("grocery_discovery_listings"))) return c.json({ error: "migration_pending" }, 503);
+  const admin = c.get("user");
+  const id = String(c.req.param("id"));
+  const parsed = z.object({
+    status: z.enum(["unclaimed", "field_verification", "claimed", "disabled"]).optional(),
+    claimedStoreId: z.string().nullable().optional(),
+    lat: z.number().min(-90).max(90).nullable().optional(),
+    lng: z.number().min(-180).max(180).nullable().optional(),
+    address: z.string().trim().max(240).optional(),
+    provenanceNote: z.string().trim().max(300).optional(),
+  }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const existing = (await db.execute({ sql: "SELECT * FROM grocery_discovery_listings WHERE id = ?", args: [id] })).rows[0] as Row | undefined;
+  if (!existing) return c.json({ error: "not_found" }, 404);
+  const d = parsed.data;
+  await db.execute({
+    sql: `UPDATE grocery_discovery_listings
+          SET status = COALESCE(?, status),
+              claimed_store_id = CASE WHEN ? IS NOT NULL THEN ? ELSE claimed_store_id END,
+              lat = CASE WHEN ? IS NOT NULL THEN ? ELSE lat END,
+              lng = CASE WHEN ? IS NOT NULL THEN ? ELSE lng END,
+              address = COALESCE(?, address),
+              provenance_note = COALESCE(?, provenance_note),
+              updated_at = datetime('now')
+          WHERE id = ?`,
+    args: [
+      d.status ?? null,
+      d.claimedStoreId !== undefined ? 1 : null, d.claimedStoreId ?? null,
+      d.lat !== undefined ? 1 : null, d.lat ?? null,
+      d.lng !== undefined ? 1 : null, d.lng ?? null,
+      d.address ?? null,
+      d.provenanceNote ?? null,
+      id,
+    ],
+  });
+  await logActivity({ actor: admin, action: "groceries.discovery.update", summary: `Updated discovery listing ${id}`, entityType: "grocery_discovery_listing", entityId: id, after: d });
+  const updated = (await db.execute({ sql: "SELECT * FROM grocery_discovery_listings WHERE id = ?", args: [id] })).rows[0];
+  return c.json({ ok: true, listing: updated });
 });
