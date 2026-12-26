@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS rideshare_route_follows_v2 (
 );
 INSERT OR IGNORE INTO rideshare_route_follows_v2 (user_id, route_key, environment, origin_label, dest_label, notify_on, created_at)
 SELECT user_id, route_key, 'live', origin_label, dest_label, notify_on, created_at FROM rideshare_route_follows;
+PRAGMA legacy_alter_table = ON;
 DROP TABLE rideshare_route_follows;
 ALTER TABLE rideshare_route_follows_v2 RENAME TO rideshare_route_follows;
+PRAGMA legacy_alter_table = OFF;
 CREATE INDEX IF NOT EXISTS idx_rideshare_route_follows_env_route ON rideshare_route_follows(environment, route_key);
