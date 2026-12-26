@@ -29,10 +29,10 @@ export default function SproutsFamilyPage(){
  const visits=view?.visits.filter(x=>x.learnerRef===g?.learnerRef&&x.schoolId===g?.schoolId)??[];
  const current=view?.pickups.filter(x=>x.guardianLinkId===link&&x.status==="authorized")??[];
  return <div className="mx-auto max-w-2xl space-y-4 px-4 pb-10"><h1 className="page-title">Sprouts family</h1><MySchoolTuition kind="sprouts_guardian"/>
- <p className="text-sm text-ink-500">{env==='sandbox'?'Sandbox demonstration only. Never use this to collect a real child.':'Verified family access only. Follow school pickup and safeguarding procedures.'}</p>
+ <p className="text-sm text-ink-500">{env==='live'?'Verified family access only. Follow school pickup and safeguarding procedures.':'No live family authorization is confirmed. Practice and sandbox must never be used to collect a real child.'}</p>
  {err&&<p role="alert" className="text-red-600">{err}</p>}{notice&&<p role="status">{notice}</p>}
- {!view?.ready?<p>No authorized family care available.</p>:<>
- {view.guardians.filter(a=>a.status==="invited").map(a=><section className="rounded-2xl border p-4 space-y-3" key={a.id}><p>Invitation for {a.learnerRef}</p><button disabled={busy} onClick={()=>void act(()=>api.sproutsAcceptGuardian(a.id),"Invitation acknowledged. School must now review identity.")} className="rounded-xl bg-gold text-black px-4 py-3 font-semibold">Accept synthetic guardian invitation</button></section>)}
+ {!view?.ready?<p>{env==='live'?'No authorized family care available.':'No sandbox family care available.'}</p>:<>
+ {view.guardians.filter(a=>a.status==="invited").map(a=><section className="rounded-2xl border p-4 space-y-3" key={a.id}><p>Invitation for {a.learnerRef}</p><button disabled={busy} onClick={()=>void act(()=>api.sproutsAcceptGuardian(a.id),"Invitation acknowledged. School must now review identity.")} className="rounded-xl bg-gold text-black px-4 py-3 font-semibold">{env==='live'?'Accept guardian invitation':'Accept synthetic guardian invitation'}</button></section>)}
  {view.guardians.filter(a=>a.status==="accepted").map(a=><p className="text-sm" key={a.id}>{a.learnerRef}: awaiting independent school identity review.</p>)}
  <label className="block">Verified learner<select className="w-full rounded-xl border p-3" value={link} onChange={e=>{setLink(e.target.value);setCollector("");setVisit("");setPass(null)}}><option value="">Select learner</option>{children.map(a=><option value={a.id} key={a.id}>{a.learnerRef}</option>)}</select></label>
  {g&&<>
