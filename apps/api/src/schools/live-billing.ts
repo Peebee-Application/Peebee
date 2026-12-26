@@ -15,12 +15,15 @@ import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { hasTable, hasColumn } from "../lib/schema.js";
 import { newId } from "../lib/ids.js";
 import { primaryWalletMovementStatements, isAtomicAbort } from "../wallet/service.js";
-import { resolveProvider } from "../payments/service.js";
+import { getPaymentAdapter, resolveProvider } from "../payments/service.js";
 import { PaymentProviderError } from "../payments/gateway.js";
+import { providerUsesTestCredentials } from "../payments/credentials.js";
+import type { PaymentProviderIdentity } from "../lib/settings.js";
 import {
   getSchoolEnvironment,
   isSchoolLiveAuthorized,
   schoolLiveAuthorizedSQL,
+  schoolPolicyKey,
   type SchoolEnv,
 } from "./live-authorization.js";
 import { readPolicy, schoolPlanSchema } from "./subscription-routes.js";
@@ -162,6 +165,79 @@ async function resolveCollectionProvider(
   }
 }
 
+/** An administrator is a reviewer, not a payment oracle. An existing intent
+ * can only be finalized against the original provider reference, and only
+ * when the provider's own response proves the exact collection. Unknown or
+ * unavailable references remain pending for recovery, never presumed failed. */
+async function verifiedProviderOutcome(intent: Row, env: SchoolEnv, ref: string, outcome: string): Promise<boolean> {
+  if (intent.provider_ref !== ref || !intent.provider || !["mtn_momo","airtel_money","card"].includes(String(intent.method))) return false;
+  const provider = String(intent.provider);
+  if (env === "live") {
+    if (!["mtn","airtel","yo","flutterwave"].includes(provider) || await providerUsesTestCredentials(provider as PaymentProviderIdentity)) return false;
+  } else if (!provider.endsWith("_mock")) return false;
+  // A request to expire/cancel is not evidence that a collection failed.
+  if (outcome !== "verified" && outcome !== "failed") return false;
+  const adapter = getPaymentAdapter(provider);
+  if (!adapter) return false;
+  try {
+    const result = await adapter.checkStatus(ref, String(intent.created_at), "collection");
+    const proof = result.verification;
+    if (proof?.reference !== ref) return false;
+    return outcome === "verified"
+      ? result.status === "SUCCEEDED" && proof.amount === Number(intent.amount_ugx) && proof.currency?.toUpperCase() === "UGX"
+      : result.status === "FAILED";
+  } catch { return false; }
+}
+
+/** Current, exact payer authority and policy, reused in the conditional
+ * wallet write itself so a revocation/competing payment cannot race it. */
+function tuitionPayable(env: SchoolEnv): string {
+  const key = schoolPolicyKey(env);
+  const flag = (name: string) => `COALESCE((SELECT CASE WHEN json_valid(value) THEN json_extract(value,'$.${name}') ELSE 0 END FROM settings WHERE key='${key}'),0)=1`;
+  const stageAuthority = (["sprouts","foundations","academy","compass"] as const).map(stage =>
+    `(t.stage='${stage}' AND ${schoolLiveAuthorizedSQL(env, "s.id", "s.owner_id", stage === "compass" ? "campus" : stage)})`
+  ).join(" OR ");
+  return `(SELECT value FROM settings WHERE key='platform_environment')='${env}'
+    AND ${flag("allowSchoolTuition")} AND ${flag("allowSchoolTuitionSettlement")}
+    AND s.status='active' AND s.owner_id=t.owner_id AND s.kind!='independent_tutor'
+    AND ${schoolLiveAuthorizedSQL(env, "s.id", "s.owner_id", "tuition_billing")}
+    AND (${stageAuthority})
+    AND EXISTS(SELECT 1 FROM users u WHERE u.id=t.payer_id AND ${staffVerifiedUserSQL("u")})
+    AND EXISTS(SELECT 1 FROM school_academic_admissions a JOIN school_pilot_profiles p ON p.school_id=a.school_id AND p.environment=a.environment
+      WHERE a.id=t.admission_id AND a.school_id=t.school_id AND a.environment=t.environment AND a.status='enrolled'
+        AND a.learner_ref=t.learner_ref AND a.term_label=t.term_label AND a.stage=t.stage AND a.delivery_model=t.delivery_model
+        AND p.status='pilot_approved' AND instr(','||p.stages||',',','||a.stage||',')>0
+        AND instr(','||p.delivery_models||',',','||a.delivery_model||',')>0)
+    AND ((t.payer_kind='student' AND t.stage='compass' AND EXISTS(SELECT 1 FROM school_academic_account_roles m
+      WHERE m.id=t.payer_link_id AND m.school_id=t.school_id AND m.owner_id=t.owner_id AND m.environment=t.environment
+        AND m.admission_id=t.admission_id AND m.account_id=t.payer_id AND m.role='student' AND m.status='verified'))
+      OR (t.payer_kind='academic_guardian' AND t.stage IN ('foundations','academy') AND ${flag("allowSchoolGuardianAccess")}
+        AND EXISTS(SELECT 1 FROM school_academic_guardian_links g WHERE g.id=t.payer_link_id AND g.school_id=t.school_id
+          AND g.owner_id=t.owner_id AND g.environment=t.environment AND g.admission_id=t.admission_id AND g.account_id=t.payer_id AND g.status='verified'))
+      OR (t.payer_kind='sprouts_guardian' AND t.stage='sprouts' AND EXISTS(SELECT 1 FROM sprouts_guardians g
+        WHERE g.id=t.payer_link_id AND g.school_id=t.school_id AND g.environment=t.environment AND g.verified_by=t.owner_id
+          AND g.learner_ref=t.learner_ref AND g.guardian_id=t.payer_id AND g.status='verified')
+        AND NOT EXISTS(SELECT 1 FROM sprouts_custody_cases k WHERE k.school_id=t.school_id AND k.environment=t.environment
+          AND k.learner_ref=t.learner_ref AND k.status IN ('open','review_requested'))))
+    AND NOT EXISTS(SELECT 1 FROM school_tuition_payment_intents i WHERE i.obligation_id=t.id AND i.environment=t.environment AND i.status='pending')
+    AND NOT EXISTS(SELECT 1 FROM school_tuition_live_receipts r WHERE r.obligation_id=t.id AND r.environment=t.environment
+      AND (NOT (${walletReceiptProof("r")}) OR EXISTS(SELECT 1 FROM school_tuition_live_refunds f WHERE f.receipt_id=r.id AND f.status='approved' AND NOT (${walletRefundProof("f","r")}))))`;
+}
+const tuitionRemaining = `(t.gross_ugx-t.waiver_ugx-COALESCE((SELECT SUM(r.amount_ugx) FROM school_tuition_live_receipts r
+  WHERE r.obligation_id=t.id AND r.school_id=t.school_id AND r.environment=t.environment AND r.owner_id=t.owner_id AND r.payer_id=t.payer_id
+  AND NOT EXISTS(SELECT 1 FROM school_tuition_live_refunds rf WHERE rf.receipt_id=r.id AND rf.environment=r.environment AND rf.status='approved')),0))`;
+
+export const walletReceiptProof = (r: string) => `${r}.method='wallet' AND ${r}.provider='peebee_wallet' AND EXISTS(
+  SELECT 1 FROM school_tuition_payment_intents i JOIN wallet_ledger l ON l.idempotency_key=${r}.ledger_key AND l.environment=${r}.environment
+  WHERE i.id=${r}.intent_id AND i.receipt_id=${r}.id AND i.status='verified' AND i.environment=${r}.environment
+    AND i.school_id=${r}.school_id AND i.obligation_id=${r}.obligation_id AND i.owner_id=${r}.owner_id
+    AND i.payer_id=${r}.payer_id AND i.amount_ugx=${r}.amount_ugx AND l.user_id=${r}.payer_id
+    AND l.type='order_payment' AND l.wallet_id IS NULL AND l.amount=-${r}.amount_ugx)`;
+
+export const walletRefundProof = (f: string, r: string) => `EXISTS(SELECT 1 FROM wallet_ledger l
+  WHERE l.idempotency_key=${f}.ledger_key AND l.environment=${r}.environment AND l.user_id=${r}.payer_id
+    AND l.type='refund' AND l.wallet_id IS NULL AND l.amount=${r}.amount_ugx)`;
+
 export const schoolLiveBillingRoutes = new Hono();
 const routes = schoolLiveBillingRoutes;
 
@@ -276,7 +352,7 @@ routes.post("/schools/:schoolId/subscription/cycles/:contractId/pay-intent", req
   }
 
   // Verify school owner, policy, acknowledged cycle within grace period, and exact frozen amount
-  const { policy } = await readPolicy(env);
+  const { policy, raw: policyRaw } = await readPolicy(env);
   if (!policy.enabled) return fail(c, 409, "subscription_disabled", "Institutional subscription billing is disabled in policy.");
 
   const cycleRow = (
@@ -349,8 +425,18 @@ routes.post("/schools/:schoolId/subscription/cycles/:contractId/pay-intent", req
                 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'peebee_wallet', ?, ?, 'verified', datetime('now')
                 WHERE NOT EXISTS(
                   SELECT 1 FROM school_subscription_payment_intents
-                  WHERE cycle_id=? AND environment=? AND status='verified'
-                )`,
+                  WHERE cycle_id=? AND environment=? AND status IN ('pending','verified')
+                ) AND (SELECT value FROM settings WHERE key='platform_environment')=?
+                  AND (SELECT value FROM settings WHERE key=?)=?
+                  AND EXISTS(SELECT 1 FROM school_subscription_cycle_previews q
+                    JOIN school_subscription_contract_previews x ON x.id=q.contract_id AND x.school_id=q.school_id AND x.environment=q.environment
+                    JOIN edu_schools s ON s.id=q.school_id
+                    WHERE q.id=? AND q.contract_id=? AND q.school_id=? AND q.environment=? AND q.status='acknowledged'
+                      AND q.revision=? AND q.grace_until>=datetime('now') AND q.estimate_json=? AND x.plan_json=?
+                      AND x.owner_id=? AND x.status='scheduled_preview' AND s.owner_id=x.owner_id AND s.status='active'
+                      AND ${schoolLiveAuthorizedSQL(env,"s.id","s.owner_id","subscription_billing")}
+                      AND NOT EXISTS(SELECT 1 FROM school_subscription_entitlements e WHERE e.contract_id=x.id AND e.environment=x.environment
+                        AND e.current_period_end>q.period_end))`,
           args: [
             intentId,
             f.cycleId,
@@ -365,6 +451,10 @@ routes.post("/schools/:schoolId/subscription/cycles/:contractId/pay-intent", req
             amountUgx > 0 ? ledgerKey : null,
             f.cycleId,
             env,
+            env,
+            schoolPolicyKey(env),
+            policyRaw,
+            f.cycleId,contractId,schoolId,env,f.cycleRevision,String(cycleRow.estimate_json),String(cycleRow.plan_json),actor,
           ],
         },
         requireChangedRow,
@@ -412,6 +502,9 @@ routes.post("/schools/:schoolId/subscription/cycles/:contractId/pay-intent", req
     return c.json({ ok: true, intent: shapeSubIntent(saved) }, 201);
   }
 
+  // Do not create apparently payable live intents until actual provider
+  // dispatch, durable lookup, and verified custody are integrated.
+  if (env === "live") return fail(c, 409, "live_rail_not_ready", "This school payment rail is not yet independently verified. Use an authorized wallet or contact the school.");
   // Case 2: External Peebee payment rail (mtn_momo / airtel_money / card)
   // NEVER grants entitlement until authoritative verification confirms settlement!
   const rail = await resolveCollectionProvider(env, f.method);
@@ -500,6 +593,10 @@ routes.post(
     }
     if (String(intent.status) !== "pending" || Number(intent.revision) !== f.revision) {
       return fail(c, 409, "intent_state_conflict", "Payment intent is no longer pending or revision is stale.");
+    }
+
+    if (!(await verifiedProviderOutcome(intent, env, f.providerRef, f.outcome))) {
+      return fail(c, 409, "provider_verification_required", "Provider has not proved this exact collection outcome. The intent remains pending.");
     }
 
     if (f.outcome !== "verified") {
@@ -685,8 +782,7 @@ routes.post("/academic/me/tuition-obligations/:id/pay-intent", requireAuth, asyn
             FROM school_tuition_obligations t
             JOIN edu_schools s ON s.id = t.school_id
             WHERE t.id = ? AND t.environment = ? AND t.payer_id = ? AND t.status = 'issued' AND t.revision = ?
-              AND s.status = 'active' AND s.owner_id = t.owner_id
-              AND ${schoolLiveAuthorizedSQL(env, "s.id", "s.owner_id", "tuition_billing")}`,
+              AND ${tuitionPayable(env)}`,
       args: [obligationId, env, actor, f.revision],
     })
   ).rows[0] as Row | undefined;
@@ -732,8 +828,12 @@ routes.post("/academic/me/tuition-obligations/:id/pay-intent", requireAuth, asyn
         {
           sql: `INSERT INTO school_tuition_payment_intents
                 (id, obligation_id, school_id, environment, owner_id, payer_id, obligation_revision, amount_ugx, expected_balance_ugx, method, provider, request_id, ledger_key, receipt_id, status, verified_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'wallet', 'peebee_wallet', ?, ?, ?, 'verified', datetime('now'))`,
-          args: [intentId, obligationId, schoolId, env, ownerId, actor, f.revision, f.amountUgx, f.expectedBalanceUgx, f.requestId, ledgerKey, receiptId],
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'wallet', 'peebee_wallet', ?, ?, ?, 'verified', datetime('now')
+                FROM school_tuition_obligations t JOIN edu_schools s ON s.id=t.school_id
+                WHERE t.id=? AND t.environment=? AND t.school_id=? AND t.payer_id=? AND t.status='issued' AND t.revision=?
+                  AND ${tuitionPayable(env)} AND ${tuitionRemaining}=?`,
+          args: [intentId, obligationId, schoolId, env, ownerId, actor, f.revision, f.amountUgx, f.expectedBalanceUgx, f.requestId, ledgerKey, receiptId,
+            obligationId, env, schoolId, actor, f.revision, f.expectedBalanceUgx],
         },
         requireChangedRow,
         {
@@ -755,6 +855,7 @@ routes.post("/academic/me/tuition-obligations/:id/pay-intent", requireAuth, asyn
     return c.json({ ok: true, intent: shapeTuitionIntent(saved), receiptId }, 201);
   }
 
+  if (env === "live") return fail(c, 409, "live_rail_not_ready", "This school payment rail is not yet independently verified. Use an authorized wallet or contact the school.");
   // External rail (mtn_momo / airtel_money / card) -> pending until verified!
   const rail = await resolveCollectionProvider(env, f.method);
   if ("error" in rail) return fail(c, 409, rail.error, rail.message);
@@ -828,6 +929,10 @@ routes.post(
     }
     if (String(intent.status) !== "pending" || Number(intent.revision) !== f.revision) {
       return fail(c, 409, "intent_state_conflict", "Tuition payment intent is no longer pending or revision is stale.");
+    }
+
+    if (!(await verifiedProviderOutcome(intent, env, f.providerRef, f.outcome))) {
+      return fail(c, 409, "provider_verification_required", "Provider has not proved this exact collection outcome. The intent remains pending.");
     }
 
     if (f.outcome !== "verified") {
@@ -920,7 +1025,7 @@ routes.post("/schools/:schoolId/tuition-live-refunds", requireAuth, async (c) =>
           JOIN edu_schools s ON s.id = r.school_id AND s.owner_id = r.owner_id
           JOIN users caller ON caller.id = ?
           WHERE r.id = ? AND r.school_id = ? AND r.environment = ?
-            AND caller.id <> s.owner_id
+            AND caller.id <> s.owner_id AND ${walletReceiptProof("r")}
             AND ${staffAuthoritySQL("s.id", "caller.id", "bursar", env)}`,
     args: [fid, parsed.data.reason, actor, parsed.data.receiptId, schoolId, env],
   });
@@ -946,11 +1051,11 @@ routes.post("/schools/:schoolId/tuition-live-refunds/:refundId/review", requireA
     await db.execute({
       sql: `SELECT rf.*, r.payer_id, r.amount_ugx
             FROM school_tuition_live_refunds rf
-            JOIN school_tuition_live_receipts r ON r.id = rf.receipt_id
-            JOIN edu_schools s ON s.id = rf.school_id
+            JOIN school_tuition_live_receipts r ON r.id = rf.receipt_id AND r.school_id=rf.school_id AND r.environment=rf.environment AND r.owner_id=rf.owner_id
+            JOIN edu_schools s ON s.id = rf.school_id AND s.owner_id=rf.owner_id
             JOIN users caller ON caller.id = ?
             WHERE rf.id = ? AND rf.school_id = ? AND rf.environment = ?
-              AND s.owner_id = caller.id AND ${staffVerifiedUserSQL("caller")}`,
+              AND s.owner_id = caller.id AND ${staffVerifiedUserSQL("caller")} AND ${walletReceiptProof("r")}`,
       args: [actor, refundId, schoolId, env],
     })
   ).rows[0] as Row | undefined;
@@ -983,7 +1088,13 @@ routes.post("/schools/:schoolId/tuition-live-refunds/:refundId/review", requireA
       {
         sql: `UPDATE school_tuition_live_refunds
               SET status = ?, revision = revision + 1, reviewed_by = ?, reviewed_at = datetime('now'), review_reason = ?, ledger_key = ?
-              WHERE id = ? AND school_id = ? AND environment = ? AND status = 'proposed' AND revision = ? AND proposed_by <> ?`,
+              WHERE id = ? AND school_id = ? AND environment = ? AND status = 'proposed' AND revision = ? AND proposed_by <> ?
+                AND EXISTS(SELECT 1 FROM school_tuition_live_receipts r JOIN edu_schools s ON s.id=r.school_id AND s.owner_id=r.owner_id
+                  JOIN users caller ON caller.id=s.owner_id WHERE r.id=school_tuition_live_refunds.receipt_id
+                    AND r.school_id=school_tuition_live_refunds.school_id AND r.owner_id=school_tuition_live_refunds.owner_id
+                    AND r.environment=school_tuition_live_refunds.environment AND caller.id=?
+                    AND ${staffVerifiedUserSQL("caller")} AND ${walletReceiptProof("r")}
+                    ${f.approve ? `AND ${staffAuthoritySQL("s.id","school_tuition_live_refunds.proposed_by","bursar",env)}` : ""})`,
         args: [
           f.approve ? "approved" : "rejected",
           actor,
@@ -993,6 +1104,7 @@ routes.post("/schools/:schoolId/tuition-live-refunds/:refundId/review", requireA
           schoolId,
           env,
           f.revision,
+          actor,
           actor,
         ],
       },

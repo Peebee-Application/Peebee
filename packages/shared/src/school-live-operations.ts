@@ -207,3 +207,15 @@ export interface SchoolClassroomConnectOrder {
   approvedAt: string | null;
   createdAt: string;
 }
+
+/** Form affordance only. The API still validates the active environment and authority. */
+export function validSchoolReference(environment: 'sandbox'|'live'|null, value:string, maxLength=32):boolean {
+  if(environment==='sandbox')return new RegExp(`^DEMO-[A-Z0-9_-]{1,${Math.min(maxLength,50)}}$`).test(value);
+  const trimmed=value.trim();
+  return environment==='live' && trimmed.length>=2 && trimmed.length<=maxLength && !/^DEMO-/i.test(trimmed) && /^[A-Z0-9][A-Z0-9 .:/_-]{1,110}$/i.test(trimmed);
+}
+export function validSchoolTitle(environment:'sandbox'|'live'|null,value:string):boolean {
+  const trimmed=value.trim();
+  if(environment==='sandbox')return /^DEMO-[A-Z0-9][A-Z0-9 _-]{0,110}$/.test(trimmed);
+  return environment==='live'&&trimmed.length>=3&&trimmed.length<=120&&!/^DEMO-/i.test(trimmed);
+}

@@ -11,7 +11,7 @@ import { requireAuth, requireRole } from "../auth/middleware.js";
 import { requirePermission, requireSuperAdmin } from "../admin/permissions.js";
 import { logActivity } from "../admin/activity.js";
 import { clientIp } from "../lib/ratelimit.js";
-import { db } from "../db/client.js";
+import { db, executeBatch } from "../db/client.js";
 import { hasTable } from "../lib/schema.js";
 import { newId } from "../lib/ids.js";
 import {
@@ -21,6 +21,36 @@ import {
   schoolRefSchema,
 } from "./live-authorization.js";
 import { privateSchoolCloudflareInput, privateSchoolCloudflareViewer } from "./private-classroom-media.js";
+import { verifySchoolInput, stopSchoolInput } from "./private-classroom-provider.js";
+
+// A frozen room participant alone is not authority. Require the current staff appointment,
+// school leadership, session revision, and active verified account on every read.
+const currentTeacher = `EXISTS(SELECT 1 FROM school_academic_account_roles t JOIN users u ON u.id=t.account_id
+  WHERE t.id=r.teacher_role_id AND t.revision=r.teacher_role_revision AND t.environment=r.environment
+    AND t.school_id=r.school_id AND t.owner_id=r.owner_id AND t.account_id=r.opened_by AND t.class_id=x.class_id
+    AND t.role='teacher' AND t.status='verified' AND u.status='active' AND u.role='customer'
+    AND (u.email_verified_at IS NOT NULL OR u.phone_verified_at IS NOT NULL))`;
+const currentRoom = `r.owner_id=s.owner_id AND x.school_id=r.school_id AND x.revision=r.session_revision
+  AND x.kind='lesson' AND x.status='scheduled' AND x.online_seats>0 AND julianday(x.starts_at)<=julianday('now')
+  AND julianday(x.ends_at)>julianday('now') AND ${currentTeacher}
+  AND EXISTS(SELECT 1 FROM school_classroom_readiness q WHERE q.session_id=x.id AND q.school_id=r.school_id AND q.environment=r.environment
+    AND q.owner_id=s.owner_id AND q.teacher_role_id=r.teacher_role_id AND q.teacher_role_revision=r.teacher_role_revision
+    AND q.session_revision=r.session_revision AND q.revision=r.readiness_revision AND q.status='approved'
+    AND q.audio_checked=1 AND q.video_checked=1 AND q.backup_checked=1 AND q.safeguarding_checked=1)`;
+const currentStudent = `EXISTS(SELECT 1 FROM school_private_classroom_participants p
+  JOIN school_academic_account_roles m ON m.id=p.student_role_id AND m.revision=p.student_role_revision
+  JOIN users u ON u.id=m.account_id
+  JOIN school_academic_admissions a ON a.id=m.admission_id AND a.school_id=m.school_id AND a.environment=m.environment
+  JOIN json_each(x.roster_json) j ON json_extract(j.value,'$.admissionId')=a.id AND json_extract(j.value,'$.attendance')='online'
+  JOIN school_academic_cohort_members cm ON cm.admission_id=a.id AND cm.class_id=x.class_id AND cm.school_id=x.school_id
+    AND cm.environment=x.environment AND cm.cohort_id=json_extract(j.value,'$.cohortId') AND cm.status='active'
+  WHERE p.room_id=r.id AND p.school_id=r.school_id AND p.environment=r.environment AND p.account_id=?
+    AND m.account_id=p.account_id AND m.admission_id=p.admission_id AND m.school_id=r.school_id AND m.owner_id=r.owner_id
+    AND m.environment=r.environment AND m.role='student' AND m.status='verified' AND a.status='enrolled' AND a.stage=x.stage
+    AND u.role='customer' AND u.status='active' AND (u.phone_verified_at IS NOT NULL OR u.email_verified_at IS NOT NULL))`;
+const stageScoped = (schoolId:string,stage:unknown,env:'sandbox'|'live') =>
+  stage==='foundations'||stage==='academy'||stage==='compass' ? isSchoolLiveAuthorized(schoolId,stage==='compass'?'campus':stage,env) : Promise.resolve(false);
+
 
 const idSchema = z.string().min(1).max(160);
 const revSchema = z.number().int().min(1);
@@ -295,19 +325,20 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/provi
 
   const room = (
     await db.execute({
-      sql: `SELECT r.*, c.id AS comm_id, c.expires_at AS comm_expires_at, c.status AS comm_status, s.owner_id
+      sql: `SELECT r.*, c.id AS comm_id, c.expires_at AS comm_expires_at, c.status AS comm_status, s.owner_id, x.stage
             FROM school_private_classrooms r
             JOIN edu_schools s ON s.id = r.school_id
+            JOIN school_academic_sessions x ON x.id=r.session_id AND x.environment=r.environment
             LEFT JOIN school_classroom_commissioning c ON c.id = r.commissioning_id AND c.school_id = r.school_id AND c.environment = r.environment
             WHERE r.id = ? AND r.session_id = ? AND r.environment = ? AND r.status = 'open'
-              AND (r.opened_by = ? OR s.owner_id = ?)`,
+              AND (r.opened_by = ? OR s.owner_id = ?) AND ${currentRoom}`,
       args: [roomId, sessionId, env, actor, actor],
     })
   ).rows[0] as Row | undefined;
   if (!room) return fail(c, 404, "not_found", "Open private classroom not found for this authorized teacher/owner.");
 
   const schoolId = String(room.school_id);
-  if (!(await isSchoolLiveAuthorized(schoolId, "private_classroom", env))) {
+  if (!(await isSchoolLiveAuthorized(schoolId, "private_classroom", env)) || !(await stageScoped(schoolId,room.stage,env))) {
     return fail(c, 403, "live_authorization_required", "Verified live private classroom authorization is required.");
   }
   if (f.recordingEnabled) {
@@ -341,7 +372,15 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/provi
     new Date(String(room.comm_expires_at).replace(" ", "T") + "Z").getTime() / 1000,
   );
   const retentionDays = room.recording_retention_days === null ? 30 : Number(room.recording_retention_days);
+  if (env === "live" && providerName !== "private_cloudflare") {
+    return fail(c, 503, "provider_integration_unavailable", "This live media provider has no verified server integration.");
+  }
   if (providerName === "private_cloudflare" && env === "live") {
+    // Signed HLS with this provider uses automatic recording; a non-recording room
+    // cannot silently become a recorded one. Interactive-only rooms remain available.
+    if (!f.recordingEnabled || !f.recordingConsentVerified) return fail(c, 409, "recording_consent_required", "Use the interactive classroom unless approved recording is available.");
+    const prior = (await db.execute({sql:"SELECT id FROM school_classroom_media_sessions WHERE environment='live' AND (room_id=? OR provider_input_id=?)",args:[roomId,f.providerInputId]})).rows[0];
+    if(prior) return fail(c,409,"media_already_bound","This room or provider input is already bound; cannot replace or restart it.");
     const cfPayload = privateSchoolCloudflareInput({
       roomId,
       environment: "live",
@@ -356,13 +395,30 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/provi
     if (!cfPayload) {
       return fail(c, 409, "cloudflare_provisioning_rejected", "Cloudflare Stream live input preconditions failed (commissioning expiry, consent, retention, or origins).");
     }
+    if (!(await verifySchoolInput({inputId:f.providerInputId,roomId,customerDomain:String(providerCfg.customer_domain),allowedOrigins:cfPayload.recording.allowedOrigins,retentionDays}))) {
+      return fail(c,503,"media_provider_unverified","The dedicated provider did not verify this room, signed URLs, restricted origins and retention.");
+    }
+    if (!(await isSchoolLiveAuthorized(schoolId,"private_classroom",env)) || !(await isSchoolLiveAuthorized(schoolId,"classroom_recording",env)) || !(await stageScoped(schoolId,room.stage,env))) return fail(c,403,"live_authorization_required","Classroom authority changed during provider verification.");
   }
 
   const msid = newId("sms");
-  await db.execute({
+  const stageScope = room.stage==='compass'?'campus':room.stage==='academy'?'academy':'foundations';
+  const liveBindingGuard = `EXISTS(SELECT 1 FROM school_private_classrooms r
+    JOIN school_academic_sessions x ON x.id=r.session_id AND x.environment=r.environment
+    JOIN edu_schools s ON s.id=r.school_id
+    JOIN school_classroom_commissioning c ON c.id=r.commissioning_id AND c.school_id=r.school_id AND c.environment=r.environment AND c.owner_id=s.owner_id
+    JOIN school_classroom_media_providers mp ON mp.id=? AND mp.environment=r.environment AND mp.provider=r.delivery_provider
+    WHERE r.id=? AND x.id=? AND r.environment='live' AND r.status='open' AND (r.opened_by=? OR s.owner_id=?) AND ${currentRoom}
+      AND c.id=? AND c.status='approved' AND c.expires_at>datetime('now') AND mp.status='approved' AND mp.revision=?
+      AND ${schoolLiveAuthorizedSQL('live','r.school_id','s.owner_id','private_classroom')}
+      AND ${schoolLiveAuthorizedSQL('live','r.school_id','s.owner_id','classroom_recording')}
+      AND ${schoolLiveAuthorizedSQL('live','r.school_id','s.owner_id',stageScope)})`;
+  const inserted = await db.execute({
     sql: `INSERT INTO school_classroom_media_sessions
           (id, room_id, session_id, school_id, environment, provider_config_id, provider, provider_input_id, commissioning_id, recording_enabled, recording_consent_verified, recording_retention_days, recording_delete_after, low_bandwidth_mode, status, provisioned_by, changed_by)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ?=1 THEN datetime('now','+'||?||' days') ELSE NULL END, ?, 'broadcasting', ?, ?)
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ?=1 THEN datetime('now','+'||?||' days') ELSE NULL END, ?, 'broadcasting', ?, ?
+          WHERE (?='sandbox' OR (NOT EXISTS(SELECT 1 FROM school_classroom_media_sessions WHERE environment='live' AND provider_input_id=?)
+            AND ${liveBindingGuard}))
           ON CONFLICT(room_id, environment) DO UPDATE SET
             provider_input_id=excluded.provider_input_id,
             recording_enabled=excluded.recording_enabled,
@@ -371,7 +427,7 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/provi
             status='broadcasting',
             revision=revision+1,
             changed_by=excluded.changed_by,
-            changed_at=datetime('now')`,
+            changed_at=datetime('now') WHERE school_classroom_media_sessions.environment='sandbox'`,
     args: [
       msid,
       roomId,
@@ -390,18 +446,20 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/provi
       f.lowBandwidthMode,
       actor,
       actor,
+      env,
+      f.providerInputId,
+      String(providerCfg.id),roomId,sessionId,actor,actor,String(room.comm_id),Number(providerCfg.revision),
     ],
   });
+  if (inserted.rowsAffected!==1) return fail(c,409,"media_binding_changed","The room, input or approval changed during provisioning.");
 
+  const saved = (await db.execute({ sql: "SELECT * FROM school_classroom_media_sessions WHERE room_id=? AND environment=?", args: [roomId, env] })).rows[0] as Row;
   await db.execute({
     sql: `INSERT INTO school_classroom_media_audit(id, media_session_id, school_id, environment, action, actor_id, detail_json)
           VALUES (?, ?, ?, ?, 'provisioned', ?, ?)`,
-    args: [newId("sma"), msid, schoolId, env, actor, JSON.stringify({ provider: providerName, recordingEnabled: f.recordingEnabled, lowBandwidthMode: f.lowBandwidthMode })],
+    args: [newId("sma"), String(saved.id), schoolId, env, actor, JSON.stringify({ provider: providerName, recordingEnabled: f.recordingEnabled, lowBandwidthMode: f.lowBandwidthMode })],
   });
 
-  const saved = (
-    await db.execute({ sql: "SELECT * FROM school_classroom_media_sessions WHERE room_id=? AND environment=?", args: [roomId, env] })
-  ).rows[0] as Row;
   return c.json({ ok: true, mediaSession: shapeMediaSession(saved) }, 201);
 });
 
@@ -419,18 +477,19 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/viewe
   const loadGrant = async () => {
     const row = (
       await db.execute({
-        sql: `SELECT ms.*, mp.customer_domain, mp.signing_key_id, mp.token_ttl_seconds, mp.low_bandwidth_audio_only, mp.status AS mp_status,
+        sql: `SELECT ms.*, mp.customer_domain, mp.signing_key_id, mp.token_ttl_seconds, mp.low_bandwidth_audio_only, mp.status AS mp_status, mp.revision AS mp_revision,
                      r.revision AS room_revision, r.status AS room_status, r.opened_by,
-                     x.ends_at AS session_ends_at, c.expires_at AS comm_expires_at, c.status AS comm_status,
+                     x.ends_at AS session_ends_at, c.expires_at AS comm_expires_at, c.status AS comm_status, x.stage, mp.allowed_origins_json,
                      CASE WHEN r.opened_by = ? THEN 'teacher'
-                          WHEN EXISTS(SELECT 1 FROM school_private_classroom_participants p WHERE p.room_id = r.id AND p.account_id = ?) THEN 'student'
+                          WHEN ${currentStudent} THEN 'student'
                           ELSE NULL END AS viewer_role
               FROM school_classroom_media_sessions ms
-              JOIN school_classroom_media_providers mp ON mp.id = ms.provider_config_id
-              JOIN school_private_classrooms r ON r.id = ms.room_id AND r.environment = ms.environment
+              JOIN school_classroom_media_providers mp ON mp.id = ms.provider_config_id AND mp.environment=ms.environment AND mp.provider=ms.provider
+              JOIN school_private_classrooms r ON r.id = ms.room_id AND r.environment = ms.environment AND r.school_id=ms.school_id AND r.commissioning_id=ms.commissioning_id
               JOIN school_academic_sessions x ON x.id = r.session_id AND x.environment = r.environment
-              JOIN school_classroom_commissioning c ON c.id = ms.commissioning_id AND c.environment = ms.environment
-              WHERE ms.room_id = ? AND ms.session_id = ? AND ms.environment = ?`,
+              JOIN edu_schools s ON s.id=r.school_id
+              JOIN school_classroom_commissioning c ON c.id = ms.commissioning_id AND c.environment = ms.environment AND c.school_id=r.school_id AND c.owner_id=s.owner_id
+              WHERE ms.room_id = ? AND ms.session_id = ? AND ms.environment = ? AND ${currentRoom} AND c.expires_at>datetime('now')`,
         args: [actor, actor, roomId, sessionId, env],
       })
     ).rows[0] as Row | undefined;
@@ -439,7 +498,8 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/viewe
       return null;
     }
     const ok = await isSchoolLiveAuthorized(String(row.school_id), "private_classroom", env);
-    if (!ok) return null;
+    if (!ok || !(await stageScoped(String(row.school_id),row.stage,env))) return null;
+    if (env==='live' && (!(await isSchoolLiveAuthorized(String(row.school_id),'classroom_recording',env)) || Number(row.recording_enabled)!==1)) return null;
     return row;
   };
 
@@ -479,8 +539,11 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/viewe
 
   const viewer = await privateSchoolCloudflareViewer(
     async () => {
-      const g = await loadGrant();
-      if (!g) return null;
+      const checked = await loadGrant();
+      if (!checked) return null;
+      if (!(await verifySchoolInput({inputId:String(checked.provider_input_id),roomId,customerDomain:String(checked.customer_domain),allowedOrigins:JSON.parse(String(checked.allowed_origins_json)),retentionDays:Number(checked.recording_retention_days)}))) return null;
+      const g=await loadGrant();
+      if(!g || ['id','revision','provider_config_id','mp_revision','provider_input_id','room_revision','viewer_role'].some(key=>g[key]!==checked[key])) return null;
       return {
         environment: "live",
         operationalApproval: true,
@@ -536,9 +599,10 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/emerg
 
   const ms = (
     await db.execute({
-      sql: `SELECT ms.*, r.opened_by, s.owner_id
+      sql: `SELECT ms.*, r.opened_by, s.owner_id, mp.customer_domain
             FROM school_classroom_media_sessions ms
-            JOIN school_private_classrooms r ON r.id = ms.room_id AND r.environment = ms.environment
+            JOIN school_classroom_media_providers mp ON mp.id=ms.provider_config_id AND mp.environment=ms.environment
+            JOIN school_private_classrooms r ON r.id = ms.room_id AND r.environment = ms.environment AND r.school_id=ms.school_id
             JOIN edu_schools s ON s.id = ms.school_id
             WHERE ms.room_id = ? AND ms.session_id = ? AND ms.environment = ?`,
       args: [roomId, sessionId, env],
@@ -548,23 +612,25 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/emerg
   const allowed = actor.role === "admin" || String(ms.opened_by) === actor.sub || String(ms.owner_id) === actor.sub;
   if (!allowed) return fail(c, 403, "forbidden", "Only the teacher, school owner, or admin can trigger emergency stop.");
 
-  await db.execute({
+  // Local denial and grant revocation must be immediate even if the provider is down.
+  await executeBatch([{
     sql: `UPDATE school_classroom_media_sessions
           SET status='stopped', recording_enabled=0, emergency_stopped_by=?, emergency_stopped_at=datetime('now'), emergency_stop_reason=?, revision=revision+1, changed_by=?, changed_at=datetime('now')
           WHERE id=?`,
     args: [actor.sub, parsed.data.reason, actor.sub, String(ms.id)],
-  });
-  await db.execute({
+  }, {
     sql: `UPDATE school_classroom_recording_grants
           SET status='revoked', revoked_by=?, revoked_at=datetime('now'), revoke_reason=?
           WHERE media_session_id=? AND status='active'`,
     args: [actor.sub, "Emergency stop: " + parsed.data.reason, String(ms.id)],
-  });
+  }]);
+  const confirmed = env==='sandbox' || (ms.provider==='private_cloudflare' && await stopSchoolInput({inputId:String(ms.provider_input_id),roomId,customerDomain:String(ms.customer_domain)}));
   await db.execute({
     sql: `INSERT INTO school_classroom_media_audit(id, media_session_id, school_id, environment, action, actor_id, detail_json)
           VALUES (?, ?, ?, ?, 'emergency_stop', ?, ?)`,
-    args: [newId("sma"), String(ms.id), String(ms.school_id), env, actor.sub, JSON.stringify({ reason: parsed.data.reason })],
+    args: [newId("sma"), String(ms.id), String(ms.school_id), env, actor.sub, JSON.stringify({ reason: parsed.data.reason, providerStopConfirmed:confirmed })],
   });
+  if(!confirmed) return fail(c,503,"provider_stop_unconfirmed","New classroom access is blocked, but provider-side stop is unconfirmed. Retry the stop and use the provider emergency console.");
   return c.json({ ok: true, status: "stopped" });
 });
 
@@ -589,24 +655,38 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/recor
 
   const ms = (
     await db.execute({
-      sql: `SELECT ms.*, s.owner_id FROM school_classroom_media_sessions ms
+      sql: `SELECT ms.*, s.owner_id, x.stage FROM school_classroom_media_sessions ms
             JOIN edu_schools s ON s.id = ms.school_id
-            WHERE ms.room_id=? AND ms.session_id=? AND ms.environment=? AND ms.recording_enabled=1 AND ms.recording_consent_verified=1`,
-      args: [roomId, sessionId, env],
+            JOIN school_private_classrooms r ON r.id=ms.room_id AND r.school_id=ms.school_id AND r.environment=ms.environment
+            JOIN school_academic_sessions x ON x.id=ms.session_id AND x.environment=ms.environment AND x.school_id=ms.school_id
+            WHERE ms.room_id=? AND ms.session_id=? AND ms.environment=? AND ms.recording_enabled=1 AND ms.recording_consent_verified=1
+              AND ms.recording_delete_after>datetime('now') AND ms.status='broadcasting' AND ${currentRoom}
+              AND ((?='teacher' AND r.opened_by=?) OR (?='student' AND ${currentStudent}))`,
+      args: [roomId, sessionId, env, parsed.data.role, parsed.data.accountId, parsed.data.role, parsed.data.accountId],
     })
   ).rows[0] as Row | undefined;
   if (!ms || String(ms.owner_id) !== actor) return fail(c, 404, "not_found", "Approved recorded session not found for this school owner.");
-  if (!(await isSchoolLiveAuthorized(String(ms.school_id), "classroom_recording", env))) {
+  if (!(await isSchoolLiveAuthorized(String(ms.school_id), "classroom_recording", env)) || !(await isSchoolLiveAuthorized(String(ms.school_id),"private_classroom",env)) || !(await stageScoped(String(ms.school_id),ms.stage,env))) {
     return fail(c, 403, "recording_authorization_required", "Approved 'classroom_recording' authorization is required.");
   }
 
   const gid = newId("srg");
-  await db.execute({
+  const grant = await db.execute({
     sql: `INSERT INTO school_classroom_recording_grants
           (id, media_session_id, school_id, environment, account_id, role, status, granted_by, expires_at)
-          VALUES (?, ?, ?, ?, ?, ?, 'active', ?, datetime('now','+'||?||' hours'))`,
-    args: [gid, String(ms.id), String(ms.school_id), env, parsed.data.accountId, parsed.data.role, actor, parsed.data.validHours],
+          SELECT ?, ms.id, ms.school_id, ms.environment, ?, ?, 'active', ?, MIN(ms.recording_delete_after,datetime('now','+'||?||' hours'))
+          FROM school_classroom_media_sessions ms JOIN edu_schools s ON s.id=ms.school_id
+          JOIN school_private_classrooms r ON r.id=ms.room_id AND r.school_id=ms.school_id AND r.environment=ms.environment
+          JOIN school_academic_sessions x ON x.id=ms.session_id AND x.environment=ms.environment AND x.school_id=ms.school_id
+          WHERE ms.id=? AND ms.revision=? AND ms.environment=? AND s.owner_id=? AND ms.status='broadcasting'
+            AND ms.recording_enabled=1 AND ms.recording_consent_verified=1 AND ms.recording_delete_after>datetime('now') AND ${currentRoom}
+            AND ((?='teacher' AND r.opened_by=?) OR (?='student' AND ${currentStudent}))
+            AND ${schoolLiveAuthorizedSQL(env,'ms.school_id','s.owner_id','classroom_recording')}
+            AND ${schoolLiveAuthorizedSQL(env,'ms.school_id','s.owner_id','private_classroom')}
+            AND ${schoolLiveAuthorizedSQL(env,'ms.school_id','s.owner_id',ms.stage==='compass'?'campus':ms.stage==='academy'?'academy':'foundations')}`,
+    args: [gid,parsed.data.accountId,parsed.data.role,actor,parsed.data.validHours,String(ms.id),Number(ms.revision),env,actor,parsed.data.role,parsed.data.accountId,parsed.data.role,parsed.data.accountId],
   });
+  if(grant.rowsAffected!==1)return fail(c,409,"recording_grant_changed","Current recording authority or membership changed.");
   return c.json({ ok: true, id: gid }, 201);
 });
 
@@ -621,9 +701,9 @@ routes.post("/academic/sessions/:sessionId/private-classroom/:roomId/media/recor
   const w = await db.execute({
     sql: `UPDATE school_classroom_recording_grants
           SET status='revoked', revoked_by=?, revoked_at=datetime('now'), revoke_reason=?
-          WHERE id=? AND environment=? AND status='active'
+          WHERE id=? AND environment=? AND status='active' AND EXISTS(SELECT 1 FROM school_classroom_media_sessions ms WHERE ms.id=school_classroom_recording_grants.media_session_id AND ms.environment=school_classroom_recording_grants.environment AND ms.school_id=school_classroom_recording_grants.school_id AND ms.room_id=? AND ms.session_id=?)
             AND (? = 'admin' OR EXISTS(SELECT 1 FROM edu_schools s WHERE s.id = school_classroom_recording_grants.school_id AND s.owner_id = ?))`,
-    args: [actor.sub, parsed.data.reason, grantId, env, actor.role, actor.sub],
+    args: [actor.sub, parsed.data.reason, grantId, env, c.req.param("roomId") ?? "", c.req.param("sessionId") ?? "", actor.role, actor.sub],
   });
   return w.rowsAffected === 1 ? c.json({ ok: true }) : fail(c, 404, "not_found", "Active recording grant not found.");
 });
