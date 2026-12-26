@@ -87,7 +87,10 @@ merchantRoutes.post("/merchants/apply", requireAuth, requireRole("customer"), as
   const parsed = applicationSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   if (parsed.data.businessKind !== "business") {
-    return c.json({ error: "merchant_lite_not_launched", message: "Personal and informal sellers are not in the first merchant cohort." }, 409);
+    const smallSellerEnabled = (await db.execute("SELECT value FROM settings WHERE key = 'groceries_small_seller_onboarding_enabled'")).rows[0]?.value === "1";
+    if (!smallSellerEnabled) {
+      return c.json({ error: "merchant_lite_not_launched", message: "Personal and informal sellers are not in the first merchant cohort." }, 409);
+    }
   }
   const category = await db.execute({
     sql: "SELECT id FROM merchant_categories WHERE id = ? AND active = 1",
@@ -495,9 +498,10 @@ merchantRoutes.get("/rider/merchant-outlets/:code", requireAuth, requireRole("ri
   const code=String(c.req.param("code")).trim();
   if (!code || code.length>100) return c.json({error:"invalid_code"},400);
   const merchantCode=await hasColumn("merchants","merchant_code");
+  const currentEnv=await getPlatformEnvironment();
   const result=await db.execute({sql:`SELECT o.id,o.code,o.name,o.address,m.display_name FROM merchant_outlets o JOIN merchants m ON m.id=o.merchant_id
-    WHERE o.status='active' AND m.status='active' AND EXISTS(SELECT 1 FROM merchant_kyc_cases k WHERE k.merchant_id=m.id AND k.status='approved')
-    AND (upper(o.code)=upper(?) ${merchantCode ? "OR upper(m.merchant_code)=upper(?)" : ""}) ORDER BY o.name`,args:merchantCode ? [code,code] : [code]});
+    WHERE o.status='active' AND m.status='active' AND m.environment=? AND EXISTS(SELECT 1 FROM merchant_kyc_cases k WHERE k.merchant_id=m.id AND k.status='approved')
+    AND (upper(o.code)=upper(?) ${merchantCode ? "OR upper(m.merchant_code)=upper(?)" : ""}) ORDER BY o.name`,args:merchantCode ? [currentEnv,code,code] : [currentEnv,code]});
   if (!result.rows.length) return c.json({error:"merchant_not_verified",message:"No active verified merchant was found for this code."},404);
   return c.json({outlets:result.rows});
 });
@@ -546,12 +550,18 @@ merchantRoutes.post("/merchant-payments", requireAuth, requireRole("rider"), asy
   if (!idempotencyKey) return c.json({ error: "idempotency_key_required" }, 400);
   const parsed = riderPaymentSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const hasOrderOutletCol = await hasColumn("orders", "outlet_id");
+  const storeOutletJoin = hasOrderOutletCol ? "COALESCE(o.outlet_id, store.outlet_id)" : "store.outlet_id";
   const orderResult = await db.execute({
     sql: `SELECT o.*, restaurant.outlet_id AS restaurant_outlet_id,
-                 outlet.code AS restaurant_outlet_code
+                 outlet.code AS restaurant_outlet_code,
+                 store.merchant_id AS store_merchant_id,
+                 store_outlet.code AS store_outlet_code
           FROM orders o
           LEFT JOIN restaurants restaurant ON restaurant.id = o.restaurant_id
           LEFT JOIN merchant_outlets outlet ON outlet.id = restaurant.outlet_id
+          LEFT JOIN stores store ON store.id = o.store_id
+          LEFT JOIN merchant_outlets store_outlet ON store_outlet.id = ${storeOutletJoin}
           WHERE o.id = ?`,
     args: [parsed.data.orderId],
   });
@@ -583,9 +593,11 @@ merchantRoutes.post("/merchant-payments", requireAuth, requireRole("rider"), asy
     }
     if ((await db.execute({sql:"SELECT 1 FROM substitutions WHERE order_id=? AND status='pending' LIMIT 1",args:[String(order.id)]})).rows.length) return c.json({error:"customer_approval_pending"},409);
   } else if (parsed.data.items) return c.json({error:"not_a_list_order"},409);
-  // A food order is fulfilled by the restaurant whose menu the customer
-  // ordered from. Never accept a rider-selected outlet for that order.
-  const requiredOutletCode = order.restaurant_id ? String(order.restaurant_outlet_code ?? "") : parsed.data.outletCode;
+  // A food order or marketplace store order is fulfilled by the exact merchant/outlet
+  // the customer ordered from. Never accept a rider-selected unrelated merchant.
+  const requiredOutletCode = order.restaurant_id
+    ? String(order.restaurant_outlet_code ?? "")
+    : (order.store_id && order.store_outlet_code ? String(order.store_outlet_code) : parsed.data.outletCode);
   if (!requiredOutletCode) return c.json({ error: "merchant_outlet_not_configured", message: order.restaurant_id ? "This restaurant has not connected a merchant outlet yet." : "Enter the merchant outlet code." }, 409);
   const outletResult = await db.execute({
     sql: `SELECT o.*, m.status AS merchant_status, m.trust_tier, m.environment
@@ -596,6 +608,21 @@ merchantRoutes.post("/merchant-payments", requireAuth, requireRole("rider"), asy
   const outlet = outletResult.rows[0] as Row | undefined;
   if (!outlet || outlet.status !== "active" || outlet.merchant_status !== "active") {
     return c.json({ error: "merchant_not_available" }, 409);
+  }
+  if (String(outlet.environment) !== String(order.environment)) {
+    return c.json({ error: "environment_mismatch", message: "This merchant outlet belongs to a different environment." }, 409);
+  }
+  if (order.store_id && order.store_merchant_id && String(outlet.merchant_id) !== String(order.store_merchant_id)) {
+    return c.json({ error: "store_merchant_mismatch", message: "This outlet does not belong to the store on this order." }, 403);
+  }
+  if (isList && order.market_id && Number(order.allow_outside_market ?? 0) !== 1 && (await hasTable("grocery_market_outlets"))) {
+    const affiliated = await db.execute({
+      sql: "SELECT 1 FROM grocery_market_outlets WHERE market_id = ? AND outlet_id = ? AND status = 'active' LIMIT 1",
+      args: [String(order.market_id), String(outlet.id)],
+    });
+    if (!affiliated.rows.length) {
+      return c.json({ error: "outlet_not_in_selected_market", message: "This vendor is not affiliated with the selected market. Customer consent is required for outside-market sourcing." }, 409);
+    }
   }
   if (isList && !(await db.execute({sql:"SELECT 1 FROM merchant_kyc_cases WHERE merchant_id=? AND status='approved' LIMIT 1",args:[String(outlet.merchant_id)]})).rows.length) return c.json({error:"merchant_not_verified",message:"Choose a verified Peebee merchant."},409);
   if (await getPlatformEnvironment() !== order.environment) return c.json({ error: "environment_mismatch" }, 409);
@@ -725,7 +752,7 @@ merchantRoutes.post("/merchant-payments/:id/merchant-confirm", requireAuth, asyn
   if (Number(payment.amount) !== parsed.data.amount) {
     return c.json({ error: "merchant_amount_mismatch", message: "The confirmed amount does not match the rider's request." }, 409);
   }
-  await db.execute({ sql: "UPDATE merchant_payments SET merchant_confirmed_at = datetime('now') WHERE id = ?", args: [id] });
+  await db.execute({ sql: "UPDATE merchant_payments SET merchant_confirmed_at = datetime('now') WHERE id = ? AND status = 'awaiting_confirmation'", args: [id] });
   try {
     return c.json({ payment: {...await finalizeMerchantPayment(id, user.sub),...await purchaseDetails(id)} });
   } catch (error) {
@@ -1220,14 +1247,24 @@ merchantRoutes.post("/admin/merchants/:id/status", requireAuth, requireRole("adm
   const merchant = before.rows[0] as Row | undefined;
   if (!merchant) return c.json({ error: "not_found" }, 404);
   if (parsed.data.status === "active") {
+    const isPersonalSeller = String(merchant.business_kind ?? "business") === "personal_seller";
+    const smallSellerEnabled = (await db.execute("SELECT value FROM settings WHERE key = 'groceries_small_seller_onboarding_enabled'")).rows[0]?.value === "1";
     const kyc = await db.execute({
-      sql: `SELECT 1 FROM merchant_kyc_cases k JOIN merchants m ON m.id=k.merchant_id
-            WHERE k.merchant_id=? AND m.registration_number IS NOT NULL AND m.tax_id IS NOT NULL
-              AND k.owner_id_key IS NOT NULL AND k.business_document_key IS NOT NULL`,
+      sql: isPersonalSeller && smallSellerEnabled
+        ? `SELECT 1 FROM merchant_kyc_cases k JOIN merchants m ON m.id=k.merchant_id
+           WHERE k.merchant_id=? AND k.owner_id_key IS NOT NULL`
+        : `SELECT 1 FROM merchant_kyc_cases k JOIN merchants m ON m.id=k.merchant_id
+           WHERE k.merchant_id=? AND m.registration_number IS NOT NULL AND m.tax_id IS NOT NULL
+             AND k.owner_id_key IS NOT NULL AND k.business_document_key IS NOT NULL`,
       args: [id],
     });
     if (!kyc.rows[0]) {
-      return c.json({ error: "merchant_kyc_incomplete", message: "Registration, tax ID, owner ID and business registration document are required before activation." }, 409);
+      return c.json({
+        error: "merchant_kyc_incomplete",
+        message: isPersonalSeller && smallSellerEnabled
+          ? "Owner National ID verification is required before activating an independent grocery seller."
+          : "Registration, tax ID, owner ID and business registration document are required before activation.",
+      }, 409);
     }
   }
   if (parsed.data.status === "active" && (await hasColumn("merchants", "signup_channel"))) {

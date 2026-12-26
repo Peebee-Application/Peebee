@@ -90,6 +90,7 @@ import { walletsRoutes } from "./wallet/wallets.js";
 
 import { gasRoutes } from "./gas/routes.js";
 import { marketplaceRoutes } from "./marketplace/routes.js";
+import { groceriesRoutes } from "./groceries/routes.js";
 import { productExtrasRoutes } from "./marketplace/product-extras.js";
 import { requireAuth, resolveOptionalAuth } from "./auth/middleware.js";
 import { merchantStorePlanGuard } from "./marketplace/plans.js";
@@ -417,6 +418,7 @@ app.route("/v1", publicReceiptRoutes);
 app.route("/v1", websiteMaintenanceRoutes);
 app.use("/v1/merchants/me/*", requireAuth, merchantStorePlanGuard);
 app.route("/v1", marketplaceRoutes);
+app.route("/v1", groceriesRoutes);
 app.route("/v1", productExtrasRoutes);
 app.route("/v1", guestRoutes);
 app.route("/v1", videoRoutes);

@@ -71,7 +71,19 @@ export default function OutletsPage() {
               <button type="button" onClick={() => setQrFor(qrFor === outlet.id ? null : outlet.id)} aria-label={`Show QR code for ${outlet.name}`} aria-expanded={qrFor === outlet.id} data-testid="outlet-qr"
                 className="grid h-[60px] w-[60px] shrink-0 place-items-center rounded-[18px] bg-gold text-ink-gold active:scale-95"><QrIcon className="h-[30px] w-[30px]" /></button>
             </div>
-            {qrFor === outlet.id && <div className="flex justify-center rounded-[20px] bg-white p-3"><QrCode value={outlet.code} size={200} className="p-2" label={`QR code for ${outlet.name}`} /></div>}
+            {qrFor === outlet.id && (
+              <div className="flex flex-col items-center gap-3 rounded-[20px] bg-white p-4">
+                <QrCode value={outlet.code} size={200} className="p-2" label={`QR code for ${outlet.name}`} />
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  data-testid="outlet-qr-print"
+                  className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-bold text-neutral-900 hover:bg-neutral-100"
+                >
+                  Print QR poster
+                </button>
+              </div>
+            )}
             <div className={`grid gap-2.5 ${canManage ? "grid-cols-2" : "grid-cols-1"}`}>
               <button type="button" onClick={() => copy(outlet.code)} data-testid="outlet-copy" className="flex min-h-[60px] items-center justify-center gap-2 rounded-full border-2 border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-[18px] font-black text-ink active:scale-[.98]">
                 {copied === outlet.code ? <Check className="h-[22px] w-[22px] text-green-600" strokeWidth={3} /> : <Copy className="h-[22px] w-[22px]" />}{copied === outlet.code ? "Copied" : "Copy"}

@@ -3,7 +3,7 @@ import { ledgerBalance, postLedgerTransaction } from "../ledger/service.js";
 import { newId } from "../lib/ids.js";
 import { haversineKm } from "../lib/geo.js";
 import { getSetting, type PlatformEnvironment } from "../lib/settings.js";
-import { hasColumn } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 import { merchantCodeFor } from "../lib/profile-codes.js";
 import { resolveMerchantPolicy } from "./policy.js";
 
@@ -297,7 +297,13 @@ export async function settleMerchantOrderFinancials(input: {
     purpose: "settlement_escrow",
     environment,
   });
-  if (escrow <= 0) return;
+  if (escrow <= 0) {
+    await executeBatch([
+      { sql: "UPDATE order_budgets SET status = 'closed', updated_at = datetime('now') WHERE order_id = ?", args: [input.orderId] },
+      { sql: "DELETE FROM rider_order_locks WHERE rider_id = ? AND order_id = ?", args: [order.rider_id, input.orderId] },
+    ]);
+    return;
+  }
   const payout = Math.max(0, Math.min(escrow, Math.trunc(input.riderPayout)));
   const platformRevenue = escrow - payout;
   const postings = [
@@ -486,6 +492,8 @@ export async function reverseMerchantAllocationsForCancelledOrder(orderId: strin
     args: [orderId],
   })).rows as Row[];
   let reversedTotal = 0;
+  const hasListPurchases = await hasTable("list_merchant_purchases");
+  const hasListPurchaseItems = await hasTable("list_merchant_purchase_items");
   for (const row of rows) {
     const paymentId = String(row.id);
     const merchantId = String(row.merchant_id);
@@ -493,10 +501,14 @@ export async function reverseMerchantAllocationsForCancelledOrder(orderId: strin
     const status = String(row.status);
     const environment = row.environment as PlatformEnvironment;
     if (status === "awaiting_confirmation") {
-      await db.execute({
-        sql: "UPDATE merchant_payments SET status = 'reversed', updated_at = datetime('now') WHERE id = ? AND status = 'awaiting_confirmation'",
-        args: [paymentId],
-      });
+      await executeBatch([
+        {
+          sql: "UPDATE merchant_payments SET status = 'reversed', updated_at = datetime('now') WHERE id = ? AND status = 'awaiting_confirmation'",
+          args: [paymentId],
+        },
+        ...(hasListPurchases ? [{ sql: "UPDATE list_merchant_purchases SET status = 'cancelled' WHERE payment_id = ?", args: [paymentId] }] : []),
+        ...(hasListPurchaseItems ? [{ sql: "UPDATE list_merchant_purchase_items SET active = 0 WHERE payment_id = ?", args: [paymentId] }] : []),
+      ]);
       continue;
     }
     const sourcePurpose = status === "available" ? "payable_available" : "payable_held";
@@ -532,6 +544,8 @@ export async function reverseMerchantAllocationsForCancelledOrder(orderId: strin
           sql: "UPDATE merchant_payments SET status = 'reversed', updated_at = datetime('now') WHERE id = ? AND status IN ('held', 'available')",
           args: [paymentId],
         },
+        ...(hasListPurchases ? [{ sql: "UPDATE list_merchant_purchases SET status = 'cancelled' WHERE payment_id = ?", args: [paymentId] }] : []),
+        ...(hasListPurchaseItems ? [{ sql: "UPDATE list_merchant_purchase_items SET active = 0 WHERE payment_id = ?", args: [paymentId] }] : []),
       ],
     });
     reversedTotal += amount;

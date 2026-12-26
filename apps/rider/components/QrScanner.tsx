@@ -51,7 +51,7 @@ export function QrScanner({ title, onScan, onClose }: { title: string; onScan: (
             </div>
           </>
         ) : (
-          <p className="p-6 text-center text-sm text-white/70">Camera unavailable. Type the 6-digit code below.</p>
+          <p className="p-6 text-center text-sm text-white/70">Camera unavailable. Type the outlet or handoff code below.</p>
         )}
       </div>
 
@@ -64,13 +64,13 @@ export function QrScanner({ title, onScan, onClose }: { title: string; onScan: (
       >
         <input
           value={manualCode}
-          onChange={(e) => setManualCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          placeholder="6-digit code"
-          className="min-h-12 flex-1 rounded-xl px-4 text-center font-mono text-base font-bold tracking-widest"
+          onChange={(e) => setManualCode(e.target.value.replace(/[^a-zA-Z0-9_-]/g, "").toUpperCase().slice(0, 40))}
+          inputMode="text"
+          autoComplete="off"
+          placeholder="Outlet or handoff code"
+          className="min-h-12 flex-1 rounded-xl px-4 text-center font-mono text-base font-bold tracking-wider"
         />
-        <button type="submit" disabled={manualCode.length !== 6} className="min-h-12 rounded-xl bg-gold px-5 font-bold text-ink-gold disabled:opacity-60">
+        <button type="submit" disabled={manualCode.trim().length < 4} className="min-h-12 rounded-xl bg-gold px-5 font-bold text-ink-gold disabled:opacity-60">
           OK
         </button>
       </form>
