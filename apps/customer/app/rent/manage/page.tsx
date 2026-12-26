@@ -79,6 +79,7 @@ export default function RentPage() {
   const [issuedPins, setIssuedPins] = useState<Record<string, { pin: string; phase: string; expiresAt?: string }>>({});
   const [disputeNotes, setDisputeNotes] = useState<Record<string, string>>({});
   const [extHours, setExtHours] = useState<Record<string, string>>({});
+  const [termsVersion] = useState("2026-12-v1");
   const [incidentOpen, setIncidentOpen] = useState<string | null>(null);
   const [incidentType, setIncidentType] = useState<"breakdown" | "collision" | "lost_keys" | "replacement_requested">("breakdown");
   const [incidentNote, setIncidentNote] = useState("");
@@ -270,10 +271,16 @@ export default function RentPage() {
   async function requestExtension(r: Rental) {
     const extraHrs = Math.max(1, Math.min(72, Number(extHours[r.id] || "2") || 2));
     const nextEnd = new Date(new Date(r.ends_at).getTime() + extraHrs * 3_600_000).toISOString();
+    const hourlyRate = r.hourly_price ?? Math.round((r.rent_amount / Math.max(1, r.days)) * 1.2 / 24);
+    const expectedAdditionalRent = extraHrs * hourlyRate;
     setBusy(`ext_${r.id}`);
     setError("");
     try {
-      const res = await api.requestRentalExtension(r.id, nextEnd, true);
+      const res = await api.requestRentalExtension(r.id, nextEnd, true, {
+        expectedAdditionalRent,
+        termsAccepted: true,
+        termsVersion,
+      });
       setNotice(`Extension requested (+${extraHrs}h · ${ugx(res.additionalRent)}). Waiting for owner approval.`);
       loadMine();
     } catch (err) {

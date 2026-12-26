@@ -3665,6 +3665,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       licenceNumber: string;
       licenceExpiry: string;
       periodType?: "hourly" | "half_day" | "full_day";
+      quoteId?: string;
       expectedTotal?: number;
       quoteVersion?: string;
       termsAccepted?: boolean;
@@ -3704,8 +3705,13 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getRentalExtensions(id: string) {
       return request<{ extensions: import("./domain.js").RentalExtension[] }>(`/v1/car/rentals/${id}/extensions`);
     },
-    async requestRentalExtension(id: string, requestedEndsAt: string, acceptPrice = true) {
-      return request<{ id: string; additionalRent: number; requestedEndsAt: string; expiresAt?: string; status: string }>(`/v1/car/rentals/${id}/extensions`, { method: "POST", body: JSON.stringify({ requestedEndsAt, acceptPrice }) });
+    async requestRentalExtension(
+      id: string,
+      requestedEndsAt: string,
+      acceptPrice = true,
+      options?: { expectedAdditionalRent?: number; termsAccepted?: boolean; termsVersion?: string },
+    ) {
+      return request<{ id: string; additionalRent: number; requestedEndsAt: string; expiresAt?: string; termsVersion?: string; status: string }>(`/v1/car/rentals/${id}/extensions`, { method: "POST", body: JSON.stringify({ requestedEndsAt, acceptPrice, ...options }) });
     },
     async decideRentalExtension(id: string, extId: string, approve: boolean) {
       return request<{ ok: true; status: string }>(`/v1/car/rentals/${id}/extensions/${extId}/decision`, { method: "POST", body: JSON.stringify({ approve }) });

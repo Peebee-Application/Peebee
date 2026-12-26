@@ -367,6 +367,15 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
 
   await t.test("scheduled rides open to drivers near pickup, are watched, and can be re-matched", async () => {
     await setPlatformEnvironment("live");
+    const r2Store = new Map<string, { bytes: ArrayBuffer; type: string }>();
+    setR2Binding({
+      async put(key, value, options) {
+        const ab = value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : (value as ArrayBuffer);
+        r2Store.set(key, { bytes: ab, type: options?.httpMetadata?.contentType ?? "image/png" });
+      },
+      async get(key) { const o = r2Store.get(key); return o ? { body: new Blob([o.bytes]).stream(), httpMetadata: { contentType: o.type } } : null; },
+      async delete(key) { r2Store.delete(key); },
+    });
     await setCarSettings({ enabled: true, onDemandEnabled: true, matchingMode: "customer_selects", shares: { owner: 60, driver: 30, platform: 10 }, maxPickupKm: 10, withdrawalsEnabled: false, withdrawalMinAmount: 0, scheduled: SCHEDULED, carpool: CARPOOL, selfDrive: SELFDRIVE, vehiclePhotos: PHOTOS, kyc: KYC, deals: DEALS });
     const inHours = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
 
@@ -421,6 +430,15 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
 
   await t.test("carpool: publish a trip, book seats without overselling, pay window and cancellation release seats", async () => {
     await setPlatformEnvironment("live");
+    const r2Store = new Map<string, { bytes: ArrayBuffer; type: string }>();
+    setR2Binding({
+      async put(key, value, options) {
+        const ab = value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : (value as ArrayBuffer);
+        r2Store.set(key, { bytes: ab, type: options?.httpMetadata?.contentType ?? "image/png" });
+      },
+      async get(key) { const o = r2Store.get(key); return o ? { body: new Blob([o.bytes]).stream(), httpMetadata: { contentType: o.type } } : null; },
+      async delete(key) { r2Store.delete(key); },
+    });
     await setCarSettings({ enabled: true, onDemandEnabled: true, matchingMode: "customer_selects", shares: { owner: 60, driver: 30, platform: 10 }, maxPickupKm: 10, withdrawalsEnabled: false, withdrawalMinAmount: 0, scheduled: SCHEDULED, carpool: { ...CARPOOL, enabled: false }, selfDrive: SELFDRIVE, vehiclePhotos: PHOTOS, kyc: KYC, deals: DEALS });
     await client.execute("INSERT INTO users (id, phone, name, password_hash, role) VALUES ('p2', 'p2', 'p2', 'h', 'customer')");
     tokens.p2 = await signToken({ sub: "p2", role: "customer" });
@@ -583,6 +601,15 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
 
   await t.test("self-drive: list, request (money held), approve, hand over, return; damage goes to an admin", async () => {
     await setPlatformEnvironment("live");
+    const r2Store = new Map<string, { bytes: ArrayBuffer; type: string }>();
+    setR2Binding({
+      async put(key, value, options) {
+        const ab = value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : (value as ArrayBuffer);
+        r2Store.set(key, { bytes: ab, type: options?.httpMetadata?.contentType ?? "image/png" });
+      },
+      async get(key) { const o = r2Store.get(key); return o ? { body: new Blob([o.bytes]).stream(), httpMetadata: { contentType: o.type } } : null; },
+      async delete(key) { r2Store.delete(key); },
+    });
     const settings = (selfDrive: unknown) => setCarSettings({ enabled: true, onDemandEnabled: true, matchingMode: "customer_selects", shares: { owner: 60, driver: 30, platform: 10 }, maxPickupKm: 10, withdrawalsEnabled: false, withdrawalMinAmount: 0, scheduled: SCHEDULED, carpool: CARPOOL, selfDrive: selfDrive as typeof SELFDRIVE, vehiclePhotos: PHOTOS, kyc: KYC, deals: DEALS });
     const day = 86400_000;
     const rentalClock = Date.now();
@@ -591,7 +618,10 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     const carBalance = async (id: string) => Number((await client.execute({ sql: "SELECT balance FROM provider_wallets WHERE provider_type='car' AND environment='live' AND provider_id=?", args: [id] })).rows[0]?.balance ?? 0);
     await client.execute("INSERT INTO personal_wallets (user_id) VALUES ('cust'), ('p2')");
     await client.execute({
-      sql: "INSERT INTO selfdrive_renter_kyc (user_id, nin, residential_address, national_id_key, residence_method, status) VALUES ('cust', 'CF901234567890', 'Kampala', 'test-national-id', 'bill', 'approved')",
+      sql: `INSERT INTO selfdrive_renter_kyc (user_id, nin, residential_address, national_id_key, residence_method, residence_bill_key, permit_number, permit_expiry, permit_photo_key, date_of_birth, review_expires_at, permit_verified, permit_verified_by, permit_verified_at, status)
+            VALUES
+              ('cust', 'CF901234567890', 'Kampala', 'test-national-id', 'bill', 'bill-c', 'DL123456', '2099-01-01', 'perm-c', '1992-01-01', '2099-01-01', 1, 'admin', datetime('now'), 'approved'),
+              ('p2', 'CF901234567891', 'Kampala', 'test-national-id-2', 'bill', 'bill-2', 'DL123456', '2099-01-01', 'perm-2', '1992-01-01', '2099-01-01', 1, 'admin', datetime('now'), 'approved')`,
       args: [],
     });
 
@@ -602,6 +632,29 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal((await call("PUT", `/car/rentals/listings/${vehicleId}`, "cust", { dailyPrice: 100000, depositAmount: 50000 })).status, 404, "only the owner lists a vehicle");
     assert.equal((await call("PUT", `/car/rentals/listings/${vehicleId}`, "owner", { dailyPrice: 100000, depositAmount: 1000 })).status, 400, "below the admin's minimum deposit");
     assert.equal((await call("PUT", `/car/rentals/listings/${vehicleId}`, "owner", { dailyPrice: 100000, depositAmount: 50000 })).status, 200);
+    await client.execute({
+      sql: "UPDATE rental_listings SET insurance_expires_on = '2099-01-01', insurance_verified = 1, insurance_verified_by = 'admin', insurance_verified_at = datetime('now'), roadworthy_expires_on = '2099-01-01', roadworthy_verified = 1, roadworthy_verified_by = 'admin', roadworthy_verified_at = datetime('now') WHERE vehicle_id = ?",
+      args: [vehicleId],
+    });
+
+    const mkValidPng = (seed: number) => {
+      const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(64, 0); ihdr.writeUInt32BE(64, 4); ihdr[8] = 8; ihdr[9] = 2;
+      const mk = (type: string, data: Buffer) => { const o = Buffer.alloc(12 + data.length); o.writeUInt32BE(data.length, 0); o.write(type, 4, 4, "ascii"); data.copy(o, 8); o.writeUInt32BE((seed * 2654435761) >>> 0, 8 + data.length); return o; };
+      const idat = Buffer.from([0x78, 0x9c, 0x63, seed & 0xff, (seed >> 8) & 0xff, 0, 0, 0, 5, 0, 1]);
+      return `data:image/png;base64,${Buffer.concat([sig, mk("IHDR", ihdr), mk("IDAT", idat), mk("IEND", Buffer.alloc(0))]).toString("base64")}`;
+    };
+    const mkSlots = (base: number) => ["front", "rear", "left", "right", "interior", "odometer", "fuel"].map((slot, i) => ({ slot, dataUrl: mkValidPng(base + i) }));
+    const prepHandover = async (rid: string, seed: number) => {
+      const insp = await json(await call("POST", `/car/rentals/${rid}/inspections`, "owner", { phase: "pickup", odometerKm: 50000, fuelLevelPercent: 80, photos: mkSlots(seed) }));
+      const ack = await json(await call("POST", `/car/rentals/${rid}/inspections/${insp.inspectionId}/acknowledge`, "cust", {}));
+      return ack.handoverPin as string;
+    };
+    const prepReturn = async (rid: string, seed: number) => {
+      const insp = await json(await call("POST", `/car/rentals/${rid}/inspections`, "owner", { phase: "return", odometerKm: 50100, fuelLevelPercent: 80, photos: mkSlots(seed) }));
+      const ack = await json(await call("POST", `/car/rentals/${rid}/inspections/${insp.inspectionId}/acknowledge`, "cust", {}));
+      return ack.returnPin as string;
+    };
 
     const q = `startsAt=${encodeURIComponent(at(2))}&endsAt=${encodeURIComponent(at(4))}`;
     const listed = await json(await call("GET", `/car/rentals/listings?${q}`, "cust"));
@@ -609,10 +662,14 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal(listed.vehicles[0].rent, 200000);
     assert.equal((await json(await call("GET", `/car/rentals/listings?${q}`, "owner"))).vehicles.length, 0, "not your own vehicle");
 
-    const body = { vehicleId, startsAt: at(2), endsAt: at(4), licenceNumber: "DL123456", licenceExpiry: "2099-01-01" };
-    assert.equal((await call("POST", "/car/rentals", "cust", { ...body, licenceExpiry: "2020-01-01" })).status, 400, "licence must cover the rental");
-    assert.equal((await call("POST", "/car/rentals", "cust", { ...body, endsAt: at(20) })).status, 400, "longer than the admin's maximum");
-    assert.equal((await call("POST", "/car/rentals", "cust", body)).status, 402, "needs the money in the wallet");
+    const quoteVersion = listed.vehicles[0].quoteVersion as string;
+    const body = {
+      vehicleId, startsAt: at(2), endsAt: at(4), licenceNumber: "DL123456", licenceExpiry: "2099-01-01",
+      expectedTotal: 250000, quoteVersion, termsAccepted: true, termsVersion: "2026-12-v1", ageConfirmed: true, requestIdempotencyKey: "car-int-r1",
+    };
+    assert.equal((await call("POST", "/car/rentals", "cust", { ...body, licenceExpiry: "2020-01-01", requestIdempotencyKey: "car-int-bad-exp" })).status, 400, "licence must cover the rental");
+    assert.equal((await call("POST", "/car/rentals", "cust", { ...body, endsAt: at(20), requestIdempotencyKey: "car-int-bad-len" })).status, 400, "longer than the admin's maximum");
+    assert.equal((await call("POST", "/car/rentals", "cust", { ...body, requestIdempotencyKey: "car-int-no-funds" })).status, 402, "needs the money in the wallet");
 
     await client.execute("UPDATE users SET wallet_balance = 300000 WHERE id = 'cust'");
     const made = await call("POST", "/car/rentals", "cust", body);
@@ -621,7 +678,7 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal(await balance("cust"), 50000, "rent 200,000 and deposit 50,000 are held");
     assert.equal((await json(await call("GET", `/car/rentals/listings?${q}`, "p2"))).vehicles.length, 0, "those dates are taken");
     await client.execute("UPDATE users SET wallet_balance = 300000 WHERE id = 'p2'");
-    assert.equal((await call("POST", "/car/rentals", "p2", body)).status, 409, "no double booking");
+    assert.equal((await call("POST", "/car/rentals", "p2", { ...body, requestIdempotencyKey: "car-int-p2-dbl" })).status, 409, "no double booking");
 
     assert.equal((await call("POST", `/car/rentals/${rentalId}/handover`, "owner")).status, 409, "approve first");
     assert.equal((await call("POST", `/car/rentals/${rentalId}/decision`, "cust", { approve: true })).status, 404, "only the owner answers");
@@ -634,13 +691,14 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
       sql: "UPDATE rentals SET starts_at = ?, ends_at = ?, scheduled_starts_at = ?, scheduled_ends_at = ? WHERE id = ?",
       args: [sqlTime(-1_800_000), sqlTime(1_800_000), sqlTime(-1_800_000), sqlTime(1_800_000), rentalId],
     });
+    const hoPin1 = await prepHandover(rentalId, 10);
     await client.execute({
       sql: `INSERT INTO rentals (id, vehicle_id, owner_id, renter_id, starts_at, ends_at, days, daily_price, rent_amount, deposit_amount, platform_percent, licence_number, licence_expiry, environment, status)
             SELECT 'adjacent-rental', vehicle_id, owner_id, 'p2', ?, ?, days, daily_price, rent_amount, deposit_amount, platform_percent, 'TEST000', licence_expiry, environment, 'approved'
             FROM rentals WHERE id = ?`,
       args: [sqlTime(1_800_000), sqlTime(5_400_000), rentalId],
     });
-    const blocked = await call("POST", `/car/rentals/${rentalId}/handover`, "owner");
+    const blocked = await call("POST", `/car/rentals/${rentalId}/handover`, "owner", { handoverPin: hoPin1 });
     assert.equal(blocked.status, 409);
     assert.equal((await json(blocked)).error, "handover_conflict");
     const stillApproved = (await client.execute({ sql: "SELECT status, starts_at, ends_at, handed_over_at FROM rentals WHERE id = ?", args: [rentalId] })).rows[0];
@@ -652,35 +710,38 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     const ownerView = await json(await call("GET", "/car/rentals/my-vehicles", "owner"));
     assert.equal(ownerView.rentals.find((r: { id: string }) => r.id === rentalId).licence_number, "••••56");
     await client.execute("DELETE FROM rentals WHERE id = 'adjacent-rental'");
-    assert.equal((await call("POST", `/car/rentals/${rentalId}/handover`, "owner")).status, 200);
+    assert.equal((await call("POST", `/car/rentals/${rentalId}/handover`, "owner", { handoverPin: hoPin1 })).status, 200);
     assert.equal((await call("POST", `/car/rentals/${rentalId}/cancel`, "cust")).status, 409, "can't cancel once handed over");
 
     const ownerBefore = await carBalance("owner");
-    const returned = await call("POST", `/car/rentals/${rentalId}/return`, "owner", {});
+    const retPin1 = await prepReturn(rentalId, 20);
+    const returned = await call("POST", `/car/rentals/${rentalId}/return`, "owner", { returnPin: retPin1 });
     assert.equal((await json(returned)).status, "completed");
     assert.equal(await carBalance("owner") - ownerBefore, 180000, "rent minus Peebee's 10%");
     assert.equal(await balance("cust"), 100000, "deposit back");
-    assert.equal((await call("POST", `/car/rentals/${rentalId}/return`, "owner", {})).status, 409, "paid out once");
+    assert.equal((await call("POST", `/car/rentals/${rentalId}/return`, "owner", { returnPin: retPin1 })).status, 409, "paid out once");
     const ownerWallet = await json(await call("GET", "/car/wallet", "owner"));
     assert.ok(ownerWallet.withdrawable >= 180000 || ownerWallet.balance >= 180000, "rental payouts are owner earnings");
 
     // Decline and timeout both return everything.
     await client.execute("UPDATE users SET wallet_balance = 300000 WHERE id = 'cust'");
-    const second = await json(await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(10), endsAt: at(11) }));
+    const second = await json(await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(10), endsAt: at(11), expectedTotal: 150000, requestIdempotencyKey: "car-int-r2" }));
     assert.equal(await balance("cust"), 300000 - 100000 - 50000);
     await call("POST", `/car/rentals/${second.id}/decision`, "owner", { approve: false });
     assert.equal(await balance("cust"), 300000, "declined: fully returned");
-    const third = await json(await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(12), endsAt: at(13) }));
+    const third = await json(await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(12), endsAt: at(13), expectedTotal: 150000, requestIdempotencyKey: "car-int-r3" }));
     await client.execute({ sql: "UPDATE rentals SET created_at = datetime('now', '-13 hours') WHERE id = ?", args: [third.id] });
     assert.equal(await sweepRentalRequests(), 1);
     assert.equal(await balance("cust"), 300000, "unanswered: fully returned");
 
     // Damage: held until an admin rules.
-    const fourth = await json(await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(14), endsAt: at(15) }));
+    const fourth = await json(await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(14), endsAt: at(15), expectedTotal: 150000, requestIdempotencyKey: "car-int-r4" }));
     await call("POST", `/car/rentals/${fourth.id}/decision`, "owner", { approve: true });
     await client.execute({ sql: "UPDATE rentals SET starts_at = ?, ends_at = ?, scheduled_starts_at = ?, scheduled_ends_at = ? WHERE id = ?", args: [sqlTime(0), sqlTime(3_600_000), sqlTime(0), sqlTime(3_600_000), fourth.id] });
-    await call("POST", `/car/rentals/${fourth.id}/handover`, "owner");
-    const claimed = await json(await call("POST", `/car/rentals/${fourth.id}/return`, "owner", { damageClaim: 30000 }));
+    const hoPin4 = await prepHandover(fourth.id, 40);
+    await call("POST", `/car/rentals/${fourth.id}/handover`, "owner", { handoverPin: hoPin4 });
+    await call("POST", `/car/rentals/${fourth.id}/inspections`, "owner", { phase: "return", odometerKm: 50150, fuelLevelPercent: 75, photos: mkSlots(45) });
+    const claimed = await json(await call("POST", `/car/rentals/${fourth.id}/return`, "owner", { damageClaim: 30000, keysReturned: true }));
     assert.equal(claimed.status, "disputed");
     const custHeld = await balance("cust");
     assert.equal((await call("POST", `/admin/car/rentals/${fourth.id}/resolve`, "cust", { damageAmount: 10000 })).status, 403);
@@ -693,18 +754,20 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
 
     // A local write failure rolls back the entire atomic settlement batch: no split-brain payout, and retry after recovery succeeds cleanly.
     await client.execute("UPDATE users SET wallet_balance = 300000 WHERE id = 'cust'");
-    const fifthResponse = await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(16), endsAt: at(17) });
+    const fifthResponse = await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(16), endsAt: at(17), expectedTotal: 150000, requestIdempotencyKey: "car-int-r5" });
     assert.equal(fifthResponse.status, 201);
     const fifth = await json(fifthResponse);
     assert.equal((await call("POST", `/car/rentals/${fifth.id}/decision`, "owner", { approve: true })).status, 200);
     await client.execute({ sql: "UPDATE rentals SET starts_at = ?, ends_at = ?, scheduled_starts_at = ?, scheduled_ends_at = ? WHERE id = ?", args: [sqlTime(0), sqlTime(3_600_000), sqlTime(0), sqlTime(3_600_000), fifth.id] });
-    assert.equal((await call("POST", `/car/rentals/${fifth.id}/handover`, "owner")).status, 200);
+    const hoPin5 = await prepHandover(fifth.id, 60);
+    assert.equal((await call("POST", `/car/rentals/${fifth.id}/handover`, "owner", { handoverPin: hoPin5 })).status, 200);
+    const retPin5 = await prepReturn(fifth.id, 70);
     const ownerBeforeFailedReturn = await carBalance("owner");
     await client.execute(`CREATE TRIGGER test_unavailable_rental_wallet BEFORE INSERT ON wallet_ledger
       WHEN NEW.user_id = 'cust' AND NEW.note = 'Self-drive deposit returned'
       BEGIN SELECT RAISE(ABORT, 'simulated wallet write failure'); END`);
     try {
-      assert.equal((await call("POST", `/car/rentals/${fifth.id}/return`, "owner", {})).status, 500);
+      assert.equal((await call("POST", `/car/rentals/${fifth.id}/return`, "owner", { returnPin: retPin5 })).status, 500);
     } finally {
       await client.execute("DROP TRIGGER test_unavailable_rental_wallet");
     }
@@ -712,11 +775,11 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal(afterFailedReturn, 150000, "failed credit rolled back");
     assert.equal(await carBalance("owner"), ownerBeforeFailedReturn, "owner payout also rolled back atomically");
     // Once storage recovers, retrying /return succeeds cleanly and pays both parties exactly once.
-    const retried = await call("POST", `/car/rentals/${fifth.id}/return`, "owner", {});
+    const retried = await call("POST", `/car/rentals/${fifth.id}/return`, "owner", { returnPin: retPin5 });
     assert.equal(retried.status, 200);
     assert.equal(await balance("cust"), 200000, "deposit refunded after recovery");
     assert.equal(await carBalance("owner") - ownerBeforeFailedReturn, 90000, "owner paid exactly once");
-    assert.equal((await call("POST", `/car/rentals/${fifth.id}/return`, "owner", {})).status, 409, "second retry cannot pay twice");
+    assert.equal((await call("POST", `/car/rentals/${fifth.id}/return`, "owner", { returnPin: retPin5 })).status, 409, "second retry cannot pay twice");
   });
 
   await t.test("owners add vehicle photos (at least 6), only they and staff can see them, and approval can require a minimum", async () => {
@@ -827,6 +890,15 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
 
   await t.test("drivers apply to owners' cars; the owner accepts on an agreed share or rent; earnings show on the owner's app", async () => {
     await setPlatformEnvironment("live");
+    const r2Store = new Map<string, { bytes: ArrayBuffer; type: string }>();
+    setR2Binding({
+      async put(key, value, options) {
+        const ab = value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : (value as ArrayBuffer);
+        r2Store.set(key, { bytes: ab, type: options?.httpMetadata?.contentType ?? "image/png" });
+      },
+      async get(key) { const o = r2Store.get(key); return o ? { body: new Blob([o.bytes]).stream(), httpMetadata: { contentType: o.type } } : null; },
+      async delete(key) { r2Store.delete(key); },
+    });
     const settings = (deals: typeof DEALS) => setCarSettings({ enabled: true, onDemandEnabled: true, matchingMode: "customer_selects", shares: { owner: 60, driver: 30, platform: 10 }, maxPickupKm: 10, withdrawalsEnabled: false, withdrawalMinAmount: 0, scheduled: SCHEDULED, carpool: CARPOOL, selfDrive: SELFDRIVE, vehiclePhotos: PHOTOS, kyc: KYC, deals });
     for (const id of ["oc", "d1", "d2", "d3"]) {
       await client.execute({ sql: "INSERT INTO users (id, phone, name, password_hash, role) VALUES (?, ?, ?, 'h', 'customer')", args: [id, id, id] });
@@ -973,20 +1045,20 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
 
   await client.execute("INSERT INTO personal_wallets (user_id) VALUES ('cust')");
 
-  // Pre-approve renter KYC
+  // Pre-approve renter KYC (with verified permit & DOB for live mode)
   await client.execute({
-    sql: "INSERT INTO selfdrive_renter_kyc (user_id, nin, residential_address, national_id_key, residence_method, residence_bill_key, status) VALUES ('cust', 'CM000000000000', 'Kampala', 'k', 'bill', 'b', 'approved')",
+    sql: "INSERT INTO selfdrive_renter_kyc (user_id, nin, residential_address, national_id_key, residence_method, residence_bill_key, permit_number, permit_expiry, permit_photo_key, date_of_birth, review_expires_at, permit_verified, permit_verified_by, permit_verified_at, status) VALUES ('cust', 'CM000000000000', 'Kampala', 'k', 'bill', 'b', 'DL12345678', '2030-01-01', 'perm-k', '1990-01-01', '2030-01-01', 1, 'admin', datetime('now'), 'approved')",
     args: [],
   });
 
-  // Approved owner, vehicle & rental listing
+  // Approved owner, vehicle & rental listing (with verified compliance)
   await client.execute("INSERT INTO car_partners (user_id, owner_status, driver_status) VALUES ('owner', 'approved', 'none')");
   await client.execute({
     sql: "INSERT INTO vehicles (id, owner_id, category_id, plate, make, model, year, colour, status) VALUES ('v-test-1', 'owner', 'peebee-cargo-van', 'UBB 123A', 'Toyota', 'HiAce', 2020, 'White', 'approved')",
     args: [],
   });
   await client.execute({
-    sql: "INSERT INTO rental_listings (vehicle_id, daily_price, deposit_amount, notes, active, hourly_enabled, half_day_enabled, full_day_enabled) VALUES ('v-test-1', 100000, 50000, 'Test listing', 1, 1, 1, 1)",
+    sql: "INSERT INTO rental_listings (vehicle_id, daily_price, deposit_amount, notes, active, hourly_enabled, half_day_enabled, full_day_enabled, insurance_expires_on, roadworthy_expires_on, insurance_verified, insurance_verified_by, insurance_verified_at, roadworthy_verified, roadworthy_verified_by, roadworthy_verified_at) VALUES ('v-test-1', 100000, 50000, 'Test listing', 1, 1, 1, 1, '2030-12-31', '2030-12-31', 1, 'admin', datetime('now'), 1, 'admin', datetime('now'))",
     args: [],
   });
 
@@ -1088,6 +1160,7 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
   const now = Date.now();
   const startsAt = new Date(now + 10 * 60_000).toISOString();
   const endsAt = new Date(now + 10 * 60_000 + 86400000 * 2).toISOString();
+  const sdQuote = await json(await call("POST", "/car/rentals/quote", "cust", { vehicleId: "v-test-1", startsAt, endsAt, periodType: "full_day" }));
   const rentRes = await call("POST", "/car/rentals", "cust", {
     vehicleId: "v-test-1",
     startsAt,
@@ -1095,6 +1168,13 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
     licenceNumber: "DL12345678",
     licenceExpiry: "2030-01-01",
     periodType: "full_day",
+    quoteId: sdQuote.quoteId,
+    expectedTotal: sdQuote.total,
+    quoteVersion: sdQuote.quoteVersion,
+    termsAccepted: true,
+    termsVersion: sdQuote.termsVersion,
+    ageConfirmed: true,
+    requestIdempotencyKey: "car-int-escrow-1",
   });
   assert.equal(rentRes.status, 201, "rental request created");
   const rentData = await json(rentRes);
@@ -1115,14 +1195,13 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
   const blockedBody = await json(handoverBlocked);
   assert.equal(blockedBody.error, "inspection_required");
 
-  // Build valid distinct 64x64 PNG headers + payloads per slot
+  // Build valid distinct 64x64 PNGs (IHDR + IDAT + IEND) per slot
   const makeSlotPng = (seed: number) => {
-    const pngHeader = Buffer.alloc(64);
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]).copy(pngHeader, 0);
-    pngHeader.writeUInt32BE(64, 16);
-    pngHeader.writeUInt32BE(64, 20);
-    pngHeader[63] = seed;
-    return `data:image/png;base64,${pngHeader.toString("base64")}`;
+    const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(64, 0); ihdr.writeUInt32BE(64, 4); ihdr[8] = 8; ihdr[9] = 2;
+    const mk = (type: string, data: Buffer) => { const o = Buffer.alloc(12 + data.length); o.writeUInt32BE(data.length, 0); o.write(type, 4, 4, "ascii"); data.copy(o, 8); o.writeUInt32BE((seed * 2654435761) >>> 0, 8 + data.length); return o; };
+    const idat = Buffer.from([0x78, 0x9c, 0x63, seed & 0xff, (seed >> 8) & 0xff, 0, 0, 0, 5, 0, 1]);
+    return `data:image/png;base64,${Buffer.concat([sig, mk("IHDR", ihdr), mk("IDAT", idat), mk("IEND", Buffer.alloc(0))]).toString("base64")}`;
   };
   const pickupInspRes = await call("POST", `/car/rentals/${rentalId}/inspections`, "owner", {
     phase: "pickup",

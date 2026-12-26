@@ -34,12 +34,22 @@ function bindDatabase(client: Client) {
 }
 
 function makePngDataUrl(width: number, height: number, seed = 1): string {
-  const buf = Buffer.alloc(64);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]).copy(buf, 0);
-  buf.writeUInt32BE(width, 16);
-  buf.writeUInt32BE(height, 20);
-  buf[63] = seed;
-  return `data:image/png;base64,${buf.toString("base64")}`;
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const mk = (type: string, data: Buffer) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 4, "ascii");
+    data.copy(out, 8);
+    out.writeUInt32BE((seed * 2654435761) >>> 0, 8 + data.length);
+    return out;
+  };
+  const idat = Buffer.from([0x78, 0x9c, 0x63, seed & 0xff, (seed >> 8) & 0xff, 0, 0, 0, 5, 0, 1]);
+  return `data:image/png;base64,${Buffer.concat([sig, mk("IHDR", ihdr), mk("IDAT", idat), mk("IEND", Buffer.alloc(0))]).toString("base64")}`;
 }
 
 const VALID_PNG = makePngDataUrl(128, 128, 1);
@@ -86,11 +96,14 @@ async function setupEnv() {
   }
   await client.execute("UPDATE users SET admin_role = 'super_admin' WHERE id = 'admin1'");
   await client.execute("INSERT INTO personal_wallets (user_id) VALUES ('renterA'), ('renterB')");
-  await client.execute("INSERT INTO selfdrive_renter_kyc (user_id, nin, residential_address, national_id_key, residence_method, residence_bill_key, status) VALUES ('renterA', 'CM900000000001', 'Kampala', 'nid-a', 'bill', 'bill-a', 'approved'), ('renterB', 'CM900000000002', 'Entebbe', 'nid-b', 'bill', 'bill-b', 'approved')");
+  await client.execute(`INSERT INTO selfdrive_renter_kyc (user_id, nin, residential_address, national_id_key, residence_method, residence_bill_key, permit_number, permit_expiry, permit_photo_key, date_of_birth, review_expires_at, permit_verified, permit_verified_by, permit_verified_at, status)
+    VALUES
+      ('renterA', 'CM900000000001', 'Kampala', 'nid-a', 'bill', 'bill-a', 'DL-RENTER-A', '2030-12-31', 'perm-a', '1993-01-01', '2030-01-01', 1, 'admin1', datetime('now'), 'approved'),
+      ('renterB', 'CM900000000002', 'Entebbe', 'nid-b', 'bill', 'bill-b', 'DL-RENTER-B', '2030-12-31', 'perm-b', '1992-01-01', '2030-01-01', 1, 'admin1', datetime('now'), 'approved')`);
   await client.execute("INSERT INTO car_partners (user_id, owner_status, driver_status) VALUES ('owner1', 'approved', 'none')");
   await client.execute("INSERT INTO vehicle_categories (id, kind, name, seats, rate_per_km, minimum_fare, active, sort) VALUES ('cat-sd', 'passenger', 'Saloon', 5, 2000, 8000, 1, 1)");
   await client.execute("INSERT INTO vehicles (id, owner_id, category_id, plate, make, model, year, colour, status) VALUES ('veh-live-1', 'owner1', 'cat-sd', 'UBA 101A', 'Toyota', 'Corolla', 2021, 'Silver', 'approved')");
-  await client.execute("INSERT INTO rental_listings (vehicle_id, environment, daily_price, deposit_amount, notes, active, hourly_enabled, half_day_enabled, full_day_enabled, pickup_area) VALUES ('veh-live-1', 'live', 120000, 50000, 'Live listing', 1, 1, 1, 1, 'Kampala')");
+  await client.execute("INSERT INTO rental_listings (vehicle_id, environment, daily_price, deposit_amount, notes, active, hourly_enabled, half_day_enabled, full_day_enabled, pickup_area, insurance_expires_on, roadworthy_expires_on, insurance_verified, insurance_verified_by, insurance_verified_at, roadworthy_verified, roadworthy_verified_by, roadworthy_verified_at) VALUES ('veh-live-1', 'live', 120000, 50000, 'Live listing', 1, 1, 1, 1, 'Kampala', '2030-12-31', '2030-12-31', 1, 'admin1', datetime('now'), 1, 'admin1', datetime('now'))");
 
   await setPlatformEnvironment("live");
   await setCarSettings({
@@ -149,13 +162,14 @@ test("SD-01: debit failure leaves zero unfunded rental and unfunded rows never c
   const startsAt = new Date(Date.now() + 3600_000).toISOString();
   const endsAt = new Date(Date.now() + 3600_000 + 86_400_000).toISOString();
 
+  const q01 = await json(await call("POST", "/car/rentals/quote", "renterA", { vehicleId: "veh-live-1", startsAt, endsAt, periodType: "full_day" }));
   await client.execute(`CREATE TRIGGER fail_sd01_debit BEFORE INSERT ON wallet_ledger
     WHEN NEW.user_id = 'renterA' AND NEW.amount < 0
     BEGIN SELECT RAISE(ABORT, 'synthetic debit failure'); END`);
   try {
     const res = await call("POST", "/car/rentals", "renterA", {
-      vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL999999", licenceExpiry: "2030-01-01", periodType: "full_day",
-      expectedTotal: 170000, termsAccepted: true, ageConfirmed: true,
+      vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL-RENTER-A", licenceExpiry: "2030-01-01", periodType: "full_day",
+      quoteId: q01.quoteId, expectedTotal: 170000, quoteVersion: q01.quoteVersion, termsAccepted: true, termsVersion: "2026-12-v1", ageConfirmed: true, requestIdempotencyKey: "sd01-debit-fail-1",
     });
     assert.equal(res.status, 500);
   } finally {
@@ -167,14 +181,14 @@ test("SD-01: debit failure leaves zero unfunded rental and unfunded rows never c
 
   // Even if a legacy/corrupted unfunded row exists with funded_amount=0 and deposit_ledger_tx=NULL, cancelling it MUST NOT credit money.
   await client.execute(`INSERT INTO rentals (id, vehicle_id, owner_id, renter_id, starts_at, ends_at, days, daily_price, rent_amount, deposit_amount, platform_percent, licence_number, licence_expiry, environment, status, deposit_ledger_tx, funded_amount, funding_status)
-    VALUES ('rnt-corrupt-unfunded', 'veh-live-1', 'owner1', 'renterA', datetime('now', '+1 day'), datetime('now', '+2 days'), 1, 120000, 120000, 50000, 10, 'DL999', '2030-01-01', 'live', 'requested', NULL, 0, 'legacy')`);
+    VALUES ('rnt-corrupt-unfunded', 'veh-live-1', 'owner1', 'renterA', datetime('now', '+1 day'), datetime('now', '+2 days'), 1, 120000, 120000, 50000, 10, 'DL-RENTER-A', '2030-01-01', 'live', 'requested', NULL, 0, 'legacy')`);
 
   const approveUnfunded = await call("POST", "/car/rentals/rnt-corrupt-unfunded/decision", "owner1", { approve: true });
   assert.equal(approveUnfunded.status, 409, "cannot approve unfunded booking");
 
   const cancelRes = await call("POST", "/car/rentals/rnt-corrupt-unfunded/cancel", "renterA");
-  assert.equal(cancelRes.status, 200);
-  assert.equal((await json(cancelRes)).refunded, 0, "zero refunded for unfunded booking");
+  assert.equal(cancelRes.status, 409, "quarantined legacy row blocked from fabricating refund");
+  assert.equal((await json(cancelRes)).error, "ambiguous_funding_quarantined");
   assert.equal(await bal("renterA"), 1_000_000, "wallet did NOT gain phantom money");
 });
 
@@ -183,9 +197,10 @@ test("SD-02: atomic settlement rolls back cleanly on fault, retry succeeds once,
   const startsAt = new Date(Date.now() + 10 * 60_000).toISOString();
   const endsAt = new Date(Date.now() + 10 * 60_000 + 86_400_000).toISOString();
 
+  const q02 = await json(await call("POST", "/car/rentals/quote", "renterA", { vehicleId: "veh-live-1", startsAt, endsAt, periodType: "full_day" }));
   const created = await json(await call("POST", "/car/rentals", "renterA", {
-    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL100200", licenceExpiry: "2030-01-01", periodType: "full_day",
-    expectedTotal: 170000, termsAccepted: true, ageConfirmed: true,
+    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL-RENTER-A", licenceExpiry: "2030-01-01", periodType: "full_day",
+    quoteId: q02.quoteId, expectedTotal: 170000, quoteVersion: q02.quoteVersion, termsAccepted: true, termsVersion: "2026-12-v1", ageConfirmed: true, requestIdempotencyKey: "sd02-atomic-1",
   }));
   const rid = created.id as string;
   assert.equal(await bal("renterA"), 830_000);
@@ -229,9 +244,11 @@ test("SD-02: atomic settlement rolls back cleanly on fault, retry succeeds once,
   assert.equal(await bal("renterA"), 880_000);
   assert.equal((await call("POST", `/car/rentals/${rid}/return`, "owner1", { returnPin })).status, 409, "cannot settle twice");
 
-  // Simulate a legacy half-settled row with verified deposit escrow ledger tx (completed, settled_at NULL, owner already paid in provider_wallet_ledger, renter refund missing)
+  // Simulate a legacy half-settled row with verified ledger hold debit (completed, settled_at NULL, owner already paid in provider_wallet_ledger, renter refund missing)
   await client.execute(`INSERT INTO rentals (id, vehicle_id, owner_id, renter_id, starts_at, ends_at, days, daily_price, rent_amount, deposit_amount, platform_percent, licence_number, licence_expiry, environment, status, owner_amount, platform_amount, refund_amount, deposit_status, deposit_ledger_tx, settled_at, funded_amount, funding_status, funding_provenance)
-    VALUES ('rnt-legacy-half', 'veh-live-1', 'owner1', 'renterB', datetime('now', '-2 days'), datetime('now', '-1 day'), 1, 120000, 120000, 50000, 10, 'DL888', '2030-01-01', 'live', 'completed', 108000, 12000, 50000, 'held', 'ltx-legacy-hold-1', NULL, 170000, 'funded', 'verified_ledger')`);
+    VALUES ('rnt-legacy-half', 'veh-live-1', 'owner1', 'renterB', datetime('now', '-2 days'), datetime('now', '-1 day'), 1, 120000, 120000, 50000, 10, 'DL-RENTER-B', '2030-01-01', 'live', 'completed', 108000, 12000, 50000, 'held', 'ltx-legacy-hold-1', NULL, 170000, 'funded', 'verified_ledger')`);
+  await client.execute(`INSERT INTO wallet_ledger (id, user_id, amount, balance_after, type, note, environment, idempotency_key)
+    VALUES ('wl-legacy-half-hold', 'renterB', -170000, 830000, 'order_payment', 'Self-drive rental hold', 'live', 'car-rental-hold:rnt-legacy-half')`);
   await client.execute(`INSERT INTO provider_wallet_ledger (id, provider_type, provider_id, environment, kind, amount, balance_after, reference_type, reference_id, idempotency_key, note)
     VALUES ('pwl-legacy-1', 'car', 'owner1', 'live', 'earning', 108000, 216000, 'rental', 'rnt-legacy-half', 'car-rental-owner-payout:rnt-legacy-half', 'legacy partial')`);
 
@@ -257,9 +274,10 @@ test("SD-03: rejects early handover, pre-handover return photos, 1x1 PNGs, incom
   const startsAt = new Date(Date.now() + 3 * 86_400_000).toISOString(); // 3 days ahead
   const endsAt = new Date(Date.now() + 4 * 86_400_000).toISOString();
 
+  const q03 = await json(await call("POST", "/car/rentals/quote", "renterA", { vehicleId: "veh-live-1", startsAt, endsAt, periodType: "full_day" }));
   const created = await json(await call("POST", "/car/rentals", "renterA", {
-    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL300400", licenceExpiry: "2030-01-01", periodType: "full_day",
-    expectedTotal: 170000, termsAccepted: true, ageConfirmed: true,
+    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL-RENTER-A", licenceExpiry: "2030-01-01", periodType: "full_day",
+    quoteId: q03.quoteId, expectedTotal: 170000, quoteVersion: q03.quoteVersion, termsAccepted: true, termsVersion: "2026-12-v1", ageConfirmed: true, requestIdempotencyKey: "sd03-custody-1",
   }));
   const rid = created.id as string;
   assert.equal((await call("POST", `/car/rentals/${rid}/decision`, "owner1", { approve: true })).status, 200);
@@ -295,7 +313,7 @@ test("SD-03: rejects early handover, pre-handover return photos, 1x1 PNGs, incom
 
   // Upload all 7 required slots -> still rejected until renter acknowledges and provides PIN
   const fullPickup = await json(await call("POST", `/car/rentals/${rid}/inspections`, "owner1", {
-    phase: "pickup", photos: DISTINCT_SLOTS_PHOTOS(30),
+    phase: "pickup", odometerKm: 20000, fuelLevelPercent: 80, photos: DISTINCT_SLOTS_PHOTOS(30),
   }));
   const noAck = await call("POST", `/car/rentals/${rid}/handover`, "owner1");
   assert.equal(noAck.status, 409);
@@ -310,7 +328,7 @@ test("SD-03: rejects early handover, pre-handover return photos, 1x1 PNGs, incom
 
   // Unilateral return without renter acknowledgment/PIN rejected; escalating as disputed works
   const fullRet = await json(await call("POST", `/car/rentals/${rid}/inspections`, "owner1", {
-    phase: "return", photos: DISTINCT_SLOTS_PHOTOS(40),
+    phase: "return", odometerKm: 20150, fuelLevelPercent: 75, photos: DISTINCT_SLOTS_PHOTOS(40),
   }));
   const unilateralRet = await call("POST", `/car/rentals/${rid}/return`, "owner1", {});
   assert.equal(unilateralRet.status, 409);
@@ -330,8 +348,10 @@ test("SD-04: sandbox listing does not overwrite live listing and private inspect
   const startsAt = new Date(Date.now() + 10 * 60_000).toISOString();
   const endsAt = new Date(Date.now() + 10 * 60_000 + 86_400_000).toISOString();
 
+  const q04 = await json(await call("POST", "/car/rentals/quote", "renterA", { vehicleId: "veh-live-1", startsAt, endsAt, periodType: "full_day" }));
   const created = await json(await call("POST", "/car/rentals", "renterA", {
-    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL400500", licenceExpiry: "2030-01-01", periodType: "full_day",
+    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL-RENTER-A", licenceExpiry: "2030-01-01", periodType: "full_day",
+    quoteId: q04.quoteId, expectedTotal: q04.total, quoteVersion: q04.quoteVersion, termsAccepted: true, termsVersion: "2026-12-v1", ageConfirmed: true, requestIdempotencyKey: "sd04-env-1",
   }));
   const rid = created.id as string;
   assert.equal((await call("POST", `/car/rentals/${rid}/decision`, "owner1", { approve: true })).status, 200);
@@ -372,12 +392,14 @@ test("SD-05: overdue active custody blocks new bookings and revoked KYC/owner/ve
   const startsAt = new Date(Date.now() + 10 * 60_000).toISOString();
   const endsAt = new Date(Date.now() + 10 * 60_000 + 86_400_000).toISOString();
 
+  const q05a = await json(await call("POST", "/car/rentals/quote", "renterA", { vehicleId: "veh-live-1", startsAt, endsAt, periodType: "full_day" }));
   const r1 = await json(await call("POST", "/car/rentals", "renterA", {
-    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL500600", licenceExpiry: "2030-01-01", periodType: "full_day",
+    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL-RENTER-A", licenceExpiry: "2030-01-01", periodType: "full_day",
+    quoteId: q05a.quoteId, expectedTotal: q05a.total, quoteVersion: q05a.quoteVersion, termsAccepted: true, termsVersion: "2026-12-v1", ageConfirmed: true, requestIdempotencyKey: "sd05-rental-1",
   }));
   assert.equal((await call("POST", `/car/rentals/${r1.id}/decision`, "owner1", { approve: true })).status, 200);
   const p1 = await json(await call("POST", `/car/rentals/${r1.id}/inspections`, "owner1", {
-    phase: "pickup", photos: DISTINCT_SLOTS_PHOTOS(30),
+    phase: "pickup", odometerKm: 30000, fuelLevelPercent: 85, photos: DISTINCT_SLOTS_PHOTOS(30),
   }));
   const { handoverPin } = await json(await call("POST", `/car/rentals/${r1.id}/inspections/${p1.inspectionId}/acknowledge`, "renterA", {}));
   assert.equal((await call("POST", `/car/rentals/${r1.id}/handover`, "owner1", { handoverPin })).status, 200);
@@ -390,15 +412,18 @@ test("SD-05: overdue active custody blocks new bookings and revoked KYC/owner/ve
   const futureEnd = new Date(Date.now() + 2 * 86_400_000).toISOString();
   const listings = await json(await call("GET", `/car/rentals/listings?startsAt=${encodeURIComponent(futureStart)}&endsAt=${encodeURIComponent(futureEnd)}`, "renterB"));
   assert.equal(listings.vehicles.length, 0, "unreturned overdue car hidden from discovery");
+  const q05b = await json(await call("POST", "/car/rentals/quote", "renterB", { vehicleId: "veh-live-1", startsAt: futureStart, endsAt: futureEnd, periodType: "full_day" }));
   const blockedBooking = await call("POST", "/car/rentals", "renterB", {
-    vehicleId: "veh-live-1", startsAt: futureStart, endsAt: futureEnd, licenceNumber: "DL500601", licenceExpiry: "2030-01-01", periodType: "full_day",
+    vehicleId: "veh-live-1", startsAt: futureStart, endsAt: futureEnd, licenceNumber: "DL-RENTER-B", licenceExpiry: "2030-01-01", periodType: "full_day",
+    quoteId: q05b.quoteId, expectedTotal: q05b.total, quoteVersion: q05b.quoteVersion, termsAccepted: true, termsVersion: "2026-12-v1", ageConfirmed: true, requestIdempotencyKey: "sd05-blocked-b",
   });
   assert.equal(blockedBooking.status, 409, "cannot book unreturned overdue car");
 
   // Complete r1, then test revocation after funding
   await client.execute({ sql: "UPDATE rentals SET status = 'completed', settled_at = datetime('now') WHERE id = ?", args: [r1.id] });
   const r2 = await json(await call("POST", "/car/rentals", "renterB", {
-    vehicleId: "veh-live-1", startsAt: futureStart, endsAt: futureEnd, licenceNumber: "DL500602", licenceExpiry: "2030-01-01", periodType: "full_day",
+    vehicleId: "veh-live-1", startsAt: futureStart, endsAt: futureEnd, licenceNumber: "DL-RENTER-B", licenceExpiry: "2030-01-01", periodType: "full_day",
+    quoteId: q05b.quoteId, expectedTotal: q05b.total, quoteVersion: q05b.quoteVersion, termsAccepted: true, termsVersion: "2026-12-v1", ageConfirmed: true, requestIdempotencyKey: "sd05-rental-2",
   }));
 
   // Revoke renterB KYC & suspend vehicle -> owner approve MUST fail 409, while cancel refunds cleanly
@@ -432,8 +457,8 @@ test("SD-06: quote price change blocks debit (409), day-boundary jitter normaliz
 
   // Stale expectedTotal / quoteVersion -> 409 quote_changed with ZERO debit
   const stale = await call("POST", "/car/rentals", "renterA", {
-    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL600700", licenceExpiry: "2030-01-01", periodType: "full_day",
-    expectedTotal: 170000, quoteVersion: oldQuoteVersion, termsAccepted: true, ageConfirmed: true,
+    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL-RENTER-A", licenceExpiry: "2030-01-01", periodType: "full_day",
+    expectedTotal: 170000, quoteVersion: oldQuoteVersion, termsAccepted: true, termsVersion: "2026-12-v1", ageConfirmed: true, requestIdempotencyKey: "sd06-stale-1",
   });
   assert.equal(stale.status, 409);
   const staleBody = await json(stale);
@@ -444,8 +469,8 @@ test("SD-06: quote price change blocks debit (409), day-boundary jitter normaliz
   // Re-submit with new quote and stable idempotency key
   const reqKey = "sd-idem-key-12345678";
   const payload = {
-    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL600700", licenceExpiry: "2030-01-01", periodType: "full_day" as const,
-    expectedTotal: 200000, quoteVersion: staleBody.quote.quoteVersion, termsAccepted: true, ageConfirmed: true, requestIdempotencyKey: reqKey,
+    vehicleId: "veh-live-1", startsAt, endsAt, licenceNumber: "DL-RENTER-A", licenceExpiry: "2030-01-01", periodType: "full_day" as const,
+    expectedTotal: 200000, quoteVersion: staleBody.quote.quoteVersion, termsAccepted: true, termsVersion: "2026-12-v1", ageConfirmed: true, requestIdempotencyKey: reqKey,
   };
   const first = await call("POST", "/car/rentals", "renterA", payload);
   assert.equal(first.status, 201);

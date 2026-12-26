@@ -35,12 +35,22 @@ function bindDatabase(client: Client) {
 }
 
 function makePngDataUrl(width: number, height: number, seed: number): string {
-  const buf = Buffer.alloc(64);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]).copy(buf, 0);
-  buf.writeUInt32BE(width, 16);
-  buf.writeUInt32BE(height, 20);
-  buf[63] = seed;
-  return `data:image/png;base64,${buf.toString("base64")}`;
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const mk = (type: string, data: Buffer) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 4, "ascii");
+    data.copy(out, 8);
+    out.writeUInt32BE((seed * 2654435761) >>> 0, 8 + data.length);
+    return out;
+  };
+  const idat = Buffer.from([0x78, 0x9c, 0x63, seed & 0xff, (seed >> 8) & 0xff, 0x00, 0x00, 0x00, 0x05, 0x00, 0x01]);
+  return `data:image/png;base64,${Buffer.concat([sig, mk("IHDR", ihdr), mk("IDAT", idat), mk("IEND", Buffer.alloc(0))]).toString("base64")}`;
 }
 
 const DISTINCT_SLOTS = (seedBase: number) =>
@@ -85,14 +95,14 @@ async function setupP0Env() {
   }
   await client.execute("UPDATE users SET admin_role = 'super_admin' WHERE id = 'adm1'");
   await client.execute("INSERT INTO personal_wallets (user_id) VALUES ('rA'), ('rB')");
-  await client.execute(`INSERT INTO selfdrive_renter_kyc (user_id, nin, residential_address, national_id_key, residence_method, residence_bill_key, permit_number, permit_expiry, permit_photo_key, date_of_birth, review_expires_at, status)
+  await client.execute(`INSERT INTO selfdrive_renter_kyc (user_id, nin, residential_address, national_id_key, residence_method, residence_bill_key, permit_number, permit_expiry, permit_photo_key, date_of_birth, review_expires_at, permit_verified, permit_verified_by, permit_verified_at, status)
     VALUES
-      ('rA', 'CM900000000101', 'Kampala', 'nid-a', 'bill', 'bill-a', 'DL-VERIFIED-A', '2030-12-31', 'perm-a', '1995-05-01', '2030-01-01', 'approved'),
-      ('rB', 'CM900000000102', 'Entebbe', 'nid-b', 'bill', 'bill-b', 'DL-VERIFIED-B', '2030-12-31', 'perm-b', '1994-06-01', '2030-01-01', 'approved')`);
+      ('rA', 'CM900000000101', 'Kampala', 'nid-a', 'bill', 'bill-a', 'DL-VERIFIED-A', '2030-12-31', 'perm-a', '1995-05-01', '2030-01-01', 1, 'adm1', datetime('now'), 'approved'),
+      ('rB', 'CM900000000102', 'Entebbe', 'nid-b', 'bill', 'bill-b', 'DL-VERIFIED-B', '2030-12-31', 'perm-b', '1994-06-01', '2030-01-01', 1, 'adm1', datetime('now'), 'approved')`);
   await client.execute("INSERT INTO car_partners (user_id, owner_status, driver_status) VALUES ('own1', 'approved', 'approved')");
   await client.execute("INSERT INTO vehicle_categories (id, kind, name, seats, rate_per_km, minimum_fare, active, sort) VALUES ('cat-1', 'passenger', 'Saloon', 5, 2000, 8000, 1, 1)");
   await client.execute("INSERT INTO vehicles (id, owner_id, category_id, plate, make, model, year, colour, status, insurance_expiry) VALUES ('v-1', 'own1', 'cat-1', 'UBB 202B', 'Toyota', 'Premio', 2021, 'White', 'approved', '2030-12-31')");
-  await client.execute("INSERT INTO rental_listings (vehicle_id, environment, daily_price, deposit_amount, notes, active, hourly_enabled, half_day_enabled, full_day_enabled, insurance_expires_on, roadworthy_expires_on) VALUES ('v-1', 'live', 100000, 50000, 'Clean car', 1, 1, 1, 1, '2030-12-31', '2030-12-31')");
+  await client.execute("INSERT INTO rental_listings (vehicle_id, environment, daily_price, deposit_amount, notes, active, hourly_enabled, half_day_enabled, full_day_enabled, insurance_expires_on, roadworthy_expires_on, insurance_verified, insurance_verified_by, insurance_verified_at, roadworthy_verified, roadworthy_verified_by, roadworthy_verified_at) VALUES ('v-1', 'live', 100000, 50000, 'Clean car', 1, 1, 1, 1, '2030-12-31', '2030-12-31', 1, 'adm1', datetime('now'), 1, 'adm1', datetime('now'))");
 
   await setPlatformEnvironment("live");
   await setCarSettings({
@@ -158,8 +168,13 @@ test("P0-3 unit: decodable image decoder rejects corrupt JPEG, tiny WebP, and ac
   fakeJpeg[0] = 0xff; fakeJpeg[1] = 0xd8; fakeJpeg[2] = 0xff;
   assert.ok(validateDecodableInspectionImage(fakeJpeg, "image/jpeg"), "corrupt JPEG without SOF rejected");
 
-  // Valid minimal JPEG with SOF0 128x96 -> accepted
-  const validJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x60, 0x00, 0x80, 0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00, 0xff, 0xd9]);
+  // Valid minimal JPEG with SOF0 128x96 + SOS + EOI -> accepted
+  const validJpeg = new Uint8Array([
+    0xff, 0xd8,
+    0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x60, 0x00, 0x80, 0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00,
+    0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00,
+    0x12, 0x34, 0xff, 0xd9,
+  ]);
   assert.equal(validateDecodableInspectionImage(validJpeg, "image/jpeg"), null);
 
   // Tiny WebP VP8X 10x10 -> rejected
@@ -185,7 +200,7 @@ test("P0-2..P0-5 end-to-end: verified permit, insurance/roadworthy, version-boun
   // P0-2: Unverified / mismatched permit number -> 409 permit_mismatch
   const badPermit = await call("POST", "/car/rentals", "rA", {
     vehicleId: "v-1", startsAt: s1, endsAt: e1, licenceNumber: "DL-OTHER-999", licenceExpiry: "2030-12-31",
-    periodType: "full_day", termsAccepted: true, ageConfirmed: true,
+    periodType: "full_day", termsVersion: "2026-12-v1", termsAccepted: true, ageConfirmed: true, requestIdempotencyKey: "p0-bad-permit-1",
   });
   assert.equal(badPermit.status, 409);
   assert.equal((await json(badPermit)).error, "permit_mismatch");
@@ -195,7 +210,7 @@ test("P0-2..P0-5 end-to-end: verified permit, insurance/roadworthy, version-boun
   assert.equal((await json(await call("GET", `/car/rentals/listings?startsAt=${encodeURIComponent(s1)}&endsAt=${encodeURIComponent(e1)}`, "rA"))).vehicles.length, 0);
   assert.equal((await json(await call("POST", "/car/rentals", "rA", {
     vehicleId: "v-1", startsAt: s1, endsAt: e1, licenceNumber: "DL-VERIFIED-A", licenceExpiry: "2030-12-31",
-    periodType: "full_day", termsAccepted: true, ageConfirmed: true,
+    periodType: "full_day", termsVersion: "2026-12-v1", termsAccepted: true, ageConfirmed: true, requestIdempotencyKey: "p0-exp-ins-1",
   }))).error, "insurance_expired");
   await client.execute("UPDATE rental_listings SET insurance_expires_on = '2030-12-31' WHERE vehicle_id = 'v-1'");
 
@@ -217,7 +232,7 @@ test("P0-2..P0-5 end-to-end: verified permit, insurance/roadworthy, version-boun
   assert.equal(qRes.total, 150000);
   const b1 = await json(await call("POST", "/car/rentals", "rA", {
     vehicleId: "v-1", startsAt: s1, endsAt: e1, licenceNumber: "DL-VERIFIED-A", licenceExpiry: "2030-12-31",
-    periodType: "full_day", expectedTotal: qRes.total, quoteVersion: qRes.quoteVersion, termsAccepted: true, ageConfirmed: true, requestIdempotencyKey: "p0-booking-key-1",
+    periodType: "full_day", quoteId: qRes.quoteId, expectedTotal: qRes.total, quoteVersion: qRes.quoteVersion, termsAccepted: true, termsVersion: "2026-12-v1", ageConfirmed: true, requestIdempotencyKey: "p0-booking-key-1",
   }));
   const rid = b1.id as string;
   assert.equal(b1.total, 150000);
@@ -226,13 +241,13 @@ test("P0-2..P0-5 end-to-end: verified permit, insurance/roadworthy, version-boun
   // P0-3: Duplicate photo across distinct required slots rejected 400
   const dupPhoto = makePngDataUrl(128, 128, 99);
   const dupRes = await call("POST", `/car/rentals/${rid}/inspections`, "own1", {
-    phase: "pickup", photos: [{ slot: "front", dataUrl: dupPhoto }, { slot: "rear", dataUrl: dupPhoto }],
+    phase: "pickup", odometerKm: 40000, fuelLevelPercent: 80, photos: [{ slot: "front", dataUrl: dupPhoto }, { slot: "rear", dataUrl: dupPhoto }],
   });
   assert.equal(dupRes.status, 400);
   assert.equal((await json(dupRes)).error, "duplicate_inspection_photo");
 
   // Upload 7 distinct pickup photos -> renter acknowledges -> gets PIN v1
-  const pInsp = await json(await call("POST", `/car/rentals/${rid}/inspections`, "own1", { phase: "pickup", photos: DISTINCT_SLOTS(10) }));
+  const pInsp = await json(await call("POST", `/car/rentals/${rid}/inspections`, "own1", { phase: "pickup", odometerKm: 40000, fuelLevelPercent: 80, photos: DISTINCT_SLOTS(10) }));
   const ack1 = await json(await call("POST", `/car/rentals/${rid}/inspections/${pInsp.inspectionId}/acknowledge`, "rA", {}));
   assert.ok(ack1.handoverPin);
 
@@ -246,9 +261,10 @@ test("P0-2..P0-5 end-to-end: verified permit, insurance/roadworthy, version-boun
   assert.equal((await call("POST", `/car/rentals/${rid}/handover`, "own1", { handoverPin: ack2.handoverPin })).status, 200);
 
   // P0-4: Extensions — request, verify list, approve once, reject stale/second decision
-  const currentEnds = String((await client.execute({ sql: "SELECT ends_at FROM rentals WHERE id = ?", args: [rid] })).rows[0].ends_at);
+  const currentRow = (await client.execute({ sql: "SELECT ends_at, hourly_price FROM rentals WHERE id = ?", args: [rid] })).rows[0] as any;
+  const currentEnds = String(currentRow.ends_at);
   const extEnd = new Date(Date.parse(`${currentEnds.replace(" ", "T")}Z`) + 2 * 3_600_000).toISOString();
-  const extReq = await json(await call("POST", `/car/rentals/${rid}/extensions`, "rA", { requestedEndsAt: extEnd, acceptPrice: true }));
+  const extReq = await json(await call("POST", `/car/rentals/${rid}/extensions`, "rA", { requestedEndsAt: extEnd, acceptPrice: true, termsAccepted: true, termsVersion: "2026-12-v1", expectedAdditionalRent: 2 * Number(currentRow.hourly_price) }));
   assert.ok(extReq.id);
   const extList = await json(await call("GET", `/car/rentals/${rid}/extensions`, "own1"));
   assert.equal(extList.extensions.length, 1);
@@ -257,7 +273,7 @@ test("P0-2..P0-5 end-to-end: verified permit, insurance/roadworthy, version-boun
   assert.equal(await bal("rA"), balBeforeExt - extReq.additionalRent, "extension debited once");
 
   // P0-3: Disputed return with keysReturned=false keeps vehicle blocked until physical return confirmed
-  await call("POST", `/car/rentals/${rid}/inspections`, "own1", { phase: "return", photos: DISTINCT_SLOTS(50) });
+  await call("POST", `/car/rentals/${rid}/inspections`, "own1", { phase: "return", odometerKm: 40120, fuelLevelPercent: 75, photos: DISTINCT_SLOTS(50) });
   const dispRet = await json(await call("POST", `/car/rentals/${rid}/return`, "own1", { damageClaim: 25000, keysReturned: false }));
   assert.equal(dispRet.status, "disputed");
   assert.equal(dispRet.keysReturned, false);

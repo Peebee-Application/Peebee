@@ -303,12 +303,35 @@ carAdminRoutes.post("/admin/car/renters/:userId/kyc/review", requirePermission("
   const parsed = z.object({ status: z.enum(["approved", "rejected"]), notes: z.string().trim().max(500).optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   if (parsed.data.status === "rejected" && !parsed.data.notes) return c.json({ error: "review_notes_required", message: "Explain what the renter should correct." }, 400);
+  const [hasPermitCols, hasPermitVer] = await Promise.all([
+    hasColumn("selfdrive_renter_kyc", "permit_number"),
+    hasColumn("selfdrive_renter_kyc", "permit_verified"),
+  ]);
   if (parsed.data.status === "approved") {
-    const complete = (await db.execute({ sql: `SELECT 1 FROM selfdrive_renter_kyc WHERE user_id = ? AND status = 'pending' AND length(nin) = 14 AND length(residential_address) >= 5 AND national_id_key IS NOT NULL AND ((residence_method = 'bill' AND residence_bill_key IS NOT NULL) OR (residence_method = 'rent_and_landlord_letter' AND rent_receipt_key IS NOT NULL AND landlord_letter_key IS NOT NULL AND tenancy_start IS NOT NULL AND tenancy_end IS NOT NULL))`, args: [userId] })).rows.length > 0;
-    if (!complete) return c.json({ error: "documents_incomplete", message: "All required identity and residence documents must be present before approval." }, 409);
+    const complete = (await db.execute({
+      sql: `SELECT 1 FROM selfdrive_renter_kyc
+            WHERE user_id = ? AND status = 'pending'
+              AND length(nin) = 14 AND length(residential_address) >= 5 AND national_id_key IS NOT NULL
+              AND ((residence_method = 'bill' AND residence_bill_key IS NOT NULL) OR (residence_method = 'rent_and_landlord_letter' AND rent_receipt_key IS NOT NULL AND landlord_letter_key IS NOT NULL AND tenancy_start IS NOT NULL AND tenancy_end IS NOT NULL))
+              ${hasPermitCols && hasPermitVer ? "AND permit_number IS NOT NULL AND permit_expiry IS NOT NULL AND permit_photo_key IS NOT NULL AND date_of_birth IS NOT NULL" : ""}`,
+      args: [userId],
+    })).rows.length > 0;
+    if (!complete) return c.json({ error: "documents_incomplete", message: "All required identity, residence, date of birth, and driving permit documents must be present before approval." }, 409);
   }
   const admin = c.get("user");
-  const result = await db.execute({ sql: "UPDATE selfdrive_renter_kyc SET status = ?, review_notes = ?, reviewed_by = ?, reviewed_at = datetime('now'), updated_at = datetime('now') WHERE user_id = ? AND status = 'pending'", args: [parsed.data.status, parsed.data.notes ?? null, admin.sub, userId] });
+  const isApproved = parsed.data.status === "approved";
+  const result = await db.execute({
+    sql: `UPDATE selfdrive_renter_kyc
+          SET status = ?, review_notes = ?, reviewed_by = ?, reviewed_at = datetime('now'),
+              ${hasPermitVer ? "permit_verified = ?, permit_verified_by = ?, permit_verified_at = CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END, " : ""}
+              updated_at = datetime('now')
+          WHERE user_id = ? AND status = 'pending'`,
+    args: [
+      parsed.data.status, parsed.data.notes ?? null, admin.sub,
+      ...(hasPermitVer ? [isApproved ? 1 : 0, isApproved ? admin.sub : null, isApproved ? 1 : 0] : []),
+      userId,
+    ],
+  });
   if (result.rowsAffected === 0) return c.json({ error: "not_found", message: "No pending renter verification was found." }, 404);
   await logActivity({ actor: admin, action: "car.renter_kyc.review", entityType: "user", entityId: userId, summary: `Self-drive renter verification ${parsed.data.status}`, after: parsed.data, ip: clientIp(c) });
   return c.json({ ok: true });
@@ -393,6 +416,111 @@ carAdminRoutes.post("/admin/car/rentals/:id/recover-settlement", requirePermissi
     }
     throw err;
   }
+});
+
+/** SD3-02: Independent staff verification of Self-Drive vehicle insurance & roadworthiness certificates. */
+carAdminRoutes.post("/admin/car/rentals/listings/:vehicleId/compliance-verify", requirePermission("car.manage"), async (c) => {
+  const vehicleId = c.req.param("vehicleId") as string;
+  const user = c.get("user");
+  const parsed = z.object({
+    insuranceExpiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    roadworthyExpiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    insurancePolicyRef: z.string().trim().max(80).optional(),
+  }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  if (!(await hasColumn("rental_listings", "insurance_verified"))) {
+    return c.json({ error: "migration_pending", message: "Compliance verification columns are not available yet." }, 503);
+  }
+  const environment = await getPlatformEnvironment();
+  const res = await db.execute({
+    sql: `UPDATE rental_listings
+          SET insurance_expires_on = ?, insurance_verified = 1, insurance_verified_by = ?, insurance_verified_at = datetime('now'),
+              roadworthy_expires_on = ?, roadworthy_verified = 1, roadworthy_verified_by = ?, roadworthy_verified_at = datetime('now'),
+              insurance_policy_ref = COALESCE(?, insurance_policy_ref),
+              updated_at = datetime('now')
+          WHERE vehicle_id = ? AND environment = ?`,
+    args: [parsed.data.insuranceExpiresOn, user.sub, parsed.data.roadworthyExpiresOn, user.sub, parsed.data.insurancePolicyRef ?? null, vehicleId, environment],
+  });
+  if (res.rowsAffected === 0) return c.json({ error: "not_found", message: "No rental listing found for this vehicle in the active environment." }, 404);
+  await logActivity({
+    actor: user,
+    action: "car.rental.compliance_verify",
+    entityType: "vehicle",
+    entityId: vehicleId,
+    summary: `Verified Self-Drive insurance (${parsed.data.insuranceExpiresOn}) & roadworthiness (${parsed.data.roadworthyExpiresOn})`,
+    after: parsed.data,
+    ip: clientIp(c),
+  });
+  return c.json({ ok: true });
+});
+
+/** SD3-03: Authorized emergency assistance custody override for live rentals (breakdown, lost phone, abandoned vehicle).
+ * Always audited with staff actor and mandatory reason; never a casual one-sided owner/renter bypass. */
+carAdminRoutes.post("/admin/car/rentals/:id/emergency-custody", requirePermission("car.manage"), async (c) => {
+  const id = c.req.param("id") as string;
+  const user = c.get("user");
+  const parsed = z.object({
+    action: z.enum(["dispute_return", "confirm_physical_return"]),
+    reason: z.string().trim().min(10).max(500),
+    keysReturned: z.boolean().default(false),
+    damageClaim: z.number().int().min(0).max(1_000_000_000).default(0),
+  }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const environment = await getPlatformEnvironment();
+  const rental = (await db.execute({ sql: "SELECT * FROM rentals WHERE id = ? AND environment = ?", args: [id, environment] })).rows[0] as Row | undefined;
+  if (!rental) return c.json({ error: "not_found" }, 404);
+
+  const [hasOverrideCols, hasKeysCol] = await Promise.all([
+    hasColumn("rentals", "emergency_override_by"),
+    hasColumn("rentals", "keys_returned_confirmed"),
+  ]);
+
+  if (parsed.data.action === "dispute_return") {
+    if (rental.status !== "active") return c.json({ error: "invalid_status", message: "Only an active rental can enter emergency dispute return." }, 409);
+    const claim = Math.min(parsed.data.damageClaim, Number(rental.deposit_amount));
+    const keysConfirmed = parsed.data.keysReturned ? 1 : 0;
+    await db.execute({
+      sql: `UPDATE rentals
+            SET status = 'disputed',
+                damage_claim = ?,
+                returned_at = COALESCE(returned_at, datetime('now')),
+                ${hasKeysCol ? "keys_returned_confirmed = ?, physical_return_confirmed_at = CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END, physical_return_confirmed_by = CASE WHEN ? = 1 THEN ? ELSE NULL END, " : ""}
+                ${hasOverrideCols ? "emergency_override_reason = ?, emergency_override_by = ?, emergency_override_at = datetime('now'), " : ""}
+                updated_at = datetime('now')
+            WHERE id = ? AND status = 'active' AND environment = ?`,
+      args: [
+        claim,
+        ...(hasKeysCol ? [keysConfirmed, keysConfirmed, keysConfirmed, user.sub] : []),
+        ...(hasOverrideCols ? [parsed.data.reason, user.sub] : []),
+        id, environment,
+      ],
+    });
+  } else {
+    if (rental.status !== "disputed") return c.json({ error: "invalid_status", message: "Only a disputed rental can record emergency physical return." }, 409);
+    await db.execute({
+      sql: `UPDATE rentals
+            SET ${hasKeysCol ? "keys_returned_confirmed = 1, physical_return_confirmed_at = datetime('now'), physical_return_confirmed_by = ?, " : ""}
+                ${hasOverrideCols ? "emergency_override_reason = ?, emergency_override_by = ?, emergency_override_at = datetime('now'), " : ""}
+                updated_at = datetime('now')
+            WHERE id = ? AND status = 'disputed' AND environment = ?`,
+      args: [
+        ...(hasKeysCol ? [user.sub] : []),
+        ...(hasOverrideCols ? [parsed.data.reason, user.sub] : []),
+        id, environment,
+      ],
+    });
+  }
+
+  await logActivity({
+    actor: user,
+    action: `car.rental.emergency_${parsed.data.action}`,
+    entityType: "rental",
+    entityId: id,
+    summary: `Emergency custody assistance (${parsed.data.action}): ${parsed.data.reason.slice(0, 120)}`,
+    after: parsed.data,
+    ip: clientIp(c),
+  });
+  return c.json({ ok: true, action: parsed.data.action, keysReturned: parsed.data.action === "confirm_physical_return" ? true : parsed.data.keysReturned });
 });
 
 // ---- RideShare oversight & disruption recovery --------------------------------
