@@ -7,13 +7,15 @@ import type { AdminCarBooking, AdminCarCategory, AdminCarPartner, AdminCarVehicl
 import { useCallback, useEffect, useState } from "react";
 import { SettingsPageShell } from "../../../../components/SettingsPageShell";
 import { api, errorMessage } from "../../../../lib/api";
+import { VipOperations } from "./VipOperations";
 
-type Tab = "categories" | "people" | "vehicles" | "rides" | "rentals" | "renter-kyc";
+type Tab = "categories" | "people" | "vehicles" | "rides" | "rentals" | "renter-kyc" | "vip";
 const TABS: [Tab, string][] = [
   ["categories", "Car types"],
   ["people", "Owners & drivers"],
   ["vehicles", "Vehicles"],
   ["rides", "Rides"],
+  ["vip", "VIP operations"],
   ["rentals", "Rentals"],
   ["renter-kyc", "Renter verification"],
 ];
@@ -81,6 +83,7 @@ export default function CarFleetPage() {
       </div>
 
       {tab === "categories" && <Categories categories={categories} act={act} />}
+      {tab === "vip" && <VipOperations />}
 
       {tab === "people" && (
         <ul className="space-y-2">

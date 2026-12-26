@@ -59,6 +59,9 @@ import {
   validateStops,
 } from "./ride-extras.js";
 import { findCarCandidate, isAmbulanceOrder, isCarOrder, settleCarBooking, stampCarBooking } from "../car/service.js";
+import { recordChauffeurEvent, retainedHire } from "../car/chauffeur.js";
+import { isVipContract } from "../car/vip-fleet.js";
+import { vipAdjustmentRoutes } from "../car/vip-adjustments.js";
 import { getApplicantProfile } from "./applicant-profile.js";
 import { buildLugandaListNarration } from "./list-narration.js";
 import { synthesizeLuganda } from "../speech/gemini.js";
@@ -113,6 +116,7 @@ function taxipressReturnUrl(bookingId: string, orderId: string): string {
 }
 
 export const orderRoutes = new Hono();
+orderRoutes.route("/", vipAdjustmentRoutes);
 orderRoutes.use("*", requireAuth);
 
 type Row = Record<string, unknown>;
@@ -451,7 +455,7 @@ export async function createOrderFromInput(
   d: z.infer<typeof createOrderSchema>,
   /** Set only by the Peebee Car booking route: the category fare replaces the
    * boda ride rate and the order uses the car matching mode. */
-  car?: { fare: number; matchingMode: MatchingMode; matchingDeadlineAt?: string; /** Seat tickets and rides booked for later may sit beside an on-demand ride. */ allowConcurrent?: boolean; /** Keep the order out of rider matching until its service-specific reservation is attached. */ deferredMatching?: boolean; /** Only Move supplies a stable key and booking fields. */ request?: { key: string; extra: ReadonlyArray<string | null> } },
+  car?: { fare: number; matchingMode: MatchingMode; matchingDeadlineAt?: string; /** Seat tickets and rides booked for later may sit beside an on-demand ride. */ allowConcurrent?: boolean; /** Keep the order out of rider matching until its service-specific reservation is attached. */ deferredMatching?: boolean; request?: { key: string; extra: ReadonlyArray<string | null>; bookingStatements?: (orderId: string) => DbStatement[] } },
 ) {
   const user = c.get("user");
   const currentEnv = await getPlatformEnvironment();
@@ -730,6 +734,7 @@ export async function createOrderFromInput(
       const changes = await executeBatch([
         creation, requireChangedRow,
         { sql: "INSERT INTO order_events(id,order_id,stage,note,actor_id) VALUES(?,?,'Create','Order created',?)", args: [`create-request:${requestOrderId}:${fingerprint}`,orderId,user.sub] },
+        ...(car?.request?.bookingStatements?.(orderId) ?? []),
         ...reviewedLegs,
         ...(reviewedParcel ? [{ sql: "UPDATE lists SET status='active', updated_at=datetime('now') WHERE id=?", args: [d.listId] }] : []),
       ]);
@@ -780,7 +785,7 @@ export async function createOrderFromInput(
       user.sub,
     );
   }
-  await snapshotTimeFees(orderId, deliveryFee ?? estimatedTotal ?? 0);
+  await snapshotTimeFees(orderId, deliveryFee ?? estimatedTotal ?? 0, isRide && await isVipContract(orderId, orderEnvironment));
 
   if (stops.length > 0) {
     await insertStops(orderId, stops);
@@ -1392,6 +1397,7 @@ export async function assignRider(
   riderName: string,
   outOfRange: boolean,
 ): Promise<boolean> {
+  if (order.is_ride && await isVipContract(id, String(order.environment))) return false;
   if (await isBundleWindowOpen(order)) return false;
   // An order already paid (a relay paid before any rider, or a paid order whose
   // rider cancelled) goes straight to Shop: assignAvailableRider decides that in
@@ -2331,6 +2337,7 @@ async function orderPaysBeforeRider(order: Row): Promise<boolean> {
 orderRoutes.get("/orders/:id/checkout", async (c) => {
   const order = await getOrder(c.req.param("id"));
   if (!order) return c.json({ error: "not_found" }, 404);
+  if (order.environment !== await getPlatformEnvironment()) return c.json({ error: "not_found" }, 404);
   if (order.customer_id !== c.get("user").sub) return c.json({ error: "forbidden" }, 403);
   // A combined delivery is paid once, from its first pickup: the quote is the total for every pickup,
   // from the moment it's ordered (before a rider accepts it too).
@@ -2849,6 +2856,7 @@ orderRoutes.post("/orders/:id/fee-proposals", async (c) => {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
     throw e;
   }
+  if (order.is_ride && await isVipContract(id, String(order.environment))) return c.json({ error: "vip_adjustment_required" }, 409);
   if (["Create", "Settle", "Cancelled"].includes(String(order.stage))) {
     return c.json({ error: "invalid_stage", message: `Cannot propose a fee from stage ${order.stage}` }, 409);
   }
@@ -3660,6 +3668,21 @@ orderRoutes.post("/orders/:id/deliver", async (c) => {
   if (!["Shop", "Substitute", "Approve"].includes(order.stage as string)) {
     return c.json({ error: "invalid_stage", message: `Cannot start delivery from stage ${order.stage}` }, 409);
   }
+  if (order.is_ride && await isVipContract(id, String(order.environment))) {
+    const reserved = (await db.execute({
+      sql: `SELECT 1 FROM vip_reservations r JOIN vip_vehicle_inventory i ON i.vehicle_id = r.vehicle_id AND i.environment = r.environment
+            JOIN vehicles v ON v.id = r.vehicle_id AND v.status = 'approved'
+            JOIN vehicle_assignments a ON a.id = r.assignment_id AND a.status = 'active' AND a.driver_id = r.driver_id AND a.vehicle_id = r.vehicle_id
+            JOIN car_partners d ON d.user_id = r.driver_id AND d.driver_status = 'approved'
+            WHERE r.order_id = ? AND r.environment = ? AND r.driver_id = ? AND r.reserve_from <= ? AND r.reserve_until > ?
+              AND i.verified_by IS NOT NULL AND i.verification_expires_at >= r.reserve_until
+              AND date(d.licence_expiry) >= date(r.reserve_until) AND d.licence_key IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM orders busy WHERE busy.id <> r.order_id AND busy.environment = r.environment
+                AND busy.rider_id = r.driver_id AND busy.stage IN ('Deliver', 'Arrived', 'PickedUp', 'Handover'))`,
+      args: [id, String(order.environment), user.sub, new Date().toISOString(), new Date().toISOString()],
+    })).rows[0];
+    if (!reserved) return c.json({ error: "vip_departure_unavailable", message: "Confirm the reserved service window, verified vehicle and chauffeur before departure. Contact support if the assignment has changed." }, 409);
+  }
   const { assertCarpoolOrderStageAllowed } = await import("../car/carpool.js");
   const carpoolDeliverCheck = await assertCarpoolOrderStageAllowed(order, "deliver");
   if (!carpoolDeliverCheck.ok) return c.json({ error: carpoolDeliverCheck.error, message: carpoolDeliverCheck.message }, carpoolDeliverCheck.status);
@@ -3817,6 +3840,12 @@ orderRoutes.post("/orders/:id/picked-up", async (c) => {
   if (order.stage !== "Arrived") {
     return c.json({ error: "invalid_stage", message: `Cannot confirm pickup from stage ${order.stage}` }, 409);
   }
+  if (await isVipContract(id, String(order.environment))) {
+    const { pin } = await c.req.json<{ pin?: string }>().catch(() => ({ pin: undefined }));
+    if (!order.pin_code || pin !== order.pin_code) {
+      return c.json({ error: "pin_mismatch", message: "Enter the passenger’s pickup code before starting the trip." }, 409);
+    }
+  }
   const { assertCarpoolOrderStageAllowed, onCarpoolOrderStageChanged } = await import("../car/carpool.js");
   const carpoolPickupCheck = await assertCarpoolOrderStageAllowed(order, "picked_up");
   if (!carpoolPickupCheck.ok) return c.json({ error: carpoolPickupCheck.error, message: carpoolPickupCheck.message }, carpoolPickupCheck.status);
@@ -3840,7 +3869,30 @@ orderRoutes.post("/orders/:id/picked-up", async (c) => {
   return c.json({ order: await getOrder(id) });
 });
 
-const handoverSchema = z.object({ pin: z.string().length(4) });
+const handoverSchema = z.object({ pin: z.string().length(4), confirmChauffeurService: z.boolean().optional() });
+
+orderRoutes.post("/orders/:id/chauffeur-completion", async (c) => {
+  const id = c.req.param("id");
+  const user = c.get("user");
+  const order = await getOrder(id);
+  if (!order) return c.json({ error: "not_found" }, 404);
+  try {
+    await assertOrderEnvironment(order);
+    assertRider(order, user.sub);
+  } catch (e) {
+    if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
+    throw e;
+  }
+  const hire = await retainedHire(id, String(order.environment));
+  if (hire?.driverConfirmedAt) return c.json({ hire });
+  if (order.stage !== "PickedUp" || !hire?.startedAt || hire.remainingSeconds > 0) {
+    return c.json({ error: "chauffeur_service_incomplete", message: "Wait until the agreed service period ends before confirming delivery." }, 409);
+  }
+  await recordChauffeurEvent(order, user.sub, "finish");
+  const current = await retainedHire(id, String(order.environment));
+  if (!current?.driverConfirmedAt) return c.json({ error: "chauffeur_service_changed" }, 409);
+  return c.json({ hire: current });
+});
 
 orderRoutes.post("/orders/:id/handover", async (c) => {
   const id = c.req.param("id");
@@ -3881,6 +3933,32 @@ orderRoutes.post("/orders/:id/handover", async (c) => {
 
   if (parsed.data.pin !== order.pin_code) {
     return c.json({ error: "pin_mismatch" }, 400);
+  }
+  if (order.is_ride && order.stage === "Handover" && !parsed.data.confirmChauffeurService) {
+    const legacy = await retainedHire(id, String(order.environment));
+    if (legacy && !legacy.startedAt) {
+      const recovered = await db.execute({
+        sql: `UPDATE orders SET stage='PickedUp', updated_at=datetime('now')
+              WHERE id=? AND stage='Handover' AND rider_id IS NOT NULL AND environment=? AND customer_id=?
+              AND EXISTS (SELECT 1 FROM payments WHERE order_id=orders.id AND type='collection' AND status='successful')
+              AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id=orders.id AND type IN ('refund','disbursement') AND status IN ('pending','unknown','successful'))`,
+        args: [id, String(order.environment), user.sub],
+      });
+      if (!recovered.rowsAffected) return c.json({ error: "vip_recovery_required", message: "Peebee support must reconcile this existing booking before service resumes." }, 409);
+      order.stage = "PickedUp";
+    }
+  }
+  if (order.is_ride && order.stage === "PickedUp") {
+    const hire = await retainedHire(id, String(order.environment));
+    if (hire && !parsed.data.confirmChauffeurService) {
+      if (!hire.startedAt) await recordChauffeurEvent(order, user.sub, "start");
+      const current = await retainedHire(id, String(order.environment));
+      if (!current?.startedAt) return c.json({ error: "chauffeur_start_unavailable", message: "Retained service requires a confirmed payment and an active chauffeur." }, 409);
+      return c.json({ order: await getOrder(id), hire: current });
+    }
+    if (hire && (!hire.driverConfirmedAt || hire.remainingSeconds > 0)) {
+      return c.json({ error: "chauffeur_service_incomplete", message: "The chauffeur must confirm delivery after the retained service period ends." }, 409);
+    }
   }
   if (["Handover","Settle"].includes(String(order.stage))) {
     await releaseListPurchases(id,user.sub);
@@ -3950,6 +4028,12 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
     return c.json({ error: "forbidden", message: "Only the assigned rider or authorized Finance admin can settle this order" }, 403);
   }
   if (order.stage === "Settle") return c.json({ order });
+  if (order.is_ride) {
+    const hire = await retainedHire(id, String(order.environment));
+    if (hire && (!hire.driverConfirmedAt || hire.remainingSeconds > 0)) {
+      return c.json({ error: "chauffeur_service_incomplete", message: "Retained chauffeur service must be verified before settlement. Contact support for a booking that needs a correction." }, 409);
+    }
+  }
   if (order.stage !== "Handover") {
     return c.json({ error: "invalid_stage", message: `Cannot settle from stage ${order.stage}` }, 409);
   }

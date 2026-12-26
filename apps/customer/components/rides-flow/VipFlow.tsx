@@ -1,73 +1,96 @@
 "use client";
 
-import type { CarCategory } from "@peebee/shared";
+import type { CarBookingInput, CarCategory, VipBookingQuote } from "@peebee/shared";
 import { PracticeVehiclePhotoCredits } from "../PracticeVehiclePhoto";
-import { Baby, CalendarDays, Crown, Droplet, FileText, Flower2, MessageCircle, Phone, Plane, Timer, User } from "lucide-react";
+import { CalendarDays, Crown, FileText, Timer } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
 import { categoryPhoto, clock, dayLong, defaultWhen, kampalaInstant, useCategoryQuotes, useRideRoute, WhenPicker, whenText, type When } from "./common";
-import { payForOrder, useFlowState } from "./flow-state";
-import { B4Row, BeforeYouPay, cx, ErrorNote, Head, IcoChip, Kv, maskPhone, MiniStep, Ok, PayWith, Pill, RouteBox, Success, Toggle, ugx, type PayMethod } from "./ui";
+import { useFlowState } from "./flow-state";
+import { B4Row, BeforeYouPay, cx, ErrorNote, Head, IcoChip, MiniStep, Pill, RouteBox, Success, Toggle, ugx } from "./ui";
+import { DEFAULT_VIP_REQUIREMENTS, VipQuoteBreakdown, VipRequirementsFields } from "../ride/VipRequirementsFields";
 
 type Step = "class" | "schedule" | "checkout" | "confirmed";
-type State = { step: Step; categoryId: string | null; when: When; hours: number; extras: string[]; orderId: string | null };
-const START: State = { step: "class", categoryId: null, when: defaultWhen("13:00"), hours: 2, extras: ["Flowers", "Water"], orderId: null };
+type State = { step: Step; categoryId: string | null; when: When; hours: number; orderId: string | null };
+const START: State = { step: "class", categoryId: null, when: defaultWhen("13:00"), hours: 0, orderId: null };
 const BACK: Partial<Record<Step, Step>> = { schedule: "class", checkout: "schedule" };
-const EXTRAS = [
-  { id: "Flowers", icon: Flower2, sub: "On request" },
-  { id: "Airport meet", icon: Plane, sub: "Free" },
-  { id: "Water", icon: Droplet, sub: "Free" },
-  { id: "Child seat", icon: Baby, sub: "Free" },
-];
-const classSub = (c: CarCategory) => `${c.seats ?? 4} seats · ${/limo/i.test(c.name) ? "Stretch" : /executive|transfer/i.test(c.name) ? "Sedan" : "Premium"}`;
+const classSub = (c: CarCategory) => c.seats ? `Example vehicle · class lists up to ${c.seats} seats` : "Example vehicle";
 
 export function VipFlow() {
   const router = useRouter();
   const { user } = useAuth();
   const route = useRideRoute();
-  const [s, setS] = useFlowState<State>("peebee_vip_flow_v1", START);
+  const [s, setS] = useFlowState<State>("peebee_vip_flow_v2", START);
   const patch = (p: Partial<State>) => setS((prev) => ({ ...prev, ...p }));
-  const [pay, setPay] = useState<PayMethod>("wallet");
   const [terms, setTerms] = useState(false);
+  const [guestEnabled, setGuestEnabled] = useState(false);
+  const [guest, setGuest] = useState({ name: "", phone: "" });
+  const [guestConsent, setGuestConsent] = useState(false);
+  const [requirements, setRequirements] = useState(DEFAULT_VIP_REQUIREMENTS);
+  const [maxHireHours, setMaxHireHours] = useState(0);
+  const [forGuest, setForGuest] = useState(false);
+  const [review, setReview] = useState<{ key: string; quote: VipBookingQuote } | null>(null);
+  const [recent, setRecent] = useState<Awaited<ReturnType<typeof api.vipBookings>>["bookings"]>([]);
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const { categories, fareOf } = useCategoryQuotes(route, (c) => c.service_group === "luxury" && c.has_vehicles !== 0);
   const sorted = useMemo(() => [...(categories ?? [])].sort((a, b) => fareOf(a, 0) - fareOf(b, 0)), [categories, fareOf]);
-  const chosen = sorted.find((c) => c.id === s.categoryId) ?? sorted.find((c) => /luxury sedan/i.test(c.name)) ?? sorted[0] ?? null;
+  const chosen = s.categoryId ? sorted.find((c) => c.id === s.categoryId) ?? null : sorted[0] ?? null;
   const hourly = Number(chosen?.rate_per_hour ?? 0) > 0;
   const hours = hourly ? s.hours : 0;
   const tripFare = chosen ? fareOf(chosen, 0) : 0;
-  const hireCost = chosen ? hours * Number(chosen.rate_per_hour ?? 0) : 0;
-  const total = tripFare + hireCost;
   const pickup = route?.pickup.label ?? "Current location";
   const dest = route?.destination.label ?? "Choose where to";
-  const extrasNote = s.extras.length ? `Extras: ${s.extras.join(", ")}` : "";
+  const input: (CarBookingInput & { scheduledFor?: string }) | null = chosen && route ? {
+    categoryId: chosen.id, ...(hours ? { hireHours: hours } : {}),
+    pickupArea: route.pickup.area ?? undefined, pickupAddress: route.pickup.address ?? pickup,
+    pickupLat: route.pickup.lat, pickupLng: route.pickup.lng,
+    destinationArea: route.destination.area ?? undefined, destinationAddress: route.destination.address ?? dest,
+    destinationLat: route.destination.lat, destinationLng: route.destination.lng,
+    ...(s.when.mode === "later" ? { scheduledFor: kampalaInstant(s.when.day, s.when.time).toISOString() } : {}),
+    ...(forGuest && guestConsent ? { passenger: guest, guestConsent: true } : {}),
+    vipRequirements: requirements,
+  } : null;
+  const inputKey = JSON.stringify(input);
+  const quote = review?.key === inputKey ? review.quote : null;
 
-  const requestKeyRef = useRef<{ sig: string; id: string } | null>(null);
-  async function book() {
-    if (!chosen || !route || busy) return;
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    api.vipBookings().then(({ bookings }) => { if (active) setRecent(bookings); }).catch(() => {});
+    api.getPassengers().then(({ enabled }) => { if (active) setGuestEnabled(enabled); }).catch(() => {});
+    api.getCarConfig().then(({ maxHireHours }) => { if (active) setMaxHireHours(maxHireHours ?? 0); }).catch(() => {});
+    return () => { active = false; };
+  }, [user?.id]);
+
+  async function requestReview() {
+    if (!input || inFlight.current || (forGuest && !guestConsent) || (s.hours > 0 && !hourly)) return;
+    inFlight.current = true;
     setBusy(true); setError(null);
     try {
-      const p = route.pickup, d = route.destination;
-      const sig = JSON.stringify([chosen.id, hours, extrasNote, s.when, p.lat, p.lng, d.lat, d.lng, total]);
-      if (!requestKeyRef.current || requestKeyRef.current.sig !== sig) {
-        requestKeyRef.current = { sig, id: crypto.randomUUID() };
-      }
-      const { order } = await api.bookCar({
-        categoryId: chosen.id, ...(hours > 0 ? { hireHours: hours } : {}), ...(extrasNote ? { note: extrasNote } : {}),
-        pickupArea: p.area ?? undefined, pickupAddress: p.address ?? p.label, pickupLat: p.lat, pickupLng: p.lng,
-        destinationArea: d.area ?? undefined, destinationAddress: d.address ?? d.label, destinationLat: d.lat, destinationLng: d.lng,
-        ...(s.when.mode === "later" ? { scheduledFor: kampalaInstant(s.when.day, s.when.time).toISOString() } : {}),
-        vipRequestId: requestKeyRef.current.id, vipExpectedFare: total,
-      } as Parameters<typeof api.bookCar>[0]);
-      const paid = await payForOrder(order.id, pay, total, user?.phone ?? null);
-      if (paid === "redirect") return;
-      if (paid !== "paid") { router.push(`/orders/${order.id}/pay`); return; }
+      const checked = await api.quoteVipBooking(input);
+      setReview({ key: inputKey, quote: checked });
+      setTerms(false);
+      patch({ step: "checkout" });
+    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); inFlight.current = false; }
+  }
+
+  async function book() {
+    if (!input || !quote || !terms || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true); setError(null);
+    try {
+      const { order } = await api.bookCar({ ...input, vipQuoteId: quote.quoteId, vipExpectedFare: quote.fare });
       patch({ step: "confirmed", orderId: order.id });
-    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+      router.push(`/orders/${order.id}/pay`);
+    } catch (e) {
+      if (Date.parse(quote.expiresAt) <= Date.now()) setReview(null);
+      setError(errorMessage(e));
+    } finally { setBusy(false); inFlight.current = false; }
   }
 
   const back = BACK[s.step];
@@ -75,9 +98,9 @@ export function VipFlow() {
   const action: NavPrimaryAction | null = (() => {
     switch (s.step) {
       case "class": return chosen ? { label: "Continue", sublabel: `${chosen.name} · ${ugx(tripFare)}`, disabled: !route, onClick: () => patch({ step: "schedule", categoryId: chosen.id }) } : null;
-      case "schedule": return { label: "Continue", sublabel: whenText(s.when), onClick: () => patch({ step: "checkout" }) };
-      case "checkout": return { label: "Pay", detail: `${ugx(total)} · ${pay === "wallet" ? "Wallet" : "Mobile Money"}`, confirmation: true, confirmationLabel: "Slide to pay", disabled: !terms || !chosen, busy, onClick: book };
-      case "confirmed": return { label: "View booking", companion: { label: "Add to calendar", onClick: () => addToCalendar(s.when, chosen?.name ?? "VIP ride", pickup) }, onClick: () => { if (s.orderId) router.push(`/orders/${s.orderId}`); } };
+      case "schedule": return { label: "Review VIP quote", sublabel: whenText(s.when), disabled: !input || (forGuest && !guestConsent) || (s.hours > 0 && !hourly), busy, onClick: requestReview };
+      case "checkout": return quote ? { label: "Continue to Checkout", detail: ugx(quote.fare), disabled: !terms, busy, onClick: book } : { label: "Get current quote", busy, disabled: !input, onClick: requestReview };
+      case "confirmed": return { label: "View booking", companion: quote?.estimatedEndAt ? { label: "Save requested time", onClick: () => addToCalendar(s.when, "VIP request", "", quote.estimatedEndAt) } : undefined, onClick: () => { if (s.orderId) router.push(`/orders/${s.orderId}`); } };
     }
   })();
   useRegisterNavPrimaryAction(action);
@@ -103,71 +126,62 @@ export function VipFlow() {
       )}
       {s.step === "schedule" && (
         <>
-          <Head title="When & extras" />
+          <Head title="Pickup and hire time" />
           <WhenPicker value={s.when} onChange={(w) => patch({ when: w })} />
-          {hourly && chosen && (
-            <div className="rfx-card"><div className="rfx-row"><IcoChip icon={Timer} /><div className="rfx-sp"><div className="rfx-t">Keep the car</div><div className="rfx-s">{ugx(chosen.rate_per_hour)} per hour</div></div><MiniStep value={s.hours} min={0} max={12} onChange={(h) => patch({ hours: h })} label="hours" /></div></div>
+          {hourly && chosen && maxHireHours > 0 && (
+            <div className="rfx-card"><div className="rfx-row"><IcoChip icon={Timer} /><div className="rfx-sp"><div className="rfx-t">Keep the car after arrival</div><div className="rfx-s">{ugx(chosen.rate_per_hour)} per hour</div></div><MiniStep value={s.hours} min={0} max={maxHireHours} onChange={(h) => patch({ hours: h })} label="hours" /></div></div>
           )}
-          <div>
-            <span className="rfx-label">Extras</span>
-            <div className="rfx-grid g2">
-              {EXTRAS.map((x) => {
-                const on = s.extras.includes(x.id);
-                return (
-                  <button key={x.id} type="button" aria-pressed={on} className={cx("rd-extra", on && "on")} onClick={() => patch({ extras: on ? s.extras.filter((e) => e !== x.id) : [...s.extras, x.id] })}>
-                    <IcoChip icon={x.icon} /><div className="rfx-sp"><div className="rfx-t" style={{ fontSize: 15 }}>{x.id}</div><div className="rfx-s" style={{ fontSize: 13 }}>{x.sub}</div></div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          {s.hours > 0 && !hourly && <button type="button" className="rfx-btn" onClick={() => patch({ hours: 0 })}>Remove {s.hours} hours and book trip only</button>}
+          <div className="rfx-card"><VipRequirementsFields value={requirements} onChange={setRequirements} /></div>
+          {guestEnabled && <div className="rfx-card space-y-3">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={forGuest} onChange={(e) => setForGuest(e.target.checked)} /> Book for a guest</label>
+            {forGuest && <>
+              <label className="block">Passenger name<input className="w-full rounded-xl p-3" value={guest.name} maxLength={80} onChange={(e) => { setGuest({ ...guest, name: e.target.value }); setGuestConsent(false); }} /></label>
+              <label className="block">Passenger phone<input type="tel" className="w-full rounded-xl p-3" value={guest.phone} maxLength={30} onChange={(e) => { setGuest({ ...guest, phone: e.target.value }); setGuestConsent(false); }} /></label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={guestConsent} onChange={(e) => setGuestConsent(e.target.checked)} /> The passenger agreed to share these details for this trip</label>
+            </>}
+          </div>}
         </>
       )}
-      {s.step === "checkout" && chosen && (
+      {s.step === "checkout" && chosen && quote && (
         <>
-          <Head title="Checkout" />
-          <PayWith value={pay} onChange={setPay} phone={user?.phone} />
+          <Head title="Review VIP request" />
           <div className="rfx-card">
             <div className="rfx-row" style={{ marginBottom: 8 }}><img src={categoryPhoto(chosen)} alt="" style={{ width: 72, height: 52, borderRadius: 14, objectFit: "cover" }} /><div className="rfx-sp"><div className="rfx-t">{chosen.name} · Chauffeur</div><div className="rfx-s">{s.when.mode === "now" ? "Now" : `${dayLong(s.when.day)} · ${clock(s.when.time)}`}{hours ? ` · ${hours} h hire` : ""}</div></div></div>
-            <Kv k="Trip" v={ugx(tripFare)} />
-            {hours > 0 && <Kv k={`Keep the car · ${hours} h`} v={ugx(hireCost)} />}
-            <Kv k="Total" v={ugx(total)} total />
+            <VipQuoteBreakdown quote={quote} />
           </div>
           <BeforeYouPay>
-            <B4Row icon={User} title="Guest name & phone" sub={[user?.name?.split(" ")[0], user?.phone ? maskPhone(user.phone) : null].filter(Boolean).join(" · ")} right={<Ok>Saved</Ok>} />
-            <B4Row icon={FileText} title={"I agree to the VIP\u00a0terms"} right={<Toggle on={terms} onChange={setTerms} label="I agree to the VIP terms" />} />
+            <B4Row icon={FileText} title="Approve this itinerary and fare" sub="The request awaits chauffeur acceptance. Checkout shows payment fees before you pay." right={<Toggle on={terms} onChange={setTerms} label="Approve this itinerary and fare" />} />
           </BeforeYouPay>
         </>
       )}
-      {s.step === "confirmed" && chosen && (
+      {s.step === "confirmed" && (
         <>
-          <Success icon={Crown} title="VIP ride booked" sub={s.when.mode === "now" ? "Your chauffeur is on the way" : `${dayLong(s.when.day)} · ${clock(s.when.time)}`} />
-          <div className="rd-hero-car">
-            <p className="rfx-k">Your car</p>
-            <p className="rfx-big" style={{ fontSize: 24, color: "#fff" }}>{chosen.name}</p>
-            <span className="rfx-sm">Chauffeur assigned before pick-up</span>
-          </div>
+          <Success icon={Crown} title="VIP request received" sub="Open your booking for payment and chauffeur status." />
           <RouteBox a={pickup} b={dest} right={hours ? <Pill tone="gold">{hours} h hire</Pill> : <span />} />
-          <div className="rfx-grid g2">
-            <button type="button" className="rfx-btn" onClick={() => { if (s.orderId) router.push(`/orders/${s.orderId}?chat=1`); }}><MessageCircle size={20} aria-hidden />Message</button>
-            <button type="button" className="rfx-btn" onClick={() => { if (s.orderId) router.push(`/orders/${s.orderId}?call=1`); }}><Phone size={20} aria-hidden />Call</button>
-          </div>
         </>
       )}
       <ErrorNote message={error} />
+      {s.categoryId && categories && !chosen && <div role="status" className="rfx-card">Your chosen class is unavailable. Return to the class list to choose another.</div>}
+      {s.step === "class" && recent.length > 0 && <section className="rfx-card" aria-label="Recent VIP requests">
+        <h2 className="rfx-h2">Recent VIP requests</h2>
+        {recent.slice(0, 5).map((booking) => <button type="button" className="rfx-btn" key={booking.order_id} onClick={() => router.push(`/orders/${booking.order_id}`)}>{ugx(booking.trip_amount + booking.hire_amount + booking.extras_amount)} · {booking.stage === "Cancelled" ? "Cancelled" : booking.stage === "Settle" ? "Complete" : "View request"}</button>)}
+      </section>}
       {s.step === "class" && <PracticeVehiclePhotoCredits />}
       {s.step === "class" && route === null && <p className="rfx-s" style={{ display: "flex", gap: 8, alignItems: "center" }}><CalendarDays size={16} aria-hidden />Set your trip on Rides first.</p>}
     </div>
   );
 }
 
-export function addToCalendar(when: When, title: string, place: string) {
+export function addToCalendar(when: When, title: string, place: string, estimatedEndAt?: string | null) {
   if (when.mode !== "later") return;
   const start = kampalaInstant(when.day, when.time);
   const fmt = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", `DTSTART:${fmt(start)}`, `DTEND:${fmt(new Date(start.getTime() + 3_600_000))}`, `SUMMARY:Peebee · ${title}`, `LOCATION:${place}`, "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  const escape = (value: string) => value.replace(/[\\;,]/g, "\\$&").replace(/\r?\n/g, "\\n");
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", `UID:${crypto.randomUUID()}@peebee.online`, `DTSTAMP:${fmt(new Date())}`, `DTSTART:${fmt(start)}`, `DTEND:${fmt(estimatedEndAt ? new Date(estimatedEndAt) : new Date(start.getTime() + 3_600_000))}`, `SUMMARY:Peebee · ${escape(title)}`, `LOCATION:${escape(place)}`, "END:VEVENT", "END:VCALENDAR"].join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
   a.download = "peebee-ride.ics";
   a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 0);
 }

@@ -9,8 +9,9 @@ import {hasTable} from '../lib/schema.js';
 type Row = Record<string, unknown>;
 const money = (amount: number) => `UGX ${amount.toLocaleString("en-UG")}`;
 
-export async function snapshotTimeFees(orderId: string, fare: number) {
+export async function snapshotTimeFees(orderId: string, fare: number, explicitWaitingOnly = false) {
   const policy = timeFeePolicy(await getTimeFeeSettings(), fare);
+  if (explicitWaitingOnly) policy.waitingFee = 0;
   await db.execute({ sql: "UPDATE orders SET time_fee_policy = ? WHERE id = ? AND time_fee_policy IS NULL", args: [JSON.stringify(policy), orderId] });
 }
 

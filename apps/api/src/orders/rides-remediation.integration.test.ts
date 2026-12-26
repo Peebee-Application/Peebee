@@ -265,22 +265,31 @@ test("Rides P0/P1 remediation suite: shared world/auth/lifecycle/settlement + Am
     assert.equal(active.body.active?.trip_note, "Patient private note");
     await client.execute({ sql: "UPDATE orders SET stage = 'Cancelled' WHERE id = ?", args: [ambOrderId] });
 
-    // VIP: zero hourly rate rejected in quote, and same UUID + changed note rejected (409)
+    // VIP: zero hourly rate rejected in preview, and changed itinerary rejected even when the fare does not change.
     await client.execute("UPDATE vehicle_categories SET rate_per_hour = 0 WHERE id = 'peebee-luxury-sedan'");
     const zeroRateQuote = await call("POST", "/car/quote", "cust", { categoryId: "peebee-luxury-sedan", hireHours: 3, ...pickup, ...destination });
     assert.equal(zeroRateQuote.status, 400);
     assert.equal(zeroRateQuote.body.error, "hire_not_offered");
 
     await client.execute("UPDATE vehicle_categories SET rate_per_hour = 40000 WHERE id = 'peebee-luxury-sedan'");
-    const vipUuid = "11111111-2222-4333-8444-555555555555";
+    await setSetting("car_vip_live_booking_enabled", "1");
+    await client.execute("UPDATE car_partners SET licence_key='vip-test',licence_expiry='2100-01-01' WHERE user_id='drv'");
+    await client.execute("INSERT INTO vehicles (id,owner_id,category_id,plate,status) VALUES ('vip-test-sedan','own','peebee-luxury-sedan','VIP 100','approved')");
+    await client.execute("INSERT INTO vehicle_assignments (id,vehicle_id,driver_id) VALUES ('vip-test-assign','vip-test-sedan','drv')");
+    await client.execute("INSERT INTO vip_vehicle_inventory (vehicle_id,environment,passenger_seats,luggage_pieces,wheelchair_accessible,extras_json,verified_by,verification_expires_at) VALUES ('vip-test-sedan','live',4,2,0,'[]','own','2100-01-01T00:00:00.000Z')");
     const sched = new Date(Date.now() + 4 * 3600_000).toISOString();
-    const vip1 = await call("POST", "/car/bookings", "cust", { categoryId: "peebee-luxury-sedan", scheduledFor: sched, note: "First note", vipRequestId: vipUuid, ...pickup, ...destination });
+    const input = { categoryId: "peebee-luxury-sedan", scheduledFor: sched, note: "First note", ...pickup, ...destination };
+    const vipQuote = await call("POST", "/car/vip/quote", "cust", input);
+    assert.equal(vipQuote.status, 200, JSON.stringify(vipQuote.body));
+    const payload = { ...input, vipQuoteId: vipQuote.body.quoteId, vipExpectedFare: vipQuote.body.fare };
+    const vip1 = await call("POST", "/car/bookings", "cust", payload);
     assert.equal(vip1.status, 201);
-    const vipSame = await call("POST", "/car/bookings", "cust", { categoryId: "peebee-luxury-sedan", scheduledFor: sched, note: "First note", vipRequestId: vipUuid, ...pickup, ...destination });
+    const vipSame = await call("POST", "/car/bookings", "cust", payload);
     assert.equal(vipSame.status, 200);
     assert.equal(vipSame.body.order.id, vip1.body.order.id);
-    const vipChanged = await call("POST", "/car/bookings", "cust", { categoryId: "peebee-luxury-sedan", scheduledFor: sched, note: "Changed note", vipRequestId: vipUuid, ...pickup, ...destination });
+    const vipChanged = await call("POST", "/car/bookings", "cust", { ...payload, note: "Changed note" });
     assert.equal(vipChanged.status, 409);
+    await setSetting("car_vip_live_booking_enabled", "0");
   });
 
   await t.test("Ride Share: expired permit, unknown capacity, conflict, pause/resume, cash block, early departure", async () => {

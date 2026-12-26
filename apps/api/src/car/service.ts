@@ -204,10 +204,20 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
   if (!booking || booking.settled_at) return false;
 
   const category = (await db.execute({ sql: "SELECT * FROM vehicle_categories WHERE id = ?", args: [String(booking.category_id)] })).rows[0] as Row | undefined;
-  const shares = resolveShares(category, (await getCarSettings()).shares);
   const driverId = String(order.rider_id);
+  const reservation = (await hasTable("vip_reservations")) ? (await db.execute({
+    sql: "SELECT * FROM vip_reservations WHERE order_id = ? AND environment = ? AND driver_id = ?",
+    args: [orderId, String(order.environment), driverId],
+  })).rows[0] : undefined;
+  const agreement = reservation ? JSON.parse(String(reservation.agreement_json)) as {
+    shares: CarShares; deal: DealTerms | null; assignedAt: string;
+  } : null;
+  const shares = agreement?.shares ?? resolveShares(category, (await getCarSettings()).shares);
   const withTerms = await hasColumn("vehicle_assignments", "fee_type");
-  const assignment = (
+  const assignment = reservation ? (await db.execute({
+    sql: "SELECT id AS assignment_id, rent_paid_total FROM vehicle_assignments WHERE id = ?",
+    args: [String(reservation.assignment_id)],
+  })).rows[0] : (
     await db.execute({
       sql: `SELECT v.id, v.owner_id, a.id AS assignment_id, a.assigned_at${withTerms ? ", a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.rent_paid_total" : ""}
             FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id
@@ -215,11 +225,12 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
       args: [driverId, String(booking.vehicle_id ?? "")],
     })
   ).rows[0] as Row | undefined;
-  const deal = withTerms ? dealOf(assignment) : null;
-  const owed = deal && assignment ? rentDue(deal, new Date(`${String(assignment.assigned_at).replace(" ", "T")}Z`), Number(assignment.rent_paid_total ?? 0)) : 0;
+  const deal = agreement ? agreement.deal : withTerms ? dealOf(assignment) : null;
+  const rentPaid = Number(assignment?.rent_paid_total ?? 0);
+  const owed = deal && assignment ? rentDue(deal, new Date(`${String(agreement?.assignedAt ?? assignment.assigned_at).replace(" ", "T")}Z`), rentPaid) : 0;
   const parts = splitWithDeal(pool, shares, deal, owed);
-  const vehicleId = (booking.vehicle_id as string | null) ?? (assignment ? String(assignment.id) : null);
-  const ownerId = (booking.owner_id as string | null) ?? (assignment ? String(assignment.owner_id) : null);
+  const vehicleId = reservation ? String(reservation.vehicle_id) : (booking.vehicle_id as string | null) ?? (assignment ? String(assignment.id) : null);
+  const ownerId = reservation ? String(reservation.owner_id) : (booking.owner_id as string | null) ?? (assignment ? String(assignment.owner_id) : null);
   // No owner on record (shouldn't happen): the owner's part goes to the driver rather than being lost.
   const environment = order.environment === "sandbox" ? "sandbox" : "live";
   const ownerAmount = ownerId ? parts.owner : 0;
@@ -249,7 +260,8 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     args: [vehicleId, ownerId, driverId, effectiveShares.owner, effectiveShares.driver, effectiveShares.platform, pool, ownerAmount, driverAmount, parts.platform, orderId],
   };
   const rentStmt: DbStatement[] = parts.rentCollected > 0 && assignment
-    ? [{ sql: "UPDATE vehicle_assignments SET rent_paid_total = rent_paid_total + ? WHERE id = ?", args: [parts.rentCollected, String(assignment.assignment_id)] }]
+    ? [{ sql: `UPDATE vehicle_assignments SET rent_paid_total = rent_paid_total + ? WHERE id = ?${reservation ? " AND rent_paid_total = ?" : ""}`,
+        args: [parts.rentCollected, String(assignment.assignment_id), ...(reservation ? [rentPaid] : [])] }, ...(reservation ? [requireChangedRow] : [])]
     : [];
   const eventStmt: DbStatement = {
     sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Settle', ?, ?)",
@@ -274,6 +286,7 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     return true;
   }
 
+  if (reservation) throw new Error("VIP settlement requires the provider wallet migration");
   // Fallback when provider_wallets migration has not landed yet.
   await executeBatch([
     ...leadingStatements,

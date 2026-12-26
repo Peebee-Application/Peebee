@@ -2,7 +2,7 @@ import { db } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
-import { getCarSettings, type CarScheduledSettings } from "../lib/settings.js";
+import { getCarSettings, getPlatformEnvironment, type CarScheduledSettings } from "../lib/settings.js";
 import { notifyUser } from "../lib/webpush.js";
 
 type Row = Record<string, unknown>;
@@ -62,6 +62,39 @@ export async function sweepScheduledRides(): Promise<{ checked: number; warned: 
   if (!(await scheduledAvailable(settings.scheduled))) return { checked: 0, warned: 0, opened: 0 };
   const s = settings.scheduled;
   const hasChecks = await hasTable("scheduled_checks");
+  if (await hasTable("vip_reservations")) {
+    const environment = await getPlatformEnvironment();
+    const reminders = await db.execute({
+      sql: `SELECT o.id, o.customer_id, o.rider_id, o.stage, b.scheduled_for, r.accepted_at FROM vip_booking_quotes q
+            JOIN orders o ON o.id = q.order_id AND o.environment = q.environment
+            JOIN car_bookings b ON b.order_id = o.id
+            LEFT JOIN vip_reservations r ON r.order_id = o.id AND r.driver_id = o.rider_id
+            WHERE o.environment = ? AND o.stage IN ('Create','Match','Fund','Shop') AND b.scheduled_for BETWEEN datetime('now') AND datetime('now', ?)
+              AND NOT EXISTS (SELECT 1 FROM order_events e WHERE e.id = 'vip-reminder:' || o.id || ':' || b.scheduled_for || ':' || COALESCE(o.rider_id, 'pending'))
+            ORDER BY b.scheduled_for LIMIT 50`,
+      args: [environment, `+${s.watchMinutes} minutes`],
+    });
+    for (const row of reminders.rows) {
+      const id = String(row.id);
+      const accepted = Boolean(row.accepted_at);
+      const inserted = await db.execute({
+        sql: "INSERT OR IGNORE INTO order_events (id, order_id, stage, note) VALUES (?, ?, ?, ?)",
+        args: [`vip-reminder:${id}:${row.scheduled_for}:${row.rider_id ?? "pending"}`, id, String(row.stage),
+          accepted ? "Scheduled VIP reservation reminder" : "Scheduled VIP pickup is approaching; chauffeur confirmation pending"],
+      });
+      if (!inserted.rowsAffected) continue;
+      await notifyUser(String(row.customer_id), {
+        title: accepted ? "Your VIP pickup is approaching" : "Your VIP request awaits a chauffeur",
+        body: "Open Peebee to review the current booking and payment status.",
+        url: `/orders/${id}`, tag: `vip-reminder-${id}`,
+      }).catch(() => {});
+      if (accepted && row.rider_id) await notifyUser(String(row.rider_id), {
+        title: "Scheduled chauffeur service approaching",
+        body: "Check the confirmed service interval and vehicle in your Partner app.",
+        url: "/dashboard", tag: `vip-reminder-${id}`,
+      }).catch(() => {});
+    }
+  }
   let warned = 0;
   let opened = 0;
 

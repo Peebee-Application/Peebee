@@ -1,6 +1,6 @@
 "use client";
 
-import type { OrderRow, RideStop } from "@peebee/shared";
+import { VIP_EXTRA_LABELS, type OrderRow, type RideStop } from "@peebee/shared";
 import { CalendarClock, MessageCircle, Phone, Share2, ShieldCheck } from "lucide-react";
 import { useChatDrawer } from "../../lib/chat-drawer";
 import { useEffect, useState } from "react";
@@ -10,13 +10,13 @@ import { formatUgx, stageLabel } from "../../lib/order-display";
 import { rideProgress, whenLabel, toLocalInput } from "../../lib/ride-home";
 import { RiderProfileModal } from "../RiderProfileModal";
 
-type CarInfo = { scheduledFor: string | null; categoryName?: string | null; vehicleKind?: string | null; cargoDescription?: string | null; hireHours?: number; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; driverName?: string };
+type CarInfo = Awaited<ReturnType<typeof api.carBookingInfo>>;
 type RiderFacts = { verified: boolean; vehicleInfo: string | null; rating: number | null };
 
 /** Extra fields some order payloads carry (Peebee Car joins, practice mode). */
 type CarFields = { car_plate?: string | null; car_make?: string | null; car_model?: string | null };
 
-export function useRideTripDetails(order: OrderRow | null) {
+export function useRideTripDetails(order: OrderRow | null, refresh = 0) {
   const [carResult, setCarResult] = useState<{ key: string; car: CarInfo | null; known: boolean } | null>(null);
   const [riderResult, setRider] = useState<{ key: string; facts: RiderFacts } | null>(null);
   const orderId = order?.id ?? null;
@@ -24,15 +24,20 @@ export function useRideTripDetails(order: OrderRow | null) {
   // Practice reuses the order ID between bookings; scope cached details to the
   // assigned rider too so a previous Car cannot appear on the next Boda.
   const key = JSON.stringify([orderId, riderId]);
+  const pollHire = order?.stage === "PickedUp" && carResult?.key === key && !!carResult.car?.hireHours;
 
   useEffect(() => {
     if (!orderId) return;
     let live = true;
-    api.carBookingInfo(orderId)
+    const load = () => api.carBookingInfo(orderId)
       .then((info) => { if (live) setCarResult({ key, car: info, known: true }); })
-      .catch((error) => { if (live) setCarResult({ key, car: null, known: error?.status === 404 }); });
-    return () => { live = false; };
-  }, [orderId, key]);
+      .catch((error) => {
+        if (live && error?.status === 404) setCarResult({ key, car: null, known: true });
+      });
+    void load();
+    const timer = pollHire ? window.setInterval(load, 15000) : undefined;
+    return () => { live = false; window.clearInterval(timer); };
+  }, [orderId, key, pollHire, refresh]);
 
   // Riders who offered to take the ride have a public track record; others don't, and that's fine.
   useEffect(() => {
@@ -74,19 +79,39 @@ export function MoveBookingSummary({ order, car }: { order: OrderRow; car: CarIn
 }
 
 export function VipBookingSummary({ order, car }: { order: OrderRow; car: CarInfo | null }) {
+  const vehicleId = car?.vip?.vehicleId;
+  const photoId = car?.vip?.photoIds[0];
+  const [photo, setPhoto] = useState<{ id: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!vehicleId || !photoId) return;
+    let active = true;
+    let url: string | undefined;
+    api.carVehiclePhotoBlob(vehicleId, photoId).then((blob) => {
+      if (!active) return;
+      url = URL.createObjectURL(blob);
+      setPhoto({ id: photoId, url });
+    }).catch(() => {});
+    return () => { active = false; if (url) URL.revokeObjectURL(url); };
+  }, [vehicleId, photoId]);
   if (car?.serviceGroup !== "luxury") return null;
   const pickupTime = car.scheduledFor && Number.isFinite(Date.parse(car.scheduledFor))
     ? new Intl.DateTimeFormat("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" }).format(new Date(car.scheduledFor))
     : "As soon as a driver is ready";
   const facts = [
+    ["Reservation", car.vip ? car.vip.reserved ? "Chauffeur confirmed · vehicle reserved" : "Awaiting chauffeur acceptance" : null],
     ["Vehicle", car.categoryName], ["Pickup", order.pickup_address || order.pickup_area],
     ["Destination", order.destination_address || order.destination_area], ["Pickup time (Uganda)", pickupTime],
     ["Chauffeur hire", car.hireHours ? `${car.hireHours} h after the trip` : "Trip only"],
     ["Booked fare", formatUgx(Number(order.estimated_total ?? 0))],
     ["Private event note", car.eventNote],
+    ["Assigned vehicle", [car.vehicleName, car.plate].filter(Boolean).join(" · ")],
+    ["Passenger requirements", car.vip ? `${car.vip.requirements.passengers} passengers · ${car.vip.requirements.luggage} luggage pieces${car.vip.requirements.wheelchairAccessible ? " · wheelchair access" : ""}` : null],
+    ["Equipment instructions", car.vip?.requirements.instructions],
+    ...(car.vip?.extras.map((extra) => [`${VIP_EXTRA_LABELS[extra.kind]} × ${extra.quantity}`, formatUgx(extra.quantity * extra.unitPrice)]) ?? []),
   ];
   return <section className="home-card" aria-label="VIP booking details">
     <h2 className="mb-2 text-sm font-bold text-ink">VIP booking details</h2>
+    {photo && photo.id === photoId && <img src={photo.url} alt="Assigned VIP vehicle" className="mb-3 h-36 w-full rounded-xl object-cover" />}
     <dl className="space-y-1 text-sm">
       {facts.map(([label, fact]) => fact ? <div key={label} className="flex justify-between gap-3"><dt className="shrink-0 text-ink-500">{label}</dt><dd className="min-w-0 break-words text-right text-ink">{fact}</dd></div> : null)}
     </dl>

@@ -16,6 +16,10 @@ const digits = (v: string) => v.replace(/[^\d]/g, "");
 export default function CarSettingsPage() {
   const [enabled, setEnabled] = useState(false);
   const [onDemand, setOnDemand] = useState(false);
+  const [vipLiveBooking, setVipLiveBooking] = useState(false);
+  const [vipLiveAdjustments, setVipLiveAdjustments] = useState(false);
+  const [vipQuoteMinutes, setVipQuoteMinutes] = useState("10");
+  const [vipTurnaround, setVipTurnaround] = useState("30");
   const [mode, setMode] = useState<"customer_selects" | "first_to_claim">("customer_selects");
   const [owner, setOwner] = useState("60");
   const [driver, setDriver] = useState("30");
@@ -76,6 +80,10 @@ export default function CarSettingsPage() {
   function load(c: CarSettings) {
     setEnabled(c.enabled);
     setOnDemand(c.onDemandEnabled);
+    setVipLiveBooking(c.vipLiveBookingEnabled === true);
+    setVipLiveAdjustments(c.vipLiveAdjustmentsEnabled === true);
+    setVipQuoteMinutes(String(c.vipQuoteMinutes ?? 10));
+    setVipTurnaround(String(c.vipTurnaroundMinutes ?? 30));
     setMode(c.matchingMode);
     setOwner(String(c.shares.owner));
     setDriver(String(c.shares.driver));
@@ -154,6 +162,10 @@ export default function CarSettingsPage() {
         car: {
           enabled,
           onDemandEnabled: onDemand,
+          vipLiveBookingEnabled: vipLiveBooking,
+          vipLiveAdjustmentsEnabled: vipLiveAdjustments,
+          vipQuoteMinutes: Number(vipQuoteMinutes),
+          vipTurnaroundMinutes: Number(vipTurnaround),
           matchingMode: mode,
           followCustomerChoice: followCustomer,
           shares: { owner: Number(owner), driver: Number(driver), platform: Number(platform) },
@@ -232,6 +244,19 @@ export default function CarSettingsPage() {
             <ModuleState on={onDemand} />
             Customers can book a car now
           </label>
+          <label className="flex items-center gap-2 text-sm font-bold text-ink">
+            <Switch checked={vipLiveBooking} onChange={(e) => setVipLiveBooking(e.target.checked)} />
+            Accept new live VIP bookings
+          </label>
+          <p className="text-xs text-ink-500">Enable after live fleet, dispatch and financial reconciliation have been approved. Existing bookings remain accessible.</p>
+          <label className="flex items-center gap-2 text-sm font-bold text-ink">
+            <Switch checked={vipLiveAdjustments} onChange={(e) => setVipLiveAdjustments(e.target.checked)} />
+            Allow live VIP extensions and early-end wallet refunds
+          </label>
+          <label className="block text-xs font-semibold text-ink-500" htmlFor="vip-quote-minutes">VIP quote validity in minutes</label>
+          <input id="vip-quote-minutes" type="number" min={1} max={60} required value={vipQuoteMinutes} onChange={(e) => setVipQuoteMinutes(e.target.value)} className={input} />
+          <label className="block text-xs font-semibold text-ink-500" htmlFor="vip-turnaround">VIP travel and turnaround buffer in minutes</label>
+          <input id="vip-turnaround" type="number" min={0} max={240} required value={vipTurnaround} onChange={(e) => setVipTurnaround(e.target.value)} className={input} />
           <div className="space-y-1 border-t border-[var(--border-faint)] pt-3">
             <label className="text-xs font-semibold text-ink-500" htmlFor="car-mode">How a driver is found (when the customer hasn&apos;t chosen)</label>
             <Select id="car-mode" value={mode} onValueChange={(value) => setMode(value as typeof mode)} className={input}>

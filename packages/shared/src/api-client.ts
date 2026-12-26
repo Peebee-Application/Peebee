@@ -50,6 +50,12 @@ import type {
   SavedPassenger,
   SharedTrip,
   CarDriverActive,
+  ChauffeurHire,
+  VipBookingQuote,
+  VipFleetProfile,
+  VipInventory,
+  VipRequirements,
+  VipPricedExtra,
   CarDriverJob,
   CarMe,
   CarOwnerRides,
@@ -1634,17 +1640,35 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return request<{ order: OrderRow }>(`/v1/orders/${orderId}/arrived`, { method: "POST" });
     },
     /** Ride only: rider confirms the passenger is aboard and they're now heading to the destination. */
-    async pickedUpOrder(orderId: string) {
-      return request<{ order: OrderRow }>(`/v1/orders/${orderId}/picked-up`, { method: "POST" });
+    async pickedUpOrder(orderId: string, pin?: string) {
+      return request<{ order: OrderRow }>(`/v1/orders/${orderId}/picked-up`, { method: "POST", ...(pin ? { body: JSON.stringify({ pin }) } : {}) });
     },
     async confirmRideCashPaid(orderId: string) {
       return request<{ ok: true }>(`/v1/orders/${encodeURIComponent(orderId)}/cash-paid`, { method: "POST", body: "{}" });
     },
-    async handoverOrder(orderId: string, pin: string) {
-      return request<{ order: OrderRow }>(`/v1/orders/${orderId}/handover`, {
+    async handoverOrder(orderId: string, pin: string, confirmChauffeurService?: boolean) {
+      return request<{ order: OrderRow; hire?: ChauffeurHire }>(`/v1/orders/${orderId}/handover`, {
         method: "POST",
-        body: JSON.stringify({ pin }),
+        body: JSON.stringify({ pin, confirmChauffeurService }),
       });
+    },
+    async confirmChauffeurCompletion(orderId: string) {
+      return request<{ hire: ChauffeurHire }>(`/v1/orders/${encodeURIComponent(orderId)}/chauffeur-completion`, { method: "POST" });
+    },
+    async vipRecoveryStatus(orderId: string) {
+      return request<{ available: boolean }>(`/v1/car/vip/recovery/${encodeURIComponent(orderId)}`);
+    },
+    async declineVipRequest(orderId: string) {
+      return request<{ ok: true }>(`/v1/car/vip/recovery/${encodeURIComponent(orderId)}/decline`, { method: "POST" });
+    },
+    async offerVipReplacement(orderId: string) {
+      return request<{ offerId: string; startsAt: string | null; estimatedEndAt: string }>(`/v1/car/vip/recovery/${encodeURIComponent(orderId)}/offer`, { method: "POST" });
+    },
+    async approveVipReplacement(orderId: string, offerId: string) {
+      return request<{ ok: true }>(`/v1/car/vip/recovery/${encodeURIComponent(orderId)}/approve`, { method: "POST", body: JSON.stringify({ offerId }) });
+    },
+    async cancelUnavailableVip(orderId: string) {
+      return request<{ ok: true }>(`/v1/car/vip/recovery/${encodeURIComponent(orderId)}/refund`, { method: "POST" });
     },
     async settleOrder(orderId: string) {
       return request<{ order: OrderRow }>(`/v1/orders/${orderId}/settle`, { method: "POST" });
@@ -3518,6 +3542,40 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async bookCar(input: CarBookingInput & { scheduledFor?: string }) {
       return request<{ order: OrderRow }>("/v1/car/bookings", { method: "POST", body: JSON.stringify(input) });
     },
+    async quoteVipBooking(input: CarBookingInput & { scheduledFor?: string }) {
+      return request<VipBookingQuote>("/v1/car/vip/quote", { method: "POST", body: JSON.stringify(input) });
+    },
+    async vipBookings() {
+      return request<{ bookings: Array<{ order_id: string; stage: string; trip_amount: number; hire_amount: number; extras_amount: number }> }>("/v1/car/vip/bookings");
+    },
+    async vipFleet(vehicleId: string) {
+      return request<{ profile: VipFleetProfile | null; blackouts: Array<{ id: string; starts_at: string; ends_at: string; reason: string }>;
+        reservations: Array<{ order_id: string; reserve_from: string; reserve_until: string; stage: string }> }>(`/v1/car/vip/fleet/${encodeURIComponent(vehicleId)}`);
+    },
+    async updateVipInventory(vehicleId: string, input: VipInventory) {
+      return request<{ ok: true }>(`/v1/car/vip/fleet/${encodeURIComponent(vehicleId)}`, { method: "PUT", body: JSON.stringify(input) });
+    },
+    async addVipBlackout(vehicleId: string, input: { startsAt: string; endsAt: string; reason: string }) {
+      return request<{ ok: true }>(`/v1/car/vip/fleet/${encodeURIComponent(vehicleId)}/blackouts`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async adminVipOperations() {
+      return request<{ ready: boolean; inventory: Array<VipFleetProfile & { plate: string; make: string | null; model: string | null; category: string }>;
+        bookings: Array<{ id: string; stage: string; starts_at: string; ends_at: string; trip_amount: number; hire_amount: number; extras_amount: number;
+          accepted_at: string | null; reserve_until: string | null; category: string; plate: string | null; service_started_at: string | null; service_confirmed_at: string | null;
+          adjustment_id: string | null; adjustment_kind: string | null; adjustment_amount: number | null }> }>("/v1/admin/car/vip");
+    },
+    async adminVerifyVipInventory(vehicleId: string, input: { revision: string; expiresAt: string; evidence: string }) {
+      return request<{ ok: true }>(`/v1/admin/car/vip/${encodeURIComponent(vehicleId)}/verify`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async proposeVipAdjustment(orderId: string, input: { kind: "extension" | "break" | "early_end" | "dispute"; hours?: number; minutes?: number; reason: string }) {
+      return request<{ adjustmentId: string }>(`/v1/orders/${encodeURIComponent(orderId)}/vip-adjustments/propose`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async decideVipAdjustment(orderId: string, id: string, input: { approve: boolean; amount: number }) {
+      return request<{ status: string }>(`/v1/orders/${encodeURIComponent(orderId)}/vip-adjustments/${encodeURIComponent(id)}/decision`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async reviewVipAdjustment(id: string, input: { approve: boolean; reason: string }) {
+      return request<{ status: string }>(`/v1/admin/car/vip-adjustments/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify(input) });
+    },
 
     // Peebee Car — partners (owners and drivers)
     async carMe() {
@@ -3571,7 +3629,8 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return request<{ ok: true; orderId: string }>(`/v1/car/orders/${orderId}/claim`, { method: "POST" });
     },
     async carBookingInfo(orderId: string) {
-      return request<{ car: true; scheduledFor: string | null; categoryName?: string; vehicleKind?: string | null; cargoDescription?: string | null; hireHours?: number; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string }>(`/v1/car/bookings/${orderId}/info`);
+      return request<{ car: true; scheduledFor: string | null; categoryName?: string; vehicleKind?: string | null; cargoDescription?: string | null; hireHours?: number; hire?: ChauffeurHire | null; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string;
+        vip?: { reserved: boolean; plannedEndAt: string; requirements: VipRequirements; extras: VipPricedExtra[]; photoIds: string[]; vehicleId: string | null; tripAmount: number; hireAmount: number } }>(`/v1/car/bookings/${orderId}/info`);
     },
     async carRematch(orderId: string) {
       return request<{ ok: true }>(`/v1/car/bookings/${orderId}/rematch`, { method: "POST" });

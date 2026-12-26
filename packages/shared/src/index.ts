@@ -19,6 +19,7 @@ export type { TransactionReceiptConfig, TransactionReceiptStatus, TransactionRec
 export { CallEngine } from "./call-engine.js";
 export type { CallEngineState, CallEnginePhase, CallEngineOptions } from "./call-engine.js";
 export { isRiderProfileComplete, isUserVerified, isProSubscriptionCurrent, MATCHING_MODE_LABELS, MATCHING_MODE_DESCRIPTIONS, GEMINI_TTS_VOICES, DEFAULT_GEMINI_VOICE } from "./domain.js";
+export { VIP_EXTRA_LABELS } from "./domain.js";
 export { UGANDA_DISTRICTS } from "./uganda-locations.js";
 export { CAR_MODEL_CATALOG, isVipRate, getCarBodyType, getCarDefaults } from "./car-model-catalog.js";
 export type { CarModel, CarBodyType } from "./car-model-catalog.js";
@@ -188,6 +189,12 @@ export type {
   CarMe,
   CarDriverJob,
   CarDriverActive,
+  ChauffeurHire,
+  VipBookingQuote,
+  VipRequirements,
+  VipPricedExtra,
+  VipInventory,
+  VipFleetProfile,
   CarOwnerRides,
   CarCategory,
   CarServiceGroup,

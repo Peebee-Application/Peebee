@@ -5,7 +5,7 @@ import { BookingDateTimePicker } from "../places/BookingDateTimePicker";
 import { toLocalInput } from "../../lib/ride-home";
 import { useModules } from "../../lib/modules";
 import { ApiError, DEFAULT_RIDE_TRACKING_SETTINGS, roundFare } from "@peebee/shared";
-import type { CarCategory, RidePassenger, RideStopInput, SavedPassenger } from "@peebee/shared";
+import type { CarCategory, RidePassenger, RideStopInput, SavedPassenger, VipBookingQuote } from "@peebee/shared";
 import { Ambulance, ChevronRight, Crown, Route, Truck, User, Users } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -18,6 +18,7 @@ import { placeFields } from "../../lib/places";
 import { RouteSummary } from "./RouteSummary";
 import { RideTimeEstimate } from "./RideTimeEstimate";
 import { HoldToCall } from "../ride/HoldToCall";
+import { DEFAULT_VIP_REQUIREMENTS, VipQuoteBreakdown, VipRequirementsFields } from "../ride/VipRequirementsFields";
 import { PracticeVehiclePhoto, PracticeVehiclePhotoCredits, practiceVehiclePhotoUrl, usePracticeVehiclePhotos } from "../PracticeVehiclePhoto";
 import { SpecialCarServices, specialFare } from "./SpecialCarServices";
 import { WhoIsRiding } from "../WhoIsRiding";
@@ -116,8 +117,9 @@ export function RideModal({
   const [tripNote, setTripNote] = useState("");
   const [vipAvailability, setVipAvailability] = useState<{ key: string; count: number | "failed" } | null>(null);
   const [vipRetry, setVipRetry] = useState(0);
-  const [vipReprice, setVipReprice] = useState<{ key: string; fare: number } | null>(null);
-  const vipBookingAttempt = useRef<{ payload: string; id: string } | null>(null);
+  const [vipReview, setVipReview] = useState<{ key: string; quote: VipBookingQuote } | null>(null);
+  const [vipRequirements, setVipRequirements] = useState(DEFAULT_VIP_REQUIREMENTS);
+  const [vipGuestConsent, setVipGuestConsent] = useState<RidePassenger | null>(null);
   const vipSubmitting = useRef(false);
   const [emergencyNumber, setEmergencyNumber] = useState("");
   const [availability, setAvailability] = useState<{ key: string; count: number | "failed" } | null>(null);
@@ -219,6 +221,8 @@ export function RideModal({
   const navLuxury = luxuryCats.find((c) => c.id === luxuryId) ?? (luxuryId ? undefined : luxuryCats[0]);
   const vipHourly = Number(navLuxury?.rate_per_hour ?? 0) > 0;
   const vipKey = JSON.stringify([navLuxury?.id, pickupLat, pickupLng, destinationLat, destinationLng, when, pickupAt, hireHours]);
+  const vipReviewKey = JSON.stringify([vipKey, route, passenger, tripNote.trim(), vipRequirements]);
+  const vipQuote = vipReview?.key === vipReviewKey ? vipReview.quote : null;
   const vipNearby = vipAvailability?.key === vipKey ? vipAvailability.count : null;
   useEffect(() => {
     if (mode !== "car" || carSubMode !== "luxury" || when !== "now" || !navLuxury || pickupLat == null || pickupLng == null) return;
@@ -249,21 +253,21 @@ export function RideModal({
     </aside>
   ) : null;
   const navCarOption = tierOptions.find((o) => o.size === vehicleSize && o.tier === tier);
-  const navFare = mode === "car" && carSubMode === "luxury" ? (navLuxury ? vipReprice?.key === vipKey ? vipReprice.fare : specialFare(navLuxury, distanceKm, vipHourly ? hireHours : 0) : null)
+  const navFare = mode === "car" && carSubMode === "luxury" ? (navLuxury ? vipQuote?.fare ?? specialFare(navLuxury, distanceKm, vipHourly ? hireHours : 0) : null)
     : mode === "car" && carSubMode === "ambulance" ? (navAmbulance ? specialFare(navAmbulance, distanceKm) : null)
     : mode === "car" && carSubMode === "cargo"
     ? navCargo ? cargoFare(navCargo) : null
     : mode === "car" && tierPricing ? navCarOption?.fare ?? null
     : liveEstimate ?? (estimatedTotal ? Number(estimatedTotal) : null);
   const specialBlocked = mode === "car" && (
-    (carSubMode === "luxury" && (!navLuxury || (hireHours > 0 && !vipHourly) || (when === "later" ? !schedule || !pickupAt : !nowOk || typeof vipNearby !== "number" || vipNearby <= 0)))
+    (carSubMode === "luxury" && (!navLuxury || (passenger && vipGuestConsent !== passenger) || (hireHours > 0 && !vipHourly) || (when === "later" ? !schedule || !pickupAt : !nowOk || typeof vipNearby !== "number" || vipNearby <= 0)))
     || (carSubMode === "ambulance" && (!navAmbulance || typeof nearbyCrew !== "number" || nearbyCrew <= 0))
   );
   const submitDisabled = busy || (mode === "boda" && liveEstimate == null) || specialBlocked || (mode === "car" && carSubMode === "passenger" && (tierOptions.length === 0 || (when === "now" && !navCarOption?.nearby) || (when === "later" && !pickupAt))) || (mode === "car" && carSubMode === "cargo" && (!navCargo || navFare == null || navFare <= 0 || (when === "later" ? !pickupAt || !schedule : !nowOk)));
   const submitShown = !choosing && !!route && !pickingWho && (!carMenuOpen || !!tierPricing || carSubMode === "cargo" || carSubMode === "luxury" || carSubMode === "ambulance");
   useRegisterNavPrimaryAction(submitShown ? {
     tone: "step",
-    label: busy ? "Please wait…" : mode === "car" && carSubMode === "ambulance" ? "Request transport" : "Payment",
+    label: busy ? "Please wait…" : mode === "car" && carSubMode === "ambulance" ? "Request transport" : mode === "car" && carSubMode === "luxury" ? vipQuote ? "Accept quote and continue" : "Review VIP quote" : "Payment",
     detail: navFare != null && Number.isFinite(navFare) && navFare > 0 ? `UGX ${navFare.toLocaleString("en-UG")}` : undefined,
     disabled: submitDisabled,
     busy,
@@ -276,7 +280,7 @@ export function RideModal({
 
   // "Book" on the Ride home: submit once the fare and availability are known.
   const autoBooked = useRef(false);
-  const autoBookReady = autoBook && !autoBooked.current && configLoaded && submitShown && !submitDisabled
+  const autoBookReady = autoBook && !autoBooked.current && configLoaded && submitShown && !submitDisabled && carSubMode !== "luxury"
     && (mode === "boda" ? liveEstimate != null && (initialFare == null || initialFare === liveEstimate) : carSubMode === "passenger" ? tierOptions.length > 0 : true);
   useEffect(() => {
     if (!autoBookReady) return;
@@ -338,12 +342,17 @@ export function RideModal({
             // Ambulance transport only accepts a request for now.
             ...(carSubMode === "luxury" && when === "later" ? { scheduledFor: new Date(pickupAt).toISOString() } : {}),
             ...(passenger ? { passenger } : {}),
+            ...(isVip ? { vipRequirements, ...(passenger && vipGuestConsent === passenger ? { guestConsent: true as const } : {}) } : {}),
           };
           let attempt = {};
           if (isVip) {
-            const payload = JSON.stringify(input);
-            if (vipBookingAttempt.current?.payload !== payload) vipBookingAttempt.current = { id: crypto.randomUUID(), payload };
-            attempt = { vipRequestId: vipBookingAttempt.current.id, vipExpectedFare: navFare };
+            if (!vipQuote) {
+              const checked = await api.quoteVipBooking(input);
+              setVipReview({ key: vipReviewKey, quote: checked });
+              setBusy(false);
+              return;
+            }
+            attempt = { vipQuoteId: vipQuote.quoteId, vipExpectedFare: vipQuote.fare };
           }
           let key = {};
           if (ambulanceActive) {
@@ -443,8 +452,8 @@ export function RideModal({
         }
       }
       if (isVip && err instanceof ApiError) {
-        if (err.code === "vip_fare_changed" && typeof err.details?.fare === "number") {
-          setVipReprice({ key: vipKey, fare: err.details.fare });
+        if (err.code === "vip_fare_changed" || err.code === "vip_review_required") {
+          setVipReview(null);
           api.getCarConfig().then((cfg) => setCategories(cfg.categories ?? [])).catch(() => {});
         }
         if (err.code === "no_nearby_car") setVipAvailability({ key: vipKey, count: 0 });
@@ -582,6 +591,7 @@ export function RideModal({
             </p>
           </div>
         ) : carMenuOpen && mode === "car" && (carSubMode === "luxury" || carSubMode === "ambulance") ? (
+          <>
           <SpecialCarServices
             kind={carSubMode}
             categories={carSubMode === "luxury" ? luxuryCats : ambulanceCats}
@@ -598,10 +608,19 @@ export function RideModal({
             vipNearby={vipNearby}
             retryVipNearby={() => { setVipAvailability(null); setVipRetry((count) => count + 1); }}
             canScheduleVip={!!schedule}
-            selectedVipFare={vipReprice?.key === vipKey ? vipReprice.fare : null}
+            selectedVipFare={vipQuote?.fare ?? null}
             schedule={scheduleControl}
             later={carSubMode === "luxury" && when === "later"}
           />
+          {carSubMode === "luxury" && <>
+            <div className="home-card"><VipRequirementsFields value={vipRequirements} onChange={setVipRequirements} /></div>
+            {passenger && <label className="flex items-center gap-2">
+              <input type="checkbox" checked={vipGuestConsent === passenger} onChange={(event) => setVipGuestConsent(event.target.checked ? passenger : null)} />
+              The passenger agreed to share their contact details for this trip
+            </label>}
+            {vipQuote && <div className="home-card"><VipQuoteBreakdown quote={vipQuote} /></div>}
+          </>}
+          </>
         ) : carMenuOpen && mode === "car" && carSubMode === "cargo" ? (
           <div className="space-y-3">
             {scheduleControl}
