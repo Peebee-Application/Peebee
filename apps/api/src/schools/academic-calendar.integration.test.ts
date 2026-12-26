@@ -16,7 +16,8 @@ function bind(client:Client){
 }
 test("school-specific age-stage calendar, staggered intakes, admission guard, atomic term timetable and independent Admin policy",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")&&!x.startsWith("0348_")&&!x.startsWith("0319_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
+ // This fixture starts before 0319, then applies it below. Later progression and Campus triggers depend on its intake table.
+ for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")&&!x.startsWith("0348_")&&!x.startsWith("0319_")&&!x.startsWith("0326_")&&!x.startsWith("0334_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
  const tokens:Record<string,string>={};
  for(const [id,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["other","customer",null,3]] as const){

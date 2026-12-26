@@ -3,7 +3,7 @@
 import { rideArrivalPayment, type OrderDetail, type OrderRating } from "@peebee/shared";
 import { Ambulance, Bike, Car, CheckCircle2, CreditCard, Crown, MapPin, Navigation, ReceiptText, Route, Smartphone, Truck, Wallet } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RideApplicants } from "./RideApplicants";
 import { RideSearch } from "./RideSearch";
@@ -12,6 +12,7 @@ import { RateDeliveryCard } from "../RateDeliveryCard";
 import { BottomDrawer } from "../BottomDrawer";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { formatUgx } from "../../lib/order-display";
+import { api, errorMessage } from "../../lib/api";
 import { RideStopsList } from "./RideStopsList";
 import { MoveBookingSummary, RideTripCard, VipBookingSummary, useRideTripDetails } from "./RideTripCard";
 
@@ -53,7 +54,7 @@ export function RideJourney({
   detail: OrderDetail;
   busy: boolean;
   error: string | null;
-  onComplete: () => Promise<void>;
+  onComplete: (confirmChauffeurService?: boolean) => Promise<void>;
   onCashPaid: () => Promise<void>;
   onCancel: () => void;
   onChanged: () => void;
@@ -65,9 +66,20 @@ export function RideJourney({
   const { order } = detail;
   const router = useRouter();
   const [receiptOpen, setReceiptOpen] = useState(false);
-  const trip = useRideTripDetails(order);
+  const [hireRefresh, setHireRefresh] = useState(0);
+  const [adjusting, setAdjusting] = useState(false);
+  const [adjustError, setAdjustError] = useState("");
+  const [issue, setIssue] = useState("");
+  const [recoveryAvailable, setRecoveryAvailable] = useState(false);
+  const [replacement, setReplacement] = useState<Awaited<ReturnType<typeof api.offerVipReplacement>> | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const trip = useRideTripDetails(order, hireRefresh);
   const moment = rideMoment(order.stage, !!order.rider_id);
   const group = trip.car?.serviceGroup;
+  const vipContract = Boolean(trip.car?.vip);
+  const hire = trip.car?.hire;
+  const adjustment = hire?.adjustment;
+  const activeHire = moment === "riding" && hire?.startedAt && hire.endsAt;
   const moving = trip.car?.vehicleKind === "cargo";
   const Kind = group === "ambulance" ? "Ambulance" : group === "luxury" ? "Luxury ride" : moving ? "moving vehicle" : trip.car ? "Car" : trip.vehicleKnown ? "Boda" : "ride";
   const KindIcon = group === "ambulance" ? Ambulance : group === "luxury" ? Crown : moving ? Truck : trip.car ? Car : trip.vehicleKnown ? Bike : Route;
@@ -81,6 +93,30 @@ export function RideJourney({
   const awaitingPay = moment === "finding" && !!order.rider_id && order.stage === "Match" && !cash && !paid;
   // A booking made for later keeps its pickup time; once the rider is moving the live stages take over.
   const scheduled = moment === "finding" ? trip.car?.scheduledFor ?? null : null;
+  useEffect(() => {
+    if (!vipContract || ["PickedUp", "Handover", "Settle", "Cancelled"].includes(order.stage)) return;
+    let active = true;
+    const load = () => api.vipRecoveryStatus(order.id).then(({ available }) => { if (active) setRecoveryAvailable(available); }).catch(() => {});
+    void load();
+    const timer = window.setInterval(load, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [order.id, order.stage, vipContract]);
+
+  async function recover(action: "offer" | "approve" | "refund") {
+    setRecovering(true); setAdjustError("");
+    try {
+      if (action === "offer") setReplacement(await api.offerVipReplacement(order.id));
+      else {
+        if (action === "approve" && replacement) await api.approveVipReplacement(order.id, replacement.offerId);
+        if (action === "refund") await api.cancelUnavailableVip(order.id);
+        setReplacement(null);
+        setRecoveryAvailable(false);
+        onChanged();
+        setHireRefresh((n) => n + 1);
+      }
+    } catch (err) { setAdjustError(errorMessage(err)); }
+    finally { setRecovering(false); }
+  }
 
   let title: string;
   let sub: string | null;
@@ -94,24 +130,32 @@ export function RideJourney({
     title = "Your ride is here";
     sub = firstName ? `${firstName} is waiting at your pickup point` : "Your rider is waiting at your pickup point";
   } else if (moment === "riding") {
-    title = "Ride on…";
-    sub = `To ${destination}${order.eta_minutes ? ` · ~${order.eta_minutes} min` : ""}`;
+    title = activeHire ? "Chauffeur service" : "Ride on…";
+    sub = activeHire
+      ? hire.driverConfirmedAt ? "Your chauffeur confirmed delivery. Please review the service."
+        : hire.pausedUntil ? `Agreed break until ${new Date(hire.pausedUntil).toLocaleTimeString("en-UG", { timeZone: "Africa/Kampala", timeStyle: "short" })} EAT`
+        : `Ends ${new Date(activeHire).toLocaleTimeString("en-UG", { timeZone: "Africa/Kampala", timeStyle: "short" })} EAT · ${Math.ceil(hire.remainingSeconds / 60)} min remaining`
+      : `To ${destination}${order.eta_minutes ? ` · ~${order.eta_minutes} min` : ""}`;
   } else if (moment === "arrived") {
-    title = "You’ve arrived!";
+    title = hire ? order.stage === "Settle" ? "Chauffeur service complete" : "Chauffeur service confirmed" : "You’ve arrived!";
     sub = destination;
   } else if (awaitingPay) {
-    title = group === "ambulance" ? "Crew accepted · payment required" : `Pay to confirm your ${Kind}`;
+    title = group === "ambulance" ? "Crew accepted · payment required" : trip.car?.vip?.reserved ? "Chauffeur confirmed · payment required" : `Pay to confirm your ${Kind}`;
     sub = group === "ambulance" ? "Acceptance does not mean the ambulance is already on its way." : firstName ? `${firstName} is matched` : "Your rider is matched";
   } else {
-    title = scheduled ? "Ride booked" : `Finding your ${Kind}…`;
-    sub = scheduled ? new Date(scheduled).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" }) : paid && !order.rider_id ? "Paid. Waiting for a rider to take it" : "This usually takes a minute";
+    title = scheduled ? group === "luxury" ? "VIP request" : "Ride booked" : `Finding your ${Kind}…`;
+    sub = scheduled ? new Date(scheduled).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" }) : paid && !order.rider_id ? "Paid. Waiting for a rider to take it" : "This usually takes a minute";
   }
 
   const at = STEPS.indexOf(moment);
 
-  useRegisterNavPrimaryAction(moment === "riding" ? {
-    label: "I’VE ARRIVED", confirmation: true, confirmationLabel: "I’VE ARRIVED", closeToHome: true,
-    disabled: busy || !order.pin_code, busy, onClick: onComplete,
+  const arrivalLabel = hire ? activeHire ? "Confirm chauffeur service" : "Start chauffeur service" : "I’VE ARRIVED";
+  useRegisterNavPrimaryAction(moment === "riding" ? activeHire && !hire.driverConfirmedAt ? null : {
+    label: arrivalLabel, confirmation: true, confirmationLabel: arrivalLabel, closeToHome: !hire,
+    disabled: busy || !order.pin_code, busy, onClick: async () => {
+      await onComplete(!!hire?.driverConfirmedAt);
+      if (hire) setHireRefresh((n) => n + 1);
+    },
   } : moment === "arrived" ? arrivalPayment.receiptAvailable ? {
     label: "View receipt", icon: ReceiptText, closeToHome: true, onClick: () => setReceiptOpen(true),
   } : cash ? {
@@ -123,7 +167,7 @@ export function RideJourney({
 
   if (order.stage === "Cancelled") return <div className="ride-search"><header className="ride-search-heading"><h1>Ride cancelled</h1></header><Link href="/ride" className="flex min-h-14 items-center justify-center rounded-full bg-gold px-5 text-lg font-bold text-ink-gold">Back to rides</Link></div>;
 
-  if (moment === "finding" && !order.rider_id && !scheduled) return <RideSearch
+  if (moment === "finding" && !order.rider_id && !scheduled && !trip.car?.vip) return <RideSearch
     key={order.id} detail={detail} label={Kind} icon={KindIcon} busy={busy} error={error}
     canCancel={canCancel} onConfirmCancel={onConfirmCancelSearch} onChanged={onChanged}
   />;
@@ -166,6 +210,56 @@ export function RideJourney({
 
       <MoveBookingSummary order={order} car={trip.car} />
       <VipBookingSummary order={order} car={trip.car} />
+      {hire && !hire.startedAt && order.stage === "Handover" && <button type="button" disabled={busy} className="min-h-12 rounded-full bg-gold/15 px-4 font-bold" onClick={async () => {
+        await onComplete(false);
+        setHireRefresh((n) => n + 1);
+      }}>Resume retained service</button>}
+      {vipContract && recoveryAvailable && !["PickedUp", "Handover", "Settle"].includes(order.stage) && <section className="home-card space-y-3">
+        <h2 className="font-bold">Chauffeur recovery</h2>
+        {replacement && <p>Same class, equipment and fare. {replacement.startsAt ? `Requested pickup ${new Date(replacement.startsAt).toLocaleString("en-UG", { timeZone: "Africa/Kampala" })} EAT.` : "Pickup as soon as the replacement accepts."}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={recovering} className="min-h-12 rounded-full bg-gold/15 px-4 font-bold" onClick={() => void recover(replacement ? "approve" : "offer")}>{replacement ? "Approve replacement request" : "Find a replacement"}</button>
+          <button type="button" disabled={recovering} className="min-h-12 rounded-full bg-gold/15 px-4 font-bold" onClick={() => {
+            if (window.confirm("Cancel this VIP request and return eligible funds to the original wallet?")) void recover("refund");
+          }}>Cancel and request refund</button>
+        </div>
+        {adjustError && <p role="alert">{adjustError}</p>}
+      </section>}
+      {trip.car?.vip && moment === "here" && order.pin_code && <section className="home-card" aria-label="VIP pickup code">
+        <h2 className="font-bold">Pickup code</h2>
+        <p>Give this code to the assigned chauffeur when the passenger is in the verified vehicle.</p>
+        <strong className="text-2xl tabular-nums">{order.pin_code}</strong>
+      </section>}
+      {trip.car?.vip && activeHire && !hire?.driverConfirmedAt && <section className="home-card space-y-3" aria-label="Chauffeur service changes">
+        {adjustment ? <>
+          <h2 className="font-bold">{adjustment.kind === "extension" ? "Chauffeur extension" : adjustment.kind === "break" ? "Requested break" : adjustment.kind === "early_end" ? "Early end" : "Service issue"}</h2>
+          <p>{adjustment.reason}</p>
+          {adjustment.status === "proposed" ? <>
+            <p>{adjustment.kind === "extension" ? `${adjustment.duration_minutes} additional minutes · ${formatUgx(adjustment.amount)} from your Peebee Wallet` : adjustment.kind === "break" ? `Pause for ${adjustment.duration_minutes} minutes. Your paid service resumes after the break.` : `Unused service · ${formatUgx(adjustment.amount)} refund subject to Finance review`}</p>
+            <div className="flex flex-wrap gap-2">
+              {([true, false] as const).map((approve) => <button key={String(approve)} type="button" disabled={adjusting} className="min-h-12 rounded-full bg-gold/15 px-4 font-bold" onClick={async () => {
+                setAdjusting(true); setAdjustError("");
+                try {
+                  await api.decideVipAdjustment(order.id, adjustment.id, { approve, amount: adjustment.amount });
+                  setHireRefresh((n) => n + 1);
+                } catch (err) { setAdjustError(errorMessage(err)); }
+                finally { setAdjusting(false); }
+              }}>{approve ? adjustment.kind === "extension" ? "Approve and pay" : adjustment.kind === "break" ? "Approve break" : "Agree to early end" : "Decline"}</button>)}
+            </div>
+          </> : <p>Awaiting Peebee review.</p>}
+        </> : <form className="space-y-2" onSubmit={async (e) => {
+          e.preventDefault(); setAdjusting(true); setAdjustError("");
+          try {
+            await api.proposeVipAdjustment(order.id, { kind: "dispute", reason: issue });
+            setIssue(""); setHireRefresh((n) => n + 1);
+          } catch (err) { setAdjustError(errorMessage(err)); }
+          finally { setAdjusting(false); }
+        }}>
+          <label className="block font-bold">Report a service issue<input required maxLength={300} value={issue} onChange={(e) => setIssue(e.target.value)} className="mt-2 w-full rounded-xl p-3" /></label>
+          <button type="submit" disabled={adjusting} className="min-h-12 rounded-full bg-gold/15 px-4 font-bold">Send to support</button>
+        </form>}
+        {adjustError && <p role="alert">{adjustError}</p>}
+      </section>}
       {(order.rider_id || scheduled) && moment !== "arrived" && (
         <RideTripCard order={order} car={trip.car} rider={trip.rider} stops={detail.rideStops ?? []} />
       )}

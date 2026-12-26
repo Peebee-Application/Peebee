@@ -17,6 +17,7 @@ import { providerHosted } from "@peebee/shared/provider-path";
 import { PageHeader } from "@peebee/shared/provider-ui";
 import { compressImage } from "../../lib/image-compress";
 import { TermsEditor } from "../../components/TermsEditor";
+import { VipVehicleInventory } from "../../components/VipVehicleInventory";
 
 const field = "min-h-14 w-full rounded-xl border border-[var(--border-faint)] px-3 text-lg";
 
@@ -267,6 +268,7 @@ export default function VehiclesPage() {
             </div>
             <span className={`shrink-0 rounded-full px-3 py-1 text-sm font-bold capitalize ${v.status === "approved" ? "bg-green/15 text-green" : "bg-amber-500/15 text-amber-600"}`}>{v.status}</span>
           </div>
+          {me.ownerStatus === "approved" && categories.some((c) => c.id === v.category_id && c.service_group === "luxury") && <VipVehicleInventory vehicleId={v.id} seats={v.seat_capacity} />}
           <p className="text-lg text-ink">
             {v.status === "approved" ? (v.driver_name ? `Driver: ${v.driver_name}` : "Waiting for a driver") : "Being checked"}
           </p>

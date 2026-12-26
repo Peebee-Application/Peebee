@@ -5,13 +5,14 @@ import { trackOnline } from "../offers/incentives.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { CAR_MODEL_CATALOG } from "@peebee/shared";
-import { requireAuth } from "../auth/middleware.js";
+import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
 import { newId } from "../lib/ids.js";
 import { hashKey } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { resolveCarMatchingMode } from "./matching-choice.js";
+import { retainedHire } from "./chauffeur.js";
 import { getCarSettings, getMatchingSettings, getPlatformEnvironment, getWalletAccountSettings, isServiceEnabled } from "../lib/settings.js";
 import { personalWalletIsActive } from "../wallet/personal-wallet.js";
 import { servicePaused } from "../lib/service-gate.js";
@@ -22,9 +23,11 @@ import { currentVisibilityRadiusKm, orderMatchPoint } from "../orders/matching.j
 import { createOrderFromInput } from "../orders/routes.js";
 import { checkPaymentStatus, prepareWalletDispatch, UnsupportedNetworkError } from "../payments/service.js";
 import { ensureProviderWorkWallet, providerWorkWalletBalance, providerWalletCreditStatements, providerWalletDebitStatements } from "../wallet/provider-work-wallet.js";
-import { passengerSchema } from "../passengers/routes.js";
+import { passengerSchema, rideForOtherAvailable } from "../passengers/routes.js";
 import { ensureSandboxCarDrivers } from "./sandbox-demo.js";
-import { categoryFare, endAssignment, MAX_HIRE_HOURS, nearbyCategoryDrivers, quoteFare } from "./service.js";
+import { categoryFare, dealOf, endAssignment, MAX_HIRE_HOURS, nearbyCategoryDrivers, quoteFare, resolveShares } from "./service.js";
+import { findVipSupply, isVipContract, quoteSelection, quoteWindow, serviceWindow, singlePassenger, supplyQuery, vipInventorySchema, vipRequirementsSchema } from "./vip-fleet.js";
+import { vipRecoveryRoutes } from "./vip-recovery.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { openForDriversSql, scheduledAvailable, toDbTime, validateScheduledFor } from "./scheduled.js";
@@ -46,9 +49,13 @@ carRoutes.use("/car/*", async (c, next) => {
   }
   if (!(await hasTable("car_bookings"))) return c.json({ error: "car_unavailable", message: "Peebee Car isn't ready yet." }, 503);
   const settings = await getCarSettings();
-  if (!settings.enabled) return c.json({ error: "car_disabled", message: "Peebee Car isn't available right now." }, 403);
+  const recoveryRead = c.req.method === "GET" &&
+    (/\/car\/bookings\/[^/]+\/info$/.test(c.req.path) || c.req.path.endsWith("/car/driver/active") || c.req.path.endsWith("/car/vip/bookings"));
+  const bookingAttempt = c.req.method === "POST" && c.req.path.endsWith("/car/bookings");
+  if (!settings.enabled && !recoveryRead && !bookingAttempt && !c.req.path.includes("/car/vip/recovery/")) return c.json({ error: "car_disabled", message: "Peebee Car isn't available right now." }, 403);
   await next();
 });
+carRoutes.route("/", vipRecoveryRoutes);
 
 /** Luxury and Ambulance stay visible to owners registering a vehicle, but customers stop seeing them while their module is off. */
 async function hideSwitchedOffGroups(rows: Row[]): Promise<Row[]> {
@@ -78,7 +85,7 @@ carRoutes.get("/car/config", async (c) => {
     : null;
   const selfDrive = settings.selfDrive.enabled && settings.selfDrive.platformPercent != null && (await hasTable("rentals")) ? { maxDays: settings.selfDrive.maxDays } : null;
   const serviceTiers = await hasColumn("car_bookings", "service_tier") && await hasColumn("car_bookings", "vehicle_size") && await hasColumn("vehicles", "accepts_convenient") ? settings.servicePricing : null;
-  return c.json({ onDemandEnabled: settings.onDemandEnabled, matchingMode: settings.matchingMode, emergencyNumber: settings.emergencyNumber ?? "999", maxHireHours: MAX_HIRE_HOURS, scheduled, carpool, selfDrive, serviceTiers, vehiclePhotos: settings.vehiclePhotos, kyc: settings.kyc, deals: settings.deals.enabled && (await hasTable("driver_requests")) && (await hasColumn("vehicle_assignments", "fee_type")) ? { shareEnabled: settings.deals.shareEnabled, rentEnabled: settings.deals.rentEnabled, minOwnerSharePercent: settings.deals.minOwnerSharePercent, maxOwnerSharePercent: settings.deals.maxOwnerSharePercent, maxRentPerDay: settings.deals.maxRentPerDay } : null, categories: await hideSwitchedOffGroups(categories.rows as Row[]) });
+  return c.json({ onDemandEnabled: settings.onDemandEnabled, matchingMode: settings.matchingMode, emergencyNumber: settings.emergencyNumber ?? "999", maxHireHours: settings.vipMaxHireHours, scheduled, carpool, selfDrive, serviceTiers, vehiclePhotos: settings.vehiclePhotos, kyc: settings.kyc, deals: settings.deals.enabled && (await hasTable("driver_requests")) && (await hasColumn("vehicle_assignments", "fee_type")) ? { shareEnabled: settings.deals.shareEnabled, rentEnabled: settings.deals.rentEnabled, minOwnerSharePercent: settings.deals.minOwnerSharePercent, maxOwnerSharePercent: settings.deals.maxOwnerSharePercent, maxRentPerDay: settings.deals.maxRentPerDay } : null, categories: await hideSwitchedOffGroups(categories.rows as Row[]) });
 });
 
 carRoutes.get("/car/service-options", async (c) => {
@@ -106,6 +113,16 @@ carRoutes.get("/car/category-nearby", async (c) => {
   const category = await activeCategory(parsed.data.categoryId);
   if (!category) return c.json({ error: "invalid_category" }, 400);
   const settings = await getCarSettings();
+  if (category.service_group === "luxury") {
+    const environment = await getPlatformEnvironment();
+    if (!(await hasTable("vip_vehicle_inventory")) || (environment === "live" && !settings.vipLiveBookingEnabled)) return c.json({ nearby: 0 });
+    const supply = await findVipSupply({
+      environment, categoryId: String(category.id), window: serviceWindow(new Date(), 0, 0, settings.scheduled.avgSpeedKmh, settings.vipTurnaroundMinutes!),
+      requirements: singlePassenger, customerId: c.get("user").sub, immediate: true, freshnessMinutes: settings.scheduled.noSignalMinutes,
+      pickupLat: parsed.data.lat, pickupLng: parsed.data.lng, maxPickupKm: settings.maxPickupKm,
+    });
+    return c.json({ nearby: supply ? 1 : 0 });
+  }
   await ensureSandboxCarDrivers(parsed.data.lat, parsed.data.lng);
   return c.json({ nearby: await nearbyCategoryDrivers(parsed.data.categoryId, parsed.data.lat, parsed.data.lng, settings.maxPickupKm) });
 });
@@ -358,17 +375,24 @@ carRoutes.get("/car/driver/jobs", async (c) => {
   const tiersReady = await hasColumn("car_bookings", "service_tier");
   const sizesReady = await hasColumn("car_bookings", "vehicle_size");
   const notesReady = await hasColumn("car_bookings", "trip_note");
+  const vipReady = await hasTable("vip_booking_quotes");
+  const vipOnlyDriver = vipReady
+    ? "AND (q.id IS NULL OR (q.driver_id = ? AND q.vehicle_id = ? AND q.environment = o.environment))" : "";
+  const scheduleVisibility = vipReady && openSql ? `AND (q.id IS NOT NULL OR (${openSql.replace(/^AND /, "")}))` : openSql;
   const jobKindSql = await effectiveKindSql("cc");
   // The pool shows the job but not patient notes. The assigned crew can
   // read the note from its own active ride after accepting.
-  const jobNotes = notesReady ? `CASE WHEN (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) = 'ambulance' THEN NULL ELSE b.trip_note END AS trip_note, b.hire_hours` : "NULL AS trip_note, NULL AS hire_hours";
+  const jobNotes = notesReady ? `CASE WHEN (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) IN ('ambulance', 'luxury') THEN NULL ELSE b.trip_note END AS trip_note, b.hire_hours` : "NULL AS trip_note, NULL AS hire_hours";
   const res = await db.execute({
-    sql: `SELECT o.*, b.category_id, (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${jobNotes}, ${tiersReady ? "b.service_tier" : "NULL AS service_tier"}, ${sizesReady ? "b.vehicle_size" : "'normal' AS vehicle_size"}, ${scheduledSelect} AS scheduled_for, cu.name AS customer_name FROM car_bookings b
+    sql: `SELECT o.*, b.category_id, (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${jobNotes}, ${tiersReady ? "b.service_tier" : "NULL AS service_tier"}, ${sizesReady ? "b.vehicle_size" : "'normal' AS vehicle_size"}, ${scheduledSelect} AS scheduled_for, cu.name AS customer_name,
+          ${vipReady ? "q.id AS vip_quote_id, q.starts_at AS vip_start, q.ends_at AS vip_end, q.requirements_json AS vip_requirements, q.extras_json AS vip_extras" : "NULL AS vip_quote_id"}
+          FROM car_bookings b
           JOIN orders o ON o.id = b.order_id JOIN users cu ON cu.id = o.customer_id
+          ${vipReady ? "LEFT JOIN vip_booking_quotes q ON q.order_id = o.id" : ""}
           WHERE ${tiersReady ? "(b.category_id = ? OR b.service_tier IS NOT NULL)" : "b.category_id = ?"} AND b.status = 'requested' AND o.rider_id IS NULL AND o.stage IN ('Create', 'Match')
-          AND o.environment = ? ${openSql}
+          AND o.environment = ? ${scheduleVisibility} ${vipOnlyDriver}
           AND o.id NOT IN (SELECT order_id FROM order_rider_exclusions WHERE rider_id = ?)`,
-    args: [driver.categoryId, environment, user.sub],
+    args: [driver.categoryId, environment, ...(vipReady ? [user.sub, driver.vehicleId] : []), user.sub],
   });
   const applied = new Set(
     ((await db.execute({ sql: "SELECT order_id FROM order_applications WHERE rider_id = ? AND status = 'pending'", args: [user.sub] })).rows as Row[]).map((r) => String(r.order_id)),
@@ -388,7 +412,7 @@ carRoutes.get("/car/driver/jobs", async (c) => {
         job: {
           id: o.id,
           // Unassigned pool withholds full customer name and exact street addresses until a driver/crew claims the job.
-          customerName: firstName,
+          customerName: o.category_kind === "luxury" ? null : firstName,
           pickupAddress: o.pickup_area ?? null,
           destinationAddress: o.destination_area ?? null,
           pickupArea: o.pickup_area ?? null,
@@ -404,9 +428,15 @@ carRoutes.get("/car/driver/jobs", async (c) => {
           matchingMode: o.matching_mode,
           scheduledFor: o.scheduled_for ? new Date(`${String(o.scheduled_for).replace(" ", "T")}Z`).toISOString() : null,
           applied: applied.has(String(o.id)),
-          bidding: bidding.active ? { appPrice: bidding.appPrice, min: bidding.min, max: bidding.max } : null,
+          bidding: bidding.active && !o.vip_quote_id ? { appPrice: bidding.appPrice, min: bidding.min, max: bidding.max } : null,
+          vipScope: o.vip_quote_id ? {
+            startsAt: o.scheduled_for ? o.vip_start : null, estimatedEndAt: o.scheduled_for ? o.vip_end : null,
+            passengers: JSON.parse(String(o.vip_requirements)).passengers, luggage: JSON.parse(String(o.vip_requirements)).luggage,
+            wheelchairAccessible: JSON.parse(String(o.vip_requirements)).wheelchairAccessible,
+            extras: JSON.parse(String(o.vip_extras)),
+          } : null,
         },
-        visible: km == null || (km <= maxPickupKm && (radius == null || km <= radius)),
+        visible: Boolean(o.vip_quote_id && o.scheduled_for) || km == null || (km <= maxPickupKm && (radius == null || km <= radius)),
       };
     })
     .filter((e) => e.visible)
@@ -428,7 +458,9 @@ carRoutes.get("/car/driver/active", async (c) => {
                  (SELECT ${activeKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${notesSelect},
                  ${passengerSelect}
           FROM orders o JOIN car_bookings b ON b.order_id = o.id JOIN users cu ON cu.id = o.customer_id
-          WHERE o.rider_id = ? AND o.environment = ? AND o.stage NOT IN ('Settle', 'Cancelled') LIMIT 1`,
+          WHERE o.rider_id = ? AND o.environment = ? AND o.stage NOT IN ('Settle', 'Cancelled')
+          ORDER BY CASE WHEN o.stage IN ('Deliver','Arrived','PickedUp','Handover') THEN 0 ELSE 1 END
+          ${await hasColumn("car_bookings", "scheduled_for") ? ", b.scheduled_for" : ""}, o.created_at LIMIT 1`,
     args: [user.sub, environment],
   });
   const recent = await db.execute({
@@ -438,7 +470,16 @@ carRoutes.get("/car/driver/active", async (c) => {
     args: [user.sub, environment],
   });
   const earned = (await db.execute({ sql: "SELECT COALESCE(SUM(driver_amount), 0) AS total FROM car_bookings WHERE driver_id = ? AND environment = ? AND status = 'completed'", args: [user.sub, environment] })).rows[0] as Row;
-  return c.json({ active: active.rows[0] ?? null, recent: recent.rows, totalEarned: Number(earned.total) });
+  const current = active.rows[0];
+  const hire = current?.hire_hours ? await retainedHire(String(current.id), environment) : null;
+  const vip = current?.category_kind === "luxury" && await hasTable("vip_booking_quotes") ? (await db.execute({
+    sql: `SELECT q.requirements_json,q.extras_json FROM vip_booking_quotes q JOIN orders o ON o.id=q.order_id AND o.environment=q.environment
+          WHERE o.id=? AND o.environment=? AND o.rider_id=?`,
+    args: [String(current.id), environment, user.sub],
+  })).rows[0] : undefined;
+  return c.json({ active: current ? { ...current, ...(current.category_kind === "luxury" ? { passenger_phone: null } : {}), hire,
+    vip_contract: Boolean(vip), vip_requirements: vip ? JSON.parse(String(vip.requirements_json)) : null, vip_extras: vip ? JSON.parse(String(vip.extras_json)) : [],
+  } : null, recent: recent.rows, totalEarned: Number(earned.total) });
 });
 
 const driverApplySchema = z.object({ bidAmount: z.number().int().positive().optional() });
@@ -462,6 +503,7 @@ carRoutes.post("/car/orders/:id/apply", async (c) => {
     : booking.category_id === driver.categoryId);
   const order = eligible ? booking : undefined;
   if (!order) return c.json({ error: "not_found" }, 404);
+  if (await isVipContract(id, environment)) return c.json({ error: "vip_acceptance_required" }, 409);
   if (order.rider_id || !["Create", "Match"].includes(String(order.stage))) return c.json({ error: "already_claimed", message: "This ride has already been taken." }, 409);
   if (order.matching_mode !== "customer_selects") return c.json({ error: "wrong_mode", message: "This ride is assigned automatically." }, 409);
   const excluded = await db.execute({ sql: "SELECT 1 FROM order_rider_exclusions WHERE order_id = ? AND rider_id = ?", args: [id, user.sub] });
@@ -541,6 +583,61 @@ carRoutes.post("/car/orders/:id/claim", async (c) => {
   const excluded = await db.execute({ sql: "SELECT 1 FROM order_rider_exclusions WHERE order_id = ? AND rider_id = ?", args: [id, user.sub] });
   if (excluded.rows.length > 0) return c.json({ error: "not_eligible", message: "You previously declined this job." }, 403);
 
+  const vipQuote = (await hasTable("vip_booking_quotes")) ? (await db.execute({
+    sql: "SELECT q.*, b.scheduled_for, b.hire_hours FROM vip_booking_quotes q JOIN car_bookings b ON b.order_id = q.order_id WHERE q.order_id = ? AND q.environment = ?",
+    args: [id, environment],
+  })).rows[0] : undefined;
+  if (vipQuote) {
+    if (vipQuote.driver_id !== user.sub || vipQuote.vehicle_id !== driver.vehicleId) return c.json({ error: "not_found" }, 404);
+    const scheduled = Boolean(vipQuote.scheduled_for);
+    const window = scheduled ? quoteWindow(vipQuote) : serviceWindow(new Date(), Number(booking.distance_km ?? 0),
+      Number(vipQuote.hire_hours ?? 0), settings.scheduled.avgSpeedKmh, settings.vipTurnaroundMinutes!);
+    const spec = {
+      environment, categoryId: String(booking.category_id), window,
+      requirements: vipRequirementsSchema.parse(JSON.parse(String(vipQuote.requirements_json))),
+      customerId: String(booking.customer_id), orderId: id, selection: quoteSelection(vipQuote),
+      immediate: !scheduled, freshnessMinutes: settings.scheduled.noSignalMinutes,
+      pickupLat: Number(booking.pickup_lat), pickupLng: Number(booking.pickup_lng), maxPickupKm: settings.maxPickupKm,
+    };
+    const supply = await findVipSupply(spec);
+    if (!supply || JSON.stringify(supply.extras) !== vipQuote.extras_json || Date.parse(window.endsAt) <= Date.now()) {
+      return c.json({ error: "vip_supply_unavailable", message: "This vehicle or chauffeur can no longer cover the reviewed service." }, 409);
+    }
+    const check = await supplyQuery(spec);
+    const tariff = JSON.parse(String(vipQuote.tariff_json));
+    try {
+      await executeBatch([
+        {
+          sql: `UPDATE orders SET rider_id = ?, stage = CASE WHEN EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND p.type = 'collection' AND p.status = 'successful') THEN 'Shop' ELSE 'Match' END,
+                 updated_at = datetime('now') WHERE id = ? AND environment = ? AND rider_id IS NULL AND stage IN ('Create', 'Match')
+                 AND EXISTS (SELECT 1 FROM (${check.sql}) eligible WHERE eligible.extras_json = ?)`,
+          args: [user.sub, id, environment, ...check.args, String(supply.row.extras_json)],
+        },
+        requireChangedRow,
+        {
+          sql: `INSERT INTO vip_reservations (order_id, environment, driver_id, vehicle_id, owner_id, assignment_id, reserve_from, reserve_until, agreement_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(order_id) DO UPDATE SET driver_id = excluded.driver_id,
+                vehicle_id = excluded.vehicle_id, owner_id = excluded.owner_id, assignment_id = excluded.assignment_id,
+                reserve_from = excluded.reserve_from, reserve_until = excluded.reserve_until, agreement_json = excluded.agreement_json, accepted_at = datetime('now')`,
+          args: [id, environment, user.sub, driver.vehicleId, driver.ownerId, String(vipQuote.assignment_id),
+            window.reserveFrom, window.reserveUntil, JSON.stringify({ shares: tariff.shares, deal: dealOf(supply.row), assignedAt: supply.row.assigned_at })],
+        },
+        {
+          sql: "UPDATE car_bookings SET vehicle_id = ?, owner_id = ?, driver_id = ?, updated_at = datetime('now') WHERE order_id = ?",
+          args: [driver.vehicleId, driver.ownerId, user.sub, id],
+        },
+        { sql: "UPDATE chat_messages SET rider_id = ? WHERE order_id = ? AND rider_id IS NULL", args: [user.sub, id] },
+        { sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Match', 'Chauffeur accepted the reviewed service and reserved the vehicle', ?)",
+          args: [newId("evt"), id, user.sub] },
+      ]);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes("abort_atomic_write") || message.includes("bad JSON path")) return c.json({ error: "vip_supply_unavailable" }, 409);
+      throw err;
+    }
+    return c.json({ ok: true, orderId: id });
+  }
+
   const point = orderMatchPoint(booking);
   const km = point && driver.lat != null && driver.lng != null ? haversineKm(point.lat, point.lng, driver.lat, driver.lng) : null;
   if (km != null && km > settings.maxPickupKm) return c.json({ error: "too_far", message: "This pickup is outside your range." }, 409);
@@ -597,11 +694,166 @@ const oneService = (t: { categoryId?: string; serviceTier?: CarServiceTier }) =>
 const tripSchema = tripFields.refine(oneService, { message: "Choose one car service." });
 
 /** Booking-only: who rides, when it isn't the booker. */
-const bookingSchema = tripFields.extend({ scheduledFor: z.string().max(40).optional(), passenger: passengerSchema.optional(), cargoExpectedFare: z.number().int().positive().optional(), cargoRequestId: z.string().uuid().optional(), vipRequestId: z.string().uuid().optional(), vipExpectedFare: z.number().int().positive().optional(), ambulanceRequestId: z.string().uuid().optional() }).refine(oneService, { message: "Choose one car service." });
+const itinerary = tripFields.extend({
+  scheduledFor: z.string().max(40).optional(), passenger: passengerSchema.optional(),
+  guestConsent: z.literal(true).optional(), vipRequirements: vipRequirementsSchema.optional(),
+});
+const bookingSchema = itinerary.extend({ cargoExpectedFare: z.number().int().positive().optional(), cargoRequestId: z.string().uuid().optional(), vipRequestId: z.string().uuid().optional(), vipExpectedFare: z.number().int().positive().optional(), vipQuoteId: z.string().uuid().optional(), ambulanceRequestId: z.string().uuid().optional() }).refine(oneService, { message: "Choose one car service." });
+const VIP_TERMS_VERSION = 1;
+
+async function vipInputFingerprint(input: z.infer<typeof itinerary>) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(itinerary.parse(input))));
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function vipTariff(category: Row, settings: Awaited<ReturnType<typeof getCarSettings>>) {
+  return JSON.stringify({
+    category: category.id, name: category.name, ratePerKm: category.rate_per_km,
+    minimumFare: category.minimum_fare, ratePerHour: category.rate_per_hour, avgSpeedKmh: settings.scheduled.avgSpeedKmh,
+    shares: resolveShares(category, settings.shares),
+    reviewWindowMinutes: settings.vipQuoteMinutes, turnaroundMinutes: settings.vipTurnaroundMinutes,
+    maxHireHours: settings.vipMaxHireHours,
+  });
+}
 
 async function activeCategory(id: string): Promise<Row | undefined> {
   return (await db.execute({ sql: "SELECT * FROM vehicle_categories WHERE id = ? AND active = 1", args: [id] })).rows[0] as Row | undefined;
 }
+
+carRoutes.post("/car/vip/quote", requireRole("customer"), async (c) => {
+  const parsed = itinerary.refine(oneService).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success || !parsed.data.categoryId) return c.json({ error: "invalid_body" }, 400);
+  const input = parsed.data;
+  const customerId = c.get("user").sub;
+  const environment = await getPlatformEnvironment();
+  const settings = await getCarSettings();
+  if (!(await isServiceEnabled("ride")) || !(await isModuleLive("ride.luxury")) || (environment === "live" && !settings.vipLiveBookingEnabled)) {
+    return c.json({ error: "vip_unavailable", message: "New VIP requests are currently paused." }, 403);
+  }
+  if (!(await hasTable("vip_booking_quotes"))) return c.json({ error: "vip_unavailable" }, 503);
+  const category = await activeCategory(input.categoryId!);
+  if (category?.service_group !== "luxury") return c.json({ error: "invalid_category", message: "Choose an available VIP class." }, 409);
+  if (input.hireHours && (input.hireHours > settings.vipMaxHireHours! || !(Number(category.rate_per_hour) > 0) || !(await hasColumn("car_bookings", "hire_hours")))) {
+    return c.json({ error: "hire_not_offered" }, 409);
+  }
+  if (input.passenger && (!input.guestConsent || !(await rideForOtherAvailable()))) return c.json({ error: "guest_unavailable", message: "Guest booking requires their consent and an approved guest account setting." }, 409);
+  let scheduledFor: string | null = null;
+  if (input.scheduledFor) {
+    if (!(await scheduledAvailable(settings.scheduled))) return c.json({ error: "scheduling_unavailable" }, 409);
+    const checked = validateScheduledFor(input.scheduledFor, settings.scheduled);
+    if ("error" in checked) return c.json({ error: "invalid_time", message: checked.error }, 400);
+    scheduledFor = new Date(`${checked.at.replace(" ", "T")}Z`).toISOString();
+  } else if (!settings.onDemandEnabled) {
+    return c.json({ error: "mode_disabled" }, 409);
+  }
+  const distanceKm = haversineKm(input.pickupLat, input.pickupLng, input.destinationLat, input.destinationLng);
+  const requirements = input.vipRequirements ?? singlePassenger;
+  const window = serviceWindow(scheduledFor ? new Date(scheduledFor) : new Date(), distanceKm, input.hireHours ?? 0,
+    settings.scheduled.avgSpeedKmh, settings.vipTurnaroundMinutes!);
+  const supply = await findVipSupply({
+    environment, categoryId: String(category.id), window, requirements, customerId,
+    immediate: !scheduledFor, freshnessMinutes: settings.scheduled.noSignalMinutes,
+    pickupLat: input.pickupLat, pickupLng: input.pickupLng, maxPickupKm: settings.maxPickupKm,
+  });
+  if (!supply) return c.json({ error: scheduledFor ? "vip_supply_unavailable" : "no_nearby_car",
+    message: "No verified vehicle and chauffeur can cover this class, time and set of requirements." }, 409);
+  const tripAmount = categoryFare(category, distanceKm);
+  const serviceAmount = categoryFare(category, distanceKm, input.hireHours);
+  if (serviceAmount <= 0) return c.json({ error: "no_price" }, 409);
+  const hireAmount = serviceAmount - tripAmount;
+  const fare = serviceAmount + supply.extrasAmount;
+  const quoteId = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + settings.vipQuoteMinutes! * 60_000).toISOString();
+  await db.execute({
+    sql: `INSERT INTO vip_booking_quotes (id, customer_id, environment, input_fingerprint, terms_version, tariff_json, trip_amount, hire_amount, extras_amount,
+          vehicle_id, driver_id, assignment_id, requirements_json, extras_json, starts_at, ends_at, reserve_from, reserve_until, expires_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [quoteId, customerId, environment, await vipInputFingerprint(input), VIP_TERMS_VERSION, vipTariff(category, settings), tripAmount, hireAmount,
+      supply.extrasAmount, String(supply.row.vehicle_id), String(supply.row.driver_id), String(supply.row.assignment_id), JSON.stringify(requirements),
+      JSON.stringify(supply.extras), window.startsAt, window.endsAt, window.reserveFrom, window.reserveUntil, expiresAt],
+  });
+  return c.json({ quoteId, fare, tripAmount, hireAmount, hireHours: input.hireHours ?? 0, expiresAt, scheduledFor,
+    estimatedEndAt: scheduledFor ? window.endsAt : null, extras: supply.extras, passengerCapacity: Number(supply.row.passenger_seats),
+    distanceKm: Math.round(distanceKm * 10) / 10, distanceBasis: "straight_line", termsVersion: VIP_TERMS_VERSION });
+});
+
+carRoutes.get("/car/vip/bookings", requireRole("customer"), async (c) => {
+  if (!(await hasTable("vip_booking_quotes"))) return c.json({ bookings: [] });
+  const rows = await db.execute({
+    sql: `SELECT q.id AS quote_id, q.order_id, q.trip_amount, q.hire_amount, q.extras_amount, o.stage, o.created_at
+          FROM vip_booking_quotes q JOIN orders o ON o.id = q.order_id AND o.environment = q.environment
+          WHERE q.customer_id = ? AND q.environment = ? AND o.customer_id = q.customer_id ORDER BY o.created_at DESC LIMIT 50`,
+    args: [c.get("user").sub, await getPlatformEnvironment()],
+  });
+  return c.json({ bookings: rows.rows });
+});
+
+async function ownedVipVehicle(vehicleId: string, ownerId: string, environment: string) {
+  return (await db.execute({
+    sql: `SELECT v.id FROM vehicles v JOIN vehicle_categories cat ON cat.id = v.category_id
+          JOIN car_partners p ON p.user_id = v.owner_id WHERE v.id = ? AND v.owner_id = ?
+          AND cat.service_group = 'luxury' AND p.owner_status = 'approved'
+          AND ${visibleInWorld(environment === "sandbox" ? "sandbox" : "live", "v.owner_id")}`,
+    args: [vehicleId, ownerId],
+  })).rows[0];
+}
+
+carRoutes.get("/car/vip/fleet/:id", async (c) => {
+  const vehicleId = c.req.param("id");
+  const environment = await getPlatformEnvironment();
+  if (!(await hasTable("vip_vehicle_inventory"))) return c.json({ error: "vip_unavailable" }, 503);
+  if (!(await ownedVipVehicle(vehicleId, c.get("user").sub, environment))) return c.json({ error: "not_found" }, 404);
+  const [profile, blackouts, reservations] = await Promise.all([
+    db.execute({ sql: "SELECT * FROM vip_vehicle_inventory WHERE vehicle_id = ? AND environment = ?", args: [vehicleId, environment] }),
+    db.execute({ sql: "SELECT id, starts_at, ends_at, reason FROM vip_vehicle_blackouts WHERE vehicle_id = ? AND environment = ? AND ends_at >= ? ORDER BY starts_at",
+      args: [vehicleId, environment, new Date().toISOString()] }),
+    db.execute({ sql: `SELECT r.order_id, r.reserve_from, r.reserve_until, o.stage FROM vip_reservations r JOIN orders o ON o.id = r.order_id
+      WHERE r.vehicle_id = ? AND r.environment = ? AND o.stage NOT IN ('Cancelled', 'Settle') ORDER BY r.reserve_from`, args: [vehicleId, environment] }),
+  ]);
+  return c.json({ profile: profile.rows[0] ?? null, blackouts: blackouts.rows, reservations: reservations.rows });
+});
+
+carRoutes.put("/car/vip/fleet/:id", async (c) => {
+  const vehicleId = c.req.param("id");
+  const environment = await getPlatformEnvironment();
+  if (!(await hasTable("vip_vehicle_inventory"))) return c.json({ error: "vip_unavailable" }, 503);
+  if (!(await ownedVipVehicle(vehicleId, c.get("user").sub, environment))) return c.json({ error: "not_found" }, 404);
+  const parsed = vipInventorySchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const p = parsed.data;
+  const result = await db.execute({
+    sql: `INSERT INTO vip_vehicle_inventory (vehicle_id, environment, passenger_seats, luggage_pieces, wheelchair_accessible, extras_json)
+          SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (
+            SELECT 1 FROM vip_reservations r JOIN orders o ON o.id = r.order_id
+            WHERE r.vehicle_id = ? AND r.environment = ? AND o.stage NOT IN ('Cancelled', 'Settle'))
+          ON CONFLICT(vehicle_id, environment) DO UPDATE SET passenger_seats = excluded.passenger_seats,
+            luggage_pieces = excluded.luggage_pieces, wheelchair_accessible = excluded.wheelchair_accessible,
+            extras_json = excluded.extras_json, verified_by = NULL, verification_expires_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    args: [vehicleId, environment, p.passengerSeats, p.luggagePieces, Number(p.wheelchairAccessible), JSON.stringify(p.extras), vehicleId, environment],
+  });
+  if (!result.rowsAffected) return c.json({ error: "vip_vehicle_reserved", message: "Resolve the vehicle’s active reservations before changing its equipment or capacity." }, 409);
+  return c.json({ ok: true });
+});
+
+carRoutes.post("/car/vip/fleet/:id/blackouts", async (c) => {
+  const vehicleId = c.req.param("id");
+  const environment = await getPlatformEnvironment();
+  if (!(await hasTable("vip_vehicle_blackouts"))) return c.json({ error: "vip_unavailable" }, 503);
+  if (!(await ownedVipVehicle(vehicleId, c.get("user").sub, environment))) return c.json({ error: "not_found" }, 404);
+  const parsed = z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime(), reason: z.string().trim().min(1).max(200) })
+    .refine((v) => Date.parse(v.endsAt) > Date.parse(v.startsAt) && Date.parse(v.endsAt) > Date.now()).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_interval" }, 400);
+  const startsAt = new Date(parsed.data.startsAt).toISOString(), endsAt = new Date(parsed.data.endsAt).toISOString();
+  const result = await db.execute({
+    sql: `INSERT INTO vip_vehicle_blackouts (id, vehicle_id, environment, starts_at, ends_at, reason)
+          SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM vip_reservations r JOIN orders o ON o.id = r.order_id
+          WHERE r.vehicle_id = ? AND r.environment = ? AND o.stage NOT IN ('Cancelled', 'Settle')
+            AND (o.stage IN ('Deliver', 'Arrived', 'PickedUp', 'Handover') OR (r.reserve_from < ? AND r.reserve_until > ?)))`,
+    args: [newId("vbo"), vehicleId, environment, startsAt, endsAt, parsed.data.reason, vehicleId, environment, endsAt, startsAt],
+  });
+  if (!result.rowsAffected) return c.json({ error: "vip_vehicle_reserved", message: "This blackout conflicts with a confirmed booking. Contact operations to resolve it." }, 409);
+  return c.json({ ok: true });
+});
 
 carRoutes.post("/car/quote", async (c) => {
   const parsed = tripSchema.safeParse(await c.req.json().catch(() => ({})));
@@ -628,12 +880,36 @@ carRoutes.post("/car/quote", async (c) => {
 
 /** Book a car now. Creates the ride's list and order (same payment, tracking,
  * chat and rating machinery as any ride) plus the car booking that links them. */
-carRoutes.post("/car/bookings", async (c) => {
+carRoutes.post("/car/bookings", requireRole("customer"), async (c) => {
   const user = c.get("user");
-  if (!(await isServiceEnabled("ride"))) return servicePaused(c, "ride");
   const settings = await getCarSettings();
   const parsed = bookingSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const environment = await getPlatformEnvironment();
+  const t = parsed.data;
+  let vipQuote: Row | undefined;
+  const recoverVipOrder = async (quote: Row) => (await db.execute({
+    sql: `SELECT o.* FROM vip_booking_quotes q JOIN orders o ON o.id = q.order_id AND o.environment = q.environment
+          WHERE q.customer_id = ? AND q.environment = ? AND o.customer_id = q.customer_id
+            AND (q.id = ? OR (q.input_fingerprint = ? AND o.stage NOT IN ('Cancelled','Settle')))
+          ORDER BY (q.id = ?) DESC, o.created_at DESC LIMIT 1`,
+    args: [user.sub, environment, String(quote.id), String(quote.input_fingerprint), String(quote.id)],
+  })).rows[0];
+  if (t.vipQuoteId) {
+    if (!(await hasTable("vip_booking_quotes"))) return c.json({ error: "vip_unavailable" }, 503);
+    vipQuote = (await db.execute({
+      sql: "SELECT * FROM vip_booking_quotes WHERE id = ? AND customer_id = ? AND environment = ?",
+      args: [t.vipQuoteId, user.sub, environment],
+    })).rows[0];
+    if (!vipQuote || vipQuote.input_fingerprint !== await vipInputFingerprint(t) || Number(vipQuote.trip_amount) + Number(vipQuote.hire_amount) + Number(vipQuote.extras_amount) !== t.vipExpectedFare) {
+      return c.json({ error: "vip_review_required", message: "Review the current VIP itinerary and fare before booking." }, 409);
+    }
+    const prior = await recoverVipOrder(vipQuote);
+    if (prior) return c.json({ order: prior }, 200);
+    if (vipQuote.order_id) return c.json({ error: "vip_booking_unavailable" }, 409);
+  }
+  if (!settings.enabled) return c.json({ error: "car_disabled" }, 403);
+  if (!(await isServiceEnabled("ride"))) return servicePaused(c, "ride");
   const isTier = Boolean(parsed.data.serviceTier);
   if (isTier && (!(await hasColumn("car_bookings", "service_tier")) || !(await hasColumn("vehicles", "accepts_convenient")))) return c.json({ error: "tiers_unavailable" }, 503);
   if (isTier && !(await hasColumn("car_bookings", "vehicle_size"))) return c.json({ error: "vehicle_sizes_unavailable" }, 503);
@@ -650,12 +926,18 @@ carRoutes.post("/car/bookings", async (c) => {
   const isCargo = category.kind === "cargo";
   const isVip = category.service_group === "luxury";
   const isAmbulance = category.service_group === "ambulance";
-  if (parsed.data.vipRequestId && !isVip) return c.json({ error: "invalid_category", message: "Choose an available VIP car." }, 400);
+  if ((t.vipRequestId || vipQuote) && !isVip) return c.json({ error: "invalid_category", message: "Choose an available VIP car." }, 400);
+  if (t.vipRequirements && !isVip) return c.json({ error: "invalid_category" }, 400);
+  if (isVip && environment === "live" && !settings.vipLiveBookingEnabled) {
+    return c.json({ error: "vip_unavailable", message: "New VIP requests are currently paused." }, 403);
+  }
+  if (isVip && (!vipQuote || vipQuote.terms_version !== VIP_TERMS_VERSION || Date.parse(String(vipQuote.expires_at)) <= Date.now() || vipQuote.tariff_json !== vipTariff(category, settings))) {
+    return c.json({ error: "vip_review_required", message: "Review a current VIP quote before booking." }, 409);
+  }
   if (parsed.data.ambulanceRequestId && !isAmbulance) return c.json({ error: "invalid_category", message: "Choose an ambulance option for this request." }, 400);
-  const environment = await getPlatformEnvironment();
   // Bind request keys strictly to (customer, environment, kind, requestId) so same UUID + changed payload returns 409.
-  const specialKind = isVip && parsed.data.vipRequestId ? "vip" : isAmbulance && parsed.data.ambulanceRequestId ? "ambulance" : null;
-  const specialRequestId = specialKind === "vip" ? parsed.data.vipRequestId! : specialKind === "ambulance" ? parsed.data.ambulanceRequestId! : null;
+  const specialKind = isVip && vipQuote ? "vip" : isAmbulance && parsed.data.ambulanceRequestId ? "ambulance" : null;
+  const specialRequestId = specialKind === "vip" ? t.vipQuoteId! : specialKind === "ambulance" ? parsed.data.ambulanceRequestId! : null;
   const specialKey = specialKind && specialRequestId ? `${specialKind}:${specialRequestId}` : null;
   const specialList = specialKey
     ? `list_${specialKind}_${Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([
@@ -678,12 +960,13 @@ carRoutes.post("/car/bookings", async (c) => {
   if (category.service_group === "ambulance" && parsed.data.scheduledFor) return c.json({ error: "emergency_now_only", message: "Ambulance transport can only be requested for now." }, 400);
   if (parsed.data.hireHours) {
     if (category.service_group !== "luxury" || !(Number(category.rate_per_hour) > 0)) return c.json({ error: "hire_not_offered", message: "Hiring by the hour isn't offered for this car." }, 400);
+    if (!(await hasColumn("car_bookings", "hire_hours"))) return c.json({ error: "hire_not_offered" }, 409);
   }
+  if (isVip && t.passenger && !(await rideForOtherAvailable())) return c.json({ error: "guest_unavailable" }, 409);
 
-  const t = parsed.data;
   const distanceKm = haversineKm(t.pickupLat, t.pickupLng, t.destinationLat, t.destinationLng);
   const demandRatio = isTier && settings.servicePricing!.engine?.multipliers.demand.enabled ? await currentDemandRatio() : null;
-  const fare = isTier
+  const fare = vipQuote ? Number(vipQuote.trip_amount) + Number(vipQuote.hire_amount) + Number(vipQuote.extras_amount) : isTier
     ? tierFare(distanceKm, parsed.data.serviceTier!, settings.servicePricing!, vehicleSize, { pickup: { lat: t.pickupLat, lng: t.pickupLng }, dropoff: { lat: t.destinationLat, lng: t.destinationLng }, demandRatio, scheduled: !!scheduledAt })
     : categoryFare(category, distanceKm, parsed.data.hireHours);
   if (fare <= 0) return c.json({ error: "no_price", message: "This car type has no price set yet." }, 409);
@@ -693,9 +976,19 @@ carRoutes.post("/car/bookings", async (c) => {
   if (isVip && t.vipExpectedFare != null && t.vipExpectedFare !== fare) {
     return c.json({ error: "vip_fare_changed", fare, message: "The VIP fare changed. Review the updated price before continuing." }, 409);
   }
-  await ensureSandboxCarDrivers(t.pickupLat, t.pickupLng);
+  if (!isVip) await ensureSandboxCarDrivers(t.pickupLat, t.pickupLng);
+  if (vipQuote) {
+    const supply = await findVipSupply({
+      environment, categoryId: String(category.id), window: quoteWindow(vipQuote), requirements: t.vipRequirements ?? singlePassenger,
+      customerId: user.sub, selection: quoteSelection(vipQuote), immediate: !scheduledAt, freshnessMinutes: settings.scheduled.noSignalMinutes,
+      pickupLat: t.pickupLat, pickupLng: t.pickupLng, maxPickupKm: settings.maxPickupKm,
+    });
+    if (!supply || JSON.stringify(supply.extras) !== vipQuote.extras_json) {
+      return c.json({ error: "vip_review_required", message: "The selected vehicle or extras changed. Review current availability and terms." }, 409);
+    }
+  }
   // Luxury and ambulance cars are few: say so up front instead of leaving the customer waiting for nobody.
-  if ((category.service_group === "luxury" || category.service_group === "ambulance") && !parsed.data.scheduledFor) {
+  if (isAmbulance && !parsed.data.scheduledFor) {
     if ((await nearbyCategoryDrivers(String(category.id), t.pickupLat, t.pickupLng, settings.maxPickupKm)) === 0) {
       return c.json({
         error: "no_nearby_car",
@@ -725,12 +1018,22 @@ carRoutes.post("/car/bookings", async (c) => {
     args: [listId, user.sub, listTitle, environment],
   });
 
-  const rideMatchingMode = resolveCarMatchingMode({
+  const rideMatchingMode = vipQuote ? "first_to_claim" : resolveCarMatchingMode({
     ambulance: category.service_group === "ambulance",
     adminMode: settings.matchingMode,
     followCustomerChoice: settings.followCustomerChoice !== false,
     customerMode: ((await db.execute({ sql: "SELECT default_matching_mode FROM users WHERE id = ?", args: [user.sub] })).rows[0] as Row | undefined)?.default_matching_mode as string | null | undefined,
     enabledModes: (await getMatchingSettings()).enabledModes,
+  });
+  const noteReady = await hasColumn("car_bookings", "trip_note");
+  const hoursReady = await hasColumn("car_bookings", "hire_hours");
+  const withSchedule = scheduledAt != null;
+  const tripNote = (isCargo ? t.cargoDescription : t.note) ?? null;
+  const bookingStatement = (orderId: string) => ({
+    sql: `INSERT INTO car_bookings (id, order_id, customer_id, category_id, environment${isTier ? ", service_tier, vehicle_size" : ""}${withSchedule ? ", scheduled_for" : ""}${noteReady ? ", trip_note" : ""}${hoursReady ? ", hire_hours" : ""})
+          VALUES (?, ?, ?, ?, ?${isTier ? ", ?, ?" : ""}${withSchedule ? ", ?" : ""}${noteReady ? ", ?" : ""}${hoursReady ? ", ?" : ""}) ON CONFLICT(order_id) DO NOTHING`,
+    args: [newId("cbk"), orderId, user.sub, String(category.id), environment, ...(isTier ? [parsed.data.serviceTier!, vehicleSize] : []),
+      ...(withSchedule ? [scheduledAt] : []), ...(noteReady ? [tripNote] : []), ...(hoursReady ? [t.hireHours ?? null] : [])],
   });
 
   const response = await createOrderFromInput(
@@ -760,7 +1063,20 @@ carRoutes.post("/car/bookings", async (c) => {
       ...(cargoKey
         ? { request: { key: `${environment}:${cargoKey}`, extra: [String(category.id), t.scheduledFor ?? null, t.cargoDescription ?? null] } }
         : specialKey
-          ? { request: { key: `${environment}:${specialKey}`, extra: [String(category.id), t.scheduledFor ?? null, t.hireHours != null ? String(t.hireHours) : null, t.note ?? null] } }
+          ? { request: {
+              key: `${environment}:${specialKey}`,
+              extra: [String(category.id), t.scheduledFor ?? null, t.hireHours != null ? String(t.hireHours) : null, t.note ?? null],
+              ...(vipQuote ? { bookingStatements: (orderId: string) => [
+                { sql: `UPDATE vip_booking_quotes SET order_id = ? WHERE id = ? AND customer_id = ? AND environment = ?
+                  AND order_id IS NULL AND julianday(expires_at) > julianday('now')
+                  AND NOT EXISTS (SELECT 1 FROM vip_booking_quotes q JOIN orders o ON o.id = q.order_id
+                    WHERE q.customer_id = vip_booking_quotes.customer_id AND q.environment = vip_booking_quotes.environment
+                      AND q.input_fingerprint = vip_booking_quotes.input_fingerprint AND o.stage NOT IN ('Cancelled','Settle'))`,
+                  args: [orderId, t.vipQuoteId!, user.sub, environment] },
+                requireChangedRow,
+                bookingStatement(orderId),
+              ] } : {}),
+            } }
           : {}),
       // The customer's pick window starts when the ride opens to drivers, not at booking.
       matchingDeadlineAt:
@@ -768,7 +1084,14 @@ carRoutes.post("/car/bookings", async (c) => {
           ? new Date(new Date(`${scheduledAt.replace(" ", "T")}Z`).getTime() - settings.scheduled.openMinutes * 60000 + (await getMatchingSettings()).maxAssignmentMinutes * 60000).toISOString()
           : undefined,
     },
-  );
+  ).catch(async (error: unknown) => {
+    if (!vipQuote) throw error;
+    const prior = await recoverVipOrder(vipQuote);
+    if (prior) return c.json({ order: prior }, 200);
+    if (Date.parse(String(vipQuote.expires_at)) <= Date.now()) return c.json({ error: "vip_review_required", message: "The VIP quote expired. Review a new quote." }, 409);
+    throw error;
+  });
+  if (vipQuote) return response;
   if (response.status >= 400 && (!specialList || response.status !== 409)) return response;
   const body = (await response.clone().json()) as { order: Row; error?: string };
   if (response.status >= 400) {
@@ -781,17 +1104,8 @@ carRoutes.post("/car/bookings", async (c) => {
     body.order = sameOrder;
   }
 
-  const noteReady = await hasColumn("car_bookings", "trip_note");
-  const hoursReady = await hasColumn("car_bookings", "hire_hours");
-  const withSchedule = scheduledAt != null;
-  const tripNote = (isCargo ? t.cargoDescription : t.note) ?? null;
   try {
-    await db.execute({
-      sql: `INSERT INTO car_bookings (id, order_id, customer_id, category_id, environment${isTier ? ", service_tier, vehicle_size" : ""}${withSchedule ? ", scheduled_for" : ""}${noteReady ? ", trip_note" : ""}${hoursReady ? ", hire_hours" : ""})
-            VALUES (?, ?, ?, ?, ?${isTier ? ", ?, ?" : ""}${withSchedule ? ", ?" : ""}${noteReady ? ", ?" : ""}${hoursReady ? ", ?" : ""}) ON CONFLICT(order_id) DO NOTHING`,
-      args: [newId("cbk"), String(body.order.id), user.sub, String(category.id), environment, ...(isTier ? [parsed.data.serviceTier!, vehicleSize] : []),
-        ...(withSchedule ? [scheduledAt] : []), ...(noteReady ? [tripNote] : []), ...(hoursReady ? [t.hireHours ?? null] : [])],
-    });
+    await db.execute(bookingStatement(String(body.order.id)));
   } catch (err) {
     // Prevent an orphan generic order from leaking into Boda matching if car_bookings fails.
     await db.execute({ sql: "UPDATE orders SET stage = 'Cancelled', updated_at = datetime('now') WHERE id = ? AND stage IN ('Create', 'Scheduled')", args: [String(body.order.id)] }).catch(() => {});
@@ -1055,10 +1369,11 @@ carRoutes.post("/car/bookings/:orderId/rematch", async (c) => {
 carRoutes.get("/car/bookings/:orderId/info", async (c) => {
   const orderId = c.req.param("orderId") as string;
   const user = c.get("user");
+  const environment = await getPlatformEnvironment();
   const withSchedule = await hasColumn("car_bookings", "scheduled_for");
   const withNotes = await hasColumn("car_bookings", "trip_note");
   const withHours = await hasColumn("car_bookings", "hire_hours");
-  const row = (await db.execute({ sql: `SELECT customer_id, category_id, ${withSchedule ? "scheduled_for" : "NULL AS scheduled_for"}, ${withNotes ? "trip_note" : "NULL AS trip_note"}, ${withHours ? "hire_hours" : "NULL AS hire_hours"} FROM car_bookings WHERE order_id = ?`, args: [orderId] })).rows[0] as Row | undefined;
+  const row = (await db.execute({ sql: `SELECT customer_id, category_id, ${withSchedule ? "scheduled_for" : "NULL AS scheduled_for"}, ${withNotes ? "trip_note" : "NULL AS trip_note"}, ${withHours ? "hire_hours" : "NULL AS hire_hours"} FROM car_bookings WHERE order_id = ? AND environment = ?`, args: [orderId, environment] })).rows[0] as Row | undefined;
   if (!row || row.customer_id !== user.sub) return c.json({ error: "not_found" }, 404);
   const at = row.scheduled_for ? new Date(`${String(row.scheduled_for).replace(" ", "T")}Z`).toISOString() : null;
   const withGroup = await hasColumn("vehicle_categories", "service_group");
@@ -1066,9 +1381,25 @@ carRoutes.get("/car/bookings/:orderId/info", async (c) => {
     sql: `SELECT name, kind, ${withGroup ? "service_group" : "'standard' AS service_group"} FROM vehicle_categories WHERE id = ?`,
     args: [String(row.category_id)],
   })).rows[0] as Row | undefined;
+  const hire = row.hire_hours ? await retainedHire(orderId, environment) : null;
+  const premium = category?.service_group === "luxury" && await hasTable("vip_reservations") ? (await db.execute({
+    sql: `SELECT q.ends_at, q.requirements_json, q.extras_json, q.trip_amount, q.hire_amount,
+          r.vehicle_id, v.plate, v.make, v.model, u.name AS driver_name
+          FROM vip_booking_quotes q JOIN orders o ON o.id = q.order_id AND o.environment = q.environment
+          LEFT JOIN vip_reservations r ON r.order_id = q.order_id AND r.environment = o.environment AND r.driver_id = o.rider_id
+          LEFT JOIN vehicles v ON v.id = r.vehicle_id LEFT JOIN users u ON u.id = r.driver_id
+          WHERE q.order_id = ? AND q.customer_id = ? AND q.environment = ?`,
+    args: [orderId, user.sub, environment],
+  })).rows[0] : undefined;
+  const photos = premium?.vehicle_id ? await vehiclePhotoIds([String(premium.vehicle_id)]) : {};
   return c.json({ car: true, scheduledFor: at, categoryName: category ? String(category.name) : undefined,
     vehicleKind: category?.kind ?? null, serviceGroup: category?.service_group ?? "standard", ...(category?.kind === "cargo" ? { cargoDescription: row.trip_note ?? null } : {}),
-    ...(category?.service_group === "luxury" ? { hireHours: Number(row.hire_hours ?? 0), eventNote: row.trip_note ?? null } : {}) });
+    ...(category?.service_group === "luxury" ? { hireHours: Number(row.hire_hours ?? 0), hire, eventNote: row.trip_note ?? null } : {}),
+    ...(premium ? { plate: premium.plate ?? undefined, vehicleName: [premium.make, premium.model].filter(Boolean).join(" "), driverName: premium.driver_name ?? undefined,
+      vip: { reserved: Boolean(premium.vehicle_id), plannedEndAt: premium.ends_at, requirements: JSON.parse(String(premium.requirements_json)),
+        extras: JSON.parse(String(premium.extras_json)), photoIds: photos[String(premium.vehicle_id)] ?? [], vehicleId: premium.vehicle_id ?? null,
+        tripAmount: Number(premium.trip_amount), hireAmount: Number(premium.hire_amount) } } : {}),
+  });
 });
 
 // ---- Vehicle photos ----------------------------------------------------------
@@ -1143,15 +1474,19 @@ carRoutes.get("/car/vehicles/:id/photos/:photoId", async (c) => {
   const user = c.get("user");
   if (!(await hasTable("vehicle_photos"))) return c.json({ error: "photos_unavailable" }, 503);
   const rentalEnvironment = await hasColumn("rental_listings", "environment");
+  const environment = await getPlatformEnvironment();
+  const vipPictures = await hasTable("vip_reservations");
   const row = (await db.execute({
     sql: `SELECT p.object_key, v.owner_id,
                  EXISTS (SELECT 1 FROM vehicle_assignments a WHERE a.vehicle_id = v.id AND a.driver_id = ? AND a.status = 'active') AS is_driver,
-                 EXISTS (SELECT 1 FROM rental_listings l WHERE l.vehicle_id = v.id AND l.active = 1${rentalEnvironment ? " AND l.environment = ?" : ""}) AS is_listed
+                 EXISTS (SELECT 1 FROM rental_listings l WHERE l.vehicle_id = v.id AND l.active = 1${rentalEnvironment ? " AND l.environment = ?" : ""}) AS is_listed,
+                 ${vipPictures ? `EXISTS (SELECT 1 FROM vip_reservations r JOIN orders o ON o.id = r.order_id AND o.environment = r.environment
+                   WHERE r.vehicle_id = v.id AND r.environment = ? AND o.customer_id = ? AND o.rider_id = r.driver_id)` : "0"} AS is_vip_customer
           FROM vehicle_photos p JOIN vehicles v ON v.id = p.vehicle_id WHERE p.id = ? AND p.vehicle_id = ?`,
-    args: [user.sub, ...(rentalEnvironment ? [await getPlatformEnvironment()] : []), photoId, vehicleId],
+    args: [user.sub, ...(rentalEnvironment ? [environment] : []), ...(vipPictures ? [environment, user.sub] : []), photoId, vehicleId],
   })).rows[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
-  if (row.owner_id !== user.sub && !row.is_driver && !row.is_listed && user.role !== "admin") return c.json({ error: "forbidden" }, 403);
+  if (row.owner_id !== user.sub && !row.is_driver && !row.is_listed && !row.is_vip_customer && user.role !== "admin") return c.json({ error: "forbidden" }, 403);
   const object = await getR2Bucket().get(String(row.object_key));
   if (!object) return c.json({ error: "not_found" }, 404);
   return new Response(object.body, { headers: uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream") });

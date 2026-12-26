@@ -265,22 +265,31 @@ test("Rides P0/P1 remediation suite: shared world/auth/lifecycle/settlement + Am
     assert.equal(active.body.active?.trip_note, "Patient private note");
     await client.execute({ sql: "UPDATE orders SET stage = 'Cancelled' WHERE id = ?", args: [ambOrderId] });
 
-    // VIP: zero hourly rate rejected in quote, and same UUID + changed note rejected (409)
+    // VIP: zero hourly rate rejected in preview, and changed itinerary rejected even when the fare does not change.
     await client.execute("UPDATE vehicle_categories SET rate_per_hour = 0 WHERE id = 'peebee-luxury-sedan'");
     const zeroRateQuote = await call("POST", "/car/quote", "cust", { categoryId: "peebee-luxury-sedan", hireHours: 3, ...pickup, ...destination });
     assert.equal(zeroRateQuote.status, 400);
     assert.equal(zeroRateQuote.body.error, "hire_not_offered");
 
     await client.execute("UPDATE vehicle_categories SET rate_per_hour = 40000 WHERE id = 'peebee-luxury-sedan'");
-    const vipUuid = "11111111-2222-4333-8444-555555555555";
+    await setSetting("car_vip_live_booking_enabled", "1");
+    await client.execute("UPDATE car_partners SET licence_key='vip-test',licence_expiry='2100-01-01' WHERE user_id='drv'");
+    await client.execute("INSERT INTO vehicles (id,owner_id,category_id,plate,status) VALUES ('vip-test-sedan','own','peebee-luxury-sedan','VIP 100','approved')");
+    await client.execute("INSERT INTO vehicle_assignments (id,vehicle_id,driver_id) VALUES ('vip-test-assign','vip-test-sedan','drv')");
+    await client.execute("INSERT INTO vip_vehicle_inventory (vehicle_id,environment,passenger_seats,luggage_pieces,wheelchair_accessible,extras_json,verified_by,verification_expires_at) VALUES ('vip-test-sedan','live',4,2,0,'[]','own','2100-01-01T00:00:00.000Z')");
     const sched = new Date(Date.now() + 4 * 3600_000).toISOString();
-    const vip1 = await call("POST", "/car/bookings", "cust", { categoryId: "peebee-luxury-sedan", scheduledFor: sched, note: "First note", vipRequestId: vipUuid, ...pickup, ...destination });
+    const input = { categoryId: "peebee-luxury-sedan", scheduledFor: sched, note: "First note", ...pickup, ...destination };
+    const vipQuote = await call("POST", "/car/vip/quote", "cust", input);
+    assert.equal(vipQuote.status, 200, JSON.stringify(vipQuote.body));
+    const payload = { ...input, vipQuoteId: vipQuote.body.quoteId, vipExpectedFare: vipQuote.body.fare };
+    const vip1 = await call("POST", "/car/bookings", "cust", payload);
     assert.equal(vip1.status, 201);
-    const vipSame = await call("POST", "/car/bookings", "cust", { categoryId: "peebee-luxury-sedan", scheduledFor: sched, note: "First note", vipRequestId: vipUuid, ...pickup, ...destination });
+    const vipSame = await call("POST", "/car/bookings", "cust", payload);
     assert.equal(vipSame.status, 200);
     assert.equal(vipSame.body.order.id, vip1.body.order.id);
-    const vipChanged = await call("POST", "/car/bookings", "cust", { categoryId: "peebee-luxury-sedan", scheduledFor: sched, note: "Changed note", vipRequestId: vipUuid, ...pickup, ...destination });
+    const vipChanged = await call("POST", "/car/bookings", "cust", { ...payload, note: "Changed note" });
     assert.equal(vipChanged.status, 409);
+    await setSetting("car_vip_live_booking_enabled", "0");
   });
 
   await t.test("Ride Share: expired permit, unknown capacity, conflict, pause/resume, cash block, early departure", async () => {
@@ -352,7 +361,7 @@ test("Rides P0/P1 remediation suite: shared world/auth/lifecycle/settlement + Am
     }
   });
 
-  await t.test("Selfdrive & Owner-driver deals: licence date, inspection photos/lock, deposit rollback, finance resolve, per-world rent", async () => {
+  await t.test("Selfdrive requires reviewed terms; owner-driver rent stays scoped to its world", async () => {
     await setPlatformEnvironment("live");
     await client.execute("INSERT INTO selfdrive_renter_kyc (user_id, nin, national_id_key, residential_address, residence_method, status) VALUES ('cust', 'CM900001234567', 'kyc/cust-id.jpg', 'Kololo Plot 1', 'bill', 'approved')");
     await client.execute("INSERT INTO rental_listings (vehicle_id, daily_price, deposit_amount, active, environment) VALUES ('v_rs', 90000, 50000, 1, 'live')");
@@ -360,38 +369,13 @@ test("Rides P0/P1 remediation suite: shared world/auth/lifecycle/settlement + Am
     const startsAt = new Date(Date.now() + 2 * 3600_000).toISOString();
     const endsAt = new Date(Date.now() + 26 * 3600_000).toISOString();
 
-    // Impossible licence expiry 2099-99-99 rejected (400)
+    // The newer self-drive contract requires a reviewed quote and consent before any booking.
+    // Its full licence, inspection, custody and finance cases live in selfdrive.sd3.test.ts.
     const badLic = await call("POST", "/car/rentals", "cust", {
       vehicleId: "v_rs", startsAt, endsAt, licenceNumber: "UG123456", licenceExpiry: "2099-99-99",
     });
     assert.equal(badLic.status, 400);
-    assert.equal(badLic.body.error, "invalid_licence_expiry");
-
-    // Valid booking
-    const rnt = await call("POST", "/car/rentals", "cust", {
-      vehicleId: "v_rs", startsAt, endsAt, licenceNumber: "UG123456", licenceExpiry: "2030-12-31",
-    });
-    assert.equal(rnt.status, 201);
-    const rentalId = String(rnt.body.id);
-
-    // Cross-world decision denied
-    await setPlatformEnvironment("sandbox");
-    assert.equal((await call("POST", `/car/rentals/${rentalId}/decision`, "own", { approve: true })).status, 404);
-    await setPlatformEnvironment("live");
-
-    assert.equal((await call("POST", `/car/rentals/${rentalId}/decision`, "own", { approve: true })).status, 200);
-
-    // Empty inspection with 0 photos rejected (400), and handover without photo rejected (409)
-    const emptyInsp = await call("POST", `/car/rentals/${rentalId}/inspections`, "own", { phase: "pickup" });
-    assert.equal(emptyInsp.status, 400);
-    assert.equal(emptyInsp.body.error, "photos_required");
-    const noPhotoHandover = await call("POST", `/car/rentals/${rentalId}/handover`, "own");
-    assert.equal(noPhotoHandover.status, 409);
-
-    // Admin damage resolution requires payments.manage (support denied 403)
-    await client.execute({ sql: "UPDATE rentals SET status = 'disputed', damage_claim = 10000 WHERE id = ?", args: [rentalId] });
-    const supportResolve = await call("POST", `/admin/car/rentals/${rentalId}/resolve`, "support_adm", { damageAmount: 5000 });
-    assert.equal(supportResolve.status, 403);
+    assert.equal(badLic.body.error, "terms_required");
 
     // Owner-driver deals: sandbox rent payment does NOT discharge live rent obligation
     await client.execute("UPDATE vehicle_assignments SET status = 'ended' WHERE driver_id = 'drv'");

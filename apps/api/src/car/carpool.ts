@@ -217,11 +217,22 @@ export async function hasTripScheduleConflict(input: {
   }
 
   // Also check cross-service overlap with active scheduled Car bookings for the same driver or vehicle.
+  const vipReady = await hasTable("vip_reservations");
+  if (vipReady) {
+    const reserved = await db.execute({
+      sql: `SELECT 1 FROM vip_reservations v JOIN orders o ON o.id = v.order_id AND o.rider_id = v.driver_id
+            WHERE v.environment = ? AND (v.driver_id = ? OR v.vehicle_id = ?) AND o.stage NOT IN ('Cancelled','Settle')
+              AND (o.stage IN ('Deliver','Arrived','PickedUp','Handover') OR (v.reserve_from < ? AND v.reserve_until > ?)) LIMIT 1`,
+      args: [input.environment, input.driverId, input.vehicleId, new Date(endMs).toISOString(), new Date(startMs).toISOString()],
+    });
+    if (reserved.rows.length > 0) return true;
+  }
   if (await hasColumn("car_bookings", "scheduled_for")) {
     const schedBookings = (await db.execute({
       sql: `SELECT cb.scheduled_for FROM car_bookings cb JOIN orders o ON o.id = cb.order_id
             WHERE cb.environment = ? AND (cb.driver_id = ? OR cb.vehicle_id = ?)
               AND cb.scheduled_for IS NOT NULL AND o.stage NOT IN ('Cancelled', 'Settle')
+              ${vipReady ? "AND NOT EXISTS (SELECT 1 FROM vip_reservations r WHERE r.order_id = cb.order_id)" : ""}
               AND cb.scheduled_for >= ? AND cb.scheduled_for <= ?`,
       args: [
         input.environment,

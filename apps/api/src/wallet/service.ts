@@ -124,6 +124,7 @@ export async function primaryWalletMovementStatements(input: {
   amount: number;
   environment: PlatformEnvironment;
   type: "order_payment" | "adjustment" | "refund";
+  orderId?: string;
   note: string;
   counterpartyId?: string;
   actorId?:string;
