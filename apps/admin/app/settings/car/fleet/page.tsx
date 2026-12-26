@@ -3,17 +3,18 @@
 import { Switch } from "../../../../components/ui/Switch";
 import { Select } from "../../../../components/ui/Select";
 
-import type { AdminCarBooking, AdminCarCategory, AdminCarPartner, AdminCarVehicle, AdminRental, AdminSelfDriveRenterKyc } from "@peebee/shared";
+import type { AdminCarBooking, AdminCarCategory, AdminCarPartner, AdminCarVehicle, AdminMoveClaim, AdminMoveQueueItem, AdminRental, AdminSelfDriveRenterKyc } from "@peebee/shared";
 import { useCallback, useEffect, useState } from "react";
 import { SettingsPageShell } from "../../../../components/SettingsPageShell";
 import { api, errorMessage } from "../../../../lib/api";
 
-type Tab = "categories" | "people" | "vehicles" | "rides" | "rentals" | "renter-kyc";
+type Tab = "categories" | "people" | "vehicles" | "rides" | "move-ops" | "rentals" | "renter-kyc";
 const TABS: [Tab, string][] = [
   ["categories", "Car types"],
   ["people", "Owners & drivers"],
   ["vehicles", "Vehicles"],
   ["rides", "Rides"],
+  ["move-ops", "Move Ops"],
   ["rentals", "Rentals"],
   ["renter-kyc", "Renter verification"],
 ];
@@ -28,6 +29,10 @@ export default function CarFleetPage() {
   const [partners, setPartners] = useState<AdminCarPartner[]>([]);
   const [vehicles, setVehicles] = useState<AdminCarVehicle[]>([]);
   const [bookings, setBookings] = useState<AdminCarBooking[]>([]);
+  const [moveQueue, setMoveQueue] = useState<AdminMoveQueueItem[]>([]);
+  const [moveClaims, setMoveClaims] = useState<AdminMoveClaim[]>([]);
+  const [moveActiveCustody, setMoveActiveCustody] = useState(0);
+  const [payloadInputs, setPayloadInputs] = useState<Record<string, string>>({});
   const [rentals, setRentals] = useState<AdminRental[]>([]);
   const [renterKyc, setRenterKyc] = useState<AdminSelfDriveRenterKyc[]>([]);
   const [kycNotes, setKycNotes] = useState<Record<string, string>>({});
@@ -44,6 +49,8 @@ export default function CarFleetPage() {
       setBookings(b.bookings);
       setRenterKyc(kyc.applicants);
       api.adminCarRentals().then((r) => setRentals(r.rentals)).catch(() => setRentals([]));
+      api.adminMoveQueue().then((q) => { setMoveQueue(q.bookings); setMoveActiveCustody(q.activeCustodyCount); }).catch(() => setMoveQueue([]));
+      api.adminMoveClaims().then((cl) => setMoveClaims(cl.claims)).catch(() => setMoveClaims([]));
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -164,6 +171,24 @@ export default function CarFleetPage() {
                         <option key={d.user_id} value={d.user_id}>{d.name}</option>
                       ))}
                     </Select>
+                    <div className="flex items-center gap-2 pt-1">
+                      <input
+                        inputMode="numeric"
+                        value={payloadInputs[v.id] ?? (v.verified_payload_kg != null ? String(v.verified_payload_kg) : "")}
+                        onChange={(e) => setPayloadInputs((p) => ({ ...p, [v.id]: digits(e.target.value) }))}
+                        placeholder="Verified payload (kg)"
+                        aria-label={`Verified payload kg for ${v.plate}`}
+                        className={field}
+                      />
+                      <button
+                        type="button"
+                        disabled={!payloadInputs[v.id]}
+                        onClick={() => act(() => api.adminVerifyVehicleFreight(v.id, { verifiedPayloadKg: Number(payloadInputs[v.id]) }))}
+                        className={`${smallBtn} shrink-0 bg-gold/20 text-ink disabled:opacity-50`}
+                      >
+                        Verify kg
+                      </button>
+                    </div>
                   </div>
                 )}
               </li>
@@ -191,6 +216,58 @@ export default function CarFleetPage() {
             </li>
           ))}
         </ul>
+      )}
+      {tab === "move-ops" && (
+        <div className="space-y-4">
+          <div className="home-card flex flex-wrap gap-4 text-sm">
+            <span><strong>{moveQueue.length}</strong> Move bookings</span>
+            <span><strong>{moveActiveCustody}</strong> active custody</span>
+            <span><strong>{moveClaims.filter((c) => c.status !== "resolved" && c.status !== "rejected").length}</strong> open claims</span>
+          </div>
+          <h2 className="text-sm font-bold text-ink">Move freight queue</h2>
+          <ul className="space-y-2">
+            {moveQueue.length === 0 && <li className="text-sm text-ink-500">No Move freight bookings yet.</li>}
+            {moveQueue.map((m) => (
+              <li key={m.order_id} className="home-card space-y-1">
+                <p className="text-sm font-semibold text-ink">
+                  {m.category_name} · <span className="font-normal text-ink-500">{m.freight_stage.replace(/_/g, " ")}</span>
+                  {m.custody_active === 1 && <span className="ml-2 rounded-full bg-gold/20 px-2 py-0.5 text-xs font-bold text-ink">In custody</span>}
+                </p>
+                <p className="text-xs text-ink-500">
+                  {m.customer_name} → {m.driver_name ?? "unassigned"} · {m.declared_weight_kg ? `${m.declared_weight_kg} kg` : "—"} · {m.helpers_accepted} helpers · {ugx(m.total_agreed_fare)}
+                </p>
+                {m.restricted_review_required === 1 && m.restricted_review_status === "pending" && (
+                  <div className="flex gap-2 pt-1">
+                    <button type="button" className={`${smallBtn} bg-gold text-ink-gold`} onClick={() => act(() => api.adminReviewMoveRestricted(m.order_id, "approved", "Approved by operations"))}>Approve special cargo</button>
+                    <button type="button" className={`${smallBtn} bg-gold/15 text-ink`} onClick={() => act(() => api.adminReviewMoveRestricted(m.order_id, "rejected", "Rejected by operations"))}>Reject</button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          <h2 className="text-sm font-bold text-ink">Move claims (Support → Finance dual control)</h2>
+          <ul className="space-y-2">
+            {moveClaims.length === 0 && <li className="text-sm text-ink-500">No Move claims.</li>}
+            {moveClaims.map((cl) => (
+              <li key={cl.id} className="home-card space-y-2">
+                <p className="text-sm font-semibold text-ink">{cl.kind.replace(/_/g, " ")} · <span className="font-normal text-ink-500">{cl.status}</span></p>
+                <p className="text-xs text-ink-500">Customer {cl.customer_name} · reported by {cl.reporter_name} · claimed {ugx(cl.claimed_amount)}</p>
+                <p className="text-xs text-ink">{cl.description}</p>
+                {cl.status === "open" && (
+                  <div className="flex gap-2">
+                    <button type="button" className={`${smallBtn} bg-gold text-ink-gold`} onClick={() => act(() => api.adminReviewMoveClaim(cl.id, { decision: "approve_for_finance", recommendedPayoutAmount: cl.claimed_amount, resolutionNote: "Verified by Support for Finance payout" }))}>Recommend for Finance</button>
+                    <button type="button" className={`${smallBtn} bg-gold/15 text-ink`} onClick={() => act(() => api.adminReviewMoveClaim(cl.id, { decision: "reject", resolutionNote: "Claim rejected after review" }))}>Reject</button>
+                  </div>
+                )}
+                {cl.status === "approved_for_finance" && (
+                  <button type="button" className={`${smallBtn} bg-gold text-ink-gold`} onClick={() => act(() => api.adminFinanceApproveMoveClaim(cl.id, { payoutAmount: cl.approved_payout_amount ?? cl.claimed_amount, note: "Approved by Finance" }))}>
+                    Finance approve payout ({ugx(cl.approved_payout_amount ?? cl.claimed_amount)})
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {tab === "rentals" && (
         <ul className="space-y-2">

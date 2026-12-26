@@ -1083,6 +1083,14 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const image = photo ? demoFoodImage(photo[1]) : undefined;
     if (image) return new Response(image, { headers: { "Content-Type": "image/svg+xml" } });
 
+    if (path === "/v1/groceries/home") {
+      return jsonResponse({
+        settings: { supermarketsEnabled: true, shopsEnabled: true, marketEnabled: true },
+        supermarkets: DEMO_MARKETPLACE_STORES.filter((s) => s.category === "groceries"),
+        groceryShops: [],
+        markets: [],
+      });
+    }
     if (path === "/v1/marketplace/stores") {
       const cat = query.get("category");
       let stores = cat ? DEMO_MARKETPLACE_STORES.filter((s) => s.category === cat) : [...DEMO_MARKETPLACE_STORES];

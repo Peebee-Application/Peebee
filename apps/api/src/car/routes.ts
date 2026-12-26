@@ -25,6 +25,7 @@ import { ensureProviderWorkWallet, providerWorkWalletBalance, providerWalletCred
 import { passengerSchema } from "../passengers/routes.js";
 import { ensureSandboxCarDrivers } from "./sandbox-demo.js";
 import { categoryFare, endAssignment, MAX_HIRE_HOURS, nearbyCategoryDrivers, quoteFare } from "./service.js";
+import { hasScheduledMoveConflict, snapshotMoveAgreement, vehicleFitsMoveBooking } from "./move.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { openForDriversSql, scheduledAvailable, toDbTime, validateScheduledFor } from "./scheduled.js";
@@ -61,8 +62,11 @@ carRoutes.get("/car/config", async (c) => {
   const categoryExtras = (await hasColumn("vehicle_categories", "service_group"))
     ? `, service_group, rate_per_hour, description, EXISTS (SELECT 1 FROM vehicles v WHERE v.category_id = vehicle_categories.id AND v.status = 'approved' AND ${visibleInWorld(world, "v.owner_id")}) AS has_vehicles`
     : "";
+  const cargoExtras = (await hasColumn("vehicle_categories", "max_payload_kg"))
+    ? ", max_payload_kg, max_volume_m3, max_length_cm, max_width_cm, max_height_cm, road_distance_factor, helpers_supported, max_helpers, helper_fee_per_helper, stairs_fee_per_floor, waiting_fee_per_hour, tariff_version"
+    : "";
   const categories = await db.execute(
-    `SELECT id, kind, name, seats, cargo_type, size_label, reference_image_key, rate_per_km, minimum_fare${categoryExtras}
+    `SELECT id, kind, name, seats, cargo_type, size_label, reference_image_key, rate_per_km, minimum_fare${categoryExtras}${cargoExtras}
      FROM vehicle_categories WHERE active = 1 ORDER BY sort ASC, name ASC`,
   );
   const scheduled = (await scheduledAvailable(settings.scheduled))
@@ -320,16 +324,26 @@ carRoutes.post("/car/driver/location", async (c) => {
 });
 
 /** The driver's own state: online with an approved, assigned vehicle. */
-async function onlineDriver(userId: string): Promise<{ vehicleId: string; ownerId: string; categoryId: string; categoryKind: unknown; serviceClass: unknown; acceptsConvenient: unknown; seatCapacity: unknown; lat: number | null; lng: number | null } | null> {
+async function onlineDriver(userId: string): Promise<{
+  vehicleId: string; ownerId: string; categoryId: string; categoryKind: unknown; serviceClass: unknown;
+  acceptsConvenient: unknown; seatCapacity: unknown; lat: number | null; lng: number | null;
+  verifiedPayloadKg: number | null; cargoLengthCm: number | null; cargoWidthCm: number | null;
+  cargoHeightCm: number | null; availableHelpers: number | null; maintenanceUntil: string | null;
+} | null> {
   const preference = await hasColumn("vehicles", "accepts_convenient");
+  const hasFreight = await hasColumn("vehicles", "verified_payload_kg");
   const kindSql = await effectiveKindSql("cat");
   const environment = await getPlatformEnvironment();
   const freshnessClause = environment === "sandbox" ? "" : "AND s.updated_at >= datetime('now', '-30 minutes')";
+  const maintClause = hasFreight ? "AND (v.maintenance_until IS NULL OR datetime(v.maintenance_until) <= datetime('now'))" : "";
   const res = await db.execute({
-    sql: `SELECT s.vehicle_id, s.lat, s.lng, v.owner_id, v.category_id, ${kindSql} AS category_kind, v.service_class, v.seat_capacity, ${preference ? "v.accepts_convenient" : "0 AS accepts_convenient"} FROM car_driver_state s
+    sql: `SELECT s.vehicle_id, s.lat, s.lng, v.owner_id, v.category_id, ${kindSql} AS category_kind, v.service_class, v.seat_capacity,
+                 ${preference ? "v.accepts_convenient" : "0 AS accepts_convenient"}
+                 ${hasFreight ? ", v.verified_payload_kg, v.cargo_length_cm, v.cargo_width_cm, v.cargo_height_cm, v.available_helpers, v.maintenance_until" : ""}
+          FROM car_driver_state s
           JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
             AND (p.licence_expiry IS NULL OR date(p.licence_expiry) >= date('now'))
-          JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved'
+          JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved' ${maintClause}
           JOIN vehicle_categories cat ON cat.id = v.category_id
           JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.driver_id = s.driver_id AND a.status = 'active'
           WHERE s.driver_id = ? AND s.online = 1 ${freshnessClause}`,
@@ -337,7 +351,17 @@ async function onlineDriver(userId: string): Promise<{ vehicleId: string; ownerI
   });
   const row = res.rows[0] as Row | undefined;
   if (!row) return null;
-  return { vehicleId: String(row.vehicle_id), ownerId: String(row.owner_id), categoryId: String(row.category_id), categoryKind: row.category_kind, serviceClass: row.service_class, acceptsConvenient: row.accepts_convenient, seatCapacity: row.seat_capacity, lat: row.lat as number | null, lng: row.lng as number | null };
+  return {
+    vehicleId: String(row.vehicle_id), ownerId: String(row.owner_id), categoryId: String(row.category_id),
+    categoryKind: row.category_kind, serviceClass: row.service_class, acceptsConvenient: row.accepts_convenient,
+    seatCapacity: row.seat_capacity, lat: row.lat as number | null, lng: row.lng as number | null,
+    verifiedPayloadKg: row.verified_payload_kg != null ? Number(row.verified_payload_kg) : null,
+    cargoLengthCm: row.cargo_length_cm != null ? Number(row.cargo_length_cm) : null,
+    cargoWidthCm: row.cargo_width_cm != null ? Number(row.cargo_width_cm) : null,
+    cargoHeightCm: row.cargo_height_cm != null ? Number(row.cargo_height_cm) : null,
+    availableHelpers: row.available_helpers != null ? Number(row.available_helpers) : null,
+    maintenanceUntil: (row.maintenance_until as string | null) ?? null,
+  };
 }
 
 /** Open car rides for the driver's vehicle category, nearest first. */
@@ -353,15 +377,21 @@ carRoutes.get("/car/driver/jobs", async (c) => {
   const tiersReady = await hasColumn("car_bookings", "service_tier");
   const sizesReady = await hasColumn("car_bookings", "vehicle_size");
   const notesReady = await hasColumn("car_bookings", "trip_note");
+  const hasMoveBookings = await hasTable("move_bookings");
   const jobKindSql = await effectiveKindSql("cc");
-  // The pool shows the job but not patient notes. The assigned crew can
-  // read the note from its own active ride after accepting.
-  const jobNotes = notesReady ? `CASE WHEN (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) = 'ambulance' THEN NULL ELSE b.trip_note END AS trip_note, b.hire_hours` : "NULL AS trip_note, NULL AS hire_hours";
+  // The pool shows the job but withholds private patient notes (Ambulance) and raw freight notes (Move/cargo).
+  // Assigned crew/drivers read full manifest & notes from their active job after accepting.
+  const jobNotes = notesReady ? `CASE WHEN (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) IN ('ambulance', 'cargo') THEN NULL ELSE b.trip_note END AS trip_note, b.hire_hours` : "NULL AS trip_note, NULL AS hire_hours";
+  const moveJoin = hasMoveBookings ? "LEFT JOIN move_bookings mb ON mb.order_id = o.id" : "";
+  const moveSelect = hasMoveBookings
+    ? ", mb.declared_weight_kg, mb.max_item_length_cm, mb.max_item_width_cm, mb.max_item_height_cm, mb.package_count, mb.fragile, mb.helpers_requested, mb.helpers_accepted, mb.transport_fare, mb.helper_fare, mb.access_fare, mb.estimated_duration_minutes, mb.restricted_review_required, mb.restricted_review_status"
+    : "";
   const res = await db.execute({
-    sql: `SELECT o.*, b.category_id, (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${jobNotes}, ${tiersReady ? "b.service_tier" : "NULL AS service_tier"}, ${sizesReady ? "b.vehicle_size" : "'normal' AS vehicle_size"}, ${scheduledSelect} AS scheduled_for, cu.name AS customer_name FROM car_bookings b
-          JOIN orders o ON o.id = b.order_id JOIN users cu ON cu.id = o.customer_id
+    sql: `SELECT o.*, b.category_id, (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${jobNotes}, ${tiersReady ? "b.service_tier" : "NULL AS service_tier"}, ${sizesReady ? "b.vehicle_size" : "'normal' AS vehicle_size"}, ${scheduledSelect} AS scheduled_for, cu.name AS customer_name${moveSelect} FROM car_bookings b
+          JOIN orders o ON o.id = b.order_id JOIN users cu ON cu.id = o.customer_id ${moveJoin}
           WHERE ${tiersReady ? "(b.category_id = ? OR b.service_tier IS NOT NULL)" : "b.category_id = ?"} AND b.status = 'requested' AND o.rider_id IS NULL AND o.stage IN ('Create', 'Match')
           AND o.environment = ? ${openSql}
+          ${hasMoveBookings ? "AND (mb.order_id IS NULL OR mb.restricted_review_required = 0 OR mb.restricted_review_status = 'approved')" : ""}
           AND o.id NOT IN (SELECT order_id FROM order_rider_exclusions WHERE rider_id = ?)`,
     args: [driver.categoryId, environment, user.sub],
   });
@@ -370,8 +400,24 @@ carRoutes.get("/car/driver/jobs", async (c) => {
   );
   const bidCtx = await loadBiddingContext();
   const modes = [...new Set([...bidCtx.enabledModes, "customer_selects" as const])];
-  const jobs = (res.rows as Row[])
-    .filter((o) => !o.service_tier || (driver.categoryKind === "passenger" && driver.lat != null && driver.lng != null && acceptsTier({ service_class: driver.serviceClass, accepts_convenient: driver.acceptsConvenient, seat_capacity: driver.seatCapacity, lat: driver.lat, lng: driver.lng }, o.service_tier as CarServiceTier, carSettings.servicePricing!.xlMinSeats, o.service_tier === "xl" ? "large" : o.vehicle_size === "large" ? "large" : "normal")))
+  const driverVehicleRow: Row = {
+    verified_payload_kg: driver.verifiedPayloadKg,
+    cargo_length_cm: driver.cargoLengthCm,
+    cargo_width_cm: driver.cargoWidthCm,
+    cargo_height_cm: driver.cargoHeightCm,
+    available_helpers: driver.availableHelpers,
+    maintenance_until: driver.maintenanceUntil,
+  };
+  const filteredRows: Row[] = [];
+  for (const o of res.rows as Row[]) {
+    if (o.service_tier && !(driver.categoryKind === "passenger" && driver.lat != null && driver.lng != null && acceptsTier({ service_class: driver.serviceClass, accepts_convenient: driver.acceptsConvenient, seat_capacity: driver.seatCapacity, lat: driver.lat, lng: driver.lng }, o.service_tier as CarServiceTier, carSettings.servicePricing!.xlMinSeats, o.service_tier === "xl" ? "large" : o.vehicle_size === "large" ? "large" : "normal"))) continue;
+    if (hasMoveBookings && o.declared_weight_kg != null) {
+      if (!vehicleFitsMoveBooking(driverVehicleRow, o)) continue;
+      if (o.scheduled_for && (await hasScheduledMoveConflict(user.sub, environment, String(o.scheduled_for), Number(o.estimated_duration_minutes ?? 90), String(o.id)))) continue;
+    }
+    filteredRows.push(o);
+  }
+  const jobs = filteredRows
     .map((o) => {
       const point = orderMatchPoint(o);
       const km = point && driver.lat != null && driver.lng != null ? haversineKm(point.lat, point.lng, driver.lat, driver.lng) : null;
@@ -400,6 +446,18 @@ carRoutes.get("/car/driver/jobs", async (c) => {
           scheduledFor: o.scheduled_for ? new Date(`${String(o.scheduled_for).replace(" ", "T")}Z`).toISOString() : null,
           applied: applied.has(String(o.id)),
           bidding: bidding.active ? { appPrice: bidding.appPrice, min: bidding.min, max: bidding.max } : null,
+          ...(hasMoveBookings && o.declared_weight_kg != null ? {
+            moveSummary: {
+              declaredWeightKg: Number(o.declared_weight_kg),
+              packageCount: o.package_count != null ? Number(o.package_count) : null,
+              fragile: Number(o.fragile ?? 0) === 1,
+              helpersAccepted: Number(o.helpers_accepted ?? 0),
+              transportFare: Number(o.transport_fare ?? 0),
+              helperFare: Number(o.helper_fare ?? 0),
+              accessFare: Number(o.access_fare ?? 0),
+              estimatedDurationMinutes: Number(o.estimated_duration_minutes ?? 90),
+            },
+          } : {}),
         },
         visible: km == null || (km <= maxPickupKm && (radius == null || km <= radius)),
       };
@@ -461,6 +519,21 @@ carRoutes.post("/car/orders/:id/apply", async (c) => {
   if (order.matching_mode !== "customer_selects") return c.json({ error: "wrong_mode", message: "This ride is assigned automatically." }, 409);
   const excluded = await db.execute({ sql: "SELECT 1 FROM order_rider_exclusions WHERE order_id = ? AND rider_id = ?", args: [id, user.sub] });
   if (excluded.rows.length > 0) return c.json({ error: "not_eligible", message: "You previously declined this ride." }, 403);
+
+  if (await hasTable("move_bookings")) {
+    const mv = (await db.execute({ sql: "SELECT * FROM move_bookings WHERE order_id = ?", args: [id] })).rows[0] as Row | undefined;
+    if (mv) {
+      if (Number(mv.restricted_review_required) === 1 && mv.restricted_review_status !== "approved") {
+        return c.json({ error: "restricted_review_pending", message: "This freight job is pending operations review." }, 409);
+      }
+      if (!vehicleFitsMoveBooking({ verified_payload_kg: driver.verifiedPayloadKg, cargo_length_cm: driver.cargoLengthCm, cargo_width_cm: driver.cargoWidthCm, cargo_height_cm: driver.cargoHeightCm, available_helpers: driver.availableHelpers, maintenance_until: driver.maintenanceUntil }, mv)) {
+        return c.json({ error: "vehicle_unsuitable", message: "Your truck's verified capacity or helper count does not meet this Move job's requirements." }, 409);
+      }
+      if (mv.scheduled_for && (await hasScheduledMoveConflict(user.sub, environment, String(mv.scheduled_for), Number(mv.estimated_duration_minutes ?? 90), id))) {
+        return c.json({ error: "schedule_conflict", message: "This Move overlaps another scheduled Move booking on your roster." }, 409);
+      }
+    }
+  }
 
   const point = orderMatchPoint(order);
   const km = point && driver.lat != null && driver.lng != null ? haversineKm(point.lat, point.lng, driver.lat, driver.lng) : null;
@@ -536,6 +609,21 @@ carRoutes.post("/car/orders/:id/claim", async (c) => {
   const excluded = await db.execute({ sql: "SELECT 1 FROM order_rider_exclusions WHERE order_id = ? AND rider_id = ?", args: [id, user.sub] });
   if (excluded.rows.length > 0) return c.json({ error: "not_eligible", message: "You previously declined this job." }, 403);
 
+  if (await hasTable("move_bookings")) {
+    const mv = (await db.execute({ sql: "SELECT * FROM move_bookings WHERE order_id = ?", args: [id] })).rows[0] as Row | undefined;
+    if (mv) {
+      if (Number(mv.restricted_review_required) === 1 && mv.restricted_review_status !== "approved") {
+        return c.json({ error: "restricted_review_pending", message: "This freight job is pending operations review." }, 409);
+      }
+      if (!vehicleFitsMoveBooking({ verified_payload_kg: driver.verifiedPayloadKg, cargo_length_cm: driver.cargoLengthCm, cargo_width_cm: driver.cargoWidthCm, cargo_height_cm: driver.cargoHeightCm, available_helpers: driver.availableHelpers, maintenance_until: driver.maintenanceUntil }, mv)) {
+        return c.json({ error: "vehicle_unsuitable", message: "Your truck's verified capacity or helper count does not meet this Move job's requirements." }, 409);
+      }
+      if (mv.scheduled_for && (await hasScheduledMoveConflict(user.sub, environment, String(mv.scheduled_for), Number(mv.estimated_duration_minutes ?? 90), id))) {
+        return c.json({ error: "schedule_conflict", message: "This Move overlaps another scheduled Move booking on your roster." }, 409);
+      }
+    }
+  }
+
   const point = orderMatchPoint(booking);
   const km = point && driver.lat != null && driver.lng != null ? haversineKm(point.lat, point.lng, driver.lat, driver.lng) : null;
   if (km != null && km > settings.maxPickupKm) return c.json({ error: "too_far", message: "This pickup is outside your range." }, 409);
@@ -565,6 +653,7 @@ carRoutes.post("/car/orders/:id/claim", async (c) => {
     }
     throw err;
   }
+  await snapshotMoveAgreement(id, user.sub, driver.vehicleId).catch(() => undefined);
   return c.json({ ok: true, orderId: id });
 });
 
@@ -1050,10 +1139,11 @@ carRoutes.post("/car/bookings/:orderId/rematch", async (c) => {
 carRoutes.get("/car/bookings/:orderId/info", async (c) => {
   const orderId = c.req.param("orderId") as string;
   const user = c.get("user");
+  const environment = await getPlatformEnvironment();
   const withSchedule = await hasColumn("car_bookings", "scheduled_for");
   const withNotes = await hasColumn("car_bookings", "trip_note");
   const withHours = await hasColumn("car_bookings", "hire_hours");
-  const row = (await db.execute({ sql: `SELECT customer_id, category_id, ${withSchedule ? "scheduled_for" : "NULL AS scheduled_for"}, ${withNotes ? "trip_note" : "NULL AS trip_note"}, ${withHours ? "hire_hours" : "NULL AS hire_hours"} FROM car_bookings WHERE order_id = ?`, args: [orderId] })).rows[0] as Row | undefined;
+  const row = (await db.execute({ sql: `SELECT customer_id, category_id, ${withSchedule ? "scheduled_for" : "NULL AS scheduled_for"}, ${withNotes ? "trip_note" : "NULL AS trip_note"}, ${withHours ? "hire_hours" : "NULL AS hire_hours"} FROM car_bookings WHERE order_id = ? AND environment = ?`, args: [orderId, environment] })).rows[0] as Row | undefined;
   if (!row || row.customer_id !== user.sub) return c.json({ error: "not_found" }, 404);
   const at = row.scheduled_for ? new Date(`${String(row.scheduled_for).replace(" ", "T")}Z`).toISOString() : null;
   const withGroup = await hasColumn("vehicle_categories", "service_group");
@@ -1061,8 +1151,11 @@ carRoutes.get("/car/bookings/:orderId/info", async (c) => {
     sql: `SELECT name, kind, ${withGroup ? "service_group" : "'standard' AS service_group"} FROM vehicle_categories WHERE id = ?`,
     args: [String(row.category_id)],
   })).rows[0] as Row | undefined;
+  const moveRow = category?.kind === "cargo" && (await hasTable("move_bookings"))
+    ? ((await db.execute({ sql: "SELECT freight_stage, declared_weight_kg, package_count, helpers_requested, helpers_accepted, transport_fare, helper_fare, access_fare, revised_extras_fare, total_agreed_fare, custody_active, loading_code, unloading_code, restricted_review_required, restricted_review_status FROM move_bookings WHERE order_id = ? AND environment = ?", args: [orderId, environment] })).rows[0] as Row | undefined)
+    : undefined;
   return c.json({ car: true, scheduledFor: at, categoryName: category ? String(category.name) : undefined,
-    vehicleKind: category?.kind ?? null, serviceGroup: category?.service_group ?? "standard", ...(category?.kind === "cargo" ? { cargoDescription: row.trip_note ?? null } : {}),
+    vehicleKind: category?.kind ?? null, serviceGroup: category?.service_group ?? "standard", ...(category?.kind === "cargo" ? { cargoDescription: row.trip_note ?? null, ...(moveRow ? { move: moveRow } : {}) } : {}),
     ...(category?.service_group === "luxury" ? { hireHours: Number(row.hire_hours ?? 0), eventNote: row.trip_note ?? null } : {}) });
 });
 

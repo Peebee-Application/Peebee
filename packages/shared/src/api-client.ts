@@ -77,6 +77,10 @@ import type {
   AdminCarCategoryInput,
   AdminCarPartner,
   AdminCarVehicle,
+  AdminMoveClaim,
+  AdminMoveQueueItem,
+  MoveManifestInput,
+  MoveQuoteResponse,
   AdminStats,
   AuthUser,
   AvailableJob,
@@ -3517,6 +3521,73 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
     async bookCar(input: CarBookingInput & { scheduledFor?: string }) {
       return request<{ order: OrderRow }>("/v1/car/bookings", { method: "POST", body: JSON.stringify(input) });
+    },
+    async createMoveQuote(input: {
+      categoryId: string;
+      pickupArea?: string;
+      pickupAddress?: string;
+      pickupLat: number;
+      pickupLng: number;
+      destinationArea?: string;
+      destinationAddress?: string;
+      destinationLat: number;
+      destinationLng: number;
+      manifest: MoveManifestInput;
+      helpersRequested?: number;
+      scheduledFor?: string;
+    }) {
+      return request<MoveQuoteResponse>("/v1/car/move/quotes", { method: "POST", body: JSON.stringify(input) });
+    },
+    async bookMoveFromQuote(input: { quoteId: string; requestId: string; senderName?: string; senderPhone?: string; recipientName?: string; recipientPhone?: string }) {
+      return request<{ order: OrderRow; move: Record<string, unknown>; resumed?: boolean }>("/v1/car/move/bookings", { method: "POST", body: JSON.stringify(input) });
+    },
+    async getMoveBooking(orderId: string) {
+      return request<{ role: string; move: Record<string, unknown>; manifest: MoveManifestInput; orderStage: string; revisions: Array<Record<string, unknown>>; evidence: Array<Record<string, unknown>>; claims: Array<Record<string, unknown>>; events: Array<Record<string, unknown>> }>(`/v1/car/move/bookings/${orderId}`);
+    },
+    async moveArriveCollection(orderId: string) {
+      return request<{ ok: true; freightStage: string }>(`/v1/car/move/bookings/${orderId}/arrive-collection`, { method: "POST" });
+    },
+    async moveConfirmManifest(orderId: string) {
+      return request<{ ok: true; bothAgreed: boolean; freightStage: string }>(`/v1/car/move/bookings/${orderId}/manifest-confirm`, { method: "POST" });
+    },
+    async moveConfirmLoading(orderId: string, input?: { loadingCode?: string; conditionNote?: string }) {
+      return request<{ ok: true; custodyActive: boolean; freightStage: string }>(`/v1/car/move/bookings/${orderId}/loading-confirm`, { method: "POST", body: JSON.stringify(input ?? {}) });
+    },
+    async moveTransit(orderId: string, action: "depart" | "arrive_destination") {
+      return request<{ ok: true; freightStage: string }>(`/v1/car/move/bookings/${orderId}/transit`, { method: "POST", body: JSON.stringify({ action }) });
+    },
+    async moveConfirmUnloading(orderId: string, input: { condition: "good" | "partial" | "damaged" | "refused"; conditionNote?: string; unloadingCode?: string }) {
+      return request<{ ok: true; bothConfirmed?: boolean; custodyActive: boolean; freightStage: string; claimId?: string }>(`/v1/car/move/bookings/${orderId}/unloading-confirm`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async moveProposeRevision(orderId: string, input: { reason: "extra_distance" | "stairs_access" | "extra_labor" | "waiting_time" | "load_change" | "extra_stop"; details: string; deltaAmount: number }) {
+      return request<{ id: string; status: string }>(`/v1/car/move/bookings/${orderId}/revisions`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async moveDecideRevision(orderId: string, revId: string, approve: boolean) {
+      return request<{ ok: true; status: string }>(`/v1/car/move/bookings/${orderId}/revisions/${revId}/decide`, { method: "POST", body: JSON.stringify({ approve }) });
+    },
+    async moveReportClaim(orderId: string, input: { kind: string; description: string; affectedItems?: string[]; claimedAmount?: number }) {
+      return request<{ id: string; status: string }>(`/v1/car/move/bookings/${orderId}/claims`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async moveRecovery(orderId: string, input: { action: "confirm_return_to_sender" | "release_for_rematch"; loadingCode?: string; note: string }) {
+      return request<{ ok: true; freightStage: string }>(`/v1/car/move/bookings/${orderId}/recovery`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async adminVerifyVehicleFreight(vehicleId: string, input: { verifiedPayloadKg: number; cargoLengthCm?: number | null; cargoWidthCm?: number | null; cargoHeightCm?: number | null; availableHelpers?: number; notes?: string }) {
+      return request<{ ok: true }>(`/v1/admin/car/vehicles/${vehicleId}/verify-freight`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async adminMoveQueue() {
+      return request<{ environment: string; bookings: AdminMoveQueueItem[]; activeCustodyCount: number; openClaimsCount: number }>("/v1/admin/car/move/queue");
+    },
+    async adminReviewMoveRestricted(orderId: string, status: "approved" | "rejected", note: string) {
+      return request<{ ok: true }>(`/v1/admin/car/move/bookings/${orderId}/review-restricted`, { method: "POST", body: JSON.stringify({ status, note }) });
+    },
+    async adminMoveClaims() {
+      return request<{ environment: string; claims: AdminMoveClaim[] }>("/v1/admin/car/move/claims");
+    },
+    async adminReviewMoveClaim(claimId: string, input: { decision: "approve_for_finance" | "reject"; recommendedPayoutAmount?: number; resolutionNote: string }) {
+      return request<{ ok: true; status: string }>(`/v1/admin/car/move/claims/${claimId}/review`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async adminFinanceApproveMoveClaim(claimId: string, input?: { payoutAmount?: number; note?: string }) {
+      return request<{ ok: true; status: string; payoutAmount: number }>(`/v1/admin/car/move/claims/${claimId}/finance-approve`, { method: "POST", body: JSON.stringify(input ?? {}) });
     },
 
     // Peebee Car — partners (owners and drivers)

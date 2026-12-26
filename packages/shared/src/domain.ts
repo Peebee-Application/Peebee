@@ -2871,6 +2871,18 @@ export type AdminCarCategory = {
   platform_share_percent: number | null;
   active: number;
   sort: number;
+  max_payload_kg?: number | null;
+  max_volume_m3?: number | null;
+  max_length_cm?: number | null;
+  max_width_cm?: number | null;
+  max_height_cm?: number | null;
+  road_distance_factor?: number | null;
+  helpers_supported?: number | null;
+  max_helpers?: number | null;
+  helper_fee_per_helper?: number | null;
+  stairs_fee_per_floor?: number | null;
+  waiting_fee_per_hour?: number | null;
+  tariff_version?: number | null;
 };
 
 export type AdminCarCategoryInput = {
@@ -2890,6 +2902,17 @@ export type AdminCarCategoryInput = {
   platformSharePercent?: number | null;
   active: boolean;
   sort: number;
+  maxPayloadKg?: number | null;
+  maxVolumeM3?: number | null;
+  maxLengthCm?: number | null;
+  maxWidthCm?: number | null;
+  maxHeightCm?: number | null;
+  roadDistanceFactor?: number;
+  helpersSupported?: boolean;
+  maxHelpers?: number;
+  helperFeePerHelper?: number;
+  stairsFeePerFloor?: number;
+  waitingFeePerHour?: number;
 };
 
 export type AdminCarPartner = {
@@ -2922,6 +2945,14 @@ export type AdminCarVehicle = {
   driver_id: string | null;
   driver_name: string | null;
   photos?: string[];
+  verified_payload_kg?: number | null;
+  cargo_length_cm?: number | null;
+  cargo_width_cm?: number | null;
+  cargo_height_cm?: number | null;
+  cargo_verified_at?: string | null;
+  cargo_verification_notes?: string | null;
+  available_helpers?: number | null;
+  maintenance_until?: string | null;
 };
 
 export type AdminCarBooking = {
@@ -2958,6 +2989,18 @@ export type CarCategory = {
   size_label: string | null;
   rate_per_km: number;
   minimum_fare: number;
+  max_payload_kg?: number | null;
+  max_volume_m3?: number | null;
+  max_length_cm?: number | null;
+  max_width_cm?: number | null;
+  max_height_cm?: number | null;
+  road_distance_factor?: number | null;
+  helpers_supported?: number | null;
+  max_helpers?: number | null;
+  helper_fee_per_helper?: number | null;
+  stairs_fee_per_floor?: number | null;
+  waiting_fee_per_hour?: number | null;
+  tariff_version?: number | null;
 };
 
 export type CarConfig = {
@@ -3290,6 +3333,97 @@ export type CarDriverJob = {
   scheduledFor: string | null;
   applied: boolean;
   bidding: { appPrice: number | null; min: number | null; max: number | null } | null;
+  moveSummary?: {
+    declaredWeightKg: number;
+    packageCount: number | null;
+    fragile: boolean;
+    helpersAccepted: number;
+    transportFare: number;
+    helperFare: number;
+    accessFare: number;
+    estimatedDurationMinutes: number;
+  };
+};
+
+export type MoveManifestInput = {
+  loadPreset: "Few boxes" | "1–2 rooms" | "Whole home" | "Office" | "Custom freight";
+  items: Array<{ name: string; quantity: number; estimatedWeightKg?: number; fragile?: boolean }>;
+  packageCount?: number;
+  estimatedWeightKg: number;
+  estimatedVolumeM3?: number;
+  maxLengthCm?: number;
+  maxWidthCm?: number;
+  maxHeightCm?: number;
+  fragile?: boolean;
+  restrictedFlags?: string[];
+  loadingAccess?: "ground_floor" | "elevator" | "stairs" | "narrow_road" | "loading_dock";
+  pickupFloors?: number;
+  dropoffFloors?: number;
+  specialInstructions?: string;
+};
+
+export type MoveQuoteResponse = {
+  quote: {
+    id: string;
+    categoryId: string;
+    categoryName: string;
+    tariffVersion: number;
+    straightLineKm: number;
+    estimatedRoadKm: number;
+    distanceBasis: "road_estimate";
+    helpersRequested: number;
+    helpersIncluded: number;
+    helpersSupported: boolean;
+    maxHelpers: number;
+    helperFeePerHelper: number;
+    helperNote: string;
+    transportFare: number;
+    helperFare: number;
+    accessFare: number;
+    totalFare: number;
+    estimatedDurationMinutes: number;
+    scheduledFor: string | null;
+    supplyAvailable: number;
+    supplyMessage: string;
+    suitabilityStatus: "suitable" | "requires_review" | "unsuitable";
+    suitabilityReasons: string[];
+    expiresAt: string;
+  };
+};
+
+export type AdminMoveQueueItem = {
+  order_id: string;
+  category_name: string;
+  customer_name: string;
+  driver_name: string | null;
+  pickup_area: string | null;
+  destination_area: string | null;
+  freight_stage: string;
+  order_stage: string;
+  declared_weight_kg: number | null;
+  helpers_accepted: number;
+  total_agreed_fare: number;
+  custody_active: number;
+  restricted_review_required: number;
+  restricted_review_status: string;
+  open_claims: number;
+  created_at: string;
+};
+
+export type AdminMoveClaim = {
+  id: string;
+  order_id: string;
+  customer_name: string;
+  reporter_name: string;
+  kind: string;
+  description: string;
+  claimed_amount: number;
+  approved_payout_amount: number | null;
+  status: string;
+  resolution_note: string | null;
+  reviewed_by: string | null;
+  finance_approved_by: string | null;
+  created_at: string;
 };
 
 export type CarDriverActive = {
