@@ -678,7 +678,7 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     // Damage: held until an admin rules.
     const fourth = await json(await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(14), endsAt: at(15) }));
     await call("POST", `/car/rentals/${fourth.id}/decision`, "owner", { approve: true });
-    await client.execute({ sql: "UPDATE rentals SET starts_at = ?, scheduled_starts_at = ? WHERE id = ?", args: [sqlTime(0), sqlTime(0), fourth.id] });
+    await client.execute({ sql: "UPDATE rentals SET starts_at = ?, ends_at = ?, scheduled_starts_at = ?, scheduled_ends_at = ? WHERE id = ?", args: [sqlTime(0), sqlTime(3_600_000), sqlTime(0), sqlTime(3_600_000), fourth.id] });
     await call("POST", `/car/rentals/${fourth.id}/handover`, "owner");
     const claimed = await json(await call("POST", `/car/rentals/${fourth.id}/return`, "owner", { damageClaim: 30000 }));
     assert.equal(claimed.status, "disputed");
@@ -697,7 +697,7 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal(fifthResponse.status, 201);
     const fifth = await json(fifthResponse);
     assert.equal((await call("POST", `/car/rentals/${fifth.id}/decision`, "owner", { approve: true })).status, 200);
-    await client.execute({ sql: "UPDATE rentals SET starts_at = ?, scheduled_starts_at = ? WHERE id = ?", args: [sqlTime(0), sqlTime(0), fifth.id] });
+    await client.execute({ sql: "UPDATE rentals SET starts_at = ?, ends_at = ?, scheduled_starts_at = ?, scheduled_ends_at = ? WHERE id = ?", args: [sqlTime(0), sqlTime(3_600_000), sqlTime(0), sqlTime(3_600_000), fifth.id] });
     assert.equal((await call("POST", `/car/rentals/${fifth.id}/handover`, "owner")).status, 200);
     const ownerBeforeFailedReturn = await carBalance("owner");
     await client.execute(`CREATE TRIGGER test_unavailable_rental_wallet BEFORE INSERT ON wallet_ledger
@@ -1115,25 +1115,28 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
   const blockedBody = await json(handoverBlocked);
   assert.equal(blockedBody.error, "inspection_required");
 
-  // Build a valid 64x64 PNG header + payload
-  const pngHeader = Buffer.alloc(64);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]).copy(pngHeader, 0);
-  pngHeader.writeUInt32BE(64, 16);
-  pngHeader.writeUInt32BE(64, 20);
-  const samplePhoto = `data:image/png;base64,${pngHeader.toString("base64")}`;
+  // Build valid distinct 64x64 PNG headers + payloads per slot
+  const makeSlotPng = (seed: number) => {
+    const pngHeader = Buffer.alloc(64);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]).copy(pngHeader, 0);
+    pngHeader.writeUInt32BE(64, 16);
+    pngHeader.writeUInt32BE(64, 20);
+    pngHeader[63] = seed;
+    return `data:image/png;base64,${pngHeader.toString("base64")}`;
+  };
   const pickupInspRes = await call("POST", `/car/rentals/${rentalId}/inspections`, "owner", {
     phase: "pickup",
     odometerKm: 55000,
     fuelLevelPercent: 95,
     notes: "Pickup inspection clean",
     photos: [
-      { slot: "front", dataUrl: samplePhoto, note: "Front OK" },
-      { slot: "rear", dataUrl: samplePhoto, note: "Rear OK" },
-      { slot: "left", dataUrl: samplePhoto },
-      { slot: "right", dataUrl: samplePhoto },
-      { slot: "interior", dataUrl: samplePhoto },
-      { slot: "odometer", dataUrl: samplePhoto },
-      { slot: "fuel", dataUrl: samplePhoto },
+      { slot: "front", dataUrl: makeSlotPng(1), note: "Front OK" },
+      { slot: "rear", dataUrl: makeSlotPng(2), note: "Rear OK" },
+      { slot: "left", dataUrl: makeSlotPng(3) },
+      { slot: "right", dataUrl: makeSlotPng(4) },
+      { slot: "interior", dataUrl: makeSlotPng(5) },
+      { slot: "odometer", dataUrl: makeSlotPng(6) },
+      { slot: "fuel", dataUrl: makeSlotPng(7) },
     ],
   });
   assert.equal(pickupInspRes.status, 200, "pickup inspection recorded");
@@ -1160,13 +1163,13 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
     fuelLevelPercent: 90,
     notes: "Returned safely",
     photos: [
-      { slot: "front", dataUrl: samplePhoto },
-      { slot: "rear", dataUrl: samplePhoto },
-      { slot: "left", dataUrl: samplePhoto },
-      { slot: "right", dataUrl: samplePhoto },
-      { slot: "interior", dataUrl: samplePhoto },
-      { slot: "odometer", dataUrl: samplePhoto },
-      { slot: "fuel", dataUrl: samplePhoto },
+      { slot: "front", dataUrl: makeSlotPng(11) },
+      { slot: "rear", dataUrl: makeSlotPng(12) },
+      { slot: "left", dataUrl: makeSlotPng(13) },
+      { slot: "right", dataUrl: makeSlotPng(14) },
+      { slot: "interior", dataUrl: makeSlotPng(15) },
+      { slot: "odometer", dataUrl: makeSlotPng(16) },
+      { slot: "fuel", dataUrl: makeSlotPng(17) },
     ],
   });
   assert.equal(returnInspRes.status, 200, "return inspection recorded");
