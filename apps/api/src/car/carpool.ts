@@ -71,10 +71,11 @@ export function isPermitValidAt(licenceExpiry: unknown, targetMs: number, requir
   return expiryMs >= Date.now() && expiryMs >= targetMs;
 }
 
-/** Check if a vehicle insurance expiry string is valid at targetMs (and now). */
-export function isInsuranceValidAt(insuranceExpiry: unknown, targetMs: number, requireInsurance: boolean): boolean {
+/** Check if a vehicle insurance expiry string (and independent verification when required) is valid at targetMs (and now). */
+export function isInsuranceValidAt(insuranceExpiry: unknown, targetMs: number, requireInsurance: boolean, insuranceVerifiedAt?: unknown): boolean {
   const raw = insuranceExpiry == null ? "" : String(insuranceExpiry).trim();
   if (!raw) return !requireInsurance;
+  if (requireInsurance && (!insuranceVerifiedAt || !String(insuranceVerifiedAt).trim())) return false;
   const isoDay = raw.slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDay)) return false;
   const expiryMs = Date.parse(`${isoDay}T23:59:59Z`);
@@ -106,17 +107,19 @@ export function licenceExpiryValidSql(partnerAlias: string, targetTimeExpr: stri
  */
 export async function eligibleTripSql(tripAlias: string): Promise<string> {
   const { kyc } = await getCarSettings();
-  const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns, hasDisruptionStatus] = await Promise.all([
+  const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns, hasVehicleInsVerified, hasDisruptionStatus] = await Promise.all([
     hasColumn("vehicle_assignments", "environment"),
     hasColumn("vehicles", "seat_capacity"),
     hasColumn("vehicles", "insurance_expiry"),
+    hasColumn("vehicles", "insurance_verified_at"),
     hasColumn("carpool_trips", "disruption_status"),
   ]);
   const assignEnvClause = hasAssignEnv ? `AND va.environment = ${tripAlias}.environment` : "";
   const capExpr = hasVehicleSeatCap ? "COALESCE(v.seat_capacity, cat.seats)" : "cat.seats";
   const permitClause = licenceExpiryValidSql("cp", `datetime(${tripAlias}.depart_at)`, kyc.driverLicenceRequired);
+  const insVerifiedClause = hasVehicleInsVerified && kyc.vehicleInsuranceRequired ? "AND v.insurance_verified_at IS NOT NULL" : "";
   const insClause = hasVehicleIns
-    ? `AND ${dateExpiryValidSql("v.insurance_expiry", `datetime(${tripAlias}.depart_at)`, !!kyc.vehicleInsuranceRequired)}`
+    ? `AND ${dateExpiryValidSql("v.insurance_expiry", `datetime(${tripAlias}.depart_at)`, !!kyc.vehicleInsuranceRequired)} ${insVerifiedClause}`
     : "";
   const disruptionClause = hasDisruptionStatus ? `AND (${tripAlias}.disruption_status IS NULL OR ${tripAlias}.disruption_status = 'none')` : "";
   return `(${disruptionClause ? `${tripAlias}.disruption_status = 'none' AND ` : ""}(${tripAlias}.environment = 'sandbox' OR EXISTS(
@@ -134,6 +137,45 @@ export async function eligibleTripSql(tripAlias: string): Promise<string> {
 export async function routeLiveSql(tripAlias: string): Promise<string> {
   if (!(await hasTable("rideshare_routes")) || !(await hasColumn("carpool_trips", "route_id"))) return "1 = 1";
   return `(${tripAlias}.route_id IS NULL OR EXISTS(SELECT 1 FROM rideshare_routes rr WHERE rr.id = ${tripAlias}.route_id AND rr.status = 'live'))`;
+}
+
+/** Build atomic 30-minute schedule slot lock statements for a driver & vehicle to prevent concurrent double-booking. */
+export async function buildScheduleSlotStatements(input: {
+  tripId: string;
+  environment: string;
+  driverId: string;
+  vehicleId: string;
+  departAt: Date;
+  distanceKm: number;
+  durationMin?: number | null;
+}) {
+  if (!(await hasTable("carpool_schedule_slots"))) return [];
+  const startMs = input.departAt.getTime();
+  const conflictMin = tripConflictDurationMinutes(input.distanceKm, input.durationMin);
+  const endMs = startMs + conflictMin * 60_000;
+  const bucketMs = 30 * 60_000;
+  const firstBucket = Math.floor(startMs / bucketMs);
+  const lastBucket = Math.floor((endMs - 1) / bucketMs);
+  const startsDb = toDbTime(new Date(startMs));
+  const endsDb = toDbTime(new Date(endMs));
+  const stmts = [];
+  for (let b = firstBucket; b <= lastBucket; b += 1) {
+    stmts.push({
+      sql: "INSERT INTO carpool_schedule_slots (slot_key, resource_type, resource_id, environment, trip_id, starts_at, ends_at) VALUES (?, 'driver', ?, ?, ?, ?, ?)",
+      args: [`${input.environment}:drv:${input.driverId}:${b}`, input.driverId, input.environment, input.tripId, startsDb, endsDb],
+    });
+    stmts.push({
+      sql: "INSERT INTO carpool_schedule_slots (slot_key, resource_type, resource_id, environment, trip_id, starts_at, ends_at) VALUES (?, 'vehicle', ?, ?, ?, ?, ?)",
+      args: [`${input.environment}:veh:${input.vehicleId}:${b}`, input.vehicleId, input.environment, input.tripId, startsDb, endsDb],
+    });
+  }
+  return stmts;
+}
+
+/** Release schedule slot locks when a trip is cancelled or completed. */
+export async function releaseTripScheduleSlots(tripId: string): Promise<void> {
+  if (!(await hasTable("carpool_schedule_slots"))) return;
+  await db.execute({ sql: "DELETE FROM carpool_schedule_slots WHERE trip_id = ?", args: [tripId] }).catch(() => undefined);
 }
 
 /** Unified travel/time overlap check across all active carpool trips for the same driver OR same vehicle. */
@@ -598,15 +640,20 @@ carpoolRoutes.post("/car/carpool/trips", async (c) => {
   const d = parsed.data;
   const { carpool, kyc } = await getCarSettings();
   const environment = await getPlatformEnvironment();
-  const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns] = await Promise.all([
+  const [hasAssignEnv, hasVehicleSeatCap, hasVehicleIns, hasVehicleInsVerified] = await Promise.all([
     hasColumn("vehicle_assignments", "environment"),
     hasColumn("vehicles", "seat_capacity"),
     hasColumn("vehicles", "insurance_expiry"),
+    hasColumn("vehicles", "insurance_verified_at"),
   ]);
 
   const car = (
     await db.execute({
-      sql: `SELECT v.id AS vehicle_id, v.category_id, ${hasVehicleSeatCap ? "v.seat_capacity" : "NULL AS seat_capacity"}, ${hasVehicleIns ? "v.insurance_expiry" : "NULL AS insurance_expiry"}, cat.kind, cat.seats, p.licence_expiry FROM car_driver_state s
+      sql: `SELECT v.id AS vehicle_id, v.category_id,
+                   ${hasVehicleSeatCap ? "v.seat_capacity" : "NULL AS seat_capacity"},
+                   ${hasVehicleIns ? "v.insurance_expiry" : "NULL AS insurance_expiry"},
+                   ${hasVehicleInsVerified ? "v.insurance_verified_at" : "NULL AS insurance_verified_at"},
+                   cat.kind, cat.seats, p.licence_expiry FROM car_driver_state s
             JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
             JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved'
             JOIN vehicle_categories cat ON cat.id = v.category_id
@@ -634,8 +681,8 @@ carpoolRoutes.post("/car/carpool/trips", async (c) => {
   if (!isPermitValidAt(car.licence_expiry, lastDepMs, kyc.driverLicenceRequired)) {
     return c.json({ error: "licence_expired", message: "Your driving permit has expired or expires before the trip date. Renew it before publishing trips." }, 403);
   }
-  if (hasVehicleIns && !isInsuranceValidAt(car.insurance_expiry, lastDepMs, !!kyc.vehicleInsuranceRequired)) {
-    return c.json({ error: "insurance_expired", message: "This vehicle's insurance is missing or expires before the trip date. Update vehicle insurance before publishing." }, 403);
+  if (hasVehicleIns && !isInsuranceValidAt(car.insurance_expiry, lastDepMs, !!kyc.vehicleInsuranceRequired, hasVehicleInsVerified ? car.insurance_verified_at : "legacy")) {
+    return c.json({ error: "insurance_expired", message: "This vehicle's independently verified insurance is missing or expires before the trip date." }, 403);
   }
 
   // Validate intermediate stops: every stop must have verified coordinates (no straight-line fabricated pins).
@@ -671,16 +718,36 @@ carpoolRoutes.post("/car/carpool/trips", async (c) => {
   const extraArgs = [...(hasDur ? [durationMin] : []), ...(hasStopsCol ? [frozenStops] : []), ...(hasFrozenCap ? [actualCap] : [])];
 
   const ids: string[] = [];
+  const batchStmts = [];
   for (let week = 0; week <= repeat; week += 1) {
     const id = newId("cpt");
     ids.push(id);
-    await db.execute({
+    const dep = new Date(first.getTime() + week * 7 * 86400000);
+    batchStmts.push({
       sql: `INSERT INTO carpool_trips (id, driver_id, vehicle_id, category_id, origin_label, origin_lat, origin_lng, dest_label, dest_lat, dest_lng,
               distance_km, depart_at, seats_total, seat_price, environment${extraCols})
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${extraPlaceholders})`,
       args: [id, user.sub, String(car.vehicle_id), String(car.category_id), d.originLabel, d.originLat, d.originLng, d.destLabel, d.destLat, d.destLng,
-        distanceKm, toDbTime(new Date(first.getTime() + week * 7 * 86400000)), d.seats, d.seatPrice, environment, ...extraArgs],
+        distanceKm, toDbTime(dep), d.seats, d.seatPrice, environment, ...extraArgs],
     });
+    batchStmts.push(...(await buildScheduleSlotStatements({
+      tripId: id,
+      environment,
+      driverId: user.sub,
+      vehicleId: String(car.vehicle_id),
+      departAt: dep,
+      distanceKm,
+      durationMin,
+    })));
+  }
+  try {
+    await executeBatch(batchStmts);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("UNIQUE") || msg.includes("PRIMARY KEY")) {
+      return c.json({ error: "schedule_conflict", message: "You or this vehicle already have another trip reserved in that time slot." }, 409);
+    }
+    throw err;
   }
   return c.json({ ids }, 201);
 });
@@ -736,12 +803,17 @@ carpoolRoutes.get("/car/carpool/my-trips", async (c) => {
   return c.json({ trips: out });
 });
 
-/** Driver records physical arrival at an ordered stop on their trip, opening stop-specific boarding & grace timers. */
+/** Driver records physical arrival at an ordered stop (monotonic progression + GPS presence verification vs manual offline fallback). */
 carpoolRoutes.post("/car/carpool/trips/:id/stops/:stopId/arrive", async (c) => {
   const tripId = c.req.param("id") as string;
   const stopId = c.req.param("stopId") as string;
   const user = c.get("user");
-  const parsed = z.object({ lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional() }).safeParse(await c.req.json().catch(() => ({})));
+  const parsed = z.object({
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
+    accuracyMeters: z.number().min(0).max(50_000).optional(),
+    offlineFallback: z.boolean().optional(),
+  }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
   const environment = await getPlatformEnvironment();
   const { carpool } = await getCarSettings();
@@ -760,16 +832,39 @@ carpoolRoutes.post("/car/carpool/trips/:id/stops/:stopId/arrive", async (c) => {
   const stops = await resolveTripStops(trip);
   const targetStop = stops.find((s) => s.id === stopId);
   if (!targetStop) return c.json({ error: "invalid_stop", message: "That stop is not on this trip." }, 400);
+  // RS2-02: Enforce monotonic stop progression — cannot move backwards to an earlier stop.
+  if (trip.current_stop_id) {
+    const currentStop = stops.find((s) => s.id === String(trip.current_stop_id));
+    if (currentStop && targetStop.order < currentStop.order) {
+      return c.json({ error: "non_monotonic_stop", message: `Already past ${targetStop.label} (currently at ${currentStop.label}).` }, 409);
+    }
+  }
   // Intermediate/destination stop arrivals require the trip to have departed origin first (except origin stop itself).
   if (targetStop.order > 0 && String(trip.status) !== "departed") {
     return c.json({ error: "trip_not_departed", message: "Mark the trip departed from origin before recording arrival at downstream stops." }, 409);
   }
 
+  // RS2-02: Distinguish GPS-verified presence from manual offline fallback (never conflate catalog coords with observed GPS).
+  const hasGps = parsed.data.lat != null && parsed.data.lng != null;
+  const distanceMeters = hasGps ? Math.round(haversineKm(parsed.data.lat!, parsed.data.lng!, targetStop.lat, targetStop.lng) * 1000) : null;
+  const MAX_GPS_RADIUS_METERS = 2000;
+  if (hasGps && distanceMeters! > MAX_GPS_RADIUS_METERS && !parsed.data.offlineFallback) {
+    return c.json({
+      error: "stop_location_mismatch",
+      message: `Your GPS location is ${distanceMeters}m from ${targetStop.label}. Move closer to the stop or confirm manual offline arrival.`,
+      distanceMeters,
+    }, 409);
+  }
+  const evidenceSource: "gps_verified" | "manual_offline_fallback" = hasGps && distanceMeters! <= MAX_GPS_RADIUS_METERS
+    ? "gps_verified"
+    : "manual_offline_fallback";
+
   const nowDb = toDbTime(new Date());
-  const [hasStopCol, hasSeatArrived, hasStopEvents] = await Promise.all([
+  const [hasStopCol, hasSeatArrived, hasStopEvents, hasEvidenceCol] = await Promise.all([
     hasColumn("carpool_trips", "current_stop_id"),
     hasColumn("carpool_seats", "pickup_arrived_at"),
     hasTable("carpool_stop_events"),
+    hasColumn("carpool_stop_events", "evidence_source"),
   ]);
   const stmts = [];
   if (hasStopCol) {
@@ -786,13 +881,36 @@ carpoolRoutes.post("/car/carpool/trips/:id/stops/:stopId/arrive", async (c) => {
     });
   }
   if (hasStopEvents) {
-    stmts.push({
-      sql: "INSERT INTO carpool_stop_events (id, trip_id, stop_id, stop_order, stop_label, event_type, lat, lng, actor_id, environment) VALUES (?, ?, ?, ?, ?, 'arrived', ?, ?, ?, ?)",
-      args: [newId("cse"), tripId, targetStop.id, targetStop.order, targetStop.label, parsed.data.lat ?? targetStop.lat, parsed.data.lng ?? targetStop.lng, user.sub, environment],
-    });
+    if (hasEvidenceCol) {
+      stmts.push({
+        sql: "INSERT INTO carpool_stop_events (id, trip_id, stop_id, stop_order, stop_label, event_type, lat, lng, actor_id, environment, evidence_source, distance_meters) VALUES (?, ?, ?, ?, ?, 'arrived', ?, ?, ?, ?, ?, ?)",
+        args: [newId("cse"), tripId, targetStop.id, targetStop.order, targetStop.label, hasGps ? parsed.data.lat! : null, hasGps ? parsed.data.lng! : null, user.sub, environment, evidenceSource, distanceMeters],
+      });
+    } else {
+      stmts.push({
+        sql: "INSERT INTO carpool_stop_events (id, trip_id, stop_id, stop_order, stop_label, event_type, lat, lng, actor_id, environment) VALUES (?, ?, ?, ?, ?, 'arrived', ?, ?, ?, ?)",
+        args: [newId("cse"), tripId, targetStop.id, targetStop.order, targetStop.label, hasGps ? parsed.data.lat! : null, hasGps ? parsed.data.lng! : null, user.sub, environment],
+      });
+    }
   }
   if (stmts.length > 0) await executeBatch(stmts);
-  return c.json({ ok: true, stopId: targetStop.id, arrivedAt: fromDb(nowDb).toISOString() });
+
+  // Notify passengers waiting at this pickup stop.
+  const waitingPassengers = (await db.execute({
+    sql: `SELECT DISTINCT passenger_id, order_id FROM carpool_seats
+          WHERE trip_id = ? AND status = 'booked' AND (pickup_stop_id = ? ${targetStop.id === "origin" ? "OR pickup_stop_id IS NULL" : ""})`,
+    args: [tripId, targetStop.id],
+  })).rows as Row[];
+  for (const p of waitingPassengers) {
+    notifyUser(String(p.passenger_id), {
+      title: `Driver arrived at ${targetStop.label}`,
+      body: "Please head to the pick-up point to board your RideShare trip.",
+      url: `/orders/${String(p.order_id)}`,
+      tag: `rideshare-stop-arrived-${tripId}-${targetStop.id}`,
+    }).catch(() => undefined);
+  }
+
+  return c.json({ ok: true, stopId: targetStop.id, arrivedAt: fromDb(nowDb).toISOString(), evidenceSource, distanceMeters });
 });
 
 /** Driver cancels a single passenger booking on their trip with full atomic refund (no detaching into generic matching). */
@@ -839,10 +957,10 @@ carpoolRoutes.post("/car/carpool/trips/:id/passengers/:orderId/no-show", async (
   if (!seat) return c.json({ error: "not_found", message: "Active seat booking not found." }, 404);
 
   const graceMin = carpool.noShowGraceMinutes ?? 10;
-  const pickupStopId = seat.pickup_stop_id ? String(seat.pickup_stop_id) : "origin";
   const pickupArrivedAt = seat.pickup_arrived_at ? String(seat.pickup_arrived_at) : null;
 
-  if (pickupStopId !== "origin" && hasPickupArrived) {
+  // RS2-02: Require actual stop-specific arrival before ALL no-shows (including origin) + full wait grace period.
+  if (hasPickupArrived) {
     if (!pickupArrivedAt) {
       return c.json({ error: "stop_not_arrived", message: "Record arrival at this passenger's pickup stop before marking a no-show." }, 409);
     }
@@ -851,11 +969,8 @@ carpoolRoutes.post("/car/carpool/trips/:id/passengers/:orderId/no-show", async (
       const waitLeft = Math.ceil((graceMin * 60_000 - elapsedMs) / 60_000);
       return c.json({ error: "grace_period_active", message: `Wait ${waitLeft} more minute${waitLeft === 1 ? "" : "s"} at this stop before recording a no-show.` }, 409);
     }
-  } else {
-    const baselineMs = pickupArrivedAt ? fromDb(pickupArrivedAt).getTime() : fromDb(String(trip.depart_at)).getTime();
-    if (Date.now() < baselineMs + graceMin * 60_000) {
-      return c.json({ error: "too_early", message: `You can only record a no-show at least ${graceMin} minutes after arrival or scheduled departure.` }, 409);
-    }
+  } else if (Date.now() < fromDb(String(trip.depart_at)).getTime() + graceMin * 60_000) {
+    return c.json({ error: "too_early", message: `You can only record a no-show at least ${graceMin} minutes after scheduled departure.` }, 409);
   }
 
   const res = await cancelCarpoolPassengerBooking({
@@ -919,6 +1034,9 @@ carpoolRoutes.post("/car/carpool/trips/:id/status", async (c) => {
           ? "Resolve unpaid, pending, or unassigned passenger bookings before departing. Refresh the trip to see their status."
           : "The trip changed. Refresh and try again.",
     }, 409);
+  }
+  if (next === "cancelled" || next === "completed") {
+    await releaseTripScheduleSlots(id);
   }
   return c.json({ ok: true });
 });

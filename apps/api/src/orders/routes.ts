@@ -2397,9 +2397,13 @@ orderRoutes.post("/orders/:id/fund", async (c) => {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
     throw e;
   }
-  // Ride Share: revalidate seat hold expiry AND driver/vehicle/permit/route eligibility before accepting payment.
+  // Ride Share: revalidate seat hold expiry, driver/vehicle/permit/route eligibility, and immutable accepted terms before accepting payment.
   if (await hasTable("carpool_seats")) {
-    const seatRow = (await db.execute({ sql: "SELECT id, status, trip_id FROM carpool_seats WHERE order_id = ? LIMIT 1", args: [id] })).rows[0] as Row | undefined;
+    const hasTermsSnap = await hasColumn("carpool_seats", "terms_snapshot_json");
+    const seatRow = (await db.execute({
+      sql: `SELECT id, status, trip_id, amount${hasTermsSnap ? ", terms_snapshot_json" : ""} FROM carpool_seats WHERE order_id = ? LIMIT 1`,
+      args: [id],
+    })).rows[0] as Row | undefined;
     if (seatRow) {
       const { eligibleTripSql, releaseStaleSeats, routeLiveSql } = await import("../car/carpool.js");
       await releaseStaleSeats();
@@ -2416,6 +2420,20 @@ orderRoutes.post("/orders/:id/fund", async (c) => {
       }
       if (Number(freshSeat.eligible) !== 1) {
         return c.json({ error: "trip_not_eligible", message: "This trip's driver, vehicle, or route is no longer active. Search again for another trip." }, 409);
+      }
+      // RS2-04: Never charge an unconfirmed or drifted fare relative to the immutable accepted seat terms snapshot.
+      const expectedSeatTotal = (() => {
+        if (hasTermsSnap && seatRow.terms_snapshot_json) {
+          try {
+            const snap = JSON.parse(String(seatRow.terms_snapshot_json)) as { total?: number };
+            if (Number.isFinite(Number(snap.total)) && Number(snap.total) > 0) return Number(snap.total);
+          } catch { /* fallback to seatRow.amount */ }
+        }
+        return Number(seatRow.amount);
+      })();
+      const currentOrderTotal = Number((order.final_total as number | null) ?? (order.estimated_total as number | null) ?? 0);
+      if (currentOrderTotal !== expectedSeatTotal) {
+        return c.json({ error: "terms_mismatch", message: "The seat fare no longer matches your accepted booking terms. Cancel this hold and re-confirm before paying." }, 409);
       }
     }
   }
