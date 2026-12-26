@@ -1,4 +1,4 @@
-import type { CarpoolSeatHold, ChatMessage, MerchantPayment, OrderRating } from "./domain.js";
+import type { CarpoolSeatHold, ChatMessage, MerchantPayment, OrderRating, VipBookingQuote, VipRequirements } from "./domain.js";
 import { practiceDeliveryPosition } from "./practice-delivery.js";
 import { endServerPractice, isServerPractice } from "./practice-server.js";
 import { practiceTalentRequest, resetPracticeTalent } from "./practice-talent.js";
@@ -398,7 +398,9 @@ type PracticeState = {
   rideService?: "boda" | "car" | null;
   carCategoryId: string | null;
   moveBooking?: { categoryId: string; scheduledFor: string | null; cargoDescription: string | null; requestId: string | null; fingerprint: string; walletPaid: number; prepaid?: boolean };
-  vipBooking?: { categoryId: string; scheduledFor: string | null; hireHours: number; eventNote: string | null; requestId: string | null; fingerprint: string; walletPaid: number; prepaid?: boolean };
+  vipBooking?: { categoryId: string; scheduledFor: string | null; hireHours: number; eventNote: string | null; requestId: string | null; fingerprint: string; walletPaid: number; prepaid?: boolean;
+    review?: VipBookingQuote; requirements?: VipRequirements; startedAt?: string };
+  vipReview?: { quote: VipBookingQuote; fingerprint: string };
   ambulanceRequest?: { categoryId: string; id: string | null; fingerprint: string; requestedAt: number };
   carServiceTier: "convenient" | "comfort";
   carVehicleSize: "normal" | "large";
@@ -1577,15 +1579,60 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const km = practiceDistanceKm(Number(body.pickupLat), Number(body.pickupLng), Number(body.destinationLat), Number(body.destinationLng));
     return jsonResponse({ fare: practiceSpecialFare(category, km, body.hireHours), distanceKm: Math.round(km * 10) / 10 });
   }
+  if (role === "customer" && method === "GET" && path === "/v1/car/vip/bookings") {
+    const booking = currentVip();
+    return jsonResponse({ bookings: booking && state.hasOrder ? [{
+      order_id: PRACTICE_ORDER_ID, stage: state.stage,
+      trip_amount: booking.review?.tripAmount ?? state.total, hire_amount: booking.review?.hireAmount ?? 0,
+      extras_amount: booking.review?.extras.reduce((sum, extra) => sum + extra.unitPrice * extra.quantity, 0) ?? 0,
+    }] : [] });
+  }
+  if (role === "customer" && method === "POST" && path === "/v1/car/vip/quote") {
+    const category = practiceSpecialCategory(body.categoryId);
+    if (!practiceModuleOn("ride.luxury") || category?.service_group !== "luxury") return practiceError("Choose an offered Practice VIP class.");
+    const points = [body.pickupLat, body.pickupLng, body.destinationLat, body.destinationLng];
+    if (!points.every((point) => typeof point === "number" && Number.isFinite(point))) return practiceError("Choose both locations on the map.");
+    const requirements = body.vipRequirements as VipRequirements | undefined;
+    const maxSeats = Number(category.seats);
+    if (requirements && (!Number.isInteger(requirements.passengers) || requirements.passengers < 1 || requirements.passengers > maxSeats
+      || !Number.isInteger(requirements.luggage) || requirements.luggage < 0 || requirements.luggage > maxSeats
+      || !Array.isArray(requirements.extras) || requirements.extras.some((extra) => !["child_seat", "flowers", "airport_meet", "water"].includes(extra.kind)
+        || !Number.isInteger(extra.quantity) || extra.quantity < 1 || extra.quantity > (extra.kind === "water" ? maxSeats : 1)))) {
+      return practiceError("The sample vehicle cannot cover these requirements.");
+    }
+    if (body.passenger && body.guestConsent !== true) return practiceError("Confirm the guest’s consent first.");
+    const distanceKm = practiceDistanceKm(Number(body.pickupLat), Number(body.pickupLng), Number(body.destinationLat), Number(body.destinationLng));
+    const hireHours = Number(body.hireHours ?? 0);
+    if (!Number.isInteger(hireHours) || hireHours < 0 || hireHours > 24 || (hireHours > 0 && category.rate_per_hour <= 0)) return practiceError("Select an offered Practice hire duration.");
+    const scheduled = typeof body.scheduledFor === "string" ? Date.parse(body.scheduledFor) : null;
+    if (scheduled != null && (!Number.isFinite(scheduled) || !practiceModuleOn("ride.car.scheduled") || scheduled < Date.now() + 30 * 60_000 || scheduled > Date.now() + 72 * 3_600_000)) {
+      return practiceError("Choose a valid Practice pickup time.");
+    }
+    if (scheduled == null && !practiceVipNearby(Number(body.pickupLat), Number(body.pickupLng))) return jsonResponse({ error: "no_nearby_car", message: "The sample VIP vehicle is outside this pickup's Practice range." }, 409);
+    const tripAmount = practiceSpecialFare(category, distanceKm, 0);
+    const hireAmount = practiceSpecialFare(category, distanceKm, hireHours) - tripAmount;
+    const extras = (requirements?.extras ?? []).map((extra) => ({ ...extra, unitPrice: extra.kind === "flowers" ? 15_000 : extra.kind === "child_seat" ? 5_000 : 0 }));
+    const quote: VipBookingQuote = {
+      quoteId: crypto.randomUUID(), tripAmount, hireAmount, hireHours, extras, passengerCapacity: maxSeats,
+      fare: tripAmount + hireAmount + extras.reduce((sum, extra) => sum + extra.unitPrice * extra.quantity, 0),
+      scheduledFor: scheduled == null ? null : new Date(scheduled).toISOString(),
+      estimatedEndAt: scheduled == null ? null : new Date(scheduled + (distanceKm / 25 + hireHours) * 3_600_000).toISOString(),
+      distanceKm: Math.round(distanceKm * 10) / 10, distanceBasis: "straight_line", termsVersion: 1,
+      expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    };
+    save({ vipReview: { quote, fingerprint: JSON.stringify(body) } });
+    return jsonResponse(quote);
+  }
   if (role === "customer" && method === "POST" && path === "/v1/car/bookings" && practiceSpecialCategory(body.categoryId)) {
     const category = practiceSpecialCategory(body.categoryId)!;
     const km = practiceDistanceKm(Number(body.pickupLat), Number(body.pickupLng), Number(body.destinationLat), Number(body.destinationLng));
-    const fare = practiceSpecialFare(category, km, body.hireHours);
+    let fare = practiceSpecialFare(category, km, body.hireHours);
     if (category.service_group === "luxury") {
       const previous = currentVip();
       if (!practiceModuleOn("ride.luxury")) return jsonResponse({ error: "service_paused", message: "VIP is switched off in Practice." }, 403);
-      const requestId = typeof body.vipRequestId === "string" ? body.vipRequestId : null;
-      const fingerprint = JSON.stringify({ ...body, vipExpectedFare: undefined });
+      const reviewedId = typeof body.vipQuoteId === "string" ? body.vipQuoteId : null;
+      const requestId = reviewedId ?? (typeof body.vipRequestId === "string" ? body.vipRequestId : null);
+      const fingerprint = JSON.stringify({ ...body, vipExpectedFare: undefined, vipQuoteId: undefined });
       if (requestId && previous?.requestId === requestId) {
         return previous.fingerprint === fingerprint ? jsonResponse({ order: orderFor(state) }, 200)
           : jsonResponse({ error: "idempotency_key_reused", message: "This VIP request already has a different booking." }, 409);
@@ -1595,6 +1642,15 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
       const hours = body.hireHours == null ? 0 : Number(body.hireHours);
       if (!Number.isInteger(hours) || hours < 0 || hours > 24 || (hours > 0 && category.rate_per_hour <= 0)) {
         return jsonResponse({ error: "hire_not_offered", message: "This option doesn’t offer the requested hire time." }, 400);
+      }
+      let review: VipBookingQuote | undefined;
+      if (reviewedId) {
+        const reviewed = state.vipReview;
+        if (!reviewed || reviewed.quote.quoteId !== reviewedId || reviewed.fingerprint !== fingerprint || Date.parse(reviewed.quote.expiresAt) <= Date.now()) {
+          return jsonResponse({ error: "vip_review_required", message: "Review a current quote for the Practice itinerary." }, 409);
+        }
+        review = reviewed.quote;
+        fare = review.fare;
       }
       if (typeof body.vipExpectedFare === "number" && body.vipExpectedFare !== fare) {
         return jsonResponse({ error: "vip_fare_changed", fare, message: "The VIP fare changed. Review the updated price before continuing." }, 409);
@@ -1611,7 +1667,8 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
       const matchNow = delta == null || delta <= PRACTICE_VIP_OPEN_LEAD_MS;
       const eventNote = typeof body.note === "string" ? body.note.trim().slice(0, 300) || null : null;
       save({ hasOrder: true, riderClaimed: matchNow, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, vendor: null, stage: matchNow ? "Match" : "Create", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: category.id, carVehicleSize: "normal", carServiceTier: "comfort", demoCarRiderId: category.rider, paymentRail: "escrow", total: fare, deliveryFee: fare, autoAdvanceAt: null, listTitle: category.name, items: [],
-        vipBooking: { categoryId: category.id, scheduledFor, hireHours: hours, eventNote, requestId, fingerprint, walletPaid: 0 },
+        vipBooking: { categoryId: category.id, scheduledFor, hireHours: hours, eventNote, requestId, fingerprint, walletPaid: 0,
+          ...(review ? { review, requirements: body.vipRequirements as VipRequirements | undefined } : {}) },
         pickupArea: typeof body.pickupArea === "string" ? body.pickupArea : null,
         pickupAddress: typeof body.pickupAddress === "string" ? body.pickupAddress : null,
         pickupLat: Number(body.pickupLat), pickupLng: Number(body.pickupLng),
@@ -1729,15 +1786,26 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
   // Practice has no card rail: cards stay on the hosted-page path, which practice never opens.
   if (method === "GET" && path === "/v1/payments/options") return jsonResponse({ card: { available: false, direct: false }, mobileMoney: { direct: true } });
   if (method === "GET" && path === `/v1/orders/${PRACTICE_ORDER_ID}/checkout`) return jsonResponse({ baseAmount: state.total, mobileMoney: state.total, wallet: state.total, cash: state.total });
+  if (method === "GET" && path === `/v1/car/vip/recovery/${PRACTICE_ORDER_ID}`) return jsonResponse({ available: false });
   if (method === "GET" && path === `/v1/car/bookings/${PRACTICE_ORDER_ID}/info`) {
     // A Name-your-fare ride is a boda, not a car booking (the live API answers 404 too).
     if (!isPracticeCar(state)) return jsonResponse({ error: "not_found" }, 404);
     const car = practiceCar(state.demoCarRiderId);
     if (pendingAmbulance() && !state.riderClaimed) return jsonResponse({ car: true, scheduledFor: null, serviceGroup: "ambulance", vehicleKind: "passenger", categoryName: practiceSpecialCategory(state.carCategoryId)?.name });
     const vipInfo = currentVip();
+    const endsAt = vipInfo?.startedAt ? new Date(Date.parse(vipInfo.startedAt) + vipInfo.hireHours * 3_600_000).toISOString() : null;
+    const completed = endsAt != null && Date.parse(endsAt) <= Date.now();
     if (vipInfo) return jsonResponse({
       car: true, scheduledFor: vipInfo.scheduledFor, serviceGroup: "luxury", vehicleKind: "passenger", categoryName: practiceSpecialCategory(vipInfo.categoryId)?.name,
       hireHours: vipInfo.hireHours, eventNote: vipInfo.eventNote,
+      ...(vipInfo.review ? {
+        vip: { reserved: state.riderClaimed, plannedEndAt: vipInfo.review.estimatedEndAt,
+          requirements: vipInfo.requirements ?? { passengers: 1, luggage: 0, wheelchairAccessible: false, extras: [] },
+          extras: vipInfo.review.extras, photoIds: [], vehicleId: null, tripAmount: vipInfo.review.tripAmount, hireAmount: vipInfo.review.hireAmount },
+        hire: vipInfo.hireHours ? { hours: vipInfo.hireHours, startedAt: vipInfo.startedAt ?? null, endsAt,
+          remainingSeconds: endsAt ? Math.max(0, Math.ceil((Date.parse(endsAt) - Date.now()) / 1000)) : vipInfo.hireHours * 3600,
+          driverConfirmedAt: completed ? endsAt : null } : null,
+      } : {}),
       ...(state.riderClaimed ? { vehicleName: `${car.make} ${car.model}`, plate: car.plate, ownerName: car.owner, driverName: car.driver } : {}),
     });
     const moveInfo = activeMove();
@@ -1805,12 +1873,25 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     if (state.stage === "Settle") return jsonResponse({ order: orderFor(state) });
     if (!state.isRide && !["Arrived", "Handover"].includes(state.stage)) return practiceError("Wait until your practice rider arrives before confirming receipt.");
     if (String(body.pin ?? "") !== "2468") return practiceError("The handover PIN does not match. Use the PIN shown on your order.");
+    const vip = currentVip();
+    if (vip?.review && vip.hireHours > 0) {
+      if (!vip.startedAt) {
+        if (state.stage !== "PickedUp") return practiceError("Wait until the simulated transfer reaches its destination.");
+        save({ vipBooking: { ...vip, startedAt: nowIso() }, autoAdvanceAt: null });
+        return jsonResponse({ order: orderFor(state) });
+      }
+      if (Date.now() < Date.parse(vip.startedAt) + vip.hireHours * 3_600_000 || body.confirmChauffeurService !== true) {
+        return practiceError("Confirm completion after the simulated retained service period.");
+      }
+    }
     const listPurchases=(state.listPurchases??[]).map(p=>p.purchase_status==='pending_delivery'?{...p,status:'available' as const,purchase_status:'released' as const,delivery_pending:false}:p);
     const received=(state.listPurchases??[]).filter(p=>p.purchase_status==='pending_delivery').reduce((sum,p)=>sum+p.amount,0);
     save({ stage: "Settle",listPurchases,merchantBalance:state.merchantBalance+received });
     return jsonResponse({ order: orderFor(state) });
   }
   if (method === "POST" && path === `/v1/orders/${PRACTICE_ORDER_ID}/settle`) {
+    const vip = currentVip();
+    if (vip?.review && vip.hireHours > 0 && state.stage !== "Settle") return practiceError("The Practice customer must confirm retained service first.");
     const listPurchases=(state.listPurchases??[]).map(p=>p.purchase_status==='pending_delivery'?{...p,status:'available' as const,purchase_status:'released' as const,delivery_pending:false}:p);
     const received=(state.listPurchases??[]).filter(p=>p.purchase_status==='pending_delivery').reduce((sum,p)=>sum+p.amount,0);
     save({ stage: "Settle",listPurchases,merchantBalance:state.merchantBalance+received });
