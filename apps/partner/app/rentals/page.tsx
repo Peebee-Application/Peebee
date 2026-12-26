@@ -1,6 +1,6 @@
 "use client";
 
-import type { OwnerRentalVehicle, Rental, RentalInspection } from "@peebee/shared";
+import type { OwnerRentalVehicle, Rental, RentalExtension, RentalInspection } from "@peebee/shared";
 import { CarFront, KeyRound } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
@@ -23,8 +23,10 @@ export default function RentalsPage() {
   const [vehicles, setVehicles] = useState<OwnerRentalVehicle[]>([]);
   const [rentals, setRentals] = useState<Rental[]>([]);
   const [unavailable, setUnavailable] = useState(false);
-  const [draft, setDraft] = useState<Record<string, { price: string; deposit: string; hourly: boolean; halfDay: boolean; fullDay: boolean }>>({});
+  const [draft, setDraft] = useState<Record<string, { price: string; deposit: string; hourly: boolean; halfDay: boolean; fullDay: boolean; insuranceExpiresOn: string; roadworthyExpiresOn: string }>>({});
   const [claims, setClaims] = useState<Record<string, string>>({});
+  const [pins, setPins] = useState<Record<string, string>>({});
+  const [extensions, setExtensions] = useState<Record<string, RentalExtension[]>>({});
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"rentals" | "cars">("rentals");
   const [now, setNow] = useState(Date.now());
@@ -58,7 +60,16 @@ export default function RentalsPage() {
   };
 
   const load = useCallback(() => {
-    api.ownerRentals().then((r) => { setVehicles(r.vehicles); setRentals(r.rentals); setUnavailable(false); }).catch(() => setUnavailable(true));
+    api.ownerRentals().then((r) => {
+      setVehicles(r.vehicles);
+      setRentals(r.rentals);
+      setUnavailable(false);
+      for (const rental of r.rentals.filter((x) => x.status === "active")) {
+        api.getRentalExtensions(rental.id)
+          .then((res) => setExtensions((prev) => ({ ...prev, [rental.id]: res.extensions.filter((e) => e.status === "requested") })))
+          .catch(() => undefined);
+      }
+    }).catch(() => setUnavailable(true));
   }, []);
   useEffect(() => {
     load();
@@ -89,7 +100,7 @@ export default function RentalsPage() {
 
       {tab === "cars" && vehicles.length === 0 && <p className="text-lg text-ink-500">Once a car is approved you can offer it for hire here.</p>}
       {tab === "cars" && vehicles.map((v) => {
-        const d = draft[v.id] ?? { price: String(v.daily_price ?? v.standard_daily_price ?? suggestedDayRate(v.make, v.model)), deposit: v.deposit_amount != null ? String(v.deposit_amount) : "", hourly: v.hourly_enabled !== 0, halfDay: v.half_day_enabled !== 0, fullDay: v.full_day_enabled !== 0 };
+        const d = draft[v.id] ?? { price: String(v.daily_price ?? v.standard_daily_price ?? suggestedDayRate(v.make, v.model)), deposit: v.deposit_amount != null ? String(v.deposit_amount) : "", hourly: v.hourly_enabled !== 0, halfDay: v.half_day_enabled !== 0, fullDay: v.full_day_enabled !== 0, insuranceExpiresOn: v.insurance_expires_on ?? "", roadworthyExpiresOn: v.roadworthy_expires_on ?? "" };
         const set = (patch: Partial<typeof d>) => setDraft((x) => ({ ...x, [v.id]: { ...d, ...patch } }));
         return (
           <section key={v.id} className="home-card space-y-3">
@@ -99,6 +110,10 @@ export default function RentalsPage() {
             <div className="grid grid-cols-2 gap-3">
               <input inputMode="numeric" value={d.price} onChange={(e) => set({ price: e.target.value.replace(/\D/g, "") })} placeholder="Price per day (UGX)" className={field} />
               <input inputMode="numeric" value={d.deposit} onChange={(e) => set({ deposit: e.target.value.replace(/\D/g, "") })} placeholder="Deposit (UGX)" className={field} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1 text-xs font-semibold text-ink-500">Insurance expiry<input type="date" value={d.insuranceExpiresOn} onChange={(e) => set({ insuranceExpiresOn: e.target.value })} className={field} /></label>
+              <label className="space-y-1 text-xs font-semibold text-ink-500">Roadworthy expiry<input type="date" value={d.roadworthyExpiresOn} onChange={(e) => set({ roadworthyExpiresOn: e.target.value })} className={field} /></label>
             </div>
             <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
               <p className="text-base font-semibold text-ink-500">Options</p>
@@ -110,7 +125,7 @@ export default function RentalsPage() {
               <button
                 type="button"
                 disabled={!d.price || (!d.hourly && !d.halfDay && !d.fullDay)}
-                onClick={() => act(() => api.saveRentalListing(v.id, { dailyPrice: Number(d.price), depositAmount: Number(d.deposit) || 0, active: true, hourlyEnabled: d.hourly, halfDayEnabled: d.halfDay, fullDayEnabled: d.fullDay }))}
+                onClick={() => act(() => api.saveRentalListing(v.id, { dailyPrice: Number(d.price), depositAmount: Number(d.deposit) || 0, active: true, hourlyEnabled: d.hourly, halfDayEnabled: d.halfDay, fullDayEnabled: d.fullDay, ...(d.insuranceExpiresOn ? { insuranceExpiresOn: d.insuranceExpiresOn } : {}), ...(d.roadworthyExpiresOn ? { roadworthyExpiresOn: d.roadworthyExpiresOn } : {}) }))}
                 className="min-h-14 flex-1 rounded-full bg-gold px-3 text-lg font-extrabold text-ink-gold disabled:opacity-50"
               >
                 {v.daily_price ? "Update" : "List for hire"}
@@ -158,19 +173,41 @@ export default function RentalsPage() {
               <button type="button" onClick={() => openInspection(r, "pickup")} className="min-h-14 w-full rounded-full bg-gold/15 px-3 text-lg font-bold text-ink hover:bg-gold/25">
                 📸 Pickup photos
               </button>
-              <button type="button" onClick={() => act(() => api.handoverRental(r.id))} className="min-h-14 w-full rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">
+              <input inputMode="numeric" maxLength={6} value={pins[`h_${r.id}`] ?? ""} onChange={(e) => setPins((x) => ({ ...x, [`h_${r.id}`]: e.target.value.replace(/\D/g, "").slice(0, 6) }))} placeholder="Renter handover PIN (6 digits)" className={field} />
+              <button type="button" onClick={() => act(() => api.handoverRental(r.id, pins[`h_${r.id}`] || undefined))} className="min-h-14 w-full rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">
                 Hand over
+              </button>
+              <button type="button" onClick={() => act(() => api.markRentalNoShow(r.id))} className="min-h-12 w-full rounded-full bg-gold/15 px-3 text-base font-bold text-ink">
+                Report pickup no-show
               </button>
             </div>
           )}
           {r.status === "active" && (
             <div className="space-y-2">
+              {r.is_overdue && <p className="text-base font-bold text-red-700 dark:text-red-300">Overdue return — vehicle remains in renter custody.</p>}
+              {r.incident_status && r.incident_status !== "none" && <p className="text-base font-bold text-red-700 dark:text-red-300">Incident: {r.incident_status.replaceAll("_", " ")}{r.incident_notes ? ` · ${r.incident_notes}` : ""}</p>}
+              {(extensions[r.id] ?? []).map((ext) => (
+                <div key={ext.id} className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
+                  <p className="text-base font-bold text-ink">Extension request to {when(ext.requested_ends_at)} (+{ugx(ext.additional_rent)})</p>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => act(() => api.decideRentalExtension(r.id, ext.id, true))} className="min-h-12 flex-1 rounded-full bg-gold px-3 text-base font-bold text-ink-gold">Approve</button>
+                    <button type="button" onClick={() => act(() => api.decideRentalExtension(r.id, ext.id, false))} className="min-h-12 flex-1 rounded-full bg-gold/15 px-3 text-base font-bold text-ink">Decline</button>
+                  </div>
+                </div>
+              ))}
               <button type="button" onClick={() => openInspection(r, "return")} className="min-h-14 w-full rounded-full bg-gold/15 px-3 text-lg font-bold text-ink hover:bg-gold/25">
                 📸 Return photos
               </button>
+              <input inputMode="numeric" maxLength={6} value={pins[`r_${r.id}`] ?? ""} onChange={(e) => setPins((x) => ({ ...x, [`r_${r.id}`]: e.target.value.replace(/\D/g, "").slice(0, 6) }))} placeholder="Renter return PIN (6 digits)" className={field} />
               <input inputMode="numeric" value={claims[r.id] ?? ""} onChange={(e) => setClaims((x) => ({ ...x, [r.id]: e.target.value.replace(/\D/g, "") }))} placeholder="Damage claim (UGX), if any" className={field} />
-              <button type="button" onClick={() => act(() => api.returnRental(r.id, claims[r.id] ? Number(claims[r.id]) : undefined))} className="min-h-14 w-full rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Car returned</button>
+              <button type="button" onClick={() => act(() => api.returnRental(r.id, claims[r.id] ? Number(claims[r.id]) : undefined, { returnPin: pins[`r_${r.id}`] || undefined, keysReturned: true }))} className="min-h-14 w-full rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Car returned</button>
+              <button type="button" onClick={() => act(() => api.returnRental(r.id, claims[r.id] ? Number(claims[r.id]) : 0, { disputed: true, disputeReason: "Return disputed by owner", keysReturned: false }))} className="min-h-12 w-full rounded-full bg-gold/15 px-3 text-base font-bold text-ink">Escalate return dispute</button>
             </div>
+          )}
+          {r.status === "disputed" && !r.keys_returned_confirmed && (
+            <button type="button" onClick={() => act(() => api.confirmRentalPhysicalReturn(r.id))} className="min-h-12 w-full rounded-full bg-gold px-3 text-base font-bold text-ink-gold">
+              Confirm physical car &amp; keys returned
+            </button>
           )}
           {(r.status === "completed" || r.status === "disputed") && (
             <div className="pt-1">

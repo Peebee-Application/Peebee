@@ -76,6 +76,13 @@ export default function RentPage() {
   const [tenancyStart, setTenancyStart] = useState("");
   const [tenancyEnd, setTenancyEnd] = useState("");
   const [kycBusy, setKycBusy] = useState(false);
+  const [issuedPins, setIssuedPins] = useState<Record<string, { pin: string; phase: string; expiresAt?: string }>>({});
+  const [disputeNotes, setDisputeNotes] = useState<Record<string, string>>({});
+  const [extHours, setExtHours] = useState<Record<string, string>>({});
+  const [incidentOpen, setIncidentOpen] = useState<string | null>(null);
+  const [incidentType, setIncidentType] = useState<"breakdown" | "collision" | "lost_keys" | "replacement_requested">("breakdown");
+  const [incidentNote, setIncidentNote] = useState("");
+  const [bookingKeyMap, setBookingKeyMap] = useState<Record<string, string>>({});
   const [inspectionModal, setInspectionModal] = useState<{
     rentalId: string;
     plate?: string | null;
@@ -192,11 +199,99 @@ export default function RentPage() {
     setError("");
     try {
       const end = rentalEnd();
-      const created = await api.rentalRequest({ vehicleId: v.id, startsAt: new Date(startsAt).toISOString(), endsAt: end.toISOString(), licenceNumber: licence, licenceExpiry: expiry, periodType });
+      const expectedTotal = rentalQuote(v, periodType, hourCount, dayCount) + v.deposit;
+      const intentSig = `${v.id}:${startsAt}:${end.toISOString()}:${periodType}:${expectedTotal}`;
+      let requestIdempotencyKey = bookingKeyMap[intentSig];
+      if (!requestIdempotencyKey) {
+        requestIdempotencyKey = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `rm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        setBookingKeyMap((prev) => ({ ...prev, [intentSig]: requestIdempotencyKey! }));
+      }
+      const created = await api.rentalRequest({
+        vehicleId: v.id,
+        startsAt: new Date(startsAt).toISOString(),
+        endsAt: end.toISOString(),
+        licenceNumber: licence,
+        licenceExpiry: expiry,
+        periodType,
+        expectedTotal,
+        quoteVersion: v.quoteVersion,
+        termsAccepted: true,
+        ageConfirmed: true,
+        requestIdempotencyKey,
+      });
       setNotice(created.status === "approved" ? "Demo rental approved. It will start at your selected pickup time." : created.status === "active" ? "Rental confirmed. Your rental clock is running." : "Payment held. Your rental request is with the vehicle owner for approval.");
       setVehicles((current) => current?.filter((vehicle) => vehicle.id !== v.id) ?? current);
       setSelectedVehicle(null);
       setBookingStep(null);
+      loadMine();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function acknowledgeInspection(r: Rental, phase: "pickup" | "return") {
+    setBusy(`ack_${r.id}_${phase}`);
+    setError("");
+    try {
+      const res = await api.getRentalInspections(r.id);
+      const insp = phase === "pickup" ? res.pickup : res.return;
+      if (!insp) { setError(`No ${phase} inspection has been uploaded yet.`); return; }
+      const ack = await api.acknowledgeRentalInspection(r.id, insp.id, insp.version);
+      const pin = ack.handoverPin ?? ack.returnPin;
+      if (pin) setIssuedPins((prev) => ({ ...prev, [`${r.id}:${phase}`]: { pin, phase, expiresAt: ack.expiresAt } }));
+      setNotice(pin ? `Confirmed ${phase} inspection. Share PIN ${pin} with the owner in person.` : `Confirmed ${phase} inspection.`);
+      loadMine();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function submitDisputeNote(rentalId: string) {
+    const note = (disputeNotes[rentalId] ?? "").trim();
+    if (note.length < 5) return;
+    setBusy(`disp_${rentalId}`);
+    setError("");
+    try {
+      await api.submitRentalDisputeResponse(rentalId, note);
+      setNotice("Your response has been added for Peebee review.");
+      setDisputeNotes((prev) => ({ ...prev, [rentalId]: "" }));
+      loadMine();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function requestExtension(r: Rental) {
+    const extraHrs = Math.max(1, Math.min(72, Number(extHours[r.id] || "2") || 2));
+    const nextEnd = new Date(new Date(r.ends_at).getTime() + extraHrs * 3_600_000).toISOString();
+    setBusy(`ext_${r.id}`);
+    setError("");
+    try {
+      const res = await api.requestRentalExtension(r.id, nextEnd, true);
+      setNotice(`Extension requested (+${extraHrs}h · ${ugx(res.additionalRent)}). Waiting for owner approval.`);
+      loadMine();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function submitIncident(rentalId: string) {
+    if (incidentNote.trim().length < 3) return;
+    setBusy(`inc_${rentalId}`);
+    setError("");
+    try {
+      await api.reportRentalIncident(rentalId, incidentType, incidentNote.trim());
+      setNotice("Incident logged. Peebee and the owner have been notified.");
+      setIncidentOpen(null);
+      setIncidentNote("");
       loadMine();
     } catch (err) {
       setError(errorMessage(err));
@@ -524,7 +619,25 @@ export default function RentPage() {
           {r.settlement_pending && <p className="text-xs font-semibold text-ink">Settlement pending. Contact Peebee with rental reference {r.id} if it doesn’t update.</p>}
           {!r.settlement_pending && r.status === "completed" && r.refund_amount != null && <p className="text-xs font-semibold text-ink">Deposit returned: {ugx(r.refund_amount)}</p>}
           {r.status === "completed" && Number(r.overtime_amount ?? 0) > 0 && <p className="text-xs text-ink-500">Overtime fee settled: {ugx(Number(r.overtime_amount))}</p>}
-          {r.status === "disputed" && <p className="text-xs text-ink-500">The owner reported damage. Peebee is reviewing it before your deposit is settled.</p>}
+          {r.status === "disputed" && (
+            <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
+              <p className="text-xs text-ink-500">The owner reported a dispute{r.damage_claim > 0 ? ` (${ugx(r.damage_claim)} claimed)` : ""}. Peebee is reviewing it before your deposit is settled.</p>
+              {r.renter_dispute_note ? (
+                <p className="text-xs font-medium text-ink">Your note: {r.renter_dispute_note}</p>
+              ) : (
+                <div className="flex gap-2">
+                  <input value={disputeNotes[r.id] ?? ""} onChange={(e) => setDisputeNotes((p) => ({ ...p, [r.id]: e.target.value }))} placeholder="Add your response or counter-evidence" className={field} />
+                  <button type="button" disabled={busy === `disp_${r.id}` || (disputeNotes[r.id] ?? "").trim().length < 5} onClick={() => submitDisputeNote(r.id)} className="min-h-9 shrink-0 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold disabled:opacity-50">Send</button>
+                </div>
+              )}
+            </div>
+          )}
+          {issuedPins[`${r.id}:pickup`] && r.status === "approved" && (
+            <p className="rounded-xl bg-gold/15 px-3 py-2 text-xs font-bold text-ink">Handover PIN: {issuedPins[`${r.id}:pickup`].pin} (share in person at pickup)</p>
+          )}
+          {issuedPins[`${r.id}:return`] && r.status === "active" && (
+            <p className="rounded-xl bg-gold/15 px-3 py-2 text-xs font-bold text-ink">Return PIN: {issuedPins[`${r.id}:return`].pin} (share in person on return)</p>
+          )}
 
           <div className="flex flex-wrap gap-2 pt-1">
             {(r.status === "approved" || r.status === "active") && (
@@ -537,15 +650,77 @@ export default function RentPage() {
                 📸 Pickup Inspection (Photos)
               </button>
             )}
-            {r.status === "active" && (
+            {r.status === "approved" && r.pickup_inspection_id && (
               <button
                 type="button"
-                disabled={busy === `insp_${r.id}`}
-                onClick={() => openInspection(r, "return")}
-                className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink hover:bg-gold/25"
+                disabled={busy === `ack_${r.id}_pickup`}
+                onClick={() => acknowledgeInspection(r, "pickup")}
+                className="min-h-9 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold"
               >
-                📸 Return Inspection (Photos)
+                Confirm pickup & get PIN
               </button>
+            )}
+            {r.status === "active" && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy === `insp_${r.id}`}
+                  onClick={() => openInspection(r, "return")}
+                  className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink hover:bg-gold/25"
+                >
+                  📸 Return Inspection (Photos)
+                </button>
+                {r.return_inspection_id && (
+                  <button
+                    type="button"
+                    disabled={busy === `ack_${r.id}_return`}
+                    onClick={() => acknowledgeInspection(r, "return")}
+                    className="min-h-9 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold"
+                  >
+                    Confirm return & get PIN
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIncidentOpen(incidentOpen === r.id ? null : r.id)}
+                  className="min-h-9 rounded-full bg-red-50 px-3 text-xs font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300"
+                >
+                  Report incident
+                </button>
+              </>
+            )}
+            {r.status === "active" && (
+              <div className="flex w-full items-center gap-2 pt-1">
+                <input
+                  type="number"
+                  min={1}
+                  max={72}
+                  value={extHours[r.id] ?? "2"}
+                  onChange={(e) => setExtHours((p) => ({ ...p, [r.id]: e.target.value }))}
+                  aria-label="Extra hours"
+                  className="w-20 rounded-xl border border-[var(--border-faint)] px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={busy === `ext_${r.id}`}
+                  onClick={() => requestExtension(r)}
+                  className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink"
+                >
+                  Request +{extHours[r.id] ?? "2"}h extension
+                </button>
+              </div>
+            )}
+            {incidentOpen === r.id && (
+              <div className="w-full space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
+                <Select value={incidentType} onValueChange={(v) => setIncidentType(v as typeof incidentType)} className={field}>
+                  <option value="breakdown">Breakdown / Tow needed</option>
+                  <option value="collision">Collision / Accident</option>
+                  <option value="lost_keys">Lost keys</option>
+                  <option value="replacement_requested">Request replacement car</option>
+                </Select>
+                <input value={incidentNote} onChange={(e) => setIncidentNote(e.target.value)} placeholder="Describe location and what happened" className={field} />
+                <button type="button" disabled={busy === `inc_${r.id}` || incidentNote.trim().length < 3} onClick={() => submitIncident(r.id)} className="min-h-9 rounded-full bg-gold px-4 text-xs font-bold text-ink-gold disabled:opacity-50">Submit incident</button>
+              </div>
             )}
             {(r.status === "completed" || r.status === "disputed") && (
               <button

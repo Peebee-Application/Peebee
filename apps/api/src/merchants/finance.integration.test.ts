@@ -101,9 +101,11 @@ test("merchant onboarding exposes the approved taxonomy and excludes restaurants
       active.rows.map((row) => row.name),
       [
         "Supermarket",
+        "Grocery Shop / Fresh Produce Stall",
         "Retail Shop",
         "Boutique",
         "Convenience Store / Mini-Mart",
+        "Market stall",
         "Pharmacy & Health",
         "Electronics & Appliances",
         "Beauty & Cosmetics",

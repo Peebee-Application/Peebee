@@ -179,6 +179,7 @@ export type {
   AdminSelfDriveRenterKyc,
   RentalVehicle,
   OwnerRentalVehicle,
+  RentalExtension,
   AdminRental,
   CarpoolTrip,
   CarpoolSeatHold,

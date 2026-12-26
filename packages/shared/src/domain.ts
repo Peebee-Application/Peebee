@@ -327,7 +327,7 @@ export type CarSettings = {
   /** Photos of a vehicle: the most an owner can add (at least 6) and how many an admin needs before approving. */
   vehiclePhotos: { max: number; minRequired: number };
   /** Documents an admin needs on file before approving an owner or driver. */
-  kyc: { ownerIdRequired: boolean; driverIdRequired: boolean; driverLicenceRequired: boolean };
+  kyc: { ownerIdRequired: boolean; driverIdRequired: boolean; driverLicenceRequired: boolean; vehicleInsuranceRequired?: boolean };
   /** Drivers apply to owners' cars on agreed terms. */
   deals: {
     enabled: boolean;
@@ -350,6 +350,12 @@ export type CarSettings = {
     approveWithinHours: number;
     /** Return grace period before overtime starts accruing. */
     overtimeGraceHours: number;
+    inspectionsRequired?: boolean;
+    minRenterAge?: number;
+    handoverEarlyMinutes?: number;
+    handoverLateMinutes?: number;
+    termsVersion?: string;
+    twoPartyHandoverRequired?: boolean;
   };
   carpool: {
     enabled: boolean;
@@ -363,6 +369,12 @@ export type CarSettings = {
     payWithinMinutes: number;
     /** A passenger's start and end must be within this distance of the trip's. */
     matchRadiusKm: number;
+    /** How many minutes before scheduled departure a driver may start pickup/boarding for a passenger. */
+    boardingLeadMinutes?: number;
+    /** How many minutes before scheduled departure a trip may be marked departed. */
+    departureEarlyMinutes?: number;
+    /** Minimum wait minutes at a passenger's pickup stop before a no-show can be recorded. */
+    noShowGraceMinutes?: number;
   };
   scheduled: {
     enabled: boolean;
@@ -3044,6 +3056,12 @@ export type SelfDriveRenterKycProfile = {
   tenancyStart: string | null;
   tenancyEnd: string | null;
   reviewNotes: string | null;
+  hasPermitPhoto?: boolean;
+  permitVerified?: boolean;
+  permitNumberMasked?: string | null;
+  permitExpiry?: string | null;
+  permitClass?: string | null;
+  dateOfBirth?: string | null;
 };
 export type AdminSelfDriveRenterKyc = {
   user_id: string; name: string; phone: string | null; nin: string; residentialAddress: string; residenceMethod: SelfDriveResidenceMethod;
@@ -3084,6 +3102,11 @@ export type RentalVehicle = {
   image?: string | null;
   bodyType?: string | null;
   driverPolicy?: "self_drive" | "with_driver_only";
+  quoteVersion?: string;
+  pickupArea?: string | null;
+  pickupAddress?: string | null;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
 };
 
 export type RentalInspectionSlot = "front" | "rear" | "left" | "right" | "interior" | "odometer" | "fuel" | "damage_extra";
@@ -3108,6 +3131,9 @@ export type RentalInspection = {
   odometer_km: number | null;
   fuel_level_percent: number | null;
   notes: string | null;
+  version?: number;
+  acknowledged_by?: string | null;
+  acknowledged_at?: string | null;
   completed_at: string;
   photos: RentalInspectionPhoto[];
 };
@@ -3150,6 +3176,22 @@ export type Rental = {
   hourly_price?: number;
   deposit_status?: "held" | "released" | "partly_forfeited" | "forfeited";
   settlement_pending?: boolean;
+  environment?: "live" | "sandbox";
+  scheduled_starts_at?: string;
+  scheduled_ends_at?: string;
+  funded_amount?: number | null;
+  funding_status?: string | null;
+  overtime_grace_hours?: number | null;
+  pickup_inspection_id?: string | null;
+  return_inspection_id?: string | null;
+  renter_handover_ack_at?: string | null;
+  renter_return_ack_at?: string | null;
+  renter_dispute_note?: string | null;
+  incident_status?: string | null;
+  incident_notes?: string | null;
+  keys_returned_confirmed?: boolean;
+  physical_return_confirmed_at?: string | null;
+  is_overdue?: boolean;
   pickup_inspection?: RentalInspection | null;
   return_inspection?: RentalInspection | null;
 };
@@ -3171,16 +3213,39 @@ export type OwnerRentalVehicle = {
   condition_grade?: "excellent" | "good" | "fair";
   seat_capacity?: number | null;
   last_service_date?: string | null;
+  pickup_area?: string | null;
+  pickup_address?: string | null;
+  insurance_policy_ref?: string | null;
+  insurance_expires_on?: string | null;
+  roadworthy_expires_on?: string | null;
+};
+
+export type RentalExtension = {
+  id: string;
+  rental_id: string;
+  requested_ends_at: string;
+  additional_rent: number;
+  status: "requested" | "approved" | "declined" | "cancelled";
+  expires_at?: string | null;
+  created_at?: string | null;
 };
 
 export type AdminRental = {
   id: string;
+  environment?: "live" | "sandbox";
   settlement_pending?: boolean;
   status: RentalStatus;
   rent_amount: number;
   deposit_amount: number;
   damage_claim: number;
   damage_final: number | null;
+  deposit_status?: string | null;
+  funded_amount?: number | null;
+  funding_status?: string | null;
+  renter_dispute_note?: string | null;
+  incident_status?: string | null;
+  settlement_error?: string | null;
+  dispute_resolution_note?: string | null;
   plate: string;
   owner_name: string;
   renter_name: string;
@@ -3239,6 +3304,11 @@ export type CarpoolMyTrip = {
   seats_taken: number;
   seat_price: number;
   status: "open" | "full" | "departed" | "completed" | "cancelled";
+  disruption_status?: "none" | "disrupting" | "disrupted" | "resolved";
+  disruption_reason?: string | null;
+  current_stop_id?: string | null;
+  current_stop_arrived_at?: string | null;
+  stops?: Array<{ id: string; label: string; lat: number; lng: number; order: number }>;
   passengers: Array<{
     order_id: string;
     seats: number;
@@ -3252,6 +3322,16 @@ export type CarpoolMyTrip = {
     destination_lat: number | null;
     destination_lng: number | null;
     estimated_total: number | null;
+    payment_status?: "paid" | "pending" | "unpaid";
+    boarding_status?: "scheduled" | "boarded" | "no_show" | "cancelled" | "completed";
+    assigned?: boolean;
+    pickup_stop_id?: string | null;
+    dropoff_stop_id?: string | null;
+    pickup_arrived_at?: string | null;
+    boarded_at?: string | null;
+    dropped_off_at?: string | null;
+    refund_status?: "none" | "pending" | "refunded" | "failed";
+    disruption_reason?: string | null;
   }>;
 };
 

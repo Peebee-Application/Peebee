@@ -551,6 +551,14 @@ const DEFAULTS = {
   car_carpool_pay_within_minutes: "15",
   /** A passenger's start/end must be within this distance of the trip's. */
   car_carpool_match_radius_km: "10",
+  /** How many minutes before scheduled departure a driver may start pickup/boarding for a passenger. */
+  car_carpool_boarding_lead_minutes: "60",
+  /** How many minutes before scheduled departure a trip may be marked departed. */
+  car_carpool_departure_early_minutes: "60",
+  /** Minimum wait minutes at a passenger's pickup stop before a no-show can be recorded. */
+  car_carpool_no_show_grace_minutes: "10",
+  /** Require verified vehicle insurance expiry on file for RideShare/Car operations. */
+  car_kyc_vehicle_insurance_required: "0",
   /** Self-drive hire. Needs the platform percentage to be set before it works. */
   car_selfdrive_enabled: "0",
   /** Peebee's share of the rent, in percent. Empty = not decided, so self-drive stays off. */
@@ -564,6 +572,16 @@ const DEFAULTS = {
   car_selfdrive_overtime_grace_hours: "3",
   /** Whether 360 degree photo walkaround inspections are required at pickup and return. */
   car_selfdrive_inspections_required: "1",
+  /** Minimum renter age required for self-drive rentals (years). */
+  car_selfdrive_min_renter_age: "23",
+  /** How many minutes before scheduled pickup handover is permitted. */
+  car_selfdrive_handover_early_minutes: "120",
+  /** How many minutes after scheduled pickup before a no-show escalation. */
+  car_selfdrive_handover_late_minutes: "240",
+  /** Policy / terms version that renters explicitly accept at booking. */
+  car_selfdrive_terms_version: "2026-12-v1",
+  /** Require two-party custody confirmation (renter attestation + PIN) at handover & return. */
+  car_selfdrive_two_party_handover: "1",
   /** Photos an owner may attach to one vehicle (at least 6 are supported). */
   car_vehicle_photos_max: "8",
   /** Photos a vehicle needs before an admin can approve it (0 = none required). */
@@ -1072,7 +1090,7 @@ export type CarSettings = {
   carpool: CarCarpoolSettings;
   selfDrive: CarSelfDriveSettings;
   vehiclePhotos: { max: number; minRequired: number };
-  kyc: { ownerIdRequired: boolean; driverIdRequired: boolean; driverLicenceRequired: boolean };
+  kyc: { ownerIdRequired: boolean; driverIdRequired: boolean; driverLicenceRequired: boolean; vehicleInsuranceRequired?: boolean };
   deals: CarDealSettings;
 };
 
@@ -1095,6 +1113,11 @@ export type CarSelfDriveSettings = {
   approveWithinHours: number;
   overtimeGraceHours: number;
   inspectionsRequired: boolean;
+  minRenterAge?: number;
+  handoverEarlyMinutes?: number;
+  handoverLateMinutes?: number;
+  termsVersion?: string;
+  twoPartyHandoverRequired?: boolean;
 };
 
 export type CarCarpoolSettings = {
@@ -1104,6 +1127,9 @@ export type CarCarpoolSettings = {
   cutoffMinutes: number;
   payWithinMinutes: number;
   matchRadiusKm: number;
+  boardingLeadMinutes?: number;
+  departureEarlyMinutes?: number;
+  noShowGraceMinutes?: number;
 };
 
 export type CarScheduledSettings = {
@@ -1135,7 +1161,13 @@ export async function getCarServicePricing(): Promise<NonNullable<CarSettings["s
 
 export async function getCarSettings(): Promise<CarSettings> {
   const followCustomerChoiceRaw = await getSetting("car_follow_customer_matching");
-  const [enabled, onDemand, mode, owner, driver, platform, maxKm, wdEnabled, wdMin, sEnabled, sMax, sLead, sOpen, sWatch, sNoSig, sSpeed, cpEnabled, cpSeats, cpRepeat, cpCutoff, cpPay, cpRadius, sdEnabled, sdPct, sdDays, sdDeposit, sdApprove, sdGrace, sdInspections, vpMax, vpMin, kycOwner, kycDriverId, kycLicence, dEnabled, dShare, dRent, dMin, dMax, dRentMax, emergencyNumber, sandboxDemo, sandboxDemoStep] = await Promise.all([
+  const [cpBoardingLead, cpDepartEarly, cpNoShowGrace, kycVehicleIns] = await Promise.all([
+    getSetting("car_carpool_boarding_lead_minutes"),
+    getSetting("car_carpool_departure_early_minutes"),
+    getSetting("car_carpool_no_show_grace_minutes"),
+    getSetting("car_kyc_vehicle_insurance_required"),
+  ]);
+  const [enabled, onDemand, mode, owner, driver, platform, maxKm, wdEnabled, wdMin, sEnabled, sMax, sLead, sOpen, sWatch, sNoSig, sSpeed, cpEnabled, cpSeats, cpRepeat, cpCutoff, cpPay, cpRadius, sdEnabled, sdPct, sdDays, sdDeposit, sdApprove, sdGrace, sdInspections, sdMinAge, sdEarlyMin, sdLateMin, sdTermsVer, sdTwoParty, vpMax, vpMin, kycOwner, kycDriverId, kycLicence, dEnabled, dShare, dRent, dMin, dMax, dRentMax, emergencyNumber, sandboxDemo, sandboxDemoStep] = await Promise.all([
     getSetting("car_enabled"),
     getSetting("car_ondemand_enabled"),
     getSetting("car_matching_mode"),
@@ -1165,6 +1197,11 @@ export async function getCarSettings(): Promise<CarSettings> {
     getSetting("car_selfdrive_approve_within_hours"),
     getSetting("car_selfdrive_overtime_grace_hours"),
     getSetting("car_selfdrive_inspections_required"),
+    getSetting("car_selfdrive_min_renter_age"),
+    getSetting("car_selfdrive_handover_early_minutes"),
+    getSetting("car_selfdrive_handover_late_minutes"),
+    getSetting("car_selfdrive_terms_version"),
+    getSetting("car_selfdrive_two_party_handover"),
     getSetting("car_vehicle_photos_max"),
     getSetting("car_vehicle_photos_min_required"),
     getSetting("car_kyc_owner_id_required"),
@@ -1220,6 +1257,9 @@ export async function getCarSettings(): Promise<CarSettings> {
       cutoffMinutes: clamp(cpCutoff, 0, 24 * 60, 15),
       payWithinMinutes: clamp(cpPay, 5, 24 * 60, 15),
       matchRadiusKm: clamp(cpRadius, 1, 200, 10),
+      boardingLeadMinutes: clamp(cpBoardingLead, 10, 360, 60),
+      departureEarlyMinutes: clamp(cpDepartEarly, 5, 360, 60),
+      noShowGraceMinutes: clamp(cpNoShowGrace, 1, 120, 10),
     },
     selfDrive: {
       enabled: sdEnabled === "1",
@@ -1229,13 +1269,18 @@ export async function getCarSettings(): Promise<CarSettings> {
       approveWithinHours: clamp(sdApprove, 1, 24 * 14, 12),
       overtimeGraceHours: clamp(sdGrace, 1, 24, 3),
       inspectionsRequired: sdInspections !== "0",
+      minRenterAge: clamp(sdMinAge, 18, 40, 23),
+      handoverEarlyMinutes: clamp(sdEarlyMin, 0, 1440, 120),
+      handoverLateMinutes: clamp(sdLateMin, 15, 2880, 240),
+      termsVersion: sdTermsVer?.trim() || "2026-12-v1",
+      twoPartyHandoverRequired: sdTwoParty !== "0",
     },
     vehiclePhotos: (() => {
       // Always room for at least 6; never ask for more photos than can be added.
       const max = clamp(vpMax, 6, 20, 8);
       return { max, minRequired: Math.min(max, Math.max(0, Math.floor(Number(vpMin)) || 0)) };
     })(),
-    kyc: { ownerIdRequired: kycOwner !== "0", driverIdRequired: kycDriverId !== "0", driverLicenceRequired: kycLicence !== "0" },
+    kyc: { ownerIdRequired: kycOwner !== "0", driverIdRequired: kycDriverId !== "0", driverLicenceRequired: kycLicence !== "0", vehicleInsuranceRequired: kycVehicleIns === "1" },
     deals: (() => {
       const lo = clamp(dMin, 0, 100, 40);
       return {
@@ -1288,6 +1333,9 @@ export async function setCarSettings(next: CarSettings): Promise<void> {
     await setSetting("car_carpool_cutoff_minutes", String(cp.cutoffMinutes));
     await setSetting("car_carpool_pay_within_minutes", String(cp.payWithinMinutes));
     await setSetting("car_carpool_match_radius_km", String(cp.matchRadiusKm));
+    if (cp.boardingLeadMinutes != null) await setSetting("car_carpool_boarding_lead_minutes", String(cp.boardingLeadMinutes));
+    if (cp.departureEarlyMinutes != null) await setSetting("car_carpool_departure_early_minutes", String(cp.departureEarlyMinutes));
+    if (cp.noShowGraceMinutes != null) await setSetting("car_carpool_no_show_grace_minutes", String(cp.noShowGraceMinutes));
   }
   const sd = next.selfDrive;
   if (sd) {
@@ -1298,6 +1346,11 @@ export async function setCarSettings(next: CarSettings): Promise<void> {
     await setSetting("car_selfdrive_approve_within_hours", String(sd.approveWithinHours));
     await setSetting("car_selfdrive_overtime_grace_hours", String(sd.overtimeGraceHours));
     if (sd.inspectionsRequired != null) await setSetting("car_selfdrive_inspections_required", sd.inspectionsRequired ? "1" : "0");
+    if (sd.minRenterAge != null) await setSetting("car_selfdrive_min_renter_age", String(sd.minRenterAge));
+    if (sd.handoverEarlyMinutes != null) await setSetting("car_selfdrive_handover_early_minutes", String(sd.handoverEarlyMinutes));
+    if (sd.handoverLateMinutes != null) await setSetting("car_selfdrive_handover_late_minutes", String(sd.handoverLateMinutes));
+    if (sd.termsVersion != null) await setSetting("car_selfdrive_terms_version", sd.termsVersion);
+    if (sd.twoPartyHandoverRequired != null) await setSetting("car_selfdrive_two_party_handover", sd.twoPartyHandoverRequired ? "1" : "0");
   }
   if (next.vehiclePhotos) {
     await setSetting("car_vehicle_photos_max", String(next.vehiclePhotos.max));
@@ -1307,6 +1360,7 @@ export async function setCarSettings(next: CarSettings): Promise<void> {
     await setSetting("car_kyc_owner_id_required", next.kyc.ownerIdRequired ? "1" : "0");
     await setSetting("car_kyc_driver_id_required", next.kyc.driverIdRequired ? "1" : "0");
     await setSetting("car_kyc_driver_licence_required", next.kyc.driverLicenceRequired ? "1" : "0");
+    if (next.kyc.vehicleInsuranceRequired != null) await setSetting("car_kyc_vehicle_insurance_required", next.kyc.vehicleInsuranceRequired ? "1" : "0");
   }
   if (next.deals) {
     await setSetting("car_deals_enabled", next.deals.enabled ? "1" : "0");

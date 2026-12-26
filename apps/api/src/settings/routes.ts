@@ -514,6 +514,9 @@ const updateSchema = z.object({
         cutoffMinutes: z.number().int().min(0).max(24 * 60),
         payWithinMinutes: z.number().int().min(5).max(24 * 60),
         matchRadiusKm: z.number().int().min(1).max(200),
+        boardingLeadMinutes: z.number().int().min(10).max(360).optional(),
+        departureEarlyMinutes: z.number().int().min(5).max(360).optional(),
+        noShowGraceMinutes: z.number().int().min(1).max(120).optional(),
       }),
       selfDrive: z.object({
         enabled: z.boolean(),
@@ -523,9 +526,14 @@ const updateSchema = z.object({
         approveWithinHours: z.number().int().min(1).max(24 * 14),
         overtimeGraceHours: z.number().int().min(1).max(24).default(3),
         inspectionsRequired: z.boolean().default(true),
+        minRenterAge: z.number().int().min(18).max(40).optional(),
+        handoverEarlyMinutes: z.number().int().min(0).max(1440).optional(),
+        handoverLateMinutes: z.number().int().min(15).max(2880).optional(),
+        termsVersion: z.string().trim().min(1).max(40).optional(),
+        twoPartyHandoverRequired: z.boolean().optional(),
       }),
       vehiclePhotos: z.object({ max: z.number().int().min(6).max(20), minRequired: z.number().int().min(0).max(20) }),
-      kyc: z.object({ ownerIdRequired: z.boolean(), driverIdRequired: z.boolean(), driverLicenceRequired: z.boolean() }),
+      kyc: z.object({ ownerIdRequired: z.boolean(), driverIdRequired: z.boolean(), driverLicenceRequired: z.boolean(), vehicleInsuranceRequired: z.boolean().optional() }),
       deals: z
         .object({
           enabled: z.boolean(),

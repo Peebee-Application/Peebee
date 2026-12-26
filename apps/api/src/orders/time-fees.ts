@@ -134,7 +134,7 @@ export async function cancelCustomerOrder(
   order: Row,
   actorId: string | null,
   acceptedFee: number,
-  opts: { eventNote?: string; restoreDraft?: boolean; customerInitiated?: boolean } = {},
+  opts: { eventNote?: string; restoreDraft?: boolean; customerInitiated?: boolean; waiveFee?: boolean } = {},
 ): Promise<{ error?: string; fee?: number }> {
   if (order.stage === "Cancelled") return {};
   if (opts.customerInitiated && order.stage === "Fund") {
@@ -150,7 +150,8 @@ export async function cancelCustomerOrder(
   }
   const quote = await getOrderTimeFees(order, { customerInitiated: opts.customerInitiated });
   if (!quote.canCancel) return { error: "This order cannot be cancelled now. If a payment is processing, wait for it to finish. Otherwise, contact support." };
-  if (acceptedFee !== quote.cancellationDue) return { error: "The cancellation fee has changed. Please review the amount and confirm again." };
+  const feeDue = opts.waiveFee ? 0 : quote.cancellationDue;
+  if (acceptedFee !== feeDue) return { error: "The cancellation fee has changed. Please review the amount and confirm again." };
   const token = newId("cancel");
   const id = String(order.id);
   const column = order.environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
@@ -206,11 +207,14 @@ export async function cancelCustomerOrder(
   });
   const custodyGuard=order.delivery_bundle_id && await hasTable("bundle_resolutions") ? `AND NOT EXISTS (SELECT 1 FROM orders b WHERE b.delivery_bundle_id=orders.delivery_bundle_id AND
     (EXISTS(SELECT 1 FROM bundle_pickup_confirmations p WHERE p.order_id=b.id) OR EXISTS(SELECT 1 FROM bundle_delivery_issues i WHERE i.order_id=b.id AND i.status!='resolved') OR EXISTS(SELECT 1 FROM bundle_resolutions r WHERE r.funded_order=b.id OR r.separate_order=b.id)))` : "";
+  const listPurchaseGuard = await hasTable("list_merchant_purchases")
+    ? "AND NOT EXISTS (SELECT 1 FROM list_merchant_purchases lmp JOIN merchant_payments mp ON mp.id = lmp.payment_id WHERE mp.order_id = orders.id AND lmp.status IN ('pending_delivery', 'released'))"
+    : "";
   const cashRefundAmount = "MAX(0, (SELECT amount FROM payments WHERE id = ?) - ?)";
   const changes = await executeBatch([
     {
       sql: `UPDATE orders SET stage = 'Cancelled', waiting_closed_at = COALESCE(waiting_closed_at, ?), time_action_token = ?, updated_at = datetime('now')
-            WHERE id = ? AND stage = ? AND rider_id IS ? AND rider_departed_at IS ? AND rider_arrived_at IS ? ${custodyGuard}
+            WHERE id = ? AND stage = ? AND rider_id IS ? AND rider_departed_at IS ? AND rider_arrived_at IS ? ${custodyGuard} ${listPurchaseGuard}
             AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ? AND (status = 'pending' OR (type IN ('refund','disbursement') AND status = 'successful')))`,
       args: [new Date().toISOString(), token, id, String(order.stage), order.rider_id ?? null, order.rider_departed_at ?? null, order.rider_arrived_at ?? null, id],
     },
@@ -237,7 +241,7 @@ export async function cancelCustomerOrder(
         args: [newId("wl"), owner, creditRefundTotal, walletId ?? owner, id, actorId, String(order.environment), walletId ?? null, refundId, creditRefundTotal],
       },
     ] : []),
-    ...chargeStatements(order, token, "cancellation", quote.cancellationDue, actorId),
+    ...chargeStatements(order, token, "cancellation", feeDue, actorId),
     {
       sql: `UPDATE lists SET status = '${opts.restoreDraft ? "draft" : "cancelled"}', updated_at = datetime('now') WHERE id = ? AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND time_action_token = ?)`,
       args: [String(order.list_id), id, token],
@@ -253,6 +257,28 @@ export async function cancelCustomerOrder(
     },
   ]);
   if (changes[0]) {
+    if (await hasTable("store_stock_reservations")) {
+      const resRows = (await db.execute({
+        sql: "SELECT id, store_id, product_id, variant_id, outlet_id, quantity FROM store_stock_reservations WHERE order_id = ? AND status = 'reserved'",
+        args: [id],
+      })).rows as Row[];
+      if (resRows.length) {
+        const restockWrites: DbStatement[] = [];
+        const hasOutletInv = await hasTable("store_outlet_inventory");
+        for (const r of resRows) {
+          const qty = Number(r.quantity);
+          restockWrites.push({ sql: "UPDATE store_stock_reservations SET status = 'released', updated_at = datetime('now') WHERE id = ? AND status = 'reserved'", args: [String(r.id)] });
+          restockWrites.push({ sql: "UPDATE store_products SET inventory_quantity = inventory_quantity + ? WHERE id = ? AND store_id = ?", args: [qty, String(r.product_id), String(r.store_id)] });
+          if (r.variant_id) {
+            restockWrites.push({ sql: "UPDATE store_product_variants SET inventory_quantity = inventory_quantity + ? WHERE id = ? AND product_id = ?", args: [qty, String(r.variant_id), String(r.product_id)] });
+          }
+          if (r.outlet_id && hasOutletInv) {
+            restockWrites.push({ sql: "UPDATE store_outlet_inventory SET quantity = quantity + ?, updated_at = datetime('now') WHERE store_id = ? AND product_id = ? AND outlet_id = ?", args: [qty, String(r.store_id), String(r.product_id), String(r.outlet_id)] });
+          }
+        }
+        await executeBatch(restockWrites).catch((err) => console.error("Failed to restock cancelled order", id, err));
+      }
+    }
     await reverseMerchantAllocationsForCancelledOrder(id, String(actorId ?? "system")).catch((error) => {
       console.error("Failed to reverse merchant allocations for cancelled order", id, error);
     });

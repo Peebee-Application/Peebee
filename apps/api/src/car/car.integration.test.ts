@@ -631,8 +631,8 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     // Bring the original test rental close to pickup. Its booked end touches (but
     // does not cross) the next slot; shifting the one-hour rental to now does.
     await client.execute({
-      sql: "UPDATE rentals SET starts_at = ?, ends_at = ? WHERE id = ?",
-      args: [sqlTime(-1_800_000), sqlTime(1_800_000), rentalId],
+      sql: "UPDATE rentals SET starts_at = ?, ends_at = ?, scheduled_starts_at = ?, scheduled_ends_at = ? WHERE id = ?",
+      args: [sqlTime(-1_800_000), sqlTime(1_800_000), sqlTime(-1_800_000), sqlTime(1_800_000), rentalId],
     });
     await client.execute({
       sql: `INSERT INTO rentals (id, vehicle_id, owner_id, renter_id, starts_at, ends_at, days, daily_price, rent_amount, deposit_amount, platform_percent, licence_number, licence_expiry, environment, status)
@@ -678,6 +678,7 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     // Damage: held until an admin rules.
     const fourth = await json(await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(14), endsAt: at(15) }));
     await call("POST", `/car/rentals/${fourth.id}/decision`, "owner", { approve: true });
+    await client.execute({ sql: "UPDATE rentals SET starts_at = ?, ends_at = ?, scheduled_starts_at = ?, scheduled_ends_at = ? WHERE id = ?", args: [sqlTime(0), sqlTime(3_600_000), sqlTime(0), sqlTime(3_600_000), fourth.id] });
     await call("POST", `/car/rentals/${fourth.id}/handover`, "owner");
     const claimed = await json(await call("POST", `/car/rentals/${fourth.id}/return`, "owner", { damageClaim: 30000 }));
     assert.equal(claimed.status, "disputed");
@@ -690,13 +691,15 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal(await carBalance("owner") - ownerMid, 90000 + 10000, "rent after Peebee's cut plus the damage awarded");
     assert.equal((await call("POST", `/admin/car/rentals/${fourth.id}/resolve`, "admin", { damageAmount: 10000 })).status, 404, "settled once");
 
-    // A local write failure must not show a refund that never reached the wallet.
+    // A local write failure rolls back the entire atomic settlement batch: no split-brain payout, and retry after recovery succeeds cleanly.
     await client.execute("UPDATE users SET wallet_balance = 300000 WHERE id = 'cust'");
     const fifthResponse = await call("POST", "/car/rentals", "cust", { ...body, startsAt: at(16), endsAt: at(17) });
     assert.equal(fifthResponse.status, 201);
     const fifth = await json(fifthResponse);
     assert.equal((await call("POST", `/car/rentals/${fifth.id}/decision`, "owner", { approve: true })).status, 200);
+    await client.execute({ sql: "UPDATE rentals SET starts_at = ?, ends_at = ?, scheduled_starts_at = ?, scheduled_ends_at = ? WHERE id = ?", args: [sqlTime(0), sqlTime(3_600_000), sqlTime(0), sqlTime(3_600_000), fifth.id] });
     assert.equal((await call("POST", `/car/rentals/${fifth.id}/handover`, "owner")).status, 200);
+    const ownerBeforeFailedReturn = await carBalance("owner");
     await client.execute(`CREATE TRIGGER test_unavailable_rental_wallet BEFORE INSERT ON wallet_ledger
       WHEN NEW.user_id = 'cust' AND NEW.note = 'Self-drive deposit returned'
       BEGIN SELECT RAISE(ABORT, 'simulated wallet write failure'); END`);
@@ -705,18 +708,15 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     } finally {
       await client.execute("DROP TRIGGER test_unavailable_rental_wallet");
     }
-    const pending = (await json(await call("GET", "/car/rentals/mine", "cust"))).rentals.find((r: { id: string }) => r.id === fifth.id);
-    assert.equal(pending.settlement_pending, true);
-    const staff = await json(await call("GET", "/admin/car/rentals", "admin"));
-    assert.equal(staff.rentals.find((r: { id: string }) => r.id === fifth.id).settlement_pending, true);
-    assert.equal(pending.refund_amount, null);
-    assert.equal(pending.deposit_status, "held");
     const afterFailedReturn = await balance("cust");
     assert.equal(afterFailedReturn, 150000, "failed credit rolled back");
-    const ownerAfterFailedReturn = await carBalance("owner");
-    assert.equal((await call("POST", `/car/rentals/${fifth.id}/return`, "owner", {})).status, 409);
-    assert.equal(await balance("cust"), afterFailedReturn, "retry did not credit the wallet without reconciliation");
-    assert.equal(await carBalance("owner"), ownerAfterFailedReturn, "retry did not pay the owner again");
+    assert.equal(await carBalance("owner"), ownerBeforeFailedReturn, "owner payout also rolled back atomically");
+    // Once storage recovers, retrying /return succeeds cleanly and pays both parties exactly once.
+    const retried = await call("POST", `/car/rentals/${fifth.id}/return`, "owner", {});
+    assert.equal(retried.status, 200);
+    assert.equal(await balance("cust"), 200000, "deposit refunded after recovery");
+    assert.equal(await carBalance("owner") - ownerBeforeFailedReturn, 90000, "owner paid exactly once");
+    assert.equal((await call("POST", `/car/rentals/${fifth.id}/return`, "owner", {})).status, 409, "second retry cannot pay twice");
   });
 
   await t.test("owners add vehicle photos (at least 6), only they and staff can see them, and approval can require a minimum", async () => {
@@ -1086,8 +1086,8 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
 
   // 2. Self-Drive Rental with Deposit Escrow Hold
   const now = Date.now();
-  const startsAt = new Date(now + 86400000).toISOString();
-  const endsAt = new Date(now + 86400000 * 3).toISOString();
+  const startsAt = new Date(now + 10 * 60_000).toISOString();
+  const endsAt = new Date(now + 10 * 60_000 + 86400000 * 2).toISOString();
   const rentRes = await call("POST", "/car/rentals", "cust", {
     vehicleId: "v-test-1",
     startsAt,
@@ -1115,27 +1115,41 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
   const blockedBody = await json(handoverBlocked);
   assert.equal(blockedBody.error, "inspection_required");
 
-  // Submit pickup walkaround inspection
-  const samplePhoto = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-  const pickupInspRes = await call("POST", `/car/rentals/${rentalId}/inspections`, "cust", {
+  // Build valid distinct 64x64 PNG headers + payloads per slot
+  const makeSlotPng = (seed: number) => {
+    const pngHeader = Buffer.alloc(64);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]).copy(pngHeader, 0);
+    pngHeader.writeUInt32BE(64, 16);
+    pngHeader.writeUInt32BE(64, 20);
+    pngHeader[63] = seed;
+    return `data:image/png;base64,${pngHeader.toString("base64")}`;
+  };
+  const pickupInspRes = await call("POST", `/car/rentals/${rentalId}/inspections`, "owner", {
     phase: "pickup",
     odometerKm: 55000,
     fuelLevelPercent: 95,
     notes: "Pickup inspection clean",
     photos: [
-      { slot: "front", dataUrl: samplePhoto, note: "Front OK" },
-      { slot: "rear", dataUrl: samplePhoto, note: "Rear OK" },
-      { slot: "left", dataUrl: samplePhoto },
-      { slot: "right", dataUrl: samplePhoto },
-      { slot: "interior", dataUrl: samplePhoto },
-      { slot: "odometer", dataUrl: samplePhoto },
-      { slot: "fuel", dataUrl: samplePhoto },
+      { slot: "front", dataUrl: makeSlotPng(1), note: "Front OK" },
+      { slot: "rear", dataUrl: makeSlotPng(2), note: "Rear OK" },
+      { slot: "left", dataUrl: makeSlotPng(3) },
+      { slot: "right", dataUrl: makeSlotPng(4) },
+      { slot: "interior", dataUrl: makeSlotPng(5) },
+      { slot: "odometer", dataUrl: makeSlotPng(6) },
+      { slot: "fuel", dataUrl: makeSlotPng(7) },
     ],
   });
   assert.equal(pickupInspRes.status, 200, "pickup inspection recorded");
+  const pickupInspId = (await json(pickupInspRes)).inspectionId as string;
 
-  // Handover succeeds now that inspection is recorded
-  const handoverSuccess = await call("POST", `/car/rentals/${rentalId}/handover`, "owner");
+  // Renter acknowledges pickup inspection and receives single-use handover PIN
+  const pickupAck = await call("POST", `/car/rentals/${rentalId}/inspections/${pickupInspId}/acknowledge`, "cust", {});
+  assert.equal(pickupAck.status, 200);
+  const { handoverPin } = await json(pickupAck);
+  assert.ok(handoverPin, "handover PIN issued");
+
+  // Handover succeeds with valid renter PIN
+  const handoverSuccess = await call("POST", `/car/rentals/${rentalId}/handover`, "owner", { handoverPin });
   assert.equal(handoverSuccess.status, 200, "handover successful");
 
   // 4. Return requires return inspection
@@ -1149,16 +1163,23 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
     fuelLevelPercent: 90,
     notes: "Returned safely",
     photos: [
-      { slot: "front", dataUrl: samplePhoto },
-      { slot: "rear", dataUrl: samplePhoto },
-      { slot: "left", dataUrl: samplePhoto },
-      { slot: "right", dataUrl: samplePhoto },
-      { slot: "interior", dataUrl: samplePhoto },
-      { slot: "odometer", dataUrl: samplePhoto },
-      { slot: "fuel", dataUrl: samplePhoto },
+      { slot: "front", dataUrl: makeSlotPng(11) },
+      { slot: "rear", dataUrl: makeSlotPng(12) },
+      { slot: "left", dataUrl: makeSlotPng(13) },
+      { slot: "right", dataUrl: makeSlotPng(14) },
+      { slot: "interior", dataUrl: makeSlotPng(15) },
+      { slot: "odometer", dataUrl: makeSlotPng(16) },
+      { slot: "fuel", dataUrl: makeSlotPng(17) },
     ],
   });
   assert.equal(returnInspRes.status, 200, "return inspection recorded");
+  const returnInspId = (await json(returnInspRes)).inspectionId as string;
+
+  // Renter acknowledges return inspection and receives single-use return PIN
+  const returnAck = await call("POST", `/car/rentals/${rentalId}/inspections/${returnInspId}/acknowledge`, "cust", {});
+  assert.equal(returnAck.status, 200);
+  const { returnPin } = await json(returnAck);
+  assert.ok(returnPin, "return PIN issued");
 
   // Retrieve inspections for comparison
   const inspectionsRes = await call("GET", `/car/rentals/${rentalId}/inspections`, "cust");
@@ -1170,7 +1191,7 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
   assert.equal(inspectionsData.return.photos.length, 7);
 
   // Return car with no damage -> settles rental and releases deposit
-  const returnSuccess = await call("POST", `/car/rentals/${rentalId}/return`, "owner", {});
+  const returnSuccess = await call("POST", `/car/rentals/${rentalId}/return`, "owner", { returnPin });
   assert.equal(returnSuccess.status, 200);
   const returnBody = await json(returnSuccess);
   assert.equal(returnBody.status, "completed");

@@ -7,7 +7,8 @@ import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
-import { completeRental, rentalSettlementPending } from "./selfdrive.js";
+import { completeRental, recoverRentalSettlement, rentalSettlementPending } from "./selfdrive.js";
+import { cancelCarpoolPassengerBooking, releaseStaleSeats, releaseTripScheduleSlots } from "./carpool.js";
 import { getCarSettings, getPlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { documentKinds, vehiclePhotoIds } from "./routes.js";
@@ -274,7 +275,13 @@ carAdminRoutes.get("/admin/car/renters/kyc", requirePermission("car.view"), asyn
 
 carAdminRoutes.get("/admin/car/renters/:userId/kyc/:kind", requirePermission("car.view"), async (c) => {
   if (!(await hasTable("selfdrive_renter_kyc"))) return c.json({ error: "not_found" }, 404);
-  const columns: Record<string, string> = { national_id: "national_id_key", rent_receipt: "rent_receipt_key", landlord_letter: "landlord_letter_key", residence_bill: "residence_bill_key" };
+  const columns: Record<string, string> = {
+    national_id: "national_id_key",
+    rent_receipt: "rent_receipt_key",
+    landlord_letter: "landlord_letter_key",
+    residence_bill: "residence_bill_key",
+    ...(await hasColumn("selfdrive_renter_kyc", "permit_photo_key") ? { permit_photo: "permit_photo_key" } : {}),
+  };
   const kind = c.req.param("kind");
   const userId = c.req.param("userId");
   if (!kind || !userId) return c.json({ error: "not_found" }, 404);
@@ -284,6 +291,7 @@ carAdminRoutes.get("/admin/car/renters/:userId/kyc/:kind", requirePermission("ca
   if (!row?.object_key) return c.json({ error: "not_found" }, 404);
   const object = await getR2Bucket().get(String(row.object_key));
   if (!object) return c.json({ error: "not_found" }, 404);
+  await logActivity({ actor: c.get("user"), action: "car.renter_kyc.view_doc", entityType: "user", entityId: userId, summary: `Viewed renter KYC document (${kind})`, ip: clientIp(c) }).catch(() => {});
   const headers = { ...uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream"), "Cache-Control": "private, no-store" };
   return new Response(object.body, { headers });
 });
@@ -309,29 +317,334 @@ carAdminRoutes.post("/admin/car/renters/:userId/kyc/review", requirePermission("
 carAdminRoutes.get("/admin/car/rentals", requirePermission("car.view"), async (c) => {
   if (!(await hasTable("rentals"))) return c.json({ rentals: [] });
   const status = c.req.query("status");
-  const hasDepositStatus = await hasColumn("rentals", "deposit_status");
+  const requestedEnv = c.req.query("environment");
+  const activeEnv = await getPlatformEnvironment();
+  const envFilter = requestedEnv === "all" ? null : requestedEnv === "live" || requestedEnv === "sandbox" ? requestedEnv : activeEnv;
+  const [hasDepositStatus, hasHardening] = await Promise.all([
+    hasColumn("rentals", "deposit_status"),
+    hasColumn("rentals", "funding_status"),
+  ]);
+  const where: string[] = [];
+  const args: string[] = [];
+  if (envFilter) { where.push("r.environment = ?"); args.push(envFilter); }
+  if (status) { where.push("r.status = ?"); args.push(status); }
+  const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
   const res = await db.execute({
-    sql: `SELECT r.id, r.status, r.rent_amount, r.deposit_amount, r.damage_claim, r.damage_final, r.starts_at, r.ends_at, v.plate, r.settled_at, ${hasDepositStatus ? "r.deposit_status" : "NULL AS deposit_status"},
+    sql: `SELECT r.id, r.environment, r.status, r.rent_amount, r.deposit_amount, r.damage_claim, r.damage_final, r.starts_at, r.ends_at, v.plate, r.settled_at,
+                 ${hasDepositStatus ? "r.deposit_status" : "NULL AS deposit_status"},
+                 ${hasHardening ? "r.funded_amount, r.funding_status, r.renter_dispute_note, r.incident_status, r.settlement_error, r.dispute_resolution_note," : ""}
                  o.name AS owner_name, u.name AS renter_name
           FROM rentals r JOIN vehicles v ON v.id = r.vehicle_id JOIN users o ON o.id = r.owner_id JOIN users u ON u.id = r.renter_id
-          ${status ? "WHERE r.status = ?" : ""} ORDER BY r.created_at DESC LIMIT 100`,
-    args: status ? [status] : [],
+          ${whereSql} ORDER BY r.created_at DESC LIMIT 100`,
+    args,
   });
-  return c.json({ rentals: res.rows.map(({ settled_at, deposit_status, ...r }) => ({ ...r, settlement_pending: rentalSettlementPending({ ...r, settled_at, deposit_status }) })) });
+  return c.json({
+    environment: envFilter ?? "all",
+    rentals: res.rows.map(({ settled_at, deposit_status, ...r }) => ({
+      ...r,
+      deposit_status,
+      settlement_pending: rentalSettlementPending({ ...r, settled_at, deposit_status }),
+    })),
+  });
 });
 
 /** An admin with Finance authority rules on a damage claim: how much of the deposit the owner keeps (0 up to the claim). */
 carAdminRoutes.post("/admin/car/rentals/:id/resolve", requirePermission("payments.manage"), async (c) => {
   const id = c.req.param("id") as string;
   const user = c.get("user");
-  const parsed = z.object({ damageAmount: z.number().int().min(0) }).safeParse(await c.req.json().catch(() => ({})));
+  const parsed = z.object({ damageAmount: z.number().int().min(0), resolutionNote: z.string().trim().max(500).optional() }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const environment = await getPlatformEnvironment();
   const rental = (await db.execute({ sql: "SELECT damage_claim FROM rentals WHERE id = ? AND status = 'disputed' AND environment = ?", args: [id, environment] })).rows[0] as Row | undefined;
   if (!rental) return c.json({ error: "not_found", message: "No disputed rental with that id." }, 404);
   if (parsed.data.damageAmount > Number(rental.damage_claim)) return c.json({ error: "above_claim", message: "The owner only claimed UGX " + Number(rental.damage_claim).toLocaleString("en-UG") + "." }, 400);
-  const done = await completeRental(id, ["disputed"], parsed.data.damageAmount, user.sub);
+  const done = await completeRental(id, ["disputed"], parsed.data.damageAmount, user.sub, parsed.data.resolutionNote);
   if (!done) return c.json({ error: "invalid_status", message: "This claim was already settled." }, 409);
   await logActivity({ actor: user, action: "car.rental.resolve", entityType: "rental", entityId: id, summary: `Ruled on a damage claim: owner keeps UGX ${parsed.data.damageAmount.toLocaleString("en-UG")}`, after: parsed.data, ip: clientIp(c) });
+  return c.json({ ok: true });
+});
+
+/** Finance-only recovery for historical or interrupted settlements/refunds. Idempotently posts ONLY missing legs. */
+carAdminRoutes.post("/admin/car/rentals/:id/recover-settlement", requirePermission("payments.manage"), async (c) => {
+  const id = c.req.param("id") as string;
+  const user = c.get("user");
+  const environment = await getPlatformEnvironment();
+  const rental = (await db.execute({ sql: "SELECT id, status, environment FROM rentals WHERE id = ? AND environment = ?", args: [id, environment] })).rows[0] as Row | undefined;
+  if (!rental) return c.json({ error: "not_found", message: "No rental found in the active environment." }, 404);
+  try {
+    const result = await recoverRentalSettlement(id, user.sub);
+    await logActivity({
+      actor: user,
+      action: "car.rental.recover_settlement",
+      entityType: "rental",
+      entityId: id,
+      summary: result.recovered ? `Recovered rental settlement legs: ${result.legsPosted.join(", ") || "state finalized"}` : "Rental was already settled",
+      after: result,
+      ip: clientIp(c),
+    });
+    return c.json({ ok: true, ...result });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg === "unfunded_rental") {
+      return c.json({ error: "unfunded_rental", message: "Cannot settle or refund an unfunded rental." }, 409);
+    }
+    if (msg === "ambiguous_funding_quarantined") {
+      return c.json({ error: "ambiguous_funding_quarantined", message: "This legacy rental lacks positive ledger funding proof and is quarantined for manual Finance audit." }, 409);
+    }
+    throw err;
+  }
+});
+
+// ---- RideShare oversight & disruption recovery --------------------------------
+
+carAdminRoutes.get("/admin/car/rideshare/trips", requirePermission("car.view"), async (c) => {
+  if (!(await hasTable("carpool_trips"))) return c.json({ trips: [] });
+  await releaseStaleSeats();
+  const environment = await getPlatformEnvironment();
+  const status = c.req.query("status");
+  const hasBoarding = await hasColumn("carpool_seats", "boarding_status");
+  const hasReason = await hasColumn("carpool_seats", "disruption_reason");
+  const trips = (await db.execute({
+    sql: `SELECT t.*, d.name AS driver_name, v.plate, cp.driver_status, cp.licence_expiry
+          FROM carpool_trips t
+          JOIN users d ON d.id = t.driver_id
+          JOIN vehicles v ON v.id = t.vehicle_id
+          LEFT JOIN car_partners cp ON cp.user_id = t.driver_id
+          WHERE t.environment = ?${status ? " AND t.status = ?" : ""}
+          ORDER BY t.depart_at DESC LIMIT 80`,
+    args: status ? [environment, status] : [environment],
+  })).rows as Row[];
+  const out = [];
+  for (const t of trips) {
+    const seats = (await db.execute({
+      sql: `SELECT cs.order_id, cs.passenger_id, cs.seats, cs.amount, cs.status AS seat_status,
+                   ${hasBoarding ? "cs.boarding_status" : "'scheduled' AS boarding_status"},
+                   ${hasReason ? "cs.disruption_reason" : "NULL AS disruption_reason"},
+                   u.name AS passenger_name, o.stage, o.rider_id, o.pickup_address, o.destination_address,
+                   CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown')) THEN 'pending'
+                        WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.type='collection' AND p.status='successful') THEN 'paid'
+                        ELSE 'unpaid' END AS payment_status
+            FROM carpool_seats cs JOIN users u ON u.id = cs.passenger_id JOIN orders o ON o.id = cs.order_id
+            WHERE cs.trip_id = ? AND o.environment = ?
+            ORDER BY cs.created_at ASC`,
+      args: [String(t.id), environment],
+    })).rows as Row[];
+    out.push({ ...t, passengers: seats.map((s) => ({ ...s, assigned: s.rider_id === t.driver_id })) });
+  }
+  return c.json({ trips: out });
+});
+
+carAdminRoutes.post("/admin/car/rideshare/trips/:id/passengers/:orderId/cancel", requirePermission("payments.manage"), async (c) => {
+  const tripId = c.req.param("id") as string;
+  const orderId = c.req.param("orderId") as string;
+  const user = c.get("user");
+  const parsed = z.object({ reason: z.string().trim().min(3).max(240) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const environment = await getPlatformEnvironment();
+  const res = await cancelCarpoolPassengerBooking({
+    tripId,
+    orderId,
+    actorId: user.sub,
+    actorRole: "admin",
+    reason: parsed.data.reason,
+    environment,
+  });
+  if (!res.ok) return c.json({ error: res.error, message: res.message }, res.status);
+  await logActivity({
+    actor: user,
+    action: "car.rideshare.passenger.cancel",
+    entityType: "order",
+    entityId: orderId,
+    summary: `Cancelled RideShare seat on trip ${tripId} (refunded: ${res.refunded ? "yes" : "no"})`,
+    after: { tripId, orderId, reason: parsed.data.reason, refunded: res.refunded },
+    ip: clientIp(c),
+  });
+  return c.json({ ok: true, refunded: res.refunded });
+});
+
+/**
+ * Durable, resumable Admin trip disruption/cancellation (requires independent Finance permission `payments.manage`).
+ * 1. Marks trip `disruption_status = 'disrupting'` immediately so no new bookings/funding can race in.
+ * 2. Preserves any already-boarded (`PickedUp`) passengers in `onboardSeats` rather than stranding them.
+ * 3. Refunds and releases all unboarded seats idempotently.
+ * 4. Only marks trip `cancelled` & disruption `completed` when zero active/onboard/pending seats remain.
+ */
+carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("payments.manage"), async (c) => {
+  const tripId = c.req.param("id") as string;
+  const user = c.get("user");
+  const parsed = z.object({ reason: z.string().trim().min(3).max(240) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const environment = await getPlatformEnvironment();
+  const trip = (await db.execute({
+    sql: "SELECT * FROM carpool_trips WHERE id = ? AND environment = ?",
+    args: [tripId, environment],
+  })).rows[0] as Row | undefined;
+  if (!trip) return c.json({ error: "not_found" }, 404);
+  if (["completed", "cancelled"].includes(String(trip.status))) {
+    return c.json({ error: "invalid_status", message: `Trip is already ${trip.status}.` }, 409);
+  }
+
+  const [hasDisruptionCol, hasDisruptionsTable, hasCancelReason] = await Promise.all([
+    hasColumn("carpool_trips", "disruption_status"),
+    hasTable("carpool_disruptions"),
+    hasColumn("carpool_trips", "cancel_reason"),
+  ]);
+
+  if (hasDisruptionCol) {
+    await db.execute({
+      sql: "UPDATE carpool_trips SET disruption_status = 'disrupting', disruption_reason = ?, updated_at = datetime('now') WHERE id = ? AND environment = ?",
+      args: [parsed.data.reason, tripId, environment],
+    });
+  }
+
+  const activeSeats = (await db.execute({
+    sql: `SELECT cs.order_id, o.stage FROM carpool_seats cs JOIN orders o ON o.id = cs.order_id
+          WHERE cs.trip_id = ? AND cs.status = 'booked' AND o.environment = ?`,
+    args: [tripId, environment],
+  })).rows as Row[];
+
+  // RS2-03: Enforce one canonical active disruption per trip — reuse existing in_progress/needs_attention row on resume/retry!
+  let disruptionId = newId("cpdis");
+  if (hasDisruptionsTable) {
+    const existingDisruption = (await db.execute({
+      sql: "SELECT id FROM carpool_disruptions WHERE trip_id = ? AND status IN ('in_progress', 'needs_attention') ORDER BY created_at DESC LIMIT 1",
+      args: [tripId],
+    })).rows[0] as Row | undefined;
+    if (existingDisruption?.id) {
+      disruptionId = String(existingDisruption.id);
+      await db.execute({
+        sql: "UPDATE carpool_disruptions SET status = 'in_progress', reason = ?, updated_at = datetime('now') WHERE id = ?",
+        args: [parsed.data.reason, disruptionId],
+      });
+    } else {
+      await db.execute({
+        sql: `INSERT INTO carpool_disruptions (id, trip_id, environment, trigger_type, reason, status, total_seats, actor_id)
+              VALUES (?, ?, ?, 'admin_cancel', ?, 'in_progress', ?, ?)`,
+        args: [disruptionId, tripId, environment, parsed.data.reason, activeSeats.length, user.sub],
+      });
+    }
+  }
+
+  let refundedCount = 0;
+  let cancelledCount = 0;
+  const onboardOrders: string[] = [];
+  const unresolvedOrders: Array<{ orderId: string; error: string }> = [];
+
+  for (const s of activeSeats) {
+    const orderId = String(s.order_id);
+    if (["PickedUp", "Handover"].includes(String(s.stage))) {
+      onboardOrders.push(orderId);
+      continue;
+    }
+    const res = await cancelCarpoolPassengerBooking({
+      tripId,
+      orderId,
+      actorId: user.sub,
+      actorRole: "admin",
+      reason: parsed.data.reason,
+      environment,
+    });
+    if (!res.ok) {
+      unresolvedOrders.push({ orderId, error: res.error });
+      continue;
+    }
+    cancelledCount += 1;
+    if (res.refunded) refundedCount += 1;
+  }
+
+  const needsAttention = onboardOrders.length > 0 || unresolvedOrders.length > 0;
+  if (hasDisruptionsTable) {
+    await db.execute({
+      sql: `UPDATE carpool_disruptions SET status = ?, resolved_seats = ?, onboard_seats = ?, updated_at = datetime('now') WHERE id = ?`,
+      args: [needsAttention ? "needs_attention" : "completed", cancelledCount, onboardOrders.length, disruptionId],
+    });
+  }
+
+  if (needsAttention) {
+    if (hasDisruptionCol) {
+      await db.execute({
+        sql: "UPDATE carpool_trips SET disruption_status = 'disrupted', updated_at = datetime('now') WHERE id = ? AND environment = ?",
+        args: [tripId, environment],
+      });
+    }
+    await logActivity({
+      actor: user,
+      action: "car.rideshare.trip.disrupt",
+      entityType: "carpool_trip",
+      entityId: tripId,
+      summary: `Disrupted RideShare trip ${tripId}: ${cancelledCount} cancelled (${refundedCount} refunded), ${onboardOrders.length} onboard preserved, ${unresolvedOrders.length} pending`,
+      after: { tripId, disruptionId, reason: parsed.data.reason, cancelledCount, refundedCount, onboardOrders, unresolvedOrders },
+      ip: clientIp(c),
+    });
+    return c.json({
+      ok: true,
+      status: "needs_attention",
+      disruptionId,
+      cancelledSeats: cancelledCount,
+      refundedCount,
+      onboardOrders,
+      unresolvedOrders,
+    });
+  }
+
+  await db.execute({
+    sql: `UPDATE carpool_trips SET status = 'cancelled'${hasCancelReason ? ", cancel_reason = 'admin_cancelled'" : ""}${hasDisruptionCol ? ", disruption_status = 'resolved'" : ""}, updated_at = datetime('now') WHERE id = ? AND environment = ?`,
+    args: [tripId, environment],
+  });
+  await releaseTripScheduleSlots(tripId);
+  await logActivity({
+    actor: user,
+    action: "car.rideshare.trip.cancel",
+    entityType: "carpool_trip",
+    entityId: tripId,
+    summary: `Cancelled RideShare trip ${tripId} (${cancelledCount} seats cancelled, ${refundedCount} refunded)`,
+    after: { tripId, disruptionId, reason: parsed.data.reason, cancelledSeats: cancelledCount, refundedCount },
+    ip: clientIp(c),
+  });
+  return c.json({ ok: true, status: "completed", disruptionId, cancelledSeats: cancelledCount, refundedCount });
+});
+
+/** RS2-01: Independent Admin verification of vehicle insurance document & expiry (never a bare driver attestation). */
+carAdminRoutes.post("/admin/car/vehicles/:id/insurance-verify", requirePermission("car.manage"), async (c) => {
+  const id = c.req.param("id") as string;
+  const user = c.get("user");
+  const parsed = z.object({
+    insuranceExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    insuranceDocKey: z.string().trim().min(1).max(300).optional(),
+    seatCapacity: z.number().int().min(2).max(60).optional(),
+  }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const [hasIns, hasInsVerified, hasSeatCap] = await Promise.all([
+    hasColumn("vehicles", "insurance_expiry"),
+    hasColumn("vehicles", "insurance_verified_at"),
+    hasColumn("vehicles", "seat_capacity"),
+  ]);
+  if (!hasIns) return c.json({ error: "migration_pending", message: "Vehicle insurance columns are not available yet." }, 503);
+  const sets = [
+    "insurance_expiry = ?",
+    hasInsVerified ? "insurance_verified_at = datetime('now')" : null,
+    hasInsVerified ? "insurance_verified_by = ?" : null,
+    hasInsVerified && parsed.data.insuranceDocKey ? "insurance_doc_key = ?" : null,
+    hasSeatCap && parsed.data.seatCapacity != null ? "seat_capacity = ?" : null,
+    "updated_at = datetime('now')",
+  ].filter(Boolean);
+  const args: unknown[] = [
+    parsed.data.insuranceExpiry,
+    ...(hasInsVerified ? [user.sub] : []),
+    ...(hasInsVerified && parsed.data.insuranceDocKey ? [parsed.data.insuranceDocKey] : []),
+    ...(hasSeatCap && parsed.data.seatCapacity != null ? [parsed.data.seatCapacity] : []),
+    id,
+  ];
+  const res = await db.execute({ sql: `UPDATE vehicles SET ${sets.join(", ")} WHERE id = ?`, args: args as never[] });
+  if (res.rowsAffected === 0) return c.json({ error: "not_found" }, 404);
+  await logActivity({
+    actor: user,
+    action: "car.vehicle.insurance_verify",
+    entityType: "vehicle",
+    entityId: id,
+    summary: `Verified vehicle insurance through ${parsed.data.insuranceExpiry}`,
+    after: parsed.data,
+    ip: clientIp(c),
+  });
   return c.json({ ok: true });
 });

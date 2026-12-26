@@ -38,7 +38,12 @@ export const carRoutes = new Hono();
 carRoutes.use("/car/*", requireAuth);
 
 // 503 until the car tables exist, 403 while Car is switched off.
+// Self-drive routes manage their own intake vs safe-closure gate in selfdrive.ts.
 carRoutes.use("/car/*", async (c, next) => {
+  if (c.req.path.startsWith("/v1/car/rentals")) {
+    await next();
+    return;
+  }
   if (!(await hasTable("car_bookings"))) return c.json({ error: "car_unavailable", message: "Peebee Car isn't ready yet." }, 503);
   const settings = await getCarSettings();
   if (!settings.enabled) return c.json({ error: "car_disabled", message: "Peebee Car isn't available right now." }, 403);
@@ -817,9 +822,9 @@ async function withdrawable(userId: string, environment: string): Promise<{ bala
       args: [userId, userId, environment, userId, userId],
     })).rows[0] as Row)?.total ?? 0,
   );
-  // Owner payouts from self-drive rentals count as earnings too.
+  // Owner payouts from self-drive rentals count as earnings only once actually settled/posted.
   const rentalEarned = (await hasTable("rentals"))
-    ? Number(((await db.execute({ sql: "SELECT COALESCE(SUM(owner_amount), 0) AS total FROM rentals WHERE owner_id = ? AND status = 'completed' AND environment = ?", args: [userId, environment] })).rows[0] as Row)?.total ?? 0)
+    ? Number(((await db.execute({ sql: "SELECT COALESCE(SUM(owner_amount), 0) AS total FROM rentals WHERE owner_id = ? AND status = 'completed' AND settled_at IS NOT NULL AND environment = ?", args: [userId, environment] })).rows[0] as Row)?.total ?? 0)
     : 0;
   const withdrawn = (await hasTable("car_withdrawals")) ? Number(
     ((await db.execute({

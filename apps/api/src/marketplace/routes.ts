@@ -2385,10 +2385,11 @@ const posSaleSchema = z.object({
 marketplaceRoutes.post("/merchants/me/pos-sales", requireAuth, async (c) => {
   const user = c.get("user");
   const memberRes = await db.execute({
-    sql: "SELECT merchant_id FROM merchant_members WHERE user_id = ? AND status = 'active' AND (? IS NULL OR merchant_id = ?) ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 WHEN 'finance' THEN 2 ELSE 3 END LIMIT 1",
+    sql: "SELECT merchant_id, role, outlet_id FROM merchant_members WHERE user_id = ? AND status = 'active' AND (? IS NULL OR merchant_id = ?) ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 WHEN 'finance' THEN 2 ELSE 3 END LIMIT 1",
     args: [user.sub, c.req.header("X-Merchant-Id") ?? null, c.req.header("X-Merchant-Id") ?? null],
   });
-  const merchantId = (memberRes.rows[0] as Row | undefined)?.merchant_id as string | undefined;
+  const memberRow = memberRes.rows[0] as Row | undefined;
+  const merchantId = memberRow?.merchant_id as string | undefined;
   if (!merchantId) return c.json({ error: "no_merchant_membership" }, 403);
 
   const store = await getMerchantStore(merchantId);
@@ -2404,6 +2405,13 @@ marketplaceRoutes.post("/merchants/me/pos-sales", requireAuth, async (c) => {
 
   const parsed = posSaleSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  if (String(memberRow?.role ?? "") === "cashier" && memberRow?.outlet_id) {
+    const assignedOutlet = String(memberRow.outlet_id);
+    if (parsed.data.outlet_id && parsed.data.outlet_id !== assignedOutlet) {
+      return c.json({ error: "outlet_forbidden", message: "Cashiers can only record POS sales for their assigned branch." }, 403);
+    }
+    parsed.data.outlet_id = assignedOutlet;
+  }
   const saleId = parsed.data.requestId ? `pos_${String(store.id)}_${parsed.data.requestId}` : newId("pos");
   const replay = async () => {
     const row = (await db.execute({sql: "SELECT * FROM store_pos_sales WHERE id = ? AND store_id = ?", args: [saleId, String(store.id)]})).rows[0];
@@ -4071,6 +4079,33 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   const d = parsed.data;
 
   const environment = await getPlatformEnvironment();
+  const idempotencyKey = c.req.header("Idempotency-Key")?.trim() || null;
+  const supportsIdempotency = Boolean(idempotencyKey && (await hasTable("marketplace_checkout_requests")));
+  const requestHash = idempotencyKey ? JSON.stringify({ items: d.items, promoCode: d.promoCode ?? null, destinationLat: d.destinationLat ?? null, destinationLng: d.destinationLng ?? null, paymentRail: d.paymentRail ?? null }) : "";
+  if (supportsIdempotency && idempotencyKey) {
+    const existingReq = (await db.execute({
+      sql: "SELECT request_hash, order_ids_json FROM marketplace_checkout_requests WHERE environment = ? AND user_id = ? AND idempotency_key = ?",
+      args: [environment, user.sub, idempotencyKey],
+    })).rows[0] as Row | undefined;
+    if (existingReq) {
+      if (String(existingReq.request_hash) !== requestHash) {
+        return c.json({ error: "idempotency_conflict", message: "This Idempotency-Key was already used for a different checkout payload." }, 409);
+      }
+      const prevIds = JSON.parse(String(existingReq.order_ids_json || "[]")) as string[];
+      if (prevIds.length) {
+        const fullPrev = await db.execute({
+          sql: `SELECT o.*, c.name as customer_name, r.name as rider_name FROM orders o
+                LEFT JOIN users c ON c.id = o.customer_id
+                LEFT JOIN users r ON r.id = o.rider_id
+                WHERE o.id IN (${prevIds.map(() => "?").join(",")})`,
+          args: prevIds,
+        });
+        const byPrevId = new Map((fullPrev.rows as Row[]).map((row) => [String(row.id), row]));
+        const prevOrders = prevIds.map((id) => byPrevId.get(id)).filter(Boolean) as Row[];
+        return c.json({ ok: true, idempotentReplay: true, orders: prevOrders, order: prevOrders[0] }, 200);
+      }
+    }
+  }
   const deliverySettings = await getDeliverySettings();
   const { enabledModes, nearestWindowSeconds, maxAssignmentMinutes } = await getMatchingSettings();
   const userRow = await db.execute({ sql: "SELECT default_matching_mode FROM users WHERE id = ?", args: [user.sub] });
@@ -4118,6 +4153,53 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
       stop.deliveryFee = 0;
     }
   }
+  // Atomic stock reservation & decrement for stock-managed stores (prevents overselling).
+  const hasStockRes = await hasTable("store_stock_reservations");
+  const hasOutletInv = await hasTable("store_outlet_inventory");
+  const stockCheckStatements: DbStatement[] = [];
+  const pendingReservations: Array<{ orderId: string; storeId: string; productId: string; variantId: string | null; outletId: string | null; quantity: number }> = [];
+  const preallocatedOrderIds = stops.map(() => newId("ord"));
+  const resMinutes = Math.max(5, Number((await db.execute("SELECT value FROM settings WHERE key = 'groceries_stock_reservation_minutes'")).rows[0]?.value ?? 20) || 20);
+  const resExpiresAt = new Date(Date.now() + resMinutes * 60_000).toISOString();
+
+  for (const [stopIndex, stop] of stops.entries()) {
+    if (stop.inventoryMode === "confirm_availability") continue;
+    const stopOrderId = preallocatedOrderIds[stopIndex];
+    for (const it of stop.items) {
+      const dbProd = (await db.execute({ sql: "SELECT id FROM store_products WHERE id = ? AND store_id = ?", args: [it.productId, stop.storeId] })).rows[0];
+      if (!dbProd) continue;
+      stockCheckStatements.push(
+        { sql: "UPDATE store_products SET inventory_quantity = inventory_quantity - ? WHERE id = ? AND store_id = ? AND inventory_quantity >= ?", args: [it.quantity, it.productId, stop.storeId, it.quantity] },
+        requireChangedRow,
+      );
+      if (it.variantId) {
+        stockCheckStatements.push(
+          { sql: "UPDATE store_product_variants SET inventory_quantity = inventory_quantity - ? WHERE id = ? AND product_id = ? AND inventory_quantity >= ?", args: [it.quantity, it.variantId, it.productId, it.quantity] },
+          requireChangedRow,
+        );
+      }
+      if (stop.outletId && hasOutletInv) {
+        const hasOutRow = (await db.execute({ sql: "SELECT 1 FROM store_outlet_inventory WHERE store_id = ? AND product_id = ? AND outlet_id = ? LIMIT 1", args: [stop.storeId, it.productId, stop.outletId] })).rows.length > 0;
+        if (hasOutRow) {
+          stockCheckStatements.push(
+            { sql: "UPDATE store_outlet_inventory SET quantity = quantity - ?, updated_at = datetime('now') WHERE store_id = ? AND product_id = ? AND outlet_id = ? AND quantity >= ?", args: [it.quantity, stop.storeId, it.productId, stop.outletId, it.quantity] },
+            requireChangedRow,
+          );
+        }
+      }
+      if (hasStockRes) {
+        pendingReservations.push({ orderId: stopOrderId, storeId: stop.storeId, productId: it.productId, variantId: it.variantId ?? null, outletId: stop.outletId ?? null, quantity: it.quantity });
+      }
+    }
+  }
+  if (stockCheckStatements.length > 0) {
+    try {
+      await executeBatch(stockCheckStatements);
+    } catch {
+      return c.json({ error: "out_of_stock", message: "One or more items just sold out. Refresh your bag and try again." }, 409);
+    }
+  }
+
   if (promoEval.appliedDiscount && (await hasTable("store_discounts"))) {
     // Claimed in one conditional update, so the last use of a limited code can't be taken twice.
     const claim = await db.execute({
@@ -4130,6 +4212,11 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   }
   const createdOrders: Row[] = [];
   const supportsStoreId = (await hasColumn("orders", "store_id")) && (await hasTable("stores"));
+  const supportsOutletId = await hasColumn("orders", "outlet_id");
+  const supportsMerchantOrderStatus = await hasColumn("orders", "merchant_order_status");
+  const supportsMerchantPickupCode = await hasColumn("orders", "merchant_pickup_code");
+  const supportsAvailabilityExpires = await hasColumn("orders", "availability_expires_at");
+  const confirmAvailMinutes = Math.max(5, Number((await db.execute("SELECT value FROM settings WHERE key = 'groceries_confirm_availability_minutes'")).rows[0]?.value ?? 15) || 15);
   // Migration 0189: remember which product each line came from, for verified product reviews.
   const tracksProducts = await hasColumn("list_items", "source_product_id");
   const tracksItemDiscounts = await hasTable("bundle_item_discount_allocations");
@@ -4151,10 +4238,26 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
         : { sql: "INSERT INTO list_items (id, list_id, name, quantity, unit_price) VALUES (?, ?, ?, ?, ?)", args: [itemId, listId, itemName, it.quantity, it.price] });
     }
 
-    const orderId = newId("ord");
-    const storeCol = supportsStoreId ? ", store_id" : "";
-    const storeVal = supportsStoreId ? ", ?" : "";
-    const storeArgs = supportsStoreId ? [stop.storeId] : [];
+    const orderId = preallocatedOrderIds[stopIndex];
+    const extraCols: string[] = [];
+    const extraArgs: unknown[] = [];
+    if (supportsStoreId) { extraCols.push("store_id"); extraArgs.push(stop.storeId); }
+    if (supportsOutletId && stop.outletId) { extraCols.push("outlet_id"); extraArgs.push(stop.outletId); }
+    if (supportsMerchantOrderStatus) {
+      extraCols.push("merchant_order_status");
+      extraArgs.push(stop.inventoryMode === "confirm_availability" ? "availability_requested" : "pending_merchant");
+    }
+    if (supportsMerchantPickupCode) {
+      extraCols.push("merchant_pickup_code");
+      extraArgs.push(String(1000 + Math.floor(Math.random() * 9000)));
+    }
+    if (supportsAvailabilityExpires && stop.inventoryMode === "confirm_availability") {
+      extraCols.push("availability_expires_at");
+      extraArgs.push(new Date(Date.now() + confirmAvailMinutes * 60_000).toISOString());
+    }
+    const storeCol = extraCols.length ? `, ${extraCols.join(", ")}` : "";
+    const storeVal = extraCols.length ? `, ${extraCols.map(() => "?").join(", ")}` : "";
+    const storeArgs = extraArgs;
 
     // The total is the items plus this stop's share of the delivery fee, which is what the customer pays.
     const orderStatements: DbStatement[] = [{
@@ -4256,6 +4359,20 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   }
 
   const ids = createdOrders.map((order) => String(order.id));
+  if (hasStockRes && pendingReservations.length > 0) {
+    await executeBatch(
+      pendingReservations.map((r) => ({
+        sql: "INSERT INTO store_stock_reservations (id, order_id, store_id, product_id, variant_id, outlet_id, quantity, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'reserved', ?)",
+        args: [newId("sres"), r.orderId, r.storeId, r.productId, r.variantId, r.outletId, r.quantity, resExpiresAt],
+      })),
+    ).catch((err) => console.error("Failed to record stock reservations", err));
+  }
+  if (supportsIdempotency && idempotencyKey) {
+    await db.execute({
+      sql: "INSERT OR IGNORE INTO marketplace_checkout_requests (environment, user_id, idempotency_key, request_hash, order_ids_json) VALUES (?, ?, ?, ?, ?)",
+      args: [environment, user.sub, idempotencyKey, requestHash, JSON.stringify(ids)],
+    }).catch(() => {});
+  }
   const full = await db.execute({
     sql: `SELECT o.*, c.name as customer_name, r.name as rider_name FROM orders o
           LEFT JOIN users c ON c.id = o.customer_id
@@ -4355,6 +4472,7 @@ marketplaceRoutes.post("/marketplace/checkout/quote", requireAuth, async (c) => 
 type CheckoutItem = z.infer<typeof checkoutItemSchema>;
 type DeliveryStop = {
   storeId: string; storeName: string; storeAddress: string | null; lat: number | null; lng: number | null;
+  outletId?: string | null; inventoryMode?: string;
   items: CheckoutItem[]; itemsTotal: number; distanceKm: number | null; deliveryFee: number;
 };
 /** One rider's whole trip: store to store in the shortest order, then to the customer, along the road. */
@@ -4393,13 +4511,18 @@ async function planMarketplaceDelivery(
     let storeAddress: string | null = null;
     let lat: number | null = null;
     let lng: number | null = null;
+    let outletId: string | null = null;
+    let inventoryMode = "stock_managed";
     if (await hasTable("stores")) {
-      const row = (await db.execute({ sql: "SELECT name, address, lat, lng, merchant_id FROM stores WHERE id = ?", args: [storeId] })).rows[0] as Row | undefined;
+      const hasInvMode = await hasColumn("stores", "inventory_mode");
+      const row = (await db.execute({ sql: `SELECT name, address, lat, lng, merchant_id, outlet_id${hasInvMode ? ", inventory_mode" : ""} FROM stores WHERE id = ?`, args: [storeId] })).rows[0] as Row | undefined;
       if (row) {
         storeName = String(row.name ?? storeName);
         storeAddress = (row.address as string | null) ?? null;
         lat = (row.lat as number | null) ?? null;
         lng = (row.lng as number | null) ?? null;
+        outletId = row.outlet_id ? String(row.outlet_id) : null;
+        if (hasInvMode && row.inventory_mode) inventoryMode = String(row.inventory_mode);
 
         // Multi-Outlet Inventory routing: if the merchant has stocked branches in store_outlet_inventory,
         // pick the active branch that has the items in stock (nearest to customer when coordinates exist).
@@ -4444,6 +4567,7 @@ async function planMarketplaceDelivery(
                   }
                 }
                 if (chosen.address) storeAddress = `${String(chosen.name)} · ${String(chosen.address)}`;
+                outletId = String(chosen.id);
                 if (chosen.lat != null && chosen.lng != null) {
                   lat = Number(chosen.lat);
                   lng = Number(chosen.lng);
@@ -4469,7 +4593,7 @@ async function planMarketplaceDelivery(
       }
     }
     stops.push({
-      storeId, storeName, storeAddress, lat, lng, items: storeItems,
+      storeId, storeName, storeAddress, lat, lng, outletId, inventoryMode, items: storeItems,
       itemsTotal: storeItems.reduce((sum, it) => sum + it.price * it.quantity, 0),
       distanceKm: null, deliveryFee: 0,
     });

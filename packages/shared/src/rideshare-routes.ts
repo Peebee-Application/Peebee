@@ -23,6 +23,102 @@ export interface RideshareRouteSummary {
   upcountry: boolean;
 }
 
+export interface RideshareStop {
+  id: string;
+  label: string;
+  lat: number;
+  lng: number;
+  order: number;
+}
+
+/** Known Uganda RideShare towns and intermediate stops with verified coordinates. */
+export const RIDESHARE_KNOWN_STOPS: Record<string, { lat: number; lng: number }> = {
+  entebbe: { lat: 0.0512, lng: 32.4637 },
+  "entebbe city": { lat: 0.0612, lng: 32.4637 },
+  kajjansi: { lat: 0.2147, lng: 32.5489 },
+  "freedom city": { lat: 0.2683, lng: 32.5734 },
+  kibuye: { lat: 0.2932, lng: 32.5789 },
+  kampala: { lat: 0.3136, lng: 32.5811 },
+  kireka: { lat: 0.3474, lng: 32.6490 },
+  seeta: { lat: 0.3596, lng: 32.7124 },
+  mukono: { lat: 0.3533, lng: 32.7553 },
+  lugazi: { lat: 0.3765, lng: 32.9317 },
+  jinja: { lat: 0.4244, lng: 33.2042 },
+  mpigi: { lat: 0.2250, lng: 32.3136 },
+  lukaya: { lat: -0.1436, lng: 31.8692 },
+  masaka: { lat: -0.3338, lng: 31.7341 },
+  lyantonde: { lat: -0.4031, lng: 31.1572 },
+  mbarara: { lat: -0.6072, lng: 30.6545 },
+  luweero: { lat: 0.8492, lng: 32.4731 },
+  karuma: { lat: 2.2442, lng: 32.2389 },
+  gulu: { lat: 2.7724, lng: 32.2881 },
+  mubende: { lat: 0.5585, lng: 31.3949 },
+  kyenjojo: { lat: 0.6328, lng: 30.6214 },
+  "fort portal": { lat: 0.6710, lng: 30.2750 },
+  tororo: { lat: 0.6928, lng: 34.1808 },
+  mbale: { lat: 1.0821, lng: 34.1750 },
+};
+
+export function rideshareStopId(label: string, order: number): string {
+  const slug = label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "stop";
+  return `stp-${order}-${slug}`;
+}
+
+/**
+ * Build ordered, coordinate-backed stops for a specific trip (origin -> intermediate stops -> destination).
+ * Never fabricates straight-line interpolated pins for unknown text-only stops:
+ * every intermediate stop MUST either provide explicit finite (lat, lng) or match RIDESHARE_KNOWN_STOPS.
+ * Returns { stops, invalidStops } when strict validation is needed.
+ */
+export function resolveVerifiedTripStops(input: {
+  originLabel: string;
+  originLat: number;
+  originLng: number;
+  destLabel: string;
+  destLat: number;
+  destLng: number;
+  rawStops?: Array<string | { id?: string; label: string; lat?: number; lng?: number }>;
+}): { stops: RideshareStop[]; invalidStops: string[] } {
+  const raw = input.rawStops ?? [];
+  const origin: RideshareStop = { id: "origin", label: input.originLabel, lat: input.originLat, lng: input.originLng, order: 0 };
+  const intermediates: RideshareStop[] = [];
+  const invalidStops: string[] = [];
+  const seen = new Set<string>([input.originLabel.trim().toLowerCase(), input.destLabel.trim().toLowerCase()]);
+  for (const item of raw) {
+    const label = (typeof item === "string" ? item : item?.label ?? "").trim();
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const known = RIDESHARE_KNOWN_STOPS[key];
+    const explicitLat = typeof item === "object" && item.lat != null && Number.isFinite(Number(item.lat)) ? Number(item.lat) : undefined;
+    const explicitLng = typeof item === "object" && item.lng != null && Number.isFinite(Number(item.lng)) ? Number(item.lng) : undefined;
+    const lat = explicitLat ?? known?.lat;
+    const lng = explicitLng ?? known?.lng;
+    if (lat === undefined || lng === undefined || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      invalidStops.push(label);
+      continue;
+    }
+    const order = intermediates.length + 1;
+    const id = (typeof item === "object" && item.id) ? String(item.id) : rideshareStopId(label, order);
+    intermediates.push({ id, label, lat, lng, order });
+  }
+  const dest: RideshareStop = { id: "dest", label: input.destLabel, lat: input.destLat, lng: input.destLng, order: intermediates.length + 1 };
+  return { stops: [origin, ...intermediates, dest], invalidStops };
+}
+
+export function buildTripStops(input: {
+  originLabel: string;
+  originLat: number;
+  originLng: number;
+  destLabel: string;
+  destLat: number;
+  destLng: number;
+  rawStops?: Array<string | { id?: string; label: string; lat?: number; lng?: number }>;
+}): RideshareStop[] {
+  return resolveVerifiedTripStops(input).stops;
+}
+
 export interface RideshareDriverTrip {
   tripId: string;
   routeId: string | null;
@@ -42,6 +138,8 @@ export interface RideshareDriverTrip {
   pickup: string;
   dropoff: string;
   durationMin: number | null;
+  /** Ordered, coordinate-backed stops served by THIS specific trip. */
+  stops?: RideshareStop[];
 }
 
 export interface RideshareRouteDetail {
@@ -55,6 +153,7 @@ export interface RideshareRouteDetail {
   following: boolean;
   notifyOn: string | null;
   nextTrip: RideshareDriverTrip | null;
+  maxSeatsPerBooking?: number;
 }
 
 export interface RideshareDriverRoute {
@@ -75,7 +174,7 @@ export interface RideshareDriverRoute {
 
 export interface RideshareMyRoutes {
   routes: RideshareDriverRoute[];
-  stats: { routes: number; seatsBooked: number; earnedWeek: number };
+  stats: { routes: number; seatsBooked: number; earnedWeek: number; heldWeek?: number; grossWeek?: number };
 }
 
 export type RideshareCheckStatus = "verified" | "pending" | "missing" | "expired";

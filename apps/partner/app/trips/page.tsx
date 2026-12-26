@@ -83,14 +83,66 @@ export default function TripsPage() {
   }
 
   async function setStatus(id: string, status: "departed" | "completed" | "cancelled") {
-    if(busy)return;
-    setBusy(true);setError("");
+    if (busy) return;
+    setBusy(true); setError("");
     try {
       await api.carpoolSetStatus(id, status);
       load();
     } catch (err) {
       setError(errorMessage(err));
-    }finally{setBusy(false);}
+    } finally { setBusy(false); }
+  }
+
+  async function cancelPassenger(tripId: string, orderId: string) {
+    if (busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const res = await api.carpoolCancelPassenger(tripId, orderId, "Driver cancelled seat");
+      setNotice(res.refunded ? "Passenger seat cancelled and payment returned to their wallet." : "Passenger seat cancelled.");
+      load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally { setBusy(false); }
+  }
+
+  async function markNoShow(tripId: string, orderId: string) {
+    if (busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api.carpoolMarkNoShow(tripId, orderId, "Passenger no-show at pickup stop");
+      setNotice("Passenger marked as no-show and seat resolved.");
+      load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally { setBusy(false); }
+  }
+
+  async function arriveStop(tripId: string, stopId: string, stopLabel: string) {
+    if (busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const gps = await new Promise<{ lat: number; lng: number; accuracyMeters?: number } | null>((resolve) => {
+        if (typeof navigator === "undefined" || !navigator.geolocation) { resolve(null); return; }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracyMeters: Math.round(pos.coords.accuracy) }),
+          () => resolve(null),
+          { enableHighAccuracy: true, timeout: 4000, maximumAge: 15_000 },
+        );
+      });
+      const res = await api.carpoolArriveStop(
+        tripId,
+        stopId,
+        gps ? gps : { offlineFallback: true },
+      );
+      setNotice(
+        res.evidenceSource === "gps_verified"
+          ? `GPS-verified arrival at ${stopLabel}${res.distanceMeters != null ? ` (${res.distanceMeters}m)` : ""}.`
+          : `Manual arrival recorded at ${stopLabel} (GPS unavailable).`,
+      );
+      load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally { setBusy(false); }
   }
 
   return (
@@ -143,9 +195,52 @@ export default function TripsPage() {
             </div>
             <span className="shrink-0 rounded-full bg-gold/15 px-3 py-1 text-sm font-black uppercase text-ink">{t.status}</span>
           </div>
+          {t.disruption_status && t.disruption_status !== "none" && (
+            <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300">
+              Trip disruption ({t.disruption_status}){t.disruption_reason ? `: ${t.disruption_reason}` : ""} — new bookings paused.
+            </p>
+          )}
+          {t.stops && t.stops.length > 0 && ["open", "full", "departed"].includes(t.status) && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-faint)] pt-2">
+              <span className="text-xs font-semibold uppercase text-ink-500">Stops:</span>
+              {t.stops.map((st) => {
+                const isHere = t.current_stop_id === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    disabled={busy || isHere}
+                    onClick={() => void arriveStop(t.id, st.id, st.label)}
+                    className={`rounded-full px-3 py-1 text-xs font-bold ${isHere ? "bg-green/20 text-green" : "bg-gold/15 text-ink"} disabled:opacity-60`}
+                  >
+                    {isHere ? `At ${st.label}` : `Arrive: ${st.label}`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {t.passengers.map((p) => (
             <div key={p.order_id} className="border-t border-[var(--border-faint)] pt-3">
-              <p className="mb-2 text-base text-ink-500">{p.seats} seat{p.seats === 1 ? "" : "s"} · {ugx(p.amount)} <span className="ml-2 rounded-full bg-gold/15 px-2 py-1 text-xs font-semibold text-ink">{p.payment_status==="paid"?"Paid":p.payment_status==="pending"?"Payment pending":p.payment_status==="unpaid"?"Awaiting payment":p.stage}</span></p>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-base text-ink-500">
+                  {p.seats} seat{p.seats === 1 ? "" : "s"} · {ugx(p.amount)}{" "}
+                  <span className="ml-2 rounded-full bg-gold/15 px-2 py-1 text-xs font-semibold text-ink">
+                    {p.payment_status === "paid" ? "Paid" : p.payment_status === "pending" ? "Payment pending" : p.payment_status === "unpaid" ? "Awaiting payment" : p.stage}
+                  </span>
+                  {p.boarding_status && p.boarding_status !== "scheduled" && (
+                    <span className="ml-1 rounded-full bg-ink/10 px-2 py-1 text-xs font-semibold text-ink">{p.boarding_status}</span>
+                  )}
+                  {p.assigned === false && (
+                    <span className="ml-1 rounded-full bg-red-100 px-2 py-1 text-xs font-semibold text-red-700">Unassigned — resolve</span>
+                  )}
+                </p>
+                {!["PickedUp", "Handover", "Settle", "Cancelled"].includes(p.stage) && (
+                  <div className="flex gap-2">
+                    <button type="button" disabled={busy} onClick={() => void markNoShow(t.id, p.order_id)} className="rounded-full bg-ink/10 px-3 py-1 text-xs font-bold text-ink disabled:opacity-50">No-show</button>
+                    <button type="button" disabled={busy} onClick={() => void cancelPassenger(t.id, p.order_id)} className="rounded-full bg-red-50 px-3 py-1 text-xs font-bold text-red-700 disabled:opacity-50">Cancel &amp; refund</button>
+                  </div>
+                )}
+              </div>
               <ActiveRide
                 onChange={load}
                 ride={{

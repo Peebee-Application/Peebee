@@ -37,7 +37,7 @@ import { getRideTrackingSettings } from "../settings/ride-tracking.js";
 import { computeCheckoutFees, isCashDepositOk, riderPayout } from "../lib/monetization.js";
 import { notifyUser } from "../lib/webpush.js";
 import { loadPeebeeThread } from "../wallet/alerts.js";
-import { beyondRiderRange, currentVisibilityRadiusKm, orderMatchPoint, ownRangeKm, parseDbTimestamp, riderRangeKm } from "./matching.js";
+import { beyondRiderRange, currentVisibilityRadiusKm, effectiveVisibilityRadiusKm, orderMatchPoint, ownRangeKm, parseDbTimestamp, riderRangeKm } from "./matching.js";
 import { redactOrder } from "./visibility.js";
 import { assignAvailableRider, PAID_ESCROW } from "./assignment.js";
 import { computeBidding, loadBiddingContext, validateBid } from "./bidding.js";
@@ -1492,7 +1492,7 @@ async function findAutoMatchCandidate(
   if (await isCarOrder(id)) return findCarCandidate(id, order);
   const { serviceRangeKm, riderVisibilityRangeKm } = await getDeliverySettings();
   const matchPoint = orderMatchPoint(order);
-  const visibleRadiusKm = currentVisibilityRadiusKm(order.updated_at as string);
+  const visibleRadiusKm = await effectiveVisibilityRadiusKm(order);
   const fullyOpen = visibleRadiusKm == null;
   const ownRangeColumn = (await hasColumn("riders", "visibility_range_km")) ? ", r.visibility_range_km" : "";
 
@@ -1729,7 +1729,7 @@ orderRoutes.post("/orders/:id/claim", requireRole("rider"), async (c) => {
     return c.json({ error: "out_of_range", message: "This job is outside your range." }, 403);
   }
   if (distanceKm != null) {
-    const visibleRadiusKm = currentVisibilityRadiusKm(order.updated_at as string);
+    const visibleRadiusKm = await effectiveVisibilityRadiusKm(order);
     if (visibleRadiusKm != null && distanceKm > visibleRadiusKm) {
       return c.json(
         { error: "not_yet_visible", message: "This order isn't open to your area yet — try again shortly" },
@@ -1840,7 +1840,7 @@ orderRoutes.post("/orders/:id/apply", requireRole("rider"), async (c) => {
     return c.json({ error: "out_of_range", message: "This job is outside your range." }, 403);
   }
   if (distanceKm != null) {
-    const visibleRadiusKm = currentVisibilityRadiusKm(order.updated_at as string);
+    const visibleRadiusKm = await effectiveVisibilityRadiusKm(order);
     if (visibleRadiusKm != null && distanceKm > visibleRadiusKm) {
       return c.json(
         { error: "not_yet_visible", message: "This order isn't open to your area yet — try again shortly" },
@@ -2069,6 +2069,26 @@ orderRoutes.post("/orders/:id/cancel", async (c) => {
   if (!CANCELLABLE_STAGES.includes(order.stage as string)) {
     return c.json({ error: "invalid_stage", message: `Cannot cancel from stage ${order.stage}` }, 409);
   }
+  // RideShare seat bookings belong to a specific scheduled trip/driver and must NEVER be detached into generic on-demand matching.
+  const { getCarpoolSeatForOrder, releaseStaleSeats } = await import("../car/carpool.js");
+  const carpoolSeat = await getCarpoolSeatForOrder(id);
+  if (carpoolSeat) {
+    const anyPayment = await db.execute({
+      sql: "SELECT 1 FROM payments WHERE order_id = ? AND type = 'collection' AND status IN ('pending', 'unknown', 'successful') LIMIT 1",
+      args: [id],
+    });
+    if (anyPayment.rows.length > 0) {
+      return c.json({
+        error: "rideshare_paid_cancel_blocked",
+        message: "This RideShare passenger has paid or has a payment in progress. Use the RideShare passenger cancellation (which refunds their wallet) or contact support.",
+      }, 409);
+    }
+    await touchOrder(id, { stage: "Cancelled" });
+    await db.execute({ sql: "UPDATE lists SET status = 'cancelled', updated_at = datetime('now') WHERE id = ?", args: [String(order.list_id)] });
+    await logEvent(id, "Cancelled", "RideShare driver cancelled unpaid seat reservation", user.sub);
+    await releaseStaleSeats();
+    return c.json({ order: await getOrder(id) });
+  }
   if (order.restaurant_id && (["Deliver", "Arrived"].includes(String(order.stage)) || order.food_pickup_rider_confirmed_at)) {
     return c.json({
       error: "custody_pending",
@@ -2154,6 +2174,7 @@ orderRoutes.post("/orders/:id/close-unpaid", async (c) => {
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
   try {
+    await assertOrderEnvironment(order);
     assertRider(order, user.sub);
   } catch (e) {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
@@ -2206,6 +2227,7 @@ orderRoutes.post("/orders/:id/customer-cancel", async (c) => {
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
   try {
+    await assertOrderEnvironment(order);
     assertCustomer(order, user.sub);
   } catch (e) {
     if (e instanceof HttpError) return c.json({ error: "cannot_cancel", message: e.message }, e.status);
@@ -2216,6 +2238,10 @@ orderRoutes.post("/orders/:id/customer-cancel", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   const result = await cancelCustomerOrder(order, user.sub, parsed.data.acceptedFee, { customerInitiated: true });
   if (result.error) return c.json({ error: "cannot_cancel", message: result.error }, 409);
+  if (await hasTable("carpool_seats")) {
+    const { releaseStaleSeats } = await import("../car/carpool.js");
+    await releaseStaleSeats().catch(() => undefined);
+  }
 
   return c.json({ order: await getOrder(id) });
 });
@@ -2229,6 +2255,7 @@ orderRoutes.post("/orders/:id/customer-delete", async (c) => {
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
   try {
+    await assertOrderEnvironment(order);
     assertCustomer(order, user.sub);
     assertCustomerCancellable(order);
   } catch (e) {
@@ -2346,6 +2373,12 @@ orderRoutes.get("/orders/:id/checkout", async (c) => {
 orderRoutes.get("/orders/:id/breakdown", async (c) => {
   const order = await getOrder(c.req.param("id"));
   if (!order) return c.json({ error: "not_found" }, 404);
+  try {
+    await assertOrderEnvironment(order);
+  } catch (e) {
+    if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
+    throw e;
+  }
   if (order.customer_id !== c.get("user").sub) return c.json({ error: "forbidden" }, 403);
   const orders = (await hasColumn("orders", "delivery_bundle_id")) ? await deliveryOrders(order) : [order];
   const breakdown = await checkoutBreakdown(orders);
@@ -2364,19 +2397,43 @@ orderRoutes.post("/orders/:id/fund", async (c) => {
     if (e instanceof HttpError) return c.json({ error: e.message }, e.status);
     throw e;
   }
-  // Ride Share: revalidate seat hold expiry before accepting payment so an expired hold can never be funded.
+  // Ride Share: revalidate seat hold expiry, driver/vehicle/permit/route eligibility, and immutable accepted terms before accepting payment.
   if (await hasTable("carpool_seats")) {
-    const seatRow = (await db.execute({ sql: "SELECT id, status, trip_id FROM carpool_seats WHERE order_id = ? LIMIT 1", args: [id] })).rows[0] as Row | undefined;
+    const hasTermsSnap = await hasColumn("carpool_seats", "terms_snapshot_json");
+    const seatRow = (await db.execute({
+      sql: `SELECT id, status, trip_id, amount${hasTermsSnap ? ", terms_snapshot_json" : ""} FROM carpool_seats WHERE order_id = ? LIMIT 1`,
+      args: [id],
+    })).rows[0] as Row | undefined;
     if (seatRow) {
-      const { releaseStaleSeats } = await import("../car/carpool.js");
+      const { eligibleTripSql, releaseStaleSeats, routeLiveSql } = await import("../car/carpool.js");
       await releaseStaleSeats();
+      const [eligibleSql, liveRouteClause] = await Promise.all([eligibleTripSql("t"), routeLiveSql("t")]);
       const freshSeat = (await db.execute({
-        sql: "SELECT cs.status, t.status AS trip_status, t.depart_at FROM carpool_seats cs JOIN carpool_trips t ON t.id = cs.trip_id WHERE cs.id = ?",
+        sql: `SELECT cs.status, t.status AS trip_status, t.depart_at,
+                     CASE WHEN ${eligibleSql} AND ${liveRouteClause} THEN 1 ELSE 0 END AS eligible
+              FROM carpool_seats cs JOIN carpool_trips t ON t.id = cs.trip_id WHERE cs.id = ?`,
         args: [String(seatRow.id)],
       })).rows[0] as Row | undefined;
       order = (await getOrder(id)) ?? order;
       if (!freshSeat || freshSeat.status !== "booked" || order.stage === "Cancelled" || freshSeat.trip_status === "cancelled" || freshSeat.trip_status === "completed") {
         return c.json({ error: "hold_expired", message: "Your seat hold expired or the trip is no longer available. Search again to book a seat." }, 409);
+      }
+      if (Number(freshSeat.eligible) !== 1) {
+        return c.json({ error: "trip_not_eligible", message: "This trip's driver, vehicle, or route is no longer active. Search again for another trip." }, 409);
+      }
+      // RS2-04: Never charge an unconfirmed or drifted fare relative to the immutable accepted seat terms snapshot.
+      const expectedSeatTotal = (() => {
+        if (hasTermsSnap && seatRow.terms_snapshot_json) {
+          try {
+            const snap = JSON.parse(String(seatRow.terms_snapshot_json)) as { total?: number };
+            if (Number.isFinite(Number(snap.total)) && Number(snap.total) > 0) return Number(snap.total);
+          } catch { /* fallback to seatRow.amount */ }
+        }
+        return Number(seatRow.amount);
+      })();
+      const currentOrderTotal = Number((order.final_total as number | null) ?? (order.estimated_total as number | null) ?? 0);
+      if (currentOrderTotal !== expectedSeatTotal) {
+        return c.json({ error: "terms_mismatch", message: "The seat fare no longer matches your accepted booking terms. Cancel this hold and re-confirm before paying." }, 409);
       }
     }
   }
@@ -3621,6 +3678,9 @@ orderRoutes.post("/orders/:id/deliver", async (c) => {
   if (!["Shop", "Substitute", "Approve"].includes(order.stage as string)) {
     return c.json({ error: "invalid_stage", message: `Cannot start delivery from stage ${order.stage}` }, 409);
   }
+  const { assertCarpoolOrderStageAllowed } = await import("../car/carpool.js");
+  const carpoolDeliverCheck = await assertCarpoolOrderStageAllowed(order, "deliver");
+  if (!carpoolDeliverCheck.ok) return c.json({ error: carpoolDeliverCheck.error, message: carpoolDeliverCheck.message }, carpoolDeliverCheck.status);
 
   const parsed = deliverSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
@@ -3722,6 +3782,9 @@ orderRoutes.post("/orders/:id/arrived", async (c) => {
   if (order.stage !== "Deliver") {
     return c.json({ error: "invalid_stage", message: `Cannot mark arrived from stage ${order.stage}` }, 409);
   }
+  const { assertCarpoolOrderStageAllowed } = await import("../car/carpool.js");
+  const carpoolArrivedCheck = await assertCarpoolOrderStageAllowed(order, "arrived");
+  if (!carpoolArrivedCheck.ok) return c.json({ error: carpoolArrivedCheck.error, message: carpoolArrivedCheck.message }, carpoolArrivedCheck.status);
   if (await relayBlocksFinalSteps(id)) {
     return c.json({ error: "relay_leg_pending", message: "This parcel is being relayed. The last rider marks arrival after collecting it from the matatu." }, 409);
   }
@@ -3772,8 +3835,12 @@ orderRoutes.post("/orders/:id/picked-up", async (c) => {
   if (order.stage !== "Arrived") {
     return c.json({ error: "invalid_stage", message: `Cannot confirm pickup from stage ${order.stage}` }, 409);
   }
+  const { assertCarpoolOrderStageAllowed, onCarpoolOrderStageChanged } = await import("../car/carpool.js");
+  const carpoolPickupCheck = await assertCarpoolOrderStageAllowed(order, "picked_up");
+  if (!carpoolPickupCheck.ok) return c.json({ error: carpoolPickupCheck.error, message: carpoolPickupCheck.message }, carpoolPickupCheck.status);
 
   if (!await finishWaiting(order, "PickedUp", user.sub)) return c.json({ error: "invalid_stage" }, 409);
+  await onCarpoolOrderStageChanged(id, "PickedUp");
   await logEvent(id, "PickedUp", "Passenger picked up, heading to destination", user.sub);
 
   if (order.customer_id) {
@@ -3812,6 +3879,9 @@ orderRoutes.post("/orders/:id/handover", async (c) => {
   if (!allowedStages.includes(order.stage as string)) {
     return c.json({ error: "invalid_stage", message: order.is_ride ? "The rider must arrive and pick you up before completing the ride." : `Cannot hand over from stage ${order.stage}` }, 409);
   }
+  const { assertCarpoolOrderStageAllowed } = await import("../car/carpool.js");
+  const carpoolHandoverCheck = await assertCarpoolOrderStageAllowed(order, "handover");
+  if (!carpoolHandoverCheck.ok) return c.json({ error: carpoolHandoverCheck.error, message: carpoolHandoverCheck.message }, carpoolHandoverCheck.status);
   // Multi-stop rides must complete all agreed intermediate stops before final handover.
   if (order.is_ride && Number(order.stop_count ?? 0) > 0 && !["Handover", "Settle"].includes(String(order.stage))) {
     const stops = await loadStops(id);
@@ -3901,6 +3971,9 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
   if (order.stage !== "Handover") {
     return c.json({ error: "invalid_stage", message: `Cannot settle from stage ${order.stage}` }, 409);
   }
+  const { assertCarpoolOrderStageAllowed, onCarpoolOrderStageChanged } = await import("../car/carpool.js");
+  const carpoolSettleCheck = await assertCarpoolOrderStageAllowed(order, "settle");
+  if (!carpoolSettleCheck.ok) return c.json({ error: carpoolSettleCheck.error, message: carpoolSettleCheck.message }, carpoolSettleCheck.status);
 
   if (isConcierge(order) && order.funds_model !== "merchant_allocations_v1") {
     const funding = await shoppingFunding(order);
@@ -4020,8 +4093,10 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
           }
         } else if (payout > 0 && car) {
           const settledNow = await settleCarBooking(order, payout, user.sub, [claimStmt, requireChangedRow]);
-          if (settledNow) claimedAtomically = true;
-          else if (!(await claimOrderNow())) return atomicAbortResult();
+          if (settledNow) {
+            claimedAtomically = true;
+            await onCarpoolOrderStageChanged(id, "Settle");
+          } else if (!(await claimOrderNow())) return atomicAbortResult();
         } else {
           const balanceColumn = order.environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
           const credit: DbStatement = {
