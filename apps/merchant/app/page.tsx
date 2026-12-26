@@ -40,6 +40,7 @@ export default function DashboardPage() {
   const tiles = filterByModule(
     [
       { href: "/payments", label: "Payments", icon: CreditCard },
+      { href: "/orders", label: "Orders", icon: Store, module: "buy.marketplace" },
       { href: "/store", label: "Store", icon: Store, module: "buy.marketplace" },
       ...(plan?.pages?.services ? [{ href: "/services", label: "Services", icon: Briefcase }] : []),
       ...(plan?.pages?.outlets ? [{ href: "/outlets", label: "Outlets", icon: Building2 }] : []),
@@ -49,7 +50,7 @@ export default function DashboardPage() {
     moduleOn,
   );
   const statusTone = merchant.status === "active" ? "approved" : merchant.status === "suspended" || merchant.status === "rejected" ? "muted" : "pending";
-  const tileSub: Record<string, string> = { "/payments": "Confirm & track", "/store": "Products & orders", "/services": "Bookings", "/outlets": "Pay codes", "/deliveries": "Send & track", "/activity": "Money in & out" };
+  const tileSub: Record<string, string> = { "/payments": "Confirm & track", "/orders": "Accept & handoff", "/store": "Products & catalog", "/services": "Bookings", "/outlets": "Pay codes", "/deliveries": "Send & track", "/activity": "Money in & out" };
   return <div className="pv-main pv-stack mx-home" data-testid="merchant-home">
     <header className="pv-greeting">
       <h1 className="pv-title">{merchant.display_name}</h1>

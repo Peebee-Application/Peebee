@@ -233,11 +233,12 @@ storeItemRoutes.put("/merchants/me/store/items/:id", requireAuth, async (c) => {
   }
 
   const touchVariants = Array.isArray(raw.variants);
-  const existing = (await db.execute({ sql: "SELECT id, option1_value, option2_value FROM store_product_variants WHERE product_id = ?", args: [productId] })).rows as Row[];
+  const hasOpt3 = await hasColumn("store_product_variants", "option3_value");
+  const existing = (await db.execute({ sql: `SELECT id, option1_value, option2_value${hasOpt3 ? ", option3_value" : ""} FROM store_product_variants WHERE product_id = ?`, args: [productId] })).rows as Row[];
   let hasVariants = existing.length > 0;
   let quantity = item.inventory_quantity;
   if (touchVariants) {
-    const byValues = new Map(existing.map((v) => [[v.option1_value, v.option2_value].filter((x) => x != null && x !== "").map(String).sort().join("\u0001"), String(v.id)]));
+    const byValues = new Map(existing.map((v) => [[v.option1_value, v.option2_value, hasOpt3 ? v.option3_value : null].filter((x) => x != null && x !== "").map(String).sort().join("\u0001"), String(v.id)]));
     const variants = (item.variants ?? []).map((v) => ({ ...v, id: v.id ?? byValues.get([...v.values].sort().join("\u0001")) }));
     try {
       await writeProductVariations(productId, existing.map((v) => String(v.id)), { options: variants.length ? item.options ?? [] : [], variants }, await getProductVariationSettings());

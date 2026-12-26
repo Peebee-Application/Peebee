@@ -19,6 +19,7 @@ import { useAuth } from "../../lib/auth-context";
 export default function ApplyPage() {
   const { user, refreshMerchants, logout } = useAuth();
   const [categories, setCategories] = useState<MerchantCategory[]>([]);
+  const [businessKind, setBusinessKind] = useState<"business" | "personal_seller">("business");
   const [legalName, setLegalName] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [outletName, setOutletName] = useState("");
@@ -47,7 +48,7 @@ export default function ApplyPage() {
     setBusy(true);
     setError("");
     try {
-      await api.applyAsMerchant({ legalName, displayName, outletName, categoryId, phone: phone || undefined, address: address || undefined, ...location });
+      await api.applyAsMerchant({ legalName, displayName, outletName, categoryId, businessKind, phone: phone || undefined, address: address || undefined, ...location } as any);
       await refreshMerchants();
     } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(false); }
   }
@@ -72,7 +73,14 @@ export default function ApplyPage() {
     <form onSubmit={submit} className="pv-card mx-form mx-form-columns" aria-labelledby="mx-business-title">
       <div className="mx-form-group">
       <div className="mx-form-head"><span className="pv-well"><Store size={20} aria-hidden /></span><h2 id="mx-business-title" className="pv-h2">Business details</h2></div>
-      <label className="pv-field"><span>Registered legal name</span><input required value={legalName} onChange={(e) => setLegalName(e.target.value)} placeholder="As on your registration" autoComplete="organization" /></label>
+      <div className="pv-field">
+        <span id="mx-kind">Seller type</span>
+        <Select aria-labelledby="mx-kind" value={businessKind} onValueChange={(v) => setBusinessKind(v === "personal_seller" ? "personal_seller" : "business")}>
+          <option value="business">Registered business / Supermarket</option>
+          <option value="personal_seller">Independent grocery shop / Stall / Individual seller</option>
+        </Select>
+      </div>
+      <label className="pv-field"><span>{businessKind === "personal_seller" ? "Owner full name" : "Registered legal name"}</span><input required value={legalName} onChange={(e) => setLegalName(e.target.value)} placeholder={businessKind === "personal_seller" ? "As on your National ID" : "As on your registration"} autoComplete="organization" /></label>
       <label className="pv-field"><span>Trading name</span><input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="The name customers know" /></label>
       <div className="pv-field"><span id="mx-category">Business category</span><Select aria-labelledby="mx-category" required value={categoryId} onValueChange={(value) => setCategoryId(value)}><option value="">Choose a category</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</Select></div>
       </div>

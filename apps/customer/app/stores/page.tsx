@@ -137,36 +137,43 @@ export default function StoresPage() {
           category: c.category || "stores",
           live_channel_title: c.live_channel_title,
           live_stream_url: c.live_stream_url,
-          live_viewer_count: c.live_viewer_count || 215,
+          live_viewer_count: Number(c.live_viewer_count) || 0,
         }));
       setLiveChannels(live);
 
-      // Load products from primary boutique store
+      // Load products across active retail stores (up to 12) instead of only stores[0]
       if (retailStores.length > 0) {
-        const primaryStore = retailStores[0];
-        const prodRes = await api.getMarketplaceStoreProducts(primaryStore.id).catch(() => ({ products: [] }));
-        const prods: ProductItem[] = (prodRes.products || []).map((p: any) => ({
-          id: p.id,
-          store_id: primaryStore.id,
-          store_name: primaryStore.name,
-          title: p.title,
-          description: p.description,
-          price: Number(p.price) || 0,
-          compare_at_price: p.compare_at_price ? Number(p.compare_at_price) : null,
-          badge: p.badge,
-          image_url: p.image_url,
-          category_name: p.category_name,
-          // Keep options so cards can show "from" pricing and add the default option.
-          variants: Array.isArray(p.variants)
-            ? p.variants.map((v: any) => ({
-                id: String(v.id),
-                title: String(v.title),
-                price: Number(v.price) || 0,
-                compare_at_price: v.compare_at_price ? Number(v.compare_at_price) : null,
-              }))
-            : null,
-        }));
-        setFeaturedProducts(prods);
+        const subset = retailStores.slice(0, 12);
+        const results = await Promise.all(
+          subset.map(async (st) => {
+            try {
+              const prodRes = await api.getMarketplaceStoreProducts(st.id).catch(() => ({ products: [] }));
+              return (prodRes.products || []).map((p: any) => ({
+                id: p.id,
+                store_id: st.id,
+                store_name: st.name,
+                title: p.title,
+                description: p.description,
+                price: Number(p.price) || 0,
+                compare_at_price: p.compare_at_price ? Number(p.compare_at_price) : null,
+                badge: p.badge,
+                image_url: p.image_url,
+                category_name: p.category_name,
+                variants: Array.isArray(p.variants)
+                  ? p.variants.map((v: any) => ({
+                      id: String(v.id),
+                      title: String(v.title),
+                      price: Number(v.price) || 0,
+                      compare_at_price: v.compare_at_price ? Number(v.compare_at_price) : null,
+                    }))
+                  : null,
+              }));
+            } catch {
+              return [];
+            }
+          }),
+        );
+        setFeaturedProducts(results.flat());
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -280,8 +287,8 @@ export default function StoresPage() {
 
       <PromoBanner
         eyebrow="Verified stores"
-        title="Free delivery over UGX 50,000"
-        body="Shop fashion, gadgets and beauty from trusted Kampala stores."
+        title="Shop verified local stores"
+        body="Delivery fees are calculated for your exact address at checkout."
         icon={<ShoppingBasket className="h-8 w-8" aria-hidden />}
       />
 
