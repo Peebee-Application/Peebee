@@ -340,6 +340,7 @@ export function channelsMethods(request: Request) {
     adminChannelsOverview() { return request<ChannelsAdminOverview>("/v1/admin/channels"); },
     adminChannelsConfig() { return request<{ config: ChannelsConfig; fields: unknown[]; sections: unknown[] }>("/v1/admin/channels/config"); },
     adminSaveChannelsConfig(patch: unknown) { return send<{ config: ChannelsConfig }>("PUT", "/v1/admin/channels/config", patch); },
+    adminResolveProjectPilotAccount(identifier:string) { return send<{ account:{id:string;name:string} }>("POST","/v1/admin/clarion/projects/pilot-account/resolve",{identifier}); },
     adminRewardRates() { return request<{ rates: Array<{ id: string; effectiveFrom: string; ugxPer1000Points: number; note: string | null }>; currentUgxPer1000: number }>("/v1/admin/channels/rates"); },
     adminAddRewardRate(input: { effectiveFrom: string; ugxPer1000Points: number; note?: string }) { return send<{ id: string }>("POST", "/v1/admin/channels/rates", input); },
     adminChannelPosts(status: string) {
