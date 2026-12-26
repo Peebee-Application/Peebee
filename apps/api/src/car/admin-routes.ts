@@ -8,6 +8,7 @@ import { newId } from "../lib/ids.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { completeRental, rentalSettlementPending } from "./selfdrive.js";
+import { cancelCarpoolPassengerBooking, releaseStaleSeats } from "./carpool.js";
 import { getCarSettings, getPlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { documentKinds, vehiclePhotoIds } from "./routes.js";
@@ -359,4 +360,119 @@ carAdminRoutes.post("/admin/car/rentals/:id/resolve", requirePermission("payment
   if (!done) return c.json({ error: "invalid_status", message: "This claim was already settled." }, 409);
   await logActivity({ actor: user, action: "car.rental.resolve", entityType: "rental", entityId: id, summary: `Ruled on a damage claim: owner keeps UGX ${parsed.data.damageAmount.toLocaleString("en-UG")}`, after: parsed.data, ip: clientIp(c) });
   return c.json({ ok: true });
+});
+
+// ---- RideShare oversight & disruption recovery --------------------------------
+
+carAdminRoutes.get("/admin/car/rideshare/trips", requirePermission("car.view"), async (c) => {
+  if (!(await hasTable("carpool_trips"))) return c.json({ trips: [] });
+  await releaseStaleSeats();
+  const environment = await getPlatformEnvironment();
+  const status = c.req.query("status");
+  const hasBoarding = await hasColumn("carpool_seats", "boarding_status");
+  const hasReason = await hasColumn("carpool_seats", "disruption_reason");
+  const trips = (await db.execute({
+    sql: `SELECT t.*, d.name AS driver_name, v.plate, cp.driver_status, cp.licence_expiry
+          FROM carpool_trips t
+          JOIN users d ON d.id = t.driver_id
+          JOIN vehicles v ON v.id = t.vehicle_id
+          LEFT JOIN car_partners cp ON cp.user_id = t.driver_id
+          WHERE t.environment = ?${status ? " AND t.status = ?" : ""}
+          ORDER BY t.depart_at DESC LIMIT 80`,
+    args: status ? [environment, status] : [environment],
+  })).rows as Row[];
+  const out = [];
+  for (const t of trips) {
+    const seats = (await db.execute({
+      sql: `SELECT cs.order_id, cs.passenger_id, cs.seats, cs.amount, cs.status AS seat_status,
+                   ${hasBoarding ? "cs.boarding_status" : "'scheduled' AS boarding_status"},
+                   ${hasReason ? "cs.disruption_reason" : "NULL AS disruption_reason"},
+                   u.name AS passenger_name, o.stage, o.rider_id, o.pickup_address, o.destination_address,
+                   CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status IN ('pending','unknown')) THEN 'pending'
+                        WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.type='collection' AND p.status='successful') THEN 'paid'
+                        ELSE 'unpaid' END AS payment_status
+            FROM carpool_seats cs JOIN users u ON u.id = cs.passenger_id JOIN orders o ON o.id = cs.order_id
+            WHERE cs.trip_id = ? AND o.environment = ?
+            ORDER BY cs.created_at ASC`,
+      args: [String(t.id), environment],
+    })).rows as Row[];
+    out.push({ ...t, passengers: seats.map((s) => ({ ...s, assigned: s.rider_id === t.driver_id })) });
+  }
+  return c.json({ trips: out });
+});
+
+carAdminRoutes.post("/admin/car/rideshare/trips/:id/passengers/:orderId/cancel", requirePermission("car.manage"), async (c) => {
+  const tripId = c.req.param("id") as string;
+  const orderId = c.req.param("orderId") as string;
+  const user = c.get("user");
+  const parsed = z.object({ reason: z.string().trim().min(3).max(240) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const environment = await getPlatformEnvironment();
+  const res = await cancelCarpoolPassengerBooking({
+    tripId,
+    orderId,
+    actorId: user.sub,
+    actorRole: "admin",
+    reason: parsed.data.reason,
+    environment,
+  });
+  if (!res.ok) return c.json({ error: res.error, message: res.message }, res.status);
+  await logActivity({
+    actor: user,
+    action: "car.rideshare.passenger.cancel",
+    entityType: "order",
+    entityId: orderId,
+    summary: `Cancelled RideShare seat on trip ${tripId} (refunded: ${res.refunded ? "yes" : "no"})`,
+    after: { tripId, orderId, reason: parsed.data.reason, refunded: res.refunded },
+    ip: clientIp(c),
+  });
+  return c.json({ ok: true, refunded: res.refunded });
+});
+
+carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("car.manage"), async (c) => {
+  const tripId = c.req.param("id") as string;
+  const user = c.get("user");
+  const parsed = z.object({ reason: z.string().trim().min(3).max(240) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const environment = await getPlatformEnvironment();
+  const trip = (await db.execute({
+    sql: "SELECT * FROM carpool_trips WHERE id = ? AND environment = ?",
+    args: [tripId, environment],
+  })).rows[0] as Row | undefined;
+  if (!trip) return c.json({ error: "not_found" }, 404);
+  if (["completed", "cancelled"].includes(String(trip.status))) {
+    return c.json({ error: "invalid_status", message: `Trip is already ${trip.status}.` }, 409);
+  }
+  const activeSeats = (await db.execute({
+    sql: "SELECT order_id FROM carpool_seats WHERE trip_id = ? AND status = 'booked'",
+    args: [tripId],
+  })).rows as Row[];
+  let refundedCount = 0;
+  for (const s of activeSeats) {
+    const res = await cancelCarpoolPassengerBooking({
+      tripId,
+      orderId: String(s.order_id),
+      actorId: user.sub,
+      actorRole: "admin",
+      reason: parsed.data.reason,
+      environment,
+    });
+    if (!res.ok) return c.json({ error: res.error, message: `Could not cancel passenger order ${s.order_id}: ${res.message}` }, res.status);
+    if (res.refunded) refundedCount += 1;
+  }
+  const hasCancelReason = await hasColumn("carpool_trips", "cancel_reason");
+  await db.execute({
+    sql: `UPDATE carpool_trips SET status = 'cancelled'${hasCancelReason ? ", cancel_reason = 'admin_cancelled'" : ""}, updated_at = datetime('now') WHERE id = ? AND environment = ?`,
+    args: [tripId, environment],
+  });
+  await logActivity({
+    actor: user,
+    action: "car.rideshare.trip.cancel",
+    entityType: "carpool_trip",
+    entityId: tripId,
+    summary: `Cancelled RideShare trip ${tripId} (${activeSeats.length} seats cancelled, ${refundedCount} refunded)`,
+    after: { tripId, reason: parsed.data.reason, cancelledSeats: activeSeats.length, refundedCount },
+    ip: clientIp(c),
+  });
+  return c.json({ ok: true, cancelledSeats: activeSeats.length, refundedCount });
 });

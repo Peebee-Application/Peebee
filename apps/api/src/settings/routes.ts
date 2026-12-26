@@ -514,6 +514,8 @@ const updateSchema = z.object({
         cutoffMinutes: z.number().int().min(0).max(24 * 60),
         payWithinMinutes: z.number().int().min(5).max(24 * 60),
         matchRadiusKm: z.number().int().min(1).max(200),
+        boardingLeadMinutes: z.number().int().min(10).max(360).optional(),
+        departureEarlyMinutes: z.number().int().min(5).max(360).optional(),
       }),
       selfDrive: z.object({
         enabled: z.boolean(),

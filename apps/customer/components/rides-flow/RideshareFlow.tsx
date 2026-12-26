@@ -54,6 +54,7 @@ export function RideshareFlow() {
   const [pay, setPay] = useState<PayMethod>("wallet");
   const [terms, setTerms] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [orderStage, setOrderStage] = useState<string | null>(null);
   const [rating, setRating] = useState(0);
   const [praise, setPraise] = useState<string[]>([]);
 
@@ -82,6 +83,10 @@ export function RideshareFlow() {
 
   const selected = routes?.find((r) => s.from && s.to && r.key === rideshareRouteKey(s.from, s.to)) ?? null;
   const trip = s.step === "route" ? detail?.trips.find((t) => t.tripId === s.tripId) ?? null : s.trip;
+  const tripStops = trip?.stops && trip.stops.length >= 2 ? trip.stops : null;
+  const validPickups = tripStops ? tripStops.slice(0, -1).map((st) => st.label) : (detail?.pickups ?? []);
+  const validDropoffs = tripStops ? tripStops.slice(1).map((st) => st.label).reverse() : (detail?.dropoffs ?? []);
+  const maxBookableSeats = Math.max(1, Math.min(trip?.seatsLeft ?? 1, detail?.maxSeatsPerBooking ?? trip?.seatsLeft ?? 4));
   const total = (trip?.seatPrice ?? 0) * s.seats;
   const firstName = trip?.driverName.split(" ")[0] ?? "Driver";
 
@@ -89,10 +94,15 @@ export function RideshareFlow() {
     if (!trip || busy) return;
     setBusy(true); setError(null);
     try {
-      const { order } = await api.carpoolBook(trip.tripId, s.seats, s.pickup ?? trip.pickup, trip.seatPrice, s.dropoff ?? trip.dropoff);
+      const chosenPickup = s.pickup ?? trip.pickup;
+      const chosenDropoff = s.dropoff ?? trip.dropoff;
+      const pickupStopId = tripStops?.find((st) => st.label.toLowerCase() === chosenPickup.toLowerCase())?.id;
+      const dropoffStopId = tripStops?.find((st) => st.label.toLowerCase() === chosenDropoff.toLowerCase())?.id;
+      const { order } = await api.carpoolBook(trip.tripId, s.seats, chosenPickup, trip.seatPrice, chosenDropoff, { pickupStopId, dropoffStopId });
       const paid = await payForOrder(order.id, pay, total, user?.phone ?? null);
       if (paid === "redirect") return;
       if (paid !== "paid") { router.push(`/orders/${order.id}/pay`); return; }
+      setOrderStage("Shop");
       patch({ step: "booked", orderId: order.id, pin: order.pin_code ?? null });
     } catch (e) {
       setError(errorMessage(e));
@@ -126,14 +136,22 @@ export function RideshareFlow() {
   }, [s, selected, trip, detail, total, pay, terms, busy, searchOpen, pointSheet, dateSheet, rating, praise]);
   useRegisterNavPrimaryAction(action);
 
-  // Booked trips move to "You arrived" once the order completes.
+  // Sync live order stage immediately on entering booked/tracking and poll every 10s so status is never fabricated.
   useEffect(() => {
-    if (s.step !== "tracking" || !s.orderId) return;
+    if ((s.step !== "tracking" && s.step !== "booked") || !s.orderId) return;
     const id = s.orderId;
-    const timer = window.setInterval(() => {
-      api.getOrder(id).then((o) => { if (["Handover", "Settle"].includes(String(o.order?.stage ?? ""))) patch({ step: "rate" }); }).catch(() => undefined);
-    }, 20_000);
-    return () => window.clearInterval(timer);
+    let live = true;
+    const sync = () => {
+      api.getOrder(id).then((o) => {
+        if (!live) return;
+        const stage = String(o.order?.stage ?? "");
+        setOrderStage(stage || null);
+        if (["Handover", "Settle"].includes(stage)) patch({ step: "rate" });
+      }).catch(() => undefined);
+    };
+    sync();
+    const timer = window.setInterval(sync, 10_000);
+    return () => { live = false; window.clearInterval(timer); };
   }, [s.step, s.orderId, patch]);
 
   return (
@@ -143,7 +161,7 @@ export function RideshareFlow() {
         onDate={(d) => patch({ date: d, tripId: null })} onPickDate={() => setDateSheet(true)} onTrip={(t) => patch({ tripId: t.tripId })}
         onPoint={setPointSheet}
         onFollow={async (follow, notifyOn) => { if (!s.from || !s.to) return; setDetail((d) => d ? { ...d, following: follow, notifyOn: notifyOn ?? d.notifyOn } : d); await api.rideshareFollow(s.from, s.to, follow, notifyOn).catch((e) => setError(errorMessage(e))); }} />}
-      {s.step === "seats" && trip && <SeatsStep trip={trip} seats={s.seats} pickup={s.pickup ?? trip.pickup} dropoff={s.dropoff ?? trip.dropoff} onSeats={(n) => patch({ seats: n })} />}
+      {s.step === "seats" && trip && <SeatsStep trip={trip} seats={Math.min(s.seats, maxBookableSeats)} maxSeats={maxBookableSeats} pickup={s.pickup ?? trip.pickup} dropoff={s.dropoff ?? trip.dropoff} onSeats={(n) => patch({ seats: n })} />}
       {s.step === "checkout" && trip && (
         <>
           <Head title="Checkout" />
@@ -175,9 +193,30 @@ export function RideshareFlow() {
           </div>
         </>
       )}
-      {s.step === "tracking" && trip && (
+      {s.step === "tracking" && trip && (() => {
+        const st = orderStage ?? "Shop";
+        const isCancelled = st === "Cancelled";
+        const isPickedUp = st === "PickedUp";
+        const isArrived = st === "Arrived";
+        const isEnRouteToPickup = st === "Deliver";
+        const isScheduled = !isCancelled && !isPickedUp && !isArrived && !isEnRouteToPickup;
+        const badgeText = isCancelled
+          ? "Cancelled"
+          : isPickedUp
+            ? "On the way to drop-off"
+            : isArrived
+              ? "Driver at pick-up"
+              : isEnRouteToPickup
+                ? "Driver heading to pick-up"
+                : `Scheduled · ${relDay(dayOfIso(trip.departAt))} ${kampalaTime(trip.departAt)}`;
+        return (
         <>
-          <div className="rd-map" style={{ height: 300 }}><MapArt height={300} kind="ride" /><span className="rfx-pill glass" style={{ position: "absolute", left: 12, top: 12 }}><span className="rfx-dot" />On the way</span></div>
+          <div className="rd-map" style={{ height: 300 }}>
+            <MapArt height={300} kind="ride" />
+            <span className="rfx-pill glass" style={{ position: "absolute", left: 12, top: 12 }}>
+              <span className="rfx-dot" />{badgeText}
+            </span>
+          </div>
           <div className="rfx-card">
             <div className="rd-drv">
               <Avatar src={trip.driverPhoto} name={trip.driverName} lg />
@@ -186,11 +225,22 @@ export function RideshareFlow() {
               <button type="button" className="rfx-ico sm" aria-label={`Call ${firstName}`} onClick={() => { if (s.orderId) router.push(`/orders/${s.orderId}?call=1`); }}><Phone size={20} aria-hidden /></button>
             </div>
             <div style={{ height: 14 }} />
-            <div className="rd-prog"><div className="n done"><i><Check size={16} aria-hidden /></i>Picked up</div><div className="l done" /><div className="n on"><i><Car size={16} aria-hidden /></i>On the way</div><div className="l" /><div className="n"><i><MapPin size={16} aria-hidden /></i>Arrive</div></div>
+            {isCancelled ? (
+              <p className="rfx-s">This RideShare seat was cancelled. Any paid balance is returned to your Peebee wallet.</p>
+            ) : (
+              <div className="rd-prog">
+                <div className={cx("n", isScheduled ? "on" : "done")}><i><Clock size={16} aria-hidden /></i>Scheduled</div>
+                <div className={cx("l", !isScheduled && "done")} />
+                <div className={cx("n", (isEnRouteToPickup || isArrived) ? "on" : isPickedUp ? "done" : "")}><i><Check size={16} aria-hidden /></i>{isArrived ? "At pick-up" : "Board"}</div>
+                <div className={cx("l", isPickedUp && "done")} />
+                <div className={cx("n", isPickedUp ? "on" : "")}><i><Car size={16} aria-hidden /></i>On trip</div>
+              </div>
+            )}
           </div>
           <RouteBox a={s.pickup ?? trip.pickup} b={s.dropoff ?? trip.dropoff} right={<Pill tone="gold">{s.seats} seat{s.seats === 1 ? "" : "s"}</Pill>} />
         </>
-      )}
+        );
+      })()}
       {s.step === "rate" && trip && (
         <>
           <Success icon={Flag} title="You arrived" sub={`${s.dropoff ?? trip.dropoff} · Paid ${ugx(total)}`} />
@@ -211,7 +261,7 @@ export function RideshareFlow() {
       {searchOpen && <SearchSheet routes={routes ?? []} from={s.from ?? ""} onClose={() => setSearchOpen(false)} onPick={(r) => { patch({ from: r.from, to: r.to }); setSearchOpen(false); }} />}
       {pointSheet && detail && (
         <Sheet title={pointSheet === "pickup" ? "Pick-up point" : "Drop-off point"} icon={MapPin} onClose={() => setPointSheet(null)}>
-          <PickList items={pointSheet === "pickup" ? detail.pickups : detail.dropoffs} value={(pointSheet === "pickup" ? s.pickup : s.dropoff) ?? ""} onPick={(v) => { patch(pointSheet === "pickup" ? { pickup: v } : { dropoff: v }); setPointSheet(null); }} />
+          <PickList items={pointSheet === "pickup" ? validPickups : validDropoffs} value={(pointSheet === "pickup" ? s.pickup : s.dropoff) ?? ""} onPick={(v) => { patch(pointSheet === "pickup" ? { pickup: v } : { dropoff: v }); setPointSheet(null); }} />
         </Sheet>
       )}
       {dateSheet && (
@@ -238,7 +288,6 @@ function RouteCard({ r, on, tag, onClick }: { r: RideshareRouteSummary; on: bool
 function RoutesHome({ routes, selectedKey, onSelect, onSearch }: { routes: RideshareRouteSummary[] | null; selectedKey: string | null; onSelect: (r: RideshareRouteSummary) => void; onSearch: () => void }) {
   const popular = routes?.filter((r) => !r.upcountry) ?? [];
   const upcountry = routes?.filter((r) => r.upcountry) ?? [];
-  const near = popular[0]?.from;
   return (
     <>
       <Head title="Rideshare" right={<Pill icon={Users}>Shared seats</Pill>} />
@@ -246,8 +295,8 @@ function RoutesHome({ routes, selectedKey, onSelect, onSearch }: { routes: Rides
       {routes === null && <div className="rr-rows"><div className="rfx-skel" style={{ height: 96 }} /><div className="rfx-skel" style={{ height: 96 }} /><div className="rfx-skel" style={{ height: 96 }} /></div>}
       {popular.length > 0 && (
         <div className="rr-grp">
-          <SecHead title="Popular routes" right={near ? `Near ${near}` : undefined} />
-          <div className="rr-rows">{popular.map((r, i) => <RouteCard key={r.key} r={r} on={r.key === selectedKey} tag={i === 0 ? "Your route" : undefined} onClick={() => onSelect(r)} />)}</div>
+          <SecHead title="Popular routes" />
+          <div className="rr-rows">{popular.map((r, i) => <RouteCard key={r.key} r={r} on={r.key === selectedKey} tag={i === 0 ? "Most trips" : undefined} onClick={() => onSelect(r)} />)}</div>
         </div>
       )}
       {upcountry.length > 0 && (
@@ -354,7 +403,7 @@ function RoutePage({ from, to, date, detail, tripId, pickup, dropoff, onDate, on
   );
 }
 
-function SeatsStep({ trip, seats, pickup, dropoff, onSeats }: { trip: RideshareDriverTrip; seats: number; pickup: string; dropoff: string; onSeats: (n: number) => void }) {
+function SeatsStep({ trip, seats, maxSeats, pickup, dropoff, onSeats }: { trip: RideshareDriverTrip; seats: number; maxSeats: number; pickup: string; dropoff: string; onSeats: (n: number) => void }) {
   const day = dayOfIso(trip.departAt);
   return (
     <>
@@ -370,7 +419,7 @@ function SeatsStep({ trip, seats, pickup, dropoff, onSeats }: { trip: RideshareD
       <RouteBox a={pickup} b={dropoff} right={trip.durationMin ? <Pill>{trip.durationMin} min</Pill> : <span />} />
       <div className="rfx-card">
         <div className="rfx-row" style={{ marginBottom: 12 }}><div className="rfx-sp"><div className="rfx-t">Seats</div><div className="rfx-s">{trip.seatsLeft} seat{trip.seatsLeft === 1 ? "" : "s"} left</div></div><Seats free={trip.seatsLeft} total={trip.seatsTotal} /></div>
-        <Stepper value={seats} label="seats" min={1} max={Math.max(1, trip.seatsLeft)} onChange={onSeats} />
+        <Stepper value={seats} label="seats" min={1} max={Math.max(1, maxSeats)} onChange={onSeats} />
       </div>
       <div className="rfx-card"><Kv k={`${seats} seat${seats === 1 ? "" : "s"} × ${ugx(trip.seatPrice)}`} v={ugx(seats * trip.seatPrice)} /><Kv k="Total" v={ugx(seats * trip.seatPrice)} total /></div>
     </>

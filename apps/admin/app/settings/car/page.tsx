@@ -43,6 +43,8 @@ export default function CarSettingsPage() {
   const [cpCutoff, setCpCutoff] = useState("15");
   const [cpPay, setCpPay] = useState("15");
   const [cpRadius, setCpRadius] = useState("10");
+  const [cpBoardingLead, setCpBoardingLead] = useState("60");
+  const [cpDepartEarly, setCpDepartEarly] = useState("60");
   const [sdEnabled, setSdEnabled] = useState(false);
   const [sdPercent, setSdPercent] = useState("");
   const [sdDays, setSdDays] = useState("30");
@@ -97,6 +99,8 @@ export default function CarSettingsPage() {
     setCpCutoff(String(c.carpool.cutoffMinutes));
     setCpPay(String(c.carpool.payWithinMinutes));
     setCpRadius(String(c.carpool.matchRadiusKm));
+    setCpBoardingLead(String(c.carpool.boardingLeadMinutes ?? 60));
+    setCpDepartEarly(String(c.carpool.departureEarlyMinutes ?? 60));
     setSdEnabled(c.selfDrive.enabled);
     setSdPercent(c.selfDrive.platformPercent == null ? "" : String(c.selfDrive.platformPercent));
     setSdDays(String(c.selfDrive.maxDays));
@@ -166,6 +170,8 @@ export default function CarSettingsPage() {
             cutoffMinutes: Math.max(0, Number(cpCutoff) || 0),
             payWithinMinutes: Math.max(5, Number(cpPay) || 15),
             matchRadiusKm: Math.max(1, Number(cpRadius) || 10),
+            boardingLeadMinutes: Math.min(360, Math.max(10, Number(cpBoardingLead) || 60)),
+            departureEarlyMinutes: Math.min(360, Math.max(5, Number(cpDepartEarly) || 60)),
           },
           selfDrive: {
             enabled: sdEnabled,
@@ -313,6 +319,8 @@ export default function CarSettingsPage() {
               ["Stop booking before departure (min)", cpCutoff, setCpCutoff],
               ["Release unpaid seats after (min)", cpPay, setCpPay],
               ["Match start/end within (km)", cpRadius, setCpRadius],
+              ["Open boarding before departure (min)", cpBoardingLead, setCpBoardingLead],
+              ["Allow marking trip departed early (min)", cpDepartEarly, setCpDepartEarly],
             ].map(([label, value, set]) => (
               <div key={label as string} className="space-y-1">
                 <label className="text-xs font-semibold text-ink-500">{label as string}</label>

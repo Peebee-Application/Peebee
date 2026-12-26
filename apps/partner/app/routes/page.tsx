@@ -303,8 +303,11 @@ export default function DriverRoutesPage() {
       {mine && (
         <div className="rr-stats">
           <div><b>{mine.stats.routes}</b><small>Routes</small></div>
-          <div><b>{mine.stats.seatsBooked}</b><small>Seats booked</small></div>
-          <div><b>{ugx(mine.stats.earnedWeek)}</b><small>This week</small></div>
+          <div><b>{mine.stats.seatsBooked}</b><small>Active seats</small></div>
+          <div>
+            <b>{ugx(mine.stats.earnedWeek)}</b>
+            <small>{mine.stats.heldWeek ? `Settled · ${ugx(mine.stats.heldWeek)} held` : "Settled (7d)"}</small>
+          </div>
         </div>
       )}
       {mine?.routes.map((r) => <RouteCard key={r.id} r={r} onToggle={() => void toggleStatus(r)} />)}
