@@ -75,6 +75,7 @@ test("Verification, booking and custody boundaries", async () => {
     await setSetting("platform_environment", "sandbox");
     await setSetting("spaces_config", JSON.stringify({ ...spacesDefaults, enabled: true, sandboxPayment: true }));
     const image = "data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
+    assert.equal((await call("/media","POST",host,{image:image+"AAAA"})).status,400,"trailing image bytes rejected");
     const photo = await (await call("/media", "POST", host, { image })).json();
     assert.ok(photo.id);
     const data = {
@@ -179,7 +180,7 @@ test("Verification, booking and custody boundaries", async () => {
     assert.doesNotMatch(JSON.stringify(await bookings(host)), /Checked|Check this booking/);
     assert.equal((await act(host, "accept")).status, 200);
     assert.equal((await act(other, "pay", { method: "Bank EFT" })).status, 200);
-    assert.equal((await bookings(other))[0].access.exact_lat, "1.234");
+    assert.equal((await bookings(other))[0].access, undefined, "future access stays private");
     assert.doesNotMatch(JSON.stringify(await bookings(rival)), /privateToken|total|payment/);
     assert.equal((await post("/bookings", other, request)).status, 409);
     assert.equal((await post("/bookings", other, { ...request, quantity: 4 })).status, 200);
@@ -195,6 +196,11 @@ test("Verification, booking and custody boundaries", async () => {
     assert.equal((await act(other, "settle", supplement)).status, 200);
     assert.equal((await act(other, "settle", supplement)).status, 409);
     const handover = await (await post("/media", rival, { image, booking })).json();
+    assert.equal((await act(rival, "intake", {photo:handover.id,count:"6",temperature:"cold",condition:"clean"})).status,409,"future intake blocked");
+    await client.execute({sql:"UPDATE space_bookings SET starts=? WHERE id=?",args:[Date.now()-1000,booking]});
+    assert.equal((await bookings(other)).find((b: {id:string})=>b.id===booking).access.exact_lat,"1.234");
+    assert.equal((await act(rival,"intake",{photo:handover.id,count:"999",temperature:"cold",condition:"clean"})).status,409);
+
     assert.equal(
       (await act(rival, "intake", { photo: handover.id, count: "6", temperature: "cold", condition: "clean" }))
         .status,
@@ -205,10 +211,6 @@ test("Verification, booking and custody boundaries", async () => {
     assert.equal((await act(other, "confirm", { event })).status, 200);
     await client.execute("INSERT OR IGNORE INTO personal_wallets(user_id) VALUES ('other')");
     await client.execute("UPDATE users SET wallet_balance_sandbox=50000 WHERE id='other'");
-    await client.execute({
-      sql: "UPDATE space_bookings SET starts=? WHERE id=?",
-      args: [Date.now() - 1000, booking],
-    });
     await setSetting(
       "spaces_config",
       JSON.stringify({
@@ -244,6 +246,7 @@ test("Verification, booking and custody boundaries", async () => {
       (await bookings(other)).find((b: { id: string }) => b.id === booking).detail.pickup_job,
       job.job.id,
     );
+    assert.equal((await act(rival,"release",{photo:handover.id,count:"6",temperature:"cold",condition:"clean"})).status,409,"cannot release goods while linked Work pickup is active");
     assert.equal((await act(other, "report", { message: "Incorrect location" })).status, 200);
     assert.deepEqual(await listings(), []);
     const {
@@ -375,6 +378,8 @@ test("Verification, booking and custody boundaries", async () => {
     await client.execute("INSERT OR IGNORE INTO personal_wallets(user_id) VALUES ('other'),('host')");
     await client.execute("UPDATE users SET wallet_balance=20000 WHERE id='other'");
     await client.execute("UPDATE space_media SET environment='live'");
+    assert.equal((await post("/media",other,{image,booking})).status,404,"live upload cannot link to a sandbox booking");
+    assert.equal(await (await call("/media/"+handover.id+"/private","GET",other)).json(),null,"wrong-world media cannot be read even if its media row is incorrectly labelled live");
     const usd = await approve("homes", { ...homeFields, pricing_currency: "USD" });
     assert.equal((await post("/bookings", other, { ...lease, space: usd })).status, 409);
     await setSetting(
@@ -405,7 +410,8 @@ test("Verification, booking and custody boundaries", async () => {
     assert.equal((await post(path, other, pay)).status, 409);
     await client.execute("UPDATE users SET primary_wallet_frozen_at=NULL WHERE id='other'");
     assert.equal((await post(path, other, pay)).status, 200);
-    assert.equal((await post(path, other, pay)).status, 409);
+    assert.equal((await post(path, other, pay)).status, 200);
+    assert.equal((await post(path, other, {...pay,amount:1})).status,409);
     assert.equal((await post("/checkout/" + conflict, other, pay)).status, 409);
     assert.equal(await balance("other"), 13000);
     const receipt = "receipt_" + booked;
@@ -417,6 +423,16 @@ test("Verification, booking and custody boundaries", async () => {
       sql: "UPDATE space_bookings SET starts=? WHERE id=?",
       args: [Date.now() - 1000, booked],
     });
+    assert.equal((await resolve(other, "release")).status, 409, "time alone does not prove delivery");
+    const movePhoto = (await (await post("/media",host,{image,booking:booked})).json()).id;
+    const move = (token:string,kind:string,payload:unknown) => post("/bookings/"+booked,token,{kind,payload});
+    assert.equal((await move(host,"intake",{photo:movePhoto,inventory:"Bed frame",yaka:"1",water:"1"})).status,200);
+    const moveEvent = (await bookings(other)).find((b:{id:string})=>b.id===booked).events.find((e:{kind:string})=>e.kind==="intake");
+    assert.equal((await move(other,"confirm",{event:moveEvent.id})).status,200);
+    assert.equal((await move(other,"support",{message:"Check rent receipt"})).status,200);
+    assert.equal((await resolve(other,"release")).status,409);
+    const rentTicket=(await (await call("/support","GET",admin)).json())[0];
+    assert.equal((await post("/support/"+rentTicket.id,admin,{message:"Resolved with evidence"})).status,200);
     assert.equal((await resolve(other, "release")).status, 200);
     assert.equal((await resolve(other, "release")).status, 200);
     assert.equal((await resolve(host, "refund")).status, 409);
@@ -433,6 +449,11 @@ test("Verification, booking and custody boundaries", async () => {
     const reverse = (action: string) =>
       post(refundPath + "/resolve", host, { receipt: "receipt_" + cancelled, action });
     assert.equal((await reverse("refund")).status, 409);
+    await setSetting("spaces_config",JSON.stringify({...spacesDefaults,enabled:false,feeBps:500}));
+    assert.equal((await call("?cluster=homes")).status,503);
+    assert.equal((await post("/bookings",other,{...lease,space:liveHome})).status,503);
+    assert.equal((await call("/bookings","GET",other)).status,200);
+    assert.equal((await (await call(refundPath,"GET",other)).json()).paid,true);
     assert.equal((await reverse("return_deposit")).status, 200);
     assert.equal((await reverse("refund")).status, 200);
     assert.equal((await bookings(other))[0].status, "cancelled");
@@ -446,6 +467,76 @@ test("Verification, booking and custody boundaries", async () => {
       ).rows[0].n,
       0,
     );
+    await setSetting("spaces_config",JSON.stringify({...spacesDefaults,enabled:true,feeBps:500}));
+    await client.execute("UPDATE users SET wallet_balance=200000 WHERE id='other'");
+    const adjustment=await liveLease("2038-01-01T12:00");
+    const adjust=(token:string,kind:string,payload:unknown={})=>post("/bookings/"+adjustment,token,{kind,payload});
+    const adjustResolution=(action:string)=>post("/checkout/"+adjustment+"/resolve",host,{receipt:"receipt_"+adjustment,action});
+    assert.equal((await post("/checkout/"+adjustment,other,pay)).status,200);
+    await client.execute({sql:"UPDATE space_bookings SET starts=? WHERE id=?",args:[Date.now()-1000,adjustment]});
+    const homePhoto=(await (await post("/media",host,{image,booking:adjustment})).json()).id;
+    const homeEvidence={photo:homePhoto,inventory:"Bed frame",yaka:"1",water:"1"};
+    assert.equal((await adjust(host,"intake",homeEvidence)).status,200);
+    const homeIntake=(await bookings(other)).find((b:{id:string})=>b.id===adjustment).events.find((e:{kind:string})=>e.kind==="intake");
+    assert.equal((await adjust(other,"confirm",{event:homeIntake.id})).status,200);
+    assert.equal((await adjustResolution("refund")).status,200);
+    assert.equal((await adjustResolution("return_deposit")).status,200);
+    const activeTenant=(await bookings(other)).find((b:{id:string})=>b.id===adjustment);
+    assert.equal(activeTenant.status,"confirmed","financial refund alone must not evict tenant");
+    assert.equal(activeTenant.initialPaymentRefunded,true);
+    assert.equal(activeTenant.occupancyStatus,"in_possession");
+    assert.equal((await adjust(other,"close")).status,409);
+    assert.equal((await adjust(host,"release",homeEvidence)).status,200);
+    const homeRelease=(await bookings(other)).find((b:{id:string})=>b.id===adjustment).events.find((e:{kind:string})=>e.kind==="release");
+    assert.equal((await adjust(other,"confirm",{event:homeRelease.id})).status,200);
+    assert.equal((await adjust(other,"close")).status,200);
+    assert.equal((await bookings(other)).find((b:{id:string})=>b.id===adjustment).access,undefined);
+    assert.equal(await balance("other"),200000);
+    const liveOffice=await approve("offices",{
+      format:"meeting_room",unit:"half_day",sqm:"25",seats:"8",fibre_mbps:"100",cooling:"air_conditioned",
+      security_24h:"yes",access_hours:"Daytime",parking_slots:"2",projector:"500",refreshments:"1000",extra_hour:"100"
+    });
+    const officeResponse=await post("/bookings",other,{space:liveOffice,kind:"booking",start:"2038-03-01T12:00",units:2,projector:"yes",extra:1});
+    assert.equal(officeResponse.status,200);
+    const officeId=(await officeResponse.json()).id;
+    assert.equal((await post("/bookings/"+officeId,host,{kind:"accept",payload:{}})).status,200);
+    const officeDue=(await (await call("/checkout/"+officeId,"GET",other)).json()).amount;
+    assert.ok(officeDue>10000);
+    assert.equal((await post("/checkout/"+officeId,other,{amount:officeDue})).status,200);
+    await setSetting("spaces_config",JSON.stringify({...spacesDefaults,enabled:false,feeBps:500}));
+    assert.equal((await post("/checkout/"+officeId+"/resolve",host,{receipt:"receipt_"+officeId,action:"refund"})).status,200);
+    assert.equal(await balance("other"),200000);
+    await setSetting("spaces_config",JSON.stringify({...spacesDefaults,enabled:true,feeBps:500}));
+    const liveStorage=await approve("storage",Object.fromEntries(Object.entries(data).filter(([k])=>!Object.hasOwn(base,k))));
+    const cargoId=(await (await post("/bookings",other,{...request,space:liveStorage})).json()).id;
+    const cargo=(token:string,kind:string,payload:unknown={})=>post("/bookings/"+cargoId,token,{kind,payload});
+    assert.equal((await cargo(host,"accept")).status,200);
+    assert.equal((await post("/checkout/"+cargoId,other,{amount:60000})).status,200);
+    const cargoPhoto=(await (await post("/media",host,{image,booking:cargoId})).json()).id;
+    assert.equal((await cargo(host,"intake",{photo:cargoPhoto,count:"6",temperature:"cold",condition:"clean"})).status,409);
+    await client.execute({sql:"UPDATE space_bookings SET starts=? WHERE id=?",args:[Date.now()-1000,cargoId]});
+    assert.equal((await cargo(host,"intake",{photo:cargoPhoto,count:"999",temperature:"cold",condition:"clean"})).status,409);
+    assert.equal((await cargo(host,"intake",{photo:cargoPhoto,count:"6",temperature:"cold",condition:"clean"})).status,200);
+    const cargoReceipt="receipt_"+cargoId;
+    const cargoRefund=()=>post("/checkout/"+cargoId+"/resolve",host,{receipt:cargoReceipt,action:"refund"});
+    assert.equal((await cargoRefund()).status,409,"unconfirmed custody is not safe to abandon either");
+    const intakeEvent=(await bookings(other)).find((b:{id:string})=>b.id===cargoId).events.find((e:{kind:string})=>e.kind==="intake");
+    assert.equal((await cargo(other,"confirm",{event:intakeEvent.id})).status,200);
+    assert.equal((await cargoRefund()).status,409);
+    assert.equal((await cargo(host,"release",{photo:cargoPhoto,count:"5",temperature:"cold",condition:"clean"})).status,409);
+    await setSetting("spaces_config",JSON.stringify({...spacesDefaults,enabled:false,feeBps:500}));
+    assert.equal((await cargo(host,"release",{photo:cargoPhoto,count:"6",temperature:"cold",condition:"clean"})).status,200);
+    const releaseEvent=(await bookings(other)).find((b:{id:string})=>b.id===cargoId).events.find((e:{kind:string})=>e.kind==="release");
+    assert.equal((await cargo(other,"confirm",{event:releaseEvent.id})).status,200);
+    assert.equal((await cargoRefund()).status,200);
+    const adjusted=(await bookings(other)).find((b:{id:string})=>b.id===cargoId);
+    assert.equal(adjusted.status,"confirmed");
+    assert.equal(adjusted.initialPaymentRefunded,true);
+    assert.equal(adjusted.access,undefined);
+    assert.equal((await cargo(other,"close")).status,200);
+    assert.equal((await bookings(other)).find((b:{id:string})=>b.id===cargoId).status,"closed");
+    assert.equal(await balance("other"),200000);
+    assert.equal((await client.execute("SELECT sum(amount) n FROM ledger_entries")).rows[0].n,0);
   } finally {
     setD1Binding(undefined);
     resetSchemaCache();

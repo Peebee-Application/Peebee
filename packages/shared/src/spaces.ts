@@ -14,6 +14,7 @@ export const spacesDefaults = {
   remindersDays: 3,
   sandboxPayment: false,
   smsFallback: false,
+  accessLeadMinutes: 60,
 };
 export type SpacesConfig = typeof spacesDefaults;
 export type Cluster = "homes" | "offices" | "storage" | "stay";
@@ -156,6 +157,8 @@ export type Reservation = {
   ends: number;
   detail: Values;
   access?: Values;
+  occupancyStatus?: string;
+  initialPaymentRefunded?: boolean;
   events: SpaceEvent[];
 };
 

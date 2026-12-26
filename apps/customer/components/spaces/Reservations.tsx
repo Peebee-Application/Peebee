@@ -2,7 +2,7 @@
 
 import { CalendarCheck, ChevronDown, ChevronUp, RefreshCw, Wallet } from "lucide-react";
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { type Reservation, type Cluster, type Values, methods } from "@peebee/shared";
 import { Select } from "@peebee/shared/select";
 import { SpaceFields } from "@peebee/shared/space-fields";
@@ -34,15 +34,20 @@ function statusPillClass(status: string) {
   return "sp-pill sp-pill--gold";
 }
 
-export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean }) {
+export function Reservations({ cluster, low, paused = false }: { cluster?: Cluster; low: boolean; paused?: boolean }) {
   const [rows, set] = useState<Reservation[]>([]);
   const [msg, show] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "pending" | "owner">("all");
   const [openReceipts, setOpenReceipts] = useState<Record<string, boolean>>({});
   const [messageKinds, setMessageKinds] = useState<Record<string, string>>({});
   const [refreshing, setRefreshing] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setRefreshing(true);
     try {
       const data = await api.spaces<Reservation[]>("/bookings");
@@ -52,11 +57,12 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
     } finally {
       setRefreshing(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    void load();
-  }, []);
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
 
   const clusterRows = rows.filter((r) => !cluster || r.cluster === cluster);
   const visibleRows = clusterRows.filter((r) => {
@@ -194,6 +200,8 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
           const paid = r.status === "confirmed";
           const storage = r.cluster === "storage";
           const intake = r.events.find((e) => e.kind === "intake");
+          const release = r.events.find(e => e.kind === "release" && e.confirmed_at);
+          const financialRecord = paid || r.status === "closed";
           const receiptOpen = Boolean(openReceipts[r.id]);
 
           async function act(kind: string, payload: Values = {}) {
@@ -250,6 +258,9 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
               </button>
 
               {receiptOpen && <KeyValueLines values={r.detail} />}
+              {r.status === "accepted" && <p className="text-xs text-ink-500">Accepted request. Availability is confirmed only after verified payment.</p>}
+              {r.occupancyStatus && <span className="text-xs text-ink-500">Occupancy: {r.occupancyStatus.replaceAll("_", " ")}</span>}
+              {r.initialPaymentRefunded && paid && <div className="sp-banner sp-banner--gold">Initial payment refunded. This does not end your reservation or possession; complete the confirmed handover and closure.</div>}
               {r.access && (
                 <div className="sp-stack-sm">
                   <span className="text-xs font-bold text-ink-500">Private access details</span>
@@ -257,15 +268,15 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                 </div>
               )}
 
-              {r.status !== "cancelled" && (
+              {(
                 <div className="sp-stack-sm">
-                  {r.status === "requested" && !client && (
+                  {!paused && r.status === "requested" && !client && (
                     <button type="button" className="ph-primary" onClick={() => void act("accept")}>
                       Accept request
                     </button>
                   )}
 
-                  {client &&
+                  {!paused && client &&
                     r.status === "accepted" &&
                     (r.detail.sandbox === "yes" ? (
                       <form
@@ -290,7 +301,7 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                       </div>
                     ))}
 
-                  {!paid && r.cluster !== "stay" && (
+                  {["accepted","requested"].includes(r.status) && r.cluster !== "stay" && (
                     <button type="button" className="ph-secondary" onClick={() => void act("cancel")}>
                       Cancel
                     </button>
@@ -309,15 +320,15 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                           </div>
                           <KeyValueLines values={e.payload} />
                           <div className="flex flex-wrap gap-2">
-                            {paid &&
-                              r.detail.environment === "live" &&
+                            {financialRecord &&
+                              !manager && r.detail.environment === "live" &&
                               ["payment", "receipt"].includes(e.kind) &&
                               e.payload.method === "Wallet" && (
                                 <>
                                   {+e.payload.amount > +e.payload.deposit &&
                                     !r.events.some((x) => x.id === "settle_" + e.id) &&
                                     (client ? (
-                                      Date.now() >= r.starts && (
+                                      now >= r.starts && intake?.confirmed_at && (
                                         <button
                                           type="button"
                                           className="sp-btn-sm sp-btn-sm--gold"
@@ -334,7 +345,7 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                                         type="button"
                                         className="sp-btn-sm"
                                         onClick={() => {
-                                          if (window.confirm("Refund this payment to the customer?"))
+                                          if (window.confirm(Date.now() < r.starts ? "Refund this payment? Refunding the initial payment before arrival cancels the booking." : "Refund this payment as a financial adjustment only? It does not end the reservation or return property/goods."))
                                             void resolve(e.id, "refund");
                                         }}
                                       >
@@ -357,7 +368,7 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                                     )}
                                 </>
                               )}
-                            {e.kind === "extension" && r.role === "owner" && !e.confirmed_at && (
+                            {!paused && e.kind === "extension" && r.role === "owner" && !e.confirmed_at && (
                               <button
                                 type="button"
                                 className="sp-btn-sm sp-btn-sm--gold"
@@ -366,7 +377,7 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                                 Approve extension
                               </button>
                             )}
-                            {client &&
+                            {!paused && paid && client &&
                               (e.kind === "rent_invoice" || (e.kind === "extension" && e.confirmed_at)) &&
                               !r.events.some((x) => x.kind === "receipt" && x.payload.event === e.id) &&
                               (r.detail.environment === "live" ? (
@@ -414,12 +425,15 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                     </div>
                   )}
 
-                  {paid && client && r.detail.kit && <MoveInKit booking={r} />}
+                  {paid && release && r.occupancyStatus && !manager && <button type="button" className="sp-btn-sm sp-btn-sm--gold self-start" onClick={() => {
+                    if (window.confirm("Both sides have confirmed return. Close this reservation and remove private access?")) void act("close");
+                  }}>Close reservation</button>}
+                  {!paused && paid && client && r.detail.kit && <MoveInKit booking={r} />}
                   {paid &&
                     client &&
                     storage &&
                     intake?.confirmed_at &&
-                    (r.detail.pickup_job || !r.events.some((e) => e.kind === "release")) && (
+                    (r.detail.pickup_job || (!paused && !r.events.some((e) => e.kind === "release"))) && (
                       <StoragePickup booking={r} />
                     )}
 
@@ -458,7 +472,7 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                     </form>
                   )}
 
-                  {paid && client && r.cluster !== "stay" && r.detail.kind !== "viewing" && (
+                  {!paused && paid && client && r.cluster !== "stay" && r.detail.kind !== "viewing" && (
                     <form
                       className="sp-divider sp-stack-sm pt-3"
                       onSubmit={(e) => {
@@ -475,7 +489,7 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                   )}
 
                   {paid &&
-                    r.cluster !== "offices" &&
+                    (!!intake || (now >= r.starts && now < r.ends)) &&
                     r.detail.kind !== "viewing" &&
                     (!intake || intake.confirmed_at) &&
                     !r.events.some((e) => e.kind === "release") && (
@@ -508,7 +522,7 @@ export function Reservations({ cluster, low }: { cluster?: Cluster; low: boolean
                                   condition: "Hygiene and condition",
                                   temperature: "Temperature at handover",
                                 }
-                              : { inventory: "textarea", yaka: "number", water: "number" }
+                              : r.cluster === "homes" ? { inventory: "textarea", yaka: "number", water: "number" } : { condition: "Condition at handover" }
                           }
                         />
                         <label className="sp-file-box">

@@ -24,8 +24,8 @@ export function SpacesReview() {
     api
       .getSettings()
       .then(({ settings }) => {
-        setConfig(settings.spaces ?? spacesDefaults);
-        if (settings.spaces?.enabled) void load();
+        setConfig({...spacesDefaults,...settings.spaces});
+        void load();
       })
       .catch((e) => set(errorMessage(e)));
   }, []);
@@ -53,8 +53,7 @@ export function SpacesReview() {
               try {
                 await api.adminUpdateSettings({ spaces: config });
                 set("Settings saved");
-                if (config.enabled) await load();
-                else setRows([]);
+                await load();
               } catch (err) {
                 set(errorMessage(err));
               }
@@ -96,7 +95,7 @@ export function SpacesReview() {
           </form>
         )}
         <p role="status">{message}</p>
-        {config?.enabled && <button onClick={load}>Refresh verification queue</button>}
+        {config && <button onClick={load}>Refresh verification and recovery queue</button>}
         {tickets.map((t) => (
           <form
             key={t.id}
