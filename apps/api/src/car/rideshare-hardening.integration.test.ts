@@ -329,6 +329,7 @@ test("RideShare Phase 2 hardening (P0-1..P1-5): per-vehicle capacity, insurance,
     ["own2", "customer", "Car Owner 2", null],
     ["support_adm", "admin", "Support Only", "support_manager"],
     ["finance_adm", "admin", "Finance Admin", "finance_manager"],
+    ["super_adm", "admin", "Super Admin", "super_admin"],
   ] as const) {
     idx += 1;
     await client.execute({
@@ -359,6 +360,7 @@ test("RideShare Phase 2 hardening (P0-1..P1-5): per-vehicle capacity, insurance,
     ["drv2", "customer", undefined],
     ["support_adm", "admin", "support_manager"],
     ["finance_adm", "admin", "finance_manager"],
+    ["super_adm", "admin", "super_admin"],
   ] as const) {
     tokens[id] = await signToken({ sub: id, role, ...(adminRole ? { adminRole } : {}) });
   }
@@ -385,13 +387,21 @@ test("RideShare Phase 2 hardening (P0-1..P1-5): per-vehicle capacity, insurance,
     termsAccepted: true,
   };
 
-  // P0-1a: Missing vehicle insurance when vehicleInsuranceRequired=true -> rejected 403!
+  // P0-1a / RS2-01: Missing OR unverified vehicle insurance when vehicleInsuranceRequired=true -> rejected 403!
   const noIns = await call("POST", "/car/rideshare/my-routes", "drv2", baseRoute);
   assert.equal(noIns.status, 403, "missing vehicle insurance must fail closed when required");
   assert.equal(noIns.data.error, "insurance_expired");
 
-  // Set valid insurance expiry.
-  await client.execute("UPDATE vehicles SET insurance_expiry = '2030-12-31' WHERE id = 'veh2'");
+  // Bare self-set expiry without independent Admin verification must STILL fail closed!
+  await client.execute("UPDATE vehicles SET insurance_expiry = '2030-12-31', insurance_verified_at = NULL WHERE id = 'veh2'");
+  const unverifiedIns = await call("POST", "/car/rideshare/my-routes", "drv2", baseRoute);
+  assert.equal(unverifiedIns.status, 403, "unverified bare insurance expiry date must fail closed");
+  assert.equal(unverifiedIns.data.error, "insurance_expired");
+
+  // Independent Admin insurance verification via /admin/car/vehicles/:id/insurance-verify unlocks publish!
+  assert.equal((await call("POST", "/admin/car/vehicles/veh2/insurance-verify", "support_adm", { insuranceExpiry: "2030-12-31" })).status, 403, "support admin without car.manage cannot verify vehicle insurance");
+  const verifyIns = await call("POST", "/admin/car/vehicles/veh2/insurance-verify", "super_adm", { insuranceExpiry: "2030-12-31", insuranceDocKey: "docs/veh2-ins.pdf", seatCapacity: 4 });
+  assert.equal(verifyIns.status, 200, "authorized admin verifies vehicle insurance document");
 
   // P0-1b: Actual per-vehicle seat_capacity=4 (max 3 passenger seats) overrides category seats=7!
   const tooMany = await call("POST", "/car/rideshare/my-routes", "drv2", { ...baseRoute, seats: 4 });
@@ -464,9 +474,22 @@ test("RideShare Phase 2 hardening (P0-1..P1-5): per-vehicle capacity, insurance,
   assert.equal(noShowBeforeStop.status, 409);
   assert.equal(noShowBeforeStop.data.error, "stop_not_arrived");
 
-  // 2) Record arrival at Kajjansi stop -> immediately trying no-show -> 409 grace_period_active!
+  // 2) RS2-02: Out-of-range GPS without offlineFallback -> 409 stop_location_mismatch!
   const kajjansiStop = (firstTrip.stops as Array<{ id: string; label: string }>).find((s) => s.label === "Kajjansi")!;
-  assert.equal((await call("POST", `/car/carpool/trips/${tripId}/stops/${kajjansiStop.id}/arrive`, "drv2", {})).status, 200);
+  const badGpsArrive = await call("POST", `/car/carpool/trips/${tripId}/stops/${kajjansiStop.id}/arrive`, "drv2", { lat: 0.5, lng: 33.0 });
+  assert.equal(badGpsArrive.status, 409, "out-of-range GPS arrival rejected unless explicit offlineFallback");
+  assert.equal(badGpsArrive.data.error, "stop_location_mismatch");
+
+  // 3) Verified GPS arrival at Kajjansi -> 200 gps_verified, then trying backwards jump to origin -> 409 non_monotonic_stop!
+  const gpsArrive = await call("POST", `/car/carpool/trips/${tripId}/stops/${kajjansiStop.id}/arrive`, "drv2", { lat: 0.2147, lng: 32.5489, accuracyMeters: 15 });
+  assert.equal(gpsArrive.status, 200);
+  assert.equal(gpsArrive.data.evidenceSource, "gps_verified");
+  assert.equal(gpsArrive.data.distanceMeters, 0);
+
+  const backwardStop = await call("POST", `/car/carpool/trips/${tripId}/stops/origin/arrive`, "drv2", { offlineFallback: true });
+  assert.equal(backwardStop.status, 409, "monotonic stop progression blocks jumping backwards");
+  assert.equal(backwardStop.data.error, "non_monotonic_stop");
+
   const noShowTooSoon = await call("POST", `/car/carpool/trips/${tripId}/passengers/${orderPb}/no-show`, "drv2", {});
   assert.equal(noShowTooSoon.status, 409);
   assert.equal(noShowTooSoon.data.error, "grace_period_active");
@@ -482,8 +505,19 @@ test("RideShare Phase 2 hardening (P0-1..P1-5): per-vehicle capacity, insurance,
   assert.equal(finDisrupt.data.status, "needs_attention", "onboard passenger prevents abrupt trip cancellation");
   assert.deepEqual(finDisrupt.data.onboardOrders, [orderPa]);
   assert.equal(finDisrupt.data.refundedCount, 1);
+
+  // RS2-03: Retrying Admin disruption reuses the SAME canonical disruptionId (no duplicates)!
+  const finRetry = await call("POST", `/admin/car/rideshare/trips/${tripId}/cancel`, "finance_adm", { reason: "Vehicle breakdown retry" });
+  assert.equal(finRetry.status, 200);
+  assert.equal(finRetry.data.disruptionId, finDisrupt.data.disruptionId, "resumed disruption reuses canonical disruptionId");
+  assert.equal(finRetry.data.refundedCount, 0, "no duplicate refunds on retry");
+
   const pbWallet = (await client.execute("SELECT wallet_balance FROM users WHERE id = 'pb'")).rows[0] as Record<string, any>;
   assert.equal(Number(pbWallet.wallet_balance), 100_000, "unboarded pb refunded atomically");
+
+  // RS2-04: Mutate global car share settings (driver 30% -> 50%) AFTER booking — settlement MUST honor frozen 30% snapshot (3,600)!
+  await client.execute("UPDATE settings SET value = '40' WHERE key = 'car_share_owner_percent'");
+  await client.execute("UPDATE settings SET value = '50' WHERE key = 'car_share_driver_percent'");
 
   // P1-5: Disabling Carpool module blocks new bookings (403) while keeping active onboard recovery/my-trips working!
   await client.execute("UPDATE settings SET value = '0' WHERE key = 'car_carpool_enabled'");
@@ -495,5 +529,8 @@ test("RideShare Phase 2 hardening (P0-1..P1-5): per-vehicle capacity, insurance,
   const paPin = (await client.execute({ sql: "SELECT pin_code FROM orders WHERE id = ?", args: [orderPa] })).rows[0] as Record<string, any>;
   assert.equal((await call("POST", `/orders/${orderPa}/handover`, "pa", { pin: String(paPin.pin_code) })).status, 200);
   assert.equal((await call("POST", `/orders/${orderPa}/settle`, "drv2", {})).status, 200);
+  const settledBooking = (await client.execute({ sql: "SELECT driver_amount, owner_amount, platform_amount FROM car_bookings WHERE order_id = ?", args: [orderPa] })).rows[0] as Record<string, any>;
+  assert.equal(Number(settledBooking.driver_amount), 3_600, "settlement honors immutable booked 30% driver share (3,600), not mutated 50% (6,000)");
+  assert.equal(Number(settledBooking.owner_amount), 7_200, "settlement honors immutable booked 60% owner share (7,200)");
   assert.equal((await call("POST", `/car/carpool/trips/${tripId}/status`, "drv2", { status: "completed" })).status, 200);
 });

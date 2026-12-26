@@ -3608,8 +3608,8 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         body: JSON.stringify({ reason }),
       });
     },
-    async carpoolArriveStop(tripId: string, stopId: string, coords?: { lat: number; lng: number }) {
-      return request<{ ok: true; stopId: string; arrivedAt: string }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/stops/${encodeURIComponent(stopId)}/arrive`, {
+    async carpoolArriveStop(tripId: string, stopId: string, coords?: { lat?: number; lng?: number; accuracyMeters?: number; offlineFallback?: boolean }) {
+      return request<{ ok: true; stopId: string; arrivedAt: string; evidenceSource: "gps_verified" | "manual_offline_fallback"; distanceMeters: number | null }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/stops/${encodeURIComponent(stopId)}/arrive`, {
         method: "POST",
         body: JSON.stringify(coords ?? {}),
       });

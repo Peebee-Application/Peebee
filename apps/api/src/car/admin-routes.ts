@@ -8,7 +8,7 @@ import { newId } from "../lib/ids.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { completeRental, recoverRentalSettlement, rentalSettlementPending } from "./selfdrive.js";
-import { cancelCarpoolPassengerBooking, releaseStaleSeats } from "./carpool.js";
+import { cancelCarpoolPassengerBooking, releaseStaleSeats, releaseTripScheduleSlots } from "./carpool.js";
 import { getCarSettings, getPlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { documentKinds, vehiclePhotoIds } from "./routes.js";
@@ -500,13 +500,26 @@ carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("
     args: [tripId, environment],
   })).rows as Row[];
 
-  const disruptionId = newId("cpdis");
+  // RS2-03: Enforce one canonical active disruption per trip — reuse existing in_progress/needs_attention row on resume/retry!
+  let disruptionId = newId("cpdis");
   if (hasDisruptionsTable) {
-    await db.execute({
-      sql: `INSERT INTO carpool_disruptions (id, trip_id, environment, trigger_type, reason, status, total_seats, actor_id)
-            VALUES (?, ?, ?, 'admin_cancel', ?, 'in_progress', ?, ?)`,
-      args: [disruptionId, tripId, environment, parsed.data.reason, activeSeats.length, user.sub],
-    });
+    const existingDisruption = (await db.execute({
+      sql: "SELECT id FROM carpool_disruptions WHERE trip_id = ? AND status IN ('in_progress', 'needs_attention') ORDER BY created_at DESC LIMIT 1",
+      args: [tripId],
+    })).rows[0] as Row | undefined;
+    if (existingDisruption?.id) {
+      disruptionId = String(existingDisruption.id);
+      await db.execute({
+        sql: "UPDATE carpool_disruptions SET status = 'in_progress', reason = ?, updated_at = datetime('now') WHERE id = ?",
+        args: [parsed.data.reason, disruptionId],
+      });
+    } else {
+      await db.execute({
+        sql: `INSERT INTO carpool_disruptions (id, trip_id, environment, trigger_type, reason, status, total_seats, actor_id)
+              VALUES (?, ?, ?, 'admin_cancel', ?, 'in_progress', ?, ?)`,
+        args: [disruptionId, tripId, environment, parsed.data.reason, activeSeats.length, user.sub],
+      });
+    }
   }
 
   let refundedCount = 0;
@@ -575,6 +588,7 @@ carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("
     sql: `UPDATE carpool_trips SET status = 'cancelled'${hasCancelReason ? ", cancel_reason = 'admin_cancelled'" : ""}${hasDisruptionCol ? ", disruption_status = 'resolved'" : ""}, updated_at = datetime('now') WHERE id = ? AND environment = ?`,
     args: [tripId, environment],
   });
+  await releaseTripScheduleSlots(tripId);
   await logActivity({
     actor: user,
     action: "car.rideshare.trip.cancel",
@@ -585,4 +599,49 @@ carAdminRoutes.post("/admin/car/rideshare/trips/:id/cancel", requirePermission("
     ip: clientIp(c),
   });
   return c.json({ ok: true, status: "completed", disruptionId, cancelledSeats: cancelledCount, refundedCount });
+});
+
+/** RS2-01: Independent Admin verification of vehicle insurance document & expiry (never a bare driver attestation). */
+carAdminRoutes.post("/admin/car/vehicles/:id/insurance-verify", requirePermission("car.manage"), async (c) => {
+  const id = c.req.param("id") as string;
+  const user = c.get("user");
+  const parsed = z.object({
+    insuranceExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    insuranceDocKey: z.string().trim().min(1).max(300).optional(),
+    seatCapacity: z.number().int().min(2).max(60).optional(),
+  }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const [hasIns, hasInsVerified, hasSeatCap] = await Promise.all([
+    hasColumn("vehicles", "insurance_expiry"),
+    hasColumn("vehicles", "insurance_verified_at"),
+    hasColumn("vehicles", "seat_capacity"),
+  ]);
+  if (!hasIns) return c.json({ error: "migration_pending", message: "Vehicle insurance columns are not available yet." }, 503);
+  const sets = [
+    "insurance_expiry = ?",
+    hasInsVerified ? "insurance_verified_at = datetime('now')" : null,
+    hasInsVerified ? "insurance_verified_by = ?" : null,
+    hasInsVerified && parsed.data.insuranceDocKey ? "insurance_doc_key = ?" : null,
+    hasSeatCap && parsed.data.seatCapacity != null ? "seat_capacity = ?" : null,
+    "updated_at = datetime('now')",
+  ].filter(Boolean);
+  const args: unknown[] = [
+    parsed.data.insuranceExpiry,
+    ...(hasInsVerified ? [user.sub] : []),
+    ...(hasInsVerified && parsed.data.insuranceDocKey ? [parsed.data.insuranceDocKey] : []),
+    ...(hasSeatCap && parsed.data.seatCapacity != null ? [parsed.data.seatCapacity] : []),
+    id,
+  ];
+  const res = await db.execute({ sql: `UPDATE vehicles SET ${sets.join(", ")} WHERE id = ?`, args: args as never[] });
+  if (res.rowsAffected === 0) return c.json({ error: "not_found" }, 404);
+  await logActivity({
+    actor: user,
+    action: "car.vehicle.insurance_verify",
+    entityType: "vehicle",
+    entityId: id,
+    summary: `Verified vehicle insurance through ${parsed.data.insuranceExpiry}`,
+    after: parsed.data,
+    ip: clientIp(c),
+  });
+  return c.json({ ok: true });
 });
