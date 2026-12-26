@@ -36,7 +36,7 @@ export default function ActivePage() {
             <Link href={`/jobs/${order.id}`} className="home-card flex min-h-20 items-center gap-3 !rounded-2xl !px-3 !py-3">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-lg font-bold text-ink">{jobTitle(order)}</span>
-                <span className="mt-0.5 inline-block rounded-full bg-gold/15 px-3 py-0.5 text-sm font-bold text-ink">{stageLabel(order.stage)}</span>
+                <span className="mt-0.5 inline-block rounded-full bg-gold/15 px-3 py-0.5 text-sm font-bold text-ink">{stageLabel(order.stage, order.type, !!order.is_ride)}</span>
               </span>
               <ChevronRight className="h-6 w-6 shrink-0 text-ink-500" strokeWidth={1.75} aria-hidden />
             </Link>
