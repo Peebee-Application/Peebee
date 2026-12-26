@@ -3647,36 +3647,59 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async rideshareSetRouteStatus(routeId: string, status: "live" | "paused") {
       return request<{ ok: true }>(`/v1/car/rideshare/my-routes/${encodeURIComponent(routeId)}/status`, { method: "POST", body: JSON.stringify({ status }) });
     },
-    async rentalSearch(startsAt: string, endsAt: string) {
+    async rentalSearch(startsAt: string, endsAt: string, pickupArea?: string) {
       const params = new URLSearchParams({ startsAt, endsAt });
-      return request<{ days: number; vehicles: RentalVehicle[] }>(`/v1/car/rentals/listings?${params}`);
+      if (pickupArea) params.set("pickupArea", pickupArea);
+      return request<{ days: number; vehicles: RentalVehicle[]; termsVersion?: string; minRenterAge?: number; overtimeGraceHours?: number }>(`/v1/car/rentals/listings?${params}`);
     },
-    async rentalRequest(input: { vehicleId: string; startsAt: string; endsAt: string; licenceNumber: string; licenceExpiry: string; periodType?: "hourly" | "half_day" | "full_day" }) {
-      return request<{ id: string; days: number; rent: number; deposit: number; status?: string; periodType?: string }>("/v1/car/rentals", { method: "POST", body: JSON.stringify(input) });
+    async rentalRequest(input: {
+      vehicleId: string;
+      startsAt: string;
+      endsAt: string;
+      licenceNumber: string;
+      licenceExpiry: string;
+      periodType?: "hourly" | "half_day" | "full_day";
+      expectedTotal?: number;
+      quoteVersion?: string;
+      termsAccepted?: boolean;
+      termsVersion?: string;
+      ageConfirmed?: boolean;
+      requestIdempotencyKey?: string;
+    }) {
+      return request<{ id: string; days: number; rent: number; deposit: number; total?: number; status?: string; periodType?: string; quoteVersion?: string }>("/v1/car/rentals", { method: "POST", body: JSON.stringify(input) });
     },
     async myRentals() {
       return request<{ rentals: Rental[] }>("/v1/car/rentals/mine");
     },
     async cancelRental(id: string) {
-      return request<{ ok: true }>(`/v1/car/rentals/${id}/cancel`, { method: "POST" });
+      return request<{ ok: true; refunded?: number }>(`/v1/car/rentals/${id}/cancel`, { method: "POST" });
     },
     async ownerRentals() {
       return request<{ vehicles: OwnerRentalVehicle[]; rentals: Rental[] }>("/v1/car/rentals/my-vehicles");
     },
-    async saveRentalListing(vehicleId: string, input: { dailyPrice: number; depositAmount: number; notes?: string; active: boolean; hourlyEnabled?: boolean; halfDayEnabled?: boolean; fullDayEnabled?: boolean }) {
+    async saveRentalListing(vehicleId: string, input: { dailyPrice: number; depositAmount: number; notes?: string; active: boolean; hourlyEnabled?: boolean; halfDayEnabled?: boolean; fullDayEnabled?: boolean; pickupArea?: string; pickupAddress?: string }) {
       return request<{ ok: true }>(`/v1/car/rentals/listings/${vehicleId}`, { method: "PUT", body: JSON.stringify(input) });
     },
     async decideRental(id: string, approve: boolean) {
       return request<{ ok: true }>(`/v1/car/rentals/${id}/decision`, { method: "POST", body: JSON.stringify({ approve }) });
     },
-    async handoverRental(id: string) {
-      return request<{ ok: true }>(`/v1/car/rentals/${id}/handover`, { method: "POST" });
+    async handoverRental(id: string, handoverPin?: string) {
+      return request<{ ok: true }>(`/v1/car/rentals/${id}/handover`, { method: "POST", body: JSON.stringify(handoverPin ? { handoverPin } : {}) });
     },
-    async returnRental(id: string, damageClaim?: number) {
-      return request<{ ok: true; status: string }>(`/v1/car/rentals/${id}/return`, { method: "POST", body: JSON.stringify({ damageClaim }) });
+    async returnRental(id: string, damageClaim?: number, options?: { returnPin?: string; disputed?: boolean; disputeReason?: string }) {
+      return request<{ ok: true; status: string }>(`/v1/car/rentals/${id}/return`, { method: "POST", body: JSON.stringify({ damageClaim, ...options }) });
     },
     async getRentalInspections(rentalId: string) {
-      return request<{ pickup: RentalInspection | null; return: RentalInspection | null }>(`/v1/car/rentals/${rentalId}/inspections`);
+      return request<{ pickup: RentalInspection | null; return: RentalInspection | null; allInspections?: RentalInspection[] }>(`/v1/car/rentals/${rentalId}/inspections`);
+    },
+    async acknowledgeRentalInspection(rentalId: string, inspectionId: string, version?: number) {
+      return request<{ ok: true; phase: string; handoverPin?: string; returnPin?: string; expiresAt?: string }>(`/v1/car/rentals/${rentalId}/inspections/${inspectionId}/acknowledge`, { method: "POST", body: JSON.stringify(version ? { version } : {}) });
+    },
+    async submitRentalDisputeResponse(rentalId: string, note: string) {
+      return request<{ ok: true }>(`/v1/car/rentals/${rentalId}/dispute-response`, { method: "POST", body: JSON.stringify({ note }) });
+    },
+    async reportRentalIncident(rentalId: string, type: "overdue" | "breakdown" | "collision" | "theft" | "lost_keys" | "replacement_requested", notes: string) {
+      return request<{ ok: true; incidentStatus: string }>(`/v1/car/rentals/${rentalId}/incident`, { method: "POST", body: JSON.stringify({ type, notes }) });
     },
     async submitRentalInspection(rentalId: string, input: RentalInspectionSubmitInput | FormData) {
       if (input instanceof FormData) {
@@ -3705,13 +3728,14 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async finishDemoRental(id: string) {
       return request<{ ok: true; status: string }>(`/v1/car/rentals/${id}/demo-return`, { method: "POST" });
     },
-    async adminCarRentals() {
-      return request<{ rentals: AdminRental[] }>("/v1/admin/car/rentals");
+    async adminCarRentals(environment?: "live" | "sandbox" | "all") {
+      const qs = environment ? `?environment=${encodeURIComponent(environment)}` : "";
+      return request<{ rentals: AdminRental[]; environment?: string }>(`/v1/admin/car/rentals${qs}`);
     },
     async adminSelfDriveRenterKyc() {
       return request<{ applicants: AdminSelfDriveRenterKyc[] }>("/v1/admin/car/renters/kyc");
     },
-    async adminSelfDriveRenterDocument(userId: string, kind: "national_id" | "rent_receipt" | "landlord_letter" | "residence_bill"): Promise<Blob> {
+    async adminSelfDriveRenterDocument(userId: string, kind: "national_id" | "rent_receipt" | "landlord_letter" | "residence_bill" | "permit_photo"): Promise<Blob> {
       const res = await f(`${root}/v1/admin/car/renters/${userId}/kyc/${kind}`, { headers: authHeaders() });
       if (!res.ok) throw new Error(`API ${res.status}: failed to load verification document`);
       return res.blob();
@@ -3719,8 +3743,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async adminReviewSelfDriveRenter(userId: string, status: "approved" | "rejected", notes?: string) {
       return request<{ ok: true }>(`/v1/admin/car/renters/${userId}/kyc/review`, { method: "POST", body: JSON.stringify({ status, notes }) });
     },
-    async adminResolveRental(id: string, damageAmount: number) {
-      return request<{ ok: true }>(`/v1/admin/car/rentals/${id}/resolve`, { method: "POST", body: JSON.stringify({ damageAmount }) });
+    async adminResolveRental(id: string, damageAmount: number, resolutionNote?: string) {
+      return request<{ ok: true }>(`/v1/admin/car/rentals/${id}/resolve`, { method: "POST", body: JSON.stringify({ damageAmount, ...(resolutionNote ? { resolutionNote } : {}) }) });
+    },
+    async adminRecoverRentalSettlement(id: string) {
+      return request<{ ok: true; recovered: boolean; legsPosted: string[]; alreadySettled?: boolean }>(`/v1/admin/car/rentals/${id}/recover-settlement`, { method: "POST" });
     },
     /** Adds one photo to a vehicle (multipart; compress it first). */
     async carUploadVehiclePhoto(vehicleId: string, file: Blob) {

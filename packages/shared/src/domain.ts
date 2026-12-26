@@ -350,6 +350,12 @@ export type CarSettings = {
     approveWithinHours: number;
     /** Return grace period before overtime starts accruing. */
     overtimeGraceHours: number;
+    inspectionsRequired?: boolean;
+    minRenterAge?: number;
+    handoverEarlyMinutes?: number;
+    handoverLateMinutes?: number;
+    termsVersion?: string;
+    twoPartyHandoverRequired?: boolean;
   };
   carpool: {
     enabled: boolean;
@@ -3088,6 +3094,11 @@ export type RentalVehicle = {
   image?: string | null;
   bodyType?: string | null;
   driverPolicy?: "self_drive" | "with_driver_only";
+  quoteVersion?: string;
+  pickupArea?: string | null;
+  pickupAddress?: string | null;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
 };
 
 export type RentalInspectionSlot = "front" | "rear" | "left" | "right" | "interior" | "odometer" | "fuel" | "damage_extra";
@@ -3112,6 +3123,9 @@ export type RentalInspection = {
   odometer_km: number | null;
   fuel_level_percent: number | null;
   notes: string | null;
+  version?: number;
+  acknowledged_by?: string | null;
+  acknowledged_at?: string | null;
   completed_at: string;
   photos: RentalInspectionPhoto[];
 };
@@ -3154,6 +3168,20 @@ export type Rental = {
   hourly_price?: number;
   deposit_status?: "held" | "released" | "partly_forfeited" | "forfeited";
   settlement_pending?: boolean;
+  environment?: "live" | "sandbox";
+  scheduled_starts_at?: string;
+  scheduled_ends_at?: string;
+  funded_amount?: number | null;
+  funding_status?: string | null;
+  overtime_grace_hours?: number | null;
+  pickup_inspection_id?: string | null;
+  return_inspection_id?: string | null;
+  renter_handover_ack_at?: string | null;
+  renter_return_ack_at?: string | null;
+  renter_dispute_note?: string | null;
+  incident_status?: string | null;
+  incident_notes?: string | null;
+  is_overdue?: boolean;
   pickup_inspection?: RentalInspection | null;
   return_inspection?: RentalInspection | null;
 };
@@ -3179,12 +3207,20 @@ export type OwnerRentalVehicle = {
 
 export type AdminRental = {
   id: string;
+  environment?: "live" | "sandbox";
   settlement_pending?: boolean;
   status: RentalStatus;
   rent_amount: number;
   deposit_amount: number;
   damage_claim: number;
   damage_final: number | null;
+  deposit_status?: string | null;
+  funded_amount?: number | null;
+  funding_status?: string | null;
+  renter_dispute_note?: string | null;
+  incident_status?: string | null;
+  settlement_error?: string | null;
+  dispute_resolution_note?: string | null;
   plate: string;
   owner_name: string;
   renter_name: string;
