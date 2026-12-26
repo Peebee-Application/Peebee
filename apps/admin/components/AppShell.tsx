@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useAuth } from "../lib/auth-context";
 import { AuthGate } from "./AuthGate";
 import { BottomNav } from "./BottomNav";
 import { BrandHeader } from "./BrandHeader";
@@ -18,6 +19,7 @@ import { Toaster } from "./shell/Toaster";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const {user}=useAuth();
   const isAuthPage = pathname === "/login" || pathname === "/set-password";
   // Wide desktop views use the full workspace canvas; settings and forms stay in a readable column.
   const wide =
@@ -56,7 +58,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setSearchOpen(true);
   };
 
-  if (isAuthPage) {
+  if (isAuthPage || user?.id.startsWith("sacco_test_")) {
     return (
       <AuthGate>
         <main className="admin-main mx-auto min-h-dvh max-w-lg">{children}</main>

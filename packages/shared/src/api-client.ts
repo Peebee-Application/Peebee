@@ -3990,7 +3990,16 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         "/v1/admin/staff/roles",
       );
     },
-    async adminInviteStaff(input: { name: string; email: string; phone?: string; adminRole: AdminRole }) {
+    async saccoSandboxRecords() {
+      return request<{duty:"finance"|"accounting";records:{id:string;product:string;proposed_by:string;proposed_at:string;approved_by:string|null;approved_at:string|null}[]}>("/v1/admin/sacco-sandbox/records");
+    },
+    async saccoSandboxPropose(product:"circle_finance"|"circle_cash"|"stage_digital") {
+      return request<{id:string}>("/v1/admin/sacco-sandbox/records",{method:"POST",body:JSON.stringify({product})});
+    },
+    async saccoSandboxApprove(id:string) {
+      return request<{ok:boolean}>(`/v1/admin/sacco-sandbox/records/${encodeURIComponent(id)}/approve`,{method:"POST"});
+    },
+    async adminInviteStaff(input: { name: string; email: string; phone?: string; adminRole: AdminRole; sandboxDuty?: "finance" | "accounting" }) {
       return request<{ staff: StaffMember; emailFailed?: boolean; tempPassword?: string; message?: string }>(
         "/v1/admin/staff",
         { method: "POST", body: JSON.stringify(input) },

@@ -2542,7 +2542,7 @@ export type StaffMember = {
   phone: string | null;
   email: string | null;
   status: UserStatus;
-  admin_role: AdminRole;
+  admin_role: AdminRole | null;
   force_password_change: number;
   invited_at: string | null;
   invited_by_name: string | null;
