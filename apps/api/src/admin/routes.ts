@@ -30,6 +30,8 @@ import { financialInviteRoutes, financialRequestRoutes } from "./financial-guest
 import { countSuperAdmins, inviteStaff, listStaff, resetStaffPassword } from "./staff.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { refundOrderToWallet } from "../wallet/service.js";
+import { isVipContract } from "../car/vip-fleet.js";
+import { cancelCustomerOrder } from "../orders/time-fees.js";
 import { uploadResponseHeaders } from "../storage/r2.js";
 
 export const adminRoutes = new Hono();
@@ -406,9 +408,23 @@ adminRoutes.post("/admin/orders/:id/refund-to-wallet", requirePermission("paymen
   const id = c.req.param("id") as string;
   const admin = c.get("user");
 
-  const orderRes = await db.execute({ sql: "SELECT customer_id, environment FROM orders WHERE id = ?", args: [id] });
+  const orderRes = await db.execute({ sql: "SELECT * FROM orders WHERE id = ?", args: [id] });
   const order = orderRes.rows[0] as Record<string, unknown> | undefined;
   if (!order) return c.json({ error: "not_found" }, 404);
+
+  if (order.is_ride && await isVipContract(id, String(order.environment))) {
+    if (order.environment !== await getPlatformEnvironment()) return c.json({ error: "not_found" }, 404);
+    if (!["Create", "Match", "Fund", "Shop", "Deliver", "Arrived", "Cancelled"].includes(String(order.stage))) {
+      return c.json({ error: "vip_refund_review_required", message: "Review delivered VIP service and unused hire in Car operations before making a financial correction." }, 409);
+    }
+    const resolved = await cancelCustomerOrder(order, admin.sub, 0, { waiveFee: true, eventNote: "Finance cancelled VIP booking and returned eligible funds" });
+    if (resolved.error) return c.json({ error: "vip_refund_review_required", message: resolved.error }, 409);
+    const refund = (await db.execute({
+      sql: "SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE order_id=? AND type='refund' AND status='successful'",
+      args: [id],
+    })).rows[0];
+    return c.json({ ok: true, refunded: Number(refund?.total ?? 0) });
+  }
 
   const result = await refundOrderToWallet({
     orderId: id,

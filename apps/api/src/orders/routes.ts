@@ -4028,6 +4028,7 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
     return c.json({ error: "forbidden", message: "Only the assigned rider or authorized Finance admin can settle this order" }, 403);
   }
   if (order.stage === "Settle") return c.json({ order });
+  const verifiedVip = Boolean(order.is_ride) && await isVipContract(id, String(order.environment));
   if (order.is_ride) {
     const hire = await retainedHire(id, String(order.environment));
     if (hire && (!hire.driverConfirmedAt || hire.remainingSeconds > 0)) {
@@ -4115,6 +4116,13 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
     });
     const protectedFare = order.store_id ? await reservedFare(id) : 0;
     released = Math.max(0, Number((collectedRes.rows[0] as Row)?.collected ?? 0)) + protectedFare;
+    if (verifiedVip && !released) {
+      const paid = (await db.execute({
+        sql: "SELECT 1 FROM payments WHERE order_id = ? AND type = 'collection' AND status = 'successful' LIMIT 1",
+        args: [id],
+      })).rows[0];
+      if (!paid) return c.json({ error: "vip_funding_unconfirmed", message: "Verify the booking’s collection before settlement." }, 409);
+    }
 
     const feesRes = await db.execute({ sql: "SELECT * FROM order_fees WHERE order_id = ?", args: [id] });
     const feesRow = feesRes.rows[0] as Row | undefined;
@@ -4157,7 +4165,7 @@ orderRoutes.post("/orders/:id/settle", async (c) => {
           if (await settleRelayPayouts(order, payout, user.sub)) {
             await logEvent(id, "Settle", "Relay payout shared between the riders and the matatu operator", user.sub);
           }
-        } else if (payout > 0 && car) {
+        } else if (car && (payout > 0 || verifiedVip)) {
           const settledNow = await settleCarBooking(order, payout, user.sub, [claimStmt, requireChangedRow]);
           if (settledNow) {
             claimedAtomically = true;

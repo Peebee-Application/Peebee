@@ -12,6 +12,7 @@ import { turnOffIncentives } from "../test-support/no-incentives.js";
 import { resetSchemaCache } from "../lib/schema.js";
 import { orderRoutes } from "../orders/routes.js";
 import { carAdminRoutes } from "./admin-routes.js";
+import { adminRoutes } from "../admin/routes.js";
 import { carRoutes } from "./routes.js";
 import { categoryFare } from "./service.js";
 
@@ -59,7 +60,7 @@ async function setup() {
     await client.execute({ sql: "INSERT INTO users (id, phone, name, password_hash, role) VALUES (?, ?, ?, 'h', ?)", args: [id, id, id, role] });
   }
   await client.execute("UPDATE users SET admin_role = 'super_admin' WHERE id = 'admin'");
-  const app = new Hono().route("/v1", orderRoutes).route("/v1", carRoutes).route("/v1", carAdminRoutes);
+  const app = new Hono().route("/v1", orderRoutes).route("/v1", carRoutes).route("/v1", carAdminRoutes).route("/v1", adminRoutes);
   const tokens: Record<string, string> = {};
   for (const [id, role] of [["cust", "customer"], ["lux_drv", "customer"], ["amb_drv", "customer"], ["admin", "admin"]] as const) tokens[id] = await signToken({ sub: id, role });
   const call = (method: string, path: string, who: string, body?: unknown) =>
@@ -231,6 +232,7 @@ test("retained hire wallet extension, approved early refund and immutable settle
   assert.equal((await call("POST", `/orders/${id}/handover`, "cust", { pin, confirmChauffeurService:true })).status, 200);
   assert.equal((await call("POST", `/orders/${id}/settle`, "lux_drv")).status, 200);
   assert.equal((await call("POST", `/orders/${id}/settle`, "lux_drv")).status, 200);
+  assert.equal((await call("POST", `/admin/orders/${id}/refund-to-wallet`, "admin")).status, 409);
   const split = (await client.execute({ sql:"SELECT owner_amount,driver_amount,platform_amount,pool_amount FROM car_bookings WHERE order_id=?",args:[id] })).rows[0];
   assert.ok(Number(split.owner_amount) > 0 && Number(split.driver_amount) > 0);
   assert.equal(Number(split.owner_amount) + Number(split.driver_amount) + Number(split.platform_amount), Number(split.pool_amount));
