@@ -121,8 +121,24 @@ export default function TripsPage() {
     if (busy) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      await api.carpoolArriveStop(tripId, stopId);
-      setNotice(`Recorded arrival at ${stopLabel}.`);
+      const gps = await new Promise<{ lat: number; lng: number; accuracyMeters?: number } | null>((resolve) => {
+        if (typeof navigator === "undefined" || !navigator.geolocation) { resolve(null); return; }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracyMeters: Math.round(pos.coords.accuracy) }),
+          () => resolve(null),
+          { enableHighAccuracy: true, timeout: 4000, maximumAge: 15_000 },
+        );
+      });
+      const res = await api.carpoolArriveStop(
+        tripId,
+        stopId,
+        gps ? gps : { offlineFallback: true },
+      );
+      setNotice(
+        res.evidenceSource === "gps_verified"
+          ? `GPS-verified arrival at ${stopLabel}${res.distanceMeters != null ? ` (${res.distanceMeters}m)` : ""}.`
+          : `Manual arrival recorded at ${stopLabel} (GPS unavailable).`,
+      );
       load();
     } catch (err) {
       setError(errorMessage(err));

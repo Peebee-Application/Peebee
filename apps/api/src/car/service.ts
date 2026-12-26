@@ -204,6 +204,20 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
   if (!booking || booking.settled_at) return false;
 
   const category = (await db.execute({ sql: "SELECT * FROM vehicle_categories WHERE id = ?", args: [String(booking.category_id)] })).rows[0] as Row | undefined;
+  let shares = resolveShares(category, (await getCarSettings()).shares);
+  // RS2-04: For RideShare seat bookings, honor the immutable accepted shares snapshot frozen at booking time.
+  if ((await hasTable("carpool_seats")) && (await hasColumn("carpool_seats", "terms_snapshot_json"))) {
+    const snapRow = (await db.execute({ sql: "SELECT terms_snapshot_json FROM carpool_seats WHERE order_id = ? LIMIT 1", args: [orderId] })).rows[0] as Row | undefined;
+    if (snapRow?.terms_snapshot_json) {
+      try {
+        const snap = JSON.parse(String(snapRow.terms_snapshot_json)) as { shares?: { owner?: number; driver?: number; platform?: number } };
+        const s = snap?.shares;
+        if (s && Number.isFinite(s.owner) && Number.isFinite(s.driver) && Number.isFinite(s.platform) && Number(s.owner) + Number(s.driver) + Number(s.platform) === 100) {
+          shares = { owner: Number(s.owner), driver: Number(s.driver), platform: Number(s.platform) };
+        }
+      } catch { /* fall back to resolved category/default shares */ }
+    }
+  }
   const driverId = String(order.rider_id);
   const reservation = (await hasTable("vip_reservations")) ? (await db.execute({
     sql: "SELECT * FROM vip_reservations WHERE order_id = ? AND environment = ? AND driver_id = ?",
@@ -212,7 +226,7 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
   const agreement = reservation ? JSON.parse(String(reservation.agreement_json)) as {
     shares: CarShares; deal: DealTerms | null; assignedAt: string;
   } : null;
-  const shares = agreement?.shares ?? resolveShares(category, (await getCarSettings()).shares);
+  if (agreement) shares = agreement.shares;
   const withTerms = await hasColumn("vehicle_assignments", "fee_type");
   const assignment = reservation ? (await db.execute({
     sql: "SELECT id AS assignment_id, rent_paid_total FROM vehicle_assignments WHERE id = ?",

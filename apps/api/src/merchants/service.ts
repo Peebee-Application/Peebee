@@ -421,7 +421,7 @@ export async function finalizeMerchantPayment(paymentId: string, actorId: string
 
 export async function createRestaurantAllocation(orderId: string): Promise<void> {
   const result = await db.execute({
-    sql: `SELECT o.*, r.merchant_id, r.outlet_id, r.status AS restaurant_status, r.environment AS restaurant_environment,
+    sql: `SELECT o.*, r.merchant_id, r.outlet_id AS restaurant_outlet_id, r.status AS restaurant_status, r.environment AS restaurant_environment,
                  m.trust_tier, m.status AS merchant_status, m.environment AS merchant_environment,
                  mo.status AS outlet_status
           FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
@@ -431,7 +431,7 @@ export async function createRestaurantAllocation(orderId: string): Promise<void>
     args: [orderId],
   });
   const order = result.rows[0] as Row | undefined;
-  if (!order?.merchant_id || !order.outlet_id || !order.rider_id) return;
+  if (!order?.merchant_id || !order.restaurant_outlet_id || !order.rider_id) return;
   if (String(order.restaurant_environment) !== String(order.environment) || String(order.merchant_environment) !== String(order.environment)) {
     throw new Error("Restaurant merchant environment does not match order environment");
   }
@@ -467,7 +467,7 @@ export async function createRestaurantAllocation(orderId: string): Promise<void>
       paymentId,
       orderId,
       String(order.merchant_id),
-      String(order.outlet_id),
+      String(order.restaurant_outlet_id),
       principal,
       String(order.rider_id),
       String(order.customer_id),

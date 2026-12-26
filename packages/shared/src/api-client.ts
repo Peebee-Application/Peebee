@@ -3667,8 +3667,8 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         body: JSON.stringify({ reason }),
       });
     },
-    async carpoolArriveStop(tripId: string, stopId: string, coords?: { lat: number; lng: number }) {
-      return request<{ ok: true; stopId: string; arrivedAt: string }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/stops/${encodeURIComponent(stopId)}/arrive`, {
+    async carpoolArriveStop(tripId: string, stopId: string, coords?: { lat?: number; lng?: number; accuracyMeters?: number; offlineFallback?: boolean }) {
+      return request<{ ok: true; stopId: string; arrivedAt: string; evidenceSource: "gps_verified" | "manual_offline_fallback"; distanceMeters: number | null }>(`/v1/car/carpool/trips/${encodeURIComponent(tripId)}/stops/${encodeURIComponent(stopId)}/arrive`, {
         method: "POST",
         body: JSON.stringify(coords ?? {}),
       });
@@ -3724,6 +3724,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       licenceNumber: string;
       licenceExpiry: string;
       periodType?: "hourly" | "half_day" | "full_day";
+      quoteId?: string;
       expectedTotal?: number;
       quoteVersion?: string;
       termsAccepted?: boolean;
@@ -3742,7 +3743,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async ownerRentals() {
       return request<{ vehicles: OwnerRentalVehicle[]; rentals: Rental[] }>("/v1/car/rentals/my-vehicles");
     },
-    async saveRentalListing(vehicleId: string, input: { dailyPrice: number; depositAmount: number; notes?: string; active: boolean; hourlyEnabled?: boolean; halfDayEnabled?: boolean; fullDayEnabled?: boolean; pickupArea?: string; pickupAddress?: string }) {
+    async saveRentalListing(vehicleId: string, input: { dailyPrice: number; depositAmount: number; notes?: string; active: boolean; hourlyEnabled?: boolean; halfDayEnabled?: boolean; fullDayEnabled?: boolean; pickupArea?: string; pickupAddress?: string; insurancePolicyRef?: string; insuranceExpiresOn?: string; roadworthyExpiresOn?: string }) {
       return request<{ ok: true }>(`/v1/car/rentals/listings/${vehicleId}`, { method: "PUT", body: JSON.stringify(input) });
     },
     async decideRental(id: string, approve: boolean) {
@@ -3751,8 +3752,28 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async handoverRental(id: string, handoverPin?: string) {
       return request<{ ok: true }>(`/v1/car/rentals/${id}/handover`, { method: "POST", body: JSON.stringify(handoverPin ? { handoverPin } : {}) });
     },
-    async returnRental(id: string, damageClaim?: number, options?: { returnPin?: string; disputed?: boolean; disputeReason?: string }) {
-      return request<{ ok: true; status: string }>(`/v1/car/rentals/${id}/return`, { method: "POST", body: JSON.stringify({ damageClaim, ...options }) });
+    async returnRental(id: string, damageClaim?: number, options?: { returnPin?: string; disputed?: boolean; disputeReason?: string; keysReturned?: boolean }) {
+      return request<{ ok: true; status: string; keysReturned?: boolean }>(`/v1/car/rentals/${id}/return`, { method: "POST", body: JSON.stringify({ damageClaim, ...options }) });
+    },
+    async confirmRentalPhysicalReturn(id: string) {
+      return request<{ ok: true; keysReturned: boolean }>(`/v1/car/rentals/${id}/confirm-physical-return`, { method: "POST" });
+    },
+    async markRentalNoShow(id: string) {
+      return request<{ ok: true; status: string; refunded?: number }>(`/v1/car/rentals/${id}/no-show`, { method: "POST" });
+    },
+    async getRentalExtensions(id: string) {
+      return request<{ extensions: import("./domain.js").RentalExtension[] }>(`/v1/car/rentals/${id}/extensions`);
+    },
+    async requestRentalExtension(
+      id: string,
+      requestedEndsAt: string,
+      acceptPrice = true,
+      options?: { expectedAdditionalRent?: number; termsAccepted?: boolean; termsVersion?: string },
+    ) {
+      return request<{ id: string; additionalRent: number; requestedEndsAt: string; expiresAt?: string; termsVersion?: string; status: string }>(`/v1/car/rentals/${id}/extensions`, { method: "POST", body: JSON.stringify({ requestedEndsAt, acceptPrice, ...options }) });
+    },
+    async decideRentalExtension(id: string, extId: string, approve: boolean) {
+      return request<{ ok: true; status: string }>(`/v1/car/rentals/${id}/extensions/${extId}/decision`, { method: "POST", body: JSON.stringify({ approve }) });
     },
     async getRentalInspections(rentalId: string) {
       return request<{ pickup: RentalInspection | null; return: RentalInspection | null; allInspections?: RentalInspection[] }>(`/v1/car/rentals/${rentalId}/inspections`);
@@ -3779,7 +3800,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async selfDriveRenterProfile() {
       return request<SelfDriveRenterKycProfile>("/v1/car/rentals/renter-profile");
     },
-    async submitSelfDriveRenterProfile(input: { nin: string; residentialAddress: string; residenceMethod: SelfDriveResidenceMethod; nationalId: Blob; rentReceipt?: Blob; landlordLetter?: Blob; residenceBill?: Blob; tenancyStart?: string; tenancyEnd?: string }) {
+    async submitSelfDriveRenterProfile(input: { nin: string; residentialAddress: string; residenceMethod: SelfDriveResidenceMethod; nationalId: Blob; rentReceipt?: Blob; landlordLetter?: Blob; residenceBill?: Blob; tenancyStart?: string; tenancyEnd?: string; permitPhoto?: Blob; permitNumber?: string; permitExpiry?: string; permitClass?: string; dateOfBirth?: string }) {
       const form = new FormData();
       form.append("nin", input.nin); form.append("residentialAddress", input.residentialAddress); form.append("residenceMethod", input.residenceMethod); form.append("nationalId", input.nationalId, "national-id-document");
       if (input.rentReceipt) form.append("rentReceipt", input.rentReceipt, "rent-receipt");
@@ -3787,6 +3808,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       if (input.residenceBill) form.append("residenceBill", input.residenceBill, "residence-bill");
       if (input.tenancyStart) form.append("tenancyStart", input.tenancyStart);
       if (input.tenancyEnd) form.append("tenancyEnd", input.tenancyEnd);
+      if (input.permitPhoto) form.append("permitPhoto", input.permitPhoto, "driving-permit");
+      if (input.permitNumber) form.append("permitNumber", input.permitNumber);
+      if (input.permitExpiry) form.append("permitExpiry", input.permitExpiry);
+      if (input.permitClass) form.append("permitClass", input.permitClass);
+      if (input.dateOfBirth) form.append("dateOfBirth", input.dateOfBirth);
       const res = await f(`${root}/v1/car/rentals/renter-profile`, { method: "POST", headers: authHeaders(), body: form });
       return json<{ ok: true; status: "pending" | "approved" }>(res);
     },
