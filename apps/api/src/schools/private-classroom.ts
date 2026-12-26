@@ -2,7 +2,7 @@ import {Hono,type Context} from 'hono';
 import {z} from 'zod';
 import {requireAuth} from '../auth/middleware.js';
 
-import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment} from "./live-authorization.js";
+import {getSchoolEnvironment,createSchoolDb,getOperationalSchoolEnvironment,isSchoolLiveAuthorized,stageToLiveScope} from "./live-authorization.js";
 const db=createSchoolDb(["private_classroom"]);
 import {inPractice} from '../db/practice-context.js';
 import {hasTable} from '../lib/schema.js';
@@ -47,10 +47,10 @@ export const schoolPrivateClassroomRoutes=new Hono();const routes=schoolPrivateC
 for(const path of ['/academic/sessions/:sessionId/private-classroom','/academic/sessions/:sessionId/private-classroom/*'])routes.use(path,async(c,next)=>{c.header('Cache-Control','private, no-store');await next()});
 routes.get('/academic/sessions/:sessionId/private-classroom',requireAuth,async c=>{
  if(!await ready())return c.json(empty());const actor=c.get('user').sub,sid=c.req.param('sessionId')??'',{policy}=await readPolicy();
- const context=(await db.execute({sql:`SELECT x.id,(${owner}) AS owner,(${roleTeacher}) AS teacher,(${member}) AS student,q.revision AS readiness_revision,(${eligibility}) AS eligible ${contextJoin} WHERE x.id=? AND ${scope}`,args:[actor,actor,actor,sid]})).rows[0];if(!context||(!Number(context.owner)&&!Number(context.teacher)&&!Number(context.student)))return denied(c);
+ const context=(await db.execute({sql:`SELECT x.id,x.environment,x.stage,(${owner}) AS owner,(${roleTeacher}) AS teacher,(${member}) AS student,q.revision AS readiness_revision,(${eligibility}) AS eligible ${contextJoin} WHERE x.id=? AND ${scope}`,args:[actor,actor,actor,sid]})).rows[0];if(!context||(!Number(context.owner)&&!Number(context.teacher)&&!Number(context.student)))return denied(c);
  const role:number=Number(context.owner)?1:Number(context.teacher)?2:3;
  const t=role===2,owns=role===1;
- const result:PrivateSchoolClassroomView={...empty(),ready:true,enabled:policy.allowPrivateSchoolClassroom===true&&policy.enabled,refreshSeconds:policy.schoolClassroomRefreshSeconds??5,role:owns?'owner':t?'teacher':'student',canOpen:false,canClose:false,readinessRevision:context.readiness_revision?Number(context.readiness_revision):null};
+ const result:PrivateSchoolClassroomView={...empty(),ready:true,environment:context.environment==="live"?"live":"sandbox",enabled:policy.allowPrivateSchoolClassroom===true&&policy.enabled,refreshSeconds:policy.schoolClassroomRefreshSeconds??5,role:owns?'owner':t?'teacher':'student',canOpen:false,canClose:false,readinessRevision:context.readiness_revision?Number(context.readiness_revision):null};
  const r=(await db.execute({sql:`SELECT r.*,(${current}) AS current,(${joined}) AS joined ${roomJoin} WHERE x.id=? AND ${scope} AND ((${owner}) OR (${roleTeacher}) OR (${member})) ORDER BY (r.status='open') DESC,r.readiness_revision DESC LIMIT 1`,args:[actor,sid,actor,actor,actor]})).rows[0];
  const existingCurrent=!!r&&Number(r.current)===1,existingOpen=!!r&&r.status==='open';
  result.canOpen=t&&Number(context.eligible)===1&&!existingOpen&&(!r||r.readiness_revision!==context.readiness_revision);
@@ -59,6 +59,24 @@ routes.get('/academic/sessions/:sessionId/private-classroom',requireAuth,async c
  const rid=String(r.id);const hasJoined=existingCurrent&&Number(r.joined)===1;
  const joinedCount=existingCurrent&&(owns||t)?Number((await db.execute({sql:`SELECT COUNT(*) AS n ${roomJoin} JOIN school_private_classroom_participants a ON a.room_id=r.id WHERE r.id=? AND x.id=? AND ${current} AND ${participantScope('a')} AND ((${owner}) OR (${roleTeacher}) OR (${member}))`,args:[rid,sid,actor,actor,actor]})).rows[0]?.n??0):null;
  result.room={id:rid,revision:Number(r.revision),status:existingCurrent?'open':existingOpen?'stale':'closed',provider:r.delivery_provider as SchoolClassroomDeliveryProvider,recordingRetentionDays:r.recording_retention_days===null?null:Number(r.recording_retention_days),capacity:Number(r.online_capacity),joinedCount,hasJoined,questionLimit:Number(r.question_limit),pollLimit:Number(r.poll_limit)};
+ // Project only an availability hint (never a provider input or viewer token).
+ // A stopped/revoked provider is removed from the client on its next room
+ // refresh. Token issuance remains a separate, fresh provider/roster check.
+ if(result.environment==='live'){
+  result.media={available:false,reason:'live_media_unavailable'};
+  if(existingCurrent&&(t||hasJoined)&&r.delivery_provider==='private_cloudflare'&&
+    await hasTable('school_classroom_media_sessions')&&await hasTable('school_classroom_media_providers')&&
+    await isSchoolLiveAuthorized(String(r.school_id),'classroom_recording','live')&&
+    await isSchoolLiveAuthorized(String(r.school_id),stageToLiveScope(String(context.stage) as Parameters<typeof stageToLiveScope>[0]),'live')){
+   const media=(await db.execute({sql:`SELECT 1 FROM school_classroom_media_sessions ms
+     JOIN school_classroom_media_providers mp ON mp.id=ms.provider_config_id AND mp.environment=ms.environment AND mp.provider=ms.provider
+     WHERE ms.room_id=? AND ms.session_id=? AND ms.school_id=? AND ms.environment='live'
+     AND ms.commissioning_id=? AND ms.provider='private_cloudflare' AND ms.status='broadcasting' AND mp.status='approved'
+     AND ms.recording_enabled=1 AND ms.recording_consent_verified=1 AND ms.low_bandwidth_mode!='interactive_only'`,
+     args:[rid,sid,String(r.school_id),r.commissioning_id]})).rows[0];
+   if(media)result.media={available:true,reason:'private_media_candidate'};
+  }
+ }
  // Owner can stop a room, but cannot inspect private learner questions or responses.
  if(existingCurrent&&(t||hasJoined)){
   const qs=await db.execute({sql:`SELECT b.* ${roomJoin} JOIN school_private_classroom_questions b ON b.room_id=r.id JOIN school_private_classroom_participants a ON a.id=b.participant_id AND a.room_id=r.id WHERE r.id=? AND x.id=? AND ${current} AND ${participantScope('a')} AND (${t?roleTeacher:`a.account_id=? AND ${joined}`}) ORDER BY (b.status='pending') DESC,b.created_at DESC,b.id LIMIT 150`,args:[rid,sid,...(t?[actor]:[actor,actor])]});result.questions=qs.rows.map(questionShape);
