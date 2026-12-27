@@ -61,7 +61,7 @@ import {
 import { findCarCandidate, isAmbulanceOrder, isCarOrder, settleCarBooking, stampCarBooking } from "../car/service.js";
 import { isMoveCustodyActive } from "../car/move.js";
 import { getApplicantProfile } from "./applicant-profile.js";
-import { buildLugandaListNarration } from "./list-narration.js";
+import { buildLugandaListNarration, listAudioTextHash } from "./list-narration.js";
 import { synthesizeLuganda } from "../speech/gemini.js";
 import { isProSubscriptionCurrent } from "../riders/pro-subscription.js";
 import type { MatchingMode, MobileMoneyNetwork } from "@peebee/shared";
@@ -1295,7 +1295,8 @@ orderRoutes.get("/orders/:id/list-audio", async (c) => {
   // Hashes the raw item data rather than the built narration text, since
   // building it now involves network calls (per-item name translation) —
   // this lets the cache check happen before any of that runs.
-  const textHash = `gemini:${voice}:${JSON.stringify(items.map((i) => [i.id, i.quantity, i.name, i.unit_price]))}`;
+  const market = Boolean(order.market_id);
+  const textHash = listAudioTextHash(items, voice, lugandaSettings.translateMode, market);
 
   const bucket = getR2Bucket();
   if (order.list_audio_key && order.list_audio_text_hash === textHash) {
@@ -1305,7 +1306,7 @@ orderRoutes.get("/orders/:id/list-audio", async (c) => {
     }
   }
 
-  const lugandaText = await buildLugandaListNarration(items, lugandaSettings.translateMode);
+  const lugandaText = await buildLugandaListNarration(items, lugandaSettings.translateMode, market);
   const audio = await synthesizeLuganda(lugandaText, voice);
   const key = `orders/${id}/list-audio-gemini-${voice}.wav`;
   await bucket.put(key, audio, { httpMetadata: { contentType: "audio/wav" } });
