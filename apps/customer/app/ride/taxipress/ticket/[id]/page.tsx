@@ -10,9 +10,9 @@ import { PaperReceipt, ReceiptRow } from "../../../../../components/PaperReceipt
 import { WhoIsRiding } from "../../../../../components/WhoIsRiding";
 import { api, errorMessage } from "../../../../../lib/api";
 import { setPayReturn } from "../../../../../lib/taxipress-draft";
+import { bookedFareBreakdown, cancellationQuote, ticketPayment } from "../../../../../lib/taxipress-disclosure";
 
 const ugx = (n: number) => `UGX ${n.toLocaleString("en-UG")}`;
-const PAYMENT: Record<TaxipressBooking["paymentStatus"], string> = { unpaid: "Payment due", paid: "Paid", pay_driver: "Pay the driver", cancelled: "Cancelled" };
 
 /** The ticket: show the code (or QR) to the driver when you board. */
 export default function TaxipressTicketPage() {
@@ -67,6 +67,7 @@ export default function TaxipressTicketPage() {
 
   const cancelled = booking?.paymentStatus === "cancelled" || booking?.status === "cancelled" || booking?.status === "no_show";
   const taxi = booking?.taxi;
+  const fareBreakdown = booking ? bookedFareBreakdown(booking) : null;
 
   async function sendTo(person: RidePassenger) {
     if (!booking) return;
@@ -143,13 +144,7 @@ export default function TaxipressTicketPage() {
             eyebrow="Taxipress Receipt"
             title={`${taxipressTown(booking.route.fromName)} → ${taxipressTown(booking.route.toName)}`}
             meta={booking.ticketCode ? `Ticket ${booking.ticketCode}` : `#${booking.id.slice(-6).toUpperCase()}`}
-            stamp={
-              cancelled
-                ? { label: "CANCELLED", tone: "cancelled" }
-                : booking.paymentStatus === "paid" || booking.status === "boarded" || booking.status === "completed"
-                  ? { label: "PAID", tone: "paid" }
-                  : { label: "PENDING", tone: "pending" }
-            }
+            stamp={ticketPayment(booking).stamp}
             referenceCode={booking.receiptRef ? booking.receiptRef.toUpperCase() : undefined}
           >
             <div className="space-y-2">
@@ -157,7 +152,9 @@ export default function TaxipressTicketPage() {
               <ReceiptRow label="Driver" value={taxi.driverName ?? "—"} />
               <ReceiptRow label="Seats" value={seatsText(booking)} />
               {!!booking.seatNumbers?.length && <ReceiptRow label="Seat numbers" value={booking.seatNumbers.join(", ")} />}
+              {fareBreakdown && <ReceiptRow label="Passenger fare" value={ugx(fareBreakdown.passengerFare)} mono />}
               {!!booking.seatChoiceFee && <ReceiptRow label="Seat-choice fee" value={ugx(booking.seatChoiceFee)} mono />}
+              {fareBreakdown && <ReceiptRow label="Luggage included in booking" value={ugx(fareBreakdown.luggage)} mono />}
               {booking.details?.forSomeoneElse && booking.details.travellerName && (
                 <ReceiptRow
                   label="Passenger"
@@ -165,20 +162,22 @@ export default function TaxipressTicketPage() {
                 />
               )}
               {booking.details?.emergencyPhone && <ReceiptRow label="Emergency contact" value={booking.details.emergencyPhone} />}
-              {luggageText(booking) && <ReceiptRow label="Luggage" value={luggageText(booking)!} />}
+              {luggageText(booking) && <ReceiptRow label="Luggage requested" value={luggageText(booking)!} />}
+              {luggageText(booking) && <p className="text-xs text-ink-500">Any separately assessed stage charges are not included in this booking receipt.</p>}
               {booking.details?.assistance && booking.details.assistance !== "none" && (
                 <ReceiptRow
-                  label="Assistance"
+                  label="Assistance requested"
                   value={{ boarding: "Boarding help", priority: "Priority seating", mobility: "Mobility support" }[booking.details.assistance]}
                 />
               )}
               {booking.details?.language && (
                 <ReceiptRow
-                  label="Language"
+                  label="Language preference"
                   value={({ en: "English", lg: "Luganda", sw: "Swahili" } as Record<string, string>)[booking.details.language] ?? booking.details.language.toUpperCase()}
                 />
               )}
-              <ReceiptRow label="Payment" value={booking.status === "boarded" || booking.status === "completed" ? "Settled" : PAYMENT[booking.paymentStatus]} />
+              <ReceiptRow label="Payment" value={ticketPayment(booking).label} />
+              <ReceiptRow label="Travel status" value={booking.status === "completed" ? "Trip complete" : booking.status === "boarded" ? "Boarded" : booking.status === "no_show" ? "Missed taxi" : cancelled ? "Cancelled" : "Booked"} />
               {!cancelled && booking.status === "booked" && (
                 <ReceiptRow
                   label="Place in the line"
@@ -187,7 +186,7 @@ export default function TaxipressTicketPage() {
               )}
               <div className="receipt-rule my-2" aria-hidden />
               <div className="flex items-baseline justify-between gap-3">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-ink">Total</span>
+                <span className="text-xs font-extrabold uppercase tracking-wider text-ink">Booked amount</span>
                 <span className="font-mono text-xl font-black tabular-nums text-ink">{ugx(booking.amount)}</span>
               </div>
             </div>
@@ -251,7 +250,8 @@ export default function TaxipressTicketPage() {
           {booking.status === "booked" && booking.cancel.allowed && !booking.sharedWithMe && (
             confirming ? (
               <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] p-4 text-center text-sm" role="alert">
-                <p className="font-semibold text-ink">{cancelQuote(booking)}</p>
+                <p className="font-semibold text-ink">{cancellationQuote(booking.cancel)}</p>
+                <p className="text-xs text-ink-500">Cancellation terms may change with time or departure. The final outcome appears on this ticket.</p>
                 <div className="flex gap-2">
                   <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="min-h-11 flex-1 rounded-full border border-[var(--border-faint)] font-bold text-ink">Keep my seat</button>
                   <button type="button" disabled={busy} onClick={cancel} className="min-h-11 flex-1 rounded-full bg-gold font-bold text-ink-gold disabled:opacity-60">{busy ? "Cancelling…" : "Yes, cancel"}</button>
@@ -280,17 +280,11 @@ export default function TaxipressTicketPage() {
 
 function outcomeText(b: TaxipressBooking) {
   const o = b.outcome;
-  const refund = o && o.refunded > 0 ? ` ${ugx(o.refunded)} went back to your wallet.` : "";
+  const refund = o && o.refunded > 0 ? ` ${ugx(o.refunded)} wallet refund recorded.` : "";
   const kept = o && o.fee > 0 ? ` ${ugx(o.fee)} was kept.` : "";
-  if (o?.kind === "taxi_removed") return `This taxi left the line, so your booking was cancelled.${refund || " You weren't charged."}`;
+  if (o?.kind === "taxi_removed") return `This taxi left the line, so your booking was cancelled.${refund || " No wallet refund is recorded on this ticket."}`;
   if (o?.kind === "no_show" || b.status === "no_show") return `You weren't at the stage when the taxi left, so the seats were released.${refund}${kept}`;
   return `This booking was cancelled and the seats were given back.${refund}${kept}`;
-}
-
-function cancelQuote(b: TaxipressBooking) {
-  if (b.cancel.refund <= 0) return "Cancel this booking and give the seats back?";
-  if (b.cancel.fee <= 0) return `Cancel and get ${ugx(b.cancel.refund)} back to your wallet?`;
-  return `Cancelling now keeps ${ugx(b.cancel.fee)}. You'll get ${ugx(b.cancel.refund)} back to your wallet.`;
 }
 
 function seatsText(b: TaxipressBooking) {
