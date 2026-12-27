@@ -24,7 +24,7 @@ try{
   else if(path==='/v1/wallet')data={balance:wallet,ledger:[]};
   else if(path==='/v1/taxipress/return-packages')data={packages:[]};
   else if(path==='/v1/taxipress/bookings/mine')data={bookings};else if(path==='/v1/taxipress/departures/mine')data={tickets:[]};
-  else if(path==='/v1/taxipress/bookings'&&method==='POST'){const id='credit-booking-'+bookings.length;const b={id,orderId:'order-'+id,status:'booked',seats:1,amount:5000,farePerSeat:5000,paymentMethod:'app',paymentStatus:'unpaid',ticketCode:'TXP-CRED01',createdAt:new Date().toISOString(),route,taxi:{queueId:'credit-queue',plate:'UBM 123A',seatLayout:'14',driverName:'Driver',status:'in_line',seatsLeft:11},cancel:{allowed:true,free:true,fee:0,refund:5000}};bookings.push(b);data={booking:b,order:{id:b.orderId}};status=201;}
+  else if(path==='/v1/taxipress/bookings'&&method==='POST'){const id='credit-booking-'+bookings.length;const b={id,orderId:'order-'+id,status:'booked',seats:1,amount:5000,farePerSeat:5000,paymentMethod:'app',paymentStatus:'unpaid',ticketCode:'TXP-CRED'+String(bookings.length+1).padStart(2,'0'),createdAt:new Date().toISOString(),route,taxi:{queueId:'credit-queue',plate:'UBM 123A',seatLayout:'14',driverName:'Driver',status:'in_line',seatsLeft:11},cancel:{allowed:true,free:true,fee:0,refund:5000}};bookings.push(b);data={booking:b,order:{id:b.orderId}};status=201;}
   else if(path.startsWith('/v1/travel-credit/orders/')){
    const id=path.split('/')[4],b=bookings.find(b=>b.orderId===id);assert.ok(b);
    const sponsored=body.accountId?5000:Math.min(5000,voucher.balance),q={total:5000,sponsored,walletAmount:5000-sponsored,label:body.accountId?account.name:'Prepaid travel voucher',allocations:[{orderId:id,amount:5000}]};
@@ -38,12 +38,19 @@ try{
  });
  await page.goto(base);await page.waitForSelector('.home-redesign');await page.waitForLoadState('networkidle');
  const checkout=method=>page.evaluate(method=>{const s=window.TaxibeeSource.state;s.paymentMethod=method;s.passengerCount=1;s.childCount=0;s.ticketType='oneway';s.capacityMode='capacity';s.bookingDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kampala'}).format(new Date());window.navigate('checkout');},method);
+ // A paid stage ticket should distinguish booking readiness from payment and settlement.
+ // Wait for the current booking's own boarding code, not any earlier paid ticket in the page.
+ const paidStageTicket=async code=>{
+  await page.waitForFunction(code=>document.querySelector('.ticket-status-banner')?.textContent==='Reserved — ready for boarding · Paid in app — no settlement receipt shown' && [...document.querySelectorAll('[data-real-qr]')].some(el=>el.getAttribute('data-real-qr')===code),code);
+  assert.match(await page.locator('.verification-code').innerText(),new RegExp('^'+code+'$'));
+  assert.match(await page.locator('body').innerText(),/Booked amount/);
+ };
  await checkout('corporate');await page.waitForSelector('#travel-account');assert.equal(await page.locator('#travel-account').inputValue(),account.id);await page.check('#booking-conditions');await page.click('[data-action="confirm-booking"]');await page.waitForSelector('#travel-payment-consent').catch(async e=>{console.error({text:(await page.locator('body').innerText()).slice(-2200),writes});throw e;});
  assert.match(await page.locator('#modal-root').innerText(),/Company credit charged: UGX 5,000/);
  await page.click('[data-action="travel-pay"]');await page.waitForFunction(()=>document.body.innerText.includes('Accept the funding conditions'));
  assert.equal(writes.filter(w=>w.path.endsWith('/fund')).length,0);
- await page.check('#travel-payment-consent');await page.click('[data-action="travel-pay"]');await page.waitForFunction(()=>document.body.innerText.includes('booked · paid'));
- assert.equal(wallet,4000);assert.equal(account.outstanding,5000);
+ await page.check('#travel-payment-consent');await page.click('[data-action="travel-pay"]');await paidStageTicket('TXP-CRED01');
+ assert.equal(wallet,4000);assert.equal(account.outstanding,5000);assert.equal(writes.filter(w=>w.path.endsWith('/fund')).length,1);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.screenshot({path:evidence+'/corporate-credit-mobile.png',fullPage:true});
  await checkout('voucher');await page.check('#booking-conditions');await page.click('[data-action="confirm-booking"]');await page.waitForSelector('#travel-payment-consent');
@@ -52,7 +59,7 @@ try{
  await page.waitForFunction(()=>document.body.innerText.includes('Funding changed.'));
  assert.equal(await page.locator('#travel-payment-consent').isChecked(),false,'Changed split requires fresh consent');
  assert.match(await page.locator('#modal-root').innerText(),/Your primary wallet pays: UGX 3,000/);
- await page.check('#travel-payment-consent');await page.click('[data-action="travel-pay"]');await page.waitForFunction(()=>document.body.innerText.includes('booked · paid'));
+ await page.check('#travel-payment-consent');await page.click('[data-action="travel-pay"]');await paidStageTicket('TXP-CRED02');
  assert.equal(wallet,1000);assert.equal(voucher.balance,0);assert.equal(writes.filter(w=>w.path.endsWith('/fund')).length,2);
  assert.equal(writes.filter(w=>w.path.startsWith('/v1/orders/')&&w.path.endsWith('/fund')).length,0,'Corporate/voucher authorization must never enter an ordinary wallet/mobile funding flow');
  await page.setViewportSize({width:1440,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

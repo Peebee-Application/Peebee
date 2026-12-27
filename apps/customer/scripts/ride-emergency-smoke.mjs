@@ -77,8 +77,18 @@ try {
     // Unmount cancels an in-flight timer.
     const beforeUnmount = await page.evaluate(() => window.dials);
     await pointer('pointerdown'); await page.clock.runFor(600);
-    await page.evaluate(() => window.__callRoot.render(null)); await page.clock.runFor(1201);
+    assert.match(await hold.getAttribute('class'), /\bis-holding\b/, `${mode}: hold is active before unmount`);
     assert.deepEqual(await page.evaluate(() => window.dials), beforeUnmount);
+    // createRoot.render(null) merely schedules a concurrent render. Commit the
+    // unmount before advancing the clock, otherwise a stale mounted timer can
+    // legitimately expire before React has processed the scheduled update.
+    await page.evaluate(() => {
+      window.__callRoot.unmount();
+      window.__callRoot = undefined;
+    });
+    await hold.waitFor({ state: 'detached' });
+    await page.clock.runFor(1201);
+    assert.deepEqual(await page.evaluate(() => window.dials), beforeUnmount, `${mode}: unmount cancels the active hold`);
   }
   // Starting Practice while a live hold is in flight also fails closed.
   await page.evaluate(() => { window.dials = []; window.renderCall('live'); }); await hold.waitFor();
