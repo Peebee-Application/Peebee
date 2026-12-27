@@ -7,14 +7,22 @@
 }
 
 .trd {
-  --trd-bg: rgb(var(--surface-card));
-  --trd-glow: rgb(var(--color-gold) / .16);
-  --trd-ink: rgb(var(--color-ink));
-  --trd-muted: rgb(var(--color-ink-500));
-  --trd-tile: rgb(var(--surface-muted));
-  --trd-line: var(--border-faint);
-  --trd-gold-ink: 138 106 12;
-  --trd-panel: rgb(var(--surface-card));
+  /* The drawer is app-shell chrome: it stays dark in both themes. */
+  --trd-bg: transparent;
+  --trd-ink: rgb(245 245 245);
+  --trd-muted: rgb(170 170 170);
+  --trd-tile: rgb(255 255 255 / .06);
+  --trd-line: rgb(255 255 255 / .1);
+  --trd-gold-ink: var(--color-gold-400);
+  --trd-panel: rgb(30 30 30);
+  /* Light mode: only the cards inside turn bright, with dark ink. */
+  --trd-card: rgb(255 255 255);
+  --trd-card-ink: rgb(var(--color-ink));
+  --trd-card-muted: rgb(var(--color-ink-500));
+  --trd-card-line: rgb(0 0 0 / .08);
+  --trd-card-gold-ink: 138 106 12;
+  --trd-card-shadow: 0 2px 8px rgb(0 0 0 / .18);
+  --trd-results: rgb(255 255 255);
   --trd-search-bottom: calc(16px + env(safe-area-inset-bottom));
   --trd-search-height: 64px;
   --trd-clear: calc(var(--trd-search-height) + var(--trd-search-bottom) + 16px);
@@ -23,29 +31,27 @@
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
   color: var(--trd-ink);
-  background: radial-gradient(circle at 18% 6%, var(--trd-glow), transparent 42%), var(--trd-bg);
+  background: var(--trd-bg);
   font-family: var(--font-page-title), Roboto, system-ui, sans-serif;
 }
 :root[data-theme="dark"] .trd {
-  --trd-bg: transparent;
-  --trd-glow: transparent;
-  --trd-ink: rgb(245 245 245);
-  --trd-muted: rgb(170 170 170);
-  --trd-tile: rgb(255 255 255 / .06);
-  --trd-line: rgb(255 255 255 / .1);
-  --trd-gold-ink: var(--color-gold-400);
-  --trd-panel: rgb(30 30 30);
+  --trd-card: var(--trd-tile);
+  --trd-card-ink: var(--trd-ink);
+  --trd-card-muted: var(--trd-muted);
+  --trd-card-line: var(--trd-line);
+  --trd-card-gold-ink: var(--trd-gold-ink);
+  --trd-card-shadow: none;
+  --trd-results: var(--trd-panel);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .trd {
-    --trd-bg: transparent;
-    --trd-glow: transparent;
-    --trd-ink: rgb(245 245 245);
-    --trd-muted: rgb(170 170 170);
-    --trd-tile: rgb(255 255 255 / .06);
-    --trd-line: rgb(255 255 255 / .1);
-    --trd-gold-ink: var(--color-gold-400);
-    --trd-panel: rgb(30 30 30);
+    --trd-card: var(--trd-tile);
+    --trd-card-ink: var(--trd-ink);
+    --trd-card-muted: var(--trd-muted);
+    --trd-card-line: var(--trd-line);
+    --trd-card-gold-ink: var(--trd-gold-ink);
+    --trd-card-shadow: none;
+  --trd-results: var(--trd-panel);
   }
 }
 
@@ -195,31 +201,41 @@
   justify-content: center;
   gap: 8px;
   padding: 8px;
-  border: 1px solid var(--trd-line);
+  border: 1px solid var(--trd-card-line);
   border-radius: 20px;
-  background: var(--trd-tile);
+  background: var(--trd-card);
+  box-shadow: var(--trd-card-shadow);
+  color: var(--trd-card-ink);
   font-size: 15px;
   font-weight: 700;
   line-height: 1.2;
   text-align: center;
 }
-.trd .trd-tile svg { color: rgb(var(--trd-gold-ink)); }
+.trd .trd-tile svg { color: rgb(var(--trd-card-gold-ink)); }
 .trd .trd-tile[data-span="full"] { grid-column: 1 / -1; min-height: 64px; flex-direction: row; }
-.trd .trd-tile[aria-current="page"] { border: 2px solid rgb(var(--color-gold)); background: rgb(var(--color-gold) / .12); }
+.trd .trd-tile[aria-current="page"] { border: 2px solid rgb(var(--color-gold)); background: linear-gradient(rgb(var(--color-gold) / .12), rgb(var(--color-gold) / .12)), var(--trd-card); }
 
-.trd .trd-places { margin: 16px 0 0; padding: 0; list-style: none; }
+.trd .trd-places { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+.trd .trd-place {
+  padding: 0 12px;
+  border: 1px solid var(--trd-card-line);
+  border-radius: 16px;
+  background: var(--trd-card);
+  box-shadow: var(--trd-card-shadow);
+  color: var(--trd-card-ink);
+}
 .trd .trd-place, 
 .trd .trd-result {
   display: flex;
   min-height: 64px;
   align-items: center;
   gap: 12px;
-  border-bottom: 1px solid var(--trd-line);
 }
+.trd .trd-result { border-bottom: 1px solid var(--trd-card-line); }
 .trd .trd-place > span:last-child, 
 .trd .trd-result > span:nth-child(2) { display: grid; min-width: 0; flex: 1; }
 .trd :is(.trd-place, .trd-result) b { overflow: hidden; font-size: 16px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.trd :is(.trd-place, .trd-result) small { overflow: hidden; color: var(--trd-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.trd :is(.trd-place, .trd-result) small { overflow: hidden; color: var(--trd-card-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .trd .trd-chip {
   display: grid;
   flex: none;
@@ -228,7 +244,7 @@
   place-items: center;
   border-radius: 12px;
   background: rgb(var(--color-gold) / .14);
-  color: rgb(var(--trd-gold-ink));
+  color: rgb(var(--trd-card-gold-ink));
 }
 
 /* Floating search */
@@ -286,20 +302,21 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 8px 16px;
-  border: 1px solid var(--trd-line);
+  border: 1px solid var(--trd-card-line);
   border-radius: 24px;
-  background: var(--trd-panel);
+  background: var(--trd-results, var(--trd-panel));
+  color: var(--trd-card-ink);
   box-shadow: 0 16px 40px rgb(0 0 0 / .3);
 }
 .trd .trd-result:last-child { border-bottom: 0; }
-.trd .trd-result > svg { flex: none; color: var(--trd-muted); }
+.trd .trd-result > svg { flex: none; color: var(--trd-card-muted); }
 .trd .trd-empty {
   display: flex;
   min-height: 64px;
   align-items: center;
   gap: 12px;
   margin: 0;
-  color: var(--trd-muted);
+  color: var(--trd-card-muted);
   font-size: 16px;
   font-weight: 600;
 }
