@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { OrderRow } from "@peebee/shared";
 import {activeOrderCard} from "./active-order-card";
-import { scheduledCarNotice } from "./car-scheduled-notice";
+import { scheduledCarNotice, scheduledCarRecovery } from "./car-scheduled-notice";
 import {publishActiveOrder,readActiveOrder,subscribeActiveOrder} from "./active-order-store";
 const base={id:"o",customer_id:"c",type:"shopping",is_ride:0,restaurant_id:null,store_id:null,stage:"Shop",rider_id:"r",rider_name:"Kato M.",pin_code:"1234",payment_rail:"float",destination_area:"Namate"} as OrderRow;
 test("each active order category has a distinct label and real stage copy",()=>{
@@ -71,4 +71,19 @@ test("scheduled watch discloses provisional ETA, grace delay, unavailable signal
   assert.match(scheduledCarNotice(watch("provisional", 2), "Match", true, late)?.detail ?? "", /arrival is not recorded/);
   assert.match(scheduledCarNotice(booking, "Arrived", true, late)?.detail ?? "", /arrival is recorded/);
   assert.equal(scheduledCarNotice(booking, "PickedUp", true, late)?.detail, null);
+});
+
+
+test("scheduled primary recovery reflects assigned, delayed and rematch lifecycle without promising arrival", () => {
+  const booking = { scheduledFor: "2027-01-07T10:05:00Z", serviceGroup: "standard", vehicleKind: "passenger" };
+  const future = new Date("2027-01-07T10:00:00Z");
+  const late = new Date("2027-01-07T10:06:00Z");
+  assert.equal(scheduledCarRecovery(booking, "Shop", "driver", future)?.title, "Driver assigned");
+  assert.match(scheduledCarRecovery(booking, "Shop", "driver", future)?.detail ?? "", /not a confirmed arrival/);
+  assert.equal(scheduledCarRecovery(booking, "Shop", "driver", late)?.title, "Requested pickup time passed");
+  assert.equal(scheduledCarRecovery(booking, "Match", null, late)?.canChangeDriver, false);
+  for (const stage of ["Match", "Shop", "Substitute", "Approve"]) assert.equal(scheduledCarRecovery(booking, stage, "driver", future)?.canChangeDriver, true);
+  for (const stage of ["Create", "Fund", "Deliver"]) assert.equal(scheduledCarRecovery(booking, stage, "driver", late)?.canChangeDriver, false);
+  for (const stage of ["Arrived", "PickedUp", "Handover", "Settle", "Cancelled"]) assert.equal(scheduledCarRecovery(booking, stage, "driver", late), null);
+  for (const special of [{ serviceGroup: "luxury" }, { serviceGroup: "ambulance" }, { vehicleKind: "cargo" }, { scheduledFor: null }]) assert.equal(scheduledCarRecovery({...booking, ...special}, "Shop", "driver", future), null);
 });

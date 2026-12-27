@@ -6,6 +6,7 @@ import { DeliveryStatusCard } from "../../../components/DeliveryStatusCard";
 import { OrderFollowUp } from "../../../components/OrderFollowUp";
 import { RideJourney } from "../../../components/ride/RideJourney";
 import { RideStopsList } from "../../../components/ride/RideStopsList";
+import { RideTimeFeeRecords } from "../../../components/ride/RideTimeFeeRecords";
 import { useRegisterOrderNavContext } from "../../../lib/order-nav-context";
 import { useRegisterNavPrimaryAction } from "../../../lib/nav-primary-action";
 import { useChatDrawer } from "../../../lib/chat-drawer";
@@ -710,6 +711,7 @@ export default function OrderDetailPage() {
         {order.stage === "Cancelled" && (
           <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{t("order_cancelled_note")}</p>
         )}
+        {!!order.is_ride && order.stage === "Cancelled" && <RideTimeFeeRecords fees={timeFees} />}
         {!!order.is_ride && order.stage !== "Cancelled" && (
           <CarRideNotice orderId={orderId} stage={order.stage} hasDriver={!!order.rider_id} onChanged={() => void load().catch(() => {})} />
         )}

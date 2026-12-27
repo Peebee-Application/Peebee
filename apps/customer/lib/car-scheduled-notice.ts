@@ -56,3 +56,26 @@ export function scheduledCarNotice(
     detail,
   };
 }
+
+/** Primary scheduled-Car journey uses the same pre-departure eligibility as the existing rematch endpoint. */
+export function scheduledCarRecovery(
+  booking: { scheduledFor: string | null; serviceGroup?: string; vehicleKind?: string | null } | null,
+  stage: string,
+  driverId: string | null | undefined,
+  now = new Date(),
+): { canChangeDriver: boolean; title: string; detail: string } | null {
+  if (!booking?.scheduledFor || booking.serviceGroup !== "standard" || booking.vehicleKind !== "passenger") return null;
+  const pickup = Date.parse(booking.scheduledFor);
+  if (!Number.isFinite(pickup)) return null;
+  const beforePickup = ["Create", "Match", "Fund", "Shop", "Substitute", "Approve", "Deliver"].includes(stage);
+  if (!beforePickup) return null;
+  const passed = pickup <= now.getTime();
+  const canChangeDriver = Boolean(driverId && ["Match", "Shop", "Substitute", "Approve"].includes(stage));
+  return {
+    canChangeDriver,
+    title: passed ? "Requested pickup time passed" : driverId ? "Driver assigned" : "Scheduled ride request",
+    detail: passed
+      ? driverId ? "Driver arrival has not been recorded. Your original pickup request remains in place." : "No driver is assigned. Your original pickup request remains in place."
+      : driverId ? "Requested pickup is not a confirmed arrival time." : "Waiting for an eligible driver; pickup is not guaranteed.",
+  };
+}

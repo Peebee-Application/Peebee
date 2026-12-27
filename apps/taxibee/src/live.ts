@@ -1,3 +1,4 @@
+import { stageTicketView, stageOutcomeText } from './stage-ticket-view.mjs';
 import { scheduledTicketView, unlinkedScheduledTickets } from './scheduled-ticket-view.mjs';
 import { delegatedReviewIssue, cancellationReviewText, sameCancellationReview } from './booking-review.mjs';
 import { redirectToCheckout } from './payment-redirect.mjs';
@@ -318,14 +319,14 @@ function renderLiveTicket(b: TaxipressBooking | null = selectedBooking || bookin
       <article class="card"><h2>${escape(t.fromName)} → ${escape(t.toName)}</h2><p>${escape(when)} · Kampala time</p><p>${escape(t.plate)} · ${vip?'VIP Highroof · ':''}${Number(t.seats)} seat${Number(t.seats)===1?'':'s'}</p>${vip?`<p>First-class amenities: ${TAXIBEE_VIP_AMENITIES.map(escape).join(' · ')}</p>`:''}<p>Booking: ${escape(view.bookingLabel)} · Payment: ${escape(view.paymentLabel)}</p><p>Total: ${money(Number(t.amount))}</p>${view.showReference?`<p>Reservation reference: <strong>${escape(t.ticketCode)}</strong></p><p>Your stage boarding ticket becomes available after driver check-in.</p>`:''}${view.canCalendar?`<button class="button button--ghost" data-action="taxibee-calendar-export" data-kind="scheduled" data-id="${escape(t.id)}">Add departure to calendar</button>`:''}${view.canPay?`<button class="button button--primary" data-action="taxibee-future-pay" data-id="${escape(t.id)}">Pay ${money(Number(t.amount))}</button>`:''}${view.canCancel?`<button class="button button--ghost" data-action="taxibee-future-cancel" data-id="${escape(t.id)}">Cancel scheduled booking</button>`:''}${view.converted?`<button class="button button--primary" data-action="taxibee-future-track" data-id="${escape(t.id)}">Open stage boarding ticket</button>`:''}<button class="button button--ghost" data-action="taxibee-future-refresh" data-id="${escape(t.id)}">Refresh status</button></article>`;
   }
   if (!b) return empty('No tickets yet', 'Bookings made in either Taxibee or Peebee appear here.');
-  const status = b.paymentStatus === 'unpaid' ? 'Payment required' : b.paymentMethod === 'cash' ? 'Cash due at stage' : b.paymentStatus;
-  const q = b.ticketCode;
+  const stage = stageTicketView(b);
   const estimatedDeparture=queueDepartureTimes.get(b.taxi.queueId);
   const vip=b.taxi.serviceClass==='vip';
   return `${ui.screenHead(vip?'Taxibee VIP passenger ticket':'Digital passenger ticket', 'Your Peebee TaxiPress booking.')}
     ${ui.renderDigitalTicketCard(ticket(b), false)}
-    <article class="card">${vip?`<p>Taxibee VIP Highroof · 13-seat first-class van</p><p>${TAXIBEE_VIP_AMENITIES.map(escape).join(' · ')}</p>`:''}<div class="detail-list">${ui.ticketField('Booking status', escape(b.status))}${ui.ticketField('Payment', escape(status))}${ui.ticketField('Boarding code', escape(q || 'Available after payment'))}</div>
-    ${b.status==='booked'&&['paid','pay_driver'].includes(b.paymentStatus)&&estimatedDeparture&&isFutureDeparture(estimatedDeparture)?`<button class="button button--ghost" data-action="taxibee-calendar-export" data-kind="stage" data-id="${escape(b.id)}">Add estimated departure to calendar</button>`:''}
+    <article class="card">${vip?`<p>Taxibee VIP Highroof · 13-seat first-class van</p><p>${TAXIBEE_VIP_AMENITIES.map(escape).join(' · ')}</p>`:''}<div class="detail-list">${ui.ticketField('Trip status', escape(stage.journey))}${ui.ticketField('Payment / settlement', escape(stage.payment))}${stage.boardingReady ? ui.ticketField('Boarding code', escape(b.ticketCode)) : ''}</div>
+    ${stage.closed ? `<p role="status">${escape(stageOutcomeText(b.outcome,money))}</p>` : ''}
+    ${stage.boardingReady&&estimatedDeparture&&isFutureDeparture(estimatedDeparture)?`<button class="button button--ghost" data-action="taxibee-calendar-export" data-kind="stage" data-id="${escape(b.id)}">Add estimated departure to calendar</button>`:''}
     ${!b.sharedWithMe && b.status === 'booked' && b.paymentStatus === 'unpaid' ? `<button class="button button--primary" data-action="taxibee-pay" data-id="${escape(b.id)}">Pay for this booking</button>` : ''}
     ${!b.sharedWithMe && b.cancel.allowed ? `<p>${escape(cancellationReviewText(b.cancel, money))}</p><button class="button button--ghost" data-action="taxibee-cancel" data-id="${escape(b.id)}">Cancel · ${b.cancel.free ? 'No fee' : money(b.cancel.fee)}</button>` : ''}
     <button class="button button--ghost" data-action="taxibee-refresh">Refresh status</button></article>`;
@@ -559,13 +560,16 @@ if (!preview) {
   ui.renderTicket = () => renderLiveTicket();
   ui.renderSuccess = () => renderLiveTicket();
   ui.renderDigitalTicketCard = (data: any, modal: boolean) => {
-    const b = bookings.find(x => x.id === data?.id) || (selectedBooking?.id === data?.id ? selectedBooking : null);
+    const b = selectedBooking?.id === data?.id ? selectedBooking : bookings.find(x => x.id === data?.id);
     if (!b) return empty('Ticket unavailable', 'Refresh your bookings and try again.');
     const template = document.createElement('template'); template.innerHTML = original.renderDigitalTicketCard(data, modal);
+    const stage = stageTicketView(b);
     const area = template.content.querySelector('.ticket-code-area');
-    if (area) area.innerHTML = b.ticketCode ? `<div data-real-qr="${escape(b.ticketCode)}" aria-label="Boarding QR code"></div><span>Boarding code</span><strong class="verification-code">${escape(b.ticketCode)}</strong>` : '<p>Boarding code will appear after payment.</p>';
+    if (area) area.innerHTML = stage.boardingReady ? `<div data-real-qr="${escape(b.ticketCode)}" aria-label="Boarding QR code"></div><span>Boarding code</span><strong class="verification-code">${escape(b.ticketCode)}</strong>` : `<p>${escape(stage.journey)}</p>`;
+    const amountLabel = [...template.content.querySelectorAll('.ticket-field span')].find(el=>el.textContent==='Fare paid');
+    if (amountLabel) amountLabel.textContent=stage.amountLabel;
     const banner = template.content.querySelector('.ticket-status-banner');
-    if (banner) banner.textContent = `${b.status} · ${b.paymentStatus === 'unpaid' ? 'Payment required' : b.paymentMethod === 'cash' ? 'Cash due at stage' : b.paymentStatus}`;
+    if (banner) banner.textContent = `${stage.journey} · ${stage.payment}`;
     template.content.querySelector('.ticket-actions')?.remove();
     return template.innerHTML;
   };
