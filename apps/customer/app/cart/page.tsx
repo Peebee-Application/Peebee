@@ -534,11 +534,44 @@ function CartCheckout() {
                 </li>
               ))}
             </ul>
-            <section className="home-card space-y-2" aria-live="polite" aria-label="Order summary">
+            <section className="home-card space-y-3" aria-live="polite" aria-label="Order summary">
               {quote ? (
-                <OrderBreakdown items={reviewItems} itemsSubtotal={quote.itemsTotal} delivery={reviewDelivery(quote, relayLastMile, relayMeetStageId)} total={quote.total} showDeliveryLines={false} />
+                <>
+                  <OrderBreakdown items={reviewItems} itemsSubtotal={quote.itemsTotal} delivery={reviewDelivery(quote, relayLastMile, relayMeetStageId)} total={quote.total} showDeliveryLines={false} />
+                  {(quote.discountAmount > 0 || quote.appliedDiscounts.some((d) => d.freeDelivery) || quote.loyaltyCashbackUgx > 0) && (
+                    <div className="space-y-1.5 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-3 text-xs text-ink-500">
+                      {quote.appliedDiscounts.map((d) => (
+                        <div key={`${d.storeId}-${d.id}`} className="flex items-baseline justify-between gap-2">
+                          <span className="min-w-0">
+                            <strong className="text-ink">{d.title}</strong>
+                            {d.storeName ? ` · ${d.storeName}` : ""}
+                            {d.kind === "bogo" ? " (1 cheapest unit free per store order of 2+ items)" : ""}
+                          </span>
+                          <span className="shrink-0 font-mono font-bold text-emerald-700">
+                            {d.discountAmount > 0 ? `−${ugx(d.discountAmount)}` : d.freeDelivery ? "Free delivery" : ""}
+                          </span>
+                        </div>
+                      ))}
+                      {quote.loyaltyCashbackUgx > 0 && (
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span>Post-order wallet cashback (credited after settlement)</span>
+                          <span className="shrink-0 font-mono font-bold text-gold">+{ugx(quote.loyaltyCashbackUgx)}</span>
+                        </div>
+                      )}
+                      <p className="pt-1 text-[11px] leading-snug text-ink-500">
+                        Per-store minimums are calculated on each store&apos;s catalogue subtotal before discounts or delivery fees.
+                        {quote.promoPolicy?.stackingMode === "per_store"
+                          ? " Up to one qualifying offer applies per independent store."
+                          : " One qualifying offer applies to this basket."}
+                      </p>
+                    </div>
+                  )}
+                </>
               ) : bagQuote.failed ? (
-                <button type="button" onClick={bagQuote.retry} className="text-sm font-bold text-gold">Could not load the delivery price. Retry</button>
+                <div role="alert" className="space-y-2 text-sm">
+                  <p className="font-semibold text-red-700">{bagQuote.failedMessage || "Could not load the delivery price."}</p>
+                  <button type="button" onClick={bagQuote.retry} className="text-xs font-bold text-gold">Retry</button>
+                </div>
               ) : (
                 <p className="text-sm text-ink-500">{bagQuote.needsDestination ? "Choose a delivery location first." : "Loading your total…"}</p>
               )}

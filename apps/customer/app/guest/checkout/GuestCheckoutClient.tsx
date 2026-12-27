@@ -24,6 +24,7 @@ export function GuestCheckoutClient() {
   const [config, setConfig] = useState<GuestConfig | null>(null);
   const [product, setProduct] = useState<Product | null>(null);
   const [storeName, setStoreName] = useState<string | null>(null);
+  const [storeMinOrder, setStoreMinOrder] = useState<number>(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [variantId, setVariantId] = useState<string | undefined>();
   const [quantity, setQuantity] = useState(1);
@@ -50,6 +51,8 @@ export function GuestCheckoutClient() {
         setCreateAccount(cfg.suggestAccount);
         setProduct(res.product as Product);
         setStoreName(res.store?.name ?? null);
+        const minAmt = Number(res.store?.min_order_amount ?? 0);
+        setStoreMinOrder(Number.isFinite(minAmt) && minAmt > 0 ? Math.round(minAmt) : 0);
         const first = (res.product as Product).variants?.[0];
         if (first) setVariantId(first.id);
       })
@@ -147,7 +150,14 @@ export function GuestCheckoutClient() {
           </div>
         </div>
         <div className="flex justify-between border-t border-[var(--border-faint)] pt-3 text-sm"><span className="text-ink-500">Items</span><span className="font-bold">{formatUgx(unit * quantity)}</span></div>
-        <p className="text-xs text-ink-500">Delivery is added when you pay.</p>
+        {storeMinOrder > 0 && (
+          <p className={`text-xs ${unit * quantity < storeMinOrder ? "font-semibold text-red-700" : "text-ink-500"}`}>
+            {unit * quantity < storeMinOrder
+              ? `Store minimum is ${formatUgx(storeMinOrder)} (add ${formatUgx(storeMinOrder - unit * quantity)} more before discounts).`
+              : `Meets store minimum of ${formatUgx(storeMinOrder)} (before discounts).`}
+          </p>
+        )}
+        <p className="text-xs text-ink-500">Single-item guest checkout · Delivery fee is calculated for your address and confirmed before you pay.</p>
       </section>
 
       <section className="space-y-3" aria-label="Your details">

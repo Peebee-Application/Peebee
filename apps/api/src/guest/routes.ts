@@ -14,6 +14,9 @@ import { clientIp, consume, hashKey, tooManyRequests } from "../lib/ratelimit.js
 import { hasTable } from "../lib/schema.js";
 import { getMarketplaceSettings } from "../lib/settings.js";
 import { DEMO_MARKETPLACE_PRODUCTS, DEMO_MARKETPLACE_STORES, marketplaceRoutes } from "../marketplace/routes.js";
+import { demoCatalogAllowed, findPublicStore } from "../marketplace/public.js";
+import { effectiveStoreMinimumUgx } from "../marketplace/pricing.js";
+import { parseOpeningHours, storeOpenState } from "@peebee/shared";
 import { paymentsIntegrationStatus } from "../payments/service.js";
 import { notifyGuest } from "./notify.js";
 import { getGuestSettings, guestSettingsPatch, setGuestSettings } from "./settings.js";
@@ -69,7 +72,7 @@ const checkoutSchema = z.object({
   password: z.string().min(8).max(100).optional(),
 }).refine((d) => !d.createAccount || !!d.password, { message: "Choose a password to create your account.", path: ["password"] });
 
-type Priced = { productId: string; storeId: string; title: string; price: number; imageUrl?: string; variantId?: string; variantTitle?: string; stock: number | null; storeName: string };
+type Priced = { productId: string; storeId: string; title: string; price: number; imageUrl?: string; variantId?: string; variantTitle?: string; stock: number | null; storeName: string; minOrderUgx: number };
 
 /** The server decides what a guest pays: the product, its variant and price come from the catalogue, never the browser. */
 async function priceProduct(productId: string, variantId: string | undefined): Promise<Priced | { error: string; status: 404 | 409; message: string }> {
@@ -77,10 +80,20 @@ async function priceProduct(productId: string, variantId: string | undefined): P
     const product = (await db.execute({ sql: "SELECT * FROM store_products WHERE id = ? OR slug = ?", args: [productId, productId] })).rows[0] as Row | undefined;
     if (product) {
       if (product.status !== "active") return { error: "unavailable", status: 409, message: "This product is not available right now." };
-      const store = (await db.execute({ sql: "SELECT id, name, is_open, is_live FROM stores WHERE id = ?", args: [String(product.store_id)] })).rows[0] as Row | undefined;
-      if (!store || Number(store.is_open ?? 1) === 0) return { error: "store_closed", status: 409, message: "This store is closed right now." };
+      const store = await findPublicStore(String(product.store_id));
+      if (!store) return { error: "store_unavailable", status: 409, message: "This store is not accepting new online orders." };
+      if (String(store.category ?? "") === "pharmacy") {
+        return { error: "guest_ineligible_store", status: 409, message: "Pharmacy orders require a signed-in Peebee account." };
+      }
+      const hours = parseOpeningHours(store.opening_hours_json);
+      const paused = store.is_open != null && Number(store.is_open) !== 1;
+      if (paused || (hours && !storeOpenState(hours).open)) {
+        return { error: "store_closed", status: 409, message: "This store is closed right now." };
+      }
       let price = Number(product.price);
-      let stock: number | null = product.track_inventory ? Number(product.inventory_quantity ?? 0) : null;
+      let stock: number | null = product.track_inventory === 0 || product.track_inventory === false
+        ? null
+        : product.inventory_quantity != null ? Number(product.inventory_quantity) : null;
       let variantTitle: string | undefined;
       if (Number(product.has_variants) === 1 || variantId) {
         const variant = variantId
@@ -90,17 +103,42 @@ async function priceProduct(productId: string, variantId: string | undefined): P
         if (variant) {
           price = Number(variant.price);
           variantTitle = String(variant.title);
-          stock = product.track_inventory ? Number(variant.inventory_quantity ?? 0) : null;
+          if (variant.inventory_quantity != null && stock !== null) stock = Number(variant.inventory_quantity);
         }
       }
-      return { productId: String(product.id), storeId: String(product.store_id), title: String(product.title), price, imageUrl: (product.image_url as string | null) ?? undefined, variantId: variantId && variantTitle ? variantId : undefined, variantTitle, stock, storeName: String(store.name) };
+      return {
+        productId: String(product.id),
+        storeId: String(product.store_id),
+        title: String(product.title),
+        price,
+        imageUrl: (product.image_url as string | null) ?? undefined,
+        variantId: variantId && variantTitle ? variantId : undefined,
+        variantTitle,
+        stock,
+        storeName: String(store.name),
+        minOrderUgx: effectiveStoreMinimumUgx(store.min_order_amount),
+      };
     }
   }
-  for (const [storeId, products] of Object.entries(DEMO_MARKETPLACE_PRODUCTS)) {
-    const demo = products.find((p: Row) => p.id === productId || p.slug === productId);
-    if (!demo) continue;
-    const store = DEMO_MARKETPLACE_STORES.find((s) => s.id === storeId);
-    return { productId: String(demo.id), storeId, title: String(demo.title), price: Number(demo.price), imageUrl: (demo.image_url as string | undefined) ?? undefined, stock: null, storeName: store?.name ?? "Marketplace Store" };
+  if (await demoCatalogAllowed()) {
+    for (const [storeId, products] of Object.entries(DEMO_MARKETPLACE_PRODUCTS)) {
+      const demo = products.find((p: Row) => p.id === productId || p.slug === productId);
+      if (!demo) continue;
+      const store = DEMO_MARKETPLACE_STORES.find((s) => s.id === storeId);
+      if (store?.category === "pharmacy") {
+        return { error: "guest_ineligible_store", status: 409, message: "Pharmacy orders require a signed-in Peebee account." };
+      }
+      return {
+        productId: String(demo.id),
+        storeId,
+        title: String(demo.title),
+        price: Number(demo.price),
+        imageUrl: (demo.image_url as string | undefined) ?? undefined,
+        stock: null,
+        storeName: store?.name ?? "Marketplace Store",
+        minOrderUgx: effectiveStoreMinimumUgx(store?.min_order_amount),
+      };
+    }
   }
   return { error: "product_not_found", status: 404, message: "We couldn't find that product." };
 }
@@ -124,8 +162,15 @@ guestRoutes.post("/guest/checkout", async (c) => {
   const priced = await priceProduct(d.productId, d.variantId);
   if ("error" in priced) return c.json({ error: priced.error, message: priced.message }, priced.status);
   if (priced.stock != null && d.quantity > priced.stock) return c.json({ error: "out_of_stock", message: "There isn't enough stock for that quantity." }, 409);
-  if (priced.price * d.quantity < marketplace.minOrderAmountUgx) {
-    return c.json({ error: "below_minimum", message: `The minimum order is UGX ${marketplace.minOrderAmountUgx.toLocaleString("en-UG")}.` }, 400);
+  const effectiveMin = priced.minOrderUgx;
+  if (effectiveMin > 0 && priced.price * d.quantity < effectiveMin) {
+    const shortfall = effectiveMin - priced.price * d.quantity;
+    return c.json({
+      error: "store_minimum_not_met",
+      message: `Add UGX ${shortfall.toLocaleString("en-UG")} more from ${priced.storeName} to meet this store's UGX ${effectiveMin.toLocaleString("en-UG")} minimum.`,
+      minOrderUgx: effectiveMin,
+      shortfallUgx: shortfall,
+    }, 400);
   }
 
   // The shadow customer: a real account when this phone already has one (the order lands there), else a new one.
