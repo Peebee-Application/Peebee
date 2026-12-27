@@ -3,6 +3,7 @@
 import {useAuth} from "../../lib/auth-context";
 import { isPracticeMode, travelMinutes } from "@peebee/shared";
 import { RoundedNote } from "../RoundedNote";
+import { carFareContext, matchingCarFare, reviewCarFare, type CarFareResult } from "../../lib/car-fare-review";
 import type { CarCategory, CarConfig, FareCounter, FareOffer, OrderRow, RidePassenger, RideQuote, RideStop, SavedPassenger } from "@peebee/shared";
 import {
   Ambulance, ArrowUpDown, Check, HandCoins, CalendarClock, ChevronDown, ChevronRight, Clock, History,
@@ -13,7 +14,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
-import { currentLocationPlace, loadPlaces, placeFields, placeFromSaved, type Place, type PlacesBootstrap } from "../../lib/places";
+import { currentLocationPlace, loadPlaces, placeFromSaved, type Place, type PlacesBootstrap } from "../../lib/places";
 import {
   arrivalLabel, bodaExact, bodaFare, carPickupTimeBlock, categoryFare, formatUgx, haversineKm, matchingRideQuote, predictUsual, rideBoardArrivalMinutes, rideBoardDistanceLabel, rideBoardWhenChoices, toLocalInput, whenLabel, withinSchedule,
 } from "../../lib/ride-home";
@@ -31,6 +32,8 @@ import { BookingPlaceChip, BookingPlaceField, BookingPlaceRail, BookingPlaceSugg
 import { WhoIsRiding } from "../WhoIsRiding";
 import { HoldToCall } from "./HoldToCall";
 import { NameYourFare } from "./NameYourFare";
+import { BodaReviewDrawer } from "./BodaReviewDrawer";
+import { bodaReviewKey, prepareBodaReview, reviewedQuoteInput, reviewedOfferOrder, sameBodaQuote, sameBodaReview, type BodaReview } from "../../lib/boda-review";
 import { OfferLivePanel } from "./OfferLivePanel";
 import {
   BodaIcon, CarComfortIcon, CarLargeIcon, CarStandardIcon, MovePickupIcon, MoveTruckIcon,
@@ -56,6 +59,8 @@ type Handoff = {
   cargoCategoryId?: string;
   specialId?: string;
   autoBook: boolean;
+  initialFare?: number;
+  initialPickupAt?: string;
 };
 type BoardOption = {
   id: string;
@@ -66,6 +71,7 @@ type BoardOption = {
   fare: number | null;
   /** The fare before rounding, when rounding changed it. */
   roundedFrom?: number | null;
+  scheduledAdjustment?: number;
   pending: boolean;
   blocked?: string;
   /** true → gold "Book" (books straight away); false → "Next: …" (needs details first). */
@@ -149,6 +155,8 @@ export function RideHome() {
   const [nyfOn, setNyfOn] = useState(false);
   const [nyfValue, setNyfValue] = useState<number | null>(null);
   const [offering, setOffering] = useState(false);
+  const [bodaReview, setBodaReview] = useState<BodaReview | null>(null);
+  const offerAttempt = useRef<{ reviewKey: string; requestKey: string; listId?: string } | null>(null);
   const [offerError, setOfferError] = useState<string | null>(null);
   const [extras, setExtras] = useState<{ stops: RideStop[]; offer: FareOffer | null; counters: FareCounter[] }>({ stops: [], offer: null, counters: [] });
 
@@ -214,16 +222,28 @@ export function RideHome() {
   const rideMin = road ? travelMinutes(road.route.durationSeconds) : km != null ? Math.max(3, Math.round((km / 22) * 60)) : null;
   const roadKm = road ? road.route.distanceMeters / 1000 : km;
 
-  const [carOptions, setCarOptions] = useState<Array<{ size: "normal" | "large"; tier: "convenient" | "comfort"; fare: number; roundedFrom?: number | null; nearby: number }> | null>(null);
+  const [carFareResult, setCarFareResult] = useState<CarFareResult | null>(null);
+  const carContext = carFareContext({ pickupLat: p?.lat, pickupLng: p?.lng, destinationLat: d?.lat, destinationLng: d?.lng }, whenAt);
+  const carReview = matchingCarFare(carFareResult, carContext);
+  const carOptions = carReview?.options ?? null;
+  useEffect(() => {
+    if (!tiers || !carContext) return;
+    let live = true;
+    setCarFareResult(null);
+    api.getCarServiceOptions(carContext.route)
+      .then((r) => { if (live) setCarFareResult(reviewCarFare(carContext, r)); })
+      .catch((err) => { if (live) setCarFareResult({ key: carContext.key, options: [], error: errorMessage(err) }); });
+    return () => { live = false; };
+    // Route and pickup time are included in the current review key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!tiers, carContext?.key]);
   const [quotes, setQuotes] = useState<Record<string, number | null>>({});
   const routeKey = p?.lat != null && d?.lat != null ? `${p.lat},${p.lng}:${d.lat},${d.lng}` : null;
   useEffect(() => {
-    setCarOptions(null);
     setQuotes({});
     if (!routeKey || p?.lat == null || p.lng == null || d?.lat == null || d.lng == null) return;
     let live = true;
     const trip = { pickupLat: p.lat, pickupLng: p.lng, destinationLat: d.lat, destinationLng: d.lng };
-    if (tiers) api.getCarServiceOptions(trip).then((r) => live && setCarOptions(r.options)).catch(() => live && setCarOptions([]));
     // Real quotes from POST /v1/car/quote; a failure falls back to the category's own rates.
     const ids = [lightestCargo?.id, cheapestLuxury?.id].filter((id): id is string => !!id);
     for (const id of ids) {
@@ -281,9 +301,9 @@ export function RideHome() {
       const base = `${sizeInfo.label} · ${carTier === "comfort" ? "Comfort" : "Convenient"}`;
       out.push({
         id: "car", prefer: "car", title: "Car", icon: carTier === "comfort" ? CarComfortIcon : carSize === "large" ? CarLargeIcon : CarStandardIcon, direct: true,
-        sub: o ? (o.nearby > 0 ? `${base} · ${o.nearby} nearby` : later ? base : `${base} · none nearby`) : base,
-        fare: o?.fare ?? null, roundedFrom: o?.roundedFrom ?? null, pending: carOptions == null,
-        blocked: multi ? "No stops" : carTimeBlock ?? (o && !later && o.nearby === 0 ? "None nearby" : carOptions != null && !o ? "Unavailable" : undefined),
+        sub: o ? (later ? `${base} · scheduled` : o.nearby > 0 ? `${base} · ${o.nearby} nearby` : `${base} · none nearby`) : base,
+        fare: o?.fare ?? null, roundedFrom: o?.roundedFrom ?? null, scheduledAdjustment: later ? o?.scheduledAdjustment : undefined, pending: carOptions == null,
+        blocked: multi ? "No stops" : carTimeBlock ?? (carReview?.error ? "Price unavailable" : o && !later && o.nearby === 0 ? "None nearby" : carOptions != null && !o ? "Unavailable" : undefined),
         handoff: { mode: "car", tier: carTier, size: carSize, autoBook: true },
         navSub: base,
       });
@@ -309,7 +329,7 @@ export function RideHome() {
       });
     }
     return out;
-  }, [route, whenAt, km, rates, tiers, bodaOn, carOn, carNowOk, schedule, carOptions, carSize, carTier, quotes, lightestCargo, cheapestLuxury, stops.length, rideQuote, rideQuoteState]);
+  }, [route, whenAt, km, rates, tiers, bodaOn, carOn, carNowOk, schedule, carOptions, carReview?.error, carSize, carTier, quotes, lightestCargo, cheapestLuxury, stops.length, rideQuote, rideQuoteState]);
 
   const bookable = options.filter((o) => !o.blocked && !o.pending && o.fare != null);
   const bestValue = bookable.length > 1 ? bookable.reduce((a, b) => (b.fare! < a.fare! ? b : a)).id : null;
@@ -334,24 +354,44 @@ export function RideHome() {
   }, [offerBand?.min, offerBand?.max, rideQuote?.quote]);
   const stopInputs = stops.filter((s) => s.lat != null && s.lng != null).map((s) => ({ area: s.area ?? s.label ?? undefined, address: s.address ?? undefined, lat: s.lat!, lng: s.lng! }));
 
-  async function sendOffer() {
-    if (!route?.pickup || !route.destination || nyfValue == null) return;
+  const reviewCandidate = chosen?.id === "boda" && !whenAt && rideQuoteState === "ok" && (nyfActive || stops.length > 0)
+    ? prepareBodaReview({ kind: nyfActive ? "offer" : "standard", pickup: route?.pickup, destination: route?.destination,
+        stops, passenger, quote: rideQuote, offerAmount: nyfValue })
+    : null;
+
+  function openBodaReview() {
+    if (!reviewCandidate) return;
+    setOfferError(null);
+    setBodaReview(reviewCandidate);
+  }
+
+  async function submitBodaReview() {
+    if (!bodaReview || !sameBodaReview(bodaReview, reviewCandidate) || !bodaQuoteKey || !chosen || offering) return;
+    const reviewed = bodaReview;
     setOffering(true);
     setOfferError(null);
-    const pf = placeFields(route.pickup);
-    const df = placeFields(route.destination);
     try {
-      const list = await api.createList({ title: "Ride" });
-      await api.createOrder({
-        listId: list.listId, type: "parcel", isRide: true,
-        pickupArea: pf.area, pickupAddress: pf.address, pickupLat: pf.lat, pickupLng: pf.lng,
-        destinationArea: df.area, destinationAddress: df.address, destinationLat: df.lat, destinationLng: df.lng,
-        paymentRail: "escrow",
-        fareOffer: nyfValue,
-        ...(stopInputs.length ? { stops: stopInputs } : {}),
-        ...(passenger ? { passenger } : {}),
-      });
-      setRoute(null); setStops([]); setNyfOn(false); setFull(false);
+      // Recheck the ordered itinerary before submitting. A changed quote or
+      // published offer band requires a fresh review, not automatic consent.
+      const fresh = await api.getRideQuote(reviewedQuoteInput(reviewed));
+      setRideQuoteResult({ key: bodaQuoteKey, quote: fresh, state: "ok" });
+      if (!sameBodaQuote(reviewed.quote, fresh)) {
+        setBodaReview(null);
+        setOfferError("The Boda quote or offer range changed. Review the latest details and confirm again.");
+        return;
+      }
+      if (reviewed.kind === "standard") {
+        setBodaReview(null);
+        setHandoff(chosen.handoff);
+        return;
+      }
+      const key = bodaReviewKey(reviewed);
+      if (offerAttempt.current?.reviewKey !== key) offerAttempt.current = { reviewKey: key, requestKey: crypto.randomUUID() };
+      const attempt = offerAttempt.current;
+      if (!attempt.listId) attempt.listId = (await api.createList({ title: "Ride" })).listId;
+      await api.createOrder(reviewedOfferOrder(reviewed, attempt.listId), attempt.requestKey);
+      offerAttempt.current = null;
+      setBodaReview(null); setRoute(null); setStops([]); setNyfOn(false); setFull(false);
       await refreshActive();
     } catch (err) {
       setOfferError(errorMessage(err));
@@ -434,16 +474,17 @@ export function RideHome() {
   const firstName = active?.rider_name?.split(" ")[0] ?? trip.car?.driverName?.split(" ")[0] ?? null;
 
   const nextRaise = offerLive && extras.offer && extras.offer.raisesLeft > 0 && extras.offer.amount + 500 <= extras.offer.max ? extras.offer.amount + 500 : null;
-  const navAction = handoff || placeFlow || bookingPromptOpen || pickingWho || stopPicker ? null
+  const navAction = handoff || placeFlow || bookingPromptOpen || pickingWho || stopPicker || bodaReview ? null
     : route
-      ? chosen && nyfActive && nyfValue != null
+      ? chosen?.id === "boda" && (nyfActive || stops.length > 0)
         ? {
             tone: "gold" as const,
-            label: offering ? "Sending offer…" : `Offer ${formatUgx(nyfValue)}`,
-            sublabel: ["Boda", stops.length ? `${stops.length} stop${stops.length === 1 ? "" : "s"}` : null, "Accept or counter"].filter(Boolean).join(" · "),
-            icon: HandCoins,
-            disabled: offering,
-            onClick: () => void sendOffer(),
+            label: nyfActive ? "Review offer" : "Review Boda ride",
+            sublabel: ["Boda", stops.length ? `${stops.length} stop${stops.length === 1 ? "" : "s"}` : null, passenger ? `for ${passenger.name}` : "for you"].filter(Boolean).join(" · "),
+            detail: reviewCandidate ? formatUgx(reviewCandidate.amount) : undefined,
+            icon: nyfActive ? HandCoins : chosen.icon,
+            disabled: !reviewCandidate || !!chosen.blocked || offering,
+            onClick: openBodaReview,
           }
         : chosen
         ? {
@@ -463,7 +504,8 @@ export function RideHome() {
                 router.push(chosen.handoff.cargo ? "/ride/move" : "/ride/luxury");
                 return;
               }
-              setHandoff(chosen.handoff);
+              // Snapshot the customer's accepted board total and pickup time at the tap.
+              setHandoff({ ...chosen.handoff, initialFare: chosen.fare ?? undefined, initialPickupAt: whenAt ?? undefined });
             },
           }
         : { tone: "step" as const, label: "Checking prices…", disabled: true, onClick: () => {} }
@@ -479,7 +521,8 @@ export function RideHome() {
         ? { tone: "step" as const, label: firstName ? `Track ${firstName}` : "Track ride", sublabel: "Live map & PIN", onClick: () => router.push(`/orders/${active.id}`) }
         : { tone: "step" as const, label: "Set destination", sublabel: `${PREFER_LABEL[prefer]} · ${whenLabel(whenAt)}`, onClick: openPicker };
   useRegisterNavPrimaryAction(navAction);
-  useRegisterNavBack(!!route && !handoff && !placeFlow && !stopPicker, () => { setRoute(null); setStops([]); setNyfOn(false); setFull(false); });
+  useRegisterNavBack(!!route && !handoff && !placeFlow && !stopPicker && !bodaReview, () => { setRoute(null); setStops([]); setNyfOn(false); setFull(false); });
+  useRegisterNavBack(!!bodaReview, () => { if (!offering) setBodaReview(null); }, 2);
 
   // ---- places row ------------------------------------------------------
   const savedPlaces = places.saved.map((s) => ({ ...placeFromSaved(s), id: s.id }));
@@ -643,6 +686,7 @@ export function RideHome() {
                               {o.pending ? <span className="ride-skeleton inline-block h-4 w-16 rounded" aria-label="Checking fare" /> : o.fare != null ? formatUgx(o.fare) : "On next step"}
                             </span>
                             {!o.pending && <RoundedNote amount={o.fare} from={o.roundedFrom} />}
+                            {!o.pending && isCar && o.scheduledAdjustment != null && o.scheduledAdjustment > 0 && <span className="block text-[11px] text-ink-500">Includes {formatUgx(o.scheduledAdjustment)} scheduled adjustment</span>}
                             <span className="block text-[11px] font-semibold text-ink-500">{o.blocked ?? (arrive ? `arrive ≈ ${arrive}` : "")}</span>
                           </span>
                         </label>
@@ -720,7 +764,7 @@ export function RideHome() {
               </div>}
               <p className="flex items-start gap-2 px-1 text-xs text-ink-500">
                 <Wallet className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-                You pay on the next screen. Mobile Money is held in escrow and released to your rider after the trip.
+                {nyfActive ? "Sending an offer is not payment. Review the agreed fare and pay separately after matching." : "You pay on the next screen. Mobile Money is held in escrow and released to your rider after the trip."}
               </p>
             </>
           ) : (
@@ -855,7 +899,10 @@ export function RideHome() {
           onBack={() => setStopPicker(false)}
           onDone={(r) => {
             const stop = r.destination;
-            if (stop.lat != null && stop.lng != null) setStops((list) => (list.length < Math.max(1, maxStops) ? [...list, stop] : list));
+            if (stop.lat != null && stop.lng != null) {
+              if (stops.length >= maxStops) setOfferError("Additional stops are not available for the current quote. Review the ride before adding another stop.");
+              else { setOfferError(null); setStops((list) => (list.length < maxStops ? [...list, stop] : list)); }
+            }
             setStopPicker(false);
           }}
         />
@@ -871,6 +918,9 @@ export function RideHome() {
         />
       )}
 
+      {bodaReview && <BodaReviewDrawer review={bodaReview} current={sameBodaReview(bodaReview, reviewCandidate)} busy={offering} error={offerError}
+        onClose={() => { if (!offering) setBodaReview(null); }} onConfirm={() => void submitBodaReview()} />}
+
       {handoff && route && (
         <RideModal
           initialRoute={{ ...route, passenger }}
@@ -882,10 +932,10 @@ export function RideHome() {
           initialSize={handoff.size}
           initialCargoCategoryId={handoff.cargoCategoryId}
           initialSpecialId={handoff.specialId}
-          initialPickupAt={whenAt ?? undefined}
+          initialPickupAt={handoff.initialPickupAt}
           serviceLocked
           autoBook={handoff.autoBook}
-          initialFare={handoff.mode === "boda" ? chosen?.fare ?? undefined : undefined}
+          initialFare={handoff.initialFare}
           initialStops={handoff.mode === "boda" && stopInputs.length ? stopInputs : undefined}
           onClose={() => setHandoff(null)}
         />

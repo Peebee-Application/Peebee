@@ -92,21 +92,51 @@ carRoutes.get("/car/config", async (c) => {
   return c.json({ onDemandEnabled: settings.onDemandEnabled, matchingMode: settings.matchingMode, emergencyNumber: settings.emergencyNumber ?? "999", maxHireHours: settings.vipMaxHireHours, scheduled, carpool, selfDrive, serviceTiers, vehiclePhotos: settings.vehiclePhotos, kyc: settings.kyc, deals: settings.deals.enabled && (await hasTable("driver_requests")) && (await hasColumn("vehicle_assignments", "fee_type")) ? { shareEnabled: settings.deals.shareEnabled, rentEnabled: settings.deals.rentEnabled, minOwnerSharePercent: settings.deals.minOwnerSharePercent, maxOwnerSharePercent: settings.deals.maxOwnerSharePercent, maxRentPerDay: settings.deals.maxRentPerDay } : null, categories: await hideSwitchedOffGroups(categories.rows as Row[]) });
 });
 
+/** Match the booking's schedule window and fee context without changing tariff policy. */
+async function tierQuoteSchedule(scheduledFor: string | undefined, settings: Awaited<ReturnType<typeof getCarSettings>>) {
+  if (!scheduledFor) return { scheduledFor: null } as const;
+  if (!(await scheduledAvailable(settings.scheduled))) {
+    return { error: "scheduling_unavailable", message: "Scheduling a car isn't available right now.", status: 403 } as const;
+  }
+  const checked = validateScheduledFor(scheduledFor, settings.scheduled);
+  if ("error" in checked) return { error: "invalid_time", message: checked.error, status: 400 } as const;
+  return { scheduledFor: new Date(`${checked.at.replace(" ", "T")}Z`).toISOString() };
+}
+
+function reviewedTierFare(
+  distanceKm: number,
+  tier: CarServiceTier,
+  pricing: NonNullable<Awaited<ReturnType<typeof getCarSettings>>["servicePricing"]>,
+  size: "normal" | "large",
+  context: Parameters<typeof tierFareDetail>[4],
+  scheduled: boolean,
+) {
+  const now = new Date();
+  const current = tierFareDetail(distanceKm, tier, pricing, size, { ...context, now, scheduled });
+  // The difference uses final fares with the same premiums, cap and rounding.
+  const scheduledAdjustment = scheduled
+    ? current.fare - tierFare(distanceKm, tier, pricing, size, { ...context, now, scheduled: false })
+    : 0;
+  return { ...current, scheduledAdjustment };
+}
+
 carRoutes.get("/car/service-options", async (c) => {
   c.header("Cache-Control", "private, no-store");
   if (!(await hasColumn("car_bookings", "service_tier")) || !(await hasColumn("vehicles", "accepts_convenient"))) return c.json({ error: "tiers_unavailable" }, 503);
   if (!(await hasColumn("car_bookings", "vehicle_size"))) return c.json({ error: "vehicle_sizes_unavailable" }, 503);
-  const parsed = z.object({ pickupLat: z.coerce.number().min(-90).max(90), pickupLng: z.coerce.number().min(-180).max(180), destinationLat: z.coerce.number().min(-90).max(90), destinationLng: z.coerce.number().min(-180).max(180) }).safeParse(c.req.query());
+  const parsed = z.object({ pickupLat: z.coerce.number().min(-90).max(90), pickupLng: z.coerce.number().min(-180).max(180), destinationLat: z.coerce.number().min(-90).max(90), destinationLng: z.coerce.number().min(-180).max(180), scheduledFor: z.string().min(1).max(40).optional() }).safeParse(c.req.query());
   if (!parsed.success) return c.json({ error: "invalid_location" }, 400);
   const settings = await getCarSettings();
   const pricing = settings.servicePricing!;
   const t = parsed.data;
+  const schedule = await tierQuoteSchedule(t.scheduledFor, settings);
+  if ("error" in schedule) return c.json({ error: schedule.error, message: schedule.message }, schedule.status);
   const distanceKm = haversineKm(t.pickupLat, t.pickupLng, t.destinationLat, t.destinationLng);
   await ensureSandboxCarDrivers(t.pickupLat, t.pickupLng);
   const counts = await nearbyTierCounts(t.pickupLat, t.pickupLng, settings.maxPickupKm, pricing.xlMinSeats);
   const where = { pickup: { lat: t.pickupLat, lng: t.pickupLng }, dropoff: { lat: t.destinationLat, lng: t.destinationLng }, demandRatio: pricing.engine?.multipliers.demand.enabled ? await currentDemandRatio() : null };
-  const options = (["normal", "large"] as const).flatMap((size) => (["convenient", "comfort"] as const).map((tier) => ({ size, tier, ...tierFareDetail(distanceKm, tier, pricing, size, where), nearby: counts[size][tier] })));
-  return c.json({ distanceKm: Math.round(distanceKm * 10) / 10, options });
+  const options = (["normal", "large"] as const).flatMap((size) => (["convenient", "comfort"] as const).map((tier) => ({ size, tier, ...reviewedTierFare(distanceKm, tier, pricing, size, where, !!schedule.scheduledFor), nearby: counts[size][tier] })));
+  return c.json({ distanceKm: Math.round(distanceKm * 10) / 10, scheduledFor: schedule.scheduledFor, options });
 });
 
 /** How many cars of one category (Luxury, Ambulance, a cargo type…) are online and free near a point. */
@@ -784,14 +814,14 @@ const tripFields = z.object({
   note: z.string().trim().max(300).optional(),
 });
 const oneService = (t: { categoryId?: string; serviceTier?: CarServiceTier }) => Boolean(t.categoryId) !== Boolean(t.serviceTier);
-const tripSchema = tripFields.refine(oneService, { message: "Choose one car service." });
+const tripSchema = tripFields.extend({ scheduledFor: z.string().min(1).max(40).optional() }).refine(oneService, { message: "Choose one car service." });
 
 /** Booking-only: who rides, when it isn't the booker. */
 const itinerary = tripFields.extend({
   scheduledFor: z.string().max(40).optional(), passenger: passengerSchema.optional(),
   guestConsent: z.literal(true).optional(), vipRequirements: vipRequirementsSchema.optional(),
 });
-const bookingSchema = itinerary.extend({ cargoExpectedFare: z.number().int().positive().optional(), cargoRequestId: z.string().uuid().optional(), vipRequestId: z.string().uuid().optional(), vipExpectedFare: z.number().int().positive().optional(), vipQuoteId: z.string().uuid().optional(), ambulanceRequestId: z.string().uuid().optional() }).refine(oneService, { message: "Choose one car service." });
+const bookingSchema = itinerary.extend({ tierExpectedFare: z.number().int().positive().optional(), cargoExpectedFare: z.number().int().positive().optional(), cargoRequestId: z.string().uuid().optional(), vipRequestId: z.string().uuid().optional(), vipExpectedFare: z.number().int().positive().optional(), vipQuoteId: z.string().uuid().optional(), ambulanceRequestId: z.string().uuid().optional() }).refine(oneService, { message: "Choose one car service." });
 const VIP_TERMS_VERSION = 1;
 
 async function vipInputFingerprint(input: z.infer<typeof itinerary>) {
@@ -955,13 +985,16 @@ carRoutes.post("/car/quote", async (c) => {
   if (parsed.data.serviceTier) {
     if (!(await hasColumn("car_bookings", "service_tier")) || !(await hasColumn("vehicles", "accepts_convenient"))) return c.json({ error: "tiers_unavailable" }, 503);
     if (!(await hasColumn("car_bookings", "vehicle_size"))) return c.json({ error: "vehicle_sizes_unavailable" }, 503);
-    const pricing = (await getCarSettings()).servicePricing!;
+    const settings = await getCarSettings();
+    const pricing = settings.servicePricing!;
     const size = parsed.data.vehicleSize ?? (parsed.data.serviceTier === "xl" ? "large" : "normal");
+    const schedule = await tierQuoteSchedule(parsed.data.scheduledFor, settings);
+    if ("error" in schedule) return c.json({ error: schedule.error, message: schedule.message }, schedule.status);
     const demandRatio = pricing.engine?.multipliers.demand.enabled ? await currentDemandRatio() : null;
-    const detail = tierFareDetail(distanceKm, parsed.data.serviceTier, pricing, size, {
+    const detail = reviewedTierFare(distanceKm, parsed.data.serviceTier, pricing, size, {
       pickup: { lat: parsed.data.pickupLat, lng: parsed.data.pickupLng }, dropoff: { lat: parsed.data.destinationLat, lng: parsed.data.destinationLng }, demandRatio,
-    });
-    return c.json({ fare: detail.fare, roundedFrom: detail.roundedFrom, distanceKm: Math.round(distanceKm * 10) / 10 });
+    }, !!schedule.scheduledFor);
+    return c.json({ ...detail, scheduledFor: schedule.scheduledFor, distanceKm: Math.round(distanceKm * 10) / 10 });
   }
   const category = await activeCategory(parsed.data.categoryId!);
   if (!category) return c.json({ error: "invalid_category" }, 400);
@@ -1063,6 +1096,14 @@ carRoutes.post("/car/bookings", requireRole("customer"), async (c) => {
     ? tierFare(distanceKm, parsed.data.serviceTier!, settings.servicePricing!, vehicleSize, { pickup: { lat: t.pickupLat, lng: t.pickupLng }, dropoff: { lat: t.destinationLat, lng: t.destinationLng }, demandRatio, scheduled: !!scheduledAt })
     : categoryFare(category, distanceKm, parsed.data.hireHours);
   if (fare <= 0) return c.json({ error: "no_price", message: "This car type has no price set yet." }, 409);
+  // Scheduled tier bookings must carry the refreshed total shown to the customer.
+  // Immediate legacy callers keep their existing contract; current customers send the reviewed fare.
+  if (isTier && scheduledAt && t.tierExpectedFare == null) {
+    return c.json({ error: "tier_fare_review_required", fare, message: "Review the scheduled ride fare before continuing." }, 409);
+  }
+  if (isTier && t.tierExpectedFare != null && t.tierExpectedFare !== fare) {
+    return c.json({ error: "tier_fare_changed", fare, message: "The car fare changed. Review the updated price before continuing." }, 409);
+  }
   if (category.kind === "cargo" && t.cargoExpectedFare != null && t.cargoExpectedFare !== fare) {
     return c.json({ error: "cargo_fare_changed", fare, message: "The fare changed. Review the updated price before continuing." }, 409);
   }

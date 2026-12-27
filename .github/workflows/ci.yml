@@ -88,9 +88,9 @@ jobs:
       - name: School family Kampala week regression
         run: pnpm --filter api exec tsx --test ../customer/app/learn/school-family/week.test.ts
       - name: Rides booking review and participant presentation
-        run: pnpm --filter api exec tsx --test ../customer/lib/selfdrive-booking-review.test.ts ../customer/lib/ride-passengers.test.ts ../rider/lib/ride-participants.test.ts
+        run: pnpm --filter api exec tsx --test ../customer/lib/selfdrive-booking-review.test.ts ../customer/lib/ride-passengers.test.ts ../rider/lib/ride-participants.test.ts ../customer/lib/car-fare-review.test.ts ../../packages/shared/src/practice-car-fare.test.ts ../customer/lib/boda-review.test.ts ../rider/lib/ride-stop-itinerary.test.ts ../customer/lib/vip-quote-review.test.ts ../../packages/shared/src/practice-vip-quote.test.ts
       - name: Move quote review and fleet term disclosures
-        run: node --experimental-strip-types --test apps/customer/scripts/move-quote-review.test.mjs apps/partner/lib/terms.test.mjs
+        run: node --experimental-strip-types --test apps/customer/scripts/move-quote-review.test.mjs apps/partner/lib/terms.test.mjs apps/customer/scripts/move-handover-review.test.mjs apps/partner/lib/onboarding.test.mjs
       - name: Customer TaxiPress booking and receipt disclosures
         run: pnpm --filter api exec tsx --test ../customer/lib/taxipress-disclosure.test.ts
       - name: Customer cart and card pricing tests

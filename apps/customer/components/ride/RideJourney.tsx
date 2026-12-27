@@ -15,6 +15,7 @@ import { formatUgx } from "../../lib/order-display";
 import { api, errorMessage } from "../../lib/api";
 import { RideStopsList } from "./RideStopsList";
 import { MoveBookingSummary, RideTripCard, VipBookingSummary, useRideTripDetails } from "./RideTripCard";
+import { MoveFreightHandover } from "./MoveFreightHandover";
 
 /** The four things a rider-passenger cares about, in order. Everything before the rider is moving is "finding". */
 export type RideMoment = "finding" | "ready" | "onway" | "here" | "riding" | "arrived";
@@ -81,6 +82,7 @@ export function RideJourney({
   const adjustment = hire?.adjustment;
   const activeHire = moment === "riding" && hire?.startedAt && hire.endsAt;
   const moving = trip.car?.vehicleKind === "cargo";
+  const structuredMove = moving && !!trip.car?.move;
   const Kind = group === "ambulance" ? "Ambulance" : group === "luxury" ? "Luxury ride" : moving ? "moving vehicle" : trip.car ? "Car" : trip.vehicleKnown ? "Boda" : "ride";
   const KindIcon = group === "ambulance" ? Ambulance : group === "luxury" ? Crown : moving ? Truck : trip.car ? Car : trip.vehicleKnown ? Bike : Route;
   const firstName = (order.rider_name ?? trip.car?.driverName ?? "").split(" ")[0] || null;
@@ -130,14 +132,14 @@ export function RideJourney({
     title = moving ? "Truck arrived for loading" : "Your ride is here";
     sub = firstName ? `${firstName} is at collection — verify manifest & loading` : "Your driver is waiting at collection";
   } else if (moment === "riding") {
-    title = moving ? "Cargo in transit" : activeHire ? "Chauffeur service" : "Ride on…";
+    title = structuredMove ? "Move freight handover" : moving ? "Cargo in transit" : activeHire ? "Chauffeur service" : "Ride on…";
     sub = activeHire
       ? hire.driverConfirmedAt ? "Your chauffeur confirmed delivery. Please review the service."
         : hire.pausedUntil ? `Agreed break until ${new Date(hire.pausedUntil).toLocaleTimeString("en-UG", { timeZone: "Africa/Kampala", timeStyle: "short" })} EAT`
         : `Ends ${new Date(activeHire).toLocaleTimeString("en-UG", { timeZone: "Africa/Kampala", timeStyle: "short" })} EAT · ${Math.ceil(hire.remainingSeconds / 60)} min remaining`
       : `To ${destination}${order.eta_minutes ? ` · ~${order.eta_minutes} min` : ""}`;
   } else if (moment === "arrived") {
-    title = moving ? "Move delivered" : hire ? order.stage === "Settle" ? "Chauffeur service complete" : "Chauffeur service confirmed" : "You’ve arrived!";
+    title = structuredMove ? "Move handover" : moving ? "Move delivered" : hire ? order.stage === "Settle" ? "Chauffeur service complete" : "Chauffeur service confirmed" : "You’ve arrived!";
     sub = destination;
   } else if (awaitingPay) {
     title = group === "ambulance" ? "Crew accepted · payment required" : trip.car?.vip?.reserved ? "Chauffeur confirmed · payment required" : `Pay to confirm your ${Kind}`;
@@ -150,7 +152,7 @@ export function RideJourney({
   const at = STEPS.indexOf(moment);
 
   const arrivalLabel = moving ? "CONFIRM UNLOADING" : hire ? activeHire ? "Confirm chauffeur service" : "Start chauffeur service" : "I’VE ARRIVED";
-  useRegisterNavPrimaryAction(moment === "riding" ? activeHire && !hire.driverConfirmedAt ? null : {
+  useRegisterNavPrimaryAction(moment === "riding" ? structuredMove || (activeHire && !hire.driverConfirmedAt) ? null : {
     label: arrivalLabel, confirmation: true, confirmationLabel: arrivalLabel, closeToHome: !hire,
     disabled: busy || !order.pin_code, busy, onClick: async () => {
       if (hire) await onComplete(!!hire.driverConfirmedAt);
@@ -210,6 +212,7 @@ export function RideJourney({
       {(moment === "onway" || moment === "here" || moment === "riding") && <LiveTrackingMap order={order} events={detail.events} />}
 
       <MoveBookingSummary order={order} car={trip.car} />
+      {structuredMove && <MoveFreightHandover key={order.id} orderId={order.id} orderStage={order.stage} assigned={!!order.rider_id} paymentConfirmed={paid} onChanged={() => { setHireRefresh((n) => n + 1); onChanged(); }} />}
       <VipBookingSummary order={order} car={trip.car} />
       {hire && !hire.startedAt && order.stage === "Handover" && <button type="button" disabled={busy} className="min-h-12 rounded-full bg-gold/15 px-4 font-bold" onClick={async () => {
         await onComplete(false);

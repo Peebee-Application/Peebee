@@ -3051,6 +3051,8 @@ export type CarBookingInput = {
   categoryId?: string;
   serviceTier?: "convenient" | "comfort" | "xl";
   vehicleSize?: "normal" | "large";
+  /** The standard tier fare the customer reviewed (including any scheduled adjustment). */
+  tierExpectedFare?: number;
   pickupArea?: string;
   pickupAddress?: string;
   pickupLat: number;

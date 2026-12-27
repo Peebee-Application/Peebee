@@ -68,6 +68,19 @@ const PRACTICE_SPECIAL_CATEGORIES: readonly {id: string; kind: string; service_g
 ];
 type PracticeSpecialCategory = (typeof PRACTICE_SPECIAL_CATEGORIES)[number];
 function practiceSpecialCategory(id: unknown): PracticeSpecialCategory | null { return PRACTICE_SPECIAL_CATEGORIES.find((category) => category.id === id) ?? null; }
+/** Standard Car practice uses its own published 30 minute/72 hour schedule window. */
+function practiceStandardCarSchedule(value: unknown) {
+  if (value == null) return { scheduledFor: null } as const;
+  if (!practiceModuleOn("ride.car.scheduled")) {
+    return { error: "scheduling_unavailable", message: "Scheduled practice rides are unavailable.", status: 403 } as const;
+  }
+  const time = typeof value === "string" ? Date.parse(value) : NaN;
+  const lead = (time - Date.now()) / 60_000;
+  if (!Number.isFinite(time) || lead < 30 || lead > 72 * 60) {
+    return { error: "invalid_time", message: "Choose a pickup 30 minutes to 72 hours ahead.", status: 400 } as const;
+  }
+  return { scheduledFor: new Date(Math.floor(time / 1000) * 1000).toISOString() };
+}
 function practiceDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number) {
   if (![lat1, lng1, lat2, lng2].every(Number.isFinite)) return 0;
   return 6371 * 2 * Math.asin(Math.sqrt(Math.sin(((lat2 - lat1) * Math.PI) / 360) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(((lng2 - lng1) * Math.PI) / 360) ** 2));
@@ -1069,12 +1082,14 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
       return jsonResponse({ holds: hold && (orderId ? hold.orderId === orderId : hold.status === "awaiting_payment") ? [hold] : [] });
     }
     if (path === "/v1/car/service-options") {
+      const schedule = practiceStandardCarSchedule(query.get("scheduledFor"));
+      if ("error" in schedule) return jsonResponse({ error: schedule.error, message: schedule.message }, schedule.status);
       const lat1 = Number(query.get("pickupLat")), lng1 = Number(query.get("pickupLng")), lat2 = Number(query.get("destinationLat")), lng2 = Number(query.get("destinationLng"));
       const valid = [lat1, lng1, lat2, lng2].every(Number.isFinite);
       const distanceKm = valid ? 6371 * 2 * Math.asin(Math.sqrt(Math.sin(((lat2 - lat1) * Math.PI) / 360) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(((lng2 - lng1) * Math.PI) / 360) ** 2)) : 0;
       const baseFare = roundFare(distanceKm * 2_000, 8_000);
-      const options = (["normal", "large"] as const).flatMap((size) => (["convenient", "comfort"] as const).map((tier) => ({ size, tier, fare: roundFare(baseFare * (size === "large" ? 1.5 : 1) * (tier === "comfort" ? 1.3 : 1), 0), nearby: 2 })));
-      return jsonResponse({ distanceKm: Math.round(distanceKm * 10) / 10, options });
+      const options = (["normal", "large"] as const).flatMap((size) => (["convenient", "comfort"] as const).map((tier) => ({ size, tier, fare: roundFare(baseFare * (size === "large" ? 1.5 : 1) * (tier === "comfort" ? 1.3 : 1), 0), scheduledAdjustment: 0, nearby: 2 })));
+      return jsonResponse({ distanceKm: Math.round(distanceKm * 10) / 10, scheduledFor: schedule.scheduledFor, options });
     }
     if (path === "/v1/restaurants") return jsonResponse({ restaurants: DEMO_FOOD_RESTAURANTS.map((r) => ({ ...r, demo_checkout_enabled: true })) });
     const detail = path.match(/^\/v1\/restaurants\/(demo-food-[^/]+)$/);
@@ -1758,6 +1773,14 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     const distanceKm = validCoords ? 6371 * 2 * Math.asin(Math.sqrt(Math.sin(((lat2 - lat1) * Math.PI) / 360) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(((lng2 - lng1) * Math.PI) / 360) ** 2)) : 0;
     const baseFare = roundFare(distanceKm * 2_000, 8_000);
     const fare = roundFare(baseFare * (vehicleSize === "large" ? 1.5 : 1) * (serviceTier === "comfort" ? 1.3 : 1), 0);
+    const schedule = practiceStandardCarSchedule(body.scheduledFor);
+    if ("error" in schedule) return jsonResponse({ error: schedule.error, message: schedule.message }, schedule.status);
+    if (schedule.scheduledFor && body.tierExpectedFare == null) {
+      return jsonResponse({ error: "tier_fare_review_required", fare, message: "Review the scheduled practice fare before continuing." }, 409);
+    }
+    if (body.tierExpectedFare != null && body.tierExpectedFare !== fare) {
+      return jsonResponse({ error: "tier_fare_changed", fare, message: "The practice car fare changed. Review it before continuing." }, 409);
+    }
     const eligible = PRACTICE_CAR_RIDERS.filter((rider) => rider.size === vehicleSize && rider.tier === serviceTier);
     const demoRider = eligible[Math.floor(Math.random() * eligible.length)] ?? PRACTICE_CAR_RIDERS[0];
     save({ hasOrder: true, riderClaimed: true, fareOffer: null, fareQuote: null, counters: [], stops: [], acceptedRiderName: null, stage: "Match", orderType: "parcel", isRide: true, rideService: "car", carCategoryId: vehicleSize === "large" ? "practice-car-large" : PRACTICE_CAR_CATEGORY_ID, carVehicleSize: vehicleSize, carServiceTier: serviceTier, demoCarRiderId: demoRider.id, paymentRail: "escrow", total: fare, deliveryFee: fare, destinationArea: String(body.destinationArea ?? "Entebbe City"), destinationAddress: String(body.destinationAddress ?? "Kitoro Road"), autoAdvanceAt: null });

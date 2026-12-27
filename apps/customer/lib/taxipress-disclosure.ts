@@ -54,3 +54,31 @@ export function cancellationQuote({ fee, refund }: TaxipressBooking["cancel"]): 
   if (refund > 0) return `Current cancellation estimate: ${ugx(refund)} to your wallet, no cancellation fee.`;
   return "Cancel this booking and give the seats back? No wallet refund is quoted.";
 }
+
+/** A ticket belongs to its booking account, but its traveller may be someone else. */
+export function taxipressTicketAudience(booking: Pick<TaxipressBooking, "sharedWithMe" | "details">): "recipient" | "booker" | "traveller" {
+  if (booking.sharedWithMe) return "recipient";
+  return booking.details?.forSomeoneElse ? "booker" : "traveller";
+}
+
+export function taxipressTicketBoardingReady(booking: Pick<TaxipressBooking, "status" | "paymentStatus" | "ticketCode" | "openTicket">): boolean {
+  return booking.status === "booked" && !!booking.ticketCode && !booking.openTicket?.expired
+    && (booking.paymentStatus === "paid" || booking.paymentStatus === "pay_driver");
+}
+
+/** Only a ready, share-enabled booking account ticket has a handoff action. */
+export function taxipressTicketHandoffReady(booking: TaxipressBooking): boolean {
+  return !booking.sharedWithMe && !!booking.publicViewToken && taxipressTicketBoardingReady(booking);
+}
+
+export function taxipressBoardingInstruction(booking: Pick<TaxipressBooking, "sharedWithMe" | "details">): string {
+  return taxipressTicketAudience(booking) === "booker"
+    ? "The travelling passenger shows this ticket to the driver when boarding."
+    : "Show this ticket to the driver when you board.";
+}
+
+export function taxipressTravelMessage(booking: Pick<TaxipressBooking, "status" | "sharedWithMe" | "details">): string {
+  if (taxipressTicketAudience(booking) === "booker")
+    return booking.status === "completed" ? "The passenger's trip is complete." : "The passenger has boarded.";
+  return booking.status === "completed" ? "Trip complete. Thank you for travelling with Taxipress." : "You're on board. Have a good trip.";
+}

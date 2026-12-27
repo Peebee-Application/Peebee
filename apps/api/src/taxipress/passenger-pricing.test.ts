@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { taxipressFarePerSeat, taxipressManifestPresentation, taxipressPassengerFare, type TaxipressManifestPassenger } from '@peebee/shared';
 import assert from 'node:assert/strict';
-import { priceBooking } from './details.js';
+import { priceBooking, redirectedTicketDetails, type BookingDetails } from './details.js';
 import { DEFAULT_LUGGAGE_PRICES } from './settings.js';
 
 const settings = { maxLapChildren: 2, childSeatFarePercent: 37, luggageEnabled: true, luggageOptionsShown: 6, luggagePrices: DEFAULT_LUGGAGE_PRICES };
@@ -74,4 +74,19 @@ test("operator manifest keeps payment evidence distinct from each transport stat
   assert.equal(completed.payment, "Settlement recorded");
   assert.equal(taxipressManifestPresentation({ ...cash, status: "no_show" }).travel, "No-show");
   assert.equal(taxipressManifestPresentation({ ...cash, status: "cancelled" }).payment, "Closed booking");
+});
+
+test("ticket handoff keeps booking options and uses only the current passenger emergency contact", () => {
+  const detail: BookingDetails = {
+    adults: 1, children: 0, childSeats: 0, luggage: { standard: 1 }, luggageAmount: 2000, assistance: "boarding",
+    language: "en", forSomeoneElse: true, travellerName: "Example Passenger", travellerPhone: "0700000001", emergencyPhone: "0700000002",
+  };
+  const same = redirectedTicketDetails(detail, { name: "Example Passenger", phone: "+256 700 000 001" });
+  assert.equal(same.emergencyPhone, detail.emergencyPhone);
+  const different = redirectedTicketDetails(detail, { name: "New Passenger", phone: "0700000003" });
+  assert.equal(different.emergencyPhone, null);
+  assert.equal(different.travellerName, "New Passenger");
+  assert.deepEqual([different.adults, different.luggage, different.luggageAmount, different.assistance], [1, { standard: 1 }, 2000, "boarding"]);
+  assert.equal(redirectedTicketDetails(detail, { name: "New Passenger", phone: "0700000003", emergencyPhone: "0700000004" }).emergencyPhone, "0700000004");
+  assert.equal(redirectedTicketDetails(detail, { name: "Example Passenger", phone: "0700000001", emergencyPhone: null }).emergencyPhone, null);
 });

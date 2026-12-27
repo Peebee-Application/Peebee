@@ -10,7 +10,7 @@ import { isCustomerUiPractice } from "../../../../../../lib/practice/mode";
 import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../../lib/nav-primary-action";
 import { taxipressOptions, useTaxipress } from "../../../../../../lib/taxipress";
 import { summarizeLuggageQuote } from "../../../../../../lib/taxipress-disclosure";
-import { clearDraft, clock, emptyDraft, readDraft, saveDraft, seatsFor, setPayReturn, ugx, type TaxipressDraft } from "../../../../../../lib/taxipress-draft";
+import { clearDraft, clock, emptyDraft, readDraft, saveDraft, seatsFor, setPayReturn, taxipressDraftForTaxi, taxipressTravellerReady, updateTaxipressDraft, ugx, type TaxipressDraft } from "../../../../../../lib/taxipress-draft";
 
 const practicePaysImmediately = () => isCustomerUiPractice() || (!isServerPractice() && isPracticeMode());
 function subscribePracticeChange(listener: () => void) {
@@ -34,17 +34,18 @@ export default function OptionsPage() {
   const practice = useSyncExternalStore(subscribePracticeChange, practicePaysImmediately, () => false);
   const [queue, setQueue] = useState<TaxipressQueueView | null>(null);
   const [draft, setDraftState] = useState<TaxipressDraft | null>(null);
+  const [draftLoaded, setDraftLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft lives in sessionStorage, readable only after mount
-  useEffect(() => { setDraftState({ ...(readDraft(routeId) ?? emptyDraft(routeId)), queueId }); }, [routeId, queueId]);
+  useEffect(() => { setDraftState(taxipressDraftForTaxi(readDraft(routeId), routeId, queueId)); setDraftLoaded(true); }, [routeId, queueId]);
   useEffect(() => {
     let live = true;
     api.getTaxipressQueue(routeId).then((q) => { if (live) setQueue(q); }).catch((err) => { if (live) setError(errorMessage(err)); });
     return () => { live = false; };
   }, [routeId]);
-  const setDraft = (patch: Partial<TaxipressDraft>) => setDraftState((d) => { const next = { ...(d ?? emptyDraft(routeId, queueId)), ...patch }; saveDraft(next); return next; });
+  const setDraft = (patch: Partial<TaxipressDraft>) => setDraftState((d) => { if (!d) return null; const next = updateTaxipressDraft(d, patch); saveDraft(next); return next; });
 
   const van = queue?.line.find((v) => v.id === queueId) ?? null;
   const route = queue?.route ?? null;
@@ -57,6 +58,7 @@ export default function OptionsPage() {
   const seats = details ? seatsFor(d.adults, d.children, maxLap) : d.adults;
   const ride = fare == null ? null : taxipressPassengerFare(fare, d.adults, childSeats, taxipress.childSeatFarePercent ?? 100);
   const opts = taxipressOptions(taxipress);
+  const passengerReviewed = !!draft && taxipressTravellerReady(draft, opts.forOthers);
   const prices = opts.prices;
   const luggageOn = details && opts.luggage;
   const { pricedAmount: luggageAmount, selectedCount, assessmentCount } = summarizeLuggageQuote(luggageOn, opts.luggageTypes, prices, d.luggage);
@@ -68,7 +70,7 @@ export default function OptionsPage() {
   const party = d.children > 0 ? `${d.adults}+${d.children}` : `${d.adults}`;
 
   async function book(withOptions: boolean) {
-    if (!van || busy || ride == null) return;
+    if (!van || !draft || !passengerReviewed || busy || ride == null) return;
     setBusy(true);
     setError("");
     try {
@@ -105,7 +107,7 @@ export default function OptionsPage() {
     label: busy ? "Booking…" : practice ? "Book with practice wallet" : "Payment",
     detail: total == null ? "Fare unavailable" : assessmentCount > 0 ? `${ugx(total)} + stage quote` : ugx(total),
     busy,
-    disabled: busy || !draft || !van || ride == null,
+    disabled: busy || !passengerReviewed || !van || ride == null,
     onClick: () => void book(true),
   } : {
     tone: "gold",
@@ -113,9 +115,17 @@ export default function OptionsPage() {
     label: busy ? "Booking…" : practice ? "Book with practice wallet" : "Skip to payment",
     detail: ride == null ? "Fare unavailable" : ugx(ride),
     busy,
-    disabled: busy || !draft || !van || ride == null,
+    disabled: busy || !passengerReviewed || !van || ride == null,
     onClick: () => void book(false),
   });
+
+  if (draftLoaded && !passengerReviewed) return (
+    <main className="space-y-3 px-5 pb-8 pt-6">
+      <h1 className="page-title">Review passenger details</h1>
+      <p role="status" className="text-sm text-ink-500">Return to the selected taxi and review who will travel before booking.</p>
+      <Link href={`/ride/taxipress/book/${routeId}?taxi=${queueId}`} className="inline-flex min-h-11 items-center font-bold text-gold">Review passenger</Link>
+    </main>
+  );
 
   if (queue && (!van || !route)) {
     return (
@@ -141,6 +151,15 @@ export default function OptionsPage() {
           </div>
         )}
       </header>
+
+      {draft?.forSomeoneElse && (
+        <section aria-label="Reviewed passenger" className="space-y-1 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3 text-sm">
+          <h2 className="font-bold text-ink">Travelling passenger</h2>
+          <p className="text-ink">{draft.travellerName} · {draft.travellerPhone}</p>
+          <p className="text-xs text-ink-500">You are booking for this person. They need their ticket to travel. You manage this booking and any cancellation or refund.</p>
+          <Link href={`/ride/taxipress/book/${routeId}?taxi=${queueId}`} className="inline-flex min-h-9 items-center font-bold text-gold">Change passenger</Link>
+        </section>
+      )}
 
       {luggageOn && (
         <section aria-label="Luggage" className="space-y-2">

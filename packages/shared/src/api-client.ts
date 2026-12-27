@@ -1281,7 +1281,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return request<{ ticket: PublicTaxipressTicket }>(`/v1/taxipress-ticket/${encodeURIComponent(code)}`, { credentials: "omit" }, true);
     },
     /** Send a ticket you bought to the person travelling; they get it in My tickets, and you get the code to pass on. */
-    async sendTaxipressTicket(id: string, input: { name: string; phone: string }) {
+    async sendTaxipressTicket(id: string, input: { name: string; phone: string; emergencyPhone?: string | null }) {
       return request<TaxipressSendResult>(`/v1/taxipress/bookings/${encodeURIComponent(id)}/send`, { method: "POST", body: JSON.stringify(input) });
     },
     /** Cancel a seat that has not boarded; the refund follows staff's cancellation rules. */
@@ -3588,9 +3588,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getCarConfig() {
       return request<CarConfig>("/v1/car/config");
     },
-    async getCarServiceOptions(route: { pickupLat: number; pickupLng: number; destinationLat: number; destinationLng: number }) {
-      const params = new URLSearchParams(Object.entries(route).map(([key, value]) => [key, String(value)]));
-      return request<{ distanceKm: number; options: Array<{ size: "normal" | "large"; tier: "convenient" | "comfort"; fare: number; roundedFrom?: number | null; nearby: number }> }>(`/v1/car/service-options?${params}`);
+    async getCarServiceOptions(route: { pickupLat: number; pickupLng: number; destinationLat: number; destinationLng: number; scheduledFor?: string }) {
+      const params = new URLSearchParams(Object.entries(route).filter(([, value]) => value != null).map(([key, value]) => [key, String(value)]));
+      return request<{ distanceKm: number; scheduledFor?: string | null; options: Array<{ size: "normal" | "large"; tier: "convenient" | "comfort"; fare: number; roundedFrom?: number | null; scheduledAdjustment?: number; nearby: number }> }>(`/v1/car/service-options?${params}`);
     },
     /** Fare for a category (Luxury: pass `hireHours` for hire by the hour). */
     async quoteCarCategory(input: { categoryId: string; hireHours?: number; pickupLat: number; pickupLng: number; destinationLat: number; destinationLng: number }) {

@@ -1,6 +1,6 @@
 "use client";
 
-import type { CarBookingInput, CarCategory, VipBookingQuote } from "@peebee/shared";
+import type { CarBookingInput, CarCategory } from "@peebee/shared";
 import { PracticeVehiclePhotoCredits } from "../PracticeVehiclePhoto";
 import { CalendarDays, Crown, FileText, Timer } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -13,6 +13,7 @@ import { useFlowState } from "./flow-state";
 import { B4Row, BeforeYouPay, cx, ErrorNote, Head, IcoChip, MiniStep, Pill, RouteBox, Success, Toggle, ugx } from "./ui";
 import { DEFAULT_VIP_REQUIREMENTS, VipQuoteBreakdown, VipRequirementsFields } from "../ride/VipRequirementsFields";
 import { downloadCalendarEvent } from "../../lib/booking-calendar";
+import { canSubmitVipReview, vipReviewState, type VipReview } from "../../lib/vip-quote-review";
 
 type Step = "class" | "schedule" | "checkout" | "confirmed";
 type State = { step: Step; categoryId: string | null; when: When; hours: number; orderId: string | null };
@@ -26,14 +27,15 @@ export function VipFlow() {
   const route = useRideRoute();
   const [s, setS] = useFlowState<State>("peebee_vip_flow_v2", START);
   const patch = (p: Partial<State>) => setS((prev) => ({ ...prev, ...p }));
-  const [terms, setTerms] = useState(false);
+  const [approvedQuoteId, setApprovedQuoteId] = useState<string | null>(null);
+  const [reviewNow, setReviewNow] = useState(() => Date.now());
   const [guestEnabled, setGuestEnabled] = useState(false);
   const [guest, setGuest] = useState({ name: "", phone: "" });
   const [guestConsent, setGuestConsent] = useState(false);
   const [requirements, setRequirements] = useState(DEFAULT_VIP_REQUIREMENTS);
   const [maxHireHours, setMaxHireHours] = useState(0);
   const [forGuest, setForGuest] = useState(false);
-  const [review, setReview] = useState<{ key: string; quote: VipBookingQuote } | null>(null);
+  const [review, setReview] = useState<VipReview | null>(null);
   const [recent, setRecent] = useState<Awaited<ReturnType<typeof api.vipBookings>>["bookings"]>([]);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -57,7 +59,19 @@ export function VipFlow() {
     vipRequirements: requirements,
   } : null;
   const inputKey = JSON.stringify(input);
-  const quote = review?.key === inputKey ? review.quote : null;
+  const canReview = Boolean(input && (!forGuest || guestConsent) && (s.hours <= 0 || hourly));
+  const matchingQuote = review?.key === inputKey ? review.quote : null;
+  const reviewState = vipReviewState(review, inputKey, reviewNow);
+  const quote = reviewState === "ready" ? matchingQuote : null;
+  const terms = !!quote && approvedQuoteId === quote.quoteId;
+
+  useEffect(() => {
+    if (!matchingQuote) return;
+    const remaining = Date.parse(matchingQuote.expiresAt) - Date.now();
+    if (!Number.isFinite(remaining)) return;
+    const timer = window.setTimeout(() => setReviewNow(Date.now()), Math.max(0, remaining) + 10);
+    return () => window.clearTimeout(timer);
+  }, [matchingQuote]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -69,19 +83,25 @@ export function VipFlow() {
   }, [user?.id]);
 
   async function requestReview() {
-    if (!input || inFlight.current || (forGuest && !guestConsent) || (s.hours > 0 && !hourly)) return;
+    if (!input || !canReview || inFlight.current) return;
     inFlight.current = true;
     setBusy(true); setError(null);
     try {
       const checked = await api.quoteVipBooking(input);
       setReview({ key: inputKey, quote: checked });
-      setTerms(false);
+      setApprovedQuoteId(null);
+      setReviewNow(Date.now());
       patch({ step: "checkout" });
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); inFlight.current = false; }
   }
 
   async function book() {
     if (!input || !quote || !terms || inFlight.current) return;
+    if (!canSubmitVipReview(review, inputKey, approvedQuoteId, Date.now())) {
+      setReviewNow(Date.now());
+      setApprovedQuoteId(null);
+      return;
+    }
     inFlight.current = true;
     setBusy(true); setError(null);
     try {
@@ -89,7 +109,7 @@ export function VipFlow() {
       patch({ step: "confirmed", orderId: order.id });
       router.push(`/orders/${order.id}/pay`);
     } catch (e) {
-      if (Date.parse(quote.expiresAt) <= Date.now()) setReview(null);
+      setReviewNow(Date.now());
       setError(errorMessage(e));
     } finally { setBusy(false); inFlight.current = false; }
   }
@@ -99,9 +119,13 @@ export function VipFlow() {
   const action: NavPrimaryAction | null = (() => {
     switch (s.step) {
       case "class": return chosen ? { label: "Continue", sublabel: `${chosen.name} · ${ugx(tripFare)}`, disabled: !route, onClick: () => patch({ step: "schedule", categoryId: chosen.id }) } : null;
-      case "schedule": return { label: "Review VIP quote", sublabel: whenText(s.when), disabled: !input || (forGuest && !guestConsent) || (s.hours > 0 && !hourly), busy, onClick: requestReview };
-      case "checkout": return quote ? { label: "Continue to Checkout", detail: ugx(quote.fare), disabled: !terms, busy, onClick: book } : { label: "Get current quote", busy, disabled: !input, onClick: requestReview };
-      case "confirmed": return { label: "View booking", companion: quote?.estimatedEndAt ? { label: "Save requested time", onClick: () => addToCalendar(s.when, "VIP request", "", quote.estimatedEndAt) } : undefined, onClick: () => { if (s.orderId) router.push(`/orders/${s.orderId}`); } };
+      case "schedule": return { label: "Review VIP quote", sublabel: whenText(s.when), disabled: !canReview, busy, onClick: requestReview };
+      case "checkout": return quote
+        ? { label: "Continue to Checkout", detail: ugx(quote.fare), disabled: !terms, busy, onClick: book }
+        : reviewState === "expired"
+          ? { label: "Refresh VIP quote", busy, disabled: !canReview, onClick: requestReview }
+          : { label: "Review trip details", busy, onClick: () => patch({ step: chosen ? "schedule" : "class" }) };
+      case "confirmed": return { label: "View booking", companion: matchingQuote?.estimatedEndAt ? { label: "Save requested time", onClick: () => addToCalendar(s.when, "VIP request", "", matchingQuote.estimatedEndAt) } : undefined, onClick: () => { if (s.orderId) router.push(`/orders/${s.orderId}`); } };
     }
   })();
   useRegisterNavPrimaryAction(action);
@@ -147,13 +171,35 @@ export function VipFlow() {
       {s.step === "checkout" && chosen && quote && (
         <>
           <Head title="Review VIP request" />
+          <RouteBox a={input?.pickupAddress ?? pickup} b={input?.destinationAddress ?? dest} />
           <div className="rfx-card">
             <div className="rfx-row" style={{ marginBottom: 8 }}><img src={categoryPhoto(chosen)} alt="" style={{ width: 72, height: 52, borderRadius: 14, objectFit: "cover" }} /><div className="rfx-sp"><div className="rfx-t">{chosen.name} · Chauffeur</div><div className="rfx-s">{s.when.mode === "now" ? "Now" : `${dayLong(s.when.day)} · ${clock(s.when.time)}`}{hours ? ` · ${hours} h hire` : ""}</div></div></div>
+            <div className="rfx-s" style={{ marginBottom: 8 }}>
+              {requirements.passengers} passenger{requirements.passengers === 1 ? "" : "s"} · {requirements.luggage} luggage piece{requirements.luggage === 1 ? "" : "s"}{requirements.wheelchairAccessible ? " · Wheelchair access required" : ""}
+              {forGuest && guestConsent ? <p>Booking for {guest.name}</p> : null}
+              {requirements.instructions?.trim() && <p>Equipment instructions: {requirements.instructions}</p>}
+            </div>
             <VipQuoteBreakdown quote={quote} />
+            <p className="rfx-s" style={{ marginTop: 8 }}>Quote valid until {new Date(quote.expiresAt).toLocaleTimeString("en-UG", { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "Africa/Kampala" })} EAT. This is a reviewed price, not a reserved chauffeur.</p>
           </div>
           <BeforeYouPay>
-            <B4Row icon={FileText} title="Approve this itinerary and fare" sub="The request awaits chauffeur acceptance. Checkout shows payment fees before you pay." right={<Toggle on={terms} onChange={setTerms} label="Approve this itinerary and fare" />} />
+            <B4Row icon={FileText} title="Approve this itinerary and fare" sub="The request awaits chauffeur acceptance. Checkout shows payment fees before you pay." right={<Toggle on={terms} onChange={(on) => setApprovedQuoteId(on ? quote.quoteId : null)} label="Approve this itinerary and fare" />} />
           </BeforeYouPay>
+        </>
+      )}
+      {s.step === "checkout" && !quote && (
+        <>
+          <Head title="Review VIP request" />
+          <div className="rfx-card" role="status">
+            <h2 className="rfx-h2">{reviewState === "expired" ? "Your VIP quote expired" : "Review your current trip details"}</h2>
+            <p className="rfx-s">{reviewState === "expired"
+              ? "Refresh the quote to check current vehicle availability and price. You will need to approve the new quote."
+              : reviewState === "changed"
+                ? "Your itinerary or requirements changed. Review the current details before requesting a new quote."
+                : "The prior quote is no longer available in this session. Review the route, passenger requirements and fare again before Checkout."}</p>
+            <RouteBox a={input?.pickupAddress ?? pickup} b={input?.destinationAddress ?? dest} />
+            <button type="button" className="rfx-btn" disabled={busy} onClick={() => patch({ step: chosen ? "schedule" : "class" })}>Edit trip details</button>
+          </div>
         </>
       )}
       {s.step === "confirmed" && (

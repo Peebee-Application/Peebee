@@ -434,7 +434,7 @@ taxipressRoutes.post("/taxipress/bookings/:id/cancel", async (c) => {
   try { return c.json({ outcome: await cancelBooking(c.get("user").sub, c.req.param("id") as string) }); } catch (e) { return fail(c, e); }
 });
 
-const sendSchema = z.object({ name: z.string().trim().min(2).max(80), phone: z.string().trim().min(7).max(20).regex(/^[+0-9 ()-]+$/) });
+const sendSchema = z.object({ name: z.string().trim().min(2).max(80), phone, emergencyPhone: phone.nullable().optional() });
 
 /** The buyer sends a ticket to someone: it shows in their My tickets (if they are on Peebee) and the buyer gets the code to pass on. */
 taxipressRoutes.post("/taxipress/bookings/:id/send", async (c) => {
