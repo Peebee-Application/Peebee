@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "../lib/api";
 import { formatUgx } from "../lib/order-display";
+import { rideParticipantPresentation } from "../lib/ride-participants";
 import { useCalls } from "../lib/calls-context";
 import { DeliveryNavigation } from "./DeliveryNavigation";
 import { JobAction } from "./JobAction";
@@ -22,7 +23,8 @@ export function RideMode({ detail, busy, error, run, onCancel, onDone }: {
   const nextStop = (detail.rideStops ?? []).find((stop) => stop.status !== "done");
   const [dropped, setDropped] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const passenger = order.passenger_name?.trim() || order.customer_name?.trim() || "Passenger";
+  const participants = rideParticipantPresentation(order);
+  const passenger = participants.passenger;
   const firstName = passenger.split(/\s+/)[0];
   const pickup = ["Shop", "Substitute", "Approve", "Deliver", "Arrived"].includes(order.stage);
   const waiting = ["Create", "Match", "Fund"].includes(order.stage);
@@ -46,8 +48,8 @@ export function RideMode({ detail, busy, error, run, onCancel, onDone }: {
   else if (order.stage === "Arrived") action = actionButton("Passenger on board", () => void run(() => api.pickedUpOrder(order.id)));
   else if (onTrip && nextStop?.status === "arrived") action = actionButton("Continue trip", () => void run(() => api.continueFromStop(order.id, nextStop.position)), Navigation);
   else if (onTrip && nextStop) action = navigate(nextStop.lat, nextStop.lng, `stop-${nextStop.position}`, "Navigate to stop", `At stop ${nextStop.position}`, "Confirm you have reached this stop.", () => void run(() => api.arrivedAtStop(order.id, nextStop.position)));
-  else if (onTrip && !dropped) action = navigate(order.destination_lat, order.destination_lng, "drop-off", "Navigate to drop-off", "Confirm drop-off", "The passenger confirms completion on their phone.", () => setDropped(true));
-  else if (onTrip) action = <p className="flex items-center gap-3 text-lg" role="status"><Loader2 className="h-6 w-6 animate-spin text-gold" aria-hidden />Passenger is confirming</p>;
+  else if (onTrip && !dropped) action = navigate(order.destination_lat, order.destination_lng, "drop-off", "Navigate to drop-off", "Confirm drop-off", participants.dropOffDescription, () => setDropped(true));
+  else if (onTrip) action = <p className="flex items-center gap-3 text-lg" role="status"><Loader2 className="h-6 w-6 animate-spin text-gold" aria-hidden />{participants.confirmationPending}</p>;
   else if (order.stage === "Handover") action = actionButton("Settle trip", () => void run(() => api.settleOrder(order.id)), Wallet);
 
   return <div className="job-screen">
@@ -58,14 +60,15 @@ export function RideMode({ detail, busy, error, run, onCancel, onDone }: {
     {(pickup || waiting) && order.destination_area && <p className="job-later">Drop-off: {order.destination_area}</p>}
     <section aria-label="Passenger" className="job-contact-section">
       <div className="job-contact"><span className="job-icon"><User aria-hidden /></span><div><h2>{passenger}</h2><p>Passenger</p></div></div>
+      {participants.delegated && <p className="text-sm text-ink-500">Booked by {participants.booker}. The booker manages payment and confirmation.</p>}
       <div className="job-contact-actions">
-        {order.passenger_phone ? <a className="job-secondary" href={`tel:${order.passenger_phone}`}><Phone aria-hidden />Call passenger</a> : <button className="job-secondary" type="button" disabled={!order.customer_id} onClick={() => order.customer_id && startCall({ calleeId: order.customer_id, orderId: order.id })}><Phone aria-hidden />Call passenger</button>}
-        {order.customer_id && <Link className="job-secondary" href={`/chat/${order.customer_id}`}><MessageCircle aria-hidden />Message</Link>}
+        {participants.passengerPhone ? <a className="job-secondary" href={`tel:${participants.passengerPhone}`}><Phone aria-hidden />Call passenger</a> : <button className="job-secondary" type="button" disabled={!order.customer_id} onClick={() => order.customer_id && startCall({ calleeId: order.customer_id, orderId: order.id })}><Phone aria-hidden />{participants.contactFallback}</button>}
+        {order.customer_id && <Link className="job-secondary" href={`/chat/${order.customer_id}`}><MessageCircle aria-hidden />{participants.messageLabel}</Link>}
       </div>
     </section>
     <section className="job-glass job-fare" aria-label="Trip fare"><span>Trip fare</span><strong>{fare != null ? formatUgx(fare) : "Pending"}</strong></section>
     {completed && <div className="job-status"><CheckCircle2 className="h-12 w-12 text-gold" aria-hidden /><h2>Trip complete</h2><button type="button" className="job-secondary" onClick={onDone}>Back to jobs</button></div>}
-    {waiting && <p className="text-lg text-ink-500" role="status">Waiting for the passenger’s payment</p>}
+    {waiting && <p className="text-lg text-ink-500" role="status">{participants.paymentPending}</p>}
     {error && <p role="alert" className="text-base text-red-600">{error}</p>}
     {action}
     {canCancel && <button type="button" className="min-h-14 text-base font-semibold text-ink-500 underline" onClick={() => setConfirmCancel(true)}>Cancel ride</button>}
