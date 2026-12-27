@@ -4,7 +4,7 @@ import { PracticeVehiclePhotoCredits } from "../../../components/PracticeVehicle
 
 import { useRegisterNavPrimaryAction, useRegisterNavBack } from "../../../lib/nav-primary-action";
 import { DatePicker } from "@peebee/shared/date-time-picker";
-import type { Rental, RentalInspection, RentalVehicle, SelfDriveResidenceMethod, SelfDriveRenterKycProfile } from "@peebee/shared";
+import type { Rental, RentalExtension, RentalInspection, RentalVehicle, SelfDriveResidenceMethod, SelfDriveRenterKycProfile } from "@peebee/shared";
 import { ChevronLeft, Crown, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -17,6 +17,7 @@ import { RentalVehicleGallery } from "../../../components/RentalVehicleGallery";
 import { RentalCarDetails } from "../../../components/RentalCarDetails";
 import { loadSelfDriveRoute } from "../../../lib/selfdrive-route";
 import { InspectionWalkaroundModal } from "../../../components/InspectionWalkaroundModal";
+import { extensionEnd, matchesExtensionReview, extensionStatus, type ExtensionQuote } from "../../../lib/selfdrive-extension-review";
 import { Select } from "@peebee/shared/select";
 
 const ugx = (n: number | null) => `UGX ${Number(n ?? 0).toLocaleString("en-UG")}`;
@@ -85,7 +86,10 @@ export default function RentPage() {
   const [issuedPins, setIssuedPins] = useState<Record<string, { pin: string; phase: string; expiresAt?: string }>>({});
   const [disputeNotes, setDisputeNotes] = useState<Record<string, string>>({});
   const [extHours, setExtHours] = useState<Record<string, string>>({});
-  const [termsVersion] = useState("2026-12-v1");
+  const [extensions, setExtensions] = useState<Record<string, RentalExtension[]>>({});
+  const [extensionReview, setExtensionReview] = useState<ExtensionQuote | null>(null);
+  const [extensionAccepted, setExtensionAccepted] = useState(false);
+  const extensionPending = useRef(false);
   const [incidentOpen, setIncidentOpen] = useState<string | null>(null);
   const [incidentType, setIncidentType] = useState<"breakdown" | "collision" | "lost_keys" | "replacement_requested">("breakdown");
   const [incidentNote, setIncidentNote] = useState("");
@@ -128,7 +132,15 @@ export default function RentPage() {
   const rentalEnd = () => rentalEndAt(startsAt, periodType, hourCount, dayCount);
 
   const loadMine = useCallback(() => {
-    api.myRentals().then((r) => setMine(r.rentals)).catch(() => undefined);
+    api.myRentals().then((r) => {
+      setMine(r.rentals);
+      for (const rental of r.rentals) {
+        if (rental.vehicle_id.startsWith("practice-rent-") || rental.vehicle_id.startsWith("demo-rent-")) continue;
+        api.getRentalExtensions(rental.id)
+          .then((result) => setExtensions((prev) => ({ ...prev, [rental.id]: result.extensions })))
+          .catch(() => undefined);
+      }
+    }).catch(() => undefined);
   }, []);
   useEffect(() => {
     loadMine();
@@ -291,24 +303,47 @@ export default function RentPage() {
     }
   }
 
-  async function requestExtension(r: Rental) {
-    const extraHrs = Math.max(1, Math.min(72, Number(extHours[r.id] || "2") || 2));
-    const nextEnd = new Date(new Date(r.ends_at).getTime() + extraHrs * 3_600_000).toISOString();
-    const hourlyRate = r.hourly_price ?? Math.round((r.rent_amount / Math.max(1, r.days)) * 1.2 / 24);
-    const expectedAdditionalRent = extraHrs * hourlyRate;
+  async function reviewExtension(r: Rental) {
+    const nextEnd = extensionEnd(r.ends_at, extHours[r.id] ?? "2");
+    if (!nextEnd || extensionPending.current) return;
+    extensionPending.current = true;
+    setExtensionReview(null);
+    setExtensionAccepted(false);
     setBusy(`ext_${r.id}`);
     setError("");
     try {
-      const res = await api.requestRentalExtension(r.id, nextEnd, true, {
-        expectedAdditionalRent,
-        termsAccepted: true,
-        termsVersion,
-      });
-      setNotice(`Extension requested (+${extraHrs}h · ${ugx(res.additionalRent)}). Waiting for owner approval.`);
-      loadMine();
+      const quote = await api.getRentalExtensionQuote(r.id, nextEnd);
+      if (!matchesExtensionReview(quote, r, extHours[r.id] ?? "2")) throw new Error("The return time changed. Refresh the rental and review again.");
+      setExtensionReview(quote);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
+      extensionPending.current = false;
+      setBusy(null);
+    }
+  }
+
+  async function requestExtension(r: Rental) {
+    if (extensionPending.current || !extensionReview || !extensionAccepted || !matchesExtensionReview(extensionReview, r, extHours[r.id] ?? "2")) return;
+    extensionPending.current = true;
+    setBusy(`ext_${r.id}`);
+    setError("");
+    try {
+      const res = await api.requestRentalExtension(r.id, extensionReview.requestedEndsAt, true, {
+        expectedAdditionalRent: extensionReview.additionalRent,
+        expectedCurrentEndsAt: extensionReview.currentEndsAt,
+        termsAccepted: extensionAccepted,
+        termsVersion: extensionReview.termsVersion,
+      });
+      setExtensions((prev) => ({ ...prev, [r.id]: [{ id: res.id, rental_id: r.id, requested_ends_at: res.requestedEndsAt, additional_rent: res.additionalRent, status: "requested", expires_at: res.expiresAt }, ...(prev[r.id] ?? []).filter((item) => item.id !== res.id)] }));
+      setNotice(`Extension requested (${ugx(res.additionalRent)}). Your original return time still applies until the owner approves.`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setExtensionReview(null);
+      setExtensionAccepted(false);
+      extensionPending.current = false;
+      loadMine();
       setBusy(null);
     }
   }
@@ -730,25 +765,35 @@ export default function RentPage() {
                 </button>
               </>
             )}
-            {r.status === "active" && (
-              <div className="flex w-full items-center gap-2 pt-1">
-                <input
-                  type="number"
-                  min={1}
-                  max={72}
-                  value={extHours[r.id] ?? "2"}
-                  onChange={(e) => setExtHours((p) => ({ ...p, [r.id]: e.target.value }))}
-                  aria-label="Extra hours"
-                  className="w-20 rounded-xl border border-[var(--border-faint)] px-2.5 py-1.5 text-xs"
-                />
-                <button
-                  type="button"
-                  disabled={busy === `ext_${r.id}`}
-                  onClick={() => requestExtension(r)}
-                  className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink"
-                >
-                  Request +{extHours[r.id] ?? "2"}h extension
-                </button>
+            {(extensions[r.id] ?? []).map((ext) => (
+              <div key={ext.id} className="w-full rounded-xl border border-[var(--border-faint)] p-3 text-xs">
+                <p className="font-bold text-ink">Extension to {when(ext.requested_ends_at)} · {ugx(ext.additional_rent)}</p>
+                <p className="text-ink-500">{extensionStatus(ext.status, ext.expires_at, now)}</p>
+              </div>
+            ))}
+            {r.status === "active" && (r.vehicle_id.startsWith("demo-rent-") || r.vehicle_id.startsWith("practice-rent-")) && <p className="w-full text-xs text-ink-500">Extension review is not available in this rental simulation.</p>}
+            {r.status === "active" && !r.vehicle_id.startsWith("demo-rent-") && !r.vehicle_id.startsWith("practice-rent-") && (
+              <div className="w-full space-y-2 pt-1">
+                <div className="flex items-center gap-2">
+                  <input type="number" min={1} max={72} step={1} value={extHours[r.id] ?? "2"}
+                    disabled={busy === `ext_${r.id}`}
+                    onChange={(e) => { setExtHours((p) => ({ ...p, [r.id]: e.target.value })); setExtensionReview(null); setExtensionAccepted(false); }}
+                    aria-label="Extra hours" className="w-20 rounded-xl border border-[var(--border-faint)] px-2.5 py-1.5 text-xs" />
+                  <button type="button" disabled={busy === `ext_${r.id}` || !extensionEnd(r.ends_at, extHours[r.id] ?? "2") || (extensions[r.id] ?? []).some((e) => e.status === "requested" && (!e.expires_at || Date.parse(e.expires_at) > now))}
+                    onClick={() => reviewExtension(r)} className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink disabled:opacity-50">
+                    Review extension price
+                  </button>
+                </div>
+                {extensionReview && matchesExtensionReview(extensionReview, r, extHours[r.id] ?? "2") && (
+                  <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3 text-xs">
+                    <p className="font-bold text-ink">Current return: {when(extensionReview.currentEndsAt)}</p>
+                    <p className="font-bold text-ink">Requested return: {when(extensionReview.requestedEndsAt)}</p>
+                    <p className="font-bold text-ink">Additional rent: {ugx(extensionReview.additionalRent)}</p>
+                    <p className="text-ink-500">The price review does not reserve time. Availability is checked when requesting; the wallet is charged only on owner approval. Keep the original return time until approved.</p>
+                    <label className="flex gap-2"><input type="checkbox" checked={extensionAccepted} onChange={(e) => setExtensionAccepted(e.target.checked)} /> I accept this additional rent and rental terms version {extensionReview.termsVersion}.</label>
+                    <button type="button" disabled={!extensionAccepted || busy === `ext_${r.id}`} onClick={() => requestExtension(r)} className="min-h-10 w-full rounded-full bg-gold px-3 font-bold text-ink-gold disabled:opacity-50">Request reviewed extension</button>
+                  </div>
+                )}
               </div>
             )}
             {incidentOpen === r.id && (

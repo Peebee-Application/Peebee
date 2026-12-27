@@ -66,7 +66,7 @@ export default function RentalsPage() {
       setUnavailable(false);
       for (const rental of r.rentals.filter((x) => x.status === "active")) {
         api.getRentalExtensions(rental.id)
-          .then((res) => setExtensions((prev) => ({ ...prev, [rental.id]: res.extensions.filter((e) => e.status === "requested") })))
+          .then((res) => setExtensions((prev) => ({ ...prev, [rental.id]: res.extensions })))
           .catch(() => undefined);
       }
     }).catch(() => setUnavailable(true));
@@ -189,10 +189,11 @@ export default function RentalsPage() {
               {(extensions[r.id] ?? []).map((ext) => (
                 <div key={ext.id} className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
                   <p className="text-base font-bold text-ink">Extension request to {when(ext.requested_ends_at)} (+{ugx(ext.additional_rent)})</p>
-                  <div className="flex gap-2">
+                  <p className="text-sm text-ink-500">{ext.status === "requested" ? ext.expires_at && Date.parse(ext.expires_at) <= now ? "Expired · ask renter to review again" : "Awaiting your decision · existing return time still applies" : ext.status}</p>
+                  {ext.status === "requested" && (!ext.expires_at || Date.parse(ext.expires_at) > now) && <div className="flex gap-2">
                     <button type="button" onClick={() => act(() => api.decideRentalExtension(r.id, ext.id, true))} className="min-h-12 flex-1 rounded-full bg-gold px-3 text-base font-bold text-ink-gold">Approve</button>
                     <button type="button" onClick={() => act(() => api.decideRentalExtension(r.id, ext.id, false))} className="min-h-12 flex-1 rounded-full bg-gold/15 px-3 text-base font-bold text-ink">Decline</button>
-                  </div>
+                  </div>}
                 </div>
               ))}
               <button type="button" onClick={() => openInspection(r, "return")} className="min-h-14 w-full rounded-full bg-gold/15 px-3 text-lg font-bold text-ink hover:bg-gold/25">

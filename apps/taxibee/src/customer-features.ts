@@ -239,7 +239,7 @@ export function installCustomerFeatures(c: Context) {
     if (action === 'taxibee-passenger-delete') { await owned(api.deletePassenger(el.dataset.id || '')); return act('taxibee-passengers', el); }
     if (action === 'taxibee-passenger-use') {
       const p = passengers.find(p => p.id === el.dataset.id); if (!p || !c.config()?.bookForOthersEnabled) throw new Error('Booking for other passengers is not available.');
-      state.isBookingForSomeoneElse = true; state.otherTravelerName = p.name; state.otherTravelerPhone = p.phone;
+      state.isBookingForSomeoneElse = true; state.otherTravelerName = p.name; state.otherTravelerPhone = p.phone; state.emergencyContact = '';
       ui.closeModal(); ui.navigate('book'); return;
     }
     if (action === 'taxibee-locations') {

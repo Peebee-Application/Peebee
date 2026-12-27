@@ -3758,7 +3758,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       return request<{ ok: true; orderId: string }>(`/v1/car/orders/${orderId}/claim`, { method: "POST" });
     },
     async carBookingInfo(orderId: string) {
-      return request<{ car: true; scheduledFor: string | null; categoryName?: string; vehicleKind?: string | null; cargoDescription?: string | null; move?: { freight_stage?: string; declared_weight_kg?: number | null; package_count?: number | null; helpers_requested?: number; helpers_accepted?: number; transport_fare?: number; helper_fare?: number; access_fare?: number; revised_extras_fare?: number; total_agreed_fare?: number; custody_active?: number; loading_code?: string | null; unloading_code?: string | null; restricted_review_required?: number; restricted_review_status?: string; } | null; hireHours?: number; hire?: ChauffeurHire | null; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string;
+      return request<{ car: true; scheduledFor: string | null; pickupWatch?: { status: "unassigned" | "awaiting_watch" | "no_signal" | "overdue" | "late_risk" | "within_grace" | "provisional" | "arrival_recorded"; checkedAt: string; missed: boolean; etaMinutes: number | null }; categoryName?: string; vehicleKind?: string | null; cargoDescription?: string | null; move?: { freight_stage?: string; declared_weight_kg?: number | null; package_count?: number | null; helpers_requested?: number; helpers_accepted?: number; transport_fare?: number; helper_fare?: number; access_fare?: number; revised_extras_fare?: number; total_agreed_fare?: number; custody_active?: number; loading_code?: string | null; unloading_code?: string | null; restricted_review_required?: number; restricted_review_status?: string; } | null; hireHours?: number; hire?: ChauffeurHire | null; eventNote?: string | null; serviceGroup?: "standard" | "luxury" | "ambulance"; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string;
         vip?: { reserved: boolean; plannedEndAt: string; requirements: VipRequirements; extras: VipPricedExtra[]; photoIds: string[]; vehicleId: string | null; tripAmount: number; hireAmount: number } }>(`/v1/car/bookings/${orderId}/info`);
     },
     async carRematch(orderId: string) {
@@ -3893,11 +3893,14 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async getRentalExtensions(id: string) {
       return request<{ extensions: import("./domain.js").RentalExtension[] }>(`/v1/car/rentals/${id}/extensions`);
     },
+    async getRentalExtensionQuote(id: string, requestedEndsAt: string) {
+      return request<{ rentalId: string; currentEndsAt: string; requestedEndsAt: string; additionalRent: number; termsVersion: string }>(`/v1/car/rentals/${id}/extensions/quote?requestedEndsAt=${encodeURIComponent(requestedEndsAt)}`);
+    },
     async requestRentalExtension(
       id: string,
       requestedEndsAt: string,
       acceptPrice = true,
-      options?: { expectedAdditionalRent?: number; termsAccepted?: boolean; termsVersion?: string },
+      options?: { expectedAdditionalRent?: number; expectedCurrentEndsAt?: string; termsAccepted?: boolean; termsVersion?: string },
     ) {
       return request<{ id: string; additionalRent: number; requestedEndsAt: string; expiresAt?: string; termsVersion?: string; status: string }>(`/v1/car/rentals/${id}/extensions`, { method: "POST", body: JSON.stringify({ requestedEndsAt, acceptPrice, ...options }) });
     },

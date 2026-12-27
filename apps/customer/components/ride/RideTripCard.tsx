@@ -9,6 +9,7 @@ import { useCalls } from "../../lib/calls-context";
 import { formatUgx, stageLabel } from "../../lib/order-display";
 import { rideProgress, whenLabel, toLocalInput } from "../../lib/ride-home";
 import { RiderProfileModal } from "../RiderProfileModal";
+import { scheduledCarNotice } from "../../lib/car-scheduled-notice";
 import { downloadCalendarEvent } from "../../lib/booking-calendar";
 
 type CarInfo = Awaited<ReturnType<typeof api.carBookingInfo>>;
@@ -25,20 +26,29 @@ export function useRideTripDetails(order: OrderRow | null, refresh = 0) {
   // Practice reuses the order ID between bookings; scope cached details to the
   // assigned rider too so a previous Car cannot appear on the next Boda.
   const key = JSON.stringify([orderId, riderId]);
+  const pollScheduled = !!carResult?.car?.scheduledFor && carResult.key === key && carResult.car.serviceGroup === "standard"
+    && carResult.car.vehicleKind === "passenger" && ["Create", "Match", "Fund", "Shop", "Substitute", "Approve", "Deliver"].includes(order?.stage ?? "");
   const pollHire = order?.stage === "PickedUp" && carResult?.key === key && !!carResult.car?.hireHours;
 
   useEffect(() => {
     if (!orderId) return;
     let live = true;
-    const load = () => api.carBookingInfo(orderId)
+    let loading = false;
+    const load = () => {
+      if (loading) return;
+      loading = true;
+      return api.carBookingInfo(orderId)
       .then((info) => { if (live) setCarResult({ key, car: info, known: true }); })
       .catch((error) => {
         if (live && error?.status === 404) setCarResult({ key, car: null, known: true });
-      });
+        else if (live) setCarResult(previous => previous?.key === key && previous.car
+          ? { ...previous, car: { ...previous.car, pickupWatch: undefined } } : previous);
+      }).finally(() => { loading = false; });
+    };
     void load();
-    const timer = pollHire ? window.setInterval(load, 15000) : undefined;
+    const timer = pollHire || pollScheduled ? window.setInterval(load, 15000) : undefined;
     return () => { live = false; window.clearInterval(timer); };
-  }, [orderId, key, pollHire, refresh]);
+  }, [orderId, key, pollHire, pollScheduled, refresh, order?.stage]);
 
   // Riders who offered to take the ride have a public track record; others don't, and that's fine.
   useEffect(() => {
@@ -140,12 +150,16 @@ export function RideTripCard({ order, car, rider, stops = [] }: { order: OrderRo
   const name = order.rider_name ?? car?.driverName ?? null;
   const firstName = name?.split(" ")[0] ?? null;
   const scheduled = car?.scheduledFor && new Date(car.scheduledFor).getTime() > Date.now() ? car.scheduledFor : null;
+  const scheduledWatch = car?.scheduledFor && car.serviceGroup === "standard" && car.vehicleKind === "passenger"
+    ? scheduledCarNotice(car, order.stage, !!order.rider_id) : null;
   const plate = car?.plate ?? extra.car_plate ?? null;
   const vehicle = car?.vehicleName ?? ([extra.car_make, extra.car_model].filter(Boolean).join(" ") || rider?.vehicleInfo || null);
   const awaitingPayment = !!order.rider_id && order.stage === "Match" && order.payment_rail === "escrow";
   const atStop = order.stage === "PickedUp" ? stops.find((s) => s.status === "arrived") : undefined;
   const status = atStop
     ? `At stop ${atStop.position}${atStop.area ? ` · ${atStop.area}` : ""}`
+    : scheduledWatch?.detail
+    ? scheduledWatch.label
     : scheduled
     ? `Scheduled · ${whenLabel(toLocalInput(new Date(scheduled)))}`
     : awaitingPayment
@@ -185,7 +199,7 @@ export function RideTripCard({ order, car, rider, stops = [] }: { order: OrderRo
           {scheduled ? <CalendarClock className="h-5 w-5" aria-hidden /> : (name ?? "P").split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-bold text-ink">{name || scheduled ? status : "Finding your rider…"}</span>
+          <span className="block truncate text-[15px] font-bold text-ink">{name || scheduled || scheduledWatch?.detail ? status : "Finding your rider…"}</span>
           <span className="flex items-center gap-1 truncate text-xs text-ink-500">
             {rider?.verified && <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-green" aria-label="Verified" />}
             <span className="truncate">{facts || (order.destination_area ? `To ${order.destination_area}` : stageLabel(order.stage, order.type, true))}</span>
@@ -193,6 +207,7 @@ export function RideTripCard({ order, car, rider, stops = [] }: { order: OrderRo
         </span>
         {order.pin_code && <span className="shrink-0 rounded-full bg-gold/15 px-2 py-1 text-[10px] font-bold tracking-wider text-ink" aria-label={`Trip PIN ${order.pin_code}`}>PIN {order.pin_code}</span>}
       </button>
+      {scheduledWatch?.detail && <p className="mt-2 text-xs text-ink-500">{scheduledWatch.detail}</p>}
       {stops.length > 0 && (
         <ol className="relative mt-2.5 flex gap-1.5 overflow-x-auto pb-0.5" aria-label={`${stops.length} stop${stops.length === 1 ? "" : "s"} on the way`}>
           {stops.map((s) => (

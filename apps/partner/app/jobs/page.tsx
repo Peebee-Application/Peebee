@@ -107,6 +107,7 @@ export default function JobsPage() {
             {job.pickupDistanceKm != null ? ` · ${job.pickupDistanceKm} km away` : ""}
             {job.scheduledFor ? ` · ${new Date(job.scheduledFor).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" })} EAT` : ""}
           </p>
+          {job.scheduledFor && job.categoryKind === "passenger" && <p className="text-sm text-ink-500">Requested pickup time. Review your availability before applying; matching is not confirmed arrival.</p>}
           {job.categoryKind === "ambulance" && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300">Emergency ambulance</p>}
           {job.categoryKind === "luxury" && <p className="text-base font-bold text-gold">Luxury{job.hireHours ? ` · hired ${job.hireHours} h` : ""}</p>}
           {job.categoryKind === "cargo" && (

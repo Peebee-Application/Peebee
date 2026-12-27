@@ -77,6 +77,7 @@ export function RideJourney({
   const trip = useRideTripDetails(order, hireRefresh);
   const moment = rideMoment(order.stage, !!order.rider_id);
   const group = trip.car?.serviceGroup;
+  const standardScheduled = !!trip.car?.scheduledFor && group === "standard" && trip.car?.vehicleKind === "passenger";
   const vipContract = Boolean(trip.car?.vip);
   const hire = trip.car?.hire;
   const adjustment = hire?.adjustment;
@@ -127,10 +128,10 @@ export function RideJourney({
     sub = `${firstName ?? (moving ? "Your driver" : "Your rider")} is getting ready to head to collection`;
   } else if (moment === "onway") {
     title = moving ? "Your truck is on the way" : `Your ${Kind} is on the way`;
-    sub = [firstName, order.eta_minutes ? `~${order.eta_minutes} min away` : null].filter(Boolean).join(" · ") || null;
+    sub = [firstName, !standardScheduled && order.eta_minutes ? `~${order.eta_minutes} min away` : null].filter(Boolean).join(" · ") || null;
   } else if (moment === "here") {
-    title = moving ? "Truck arrived for loading" : "Your ride is here";
-    sub = firstName ? `${firstName} is at collection — verify manifest & loading` : "Your driver is waiting at collection";
+    title = moving ? "Truck arrived for loading" : standardScheduled ? "Driver reported arrival" : "Your ride is here";
+    sub = standardScheduled ? "Confirm the vehicle and driver at pickup." : firstName ? `${firstName} is at collection — verify manifest & loading` : "Your driver is waiting at collection";
   } else if (moment === "riding") {
     title = structuredMove ? "Move freight handover" : moving ? "Cargo in transit" : activeHire ? "Chauffeur service" : "Ride on…";
     sub = activeHire
@@ -145,7 +146,7 @@ export function RideJourney({
     title = group === "ambulance" ? "Crew accepted · payment required" : trip.car?.vip?.reserved ? "Chauffeur confirmed · payment required" : `Pay to confirm your ${Kind}`;
     sub = group === "ambulance" ? "Acceptance does not mean the ambulance is already on its way." : firstName ? `${firstName} is matched` : "Your rider is matched";
   } else {
-    title = scheduled ? moving ? "Move booked" : group === "luxury" ? "VIP request" : "Ride booked" : `Finding your ${Kind}…`;
+    title = scheduled ? moving ? "Move booked" : group === "luxury" ? "VIP request" : standardScheduled ? "Scheduled ride request" : "Ride booked" : `Finding your ${Kind}…`;
     sub = scheduled ? new Date(scheduled).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" }) : paid && !order.rider_id ? "Paid. Waiting for an eligible driver to accept" : "This usually takes a minute";
   }
 

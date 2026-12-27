@@ -104,5 +104,28 @@ test("a scheduled standard Car review includes the effective adjustment and the 
   const row = (await client.execute({ sql: "SELECT scheduled_for FROM car_bookings WHERE order_id = ?", args: [accepted.body.order.id] })).rows[0];
   assert.equal(String(row.scheduled_for), scheduledFor.slice(0, 19).replace("T", " "));
   assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM payments")).rows[0].n), 0);
+  const info = () => call("GET", `/car/bookings/${accepted.body.order.id}/info`);
+  const pending = await info();
+  assert.equal(pending.status, 200);
+  assert.equal(pending.body.pickupWatch.status, "unassigned");
+  assert.equal(pending.body.pickupWatch.etaMinutes, null);
+  // Synthetic normal assigned booking and recorded driver location, without dispatch or payment.
+  await client.execute("INSERT INTO users (id, phone, name, password_hash, role) VALUES ('watch-driver', 'watch-driver', 'Test driver', 'h', 'rider')");
+  await client.execute({ sql: "UPDATE orders SET rider_id = 'watch-driver', stage = 'Match' WHERE id = ?", args: [accepted.body.order.id] });
+  assert.equal((await info()).body.pickupWatch.status, "awaiting_watch");
+  await client.execute({ sql: "UPDATE car_bookings SET scheduled_for = datetime('now', '+5 minutes') WHERE order_id = ?", args: [accepted.body.order.id] });
+  await client.execute("INSERT INTO car_driver_state (driver_id, online, lat, lng, updated_at) VALUES ('watch-driver', 1, 0.327, 32.58, datetime('now'))");
+  const estimate = (await info()).body.pickupWatch;
+  assert.equal(estimate.status, "within_grace");
+  assert.ok(estimate.etaMinutes > 5 && estimate.etaMinutes < 10);
+  await client.execute("UPDATE car_driver_state SET updated_at = datetime('now', '-11 minutes') WHERE driver_id = 'watch-driver'");
+  assert.equal((await info()).body.pickupWatch.status, "no_signal");
+  await client.execute("UPDATE car_driver_state SET lat = 0.3, updated_at = datetime('now') WHERE driver_id = 'watch-driver'");
+  assert.equal((await info()).body.pickupWatch.status, "provisional");
+  await client.execute({ sql: "UPDATE car_bookings SET scheduled_for = datetime('now', '-1 minute') WHERE order_id = ?", args: [accepted.body.order.id] });
+  assert.equal((await info()).body.pickupWatch.status, "overdue");
+  await client.execute({ sql: "UPDATE orders SET stage = 'Arrived' WHERE id = ?", args: [accepted.body.order.id] });
+  assert.equal((await info()).body.pickupWatch.status, "arrival_recorded");
+  assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM payments")).rows[0].n), 0);
   client.close();
 });
