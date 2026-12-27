@@ -13,18 +13,18 @@ import { formatDistanceKm } from "../../lib/location";
 import { DeliveryDistanceSheet } from "./DeliveryDistanceSheet";
 import { CartPushProvider } from "../cart-push/CartPushReveal";
 import { useEatLocation } from "../../lib/use-eat-location";
+import { foodDiscoveryCategory } from "../../lib/food-subhome";
 import { menuItemForNearby, useFoodQuickAdd } from "../../lib/use-food-quick-add";
 
 const CHIP_ICONS: Record<EatChipId, LucideIcon> = { all: LayoutGrid, rolex: EggFried, pilau: Soup, burger: Beef, pizza: Pizza, chicken: Drumstick, juice: CupSoda, chapati: Wheat };
 
-const CAFE_MATCH = /cafe|café|coffee/i;
 const EAT_VENUE_CATEGORIES: { id: string; label: string; href: string; matches: (venue: Restaurant) => boolean; icon: LucideIcon }[] = [
-  { id: "restaurant", label: "Restaurants", href: "/restaurants", icon: UtensilsCrossed, matches: (venue) => (venue.business_type ?? "restaurant") === "restaurant" && !CAFE_MATCH.test(`${venue.name} ${venue.cuisine ?? ""} ${venue.description ?? ""}`) },
-  { id: "kitchen", label: "Kitchens", href: "/kitchens", icon: ChefHat, matches: (venue) => venue.business_type === "kitchen" },
-  { id: "street_food", label: "Street food", href: "/streetfood", icon: UtensilsCrossed, matches: (venue) => venue.business_type === "street_food" },
-  { id: "bakery", label: "Bakeries", href: "/bakeries", icon: Croissant, matches: (venue) => venue.business_type === "bakery" },
-  { id: "cafe", label: "Cafes", href: "/cafes", icon: Coffee, matches: (venue) => (venue.business_type ?? "restaurant") === "restaurant" && CAFE_MATCH.test(`${venue.name} ${venue.cuisine ?? ""} ${venue.description ?? ""}`) },
-  { id: "juices", label: "Juice bars", href: "/juices", icon: CupSoda, matches: (venue) => venue.business_type === "juices" },
+  { id: "restaurant", label: "Restaurants", href: "/restaurants", icon: UtensilsCrossed, matches: (venue) => foodDiscoveryCategory(venue) === "restaurant" },
+  { id: "kitchen", label: "Kitchens", href: "/kitchens", icon: ChefHat, matches: (venue) => foodDiscoveryCategory(venue) === "kitchen" },
+  { id: "street_food", label: "Street food", href: "/streetfood", icon: UtensilsCrossed, matches: (venue) => foodDiscoveryCategory(venue) === "street_food" },
+  { id: "bakery", label: "Bakeries", href: "/bakeries", icon: Croissant, matches: (venue) => foodDiscoveryCategory(venue) === "bakery" },
+  { id: "cafe", label: "Cafes", href: "/cafes", icon: Coffee, matches: (venue) => foodDiscoveryCategory(venue) === "cafe" },
+  { id: "juices", label: "Juice bars", href: "/juices", icon: CupSoda, matches: (venue) => foodDiscoveryCategory(venue) === "juices" },
 ];
 
 function useNearbyPhoto(item: FoodNearbyItem | undefined) {
