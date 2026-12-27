@@ -61,6 +61,8 @@ jobs:
         run: pnpm --filter api exec tsx --test ../admin/lib/video-preview.test.ts
       - name: Admin Hire dispute review checks
         run: pnpm --filter api exec tsx --test ../admin/lib/talent-dispute-review.test.ts
+      - name: Customer ambulance request disclosure tests
+        run: pnpm --filter api exec tsx --test ../customer/lib/ambulance-request.test.ts
       - name: Customer Spaces Practice booking terms tests
         run: pnpm --filter api exec tsx --test ../customer/lib/practice/spaces-bookings.test.ts
       - name: Menu editor save and retry tests
