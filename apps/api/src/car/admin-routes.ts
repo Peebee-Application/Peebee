@@ -13,6 +13,7 @@ import { getCarSettings, getPlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { documentKinds, vehiclePhotoIds } from "./routes.js";
 import { endAssignment } from "./service.js";
+import { visibleInWorld } from "../practice/people.js";
 
 type Row = Record<string, unknown>;
 
@@ -20,6 +21,49 @@ type Row = Record<string, unknown>;
  * which vehicles are on the road and who drives them. */
 export const carAdminRoutes = new Hono();
 carAdminRoutes.use("/admin/car/*", requireAuth, requireRole("admin"));
+
+carAdminRoutes.get("/admin/car/vip", requirePermission("car.view"), async (c) => {
+  if (!(await hasTable("vip_vehicle_inventory"))) return c.json({ inventory: [], bookings: [], ready: false });
+  const environment = await getPlatformEnvironment();
+  const [inventory, bookings] = await Promise.all([
+    db.execute({ sql: `SELECT i.*, v.plate, v.make, v.model, cat.name AS category FROM vip_vehicle_inventory i
+      JOIN vehicles v ON v.id = i.vehicle_id JOIN vehicle_categories cat ON cat.id = v.category_id
+      WHERE i.environment = ? AND ${visibleInWorld(environment, "v.owner_id")} ORDER BY i.updated_at DESC LIMIT 200`, args: [environment] }),
+    db.execute({ sql: `SELECT o.id, o.stage, q.starts_at, q.ends_at, q.trip_amount, q.hire_amount, q.extras_amount,
+      r.accepted_at, r.reserve_until, cat.name AS category, v.plate,
+      (SELECT e.created_at FROM order_events e WHERE e.id = 'chauffeur-start:' || o.id) AS service_started_at,
+      (SELECT e.created_at FROM order_events e WHERE e.id = 'chauffeur-finish:' || o.id) AS service_confirmed_at,
+      a.id AS adjustment_id, a.kind AS adjustment_kind, a.amount AS adjustment_amount
+      FROM vip_booking_quotes q JOIN orders o ON o.id = q.order_id AND o.environment = q.environment
+      JOIN car_bookings b ON b.order_id = o.id JOIN vehicle_categories cat ON cat.id = b.category_id
+      LEFT JOIN vip_reservations r ON r.order_id = o.id AND r.environment = o.environment LEFT JOIN vehicles v ON v.id = r.vehicle_id
+      LEFT JOIN vip_hire_adjustments a ON a.order_id = o.id AND a.environment = o.environment AND a.status = 'review'
+      WHERE o.environment = ? ORDER BY o.created_at DESC LIMIT 200`, args: [environment] }),
+  ]);
+  return c.json({ ready: true, inventory: inventory.rows, bookings: bookings.rows });
+});
+
+carAdminRoutes.post("/admin/car/vip/:id/verify", requirePermission("car.manage"), async (c) => {
+  if (!(await hasTable("vip_vehicle_inventory"))) return c.json({ error: "vip_unavailable" }, 503);
+  const environment = await getPlatformEnvironment();
+  const actor = c.get("user");
+  const id = c.req.param("id") as string;
+  const parsed = z.object({ revision: z.string().min(1).max(35), expiresAt: z.iso.datetime(), evidence: z.string().trim().min(1).max(500) })
+    .refine((v) => Date.parse(v.expiresAt) > Date.now()).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_verification" }, 400);
+  const result = await db.execute({
+    sql: `UPDATE vip_vehicle_inventory SET verified_by = ?, verification_expires_at = ?
+          WHERE vehicle_id = ? AND environment = ? AND updated_at = ?
+          AND EXISTS (SELECT 1 FROM vehicles v JOIN vehicle_categories cat ON cat.id = v.category_id
+            WHERE v.id = ? AND v.status = 'approved' AND cat.service_group = 'luxury' AND ${visibleInWorld(environment, "v.owner_id")}
+              AND v.condition_grade IS NOT NULL AND v.seat_capacity >= vip_vehicle_inventory.passenger_seats
+              AND EXISTS (SELECT 1 FROM vehicle_photos p WHERE p.vehicle_id = v.id))`,
+    args: [actor.sub, new Date(parsed.data.expiresAt).toISOString(), id, environment, parsed.data.revision, id],
+  });
+  if (!result.rowsAffected) return c.json({ error: "vip_verification_unavailable", message: "Verify the current profile, approved vehicle, actual seats, condition and uploaded photos." }, 409);
+  await logActivity({ actor, action: "car.vip.verify", entityType: "vehicle", entityId: id, summary: "Verified VIP vehicle equipment and condition", after: parsed.data, ip: clientIp(c) });
+  return c.json({ ok: true });
+});
 
 const shareField = z.number().int().min(0).max(100).nullable().optional();
 const categorySchema = z

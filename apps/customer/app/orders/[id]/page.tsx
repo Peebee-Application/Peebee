@@ -658,7 +658,7 @@ export default function OrderDetailPage() {
           onConfirmCancelSearch={confirmCancelSearch}
           onChanged={() => void load().catch(() => {})}
           onRated={handleRated}
-          onComplete={() => run(() => api.handoverOrder(orderId, order.pin_code as string))}
+          onComplete={(confirmChauffeurService) => run(() => api.handoverOrder(orderId, order.pin_code as string, confirmChauffeurService))}
           onCashPaid={() => run(() => api.confirmRideCashPaid(orderId))}
         />
         {carpoolHold && <div className="px-5 pb-6"><CarpoolSeatSummary hold={carpoolHold}/></div>}

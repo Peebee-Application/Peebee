@@ -480,6 +480,11 @@ const updateSchema = z.object({
     .object({
       enabled: z.boolean(),
       onDemandEnabled: z.boolean(),
+      vipLiveBookingEnabled: z.boolean().optional(),
+      vipLiveAdjustmentsEnabled: z.boolean().optional(),
+      vipQuoteMinutes: z.number().int().min(1).max(60).optional(),
+      vipTurnaroundMinutes: z.number().int().min(0).max(240).optional(),
+      vipMaxHireHours: z.number().int().min(0).max(24).optional(),
       matchingMode: z.enum(["customer_selects", "first_to_claim"]),
       followCustomerChoice: z.boolean().optional(),
       shares: z.object({
