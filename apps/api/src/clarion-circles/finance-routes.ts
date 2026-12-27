@@ -22,7 +22,7 @@ const amount=z.number().int().positive().max(1_000_000_000);
 const requestKey=z.string().trim().min(8).max(100);
 const create=z.object({name:z.string().trim().min(2).max(100),sharePrice:amount,maxLoanMultiple:z.number().int().min(1).max(10),reserveAmount:z.number().int().min(0).max(1_000_000_000),interestBps:z.number().int().min(0).max(10000).optional(),loanTermDays:z.number().int().min(1).max(365).optional(),loanApprovalCount:z.number().int().min(2).max(6).optional(),requireLeadership:z.boolean().optional(),maxInstallments:z.number().int().min(1).max(12).optional(),fineRules:z.array(z.object({label:z.string().trim().min(3).max(80),amountUgx:z.number().int().min(1).max(1000000)}).strict()).max(8).optional()}).strict();
 const collection=z.discriminatedUnion("kind",[
- z.object({kind:z.literal("shares"),shares:amount,requestKey,method:z.enum(["wallet","mobile_money"]),msisdn:z.string().trim().min(9).max(18).optional()}).strict(),
+ z.object({kind:z.literal("shares"),shares:amount,requestKey,policyVersion:z.string().regex(/^\d+:\d+:\d+$/).optional(),method:z.enum(["wallet","mobile_money"]),msisdn:z.string().trim().min(9).max(18).optional()}).strict(),
  z.object({kind:z.literal("repayment"),amount,loanId:z.string().min(1),requestKey,method:z.enum(["wallet","mobile_money"]),msisdn:z.string().trim().min(9).max(18).optional()}).strict(),
 ]);
 const loan=z.object({amount,requestKey,reason:z.string().trim().min(1).max(300),installmentCount:z.number().int().min(1).max(12).optional()}).strict();
@@ -76,7 +76,7 @@ const offlineBase="/clarion/circles/:circleId/offline";
 const offlineScope={uuid:z.string().uuid(),ownerUserId:z.string().min(1).max(100),circleId:z.string().min(1).max(100),cycleId:z.string().min(1).max(100)};
 const cashIntent={amountUgx:amount,handoverReference:z.string().trim().min(3).max(100).transform(v=>v.replace(/\s+/g," ").toUpperCase())};
 const offlineIntent=z.discriminatedUnion("kind",[
- z.object({...offlineScope,...cashIntent,kind:z.literal("cash_contribution")}).strict(),
+ z.object({...offlineScope,...cashIntent,kind:z.literal("cash_contribution"),policyVersion:z.string().regex(/^\d+:\d+:\d+$/).optional()}).strict(),
  z.object({...offlineScope,...cashIntent,kind:z.literal("cash_repayment"),loanId:z.string().min(1).max(100)}).strict(),
  z.object({...offlineScope,kind:z.literal("enrollment"),accountCode:z.string().trim().min(3).max(80).transform(v=>v.toUpperCase())}).strict()
 ]);

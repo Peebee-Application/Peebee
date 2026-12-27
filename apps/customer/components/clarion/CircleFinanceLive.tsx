@@ -1,5 +1,6 @@
 "use client";
 import { useCallback,useEffect,useRef,useState } from "react";
+import { ApiError } from "@peebee/shared";
 import type { CircleFinanceCycle,CircleFinanceDetail,CircleFinanceCollectionInput,CircleFinanceCollection,ClarionCircleMemberView,CircleShortIntent } from "@peebee/shared";
 import { api,errorMessage } from "../../lib/api";
 import { CHECKOUT_METHODS,CheckoutMethodCards,type CheckoutMethod } from "../CheckoutMethodCards";
@@ -41,6 +42,7 @@ export function CircleFinanceLive({circleId,userId,members,panel,onPanel,view="a
  const [loanApprovalCount,setLoanApprovalCount]=useState("2");
  const [requireLeadership,setRequireLeadership]=useState(false);
  const [shares,setShares]=useState("1");
+ const [acceptedCheckout,setAcceptedCheckout]=useState("");
  const [amount,setAmount]=useState("");
  const [reason,setReason]=useState("");
  const [method,setMethod]=useState<CheckoutMethod>("wallet");
@@ -79,6 +81,10 @@ export function CircleFinanceLive({circleId,userId,members,panel,onPanel,view="a
  const own=detail?.holdings.find(h=>h.user_id===userId);
  const loan=detail?.loans.find(l=>l.id===repayLoan);
  const shareCount=Number(shares);
+ const checkoutPolicy=detail?.checkoutPolicy;
+ const policyConsentKey=checkoutPolicy?.mode?[selected,checkoutPolicy.version].join(":"):"";
+ const digitalSharesAllowed=!checkoutPolicy?.mode||checkoutPolicy.mode==="digital"||checkoutPolicy.mode==="both";
+ const policyReady=!!repayLoan||digitalSharesAllowed&&(!policyConsentKey||acceptedCheckout===policyConsentKey);
  const paymentAmount=repayLoan?Number(amount):shareCount*(cycle?.share_price??0);
  const menuPaymentDraft=appliedMenuDraft&&(appliedMenuDraft.kind==="shares"&&!repayLoan||appliedMenuDraft.kind==="repayment"&&appliedMenuDraft.loanId===repayLoan)?appliedMenuDraft:null;
  function applyMenuDraft(){
@@ -91,13 +97,13 @@ export function CircleFinanceLive({circleId,userId,members,panel,onPanel,view="a
  function clearMenuDraft(){setAppliedMenuDraft(null);setMenuDraft(null);setRequestKey(crypto.randomUUID());}
 
  function prepare(){
-   if(!cycle||(detail?.former&&!repayLoan)||!Number.isSafeInteger(paymentAmount)||paymentAmount<=0||(!repayLoan&&!Number.isSafeInteger(shareCount))||method==="cash"||method==="card")return;
-   const payment:CircleFinanceCollectionInput={requestKey:menuPaymentDraft?.requestKey??crypto.randomUUID(),method, ...(method==="mobile_money"?{msisdn:phone}:{}),...(repayLoan?{kind:"repayment" as const,loanId:repayLoan,amount:paymentAmount}:{kind:"shares" as const,shares:shareCount})};
+   if(!policyReady||!cycle||(detail?.former&&!repayLoan)||!Number.isSafeInteger(paymentAmount)||paymentAmount<=0||(!repayLoan&&!Number.isSafeInteger(shareCount))||method==="cash"||method==="card")return;
+   const payment:CircleFinanceCollectionInput={requestKey:menuPaymentDraft?.requestKey??crypto.randomUUID(),method, ...(method==="mobile_money"?{msisdn:phone}:{}),...(repayLoan?{kind:"repayment" as const,loanId:repayLoan,amount:paymentAmount}:{kind:"shares" as const,shares:shareCount,...(checkoutPolicy?.mode?{policyVersion:checkoutPolicy.version}:{})})};
    sessionStorage.setItem(storeKey,JSON.stringify(payment));setPrepared(payment);setReceipt(null);
  }
  async function confirmPayment(){
    if(!prepared||!selected)return;
-   await run(async()=>{const next=await api.circleFinanceCollect(circleId,selected,prepared);setReceipt(next);if(next.status==="confirmed"||next.status==="failed"){sessionStorage.removeItem(storeKey);setPrepared(null);setAppliedMenuDraft(null);}setNotice(next.status==="confirmed"?"Payment confirmed. Your statement is updated.":"Payment "+next.status+". Check status before trying again.");});
+   await run(async()=>{let next:CircleFinanceCollection;try{next=await api.circleFinanceCollect(circleId,selected,prepared);}catch(e){if(e instanceof ApiError&&["checkout_mode","checkout_policy_changed"].includes(e.code??"")){sessionStorage.removeItem(storeKey);setPrepared(null);setAcceptedCheckout("");setAppliedMenuDraft(null);await reload();}throw e;}setReceipt(next);if(next.status==="confirmed"||next.status==="failed"){sessionStorage.removeItem(storeKey);setPrepared(null);setAppliedMenuDraft(null);}setNotice(next.status==="confirmed"?"Payment confirmed. Your statement is updated.":"Payment "+next.status+". Check status before trying again.");});
  }
  async function check(id:string){await run(async()=>{const next=await api.circleFinanceCheck(circleId,selected,id);setReceipt(next);if(next.status==="confirmed"||next.status==="failed"){sessionStorage.removeItem(storeKey);setPrepared(null);setAppliedMenuDraft(null);}setNotice("Payment "+next.status+".");});}
  const reviewedAmount=prepared?.kind==="shares"?prepared.shares*(cycle?.share_price??0):prepared?.kind==="repayment"?prepared.amount:0;
@@ -105,7 +111,7 @@ export function CircleFinanceLive({circleId,userId,members,panel,onPanel,view="a
  function submitLoan(){if(!cycle||!detail||!(Number(amount)>0)||!reason.trim())return;void run(async()=>{await api.circleFinanceLoan(circleId,selected,{amount:Number(amount),reason,requestKey:appliedMenuDraft?.kind==="loan"?appliedMenuDraft.requestKey:requestKey||crypto.randomUUID(),installmentCount:Math.min(Number(installmentCount),detail.maxInstallments??1)});setNotice("Loan requested. The agreed independent approval policy applies; funds go to your wallet only after release.");setAppliedMenuDraft(null);onPanel("summary");});}
  const sharesFormOpen=show("money")&&panel==="shares"&&!!cycle&&cycle.status==="open"&&!!detail?.accepted&&(!detail.former||!!repayLoan)&&!prepared&&!receipt;
  const loanFormOpen=show("money")&&panel==="loan"&&!!cycle&&!detail?.former&&cycle.status==="open"&&!!detail?.accepted;
- useRegisterNavPrimaryAction(sharesFormOpen?{tone:"gold",label:"Review "+money(paymentAmount),disabled:busy||!Number.isSafeInteger(paymentAmount)||paymentAmount<=0||(method==="mobile_money"&&phone.length<9),busy,onClick:prepare}:loanFormOpen?{tone:"gold",label:"Request "+money(Number(amount||0)),disabled:busy||!(Number(amount)>0)||!reason.trim(),busy,onClick:submitLoan}:null,5);
+ useRegisterNavPrimaryAction(sharesFormOpen?{tone:"gold",label:"Review "+money(paymentAmount),disabled:busy||!policyReady||!Number.isSafeInteger(paymentAmount)||paymentAmount<=0||(method==="mobile_money"&&phone.length<9),busy,onClick:prepare}:loanFormOpen?{tone:"gold",label:"Request "+money(Number(amount||0)),disabled:busy||!(Number(amount)>0)||!reason.trim(),busy,onClick:submitLoan}:null,5);
  if(available===null)return <p className="clr-meeting-muted">Loading Circle finances…</p>;
  if(!available)return <section className="clm-panel"><strong>Circle finance</strong><p className="clr-meeting-muted">Financial transactions are not available yet.</p>{error&&<small>{error}</small>}<button className="clr-btn" onClick={()=>void reload().catch(e=>setError(errorMessage(e)))}>Try again</button></section>;
  return <section className="clm-panel" aria-label="Circle finances">
@@ -122,8 +128,9 @@ export function CircleFinanceLive({circleId,userId,members,panel,onPanel,view="a
  {show("money")&&<>{menuDraft&&<div className="clm-agenda-card"><strong>Prepared short-menu draft · {money(menuDraft.amount)}</strong><span>{menuDraft.kind==="shares"?menuDraft.shares+" shares":menuDraft.kind==="repayment"?"Repayment":"Loan request"} · no action committed.</span><button className="clr-btn" disabled={busy} onClick={applyMenuDraft}>Review exact draft</button><button className="clr-btn" onClick={()=>setMenuDraft(null)}>Dismiss</button></div>}
  {appliedMenuDraft&&!prepared&&<div className="clm-agenda-card"><small>Exact short-menu draft applied. Review and confirm normally; changing terms requires a new request.</small><button className="clr-btn" onClick={clearMenuDraft}>Discard draft to edit</button></div>}
  {panel==="shares"&&cycle.status==="open"&&detail.accepted&&(!detail.former||repayLoan||prepared?.kind==="repayment")&&<div className="clm-stack">
- {receipt?<div className="clm-agenda-card"><strong>{money(receipt.amount)} · {receipt.status}</strong>{receipt.redirect_url?.startsWith("https://")&&receipt.status==="pending"&&<a className="clr-btn" href={receipt.redirect_url} target="_blank" rel="noopener noreferrer">Continue shared checkout</a>}{["pending","review"].includes(receipt.status)&&<button className="clr-btn" disabled={busy} onClick={()=>void check(receipt.id)}>Check payment</button>}<button className="clr-btn" onClick={()=>{setReceipt(null);onPanel("summary");}}>Back to statement</button></div>:prepared?<div className="clm-agenda-card"><strong>Review payment: {money(reviewedAmount)}</strong><span>{prepared.kind==="shares"?prepared.shares+" shares":"Loan repayment"} · {prepared.method==="wallet"?"Peebee Wallet":"Mobile Money"}</span><small>Use the confirmation action. Retrying this exact request will not create a new collection.</small><button className="clr-btn" disabled={busy} onClick={()=>{onPanel("summary");}}>Return to statement</button></div>:<>
+ {receipt?<div className="clm-agenda-card"><strong>{money(receipt.amount)} · {receipt.status}</strong>{receipt.redirect_url?.startsWith("https://")&&receipt.status==="pending"&&<a className="clr-btn" href={receipt.redirect_url} target="_blank" rel="noopener noreferrer">Continue shared checkout</a>}{["pending","review"].includes(receipt.status)&&<button className="clr-btn" disabled={busy} onClick={()=>void check(receipt.id)}>Check payment</button>}<button className="clr-btn" onClick={()=>{setReceipt(null);onPanel("summary");}}>Back to statement</button></div>:prepared?<div className="clm-agenda-card"><strong>Review payment: {money(reviewedAmount)}</strong><span>{prepared.kind==="shares"?prepared.shares+" shares":"Loan repayment"} · {prepared.method==="wallet"?"Peebee Wallet":"Mobile Money"}</span><small>Use the confirmation action. Retrying this exact request will not create a new collection.</small>{prepared.kind==="shares"&&checkoutPolicy?.mode&&prepared.policyVersion!==checkoutPolicy.version&&<p role="alert">Checkout policy changed. Confirm only to recover an existing request; a new contribution requires review of the current policy.</p>}<button className="clr-btn" disabled={busy} onClick={()=>{onPanel("summary");}}>Return to statement</button></div>:<>
  {repayLoan?<label>Repayment amount (max {money(Number(loan?.amount)+Number(loan?.interest_amount)-Number(loan?.repaid))})<CcNumberInput min="1" max={Number(loan?.amount)+Number(loan?.interest_amount)-Number(loan?.repaid)} readOnly={!!menuPaymentDraft} value={amount} onChange={e=>setAmount(e.target.value)} /></label>:<><div className="clm-hero-row">{[1,2,3].map(n=><button key={n} type="button" disabled={!!menuPaymentDraft} aria-pressed={Number(shares)===n} className="clr-btn" onClick={()=>setShares(String(n))}>{n} {n===1?"share":"shares"}</button>)}</div><label>Custom shares<CcNumberInput min="1" readOnly={!!menuPaymentDraft} value={shares} onChange={e=>setShares(e.target.value)}/></label></>}
+ {!repayLoan&&checkoutPolicy?.mode&&<div className="clm-agenda-card"><strong>Checkout policy</strong><small>{digitalSharesAllowed?"Verified digital shares use Peebee Wallet or Mobile Money. Physical cash records are separate and cannot fund digital loans.":"New digital shares are unavailable under the current policy. Existing repayments remain available."}</small>{digitalSharesAllowed&&<label><CcNativeCheckbox checked={acceptedCheckout===policyConsentKey} onChange={e=>setAcceptedCheckout(e.target.checked?policyConsentKey:"")}/> I accept this exact checkout policy for this contribution.</label>}</div>}
  <CheckoutMethodCards methods={methods} method={method} onChange={setMethod} disabled={busy}/>
  {method==="mobile_money"&&<label>Mobile money number<input type="tel" value={phone} onChange={e=>setPhone(e.target.value)} /></label>}
 

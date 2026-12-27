@@ -4,6 +4,7 @@ import { readFileSync,readdirSync } from "node:fs";
 import test from "node:test";
 import { createClient,type InArgs } from "@libsql/client/node";
 import { Hono } from "hono";
+import bcrypt from "bcryptjs";
 import { signToken } from "../auth/jwt.js";
 import { setD1Binding,type D1Database } from "../db/client.js";
 import { runInPractice } from "../db/practice-context.js";
@@ -13,14 +14,15 @@ import { invalidateSettingsCache,setSetting } from "../lib/settings.js";
 import { clarionCirclesRoutes } from "./routes.js";
 import { getPaymentAdapter,checkPaymentStatus } from "../payments/service.js";
 import { circleFinanceRoutes } from "./finance-routes.js";
+import { saccoCheckoutAdmin } from "../sacco-checkout/admin.js";
 import { circleLedgerRoutes } from "../clarion-circle-ledger/routes.js";
 
-async function setupTestDb() {
+async function setupTestDb(upgrade = false) {
   process.env.JWT_SECRET = "test-clarion-circle-meetings-jwt-secret";
   const client = createClient({ url: "file::memory:" });
   const folder = new URL("../db/migrations/", import.meta.url);
   for (const file of readdirSync(folder)
-    .filter((f) => f.endsWith(".sql"))
+    .filter((f) => f.endsWith(".sql") && (!upgrade || !f.startsWith("0337_")))
     .sort()) {
     for (const sql of splitSqlStatements(readFileSync(new URL(file, folder), "utf8"))) {
       await client.execute(sql);
@@ -70,16 +72,18 @@ async function setupTestDb() {
   );
 
   await client.execute("UPDATE users SET account_code='PB-'||upper(id)");
-  const [tAdmin, tHost, tMember, tOutsider, tRemoved, tPlatformAdmin] = await Promise.all([
-    signToken({ sub: "u_admin", role: "customer" }),
-    signToken({ sub: "u_host", role: "customer" }),
-    signToken({ sub: "u_member", role: "customer" }),
-    signToken({ sub: "u_outsider", role: "customer" }),
-    signToken({ sub: "u_removed", role: "customer" }),
-    signToken({ sub: "u_platform_admin", role: "admin" }),
+  const app = upgrade?(await import("../app.js")).default:new Hono().route("/v1", clarionCirclesRoutes).route("/v1",circleFinanceRoutes).route("/v1",circleLedgerRoutes).route("/v1",saccoCheckoutAdmin);
+  const password="isolated-regression-only";
+  if(upgrade)await client.execute({sql:"UPDATE users SET email=id||'@example.test',password_hash=?",args:[await bcrypt.hash(password,4)]});
+  const token=async(sub:string,role:"customer"|"admin")=>{
+    if(!upgrade)return signToken({sub,role});
+    const res=await app.request("/v1/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({identifier:sub+"@example.test",password,role})});
+    assert.equal(res.status,200,await res.clone().text());return String((await res.json()).token);
+  };
+  const [tAdmin,tHost,tMember,tOutsider,tRemoved,tPlatformAdmin]=await Promise.all([
+    token("u_admin","customer"),token("u_host","customer"),token("u_member","customer"),
+    token("u_outsider","customer"),token("u_removed","customer"),token("u_platform_admin","admin"),
   ]);
-
-  const app = new Hono().route("/v1", clarionCirclesRoutes).route("/v1",circleFinanceRoutes).route("/v1",circleLedgerRoutes);
   const call = (path: string, method = "GET", token?: string, body?: unknown) =>
     app.request(`/v1${path}`, {
       method,
@@ -98,8 +102,8 @@ async function setupTestDb() {
 }
 
 
-test("physical cash and digital Circle balances remain separate, with retry and independent closeout",async()=>{
- const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider}}=await setupTestDb();
+for(const upgrade of [false,true])test("physical cash and digital Circle balances remain separate, with retry and independent closeout ("+(upgrade?"upgrade existing cycle":"fresh schema")+")",async()=>{
+ const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider,tPlatformAdmin}}=await setupTestDb(upgrade);
  try{
  await setSetting("platform_environment","sandbox");
  await setSetting("clarion_circle_finance_enabled","1");await setSetting("clarion_circle_invites_enabled","1");
@@ -128,11 +132,34 @@ test("physical cash and digital Circle balances remain separate, with retry and 
  const cashOnly=await (await call(cycle,"GET",tMember)).json();assert.equal(cashOnly.cycle.pool_balance,0);assert.equal(cashOnly.holdings.length,0);assert.equal(cashOnly.journal.length,0);
  const balance=async()=>Number((await client.execute("SELECT wallet_balance_sandbox n FROM users WHERE id='u_member'")).rows[0].n);
  assert.equal(await balance(),100000);
- const digital={kind:"shares",shares:1,method:"wallet",requestKey:"digital-reconnect-001"};
+ const policy="/admin/sacco-checkout/circle";
+ if(upgrade){
+   assert.equal((await (await call(policy,"GET",tPlatformAdmin)).json()).ready,false);
+   for(const sql of splitSqlStatements(readFileSync(new URL("../db/migrations/0337_sacco_checkout_policy.sql",import.meta.url),"utf8")))await client.execute(sql);
+   const preserved=await (await call(cash+"/statement","GET",tMember)).json();
+   assert.equal(preserved.confirmedTotalUgx,10000);assert.equal(preserved.entries[0].id,one.id);assert.equal(await balance(),100000);
+   assert.equal((await (await call(cycle,"GET",tMember)).json()).checkoutPolicy.mode,null);
+ }
+ assert.equal((await call(policy,"PUT",tMember,{scopeId:"*",mode:"both"})).status,403);
+ assert.ok((await call(policy,"PUT",tPlatformAdmin,{scopeId:"*",mode:"both"})).ok);
+ assert.ok((await call(policy,"PUT",tPlatformAdmin,{scopeId:circleId,mode:"cash"})).ok);
+ assert.ok((await call(policy,"PUT",tPlatformAdmin,{scopeId:"cycle:"+cy,mode:"digital"})).ok);
+ assert.equal((await call(cycle+"/collections","POST",tMember,{kind:"shares",shares:1,method:"wallet",requestKey:"blocked-digital-001"})).status,403);
+ assert.ok((await call(policy,"PUT",tPlatformAdmin,{scopeId:circleId,mode:"both"})).ok);
+ const paymentPolicy=(await (await call(cycle,"GET",tMember)).json()).checkoutPolicy;
+ assert.equal(paymentPolicy.mode,"digital");
+ const payment={kind:"shares",shares:1,method:"wallet",requestKey:"digital-reconnect-001"};
+ assert.equal((await call(cycle+"/collections","POST",tMember,payment)).status,409);
+ assert.equal((await call(cycle+"/collections","POST",tMember,{...payment,policyVersion:"0:0:0"})).status,409);
+ const digital={...payment,policyVersion:paymentPolicy.version};
  const responses=await Promise.all([call(cycle+"/collections","POST",tMember,digital),call(cycle+"/collections","POST",tMember,digital)]);
  assert.ok(responses.some(r=>r.ok));
  const retried=await call(cycle+"/collections","POST",tMember,digital);assert.ok(retried.ok,await retried.clone().text());assert.equal((await retried.json()).status,"confirmed");
  assert.equal(await balance(),99000);
+ assert.equal((await client.execute("SELECT COUNT(*) n FROM sacco_checkout_acceptances WHERE product='circle'")).rows[0].n,1);
+ assert.ok((await call(policy,"PUT",tPlatformAdmin,{scopeId:"cycle:"+cy,mode:"off"})).ok);
+ assert.equal((await call(cycle+"/collections","POST",tMember,{...digital,requestKey:"new-after-pause"})).status,403);
+ assert.ok((await call(cycle+"/collections","POST",tMember,digital)).ok);
  const after=await (await call(cycle,"GET",tMember)).json();
  assert.equal(after.cycle.pool_balance,1000);assert.equal(after.holdings[0].shares,1);assert.equal(after.holdings[0].paid,1000);assert.equal(after.journal.length,1);assert.equal(after.reconciliation.balanced,true);
  assert.equal((await client.execute("SELECT COUNT(*) n FROM clarion_circle_collections WHERE status='confirmed'")).rows[0].n,1);

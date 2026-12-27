@@ -4,7 +4,8 @@ import { hasTable } from "../lib/schema.js";
 import { newId } from "../lib/ids.js";
 import { primaryWalletMovementStatements } from "../wallet/service.js";
 import { personalWalletIsActive } from "../wallet/personal-wallet.js";
-import { prepareWalletDispatch,checkPaymentStatus } from "../payments/service.js";
+import { checkSaccoCollectionStatus } from "../sacco-checkout/verification.js";
+import { prepareWalletDispatch } from "../payments/service.js";
 import { appBaseUrl } from "../verify/service.js";
 import { providerReturnUrl } from "../providers/scope.js";
 import { CircleMeetingError } from "./service.js";
@@ -104,7 +105,7 @@ async function check(cycle:Row,c:Row,actor:string,officer=false){
  if(c.method==="wallet"){if(!officer)return finish(cycle,c);return receipt(id,true);}
  const provider=String(c.provider);
  let outcome:"pending"|"successful"|"failed"|"unknown"|"unavailable"|"unsupported"="unsupported";
- if(provider.endsWith("_mock")){try{outcome=await checkPaymentStatus({provider,provider_ref:c.provider_ref?String(c.provider_ref):null,created_at:String(c.created_at),type:"collection",expectedAmount:Number(c.amount),expectedCurrency:"UGX",walletExternalReference:id});}catch{outcome="unavailable";}}
+ if(provider.endsWith("_mock")){try{outcome=await checkSaccoCollectionStatus({environment:"sandbox",provider,providerRef:c.provider_ref?String(c.provider_ref):null,createdAt:String(c.created_at),amount:Number(c.amount)});}catch{outcome="unavailable";}}
  await db.execute({sql:"INSERT INTO clarion_circle_fine_provider_checks(id,payment_id,actor_id,provider,provider_ref,expected_amount,currency,outcome) VALUES(?,?,?,?,?,?,'UGX',?)",args:[newId("fcheck"),id,actor,provider,String(c.provider_ref??id),Number(c.amount),outcome]});
  if(outcome==="successful"){try{return await finish(cycle,c);}catch(e){await db.execute({sql:"UPDATE clarion_circle_fine_collections SET status='review' WHERE id=? AND status IN ('pending','review')",args:[id]});throw e;}}
  if(outcome==="failed")await db.execute({sql:"UPDATE clarion_circle_fine_collections SET status='failed' WHERE id=? AND status IN ('pending','review')",args:[id]});

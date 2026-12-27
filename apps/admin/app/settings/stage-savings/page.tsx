@@ -1,5 +1,6 @@
 "use client";
 
+import { SaccoCheckoutSettings } from "../../../components/SaccoCheckoutSettings";
 import { StageInstallmentSettings } from "../../../components/stages/StageInstallmentSettings";
 import { StageOptionalSettings } from "../../../components/stages/StageOptionalSettings";
 import { StageOfflineSettings } from "../../../components/stages/StageOfflineSettings";
@@ -124,6 +125,7 @@ export default function StageSavingsSettingsPage() {
 
   return (
     <SettingsPageShell title="Stage savings circles" loading={loading}>
+      <SaccoCheckoutSettings product="stage"/>
       <form onSubmit={onSubmit} className="space-y-5">
         <p className="rounded-lg bg-[rgb(var(--surface-muted))] px-3 py-2 text-xs text-ink-500">
           A rider can propose any stage; every proposal goes through the <Link href="/stages/pending" className="font-bold text-gold">pending stages</Link> approval

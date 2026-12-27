@@ -1,3 +1,4 @@
+import { checkoutSnapshot,checkoutGuard,acceptanceStatement,permits } from "../sacco-checkout/policy.js";
 import type { Hono,Context } from "hono";
 import { z } from "zod";
 import { db,executeBatch,requireChangedRow,type DbStatement } from "../db/client.js";
@@ -66,7 +67,7 @@ const base=z.object({uuid:z.string().uuid(),ownerUserId:z.string().min(1).max(12
 const reference=z.string().trim().regex(/^[A-Za-z0-9_-]{4,80}$/);
 const amount=z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const inputSchema=z.discriminatedUnion("kind",[
- base.extend({kind:z.literal("cash_contribution"),shares:amount,amountUgx:amount,handoverReference:reference}),
+ base.extend({kind:z.literal("cash_contribution"),policyVersion:z.string().regex(/^\d+:\d+:\d+$/).optional(),shares:amount,amountUgx:amount,handoverReference:reference}),
  base.extend({kind:z.literal("cash_repayment"),loanId:z.string().min(1).max(128),amountUgx:amount,handoverReference:reference}),
  base.extend({kind:z.literal("enrollment"),accountCode:z.string().trim().toUpperCase().regex(/^PB-[A-Z0-9]{4,24}$/)}),
 ]);
@@ -84,13 +85,16 @@ async function syncCash(stage:string,user:string,input:Extract<Intent,{kind:"cas
  if(!await eligible(user,stage)||!await member(stage,user))fail(403,"not_eligible","Current verified rider and stage membership required.");
  const c=await activeCycle(stage);
  if(!c||c.id!==input.cycleId||c.snapshot!==input.cycleSnapshot)fail(409,"cycle_changed","Cycle terms changed. Review online.");
+ const checkout=input.kind==="cash_contribution"?await checkoutSnapshot("stage",stage,input.cycleId):null;
+ if(checkout&&!permits(checkout.mode,"cash"))fail(403,"checkout_mode","New external contribution records are paused.");
+ if(checkout?.mode&&(input.kind!=="cash_contribution"||input.policyVersion!==checkout.version))fail(409,"checkout_policy_changed","Review the new external-record policy online.");
  const id=newId(input.kind==="cash_contribution"?"scontr":"srepay"),loan=input.kind==="cash_repayment"?input.loanId:null,shares=input.kind==="cash_contribution"?input.shares:null;
  if(shares!==null&&(!Number.isSafeInteger(shares*Number(c.share_price))||shares*Number(c.share_price)!==input.amountUgx))fail(409,"share_price_changed","Whole-share pricing changed.");
  try{
- await atomic([sandboxGuard(),toggleGuard(input.kind),stageGuard(stage),cycleGuard(stage,input.cycleId,input.cycleSnapshot),memberGuard(stage,user),await riderGuard(user,stage),
+ await atomic([sandboxGuard(),toggleGuard(input.kind),stageGuard(stage),cycleGuard(stage,input.cycleId,input.cycleSnapshot),memberGuard(stage,user),await riderGuard(user,stage),...checkoutGuard("stage",stage,input.cycleId,checkout),
  ...(input.kind==="cash_contribution"?[st("INSERT INTO stage_contributions(id,stage_id,cycle_id,member_id,amount,shares,method) VALUES(?,?,?,?,?,?,'cash')",id,stage,input.cycleId,user,input.amountUgx,input.shares)]:
  [guard("SELECT 1 FROM stage_loans l WHERE l.id=? AND l.stage_id=? AND l.cycle_id=? AND l.member_id=? AND l.status IN ('disbursed','defaulted') AND ?<=l.total_repayment-COALESCE((SELECT SUM(amount) FROM stage_repayments WHERE loan_id=l.id AND status IN ('pending','confirmed','disputed')),0)",loan,stage,input.cycleId,user,input.amountUgx),st("INSERT INTO stage_repayments(id,loan_id,amount,method) VALUES(?,?,?,'cash')",id,loan,input.amountUgx)]),
- st("INSERT INTO stage_offline_cash_intents(stage_id,cycle_id,member_id,client_uuid,kind,record_id,shares,loan_id,amount,handover_reference,cycle_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?)",stage,input.cycleId,user,input.uuid,input.kind,id,shares,loan,input.amountUgx,input.handoverReference,input.cycleSnapshot)]);
+ st("INSERT INTO stage_offline_cash_intents(stage_id,cycle_id,member_id,client_uuid,kind,record_id,shares,loan_id,amount,handover_reference,cycle_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?)",stage,input.cycleId,user,input.uuid,input.kind,id,shares,loan,input.amountUgx,input.handoverReference,input.cycleSnapshot),...acceptanceStatement("stage",stage,input.cycleId,user,id,"cash",checkout)]);
  }catch(e){const winner=await replayCash(stage,user,input);if(winner)return winner;throw e;}
  return {id,state:"pending",replay:false};
 }
@@ -119,10 +123,11 @@ export function registerStageOffline(app:Hono){
   const stage=c.req.param("stageId")??"",user=c.get("user").sub;await scope(user,stage);
   const own=await member(stage,user);if(!own||!await eligible(user,stage))fail(403,"not_eligible","Current verified stage membership required.");
   const cycle=await activeCycle(stage),enabled=await flags(),canReview=officer(own);
+  const checkout=cycle?await checkoutSnapshot("stage",stage,String(cycle.id)):null;
   const loans=cycle&&enabled.cash_repayment?await rows(`SELECT l.id,MAX(0,l.total_repayment-COALESCE((SELECT SUM(amount) FROM stage_repayments WHERE loan_id=l.id AND status IN ('pending','confirmed','disputed')),0)) remaining FROM stage_loans l WHERE l.stage_id=? AND l.cycle_id=? AND l.member_id=? AND l.status IN ('disbursed','defaulted')`,[stage,cycle.id,user]):[];
   const prospects=canReview||own.group_admin_id===user?await rows(`SELECT e.id,e.status,e.created_at,u.name target_name,e.submitted_by=? submitted_by_me,e.target_id=? target_is_me,CASE WHEN u.phone_verified_at IS NOT NULL OR u.email_verified_at IS NOT NULL THEN 1 ELSE 0 END contact_verified
     FROM stage_offline_enrollments e JOIN users u ON u.id=e.target_id WHERE e.stage_id=? AND (? OR e.submitted_by=?) ORDER BY e.created_at DESC LIMIT 100`,[user,user,stage,canReview?1:0,user]):[];
-  return c.json({environment:"sandbox",ownerUserId:user,stageId:stage,stageName:String(own.name),cycle:cycle??null,flags:{cash_contribution:!!cycle&&enabled.cash_contribution,cash_repayment:!!cycle&&enabled.cash_repayment,enrollment:!!cycle&&own.group_admin_id===user&&enabled.enrollment},loans:loans.filter(l=>Number(l.remaining)>0),canReview,prospects});
+  return c.json({environment:"sandbox",ownerUserId:user,stageId:stage,stageName:String(own.name),cycle:cycle??null,checkoutPolicy:checkout,flags:{cash_contribution:!!cycle&&enabled.cash_contribution&&permits(checkout?.mode??null,"cash"),cash_repayment:!!cycle&&enabled.cash_repayment,enrollment:!!cycle&&own.group_admin_id===user&&enabled.enrollment},loans:loans.filter(l=>Number(l.remaining)>0),canReview,prospects});
  }));
  app.post("/stages/:stageId/finance/offline/sync",handler(async c=>{
   const stage=c.req.param("stageId")??"",user=c.get("user").sub;await scope(user,stage);

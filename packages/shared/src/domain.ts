@@ -2682,6 +2682,7 @@ export type StageCycle = {
 };
 
 export type StageDetail = {
+  checkoutPolicy?: {mode:"off"|"cash"|"digital"|"both"|null;version:string}|null;
   stage: Stage;
   members: StageMemberSummary[];
   myRole: StageMemberRole;

@@ -17,7 +17,7 @@ export default function StageOfflinePage(){
  const owner=user?.id;
  const [view,setView]=useState<StageOfflineBootstrap|null>(null),[drafts,setDrafts]=useState<StageOfflineDraft[]>([]);
  const [kind,setKind]=useState<StageOfflineKind>("cash_contribution"),[amount,setAmount]=useState(""),[shares,setShares]=useState(""),[reference,setReference]=useState(""),[loan,setLoan]=useState(""),[account,setAccount]=useState("");
- const [ack,setAck]=useState(false),[status,setStatus]=useState<string|null>(null),[error,setError]=useState<string|null>(null);
+ const [ack,setAck]=useState(false),[ackPolicy,setAckPolicy]=useState(""),[status,setStatus]=useState<string|null>(null),[error,setError]=useState<string|null>(null);
  const [selected,setSelected]=useState<string|null>(null),[reviewRef,setReviewRef]=useState(""),[identity,setIdentity]=useState(false),[busy,setBusy]=useState(false);
  const syncing=useRef(new Set<string>());
  const current=view?.ownerUserId===owner&&view?.stageId===id?view:null;
@@ -73,11 +73,11 @@ export default function StageOfflinePage(){
    const code=account.trim().toUpperCase();if(!/^PB-[A-Z0-9]{4,24}$/.test(code)){setError("Enter the rider’s shared Peebee account code.");return;}
    input={...base,kind:"enrollment",accountCode:code};
   }else{
-   if(!ack||!cleanRef.test(reference.trim())){setError("Confirm actual outside-app cash handover and enter a receipt reference, not personal details.");return;}
+   if(!ack||(activeKind==="cash_contribution"&&current.checkoutPolicy?.mode&&ackPolicy!==cycle.id+":"+current.checkoutPolicy.version)||!cleanRef.test(reference.trim())){setError("Confirm the current external-record policy and actual outside-app cash handover and enter a receipt reference, not personal details.");return;}
    if(activeKind==="cash_contribution"){
     const n=Number(shares),value=n*cycle.share_price;
     if(!Number.isSafeInteger(n)||n<=0||!Number.isSafeInteger(value)||value<=0){setError("Enter a valid number of whole shares.");return;}
-    input={...base,kind:"cash_contribution",shares:n,amountUgx:value,handoverReference:reference.trim()};
+    input={...base,kind:"cash_contribution",...(current.checkoutPolicy?.mode?{policyVersion:current.checkoutPolicy.version}:{}),shares:n,amountUgx:value,handoverReference:reference.trim()};
    }else{
     const value=Number(amount),remaining=current.loans.find(l=>l.id===loan)?.remaining??0;
     if(!Number.isSafeInteger(value)||value<=0||value>remaining){setError("Enter a valid amount up to your last known outstanding repayment.");return;}
@@ -105,7 +105,7 @@ export default function StageOfflinePage(){
       <label className="block text-sm">My outstanding loan<select aria-label="My outstanding loan" className="w-full rounded-xl border px-3 py-2" value={loan} onChange={e=>setLoan(e.target.value)}><option value="">Choose loan</option>{current.loans.map(l=><option key={l.id} value={l.id}>{formatUgx(l.remaining)} remaining</option>)}</select></label>
       <label className="block text-sm">Cash amount (UGX)<input aria-label="Cash amount" inputMode="numeric" className="w-full rounded-xl border px-3 py-2" value={amount} onChange={e=>setAmount(e.target.value.replace(/[^\d]/g,""))}/></label></>}
       <label className="block text-sm">Receipt reference (no phone or ID numbers)<input aria-label="Receipt reference" className="w-full rounded-xl border px-3 py-2" value={reference} onChange={e=>setReference(e.target.value)}/></label>
-      <label className="flex gap-2 text-xs"><input type="checkbox" checked={ack} onChange={e=>setAck(e.target.checked)}/>I declare an actual physical cash handover outside Peebee.</label>
+      <label className="flex gap-2 text-xs"><input type="checkbox" checked={ack} onChange={e=>{setAck(e.target.checked);setAckPolicy(e.target.checked&&cycle&&current?.checkoutPolicy?.mode?cycle.id+":"+current.checkoutPolicy.version:"");}}/>I accept the current external-record policy and declare an actual physical cash handover outside Peebee.</label>
     </>}
     <button disabled={!allowedLocal()} className="min-h-11 w-full rounded-full bg-gold text-sm font-bold text-ink-gold disabled:opacity-40" onClick={()=>void queue()}>Save request on device</button>
   </section>}

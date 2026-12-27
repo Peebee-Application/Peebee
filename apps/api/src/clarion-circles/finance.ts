@@ -1,4 +1,5 @@
 import { hasLiveAuthorization } from "../sacco-live/authorization.js";
+import { checkoutSnapshot, checkoutGuard, acceptanceStatement, permits } from "../sacco-checkout/policy.js";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 import { getPlatformEnvironment, getSetting,getWalletSettings, type PlatformEnvironment } from "../lib/settings.js";
@@ -10,7 +11,8 @@ import { personalWalletIsActive } from "../wallet/personal-wallet.js";
 import { walletIsFrozen } from "../wallet/freeze.js";
 import { providerReturnUrl } from "../providers/scope.js";
 import { appBaseUrl } from "../verify/service.js";
-import { prepareWalletDispatch, checkPaymentStatus } from "../payments/service.js";
+import { externalSaccoRailReady,checkSaccoCollectionStatus } from "../sacco-checkout/verification.js";
+import { prepareWalletDispatch } from "../payments/service.js";
 import type { CircleFineRuleInput } from "@peebee/shared";
 import { loanSchedule,loanPortfolio } from "./installments.js";
 import { isFinanceOfficer,requireFinanceOfficer,officerClause } from "./finance-governance.js";
@@ -189,7 +191,7 @@ export async function cycleDetail(circleId:string,cycleId:string,userId:string) 
  const overdueLoans=scheduledLoans.filter(l=>Number(l.schedule?.overdueAmount)>0).length;
  const portfolio=admin&&cycle.environment==="sandbox"&&installmentSchema&&await getSetting("clarion_circle_portfolio_enabled")==="1"?loanPortfolio(scheduledLoans):null;
  const providerChecks=admin?await rows("SELECT id,collection_id,provider,expected_amount,currency,outcome,evidence_kind,created_at FROM clarion_circle_provider_checks WHERE cycle_id=? ORDER BY created_at DESC LIMIT 200",[cycleId]):[];
- return {fineRules,fineReserved,maxInstallments:Number(installmentPolicy?.max_installments??1),portfolio,loanPolicy:{approvalCount:Number(loanPolicy?.approval_count??2),requireLeadership:loanPolicy?.require_leadership===1},overdueLoans,cycle:former?{id:cycle.id,name:cycle.name,status:cycle.status,share_price:cycle.share_price,reserve_amount:cycle.reserve_amount,max_loan_multiple:cycle.max_loan_multiple,interest_bps:cycle.interest_bps,loan_term_days:cycle.loan_term_days,pool_balance:null,created_at:cycle.created_at,closed_at:cycle.closed_at}:cycle,former,accepted,holdings,loans:scheduledLoans,collections,journal:journalRows,payouts,corrections,reports,adjustments,providerChecks,role:member.role,reconciliation:{balanced:former?null:balance===Number(cycle.pool_balance),pending:Number(pending?.n||0)}};
+ return {checkoutPolicy:former?null:await checkoutSnapshot("circle",circleId,cycleId),fineRules,fineReserved,maxInstallments:Number(installmentPolicy?.max_installments??1),portfolio,loanPolicy:{approvalCount:Number(loanPolicy?.approval_count??2),requireLeadership:loanPolicy?.require_leadership===1},overdueLoans,cycle:former?{id:cycle.id,name:cycle.name,status:cycle.status,share_price:cycle.share_price,reserve_amount:cycle.reserve_amount,max_loan_multiple:cycle.max_loan_multiple,interest_bps:cycle.interest_bps,loan_term_days:cycle.loan_term_days,pool_balance:null,created_at:cycle.created_at,closed_at:cycle.closed_at}:cycle,former,accepted,holdings,loans:scheduledLoans,collections,journal:journalRows,payouts,corrections,reports,adjustments,providerChecks,role:member.role,reconciliation:{balanced:former?null:balance===Number(cycle.pool_balance),pending:Number(pending?.n||0)}};
 }
 async function finishCollection(cycle:Row,collection:Row) {
  const cycleId=String(cycle.id),userId=String(collection.user_id),id=String(collection.id),amount=Number(collection.amount);
@@ -211,7 +213,7 @@ async function finishCollection(cycle:Row,collection:Row) {
  await post(cycle,userId,id,kind,amount,walletPayment?wallet(userId,environment):external,state);
  return first("SELECT id,kind,amount,shares,status,confirmed_at FROM clarion_circle_collections WHERE id=?",[id]);
 }
-export async function startCollection(circleId:string,cycleId:string,userId:string,input:{requestKey:string;kind:"shares"|"repayment";shares?:number;loanId?:string;amount?:number;method:"wallet"|"mobile_money";msisdn?:string}) {
+export async function startCollection(circleId:string,cycleId:string,userId:string,input:{requestKey:string;kind:"shares"|"repayment";shares?:number;loanId?:string;amount?:number;method:"wallet"|"mobile_money";msisdn?:string;policyVersion?:string}) {
  const {cycle,environment,former}=await cycleFor(circleId,cycleId,userId,false,input.kind==="repayment");
  await requireAccepted(cycleId,userId);
  const existing=await first("SELECT * FROM clarion_circle_collections WHERE cycle_id=? AND user_id=? AND request_key=?",[cycleId,userId,input.requestKey]);
@@ -219,23 +221,27 @@ export async function startCollection(circleId:string,cycleId:string,userId:stri
  if(input.kind==="shares"&&!whole(input.shares))reject(400,"invalid_shares","Choose a whole number of shares.");
  if(existing){if(existing.amount!==amount||existing.kind!==input.kind||existing.method!==input.method||String(existing.loan_id??"")!==String(input.loanId??""))reject(409,"idempotency_conflict","Use a new key for a different payment.");return collectionStatus(circleId,cycleId,userId,String(existing.id));}
  const preparedGuard=await preparedMenuGuard(circleId,cycleId,userId,input.requestKey,input.kind,amount,input.kind==="shares"?Number(input.shares):0,input.loanId);
+ const checkout=input.kind==="shares"?await checkoutSnapshot("circle",circleId,cycleId):null;
+ if(checkout&&!permits(checkout.mode,"digital"))reject(403,"checkout_mode","Digital shares are disabled for this Circle cycle.");
+ if(checkout?.mode&&input.policyVersion!==checkout.version)reject(409,"checkout_policy_changed","Review and accept the exact current checkout policy before buying shares.");
  if(cycle.status!=="open")reject(409,"closed","Cycle not open.");
  if(input.kind==="repayment"){
  const loan=await first("SELECT * FROM clarion_circle_loans WHERE id=? AND cycle_id=? AND user_id=? AND status='disbursed'",[input.loanId,cycleId,userId]);
  if(!loan||amount>Number(loan.amount)+Number(loan.interest_amount)-Number(loan.repaid))reject(409,"loan_balance","Repayment exceeds unpaid loan.");
  }
  if(input.method==="wallet"&&!(await personalWalletIsActive(userId)))reject(409,"wallet_inactive","Activate your wallet.");
+ if(input.method==="mobile_money"&&!externalSaccoRailReady(environment))reject(409,"provider_unverified","External live collections are not authorized until the provider proves the exact beneficiary and environment. Existing obligations remain on record.");
  if(input.method==="mobile_money"&&!input.msisdn)reject(400,"phone_required","Enter mobile money number.");
  const id=newId("ccl");
  if(input.method==="mobile_money"&&amount>(await getWalletSettings()).maxTopup)reject(400,"payment_limit","Amount exceeds the shared checkout single-payment limit.");
  const returnPath="/clarion/circles?circle="+encodeURIComponent(circleId)+"&finance="+encodeURIComponent(cycleId);
  const dispatch=input.method==="mobile_money"?await prepareWalletDispatch("collection",{referenceId:id,amount,currency:"UGX",msisdn:input.msisdn,forceMock:environment==="sandbox",narrative:"Peebee Circle payment",method:"mobile_money",returnUrl:providerReturnUrl(returnPath,appBaseUrl("customer")+returnPath)}):null;
- if(dispatch && (environment==="sandbox"?!dispatch.provider.endsWith("_mock"):!["mtn","yo","flutterwave"].includes(dispatch.provider)))reject(409,"provider_unverified","This provider cannot yet verify the collected amount. Use the shared wallet checkout instead.");
+ if(dispatch&&!externalSaccoRailReady(environment,dispatch.provider))reject(409,"provider_unverified","This provider cannot yet verify the collected amount. Use the shared wallet checkout instead.");
  // Reserve each repayment before dispatch so concurrent pushes cannot overcollect.
  const args=[id,cycleId,userId,input.requestKey,input.kind,input.loanId??null,input.shares??0,amount,input.method,dispatch?.provider??null,dispatch?.providerRef??null];
- try{await atomic([...(former&&input.kind==="repayment"?retained(cycleId,userId):active(cycleId,userId)),...preparedGuard,
+ try{await atomic([...(former&&input.kind==="repayment"?retained(cycleId,userId):active(cycleId,userId)),...preparedGuard,...checkoutGuard("circle",circleId,cycleId,checkout),
  statement(`INSERT INTO clarion_circle_collections(id,cycle_id,user_id,request_key,kind,loan_id,shares,amount,method,status,provider,provider_ref)
- SELECT ?,?,?,?,?,?,?,?,?,'pending',?,? WHERE EXISTS(SELECT 1 FROM clarion_circle_cycles WHERE id=? AND status='open') AND (?='shares' OR EXISTS(SELECT 1 FROM clarion_circle_loans l WHERE l.id=? AND l.cycle_id=? AND l.user_id=? AND l.status='disbursed' AND l.amount+l.interest_amount-l.repaid>=?+COALESCE((SELECT SUM(amount) FROM clarion_circle_collections WHERE loan_id=l.id AND status IN ('pending','review')),0)))`,...args,cycleId,input.kind,input.loanId??null,cycleId,userId,amount),requireChangedRow]);}
+ SELECT ?,?,?,?,?,?,?,?,?,'pending',?,? WHERE EXISTS(SELECT 1 FROM clarion_circle_cycles WHERE id=? AND status='open') AND (?='shares' OR EXISTS(SELECT 1 FROM clarion_circle_loans l WHERE l.id=? AND l.cycle_id=? AND l.user_id=? AND l.status='disbursed' AND l.amount+l.interest_amount-l.repaid>=?+COALESCE((SELECT SUM(amount) FROM clarion_circle_collections WHERE loan_id=l.id AND status IN ('pending','review')),0)))`,...args,cycleId,input.kind,input.loanId??null,cycleId,userId,amount),requireChangedRow,...acceptanceStatement("circle",circleId,cycleId,userId,id,"digital",checkout)]);}
  catch(err){const raced=await first("SELECT * FROM clarion_circle_collections WHERE cycle_id=? AND user_id=? AND request_key=?",[cycleId,userId,input.requestKey]);if(raced){if(raced.amount!==amount||raced.kind!==input.kind||raced.method!==input.method||String(raced.loan_id??"")!==String(input.loanId??""))reject(409,"idempotency_conflict","Payment details changed.");return collectionStatus(circleId,cycleId,userId,String(raced.id));} if(String(err).includes("UNIQUE"))reject(409,"payment_pending","Check your existing pending collection before starting another.");throw err;}
  const row=(await first("SELECT * FROM clarion_circle_collections WHERE id=?",[id]))!;
  if(!dispatch){try{return await finishCollection(cycle,row);}catch(err){await db.execute({sql:"UPDATE clarion_circle_collections SET status='failed' WHERE id=? AND status='pending'",args:[id]});throw err;}}
@@ -252,10 +258,10 @@ async function checkCollectionRow(cycle:Row,c:Row,actor:string,officer=false){
    return first("SELECT id,kind,amount,shares,status,confirmed_at FROM clarion_circle_collections WHERE id=?",[id]);
   }
   const provider=String(c.provider),sandbox=cycle.environment==="sandbox";
-  const permitted=sandbox?provider.endsWith("_mock"):["mtn","yo","flutterwave"].includes(provider);
+  const permitted=externalSaccoRailReady(cycle.environment as PlatformEnvironment,provider);
   let outcome:"pending"|"successful"|"failed"|"unknown"|"unavailable"|"unsupported"="unsupported";
   if(permitted){
-   try{outcome=await checkPaymentStatus({provider,provider_ref:c.provider_ref?String(c.provider_ref):null,created_at:String(c.created_at),type:"collection",expectedAmount:Number(c.amount),expectedCurrency:"UGX",walletExternalReference:id});}
+   try{outcome=await checkSaccoCollectionStatus({environment:cycle.environment as PlatformEnvironment,provider,providerRef:c.provider_ref?String(c.provider_ref):null,createdAt:String(c.created_at),amount:Number(c.amount)});}
    catch{outcome="unavailable";}
   }
   // A failed local audit write blocks application of even a successful lookup.

@@ -123,6 +123,16 @@ test("sandbox external payment stays unconfirmed without provider proof, then se
  // The existing deterministic mock adapter settles successful references after its elapsed interval.
  const row=(await client.execute({sql:"SELECT provider,provider_ref FROM clarion_circle_collections WHERE id=?",args:[p.id]})).rows[0];
  assert.ok(String(row.provider).endsWith("_mock"));assert.ok(row.provider_ref);
+ const adapter=getPaymentAdapter(String(row.provider))!, original=adapter.checkStatus;
+ try {
+   const ref=String(row.provider_ref);
+   for(const proof of [{reference:ref,amount:1999,currency:"UGX"},{reference:ref,amount:2000,currency:"USD"},{reference:"wrong-reference",amount:2000,currency:"UGX"}]){
+     adapter.checkStatus=async()=>({status:"SUCCEEDED",transactionReference:ref,verification:proof});
+     const mismatch=await call(cycle+"/collections/"+p.id+"/check","POST",tMember);
+     assert.ok(mismatch.ok,await mismatch.clone().text());assert.equal((await mismatch.json()).status,"review");
+     assert.equal((await (await call(cycle,"GET",tMember)).json()).cycle.pool_balance,0);
+   }
+ }finally{adapter.checkStatus=original;}
  await client.execute({sql:"UPDATE clarion_circle_collections SET created_at=datetime('now','-10 minutes') WHERE id=?",args:[p.id]});
  const result=await call(cycle+"/collections/"+p.id+"/check","POST",tMember);assert.ok(result.ok,await result.clone().text());const status=(await result.json()).status;
  assert.ok(status==="failed"||status==="confirmed");
