@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createSpacesSimulation } from "./spaces";
+import { homeLeaseEstimate } from "../home-lease-estimate";
 
 function fixture() {
   const simulate = createSpacesSimulation();
@@ -39,4 +40,27 @@ test("Spaces Practice viewing waits for host confirmation and takes no payment",
   assert.equal(row.detail.total, "0");
   assert.equal(row.ends - row.starts, 30 * 60_000);
   assert.equal(row.access, undefined);
+});
+
+test("home lease estimate separates initial rent and deposit from future rent", () => {
+  const data = { pricing_currency: "UGX", rate: "100000", deposit: "50000", minimum_months: "1" };
+  assert.deepEqual(homeLeaseEstimate(data, "3"), {
+    currency: "UGX", months: 3, monthlyRent: 100000, deposit: 50000,
+    firstPayment: 150000, remainingRent: 200000, totalRentAndDeposit: 350000,
+  });
+  assert.deepEqual(homeLeaseEstimate({ ...data, pricing_currency: "USD", rate: "100", deposit: "0" }, "1"), {
+    currency: "USD", months: 1, monthlyRent: 100, deposit: 0,
+    firstPayment: 100, remainingRent: 0, totalRentAndDeposit: 100,
+  });
+});
+
+test("home lease estimate omits invalid terms, missing prices and unsafe totals", () => {
+  const data = { pricing_currency: "UGX", rate: "100000", deposit: "50000", minimum_months: "3" };
+  for (const units of ["", "0", "-3", "2", "3.5", "1e3", "9007199254740991"]) {
+    assert.equal(homeLeaseEstimate(data, units), null);
+  }
+  for (const invalid of [
+    { rate: "" }, { rate: "0" }, { deposit: "" }, { deposit: "-1" },
+    { pricing_currency: "EUR" }, { minimum_months: "" },
+  ]) assert.equal(homeLeaseEstimate({ ...data, ...invalid }, "3"), null);
 });
