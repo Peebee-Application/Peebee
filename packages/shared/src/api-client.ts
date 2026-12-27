@@ -3907,6 +3907,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async decideRentalExtension(id: string, extId: string, approve: boolean) {
       return request<{ ok: true; status: string }>(`/v1/car/rentals/${id}/extensions/${extId}/decision`, { method: "POST", body: JSON.stringify({ approve }) });
     },
+    async rentalInspectionPhotoBlob(photoId: string): Promise<Blob> {
+      const res = await f(`${root}/v1/car/rentals/inspections/photos/${encodeURIComponent(photoId)}`, { headers: authHeaders(), cache: "no-store" });
+      if (!res.ok) throw new Error("Inspection photo unavailable");
+      return res.blob();
+    },
     async getRentalInspections(rentalId: string) {
       return request<{ pickup: RentalInspection | null; return: RentalInspection | null; allInspections?: RentalInspection[] }>(`/v1/car/rentals/${rentalId}/inspections`);
     },
@@ -4533,8 +4538,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async inviteToStage(stageId: string, phone: string) {
       return request<{ ok: true; riderId: string; name: string }>(`/v1/stages/${stageId}/invite`, { method: "POST", body: JSON.stringify({ phone }) });
     },
-    async getStageReports(stageId: string) {
-      return request<StageReports>(`/v1/stages/${stageId}/reports`);
+    async getStageReports(stageId: string, cycleId?: string) {
+      const query = cycleId ? `?cycleId=${encodeURIComponent(cycleId)}` : "";
+      return request<StageReports>(`/v1/stages/${stageId}/reports${query}`);
     },
     async createStageContribution(stageId: string, input: { shares: number; method: "cash" | "momo"; idempotencyKey?: string }) {
       return request<{ contributionId: string; amount: number; momoRecipientMsisdn: string | null; alreadyRecorded?: boolean }>(`/v1/stages/${stageId}/contributions`, {

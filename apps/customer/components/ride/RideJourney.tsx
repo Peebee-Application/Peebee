@@ -1,6 +1,6 @@
 "use client";
 
-import { rideArrivalPayment, type OrderDetail, type OrderRating } from "@peebee/shared";
+import { ambulanceRequestedScope, ambulanceTransportStatus, rideArrivalPayment, type OrderDetail, type OrderRating } from "@peebee/shared";
 import { Ambulance, Bike, Car, CheckCircle2, CreditCard, Crown, MapPin, Navigation, ReceiptText, Route, Smartphone, Truck, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -143,16 +143,21 @@ export function RideJourney({
     title = structuredMove ? "Move handover" : moving ? "Move delivered" : hire ? order.stage === "Settle" ? "Chauffeur service complete" : "Chauffeur service confirmed" : "You’ve arrived!";
     sub = destination;
   } else if (awaitingPay) {
-    title = group === "ambulance" ? "Crew accepted · payment required" : trip.car?.vip?.reserved ? "Chauffeur confirmed · payment required" : `Pay to confirm your ${Kind}`;
-    sub = group === "ambulance" ? "Acceptance does not mean the ambulance is already on its way." : firstName ? `${firstName} is matched` : "Your rider is matched";
+    title = trip.car?.vip?.reserved ? "Chauffeur confirmed · payment required" : `Pay to confirm your ${Kind}`;
+    sub = firstName ? `${firstName} is matched` : "Your rider is matched";
   } else {
     title = scheduled ? moving ? "Move booked" : group === "luxury" ? "VIP request" : standardScheduled ? "Scheduled ride request" : "Ride booked" : `Finding your ${Kind}…`;
     sub = scheduled ? new Date(scheduled).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" }) : paid && !order.rider_id ? "Paid. Waiting for an eligible driver to accept" : "This usually takes a minute";
   }
 
+  if (group === "ambulance") {
+    const transport = ambulanceTransportStatus(order.stage, !!order.rider_id);
+    title = transport.title;
+    sub = `${transport.detail}${awaitingPay ? " Review payment status separately." : ""}`;
+  }
   const at = STEPS.indexOf(moment);
 
-  const arrivalLabel = moving ? "CONFIRM UNLOADING" : hire ? activeHire ? "Confirm chauffeur service" : "Start chauffeur service" : "I’VE ARRIVED";
+  const arrivalLabel = group === "ambulance" ? "Record transport arrival" : moving ? "CONFIRM UNLOADING" : hire ? activeHire ? "Confirm chauffeur service" : "Start chauffeur service" : "I’VE ARRIVED";
   useRegisterNavPrimaryAction(moment === "riding" ? structuredMove || (activeHire && !hire.driverConfirmedAt) ? null : {
     label: arrivalLabel, confirmation: true, confirmationLabel: arrivalLabel, closeToHome: !hire,
     disabled: busy || !order.pin_code, busy, onClick: async () => {
@@ -264,6 +269,10 @@ export function RideJourney({
           <button type="submit" disabled={adjusting} className="min-h-12 rounded-full bg-gold/15 px-4 font-bold">Send to support</button>
         </form>}
         {adjustError && <p role="alert">{adjustError}</p>}
+      </section>}
+      {group === "ambulance" && <section className="home-card space-y-1" aria-label="Requested ambulance category">
+        <p className="font-bold text-ink">{ambulanceRequestedScope(trip.car?.categoryName)}</p>
+        <p className="text-xs text-ink-500">The requested category and app progress are not clinical or receiving-facility verification.</p>
       </section>}
       {(order.rider_id || scheduled) && moment !== "arrived" && (
         <RideTripCard order={order} car={trip.car} rider={trip.rider} stops={detail.rideStops ?? []} />

@@ -1,6 +1,6 @@
 "use client";
 
-import { VIP_EXTRA_LABELS, type CarDriverActive } from "@peebee/shared";
+import { VIP_EXTRA_LABELS, ambulanceRequestedScope, ambulanceTransportStatus, type CarDriverActive } from "@peebee/shared";
 import { MessageCircle, Navigation, Phone } from "lucide-react";
 import { useState } from "react";
 import { api, errorMessage } from "../lib/api";
@@ -39,6 +39,8 @@ export function ActiveRide({ ride, onChange }: { ride: NonNullable<CarDriverActi
 
   const stage = ride.stage;
   const cargo = ride.category_kind === "cargo";
+  const ambulance = ride.category_kind === "ambulance";
+  const transportStatus = ambulance ? ambulanceTransportStatus(stage, true) : null;
   let hint = "";
   let action: { label: string; go: () => Promise<unknown> } | null = null;
   if (stage === "Create" || stage === "Match") hint = "Waiting for the customer to pay.";
@@ -55,6 +57,13 @@ export function ActiveRide({ ride, onChange }: { ride: NonNullable<CarDriverActi
     else action = { label: "Confirm chauffeur service delivered", go: () => api.confirmChauffeurCompletion(ride.id) };
   }
   else if (stage === "Handover") action = { label: "Get paid", go: () => api.settleOrder(ride.id) };
+
+  if (ambulance && action) {
+    if (["Shop", "Substitute", "Approve"].includes(stage)) action.label = "Record departure to pickup";
+    else if (stage === "Deliver") action.label = "Record pickup arrival";
+    else if (stage === "Arrived") action.label = "Record transport pickup";
+  }
+  if (ambulance && stage === "PickedUp") hint = "Awaiting the customer’s transport-arrival record. This does not confirm medical handover.";
 
   const actionButton = action && (
     <button disabled={busy || (ride.vip_contract && stage === "Arrived" && pickupCode.length !== 4)} onClick={() => run(action!.go)} className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold shadow-[0_6px_16px_rgba(201,162,39,0.35)] disabled:opacity-50">
@@ -75,7 +84,11 @@ export function ActiveRide({ ride, onChange }: { ride: NonNullable<CarDriverActi
         <strong className="min-w-0 text-right text-xl font-black tabular-nums text-ink">{ugx(ride.estimated_total)}</strong>
       </div>
       <p className="break-words text-3xl font-extrabold leading-tight text-ink">{place}</p>
-      {ride.category_kind === "ambulance" && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300">Emergency. Go straight to the patient.</p>}
+      {transportStatus && <section aria-label="Ambulance transport status" className="space-y-1 rounded-xl bg-red-50 p-3 text-red-700 dark:bg-red-950/40 dark:text-red-300">
+        <p className="text-base font-bold">{transportStatus.title}</p>
+        <p className="text-sm font-semibold">{ambulanceRequestedScope(ride.category_name)}</p>
+        <p role="status" className="text-sm">{transportStatus.detail}</p>
+      </section>}
       {ride.trip_note && <p className="text-lg text-ink">{ride.trip_note}</p>}
       {ride.vip_requirements && <div className="space-y-1 text-sm">
         <p>{ride.vip_requirements.passengers} passengers · {ride.vip_requirements.luggage} luggage pieces{ride.vip_requirements.wheelchairAccessible ? " · wheelchair access required" : ""}</p>

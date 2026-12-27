@@ -78,13 +78,11 @@ function TrendLineChart({ series }: { series: StageReports["monthlySeries"] }) {
   );
 }
 
-/** Projected share-out split — each member's proportional slice of the
- * current pot based on their savings this cycle. Actual share-out
- * execution (splitting the real pot at cycle end) isn't automated yet, so
- * this is explicitly labeled as a projection, not a completed payout. */
-function ShareOutPie({ topSavers }: { topSavers: StageReports["topSavers"] }) {
+/** Distribution of the visible savings records only, not a share-out estimate.
+ * A member may see only their own record; the officer list is capped at ten. */
+function VisibleSavingsPie({ topSavers }: { topSavers: StageReports["topSavers"] }) {
   const total = topSavers.reduce((sum, s) => sum + s.saved, 0);
-  if (total === 0) return <p className="py-6 text-center text-sm text-ink-500">No savings recorded yet this cycle.</p>;
+  if (total === 0) return <p className="py-6 text-center text-sm text-ink-500">No visible confirmed savings in this report.</p>;
 
   const radius = 45;
   const cx = 50;
@@ -105,11 +103,13 @@ function ShareOutPie({ topSavers }: { topSavers: StageReports["topSavers"] }) {
 
   return (
     <div className="home-card !py-3">
-      <p className="mb-3 text-xs font-bold uppercase tracking-wide text-ink-500">Projected share-out (if the cycle ended today)</p>
+      <p className="mb-3 text-xs font-bold uppercase tracking-wide text-ink-500">Share of displayed confirmed savings</p>
       <div className="flex items-center gap-4">
         <svg viewBox="0 0 100 100" className="h-28 w-28 shrink-0">
           {slices.map((s, i) => (
-            <path key={i} d={s.path} fill={s.color} />
+            s.fraction === 1
+              ? <circle key={i} cx={cx} cy={cy} r={radius} fill={s.color} />
+              : <path key={i} d={s.path} fill={s.color} />
           ))}
         </svg>
         <ul className="min-w-0 flex-1 space-y-1">
@@ -122,6 +122,7 @@ function ShareOutPie({ topSavers }: { topSavers: StageReports["topSavers"] }) {
           ))}
         </ul>
       </div>
+      <p className="mt-3 text-xs text-ink-500">Only savings records visible to you are shown, up to ten members. This is not a share-out forecast or payout record.</p>
     </div>
   );
 }
@@ -130,19 +131,41 @@ export default function StageReportsPage() {
   const params = useParams<{ id: string }>();
   const stageId = params.id;
   const router = useRouter();
-  const [report, setReport] = useState<StageReports | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [reportResult, setReportResult] = useState<{
+    stageId: string; cycleId?: string; data: StageReports | null; error: string | null;
+  } | null>(null);
+  const report = reportResult?.stageId === stageId ? reportResult.data : null;
   const [tab, setTab] = useState<Tab>("Contributions");
+  const [selection, setSelection] = useState<{ stageId: string; cycleId: string } | null>(null);
+  const cycleSelection = selection?.stageId === stageId ? selection.cycleId : undefined;
+  const selectCycle = (cycleId: string) => setSelection({ stageId, cycleId });
+  const loading = reportResult?.stageId !== stageId || reportResult.cycleId !== cycleSelection;
+  const error = loading ? null : reportResult?.error;
 
   useEffect(() => {
-    api
-      .getStageReports(stageId)
-      .then(setReport)
-      .catch((err) => setError(errorMessage(err)));
-  }, [stageId]);
+    let cancelled = false;
+    api.getStageReports(stageId, cycleSelection)
+      .then((nextReport) => {
+        if (!cancelled) setReportResult({ stageId, cycleId: cycleSelection, data: nextReport, error: null });
+      })
+      .catch((err) => {
+        if (!cancelled) setReportResult((previous) => ({
+          stageId, cycleId: cycleSelection,
+          data: previous?.stageId === stageId ? previous.data : null,
+          error: errorMessage(err),
+        }));
+      });
+    return () => { cancelled = true; };
+  }, [stageId, cycleSelection]);
 
   if (!report && error) return <div className="p-4 text-sm text-red-700">{error}</div>;
   if (!report) return <div className="p-4 text-sm text-ink-500">Loading…</div>;
+  const scopedReport = report.reportScope !== undefined;
+  const scopeLabel = report.cycle
+    ? `${report.cycle.start_date} – ${report.cycle.end_date} (${report.cycle.status})`
+    : "All cycles (stage lifetime)";
+  const currentSelection = report.cycle?.id ?? "all";
+  const monthlyLabel = report.monthlyThrough ? `${report.monthlySeries[0]?.month ?? ""} – ${report.monthlyThrough} (Uganda business dates)` : "Legacy reporting period";
 
   return (
     <div className="space-y-5 px-4 pb-6 pt-4">
@@ -150,25 +173,49 @@ export default function StageReportsPage() {
         <h1 className="text-xl font-bold text-ink">Reports</h1>
         <button
           type="button"
+          disabled={loading || Boolean(error) || !scopedReport}
           onClick={() =>
-            downloadCsv(`stage-report-${stageId}.csv`, [
-              ["Month", "Contributions UGX", "Loans UGX", "Repayments UGX", "Active contributors"],
+            downloadCsv(`stage-report-${stageId}-${currentSelection}.csv`, [
+              ["Report scope", scopeLabel],
+              ["Monthly period", monthlyLabel],
+              ["Confirmed records without a usable date", report.undatedConfirmedRecords ?? 0],
+              ["Total confirmed contributions (UGX)", report.totalSaved],
+              ["Total recorded disbursements (UGX)", report.totalDisbursed],
+              ["Total confirmed repayments (UGX)", report.totalRepaid],
+              ["Contractual interest on fully repaid loans (UGX)", report.totalInterestEarned],
+              [],
+              ["Month (confirmed record date)", "Contributions UGX", "Loans UGX", "Repayments UGX", "Active contributors"],
               ...report.monthlySeries.map((m) => [m.month, m.contributions, m.loans, m.repayments, m.activeContributors]),
               [],
               ["Member", "Saved UGX", "Shares"],
               ...report.topSavers.map((s) => [s.name, s.saved, s.shares]),
             ])
           }
-          className="rounded-full border border-[var(--border-faint)] px-3 py-1.5 text-xs font-bold text-ink"
+          className="rounded-full border border-[var(--border-faint)] px-3 py-1.5 text-xs font-bold text-ink disabled:opacity-50"
         >
           Download CSV
         </button>
       </div>
 
-      {report.loanPortfolio&&<section className="home-card space-y-2 text-xs"><h2 className="text-sm font-bold">Loan portfolio (current cycle)</h2><p>Principal disbursed: {formatUgx(report.loanPortfolio.principal)}</p><p>Agreed interest: {formatUgx(report.loanPortfolio.agreedInterest)}</p><p>Confirmed repaid: {formatUgx(report.loanPortfolio.confirmedRepaid)}</p><p>Outstanding: {formatUgx(report.loanPortfolio.outstanding)}</p><p>Defaulted outstanding: {formatUgx(report.loanPortfolio.defaultedOutstanding)}</p></section>}
+      {scopedReport ? <div className="space-y-2">
+        <label htmlFor="report-cycle" className="block text-xs font-semibold text-ink">Report cycle</label>
+        <select id="report-cycle" className="w-full rounded-xl px-3 py-2 text-sm" value={cycleSelection ?? currentSelection}
+          disabled={loading} onChange={(event) => selectCycle(event.target.value)}>
+          <option value="all">All cycles (stage lifetime)</option>
+          {report.cycle && !report.cycleHistory.some((cycle) => cycle.id === report.cycle?.id) &&
+            <option value={report.cycle.id}>{scopeLabel}</option>}
+          {report.cycleHistory.map((cycle) => <option key={cycle.id} value={cycle.id}>{cycle.start_date} – {cycle.end_date} ({cycle.status})</option>)}
+        </select>
+        {loading && <p role="status" className="text-xs text-ink-500">Updating report…</p>}
+        {error && <div role="alert" className="text-xs text-red-700">{error} <button className="underline" onClick={() => selectCycle(currentSelection)}>Return to last viewed cycle</button></div>}
+        <p className="text-xs text-ink-500">Displayed totals: {scopeLabel}. Monthly charts cover only {monthlyLabel}, based on confirmation or recorded receipt dates.</p>
+        {(report.undatedConfirmedRecords ?? 0) > 0 && <p className="text-xs text-ink-500">{report.undatedConfirmedRecords} confirmed records have no usable confirmation date; totals include them, monthly charts do not.</p>}
+      </div> : <p role="status" className="text-xs text-ink-500">Cycle reporting is awaiting an API update. Legacy totals and charts may use different periods.</p>}
+
+      {report.loanPortfolio&&<section className="home-card space-y-2 text-xs"><h2 className="text-sm font-bold">Loan portfolio</h2><p>Principal disbursed: {formatUgx(report.loanPortfolio.principal)}</p><p>Agreed interest: {formatUgx(report.loanPortfolio.agreedInterest)}</p><p>Confirmed repaid: {formatUgx(report.loanPortfolio.confirmedRepaid)}</p><p>Outstanding: {formatUgx(report.loanPortfolio.outstanding)}</p><p>Defaulted outstanding: {formatUgx(report.loanPortfolio.defaultedOutstanding)}</p></section>}
       <div className="grid grid-cols-2 gap-2.5">
         <div className="home-card !py-3">
-          <p className="text-xs font-bold uppercase tracking-wide text-ink-500">Total members</p>
+          <p className="text-xs font-bold uppercase tracking-wide text-ink-500">Current stage members</p>
           <p className="text-lg font-extrabold text-ink">{report.totalMembers}</p>
         </div>
         <div className="home-card !py-3">
@@ -231,8 +278,7 @@ export default function StageReportsPage() {
       {tab === "Loans" && (
         <div className="space-y-5">
           <p className="text-xs text-ink-500">
-            Loan distributions, repayments, and interest earned — helps the group monitor borrowing activity and
-            repayment health.
+            Loan disbursements, confirmed repayments, and contractual interest on fully repaid loans. Partial repayments are not allocated to interest in this report.
           </p>
           <div className="grid grid-cols-2 gap-2.5">
             <div className="home-card !py-3">
@@ -240,7 +286,7 @@ export default function StageReportsPage() {
               <p className="text-lg font-extrabold text-ink">{formatUgx(report.totalRepaid)}</p>
             </div>
             <div className="home-card !py-3">
-              <p className="text-xs font-bold uppercase tracking-wide text-ink-500">Interest earned</p>
+              <p className="text-xs font-bold uppercase tracking-wide text-ink-500">Interest on fully repaid loans</p>
               <p className="text-lg font-extrabold text-ink">{formatUgx(report.totalInterestEarned)}</p>
             </div>
           </div>
@@ -273,10 +319,10 @@ export default function StageReportsPage() {
           <p className="text-xs text-ink-500">
             Tracks each savings cycle&apos;s duration, contributions, and loans for effective group operations.
           </p>
-          <ShareOutPie topSavers={report.topSavers} />
+          <VisibleSavingsPie topSavers={report.topSavers} />
           {report.cycleHistory.length > 0 ? (
             <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-500">Cycle history</p>
+              <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink-500">Recent cycle history (all stage cycles shown here)</p>
               <ul className="space-y-2">
                 {report.cycleHistory.map((cy) => (
                   <li key={cy.id} className="home-card flex items-center justify-between !rounded-2xl !py-3">

@@ -401,3 +401,32 @@ test("admin: categories carry the new kinds, the hourly rate and the description
   assert.equal((await call("POST", "/admin/car/categories", "admin", { kind: "spaceship", name: "x", ratePerKm: 1, minimumFare: 1 })).status, 400);
   assert.equal((await call("POST", "/admin/car/categories", "admin", { kind: "cargo", serviceGroup: "luxury", name: "x", ratePerKm: 1, minimumFare: 1 })).status, 400, "Luxury carries passengers");
 });
+
+test("ambulance transport display retains the requested Basic or ICU category in ordinary booking records", async () => {
+  // Disposable synthetic Sandbox, no clinical claims, calls, dispatch or payment.
+  const { client, call, json, driverOnline } = await setup();
+  for (const [categoryId, categoryName, owner, driver, plate] of [
+    ["peebee-ambulance-basic", "Ambulance", "amb_owner", "amb_drv", "TEST-BASIC"],
+    ["peebee-ambulance-icu", "ICU ambulance", "lux_owner", "lux_drv", "TEST-ICU"],
+  ]) {
+    await driverOnline(owner, driver, categoryId, plate);
+    const booked = await call("POST", "/car/bookings", "cust", { categoryId, ...trip });
+    assert.equal(booked.status, 201, JSON.stringify(await booked.clone().json()));
+    const { order } = await json(booked);
+    const info = await json(await call("GET", `/car/bookings/${order.id}/info`, "cust"));
+    assert.equal(info.categoryName, categoryName);
+    assert.equal(info.serviceGroup, "ambulance");
+    const job = (await json(await call("GET", "/car/driver/jobs", driver))).jobs.find((row: any) => row.id === order.id);
+    assert.equal(job.requestedCategoryName, categoryName);
+    // A mock assignment record is a transport status only.
+    await client.execute({ sql: "UPDATE orders SET rider_id=?,stage='Match' WHERE id=?", args: [driver, order.id] });
+    const active = (await json(await call("GET", "/car/driver/active", driver))).active;
+    assert.equal(active.category_name, categoryName);
+    assert.equal(active.category_kind, "ambulance");
+    // Retire this disposable fixture before constructing the next ordinary request.
+    await client.execute({ sql: "UPDATE orders SET stage='Cancelled' WHERE id=?", args: [order.id] });
+    await client.execute({ sql: "UPDATE car_bookings SET status='cancelled' WHERE order_id=?", args: [order.id] });
+  }
+  assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM payments")).rows[0].n), 0);
+  client.close();
+});

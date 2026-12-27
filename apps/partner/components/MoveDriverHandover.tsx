@@ -1,5 +1,6 @@
 "use client";
 
+import { MoveIncidentPanel } from "@peebee/shared/move-incident-panel";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage } from "../lib/api";
 import { isLegacyMoveDriverRead, moveDriverLoadingInput, moveDriverReview, moveDriverUnloadingInput } from "../lib/move-driver-review";
@@ -81,12 +82,12 @@ export function MoveDriverHandover({ orderId, orderStage, onChanged, legacyContr
     return () => { active = false; if (timer !== undefined) clearTimeout(timer); };
   }, [orderId, orderStage, key]);
 
-  async function submit(action: () => Promise<unknown>) {
+  async function submit(action: () => Promise<unknown>, successMessage = "Update submitted. Check the recorded freight status for remaining confirmations or settlement.") {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError(null); setNotice(null);
     try {
       await action();
-      setNotice("Update submitted. Check the recorded freight status for remaining confirmations or settlement.");
+      setNotice(successMessage);
     } catch (err) { setError(errorMessage(err)); }
     finally {
       setResult(null); setRefresh((n) => n + 1); setBusy(false); pending.current = false; onChanged();
@@ -130,7 +131,7 @@ export function MoveDriverHandover({ orderId, orderStage, onChanged, legacyContr
       </dl>
       <dl className="space-y-1 border-t border-[var(--border-faint)] pt-3 text-xs">{confirmations.map(([label, confirmed]) => <div key={label} className="flex justify-between gap-2"><dt className="text-ink-500">{label}</dt><dd className="font-semibold">{confirmed ? "Recorded" : "Not yet recorded"}</dd></div>)}</dl>
       {!review.operationsApproved && <p className="text-sm text-ink-500">Special cargo requires operations approval before loading.</p>}
-      {detail.claims.length > 0 && <p className="text-sm text-ink-500">{detail.claims.length} freight issue report{detail.claims.length === 1 ? "" : "s"} recorded. Reporting does not mean a claim has been resolved or compensated.</p>}
+      <MoveIncidentPanel role={detail.role} assigned={true} orderStage={detail.orderStage} move={detail.move} claims={detail.claims} itemNames={manifest.items.map((item) => item.name)} busy={busy} onReport={(input) => void submit(() => api.moveReportClaim(orderId, input), "Issue report received. Refresh to check the recorded review and custody status.")} />
       {review.canApproach && <button type="button" className={buttonClass} disabled={busy} onClick={() => void submit(() => api.deliverOrder(orderId))}>Head to collection</button>}
       {review.canArriveCollection && <ConfirmMoveStep key="arrival" title="Record collection arrival" statement="The assigned truck is physically at the agreed collection point." busy={busy} onConfirm={() => void submit(() => api.moveArriveCollection(orderId))} />}
       {review.canConfirmManifest && <ConfirmMoveStep key="manifest" title="Confirm inspected manifest" statement="I inspected the actual cargo and verified the listed manifest can be carried by my assigned vehicle." busy={busy} onConfirm={() => void submit(() => api.moveConfirmManifest(orderId))} />}

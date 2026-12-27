@@ -1,6 +1,6 @@
 "use client";
 
-import { VIP_EXTRA_LABELS, type OrderRow, type RideStop } from "@peebee/shared";
+import { VIP_EXTRA_LABELS, ambulanceTransportStatus, type OrderRow, type RideStop } from "@peebee/shared";
 import { CalendarClock, MessageCircle, Phone, Share2, ShieldCheck } from "lucide-react";
 import { useChatDrawer } from "../../lib/chat-drawer";
 import { useEffect, useState } from "react";
@@ -156,7 +156,7 @@ export function RideTripCard({ order, car, rider, stops = [] }: { order: OrderRo
   const vehicle = car?.vehicleName ?? ([extra.car_make, extra.car_model].filter(Boolean).join(" ") || rider?.vehicleInfo || null);
   const awaitingPayment = !!order.rider_id && order.stage === "Match" && order.payment_rail === "escrow";
   const atStop = order.stage === "PickedUp" ? stops.find((s) => s.status === "arrived") : undefined;
-  const status = atStop
+  const status = car?.serviceGroup === "ambulance" ? ambulanceTransportStatus(order.stage, !!order.rider_id).title : atStop
     ? `At stop ${atStop.position}${atStop.area ? ` · ${atStop.area}` : ""}`
     : scheduledWatch?.detail
     ? scheduledWatch.label
@@ -201,12 +201,13 @@ export function RideTripCard({ order, car, rider, stops = [] }: { order: OrderRo
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-bold text-ink">{name || scheduled || scheduledWatch?.detail ? status : "Finding your rider…"}</span>
           <span className="flex items-center gap-1 truncate text-xs text-ink-500">
-            {rider?.verified && <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-green" aria-label="Verified" />}
+            {rider?.verified && car?.serviceGroup !== "ambulance" && <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-green" aria-label="Verified" />}
             <span className="truncate">{facts || (order.destination_area ? `To ${order.destination_area}` : stageLabel(order.stage, order.type, true))}</span>
           </span>
         </span>
         {order.pin_code && <span className="shrink-0 rounded-full bg-gold/15 px-2 py-1 text-[10px] font-bold tracking-wider text-ink" aria-label={`Trip PIN ${order.pin_code}`}>PIN {order.pin_code}</span>}
       </button>
+      {car?.serviceGroup === "ambulance" && <p className="mt-2 text-xs text-ink-500">General transport profile and ratings do not verify clinical qualifications or equipment.</p>}
       {scheduledWatch?.detail && <p className="mt-2 text-xs text-ink-500">{scheduledWatch.detail}</p>}
       {stops.length > 0 && (
         <ol className="relative mt-2.5 flex gap-1.5 overflow-x-auto pb-0.5" aria-label={`${stops.length} stop${stops.length === 1 ? "" : "s"} on the way`}>

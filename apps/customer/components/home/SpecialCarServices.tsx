@@ -55,14 +55,14 @@ export function SpecialCarServices(p: Props) {
               <button key={cat.id} type="button" aria-pressed={cat.id === selected.id} onClick={() => p.onSelect(cat.id)}
                 className="select-card text-left">
                 <span className="select-card__title text-sm text-ink">{cat.name}</span>
-                {cat.description && <span className="select-card__sub">{cat.description}</span>}
+                {cat.description && <span className="select-card__sub">Intended category scope: {cat.description}</span>}
                 <span className="select-card__title mt-1 text-sm text-ink">Estimated transport fare: {money(specialFare(cat, p.distanceKm))}</span>
               </button>
             ))}
           </div>
         )}
         {p.categories.length === 1 && (
-          <p className="text-xs text-ink-500">{selected.description ?? selected.name} · <span className="font-bold text-ink">Estimated transport fare: {money(specialFare(selected, p.distanceKm))}</span></p>
+          <p className="text-xs text-ink-500">{selected.name}{selected.description ? ` · Intended category scope: ${selected.description}` : ""} · <span className="font-bold text-ink">Estimated transport fare: {money(specialFare(selected, p.distanceKm))}</span></p>
         )}
         <p className="text-xs text-ink-500">Categories and transport fare estimates do not confirm the crew’s qualifications, available equipment or suitability for the patient. Do not wait for an app request in an emergency.</p>
         <div className="space-y-1">

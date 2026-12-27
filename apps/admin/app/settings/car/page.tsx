@@ -282,7 +282,7 @@ export default function CarSettingsPage() {
             </label>
             <p className="text-xs text-ink-500">
               On: a customer who has chosen in their account (Auto accept or Approve) gets that for car rides too. Off: every car ride follows the setting above.
-              Ambulance requests always go to the nearest free ambulance.
+              Ambulance requests use nearby vehicle matching and must be accepted by an appropriate operator. Vehicle matching is not verified clinical dispatch or guaranteed arrival.
             </p>
           </div>
           <div className="space-y-1">

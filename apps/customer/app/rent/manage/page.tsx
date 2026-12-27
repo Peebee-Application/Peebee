@@ -17,6 +17,7 @@ import { RentalVehicleGallery } from "../../../components/RentalVehicleGallery";
 import { RentalCarDetails } from "../../../components/RentalCarDetails";
 import { loadSelfDriveRoute } from "../../../lib/selfdrive-route";
 import { InspectionWalkaroundModal } from "../../../components/InspectionWalkaroundModal";
+import { reviewedInspection, currentPin } from "../../../lib/selfdrive-inspection-review";
 import { extensionEnd, matchesExtensionReview, extensionStatus, type ExtensionQuote } from "../../../lib/selfdrive-extension-review";
 import { Select } from "@peebee/shared/select";
 
@@ -83,7 +84,7 @@ export default function RentPage() {
   const [tenancyStart, setTenancyStart] = useState("");
   const [tenancyEnd, setTenancyEnd] = useState("");
   const [kycBusy, setKycBusy] = useState(false);
-  const [issuedPins, setIssuedPins] = useState<Record<string, { pin: string; phase: string; expiresAt?: string }>>({});
+  const [issuedPins, setIssuedPins] = useState<Record<string, { pin: string; phase: string; expiresAt?: string; inspectionId?: string }>>({});
   const [disputeNotes, setDisputeNotes] = useState<Record<string, string>>({});
   const [extHours, setExtHours] = useState<Record<string, string>>({});
   const [extensions, setExtensions] = useState<Record<string, RentalExtension[]>>({});
@@ -103,14 +104,19 @@ export default function RentPage() {
     readOnly?: boolean;
     existing?: RentalInspection | null;
     comparison?: RentalInspection | null;
+    acknowledge?: boolean;
   } | null>(null);
 
-  const openInspection = async (r: Rental, phase: "pickup" | "return") => {
+  const openInspection = async (r: Rental, phase: "pickup" | "return", mode: "view" | "review" | "own" = "view") => {
     setBusy(`insp_${r.id}`);
     try {
       const res = await api.getRentalInspections(r.id);
-      const existing = phase === "pickup" ? res.pickup : res.return;
-      const comparison = phase === "return" ? res.pickup : null;
+      const all = res.allInspections ?? [res.pickup, res.return].filter((i): i is RentalInspection => Boolean(i));
+      const existing = mode === "own" ? [...all].reverse().find((i) => i.phase === phase && i.inspector_role === "renter") ?? null
+        : mode === "review" ? reviewedInspection(all, phase, r.id)
+        : phase === "pickup" ? res.pickup : res.return;
+      if (mode === "review" && !existing) throw new Error("A complete inspection is not yet available for review.");
+      const comparison = phase === "return" ? reviewedInspection(all, "pickup", r.id) ?? res.pickup : null;
       setInspectionModal({
         rentalId: r.id,
         plate: r.plate,
@@ -118,7 +124,8 @@ export default function RentPage() {
         phase,
         existing,
         comparison,
-        readOnly: r.status === "completed" || (phase === "pickup" && r.status === "active"),
+        readOnly: mode !== "own",
+        acknowledge: mode === "review",
       });
     } catch (err) {
       setError(errorMessage(err));
@@ -267,23 +274,16 @@ export default function RentPage() {
     }
   }
 
-  async function acknowledgeInspection(r: Rental, phase: "pickup" | "return") {
-    setBusy(`ack_${r.id}_${phase}`);
-    setError("");
-    try {
-      const res = await api.getRentalInspections(r.id);
-      const insp = phase === "pickup" ? res.pickup : res.return;
-      if (!insp) { setError(`No ${phase} inspection has been uploaded yet.`); return; }
-      const ack = await api.acknowledgeRentalInspection(r.id, insp.id, insp.version);
-      const pin = ack.handoverPin ?? ack.returnPin;
-      if (pin) setIssuedPins((prev) => ({ ...prev, [`${r.id}:${phase}`]: { pin, phase, expiresAt: ack.expiresAt } }));
-      setNotice(pin ? `Confirmed ${phase} inspection. Share PIN ${pin} with the owner in person.` : `Confirmed ${phase} inspection.`);
-      loadMine();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
+  async function acknowledgeInspection(rentalId: string, insp: RentalInspection) {
+    const refreshed = await api.getRentalInspections(rentalId);
+    const current = reviewedInspection(refreshed.allInspections ?? [refreshed.pickup, refreshed.return].filter((i): i is RentalInspection => Boolean(i)), insp.phase, rentalId);
+    if (!current || current.id !== insp.id || current.version !== insp.version) throw new Error("Inspection changed. Close and reopen it to review the latest photos.");
+    const ack = await api.acknowledgeRentalInspection(rentalId, insp.id, insp.version);
+    const pin = ack.handoverPin ?? ack.returnPin;
+    if (!pin) throw new Error("A confirmation PIN was not issued. Refresh the inspection before trying again.");
+    setIssuedPins((prev) => ({ ...prev, [`${rentalId}:${insp.phase}`]: { pin, phase: insp.phase, expiresAt: ack.expiresAt, inspectionId: insp.id } }));
+    setNotice(`Confirmed ${insp.phase} inspection. Share the PIN with the owner in person.`);
+    loadMine();
   }
 
   async function submitDisputeNote(rentalId: string) {
@@ -698,6 +698,8 @@ export default function RentPage() {
           {r.status === "disputed" && (
             <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
               <p className="text-xs text-ink-500">The owner reported a dispute{r.damage_claim > 0 ? ` (${ugx(r.damage_claim)} claimed)` : ""}. Peebee is reviewing it before your deposit is settled.</p>
+              <p className="text-xs font-medium text-ink">{r.keys_returned_confirmed ? "Owner or Peebee recorded the physical vehicle and keys return. Settlement remains under review." : "Physical vehicle and key return is not yet confirmed."}</p>
+              <button type="button" onClick={() => openInspection(r, "return", "own")} className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink">Add your own return evidence</button>
               {r.renter_dispute_note ? (
                 <p className="text-xs font-medium text-ink">Your note: {r.renter_dispute_note}</p>
               ) : (
@@ -708,10 +710,10 @@ export default function RentPage() {
               )}
             </div>
           )}
-          {issuedPins[`${r.id}:pickup`] && r.status === "approved" && (
+          {issuedPins[`${r.id}:pickup`] && r.status === "approved" && r.renter_handover_ack_at && currentPin(issuedPins[`${r.id}:pickup`], r.pickup_inspection_id, now) && (
             <p className="rounded-xl bg-gold/15 px-3 py-2 text-xs font-bold text-ink">Handover PIN: {issuedPins[`${r.id}:pickup`].pin} (share in person at pickup)</p>
           )}
-          {issuedPins[`${r.id}:return`] && r.status === "active" && (
+          {issuedPins[`${r.id}:return`] && r.status === "active" && r.renter_return_ack_at && currentPin(issuedPins[`${r.id}:return`], r.return_inspection_id, now) && (
             <p className="rounded-xl bg-gold/15 px-3 py-2 text-xs font-bold text-ink">Return PIN: {issuedPins[`${r.id}:return`].pin} (share in person on return)</p>
           )}
 
@@ -726,14 +728,15 @@ export default function RentPage() {
                 📸 Pickup Inspection (Photos)
               </button>
             )}
+            {r.status === "approved" && <button type="button" onClick={() => openInspection(r, "pickup", "own")} className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink">Record your own pickup evidence</button>}
             {r.status === "approved" && r.pickup_inspection_id && (
               <button
                 type="button"
                 disabled={busy === `ack_${r.id}_pickup`}
-                onClick={() => acknowledgeInspection(r, "pickup")}
+                onClick={() => openInspection(r, "pickup", "review")}
                 className="min-h-9 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold"
               >
-                Confirm pickup & get PIN
+                Review pickup & get PIN
               </button>
             )}
             {r.status === "active" && (
@@ -746,14 +749,15 @@ export default function RentPage() {
                 >
                   📸 Return Inspection (Photos)
                 </button>
+                <button type="button" onClick={() => openInspection(r, "return", "own")} className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink">Record your own return evidence</button>
                 {r.return_inspection_id && (
                   <button
                     type="button"
                     disabled={busy === `ack_${r.id}_return`}
-                    onClick={() => acknowledgeInspection(r, "return")}
+                    onClick={() => openInspection(r, "return", "review")}
                     className="min-h-9 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold"
                   >
-                    Confirm return & get PIN
+                    Review return & get PIN
                   </button>
                 )}
                 <button
@@ -834,6 +838,7 @@ export default function RentPage() {
           readOnly={inspectionModal.readOnly}
           existingInspection={inspectionModal.existing}
           comparisonInspection={inspectionModal.comparison}
+          onAcknowledge={inspectionModal.acknowledge && inspectionModal.existing ? () => acknowledgeInspection(inspectionModal.rentalId, inspectionModal.existing!) : undefined}
           onClose={() => setInspectionModal(null)}
           onSuccess={() => {
             loadMine();

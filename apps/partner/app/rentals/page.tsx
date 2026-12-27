@@ -2,12 +2,13 @@
 
 import type { OwnerRentalVehicle, Rental, RentalExtension, RentalInspection } from "@peebee/shared";
 import { CarFront, KeyRound } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { TabBar } from "../../components/TabBar";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { PageHeader } from "@peebee/shared/provider-ui";
+import { reviewedReturnInput } from "../../lib/selfdrive-return-review";
 import { InspectionWalkaroundModal } from "../../components/InspectionWalkaroundModal";
 
 const ugx = (n: number | null) => `UGX ${Number(n ?? 0).toLocaleString("en-UG")}`;
@@ -24,6 +25,10 @@ export default function RentalsPage() {
   const [rentals, setRentals] = useState<Rental[]>([]);
   const [unavailable, setUnavailable] = useState(false);
   const [draft, setDraft] = useState<Record<string, { price: string; deposit: string; hourly: boolean; halfDay: boolean; fullDay: boolean; insuranceExpiresOn: string; roadworthyExpiresOn: string }>>({});
+  const [physicalReturn, setPhysicalReturn] = useState<Record<string, boolean>>({});
+  const [disputeReasons, setDisputeReasons] = useState<Record<string, string>>({});
+  const [returnBusy, setReturnBusy] = useState<string | null>(null);
+  const returnPending = useRef(false);
   const [claims, setClaims] = useState<Record<string, string>>({});
   const [pins, setPins] = useState<Record<string, string>>({});
   const [extensions, setExtensions] = useState<Record<string, RentalExtension[]>>({});
@@ -40,11 +45,14 @@ export default function RentalsPage() {
     comparison?: RentalInspection | null;
   } | null>(null);
 
-  const openInspection = async (r: Rental, phase: "pickup" | "return") => {
+  const openInspection = async (r: Rental, phase: "pickup" | "return", evidence: "own" | "renter" = "own") => {
     try {
       const res = await api.getRentalInspections(r.id);
-      const existing = phase === "pickup" ? res.pickup : res.return;
-      const comparison = phase === "return" ? res.pickup : null;
+      const all = res.allInspections ?? [res.pickup, res.return].filter((i): i is RentalInspection => Boolean(i));
+      const role = evidence === "own" ? "owner" : "renter";
+      const existing = [...all].reverse().find((i) => i.phase === phase && i.inspector_role === role) ?? null;
+      if (evidence === "renter" && !existing) throw new Error("The renter has not uploaded separate inspection evidence yet.");
+      const comparison = phase === "return" ? [...all].reverse().find((i) => i.phase === "pickup" && i.inspector_role === role) ?? null : null;
       setInspectionModal({
         rentalId: r.id,
         plate: r.plate,
@@ -52,7 +60,7 @@ export default function RentalsPage() {
         phase,
         existing,
         comparison,
-        readOnly: r.status === "completed",
+        readOnly: r.status === "completed" || evidence === "renter",
       });
     } catch (err) {
       setError(errorMessage(err));
@@ -86,6 +94,33 @@ export default function RentalsPage() {
     } catch (err) {
       setError(errorMessage(err));
     }
+  }
+
+  async function submitReturn(r: Rental, disputed: boolean) {
+    if (returnPending.current || r.status !== "active") return;
+    const review = reviewedReturnInput({ disputed, reason: disputeReasons[r.id] ?? "", claim: claims[r.id] ?? "", deposit: r.deposit_amount, pin: pins[`r_${r.id}`] ?? "", physicalReturn: physicalReturn[r.id] === true });
+    if (!review) return;
+    returnPending.current = true;
+    setReturnBusy(r.id);
+    setError("");
+    try {
+      await api.returnRental(r.id, review.claim, review.options);
+      setPhysicalReturn((p) => ({ ...p, [r.id]: false }));
+      setPins((p) => ({ ...p, [`r_${r.id}`]: "" }));
+      load();
+    } catch (err) { setError(errorMessage(err)); }
+    finally { returnPending.current = false; setReturnBusy(null); }
+  }
+
+  async function confirmDisputedCustody(r: Rental) {
+    if (returnPending.current || r.status !== "disputed" || !physicalReturn[r.id]) return;
+    returnPending.current = true; setReturnBusy(r.id); setError("");
+    try {
+      await api.confirmRentalPhysicalReturn(r.id);
+      setPhysicalReturn((p) => ({ ...p, [r.id]: false }));
+      load();
+    } catch (err) { setError(errorMessage(err)); }
+    finally { returnPending.current = false; setReturnBusy(null); }
   }
 
   if (mode !== "owner") return <p className="px-4 py-5 text-lg text-ink-500">Switch to Owner (top right) to manage rentals.</p>;
@@ -201,14 +236,21 @@ export default function RentalsPage() {
               </button>
               <input inputMode="numeric" maxLength={6} value={pins[`r_${r.id}`] ?? ""} onChange={(e) => setPins((x) => ({ ...x, [`r_${r.id}`]: e.target.value.replace(/\D/g, "").slice(0, 6) }))} placeholder="Renter return PIN (6 digits)" className={field} />
               <input inputMode="numeric" value={claims[r.id] ?? ""} onChange={(e) => setClaims((x) => ({ ...x, [r.id]: e.target.value.replace(/\D/g, "") }))} placeholder="Damage claim (UGX), if any" className={field} />
-              <button type="button" onClick={() => act(() => api.returnRental(r.id, claims[r.id] ? Number(claims[r.id]) : undefined, { returnPin: pins[`r_${r.id}`] || undefined, keysReturned: true }))} className="min-h-14 w-full rounded-full bg-gold px-3 text-lg font-bold text-ink-gold">Car returned</button>
-              <button type="button" onClick={() => act(() => api.returnRental(r.id, claims[r.id] ? Number(claims[r.id]) : 0, { disputed: true, disputeReason: "Return disputed by owner", keysReturned: false }))} className="min-h-12 w-full rounded-full bg-gold/15 px-3 text-base font-bold text-ink">Escalate return dispute</button>
+              <label className="flex gap-2 text-sm text-ink"><input type="checkbox" checked={Boolean(physicalReturn[r.id])} onChange={(e) => setPhysicalReturn((p) => ({ ...p, [r.id]: e.target.checked }))} /> I have physically received the car and keys.</label>
+              <button type="button" disabled={returnBusy !== null || !physicalReturn[r.id] || !/^\d{6}$/.test(pins[`r_${r.id}`] ?? "") || Number(claims[r.id] || 0) > 0} onClick={() => submitReturn(r, false)} className="min-h-14 w-full rounded-full bg-gold px-3 text-lg font-bold text-ink-gold disabled:opacity-50">Confirm undisputed return</button>
+              <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
+                <p className="text-sm text-ink-500">If the return or condition is disputed, describe the disagreement. Peebee reviews settlement separately from physical custody.</p>
+                <textarea aria-label="Return dispute reason" rows={3} maxLength={500} value={disputeReasons[r.id] ?? ""} onChange={(e) => setDisputeReasons((p) => ({ ...p, [r.id]: e.target.value }))} placeholder="Describe the disagreement and relevant evidence" className={field} />
+                <p className="text-xs text-ink-500">Damage claim must not exceed the held deposit of {ugx(r.deposit_amount)}.</p>
+                <button type="button" disabled={returnBusy !== null || (disputeReasons[r.id] ?? "").trim().length < 5 || !Number.isSafeInteger(Number(claims[r.id] || 0)) || Number(claims[r.id] || 0) > r.deposit_amount} onClick={() => submitReturn(r, true)} className="min-h-12 w-full rounded-full bg-gold/15 px-3 text-base font-bold text-ink disabled:opacity-50">Escalate return dispute for review</button>
+              </div>
             </div>
           )}
           {r.status === "disputed" && !r.keys_returned_confirmed && (
-            <button type="button" onClick={() => act(() => api.confirmRentalPhysicalReturn(r.id))} className="min-h-12 w-full rounded-full bg-gold px-3 text-base font-bold text-ink-gold">
-              Confirm physical car &amp; keys returned
-            </button>
+            <div className="space-y-2">
+              <label className="flex gap-2 text-sm text-ink"><input type="checkbox" checked={Boolean(physicalReturn[r.id])} onChange={(e) => setPhysicalReturn((p) => ({ ...p, [r.id]: e.target.checked }))} /> I have now physically received the car and keys.</label>
+              <button type="button" disabled={!physicalReturn[r.id] || returnBusy !== null} onClick={() => confirmDisputedCustody(r)} className="min-h-12 w-full rounded-full bg-gold px-3 text-base font-bold text-ink-gold disabled:opacity-50">Record physical return only</button>
+            </div>
           )}
           {(r.status === "completed" || r.status === "disputed") && (
             <div className="pt-1">
@@ -217,7 +259,8 @@ export default function RentalsPage() {
               </button>
             </div>
           )}
-          {r.status === "disputed" && <p className="text-base text-ink-500">Peebee is reviewing your damage claim of {ugx(r.damage_claim)}.</p>}
+          {(r.status === "disputed" || r.status === "completed") && <button type="button" onClick={() => openInspection(r, "return", "renter")} className="min-h-12 rounded-full bg-gold/15 px-3 text-base font-bold text-ink">View renter return evidence</button>}
+          {r.status === "disputed" && <div className="space-y-1 text-base text-ink-500"><p>Physical return: {r.keys_returned_confirmed ? "recorded" : "not yet confirmed"}. Peebee is reviewing the dispute{r.damage_claim > 0 ? ` and claimed ${ugx(r.damage_claim)}` : ""}.</p>{r.renter_dispute_note && <p>Renter response: {r.renter_dispute_note}</p>}</div>}
           {!r.settlement_pending && r.status === "completed" && <p className="text-base font-semibold text-ink">You received {ugx(r.owner_amount)}{Number(r.overtime_amount ?? 0) > 0 ? `, including ${ugx(Number(r.overtime_amount))} overtime` : ""}</p>}
         </section>
       ))}

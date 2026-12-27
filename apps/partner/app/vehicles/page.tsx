@@ -372,7 +372,7 @@ export default function VehiclesPage() {
           ))}
         </Select>
         {specialSelected?.service_group === "luxury" && <p className="rounded-xl bg-gold/10 p-3 text-xs text-ink">Luxury cars get weddings, parties, red carpet and VIP bookings. Peebee checks the car and its condition before it can take them.</p>}
-        {specialSelected?.service_group === "ambulance" && <p className="rounded-xl bg-red-50 p-3 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-300">Ambulances get emergency requests and are sent at once. Peebee checks the vehicle, its medical equipment and the crew&apos;s qualifications before it can take any. Add clear photos and keep your documents ready.</p>}
+        {specialSelected?.service_group === "ambulance" && <p className="rounded-xl bg-red-50 p-3 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-300">This registers the requested ambulance vehicle category. It does not verify clinical capability or permit emergency dispatch. Current operator, crew and equipment evidence must be independently verified under the approved operating procedure before live service.</p>}
         <label className="block space-y-1 text-base font-semibold text-ink-500">Actual vehicle number plate<input required value={plate} onChange={(e) => setPlate(e.target.value)} placeholder="Number plate on your vehicle" className={field} maxLength={16} autoCapitalize="characters" /><span className="block text-sm font-normal">Enter the registered plate yourself. Reference models do not verify registration.</span></label>
         <div className="grid grid-cols-1 gap-3">
           <Select sizing="stretch" required value={make} onValueChange={handleMakeChange} className={field} aria-label="Vehicle make">
