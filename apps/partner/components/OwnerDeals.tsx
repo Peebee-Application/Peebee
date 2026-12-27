@@ -3,7 +3,7 @@
 import type { OwnerDeals } from "@peebee/shared";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { describeTerms } from "../lib/terms";
+import { agreementStartedLabel, describeTerms } from "../lib/terms";
 
 const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
 
@@ -59,7 +59,8 @@ export function OwnerDealsPanel() {
             <div key={v.id} className="space-y-1 border-t border-[var(--border-faint)] pt-3 first:border-t-0 first:pt-0">
               <p className="text-lg font-bold text-ink">{v.driver!.name} <span className="font-normal text-ink-500">· {v.plate}</span></p>
               <p className="text-base text-ink-500">{describeTerms(v.driver!.deal)}</p>
-              {v.driver!.deal?.feeType === "rent" && <p className="text-base text-ink">Rent owed so far: <strong>{ugx(v.driver!.rentOwed)}</strong></p>}
+              {agreementStartedLabel(v.driver!.since) && <p className="text-base text-ink-500">Agreement started: {agreementStartedLabel(v.driver!.since)}</p>}
+              {v.driver!.deal?.feeType === "rent" && <p className="text-base text-ink">Outstanding rent: <strong>{ugx(v.driver!.rentOwed)}</strong><span className="block text-ink-500">Reported amount still owed, not the total rent collected.</span></p>}
               <button type="button" onClick={() => act(() => api.dealsEnd(v.id))} className="min-h-12 text-base font-bold text-red-600">End this agreement</button>
             </div>
           ))}

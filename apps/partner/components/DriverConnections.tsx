@@ -47,7 +47,7 @@ export function DriverConnections() {
           <p className="text-base text-ink-500">{describeTerms(c.terms)}</p>
           {c.terms?.feeType === "rent" && (
             <div className="flex items-center justify-between gap-3">
-              <p className="text-base text-ink">Rent owed: <strong>{ugx(c.rentOwed)}</strong></p>
+              <p className="text-base text-ink">Outstanding rent: <strong>{ugx(c.rentOwed)}</strong></p>
               {c.rentOwed > 0 && (
                 <button type="button" disabled={busy === c.assignmentId} onClick={() => pay(c.assignmentId)} className="min-h-14 rounded-full bg-gold px-3 text-base font-bold text-ink-gold disabled:opacity-50">
                   {busy === c.assignmentId ? "Paying…" : "Pay from wallet"}
@@ -55,7 +55,7 @@ export function DriverConnections() {
               )}
             </div>
           )}
-          {c.terms?.feeType === "rent" && <p className="text-base text-ink-500">Also taken from your next rides.</p>}
+          {c.terms?.feeType === "rent" && <p className="text-base text-ink-500">Reported amount still owed. Outstanding rent may also be collected from ride earnings.</p>}
         </div>
       ))}
     </section>
