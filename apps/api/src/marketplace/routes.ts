@@ -2719,19 +2719,25 @@ marketplaceRoutes.get("/merchants/me/crm-customers", requireAuth, async (c) => {
     args: [String(store.id)],
   });
   const customers = res.rows as Row[];
-  const vipCount = customers.filter((r) => r.tier === "vip").length;
-  const repeatCount = customers.filter((r) => r.tier === "repeat").length;
-  const b2bCount = customers.filter((r) => r.tier === "b2b").length;
-  const totalLoyaltyBalanceUgx = customers.reduce((sum, r) => sum + Number(r.points_balance_ugx || 0), 0);
+  // The bounded customer-detail list is not the merchant's balance report.
+  const totals = (await db.execute({
+    sql: `SELECT COUNT(*) AS total_customers,
+      COALESCE(SUM(CASE WHEN tier = 'vip' THEN 1 ELSE 0 END), 0) AS vip_count,
+      COALESCE(SUM(CASE WHEN tier = 'repeat' THEN 1 ELSE 0 END), 0) AS repeat_count,
+      COALESCE(SUM(CASE WHEN tier = 'b2b' THEN 1 ELSE 0 END), 0) AS b2b_count,
+      COALESCE(SUM(points_balance_ugx), 0) AS total_loyalty_balance_ugx
+      FROM store_customer_loyalty WHERE store_id = ?`,
+    args: [String(store.id)],
+  })).rows[0] as Row;
 
   return c.json({
     customers,
     summary: {
-      totalCustomers: customers.length,
-      vipCount,
-      repeatCount,
-      b2bCount,
-      totalLoyaltyBalanceUgx,
+      totalCustomers: Number(totals.total_customers),
+      vipCount: Number(totals.vip_count),
+      repeatCount: Number(totals.repeat_count),
+      b2bCount: Number(totals.b2b_count),
+      totalLoyaltyBalanceUgx: Number(totals.total_loyalty_balance_ugx),
     },
   });
 });
