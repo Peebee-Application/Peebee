@@ -21,3 +21,10 @@ export function ProjectReports({projectId,role,audience,status,onReuse}:{project
  {reuse&&<form className="space-y-2" onSubmit={copy}><p>Creates a new private, unfunded draft owned by you. No people, payments, deadlines, documents or evidence are copied.</p><label>New project name<input className="clr-field w-full" name="title" required/></label><label>New objective<textarea className="clr-field w-full" name="objective" required/></label><label><input type="checkbox" name="milestones"/> Copy milestone names, workstreams and dependencies</label><label><input type="checkbox" name="confirm" required/> I confirm the copied structure is suitable for this new project</label><button className="clr-btn">Create reusable draft</button></form>}
  </section>;
 }
+
+
+// Access follows the original contributor, not current group membership.
+export function GroupFundingReceipts(){
+ const [receipts,setReceipts]=useState<{projectReference:string;id:string;amount:number;created_at:string;refund_amount:number|null;refund_status:string|null}[]|null>(null),[error,setError]=useState("");
+ return <section className="clr-inset space-y-2"><h2 className="clr-h3">My group-project funding receipts</h2><p>Your own synthetic contribution and refund history remains available even if you leave a group. No private group records are shown.</p><button className="clr-btn" onClick={()=>void api.clarionProjects<{receipts:NonNullable<typeof receipts>}>("/my-group-funding").then(r=>setReceipts(r.receipts),e=>setError(errorMessage(e)))}>Show my funding receipts</button>{error&&<p role="alert">{error}</p>}{receipts&&receipts.length===0&&<p>No group-project contributions.</p>}{receipts?.map(r=><article key={r.id} className="clr-card p-3 space-y-1"><strong>{money(r.amount)} · Sandbox receipt</strong><p>{r.created_at} · {r.id}</p><p className="break-all">Project reference: {r.projectReference}</p><p>{r.refund_status?"Proportional return: "+money(r.refund_amount??0)+" · "+r.refund_status:"No return prepared; contribution remains in project accounting."}</p></article>)}</section>;
+}

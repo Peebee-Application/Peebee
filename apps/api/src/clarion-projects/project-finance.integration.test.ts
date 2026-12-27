@@ -171,6 +171,58 @@ test("Pooled synthetic wallet project: consent, restricted funds, reservations, 
    assert.equal(Number((await db.execute({sql:"SELECT COUNT(*) n FROM clarion_project_finance_journal WHERE project_id=?",args:[p2.slice(1)]})).rows[0].n),1);
    await result(await call(f2+"/contribute","payer1",{amount:2000,restriction:"",ruleId:rr,requestKey:providerBody.requestKey,method:"wallet",confirm:true}),409);
   }finally{adapter.checkStatus=check;}
+  // Group-finance authority and former contributor rights, solely in synthetic project pool.
+  await db.execute("INSERT INTO clarion_groups(id,owner_id,name,admission,publish_role,member_list_visible) VALUES('funding-group','owner','Synthetic alumni','private','owner',0)");
+  await db.execute("INSERT INTO clarion_group_profiles(group_id,environment) VALUES('funding-group','sandbox')");
+  await db.execute("INSERT INTO clarion_group_members(group_id,user_id,role,tier,status) VALUES('funding-group','owner','owner','free','active'),('funding-group','app1','member','free','active'),('funding-group','app2','member','free','active'),('funding-group','manager','member','free','active'),('funding-group','payer1','member','free','active'),('funding-group','payer2','member','free','active')");
+  const gp="/"+(await result(await call("","owner",{title:"Group science lab",objective:"Build lab",financeMode:"pooled",audience:"members",groupId:"funding-group",complexity:"advanced"}),201)).id,gf=gp+"/finance",gm=gp+"/group-mandate";
+  const mandate={purpose:"Voluntary lab funding",fundingCapUgx:6000,thresholdUgx:3000,terms:"Only new voluntary project funds; unused return proportionately. Authority changes cannot change contribution terms.",categories:[{label:"Lab",cap:6000}],roleAssignments:[{userId:"app1",role:"approver"},{userId:"app2",role:"approver"},{userId:"manager",role:"manager"}],confirmGroupDisclosure:true,confirmNoExistingFunds:true};
+  const firstMandate=(await result(await call(gm,"owner",mandate),201)).id;
+  for(const u of ["owner","app1","app2","manager","payer1","payer2"])await result(await call(gm+"/"+firstMandate+"/vote",u,{decision:"approve",confirmVoluntaryOnly:true}),200);
+  await result(await call(gm+"/"+firstMandate+"/finalize","owner",{}),200);await result(await call(gf,"owner"),404);
+  await result(await call(gm+"/"+firstMandate+"/bind-sandbox","owner",{confirmVoluntaryOnly:true,confirmSandbox:true}),200);
+  const gfRule=(await result(await call(gf,"owner"),200)).rule.id;
+  for(const u of ["app1","app2","manager","payer1","payer2"])await result(await call(gf+"/accept",u,{ruleId:gfRule,confirmed:true}),200);
+  await result(await call(gf+"/open","owner",{}),200);
+  const gb=(await result(await call(gf,"owner"),200)).budgets[0].id,startingBalance=await balance("payer1");
+  await result(await call(gf+"/contribute","payer1",{amount:6000,restriction:gb,ruleId:gfRule,requestKey:"group-funding",method:"wallet",confirm:true}),201);
+  await result(await call(gf+"/contribute","payer2",{amount:1,restriction:gb,ruleId:gfRule,requestKey:"exceed-group-cap",method:"wallet",confirm:true}),409);
+  assert.equal(await balance("payer1"),startingBalance-6000);
+  const groupSpend={purpose:"Synthetic lab supplies",categoryId:gb,restriction:gb,amount:4000,payee:"supplier",requestType:"supplier",disclosure:"No conflict",requestKey:"group-first"};
+  const oldSpend=(await result(await call(gf+"/spending","manager",groupSpend),201)).id;
+  for(const u of ["app1","app2"])await result(await call(gf+"/spending/"+oldSpend+"/vote",u,vote),200);
+  // Membership churn freezes authority before any payout, without erasing old votes/receipts.
+  await db.execute("UPDATE clarion_group_members SET status='removed' WHERE group_id='funding-group' AND user_id IN ('app2','payer1')");
+  await result(await call(gf+"/spending/"+oldSpend+"/pay","owner",{confirm:true}),404);
+  await result(await call(gf,"payer1"),404);
+  const receipt=await result(await call(gp+"/my-funding-receipt","payer1"),200);assert.equal(receipt.contributions[0].amount,6000);assert.equal(receipt.project,undefined);await result(await call(gp+"/my-funding-receipt","outsider"),404);
+  const renewed={...mandate,roleAssignments:[{userId:"app1",role:"approver"},{userId:"payer2",role:"approver"},{userId:"manager",role:"manager"}]};
+  await result(await call(gm,"owner",{...renewed,fundingCapUgx:7000}),409);
+  const renewal=(await result(await call(gm,"owner",renewed),201)).id;
+  for(const u of ["owner","app1","payer2","manager"])await result(await call(gm+"/"+renewal+"/vote",u,{decision:"approve",confirmVoluntaryOnly:true}),200);
+  await result(await call(gm+"/"+renewal+"/finalize","owner",{}),200);
+  await result(await call(gm+"/"+renewal+"/bind-sandbox","owner",{confirmVoluntaryOnly:true,confirmSandbox:true}),200);
+  const held=await result(await call(gf,"owner"),200);assert.equal(held.spending.find((x:{id:string})=>x.id===oldSpend).stale_authority,1);
+  await result(await call(gf+"/spending/"+oldSpend+"/pay","owner",{confirm:true}),409);
+  await result(await call(gf+"/spending/"+oldSpend+"/cancel","owner",{reason:"Recreate under new authority"}),200);
+  const nextSpend=(await result(await call(gf+"/spending","manager",{...groupSpend,amount:2000,requestKey:"group-renewed"}),201)).id;
+  await result(await call(gf+"/spending/"+nextSpend+"/vote","payer2",vote),200);
+  await result(await call(gf+"/spending/"+nextSpend+"/pay","owner",{confirm:true}),200);
+  for(const u of ["app1","payer2"])await result(await call(gf+"/close-vote",u,{outcome:"completed"}),200);
+  await result(await call(gf+"/prepare-close","owner",{outcome:"completed",reason:"Lab finished"}),200);
+  const groupRefund=(await result(await call(gf,"owner"),200)).refunds[0];assert.equal(groupRefund.amount,4000);assert.equal(groupRefund.recipient,"payer1");
+  await db.execute("UPDATE users SET primary_wallet_frozen_at=datetime('now') WHERE id='payer1'");
+  await result(await call(gf+"/refunds/"+groupRefund.id+"/settle","owner",{confirm:true}),409);
+  assert.equal((await result(await call(gp+"/my-funding-receipt","payer1"),200)).contributions[0].refund_status,"pending");
+  await result(await call(gf+"/finish-close","owner",{}),409);
+  await db.execute("UPDATE users SET primary_wallet_frozen_at=NULL WHERE id='payer1'");
+  await result(await call(gf+"/refunds/"+groupRefund.id+"/settle","owner",{confirm:true}),200);
+  await result(await call(gf+"/finish-close","owner",{}),200);
+  assert.equal(await balance("payer1"),startingBalance-2000);
+  const receiptList=await result(await call("/my-group-funding","payer1"),200);assert.ok(receiptList.receipts.some((x:{projectReference:string;refund_status:string})=>x.projectReference===gp.slice(1)&&x.refund_status==="settled"));assert.equal((await result(await call("/my-group-funding","outsider"),200)).receipts.length,0);
+  const former=await result(await call(gp+"/my-funding-receipt","payer1"),200);assert.equal(former.contributions[0].refund_status,"settled");assert.equal(former.contributions[0].refund_amount,4000);
+  assert.equal((await result(await call(gf,"owner"),200)).balanced,true);
+  assert.equal(Number((await db.execute("SELECT SUM(wallet_balance) n FROM users")).rows[0].n),0);
   await setPlatformEnvironment("live");assert.equal((await call(f,"owner")).status,404);
  }finally{setD1Binding(undefined);resetSchemaCache();invalidateSettingsCache();db.close();}
 });

@@ -130,6 +130,11 @@ clarionProjectsRoutes.get(base+"/portfolio",...customer,protectedRoute(async c=>
  items.push({id:p.id,title:p.title,status:p.status,role:a.role,target_date:p.target_date,group_owned:!!p.group_id,progress,actions});
  }return c.json({items,sandbox:true,truncated:rows.length===100});
 }));
+clarionProjectsRoutes.get(base+"/my-group-funding",...customer,protectedRoute(async c=>{
+ if(!await hasTable("clarion_project_group_finance_bindings"))throw unavailable();
+ const rows=(await db.execute({sql:"SELECT c.project_id AS projectReference,c.id,c.amount,c.created_at,f.amount AS refund_amount,f.status AS refund_status FROM clarion_project_contributions c JOIN clarion_project_group_finance_bindings b ON b.project_id=c.project_id JOIN clarion_projects p ON p.id=b.project_id LEFT JOIN clarion_project_refunds f ON f.contribution_id=c.id AND f.recipient=c.user_id WHERE c.user_id=? AND p.environment='sandbox' ORDER BY c.created_at DESC LIMIT 100",args:[actor(c)]})).rows;
+ return c.json({receipts:rows,sandbox:true});
+}));
 clarionProjectsRoutes.get(base+"/:projectId",protectedRoute(async c=>{
   const u=await auth(c),a=await access(c.req.param("projectId")!,u);if(!canRead(a))throw unavailable();
   const p=a.p,inside=!!a.role;
@@ -574,30 +579,35 @@ async function mandateAccess(c:Context){
  const a=await project(c),u=actor(c);if(!a.p.group_id||a.p.audience!=="members"||a.p.finance_mode!=="pooled"||!await hasTable("clarion_project_group_mandates")||!await hasTable("clarion_project_group_mandate_voters")||!await groupRole(a.p.group_id,u))throw unavailable();
  return a;
 }
-const mandateRosterSql=`NOT EXISTS(SELECT 1 FROM clarion_group_members m WHERE m.group_id=clarion_project_group_mandates.group_id AND m.status='active' AND NOT EXISTS(SELECT 1 FROM clarion_project_group_mandate_voters v WHERE v.mandate_id=clarion_project_group_mandates.id AND v.user_id=m.user_id AND v.group_role=m.role))
+export const mandateRosterSql=`NOT EXISTS(SELECT 1 FROM clarion_group_members m WHERE m.group_id=clarion_project_group_mandates.group_id AND m.status='active' AND NOT EXISTS(SELECT 1 FROM clarion_project_group_mandate_voters v WHERE v.mandate_id=clarion_project_group_mandates.id AND v.user_id=m.user_id AND v.group_role=m.role))
  AND NOT EXISTS(SELECT 1 FROM clarion_project_group_mandate_voters v WHERE v.mandate_id=clarion_project_group_mandates.id AND NOT EXISTS(SELECT 1 FROM clarion_group_members m WHERE m.group_id=clarion_project_group_mandates.group_id AND m.user_id=v.user_id AND m.role=v.group_role AND m.status='active'))
  AND EXISTS(SELECT 1 FROM clarion_groups g JOIN clarion_group_profiles gp ON gp.group_id=g.id JOIN clarion_group_members gm ON gm.group_id=g.id AND gm.user_id=g.owner_id AND gm.status='active' AND gm.role='owner' WHERE g.id=clarion_project_group_mandates.group_id AND gp.environment='sandbox' AND g.status='active' AND g.owner_id=clarion_project_group_mandates.owner_id)`;
 async function currentMandate(p:string){return get<GroupMandate>("SELECT * FROM clarion_project_group_mandates WHERE project_id=? AND status IN ('pending','approved')",[p]);}
 async function mandateValid(r:string){return !!await get("SELECT id FROM clarion_project_group_mandates WHERE id=? AND "+mandateRosterSql,[r]);}
 clarionProjectsRoutes.get(mandatePath,...customer,protectedRoute(async c=>{
  const a=await mandateAccess(c),p=a.p.id,u=actor(c),m=await currentMandate(p);
+ const binding=await hasTable("clarion_project_group_finance_bindings")?await get<{mandate_id:string;initial_mandate_id:string}>("SELECT mandate_id,initial_mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=?",[p]):null;
+ const original=binding?await get<GroupMandate>("SELECT * FROM clarion_project_group_mandates WHERE id=?",[binding.initial_mandate_id]):null;
  const group=a.p.group_id!,roster=a.role==="owner"?(await db.execute({sql:"SELECT gm.user_id,gm.role,u.name FROM clarion_group_members gm JOIN users u ON u.id=gm.user_id WHERE gm.group_id=? AND gm.status='active' ORDER BY u.name LIMIT 101",args:[group]})).rows:[];
  const votes=m?(await db.execute({sql:"SELECT user_id,group_role,proposed_role,decision FROM clarion_project_group_mandate_voters WHERE mandate_id=?",args:[m.id]})).rows:[];
  const renewed=await mandateAccess(c);if(renewed.role!==a.role)throw unavailable();
- return c.json({mandate:m?{id:m.id,purpose:m.purpose,fundingCapUgx:m.funding_cap_ugx,thresholdUgx:m.threshold_ugx,categories:JSON.parse(m.categories_json),terms:m.terms,status:m.status,valid:await mandateValid(m.id),approved:votes.filter(v=>v.decision==="approve").length,total:votes.length,myVote:votes.find(v=>v.user_id===u)?.decision??null,proposedRole:votes.find(v=>v.user_id===u)?.proposed_role??null}:null,roster,owner:a.role==="owner",sandbox:true,moneyEnabled:false});
+ return c.json({mandate:m?{id:m.id,purpose:m.purpose,fundingCapUgx:m.funding_cap_ugx,thresholdUgx:m.threshold_ugx,categories:JSON.parse(m.categories_json),terms:m.terms,status:m.status,valid:await mandateValid(m.id),approved:votes.filter(v=>v.decision==="approve").length,total:votes.length,myVote:votes.find(v=>v.user_id===u)?.decision??null,proposedRole:votes.find(v=>v.user_id===u)?.proposed_role??null}:null,roster,owner:a.role==="owner",original:original?{purpose:original.purpose,fundingCapUgx:original.funding_cap_ugx,thresholdUgx:original.threshold_ugx,categories:JSON.parse(original.categories_json),terms:original.terms}:null,sandbox:true,bound:!!binding,moneyEnabled:!!binding&&m?.id===binding.mandate_id&&m.status==="approved"&&await mandateValid(m.id)&&(await getChannelsConfig()).projects.sandboxWalletEnabled});
 }));
 clarionProjectsRoutes.post(mandatePath,...customer,protectedRoute(async c=>{
- const a=await mandateAccess(c);owner(a);if(a.p.status!=="draft")throw conflict("Only a new draft can propose a group funding mandate.");
+ const a=await mandateAccess(c);owner(a);const binding=await hasTable("clarion_project_group_finance_bindings")?await get<{mandate_id:string;initial_mandate_id:string}>("SELECT mandate_id,initial_mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=?",[a.p.id]):null;
+ if(a.p.status!=="draft"&&(!binding||!["active","paused"].includes(a.p.status)))throw conflict("Only a new draft or an ongoing bound group project can propose a mandate.");
  const u=actor(c),p=a.p.id,g=a.p.group_id!,b=await body(c,z.object({purpose:text(500),fundingCapUgx:money,thresholdUgx:money,terms:text(1800),categories:z.array(z.object({label:text(80),cap:money}).strict()).min(1).max(30),roleAssignments:z.array(z.object({userId:id,role:z.enum(roles)}).strict()).max(100),confirmGroupDisclosure:z.literal(true),confirmNoExistingFunds:z.literal(true)}).strict());
- if(await currentMandate(p))throw conflict("An existing mandate must be declined or cancelled first.");
+ const previous=await currentMandate(p);
+ if(previous&&(!binding||previous.id!==binding.mandate_id))throw conflict("An existing pending or unbound mandate must be declined or cancelled first.");
+ if(binding){const original=await get<GroupMandate>("SELECT * FROM clarion_project_group_mandates WHERE id=?",[binding.initial_mandate_id]);if(!original||original.purpose!==b.purpose||Number(original.funding_cap_ugx)!==b.fundingCapUgx||Number(original.threshold_ugx)!==b.thresholdUgx||original.categories_json!==JSON.stringify(b.categories)||original.terms!==b.terms)throw conflict("Recovery must keep the original purpose, cap, categories and financial terms exactly. It replaces authorities, not contributors’ rights.");}
  if(b.categories.reduce((n,x)=>n+x.cap,0)>b.fundingCapUgx||new Set(b.categories.map(x=>x.label.toLowerCase())).size!==b.categories.length)throw invalid("Unique budget categories must fit within the funding cap.");
- const group=await get<{owner_id:string}>("SELECT g.owner_id FROM clarion_groups g JOIN clarion_group_profiles gp ON gp.group_id=g.id WHERE g.id=? AND g.status='active' AND gp.environment='sandbox'",[g]);if(group?.owner_id!==u||a.p.owner_id!==u)throw unavailable();
+ const group=await get<{owner_id:string}>("SELECT g.owner_id FROM clarion_groups g JOIN clarion_group_profiles gp ON gp.group_id=g.id WHERE g.id=? AND g.status='active' AND gp.environment='sandbox'",[g]);if(group?.owner_id!==u||(!binding&&a.p.owner_id!==u))throw unavailable();
  const roster=(await db.execute({sql:"SELECT user_id,role FROM clarion_group_members WHERE group_id=? AND status='active' LIMIT 101",args:[g]})).rows;
  if(roster.length>100||roster.length<3)throw conflict("Pilot mandates require 3–100 current group members, including two independent approvers.");
  const map=new Map(b.roleAssignments.map(x=>[x.userId,x.role]));
  if(map.size!==b.roleAssignments.length||map.has(u)||b.roleAssignments.some(x=>!roster.some(m=>m.user_id===x.userId))||b.roleAssignments.filter(x=>x.role==="approver").length<2)throw invalid("Choose at least two current group members as independent approvers.");
  const r=newId("pgmandate");
- await batchChange([{sql:"INSERT INTO clarion_project_group_mandates(id,project_id,group_id,owner_id,purpose,funding_cap_ugx,threshold_ugx,categories_json,terms,status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",args:[r,p,g,u,b.purpose,b.fundingCapUgx,b.thresholdUgx,JSON.stringify(b.categories),b.terms]},
+ await batchChange([...(previous?[{sql:"UPDATE clarion_project_group_mandates SET status='cancelled',resolved_at=datetime('now') WHERE id=? AND project_id=? AND status='approved'",args:[previous.id,p]},requireChangedRow]:[]),{sql:"INSERT INTO clarion_project_group_mandates(id,project_id,group_id,owner_id,purpose,funding_cap_ugx,threshold_ugx,categories_json,terms,status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",args:[r,p,g,u,b.purpose,b.fundingCapUgx,b.thresholdUgx,JSON.stringify(b.categories),b.terms]},
  ...roster.map(m=>({sql:"INSERT INTO clarion_project_group_mandate_voters(mandate_id,user_id,group_role,proposed_role) VALUES(?,?,?,?)",args:[r,String(m.user_id),String(m.role),m.user_id===u?"owner":map.get(String(m.user_id))??"member"]})),{sql:"UPDATE clarion_project_group_mandates SET status='pending' WHERE id=? AND "+mandateRosterSql,args:[r]},requireChangedRow,audit(p,u,"group_mandate_proposed",r)]);
  return c.json({id:r},201);
 }));
@@ -610,12 +620,51 @@ clarionProjectsRoutes.post(mandatePath+"/:mandateId/vote",...customer,protectedR
 }));
 clarionProjectsRoutes.post(mandatePath+"/:mandateId/finalize",...customer,protectedRoute(async c=>{
  const a=await mandateAccess(c);owner(a);const p=a.p.id,u=actor(c),r=c.req.param("mandateId")!;
- await batchChange([{sql:`UPDATE clarion_project_group_mandates SET status='approved',resolved_at=datetime('now') WHERE id=? AND project_id=? AND owner_id=? AND status='pending' AND ${mandateRosterSql} AND NOT EXISTS(SELECT 1 FROM clarion_project_group_mandate_voters WHERE mandate_id=? AND (decision IS NULL OR decision!='approve')) AND EXISTS(SELECT 1 FROM clarion_projects WHERE id=? AND status='draft' AND group_id=clarion_project_group_mandates.group_id AND environment='sandbox' AND finance_mode='pooled' AND audience='members')`,args:[r,p,u,r,p]},requireChangedRow,audit(p,u,"group_mandate_approved_planning_only",r)]);
+ await batchChange([{sql:`UPDATE clarion_project_group_mandates SET status='approved',resolved_at=datetime('now') WHERE id=? AND project_id=? AND owner_id=? AND status='pending' AND ${mandateRosterSql} AND NOT EXISTS(SELECT 1 FROM clarion_project_group_mandate_voters WHERE mandate_id=? AND (decision IS NULL OR decision!='approve')) AND EXISTS(SELECT 1 FROM clarion_projects WHERE id=? AND status IN ('draft','active','paused') AND group_id=clarion_project_group_mandates.group_id AND environment='sandbox' AND finance_mode='pooled' AND audience='members')`,args:[r,p,u,r,p]},requireChangedRow,audit(p,u,"group_mandate_approved_planning_only",r)]);
  return c.json({ok:true,moneyEnabled:false});
 }));
 clarionProjectsRoutes.post(mandatePath+"/:mandateId/cancel",...customer,protectedRoute(async c=>{
  const a=await mandateAccess(c);owner(a);const p=a.p.id,u=actor(c),r=c.req.param("mandateId")!,b=await body(c,z.object({reason:text(600)}).strict());
- if(a.p.status!=="draft")throw conflict("Only an unfunded draft mandate may be cancelled.");
+ if(a.p.status!=="draft"&&!await get("SELECT project_id FROM clarion_project_group_finance_bindings WHERE project_id=? AND mandate_id!=?",[p,r]))throw conflict("Cancel only an unbound proposal or unfunded draft; existing funding remains frozen during recovery.");
  await batchChange([{sql:"UPDATE clarion_project_group_mandates SET status='cancelled',resolved_at=datetime('now') WHERE id=? AND project_id=? AND status IN ('pending','approved') AND EXISTS(SELECT 1 FROM clarion_projects WHERE id=? AND status='draft')",args:[r,p,p]},requireChangedRow,audit(p,u,"group_mandate_cancelled",r,b.reason)]);
  return c.json({ok:true});
+}));
+
+// Binding an approved group mandate never debits any existing account. It configures
+// normal project-specific sandbox finance and exact initial authority. Renewals may
+// change current signatories only; original contribution terms and claimants survive.
+clarionProjectsRoutes.post(mandatePath+"/:mandateId/bind-sandbox",...customer,protectedRoute(async c=>{
+ const a=await mandateAccess(c);owner(a);const p=a.p.id,u=actor(c),r=c.req.param("mandateId")!;
+ if(!await hasTable("clarion_project_group_finance_bindings")||!(await getChannelsConfig()).projects.sandboxWalletEnabled)throw unavailable();
+ await body(c,z.object({confirmVoluntaryOnly:z.literal(true),confirmSandbox:z.literal(true)}).strict());
+ const m=await currentMandate(p);if(m?.id!==r||m.status!=="approved"||m.owner_id!==u||!await mandateValid(r))throw conflict("A current unanimously approved mandate is required.");
+ const existing=await get<{mandate_id:string;initial_mandate_id:string}>("SELECT mandate_id,initial_mandate_id FROM clarion_project_group_finance_bindings WHERE project_id=?",[p]);if(existing?.mandate_id===r)return c.json({bound:true,replay:true});
+ const original=existing?await get<GroupMandate>("SELECT * FROM clarion_project_group_mandates WHERE id=?",[existing.initial_mandate_id]):m;
+ if(!original||original.purpose!==m.purpose||original.terms!==m.terms||Number(original.funding_cap_ugx)!==Number(m.funding_cap_ugx)||Number(original.threshold_ugx)!==Number(m.threshold_ugx)||original.categories_json!==m.categories_json)throw conflict("Contribution terms cannot change through authority recovery.");
+ const categories=JSON.parse(m.categories_json) as {label:string;cap:number}[],rid=newId("pfr");
+ const common:DbStatement[]=[
+ {sql:"UPDATE clarion_project_group_mandates SET status='approved' WHERE id=? AND status='approved' AND "+mandateRosterSql,args:[r]},requireChangedRow,
+ {sql:"UPDATE clarion_projects SET owner_id=? WHERE id=? AND group_id=? AND status IN ('draft','active','paused') AND environment='sandbox' AND finance_mode='pooled' AND audience='members'",args:[u,p,m.group_id]},requireChangedRow,
+ {sql:"UPDATE clarion_project_members SET status='revoked' WHERE project_id=?",args:[p]},
+ {sql:"INSERT INTO clarion_project_members(project_id,user_id,role,status) SELECT ?,user_id,proposed_role,'active' FROM clarion_project_group_mandate_voters WHERE mandate_id=? AND proposed_role!='owner' AND decision='approve' ON CONFLICT(project_id,user_id) DO UPDATE SET role=excluded.role,status='active'",args:[p,r]},
+ {sql:"DELETE FROM clarion_project_close_votes WHERE project_id=?",args:[p]}
+ ];
+ if(existing){common.push({sql:"UPDATE clarion_project_group_finance_bindings SET mandate_id=?,bound_at=datetime('now') WHERE project_id=? AND mandate_id=?",args:[r,p,existing.mandate_id]},requireChangedRow);}
+ else {common.push({sql:"INSERT INTO clarion_project_group_finance_bindings(project_id,mandate_id,initial_mandate_id) VALUES(?,?,?)",args:[p,r,r]},
+ {sql:"INSERT INTO clarion_project_finance_rules(project_id,id,configured_by,terms,threshold_ugx,disposition,status,allow_mock_provider) VALUES(?,?,?,?,?,'proportional_return','proposed',0)",args:[p,rid,u,m.terms,m.threshold_ugx]},
+ {sql:"INSERT INTO clarion_project_finance_acceptance(rule_id,user_id) VALUES(?,?)",args:[rid,u]},
+ ...categories.flatMap(cat=>{const cid=newId("pbc");return [{sql:"INSERT INTO clarion_project_budget_categories(id,project_id,label,cap) VALUES(?,?,?,?)",args:[cid,p,cat.label,cat.cap]},{sql:"INSERT INTO clarion_project_funding_buckets(project_id,restriction) VALUES(?,?)",args:[p,cid]}];}),
+ {sql:"INSERT INTO clarion_project_funding_buckets(project_id,restriction) VALUES(?,'')",args:[p]});}
+ await batchChange([...common,{sql:"INSERT OR IGNORE INTO clarion_project_finance_acceptance(rule_id,user_id) SELECT id,? FROM clarion_project_finance_rules WHERE project_id=?",args:[u,p]},audit(p,u,existing?"group_authority_renewed":"group_finance_bound_sandbox",r)]);
+ return c.json({bound:true,sandbox:true});
+}));
+// Former members retain access to their own historical contribution/refund receipts,
+// not project details, other members, balances or supplier records.
+clarionProjectsRoutes.get(base+"/:projectId/my-funding-receipt",...customer,protectedRoute(async c=>{
+ const p=c.req.param("projectId")!,u=actor(c);if(!id.safeParse(p).success||!await hasTable("clarion_project_group_finance_bindings"))throw unavailable();
+ const rows=(await db.execute({sql:`SELECT c.id,c.amount,c.method,c.created_at,c.restriction,r.terms,b.label AS category,f.amount AS refund_amount,f.status AS refund_status
+ FROM clarion_project_contributions c JOIN clarion_projects p ON p.id=c.project_id JOIN clarion_project_group_finance_bindings g ON g.project_id=p.id JOIN clarion_project_finance_rules r ON r.id=c.rule_id
+ LEFT JOIN clarion_project_budget_categories b ON b.id=c.restriction AND b.project_id=p.id LEFT JOIN clarion_project_refunds f ON f.contribution_id=c.id AND f.recipient=c.user_id
+ WHERE p.id=? AND p.environment='sandbox' AND c.user_id=? ORDER BY c.created_at DESC`,args:[p,u]})).rows;
+ if(!rows.length)throw unavailable();return c.json({projectReference:p,contributions:rows,sandbox:true});
 }));
