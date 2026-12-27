@@ -17,6 +17,9 @@ liveRoutes.post("/live/start", requireAuth, async (c) => {
   try {
     const body = startSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "invalid_input", message: "Choose who is going live." }, 400);
+    if (body.data.publisherType === "store") {
+      return c.json({ error: "store_live_route_required", message: "Start store live streams from Store Live." }, 403);
+    }
     return c.json({ live: await startLive(c.get("user"), body.data) });
   } catch (err) {
     return fail(c, err);

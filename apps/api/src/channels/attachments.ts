@@ -238,10 +238,10 @@ export async function loadAttachments(postIds: string[], origin: string, cfg: Ch
   const found = new Map<string, Resolved>();
   const ids = (t: AttachmentItemType) => [...(byType.get(t) ?? [])];
   const inList = (col: string, list: string[]) => `AND ${col} IN (${list.map(() => "?").join(",")})`;
-  if (ids("product").length) for (const r of await productRows(env, inList("p.id", ids("product")), ids("product"), 100)) found.set(`product:${r.id}`, fromProduct(r, origin));
-  if (ids("dish").length) for (const r of await dishRows(env, inList("m.id", ids("dish")), ids("dish"), 100)) found.set(`dish:${r.id}`, fromDish(r));
-  if (ids("service").length) for (const r of await serviceRows(inList("id", ids("service")), ids("service"), 100)) found.set(`service:${r.id}`, fromService(r));
-  if (ids("campaign").length) for (const r of await campaignRows(env, inList("id", ids("campaign")), ids("campaign"), 100)) found.set(`campaign:${r.id}`, fromCampaign(r, origin));
+  if (ids("product").length) for (const r of await productRows(env, inList("p.id", ids("product")), ids("product"), Math.max(100, ids("product").length))) found.set(`product:${r.id}`, fromProduct(r, origin));
+  if (ids("dish").length) for (const r of await dishRows(env, inList("m.id", ids("dish")), ids("dish"), Math.max(100, ids("dish").length))) found.set(`dish:${r.id}`, fromDish(r));
+  if (ids("service").length) for (const r of await serviceRows(inList("id", ids("service")), ids("service"), Math.max(100, ids("service").length))) found.set(`service:${r.id}`, fromService(r));
+  if (ids("campaign").length) for (const r of await campaignRows(env, inList("id", ids("campaign")), ids("campaign"), Math.max(100, ids("campaign").length))) found.set(`campaign:${r.id}`, fromCampaign(r, origin));
   for (const r of rows) {
     const item = found.get(`${r.item_type}:${r.item_id}`);
     if (!item) continue;

@@ -2,12 +2,14 @@ import { parseWordList, type AttachedItem, type ChannelsConfig } from "@peebee/s
 import { liveModules } from "../lib/modules.js";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
+import { hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { getAsset, type VideoAssetRow } from "../video/service.js";
+import { parsePublicHttpsUrl } from "../video/url-guard.js";
 import { entitlement, type Entitlement } from "./access.js";
 import { loadEventViews, type EventView } from "./events.js";
 import { absUrl, ChannelsError, parseJson, requireChannels, sqlTime, type Row } from "./common.js";
-import { followedChannelIds } from "./channels.js";
+import { followedChannelIds, getChannelById } from "./channels.js";
 import { loadAttachments } from "./attachments.js";
 import { ownMediaPath } from "./media.js";
 import { describePublishers, driverOnJob, publisherKey, resolveIdentity, type PublisherInfo } from "./publishers.js";
@@ -100,7 +102,7 @@ async function validateContent(userId: string, input: PostInput, cfg: ChannelsCo
   const tags = [...new Set((input.tags ?? []).map((t) => t.trim().toLowerCase().replace(/^#/, "")).filter((t) => /^[\p{L}\p{N}_]{1,30}$/u.test(t)))].slice(0, cfg.publishing.maxTags);
 
   const out: Cleaned = {
-    caption: caption || null, tags, media: {}, poll: null, coverPath: ownMediaPath(input.coverPath), video: null,
+    caption: caption || null, tags, media: {}, poll: null, coverPath: ownMediaPath(input.coverPath, userId), video: null,
     access: "free", priceUgx: 0, previewSeconds: 0, minTierId: null,
   };
 
@@ -111,19 +113,19 @@ async function validateContent(userId: string, input: PostInput, cfg: ChannelsCo
     if (asset.status === "failed") throw new ChannelsError("video_failed", "That video could not be processed.", 400);
     out.video = asset;
   } else if (type === "image" || type === "carousel") {
-    const images = (input.images ?? []).map(ownMediaPath).filter((v): v is string => !!v);
+    const images = (input.images ?? []).map((v) => ownMediaPath(v, userId)).filter((v): v is string => !!v);
     if (type === "image" && images.length !== 1) throw new ChannelsError("image_required", "Add one picture.", 400);
     if (type === "carousel" && (images.length < 2 || images.length > cfg.publishing.maxCarouselImages)) {
       throw new ChannelsError("carousel_size", `A carousel needs 2 to ${cfg.publishing.maxCarouselImages} pictures.`, 400);
     }
     out.media.images = images;
   } else if (type === "audio") {
-    const audio = ownMediaPath(input.audioPath);
+    const audio = ownMediaPath(input.audioPath, userId);
     if (!audio) throw new ChannelsError("audio_required", "Add an audio file.", 400);
     out.media.audioPath = audio;
   } else if (type === "live" && !event) {
-    const url = input.liveUrl ? new URL(input.liveUrl.startsWith("http") ? input.liveUrl : "https://invalid") : null;
-    if (!url || url.protocol !== "https:" || !/\.m3u8$/i.test(url.pathname)) throw new ChannelsError("live_url_required", "Add the https address of your live stream (an .m3u8 playlist).", 400);
+    const url = input.liveUrl ? parsePublicHttpsUrl(input.liveUrl) : null;
+    if (!url || !/\.m3u8$/i.test(url.pathname)) throw new ChannelsError("live_url_required", "Add a public https address for your live stream (an .m3u8 playlist).", 400);
     out.media.liveUrl = url.toString();
   } else if (type === "text") {
     const options = (input.poll?.options ?? []).map((o) => o.trim().slice(0, 80)).filter(Boolean);
@@ -138,6 +140,17 @@ async function validateContent(userId: string, input: PostInput, cfg: ChannelsCo
   if (input.productRef) {
     const allowed = PRODUCT_REF_TYPES[publisherType];
     if (!allowed || !allowed.includes(input.productRef.type)) throw new ChannelsError("product_not_allowed", "Only stores, restaurants and schools can tag what they sell.", 400);
+    const refId = input.productRef.id.trim().slice(0, 80);
+    if (input.productRef.type === "product" && (await hasTable("store_products"))) {
+      const ok = (await db.execute({ sql: "SELECT 1 FROM store_products WHERE id = ? AND store_id = ? AND status = 'active'", args: [refId, publisherId] })).rows[0];
+      if (!ok) throw new ChannelsError("product_not_found", "You can only tag active products from your own store.", 403);
+    } else if (input.productRef.type === "dish" && (await hasTable("menu_items"))) {
+      const ok = (await db.execute({ sql: "SELECT 1 FROM menu_items WHERE id = ? AND restaurant_id = ? AND available = 1", args: [refId, publisherId] })).rows[0];
+      if (!ok) throw new ChannelsError("product_not_found", "You can only tag available dishes from your own restaurant.", 403);
+    } else if (input.productRef.type === "course" && (await hasTable("edu_courses"))) {
+      const ok = (await db.execute({ sql: "SELECT 1 FROM edu_courses WHERE id = ? AND school_id = ?", args: [refId, publisherId] })).rows[0];
+      if (!ok) throw new ChannelsError("product_not_found", "You can only tag courses from your own school.", 403);
+    }
   }
 
   const access = input.access ?? "free";
@@ -208,7 +221,8 @@ export async function createPost(user: { sub: string; role: string }, input: Pos
     }
     if (status === "draft") {
       if (cleaned.video && cleaned.video.status !== "ready") throw new ChannelsError("video_not_ready", "Your video is still processing. Try again in a moment.", 409);
-      status = (opts.forceReview || await needsReview(identity.type, identity.id, `${cleaned.caption ?? ""} ${cleaned.poll?.options.join(" ") ?? ""}`, cfg)) ? "review" : "published";
+      const reviewText = `${cleaned.caption ?? ""} ${cleaned.poll?.question ?? ""} ${cleaned.poll?.options.join(" ") ?? ""} ${cleaned.tags.join(" ")}`;
+      status = (opts.forceReview || await needsReview(identity.type, identity.id, reviewText, cfg)) ? "review" : "published";
     }
   }
 
@@ -246,8 +260,10 @@ export async function updatePost(user: { sub: string; role: string }, postId: st
     needsRecheck = containsBlockedWord(caption, cfg);
   }
   if (input.tags !== undefined) {
+    const cleanTags = input.tags.map((t) => t.trim().toLowerCase().replace(/^#/, "")).filter((t) => /^[\p{L}\p{N}_]{1,30}$/u.test(t)).slice(0, cfg.publishing.maxTags);
     sets.push("tags_json = ?");
-    args.push(JSON.stringify(input.tags.map((t) => t.trim().toLowerCase().replace(/^#/, "")).filter((t) => /^[\p{L}\p{N}_]{1,30}$/u.test(t)).slice(0, cfg.publishing.maxTags)));
+    args.push(JSON.stringify(cleanTags));
+    if (containsBlockedWord(cleanTags.join(" "), cfg)) needsRecheck = true;
   }
   if (input.toSpotlight !== undefined || input.toChannel !== undefined) {
     const toSpotlight = input.toSpotlight ?? Number(post.to_spotlight) === 1;
@@ -269,6 +285,7 @@ export async function updatePost(user: { sub: string; role: string }, postId: st
     args.push(cleaned.access, cleaned.priceUgx, cleaned.previewSeconds, cleaned.minTierId);
   }
   if (post.status === "scheduled" && input.scheduledAt !== undefined) {
+    if (!cfg.publishing.schedulingEnabled) throw new ChannelsError("scheduling_off", "Scheduling is not available.", 400);
     const at = input.scheduledAt ? new Date(input.scheduledAt) : null;
     if (!at || Number.isNaN(at.getTime())) throw new ChannelsError("invalid_schedule", "That date is not valid.", 400);
     sets.push("scheduled_at = ?");
@@ -306,8 +323,9 @@ export async function publishPost(user: { sub: string; role: string }, postId: s
     const asset = await getAsset(post.video_asset_id);
     if (!asset || asset.status !== "ready") throw new ChannelsError("video_not_ready", "Your video is still processing. Try again in a moment.", 409);
   }
-  const poll = parseJson<{ options: string[] }>(post.poll_json, { options: [] });
-  const status = (await needsReview(post.publisher_type, post.publisher_id, `${post.caption ?? ""} ${poll.options.join(" ")}`, cfg)) ? "review" : "published";
+  const poll = parseJson<{ question?: string; options: string[] }>(post.poll_json, { options: [] });
+  const tags = parseJson<string[]>(post.tags_json, []);
+  const status = (await needsReview(post.publisher_type, post.publisher_id, `${post.caption ?? ""} ${poll.question ?? ""} ${poll.options.join(" ")} ${tags.join(" ")}`, cfg)) ? "review" : "published";
   await db.execute({
     sql: `UPDATE posts SET status = ?, scheduled_at = NULL, published_at = CASE WHEN ? = 'published' THEN datetime('now') ELSE published_at END, updated_at = datetime('now') WHERE id = ?`,
     args: [status, status, postId],
@@ -337,11 +355,16 @@ export async function moderatePost(postId: string, action: "approve" | "remove",
 export async function publishDuePosts(): Promise<number> {
   const cfg = await requireChannels().catch(() => null);
   if (!cfg) return 0;
-  const due = (await db.execute({ sql: "SELECT * FROM posts WHERE status = 'scheduled' AND scheduled_at <= datetime('now') LIMIT 100", args: [] })).rows as unknown as PostRow[];
+  const due = (await db.execute({ sql: "SELECT * FROM posts WHERE status = 'scheduled' AND scheduled_at <= datetime('now') ORDER BY scheduled_at ASC LIMIT 100", args: [] })).rows as unknown as PostRow[];
   let n = 0;
   for (const post of due) {
-    const poll = parseJson<{ options: string[] }>(post.poll_json, { options: [] });
-    let status = (await needsReview(post.publisher_type, post.publisher_id, `${post.caption ?? ""} ${poll.options.join(" ")}`, cfg)) ? "review" : "published";
+    if (post.publisher_type === "channel") {
+      const ch = await getChannelById(post.publisher_id);
+      if (!ch || ch.status !== "active") continue;
+    }
+    const poll = parseJson<{ question?: string; options: string[] }>(post.poll_json, { options: [] });
+    const tags = parseJson<string[]>(post.tags_json, []);
+    let status = (await needsReview(post.publisher_type, post.publisher_id, `${post.caption ?? ""} ${poll.question ?? ""} ${poll.options.join(" ")} ${tags.join(" ")}`, cfg)) ? "review" : "published";
     if (post.video_asset_id) {
       const asset = await getAsset(post.video_asset_id);
       if (!asset || asset.status === "failed" || asset.status === "deleted") status = "removed";
@@ -418,6 +441,8 @@ export function serializePost(p: PostRow, ctx: SerializeCtx) {
   const publisher = ctx.publishers.get(publisherKey(p.publisher_type, p.publisher_id)) ?? null;
   const tally = ctx.pollTotals.get(p.id) ?? [];
   const caption = p.caption ?? "";
+  const eventView = ctx.events.get(p.id) ?? null;
+  const premiereLocked = !isAuthor && eventView?.kind === "premiere" && eventView.status === "scheduled";
   return {
     id: p.id,
     publisher: publisher ? { ...publisher, avatarUrl: absUrl(ctx.origin, publisher.avatarUrl) } : null,
@@ -431,7 +456,7 @@ export function serializePost(p: PostRow, ctx: SerializeCtx) {
           images: (media.images ?? []).map((i) => absUrl(ctx.origin, i)),
           audioUrl: absUrl(ctx.origin, media.audioPath),
           liveUrl: media.liveUrl ?? null,
-          videoAssetId: p.video_asset_id,
+          videoAssetId: premiereLocked ? null : p.video_asset_id,
           coverUrl: absUrl(ctx.origin, p.cover_url) ?? (protectedVideo ? null : ((asset?.poster_url as string) ?? null)),
           durationSeconds: asset ? Number(asset.duration_seconds) || null : null,
         },
@@ -515,11 +540,12 @@ export async function spotlightFeed(viewerId: string | null, cfg: ChannelsConfig
 
 /** A channel's own page of posts, newest first. */
 export async function channelPosts(channelId: string, cursor: number, pageSize: number): Promise<{ posts: PostRow[]; nextCursor: number | null }> {
+  const env = await getPlatformEnvironment();
   const rows = (await db.execute({
-    sql: `SELECT * FROM posts WHERE publisher_type = 'channel' AND publisher_id = ? AND status = 'published' AND to_channel = 1
+    sql: `SELECT * FROM posts WHERE publisher_type = 'channel' AND publisher_id = ? AND environment = ? AND status = 'published' AND to_channel = 1
             AND NOT (type = 'live' AND COALESCE(live_status, '') = 'ended')
           ORDER BY published_at DESC LIMIT ? OFFSET ?`,
-    args: [channelId, pageSize + 1, cursor],
+    args: [channelId, env, pageSize + 1, cursor],
   })).rows as unknown as PostRow[];
   return { posts: rows.slice(0, pageSize), nextCursor: rows.length > pageSize ? cursor + pageSize : null };
 }

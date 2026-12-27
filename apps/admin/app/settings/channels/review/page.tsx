@@ -12,10 +12,10 @@ import { useAuth } from "../../../../lib/auth-context";
 
 import { Act, Empty, ReviewLoadError, useReviewRows } from "../../../../components/channels/ReviewControls";
 
-type Tab = "posts" | "reports" | "kyc" | "channels" | "payouts" | "rates";
+type Tab = "posts" | "reports" | "live" | "kyc" | "channels" | "payouts" | "rates";
 const TABS: Array<{ id: Tab; label: string }> = [
-  { id: "posts", label: "Posts" }, { id: "reports", label: "Reports" }, { id: "kyc", label: "Verification" },
-  { id: "channels", label: "Channels" }, { id: "payouts", label: "Payouts" }, { id: "rates", label: "Reward rate" },
+  { id: "posts", label: "Posts" }, { id: "reports", label: "Reports" }, { id: "live", label: "Live now" },
+  { id: "kyc", label: "Verification" }, { id: "channels", label: "Channels" }, { id: "payouts", label: "Payouts" }, { id: "rates", label: "Reward rate" },
 ];
 
 function PostsTab({ canModerate }: { canModerate: boolean }) {
@@ -193,19 +193,63 @@ function ChannelsTab({ canModerate }: { canModerate: boolean }) {
   );
 }
 
-function PayoutsTab() {
-  const [rows, setRows] = useState<Awaited<ReturnType<typeof api.adminChannelWithdrawals>>["withdrawals"] | null>(null);
-  useEffect(() => { api.adminChannelWithdrawals().then((r) => setRows(r.withdrawals)).catch(() => setRows([])); }, []);
-  if (rows?.length === 0) return <Empty text="No withdrawals yet." />;
+function LiveTab({ canModerate }: { canModerate: boolean }) {
+  const read = useCallback(async () => (await api.adminLiveStreams()).streams, []);
+  const { rows, failed, reload: load } = useReviewRows(read);
+  if (failed) return <ReviewLoadError message="Live streams couldn’t load." retry={load} />;
+  if (rows === null) return <Empty text="Loading live streams…" />;
+  if (rows.length === 0) return <Empty text="No live streams on air right now." />;
+  return (
+    <div className="space-y-3">
+      {rows.map((s) => (
+        <div key={s.id} className="rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-bold text-ink">{s.title || "Untitled live stream"} <span className="text-xs font-semibold text-ink-500">· {s.hostName} · {s.publisherType}</span></p>
+              <p className="text-xs text-ink-500">Peak {s.peakViewers} viewers · {s.comments} comments · started {when(s.startedAt)}</p>
+            </div>
+            <Pill tone="red">LIVE</Pill>
+          </div>
+          {canModerate && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Act label="Force end & remove" tone="red" needsReason="Why is this live stream being ended?" onRun={(r) => api.adminEndLiveStream(s.id, r ?? "")} done={load} />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PayoutsTab({ canSettle }: { canSettle: boolean }) {
+  const read = useCallback(async () => (await api.adminChannelWithdrawals()).withdrawals, []);
+  const { rows, failed, reload: load } = useReviewRows(read);
+  if (failed) return <ReviewLoadError message="Withdrawals couldn’t load." retry={load} />;
+  if (rows === null) return <Empty text="Loading withdrawals…" />;
+  if (rows.length === 0) return <Empty text="No withdrawals yet." />;
   return (
     <div className="space-y-2">
-      {rows?.map((w) => (
-        <div key={w.id} className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
-          <div>
-            <p className="text-sm font-bold text-ink">{ugx(w.amountUgx)} <span className="text-xs font-semibold text-ink-500">· {w.userName} · {w.phone}</span></p>
-            <p className="text-xs text-ink-500">{w.network ?? "mobile money"} · {when(w.createdAt)}{w.environment === "sandbox" ? " · sandbox" : ""}</p>
+      {rows.map((w) => (
+        <div key={w.id} className="space-y-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-bold text-ink">{ugx(w.amountUgx)} <span className="text-xs font-semibold text-ink-500">· {w.userName} · {w.phone}</span></p>
+              <p className="text-xs text-ink-500">
+                {w.provider === "bank_transfer" ? "Bank transfer" : (w.network ?? "mobile money")}
+                {w.network && w.provider === "bank_transfer" ? ` (${w.network})` : ""}
+                {w.accountName ? ` · ${w.accountName}` : ""}
+                {w.accountNumber ? ` · ${w.accountNumber}` : ""}
+                {" · "}{when(w.createdAt)}{w.environment === "sandbox" ? " · sandbox" : ""}
+              </p>
+            </div>
+            <Pill tone={w.status === "successful" ? "green" : w.status === "failed" ? "red" : "gold"}>{w.status}</Pill>
           </div>
-          <Pill tone={w.status === "successful" ? "green" : w.status === "failed" ? "red" : "gold"}>{w.status}</Pill>
+          {canSettle && w.provider === "bank_transfer" && w.status === "pending" && (
+            <div className="flex flex-wrap gap-2">
+              <Act label="Mark paid" tone="gold" onRun={() => api.adminSettleChannelWithdrawal(w.id, "paid")} done={load} />
+              <Act label="Fail & refund" tone="red" needsReason="Why did this bank transfer fail?" onRun={(r) => api.adminSettleChannelWithdrawal(w.id, "failed", r)} done={load} />
+            </div>
+          )}
         </div>
       ))}
     </div>
@@ -217,11 +261,14 @@ function RatesTab({ canManage }: { canManage: boolean }) {
   const [from, setFrom] = useState(() => new Date().toISOString().slice(0, 10));
   const [rate, setRate] = useState(0);
   const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(() => { api.adminRewardRates().then(setData).catch(() => setData({ rates: [], currentUgxPer1000: 0 })); }, []);
   useEffect(load, [load]);
   async function add(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setErr(null);
     try {
       await api.adminAddRewardRate({ effectiveFrom: new Date(`${from}T00:00:00Z`).toISOString(), ugxPer1000Points: rate, note: note.trim() || undefined });
@@ -229,6 +276,8 @@ function RatesTab({ canManage }: { canManage: boolean }) {
       load();
     } catch (x) {
       setErr(errorMessage(x));
+    } finally {
+      setBusy(false);
     }
   }
   return (
@@ -245,7 +294,7 @@ function RatesTab({ canManage }: { canManage: boolean }) {
           <Field id="rt-rate" label="UGX per 1,000 points"><input id="rt-rate" type="number" min={0} step={100} required value={rate} onChange={(e) => setRate(Number(e.target.value))} className="w-full text-sm text-ink outline-none" /></Field>
           <Field id="rt-note" label="Note (optional)"><input id="rt-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} className="w-full text-sm text-ink outline-none" /></Field>
           {err && <p className="text-xs text-red-600">{err}</p>}
-          <button type="submit" className="admin-btn-gold min-h-11 px-6 text-sm font-bold">Add rate</button>
+          <button type="submit" disabled={busy} className="admin-btn-gold min-h-11 px-6 text-sm font-bold disabled:opacity-60">{busy ? "Adding…" : "Add rate"}</button>
         </form>
       )}
       <div className="space-y-2">
@@ -269,23 +318,25 @@ function Review() {
   if (params.get("tab") === "causes") redirect("/settings/clarion/review?tab=causes");
   if (params.get("tab") === "group-refunds") redirect("/settings/clarion/review?tab=group-refunds");
   return (
-    <SettingsPageShell title="Channels review" description="Posts, reports, identity checks, payouts and the reward rate." loading={false}>
+    <SettingsPageShell title="Channels review" description="Posts, reports, live streams, identity checks, payouts and the reward rate." loading={false}>
       <div role="tablist" aria-label="Review queues" className="filter-bar flex flex-wrap gap-2">
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`rounded-full px-4 py-2 text-sm font-bold ${tab === t.id ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>{t.label}</button>
         ))}
       </div>
-      {!hasPermission(role, "channels.view") && (
+      {!hasPermission(role, "channels.view") ? (
         <div className="flex items-center gap-3 rounded-2xl bg-red-50 p-4 text-sm text-red-700"><AlertCircle className="h-5 w-5" /><p>Your role cannot view Channels.</p></div>
+      ) : (
+        <section className={CARD}>
+          {tab === "posts" && <PostsTab canModerate={hasPermission(role, "channels.moderate")} />}
+          {tab === "reports" && <PostReports canModerate={hasPermission(role, "channels.moderate")} />}
+          {tab === "live" && <LiveTab canModerate={hasPermission(role, "channels.moderate")} />}
+          {tab === "kyc" && (hasPermission(role, "channels.kyc") ? <KycTab canReview /> : <Empty text="Your role cannot review identity checks." />)}
+          {tab === "channels" && <ChannelsTab canModerate={hasPermission(role, "channels.moderate")} />}
+          {tab === "payouts" && <PayoutsTab canSettle={hasPermission(role, "channels.kyc")} />}
+          {tab === "rates" && <RatesTab canManage={hasPermission(role, "settings.manage")} />}
+        </section>
       )}
-      <section className={CARD}>
-        {tab === "posts" && <PostsTab canModerate={hasPermission(role, "channels.moderate")} />}
-        {tab === "reports" && <PostReports canModerate={hasPermission(role, "channels.moderate")} />}
-        {tab === "kyc" && (hasPermission(role, "channels.kyc") ? <KycTab canReview /> : <Empty text="Your role cannot review identity checks." />)}
-        {tab === "channels" && <ChannelsTab canModerate={hasPermission(role, "channels.moderate")} />}
-        {tab === "payouts" && <PayoutsTab />}
-        {tab === "rates" && <RatesTab canManage={hasPermission(role, "settings.manage")} />}
-      </section>
     </SettingsPageShell>
   );
 }

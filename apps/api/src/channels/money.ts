@@ -2,6 +2,7 @@ import { parseGiftOptions, type ChannelsConfig } from "@peebee/shared";
 import { db, type DbStatement } from "../db/client.js";
 import { postLedgerTransaction } from "../ledger/service.js";
 import { newId } from "../lib/ids.js";
+import { hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
 import { scheduleMoneyAlert } from "../wallet/alerts.js";
 import { creditWallet, debitWallet } from "../wallet/service.js";
@@ -9,6 +10,20 @@ import { activeSubscription } from "./access.js";
 import { addDays, ChannelsError, requireMoney, sqlTime, type Row } from "./common.js";
 import { getChannelById } from "./channels.js";
 import { getPost } from "./posts.js";
+
+/** True when a user ID belongs to an automated Stream curator bot (never monetizable). */
+export async function isStreamBot(userId: string): Promise<boolean> {
+  if (!(await hasTable("stream_bots"))) return false;
+  const row = (await db.execute({ sql: "SELECT user_id FROM stream_bots WHERE user_id = ?", args: [userId] })).rows[0];
+  return !!row;
+}
+
+/** True when the user owns a suspended channel in the given environment. */
+export async function channelIsSuspended(userId: string, environment: PlatformEnvironment): Promise<boolean> {
+  if (!(await hasTable("channels"))) return false;
+  const row = (await db.execute({ sql: "SELECT status FROM channels WHERE owner_id = ? AND environment = ? LIMIT 1", args: [userId, environment] })).rows[0] as Row | undefined;
+  return !!row && row.status === "suspended";
+}
 
 export type EarningKind = "membership" | "pay_per_view" | "tip" | "gift" | "ad_share" | "reward" | "cause_release";
 
@@ -40,6 +55,7 @@ export async function creditCreator(input: {
   note?: string;
   clearingPurpose?: string;
   environment?: PlatformEnvironment;
+  additionalStatements?: DbStatement[];
 }): Promise<{ netUgx: number; feeUgx: number; duplicate: boolean }> {
   const environment = input.environment ?? (await getPlatformEnvironment());
   const gross = Math.round(input.grossUgx);
@@ -64,6 +80,7 @@ export async function creditCreator(input: {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [newId("ern"), input.creatorId, input.kind, gross, fee, net, input.payerId ?? null, input.channelId ?? null, input.postId ?? null, input.sourceId, input.note ?? null, environment],
     },
+    ...(input.additionalStatements ?? []),
   ];
   const tx = await postLedgerTransaction({
     kind: `creator:${input.kind}`,
@@ -80,6 +97,7 @@ export async function creditCreator(input: {
 
 /** Takes money out of a creator's available balance, only if it covers it. Returns false when it does not. */
 export async function debitCreator(userId: string, amountUgx: number, environment: PlatformEnvironment): Promise<boolean> {
+  if (!Number.isSafeInteger(amountUgx) || amountUgx <= 0) throw new Error("Creator debit must be a positive whole UGX amount");
   const res = await db.execute({
     sql: "UPDATE creator_balances SET available_ugx = available_ugx - ? WHERE user_id = ? AND environment = ? AND available_ugx >= ?",
     args: [amountUgx, userId, environment, amountUgx],
@@ -88,12 +106,13 @@ export async function debitCreator(userId: string, amountUgx: number, environmen
 }
 
 export async function restoreCreator(userId: string, amountUgx: number, environment: PlatformEnvironment): Promise<void> {
+  if (!Number.isSafeInteger(amountUgx) || amountUgx <= 0) throw new Error("Creator restore must be a positive whole UGX amount");
   await db.execute({ sql: "UPDATE creator_balances SET available_ugx = available_ugx + ? WHERE user_id = ? AND environment = ?", args: [amountUgx, userId, environment] });
 }
 
 /** The ledger side of money leaving a creator's balance (a payout, or a move to their wallet). */
-export async function postCreatorDebit(input: { userId: string; amountUgx: number; purpose: string; key: string; environment: PlatformEnvironment; note?: string }): Promise<void> {
-  await postLedgerTransaction({
+export async function postCreatorDebit(input: { userId: string; amountUgx: number; purpose: string; key: string; environment: PlatformEnvironment; note?: string; additionalStatements?: DbStatement[] }): Promise<{ id: string; duplicate: boolean }> {
+  return postLedgerTransaction({
     kind: `creator:${input.purpose}`,
     idempotencyKey: `creator-debit:${input.key}`,
     environment: input.environment,
@@ -104,6 +123,7 @@ export async function postCreatorDebit(input: { userId: string; amountUgx: numbe
       { ownerType: "customer", ownerId: input.userId, purpose: "creator_earnings", environment: input.environment, amount: -input.amountUgx },
       { ownerType: "platform", ownerId: "platform", purpose: input.purpose, environment: input.environment, amount: input.amountUgx },
     ],
+    additionalStatements: input.additionalStatements,
   });
 }
 
@@ -136,6 +156,7 @@ async function ownChannel(userId: string) {
 
 export async function createTier(userId: string, input: TierInput): Promise<Row> {
   const cfg = await requireMoney("memberships");
+  if (await isStreamBot(userId)) throw new ChannelsError("bot_not_monetizable", "Automated accounts cannot sell memberships.", 403);
   const ch = await ownChannel(userId);
   const count = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM channel_tiers WHERE channel_id = ? AND active = 1", args: [ch.id as string] })).rows[0] as Row).n);
   if (count >= cfg.monetization.maxTiers) throw new ChannelsError("too_many_tiers", `You can have up to ${cfg.monetization.maxTiers} tiers.`, 400);
@@ -189,13 +210,14 @@ export async function subscribe(userId: string, tierId: string): Promise<Row> {
   const cfg = await requireMoney("memberships");
   const tier = (await db.execute({ sql: "SELECT * FROM channel_tiers WHERE id = ? AND active = 1", args: [tierId] })).rows[0] as Row | undefined;
   if (!tier) throw new ChannelsError("not_found", "That membership is not available.", 404);
+  const env = await getPlatformEnvironment();
   const channel = await getChannelById(String(tier.channel_id));
-  if (!channel || channel.status !== "active") throw new ChannelsError("not_found", "That channel is not available.", 404);
+  if (!channel || channel.status !== "active" || channel.environment !== env) throw new ChannelsError("not_found", "That channel is not available.", 404);
+  if (await isStreamBot(channel.owner_id)) throw new ChannelsError("bot_not_monetizable", "This channel does not accept memberships.", 403);
   if (channel.owner_id === userId) throw new ChannelsError("own_channel", "You cannot join your own channel.", 400);
   const existing = await activeSubscription(userId, channel.id);
   if (existing) throw new ChannelsError("already_member", "You are already a member of this channel.", 409);
 
-  const env = await getPlatformEnvironment();
   const price = Number(tier.price_ugx);
   const subId = newId("sub");
   const periodEnd = sqlTime(addDays(new Date(), Number(tier.period_days)));
@@ -210,6 +232,9 @@ export async function subscribe(userId: string, tierId: string): Promise<Row> {
   } catch (err) {
     await refundWallet(userId, price, "Membership could not be completed", env);
     await db.execute({ sql: "DELETE FROM channel_subscriptions WHERE id = ?", args: [subId] }).catch(() => {});
+    if (String((err as Error)?.message ?? "").toLowerCase().includes("unique")) {
+      throw new ChannelsError("already_member", "You are already a member of this channel.", 409);
+    }
     throw err;
   }
   return (await db.execute({ sql: "SELECT * FROM channel_subscriptions WHERE id = ?", args: [subId] })).rows[0] as Row;
@@ -222,11 +247,12 @@ export async function cancelSubscription(userId: string, subId: string): Promise
 }
 
 export async function mySubscriptions(userId: string): Promise<Row[]> {
+  const env = await getPlatformEnvironment();
   return (await db.execute({
     sql: `SELECT s.id, s.status, s.price_ugx, s.current_period_end, s.auto_renew, t.name AS tier_name, c.id AS channel_id, c.handle, c.display_name, c.avatar_url
           FROM channel_subscriptions s JOIN channel_tiers t ON t.id = s.tier_id JOIN channels c ON c.id = s.channel_id
-          WHERE s.user_id = ? AND s.status IN ('active', 'cancelled') ORDER BY s.current_period_end DESC`,
-    args: [userId],
+          WHERE s.user_id = ? AND s.environment = ? AND s.status IN ('active', 'cancelled') ORDER BY s.current_period_end DESC`,
+    args: [userId, env],
   })).rows as Row[];
 }
 
@@ -234,10 +260,11 @@ export async function mySubscriptions(userId: string): Promise<Row[]> {
 export async function renewSubscriptions(): Promise<{ renewed: number; expired: number }> {
   const out = { renewed: 0, expired: 0 };
   const cfg = await requireMoney().catch(() => null);
+  if (!cfg) return out;
   const due = (await db.execute({ sql: "SELECT * FROM channel_subscriptions WHERE status IN ('active', 'cancelled') AND current_period_end <= datetime('now') LIMIT 200", args: [] })).rows as Row[];
   for (const s of due) {
     const id = String(s.id);
-    if (!cfg || Number(s.auto_renew) !== 1 || s.status !== "active") {
+    if (Number(s.auto_renew) !== 1 || s.status !== "active") {
       const r = await db.execute({ sql: "UPDATE channel_subscriptions SET status = 'expired', updated_at = datetime('now') WHERE id = ? AND current_period_end <= datetime('now')", args: [id] });
       out.expired += r.rowsAffected ? 1 : 0;
       continue;
@@ -256,7 +283,8 @@ export async function renewSubscriptions(): Promise<{ renewed: number; expired: 
       out.expired += 1;
       continue;
     }
-    const next = sqlTime(addDays(new Date(`${String(s.current_period_end).replace(" ", "T")}Z`), Number(s.period_days)));
+    const baseMs = Math.max(Date.now(), new Date(`${String(s.current_period_end).replace(" ", "T")}Z`).getTime());
+    const next = sqlTime(addDays(new Date(baseMs), Number(s.period_days)));
     const renewals = Number(s.renewals) + 1;
     const moved = await db.execute({
       sql: "UPDATE channel_subscriptions SET current_period_end = ?, renewals = ?, updated_at = datetime('now') WHERE id = ? AND renewals = ?",
@@ -287,13 +315,18 @@ export async function renewSubscriptions(): Promise<{ renewed: number; expired: 
 
 export async function unlockPost(userId: string, postId: string): Promise<void> {
   const cfg = await requireMoney("payPerView");
+  const env = await getPlatformEnvironment();
   const post = await getPost(postId);
-  if (!post || post.status !== "published" || post.access !== "pay_per_view") throw new ChannelsError("not_found", "Post not found.", 404);
+  if (!post || post.status !== "published" || post.access !== "pay_per_view" || post.environment !== env) throw new ChannelsError("not_found", "Post not found.", 404);
+  if (post.publisher_type === "channel") {
+    const ch = await getChannelById(post.publisher_id);
+    if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "Post not found.", 404);
+  }
+  if (await isStreamBot(post.author_id)) throw new ChannelsError("bot_not_monetizable", "This post cannot be unlocked.", 403);
   if (post.author_id === userId) throw new ChannelsError("own_post", "This is your own post.", 400);
   const already = (await db.execute({ sql: "SELECT 1 FROM post_unlocks WHERE post_id = ? AND user_id = ?", args: [postId, userId] })).rows[0];
   if (already) return;
   const price = Number(post.price_ugx);
-  const env = await getPlatformEnvironment();
   await chargeWallet(userId, price, "Unlocked a post", post.author_id, env);
   try {
     const ins = await db.execute({ sql: "INSERT OR IGNORE INTO post_unlocks (post_id, user_id, price_ugx) VALUES (?, ?, ?)", args: [postId, userId, price] });
@@ -310,8 +343,10 @@ export async function unlockPost(userId: string, postId: string): Promise<void> 
 export async function sendTip(userId: string, channelId: string, input: { amountUgx: number; postId?: string | null; gift?: string | null }): Promise<{ kind: EarningKind }> {
   const isGift = !!input.gift;
   const cfg = await requireMoney(isGift ? "gifts" : "tips");
+  const env = await getPlatformEnvironment();
   const channel = await getChannelById(channelId);
-  if (!channel || channel.status !== "active") throw new ChannelsError("not_found", "Channel not found.", 404);
+  if (!channel || channel.status !== "active" || channel.environment !== env) throw new ChannelsError("not_found", "Channel not found.", 404);
+  if (await isStreamBot(channel.owner_id)) throw new ChannelsError("bot_not_monetizable", "Automated accounts cannot receive tips or gifts.", 403);
   if (channel.owner_id === userId) throw new ChannelsError("own_channel", "You cannot tip yourself.", 400);
   let amount = Math.round(input.amountUgx);
   if (isGift) {
@@ -324,10 +359,9 @@ export async function sendTip(userId: string, channelId: string, input: { amount
   let postId: string | null = null;
   if (input.postId) {
     const post = await getPost(input.postId);
-    if (post && post.publisher_id === channelId) postId = post.id;
+    if (post && post.publisher_id === channelId && post.environment === env) postId = post.id;
   }
   const kind: EarningKind = isGift ? "gift" : "tip";
-  const env = await getPlatformEnvironment();
   const transferId = `${kind}:${newId("tip")}`;
   await chargeWallet(userId, amount, `${isGift ? "Gift" : "Tip"} to ${channel.display_name}`, channel.owner_id, env);
   try {

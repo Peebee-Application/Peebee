@@ -30,8 +30,8 @@ export async function entitlement(post: PostAccessFields, viewerId: string | nul
   if (sub) {
     let tierOk = true;
     if (post.min_tier_id && post.access === "members") {
-      const need = (await db.execute({ sql: "SELECT price_ugx FROM channel_tiers WHERE id = ?", args: [post.min_tier_id] })).rows[0] as Row | undefined;
-      tierOk = !need || Number(sub.tier_price) >= Number(need.price_ugx);
+      const need = (await db.execute({ sql: "SELECT price_ugx FROM channel_tiers WHERE id = ? AND channel_id = ?", args: [post.min_tier_id, post.publisher_id] })).rows[0] as Row | undefined;
+      tierOk = !!need && Number(sub.tier_price) >= Number(need.price_ugx);
     }
     if (post.access === "members" && tierOk) return { allowed: true, reason: "member" };
     if (post.access === "pay_per_view" && cfg.monetization.membersGetPayPerViewFree) return { allowed: true, reason: "member" };

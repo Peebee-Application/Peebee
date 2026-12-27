@@ -15,11 +15,11 @@ import { buildVast, EMPTY_VAST } from "./vast.js";
  */
 export const adsRoutes = new Hono();
 
-/** The signed-in viewer's id if there is a valid token, otherwise a hash of the visitor. */
+/** The signed-in viewer's id if there is a valid token, otherwise a hash of their IP (never User-Agent). */
 async function viewerKey(c: Context): Promise<string> {
   const user = await resolveOptionalAuth(c);
   if (user) return user.sub;
-  return `anon_${await hashKey(`${clientIp(c)}|${c.req.header("user-agent") ?? ""}`)}`;
+  return `anon_${await hashKey(clientIp(c))}`;
 }
 
 const origin = (c: Context) => new URL(c.req.url).origin;
@@ -70,6 +70,8 @@ adsRoutes.get("/ads/vast", async (c) => {
 
 /** Player beacons. GET so a VAST tracking pixel can call it; always answers 204 so a player never stalls on it. */
 adsRoutes.on(["GET", "POST"], "/ads/e/:token/:event", async (c) => {
+  const quota = await consume(`ad-event:${await hashKey(clientIp(c))}`, 600, 3600);
+  if (!quota.allowed) return c.body(null, 204);
   const event = (c.req.param("event") as string);
   if ((AD_EVENTS as readonly string[]).includes(event) && event !== "click") {
     await recordEvent((c.req.param("token") as string), event as AdEvent).catch((err) => console.error("ad event failed:", err));
@@ -80,7 +82,10 @@ adsRoutes.on(["GET", "POST"], "/ads/e/:token/:event", async (c) => {
 /** A click: counted once, then the viewer goes to the advertiser's page. */
 adsRoutes.get("/ads/click/:token", async (c) => {
   const token = (c.req.param("token") as string);
-  const result = await recordEvent(token, "click").catch(() => ({ recorded: false, clickUrl: null as string | null }));
+  const quota = await consume(`ad-click:${await hashKey(clientIp(c))}`, 120, 3600);
+  const result = quota.allowed
+    ? await recordEvent(token, "click").catch(() => ({ recorded: false, clickUrl: null as string | null }))
+    : { recorded: false, clickUrl: null as string | null };
   const target = result.clickUrl ?? (await clickTarget(token));
   // Only ever send people to an https address the admin approved with the creative.
   if (!target || !/^https:\/\//i.test(target)) return c.body(null, 204);

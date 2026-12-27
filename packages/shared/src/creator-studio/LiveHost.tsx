@@ -266,8 +266,9 @@ export function LiveHost() {
       {/* top bar */}
       <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-4" style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}>
         {live_ ? (
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1.5 text-xs font-extrabold tracking-wide"><span className="h-2 w-2 animate-pulse rounded-full bg-white" />LIVE {clock(elapsed)}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1.5 text-xs font-extrabold tracking-wide"><span className="h-2 w-2 animate-pulse rounded-full bg-white" />{live_.mock ? "DEMO" : "LIVE"} {clock(elapsed)}</span>
+            {live_.mock && <span className="inline-flex items-center rounded-full bg-amber-500/90 px-2.5 py-1 text-[11px] font-extrabold text-black">Practice mode · not broadcasting</span>}
             <span className="inline-flex items-center gap-1.5 rounded-full bg-black/50 px-3 py-1.5 text-xs font-bold backdrop-blur-md"><Eye className="h-3.5 w-3.5" aria-hidden />{(feed.state?.viewers ?? 0).toLocaleString()}</span>
           </div>
         ) : (

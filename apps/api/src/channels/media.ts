@@ -54,7 +54,12 @@ mediaRoutes.post("/channels/media", requireAuth, bodyLimit({ maxSize: 101 * 1024
 
 /** Public pictures and audio. Only keys under the public prefix; ID documents live elsewhere. */
 mediaRoutes.get("/public/media/*", async (c) => {
-  const key = decodeURIComponent(new URL(c.req.url).pathname.replace(/^\/v1\/public\/media\//, ""));
+  let key: string;
+  try {
+    key = decodeURIComponent(new URL(c.req.url).pathname.replace(/^\/v1\/public\/media\//, ""));
+  } catch {
+    return c.json({ error: "not_found" }, 404);
+  }
   // Product photos and videos from the add-item wizard are public too (marketplace/store-items.ts).
   // Hire showcase photos and videos are public too (talent/hire-files.ts). Hire documents (talent-docs/) never are.
   if (!(key.startsWith(PUBLIC_MEDIA_PREFIX) || key.startsWith("store-media/") || key.startsWith("talent-media/")) || key.includes("..")) return c.json({ error: "not_found" }, 404);
@@ -63,13 +68,14 @@ mediaRoutes.get("/public/media/*", async (c) => {
   return new Response(object.body, { headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream"), "Cache-Control": "public, max-age=31536000, immutable" } });
 });
 
-/** Accept only our own public media paths (or public https addresses) as an image/audio reference. */
-export function ownMediaPath(value: unknown): string | null {
+/** Accept only our own public media paths as an image/audio reference; when ownerUserId is given, require ownership. */
+export function ownMediaPath(value: unknown, ownerUserId?: string): string | null {
   if (typeof value !== "string") return null;
-  if (value.startsWith("/v1/public/media/channels/") && !value.includes("..") && value.length < 300) return value;
+  const requiredPrefix = ownerUserId ? `/v1/public/media/channels/${ownerUserId}/` : "/v1/public/media/channels/";
+  if (value.startsWith(requiredPrefix) && !value.includes("..") && value.length < 300) return value;
   try {
     const u = new URL(value);
-    if (u.pathname.startsWith("/v1/public/media/channels/") && !u.pathname.includes("..")) return u.pathname;
+    if (u.pathname.startsWith(requiredPrefix) && !u.pathname.includes("..") && u.pathname.length < 300) return u.pathname;
   } catch {
     /* not a URL */
   }

@@ -205,8 +205,9 @@ export async function serializeChannel(ch: Row, origin: string, viewerId: string
 
 export async function follow(userId: string, channelId: string): Promise<void> {
   await requireChannels();
+  const env = await getPlatformEnvironment();
   const ch = await getChannelById(channelId);
-  if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "Channel not found.", 404);
+  if (!ch || ch.status !== "active" || ch.environment !== env) throw new ChannelsError("not_found", "Channel not found.", 404);
   if (ch.owner_id === userId) throw new ChannelsError("own_channel", "You cannot follow your own channel.", 400);
   const res = await db.execute({ sql: "INSERT OR IGNORE INTO channel_follows (channel_id, user_id) VALUES (?, ?)", args: [channelId, userId] });
   if (res.rowsAffected) await db.execute({ sql: "UPDATE channels SET follower_count = follower_count + 1 WHERE id = ?", args: [channelId] });

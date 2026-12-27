@@ -152,7 +152,8 @@ creatorRoutes.post("/creator/withdrawals", requireAuth, async (c) => {
     if (!limit.allowed) throw new ChannelsError("rate_limited", "Too many attempts. Try again later.", 429);
     const body = z.object({ amountUgx: z.number(), payoutAccountId: z.string().max(80) }).safeParse(await c.req.json().catch(() => ({})));
     if (!body.success) throw new ChannelsError("invalid_body", "Check the amount and account.", 400);
-    return c.json(await withdraw(user.sub, body.data), 201);
+    const idempotencyKey = c.req.header("idempotency-key")?.trim().slice(0, 120) || undefined;
+    return c.json(await withdraw(user.sub, { ...body.data, idempotencyKey }), 201);
   } catch (err) {
     return fail(c, err);
   }
