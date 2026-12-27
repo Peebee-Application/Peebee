@@ -246,4 +246,65 @@ test("Peebee Groceries P0 remediation, Step 2 (Supermarkets & Grocery Shops), an
   await db.execute({ sql: "INSERT INTO merchant_outlets (id, merchant_id, category_id, name, code, lat, lng, status) VALUES ('out_live_chk', 'm_live_chk', ?, 'Live B', 'PEEBEE-LIVECHK', 0, 0, 'active')", args: [catId] });
   const crossEnvLookup = await req(riderToken, "/rider/merchant-outlets/PEEBEE-LIVECHK");
   assert.equal(crossEnvLookup.status, 404);
+
+  // 7. v2 Directory isolation, Entebbe discovery listings, Bromah field_verification gate, Market idempotency & dispute refund cap
+  const supDir = await json(await app.request("/v1/groceries/directory/supermarkets?lat=0.0564&lng=32.4637"));
+  assert.equal(supDir.enabled, true);
+  assert.equal(supDir.mode, "supermarkets");
+  assert.ok(supDir.items.some((i: any) => i.name === "Airgate247" && i.orderingEnabled === false && i.claimStatus === "unclaimed"));
+  assert.ok(!supDir.items.some((i: any) => i.name === "Bromah Supermarket"), "field_verification draft excluded from public directory");
+  assert.ok(!supDir.items.some((i: any) => i.entityType !== "supermarket"), "supermarkets directory never mixes shops or markets");
+
+  const shopDir = await json(await app.request("/v1/groceries/directory/shops?lat=0.0564&lng=32.4637"));
+  assert.equal(shopDir.enabled, true);
+  assert.ok(shopDir.items.some((i: any) => i.name === "KSL Stores Kitooro" && i.orderingEnabled === false));
+  assert.ok(!shopDir.items.some((i: any) => i.entityType !== "grocery_shop"));
+
+  const mktDir = await json(await app.request("/v1/groceries/directory/markets?lat=0.0564&lng=32.4637"));
+  assert.equal(mktDir.enabled, true);
+  assert.equal(mktDir.items.length, 2, "deduplicated Kitoro + Entebbe Central markets");
+  assert.ok(mktDir.items[0].name.includes("Kitoro"), "nearest market sorted first");
+
+  // Out-of-coverage location (e.g. Gulu) returns honest empty coverage
+  const farDir = await json(await app.request("/v1/groceries/directory/markets?lat=2.7724&lng=32.2881&radiusKm=15"));
+  assert.equal(farDir.items.length, 0);
+
+  // Market order Idempotency-Key replay & conflict check + variant validation
+  const idemPayload = {
+    title: "Kitoro Idem Test",
+    items: [{ variantId: "gvar_tomatoes_kg", name: "Fresh Tomatoes (1 kg)", quantity: 1.5, unitLabel: "kg", estimatedUnitPrice: 5000, maxUnitPrice: 6000, allowSubstitution: false }],
+    approvedBudgetUgx: 9000,
+    destinationArea: "Bugonga",
+    allowOutsideMarket: false,
+  };
+  const mIdem1 = await req(storeBuyer, "/groceries/markets/gmkt_kitoro/orders", "POST", idemPayload, { "Idempotency-Key": "mkt-idem-1" });
+  assert.equal(mIdem1.status, 201);
+  const mIdem1Body = await json(mIdem1);
+  const mIdem2 = await req(storeBuyer, "/groceries/markets/gmkt_kitoro/orders", "POST", idemPayload, { "Idempotency-Key": "mkt-idem-1" });
+  assert.equal(mIdem2.status, 200);
+  assert.equal((await json(mIdem2)).order.id, mIdem1Body.order.id);
+  const mIdemConflict = await req(storeBuyer, "/groceries/markets/gmkt_kitoro/orders", "POST", { ...idemPayload, approvedBudgetUgx: 12000 }, { "Idempotency-Key": "mkt-idem-1" });
+  assert.equal(mIdemConflict.status, 409);
+
+  // Admin dispute refund cap cannot exceed order total
+  const dspOver = await req(storeBuyer, "/groceries/disputes", "POST", {
+    orderId: mIdem1Body.order.id,
+    reason: "damaged",
+    isPerishable: true,
+    claimedAmountUgx: 500000,
+    notes: "Excessive claim test",
+  });
+  assert.equal(dspOver.status, 201);
+  const dspOverId = (await json(dspOver)).dispute.id;
+  const capReject = await admin.call(`/admin/groceries/disputes/${dspOverId}/resolve`, "POST", {
+    status: "resolved_refund",
+    resolutionNote: "Should reject over-cap refund",
+    refundAmountUgx: 500000,
+  });
+  assert.equal(capReject.status, 409);
+  assert.equal((await json(capReject)).error, "refund_exceeds_order_total");
+
+  // Admin discovery management can inspect & update Bromah draft
+  const adminDisc = await json(await admin.call("/admin/groceries/discovery"));
+  assert.ok(adminDisc.listings.some((l: any) => l.id === "gdisc_bromah_draft" && l.status === "field_verification"));
 });

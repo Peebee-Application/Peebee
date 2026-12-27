@@ -2,13 +2,38 @@
 
 import { useEffect, useState } from "react";
 import type { BagTrip } from "@peebee/shared";
-import { api } from "./api";
+import { api, errorMessage } from "./api";
 import type { CartItem } from "./cart";
 
 export type BagDeliveryMode = "rider" | "relay";
 
+export type BagAppliedDiscount = {
+  id: string;
+  storeId: string;
+  storeName?: string;
+  code: string;
+  title: string;
+  kind: "percent" | "fixed" | "free_delivery" | "bogo";
+  discountAmount: number;
+  freeDelivery: boolean;
+  minOrderAmount?: number;
+  expiresAt?: string | null;
+  bogoRule?: string;
+};
+
 export type BagQuote = {
   itemsTotal: number;
+  rawItemsTotal: number;
+  discountAmount: number;
+  appliedDiscount: BagAppliedDiscount | null;
+  appliedDiscounts: BagAppliedDiscount[];
+  promoPolicy?: {
+    stackingMode: "per_store" | "single_basket";
+    autoSelectionRule: "highest_value";
+    bogoRule: string;
+    minimumBasis: string;
+  };
+  loyaltyCashbackUgx: number;
   deliveryFee: number;
   total: number;
   /** The way this quote delivers. */
@@ -17,7 +42,16 @@ export type BagQuote = {
   options: { rider: number; relay: number | null };
   /** "Direct" is promised in under this many hours (admin setting). */
   directMaxHours: number | null;
-  stores: Array<{ storeId: string; storeName: string; itemsTotal: number; deliveryFee: number }>;
+  stores: Array<{
+    storeId: string;
+    storeName: string;
+    rawItemsTotal?: number;
+    discountAmount?: number;
+    itemsTotal: number;
+    deliveryFee: number;
+    freeDelivery?: boolean;
+    inventoryMode?: string;
+  }>;
   /** One rider's whole road trip, store to store and then to the customer. */
   trip: BagTrip | null;
   /** A long trip by matatu relay: the first rider collects from every store. */
@@ -60,7 +94,7 @@ export type BagQuoteInput = {
 export function useBagQuote(items: CartItem[], input: BagQuoteInput) {
   const { enabled, destination, deliveryMode, relayLastMile = "door", relayMeetStageId } = input;
   const [quote, setQuote] = useState<{ key: string; base: string; value: BagQuote } | null>(null);
-  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [failedState, setFailedState] = useState<{ key: string; message: string } | null>(null);
   const [retry, setRetry] = useState(0);
   const lat = destination?.lat;
   const lng = destination?.lng;
@@ -73,7 +107,7 @@ export function useBagQuote(items: CartItem[], input: BagQuoteInput) {
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
-    setFailedKey(null);
+    setFailedState(null);
     api
       .quoteMarketplaceCheckout({
         items: items.map((it) => ({
@@ -90,11 +124,18 @@ export function useBagQuote(items: CartItem[], input: BagQuoteInput) {
         if (cancelled) return;
         const relay = res.relay ?? null;
         const mode: BagDeliveryMode = res.deliveryMode ?? (relay && deliveryMode !== "rider" ? "relay" : "rider");
+        const appliedDiscounts = res.appliedDiscounts ?? (res.appliedDiscount ? [res.appliedDiscount] : []);
         setQuote({
           key,
           base,
           value: {
             itemsTotal: res.itemsTotal,
+            rawItemsTotal: res.rawItemsTotal ?? res.itemsTotal,
+            discountAmount: res.discountAmount ?? 0,
+            appliedDiscount: res.appliedDiscount ?? appliedDiscounts[0] ?? null,
+            appliedDiscounts,
+            promoPolicy: res.promoPolicy,
+            loyaltyCashbackUgx: res.loyaltyCashbackUgx ?? 0,
             deliveryFee: res.deliveryFee,
             total: res.total,
             deliveryMode: mode,
@@ -106,8 +147,8 @@ export function useBagQuote(items: CartItem[], input: BagQuoteInput) {
           },
         });
       })
-      .catch(() => {
-        if (!cancelled) setFailedKey(key);
+      .catch((err) => {
+        if (!cancelled) setFailedState({ key, message: errorMessage(err) });
       });
     return () => {
       cancelled = true;
@@ -118,6 +159,7 @@ export function useBagQuote(items: CartItem[], input: BagQuoteInput) {
   const current = active && quote?.key === key ? quote.value : null;
   // The latest quote for the same items and place, kept while a new choice loads so the choices don't flicker.
   const previous = active && quote?.base === base ? quote.value : null;
+  const failed = active && failedState?.key === key && !current;
   return {
     quote: current,
     relay: current ? current.relay : previous?.relay ?? null,
@@ -130,8 +172,9 @@ export function useBagQuote(items: CartItem[], input: BagQuoteInput) {
     mode: (deliveryMode ?? current?.deliveryMode ?? previous?.deliveryMode ?? null) as BagDeliveryMode | null,
     /** No delivery place yet: the customer must choose one before anything is priced. */
     needsDestination: enabled && items.length > 0 && !located,
-    loading: active && !current && failedKey !== key,
-    failed: active && failedKey === key && !current,
+    loading: active && !current && !failed,
+    failed,
+    failedMessage: failed ? failedState?.message ?? null : null,
     retry: () => setRetry((n) => n + 1),
   };
 }

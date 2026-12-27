@@ -40,6 +40,39 @@ export function createExtraSimulation() {
   }
   return async (url: URL, method: string, body: Record<string, unknown>): Promise<Response | null> => {
     const path = url.pathname;
+    if (path === "/v1/groceries/home") {
+      return json({
+        settings: { supermarketsEnabled: true, shopsEnabled: true, marketEnabled: true, smallSellerOnboardingEnabled: true, confirmAvailabilityEnabled: true, directoryRadiusKm: 15 },
+        supermarkets: [],
+        groceryShops: [],
+        markets: [
+          { id: "gmkt_kitoro", slug: "kitoro-market", name: "Kitoro Market", area: "Kitoro", city: "Entebbe", address: "Near Kitoro Taxi Park, Entebbe", lat: 0.0564, lng: 32.4637, default_shopping_fee: 3000, guide_count: 2, affiliated_vendor_count: 1, image_url: "/groceries/markets/kitoro.svg", market_days_label: "Daily · Practice sample" },
+        ],
+      });
+    }
+    const groceryDir = /^\/v1\/groceries\/directory\/(supermarkets|shops|markets)$/.exec(path);
+    if (groceryDir) {
+      const mode = groceryDir[1];
+      const items = mode === "markets"
+        ? [{ id: "gmkt_kitoro", slug: "kitoro-market", entityType: "market", name: "Kitoro Market", branchLabel: null, area: "Kitoro", city: "Entebbe", address: "Near Kitoro Taxi Park, Entebbe", lat: 0.0564, lng: 32.4637, distanceKm: 0.8, withinCoverage: true, openStatus: "unknown", inventoryMode: "market_guide", claimStatus: "candidate", orderingEnabled: true, imageUrl: "/groceries/markets/kitoro.svg", minOrderAmount: null, defaultShoppingFee: 3000, guideCount: 2, affiliatedVendorCount: 1, marketDaysLabel: "Daily · Practice sample", sourceNote: "Practice sample", sourceDate: "2026-12-26" }]
+        : mode === "supermarkets"
+          ? [{ id: "pe_lakeside_mart", slug: "lakeside-mart", entityType: "supermarket", name: "Lakeside Mart", branchLabel: "Entebbe Central", area: "Entebbe", city: "Entebbe", address: "Kampala Rd, Entebbe", lat: 0.061, lng: 32.464, distanceKm: 0.5, withinCoverage: true, openStatus: "open", inventoryMode: "stock_managed", claimStatus: "verified", orderingEnabled: true, imageUrl: null, minOrderAmount: 5000, defaultShoppingFee: null, guideCount: null, affiliatedVendorCount: null, marketDaysLabel: null, sourceNote: "Practice merchant", sourceDate: null }]
+          : [{ id: "gdisc_ksl_kitooro", slug: "ksl-stores-kitooro", entityType: "grocery_shop", name: "KSL Stores Kitooro", branchLabel: "Kitoro Leisure Park", area: "Kitoro", city: "Entebbe", address: "Kitoro Leisure Park", lat: 0.0563, lng: 32.4622, distanceKm: 0.6, withinCoverage: true, openStatus: "unknown", inventoryMode: "confirm_availability", claimStatus: "unclaimed", orderingEnabled: false, imageUrl: null, minOrderAmount: null, defaultShoppingFee: null, guideCount: null, affiliatedVendorCount: null, marketDaysLabel: null, sourceNote: "Unclaimed practice candidate", sourceDate: "2026-12-26" }];
+      return json({ mode, enabled: true, located: true, radiusKm: 15, total: items.length, offset: 0, limit: 40, items });
+    }
+    const groceryMarketDetail = /^\/v1\/groceries\/markets\/([^/]+)$/.exec(path);
+    if (groceryMarketDetail && method === "GET") {
+      return json({
+        market: { id: groceryMarketDetail[1], slug: "kitoro-market", name: "Kitoro Market", area: "Kitoro", city: "Entebbe", address: "Near Kitoro Taxi Park, Entebbe", lat: 0.0564, lng: 32.4637, default_shopping_fee: 3000, market_days_label: "Daily · Practice sample", image_url: "/groceries/markets/kitoro.svg" },
+        affiliatedVendorCount: 1,
+        guides: [
+          { id: "gmg_prac_1", market_id: groceryMarketDetail[1], variant_id: "gvar_tomatoes_kg", variant_label: "Fresh Tomatoes (1 kg)", variety: "Local", size_label: "Medium", color_label: "Red", ripeness_label: "Ripe", unit_label: "kg", unit_approximate: 0, quantity_step: 0.5, min_quantity: 0.5, image_url: "/groceries/variants/tomatoes-large.svg", image_is_illustrative: 1, quality_options_json: '["Firm ripe","Very ripe"]', family_id: "gfam_tomatoes", family_name: "Tomatoes", category: "Fresh Produce", is_perishable: 1, cold_chain_required: 0, min_price_ugx: 4000, max_price_ugx: 6000, availability_signal: "available", guide_source: "Practice sample", guide_updated_at: "2026-12-26" },
+        ],
+      });
+    }
+    if (/^\/v1\/groceries\/markets\/[^/]+\/orders$/.test(path) && method === "POST") {
+      return json({ ok: true, order: { id: `practice-mkt-${Date.now()}`, estimated_total: Number(body.approvedBudgetUgx ?? 10000) + 6000, delivery_fee: 3000, shopping_fee: 3000 }, fees: { shoppingFee: 3000, deliveryFee: 3000, approvedBudgetUgx: Number(body.approvedBudgetUgx ?? 10000), total: Number(body.approvedBudgetUgx ?? 10000) + 6000 } }, 201);
+    }
     if (path === "/v1/attention/settings") return json({ settings: DEFAULT_ATTENTION_SETTINGS, available: true });
     if (path === "/v1/attention/incoming") return json({ signal: null, settings: DEFAULT_ATTENTION_SETTINGS });
     if (path === "/v1/attention/messages/unread") return json({ message: null });

@@ -13,7 +13,8 @@ export async function optionalUser(c: Context): Promise<{ id: string; role: stri
 }
 
 export async function viewerKey(c: Context, user: { id: string } | null): Promise<string> {
-  return user ? user.id : `anon_${await hashKey(`${clientIp(c)}|${c.req.header("user-agent") ?? ""}`)}`;
+  // Key anonymous callers by IP alone so rotating User-Agent cannot bypass preview/view/reward limits.
+  return user ? user.id : `anon_${await hashKey(clientIp(c))}`;
 }
 
 export const originOf = (c: Context) => new URL(c.req.url).origin;

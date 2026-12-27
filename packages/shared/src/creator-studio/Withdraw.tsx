@@ -269,9 +269,9 @@ export default function WithdrawPage() {
     load();
   }, [load]);
 
-  // A payout in flight is checked every few seconds until it settles.
+  // A payout in flight is checked every few seconds until it settles (skip manual bank transfers).
   useEffect(() => {
-    const pending = o?.recent.filter((r) => r.status === "pending") ?? [];
+    const pending = o?.recent.filter((r) => r.status === "pending" && r.network !== "Bank") ?? [];
     if (pending.length === 0) return;
     timer.current = setInterval(async () => {
       for (const w of pending) await api.refreshCreatorWithdrawal(w.id).catch(() => undefined);
@@ -341,10 +341,34 @@ export default function WithdrawPage() {
           >
             <div className="flex flex-wrap gap-2">
               {o.accounts.map((a) => (
-                <Chip key={a.id} active={accountId === a.id} onClick={() => setAccountId(a.id)}>
-                  {a.type === "bank" ? `${a.network ?? "Bank"} · ` : ""}
-                  {a.accountName} · {a.accountMasked}
-                </Chip>
+                <div key={a.id} className="inline-flex items-center gap-1">
+                  <Chip active={accountId === a.id} onClick={() => setAccountId(a.id)}>
+                    {a.type === "bank" ? `${a.network ?? "Bank"} · ` : ""}
+                    {a.accountName} · {a.accountMasked}
+                  </Chip>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${a.accountName}`}
+                    disabled={busy !== null}
+                    onClick={async () => {
+                      if (!window.confirm(`Remove payout account ${a.accountName} (${a.accountMasked})?`)) return;
+                      setBusy(`rm:${a.id}`);
+                      setMsg(null);
+                      try {
+                        await api.removePayoutAccount(a.id);
+                        if (accountId === a.id) setAccountId("");
+                        load();
+                      } catch (err) {
+                        setMsg({ ok: false, text: errorMessage(err) });
+                      } finally {
+                        setBusy(null);
+                      }
+                    }}
+                    className="rounded-full px-2 py-1 text-xs font-semibold text-ink-500 hover:text-red-600 disabled:opacity-50"
+                  >
+                    ×
+                  </button>
+                </div>
               ))}
             </div>
 
@@ -460,12 +484,24 @@ export default function WithdrawPage() {
                 Most I can
               </Button>
               <Button
-                disabled={busy !== null || !accountId || amount < o.limits.minUgx || amount > o.availableUgx}
+                disabled={
+                  busy !== null ||
+                  !accountId ||
+                  !Number.isFinite(amount) ||
+                  amount < o.limits.minUgx ||
+                  amount > o.limits.maxUgx ||
+                  amount > o.availableUgx
+                }
                 onClick={async () => {
+                  const chosen = o.accounts.find((a) => a.id === accountId);
+                  if (!window.confirm(`Withdraw ${ugx(amount)} to ${chosen ? `${chosen.accountName} (${chosen.accountMasked})` : "selected account"}?`)) return;
                   setBusy("wd");
                   setMsg(null);
                   try {
-                    const r = await api.withdraw({ amountUgx: amount, payoutAccountId: accountId });
+                    const idempotencyKey = typeof crypto !== "undefined" && "randomUUID" in crypto
+                      ? crypto.randomUUID()
+                      : `wd_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+                    const r = await api.withdraw({ amountUgx: amount, payoutAccountId: accountId, idempotencyKey });
                     setAmount(0);
                     setMsg({ ok: true, text: `${ugx(r.amountUgx)} withdrawal request submitted.` });
                     load();

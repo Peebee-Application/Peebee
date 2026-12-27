@@ -27,6 +27,7 @@ import { productPricing, type MarketVariant } from "../../lib/product-pricing";
 import { addFeaturedBuyOffer } from "../../lib/spotlight-cart";
 import { useVoiceNoteMaxSeconds } from "../../lib/useVoiceNoteMaxSeconds";
 import { ShoppingExtras } from "../shopping/ShoppingExtras";
+import { GroceryServiceCards } from "../groceries/GroceryServiceCards";
 import { ProductFlipCard } from "./ProductFlipCard";
 import { FeaturedProductSlider } from "../marketplace/FeaturedProductSlider";
 import { MarketProductCard } from "../marketplace/MarketplaceUI";
@@ -785,6 +786,8 @@ export function BuyHome() {
           <span>Nearby shops will show here when they have something on offer.</span>
         </section>
       ) : null}
+
+      <GroceryServiceCards />
 
       <section
         ref={searchBarRef}

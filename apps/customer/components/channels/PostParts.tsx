@@ -75,15 +75,24 @@ export function LockPanel({ post, onUnlocked, dark = false }: { post: PostView; 
   const lock = post.locked;
   const handle = post.publisher?.handle ?? null;
   const [tiers, setTiers] = useState<TierView[]>([]);
+  const [membersGetPpvFree, setMembersGetPpvFree] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!handle || !user) return;
     api.publicChannel(handle).then((r) => setTiers(r.tiers)).catch(() => setTiers([]));
-  }, [handle, user]);
+    if (lock?.access === "pay_per_view") {
+      api.channelsConfig().then((c) => setMembersGetPpvFree(!!c.monetization?.membersGetPayPerViewFree)).catch(() => setMembersGetPpvFree(false));
+    }
+  }, [handle, user, lock?.access]);
 
   if (!lock) return null;
+  const minTier = lock.minTierId ? tiers.find((t) => t.id === lock.minTierId) : null;
+  const eligibleTiers =
+    lock.access === "pay_per_view"
+      ? membersGetPpvFree ? tiers : []
+      : minTier ? tiers.filter((t) => t.priceUgx >= minTier.priceUgx) : tiers;
   const tone = dark ? "text-white" : "text-ink";
   const sub = dark ? "text-white/70" : "text-ink-500";
 
@@ -114,16 +123,16 @@ export function LockPanel({ post, onUnlocked, dark = false }: { post: PostView; 
       ) : (
         <>
           {lock.access === "pay_per_view" && (
-            <button type="button" disabled={busy !== null} onClick={() => run("ppv", () => api.unlockPost(post.id))} className="min-h-11 rounded-full bg-gold px-6 text-sm font-bold text-ink-gold disabled:opacity-60">
+            <button type="button" disabled={busy !== null} onClick={() => run("ppv", () => api.unlockPost(post.id, lock.priceUgx))} className="min-h-11 rounded-full bg-gold px-6 text-sm font-bold text-ink-gold disabled:opacity-60">
               {busy === "ppv" ? "Unlocking…" : `Unlock for ${ugx(lock.priceUgx)}`}
             </button>
           )}
-          {tiers.map((t) => (
+          {eligibleTiers.map((t) => (
             <button key={t.id} type="button" disabled={busy !== null} onClick={() => run(t.id, () => api.subscribeToTier(t.id))} className={`min-h-11 rounded-full px-6 text-sm font-bold disabled:opacity-60 ${lock.access === "members" ? "bg-gold text-ink-gold" : dark ? "bg-white/15 text-white" : "bg-[rgb(var(--surface-card))] text-ink"}`}>
               {busy === t.id ? "Joining…" : `Join ${t.name} · ${ugx(t.priceUgx)}/${t.periodDays === 30 ? "month" : `${t.periodDays} days`}`}
             </button>
           ))}
-          {lock.access === "members" && tiers.length === 0 && <p className={`text-sm ${sub}`}>Memberships are not open yet.</p>}
+          {lock.access === "members" && eligibleTiers.length === 0 && <p className={`text-sm ${sub}`}>Memberships are not open yet.</p>}
           <p className={`text-xs ${sub}`}>Paid from your Peebee wallet. <Link href="/wallet" className="font-semibold text-gold">Top up</Link></p>
         </>
       )}
@@ -219,11 +228,13 @@ export function CommentsSheet({ post, open, onClose, onCountChange }: { post: Po
 }
 
 export function TipSheet({ channelId, channelName, postId, config, open, onClose }: { channelId: string; channelName: string; postId?: string; config: ChannelsPublicConfig | null; open: boolean; onClose: () => void }) {
+  const { user } = useAuth();
   const [amount, setAmount] = useState(1000);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const m = config?.monetization;
   const gifts = m?.gifts ? parseGiftOptions(m.giftOptions) : [];
+  const validTip = Number.isFinite(amount) && amount >= (m?.minTipUgx ?? 1) && amount <= (m?.maxTipUgx ?? Infinity);
   async function send(key: string, input: { amountUgx?: number; gift?: string }) {
     setBusy(key);
     setMessage(null);
@@ -238,6 +249,9 @@ export function TipSheet({ channelId, channelName, postId, config, open, onClose
   }
   return (
     <BottomDrawer isOpen={open} onClose={onClose} title={`Support ${channelName}`}>
+      {!user ? (
+        <Link href="/login" className="block py-4 text-center text-sm font-semibold text-gold">Sign in to support {channelName}</Link>
+      ) : (
       <div className="space-y-5">
         {m?.tips && (
           <div className="space-y-3">
@@ -248,9 +262,9 @@ export function TipSheet({ channelId, channelName, postId, config, open, onClose
               ))}
             </div>
             <div className="field-box border border-[var(--border-faint)] flex items-center rounded-2xl px-4">
-              <input type="number" inputMode="numeric" min={m.minTipUgx} max={m.maxTipUgx} value={amount} onChange={(e) => setAmount(Number(e.target.value))} aria-label="Tip amount in UGX" className="h-12 w-full text-sm text-ink outline-none" />
+              <input type="number" inputMode="numeric" min={m.minTipUgx} max={m.maxTipUgx} value={Number.isFinite(amount) ? amount : ""} onChange={(e) => setAmount(Number(e.target.value))} aria-label="Tip amount in UGX" className="h-12 w-full text-sm text-ink outline-none" />
             </div>
-            <button type="button" disabled={busy !== null} onClick={() => send("tip", { amountUgx: amount })} className="min-h-11 w-full rounded-full bg-gold text-sm font-bold text-ink-gold disabled:opacity-60">{busy === "tip" ? "Sending…" : `Tip ${ugx(amount)}`}</button>
+            <button type="button" disabled={busy !== null || !validTip} onClick={() => send("tip", { amountUgx: amount })} className="min-h-11 w-full rounded-full bg-gold text-sm font-bold text-ink-gold disabled:opacity-60">{busy === "tip" ? "Sending…" : `Tip ${ugx(Number.isFinite(amount) ? amount : 0)}`}</button>
           </div>
         )}
         {gifts.length > 0 && (
@@ -270,6 +284,7 @@ export function TipSheet({ channelId, channelName, postId, config, open, onClose
         <p className="text-xs text-ink-500">Paid from your Peebee wallet. <Link href="/wallet" className="font-semibold text-gold">Top up</Link></p>
         {message && <p role="status" className={`text-sm font-semibold ${message.ok ? "text-green" : "text-red-600"}`}>{message.text}</p>}
       </div>
+      )}
     </BottomDrawer>
   );
 }
@@ -278,15 +293,20 @@ const REPORT_REASONS = ["Spam or scam", "Nudity or sexual content", "Violence or
 
 export function ReportSheet({ postId, open, onClose }: { postId: string; open: boolean; onClose: () => void }) {
   const { user } = useAuth();
+  const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function report(reason: string) {
+    if (busy) return;
+    setBusy(true);
     setError(null);
     try {
       await api.reportPost(postId, reason);
       setDone(true);
     } catch (err) {
       setError(errorMessage(err));
+    } finally {
+      setBusy(false);
     }
   }
   return (
@@ -297,7 +317,7 @@ export function ReportSheet({ postId, open, onClose }: { postId: string; open: b
         <Link href="/login" className="block text-center text-sm font-semibold text-gold">Sign in to report</Link>
       ) : (
         <div className="space-y-2">
-          {REPORT_REASONS.map((r) => <button key={r} type="button" onClick={() => report(r)} className="w-full rounded-2xl bg-[rgb(var(--surface-muted))] px-4 py-3 text-left text-sm font-medium text-ink">{r}</button>)}
+          {REPORT_REASONS.map((r) => <button key={r} type="button" disabled={busy} onClick={() => report(r)} className="w-full rounded-2xl bg-[rgb(var(--surface-muted))] px-4 py-3 text-left text-sm font-medium text-ink disabled:opacity-60">{r}</button>)}
           {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
         </div>
       )}

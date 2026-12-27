@@ -3,7 +3,8 @@ import { newId } from "../lib/ids.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { ChannelsError, requireChannels, utcDay, type Row } from "./common.js";
-import { creditCreator } from "./money.js";
+import { getChannelById } from "./channels.js";
+import { channelIsSuspended, creditCreator, isStreamBot } from "./money.js";
 import { getPost, type PostRow } from "./posts.js";
 
 /**
@@ -44,7 +45,12 @@ export async function addRate(input: { effectiveFrom: string; ugxPer1000Points: 
  */
 export async function recordView(post: PostRow, viewer: { key: string; userId: string | null }, seconds: number): Promise<{ counted: boolean; qualified: boolean }> {
   const cfg = await requireChannels();
-  if (!(await hasTable("post_views")) || post.status !== "published") return { counted: false, qualified: false };
+  const env = await getPlatformEnvironment();
+  if (!(await hasTable("post_views")) || post.status !== "published" || post.environment !== env) return { counted: false, qualified: false };
+  if (post.publisher_type === "channel") {
+    const ch = await getChannelById(post.publisher_id);
+    if (!ch || ch.status !== "active") return { counted: false, qualified: false };
+  }
   if (viewer.userId && viewer.userId === post.author_id) return { counted: false, qualified: false };
   const watched = Math.max(0, Math.min(86_400, Number(seconds) || 0));
   const day = utcDay();
@@ -62,10 +68,7 @@ export async function recordView(post: PostRow, viewer: { key: string; userId: s
   const rewardable = cfg.rewards.enabled && post.publisher_type === "channel" && (viewer.userId || cfg.rewards.countAnonymousViews);
   if (!rewardable || watched < cfg.rewards.qualifiedViewSeconds) return { counted: !!created.rowsAffected, qualified: false };
   // Automated curators cannot accrue creator money, including when the import switch is paused.
-  if (await hasTable("stream_bots")) {
-    const bot = (await db.execute({ sql: "SELECT user_id FROM stream_bots WHERE user_id = ?", args: [post.author_id] })).rows[0];
-    if (bot) return { counted: !!created.rowsAffected, qualified: false };
-  }
+  if (await isStreamBot(post.author_id)) return { counted: !!created.rowsAffected, qualified: false };
 
   // A fraud guard: only so many counted views per viewer per hour.
   const recent = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM post_views WHERE viewer_key = ? AND qualified = 1 AND created_at > datetime('now', '-1 hour')", args: [viewer.key] })).rows[0] as Row).n);
@@ -76,7 +79,6 @@ export async function recordView(post: PostRow, viewer: { key: string; userId: s
   if (!flipped.rowsAffected) return { counted: !!created.rowsAffected, qualified: false };
 
   const rate = await currentRate();
-  const env = await getPlatformEnvironment();
   await db.execute({
     sql: `INSERT INTO creator_points (user_id, environment, points, value_milli, lifetime_points) VALUES (?, ?, ?, ?, ?)
           ON CONFLICT(user_id, environment) DO UPDATE SET points = points + excluded.points, value_milli = value_milli + excluded.value_milli, lifetime_points = lifetime_points + excluded.lifetime_points`,
@@ -123,6 +125,8 @@ export async function cashOut(userId: string, requestedPoints?: number): Promise
   const cfg = await requireChannels();
   if (!cfg.rewards.enabled) throw new ChannelsError("rewards_unavailable", "Rewards are not available yet.", 503);
   const env = await getPlatformEnvironment();
+  if (await isStreamBot(userId)) throw new ChannelsError("bot_not_monetizable", "Automated accounts cannot cash out rewards.", 403);
+  if (await channelIsSuspended(userId, env)) throw new ChannelsError("channel_suspended", "Rewards cashout is paused while your channel is suspended.", 403);
   const row = (await db.execute({ sql: "SELECT points, value_milli FROM creator_points WHERE user_id = ? AND environment = ?", args: [userId, env] })).rows[0] as Row | undefined;
   const have = Number(row?.points ?? 0);
   const points = Math.min(have, Math.max(0, Math.round(requestedPoints ?? have)));
@@ -149,31 +153,43 @@ export async function cashOut(userId: string, requestedPoints?: number): Promise
   }
   if (allowed <= 0) throw new ChannelsError("budget_reached", "This month's rewards budget has been used. Try again next month.", 409);
   const scalePercent = Math.floor((allowed / requested) * 100);
+  // Scale deducted points proportionally when capped so unpaid points are never destroyed.
+  const pointsToTake = allowed < requested ? Math.max(1, Math.min(points, Math.ceil((allowed / requested) * points))) : points;
 
   // Take the points first, only if they are all still there (two requests cannot both spend them).
-  const valueTaken = cfg.rewards.rateLock === "at_earn" ? Math.floor(Number(row?.value_milli ?? 0) * (points / have)) : points * rate;
+  const valueTaken = cfg.rewards.rateLock === "at_earn" ? Math.floor(Number(row?.value_milli ?? 0) * (pointsToTake / have)) : pointsToTake * rate;
   const took = await db.execute({
     sql: "UPDATE creator_points SET points = points - ?, value_milli = MAX(0, value_milli - ?) WHERE user_id = ? AND environment = ? AND points >= ?",
-    args: [points, valueTaken, userId, env, points],
+    args: [pointsToTake, valueTaken, userId, env, pointsToTake],
   });
   if (!took.rowsAffected) throw new ChannelsError("balance_changed", "Your points just changed. Please try again.", 409);
 
   const conversionId = newId("rcv");
   try {
-    await creditCreator({ creatorId: userId, kind: "reward", grossUgx: allowed, sourceId: conversionId, note: `${points.toLocaleString()} points`, clearingPurpose: "rewards_pool", environment: env });
-    await db.execute({
-      sql: "INSERT INTO reward_conversions (id, creator_id, points, requested_ugx, paid_ugx, basis, scale_percent, environment) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      args: [conversionId, userId, points, requested, allowed, cfg.rewards.rateLock, scalePercent, env],
+    await creditCreator({
+      creatorId: userId,
+      kind: "reward",
+      grossUgx: allowed,
+      sourceId: conversionId,
+      note: `${pointsToTake.toLocaleString()} points`,
+      clearingPurpose: "rewards_pool",
+      environment: env,
+      additionalStatements: [
+        {
+          sql: "INSERT INTO reward_conversions (id, creator_id, points, requested_ugx, paid_ugx, basis, scale_percent, environment) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          args: [conversionId, userId, pointsToTake, requested, allowed, cfg.rewards.rateLock, scalePercent, env],
+        },
+      ],
     });
   } catch (err) {
     await db.execute({
       sql: `INSERT INTO creator_points (user_id, environment, points, value_milli, lifetime_points) VALUES (?, ?, ?, ?, 0)
             ON CONFLICT(user_id, environment) DO UPDATE SET points = points + excluded.points, value_milli = value_milli + excluded.value_milli`,
-      args: [userId, env, points, valueTaken],
+      args: [userId, env, pointsToTake, valueTaken],
     });
     throw err;
   }
-  return { points, paidUgx: allowed, scalePercent };
+  return { points: pointsToTake, paidUgx: allowed, scalePercent };
 }
 
 /** Voids points (fraud). Used by staff. */
@@ -183,15 +199,17 @@ export async function voidPoints(userId: string, points: number): Promise<void> 
   if (!row || Number(row.points) <= 0) return;
   const take = Math.min(Number(row.points), Math.max(0, Math.round(points)));
   const value = Math.floor(Number(row.value_milli) * (take / Number(row.points)));
-  await db.execute({ sql: "UPDATE creator_points SET points = points - ?, value_milli = MAX(0, value_milli - ?) WHERE user_id = ? AND environment = ?", args: [take, value, userId, env] });
+  await db.execute({ sql: "UPDATE creator_points SET points = MAX(0, points - ?), value_milli = MAX(0, value_milli - ?) WHERE user_id = ? AND environment = ?", args: [take, value, userId, env] });
 }
 
 /** Moves a creator's share of ad revenue into their earnings. Safe to repeat; only unsettled events are taken. */
 export async function settleAdShare(userId: string): Promise<number> {
   const cfg = await requireChannels().catch(() => null);
   if (!cfg || !cfg.rewards.adShareEnabled) return 0;
+  if (await isStreamBot(userId)) return 0;
   if (!(await hasTable("ad_events")) || !(await hasColumn("ad_events", "settled_at"))) return 0;
   const env = await getPlatformEnvironment();
+  if (await channelIsSuspended(userId, env)) return 0;
   const rows = (await db.execute({
     sql: "SELECT id, creator_share_milli FROM ad_events WHERE creator_id = ? AND settled_at IS NULL AND creator_share_milli > 0 AND environment = ? ORDER BY id LIMIT 5000",
     args: [userId, env],
@@ -203,18 +221,38 @@ export async function settleAdShare(userId: string): Promise<number> {
   // Claim the events first and credit exactly what was claimed: if another request got some of them
   // already, those are theirs and are not counted twice.
   const ids = rows.map((r) => String(r.id));
+  const claimedIds: string[] = [];
   let claimedMilli = 0;
   for (let i = 0; i < ids.length; i += 200) {
     const chunk = ids.slice(i, i + 200);
     const res = await db.execute({
-      sql: `UPDATE ad_events SET settled_at = datetime('now') WHERE settled_at IS NULL AND id IN (${chunk.map(() => "?").join(",")}) RETURNING creator_share_milli`,
+      sql: `UPDATE ad_events SET settled_at = datetime('now') WHERE settled_at IS NULL AND id IN (${chunk.map(() => "?").join(",")}) RETURNING id, creator_share_milli`,
       args: chunk,
     });
-    claimedMilli += (res.rows as Row[]).reduce((sum, r) => sum + Number(r.creator_share_milli), 0);
+    for (const r of res.rows as Row[]) {
+      claimedIds.push(String(r.id));
+      claimedMilli += Number(r.creator_share_milli);
+    }
   }
   const credit = Math.floor(claimedMilli / 1000);
-  if (credit <= 0) return 0;
-  await creditCreator({ creatorId: userId, kind: "ad_share", grossUgx: credit, sourceId: `ad:${userId}:${ids[ids.length - 1]}:${claimedMilli}`, note: `Ad revenue share (${ids.length} ads)`, clearingPurpose: "ad_revenue", environment: env });
+  if (credit <= 0) {
+    if (claimedIds.length) {
+      for (let i = 0; i < claimedIds.length; i += 200) {
+        const chunk = claimedIds.slice(i, i + 200);
+        await db.execute({ sql: `UPDATE ad_events SET settled_at = NULL WHERE id IN (${chunk.map(() => "?").join(",")})`, args: chunk }).catch(() => {});
+      }
+    }
+    return 0;
+  }
+  try {
+    await creditCreator({ creatorId: userId, kind: "ad_share", grossUgx: credit, sourceId: `ad:${userId}:${claimedIds[claimedIds.length - 1]}:${claimedMilli}`, note: `Ad revenue share (${claimedIds.length} ads)`, clearingPurpose: "ad_revenue", environment: env });
+  } catch (err) {
+    for (let i = 0; i < claimedIds.length; i += 200) {
+      const chunk = claimedIds.slice(i, i + 200);
+      await db.execute({ sql: `UPDATE ad_events SET settled_at = NULL WHERE id IN (${chunk.map(() => "?").join(",")})`, args: chunk }).catch(() => {});
+    }
+    throw err;
+  }
   return credit;
 }
 

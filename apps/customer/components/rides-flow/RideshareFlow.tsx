@@ -55,6 +55,7 @@ export function RideshareFlow() {
   const [terms, setTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [orderStage, setOrderStage] = useState<string | null>(null);
+  const [seatStatus, setSeatStatus] = useState<"paid" | "payment_pending" | "awaiting_payment" | "cancelled" | null>(null);
   const [rating, setRating] = useState(0);
   const [praise, setPraise] = useState<string[]>([]);
 
@@ -148,6 +149,11 @@ export function RideshareFlow() {
         setOrderStage(stage || null);
         if (["Handover", "Settle"].includes(stage)) patch({ step: "rate" });
       }).catch(() => undefined);
+      api.carpoolMySeats(id).then((r) => {
+        if (!live) return;
+        const hold = r.holds?.[0];
+        if (hold?.status) setSeatStatus(hold.status);
+      }).catch(() => undefined);
     };
     sync();
     const timer = window.setInterval(sync, 10_000);
@@ -228,13 +234,16 @@ export function RideshareFlow() {
             {isCancelled ? (
               <p className="rfx-s">This RideShare seat was cancelled. Any paid balance is returned to your Peebee wallet.</p>
             ) : (
-              <div className="rd-prog">
-                <div className={cx("n", isScheduled ? "on" : "done")}><i><Clock size={16} aria-hidden /></i>Scheduled</div>
-                <div className={cx("l", !isScheduled && "done")} />
-                <div className={cx("n", (isEnRouteToPickup || isArrived) ? "on" : isPickedUp ? "done" : "")}><i><Check size={16} aria-hidden /></i>{isArrived ? "At pick-up" : "Board"}</div>
-                <div className={cx("l", isPickedUp && "done")} />
-                <div className={cx("n", isPickedUp ? "on" : "")}><i><Car size={16} aria-hidden /></i>On trip</div>
-              </div>
+              <>
+                {seatStatus === "payment_pending" && <p className="rfx-s" style={{ marginBottom: 8 }}>Payment is still confirming — your seat remains held.</p>}
+                <div className="rd-prog">
+                  <div className={cx("n", isScheduled ? "on" : "done")}><i><Clock size={16} aria-hidden /></i>Scheduled</div>
+                  <div className={cx("l", !isScheduled && "done")} />
+                  <div className={cx("n", (isEnRouteToPickup || isArrived) ? "on" : isPickedUp ? "done" : "")}><i><Check size={16} aria-hidden /></i>{isArrived ? "At pick-up" : "Board"}</div>
+                  <div className={cx("l", isPickedUp && "done")} />
+                  <div className={cx("n", isPickedUp ? "on" : "")}><i><Car size={16} aria-hidden /></i>On trip</div>
+                </div>
+              </>
             )}
           </div>
           <RouteBox a={s.pickup ?? trip.pickup} b={s.dropoff ?? trip.dropoff} right={<Pill tone="gold">{s.seats} seat{s.seats === 1 ? "" : "s"}</Pill>} />

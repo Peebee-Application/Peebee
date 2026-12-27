@@ -97,7 +97,6 @@ export default function DriverRoutesPage() {
   const [insurance, setInsurance] = useState(false);
   const [terms, setTerms] = useState(false);
   const [sheet, setSheet] = useState<null | "from" | "to" | "stop">(null);
-  const [stopText, setStopText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -180,9 +179,12 @@ export default function DriverRoutesPage() {
       <PickList items={TOWN_NAMES.filter((t) => t !== (sheet === "from" ? draft.to : draft.from))} value={sheet === "from" ? draft.from : draft.to} onPick={(v) => { setDraft(sheet === "from" ? { from: v, stops: [] } : { to: v, stops: draft.stops.filter((s) => s !== v) }); setSheet(null); }} />
     </Sheet>
   ) : sheet === "stop" ? (
-    <Sheet title="Add a stop" icon={MapPin} onClose={() => setSheet(null)}>
-      <input className="rfx-field" autoFocus value={stopText} placeholder="Stop name" maxLength={40} onChange={(e) => setStopText(e.target.value)} aria-label="Stop name" />
-      <button type="button" className="rfx-btn primary" disabled={!stopText.trim()} onClick={() => { const s = stopText.trim(); setDraft({ extraStops: [...draft.extraStops, s], stops: [...draft.stops, s] }); setStopText(""); setSheet(null); }}><Plus size={20} />Add stop</button>
+    <Sheet title="Add a verified stop" icon={MapPin} onClose={() => setSheet(null)}>
+      <PickList
+        items={Array.from(new Set(Object.values(TOWNS).flatMap((t) => t.stops))).filter((s) => s !== draft.from && s !== draft.to && !draft.stops.includes(s))}
+        value=""
+        onPick={(v) => { setDraft({ extraStops: [...draft.extraStops, v], stops: [...draft.stops, v] }); setSheet(null); }}
+      />
     </Sheet>
   ) : null;
 

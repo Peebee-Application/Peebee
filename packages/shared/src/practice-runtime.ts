@@ -1153,6 +1153,9 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
         }
       }
     }
+    if (path === "/v1/marketplace/malls") {
+      return jsonResponse({ malls: [], groupingOnly: true });
+    }
     if (path === "/v1/marketplace/live") {
       return jsonResponse({ liveChannels: DEMO_MARKETPLACE_STORES.filter((s) => s.is_live === 1) });
     }

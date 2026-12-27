@@ -6,8 +6,9 @@ import { requirePermission } from "../admin/permissions.js";
 import { logActivity } from "../admin/activity.js";
 import { fail } from "../channels/common.js";
 import { db } from "../db/client.js";
+import { clientIp } from "../lib/ratelimit.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { botRows, discoveryResult, failJob, finishJob, importsReady, jobRows, nextWork, requireImports, seedBots, socialPlatformsReady } from "./service.js";
+import { botRows, discoveryResult, failJob, finishJob, importsReady, jobRows, nextWork, requireImportPlatform, requireImports, seedBots, socialPlatformsReady } from "./service.js";
 import { getStreamImportsConfig, importPlatformSchema, searchFiltersSchema, searchVideoSchema } from "./settings.js";
 import { interactiveSearch } from "./interactive.js";
 import { enqueueSelection, queueSearch, searchResult, wakeRunner } from "./search.js";
@@ -17,7 +18,11 @@ const admin = [requireAuth, requireRole("admin"), requirePermission("settings.ma
 streamImportsRoutes.post("/admin/stream-imports/search", ...admin, async c => {
   const body = z.object({ query: z.string().trim().min(1).max(200), platform: importPlatformSchema }).strict().safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ error: "invalid_search" }, 400);
-  try { return c.json(await queueSearch(body.data.query, body.data.platform, c.get("user").sub)); } catch (e) { return fail(c, e); }
+  try {
+    const res = await queueSearch(body.data.query, body.data.platform, c.get("user").sub);
+    await logActivity({ actor: c.get("user"), action: "stream_imports.search.create", entityType: "stream_import", summary: `Searched ${body.data.platform} for "${body.data.query.slice(0, 80)}"`, ip: clientIp(c) });
+    return c.json(res);
+  } catch (e) { return fail(c, e); }
 });
 streamImportsRoutes.get("/admin/stream-imports/search/:id", ...admin, async c => {
   try {
@@ -34,7 +39,7 @@ streamImportsRoutes.post("/admin/stream-imports/publish", ...admin, async c => {
   if (!body.success) return c.json({ error: "invalid_selection" }, 400);
   try {
     const result = await enqueueSelection(body.data.searchId, body.data.urls, body.data.botId, body.data.filters);
-    await logActivity({ actor: c.get("user"), action: "stream_imports.selection.publish", entityType: "stream_bot", entityId: body.data.botId, summary: `Queued ${result.queued} selected videos for bot publication`, after: result });
+    await logActivity({ actor: c.get("user"), action: "stream_imports.selection.publish", entityType: "stream_bot", entityId: body.data.botId, summary: `Queued ${result.queued} selected videos for bot publication`, after: result, ip: clientIp(c) });
     return c.json(result);
   } catch (e) { return fail(c, e); }
 });
@@ -46,7 +51,7 @@ streamImportsRoutes.get("/admin/stream-imports", ...admin, async c => {
 streamImportsRoutes.post("/admin/stream-imports/bots", ...admin, async c => {
   try {
     await seedBots();
-    await logActivity({ actor: c.get("user"), action: "stream_imports.bots.create", entityType: "stream_bot", summary: "Created Peebee automated curator accounts" });
+    await logActivity({ actor: c.get("user"), action: "stream_imports.bots.create", entityType: "stream_bot", summary: "Created Peebee automated curator accounts", ip: clientIp(c) });
     return c.json({ bots: await botRows() });
   } catch (e) { return fail(c, e); }
 });
@@ -58,7 +63,7 @@ streamImportsRoutes.put("/admin/stream-imports/bots/:id", ...admin, async c => {
     const id = c.req.param("id") ?? "";
     const changed = await db.execute({ sql: "UPDATE stream_bots SET active = ? WHERE user_id = ? AND environment = ?", args: [body.data.active ? 1 : 0, id, await getPlatformEnvironment()] });
     if (!changed.rowsAffected) return c.json({ error: "not_found" }, 404);
-    await logActivity({ actor: c.get("user"), action: "stream_imports.bot.status", entityType: "stream_bot", entityId: id, summary: body.data.active ? "Resumed automated curator" : "Paused automated curator", after: body.data });
+    await logActivity({ actor: c.get("user"), action: "stream_imports.bot.status", entityType: "stream_bot", entityId: id, summary: body.data.active ? "Resumed automated curator" : "Paused automated curator", after: body.data, ip: clientIp(c) });
     return c.json({ ok: true });
   } catch (e) { return fail(c, e); }
 });
@@ -68,7 +73,7 @@ streamImportsRoutes.post("/admin/stream-imports/jobs/:id/retry", ...admin, async
     const changed = await db.execute({ sql: "UPDATE stream_import_jobs SET status = 'queued', attempts = 0, error = NULL, next_attempt_at = datetime('now'), lease_token = NULL, lease_until = NULL WHERE id = ? AND environment = ? AND (status = 'failed' OR (status = 'queued' AND error IS NOT NULL AND attempts > 0))", args: [c.req.param("id") ?? "", await getPlatformEnvironment()] });
     if (!changed.rowsAffected) return c.json({ error: "not_retryable" }, 409);
     const dispatched = await wakeRunner();
-    await logActivity({ actor: c.get("user"), action: "stream_imports.job.retry", entityType: "stream_import", entityId: c.req.param("id"), summary: "Retried a failed video import", after: { dispatched } });
+    await logActivity({ actor: c.get("user"), action: "stream_imports.job.retry", entityType: "stream_import", entityId: c.req.param("id"), summary: "Retried a failed video import", after: { dispatched }, ip: clientIp(c) });
     return c.json({ ok: true, dispatched });
   } catch (e) { return fail(c, e); }
 });
@@ -88,7 +93,11 @@ streamImportsRoutes.post("/internal/stream-imports/next", async c => {
 streamImportsRoutes.post("/internal/stream-imports/search-preview", async c => {
   const body = z.object({ query: z.string().trim().min(1).max(200), platform: importPlatformSchema }).strict().safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ error: "invalid_search" }, 400);
-  try { return c.json({ videos: await interactiveSearch(body.data.query, body.data.platform, await getStreamImportsConfig()) }); } catch (error) { return fail(c, error); }
+  try {
+    await requireImports();
+    await requireImportPlatform(body.data.platform);
+    return c.json({ videos: await interactiveSearch(body.data.query, body.data.platform, await getStreamImportsConfig()) });
+  } catch (error) { return fail(c, error); }
 });
 const lease = z.object({ leaseToken: z.string().uuid() });
 streamImportsRoutes.post("/internal/stream-imports/sources/:id/result", async c => {

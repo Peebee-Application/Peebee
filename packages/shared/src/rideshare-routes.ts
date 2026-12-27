@@ -64,7 +64,49 @@ export function rideshareStopId(label: string, order: number): string {
   return `stp-${order}-${slug}`;
 }
 
-/** Build ordered, coordinate-backed stops for a specific trip (origin -> intermediate stops -> destination). */
+/**
+ * Build ordered, coordinate-backed stops for a specific trip (origin -> intermediate stops -> destination).
+ * Never fabricates straight-line interpolated pins for unknown text-only stops:
+ * every intermediate stop MUST either provide explicit finite (lat, lng) or match RIDESHARE_KNOWN_STOPS.
+ * Returns { stops, invalidStops } when strict validation is needed.
+ */
+export function resolveVerifiedTripStops(input: {
+  originLabel: string;
+  originLat: number;
+  originLng: number;
+  destLabel: string;
+  destLat: number;
+  destLng: number;
+  rawStops?: Array<string | { id?: string; label: string; lat?: number; lng?: number }>;
+}): { stops: RideshareStop[]; invalidStops: string[] } {
+  const raw = input.rawStops ?? [];
+  const origin: RideshareStop = { id: "origin", label: input.originLabel, lat: input.originLat, lng: input.originLng, order: 0 };
+  const intermediates: RideshareStop[] = [];
+  const invalidStops: string[] = [];
+  const seen = new Set<string>([input.originLabel.trim().toLowerCase(), input.destLabel.trim().toLowerCase()]);
+  for (const item of raw) {
+    const label = (typeof item === "string" ? item : item?.label ?? "").trim();
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const known = RIDESHARE_KNOWN_STOPS[key];
+    const explicitLat = typeof item === "object" && item.lat != null && Number.isFinite(Number(item.lat)) ? Number(item.lat) : undefined;
+    const explicitLng = typeof item === "object" && item.lng != null && Number.isFinite(Number(item.lng)) ? Number(item.lng) : undefined;
+    const lat = explicitLat ?? known?.lat;
+    const lng = explicitLng ?? known?.lng;
+    if (lat === undefined || lng === undefined || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      invalidStops.push(label);
+      continue;
+    }
+    const order = intermediates.length + 1;
+    const id = (typeof item === "object" && item.id) ? String(item.id) : rideshareStopId(label, order);
+    intermediates.push({ id, label, lat, lng, order });
+  }
+  const dest: RideshareStop = { id: "dest", label: input.destLabel, lat: input.destLat, lng: input.destLng, order: intermediates.length + 1 };
+  return { stops: [origin, ...intermediates, dest], invalidStops };
+}
+
 export function buildTripStops(input: {
   originLabel: string;
   originLat: number;
@@ -74,29 +116,7 @@ export function buildTripStops(input: {
   destLng: number;
   rawStops?: Array<string | { id?: string; label: string; lat?: number; lng?: number }>;
 }): RideshareStop[] {
-  const raw = input.rawStops ?? [];
-  const origin: RideshareStop = { id: "origin", label: input.originLabel, lat: input.originLat, lng: input.originLng, order: 0 };
-  const intermediates: RideshareStop[] = [];
-  const seen = new Set<string>([input.originLabel.trim().toLowerCase(), input.destLabel.trim().toLowerCase()]);
-  raw.forEach((item, idx) => {
-    const label = (typeof item === "string" ? item : item?.label ?? "").trim();
-    if (!label) return;
-    const key = label.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    const known = RIDESHARE_KNOWN_STOPS[key];
-    const explicitLat = typeof item === "object" && Number.isFinite(Number(item.lat)) ? Number(item.lat) : undefined;
-    const explicitLng = typeof item === "object" && Number.isFinite(Number(item.lng)) ? Number(item.lng) : undefined;
-    // Interpolate along the route segment if a custom intermediate stop has no explicit or catalog coordinates.
-    const frac = (idx + 1) / (raw.length + 1);
-    const lat = explicitLat ?? known?.lat ?? Number((input.originLat + (input.destLat - input.originLat) * frac).toFixed(5));
-    const lng = explicitLng ?? known?.lng ?? Number((input.originLng + (input.destLng - input.originLng) * frac).toFixed(5));
-    const order = intermediates.length + 1;
-    const id = (typeof item === "object" && item.id) ? String(item.id) : rideshareStopId(label, order);
-    intermediates.push({ id, label, lat, lng, order });
-  });
-  const dest: RideshareStop = { id: "dest", label: input.destLabel, lat: input.destLat, lng: input.destLng, order: intermediates.length + 1 };
-  return [origin, ...intermediates, dest];
+  return resolveVerifiedTripStops(input).stops;
 }
 
 export interface RideshareDriverTrip {

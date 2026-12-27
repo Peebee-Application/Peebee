@@ -18,7 +18,7 @@ export function useChannelsConfig(): { config: ChannelsPublicConfig | null; load
   const [loading, setLoading] = useState(!cached);
   useEffect(() => {
     if (cached) return;
-    inflight ??= api.channelsConfig().then((c) => (cached = c)).catch(() => (cached = { enabled: false })).finally(() => { inflight = null; });
+    inflight ??= api.channelsConfig().then((c) => (cached = c)).catch(() => ({ enabled: false })).finally(() => { inflight = null; });
     void inflight.then((c) => { setConfig(c); setLoading(false); });
   }, []);
   return { config, loading };

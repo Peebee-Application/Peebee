@@ -45,7 +45,7 @@ export function useLiveFeed(api: Pick<ApiClient, "liveState">, id: string | null
             });
           }
           // A comment the host hid after it was delivered: staff see it marked, viewers lose it.
-          if (s.hiddenIds.length) {
+          if (s.hiddenIds?.length) {
             const hidden = new Set(s.hiddenIds);
             setComments((prev) => (s.canModerate ? prev.map((c) => (hidden.has(c.id) && !c.hidden ? { ...c, hidden: true } : c)) : prev.filter((c) => !hidden.has(c.id))));
           }

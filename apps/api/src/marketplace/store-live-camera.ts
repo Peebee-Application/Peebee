@@ -197,8 +197,9 @@ storeLiveCameraRoutes.get("/marketplace/live/:ref/items", async (c) => {
     if (pins.length) {
       const showInApp = (await hasColumn("store_products", "show_in_app")) ? " AND COALESCE(show_in_app, 1) = 1" : "";
       const hasVariants = (await hasColumn("store_products", "has_variants")) ? "has_variants" : "0 AS has_variants";
+      const trackInvCol = (await hasColumn("store_products", "track_inventory")) ? "track_inventory" : "1 AS track_inventory";
       const rows = (await db.execute({
-        sql: `SELECT id, title, price, compare_at_price, image_url, inventory_quantity, ${hasVariants} FROM store_products
+        sql: `SELECT id, title, price, compare_at_price, image_url, inventory_quantity, ${trackInvCol}, ${hasVariants} FROM store_products
               WHERE store_id = ? AND status = 'active'${showInApp} AND id IN (${pins.map(() => "?").join(",")})`,
         args: [String(store.id), ...pins],
       })).rows as Row[];
@@ -208,11 +209,17 @@ storeLiveCameraRoutes.get("/marketplace/live/:ref/items", async (c) => {
     return c.json({
       status: "live",
       store: { id: String(store.id), name: String(store.name), slug: String(store.slug ?? ""), logo_url: store.logo_url ? String(store.logo_url) : "", category: String(store.category ?? "") },
-      items: items.map((r) => ({
-        id: String(r.id), title: String(r.title), price: Number(r.price) || 0,
-        compare_at_price: r.compare_at_price == null ? null : Number(r.compare_at_price),
-        image_url: r.image_url ? String(r.image_url) : "", in_stock: Number(r.inventory_quantity) > 0, has_variants: Number(r.has_variants) === 1,
-      })),
+      items: items.map((r) => {
+        const stockTracked = r.track_inventory == null ? true : Number(r.track_inventory) !== 0;
+        return {
+          id: String(r.id), title: String(r.title), price: Number(r.price) || 0,
+          compare_at_price: r.compare_at_price == null ? null : Number(r.compare_at_price),
+          image_url: r.image_url ? String(r.image_url) : "",
+          in_stock: !stockTracked || Number(r.inventory_quantity) > 0,
+          stock_tracked: stockTracked,
+          has_variants: Number(r.has_variants) === 1,
+        };
+      }),
     });
   } catch (err) {
     return fail(c, err);

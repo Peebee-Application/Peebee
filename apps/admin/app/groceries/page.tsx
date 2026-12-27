@@ -15,6 +15,23 @@ type GrocerySettings = {
   cashReimbursementEnabled: boolean;
   cashReimbursementCapUgx: number;
   shortfallTimeoutMinutes: number;
+  directoryRadiusKm?: number;
+  marketStagePriorityEnabled?: boolean;
+  discoveryUnclaimedVisible?: boolean;
+};
+
+type DiscoveryRow = {
+  id: string;
+  entity_type: string;
+  name: string;
+  branch_label: string | null;
+  area: string;
+  city: string;
+  address: string | null;
+  status: string;
+  source_name: string;
+  source_date: string;
+  provenance_note: string | null;
 };
 
 type DisputeRow = {
@@ -34,6 +51,7 @@ export default function AdminGroceriesPage() {
   const [settings, setSettings] = useState<GrocerySettings | null>(null);
   const [metrics, setMetrics] = useState<Record<string, number>>({});
   const [disputes, setDisputes] = useState<DisputeRow[]>([]);
+  const [discovery, setDiscovery] = useState<DiscoveryRow[]>([]);
   const [marketName, setMarketName] = useState("");
   const [marketArea, setMarketArea] = useState("");
   const [marketLat, setMarketLat] = useState("0.0564");
@@ -53,9 +71,10 @@ export default function AdminGroceriesPage() {
   async function load() {
     setError("");
     try {
-      const [ovRes, dspRes] = await Promise.all([
+      const [ovRes, dspRes, discRes] = await Promise.all([
         fetch(`${API_BASE}/v1/admin/groceries/overview`, { headers: authHeaders() }),
         fetch(`${API_BASE}/v1/admin/groceries/disputes`, { headers: authHeaders() }),
+        fetch(`${API_BASE}/v1/admin/groceries/discovery`, { headers: authHeaders() }),
       ]);
       if (ovRes.ok) {
         const ov = await ovRes.json();
@@ -65,6 +84,10 @@ export default function AdminGroceriesPage() {
       if (dspRes.ok) {
         const dsp = await dspRes.json();
         setDisputes(dsp.groceryDisputes || []);
+      }
+      if (discRes.ok) {
+        const disc = await discRes.json();
+        setDiscovery(disc.listings || []);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load Groceries workspace");
@@ -176,6 +199,8 @@ export default function AdminGroceriesPage() {
                 ["marketEnabled", "Market mode (List Orders extension)"],
                 ["smallSellerOnboardingEnabled", "Inclusive small-seller / stall onboarding"],
                 ["confirmAvailabilityEnabled", "Confirm-availability shop mode"],
+                ["marketStagePriorityEnabled", "Market-stage rider dispatch priority"],
+                ["discoveryUnclaimedVisible", "Show unclaimed Entebbe discovery listings"],
                 ["cashReimbursementEnabled", "Optional capped cash reimbursement (Market)"],
               ] as const
             ).map(([key, label]) => (
@@ -202,6 +227,33 @@ export default function AdminGroceriesPage() {
           <input required value={marketLat} onChange={(e) => setMarketLat(e.target.value)} placeholder="Lat" className="rounded-xl px-3 py-2 text-sm" />
           <input required value={marketLng} onChange={(e) => setMarketLng(e.target.value)} placeholder="Lng" className="rounded-xl px-3 py-2 text-sm" />
         </form>
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5">
+        <h2 className="text-lg font-bold text-ink">Entebbe Public Discovery Listings ({discovery.length})</h2>
+        <p className="text-xs text-ink-500">Unclaimed candidates are discovery-only and cannot accept orders until onboarded and linked to a verified store.</p>
+        <div className="space-y-2">
+          {discovery.map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[rgb(var(--surface-muted))] px-3.5 py-2.5 text-xs">
+              <div>
+                <p className="font-bold text-ink">{item.name} · <span className="uppercase text-ink-500">{item.entity_type}</span></p>
+                <p className="text-ink-500">{item.address || item.area} · {item.source_name} ({item.source_date}) · Status: <strong>{item.status}</strong></p>
+              </div>
+              <div className="flex gap-1.5">
+                {item.status !== "unclaimed" && (
+                  <button type="button" onClick={async () => { await fetch(`${API_BASE}/v1/admin/groceries/discovery/${item.id}`, { method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "unclaimed" }) }); await load(); }} className="rounded-lg border border-[var(--border-faint)] px-2.5 py-1 font-bold text-ink">
+                    Publish Unclaimed
+                  </button>
+                )}
+                {item.status !== "disabled" && (
+                  <button type="button" onClick={async () => { await fetch(`${API_BASE}/v1/admin/groceries/discovery/${item.id}`, { method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "disabled" }) }); await load(); }} className="rounded-lg border border-[var(--border-faint)] px-2.5 py-1 font-bold text-ink-500">
+                    Disable
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className="space-y-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5">

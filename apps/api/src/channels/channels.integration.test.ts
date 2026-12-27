@@ -514,7 +514,8 @@ test("causes: immediate launch, public giving without an account, held funds, re
   assert.equal((await review(w.admin, { decision: "reject", reason: "Add proof of the damage" })).status, 200);
   assert.equal((await w.call("/creator/causes", { token: w.creator })).json.causes[0].rejectionReason, "Add proof of the damage");
   await edit("The school roof leaks badly. Here is a photo and a quote from the builder for the full replacement.");
-  assert.equal((await w.call(`/creator/causes/${cause.id}/submit`, { token: w.creator })).json.cause.status, "live");
+  assert.equal((await w.call(`/creator/causes/${cause.id}/submit`, { token: w.creator })).json.cause.status, "submitted", "a staff-rejected cause must return to review, never self-publish");
+  assert.equal((await review(w.admin, { decision: "approve" })).status, 200);
   assert.equal((await edit("A second quote clarifies the delivery date and the materials for the new roof.")).json.cause.status, "submitted");
   assert.equal((await review(w.admin, { decision: "approve" })).status, 200);
 

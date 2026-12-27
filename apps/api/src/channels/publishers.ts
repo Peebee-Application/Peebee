@@ -1,6 +1,6 @@
 import { db } from "../db/client.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 import type { Row } from "./common.js";
 
 /**
@@ -46,10 +46,11 @@ export async function listIdentities(user: { sub: string; role: string }): Promi
     out.push({ type: "restaurant", id: String(r.id), name: String(r.name), handle: null, avatarUrl: null, verified: false, href: `/restaurants/${r.id}` });
   }
   if (await hasTable("stores")) {
+    const storeHasEnv = await hasColumn("stores", "environment");
     for (const r of await safe(async () => (await db.execute({
       sql: `SELECT s.id, s.name, s.slug, s.logo_url FROM stores s JOIN merchant_members m ON m.merchant_id = s.merchant_id
-            WHERE m.user_id = ? AND m.status = 'active' AND m.role IN ('owner', 'manager') AND s.status = 'active'`,
-      args: [user.sub],
+            WHERE m.user_id = ? AND m.status = 'active' AND m.role IN ('owner', 'manager') AND s.status = 'active'${storeHasEnv ? " AND s.environment = ?" : ""}`,
+      args: storeHasEnv ? [user.sub, env] : [user.sub],
     })).rows as Row[], [])) {
       out.push({ type: "store", id: String(r.id), name: String(r.name), handle: null, avatarUrl: (r.logo_url as string) ?? null, verified: false, href: r.slug ? `/store/${r.slug}` : null });
     }

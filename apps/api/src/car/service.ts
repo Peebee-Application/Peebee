@@ -222,7 +222,20 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
   const snapshot = moveRow?.agreement_snapshot_json
     ? (JSON.parse(String(moveRow.agreement_snapshot_json)) as { shares?: CarShares; deal?: DealTerms | null; assignmentId?: string | null; vehicleId?: string | null; ownerId?: string | null })
     : null;
-  const shares = snapshot?.shares ?? resolveShares(category, (await getCarSettings()).shares);
+  let shares = snapshot?.shares ?? resolveShares(category, (await getCarSettings()).shares);
+  // RS2-04: For RideShare seat bookings, honor the immutable accepted shares snapshot frozen at booking time.
+  if (!snapshot?.shares && (await hasTable("carpool_seats")) && (await hasColumn("carpool_seats", "terms_snapshot_json"))) {
+    const snapRow = (await db.execute({ sql: "SELECT terms_snapshot_json FROM carpool_seats WHERE order_id = ? LIMIT 1", args: [orderId] })).rows[0] as Row | undefined;
+    if (snapRow?.terms_snapshot_json) {
+      try {
+        const snap = JSON.parse(String(snapRow.terms_snapshot_json)) as { shares?: { owner?: number; driver?: number; platform?: number } };
+        const s = snap?.shares;
+        if (s && Number.isFinite(s.owner) && Number.isFinite(s.driver) && Number.isFinite(s.platform) && Number(s.owner) + Number(s.driver) + Number(s.platform) === 100) {
+          shares = { owner: Number(s.owner), driver: Number(s.driver), platform: Number(s.platform) };
+        }
+      } catch { /* fall back to resolved category/default shares */ }
+    }
+  }
   const driverId = String(order.rider_id);
   const withTerms = await hasColumn("vehicle_assignments", "fee_type");
   const assignment = (
@@ -235,13 +248,17 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
   ).rows[0] as Row | undefined;
   const deal = snapshot ? (snapshot.deal ?? null) : (withTerms ? dealOf(assignment) : null);
   const owed = deal && assignment ? rentDue(deal, new Date(`${String(assignment.assigned_at).replace(" ", "T")}Z`), Number(assignment.rent_paid_total ?? 0)) : 0;
-  const parts = splitWithDeal(pool, shares, deal, owed);
+  // MOVE-DA05: Contracted loading labor (helper_fare) is reconciled directly to the crew/driver executing loading,
+  // while transport/access pool is split per the frozen owner/driver/platform agreement.
+  const helperPayout = moveRow ? Math.min(pool, Math.max(0, Number(moveRow.helper_fare ?? 0))) : 0;
+  const splitBasePool = pool - helperPayout;
+  const parts = splitWithDeal(splitBasePool, shares, deal, owed);
   const vehicleId = (booking.vehicle_id as string | null) ?? snapshot?.vehicleId ?? (assignment ? String(assignment.id) : null);
   const ownerId = (booking.owner_id as string | null) ?? snapshot?.ownerId ?? (assignment ? String(assignment.owner_id) : null);
   // No owner on record (shouldn't happen): the owner's part goes to the driver rather than being lost.
   const environment = order.environment === "sandbox" ? "sandbox" : "live";
   const ownerAmount = ownerId ? parts.owner : 0;
-  const driverAmount = parts.driver + (ownerId ? 0 : parts.owner);
+  const driverAmount = parts.driver + helperPayout + (ownerId ? 0 : parts.owner);
   const effectiveShares = deal?.feeType === "share" ? { owner: 0, driver: 0, platform: shares.platform } : shares;
 
   const driverCreditStmts = driverAmount > 0
@@ -274,15 +291,15 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     args: [
       newId("evt"),
       orderId,
-      `Car ride split — owner ${ownerAmount.toLocaleString("en-UG")}, driver ${driverAmount.toLocaleString("en-UG")}, platform ${parts.platform.toLocaleString("en-UG")} (UGX)`,
+      `Car ride split — owner ${ownerAmount.toLocaleString("en-UG")}, driver ${driverAmount.toLocaleString("en-UG")}, platform ${parts.platform.toLocaleString("en-UG")} (UGX)${helperPayout > 0 ? ` [includes helper labor ${helperPayout.toLocaleString("en-UG")} UGX]` : ""}`,
       actorId,
     ],
   };
 
   const moveCompleteStmt: DbStatement[] = moveRow
     ? [{
-        sql: "UPDATE move_bookings SET freight_stage = 'completed', custody_active = 0, helper_payout_amount = COALESCE(helper_fare, 0), completed_at = datetime('now'), updated_at = datetime('now') WHERE order_id = ?",
-        args: [orderId],
+        sql: "UPDATE move_bookings SET freight_stage = 'completed', custody_active = 0, helper_payout_amount = ?, completed_at = datetime('now'), updated_at = datetime('now') WHERE order_id = ?",
+        args: [helperPayout, orderId],
       }]
     : [];
 
