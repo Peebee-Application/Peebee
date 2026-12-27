@@ -232,6 +232,14 @@
   gap: 12px;
 }
 .trd .trd-result { border-bottom: 1px solid var(--trd-card-line); }
+
+/* Dark mode keeps the saved places as plain rows. */
+:root[data-theme="dark"] .trd .trd-places { gap: 0; }
+:root[data-theme="dark"] .trd .trd-place { padding: 0; border: 0; border-bottom: 1px solid var(--trd-line); border-radius: 0; background: transparent; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .trd .trd-places { gap: 0; }
+  :root:not([data-theme="light"]) .trd .trd-place { padding: 0; border: 0; border-bottom: 1px solid var(--trd-line); border-radius: 0; background: transparent; }
+}
 .trd .trd-place > span:last-child, 
 .trd .trd-result > span:nth-child(2) { display: grid; min-width: 0; flex: 1; }
 .trd :is(.trd-place, .trd-result) b { overflow: hidden; font-size: 16px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
