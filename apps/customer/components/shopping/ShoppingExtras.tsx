@@ -42,8 +42,7 @@ export function ShoppingExtras() {
     setCodeNote(result.status === "unavailable" ? "In-store codes are coming soon." : result.code);
   }
 
-  const banner = features.membershipBannerEnabled && features.membershipBannerTitle;
-  const anything = features.cameraSearchEnabled || (features.memberBadgeEnabled && member) || features.inStoreCodeEnabled || banner || slides.length > 0;
+  const anything = features.cameraSearchEnabled || (features.memberBadgeEnabled && member) || features.inStoreCodeEnabled || slides.length > 0;
   if (!anything && !photoNote && !codeNote) return null;
 
   return (
@@ -52,12 +51,6 @@ export function ShoppingExtras() {
         <p className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[rgb(var(--color-gold)/.18)] px-3 text-sm font-bold text-ink">
           <ShieldCheck className="h-4 w-4 text-gold" aria-hidden />{features.memberBadgeLabel}
         </p>
-      )}
-      {banner && (
-        <Link href={features.membershipBannerHref} className="block rounded-[26px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 shadow-[var(--shadow-card)]">
-          <span className="block text-[16px] font-extrabold">{features.membershipBannerTitle}</span>
-          {features.membershipBannerBody && <span className="mt-1 block text-[13px] font-semibold text-ink-500">{features.membershipBannerBody}</span>}
-        </Link>
       )}
       {slides.length > 0 && (
         <div className="buy-extra">

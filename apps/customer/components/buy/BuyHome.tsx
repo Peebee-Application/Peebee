@@ -929,7 +929,6 @@ export function BuyHome() {
             </section>
           )}
 
-          <Link href="/spotlight" className="buy-quick"><Flame className="h-[22px] w-[22px]" aria-hidden />Stream</Link>
           <ShoppingExtras />
 
           {active && (
