@@ -21,6 +21,7 @@ import "./clean.css";
 import "./hire.css";
 import "./hire-profile.css";
 import "./customer-chrome.css";
+import "./two-rooms-drawer.css";
 import "./cart-reveal.css";
 import "./buy-refresh.css";
 import "./product-page.css";
