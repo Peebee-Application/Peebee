@@ -174,6 +174,7 @@ export type {
   DealTermsView,
   DealRentCalendar,
   DealTermsInput,
+  EndedOwnerDeal,
   OwnerDeals,
   DriverCar,
   DriverDeals,

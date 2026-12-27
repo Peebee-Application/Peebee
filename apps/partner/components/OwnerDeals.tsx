@@ -34,7 +34,7 @@ export function OwnerDealsPanel() {
 
   if (!data) return null;
   const withDriver = data.vehicles.filter((v) => v.driver);
-  if (data.requests.length === 0 && withDriver.length === 0) return null;
+  // Ended agreements stay visible even after the last active driver leaves.
   return (
     <>
       {error && <p className="rounded-xl bg-red-50 p-3 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
@@ -69,6 +69,18 @@ export function OwnerDealsPanel() {
           ))}
         </section>
       )}
+      <section className="home-card space-y-3">
+        <h2 className="text-xl font-bold">Recently ended agreements</h2>
+        <p className="text-sm text-ink-500">Up to 30 recent owner-accepted agreements for your cars in this environment. Stored terms and end dates are not a payment receipt or evidence of financial reconciliation.</p>
+        {data.endedAgreements == null ? <p className="text-sm text-ink-500">Recorded agreement history is unavailable.</p> : data.endedAgreements.length === 0 ? <p className="text-sm text-ink-500">No recent ended agreements returned.</p> : data.endedAgreements.map((entry) => (
+          <article key={entry.assignmentId} className="space-y-1 border-t border-[var(--border-faint)] pt-3">
+            <p className="text-lg font-semibold text-ink">{entry.driverName} · {entry.vehicleName} · {entry.plate}</p>
+            <p className="text-sm font-semibold text-ink">Agreement ended</p>
+            <p className="text-sm text-ink-500">Started: {agreementStartedLabel(entry.startedAt) ?? "Not recorded"} · Ended: {agreementStartedLabel(entry.endedAt) ?? "Not recorded"}</p>
+            <p className="text-base text-ink-500">Stored assignment terms: {describeTerms(entry.terms)}</p>
+          </article>
+        ))}
+      </section>
     </>
   );
 }

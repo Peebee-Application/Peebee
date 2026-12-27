@@ -3650,7 +3650,21 @@ export type DealRentCalendar = {
   currentPeriodEndsAt: string;
 };
 
+/** Historical assignment terms are not a payment or settlement record. */
+export type EndedOwnerDeal = {
+  assignmentId: string;
+  vehicleId: string;
+  vehicleName: string;
+  plate: string;
+  driverName: string;
+  terms: DealTermsView;
+  startedAt: string | null;
+  endedAt: string | null;
+};
+
 export type OwnerDeals = {
+  /** Null/undefined means the recorded history is unavailable. */
+  endedAgreements?: EndedOwnerDeal[] | null;
   vehicles: Array<{
     id: string;
     plate: string;
