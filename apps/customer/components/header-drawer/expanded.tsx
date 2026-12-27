@@ -76,7 +76,6 @@ import { PasswordInput } from "../PasswordInput";
 import { ProfilePhoto } from "../ProfilePhoto";
 import { SavedLocations } from "../SavedLocations";
 import { DeleteAccountPanel } from "../DeleteAccountPanel";
-import { Privacy } from "../../app/people/People";
 import { AccountSheet } from "./AccountSheet";
 
 function money(amount: number) {
@@ -179,6 +178,66 @@ function FindPeopleTile({ show }: { show: boolean }) {
   );
 }
 
+/** Same controls as the People page's Privacy panel, kept local so the header drawer
+ *  (which Taxibee bundles) does not pull in next/image from the People page. */
+function DrawerPrivacy() {
+  const practice = isCustomerUiPractice() || isPracticeMode();
+  const [settings, set] = useState<DiscoverySettings>();
+  const [busy, lock] = useState(false);
+  const [error, report] = useState("");
+  useEffect(() => {
+    if (practice) return;
+    api
+      .discoverySettings()
+      .then(set)
+      .catch(() => report("Discovery settings unavailable."));
+  }, [practice]);
+  if (practice) return null;
+  return (
+    <fieldset className="home-card space-y-3 text-sm" disabled={busy}>
+      <h2 className="font-semibold">Profile visibility</h2>
+      {settings && (
+        <>
+          <label className="flex items-center gap-3">
+            <input
+              type="checkbox"
+              checked={settings.discoverable}
+              onChange={(e) => save({ discoverable: e.target.checked, showPhoto: false })}
+            />
+            Let people find me by username
+          </label>
+          <p>
+            Signed-in members can see your name and username, send funds and invite you to groups. Discoverable
+            members can also chat and share campaigns. Your email and phone stay private.
+          </p>
+          <label className="flex items-center gap-3">
+            <input
+              type="checkbox"
+              disabled={!settings.discoverable}
+              checked={settings.showPhoto}
+              onChange={(e) => save({ ...settings, showPhoto: e.target.checked })}
+            />
+            Show my photo in search and on my profile
+          </label>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </fieldset>
+  );
+
+  async function save(next: DiscoverySettings) {
+    lock(true);
+    report("");
+    try {
+      set(await api.discoverySettings(next));
+    } catch (e) {
+      report(errorMessage(e));
+    } finally {
+      lock(false);
+    }
+  }
+}
+
 function VisibilityRow() {
   const practice = isCustomerUiPractice() || isPracticeMode();
   const [settings, setSettings] = useState<DiscoverySettings | null>(null);
@@ -198,7 +257,7 @@ function VisibilityRow() {
       </button>
       {open && (
         <AccountSheet title="Profile visibility" onClose={() => setOpen(false)}>
-          <div className="a-embed"><Privacy /></div>
+          <div className="a-embed"><DrawerPrivacy /></div>
         </AccountSheet>
       )}
     </>
