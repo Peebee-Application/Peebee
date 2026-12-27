@@ -1,3 +1,4 @@
+import { sandboxDuty, sandboxMayCall } from "../sacco-live/sandbox-scope.js";
 import { protectAction } from "../identity/policy.js";
 import { enforceAccountSecurity } from "../security/enforce.js";
 import { observeSession } from "../account-tools/sessions.js";
@@ -87,7 +88,7 @@ function guestMayCall(method: string, path: string, orderId: string): boolean {
 export async function resolveOptionalAuth(c: Context): Promise<RequestUser | null> {
   const existing = c.get("user");
   if (existing && c.get("securityChecked")) {
-    return existing.guestOrderId ? null : existing;
+    return existing.guestOrderId || !sandboxMayCall(existing.sub,existing.role,c.req.method,c.req.path) ? null : existing;
   }
   const header = c.req.header("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
@@ -99,7 +100,7 @@ export async function resolveOptionalAuth(c: Context): Promise<RequestUser | nul
   } catch {
     return null;
   }
-  if (payload.guestOrderId) return null;
+  if (payload.guestOrderId || !sandboxMayCall(payload.sub,payload.role,c.req.method,c.req.path)) return null;
 
   try {
     const res = await db.execute({
@@ -121,14 +122,14 @@ export async function resolveOptionalAuth(c: Context): Promise<RequestUser | nul
 
     if (!row || row.revoked || row.status === "suspended") return null;
     if (!(await hasPeebeeRole(payload.sub, payload.role))) return null;
-    if (payload.role === "admin" && !isAdminRole(row.admin_role)) return null;
+    if (payload.role === "admin" && !isAdminRole(row.admin_role) && !sandboxDuty(payload.sub)) return null;
     if (await isAwaitingActivation(payload.sub)) return null;
     if (row.sessions_valid_from && payload.iat < sqliteSeconds(row.sessions_valid_from)) return null;
 
     const user: RequestUser = {
       ...payload,
       name: row.name ?? "",
-      adminRole: isAdminRole(row.admin_role) ? row.admin_role : null,
+      adminRole: !sandboxDuty(payload.sub) && isAdminRole(row.admin_role) ? row.admin_role : null,
       forcePasswordChange: !!row.force_password_change,
     };
     const denied = await enforceAccountSecurity(c, user);
@@ -141,6 +142,8 @@ export async function resolveOptionalAuth(c: Context): Promise<RequestUser | nul
 
 export async function requireAuth(c: Context, next: Next) {
   if (c.get("user") && c.get("securityChecked")) {
+    const existing=c.get("user");
+    if(!sandboxMayCall(existing.sub,existing.role,c.req.method,c.req.path))return c.json({error:"sandbox_scope"},403);
     await next();
     return;
   }
@@ -162,6 +165,8 @@ export async function requireAuth(c: Context, next: Next) {
       401,
     );
   }
+
+  if (!sandboxMayCall(payload.sub,payload.role,c.req.method,c.req.path)) return c.json({error:"sandbox_scope",message:"This account is restricted to the SACCO test desk."},403);
 
   if (
     payload.guestOrderId &&
@@ -242,7 +247,7 @@ export async function requireAuth(c: Context, next: Next) {
       403,
     );
   }
-  if (payload.role === "admin" && !isAdminRole(row.admin_role)) {
+  if (payload.role === "admin" && !isAdminRole(row.admin_role) && !sandboxDuty(payload.sub)) {
     return c.json(
       {
         error: "admin_access_required",
@@ -290,7 +295,7 @@ export async function requireAuth(c: Context, next: Next) {
   c.set("user", {
     ...payload,
     name: row.name ?? "",
-    adminRole: isAdminRole(row.admin_role) ? row.admin_role : null,
+    adminRole: !sandboxDuty(payload.sub) && isAdminRole(row.admin_role) ? row.admin_role : null,
     forcePasswordChange,
   });
   if (!c.get("securityChecked")) {

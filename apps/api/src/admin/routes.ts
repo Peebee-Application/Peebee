@@ -1,3 +1,4 @@
+import { sandboxDuty } from "../sacco-live/sandbox-scope.js";
 import { demoPeopleFilter } from "../practice/people.js";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -546,6 +547,7 @@ const inviteStaffSchema = z.object({
   email: z.string().email().max(160),
   phone: z.string().min(6).max(20).optional(),
   adminRole: z.enum(ADMIN_ROLES),
+  sandboxDuty: z.enum(["finance","accounting"]).optional(),
 });
 
 adminRoutes.post("/admin/staff", requireSuperAdmin(), async (c) => {
@@ -553,6 +555,7 @@ adminRoutes.post("/admin/staff", requireSuperAdmin(), async (c) => {
   const parsed = inviteStaffSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
 
+  if(parsed.data.sandboxDuty&&!await hasTable("sacco_sandbox_approvals"))return c.json({error:"migration_required"},503);
   const result = await inviteStaff({ ...parsed.data, invitedBy: user.sub });
   if (!result.ok) {
     return c.json({ error: result.error }, 409);
@@ -563,8 +566,8 @@ adminRoutes.post("/admin/staff", requireSuperAdmin(), async (c) => {
     action: "staff.invite",
     entityType: "user",
     entityId: result.user.id as string,
-    summary: `Invited ${parsed.data.name} as ${ADMIN_ROLE_LABELS[parsed.data.adminRole]}`,
-    after: { adminRole: parsed.data.adminRole, email: parsed.data.email },
+    summary: `Invited ${parsed.data.name} as ${parsed.data.sandboxDuty ? "SACCO sandbox "+parsed.data.sandboxDuty : ADMIN_ROLE_LABELS[parsed.data.adminRole]}`,
+    after: { adminRole: parsed.data.sandboxDuty ? null : parsed.data.adminRole, sandboxDuty: parsed.data.sandboxDuty, email: parsed.data.email },
     ip: clientIp(c),
   });
 
@@ -588,6 +591,7 @@ const changeRoleSchema = z.object({ adminRole: z.enum(ADMIN_ROLES) });
 
 adminRoutes.post("/admin/staff/:id/role", requireSuperAdmin(), async (c) => {
   const id = c.req.param("id") as string;
+  if(sandboxDuty(id))return c.json({error:"sandbox_scope",message:"Sandbox identities cannot be promoted."},403);
   const user = c.get("user");
   const parsed = changeRoleSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);

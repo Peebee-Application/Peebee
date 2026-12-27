@@ -18,14 +18,17 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const isPublic = PUBLIC_PATHS.includes(pathname);
   const isAdmin = user?.role === "admin";
+  const sandbox = user?.id.startsWith("sacco_test_");
+  const sandboxRedirect = sandbox && !isPublic && pathname !== "/set-password" && pathname !== "/sacco-sandbox";
   const needsPasswordChange = isAdmin && !!user?.forcePasswordChange && !ALWAYS_ALLOWED_PATHS.includes(pathname);
 
   useEffect(() => {
     if (!ready) return;
     if (!isAdmin && !isPublic) router.replace("/login");
-    if (isAdmin && isPublic) router.replace("/");
+    if (isAdmin && isPublic) router.replace(sandbox?"/sacco-sandbox":"/");
+    if(sandboxRedirect)router.replace("/sacco-sandbox");
     if (needsPasswordChange) router.replace("/set-password");
-  }, [ready, isAdmin, isPublic, needsPasswordChange, router]);
+  }, [ready, isAdmin, isPublic, needsPasswordChange, sandbox, sandboxRedirect, router]);
 
   if (!ready) {
     return (
@@ -41,7 +44,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }
   if (!isAdmin && !isPublic) return null;
   if (isAdmin && isPublic) return null;
-  if (needsPasswordChange) return null;
+  if (needsPasswordChange || sandboxRedirect) return null;
 
   return <>{children}</>;
 }
