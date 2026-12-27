@@ -242,7 +242,7 @@ channelsRoutes.get("/public/channels/:handle/posts", async (c) => {
     const cfg = await requireChannels();
     const user = await optionalUser(c);
     const ch = await getChannelByHandle(c.req.param("handle") as string);
-    if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "Channel not found.", 404);
+    if (!ch || ch.status !== "active" || ch.environment !== (await getPlatformEnvironment())) throw new ChannelsError("not_found", "Channel not found.", 404);
     const { posts, nextCursor } = await channelPosts(ch.id, Math.max(0, Number(c.req.query("cursor")) || 0), cfg.ranking.pageSize);
     c.header("Cache-Control", "private, no-store");
     return c.json({ posts: await serializePosts(posts, originOf(c), user?.id ?? null, cfg), nextCursor });
@@ -362,10 +362,11 @@ channelsRoutes.get("/posts/mine", requireAuth, async (c) => {
   try {
     const cfg = await requireChannels();
     const user = c.get("user");
+    const env = await getPlatformEnvironment();
     const status = c.req.query("status");
     const rows = (await db.execute({
-      sql: `SELECT * FROM posts WHERE author_id = ? ${status ? "AND status = ?" : "AND status != 'removed'"} ORDER BY created_at DESC LIMIT 100`,
-      args: status ? [user.sub, status] : [user.sub],
+      sql: `SELECT * FROM posts WHERE author_id = ? AND environment = ? ${status ? "AND status = ?" : "AND status != 'removed'"} ORDER BY created_at DESC LIMIT 100`,
+      args: status ? [user.sub, env, status] : [user.sub, env],
     })).rows;
     return c.json({ posts: await serializePosts(rows as never, originOf(c), user.sub, cfg) });
   } catch (err) {
@@ -378,9 +379,15 @@ channelsRoutes.get("/posts/:id", async (c) => {
   try {
     const cfg = await requireChannels();
     const user = await optionalUser(c);
+    const env = await getPlatformEnvironment();
     const post = await getPost(c.req.param("id") as string);
-    const visible = post && (post.status === "published" || (user && post.author_id === user.id && post.status !== "removed"));
+    const mine = !!user && !!post && post.author_id === user.id;
+    const visible = post && post.environment === env && (post.status === "published" || (mine && post.status !== "removed"));
     if (!post || !visible) throw new ChannelsError("not_found", "Post not found.", 404);
+    if (!mine && post.publisher_type === "channel") {
+      const ch = await getChannelById(post.publisher_id);
+      if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "Post not found.", 404);
+    }
     // A saved link to a post whose Services module is switched off says so instead of showing it.
     if (!(await postModuleCheck())(post)) throw new ChannelsError("module_offline", "Currently Offline", 404);
     c.header("Cache-Control", "private, no-store");
@@ -497,9 +504,14 @@ channelsRoutes.get("/posts/:id/playback", async (c) => {
   try {
     const cfg = await requireChannels();
     const user = await optionalUser(c);
+    const env = await getPlatformEnvironment();
     const post = await getPost(c.req.param("id") as string);
     const mine = user && post && post.author_id === user.id;
-    if (!post || !post.video_asset_id || (post.status !== "published" && !mine)) throw new ChannelsError("not_found", "Video not found.", 404);
+    if (!post || post.environment !== env || !post.video_asset_id || (post.status !== "published" && !mine)) throw new ChannelsError("not_found", "Video not found.", 404);
+    if (!mine && post.publisher_type === "channel") {
+      const ch = await getChannelById(post.publisher_id);
+      if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "Video not found.", 404);
+    }
     const asset = await getAsset(post.video_asset_id);
     if (!asset) throw new ChannelsError("not_found", "Video not found.", 404);
     // A premiere cannot be watched before it starts, except by its own author checking it.
@@ -609,9 +621,12 @@ channelsRoutes.post("/posts/:id/unlock", requireAuth, async (c) => {
 
 channelsRoutes.post("/channels/:id/tip", requireAuth, async (c) => {
   try {
+    const user = c.get("user");
+    const limit = await consume(`channel-tip:${user.sub}`, 30, 3600);
+    if (!limit.allowed) throw new ChannelsError("rate_limited", "Too many tips right now. Try again shortly.", 429);
     const body = z.object({ amountUgx: z.number().optional(), postId: z.string().max(80).nullable().optional(), gift: z.string().max(40).nullable().optional() }).safeParse(await c.req.json().catch(() => ({})));
     if (!body.success) throw new ChannelsError("invalid_body", "Check the amount.", 400);
-    const r = await sendTip(c.get("user").sub, c.req.param("id") as string, { amountUgx: body.data.amountUgx ?? 0, postId: body.data.postId, gift: body.data.gift });
+    const r = await sendTip(user.sub, c.req.param("id") as string, { amountUgx: body.data.amountUgx ?? 0, postId: body.data.postId, gift: body.data.gift });
     return c.json(r, 201);
   } catch (err) {
     return fail(c, err);

@@ -31,7 +31,7 @@ function VideoDialog({ video, selected, index, total, onClose, onToggle, onPrevi
   function close() { dialog.current?.close(); onClose(); }
   return <dialog ref={dialog} className="stream-preview" aria-labelledby="stream-preview-title" onCancel={e => { e.preventDefault(); close(); }} onClick={e => { if (e.target === e.currentTarget) close(); }}>
     <div className="stream-preview-layout">
-      <div className="stream-player">{embed ? <iframe key={video.url} title={`Play ${video.title}`} src={embed.src} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen /> : <div className="stream-player-unavailable"><Film /><p>Preview unavailable for this source.</p></div>}<button type="button" className="stream-preview-close" aria-label="Close preview" onClick={close}><X size={20} /></button></div>
+      <div className="stream-player">{embed ? <iframe key={video.url} title={`Play ${video.title}`} src={embed.src} sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen /> : <div className="stream-player-unavailable"><Film /><p>Preview unavailable for this source.</p></div>}<button type="button" className="stream-preview-close" aria-label="Close preview" onClick={close}><X size={20} /></button></div>
       <div className="stream-preview-details">
         <div className="stream-preview-top"><span className="stream-eyebrow">VIDEO PREVIEW · {index + 1} / {total}</span></div>
         <span className="stream-platform-note">{embed ? PLATFORM_LABELS[embed.platform] : "Video"}</span>
@@ -40,7 +40,7 @@ function VideoDialog({ video, selected, index, total, onClose, onToggle, onPrevi
         <p className="stream-preview-note">Watch here, then select the videos you want in Stream. Selected videos are downloaded to Cloudinary when you publish.</p>
         <button type="button" className={`stream-action ${selected ? "stream-action-selected" : "stream-action-primary"}`} aria-pressed={selected} onClick={onToggle}>{selected ? <CheckCheck size={18} /> : <Check size={18} />}{selected ? "Selected for publishing" : "Select this video"}</button>
         <div className="stream-preview-navigation"><button type="button" disabled={index === 0} onClick={onPrevious}><ArrowLeft size={17} /> Previous</button><button type="button" disabled={index === total - 1} onClick={onNext}>Next video <ArrowRight size={17} /></button></div>
-        <a className="stream-source-link" href={video.url} target="_blank" rel="noreferrer">Open original if playback is unavailable ↗</a>
+        {/^https?:\/\//i.test(video.url) && <a className="stream-source-link" href={video.url} target="_blank" rel="noopener noreferrer">Open original if playback is unavailable ↗</a>}
       </div>
     </div>
   </dialog>;

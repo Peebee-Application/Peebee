@@ -70,7 +70,8 @@ const statusOf = (row: Pick<EventRow, "status">): EventStatus => (row.status ===
 
 async function findEvent(ref: string): Promise<EventRow | null> {
   if (!(await eventsReady())) return null;
-  const res = await db.execute({ sql: "SELECT * FROM live_sessions WHERE (id = ? OR post_id = ?) AND kind != 'camera' ORDER BY created_at DESC LIMIT 1", args: [ref, ref] });
+  const env = await getPlatformEnvironment();
+  const res = await db.execute({ sql: "SELECT * FROM live_sessions WHERE (id = ? OR post_id = ?) AND environment = ? AND kind != 'camera' ORDER BY created_at DESC LIMIT 1", args: [ref, ref, env] });
   const row = res.rows[0] as unknown as EventRow | undefined;
   return row ? syncEvent(row) : null;
 }
@@ -80,6 +81,13 @@ export async function syncEvent(row: EventRow): Promise<EventRow> {
   if (row.status === "ended") return row;
   const now = Date.now();
   let current = row;
+  // Check expiry FIRST so an airing synced after max_ends_at ends cleanly without firing stale on-air pushes.
+  if (now >= toTime(current.max_ends_at)) {
+    await db.execute({ sql: "UPDATE live_sessions SET status = 'ended', ended_at = datetime('now') WHERE id = ? AND status != 'ended'", args: [row.id] });
+    await db.execute({ sql: "UPDATE posts SET live_status = 'ended', updated_at = datetime('now') WHERE id = ?", args: [row.post_id] });
+    await db.execute({ sql: "DELETE FROM live_viewers WHERE session_id = ?", args: [row.id] });
+    return { ...current, status: "ended" };
+  }
   if (current.status === "ready" && now >= toTime(current.starts_at)) {
     const res = await db.execute({ sql: "UPDATE live_sessions SET status = 'live', started_at = starts_at WHERE id = ? AND status = 'ready'", args: [row.id] });
     if (res.rowsAffected) {
@@ -87,12 +95,6 @@ export async function syncEvent(row: EventRow): Promise<EventRow> {
       void announceOnAir(row).catch((err) => console.error("airing notification failed:", err));
     }
     current = { ...current, status: "live" };
-  }
-  if (current.status === "live" && now >= toTime(current.max_ends_at)) {
-    await db.execute({ sql: "UPDATE live_sessions SET status = 'ended', ended_at = datetime('now') WHERE id = ? AND status != 'ended'", args: [row.id] });
-    await db.execute({ sql: "UPDATE posts SET live_status = 'ended', updated_at = datetime('now') WHERE id = ?", args: [row.post_id] });
-    await db.execute({ sql: "DELETE FROM live_viewers WHERE session_id = ?", args: [row.id] });
-    current = { ...current, status: "ended" };
   }
   return current;
 }
@@ -200,6 +202,10 @@ export async function setReminder(user: { sub: string }, ref: string, on: boolea
   if (!cfg.live.remindersEnabled) throw new ChannelsError("reminders_off", "Reminders are not available.", 403);
   const row = await findEvent(ref);
   if (!row || row.status === "ended") throw new ChannelsError("not_found", "That airing was not found.", 404);
+  const post = await getPost(row.post_id);
+  if (!post || post.status !== "published") throw new ChannelsError("not_found", "That airing was not found.", 404);
+  const ent = await entitlement(post as never, user.sub, cfg);
+  if (!ent.allowed) throw new ChannelsError("locked", "Unlock this post first.", 403);
   if (on) await db.execute({ sql: "INSERT OR IGNORE INTO live_reminders (session_id, user_id) VALUES (?, ?)", args: [row.id, user.sub] });
   else await db.execute({ sql: "DELETE FROM live_reminders WHERE session_id = ? AND user_id = ?", args: [row.id, user.sub] });
   const n = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM live_reminders WHERE session_id = ?", args: [row.id] })).rows[0] as Row).n);
@@ -293,11 +299,17 @@ export async function createPremiere(user: { sub: string; role: string }, input:
   const asset = await readyAsset(user.sub, post.video_asset_id);
   const at = await checkWhen(cfg, input.startsAt);
   const title = (post.caption ?? "").trim().slice(0, 140) || (asset.title ?? "").trim() || "Premiere";
+  if (containsBlockedWord(title, cfg)) throw new ChannelsError("blocked_words", "Please change the title and try again.", 400);
   const item: ProgramItem = { assetId: asset.id, title, durationSeconds: Math.round(Number(asset.duration_seconds)) };
 
+  // Publish draft first so a post routed to review never leaves an orphaned premiere.
+  if (post.status === "draft") {
+    const published = await publishPost(user, post.id);
+    if (published.status !== "published") {
+      throw new ChannelsError("post_in_review", "This post is waiting for review before it can be premiered.", 409);
+    }
+  }
   const event = await insertEvent({ kind: "premiere", user, postId: post.id, publisherType: identity.type, publisherId: identity.id, title, items: [item], at });
-  // Nobody can play the video before it starts (the playback check below), so it is safe to make it public now.
-  if (post.status === "draft") await publishPost(user, post.id);
   return viewOf(event, 0, false);
 }
 
@@ -307,8 +319,9 @@ export async function cancelEvent(user: { sub: string }, ref: string) {
   const row = await findEvent(ref);
   if (!row || row.host_id !== user.sub) throw new ChannelsError("not_found", "That airing was not found.", 404);
   if (row.status !== "ready") throw new ChannelsError("already_started", "It has already started.", 409);
+  const del = await db.execute({ sql: "DELETE FROM live_sessions WHERE id = ? AND status = 'ready'", args: [row.id] });
+  if (!del.rowsAffected) throw new ChannelsError("already_started", "It has already started.", 409);
   await db.execute({ sql: "DELETE FROM live_reminders WHERE session_id = ?", args: [row.id] });
-  await db.execute({ sql: "DELETE FROM live_sessions WHERE id = ?", args: [row.id] });
   if (row.kind === "broadcast") await db.execute({ sql: "DELETE FROM posts WHERE id = ?", args: [row.post_id] });
   else await db.execute({ sql: "UPDATE posts SET live_status = NULL, updated_at = datetime('now') WHERE id = ?", args: [row.post_id] });
   return { ok: true as const };
@@ -321,8 +334,10 @@ export async function rescheduleEvent(user: { sub: string }, ref: string, starts
   if (row.status !== "ready") throw new ChannelsError("already_started", "It has already started.", 409);
   const at = await checkWhen(cfg, startsAt);
   const ends = new Date(at.getTime() + totalSeconds(programOf(row)) * loopsOf(row) * 1000 + 5_000);
-  await db.execute({ sql: "UPDATE live_sessions SET starts_at = ?, max_ends_at = ? WHERE id = ?", args: [sqlTime(at), sqlTime(ends), row.id] });
-  return viewOf((await findEvent(row.id))!, 0, false);
+  const upd = await db.execute({ sql: "UPDATE live_sessions SET starts_at = ?, max_ends_at = ? WHERE id = ? AND status = 'ready'", args: [sqlTime(at), sqlTime(ends), row.id] });
+  if (!upd.rowsAffected) throw new ChannelsError("already_started", "It has already started.", 409);
+  const n = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM live_reminders WHERE session_id = ?", args: [row.id] })).rows[0] as Row).n);
+  return viewOf((await findEvent(row.id))!, n, false);
 }
 
 /** The host's own upcoming and recent airings, for the Studio. */

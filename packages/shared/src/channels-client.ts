@@ -404,7 +404,43 @@ export function channelsMethods(request: Request) {
     adminFreezeCause(id: string, frozen: boolean, reason?: string) { return send<{ ok: true }>("POST", `/v1/admin/channels/causes/${enc(id)}/freeze`, { frozen, reason }); },
     adminRefundCause(id: string, reason: string) { return send<{ refunded: number }>("POST", `/v1/admin/channels/causes/${enc(id)}/refund-all`, { reason }); },
     adminChannelWithdrawals() {
-      return request<{ withdrawals: Array<{ id: string; userName: string; phone: string; amountUgx: number; status: string; network: string | null; environment: string; createdAt: string }> }>("/v1/admin/channels/withdrawals");
+      return request<{
+        withdrawals: Array<{
+          id: string;
+          userName: string;
+          phone: string;
+          amountUgx: number;
+          status: string;
+          provider?: string | null;
+          network: string | null;
+          accountNumber?: string | null;
+          accountName?: string | null;
+          accountType?: string | null;
+          environment: string;
+          createdAt: string;
+        }>;
+      }>("/v1/admin/channels/withdrawals");
+    },
+    adminSettleChannelWithdrawal(id: string, decision: "paid" | "failed", notes?: string) {
+      return send<{ ok: true; status: "successful" | "failed" }>("POST", `/v1/admin/channels/withdrawals/${enc(id)}/settle`, { decision, notes });
+    },
+    adminLiveStreams() {
+      return request<{
+        streams: Array<{
+          id: string;
+          postId: string;
+          hostName: string;
+          publisherType: string;
+          publisherId: string;
+          title: string;
+          peakViewers: number;
+          comments: number;
+          startedAt: string;
+        }>;
+      }>("/v1/admin/channels/live");
+    },
+    adminEndLiveStream(id: string, reason: string) {
+      return send<{ ok: true }>("POST", `/v1/admin/channels/live/${enc(id)}/end`, { reason });
     },
     adminVoidPoints(userId: string, points: number, reason: string) { return send<{ ok: true }>("POST", "/v1/admin/channels/points/void", { userId, points, reason }); },
   };

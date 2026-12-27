@@ -1,13 +1,20 @@
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { consume } from "../lib/ratelimit.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
 import { entitlement } from "./access.js";
+import { getChannelById } from "./channels.js";
 import { ChannelsError, requireChannels, type Row } from "./common.js";
 import { containsBlockedWord, getPost, type PostRow } from "./posts.js";
 
 async function visiblePost(postId: string): Promise<PostRow> {
   const post = await getPost(postId);
-  if (!post || post.status !== "published") throw new ChannelsError("not_found", "Post not found.", 404);
+  const env = await getPlatformEnvironment();
+  if (!post || post.status !== "published" || post.environment !== env) throw new ChannelsError("not_found", "Post not found.", 404);
+  if (post.publisher_type === "channel") {
+    const ch = await getChannelById(post.publisher_id);
+    if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "Post not found.", 404);
+  }
   return post;
 }
 
@@ -15,6 +22,8 @@ export async function toggleLike(userId: string, postId: string): Promise<{ like
   const cfg = await requireChannels();
   if (!cfg.publishing.reactionsEnabled) throw new ChannelsError("likes_off", "Likes are turned off.", 400);
   const post = await visiblePost(postId);
+  const ent = await entitlement(post as never, userId, cfg);
+  if (!ent.allowed) throw new ChannelsError("locked", "Unlock this post first.", 403);
   const removed = await db.execute({ sql: "DELETE FROM post_reactions WHERE post_id = ? AND user_id = ?", args: [postId, userId] });
   if (removed.rowsAffected) {
     await db.execute({ sql: "UPDATE posts SET like_count = MAX(0, like_count - 1) WHERE id = ?", args: [postId] });
@@ -87,8 +96,10 @@ export async function reportPost(userId: string, postId: string, reason: string,
 }
 
 export async function votePoll(userId: string, postId: string, optionIndex: number): Promise<void> {
-  await requireChannels();
+  const cfg = await requireChannels();
   const post = await visiblePost(postId);
+  const ent = await entitlement(post as never, userId, cfg);
+  if (!ent.allowed) throw new ChannelsError("locked", "Unlock this post to vote.", 403);
   const poll = post.poll_json ? (JSON.parse(String(post.poll_json)) as { options: string[] }) : null;
   if (!poll) throw new ChannelsError("no_poll", "This post has no poll.", 400);
   if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= poll.options.length) throw new ChannelsError("invalid_option", "Choose one of the options.", 400);

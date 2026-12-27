@@ -1,6 +1,10 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
+import { db } from "../db/client.js";
+import { hasTable } from "../lib/schema.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
+import { premiereBlocksPlayback } from "../channels/events.js";
 import { consume } from "../lib/ratelimit.js";
 import { VIDEO_ADAPTERS } from "./adapters/index.js";
 import { clearCredentials, hasRequiredFields, loadCredentials, saveCredentials, validFieldKeys } from "./credentials.js";
@@ -136,17 +140,35 @@ videoRoutes.get("/video/assets/:id", requireAuth, async (c) => {
 });
 
 /**
- * Addresses to play a video. Public videos play for anyone. A protected video is signed only once the
- * post that carries it has cleared the viewer; until posts exist only the owner qualifies.
+ * Addresses to play a video directly by asset ID. When the asset is attached to a post, enforce
+ * post status, environment, premiere start time, channel suspension, and free-access rules for non-owners.
  */
 videoRoutes.get("/video/assets/:id/playback", requireAuth, async (c) => {
   const user = c.get("user");
   const row = await getAsset((c.req.param("id") as string));
   if (!row) return c.json({ error: "not_found" }, 404);
+  const isOwner = row.owner_id === user.sub;
+  if (!isOwner && (await hasTable("posts"))) {
+    const post = (await db.execute({
+      sql: "SELECT id, status, access, publisher_type, publisher_id, environment FROM posts WHERE video_asset_id = ? ORDER BY created_at DESC LIMIT 1",
+      args: [row.id],
+    })).rows[0] as Record<string, unknown> | undefined;
+    if (post) {
+      const env = await getPlatformEnvironment();
+      if (post.status !== "published" || post.environment !== env) return c.json({ error: "not_found" }, 404);
+      if (post.access !== "free") return c.json({ error: "locked" }, 403);
+      if (post.publisher_type === "channel" && (await hasTable("channels"))) {
+        const ch = (await db.execute({ sql: "SELECT status FROM channels WHERE id = ?", args: [String(post.publisher_id)] })).rows[0] as Record<string, unknown> | undefined;
+        if (!ch || ch.status !== "active") return c.json({ error: "not_found" }, 404);
+      }
+      const early = await premiereBlocksPlayback(String(post.id));
+      if (early) return c.json({ error: "premiere_not_started", startsAt: early.startsAt }, 403);
+    }
+  }
   try {
-    const sources = await playbackFor(row, { cleared: row.owner_id === user.sub });
+    const sources = await playbackFor(row, { cleared: isOwner });
     c.header("Cache-Control", "private, no-store");
-    return c.json({ playback: sources, asset: publicAsset(row, row.owner_id === user.sub) });
+    return c.json({ playback: sources, asset: publicAsset(row, isOwner) });
   } catch (err) {
     return fail(c, err);
   }

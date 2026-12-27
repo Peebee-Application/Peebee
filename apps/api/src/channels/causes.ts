@@ -83,18 +83,19 @@ export async function createCause(userId: string, input: CauseInput): Promise<Ca
   const cfg = await requireCauses();
   const channel = await ensureClarionChannel(userId);
   const v = checkCause(input, cfg);
-  const active = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM causes WHERE owner_id = ? AND status IN ('draft', 'submitted', 'live')", args: [userId] })).rows[0] as Row).n);
+  const env = await getPlatformEnvironment();
+  const active = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM causes WHERE owner_id = ? AND environment = ? AND status IN ('draft', 'submitted', 'live')", args: [userId, env] })).rows[0] as Row).n);
   if (active >= cfg.causes.maxActivePerChannel) throw new ChannelsError("too_many_causes", `You can have up to ${cfg.causes.maxActivePerChannel} calls open at once.`, 400);
   const id = newId("cau");
   await db.execute({
     sql: `INSERT INTO causes (id, channel_id, owner_id, slug, title, story, cover_url, beneficiary, goal_ugx, ends_at, funding_mode, environment)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [id, channel.id, userId, slugify(v.title), v.title, v.story, ownMediaPath(input.coverPath), input.beneficiary?.trim().slice(0, 120) || null, v.goal, sqlTime(addDays(new Date(), v.days)), v.mode, await getPlatformEnvironment()],
+    args: [id, channel.id, userId, slugify(v.title), v.title, v.story, ownMediaPath(input.coverPath, userId), input.beneficiary?.trim().slice(0, 120) || null, v.goal, sqlTime(addDays(new Date(), v.days)), v.mode, env],
   });
   await saveMilestones(id, input.milestones, v.goal);
   await saveCommentPolicy(id, input.commentPolicy);
   const created = (await getCauseById(id))!;
-  // Every Clarion call goes live immediately; full KYC verification is enforced when withdrawing funds.
+  // Every new Clarion call goes live immediately; full KYC verification is enforced when withdrawing funds.
   return goLive(created, cfg, null);
 }
 
@@ -111,6 +112,9 @@ export async function updateCause(userId: string, causeId: string, input: Partia
     days: input.days ?? cfg.causes.minDays, fundingMode: input.fundingMode ?? cause.funding_mode,
   }, cfg);
   if (cause.status === "live" && check.goal < Number(cause.raised_ugx)) throw new ChannelsError("goal_below_raised", "The goal cannot be lower than what is already raised.", 400);
+  if (cause.status === "live" && (cause.funding_mode === "all_or_nothing" || Number(cause.raised_ugx) > 0) && check.goal < Number(cause.goal_ugx)) {
+    throw new ChannelsError("goal_locked", "The goal cannot be lowered once a cause is live and accepting donations.", 409);
+  }
   if (cause.status === "live" && input.fundingMode !== undefined && check.mode !== cause.funding_mode) throw new ChannelsError("mode_locked", "The funding mode cannot change once a cause is live.", 409);
 
   const material = check.title !== cause.title || check.story !== cause.story || check.goal !== Number(cause.goal_ugx) || (input.beneficiary !== undefined && (input.beneficiary.trim() || null) !== (cause.beneficiary ?? null)) || endsAtSql !== null;
@@ -119,7 +123,7 @@ export async function updateCause(userId: string, causeId: string, input: Partia
     sql: `UPDATE causes SET title = ?, story = ?, goal_ugx = ?, beneficiary = ?, cover_url = ?, ends_at = ?, funding_mode = ?, status = ?, updated_at = datetime('now') WHERE id = ?`,
     args: [
       check.title, check.story, check.goal, input.beneficiary !== undefined ? input.beneficiary.trim().slice(0, 120) || null : (cause.beneficiary as string | null),
-      input.coverPath !== undefined ? ownMediaPath(input.coverPath) : (cause.cover_url as string | null), endsAtSql ?? cause.ends_at, check.mode,
+      input.coverPath !== undefined ? ownMediaPath(input.coverPath, userId) : (cause.cover_url as string | null), endsAtSql ?? cause.ends_at, check.mode,
       backToReview ? "submitted" : cause.status, causeId,
     ],
   });
@@ -129,13 +133,20 @@ export async function updateCause(userId: string, causeId: string, input: Partia
   return (await getCauseById(causeId))!;
 }
 
-/** Sends any draft/rejected call straight live. Full verification is enforced at withdrawal time. */
+/** Submits a draft straight live, or sends a staff-rejected cause back to review (never self-publishing a rejection). */
 export async function submitCause(userId: string, causeId: string): Promise<CauseRow> {
   const cfg = await requireCauses();
   const cause = await getCauseById(causeId);
   if (!cause || cause.owner_id !== userId) throw new ChannelsError("not_found", "Cause not found.", 404);
   if (cause.status === "live") return cause;
   if (!["draft", "rejected"].includes(cause.status)) throw new ChannelsError("already_submitted", "This cause has already been sent.", 409);
+  if (cause.status === "rejected") {
+    await db.execute({
+      sql: "UPDATE causes SET status = 'submitted', rejection_reason = NULL, updated_at = datetime('now') WHERE id = ? AND status = 'rejected'",
+      args: [causeId],
+    });
+    return (await getCauseById(causeId))!;
+  }
   return goLive(cause, cfg, null);
 }
 
@@ -225,8 +236,9 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
   // Compute repeat supporter counts and 1-based chronological seq (oldest = 1, newest = N)
   const keyCounts = new Map<string, number>();
   const donorKey = (d: Row): string | null => {
+    if (Number(d.anonymous) === 1) return null;
     if (d.donor_id) return `id:${String(d.donor_id)}`;
-    if (Number(d.anonymous) !== 1 && d.donor_name && String(d.donor_name).trim()) {
+    if (d.donor_name && String(d.donor_name).trim()) {
       return `name:${String(d.donor_name).trim().toLowerCase()}`;
     }
     return null;
@@ -281,7 +293,8 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
 }
 
 export async function myCauses(userId: string): Promise<CauseRow[]> {
-  return (await db.execute({ sql: "SELECT * FROM causes WHERE owner_id = ? ORDER BY created_at DESC LIMIT 50", args: [userId] })).rows as unknown as CauseRow[];
+  const env = await getPlatformEnvironment();
+  return (await db.execute({ sql: "SELECT * FROM causes WHERE owner_id = ? AND environment = ? ORDER BY created_at DESC LIMIT 50", args: [userId, env] })).rows as unknown as CauseRow[];
 }
 
 /** Public causes to browse. */
@@ -306,7 +319,8 @@ export type DonateInput = {
 export async function donate(input: DonateInput) {
   const cfg = await requireCauses();
   const cause = await getCauseBySlug(input.slug);
-  if (!cause || cause.status !== "live" || new Date(`${cause.ends_at.replace(" ", "T")}Z`).getTime() <= Date.now()) throw new ChannelsError("not_accepting", "This cause is not taking donations.", 409);
+  const currentEnv = await getPlatformEnvironment();
+  if (!cause || cause.environment !== currentEnv || cause.status !== "live" || new Date(`${cause.ends_at.replace(" ", "T")}Z`).getTime() <= Date.now()) throw new ChannelsError("not_accepting", "This cause is not taking donations.", 409);
   if (!input.donorId && !cfg.causes.guestDonations) throw new ChannelsError("sign_in_required", "Sign in to donate.", 401);
   const amount = Math.round(input.amountUgx);
   if (amount < cfg.causes.minDonationUgx || amount > cfg.causes.maxDonationUgx) {
@@ -418,7 +432,7 @@ export async function refreshDonation(code: string) {
 
 /** What the creator could take out of a cause right now. */
 export async function releasable(c: CauseRow, cfg: ChannelsConfig): Promise<number> {
-  if (!["live", "ended", "closed"].includes(c.status)) return 0;
+  if (!["live", "ended", "closed"].includes(c.status) || c.refunding_at) return 0;
   const allOrNothing = c.funding_mode === "all_or_nothing";
   const ended = c.status === "ended" || c.status === "closed";
   if ((allOrNothing || cfg.causes.releaseMode === "on_end") && !ended) return 0;
@@ -435,7 +449,9 @@ export async function releaseCause(userId: string, causeId: string, amountUgx?: 
   const cfg = await requireCauses();
   const cause = await getCauseById(causeId);
   if (!cause || cause.owner_id !== userId) throw new ChannelsError("not_found", "Cause not found.", 404);
-  if (cause.status === "frozen") throw new ChannelsError("frozen", "This cause is on hold while staff look into it.", 409);
+  if (cause.status === "frozen" || cause.refunding_at) throw new ChannelsError("frozen", "This cause is on hold while staff look into it.", 409);
+  const channel = await getChannelById(cause.channel_id);
+  if (channel && channel.status !== "active") throw new ChannelsError("channel_suspended", "Your channel is currently suspended.", 403);
   if (cfg.kyc.required) {
     const kyc = await kycState(userId, cfg);
     if (kyc.status !== "approved") throw new ChannelsError("kyc_required", "Verify your identity to take out the money raised.", 403, { kycStatus: kyc.status });
@@ -444,7 +460,11 @@ export async function releaseCause(userId: string, causeId: string, amountUgx?: 
   const amount = Math.round(amountUgx ?? available);
   if (amount <= 0 || amount > available) throw new ChannelsError("nothing_to_release", available > 0 ? "That is more than can be released now." : "Nothing can be released yet.", 409);
 
-  const claim = await db.execute({ sql: "UPDATE causes SET released_ugx = released_ugx + ?, updated_at = datetime('now') WHERE id = ? AND released_ugx = ?", args: [amount, causeId, Number(cause.released_ugx)] });
+  const hasRefunding = await hasColumn("causes", "refunding_at");
+  const claim = await db.execute({
+    sql: `UPDATE causes SET released_ugx = released_ugx + ?, updated_at = datetime('now') WHERE id = ? AND released_ugx = ? AND status IN ('live', 'ended', 'closed')${hasRefunding ? " AND refunding_at IS NULL" : ""}`,
+    args: [amount, causeId, Number(cause.released_ugx)],
+  });
   if (!claim.rowsAffected) throw new ChannelsError("busy", "Please try again.", 409);
   try {
     await creditCreator({ creatorId: userId, kind: "cause_release", grossUgx: amount, sourceId: `rel:${causeId}:${Number(cause.released_ugx)}`, note: `Released from "${cause.title}"`, clearingPurpose: escrowPurpose(causeId), channelId: cause.channel_id, environment: cause.environment as PlatformEnvironment });
@@ -465,7 +485,9 @@ async function refundDonation(d: Row, reason: string): Promise<boolean> {
   await db.execute({ sql: "UPDATE causes SET refunded_ugx = refunded_ugx + ?, raised_ugx = MAX(0, raised_ugx - ?), donor_count = MAX(0, donor_count - 1) WHERE id = ?", args: [Number(d.amount_ugx), Number(d.amount_ugx), d.cause_id as string] });
   try {
     if (d.method === "wallet" && d.donor_id) await creditWallet(String(d.donor_id), total, { type: "refund", environment: env, note: reason });
-    else if (d.msisdn) await initiateDisbursement({ referenceId: `refund-${d.id}`, msisdn: String(d.msisdn), amount: total, forceMock: env === "sandbox", narrative: "Peebee donation refund" });
+    else if (d.method === "card") {
+      await db.execute({ sql: "UPDATE donations SET message = COALESCE(message, '') || ' [card refund needs manual follow-up]' WHERE id = ?", args: [d.id as string] });
+    } else if (d.msisdn) await initiateDisbursement({ referenceId: `refund-${d.id}`, msisdn: String(d.msisdn), amount: total, forceMock: env === "sandbox", narrative: "Peebee donation refund" });
   } catch (err) {
     console.error("donation refund payout failed (marked for follow-up):", d.id, err);
     await db.execute({ sql: "UPDATE donations SET message = COALESCE(message, '') || ' [refund payout needs follow-up]' WHERE id = ?", args: [d.id as string] });

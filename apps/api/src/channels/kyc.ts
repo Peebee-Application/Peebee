@@ -4,12 +4,12 @@ import { newId } from "../lib/ids.js";
 import { hasColumn } from "../lib/schema.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
 import { checkPaymentStatus, initiateDisbursement, paymentProviderErrorResponse, UnsupportedNetworkError } from "../payments/service.js";
-import { postLedgerTransaction } from "../ledger/service.js";
+import { postLedgerTransaction, reverseLedgerTransaction } from "../ledger/service.js";
 import { creditWallet } from "../wallet/service.js";
 import { personalWalletIsActive } from "../wallet/personal-wallet.js";
 import { ChannelsError, requireChannels, type Row } from "./common.js";
 import { KYC_PREFIX } from "./media.js";
-import { creatorBalance, debitCreator, postCreatorDebit, restoreCreator } from "./money.js";
+import { channelIsSuspended, creatorBalance, debitCreator, postCreatorDebit, restoreCreator } from "./money.js";
 import { settleAdShare } from "./rewards.js";
 
 /**
@@ -158,13 +158,13 @@ export async function reviewKyc(userId: string, decision: "approve" | "reject", 
 
 const nameTokens = (s: string) => s.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter((t) => t.length > 1);
 
-/** The mobile money account name must be the person's verified name (at least two names in common, or all of a short one). */
+/** The payout account name must match the person's verified name (at least two distinct names in common, or all of a 1-token verified name). */
 export function namesMatch(accountName: string, verifiedName: string): boolean {
-  const a = nameTokens(accountName);
+  const a = [...new Set(nameTokens(accountName))];
   const b = new Set(nameTokens(verifiedName));
   if (!a.length || !b.size) return false;
   const shared = a.filter((t) => b.has(t)).length;
-  return shared >= Math.min(2, a.length, b.size);
+  return shared >= Math.min(2, b.size);
 }
 
 export async function listPayoutAccounts(userId: string) {
@@ -212,18 +212,19 @@ export async function removePayoutAccount(userId: string, id: string) {
 
 // -------------------------------------------------------------------- withdrawals
 
-async function withdrawnSince(userId: string, since: string): Promise<number> {
-  const row = (await db.execute({ sql: "SELECT COALESCE(SUM(amount_ugx), 0) AS n FROM creator_withdrawals WHERE user_id = ? AND status != 'failed' AND created_at >= " + since, args: [userId] })).rows[0] as Row;
+async function withdrawnSince(userId: string, since: string, env: PlatformEnvironment): Promise<number> {
+  const row = (await db.execute({ sql: "SELECT COALESCE(SUM(amount_ugx), 0) AS n FROM creator_withdrawals WHERE user_id = ? AND environment = ? AND status != 'failed' AND created_at >= " + since, args: [userId, env] })).rows[0] as Row;
   return Number(row.n);
 }
 
 export async function withdrawalOverview(userId: string) {
   const cfg = await requireChannels();
   await settleAdShare(userId).catch((e) => console.error("ad share settle failed:", e));
-  const bal = await creatorBalance(userId);
+  const env = await getPlatformEnvironment();
+  const bal = await creatorBalance(userId, env);
   const kyc = await kycState(userId, cfg);
-  const [today, month] = await Promise.all([withdrawnSince(userId, "date('now')"), withdrawnSince(userId, "date('now', 'start of month')")]);
-  const recent = (await db.execute({ sql: "SELECT id, amount_ugx, status, network, created_at FROM creator_withdrawals WHERE user_id = ? ORDER BY created_at DESC LIMIT 20", args: [userId] })).rows as Row[];
+  const [today, month] = await Promise.all([withdrawnSince(userId, "date('now')", env), withdrawnSince(userId, "date('now', 'start of month')", env)]);
+  const recent = (await db.execute({ sql: "SELECT id, amount_ugx, status, network, created_at FROM creator_withdrawals WHERE user_id = ? AND environment = ? ORDER BY created_at DESC LIMIT 20", args: [userId, env] })).rows as Row[];
   return {
     enabled: cfg.kyc.withdrawalsEnabled,
     availableUgx: bal.availableUgx,
@@ -236,9 +237,26 @@ export async function withdrawalOverview(userId: string) {
   };
 }
 
-export async function withdraw(userId: string, input: { amountUgx: number; payoutAccountId: string }) {
+export async function withdraw(userId: string, input: { amountUgx: number; payoutAccountId: string; idempotencyKey?: string }) {
   const cfg = await requireChannels();
   if (!cfg.kyc.withdrawalsEnabled) throw new ChannelsError("withdrawals_unavailable", "Withdrawals are not available yet. Your earnings are safe and keep adding up.", 503);
+
+  const env = await getPlatformEnvironment();
+  if (await channelIsSuspended(userId, env)) {
+    throw new ChannelsError("channel_suspended", "Withdrawals are paused while your channel is suspended.", 403);
+  }
+
+  const idemKey = input.idempotencyKey?.trim().slice(0, 120) || null;
+  const hasIdemCol = idemKey ? await hasColumn("creator_withdrawals", "idempotency_key") : false;
+  if (idemKey && hasIdemCol) {
+    const existing = (await db.execute({
+      sql: "SELECT id, amount_ugx, status FROM creator_withdrawals WHERE user_id = ? AND idempotency_key = ? LIMIT 1",
+      args: [userId, idemKey],
+    })).rows[0] as Row | undefined;
+    if (existing) {
+      return { withdrawalId: String(existing.id), amountUgx: Number(existing.amount_ugx), status: String(existing.status) as "pending" | "successful" | "failed" };
+    }
+  }
 
   const kyc = await kycState(userId, cfg);
   if (cfg.kyc.required && kyc.status !== "approved") {
@@ -249,8 +267,8 @@ export async function withdraw(userId: string, input: { amountUgx: number; payou
   const amount = Math.round(input.amountUgx);
   if (!Number.isSafeInteger(amount) || amount < cfg.kyc.minWithdrawUgx) throw new ChannelsError("below_minimum", `The smallest withdrawal is UGX ${cfg.kyc.minWithdrawUgx.toLocaleString()}.`, 400);
   if (amount > cfg.kyc.maxWithdrawUgx) throw new ChannelsError("above_maximum", `The largest single withdrawal is UGX ${cfg.kyc.maxWithdrawUgx.toLocaleString()}.`, 400);
-  if (cfg.kyc.dailyCapUgx > 0 && (await withdrawnSince(userId, "date('now')")) + amount > cfg.kyc.dailyCapUgx) throw new ChannelsError("daily_cap", "That is over today's withdrawal limit.", 409);
-  if (cfg.kyc.monthlyCapUgx > 0 && (await withdrawnSince(userId, "date('now', 'start of month')")) + amount > cfg.kyc.monthlyCapUgx) throw new ChannelsError("monthly_cap", "That is over this month's withdrawal limit.", 409);
+  if (cfg.kyc.dailyCapUgx > 0 && (await withdrawnSince(userId, "date('now')", env)) + amount > cfg.kyc.dailyCapUgx) throw new ChannelsError("daily_cap", "That is over today's withdrawal limit.", 409);
+  if (cfg.kyc.monthlyCapUgx > 0 && (await withdrawnSince(userId, "date('now', 'start of month')", env)) + amount > cfg.kyc.monthlyCapUgx) throw new ChannelsError("monthly_cap", "That is over this month's withdrawal limit.", 409);
 
   const account = (await db.execute({ sql: "SELECT * FROM creator_payout_accounts WHERE id = ? AND user_id = ? AND status = 'active'", args: [input.payoutAccountId, userId] })).rows[0] as Row | undefined;
   if (!account) throw new ChannelsError("account_required", "Choose a payout account.", 400);
@@ -270,33 +288,68 @@ export async function withdraw(userId: string, input: { amountUgx: number; payou
     );
   }
 
-  const env = await getPlatformEnvironment();
-  // Take the money first (atomically), pay out second; give it back if the payout cannot start.
+  // Take the money and persist the pending withdrawal row atomically BEFORE dispatching to any provider.
   if (!(await debitCreator(userId, amount, env))) throw new ChannelsError("insufficient_balance", "You do not have that much to withdraw.", 409);
   const withdrawalId = newId("cwd");
-  await postCreatorDebit({ userId, amountUgx: amount, purpose: "creator_payouts", key: `wd:${withdrawalId}`, environment: env, note: "Creator withdrawal" });
+  const isBank = String(account.type) === "bank";
+  const insertStmt = hasIdemCol
+    ? {
+        sql: "INSERT INTO creator_withdrawals (id, user_id, amount_ugx, payout_account_id, provider, provider_ref, msisdn, network, status, environment, idempotency_key) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'pending', ?, ?)",
+        args: [withdrawalId, userId, amount, String(account.id), isBank ? "bank_transfer" : "pending", String(account.account_ref), String(account.network ?? (isBank ? "Bank" : "")), env, idemKey],
+      }
+    : {
+        sql: "INSERT INTO creator_withdrawals (id, user_id, amount_ugx, payout_account_id, provider, provider_ref, msisdn, network, status, environment) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'pending', ?)",
+        args: [withdrawalId, userId, amount, String(account.id), isBank ? "bank_transfer" : "pending", String(account.account_ref), String(account.network ?? (isBank ? "Bank" : "")), env],
+      };
 
-  if (String(account.type) === "bank") {
-    await db.execute({
-      sql: "INSERT INTO creator_withdrawals (id, user_id, amount_ugx, payout_account_id, provider, provider_ref, msisdn, network, status, environment) VALUES (?, ?, ?, ?, 'bank_transfer', NULL, ?, ?, 'pending', ?)",
-      args: [withdrawalId, userId, amount, String(account.id), String(account.account_ref), String(account.network ?? "Bank"), env],
-    });
+  try {
+    await postCreatorDebit({ userId, amountUgx: amount, purpose: "creator_payouts", key: `wd:${withdrawalId}`, environment: env, note: "Creator withdrawal", additionalStatements: [insertStmt] });
+  } catch (err) {
+    await restoreCreator(userId, amount, env).catch(() => {});
+    if (idemKey && hasIdemCol && String((err as Error)?.message ?? "").toLowerCase().includes("unique")) {
+      const existing = (await db.execute({ sql: "SELECT id, amount_ugx, status FROM creator_withdrawals WHERE user_id = ? AND idempotency_key = ? LIMIT 1", args: [userId, idemKey] })).rows[0] as Row | undefined;
+      if (existing) return { withdrawalId: String(existing.id), amountUgx: Number(existing.amount_ugx), status: String(existing.status) as "pending" | "successful" | "failed" };
+    }
+    throw err;
+  }
+
+  if (isBank) {
     return { withdrawalId, amountUgx: amount, status: "pending" as const };
   }
 
+  let started: Awaited<ReturnType<typeof initiateDisbursement>>;
   try {
-    const started = await initiateDisbursement({ referenceId: withdrawalId, msisdn: String(account.account_ref), amount, forceMock: env === "sandbox", narrative: "Peebee payout" });
-    await db.execute({
-      sql: "INSERT INTO creator_withdrawals (id, user_id, amount_ugx, payout_account_id, provider, provider_ref, msisdn, network, status, environment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
-      args: [withdrawalId, userId, amount, String(account.id), started.provider, started.providerRef, String(account.account_ref), started.network, env],
-    });
+    started = await initiateDisbursement({ referenceId: withdrawalId, msisdn: String(account.account_ref), amount, forceMock: env === "sandbox", narrative: "Peebee payout" });
   } catch (err) {
+    await db.execute({ sql: "UPDATE creator_withdrawals SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'", args: [withdrawalId] }).catch(() => {});
     await undoWithdrawal(userId, withdrawalId, amount, env);
     if (err instanceof UnsupportedNetworkError) throw new ChannelsError("unsupported_network", err.message, 400);
     const shaped = paymentProviderErrorResponse(err, "Could not reach mobile money. Your balance was not changed.");
     throw new ChannelsError(shaped.error, shaped.message, 502);
   }
+  await db.execute({
+    sql: "UPDATE creator_withdrawals SET provider = ?, provider_ref = ?, network = ?, updated_at = datetime('now') WHERE id = ?",
+    args: [started.provider, started.providerRef, started.network, withdrawalId],
+  }).catch((e) => console.error("creator_withdrawals provider metadata update failed (disbursement already sent):", withdrawalId, e));
   return { withdrawalId, amountUgx: amount, status: "pending" as const };
+}
+
+/** Admin settlement for manual bank_transfer withdrawals: marks paid or fails & refunds creator atomically. */
+export async function adminSettleBankWithdrawal(withdrawalId: string, decision: "paid" | "failed"): Promise<{ id: string; status: "successful" | "failed"; amountUgx: number; userId: string }> {
+  const w = (await db.execute({ sql: "SELECT * FROM creator_withdrawals WHERE id = ?", args: [withdrawalId] })).rows[0] as Row | undefined;
+  if (!w) throw new ChannelsError("not_found", "Withdrawal not found.", 404);
+  if (String(w.provider) !== "bank_transfer") throw new ChannelsError("not_bank_transfer", "Only manual bank transfers can be settled here.", 409);
+  if (w.status !== "pending") throw new ChannelsError("already_settled", "This withdrawal has already been settled.", 409);
+  const nextStatus = decision === "paid" ? "successful" : "failed";
+  const moved = await db.execute({
+    sql: "UPDATE creator_withdrawals SET status = ?, updated_at = datetime('now') WHERE id = ? AND status = 'pending' AND provider = 'bank_transfer'",
+    args: [nextStatus, withdrawalId],
+  });
+  if (!moved.rowsAffected) throw new ChannelsError("already_settled", "This withdrawal has already been settled.", 409);
+  if (decision === "failed") {
+    await undoWithdrawal(String(w.user_id), withdrawalId, Number(w.amount_ugx), String(w.environment) as PlatformEnvironment);
+  }
+  return { id: withdrawalId, status: nextStatus, amountUgx: Number(w.amount_ugx), userId: String(w.user_id) };
 }
 
 /** Gives a failed payout back to the creator's balance (both the cache and the ledger). Safe to repeat. */
@@ -336,19 +389,25 @@ export async function refreshWithdrawal(userId: string, id: string) {
 export async function moveToWallet(userId: string, amountUgx: number) {
   const cfg = await requireChannels();
   if (!cfg.monetization.earningsToWalletEnabled) throw new ChannelsError("unavailable", "Moving earnings to your wallet is not available.", 503);
+  const env = await getPlatformEnvironment();
+  if (await channelIsSuspended(userId, env)) throw new ChannelsError("channel_suspended", "Earnings transfers are paused while your channel is suspended.", 403);
   if (!(await personalWalletIsActive(userId))) throw new ChannelsError("personal_wallet_not_active", "Activate your personal Peebee wallet before moving creator earnings into it.", 409);
   await settleAdShare(userId).catch((e) => console.error("ad share settle failed:", e));
   const amount = Math.round(amountUgx);
   if (!Number.isSafeInteger(amount) || amount < 1) throw new ChannelsError("invalid_amount", "Enter an amount.", 400);
-  const env = await getPlatformEnvironment();
   if (!(await debitCreator(userId, amount, env))) throw new ChannelsError("insufficient_balance", "You do not have that much.", 409);
   const key = newId("mtw");
+  let ledgerTxId: string | null = null;
   try {
-    await postCreatorDebit({ userId, amountUgx: amount, purpose: "creator_to_wallet", key, environment: env, note: "Moved to wallet" });
+    const tx = await postCreatorDebit({ userId, amountUgx: amount, purpose: "creator_to_wallet", key, environment: env, note: "Moved to wallet" });
+    ledgerTxId = tx.id;
     const balance = await creditWallet(userId, amount, { type: "transfer_in", environment: env, note: "Channel earnings" });
     return { walletBalanceUgx: balance, movedUgx: amount };
   } catch (err) {
-    await restoreCreator(userId, amount, env);
+    if (ledgerTxId) {
+      await reverseLedgerTransaction({ transactionId: ledgerTxId, idempotencyKey: `creator-debit-undo:${key}` }).catch(() => {});
+    }
+    await restoreCreator(userId, amount, env).catch(() => {});
     throw err;
   }
 }
