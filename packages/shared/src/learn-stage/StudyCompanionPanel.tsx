@@ -76,9 +76,9 @@ export function StudyCompanionPanel({course,api,onOpenBlock,onUpdated,syncWarnin
     {!plan&&<p className="text-xs text-ink-500">Loading your private study plan…</p>}
     {plan&&<>
       <div className="rounded-xl bg-[rgb(var(--surface-muted))] p-3 text-xs">
-        <p className="font-bold">{plan.completedLessons} of {plan.totalLessons} lessons studied · {plan.progressPct}%</p>
+        <p className="font-bold">{plan.completedLessons} of {plan.totalLessons} available lessons studied · {plan.progressPct}%</p>
         <div className="my-2 h-2 rounded-full bg-[var(--border-faint)] overflow-hidden"><div className="h-full rounded-full bg-gold" style={{width:`${plan.progressPct}%`}}/></div>
-        <p className="text-ink-500">Completion and the last recorded quiz are separate. Study recommendations are not formal grades.</p>
+        <p className="text-ink-500">This is progress through currently available lessons, not full course completion or a formal grade. The last recorded quiz is separate.</p>
         {plan.resume&&<button type="button" onClick={()=>onOpenBlock(plan.resume!)} className="mt-2 rounded-xl bg-gold px-3 py-2 text-xs font-bold text-ink-gold">Resume saved block</button>}
         {!plan.storageReady&&<p className="mt-1 text-ink-500">Synced notes and bookmarks are awaiting setup. Progress and guided review still work.</p>}
       </div>

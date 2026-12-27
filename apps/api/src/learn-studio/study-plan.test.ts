@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type {LearnStudioCourseDetail} from "@peebee/shared";
-import {buildStudyPlan,groundedReview} from "./study-plan.js";
+import {buildStudyPlan,groundedReview,lessonProgressPct} from "./study-plan.js";
 
 test("practice evidence and revision dates prioritize review without counting locked lessons",()=>{
  const now=Date.parse("2026-12-24T10:00:00Z");
@@ -28,4 +28,13 @@ test("practice evidence and revision dates prioritize review without counting lo
  assert.equal(review.sources.length,0,"no invented answer for unmatched search");
  const matched=groundedReview(course.modules[0].lessons[0],"What is a denominator?");
  assert.equal(matched.sources[0].id,"old-block");
+});
+
+
+test("study progress reserves 100 percent for complete lesson sets",()=>{
+ assert.equal(lessonProgressPct(0,0),0);
+ assert.equal(lessonProgressPct(0,201),0);
+ assert.equal(lessonProgressPct(2,8),25);
+ assert.equal(lessonProgressPct(200,201),99);
+ assert.equal(lessonProgressPct(201,201),100);
 });
