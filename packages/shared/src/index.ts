@@ -174,6 +174,7 @@ export type {
   DealTermsView,
   DealRentCalendar,
   DealTermsInput,
+  EndedOwnerDeal,
   OwnerDeals,
   DriverCar,
   DriverDeals,
@@ -477,3 +478,5 @@ export * from "./school-classroom-commissioning.js";
 
 export * from "./school-tuition-types.js";
 export * from "./school-live-operations.js";
+
+export { ambulanceTransportStatus, ambulanceRequestedScope } from "./ambulance-transport-status.js";

@@ -31,7 +31,7 @@ import { vipRecoveryRoutes } from "./vip-recovery.js";
 import { hasScheduledMoveConflict, snapshotMoveAgreement, vehicleFitsMoveBooking } from "./move.js";
 import { baseMimeType, extensionForMime } from "../lib/mime.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
-import { openForDriversSql, scheduledAvailable, toDbTime, validateScheduledFor } from "./scheduled.js";
+import { openForDriversSql, readScheduledPickupWatch, scheduledAvailable, toDbTime, validateScheduledFor } from "./scheduled.js";
 import { acceptsTier, effectiveKindSql, nearbyTierCounts, standardCategoryOnly, tierFare, tierFareDetail, type CarServiceTier } from "./tiers.js";
 
 type Row = Record<string, unknown>;
@@ -447,7 +447,7 @@ carRoutes.get("/car/driver/jobs", async (c) => {
     ? ", mb.declared_weight_kg, mb.max_item_length_cm, mb.max_item_width_cm, mb.max_item_height_cm, mb.package_count, mb.fragile, mb.helpers_requested, mb.helpers_accepted, mb.transport_fare, mb.helper_fare, mb.access_fare, mb.estimated_duration_minutes, mb.restricted_review_required, mb.restricted_review_status"
     : "";
   const res = await db.execute({
-    sql: `SELECT o.*, b.category_id, (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${jobNotes}, ${tiersReady ? "b.service_tier" : "NULL AS service_tier"}, ${sizesReady ? "b.vehicle_size" : "'normal' AS vehicle_size"}, ${scheduledSelect} AS scheduled_for, cu.name AS customer_name${moveSelect},
+    sql: `SELECT o.*, b.category_id, (SELECT ${jobKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, (SELECT cc.name FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_name, ${jobNotes}, ${tiersReady ? "b.service_tier" : "NULL AS service_tier"}, ${sizesReady ? "b.vehicle_size" : "'normal' AS vehicle_size"}, ${scheduledSelect} AS scheduled_for, cu.name AS customer_name${moveSelect},
           ${vipReady ? "q.id AS vip_quote_id, q.starts_at AS vip_start, q.ends_at AS vip_end, q.requirements_json AS vip_requirements, q.extras_json AS vip_extras" : "NULL AS vip_quote_id"}
           FROM car_bookings b
           JOIN orders o ON o.id = b.order_id JOIN users cu ON cu.id = o.customer_id ${moveJoin}
@@ -502,6 +502,7 @@ carRoutes.get("/car/driver/jobs", async (c) => {
           fare: o.estimated_total,
           serviceTier: o.service_tier ?? null,
           categoryKind: o.category_kind ?? null,
+          ...(o.category_kind === "ambulance" ? { requestedCategoryName: o.category_name ?? null } : {}),
           tripNote: o.trip_note ?? null,
           hireHours: o.hire_hours ?? null,
           vehicleSize: o.vehicle_size ?? "normal",
@@ -548,7 +549,7 @@ carRoutes.get("/car/driver/active", async (c) => {
   const active = await db.execute({
     sql: `SELECT o.id, o.stage, o.estimated_total, o.final_total, o.pickup_address, o.pickup_lat, o.pickup_lng,
                  o.destination_address, o.destination_lat, o.destination_lng, o.distance_km, o.customer_id, cu.name AS customer_name,
-                 (SELECT ${activeKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, ${notesSelect},
+                 (SELECT ${activeKindSql} FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_kind, (SELECT cc.name FROM vehicle_categories cc WHERE cc.id = b.category_id) AS category_name, ${notesSelect},
                  ${passengerSelect}
           FROM orders o JOIN car_bookings b ON b.order_id = o.id JOIN users cu ON cu.id = o.customer_id
           WHERE o.rider_id = ? AND o.environment = ? AND o.stage NOT IN ('Settle', 'Cancelled')
@@ -1529,7 +1530,9 @@ carRoutes.get("/car/bookings/:orderId/info", async (c) => {
     args: [orderId, user.sub, environment],
   })).rows[0] : undefined;
   const photos = premium?.vehicle_id ? await vehiclePhotoIds([String(premium.vehicle_id)]) : {};
-  return c.json({ car: true, scheduledFor: at, categoryName: category ? String(category.name) : undefined,
+  const pickupWatch = at && category?.kind === "passenger" && category.service_group === "standard"
+    ? await readScheduledPickupWatch(orderId, environment, at) : null;
+  return c.json({ car: true, scheduledFor: at, ...(pickupWatch ? { pickupWatch } : {}), categoryName: category ? String(category.name) : undefined,
     vehicleKind: category?.kind ?? null, serviceGroup: category?.service_group ?? "standard", ...(category?.kind === "cargo" ? { cargoDescription: row.trip_note ?? null, ...(moveRow ? { move: moveRow } : {}) } : {}),
     ...(category?.service_group === "luxury" ? { hireHours: Number(row.hire_hours ?? 0), hire, eventNote: row.trip_note ?? null } : {}),
     ...(premium ? { plate: premium.plate ?? undefined, vehicleName: [premium.make, premium.model].filter(Boolean).join(" "), driverName: premium.driver_name ?? undefined,

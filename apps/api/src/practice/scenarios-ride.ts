@@ -27,7 +27,16 @@ const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString(
 
 export const carNow: Scenario = (c, call) => book(call, "car ride", "/car/bookings", carTrip(c, { serviceTier: "convenient", vehicleSize: "normal" }));
 export const carComfortLarge: Scenario = (c, call) => book(call, "comfort minivan", "/car/bookings", carTrip(c, { serviceTier: "comfort", vehicleSize: "large" }));
-export const carScheduled: Scenario = (c, call) => book(call, "scheduled car", "/car/bookings", carTrip(c, { serviceTier: "convenient", vehicleSize: "normal", scheduledFor: inHours(4) }));
+export const carScheduled: Scenario = async (c, call) => {
+  const input = carTrip(c, { serviceTier: "convenient", vehicleSize: "normal", scheduledFor: inHours(4) });
+  // Demo bookings exercise the same current fare review as scheduled Customer bookings.
+  const review = await call("POST", "/car/quote", input);
+  if (review.status !== 200 || !Number.isSafeInteger(review.body.fare) || review.body.fare <= 0) {
+    console.error("Practice demo scheduled car review refused:", review.status, JSON.stringify(review.body).slice(0, 200));
+    return null;
+  }
+  return book(call, "scheduled car", "/car/bookings", { ...input, tierExpectedFare: review.body.fare });
+};
 export const luxuryHire: Scenario = async (c, call) => {
   const input = carTrip(c, {
     categoryId: "peebee-luxury-sedan", hireHours: 3, scheduledFor: inHours(6),

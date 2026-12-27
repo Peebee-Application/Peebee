@@ -119,8 +119,31 @@ dealRoutes.get("/car/deals/owner", async (c) => {
           WHERE r.owner_id = ? AND r.status = 'pending' ORDER BY r.created_at ASC`,
     args: [user.sub],
   })).rows as Row[];
+  // Only owner-accepted ended deals on currently owned vehicles in the
+  // current environment. A missing environment migration is not a complete history.
+  const endedAgreements = await hasColumn("vehicle_assignments", "environment")
+    ? (await db.execute({
+        sql: `SELECT a.id, a.vehicle_id, v.plate, v.make, v.model, d.name AS driver_name,
+                     a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.assigned_at, a.ended_at
+              FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id JOIN users d ON d.id = a.driver_id
+              WHERE a.status = 'ended' AND a.fee_type IN ('rent', 'share')
+                AND v.owner_id = ? AND a.assigned_by = ? AND a.environment = ?
+              ORDER BY a.ended_at DESC, a.id DESC LIMIT 30`,
+        args: [user.sub, user.sub, (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live"],
+      })).rows as Row[] : null;
+  const storedDate = (value: unknown) => {
+    if (!value) return null;
+    const raw = String(value);
+    const date = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw) ? fromDb(raw) : /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(raw) ? new Date(raw) : null;
+    return date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  };
   const asOf = new Date();
   return c.json({
+    endedAgreements: endedAgreements?.map((a) => ({
+      assignmentId: String(a.id), vehicleId: String(a.vehicle_id), vehicleName: [a.make, a.model].filter(Boolean).join(" ") || String(a.plate),
+      plate: String(a.plate), driverName: String(a.driver_name), terms: termsView(a),
+      startedAt: storedDate(a.assigned_at), endedAt: storedDate(a.ended_at),
+    })) ?? null,
     vehicles: vehicles.map((v) => {
       const deal = v.driver_id
         ? dealOf({ fee_type: v.deal_fee_type, owner_share_percent: v.deal_share, rent_amount: v.deal_rent, rent_period: v.deal_period })

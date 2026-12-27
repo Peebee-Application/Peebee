@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Camera, CheckCircle2, ChevronRight, Eye, RefreshCw, X } from "lucide-react";
 import type { RentalInspection, RentalInspectionPhoto, RentalInspectionSlot } from "@peebee/shared";
+import { loadedReview } from "../lib/selfdrive-inspection-review";
 import { api, errorMessage } from "../lib/api";
 
 type Props = {
@@ -15,6 +16,7 @@ type Props = {
   comparisonInspection?: RentalInspection | null;
   onClose: () => void;
   onSuccess?: () => void;
+  onAcknowledge?: () => Promise<void>;
 };
 
 type SlotConfig = {
@@ -45,9 +47,10 @@ export function InspectionWalkaroundModal({
   comparisonInspection,
   onClose,
   onSuccess,
+  onAcknowledge,
 }: Props) {
-  const [odometerKm, setOdometerKm] = useState<string>(existingInspection?.odometer_km ? String(existingInspection.odometer_km) : "");
-  const [fuelPercent, setFuelPercent] = useState<number>(existingInspection?.fuel_level_percent ?? 100);
+  const [odometerKm, setOdometerKm] = useState<string>(existingInspection?.odometer_km != null ? String(existingInspection.odometer_km) : "");
+  const [fuelPercent, setFuelPercent] = useState<number | null>(existingInspection?.fuel_level_percent ?? null);
   const [generalNotes, setGeneralNotes] = useState<string>(existingInspection?.notes ?? "");
   const [photos, setPhotos] = useState<Record<RentalInspectionSlot, { dataUrl?: string; url?: string; note: string; timestamp: string }>>(() => {
     const init: Record<string, { dataUrl?: string; url?: string; note: string; timestamp: string }> = {};
@@ -69,7 +72,31 @@ export function InspectionWalkaroundModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isComplete = readOnly || Boolean(existingInspection && Object.keys(photos).length >= 7);
+  const isComplete = readOnly;
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const [photoFailures, setPhotoFailures] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const created: string[] = [];
+    setPhotoUrls({});
+    setPhotoFailures(false);
+    const items = [...(existingInspection?.photos ?? []), ...(comparisonInspection?.photos ?? [])];
+    void Promise.all(items.map(async (photo) => {
+      try {
+        const path = photo.url;
+        if (!path) throw new Error("Missing photo reference");
+        const blob = await api.rentalInspectionPhotoBlob(photo.id);
+        if (!alive) return;
+        const url = URL.createObjectURL(blob);
+        created.push(url);
+        setPhotoUrls((previous) => ({ ...previous, [path]: url }));
+      } catch {
+        if (alive) setPhotoFailures(true);
+      }
+    }));
+    return () => { alive = false; created.forEach((url) => URL.revokeObjectURL(url)); };
+  }, [existingInspection, comparisonInspection]);
+
 
   function handlePhotoUpload(slot: RentalInspectionSlot, file: File) {
     const reader = new FileReader();
@@ -92,6 +119,11 @@ export function InspectionWalkaroundModal({
     e.preventDefault();
     setError(null);
 
+    if (readOnly || busy) return;
+    if (!odometerKm.trim() || !Number.isInteger(Number(odometerKm)) || Number(odometerKm) < 0 || fuelPercent === null || !Number.isInteger(fuelPercent) || fuelPercent < 0 || fuelPercent > 100) {
+      setError("Record the actual odometer and fuel level before submitting.");
+      return;
+    }
     // Validate required slots
     for (const slot of SLOTS) {
       if (slot.required && !photos[slot.id]?.dataUrl && !photos[slot.id]?.url) {
@@ -113,7 +145,7 @@ export function InspectionWalkaroundModal({
       await api.submitRentalInspection(rentalId, {
         phase,
         odometerKm: odometerKm ? parseInt(odometerKm, 10) : undefined,
-        fuelLevelPercent: fuelPercent,
+        fuelLevelPercent: fuelPercent ?? undefined,
         notes: generalNotes || undefined,
         photos: photoPayload,
       });
@@ -124,6 +156,17 @@ export function InspectionWalkaroundModal({
       setError(errorMessage(err));
       setBusy(false);
     }
+  }
+
+  const [accepted, setAccepted] = useState(false);
+  const evidenceLoaded = loadedReview(existingInspection, photoUrls);
+  async function confirmReviewed() {
+    if (!onAcknowledge || busy || !accepted || !evidenceLoaded) return;
+    setBusy(true);
+    setError(null);
+    try { await onAcknowledge(); onClose(); }
+    catch (err) { setError(errorMessage(err)); }
+    finally { setBusy(false); }
   }
 
   const comparisonMap: Record<string, RentalInspectionPhoto> = {};
@@ -180,6 +223,8 @@ export function InspectionWalkaroundModal({
             </div>
           )}
 
+          {photoFailures && <p role="alert" className="text-sm text-ink-500">Some saved inspection photos could not load. Close and reopen the inspection to retry.</p>}
+          {existingInspection && <p className="text-xs text-ink-500">Recorded by {existingInspection.inspector_role} · revision {existingInspection.version ?? 1}</p>}
           {/* Slots Progress / Navigation pills */}
           <div className="space-y-1.5">
             <p className="text-xs font-semibold text-ink-500 uppercase tracking-wide">Inspection Steps</p>
@@ -238,8 +283,8 @@ export function InspectionWalkaroundModal({
                     <div className="space-y-1">
                       <span className="text-xs font-bold text-gold uppercase tracking-wide">Pickup Photo</span>
                       <div className="relative aspect-4/3 w-full overflow-hidden rounded-xl border border-[var(--border-faint)] bg-black/10">
-                        {compData.url ? (
-                          <img src={compData.url} alt={`Pickup ${currentSlot.label}`} className="h-full w-full object-cover" />
+                        {photoUrls[compData.url ?? ""] ? (
+                          <img src={photoUrls[compData.url ?? ""]} alt={`Pickup ${currentSlot.label}`} className="h-full w-full object-cover" />
                         ) : (
                           <div className="flex h-full items-center justify-center text-xs text-ink-500">No pickup photo</div>
                         )}
@@ -250,9 +295,9 @@ export function InspectionWalkaroundModal({
                     <div className="space-y-1">
                       <span className="text-xs font-bold text-ink uppercase tracking-wide">Return Photo</span>
                       <div className="relative aspect-4/3 w-full overflow-hidden rounded-xl border border-[var(--border-faint)] bg-black/10">
-                        {currentData?.dataUrl || currentData?.url ? (
+                        {currentData?.dataUrl || photoUrls[currentData?.url ?? ""] ? (
                           <img
-                            src={currentData.dataUrl || currentData.url}
+                            src={currentData?.dataUrl || photoUrls[currentData?.url ?? ""]}
                             alt={`Current ${currentSlot.label}`}
                             className="h-full w-full object-cover"
                           />
@@ -264,10 +309,10 @@ export function InspectionWalkaroundModal({
                   </div>
                 ) : (
                   <div>
-                    {currentData?.dataUrl || currentData?.url ? (
+                    {currentData?.dataUrl || photoUrls[currentData?.url ?? ""] ? (
                       <div className="relative aspect-16/10 w-full overflow-hidden rounded-xl border border-[var(--border-faint)] bg-black/10">
                         <img
-                          src={currentData.dataUrl || currentData.url}
+                          src={currentData?.dataUrl || photoUrls[currentData?.url ?? ""]}
                           alt={currentSlot.label}
                           className="h-full w-full object-cover"
                         />
@@ -275,8 +320,8 @@ export function InspectionWalkaroundModal({
                     ) : (
                       <label className="flex aspect-16/10 w-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-6 text-center transition hover:border-gold">
                         <Camera className="h-8 w-8 text-gold mb-2" strokeWidth={1.5} />
-                        <span className="text-sm font-bold text-ink">Take or Upload {currentSlot.label} Photo</span>
-                        <span className="mt-1 text-xs text-ink-500">JPG, PNG or WebP · Timestamp recorded automatically</span>
+                        <span className="text-sm font-bold text-ink">{readOnly ? "Photo unavailable or loading" : `Take or Upload ${currentSlot.label} Photo`}</span>
+                        <span className="mt-1 text-xs text-ink-500">{readOnly ? "Saved inspection evidence can only be viewed." : "JPG, PNG or WebP · Timestamp recorded automatically"}</span>
                         {!isComplete && (
                           <input
                             type="file"
@@ -366,16 +411,16 @@ export function InspectionWalkaroundModal({
             <div className="space-y-1">
               <div className="flex justify-between items-center text-xs font-semibold text-ink-500">
                 <span>Fuel Level</span>
-                <span className="font-bold text-ink">{fuelPercent}%</span>
+                <span className="font-bold text-ink">{fuelPercent === null ? "Not recorded" : `${fuelPercent}%`}</span>
               </div>
               <input
-                type="range"
+                type="number" placeholder="0–100"
                 min="0"
                 max="100"
-                step="5"
+                step="1"
                 disabled={isComplete}
-                value={fuelPercent}
-                onChange={(e) => setFuelPercent(Number(e.target.value))}
+                value={fuelPercent ?? ""}
+                onChange={(e) => setFuelPercent(e.target.value === "" ? null : Number(e.target.value))}
                 className="w-full accent-gold py-2"
               />
             </div>
@@ -397,6 +442,12 @@ export function InspectionWalkaroundModal({
           </div>
         </div>
 
+        {onAcknowledge && <div className="border-t border-[var(--border-faint)] px-4 py-3 text-sm">
+          <label className="flex items-start gap-2"><input type="checkbox" checked={accepted} disabled={!evidenceLoaded || busy} onChange={(e) => setAccepted(e.target.checked)} />
+            I have reviewed these photos, readings and notes, and agree with this inspection.
+          </label>
+          {!evidenceLoaded && <p className="mt-1 text-xs text-ink-500">All required photos must load before confirming.</p>}
+        </div>}
         {/* Footer Actions */}
         <div className="border-t border-[var(--border-faint)] p-4 flex gap-3 bg-[rgb(var(--surface-card))]">
           <button
@@ -406,6 +457,7 @@ export function InspectionWalkaroundModal({
           >
             {isComplete ? "Close" : "Cancel"}
           </button>
+          {onAcknowledge && <button type="button" disabled={!accepted || !evidenceLoaded || busy} onClick={confirmReviewed} className="min-h-11 flex-2 rounded-full bg-gold px-4 text-sm font-bold text-ink-gold disabled:opacity-50">Confirm reviewed inspection &amp; get PIN</button>}
           {!isComplete && (
             <button
               type="button"

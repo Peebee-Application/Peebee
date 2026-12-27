@@ -1,20 +1,24 @@
 "use client";
 
-import { rideArrivalPayment, type OrderDetail, type OrderRating } from "@peebee/shared";
+import { ambulanceRequestedScope, ambulanceTransportStatus, rideArrivalPayment, type OrderDetail, type OrderRating } from "@peebee/shared";
 import { Ambulance, Bike, Car, CheckCircle2, CreditCard, Crown, MapPin, Navigation, ReceiptText, Route, Smartphone, Truck, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RideApplicants } from "./RideApplicants";
 import { RideSearch } from "./RideSearch";
+import { RideTimeFeeRecords } from "./RideTimeFeeRecords";
 import { LiveTrackingMap } from "../LiveTrackingMap";
 import { RateDeliveryCard } from "../RateDeliveryCard";
 import { BottomDrawer } from "../BottomDrawer";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { formatUgx } from "../../lib/order-display";
 import { api, errorMessage } from "../../lib/api";
+import { vipRetainedAdjustmentReview, vipRetainedStatus } from "../../lib/vip-retained-review";
 import { RideStopsList } from "./RideStopsList";
 import { MoveBookingSummary, RideTripCard, VipBookingSummary, useRideTripDetails } from "./RideTripCard";
+import { scheduledCarRecovery } from "../../lib/car-scheduled-notice";
+import { ScheduledCarRecovery } from "./ScheduledCarRecovery";
 import { MoveFreightHandover } from "./MoveFreightHandover";
 
 /** The four things a rider-passenger cares about, in order. Everything before the rider is moving is "finding". */
@@ -77,9 +81,12 @@ export function RideJourney({
   const trip = useRideTripDetails(order, hireRefresh);
   const moment = rideMoment(order.stage, !!order.rider_id);
   const group = trip.car?.serviceGroup;
+  const standardScheduled = !!trip.car?.scheduledFor && group === "standard" && trip.car?.vehicleKind === "passenger";
+  const scheduledRecovery = scheduledCarRecovery(trip.car, order.stage, order.rider_id);
   const vipContract = Boolean(trip.car?.vip);
   const hire = trip.car?.hire;
   const adjustment = hire?.adjustment;
+  const vipAdjustmentReview = vipContract && hire ? vipRetainedAdjustmentReview(hire) : null;
   const activeHire = moment === "riding" && hire?.startedAt && hire.endsAt;
   const moving = trip.car?.vehicleKind === "cargo";
   const structuredMove = moving && !!trip.car?.move;
@@ -127,14 +134,14 @@ export function RideJourney({
     sub = `${firstName ?? (moving ? "Your driver" : "Your rider")} is getting ready to head to collection`;
   } else if (moment === "onway") {
     title = moving ? "Your truck is on the way" : `Your ${Kind} is on the way`;
-    sub = [firstName, order.eta_minutes ? `~${order.eta_minutes} min away` : null].filter(Boolean).join(" · ") || null;
+    sub = [firstName, !standardScheduled && order.eta_minutes ? `~${order.eta_minutes} min away` : null].filter(Boolean).join(" · ") || null;
   } else if (moment === "here") {
-    title = moving ? "Truck arrived for loading" : "Your ride is here";
-    sub = firstName ? `${firstName} is at collection — verify manifest & loading` : "Your driver is waiting at collection";
+    title = moving ? "Truck arrived for loading" : standardScheduled ? "Driver reported arrival" : "Your ride is here";
+    sub = standardScheduled ? "Confirm the vehicle and driver at pickup." : firstName ? `${firstName} is at collection — verify manifest & loading` : "Your driver is waiting at collection";
   } else if (moment === "riding") {
     title = structuredMove ? "Move freight handover" : moving ? "Cargo in transit" : activeHire ? "Chauffeur service" : "Ride on…";
     sub = activeHire
-      ? hire.driverConfirmedAt ? "Your chauffeur confirmed delivery. Please review the service."
+      ? vipContract ? vipRetainedStatus(hire) : hire.driverConfirmedAt ? "Your chauffeur confirmed delivery. Please review the service."
         : hire.pausedUntil ? `Agreed break until ${new Date(hire.pausedUntil).toLocaleTimeString("en-UG", { timeZone: "Africa/Kampala", timeStyle: "short" })} EAT`
         : `Ends ${new Date(activeHire).toLocaleTimeString("en-UG", { timeZone: "Africa/Kampala", timeStyle: "short" })} EAT · ${Math.ceil(hire.remainingSeconds / 60)} min remaining`
       : `To ${destination}${order.eta_minutes ? ` · ~${order.eta_minutes} min` : ""}`;
@@ -142,16 +149,25 @@ export function RideJourney({
     title = structuredMove ? "Move handover" : moving ? "Move delivered" : hire ? order.stage === "Settle" ? "Chauffeur service complete" : "Chauffeur service confirmed" : "You’ve arrived!";
     sub = destination;
   } else if (awaitingPay) {
-    title = group === "ambulance" ? "Crew accepted · payment required" : trip.car?.vip?.reserved ? "Chauffeur confirmed · payment required" : `Pay to confirm your ${Kind}`;
-    sub = group === "ambulance" ? "Acceptance does not mean the ambulance is already on its way." : firstName ? `${firstName} is matched` : "Your rider is matched";
+    title = trip.car?.vip?.reserved ? "Chauffeur confirmed · payment required" : `Pay to confirm your ${Kind}`;
+    sub = firstName ? `${firstName} is matched` : "Your rider is matched";
   } else {
-    title = scheduled ? moving ? "Move booked" : group === "luxury" ? "VIP request" : "Ride booked" : `Finding your ${Kind}…`;
+    title = scheduled ? moving ? "Move booked" : group === "luxury" ? "VIP request" : standardScheduled ? "Scheduled ride request" : "Ride booked" : `Finding your ${Kind}…`;
     sub = scheduled ? new Date(scheduled).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" }) : paid && !order.rider_id ? "Paid. Waiting for an eligible driver to accept" : "This usually takes a minute";
   }
 
+  if (scheduledRecovery && !awaitingPay && moment !== "onway") {
+    title = scheduledRecovery.title;
+    sub = scheduledRecovery.detail;
+  }
+  if (group === "ambulance") {
+    const transport = ambulanceTransportStatus(order.stage, !!order.rider_id);
+    title = transport.title;
+    sub = `${transport.detail}${awaitingPay ? " Review payment status separately." : ""}`;
+  }
   const at = STEPS.indexOf(moment);
 
-  const arrivalLabel = moving ? "CONFIRM UNLOADING" : hire ? activeHire ? "Confirm chauffeur service" : "Start chauffeur service" : "I’VE ARRIVED";
+  const arrivalLabel = group === "ambulance" ? "Record transport arrival" : moving ? "CONFIRM UNLOADING" : hire ? activeHire ? "Confirm chauffeur service" : "Start chauffeur service" : "I’VE ARRIVED";
   useRegisterNavPrimaryAction(moment === "riding" ? structuredMove || (activeHire && !hire.driverConfirmedAt) ? null : {
     label: arrivalLabel, confirmation: true, confirmationLabel: arrivalLabel, closeToHome: !hire,
     disabled: busy || !order.pin_code, busy, onClick: async () => {
@@ -238,6 +254,11 @@ export function RideJourney({
         {adjustment ? <>
           <h2 className="font-bold">{adjustment.kind === "extension" ? "Chauffeur extension" : adjustment.kind === "break" ? "Requested break" : adjustment.kind === "early_end" ? "Early end" : "Service issue"}</h2>
           <p>{adjustment.reason}</p>
+          {vipAdjustmentReview && <dl className="space-y-1 text-sm">
+            <div className="flex flex-wrap justify-between gap-x-3"><dt>Current recorded end</dt><dd className="font-semibold">{vipAdjustmentReview.currentEnd ?? "Not available"}</dd></div>
+            {adjustment.kind !== "dispute" && <div className="flex flex-wrap justify-between gap-x-3"><dt>Proposed service end</dt><dd className="font-semibold">{vipAdjustmentReview.proposedEnd ?? "Not available"}</dd></div>}
+          </dl>}
+          {vipAdjustmentReview && <p className="text-sm text-ink-500">{vipAdjustmentReview.note}</p>}
           {adjustment.status === "proposed" ? <>
             <p>{adjustment.kind === "extension" ? `${adjustment.duration_minutes} additional minutes · ${formatUgx(adjustment.amount)} from your Peebee Wallet` : adjustment.kind === "break" ? `Pause for ${adjustment.duration_minutes} minutes. Your paid service resumes after the break.` : `Unused service · ${formatUgx(adjustment.amount)} refund subject to Finance review`}</p>
             <div className="flex flex-wrap gap-2">
@@ -250,7 +271,7 @@ export function RideJourney({
                 finally { setAdjusting(false); }
               }}>{approve ? adjustment.kind === "extension" ? "Approve and pay" : adjustment.kind === "break" ? "Approve break" : "Agree to early end" : "Decline"}</button>)}
             </div>
-          </> : <p>Awaiting Peebee review.</p>}
+          </> : !vipAdjustmentReview && <p>Awaiting Peebee review.</p>}
         </> : <form className="space-y-2" onSubmit={async (e) => {
           e.preventDefault(); setAdjusting(true); setAdjustError("");
           try {
@@ -264,6 +285,12 @@ export function RideJourney({
         </form>}
         {adjustError && <p role="alert">{adjustError}</p>}
       </section>}
+      {group === "ambulance" && <section className="home-card space-y-1" aria-label="Requested ambulance category">
+        <p className="font-bold text-ink">{ambulanceRequestedScope(trip.car?.categoryName)}</p>
+        <p className="text-xs text-ink-500">The requested category and app progress are not clinical or receiving-facility verification.</p>
+      </section>}
+      {scheduledRecovery && <ScheduledCarRecovery key={JSON.stringify([order.id, order.rider_id, order.stage])} orderId={order.id} driverId={order.rider_id}
+        canChangeDriver={scheduledRecovery.canChangeDriver} canCancel={canCancel} onChanged={() => { setHireRefresh((n) => n + 1); onChanged(); }} />}
       {(order.rider_id || scheduled) && moment !== "arrived" && (
         <RideTripCard order={order} car={trip.car} rider={trip.rider} stops={detail.rideStops ?? []} />
       )}
@@ -292,6 +319,7 @@ export function RideJourney({
                 : arrivalPayment.digitalPaid ? arrivalPayment.method : "Check your payment status in the app"}
             </p>
             {arrivalPayment.digitalPaid && <p className="pt-2 text-sm text-ink-500">No cash to hand over</p>}
+            <RideTimeFeeRecords fees={detail.timeFees} />
           </section>
           {order.stage === "Settle" && <section className="home-card"><RateDeliveryCard orderId={order.id} rating={detail.rating} onRated={onRated} /></section>}
         </>
@@ -310,6 +338,7 @@ export function RideJourney({
           <p className="flex items-center justify-center gap-2">{arrivalPayment.method === "Card" ? <CreditCard size={24} aria-hidden /> : arrivalPayment.method === "Mobile money" ? <Smartphone size={24} aria-hidden /> : <Wallet size={24} aria-hidden />}{arrivalPayment.method}</p>
           {!cash && arrivalPayment.collected !== fare && <p className="text-center text-sm text-ink-500">Amount collected: {formatUgx(arrivalPayment.collected)}</p>}
           <dl className="space-y-3"><div><dt className="text-sm text-ink-500">Pickup</dt><dd>{order.pickup_area || "Pickup location"}</dd></div><div><dt className="text-sm text-ink-500">Destination</dt><dd>{destination}</dd></div><div><dt className="text-sm text-ink-500">Ride reference</dt><dd className="break-all">{order.id}</dd></div></dl>
+          <RideTimeFeeRecords fees={detail.timeFees} />
           <button type="button" onClick={() => setReceiptOpen(false)} className="flex min-h-14 w-full items-center justify-center rounded-full bg-gold px-5 font-bold text-ink-gold">Done</button>
         </div>
       </BottomDrawer>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { RideQuote } from "@peebee/shared";
-import { prepareBodaReview, reviewedStopInputs, reviewedQuoteInput, reviewedOfferOrder, sameBodaReview, sameBodaQuote } from "./boda-review.js";
+import { canAutoBookReviewedBoda, prepareBodaReview, reviewedStopInputs, reviewedQuoteInput, reviewedOfferOrder, sameBodaReview, sameBodaQuote } from "./boda-review.js";
 
 const place = (label: string, lat: number) => ({label, lat, lng: 32, area: label, address: null});
 const pickup = place("Pickup", 0.1), destination = place("Destination", 0.4);
@@ -51,4 +51,15 @@ test("the ordinary booking payload uses the reviewed offered total and exact ord
   assert.equal(order.pickupLat,0.1);
   assert.equal(order.destinationLat,0.4);
   assert.throws(()=>reviewedOfferOrder(prepareBodaReview({...input,kind:"standard"})!,"example-list"));
+});
+
+
+test("a reviewed standard ride auto-books only its exact positive total, never a changed or missing quote", () => {
+  const reviewed = prepareBodaReview({...input,kind:"standard"})!;
+  assert.equal(canAutoBookReviewedBoda(reviewed.amount, 10000), true);
+  assert.equal(canAutoBookReviewedBoda(reviewed.amount, 10500), false);
+  assert.equal(canAutoBookReviewedBoda(reviewed.amount, 9500), false);
+  assert.equal(canAutoBookReviewedBoda(reviewed.amount, null), false);
+  assert.equal(canAutoBookReviewedBoda(undefined, 10000), false);
+  assert.equal(canAutoBookReviewedBoda(0, 0), false);
 });

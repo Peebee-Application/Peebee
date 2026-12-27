@@ -73,3 +73,8 @@ export function reviewedOfferOrder(review: BodaReview, listId: string) {
     ...(review.passenger ? { passenger: review.passenger } : {}),
   };
 }
+
+/** A reviewed handoff may auto-book only the exact positive reviewed total. */
+export function canAutoBookReviewedBoda(reviewed: number | null | undefined, current: number | null | undefined): boolean {
+  return typeof reviewed === "number" && Number.isSafeInteger(reviewed) && reviewed > 0 && current === reviewed;
+}

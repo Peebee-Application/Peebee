@@ -8,14 +8,31 @@ const SWAPPABLE = ["Match", "Shop", "Substitute", "Approve"];
 
 /** Shown on a car ride: its scheduled pickup time, and a way to choose another driver before the trip starts. */
 export function CarRideNotice({ orderId, stage, hasDriver, onChanged }: { orderId: string; stage: string; hasDriver: boolean; onChanged: () => void }) {
-  const [info, setInfo] = useState<{ scheduledFor: string | null; serviceGroup?: string; vehicleKind?: string | null; categoryName?: string; plate?: string; vehicleName?: string; ownerName?: string; driverName?: string } | null>(null);
+  const [result, setResult] = useState<{ orderId: string; info: Awaited<ReturnType<typeof api.carBookingInfo>> } | null>(null);
+  const info = result?.orderId === orderId ? result.info : null;
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.carBookingInfo(orderId).then(setInfo).catch(() => setInfo(null));
-  }, [orderId]);
+    let active = true;
+    let loading = false;
+    const load = async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        const next = await api.carBookingInfo(orderId);
+        if (active) setResult({ orderId, info: next });
+      } catch {
+        if (active) setResult(previous => previous?.orderId === orderId
+          ? { orderId, info: { ...previous.info, pickupWatch: undefined } } : null);
+      } finally { loading = false; }
+    };
+    void load();
+    const timer = info?.scheduledFor && info.serviceGroup === "standard" && info.vehicleKind === "passenger" && ["Create", "Match", "Fund", "Shop", "Substitute", "Approve", "Deliver"].includes(stage)
+      ? window.setInterval(load, 15000) : undefined;
+    return () => { active = false; window.clearInterval(timer); };
+  }, [orderId, stage, hasDriver, info?.scheduledFor, info?.serviceGroup, info?.vehicleKind]);
 
   if (!info) return null;
   const schedule = scheduledCarNotice(info, stage, hasDriver);

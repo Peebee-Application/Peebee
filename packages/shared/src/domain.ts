@@ -2703,24 +2703,28 @@ export type StageDetail = {
 
 /** A stage circle's savings/loan performance — see GET /stages/:id/reports. */
 export type StageReports = {
+  /** Selected cycle, null for stage lifetime reporting. */
   cycle: StageCycle | null;
+  /** Optional during a mixed-version API/app rollout. */
+  reportScope?: "cycle" | "lifetime";
+  monthlyThrough?: string;
+  undatedConfirmedRecords?: number;
+  /** Current total active stage members, independent of the cycle selection. */
   totalMembers: number;
   totalSaved: number;
   totalDisbursed: number;
   totalRepaid: number;
-  /** Realized interest only — repaid loans' total_repayment minus
-   * principal. Excludes interest still outstanding on active loans. */
+  /** Contractual interest on fully repaid loans in the selected scope.
+   * Not receipt-level interest allocation. */
   totalInterestEarned: number;
   outstandingLoans: number;
   loanPortfolio?:{principal:number;agreedInterest:number;confirmedRepaid:number;outstanding:number;defaultedOutstanding:number};
   loansCount: { pending: number; approved: number; disbursed: number; repaid: number; rejected: number; defaulted: number };
   topSavers: { rider_id: string; name: string; saved: number; shares: number }[];
   cycleHistory: { id: string; start_date: string; end_date: string; status: string; totalSaved: number; sharePrice: number }[];
-  /** Last 12 months, oldest first — powers the Contributions/Loans/Repayments
-   * trend charts on the rider Reports screen, mirroring the reference VSLA
-   * platform's "Contributions Per Month" / "Loans Per Month" charts.
-   * activeContributors = distinct members who confirmed a contribution
-   * that month, the Member Activity tab's engagement proxy. */
+  /** Twelve Uganda business months through monthlyThrough, oldest first.
+   * Confirmed event dates (not request dates) in the selected report scope.
+   * activeContributors = distinct members with a confirmed contribution that month. */
   monthlySeries: { month: string; contributions: number; loans: number; repayments: number; activeContributors: number }[];
 };
 
@@ -3443,6 +3447,8 @@ export type CarDriverJob = {
   id: string;
   /** "luxury" and "ambulance" for those services, else "passenger" or "cargo". */
   categoryKind?: string | null;
+  /** Requested service-category name; not evidence of clinical equipment or qualifications. */
+  requestedCategoryName?: string | null;
   /** The customer's note: what is happening (Ambulance) or the occasion (Luxury). */
   tripNote?: string | null;
   hireHours?: number | null;
@@ -3576,6 +3582,8 @@ export type CarDriverActive = {
     destination_lng: number | null;
     customer_name: string;
     category_kind?: string | null;
+    /** Booking category label, not a verified clinical scope. */
+    category_name?: string | null;
     trip_note?: string | null;
     hire_hours?: number | null;
     hire?: ChauffeurHire | null;
@@ -3642,7 +3650,21 @@ export type DealRentCalendar = {
   currentPeriodEndsAt: string;
 };
 
+/** Historical assignment terms are not a payment or settlement record. */
+export type EndedOwnerDeal = {
+  assignmentId: string;
+  vehicleId: string;
+  vehicleName: string;
+  plate: string;
+  driverName: string;
+  terms: DealTermsView;
+  startedAt: string | null;
+  endedAt: string | null;
+};
+
 export type OwnerDeals = {
+  /** Null/undefined means the recorded history is unavailable. */
+  endedAgreements?: EndedOwnerDeal[] | null;
   vehicles: Array<{
     id: string;
     plate: string;

@@ -11,6 +11,7 @@ const config: Config = {
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
     // The shared school conversation screen is styled with this app's Tailwind.
     "../../packages/shared/src/SchoolChat.tsx",
+    "../../packages/shared/src/MoveIncidentPanel.tsx",
   ],
   theme: {
     extend: {

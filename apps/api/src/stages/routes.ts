@@ -2071,17 +2071,29 @@ stageRoutes.get("/stages/:id/reports", async (c) => {
   const membership = await getMembership(stageId, user.sub);
   if (!membership) return c.json({ error: "not_a_member", message: "You're not a member of this stage circle." }, 403);
 
-  const cycle = await getActiveCycle(stageId);
+  // Default to the active cycle, or show an explicitly labelled stage lifetime
+  // view while no cycle is active. A selected historical cycle is scoped to this stage.
+  const selected = c.req.query("cycleId");
+  let cycle = selected === "all" ? undefined : await getActiveCycle(stageId);
+  if (selected && selected !== "all") {
+    const selectedCycle = await db.execute({
+      sql: "SELECT * FROM stage_cycles WHERE stage_id = ? AND id = ?",
+      args: [stageId, selected],
+    });
+    if (!selectedCycle.rows[0]) return c.json({ error: "cycle_not_found", message: "This savings cycle is not available." }, 404);
+    cycle = selectedCycle.rows[0] as unknown as NonNullable<typeof cycle>;
+  }
+  const cycleId = cycle?.id ?? null;
 
   const savedRes = await db.execute({
     sql: "SELECT COALESCE(SUM(amount), 0) AS total FROM stage_contributions WHERE stage_id = ? AND status = 'confirmed' AND (? IS NULL OR cycle_id = ?)",
-    args: [stageId, cycle?.id ?? null, cycle?.id ?? null],
+    args: [stageId, cycleId, cycleId],
   });
   const totalSaved = Number(savedRes.rows[0]?.total) || 0;
 
   const disbursedRes = await db.execute({
     sql: "SELECT COALESCE(SUM(amount), 0) AS total FROM stage_loans WHERE stage_id = ? AND status IN ('disbursed', 'repaid', 'defaulted') AND (? IS NULL OR cycle_id = ?)",
-    args: [stageId, cycle?.id ?? null, cycle?.id ?? null],
+    args: [stageId, cycleId, cycleId],
   });
   const totalDisbursed = Number(disbursedRes.rows[0]?.total) || 0;
 
@@ -2089,13 +2101,13 @@ stageRoutes.get("/stages/:id/reports", async (c) => {
     sql: `SELECT COALESCE(SUM(r.amount), 0) AS total FROM stage_repayments r
           JOIN stage_loans l ON l.id = r.loan_id
           WHERE l.stage_id = ? AND r.status = 'confirmed' AND (? IS NULL OR l.cycle_id = ?)`,
-    args: [stageId, cycle?.id ?? null, cycle?.id ?? null],
+    args: [stageId, cycleId, cycleId],
   });
   const totalRepaid = Number(repaidRes.rows[0]?.total) || 0;
 
   const loansCountRes = await db.execute({
-    sql: "SELECT status, COUNT(*) AS n FROM stage_loans WHERE stage_id = ? GROUP BY status",
-    args: [stageId],
+    sql: "SELECT status, COUNT(*) AS n FROM stage_loans WHERE stage_id = ? AND (? IS NULL OR cycle_id = ?) GROUP BY status",
+    args: [stageId, cycleId, cycleId],
   });
   const loansCount = { pending: 0, approved: 0, disbursed: 0, repaid: 0, rejected: 0, defaulted: 0 };
   for (const row of loansCountRes.rows as unknown as { status: keyof typeof loansCount; n: number }[]) {
@@ -2108,7 +2120,7 @@ stageRoutes.get("/stages/:id/reports", async (c) => {
           FROM stage_contributions sc JOIN users u ON u.id = sc.member_id
           WHERE sc.stage_id = ? AND sc.status = 'confirmed' AND (? IS NULL OR sc.cycle_id = ?) AND (sc.member_id = ? OR ?)
           GROUP BY sc.member_id ORDER BY saved DESC LIMIT 10`,
-    args: [stageId, cycle?.id ?? null, cycle?.id ?? null, user.sub, reportReviewer ? 1 : 0],
+    args: [stageId, cycleId, cycleId, user.sub, reportReviewer ? 1 : 0],
   });
 
   const cycleHistoryRes = await db.execute({
@@ -2123,69 +2135,74 @@ stageRoutes.get("/stages/:id/reports", async (c) => {
   COALESCE(SUM(CASE WHEN status IN ('disbursed','defaulted') THEN MAX(total_repayment-paid,0) ELSE 0 END),0) outstanding,
   COALESCE(SUM(CASE WHEN status='defaulted' THEN MAX(total_repayment-paid,0) ELSE 0 END),0) defaulted
   FROM (SELECT l.*,COALESCE((SELECT SUM(r.amount) FROM stage_repayments r WHERE r.loan_id=l.id AND r.status='confirmed'),0) paid FROM stage_loans l
-  WHERE l.stage_id=? AND l.status IN ('disbursed','defaulted','repaid') AND (? IS NULL OR l.cycle_id=?))`,args:[stageId,cycle?.id??null,cycle?.id??null]})).rows[0];
+  WHERE l.stage_id=? AND l.status IN ('disbursed','defaulted','repaid') AND (? IS NULL OR l.cycle_id=?))`,args:[stageId,cycleId,cycleId]})).rows[0];
   const memberCountRes = await db.execute({
     sql: "SELECT COUNT(*) AS n FROM stage_members WHERE stage_id = ? AND status = 'active'",
     args: [stageId],
   });
   const totalMembers = Number(memberCountRes.rows[0]?.n) || 0;
 
-  // Interest is only "earned" once a loan is fully repaid — this counts
-  // realized interest (repaid loans' total_repayment minus principal), not
-  // interest still outstanding on active loans.
+  // Contractual interest on fully repaid loans in this report scope. This is
+  // not a measurement of interest allocated to all individual cash receipts.
   const interestRes = await db.execute({
-    sql: "SELECT COALESCE(SUM(total_repayment - amount), 0) AS total FROM stage_loans WHERE stage_id = ? AND status = 'repaid'",
-    args: [stageId],
+    sql: "SELECT COALESCE(SUM(total_repayment - amount), 0) AS total FROM stage_loans WHERE stage_id = ? AND status = 'repaid' AND (? IS NULL OR cycle_id = ?)",
+    args: [stageId, cycleId, cycleId],
   });
   const totalInterestEarned = Number(interestRes.rows[0]?.total) || 0;
 
-  const activeContributorsRes = await db.execute({
-    sql: `SELECT strftime('%Y-%m', created_at) AS month, COUNT(DISTINCT member_id) AS n
-          FROM stage_contributions WHERE stage_id = ? AND status = 'confirmed'
-            AND created_at >= date('now', '-11 months', 'start of month')
-          GROUP BY month`,
-    args: [stageId],
-  });
-  const activeContributorsMap = new Map(
-    (activeContributorsRes.rows as unknown as { month: string; n: number }[]).map((r) => [r.month, Number(r.n) || 0]),
-  );
-
+  // Report verified record dates, never substitute the request/creation date.
+  // Uganda business dates use UTC+3 throughout the year. The null bucket covers
+  // older confirmed records without a reliable date; totals still include them.
   const [contribByMonth, loansByMonth, repayByMonth] = await Promise.all([
     db.execute({
-      sql: `SELECT strftime('%Y-%m', created_at) AS month, COALESCE(SUM(amount), 0) AS total
+      sql: `SELECT strftime('%Y-%m', confirmed_at, '+3 hours') AS month,
+                   COALESCE(SUM(amount), 0) AS total, COUNT(DISTINCT member_id) AS contributors, COUNT(*) AS n
             FROM stage_contributions WHERE stage_id = ? AND status = 'confirmed'
-              AND created_at >= date('now', '-11 months', 'start of month')
+              AND (? IS NULL OR cycle_id = ?)
             GROUP BY month`,
-      args: [stageId],
+      args: [stageId, cycleId, cycleId],
     }),
     db.execute({
-      sql: `SELECT strftime('%Y-%m', requested_at) AS month, COALESCE(SUM(amount), 0) AS total
+      sql: `SELECT strftime('%Y-%m', disbursement_confirmed_at, '+3 hours') AS month,
+                   COALESCE(SUM(amount), 0) AS total, COUNT(*) AS n
             FROM stage_loans WHERE stage_id = ? AND status IN ('disbursed', 'repaid', 'defaulted')
-              AND requested_at >= date('now', '-11 months', 'start of month')
+              AND (? IS NULL OR cycle_id = ?)
             GROUP BY month`,
-      args: [stageId],
+      args: [stageId, cycleId, cycleId],
     }),
     db.execute({
-      sql: `SELECT strftime('%Y-%m', r.created_at) AS month, COALESCE(SUM(r.amount), 0) AS total
+      sql: `SELECT strftime('%Y-%m', r.confirmed_at, '+3 hours') AS month,
+                   COALESCE(SUM(r.amount), 0) AS total, COUNT(*) AS n
             FROM stage_repayments r JOIN stage_loans l ON l.id = r.loan_id
-            WHERE l.stage_id = ? AND r.status = 'confirmed'
-              AND r.created_at >= date('now', '-11 months', 'start of month')
+            WHERE l.stage_id = ? AND r.status = 'confirmed' AND (? IS NULL OR l.cycle_id = ?)
             GROUP BY month`,
-      args: [stageId],
+      args: [stageId, cycleId, cycleId],
     }),
   ]);
-  const byMonth = (rows: { month: string; total: number }[]) =>
-    new Map(rows.map((r) => [r.month, Number(r.total) || 0]));
-  const contribMap = byMonth(contribByMonth.rows as unknown as { month: string; total: number }[]);
-  const loansMap = byMonth(loansByMonth.rows as unknown as { month: string; total: number }[]);
-  const repayMap = byMonth(repayByMonth.rows as unknown as { month: string; total: number }[]);
+  type MonthRow = { month: string | null; total: number; n: number; contributors?: number };
+  const contribRows = contribByMonth.rows as unknown as MonthRow[];
+  const loanRows = loansByMonth.rows as unknown as MonthRow[];
+  const repayRows = repayByMonth.rows as unknown as MonthRow[];
+  const monthRows = [...contribRows, ...loanRows, ...repayRows];
+  const byMonth = (rows: MonthRow[]) => new Map(rows.filter((r) => r.month !== null).map((r) => [r.month, Number(r.total) || 0]));
+  const contribMap = byMonth(contribRows);
+  const loansMap = byMonth(loanRows);
+  const repayMap = byMonth(repayRows);
+  const activeContributorsMap = new Map(contribRows.map((r) => [r.month, Number(r.contributors) || 0]));
+  const undatedConfirmedRecords = monthRows.filter((r) => r.month === null).reduce((n, r) => n + Number(r.n), 0);
+  const currentMonth = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 7);
+  // A closed cycle can have a late confirmed repayment. Anchor its chart at
+  // the later of its end month and last recorded event, never beyond today.
+  const lastRecordedMonth = monthRows.reduce((latest, r) => r.month && r.month > latest ? r.month : latest, "");
+  const closedEndMonth = cycle?.status === "closed" ? cycle.end_date.slice(0, 7) : null;
+  const closedAnchor = closedEndMonth && closedEndMonth > lastRecordedMonth ? closedEndMonth : lastRecordedMonth;
+  const throughMonth = closedEndMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(closedAnchor) && closedAnchor < currentMonth
+    ? closedAnchor : currentMonth;
   const monthlySeries: { month: string; contributions: number; loans: number; repayments: number; activeContributors: number }[] = [];
-  const cursor = new Date();
-  cursor.setDate(1);
+  const [year, month] = throughMonth.split("-").map(Number);
   for (let i = 11; i >= 0; i--) {
-    const d = new Date(cursor);
-    d.setMonth(d.getMonth() - i);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const d = new Date(Date.UTC(year, month - 1 - i, 1));
+    const key = d.toISOString().slice(0, 7);
     monthlySeries.push({
       month: key,
       contributions: contribMap.get(key) ?? 0,
@@ -2197,6 +2214,9 @@ stageRoutes.get("/stages/:id/reports", async (c) => {
 
   return c.json({
     cycle: cycle ?? null,
+    reportScope: cycle ? "cycle" : "lifetime",
+    monthlyThrough: throughMonth,
+    undatedConfirmedRecords,
     totalMembers,
     totalSaved,
     totalDisbursed,

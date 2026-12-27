@@ -382,7 +382,8 @@ export function RideHome() {
       }
       if (reviewed.kind === "standard") {
         setBodaReview(null);
-        setHandoff(chosen.handoff);
+        // Preserve the explicitly accepted total in the next modal; if its quote changes, require another tap.
+        setHandoff({ ...chosen.handoff, initialFare: reviewed.amount });
         return;
       }
       const key = bodaReviewKey(reviewed);

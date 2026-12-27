@@ -1021,6 +1021,16 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal(ended.status, "ended");
     assert.equal(ended.rent_unpaid_at_end, 2500, "6 started days (6,000) less the 3,000 already paid leaves 3,000; the driver's 500 wallet covers some of it");
     assert.equal((await json(await call("GET", "/car/deals/cars", "d1"))).cars.some((x: { id: string }) => x.id === carB), true, "the car is open for drivers again");
+    // The ended assignment retains its original terms even when the owner changes the next offer.
+    assert.equal((await call("PUT", `/car/deals/terms/${carB}`, "oc", { open: true, feeType: "rent", rentAmount: 2000, rentPeriod: "day" })).status, 200);
+    const ownerHistory = await json(await call("GET", "/car/deals/owner", "oc"));
+    const historical = ownerHistory.endedAgreements.find((entry: { vehicleId: string }) => entry.vehicleId === carB);
+    assert.equal(historical.assignmentId, conn.assignmentId);
+    assert.equal(historical.terms.rentAmount, 1000);
+    assert.equal(historical.terms.rentPeriod, "day");
+    assert.ok(historical.startedAt && historical.endedAt);
+    assert.equal(ownerHistory.vehicles.find((v: { id: string }) => v.id === carB).driver, null);
+    assert.equal(ownerHistory.vehicles.find((v: { id: string }) => v.id === carB).terms.rentAmount, 2000);
   });
 });
 

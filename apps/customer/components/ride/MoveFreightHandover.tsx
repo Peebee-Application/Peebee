@@ -1,5 +1,6 @@
 "use client";
 
+import { MoveIncidentPanel } from "@peebee/shared/move-incident-panel";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { moveCustomerHandoverReview, moveUnloadingReview } from "../../lib/move-handover-review";
@@ -89,13 +90,13 @@ export function MoveFreightHandover({ orderId, assigned, orderStage, paymentConf
     return () => { active = false; if (timer !== undefined) clearTimeout(timer); };
   }, [orderId, orderStage, requestKey]);
 
-  async function submit(action: () => Promise<unknown>) {
+  async function submit(action: () => Promise<unknown>, successMessage = "Confirmation submitted. The freight record will show which confirmations are still outstanding.") {
     if (pending.current) return;
     pending.current = true;
     setBusy(true); setActionError(null); setNotice(null);
     try {
       await action();
-      setNotice("Confirmation submitted. The freight record will show which confirmations are still outstanding.");
+      setNotice(successMessage);
     } catch (err) {
       setActionError(errorMessage(err));
     } finally {
@@ -124,7 +125,7 @@ export function MoveFreightHandover({ orderId, assigned, orderStage, paymentConf
     </div>
     {notice && <p role="status" className="text-sm text-ink-500">{notice}</p>}
     {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
-    {!review || !manifest ? <p role="status" className="text-sm text-ink-500">{loadError ?? "Loading current freight details…"}</p> : <>
+    {!detail || !review || !manifest ? <p role="status" className="text-sm text-ink-500">{loadError ?? "Loading current freight details…"}</p> : <>
       <p className="text-sm font-semibold capitalize text-ink" role="status">{status ?? "Freight status unavailable"} · {review.custodyLabel}</p>
       <p className="text-xs text-ink-500">{paymentConfirmed ? "Collection payment confirmed." : "Collection payment is not confirmed."} Payment status does not itself confirm delivery or release of custody.</p>
       <div className="space-y-1 text-sm">
@@ -139,7 +140,7 @@ export function MoveFreightHandover({ orderId, assigned, orderStage, paymentConf
       </div>
       <dl className="space-y-1 border-t border-[var(--border-faint)] pt-3 text-xs">{confirmations.map(([label, confirmed]) => <div key={label} className="flex justify-between gap-3"><dt className="text-ink-500">{label}</dt><dd className="font-semibold text-ink">{confirmed ? "Recorded" : "Not yet recorded"}</dd></div>)}</dl>
       {!review.operationsApproved && <p className="text-sm text-ink-500">Special cargo requires operations approval before loading.</p>}
-      {detail?.claims.length ? <p className="text-sm text-ink-500">{detail.claims.length} freight issue report{detail.claims.length === 1 ? "" : "s"} recorded. Reporting an issue does not confirm compensation or payment recovery.</p> : null}
+      <MoveIncidentPanel role={detail.role} assigned={assigned} orderStage={detail.orderStage} move={detail.move} claims={detail.claims} itemNames={manifest.items.map((item) => item.name)} busy={busy} onReport={(input) => void submit(() => api.moveReportClaim(orderId, input), "Issue report received. Refresh to check the recorded review and custody status.")} />
       {review.canConfirmManifest && <FreightConfirmation key="manifest" title="Confirm inspected manifest" note="I have inspected the actual cargo at collection and the listed manifest is accurate." busy={busy} onConfirm={() => void submit(() => api.moveConfirmManifest(orderId))} />}
       {review.canConfirmLoading && <FreightConfirmation key="loading" title="Confirm cargo loaded" note="The listed cargo has now been loaded, and I confirm the physical handover to the assigned driver." busy={busy} onConfirm={() => void submit(() => api.moveConfirmLoading(orderId))} />}
       {review.canConfirmUnloading && <UnloadingConfirmation busy={busy} onConfirm={(input) => void submit(() => api.moveConfirmUnloading(orderId, input))} />}

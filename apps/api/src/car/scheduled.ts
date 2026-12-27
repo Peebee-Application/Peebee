@@ -50,6 +50,53 @@ export function judgeDriver(input: { distanceKm: number | null; minutesToPickup:
   return { verdict: eta > Math.max(0, input.minutesToPickup) + 5 ? "late_risk" : "on_track", etaMinutes: Math.round(eta * 10) / 10 };
 }
 
+/** Read-only display projection. Never treats the old alert grace as on-time arrival. */
+export function scheduledPickupWatch(input: {
+  stage: string; assigned: boolean; scheduledFor: string; now: Date;
+  distanceKm: number | null; lastPingAgeMinutes: number | null;
+  settings: CarScheduledSettings;
+}) {
+  const { stage, assigned, settings: s, now } = input;
+  const checkedAt = now.toISOString();
+  const minutesToPickup = (Date.parse(input.scheduledFor) - now.getTime()) / 60000;
+  const missed = minutesToPickup < 0;
+  const base = { checkedAt, missed, etaMinutes: null as number | null };
+  if (stage === "Arrived") return { ...base, status: "arrival_recorded" as const };
+  if (!["Create", "Match", "Shop", "Substitute", "Approve", "Fund", "Deliver"].includes(stage)) return null;
+  if (!assigned) return { ...base, status: "unassigned" as const };
+  if (!s.enabled || s.maxAdvanceHours == null || minutesToPickup > s.watchMinutes) {
+    return { ...base, status: "awaiting_watch" as const };
+  }
+  const estimate = judgeDriver({
+    distanceKm: input.distanceKm, minutesToPickup, avgSpeedKmh: s.avgSpeedKmh,
+    lastPingAgeMinutes: input.lastPingAgeMinutes, noSignalMinutes: s.noSignalMinutes,
+  });
+  if (estimate.etaMinutes == null || !Number.isFinite(estimate.etaMinutes)) {
+    return { ...base, status: "no_signal" as const };
+  }
+  const status = missed ? "overdue" : estimate.verdict === "late_risk" ? "late_risk"
+    : estimate.etaMinutes > minutesToPickup ? "within_grace" : "provisional" ;
+  return { ...base, status, etaMinutes: estimate.etaMinutes } as const;
+}
+
+/** Calculate from the currently assigned driver's recorded location, not an old alert. */
+export async function readScheduledPickupWatch(orderId: string, environment: string, scheduledFor: string) {
+  const order = (await db.execute({
+    sql: `SELECT o.stage, o.rider_id, o.pickup_lat, o.pickup_lng, d.lat, d.lng, d.updated_at AS ping_at
+          FROM orders o LEFT JOIN car_driver_state d ON d.driver_id = o.rider_id
+          WHERE o.id = ? AND o.environment = ?`, args: [orderId, environment],
+  })).rows[0];
+  if (!order) return null;
+  const now = new Date();
+  const settings = (await getCarSettings()).scheduled;
+  const distanceKm = order.lat != null && order.lng != null && order.pickup_lat != null && order.pickup_lng != null
+    ? haversineKm(Number(order.pickup_lat), Number(order.pickup_lng), Number(order.lat), Number(order.lng)) : null;
+  const age = order.ping_at ? (now.getTime() - fromDbTime(String(order.ping_at)).getTime()) / 60000 : null;
+  return scheduledPickupWatch({ stage: String(order.stage), assigned: !!order.rider_id, scheduledFor, now,
+    distanceKm: distanceKm != null && Number.isFinite(distanceKm) ? distanceKm : null,
+    lastPingAgeMinutes: age != null && Number.isFinite(age) && age >= 0 ? age : null, settings });
+}
+
 /**
  * Every couple of minutes: for assigned scheduled car rides inside the watch
  * window that haven't started yet, check where the driver is. If they look

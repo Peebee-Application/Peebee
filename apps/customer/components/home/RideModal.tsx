@@ -2,6 +2,7 @@
 
 import { RoundedNote } from "../RoundedNote";
 import { BookingDateTimePicker } from "../places/BookingDateTimePicker";
+import { canAutoBookReviewedBoda } from "../../lib/boda-review";
 import { toLocalInput } from "../../lib/ride-home";
 import { canAutoBookReviewedCar, carFareContext, matchingCarFare, reviewCarFare, type CarFareResult } from "../../lib/car-fare-review";
 import { useModules } from "../../lib/modules";
@@ -299,9 +300,14 @@ export function RideModal({
   }, initialPickupAt ?? null);
   const sameCarSelection = !!initialCarContext && initialCarContext.key === carContext?.key && tier === initialTier && vehicleSize === initialSize;
   const carFareAgrees = canAutoBookReviewedCar(initialFare, navCarOption?.fare, sameCarSelection);
+  const bodaFareAgrees = canAutoBookReviewedBoda(initialFare, liveEstimate);
   const autoBookReady = autoBook && !autoBooked.current && configLoaded && submitShown && !submitDisabled && carSubMode !== "luxury"
-    && (mode === "boda" ? liveEstimate != null && (initialFare == null || initialFare === liveEstimate)
+    && (mode === "boda" ? (initialRoute ? bodaFareAgrees : liveEstimate != null)
       : carSubMode === "passenger" ? carFareAgrees : true);
+  useEffect(() => {
+    // A reviewed Boda handoff that displays a changed total cannot silently resume auto-booking.
+    if (autoBook && mode === "boda" && initialRoute && liveEstimate != null && !bodaFareAgrees) autoBooked.current = true;
+  }, [autoBook, mode, initialRoute, liveEstimate, bodaFareAgrees]);
   useEffect(() => {
     // Do not resume automatic booking later after a changed price/selection has been shown.
     if (autoBook && mode === "car" && carSubMode === "passenger" && tierReview && !carFareAgrees) autoBooked.current = true;

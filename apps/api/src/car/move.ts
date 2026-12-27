@@ -338,6 +338,79 @@ export const moveRoutes = new Hono();
 moveRoutes.use("/car/move/*", requireAuth);
 moveRoutes.use("/car/vehicles/:id/freight-specs", requireAuth);
 
+/** A pre-structured cargo booking can use its original workflow only when the
+ * current authenticated driver still owns the active assignment in this world.
+ * A missing or partial freight schema and arbitrary read errors are not that evidence. */
+async function isAssignedLegacyMove(orderId: string, user: { sub: string; role: string }, moveBookingsExist: boolean): Promise<boolean> {
+  if (user.role === "admin") return false;
+  const environment = await getPlatformEnvironment();
+  const result = await db.execute({
+    sql: `SELECT 1 FROM orders o JOIN car_bookings b ON b.order_id = o.id
+          JOIN vehicle_categories vc ON vc.id = b.category_id
+          WHERE o.id = ? AND o.rider_id = ? AND o.customer_id <> ?
+            AND o.environment = ? AND b.environment = o.environment AND b.customer_id = o.customer_id
+            AND b.status = 'requested' AND vc.kind = 'cargo' AND o.stage NOT IN ('Settle', 'Cancelled')
+            ${moveBookingsExist ? "AND NOT EXISTS (SELECT 1 FROM move_bookings mb WHERE mb.order_id = o.id)" : ""}
+          LIMIT 1`,
+    args: [orderId, user.sub, user.sub, environment],
+  });
+  return result.rows.length > 0;
+}
+
+/** Read the authorized booking before the common schema gate so a
+ * confirmed legacy assignment remains recoverable even before migration 0359. */
+moveRoutes.get("/car/move/bookings/:orderId", async (c) => {
+  const orderId = c.req.param("orderId");
+  const user = c.get("user");
+  const [bookingsReady, quotesReady, revisionsReady, evidenceReady, claimsReady, eventsReady, categoryFreightReady, vehicleFreightReady] = await Promise.all([
+    hasTable("move_bookings"), hasTable("move_quotes"), hasTable("move_price_revisions"), hasTable("move_evidence"), hasTable("move_claims"), hasTable("move_events"),
+    hasColumn("vehicle_categories", "max_payload_kg"), hasColumn("vehicles", "verified_payload_kg"),
+  ]);
+  const freightArtifacts = [bookingsReady, quotesReady, revisionsReady, evidenceReady, claimsReady, eventsReady, categoryFreightReady, vehicleFreightReady];
+  if (!freightArtifacts.every(Boolean)) {
+    // An entirely pre-structured database may still have assigned legacy cargo.
+    // Do not classify a partially applied migration as legacy.
+    if (!freightArtifacts.some(Boolean) && await isAssignedLegacyMove(orderId, user, false)) {
+      return c.json({ error: "legacy_move_booking", message: "This assigned cargo booking uses the original workflow." }, 409);
+    }
+    return c.json({ error: "migration_pending", message: "Peebee Move freight operations need a database update first." }, 503);
+  }
+  const access = await loadAuthorizedMove(orderId, user);
+  if (!access) {
+    if (await isAssignedLegacyMove(orderId, user, true)) {
+      return c.json({ error: "legacy_move_booking", message: "This assigned cargo booking uses the original workflow." }, 409);
+    }
+    return c.json({ error: "not_found" }, 404);
+  }
+
+  const [revisions, evidence, claims, events] = await Promise.all([
+    db.execute({ sql: "SELECT * FROM move_price_revisions WHERE order_id = ? ORDER BY created_at DESC", args: [orderId] }),
+    db.execute({ sql: "SELECT id, phase, uploaded_by, uploader_role, caption, created_at FROM move_evidence WHERE order_id = ? ORDER BY created_at ASC", args: [orderId] }),
+    db.execute({ sql: "SELECT * FROM move_claims WHERE order_id = ? ORDER BY created_at DESC", args: [orderId] }),
+    db.execute({ sql: "SELECT * FROM move_events WHERE order_id = ? ORDER BY created_at ASC", args: [orderId] }),
+  ]);
+
+  const move = { ...access.move };
+  // Never expose sender/recipient confirmation codes to the driver (driver must collect them from sender/recipient).
+  if (access.role === "driver" || access.role === "owner") {
+    delete move.loading_code;
+    delete move.unloading_code;
+  }
+
+  return c.json({
+    role: access.role,
+    move,
+    manifest: JSON.parse(String(access.move.manifest_json)),
+    agreementSnapshot: access.move.agreement_snapshot_json ? JSON.parse(String(access.move.agreement_snapshot_json)) : null,
+    orderStage: access.order.stage,
+    revisions: revisions.rows,
+    evidence: evidence.rows,
+    claims: claims.rows,
+    events: events.rows,
+  });
+});
+
+
 moveRoutes.use("/car/move/*", async (c, next) => {
   if (!(await hasTable("move_bookings")) || !(await hasTable("move_quotes"))) {
     return c.json({ error: "migration_pending", message: "Peebee Move freight operations need a database update first." }, 503);
@@ -657,41 +730,6 @@ moveRoutes.post("/car/move/bookings", async (c) => {
 
   const createdMove = (await db.execute({ sql: "SELECT * FROM move_bookings WHERE order_id = ?", args: [orderId] })).rows[0];
   return c.json({ order: orderBody.order, move: createdMove }, 201);
-});
-
-/**
- * 3. Role- and environment-scoped Move detail (works even when new Move bookings are paused).
- */
-moveRoutes.get("/car/move/bookings/:orderId", async (c) => {
-  const orderId = c.req.param("orderId");
-  const access = await loadAuthorizedMove(orderId, c.get("user"));
-  if (!access) return c.json({ error: "not_found" }, 404);
-
-  const [revisions, evidence, claims, events] = await Promise.all([
-    db.execute({ sql: "SELECT * FROM move_price_revisions WHERE order_id = ? ORDER BY created_at DESC", args: [orderId] }),
-    db.execute({ sql: "SELECT id, phase, uploaded_by, uploader_role, caption, created_at FROM move_evidence WHERE order_id = ? ORDER BY created_at ASC", args: [orderId] }),
-    db.execute({ sql: "SELECT * FROM move_claims WHERE order_id = ? ORDER BY created_at DESC", args: [orderId] }),
-    db.execute({ sql: "SELECT * FROM move_events WHERE order_id = ? ORDER BY created_at ASC", args: [orderId] }),
-  ]);
-
-  const move = { ...access.move };
-  // Never expose sender/recipient confirmation codes to the driver (driver must collect them from sender/recipient).
-  if (access.role === "driver" || access.role === "owner") {
-    delete move.loading_code;
-    delete move.unloading_code;
-  }
-
-  return c.json({
-    role: access.role,
-    move,
-    manifest: JSON.parse(String(access.move.manifest_json)),
-    agreementSnapshot: access.move.agreement_snapshot_json ? JSON.parse(String(access.move.agreement_snapshot_json)) : null,
-    orderStage: access.order.stage,
-    revisions: revisions.rows,
-    evidence: evidence.rows,
-    claims: claims.rows,
-    events: events.rows,
-  });
 });
 
 /**

@@ -2,7 +2,7 @@
 
 import { observeNotificationSnapshot } from "@peebee/shared";
 
-import { VIP_EXTRA_LABELS, type CarDriverJob } from "@peebee/shared";
+import { VIP_EXTRA_LABELS, ambulanceRequestedScope, type CarDriverJob } from "@peebee/shared";
 import { MapPin, Power, Route } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -107,7 +107,12 @@ export default function JobsPage() {
             {job.pickupDistanceKm != null ? ` · ${job.pickupDistanceKm} km away` : ""}
             {job.scheduledFor ? ` · ${new Date(job.scheduledFor).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" })} EAT` : ""}
           </p>
-          {job.categoryKind === "ambulance" && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300">Emergency ambulance</p>}
+          {job.scheduledFor && job.categoryKind === "passenger" && <p className="text-sm text-ink-500">Requested pickup time. Review your availability before applying; matching is not confirmed arrival.</p>}
+          {job.categoryKind === "ambulance" && <section aria-label="Ambulance transport request" className="space-y-1 rounded-xl bg-red-50 p-3 text-red-700 dark:bg-red-950/40 dark:text-red-300">
+            <p className="text-base font-bold">Ambulance transport request</p>
+            <p className="text-sm font-semibold">{ambulanceRequestedScope(job.requestedCategoryName)}</p>
+            <p className="text-sm">This is a requested category, not verified clinical capability. Accept only through your approved operating procedure after confirming the operator, crew and equipment are appropriate for the requested service.</p>
+          </section>}
           {job.categoryKind === "luxury" && <p className="text-base font-bold text-gold">Luxury{job.hireHours ? ` · hired ${job.hireHours} h` : ""}</p>}
           {job.categoryKind === "cargo" && (
             <div className="rounded-xl bg-gold/10 p-3 text-sm space-y-1">
@@ -157,7 +162,7 @@ export default function JobsPage() {
               onClick={() => claim(job)}
               className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold disabled:opacity-50"
             >
-              {busyId === job.id ? "Accepting…" : job.categoryKind === "ambulance" ? "Accept ambulance dispatch" : job.categoryKind === "cargo" ? "Accept Move job" : job.vipScope ? "Accept scope and reserve vehicle" : "Accept ride"}
+              {busyId === job.id ? "Accepting…" : job.categoryKind === "ambulance" ? "Accept transport request" : job.categoryKind === "cargo" ? "Accept Move job" : job.vipScope ? "Accept scope and reserve vehicle" : "Accept ride"}
             </button>
             {job.vipScope && <button type="button" className="min-h-12 w-full rounded-full bg-gold/15 font-bold text-ink" disabled={busyId === job.id} onClick={async () => {
               setBusyId(job.id);

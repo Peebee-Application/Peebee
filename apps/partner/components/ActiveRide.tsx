@@ -1,12 +1,13 @@
 "use client";
 
-import { VIP_EXTRA_LABELS, type CarDriverActive } from "@peebee/shared";
+import { VIP_EXTRA_LABELS, ambulanceRequestedScope, ambulanceTransportStatus, type CarDriverActive } from "@peebee/shared";
 import { MessageCircle, Navigation, Phone } from "lucide-react";
 import { useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 import { useRideLocation } from "../lib/use-ride-location";
 import { RideChat } from "./RideChat";
+import { MoveDriverHandover } from "./MoveDriverHandover";
 
 const ugx = (n: number | null) => `UGX ${Number(n ?? 0).toLocaleString("en-UG")}`;
 
@@ -37,6 +38,9 @@ export function ActiveRide({ ride, onChange }: { ride: NonNullable<CarDriverActi
   }
 
   const stage = ride.stage;
+  const cargo = ride.category_kind === "cargo";
+  const ambulance = ride.category_kind === "ambulance";
+  const transportStatus = ambulance ? ambulanceTransportStatus(stage, true) : null;
   let hint = "";
   let action: { label: string; go: () => Promise<unknown> } | null = null;
   if (stage === "Create" || stage === "Match") hint = "Waiting for the customer to pay.";
@@ -54,6 +58,18 @@ export function ActiveRide({ ride, onChange }: { ride: NonNullable<CarDriverActi
   }
   else if (stage === "Handover") action = { label: "Get paid", go: () => api.settleOrder(ride.id) };
 
+  if (ambulance && action) {
+    if (["Shop", "Substitute", "Approve"].includes(stage)) action.label = "Record departure to pickup";
+    else if (stage === "Deliver") action.label = "Record pickup arrival";
+    else if (stage === "Arrived") action.label = "Record transport pickup";
+  }
+  if (ambulance && stage === "PickedUp") hint = "Awaiting the customer’s transport-arrival record. This does not confirm medical handover.";
+
+  const actionButton = action && (
+    <button disabled={busy || (ride.vip_contract && stage === "Arrived" && pickupCode.length !== 4)} onClick={() => run(action!.go)} className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold shadow-[0_6px_16px_rgba(201,162,39,0.35)] disabled:opacity-50">
+      {busy ? "Please wait…" : action.label}
+    </button>
+  );
   const toDestination = stage === "PickedUp" || stage === "Handover";
   const navLat = toDestination ? ride.destination_lat : ride.pickup_lat;
   const navLng = toDestination ? ride.destination_lng : ride.pickup_lng;
@@ -68,7 +84,11 @@ export function ActiveRide({ ride, onChange }: { ride: NonNullable<CarDriverActi
         <strong className="min-w-0 text-right text-xl font-black tabular-nums text-ink">{ugx(ride.estimated_total)}</strong>
       </div>
       <p className="break-words text-3xl font-extrabold leading-tight text-ink">{place}</p>
-      {ride.category_kind === "ambulance" && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300">Emergency. Go straight to the patient.</p>}
+      {transportStatus && <section aria-label="Ambulance transport status" className="space-y-1 rounded-xl bg-red-50 p-3 text-red-700 dark:bg-red-950/40 dark:text-red-300">
+        <p className="text-base font-bold">{transportStatus.title}</p>
+        <p className="text-sm font-semibold">{ambulanceRequestedScope(ride.category_name)}</p>
+        <p role="status" className="text-sm">{transportStatus.detail}</p>
+      </section>}
       {ride.trip_note && <p className="text-lg text-ink">{ride.trip_note}</p>}
       {ride.vip_requirements && <div className="space-y-1 text-sm">
         <p>{ride.vip_requirements.passengers} passengers · {ride.vip_requirements.luggage} luggage pieces{ride.vip_requirements.wheelchairAccessible ? " · wheelchair access required" : ""}</p>
@@ -99,7 +119,7 @@ export function ActiveRide({ ride, onChange }: { ride: NonNullable<CarDriverActi
         </button>
       </div>
       {chatOpen && user && <RideChat orderId={ride.id} myId={user.id} />}
-      {hint && <p className="text-lg text-ink-500">{hint}</p>}
+      {!cargo && hint && <p className="text-lg text-ink-500">{hint}</p>}
       {ride.vip_contract && ["Match", "Shop"].includes(stage) && <button type="button" disabled={busy} className="min-h-12 rounded-full bg-gold/15 px-4 font-bold text-ink" onClick={() => {
         if (window.confirm("Release this reservation so the customer can request a replacement or refund?")) void run(() => api.declineVipRequest(ride.id));
       }}>Release reservation</button>}
@@ -129,11 +149,7 @@ export function ActiveRide({ ride, onChange }: { ride: NonNullable<CarDriverActi
         </div>
       )}
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      {action && (
-        <button disabled={busy || (ride.vip_contract && stage === "Arrived" && pickupCode.length !== 4)} onClick={() => run(action!.go)} className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold shadow-[0_6px_16px_rgba(201,162,39,0.35)] disabled:opacity-50">
-          {busy ? "Please wait…" : action.label}
-        </button>
-      )}
+      {cargo ? <MoveDriverHandover key={ride.id} orderId={ride.id} orderStage={stage} onChanged={onChange} legacyControls={<>{hint && <p className="text-lg text-ink-500">{hint}</p>}{actionButton}</>} /> : actionButton}
     </section>
   );
 }

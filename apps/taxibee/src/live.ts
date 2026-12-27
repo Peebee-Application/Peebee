@@ -1,3 +1,6 @@
+import { stageTicketView, stageOutcomeText } from './stage-ticket-view.mjs';
+import { scheduledTicketView, unlinkedScheduledTickets } from './scheduled-ticket-view.mjs';
+import { delegatedReviewIssue, cancellationReviewText, sameCancellationReview } from './booking-review.mjs';
 import { redirectToCheckout } from './payment-redirect.mjs';
 import { bindSourceEvents } from './source-events';
 import {installAccountTools} from './account-tools';
@@ -237,7 +240,7 @@ function ticket(b: TaxipressBooking) {
     cityA: escape(b.route.fromName), cityB: escape(b.route.toName), stageA: escape(b.route.fromName), stageB: escape(b.route.toName),
     via: escape(b.route.directionLabel), date: new Date(b.createdAt).toLocaleDateString('en-UG', { timeZone: 'Africa/Kampala' }),
     time: b.taxi.status === 'on_road' ? 'On the road' : 'Stage departure', seat: b.seatNumbers?.length ? b.seatNumbers.join(', ') : `${b.seats} reserved space${b.seats === 1 ? '' : 's'}`,
-    passenger: escape(user?.name), price: money(b.amount), status: ['booked', 'boarded'].includes(b.status) ? 'active' : 'used',
+    passenger: escape(b.details?.forSomeoneElse ? b.details.travellerName || 'Passenger' : user?.name), price: money(b.amount), status: ['booked', 'boarded'].includes(b.status) ? 'active' : 'used',
     vanNumber: escape(b.taxi.plate), driver: escape(b.taxi.driverName || 'Driver'), avatar: 'assets/peebee-logo.svg',
     qrData: b.ticketCode ? `https://app.peebee.online/ticket/${encodeURIComponent(b.ticketCode)}` : '',
   };
@@ -309,24 +312,23 @@ async function refresh() {
 function renderLiveTicket(b: TaxipressBooking | null = selectedBooking || bookings[0]) {
   if(selectedScheduledTicket) {
     const t=selectedScheduledTicket;
-    const paid=Number(t.paid)===1, pending=Number(t.pending)===1, stateText=String(t.state||'reserved');
+    const view = scheduledTicketView(t);
     const when=new Date(String(t.departsAt).replace(' ','T')+(String(t.departsAt).endsWith('Z')?'':'Z')).toLocaleString('en-UG',{timeZone:'Africa/Kampala',dateStyle:'full',timeStyle:'short'});
-    const operatorCancelled=t.departureState==='cancelled'&&stateText==='reserved';
     const vip=t.service_class==='vip';
     return `${ui.screenHead(vip?'Taxibee VIP ticket':'Scheduled departure ticket','Your booking is saved with Peebee.')}
-      <article class="card"><h2>${escape(t.fromName)} → ${escape(t.toName)}</h2><p>${escape(when)} · Kampala time</p><p>${escape(t.plate)} · ${vip?'VIP Highroof · ':''}${Number(t.seats)} seat${Number(t.seats)===1?'':'s'}</p>${vip?`<p>First-class amenities: ${TAXIBEE_VIP_AMENITIES.map(escape).join(' · ')}</p>`:''}<p>Booking: ${operatorCancelled?'Departure cancelled · refund processing':escape(stateText)} · Payment: ${paid?'Paid':pending?'Provider confirmation pending':'Payment required'}</p><p>Total: ${money(Number(t.amount))}</p>${t.ticketCode?`<p>Boarding code: <strong>${escape(t.ticketCode)}</strong></p>`:''}${stateText==='reserved'&&t.departureState==='published'&&paid&&isFutureDeparture(t.departsAt)?`<button class="button button--ghost" data-action="taxibee-calendar-export" data-kind="scheduled" data-id="${escape(t.id)}">Add departure to calendar</button>`:''}${stateText==='reserved'&&!paid&&!operatorCancelled?`<button class="button button--primary" data-action="taxibee-future-pay" data-id="${escape(t.id)}">Pay ${money(Number(t.amount))}</button>`:''}${stateText==='reserved'&&t.queueId==null&&!operatorCancelled?`<button class="button button--ghost" data-action="taxibee-future-cancel" data-id="${escape(t.id)}">Cancel scheduled booking</button>`:''}${t.bookingId&&t.queueId?`<button class="button button--primary" data-action="taxibee-future-track" data-id="${escape(t.id)}">Open trip tracking</button>`:''}<button class="button button--ghost" data-action="taxibee-future-refresh" data-id="${escape(t.id)}">Refresh status</button></article>`;
+      <article class="card"><h2>${escape(t.fromName)} → ${escape(t.toName)}</h2><p>${escape(when)} · Kampala time</p><p>${escape(t.plate)} · ${vip?'VIP Highroof · ':''}${Number(t.seats)} seat${Number(t.seats)===1?'':'s'}</p>${vip?`<p>First-class amenities: ${TAXIBEE_VIP_AMENITIES.map(escape).join(' · ')}</p>`:''}<p>Booking: ${escape(view.bookingLabel)} · Payment: ${escape(view.paymentLabel)}</p><p>Total: ${money(Number(t.amount))}</p>${view.showReference?`<p>Reservation reference: <strong>${escape(t.ticketCode)}</strong></p><p>Your stage boarding ticket becomes available after driver check-in.</p>`:''}${view.canCalendar?`<button class="button button--ghost" data-action="taxibee-calendar-export" data-kind="scheduled" data-id="${escape(t.id)}">Add departure to calendar</button>`:''}${view.canPay?`<button class="button button--primary" data-action="taxibee-future-pay" data-id="${escape(t.id)}">Pay ${money(Number(t.amount))}</button>`:''}${view.canCancel?`<button class="button button--ghost" data-action="taxibee-future-cancel" data-id="${escape(t.id)}">Cancel scheduled booking</button>`:''}${view.converted?`<button class="button button--primary" data-action="taxibee-future-track" data-id="${escape(t.id)}">Open stage boarding ticket</button>`:''}<button class="button button--ghost" data-action="taxibee-future-refresh" data-id="${escape(t.id)}">Refresh status</button></article>`;
   }
   if (!b) return empty('No tickets yet', 'Bookings made in either Taxibee or Peebee appear here.');
-  const status = b.paymentStatus === 'unpaid' ? 'Payment required' : b.paymentMethod === 'cash' ? 'Cash due at stage' : b.paymentStatus;
-  const q = b.ticketCode;
+  const stage = stageTicketView(b);
   const estimatedDeparture=queueDepartureTimes.get(b.taxi.queueId);
   const vip=b.taxi.serviceClass==='vip';
   return `${ui.screenHead(vip?'Taxibee VIP passenger ticket':'Digital passenger ticket', 'Your Peebee TaxiPress booking.')}
     ${ui.renderDigitalTicketCard(ticket(b), false)}
-    <article class="card">${vip?`<p>Taxibee VIP Highroof · 13-seat first-class van</p><p>${TAXIBEE_VIP_AMENITIES.map(escape).join(' · ')}</p>`:''}<div class="detail-list">${ui.ticketField('Booking status', escape(b.status))}${ui.ticketField('Payment', escape(status))}${ui.ticketField('Boarding code', escape(q || 'Available after payment'))}</div>
-    ${b.status==='booked'&&['paid','pay_driver'].includes(b.paymentStatus)&&estimatedDeparture&&isFutureDeparture(estimatedDeparture)?`<button class="button button--ghost" data-action="taxibee-calendar-export" data-kind="stage" data-id="${escape(b.id)}">Add estimated departure to calendar</button>`:''}
-    ${b.paymentStatus === 'unpaid' ? `<button class="button button--primary" data-action="taxibee-pay" data-id="${escape(b.id)}">Pay for this booking</button>` : ''}
-    ${b.cancel.allowed ? `<button class="button button--ghost" data-action="taxibee-cancel" data-id="${escape(b.id)}">Cancel · ${b.cancel.free ? 'No fee' : money(b.cancel.fee)}</button>` : ''}
+    <article class="card">${vip?`<p>Taxibee VIP Highroof · 13-seat first-class van</p><p>${TAXIBEE_VIP_AMENITIES.map(escape).join(' · ')}</p>`:''}<div class="detail-list">${ui.ticketField('Trip status', escape(stage.journey))}${ui.ticketField('Payment / settlement', escape(stage.payment))}${stage.boardingReady ? ui.ticketField('Boarding code', escape(b.ticketCode)) : ''}</div>
+    ${stage.closed ? `<p role="status">${escape(stageOutcomeText(b.outcome,money))}</p>` : ''}
+    ${stage.boardingReady&&estimatedDeparture&&isFutureDeparture(estimatedDeparture)?`<button class="button button--ghost" data-action="taxibee-calendar-export" data-kind="stage" data-id="${escape(b.id)}">Add estimated departure to calendar</button>`:''}
+    ${!b.sharedWithMe && b.status === 'booked' && b.paymentStatus === 'unpaid' ? `<button class="button button--primary" data-action="taxibee-pay" data-id="${escape(b.id)}">Pay for this booking</button>` : ''}
+    ${!b.sharedWithMe && b.cancel.allowed ? `<p>${escape(cancellationReviewText(b.cancel, money))}</p><button class="button button--ghost" data-action="taxibee-cancel" data-id="${escape(b.id)}">Cancel · ${b.cancel.free ? 'No fee' : money(b.cancel.fee)}</button>` : ''}
     <button class="button button--ghost" data-action="taxibee-refresh">Refresh status</button></article>`;
 }
 
@@ -360,6 +362,10 @@ async function confirmBooking() {
   if (preview) return original.confirmBooking();
   if (!user) { account?.open('checkout'); return; }
   if (busy) return;
+  if (!pendingOrder && !scheduledPending) {
+    const issue = delegatedReviewIssue(state, !!config?.bookForOthersEnabled, !!$('#taxibee-passenger-review')?.checked);
+    if (issue) return ui.toast(issue, 'danger');
+  }
   if (!$('#booking-conditions')?.checked) return ui.toast('Accept the booking conditions to continue.', 'danger');
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Kampala' }).format(new Date());
   if (state.bookingDate !== today && !pendingOrder && !selectedSchedule) return ui.toast('Choose a published future departure or choose today for a stage taxi.', 'info');
@@ -430,7 +436,7 @@ async function payPending() {
     if (result.redirectUrl) { redirectToCheckout(result.redirectUrl); return; }
   }
   const result = await api.getTaxipressBooking(pendingOrder.booking.id);
-  selectedBooking = result.booking;
+  selectedScheduledTicket = null; selectedBooking = result.booking;
   pendingOrder = null;
   await refresh(); ui.navigate('ticket');
   if (selectedBooking.paymentStatus === 'unpaid') ui.toast('Payment is pending. Approve the provider prompt, then refresh this ticket.', 'info');
@@ -542,6 +548,10 @@ if (!preview) {
         .replace('This confirms only a presentation-state booking and does not create a real reservation.', 'Confirming creates a real booking. Current availability, price and cancellation rules apply.')
         .replace('No backend, gateway, mobile-money service or database will be contacted.', 'Bookings and payments are processed by Peebee. Mobile-money payments require provider approval.');
       template.content.querySelector('#booking-conditions')?.removeAttribute('checked');
+      if (!pendingOrder && !scheduledPending && state.isBookingForSomeoneElse) {
+        const conditions = template.content.querySelector('#booking-conditions')?.closest('article');
+        conditions?.insertAdjacentHTML('beforebegin', `<article class="card"><h2>Review the passenger</h2><div class="field"><label for="taxibee-review-name">Passenger name</label><input id="taxibee-review-name" type="text" maxlength="80" value="${escape(state.otherTravelerName)}"></div><div class="field"><label for="taxibee-review-phone">Passenger phone</label><input id="taxibee-review-phone" type="tel" maxlength="20" value="${escape(state.otherTravelerPhone)}"></div><div class="field"><label for="taxibee-review-emergency">Passenger emergency contact (optional)</label><input id="taxibee-review-emergency" type="tel" maxlength="20" value="${escape(state.emergencyContact)}"></div><p>Trip: ${escape(state.activeTrip?.boarding || '')} → ${escape(state.activeTrip?.destination || '')}</p><label><input type="checkbox" id="taxibee-passenger-review"> I have this passenger’s permission to use their details for this specific trip.</label></article>`);
+      }
       return template.innerHTML;
     };
   })();
@@ -550,13 +560,16 @@ if (!preview) {
   ui.renderTicket = () => renderLiveTicket();
   ui.renderSuccess = () => renderLiveTicket();
   ui.renderDigitalTicketCard = (data: any, modal: boolean) => {
-    const b = bookings.find(x => x.id === data?.id) || (selectedBooking?.id === data?.id ? selectedBooking : null);
+    const b = selectedBooking?.id === data?.id ? selectedBooking : bookings.find(x => x.id === data?.id);
     if (!b) return empty('Ticket unavailable', 'Refresh your bookings and try again.');
     const template = document.createElement('template'); template.innerHTML = original.renderDigitalTicketCard(data, modal);
+    const stage = stageTicketView(b);
     const area = template.content.querySelector('.ticket-code-area');
-    if (area) area.innerHTML = b.ticketCode ? `<div data-real-qr="${escape(b.ticketCode)}" aria-label="Boarding QR code"></div><span>Boarding code</span><strong class="verification-code">${escape(b.ticketCode)}</strong>` : '<p>Boarding code will appear after payment.</p>';
+    if (area) area.innerHTML = stage.boardingReady ? `<div data-real-qr="${escape(b.ticketCode)}" aria-label="Boarding QR code"></div><span>Boarding code</span><strong class="verification-code">${escape(b.ticketCode)}</strong>` : `<p>${escape(stage.journey)}</p>`;
+    const amountLabel = [...template.content.querySelectorAll('.ticket-field span')].find(el=>el.textContent==='Fare paid');
+    if (amountLabel) amountLabel.textContent=stage.amountLabel;
     const banner = template.content.querySelector('.ticket-status-banner');
-    if (banner) banner.textContent = `${b.status} · ${b.paymentStatus === 'unpaid' ? 'Payment required' : b.paymentMethod === 'cash' ? 'Cash due at stage' : b.paymentStatus}`;
+    if (banner) banner.textContent = `${stage.journey} · ${stage.payment}`;
     template.content.querySelector('.ticket-actions')?.remove();
     return template.innerHTML;
   };
@@ -580,10 +593,10 @@ if (!preview) {
   ui.renderNotifications = () => empty('Notifications', 'Your booking and payment status is available in My Travels.');
   ui.renderTracking = () => selectedBooking ? renderLiveTicket(selectedBooking) : empty('Your journeys', 'Choose a booking in My Travels to see its latest status.');
   ui.loadTracking = () => ui.navigate('tracking');
-  ui.openTicketModal = (id: string) => { selectedBooking = bookings.find(b => b.id === id) || null; ui.navigate('ticket'); };
+  ui.openTicketModal = (id: string) => { selectedScheduledTicket = null; selectedBooking = bookings.find(b => b.id === id) || null; ui.navigate('ticket'); };
   // Source maps contain demonstration paths and synthetic live progress.
   for (const name of ['initTripMap', 'initBookingStep2Map', 'initLiveTravelMap', 'initTrackingMap', 'initTrackingCardMaps']) ui[name] = () => {};
-  ui.renderTripTabContent = () => [...scheduledTickets.map(t=>`<article class="card"><h3>${escape(t.fromName)} → ${escape(t.toName)} · ${t.service_class==='vip'?'Taxibee VIP · ':''}${t.queueId?'Trip':'Scheduled'}</h3><p>${escape(t.plate)}${t.service_class==='vip'?' · Highroof · 13 seats':''} · ${escape(t.state)} · ${money(Number(t.amount))}</p><button class="button button--primary" data-action="taxibee-future-ticket" data-id="${escape(t.id)}">View ticket</button></article>`),...bookings.map(b => `<article class="card"><h3>${escape(b.route.fromName)} → ${escape(b.route.toName)}</h3><p>${escape(b.taxi.plate)} · ${escape(b.status)} · ${money(b.amount)}</p><button class="button button--primary" data-action="taxibee-ticket" data-id="${escape(b.id)}">View ticket</button></article>`)].join('') || empty('No journeys yet', 'Bookings made in either customer app appear here.');
+  ui.renderTripTabContent = () => [...unlinkedScheduledTickets(scheduledTickets, bookings).map(t=>`<article class="card"><h3>${escape(t.fromName)} → ${escape(t.toName)} · ${t.service_class==='vip'?'Taxibee VIP · ':''}${t.queueId?'Trip':'Scheduled'}</h3><p>${escape(t.plate)}${t.service_class==='vip'?' · Highroof · 13 seats':''} · ${escape(t.state)} · ${money(Number(t.amount))}</p><button class="button button--primary" data-action="taxibee-future-ticket" data-id="${escape(t.id)}">View ticket</button></article>`),...bookings.map(b => `<article class="card"><h3>${escape(b.route.fromName)} → ${escape(b.route.toName)}</h3><p>${escape(b.taxi.plate)} · ${escape(b.status)} · ${money(b.amount)}</p><button class="button button--primary" data-action="taxibee-ticket" data-id="${escape(b.id)}">View ticket</button></article>`)].join('') || empty('No journeys yet', 'Bookings made in either customer app appear here.');
   ui.signOut = async () => {
     if (!user) { account?.open('profile'); return; }
     try { await accountTools?.beforeSignOut(); await seating?.release(); await api.logout(); } finally { clearSession(); applyGuest(); await refresh().catch(report); account?.browse('home'); }
@@ -594,7 +607,7 @@ if (!preview) features = installCustomerFeatures({
   ui, api,
   token: () => getToken(),
   user: () => user, config: () => config, bookings: () => bookings,
-  selected: () => selectedBooking, select: b => { selectedBooking = b; },
+  selected: () => selectedBooking, select: b => { selectedScheduledTicket = null; selectedBooking = b; },
   applyUser, refresh,
   saveToken: token => { ++sessionVersion; storeToken(token); },
   requestLogin: screen => account?.open(screen),
@@ -618,11 +631,11 @@ if (!preview) seating = installSeatSelection({ ui,api,user: () => user,quantity:
   requestLogin: screen => account?.open(screen),remember: () => account?.rememberBooking() });
 if (!preview) services = installParcelCharter({ui,api,user:()=>user,token:()=>getToken(),login:screen=>account?.open(screen),sponsor:{choices:method=>travelCredit?.choices(method,'svc-payment')||'',fields:()=>travelCredit?.fields('travel-service')||'',review:async(id,method)=>{await travelCredit?.review(id,method);}}});
 if(!preview)returnPackages=installReturnPackages({ui,api,user:()=>user,config:()=>config,trips:()=>trips,bookings:()=>bookings,selected:()=>selectedBooking,
-  input:bookingInput,prepareSeats:async()=>seating?.prepare(),refresh,select:b=>{selectedBooking=b;},requestLogin:s=>account?.open(s),clearDraft:()=>{account?.clearDraft();seating?.consumed();},sponsor:{options:()=>travelCredit?.options()||'',fields:()=>travelCredit?.fields('travel-return')||'',review:async(id,method)=>{await travelCredit?.review(id,method);}}});
+  input:bookingInput,prepareSeats:async()=>seating?.prepare(),refresh,select:b=>{selectedScheduledTicket=null;selectedBooking=b;},requestLogin:s=>account?.open(s),clearDraft:()=>{account?.clearDraft();seating?.consumed();},sponsor:{options:()=>travelCredit?.options()||'',fields:()=>travelCredit?.fields('travel-return')||'',review:async(id,method)=>{await travelCredit?.review(id,method);}}});
 if(!preview)travelCredit=installTravelCredit({ui,api,user:()=>user,complete:async orderId=>{
   const who=user?.id;await refresh();if(!who||who!==user?.id)return;
   const b=bookings.find(b=>b.orderId===orderId);if(!b){await services?.paid(orderId);return;}
-  selectedBooking=b;pendingOrder=null;account?.clearDraft();seating?.consumed();returnPackages?.settled();ui.navigate('ticket');
+  selectedScheduledTicket=null;selectedBooking=b;pendingOrder=null;account?.clearDraft();seating?.consumed();returnPackages?.settled();ui.navigate('ticket');
 }});
 
 if(!preview)accountTools=installAccountTools({ui,api,token:()=>getToken(),user:()=>user,order:()=>selectedBooking?.orderId||bookings[0]?.orderId||null,applyUser,login:s=>account?.open(s)});
@@ -630,6 +643,14 @@ if(!preview)accountTools=installAccountTools({ui,api,token:()=>getToken(),user:(
 document.addEventListener('input', event => {
   if (!preview && (event.target as HTMLElement).id === 'taxibee-offer-code') state.taxibeeOfferCode = (event.target as HTMLInputElement).value;
   if (!preview && (event.target as HTMLElement).id === 'taxibee-traveller-emergency') state.emergencyContact = (event.target as HTMLInputElement).value;
+  const target = event.target as HTMLInputElement;
+  if (!preview && ['taxibee-review-name', 'taxibee-review-phone', 'taxibee-review-emergency'].includes(target.id)) {
+    if (target.id === 'taxibee-review-name') state.otherTravelerName = target.value;
+    if (target.id === 'taxibee-review-phone') state.otherTravelerPhone = target.value;
+    if (target.id === 'taxibee-review-emergency') state.emergencyContact = target.value;
+    const checkbox = $('#taxibee-passenger-review');
+    if (checkbox) checkbox.checked = false;
+  }
 });
 document.addEventListener('change', event => {
   if (!preview && (event.target as HTMLElement).id === 'taxibee-open-ticket') {
@@ -717,6 +738,7 @@ document.addEventListener('click', async event => {
   if (action === 'toggle-book-for-someone-else') {
     block(); if (!config?.bookForOthersEnabled) return ui.toast('Booking for someone else is switched off.', 'info');
     state.isBookingForSomeoneElse = !state.isBookingForSomeoneElse;
+    if (!state.isBookingForSomeoneElse) { state.otherTravelerName = ''; state.otherTravelerPhone = ''; state.emergencyContact = ''; }
     state.passengerDetails[0] = { ...state.passengerDetails[0], name: state.isBookingForSomeoneElse ? state.otherTravelerName : user?.name, phone: state.isBookingForSomeoneElse ? state.otherTravelerPhone : user?.phone };
     ui.renderCurrentScreen(); return;
   }
@@ -753,15 +775,53 @@ document.addEventListener('click', async event => {
         if (selectedScheduledTicket) selectedScheduledTicket=(await api.getTaxipressScheduledTicket(String(selectedScheduledTicket.id))).ticket;
         ui.renderCurrentScreen();
       } else if (action === 'taxibee-check-bookings') { await refresh(); uncertainBooking = false; ui.closeModal(); ui.navigate('tickets');
-      } else if (action === 'taxibee-ticket') { selectedBooking = bookings.find(b => b.id === button?.dataset.id) || null; ui.navigate('ticket'); }
-      else if (action === 'taxibee-future-ticket') { selectedScheduledTicket=scheduledTickets.find(t=>String(t.id)===button?.dataset.id)||null; selectedBooking=null;ui.navigate('ticket'); }
-      else if (action === 'taxibee-future-track') { const t=scheduledTickets.find(x=>String(x.id)===button?.dataset.id);if(t?.bookingId){const b=(await api.getTaxipressBooking(String(t.bookingId))).booking;if(t.service_class==='vip')b.taxi.serviceClass='vip';selectedBooking=b;selectedScheduledTicket=null;ui.navigate('tracking');} }
-      else if (action === 'taxibee-future-refresh') { const t=(await api.getTaxipressScheduledTicket(button!.dataset.id!)).ticket;scheduledTickets=[t,...scheduledTickets.filter(x=>x.id!==t.id)];if(t.bookingId){selectedBooking=(await api.getTaxipressBooking(String(t.bookingId))).booking;selectedScheduledTicket=null;}else selectedScheduledTicket=t;ui.renderCurrentScreen(); }
+      } else if (action === 'taxibee-ticket') { selectedScheduledTicket = null; selectedBooking = bookings.find(b => b.id === button?.dataset.id) || null; ui.navigate('ticket'); }
+      else if (action === 'taxibee-future-ticket') {
+        if (!button?.dataset.id) return;
+        const t=(await api.getTaxipressScheduledTicket(button.dataset.id)).ticket;
+        scheduledTickets=[t,...scheduledTickets.filter(x=>x.id!==t.id)];
+        if (scheduledTicketView(t).converted) {
+          selectedBooking=(await api.getTaxipressBooking(String(t.bookingId))).booking;
+          selectedScheduledTicket=null;
+        } else { selectedScheduledTicket=t; selectedBooking=null; }
+        ui.navigate('ticket');
+      }
+      else if (action === 'taxibee-future-track') { const t=scheduledTickets.find(x=>String(x.id)===button?.dataset.id);if(t?.bookingId){const b=(await api.getTaxipressBooking(String(t.bookingId))).booking;if(t.service_class==='vip')b.taxi.serviceClass='vip';selectedBooking=b;selectedScheduledTicket=null;ui.navigate('ticket');} }
+      else if (action === 'taxibee-future-refresh') { const t=(await api.getTaxipressScheduledTicket(button!.dataset.id!)).ticket;scheduledTickets=[t,...scheduledTickets.filter(x=>x.id!==t.id)];if(scheduledTicketView(t).converted){selectedBooking=(await api.getTaxipressBooking(String(t.bookingId))).booking;selectedScheduledTicket=null;}else selectedScheduledTicket=t;ui.renderCurrentScreen(); }
       else if (action === 'taxibee-future-pay') { const t=scheduledTickets.find(x=>String(x.id)===button?.dataset.id);if(t){scheduledPending={ticketId:String(t.id),orderId:String(t.orderId)};selectedScheduledTicket=t;await payScheduled();} }
-      else if (action === 'taxibee-future-cancel') { const t=scheduledTickets.find(x=>String(x.id)===button?.dataset.id);if(t&&confirm('Cancel this scheduled departure? Any refund will be returned to your Peebee wallet.')){await api.cancelTaxipressScheduledTicket(String(t.id));await refresh();selectedScheduledTicket=(await api.getTaxipressScheduledTicket(String(t.id))).ticket;ui.renderCurrentScreen();ui.toast('Scheduled booking cancelled.','success');} }
+      else if (action === 'taxibee-future-cancel') {
+        if (!button?.dataset.id || busy) return;
+        busy=true;
+        try {
+          const t=(await api.getTaxipressScheduledTicket(button.dataset.id)).ticket;
+          selectedScheduledTicket=t; selectedBooking=null; ui.renderCurrentScreen();
+          if (!scheduledTicketView(t).canCancel) return ui.toast('This ticket is no longer available for cancellation. Check its current status.','info');
+          if (!confirm('Cancel this scheduled departure? Peebee applies the departure’s cancellation terms at the time of cancellation. Any confirmed refund returns to your wallet.')) return;
+          const result=await api.cancelTaxipressScheduledTicket(String(t.id));
+          await refresh();
+          selectedScheduledTicket=(await api.getTaxipressScheduledTicket(String(t.id))).ticket;
+          ui.renderCurrentScreen();
+          ui.toast(`Scheduled booking cancelled. Fee: ${money(result.fee)}. Refund: ${money(result.refunded)}. Check your wallet for any refund.`,'success');
+        } finally { busy=false; }
+      }
       else if (action === 'taxibee-cancel') {
-        const b = bookings.find(b => b.id === button?.dataset.id);
-        if (b && confirm(`Cancel this booking? Fee: ${money(b.cancel.fee)}. Refund: ${money(b.cancel.refund)}.`)) { await api.cancelTaxipressBooking(b.id); await refresh(); selectedBooking = (await api.getTaxipressBooking(b.id)).booking; ui.renderCurrentScreen(); }
+        if (!button?.dataset.id || busy) return;
+        busy = true;
+        try {
+          const b = (await api.getTaxipressBooking(button.dataset.id)).booking;
+          selectedBooking = b;
+          ui.renderCurrentScreen();
+          if (b.sharedWithMe || !b.cancel.allowed) return ui.toast('This booking cannot be cancelled now.', 'info');
+          if (!confirm(cancellationReviewText(b.cancel, money) + ' Cancel this booking?')) return;
+          const latest = (await api.getTaxipressBooking(b.id)).booking;
+          selectedBooking = latest;
+          ui.renderCurrentScreen();
+          if (latest.sharedWithMe || !sameCancellationReview(b.cancel, latest.cancel)) return ui.toast('Cancellation terms changed. Review the updated ticket and decide again.', 'info');
+          await api.cancelTaxipressBooking(b.id);
+          await refresh();
+          selectedBooking = (await api.getTaxipressBooking(b.id)).booking;
+          ui.renderCurrentScreen();
+        } finally { busy = false; }
       } else if (action === 'taxibee-pay') { const b = bookings.find(b => b.id === button?.dataset.id); if (b) {
         pendingOrder = { booking: b, order: { id: b.orderId } };
         state.activeTrip = { id: b.taxi.queueId, serviceClass:b.taxi.serviceClass, plate: escape(b.taxi.plate), boarding: escape(b.route.fromName), destination: escape(b.route.toName), depart: 'Stage departure', seats: b.seats, fare: b.farePerSeat, vehicle: b.taxi.serviceClass==='vip'?'Taxibee VIP Highroof (13 seats)':`${b.taxi.seatLayout==='18'?'Highroof':'Commuter'} (${b.taxi.seatLayout})` };
