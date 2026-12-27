@@ -199,7 +199,7 @@ export async function voidPoints(userId: string, points: number): Promise<void> 
   if (!row || Number(row.points) <= 0) return;
   const take = Math.min(Number(row.points), Math.max(0, Math.round(points)));
   const value = Math.floor(Number(row.value_milli) * (take / Number(row.points)));
-  await db.execute({ sql: "UPDATE creator_points SET points = points - ?, value_milli = MAX(0, value_milli - ?) WHERE user_id = ? AND environment = ?", args: [take, value, userId, env] });
+  await db.execute({ sql: "UPDATE creator_points SET points = MAX(0, points - ?), value_milli = MAX(0, value_milli - ?) WHERE user_id = ? AND environment = ?", args: [take, value, userId, env] });
 }
 
 /** Moves a creator's share of ad revenue into their earnings. Safe to repeat; only unsettled events are taken. */
@@ -209,6 +209,7 @@ export async function settleAdShare(userId: string): Promise<number> {
   if (await isStreamBot(userId)) return 0;
   if (!(await hasTable("ad_events")) || !(await hasColumn("ad_events", "settled_at"))) return 0;
   const env = await getPlatformEnvironment();
+  if (await channelIsSuspended(userId, env)) return 0;
   const rows = (await db.execute({
     sql: "SELECT id, creator_share_milli FROM ad_events WHERE creator_id = ? AND settled_at IS NULL AND creator_share_milli > 0 AND environment = ? ORDER BY id LIMIT 5000",
     args: [userId, env],

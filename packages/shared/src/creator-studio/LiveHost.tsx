@@ -53,7 +53,7 @@ export function LiveHost() {
 
   const pub = config?.publishing;
   const usable: PublisherView[] = useMemo(
-    () => identities.filter((i) => (i.type === "personal" ? pub?.personalPosting : pub?.publishers.includes(i.type))),
+    () => identities.filter((i) => i.type !== "store" && (i.type === "personal" ? pub?.personalPosting : pub?.publishers.includes(i.type))),
     [identities, pub],
   );
   const identity = usable.find((i) => `${i.type}:${i.id}` === identityKey) ?? usable[0] ?? null;

@@ -6,6 +6,7 @@ import { hasColumn, hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { endLiveInput, startLiveInput, VideoRequestError } from "../video/service.js";
 import { ChannelsError, requireChannels, sqlTime, type Row } from "./common.js";
+import { getChannelById } from "./channels.js";
 import { entitlement } from "./access.js";
 import { createPost, containsBlockedWord, getPost } from "./posts.js";
 import { driverOnJob, resolveIdentity } from "./publishers.js";
@@ -71,9 +72,10 @@ export async function resolveLive(ref: string): Promise<LiveRow | null> {
 
 export type LiveRole = "host" | "helper" | "viewer";
 
-async function roleOf(session: LiveRow, userId: string | null): Promise<LiveRole> {
+async function roleOf(session: LiveRow, userId: string | null, helperEnabled = true): Promise<LiveRole> {
   if (!userId) return "viewer";
   if (session.host_id === userId) return "host";
+  if (!helperEnabled) return "viewer";
   const res = await db.execute({ sql: "SELECT 1 FROM live_helpers WHERE session_id = ? AND user_id = ?", args: [session.id, userId] });
   return res.rows.length ? "helper" : "viewer";
 }
@@ -155,10 +157,13 @@ export async function startLive(user: { sub: string; role: string }, input: { pu
 }
 
 /** The camera is connected: the stream goes public. */
-export async function goLive(user: { sub: string }, id: string) {
+export async function goLive(user: { sub: string }, id: string, opts?: { allowStore?: boolean }) {
   const cfg = await requireLive();
   const s = await getLive(id);
   if (!s || s.host_id !== user.sub) throw new ChannelsError("not_found", "That stream was not found.", 404);
+  if (opts?.allowStore === false && s.publisher_type === "store") {
+    throw new ChannelsError("store_live_route_required", "Use the Store Live workflow to go live for a store.", 403);
+  }
   if ((await eventsReady()) && String((s as Row).kind ?? "camera") !== "camera") throw new ChannelsError("not_camera", "Only camera streams can be started here.", 409);
   if (s.status === "ended") throw new ChannelsError("live_ended", "This stream has ended.", 409);
   if (s.status === "ready") {
@@ -216,7 +221,8 @@ export async function adminEndLive(id: string, reason: string): Promise<LiveRow>
 /** The host's open stream, so a second device (or a reopened app) can pick it up. */
 export async function myOpenLive(userId: string) {
   if (!(await liveReady())) return null;
-  const res = await db.execute({ sql: `SELECT * FROM live_sessions WHERE host_id = ? AND status != 'ended' ${await cameraOnly()} ORDER BY created_at DESC LIMIT 1`, args: [userId] });
+  const env = await getPlatformEnvironment();
+  const res = await db.execute({ sql: `SELECT * FROM live_sessions WHERE host_id = ? AND environment = ? AND status != 'ended' ${await cameraOnly()} ORDER BY created_at DESC LIMIT 1`, args: [userId, env] });
   const s = res.rows[0] as unknown as LiveRow | undefined;
   return s ? hostView(s) : null;
 }
@@ -239,11 +245,15 @@ export async function liveState(ref: string, viewer: { userId: string | null; ke
   if (s && isEvent) s = (await syncEvent(s as never)) as unknown as LiveRow;
   if (!s || s.environment !== env || (s.status === "ready" && !isEvent)) throw new ChannelsError("not_found", "That stream was not found.", 404);
   const id = s.id;
-  const role = await roleOf(s, viewer.userId);
+  const role = await roleOf(s, viewer.userId, cfg.live.helperEnabled);
   const staff = role !== "viewer";
   if (!staff) {
     const post = await getPost(s.post_id);
     if (!post || post.status !== "published" || post.environment !== env) throw new ChannelsError("not_found", "That stream was not found.", 404);
+    if (post.publisher_type === "channel") {
+      const ch = await getChannelById(post.publisher_id);
+      if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "That stream was not found.", 404);
+    }
     const ent = await entitlement(post as never, viewer.userId, cfg);
     if (!ent.allowed) throw new ChannelsError("locked", "Unlock this post first.", 403);
   }
@@ -296,10 +306,14 @@ export async function postLiveComment(user: { sub: string; name: string }, ref: 
   if (s && isEvent) s = (await syncEvent(s as never)) as unknown as LiveRow;
   if (!s || s.environment !== env || s.status !== "live") throw new ChannelsError("live_ended", "This stream is not live.", 409);
   const id = s.id;
-  const role = await roleOf(s, user.sub);
+  const role = await roleOf(s, user.sub, cfg.live.helperEnabled);
   if (role === "viewer") {
     const post = await getPost(s.post_id);
     if (!post || post.status !== "published" || post.environment !== env) throw new ChannelsError("not_found", "This stream is not available.", 404);
+    if (post.publisher_type === "channel") {
+      const ch = await getChannelById(post.publisher_id);
+      if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "This stream is not available.", 404);
+    }
     const ent = await entitlement(post as never, user.sub, cfg);
     if (!ent.allowed) throw new ChannelsError("locked", "Unlock this post to chat.", 403);
   }
@@ -324,16 +338,20 @@ export async function postLiveComment(user: { sub: string; name: string }, ref: 
 }
 
 /** Hide or pin a comment. The host and any helper can. */
-export async function moderateLiveComment(user: { sub: string }, id: string, commentId: number, action: "hide" | "pin" | "unpin") {
-  await requireChannels();
-  const s = await getLive(id);
-  if (!s || s.status === "ended") throw new ChannelsError("live_ended", "This stream has ended.", 409);
-  if ((await roleOf(s, user.sub)) === "viewer") throw new ChannelsError("not_allowed", "Only the host and helpers can do that.", 403);
-  const c = (await db.execute({ sql: "SELECT id FROM live_comments WHERE id = ? AND session_id = ?", args: [commentId, id] })).rows[0];
+export async function moderateLiveComment(user: { sub: string }, ref: string, commentId: number, action: "hide" | "pin" | "unpin") {
+  const cfg = await requireChannels();
+  const env = await getPlatformEnvironment();
+  let s = await resolveLive(ref);
+  const isEvent = !!s && (await eventsReady()) && String((s as Row).kind ?? "camera") !== "camera";
+  if (s && isEvent) s = (await syncEvent(s as never)) as unknown as LiveRow;
+  if (!s || s.environment !== env || s.status === "ended") throw new ChannelsError("live_ended", "This stream has ended.", 409);
+  if ((await roleOf(s, user.sub, cfg.live.helperEnabled)) === "viewer") throw new ChannelsError("not_allowed", "Only the host and helpers can do that.", 403);
+  const c = (await db.execute({ sql: "SELECT id, hidden FROM live_comments WHERE id = ? AND session_id = ?", args: [commentId, s.id] })).rows[0] as Row | undefined;
   if (!c) throw new ChannelsError("not_found", "That comment was not found.", 404);
   if (action === "hide") await db.execute({ sql: "UPDATE live_comments SET hidden = 1, pinned = 0 WHERE id = ?", args: [commentId] });
   else if (action === "pin") {
-    await db.execute({ sql: "UPDATE live_comments SET pinned = 0 WHERE session_id = ?", args: [id] });
+    if (Number(c.hidden) === 1) throw new ChannelsError("comment_hidden", "Hidden comments cannot be pinned.", 409);
+    await db.execute({ sql: "UPDATE live_comments SET pinned = 0 WHERE session_id = ?", args: [s.id] });
     await db.execute({ sql: "UPDATE live_comments SET pinned = 1 WHERE id = ?", args: [commentId] });
   } else await db.execute({ sql: "UPDATE live_comments SET pinned = 0 WHERE id = ?", args: [commentId] });
   return { ok: true as const };
@@ -377,9 +395,13 @@ export async function joinAsHelper(user: { sub: string }, rawCode: string) {
 /** The streams this person can help with: their own, and any they joined. */
 export async function helperStreams(userId: string) {
   if (!(await liveReady())) return [];
+  const cfg = await requireChannels().catch(() => null);
+  const env = await getPlatformEnvironment();
   const rows = (await db.execute({
-    sql: `SELECT s.* FROM live_sessions s WHERE s.status = 'live' AND (s.host_id = ? OR s.id IN (SELECT session_id FROM live_helpers WHERE user_id = ?)) ORDER BY s.started_at DESC`,
-    args: [userId, userId],
+    sql: cfg?.live.helperEnabled
+      ? `SELECT s.* FROM live_sessions s WHERE s.status = 'live' AND s.environment = ? AND (s.host_id = ? OR s.id IN (SELECT session_id FROM live_helpers WHERE user_id = ?)) ORDER BY s.started_at DESC`
+      : `SELECT s.* FROM live_sessions s WHERE s.status = 'live' AND s.environment = ? AND s.host_id = ? ORDER BY s.started_at DESC`,
+    args: cfg?.live.helperEnabled ? [env, userId, userId] : [env, userId],
   })).rows as unknown as LiveRow[];
   return rows.map((s) => ({ id: s.id, title: s.title, mine: s.host_id === userId }));
 }

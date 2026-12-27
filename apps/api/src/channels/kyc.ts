@@ -9,7 +9,7 @@ import { creditWallet } from "../wallet/service.js";
 import { personalWalletIsActive } from "../wallet/personal-wallet.js";
 import { ChannelsError, requireChannels, type Row } from "./common.js";
 import { KYC_PREFIX } from "./media.js";
-import { channelIsSuspended, creatorBalance, debitCreator, postCreatorDebit, restoreCreator } from "./money.js";
+import { channelIsSuspended, creatorBalance, debitCreator, isStreamBot, postCreatorDebit, restoreCreator } from "./money.js";
 import { settleAdShare } from "./rewards.js";
 
 /**
@@ -242,6 +242,9 @@ export async function withdraw(userId: string, input: { amountUgx: number; payou
   if (!cfg.kyc.withdrawalsEnabled) throw new ChannelsError("withdrawals_unavailable", "Withdrawals are not available yet. Your earnings are safe and keep adding up.", 503);
 
   const env = await getPlatformEnvironment();
+  if (await isStreamBot(userId)) {
+    throw new ChannelsError("bot_not_monetizable", "Automated accounts cannot withdraw.", 403);
+  }
   if (await channelIsSuspended(userId, env)) {
     throw new ChannelsError("channel_suspended", "Withdrawals are paused while your channel is suspended.", 403);
   }
@@ -250,10 +253,13 @@ export async function withdraw(userId: string, input: { amountUgx: number; payou
   const hasIdemCol = idemKey ? await hasColumn("creator_withdrawals", "idempotency_key") : false;
   if (idemKey && hasIdemCol) {
     const existing = (await db.execute({
-      sql: "SELECT id, amount_ugx, status FROM creator_withdrawals WHERE user_id = ? AND idempotency_key = ? LIMIT 1",
+      sql: "SELECT id, amount_ugx, payout_account_id, status FROM creator_withdrawals WHERE user_id = ? AND idempotency_key = ? LIMIT 1",
       args: [userId, idemKey],
     })).rows[0] as Row | undefined;
     if (existing) {
+      if (Number(existing.amount_ugx) !== Math.round(input.amountUgx) || String(existing.payout_account_id ?? "") !== String(input.payoutAccountId)) {
+        throw new ChannelsError("idempotency_conflict", "That withdrawal request key was already used with different details.", 409);
+      }
       return { withdrawalId: String(existing.id), amountUgx: Number(existing.amount_ugx), status: String(existing.status) as "pending" | "successful" | "failed" };
     }
   }
@@ -352,9 +358,8 @@ export async function adminSettleBankWithdrawal(withdrawalId: string, decision: 
   return { id: withdrawalId, status: nextStatus, amountUgx: Number(w.amount_ugx), userId: String(w.user_id) };
 }
 
-/** Gives a failed payout back to the creator's balance (both the cache and the ledger). Safe to repeat. */
+/** Gives a failed payout back to the creator's balance (both the cache and the ledger) atomically. Safe to repeat. */
 async function undoWithdrawal(userId: string, withdrawalId: string, amount: number, env: PlatformEnvironment) {
-  await restoreCreator(userId, amount, env);
   await postLedgerTransaction({
     kind: "creator:payout_failed",
     idempotencyKey: `creator-debit:wd-undo:${withdrawalId}`,
@@ -364,6 +369,12 @@ async function undoWithdrawal(userId: string, withdrawalId: string, amount: numb
     postings: [
       { ownerType: "customer", ownerId: userId, purpose: "creator_earnings", environment: env, amount },
       { ownerType: "platform", ownerId: "platform", purpose: "creator_payouts", environment: env, amount: -amount },
+    ],
+    additionalStatements: [
+      {
+        sql: "UPDATE creator_balances SET available_ugx = available_ugx + ? WHERE user_id = ? AND environment = ?",
+        args: [amount, userId, env],
+      },
     ],
   });
 }
@@ -390,6 +401,7 @@ export async function moveToWallet(userId: string, amountUgx: number) {
   const cfg = await requireChannels();
   if (!cfg.monetization.earningsToWalletEnabled) throw new ChannelsError("unavailable", "Moving earnings to your wallet is not available.", 503);
   const env = await getPlatformEnvironment();
+  if (await isStreamBot(userId)) throw new ChannelsError("bot_not_monetizable", "Automated accounts cannot move earnings.", 403);
   if (await channelIsSuspended(userId, env)) throw new ChannelsError("channel_suspended", "Earnings transfers are paused while your channel is suspended.", 403);
   if (!(await personalWalletIsActive(userId))) throw new ChannelsError("personal_wallet_not_active", "Activate your personal Peebee wallet before moving creator earnings into it.", 409);
   await settleAdShare(userId).catch((e) => console.error("ad share settle failed:", e));

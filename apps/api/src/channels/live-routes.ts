@@ -46,7 +46,7 @@ liveRoutes.post("/live/helper/join", requireAuth, async (c) => {
 
 liveRoutes.post("/live/:id/go", requireAuth, async (c) => {
   try {
-    return c.json({ live: await goLive(c.get("user"), c.req.param("id") as string) });
+    return c.json({ live: await goLive(c.get("user"), c.req.param("id") as string, { allowStore: false }) });
   } catch (err) {
     return fail(c, err);
   }
@@ -97,11 +97,14 @@ liveRoutes.post("/live/:id/comments", requireAuth, async (c) => {
 
 liveRoutes.post("/live/:id/comments/:commentId/:action", requireAuth, async (c) => {
   try {
+    const user = c.get("user");
+    const gate = await consume(`live_mod:${user.sub}`, 60, 60);
+    if (!gate.allowed) return c.json({ error: "slow_down", message: "Slow down a little." }, 429);
     const action = c.req.param("action");
     if (action !== "hide" && action !== "pin" && action !== "unpin") return c.json({ error: "not_found", message: "Not found." }, 404);
     const commentId = Number(c.req.param("commentId"));
     if (!Number.isInteger(commentId)) return c.json({ error: "invalid_input", message: "Not found." }, 400);
-    return c.json(await moderateLiveComment(c.get("user"), c.req.param("id") as string, commentId, action));
+    return c.json(await moderateLiveComment(user, c.req.param("id") as string, commentId, action));
   } catch (err) {
     return fail(c, err);
   }

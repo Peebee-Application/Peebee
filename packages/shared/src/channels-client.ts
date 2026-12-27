@@ -36,7 +36,7 @@ export type ChannelsPublicConfig = {
   };
   monetization?: {
     enabled: boolean; memberships: boolean; payPerView: boolean; tips: boolean; gifts: boolean; giftOptions: string; maxTiers: number; minTierPriceUgx: number; maxTierPriceUgx: number;
-    minPayPerViewUgx: number; maxPayPerViewUgx: number; minTipUgx: number; maxTipUgx: number; maxPreviewSeconds: number; earningsToWalletEnabled: boolean;
+    minPayPerViewUgx: number; maxPayPerViewUgx: number; minTipUgx: number; maxTipUgx: number; maxPreviewSeconds: number; membersGetPayPerViewFree?: boolean; earningsToWalletEnabled: boolean;
   };
   kyc?: { required: boolean; withdrawalsEnabled: boolean; minWithdrawUgx: number; idTypes: string[]; requireSelfie: boolean; requireIdBack: boolean; minAge: number };
   causes?: {
@@ -269,7 +269,7 @@ export function channelsMethods(request: Request) {
       return request<{ subscriptions: Array<{ id: string; status: string; priceUgx: number; currentPeriodEnd: string; autoRenew: boolean; tierName: string; channel: { id: string; handle: string; displayName: string } }> }>("/v1/subscriptions/mine");
     },
     cancelSubscription(id: string) { return send<{ ok: true }>("DELETE", `/v1/subscriptions/${enc(id)}`); },
-    unlockPost(id: string) { return send<{ ok: true }>("POST", `/v1/posts/${enc(id)}/unlock`); },
+    unlockPost(id: string, expectedPriceUgx?: number) { return send<{ ok: true }>("POST", `/v1/posts/${enc(id)}/unlock`, expectedPriceUgx !== undefined ? { expectedPriceUgx } : undefined); },
     tipChannel(id: string, input: { amountUgx?: number; postId?: string | null; gift?: string | null }) { return send<{ kind: string }>("POST", `/v1/channels/${enc(id)}/tip`, input); },
 
     // --- creator money, rewards, verification
@@ -296,7 +296,14 @@ export function channelsMethods(request: Request) {
     addPayoutAccount(input: { type?: "momo" | "bank"; msisdn?: string; bankName?: string; accountNumber?: string; accountName: string }) { return send<{ account: PayoutAccountView }>("POST", "/v1/creator/payout-accounts", input); },
     removePayoutAccount(id: string) { return send<{ ok: true }>("DELETE", `/v1/creator/payout-accounts/${enc(id)}`); },
     withdrawalOverview() { return request<WithdrawalOverview>("/v1/creator/withdrawals"); },
-    withdraw(input: { amountUgx: number; payoutAccountId: string }) { return send<{ withdrawalId: string; amountUgx: number; status: string }>("POST", "/v1/creator/withdrawals", input); },
+    withdraw(input: { amountUgx: number; payoutAccountId: string; idempotencyKey?: string }) {
+      const { idempotencyKey, ...payload } = input;
+      return request<{ withdrawalId: string; amountUgx: number; status: string }>("/v1/creator/withdrawals", {
+        method: "POST",
+        body: JSON.stringify(payload),
+        headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+      });
+    },
     refreshCreatorWithdrawal(id: string) { return send<{ id: string; status: string }>("POST", `/v1/creator/withdrawals/${enc(id)}/refresh`); },
     moveEarningsToWallet(amountUgx: number) { return send<{ walletBalanceUgx: number; movedUgx: number }>("POST", "/v1/creator/move-to-wallet", { amountUgx }); },
 

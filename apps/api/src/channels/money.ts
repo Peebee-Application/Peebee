@@ -6,7 +6,7 @@ import { hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment, type PlatformEnvironment } from "../lib/settings.js";
 import { scheduleMoneyAlert } from "../wallet/alerts.js";
 import { creditWallet, debitWallet } from "../wallet/service.js";
-import { activeSubscription } from "./access.js";
+import { activeSubscription, entitlement } from "./access.js";
 import { addDays, ChannelsError, requireMoney, sqlTime, type Row } from "./common.js";
 import { getChannelById } from "./channels.js";
 import { getPost } from "./posts.js";
@@ -177,9 +177,16 @@ export async function createTier(userId: string, input: TierInput): Promise<Row>
 
 export async function updateTier(userId: string, tierId: string, input: Partial<TierInput>): Promise<Row> {
   const cfg = await requireMoney("memberships");
+  if (await isStreamBot(userId)) throw new ChannelsError("bot_not_monetizable", "Automated accounts cannot manage membership tiers.", 403);
   const ch = await ownChannel(userId);
   const tier = (await db.execute({ sql: "SELECT * FROM channel_tiers WHERE id = ? AND channel_id = ?", args: [tierId, ch.id as string] })).rows[0] as Row | undefined;
   if (!tier) throw new ChannelsError("not_found", "Tier not found.", 404);
+  if (input.active === true && Number(tier.active) === 0) {
+    const activeCount = Number(((await db.execute({ sql: "SELECT COUNT(*) AS n FROM channel_tiers WHERE channel_id = ? AND active = 1", args: [ch.id as string] })).rows[0] as Row).n);
+    if (activeCount >= cfg.monetization.maxTiers) {
+      throw new ChannelsError("tier_limit", `You can have up to ${cfg.monetization.maxTiers} active membership tiers.`, 400);
+    }
+  }
   const sets: string[] = [];
   const args: Array<string | number | null> = [];
   if (input.name !== undefined) { sets.push("name = ?"); args.push(input.name.trim().slice(0, 40) || String(tier.name)); }
@@ -259,7 +266,7 @@ export async function mySubscriptions(userId: string): Promise<Row[]> {
 /** Renews memberships that are due from the member's wallet, and ends the ones that cannot be. */
 export async function renewSubscriptions(): Promise<{ renewed: number; expired: number }> {
   const out = { renewed: 0, expired: 0 };
-  const cfg = await requireMoney().catch(() => null);
+  const cfg = await requireMoney("memberships").catch(() => null);
   if (!cfg) return out;
   const due = (await db.execute({ sql: "SELECT * FROM channel_subscriptions WHERE status IN ('active', 'cancelled') AND current_period_end <= datetime('now') LIMIT 200", args: [] })).rows as Row[];
   for (const s of due) {
@@ -270,9 +277,10 @@ export async function renewSubscriptions(): Promise<{ renewed: number; expired: 
       continue;
     }
     const channel = await getChannelById(String(s.channel_id));
+    const tierRow = (await db.execute({ sql: "SELECT active FROM channel_tiers WHERE id = ?", args: [String(s.tier_id)] })).rows[0] as Row | undefined;
     const env = String(s.environment) as PlatformEnvironment;
     const price = Number(s.price_ugx);
-    if (!channel || channel.status !== "active") {
+    if (!channel || channel.status !== "active" || !tierRow || Number(tierRow.active) !== 1 || (await isStreamBot(channel.owner_id))) {
       await db.execute({ sql: "UPDATE channel_subscriptions SET status = 'expired', updated_at = datetime('now') WHERE id = ?", args: [id] });
       out.expired += 1;
       continue;
@@ -313,7 +321,7 @@ export async function renewSubscriptions(): Promise<{ renewed: number; expired: 
 
 // -------------------------------------------------------- pay-per-view and tips
 
-export async function unlockPost(userId: string, postId: string): Promise<void> {
+export async function unlockPost(userId: string, postId: string, expectedPriceUgx?: number): Promise<void> {
   const cfg = await requireMoney("payPerView");
   const env = await getPlatformEnvironment();
   const post = await getPost(postId);
@@ -324,9 +332,12 @@ export async function unlockPost(userId: string, postId: string): Promise<void> 
   }
   if (await isStreamBot(post.author_id)) throw new ChannelsError("bot_not_monetizable", "This post cannot be unlocked.", 403);
   if (post.author_id === userId) throw new ChannelsError("own_post", "This is your own post.", 400);
-  const already = (await db.execute({ sql: "SELECT 1 FROM post_unlocks WHERE post_id = ? AND user_id = ?", args: [postId, userId] })).rows[0];
-  if (already) return;
+  const ent = await entitlement(post as never, userId, cfg);
+  if (ent.allowed) return;
   const price = Number(post.price_ugx);
+  if (expectedPriceUgx !== undefined && Math.round(expectedPriceUgx) !== price) {
+    throw new ChannelsError("price_changed", "The price of this post changed. Refresh and try again.", 409, { currentPriceUgx: price });
+  }
   await chargeWallet(userId, price, "Unlocked a post", post.author_id, env);
   try {
     const ins = await db.execute({ sql: "INSERT OR IGNORE INTO post_unlocks (post_id, user_id, price_ugx) VALUES (?, ?, ?)", args: [postId, userId, price] });

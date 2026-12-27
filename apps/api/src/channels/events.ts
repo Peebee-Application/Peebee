@@ -5,6 +5,7 @@ import { hasColumn, hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { getAsset, playbackFor, VideoRequestError, type VideoAssetRow } from "../video/service.js";
 import { entitlement } from "./access.js";
+import { getChannelById } from "./channels.js";
 import { ChannelsError, requireChannels, sqlTime, parseJson, type Row } from "./common.js";
 import { createPost, containsBlockedWord, getPost, publishPost, type PostRow } from "./posts.js";
 import { driverOnJob, resolveIdentity } from "./publishers.js";
@@ -103,6 +104,12 @@ export async function syncEvent(row: EventRow): Promise<EventRow> {
 async function announceOnAir(row: EventRow) {
   const cfg = await requireChannels();
   if (!cfg.live.remindersEnabled && !cfg.live.notifyFollowersOnAir) return;
+  const post = await getPost(row.post_id);
+  if (!post || post.status !== "published") return;
+  if (post.publisher_type === "channel") {
+    const ch = await getChannelById(post.publisher_id);
+    if (!ch || ch.status !== "active") return;
+  }
   const ids = new Set<string>();
   if (cfg.live.remindersEnabled) {
     for (const r of (await db.execute({ sql: "SELECT user_id FROM live_reminders WHERE session_id = ? LIMIT 1000", args: [row.id] })).rows as Row[]) ids.add(String(r.user_id));
@@ -113,6 +120,10 @@ async function announceOnAir(row: EventRow) {
   ids.delete(row.host_id);
   const title = row.title || (row.kind === "premiere" ? "A premiere" : "A broadcast");
   for (const userId of ids) {
+    if (post.access !== "free") {
+      const ent = await entitlement(post as never, userId, cfg);
+      if (!ent.allowed) continue;
+    }
     await notifyUser(userId, { title: row.kind === "premiere" ? "Premiere starting now" : "On air now", body: title, url: `/post/${row.post_id}`, tag: `airing-${row.id}` });
   }
 }
@@ -166,6 +177,10 @@ export async function eventPlay(viewerId: string | null, ref: string) {
   if (!row) throw new ChannelsError("not_found", "That airing was not found.", 404);
   const post = await getPost(row.post_id);
   if (!post || post.status !== "published") throw new ChannelsError("not_found", "That airing was not found.", 404);
+  if (post.publisher_type === "channel") {
+    const ch = await getChannelById(post.publisher_id);
+    if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "That airing was not found.", 404);
+  }
   const ent = await entitlement(post as never, viewerId, cfg);
   if (!ent.allowed) throw new ChannelsError("locked", "This is locked.", 403, { locked: { reason: ent.reason, access: post.access, priceUgx: Number(post.price_ugx) } });
 
@@ -204,6 +219,10 @@ export async function setReminder(user: { sub: string }, ref: string, on: boolea
   if (!row || row.status === "ended") throw new ChannelsError("not_found", "That airing was not found.", 404);
   const post = await getPost(row.post_id);
   if (!post || post.status !== "published") throw new ChannelsError("not_found", "That airing was not found.", 404);
+  if (post.publisher_type === "channel") {
+    const ch = await getChannelById(post.publisher_id);
+    if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "That airing was not found.", 404);
+  }
   const ent = await entitlement(post as never, user.sub, cfg);
   if (!ent.allowed) throw new ChannelsError("locked", "Unlock this post first.", 403);
   if (on) await db.execute({ sql: "INSERT OR IGNORE INTO live_reminders (session_id, user_id) VALUES (?, ?)", args: [row.id, user.sub] });
@@ -237,11 +256,14 @@ async function checkPublisher(user: { sub: string; role: string }, cfg: Channels
   return identity;
 }
 
-async function readyAsset(userId: string, assetId: string): Promise<VideoAssetRow> {
+async function readyAsset(userId: string, assetId: string, opts?: { allowProtected?: boolean }): Promise<VideoAssetRow> {
   const a = await getAsset(assetId);
   if (!a || a.owner_id !== userId) throw new ChannelsError("video_not_yours", "Choose from your own videos.", 400);
   if (a.status !== "ready") throw new ChannelsError("video_not_ready", "One of the videos is still being prepared. Try again in a moment.", 409);
   if (!a.duration_seconds || Number(a.duration_seconds) <= 0) throw new ChannelsError("video_no_length", "One of the videos has no length yet. Try again in a moment.", 409);
+  if (opts?.allowProtected === false && a.visibility === "protected") {
+    throw new ChannelsError("protected_video_not_allowed", "Protected paid videos cannot be aired in a free broadcast.", 400);
+  }
   return a;
 }
 
@@ -261,6 +283,9 @@ async function insertEvent(args: { kind: EventKind; user: { sub: string }; postI
 /** A programme of the host's own ready videos, aired back to back from a start time. */
 export async function createBroadcast(user: { sub: string; role: string }, input: { publisherType: string; publisherId: string; title: string; assetIds: string[]; startsAt?: string | null; loops?: number }) {
   const cfg = await requireEvents("broadcast");
+  if (input.publisherType === "store") {
+    throw new ChannelsError("store_live_route_required", "Use the Store Live workflow to broadcast for a store.", 403);
+  }
   const identity = await checkPublisher(user, cfg, input.publisherType, input.publisherId);
   const title = input.title.trim().slice(0, 140);
   if (!title) throw new ChannelsError("title_required", "Give the broadcast a name.", 400);
@@ -270,7 +295,7 @@ export async function createBroadcast(user: { sub: string; role: string }, input
   if (ids.length > cfg.live.maxProgramItems) throw new ChannelsError("too_many_videos", `A broadcast can have up to ${cfg.live.maxProgramItems} videos.`, 400);
   const items: ProgramItem[] = [];
   for (const id of ids) {
-    const a = await readyAsset(user.sub, id);
+    const a = await readyAsset(user.sub, id, { allowProtected: false });
     items.push({ assetId: a.id, title: (a.title ?? "").trim() || `Video ${items.length + 1}`, durationSeconds: Math.round(Number(a.duration_seconds)) });
   }
   if (totalSeconds(items) > cfg.live.maxProgramMinutes * 60) throw new ChannelsError("too_long", `A broadcast can run up to ${cfg.live.maxProgramMinutes} minutes.`, 400);

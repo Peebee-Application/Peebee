@@ -8,7 +8,7 @@ import { fail } from "../channels/common.js";
 import { db } from "../db/client.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { botRows, discoveryResult, failJob, finishJob, importsReady, jobRows, nextWork, requireImports, seedBots, socialPlatformsReady } from "./service.js";
+import { botRows, discoveryResult, failJob, finishJob, importsReady, jobRows, nextWork, requireImportPlatform, requireImports, seedBots, socialPlatformsReady } from "./service.js";
 import { getStreamImportsConfig, importPlatformSchema, searchFiltersSchema, searchVideoSchema } from "./settings.js";
 import { interactiveSearch } from "./interactive.js";
 import { enqueueSelection, queueSearch, searchResult, wakeRunner } from "./search.js";
@@ -93,7 +93,11 @@ streamImportsRoutes.post("/internal/stream-imports/next", async c => {
 streamImportsRoutes.post("/internal/stream-imports/search-preview", async c => {
   const body = z.object({ query: z.string().trim().min(1).max(200), platform: importPlatformSchema }).strict().safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ error: "invalid_search" }, 400);
-  try { return c.json({ videos: await interactiveSearch(body.data.query, body.data.platform, await getStreamImportsConfig()) }); } catch (error) { return fail(c, error); }
+  try {
+    await requireImports();
+    await requireImportPlatform(body.data.platform);
+    return c.json({ videos: await interactiveSearch(body.data.query, body.data.platform, await getStreamImportsConfig()) });
+  } catch (error) { return fail(c, error); }
 });
 const lease = z.object({ leaseToken: z.string().uuid() });
 streamImportsRoutes.post("/internal/stream-imports/sources/:id/result", async c => {

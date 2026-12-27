@@ -94,10 +94,12 @@ export default function NewPostPage() {
     if (!files) return;
     setError(null);
     try {
-      const room = type === "image" ? 1 : (pub?.maxCarouselImages ?? 10);
+      const max = type === "image" ? 1 : (pub?.maxCarouselImages ?? 10);
+      const room = type === "image" ? 1 : Math.max(0, max - images.length);
+      if (room <= 0) return;
       const picked: Array<{ path: string; url: string }> = [];
       for (const f of Array.from(files).slice(0, room)) picked.push(await uploadPicture(f));
-      setImages((prev) => (type === "image" ? picked.slice(0, 1) : [...prev, ...picked].slice(0, room)));
+      setImages((prev) => (type === "image" ? picked.slice(0, 1) : [...prev, ...picked].slice(0, max)));
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -118,7 +120,7 @@ export default function NewPostPage() {
         images: type === "image" || type === "carousel" ? images.map((i) => i.path) : undefined,
         audioPath: type === "audio" ? audio?.path : undefined,
         videoAssetId: type === "video" ? video?.id : undefined,
-        coverPath: cover?.path ?? null,
+        coverPath: type === "video" || type === "audio" ? cover?.path ?? null : null,
         poll: type === "text" && pollOn ? { question: pollQuestion.trim() || undefined, options: pollOptions.map((o) => o.trim()).filter(Boolean) } : null,
         access: canLock ? access : "free",
         priceUgx: access === "pay_per_view" ? price : undefined,
@@ -182,7 +184,7 @@ export default function NewPostPage() {
           {allowedTypes.map((t) => {
             const Icon = TYPE_META[t].icon;
             return (
-              <button key={t} type="button" aria-pressed={type === t} onClick={() => { setType(t); setImages([]); }} className={`flex flex-col items-center gap-1.5 rounded-2xl px-2 py-3 text-xs font-bold transition ${type === t ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>
+              <button key={t} type="button" aria-pressed={type === t} onClick={() => { if (t !== type) { setType(t); setImages([]); } }} className={`flex flex-col items-center gap-1.5 rounded-2xl px-2 py-3 text-xs font-bold transition ${type === t ? "bg-gold text-ink-gold" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>
                 <Icon className="h-5 w-5" aria-hidden /> {TYPE_META[t].label}
               </button>
             );

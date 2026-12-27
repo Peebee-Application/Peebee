@@ -73,6 +73,7 @@ export function publicConfig(cfg: ChannelsConfig) {
       minTipUgx: cfg.monetization.minTipUgx,
       maxTipUgx: cfg.monetization.maxTipUgx,
       maxPreviewSeconds: cfg.monetization.maxPreviewSeconds,
+      membersGetPayPerViewFree: cfg.monetization.membersGetPayPerViewFree,
       earningsToWalletEnabled: cfg.monetization.earningsToWalletEnabled,
     },
     kyc: { required: cfg.kyc.required, withdrawalsEnabled: cfg.kyc.withdrawalsEnabled, minWithdrawUgx: cfg.kyc.minWithdrawUgx, idTypes: cfg.kyc.idTypes, requireSelfie: cfg.kyc.requireSelfie, requireIdBack: cfg.kyc.requireIdBack, minAge: cfg.kyc.minAgeToWithdraw },
@@ -184,11 +185,12 @@ channelsRoutes.patch("/channels/me", requireAuth, async (c) => {
 channelsRoutes.get("/channels/following", requireAuth, async (c) => {
   try {
     await requireChannels();
+    const env = await getPlatformEnvironment();
     const ids = [...(await followedChannelIds(c.get("user").sub))];
     const out = [];
     for (const id of ids.slice(0, 100)) {
       const ch = await getChannelById(id);
-      if (ch && ch.status === "active") out.push(await serializeChannel(ch, originOf(c), c.get("user").sub));
+      if (ch && ch.status === "active" && ch.environment === env) out.push(await serializeChannel(ch, originOf(c), c.get("user").sub));
     }
     return c.json({ channels: out });
   } catch (err) {
@@ -612,7 +614,9 @@ channelsRoutes.delete("/subscriptions/:id", requireAuth, async (c) => {
 
 channelsRoutes.post("/posts/:id/unlock", requireAuth, async (c) => {
   try {
-    await unlockPost(c.get("user").sub, c.req.param("id") as string);
+    const raw = await c.req.json().catch(() => ({})) as Record<string, unknown> | null;
+    const expectedPriceUgx = typeof raw?.expectedPriceUgx === "number" && Number.isFinite(raw.expectedPriceUgx) ? raw.expectedPriceUgx : undefined;
+    await unlockPost(c.get("user").sub, c.req.param("id") as string, expectedPriceUgx);
     return c.json({ ok: true });
   } catch (err) {
     return fail(c, err);

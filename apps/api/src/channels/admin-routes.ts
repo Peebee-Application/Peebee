@@ -39,26 +39,27 @@ channelsAdminRoutes.get("/admin/channels", ...viewGate, async (c) => {
     causes: (await hasTable("causes")) && (await hasTable("donations")),
     rewards: (await hasTable("reward_rates")) && (await hasTable("creator_points")),
   };
-  const openPostReports = ready ? await count("SELECT COUNT(*) AS n FROM post_reports WHERE status = 'open'") : 0;
+  const env = await getPlatformEnvironment();
+  const openPostReports = ready ? await count("SELECT COUNT(*) AS n FROM post_reports r JOIN posts p ON p.id = r.post_id WHERE r.status = 'open' AND p.environment = ?", [env]) : 0;
   const openCauseReports = ready && (await hasTable("cause_reports")) ? await count(
     "SELECT COUNT(*) AS n FROM cause_reports r JOIN causes c ON c.id = r.cause_id WHERE r.status = 'open' AND c.environment = ?",
-    [await getPlatformEnvironment()],
+    [env],
   ) : 0;
   const stats = ready
     ? {
-        channels: await count("SELECT COUNT(*) AS n FROM channels"),
-        suspendedChannels: await count("SELECT COUNT(*) AS n FROM channels WHERE status = 'suspended'"),
-        postsPublished: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'published'"),
-        postsInReview: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'review'"),
+        channels: await count("SELECT COUNT(*) AS n FROM channels WHERE environment = ?", [env]),
+        suspendedChannels: await count("SELECT COUNT(*) AS n FROM channels WHERE status = 'suspended' AND environment = ?", [env]),
+        postsPublished: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'published' AND environment = ?", [env]),
+        postsInReview: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'review' AND environment = ?", [env]),
         openReports: openPostReports + openCauseReports,
         openPostReports,
         openCauseReports,
         kycPending: tables.money ? await count("SELECT COUNT(*) AS n FROM creator_kyc WHERE status = 'pending'") : 0,
-        causesWaiting: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'submitted'") : 0,
-        liveCauses: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'live'") : 0,
-        withdrawalsPending: tables.money ? await count("SELECT COUNT(*) AS n FROM creator_withdrawals WHERE status = 'pending'") : 0,
-        creatorBalancesUgx: tables.money ? await count("SELECT COALESCE(SUM(available_ugx), 0) AS n FROM creator_balances") : 0,
-        rewardPointsOutstanding: tables.rewards ? await count("SELECT COALESCE(SUM(points), 0) AS n FROM creator_points") : 0,
+        causesWaiting: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'submitted' AND environment = ?", [env]) : 0,
+        liveCauses: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'live' AND environment = ?", [env]) : 0,
+        withdrawalsPending: tables.money ? await count("SELECT COUNT(*) AS n FROM creator_withdrawals WHERE status = 'pending' AND environment = ?", [env]) : 0,
+        creatorBalancesUgx: tables.money ? await count("SELECT COALESCE(SUM(available_ugx), 0) AS n FROM creator_balances WHERE environment = ?", [env]) : 0,
+        rewardPointsOutstanding: tables.rewards ? await count("SELECT COALESCE(SUM(points), 0) AS n FROM creator_points WHERE environment = ?", [env]) : 0,
       }
     : null;
   return c.json({ migrationApplied: ready, tables, stats, currentRateUgxPer1000: tables.rewards ? await currentRate() : 0 });
@@ -132,8 +133,9 @@ channelsAdminRoutes.post("/admin/channels/points/void", ...moderateGate, async (
 
 channelsAdminRoutes.get("/admin/channels/posts", ...viewGate, async (c) => {
   if (!(await channelsReady())) return c.json({ posts: [] });
+  const env = await getPlatformEnvironment();
   const status = ["review", "published", "removed", "scheduled", "draft"].includes(c.req.query("status") ?? "") ? (c.req.query("status") as string) : "review";
-  const rows = (await db.execute({ sql: "SELECT * FROM posts WHERE status = ? ORDER BY updated_at DESC LIMIT 100", args: [status] })).rows as Row[];
+  const rows = (await db.execute({ sql: "SELECT * FROM posts WHERE status = ? AND environment = ? ORDER BY updated_at DESC LIMIT 100", args: [status, env] })).rows as Row[];
   const pubs = await describePublishers(rows.map((r) => ({ type: String(r.publisher_type), id: String(r.publisher_id) })));
   return c.json({
     posts: rows.map((r) => ({
@@ -161,11 +163,12 @@ channelsAdminRoutes.post("/admin/channels/posts/:id/moderate", ...moderateGate, 
 
 channelsAdminRoutes.get("/admin/channels/reports", ...viewGate, async (c) => {
   if (!(await channelsReady())) return c.json({ reports: [] });
+  const env = await getPlatformEnvironment();
   const status = c.req.query("status") === "all" ? null : "open";
   const rows = (await db.execute({
     sql: `SELECT r.id, r.reason, r.details, r.status, r.created_at, p.id AS post_id, p.caption, p.type, p.status AS post_status, p.report_count, p.publisher_type, p.publisher_id
-          FROM post_reports r JOIN posts p ON p.id = r.post_id ${status ? "WHERE r.status = 'open'" : ""} ORDER BY r.created_at DESC LIMIT 100`,
-    args: [],
+          FROM post_reports r JOIN posts p ON p.id = r.post_id WHERE p.environment = ? ${status ? "AND r.status = 'open'" : ""} ORDER BY r.created_at DESC LIMIT 100`,
+    args: [env],
   })).rows as Row[];
   return c.json({ reports: rows.map((r) => ({ id: String(r.id), reason: String(r.reason), details: (r.details as string) ?? null, status: String(r.status), createdAt: String(r.created_at), post: { id: String(r.post_id), caption: (r.caption as string) ?? "", type: String(r.type), status: String(r.post_status), reportCount: Number(r.report_count), publisherType: String(r.publisher_type), publisherId: String(r.publisher_id) } })) });
 });
@@ -244,11 +247,12 @@ channelsAdminRoutes.post("/admin/channels/reports/:id/resolve", ...moderateGate,
 
 channelsAdminRoutes.get("/admin/channels/list", ...viewGate, async (c) => {
   if (!(await channelsReady())) return c.json({ channels: [] });
+  const env = await getPlatformEnvironment();
   const q = (c.req.query("q") ?? "").trim().toLowerCase();
   const rows = (await db.execute({
     sql: `SELECT c.*, u.name AS owner_name, u.phone AS owner_phone FROM channels c JOIN users u ON u.id = c.owner_id
-          ${q ? "WHERE lower(c.handle) LIKE ? OR lower(c.display_name) LIKE ?" : ""} ORDER BY c.created_at DESC LIMIT 100`,
-    args: q ? [`%${q}%`, `%${q}%`] : [],
+          WHERE c.environment = ? ${q ? "AND (lower(c.handle) LIKE ? OR lower(c.display_name) LIKE ?)" : ""} ORDER BY c.created_at DESC LIMIT 100`,
+    args: q ? [env, `%${q}%`, `%${q}%`] : [env],
   })).rows as Row[];
   return c.json({ channels: rows.map((r) => ({ id: String(r.id), handle: String(r.handle), displayName: String(r.display_name), ownerName: String(r.owner_name ?? ""), ownerPhone: String(r.owner_phone ?? ""), status: String(r.status), suspendedReason: (r.suspended_reason as string) ?? null, verified: Number(r.verified_badge) === 1, followers: Number(r.follower_count), createdAt: String(r.created_at) })) });
 });
@@ -272,7 +276,8 @@ channelsAdminRoutes.post("/admin/channels/:id/badge", ...moderateGate, async (c)
   const body = z.object({ verified: z.boolean() }).safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: "invalid_body" }, 400);
   const id = c.req.param("id") as string;
-  await db.execute({ sql: "UPDATE channels SET verified_badge = ?, updated_at = datetime('now') WHERE id = ?", args: [body.data.verified ? 1 : 0, id] });
+  const res = await db.execute({ sql: "UPDATE channels SET verified_badge = ?, updated_at = datetime('now') WHERE id = ?", args: [body.data.verified ? 1 : 0, id] });
+  if (!res.rowsAffected) return c.json({ error: "not_found", message: "Channel not found." }, 404);
   await logActivity({ actor: c.get("user"), action: "channels.channel.badge", entityType: "channel", entityId: id, summary: `${body.data.verified ? "Gave" : "Removed"} the verified badge`, ip: clientIp(c) });
   return c.json({ ok: true });
 });
@@ -404,15 +409,17 @@ channelsAdminRoutes.post("/admin/channels/causes/:id/refund-all", ...causesGate,
 
 // ------------------------------------------------------------------- withdrawals
 
-channelsAdminRoutes.get("/admin/channels/withdrawals", ...viewGate, async (c) => {
+channelsAdminRoutes.get("/admin/channels/withdrawals", ...kycGate, async (c) => {
   if (!(await hasTable("creator_withdrawals"))) return c.json({ withdrawals: [] });
+  const env = await getPlatformEnvironment();
   const rows = (await db.execute({
     sql: `SELECT w.*, u.name AS user_name, u.phone, a.account_name AS payout_account_name, a.type AS payout_account_type
           FROM creator_withdrawals w
           JOIN users u ON u.id = w.user_id
           LEFT JOIN creator_payout_accounts a ON a.id = w.payout_account_id
+          WHERE w.environment = ?
           ORDER BY w.created_at DESC LIMIT 100`,
-    args: [],
+    args: [env],
   })).rows as Row[];
   return c.json({
     withdrawals: rows.map((r) => ({

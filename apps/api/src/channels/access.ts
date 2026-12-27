@@ -36,7 +36,7 @@ export async function entitlement(post: PostAccessFields, viewerId: string | nul
     if (post.access === "members" && tierOk) return { allowed: true, reason: "member" };
     if (post.access === "pay_per_view" && cfg.monetization.membersGetPayPerViewFree) return { allowed: true, reason: "member" };
   }
-  if (post.access === "pay_per_view") {
+  if (post.access === "pay_per_view" || post.access === "members") {
     const unlocked = (await db.execute({ sql: "SELECT 1 FROM post_unlocks WHERE post_id = ? AND user_id = ?", args: [post.id, viewerId] })).rows[0];
     if (unlocked) return { allowed: true, reason: "unlocked" };
   }

@@ -63,19 +63,63 @@ mediaRoutes.get("/public/media/*", async (c) => {
   // Product photos and videos from the add-item wizard are public too (marketplace/store-items.ts).
   // Hire showcase photos and videos are public too (talent/hire-files.ts). Hire documents (talent-docs/) never are.
   if (!(key.startsWith(PUBLIC_MEDIA_PREFIX) || key.startsWith("store-media/") || key.startsWith("talent-media/")) || key.includes("..")) return c.json({ error: "not_found" }, 404);
-  const object = await getR2Bucket().get(key);
+  const bucket = getR2Bucket();
+  const rangeHeader = c.req.header("range");
+  if (rangeHeader && bucket.head) {
+    const match = /^bytes=(\d+)-(\d*)$/i.exec(rangeHeader.trim());
+    if (match) {
+      const head = await bucket.head(key);
+      if (!head) return c.json({ error: "not_found" }, 404);
+      const total = head.size;
+      const start = Number(match[1]);
+      const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+      if (start >= total || start > end) {
+        return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${total}` } });
+      }
+      const length = end - start + 1;
+      const ranged = await bucket.get(key, { range: { offset: start, length } });
+      if (!ranged) return c.json({ error: "not_found" }, 404);
+      return new Response(ranged.body, {
+        status: 206,
+        headers: {
+          ...uploadResponseHeaders(ranged.httpMetadata?.contentType, "application/octet-stream"),
+          "Accept-Ranges": "bytes",
+          "Content-Range": `bytes ${start}-${end}/${total}`,
+          "Content-Length": String(length),
+          "Cache-Control": "public, max-age=31536000, immutable",
+        },
+      });
+    }
+  }
+  const object = await bucket.get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
-  return new Response(object.body, { headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream"), "Cache-Control": "public, max-age=31536000, immutable" } });
+  return new Response(object.body, {
+    headers: {
+      ...uploadResponseHeaders(object.httpMetadata?.contentType, "application/octet-stream"),
+      "Accept-Ranges": "bytes",
+      ...(typeof object.size === "number" ? { "Content-Length": String(object.size) } : {}),
+      "Cache-Control": "public, max-age=31536000, immutable",
+    },
+  });
 });
 
-/** Accept only our own public media paths as an image/audio reference; when ownerUserId is given, require ownership. */
-export function ownMediaPath(value: unknown, ownerUserId?: string): string | null {
+/** Accept only our own public media paths as an image/audio reference; when ownerUserId/kind are given, enforce them. */
+export function ownMediaPath(value: unknown, ownerUserId?: string, kind?: "image" | "audio"): string | null {
   if (typeof value !== "string") return null;
   const requiredPrefix = ownerUserId ? `/v1/public/media/channels/${ownerUserId}/` : "/v1/public/media/channels/";
-  if (value.startsWith(requiredPrefix) && !value.includes("..") && value.length < 300) return value;
+  const kindPrefix = kind === "image" ? "img_" : kind === "audio" ? "aud_" : null;
+  const check = (path: string): string | null => {
+    if (!path.startsWith(requiredPrefix) || path.includes("..") || path.length >= 300) return null;
+    if (kindPrefix) {
+      const file = path.slice(path.lastIndexOf("/") + 1);
+      if (!file.startsWith(kindPrefix)) return null;
+    }
+    return path;
+  };
+  const direct = check(value);
+  if (direct) return direct;
   try {
-    const u = new URL(value);
-    if (u.pathname.startsWith(requiredPrefix) && !u.pathname.includes("..") && u.pathname.length < 300) return u.pathname;
+    return check(new URL(value).pathname);
   } catch {
     /* not a URL */
   }
