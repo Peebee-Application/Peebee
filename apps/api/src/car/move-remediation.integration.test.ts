@@ -13,9 +13,9 @@ import { orderRoutes } from "../orders/routes.js";
 import { setR2Binding, type R2Bucket } from "../storage/r2.js";
 import { turnOffIncentives } from "../test-support/no-incentives.js";
 import { carAdminRoutes } from "./admin-routes.js";
-import { moveAdminRoutes, moveRoutes } from "./move.js";
+import { moveAdminRoutes, moveRoutes, vehicleFitsMoveBooking } from "./move.js";
 import { carRoutes } from "./routes.js";
-import { settleCarBooking } from "./service.js";
+import { categoryFare, moveFareBreakdown, settleCarBooking } from "./service.js";
 
 function bindDatabase(client: Client) {
   const prepare = (sql: string) => ({
@@ -377,14 +377,19 @@ test("Peebee Move freight operations remediation (P0-1 through P1-7 & 23-case ma
   assert.equal(unloaded.custodyActive, false);
   assert.equal(unloaded.freightStage, "unloaded_confirmed");
 
-  // Case 18 & 19: Settlement uses the FROZEN 70% owner share snapshot (not the later 40% edit!)
+  // Case 18 & 19 + MOVE-DA05: Settlement reconciles contracted helper labor (30,000 UGX) directly to crew/driver,
+  // and splits the remaining 70,000 UGX transport/access pool using the FROZEN 70% owner share snapshot (not the later 40% edit!)
   const orderRow = (await client.execute({ sql: "SELECT * FROM orders WHERE id = ?", args: [orderId] })).rows[0] as Record<string, unknown>;
   const settled = await settleCarBooking(orderRow, 100_000, "cust-1");
   assert.equal(settled, true);
   const settledBooking = (await client.execute({ sql: "SELECT owner_amount, driver_amount, platform_amount FROM car_bookings WHERE order_id = ?", args: [orderId] })).rows[0];
-  assert.equal(Number(settledBooking.platform_amount), 10_000, "10% platform share");
-  assert.equal(Number(settledBooking.owner_amount), 63_000, "70% of remaining 90,000 from frozen acceptance snapshot!");
-  assert.equal(Number(settledBooking.driver_amount), 27_000, "30% of remaining 90,000");
+  const settledMove = (await client.execute({ sql: "SELECT helper_payout_amount, freight_stage FROM move_bookings WHERE order_id = ?", args: [orderId] })).rows[0];
+  assert.equal(Number(settledMove.helper_payout_amount), 30_000, "contracted helper labor reconciled exactly");
+  assert.equal(settledMove.freight_stage, "completed");
+  assert.equal(Number(settledBooking.platform_amount), 7_000, "10% platform share on 70,000 transport/access pool");
+  assert.equal(Number(settledBooking.owner_amount), 44_100, "70% of remaining 63,000 from frozen acceptance snapshot!");
+  assert.equal(Number(settledBooking.driver_amount), 48_900, "30% of remaining 63,000 (18,900) + 30,000 contracted helper labor payout");
+  assert.equal(Number(settledBooking.owner_amount) + Number(settledBooking.driver_amount) + Number(settledBooking.platform_amount), 100_000, "exact shilling conservation");
 
   // Case 14 & P1-7: Claim + dual-control Support -> Finance separation of duties!
   const claimRes = await call("POST", `/car/move/bookings/${orderId}/claims`, "cust-1", {
@@ -414,4 +419,57 @@ test("Peebee Move freight operations remediation (P0-1 through P1-7 & 23-case ma
   assert.equal(finApprove.status, 200);
   const balAfter = Number((await client.execute("SELECT wallet_balance FROM users WHERE id = 'cust-1'")).rows[0].wallet_balance);
   assert.equal(balAfter - balBefore, 20000, "customer wallet credited exactly once by Finance");
+
+  // MOVE-DA05 & 06.01–06.03: Pure-function pricing across all 4 truck classes & expired insurance gate
+  for (const cat of cargoCats) {
+    const noHelpers = moveFareBreakdown(cat, 8, { helpersRequested: 0, pickupFloors: 0, dropoffFloors: 0 });
+    const withHelpers = moveFareBreakdown(cat, 8, { helpersRequested: 2, pickupFloors: 2, dropoffFloors: 1 });
+    assert.ok(withHelpers.helperFare > 0, `${String(cat.id)} must price contracted helpers explicitly`);
+    assert.ok(withHelpers.accessFare > 0, `${String(cat.id)} must price stairs/access explicitly`);
+    assert.ok(withHelpers.totalFare > noHelpers.totalFare, `${String(cat.id)} identical trip with helpers must not have identical price`);
+    assert.equal(
+      categoryFare(cat, 8, null, { helpersRequested: 2, pickupFloors: 2, dropoffFloors: 1 }),
+      withHelpers.totalFare,
+      `${String(cat.id)} categoryFare parity with moveFareBreakdown`,
+    );
+  }
+
+  // Expired insurance disqualifies a truck from Move dispatch even if payload & helpers match
+  assert.equal(
+    vehicleFitsMoveBooking({ verified_payload_kg: 3000, cargo_length_cm: 420, available_helpers: 4, insurance_expiry: "2020-01-01" }, { declared_weight_kg: 1500, helpers_accepted: 2 }),
+    false,
+    "expired vehicle insurance must disqualify truck",
+  );
+  assert.equal(
+    vehicleFitsMoveBooking({ verified_payload_kg: 3000, cargo_length_cm: 420, available_helpers: 4, insurance_expiry: "2030-12-31" }, { declared_weight_kg: 1500, helpers_accepted: 2 }),
+    true,
+    "valid vehicle insurance admits suitable truck",
+  );
+
+  // Case 16: Post-custody return-to-sender requires sender proof; rematch blocked while custody_active = 1
+  await client.execute({ sql: "UPDATE orders SET stage = 'Settle' WHERE id = ?", args: [orderId] });
+  await setServiceSwitches({ cargo: true });
+  const qRet = (await (await call("POST", "/car/move/quotes", "cust-1", {
+    categoryId: "peebee-cargo-van",
+    ...ROUTE,
+    manifest: { loadPreset: "Few boxes", items: [{ name: "Office printer", quantity: 1, estimatedWeightKg: 80 }], estimatedWeightKg: 80 },
+    helpersRequested: 0,
+  })).json() as { quote: { id: string; totalFare: number } }).quote;
+  const retBook = await (await call("POST", "/car/move/bookings", "cust-1", { quoteId: qRet.id, requestId: crypto.randomUUID() })).json() as { order: { id: string }; move: { loading_code: string } };
+  await call("POST", `/car/orders/${retBook.order.id}/claim`, "drv-1");
+  await call("POST", `/car/move/bookings/${retBook.order.id}/arrive-collection`, "drv-1");
+  await client.execute({ sql: "INSERT INTO payments (id, order_id, type, provider, amount, currency, status) VALUES ('pay-mv-ret', ?, 'collection', 'wallet', ?, 'UGX', 'successful')", args: [retBook.order.id, qRet.totalFare] });
+  await call("POST", `/car/move/bookings/${retBook.order.id}/loading-confirm`, "drv-1", { loadingCode: retBook.move.loading_code });
+  // Cannot release_for_rematch once custody_active = 1
+  const rematchBlocked = await call("POST", `/car/move/bookings/${retBook.order.id}/recovery`, "drv-1", { action: "release_for_rematch", note: "Truck breakdown" });
+  assert.equal(rematchBlocked.status, 409);
+  // Driver cannot confirm_return_to_sender without sender's 6-digit loading code
+  const retNoCode = await call("POST", `/car/move/bookings/${retBook.order.id}/recovery`, "drv-1", { action: "confirm_return_to_sender", note: "Returned due to inaccessible road" });
+  assert.equal(retNoCode.status, 400);
+  // With sender's loading code, return is confirmed and custody cleanly released
+  const retOk = await call("POST", `/car/move/bookings/${retBook.order.id}/recovery`, "drv-1", { action: "confirm_return_to_sender", loadingCode: retBook.move.loading_code, note: "Returned intact to sender" });
+  assert.equal(retOk.status, 200);
+  const retJson = await retOk.json() as { freightStage: string; custodyActive: boolean };
+  assert.equal(retJson.freightStage, "returned");
+  assert.equal(retJson.custodyActive, false);
 });

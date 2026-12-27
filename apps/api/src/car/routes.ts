@@ -334,9 +334,11 @@ async function onlineDriver(userId: string): Promise<{
   acceptsConvenient: unknown; seatCapacity: unknown; lat: number | null; lng: number | null;
   verifiedPayloadKg: number | null; cargoLengthCm: number | null; cargoWidthCm: number | null;
   cargoHeightCm: number | null; availableHelpers: number | null; maintenanceUntil: string | null;
+  insuranceExpiry: string | null;
 } | null> {
   const preference = await hasColumn("vehicles", "accepts_convenient");
   const hasFreight = await hasColumn("vehicles", "verified_payload_kg");
+  const hasInsurance = await hasColumn("vehicles", "insurance_expiry");
   const kindSql = await effectiveKindSql("cat");
   const environment = await getPlatformEnvironment();
   const freshnessClause = environment === "sandbox" ? "" : "AND s.updated_at >= datetime('now', '-30 minutes')";
@@ -345,6 +347,7 @@ async function onlineDriver(userId: string): Promise<{
     sql: `SELECT s.vehicle_id, s.lat, s.lng, v.owner_id, v.category_id, ${kindSql} AS category_kind, v.service_class, v.seat_capacity,
                  ${preference ? "v.accepts_convenient" : "0 AS accepts_convenient"}
                  ${hasFreight ? ", v.verified_payload_kg, v.cargo_length_cm, v.cargo_width_cm, v.cargo_height_cm, v.available_helpers, v.maintenance_until" : ""}
+                 ${hasInsurance ? ", v.insurance_expiry" : ""}
           FROM car_driver_state s
           JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
             AND (p.licence_expiry IS NULL OR date(p.licence_expiry) >= date('now'))
@@ -366,6 +369,7 @@ async function onlineDriver(userId: string): Promise<{
     cargoHeightCm: row.cargo_height_cm != null ? Number(row.cargo_height_cm) : null,
     availableHelpers: row.available_helpers != null ? Number(row.available_helpers) : null,
     maintenanceUntil: (row.maintenance_until as string | null) ?? null,
+    insuranceExpiry: (row.insurance_expiry as string | null) ?? null,
   };
 }
 
@@ -412,6 +416,7 @@ carRoutes.get("/car/driver/jobs", async (c) => {
     cargo_height_cm: driver.cargoHeightCm,
     available_helpers: driver.availableHelpers,
     maintenance_until: driver.maintenanceUntil,
+    insurance_expiry: driver.insuranceExpiry,
   };
   const filteredRows: Row[] = [];
   for (const o of res.rows as Row[]) {
@@ -531,7 +536,7 @@ carRoutes.post("/car/orders/:id/apply", async (c) => {
       if (Number(mv.restricted_review_required) === 1 && mv.restricted_review_status !== "approved") {
         return c.json({ error: "restricted_review_pending", message: "This freight job is pending operations review." }, 409);
       }
-      if (!vehicleFitsMoveBooking({ verified_payload_kg: driver.verifiedPayloadKg, cargo_length_cm: driver.cargoLengthCm, cargo_width_cm: driver.cargoWidthCm, cargo_height_cm: driver.cargoHeightCm, available_helpers: driver.availableHelpers, maintenance_until: driver.maintenanceUntil }, mv)) {
+      if (!vehicleFitsMoveBooking({ verified_payload_kg: driver.verifiedPayloadKg, cargo_length_cm: driver.cargoLengthCm, cargo_width_cm: driver.cargoWidthCm, cargo_height_cm: driver.cargoHeightCm, available_helpers: driver.availableHelpers, maintenance_until: driver.maintenanceUntil, insurance_expiry: driver.insuranceExpiry }, mv)) {
         return c.json({ error: "vehicle_unsuitable", message: "Your truck's verified capacity or helper count does not meet this Move job's requirements." }, 409);
       }
       if (mv.scheduled_for && (await hasScheduledMoveConflict(user.sub, environment, String(mv.scheduled_for), Number(mv.estimated_duration_minutes ?? 90), id))) {
@@ -620,7 +625,7 @@ carRoutes.post("/car/orders/:id/claim", async (c) => {
       if (Number(mv.restricted_review_required) === 1 && mv.restricted_review_status !== "approved") {
         return c.json({ error: "restricted_review_pending", message: "This freight job is pending operations review." }, 409);
       }
-      if (!vehicleFitsMoveBooking({ verified_payload_kg: driver.verifiedPayloadKg, cargo_length_cm: driver.cargoLengthCm, cargo_width_cm: driver.cargoWidthCm, cargo_height_cm: driver.cargoHeightCm, available_helpers: driver.availableHelpers, maintenance_until: driver.maintenanceUntil }, mv)) {
+      if (!vehicleFitsMoveBooking({ verified_payload_kg: driver.verifiedPayloadKg, cargo_length_cm: driver.cargoLengthCm, cargo_width_cm: driver.cargoWidthCm, cargo_height_cm: driver.cargoHeightCm, available_helpers: driver.availableHelpers, maintenance_until: driver.maintenanceUntil, insurance_expiry: driver.insuranceExpiry }, mv)) {
         return c.json({ error: "vehicle_unsuitable", message: "Your truck's verified capacity or helper count does not meet this Move job's requirements." }, 409);
       }
       if (mv.scheduled_for && (await hasScheduledMoveConflict(user.sub, environment, String(mv.scheduled_for), Number(mv.estimated_duration_minutes ?? 90), id))) {

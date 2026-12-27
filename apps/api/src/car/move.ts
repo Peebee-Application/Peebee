@@ -16,7 +16,7 @@ import { visibleInWorld } from "../practice/people.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { resolveCarMatchingMode } from "./matching-choice.js";
 import { scheduledAvailable, validateScheduledFor } from "./scheduled.js";
-import { dealOf, quoteFare, resolveShares, type DealTerms } from "./service.js";
+import { dealOf, moveFareBreakdown, resolveShares, type DealTerms } from "./service.js";
 
 type Row = Record<string, unknown>;
 
@@ -142,11 +142,16 @@ export function evaluateMoveSuitability(category: Row, manifest: MoveManifest): 
   };
 }
 
-/** Checks whether a specific vehicle row can physically carry a Move booking's declared manifest & helpers. */
+/** Checks whether a specific vehicle row can physically carry a Move booking's declared manifest & helpers, and has valid non-expired insurance. */
 export function vehicleFitsMoveBooking(vehicle: Row, move: Row): boolean {
   if (vehicle.maintenance_until) {
     const untilMs = Date.parse(`${String(vehicle.maintenance_until).replace(" ", "T")}Z`);
     if (Number.isFinite(untilMs) && untilMs > Date.now()) return false;
+  }
+  if (vehicle.insurance_expiry) {
+    const insDate = String(vehicle.insurance_expiry).slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(insDate) && insDate < today) return false;
   }
   const declaredWeight = move.declared_weight_kg != null ? Number(move.declared_weight_kg) : null;
   if (declaredWeight != null && vehicle.verified_payload_kg != null && Number(vehicle.verified_payload_kg) < declaredWeight) return false;
@@ -204,11 +209,13 @@ export async function countEligibleMoveTrucks(params: {
   durationMinutes: number;
 }): Promise<number> {
   const hasFreightCols = await hasColumn("vehicles", "verified_payload_kg");
+  const hasInsuranceCol = await hasColumn("vehicles", "insurance_expiry");
   const asgHasEnv = await hasColumn("vehicle_assignments", "environment");
   const freshnessClause = params.environment === "sandbox" ? "" : "AND s.updated_at >= datetime('now', '-30 minutes')";
   const res = await db.execute({
     sql: `SELECT s.driver_id, s.lat, s.lng
             ${hasFreightCols ? ", v.verified_payload_kg, v.cargo_length_cm, v.cargo_width_cm, v.cargo_height_cm, v.available_helpers, v.maintenance_until" : ""}
+            ${hasInsuranceCol ? ", v.insurance_expiry" : ""}
           FROM car_driver_state s
           JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
             AND (p.licence_expiry IS NULL OR date(p.licence_expiry) >= date('now'))
@@ -369,18 +376,26 @@ moveRoutes.post("/car/move/quotes", async (c) => {
   }
 
   const suitability = evaluateMoveSuitability(category, d.manifest);
-  const straightLineKm = Math.round(haversineKm(d.pickupLat, d.pickupLng, d.destinationLat, d.destinationLng) * 10) / 10;
-  const roadFactor = Number(category.road_distance_factor ?? 1.25);
-  const estimatedRoadKm = Math.round(straightLineKm * roadFactor * 10) / 10;
-
-  const transportFare = quoteFare(category, estimatedRoadKm);
+  const rawStraightKm = haversineKm(d.pickupLat, d.pickupLng, d.destinationLat, d.destinationLng);
+  const breakdown = moveFareBreakdown(category, rawStraightKm, {
+    helpersRequested: d.helpersRequested,
+    pickupFloors: d.manifest.pickupFloors,
+    dropoffFloors: d.manifest.dropoffFloors,
+  });
+  const {
+    straightLineKm,
+    estimatedRoadKm,
+    transportFare,
+    helpersSupported,
+    maxHelpers,
+    helpersIncluded,
+    helperFeePerHelper,
+    helperFare,
+    accessFare,
+    totalFare,
+  } = breakdown;
   if (transportFare <= 0) return c.json({ error: "no_price", message: "This truck class has no tariff configured yet." }, 409);
 
-  const helpersSupported = Number(category.helpers_supported ?? 0) === 1 && Number(category.max_helpers ?? 0) > 0;
-  const maxHelpers = helpersSupported ? Number(category.max_helpers ?? 0) : 0;
-  const helpersIncluded = helpersSupported ? Math.min(d.helpersRequested, maxHelpers) : 0;
-  const helperFeePerHelper = Number(category.helper_fee_per_helper ?? 0);
-  const helperFare = helpersIncluded * helperFeePerHelper;
   const helperNote = d.helpersRequested === 0
     ? "Customer arranges loading & unloading."
     : !helpersSupported
@@ -388,10 +403,6 @@ moveRoutes.post("/car/move/quotes", async (c) => {
       : helpersIncluded < d.helpersRequested
         ? `Up to ${maxHelpers} helpers supported on this truck class (${helpersIncluded} included at UGX ${helperFeePerHelper.toLocaleString("en-UG")} each).`
         : `${helpersIncluded} helper${helpersIncluded === 1 ? "" : "s"} included at UGX ${helperFeePerHelper.toLocaleString("en-UG")} each.`;
-
-  const stairsFee = Number(category.stairs_fee_per_floor ?? 0);
-  const accessFare = (d.manifest.pickupFloors + d.manifest.dropoffFloors) * stairsFee;
-  const totalFare = transportFare + helperFare + accessFare;
   const estimatedDurationMinutes = estimateMoveDurationMinutes(estimatedRoadKm, d.manifest.estimatedWeightKg, helpersIncluded);
 
   const environment = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";

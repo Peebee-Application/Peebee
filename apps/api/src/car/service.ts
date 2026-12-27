@@ -111,11 +111,73 @@ export function quoteFare(category: Row, distanceKm: number | null): number {
 /** Most hours a Luxury car can be hired for on one booking. */
 export const MAX_HIRE_HOURS = 24;
 
+export type MoveFareOptions = {
+  helpersRequested?: number | null;
+  pickupFloors?: number | null;
+  dropoffFloors?: number | null;
+};
+
+export type MoveFareBreakdown = {
+  straightLineKm: number;
+  estimatedRoadKm: number;
+  roadDistanceFactor: number;
+  transportFare: number;
+  helpersSupported: boolean;
+  maxHelpers: number;
+  helpersRequested: number;
+  helpersIncluded: number;
+  helperFeePerHelper: number;
+  helperFare: number;
+  stairsFeePerFloor: number;
+  accessFare: number;
+  totalFare: number;
+};
+
+/**
+ * Canonical Peebee Move freight fare calculation (MOVE-DA05):
+ * Estimates road distance using the category's road_distance_factor, computes transport fare,
+ * and adds explicit contracted loading helper labor and stairs/access charges so differing
+ * labor/access requests are transparently priced and reconciled.
+ */
+export function moveFareBreakdown(category: Row, straightLineKm: number | null, options: MoveFareOptions = {}): MoveFareBreakdown {
+  const safeStraightKm = Math.max(0, Math.round((straightLineKm ?? 0) * 10) / 10);
+  const roadDistanceFactor = Number(category.road_distance_factor ?? 1.25);
+  const estimatedRoadKm = Math.round(safeStraightKm * roadDistanceFactor * 10) / 10;
+  const transportFare = quoteFare(category, estimatedRoadKm);
+  const helpersRequested = Math.max(0, Math.floor(Number(options.helpersRequested ?? 0)));
+  const helpersSupported = Number(category.helpers_supported ?? 0) === 1 && Number(category.max_helpers ?? 0) > 0;
+  const maxHelpers = helpersSupported ? Math.max(0, Math.floor(Number(category.max_helpers ?? 0))) : 0;
+  const helpersIncluded = helpersSupported ? Math.min(helpersRequested, maxHelpers) : 0;
+  const helperFeePerHelper = Math.max(0, Number(category.helper_fee_per_helper ?? 0));
+  const helperFare = helpersIncluded * helperFeePerHelper;
+  const stairsFeePerFloor = Math.max(0, Number(category.stairs_fee_per_floor ?? 0));
+  const floors = Math.max(0, Math.floor(Number(options.pickupFloors ?? 0))) + Math.max(0, Math.floor(Number(options.dropoffFloors ?? 0)));
+  const accessFare = floors * stairsFeePerFloor;
+  return {
+    straightLineKm: safeStraightKm,
+    estimatedRoadKm,
+    roadDistanceFactor,
+    transportFare,
+    helpersSupported,
+    maxHelpers,
+    helpersRequested,
+    helpersIncluded,
+    helperFeePerHelper,
+    helperFare,
+    stairsFeePerFloor,
+    accessFare,
+    totalFare: transportFare + helperFare + accessFare,
+  };
+}
+
 /**
  * A category fare: distance × the category's rate (never below its minimum), plus, for Luxury, the hours of hire at the
- * category's hourly rate (the car and chauffeur staying with the customer for a wedding, party or red-carpet arrival).
+ * category's hourly rate, and for Cargo/Move when labor/access options are supplied, the contracted helper and stairs fees.
  */
-export function categoryFare(category: Row, distanceKm: number | null, hireHours?: number | null): number {
+export function categoryFare(category: Row, distanceKm: number | null, hireHours?: number | null, cargoOptions?: MoveFareOptions | null): number {
+  if (category.kind === "cargo" && cargoOptions) {
+    return moveFareBreakdown(category, distanceKm, cargoOptions).totalFare;
+  }
   const hours = category.service_group === "luxury" && hireHours && hireHours > 0 ? Math.min(MAX_HIRE_HOURS, Math.floor(hireHours)) : 0;
   return quoteFare(category, distanceKm) + hours * (Number(category.rate_per_hour) || 0);
 }
@@ -171,10 +233,11 @@ export async function findCarCandidate(
     return null;
   }
   const hasFreightCols = await hasColumn("vehicles", "verified_payload_kg");
+  const hasInsuranceCol = await hasColumn("vehicles", "insurance_expiry");
   const maintClause = hasFreightCols ? "AND (v.maintenance_until IS NULL OR datetime(v.maintenance_until) <= datetime('now'))" : "";
   const freshnessClause = orderEnv === "sandbox" ? "" : "AND s.updated_at >= datetime('now', '-30 minutes')";
   const eligible = await db.execute({
-    sql: `SELECT u.id, u.name, s.lat, s.lng${tier ? ", v.service_class, v.seat_capacity" : ""}${preference ? ", v.accepts_convenient" : ""}${hasFreightCols ? ", v.verified_payload_kg, v.cargo_length_cm, v.cargo_width_cm, v.cargo_height_cm, v.available_helpers, v.maintenance_until" : ""} FROM car_driver_state s
+    sql: `SELECT u.id, u.name, s.lat, s.lng${tier ? ", v.service_class, v.seat_capacity" : ""}${preference ? ", v.accepts_convenient" : ""}${hasFreightCols ? ", v.verified_payload_kg, v.cargo_length_cm, v.cargo_width_cm, v.cargo_height_cm, v.available_helpers, v.maintenance_until" : ""}${hasInsuranceCol ? ", v.insurance_expiry" : ""} FROM car_driver_state s
           JOIN users u ON u.id = s.driver_id
           JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
             AND (p.licence_expiry IS NULL OR date(p.licence_expiry) >= date('now'))
