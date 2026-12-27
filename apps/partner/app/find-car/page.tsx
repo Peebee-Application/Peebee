@@ -4,6 +4,7 @@ import type { DriverCar, DriverDeals } from "@peebee/shared";
 import { CarFront, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AuthImage } from "../../components/AuthImage";
+import { DealRentCalendar } from "../../components/DealRentCalendar";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { describeTerms } from "../../lib/terms";
@@ -87,7 +88,7 @@ export default function FindCarPage() {
               <ListRows>
                 {pending.map((r) => (
                   <div key={r.id} className="pv-row">
-                    <span className="pv-row-text"><strong>{r.car}</strong><small>{r.ownerName}</small></span>
+                    <span className="pv-row-text"><strong>{r.car}</strong><small>{r.ownerName}</small><span className="text-sm text-ink-500 whitespace-normal break-words">Submitted terms: {describeTerms(r.terms)}</span></span>
                     <Button variant="ghost" size="sm" disabled={busy === r.id} onClick={() => act(r.id, () => api.dealsWithdraw(r.id))}>Withdraw</Button>
                   </div>
                 ))}
@@ -98,7 +99,7 @@ export default function FindCarPage() {
                 <SectionTitle title="Cars you drive" />
                 <ListRows>
                   {connections.map((c) => (
-                    <div key={c.assignmentId} className="pv-row"><span className="pv-row-text"><strong>{c.car} · {c.plate}</strong><small>{c.ownCar ? "Your own car" : "Owner " + c.ownerName}</small></span></div>
+                    <div key={c.assignmentId} className="pv-row"><div className="pv-row-text"><strong>{c.car} · {c.plate}</strong><small>{c.ownCar ? "Your own car" : "Owner " + c.ownerName}</small>{!c.ownCar && c.terms && <span className="text-sm text-ink-500 whitespace-normal break-words">{describeTerms(c.terms)}</span>}{!c.ownCar && c.terms?.feeType === "rent" && <><small>Outstanding rent: UGX {c.rentOwed.toLocaleString("en-UG")}</small><DealRentCalendar calendar={c.rentCalendar} /></>}</div></div>
                   ))}
                 </ListRows>
               </>
@@ -123,7 +124,7 @@ export default function FindCarPage() {
           <h2 className="font-bold">Waiting</h2>
           {pending.map((r) => (
             <div key={r.id} className="flex items-center justify-between gap-3 border-t border-[var(--border-faint)] pt-3 first:border-t-0 first:pt-0">
-              <span className="min-w-0 text-lg"><span className="block truncate font-semibold">{r.car}</span><span className="text-base text-ink-500">{r.ownerName}</span></span>
+              <span className="min-w-0 text-lg"><span className="block truncate font-semibold">{r.car}</span><span className="text-base text-ink-500">{r.ownerName}</span><span className="block text-base text-ink-500">Submitted terms: {describeTerms(r.terms)}</span></span>
               <button type="button" disabled={busy === r.id} onClick={() => act(r.id, () => api.dealsWithdraw(r.id))} className="text-base font-bold text-red-600">Withdraw</button>
             </div>
           ))}

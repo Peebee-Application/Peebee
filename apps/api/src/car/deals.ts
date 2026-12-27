@@ -9,6 +9,7 @@ import { notifyUser } from "../lib/webpush.js";
 import { creditProviderWorkWallet, debitProviderWorkWallet, providerWalletCreditStatements, providerWalletDebitStatements } from "../wallet/provider-work-wallet.js";
 import { dealOf, endAssignment, rentDue, type DealTerms } from "./service.js";
 import { vehiclePhotoIds } from "./routes.js";
+import { dealRentCalendar } from "./deal-calendar.js";
 
 type Row = Record<string, unknown>;
 
@@ -118,6 +119,7 @@ dealRoutes.get("/car/deals/owner", async (c) => {
           WHERE r.owner_id = ? AND r.status = 'pending' ORDER BY r.created_at ASC`,
     args: [user.sub],
   })).rows as Row[];
+  const asOf = new Date();
   return c.json({
     vehicles: vehicles.map((v) => {
       const deal = v.driver_id
@@ -130,7 +132,8 @@ dealRoutes.get("/car/deals/owner", async (c) => {
           ? {
               id: v.driver_id, name: v.driver_name, since: iso(v.assigned_at),
               deal,
-              rentOwed: deal ? rentDue(deal, fromDb(String(v.assigned_at)), Number(v.rent_paid_total ?? 0)) : 0,
+              rentOwed: deal ? rentDue(deal, fromDb(String(v.assigned_at)), Number(v.rent_paid_total ?? 0), asOf) : 0,
+              rentCalendar: deal ? dealRentCalendar(deal, fromDb(String(v.assigned_at)), rentDue(deal, fromDb(String(v.assigned_at)), 0, asOf), asOf) : null,
             }
           : null,
       };
@@ -270,6 +273,7 @@ dealRoutes.get("/car/deals/my", async (c) => {
           WHERE a.driver_id = ? AND a.status = 'active'`,
     args: [user.sub],
   })).rows as Row[];
+  const asOf = new Date();
   return c.json({
     requests: requests.map((r) => ({ id: r.id, vehicleId: r.vehicle_id, car: [r.make, r.model].filter(Boolean).join(" ") || r.plate, ownerName: r.owner_name, status: r.status, terms: termsView(r), createdAt: iso(r.created_at) })),
     connections: assignments.map((a) => {
@@ -277,7 +281,8 @@ dealRoutes.get("/car/deals/my", async (c) => {
       return {
         assignmentId: a.id, vehicleId: a.vehicle_id, car: [a.make, a.model].filter(Boolean).join(" ") || a.plate, plate: a.plate, ownerName: a.owner_name, ownCar: a.owner_id === user.sub,
         terms: deal ? { feeType: deal.feeType, ownerSharePercent: deal.ownerSharePercent, rentAmount: deal.rentAmount, rentPeriod: deal.rentPeriod } : null,
-        rentOwed: deal ? rentDue(deal, fromDb(String(a.assigned_at)), Number(a.rent_paid_total ?? 0)) : 0,
+        rentOwed: deal ? rentDue(deal, fromDb(String(a.assigned_at)), Number(a.rent_paid_total ?? 0), asOf) : 0,
+        rentCalendar: deal && a.owner_id !== user.sub ? dealRentCalendar(deal, fromDb(String(a.assigned_at)), rentDue(deal, fromDb(String(a.assigned_at)), 0, asOf), asOf) : null,
       };
     }),
   });

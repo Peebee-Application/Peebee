@@ -310,6 +310,11 @@ export type CarSettings = {
   enabled: boolean;
   onDemandEnabled: boolean;
   matchingMode: "customer_selects" | "first_to_claim";
+  vipLiveBookingEnabled?: boolean;
+  vipLiveAdjustmentsEnabled?: boolean;
+  vipQuoteMinutes?: number;
+  vipTurnaroundMinutes?: number;
+  vipMaxHireHours?: number;
   shares: { owner: number; driver: number; platform: number };
   /** A driver further than this from the pickup isn't offered the ride. */
   maxPickupKm: number;
@@ -2953,6 +2958,10 @@ export type AdminCarVehicle = {
   condition_grade?: "excellent" | "good" | "fair";
   seat_capacity?: number | null;
   last_service_date?: string | null;
+  insurance_expiry?: string | null;
+  insurance_verified_at?: string | null;
+  insurance_verified_by?: string | null;
+  insurance_doc_key?: string | null;
   status: "pending" | "approved" | "rejected" | "suspended";
   driver_id: string | null;
   driver_name: string | null;
@@ -3061,10 +3070,44 @@ export type CarBookingInput = {
   /** Reuse a VIP form attempt and verify the displayed fare before creating an order. */
   vipRequestId?: string;
   vipExpectedFare?: number;
+  vipQuoteId?: string;
+  guestConsent?: true;
+  vipRequirements?: VipRequirements;
   /** Luxury: hours of hire on top of the trip. */
   hireHours?: number;
   /** What is happening (Ambulance) or the occasion (Luxury); shown to the driver. */
   note?: string;
+};
+
+export type VipBookingQuote = {
+  quoteId: string;
+  fare: number;
+  tripAmount: number;
+  hireAmount: number;
+  hireHours: number;
+  expiresAt: string;
+  scheduledFor: string | null;
+  estimatedEndAt: string | null;
+  distanceKm: number;
+  distanceBasis: "straight_line";
+  termsVersion: number;
+  passengerCapacity: number;
+  extras: VipPricedExtra[];
+};
+
+export const VIP_EXTRA_LABELS = { child_seat: "Child seat", flowers: "Flowers", airport_meet: "Airport meet", water: "Water" } as const;
+export type VipExtraKind = keyof typeof VIP_EXTRA_LABELS;
+export type VipPricedExtra = { kind: VipExtraKind; quantity: number; unitPrice: number };
+export type VipRequirements = {
+  passengers: number; luggage: number; wheelchairAccessible: boolean;
+  extras: Array<Pick<VipPricedExtra, "kind" | "quantity">>; instructions?: string;
+};
+export type VipInventory = {
+  passengerSeats: number; luggagePieces: number; wheelchairAccessible: boolean; extras: VipPricedExtra[];
+};
+export type VipFleetProfile = {
+  vehicle_id: string; passenger_seats: number; luggage_pieces: number; wheelchair_accessible: number;
+  extras_json: string; verification_expires_at: string | null; updated_at: string;
 };
 
 export type CarWallet = {
@@ -3387,13 +3430,14 @@ export type CarMe = {
   documents: { national_id: boolean; licence: boolean };
   ownerStatus: CarPartnerStatus;
   driverStatus: CarPartnerStatus;
-  vehicles: Array<{ id: string; plate: string; make: string | null; model: string | null; status: string; category_name: string; driver_id: string | null; driver_name: string | null; photos: string[]; service_class?: "convenient" | "comfort"; accepts_convenient?: number; condition_grade?: "excellent" | "good" | "fair"; seat_capacity?: number | null; last_service_date?: string | null }>;
+  vehicles: Array<{ id: string; category_id?: string; plate: string; make: string | null; model: string | null; status: string; category_name: string; driver_id: string | null; driver_name: string | null; photos: string[]; service_class?: "convenient" | "comfort"; accepts_convenient?: number; condition_grade?: "excellent" | "good" | "fair"; seat_capacity?: number | null; last_service_date?: string | null }>;
   assignedVehicles: Array<{ id: string; plate: string; make: string | null; model: string | null; category_name: string }>;
   online: boolean;
   activeVehicleId: string | null;
 };
 
 export type CarDriverJob = {
+  vipScope?: (VipRequirements & { startsAt: string | null; estimatedEndAt: string | null; extras: VipPricedExtra[] }) | null;
   id: string;
   /** "luxury" and "ambulance" for those services, else "passenger" or "cargo". */
   categoryKind?: string | null;
@@ -3402,7 +3446,7 @@ export type CarDriverJob = {
   hireHours?: number | null;
   serviceTier?: "convenient" | "comfort" | "xl" | null;
   vehicleSize?: "normal" | "large" | null;
-  customerName: string;
+  customerName: string | null;
   pickupAddress: string | null;
   destinationAddress: string | null;
   distanceKm: number | null;
@@ -3506,6 +3550,16 @@ export type AdminMoveClaim = {
   created_at: string;
 };
 
+export type ChauffeurHire = {
+  hours: number;
+  startedAt: string | null;
+  endsAt: string | null;
+  remainingSeconds: number;
+  pausedUntil?: string | null;
+  driverConfirmedAt: string | null;
+  adjustment?: { id: string; kind: "extension" | "break" | "early_end" | "dispute"; status: "proposed" | "review"; duration_minutes: number; amount: number; proposed_end_at: string; reason: string } | null;
+};
+
 export type CarDriverActive = {
   active: {
     id: string;
@@ -3522,6 +3576,10 @@ export type CarDriverActive = {
     category_kind?: string | null;
     trip_note?: string | null;
     hire_hours?: number | null;
+    hire?: ChauffeurHire | null;
+    vip_contract?: boolean;
+    vip_requirements?: VipRequirements | null;
+    vip_extras?: VipPricedExtra[];
     /** Set when the ride was booked for someone else — meet and call this person. */
     passenger_name?: string | null;
     passenger_phone?: string | null;
@@ -3571,6 +3629,17 @@ export type DealTermsInput = {
   notes?: string;
 };
 
+/** Read-only calendar from the agreed rate and the server's existing rent assessment.
+ * It does not certify collected funds, balance reconciliation, or future charges. */
+export type DealRentCalendar = {
+  startedAt: string;
+  asOf: string;
+  period: "day" | "week";
+  periodsAssessed: number;
+  assessedRentUgx: number;
+  currentPeriodEndsAt: string;
+};
+
 export type OwnerDeals = {
   vehicles: Array<{
     id: string;
@@ -3578,7 +3647,7 @@ export type OwnerDeals = {
     name: string;
     status: string;
     terms: (DealTermsView & { open: boolean; notes: string | null }) | null;
-    driver: { id: string; name: string; since: string | null; deal: DealTermsView | null; rentOwed: number } | null;
+    driver: { id: string; name: string; since: string | null; deal: DealTermsView | null; rentOwed: number; rentCalendar?: DealRentCalendar | null } | null;
   }>;
   requests: Array<{
     id: string;
@@ -3606,7 +3675,7 @@ export type DriverCar = {
 
 export type DriverDeals = {
   requests: Array<{ id: string; vehicleId: string; car: string; ownerName: string; status: "pending" | "accepted" | "declined" | "withdrawn"; terms: DealTermsView; createdAt: string | null }>;
-  connections: Array<{ assignmentId: string; vehicleId: string; car: string; plate: string; ownerName: string; ownCar: boolean; terms: DealTermsView | null; rentOwed: number }>;
+  connections: Array<{ assignmentId: string; vehicleId: string; car: string; plate: string; ownerName: string; ownCar: boolean; terms: DealTermsView | null; rentOwed: number; rentCalendar?: DealRentCalendar | null }>;
 };
 
 // ---------------------------------------------------------------------------

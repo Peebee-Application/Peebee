@@ -16,7 +16,10 @@ function bind(client:Client){
 }
 test("school-specific age-stage calendar, staggered intakes, admission guard, atomic term timetable and independent Admin policy",async()=>{
  const client=createClient({url:"file::memory:"}),dir=join(process.cwd(),"src/db/migrations");
- for(const f of readdirSync(dir).filter(x=>x.endsWith(".sql")&&!x.startsWith("0347_")&&!x.startsWith("0348_")&&!x.startsWith("0319_")).sort())for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
+ // A legacy admission must be created on the genuine pre-calendar schema. Applying
+ // later progression/Campus triggers before the calendar breaks the migration dependency order.
+ const migrations=readdirSync(dir).filter(x=>x.endsWith(".sql")).sort();
+ for(const f of migrations.filter(x=>x<"0319_"))for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  bind(client);resetSchemaCache();invalidateSettingsCache();await setPlatformEnvironment("sandbox");
  const tokens:Record<string,string>={};
  for(const [id,role,adminRole,n] of [["admin","admin","super_admin",1],["owner","customer",null,2],["other","customer",null,3]] as const){
@@ -30,7 +33,9 @@ test("school-specific age-stage calendar, staggered intakes, admission guard, at
  assert.equal((await call(cal,"owner")).json.ready,false);
  const application={learnerRef:"DEMO-LEGACY",stage:"academy",deliveryModel:"virtual",termLabel:"Fictional late intake"};
  const old=await call(ad,"owner",application);assert.equal(old.status,201);
- for(const sql of splitSqlStatements(readFileSync(join(dir,"0319_school_academic_calendar.sql"),"utf8")))await client.execute(sql);
+ // Upgrade in order after the legacy admission exists. Keep later guards in this
+ // sandbox suite; the separate live-core/bootstrap migrations have their own coverage.
+ for(const f of migrations.filter(x=>x>="0319_"&&!x.startsWith("0347_")&&!x.startsWith("0348_")))for(const sql of splitSqlStatements(readFileSync(join(dir,f),"utf8")))await client.execute(sql);
  resetSchemaCache();
  assert.equal((await call(cal,"other")).status,404);
  assert.equal((await call(admin,"owner",{revision:0,required:true},"PUT")).status,403);

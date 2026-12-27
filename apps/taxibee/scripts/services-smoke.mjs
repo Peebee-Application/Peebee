@@ -27,6 +27,7 @@ try{
   else if(path==='/v1/taxibee-services/catalog')data=catalog;
   else if(path==='/v1/taxibee-services/parcel-quote')data=quotes;
   else if(path==='/v1/taxibee-services/charter-quote')data={fare:35000,distanceKm:35};
+  else if(path==='/v1/car/vip/quote')data={quoteId:'d94235f2-201d-4fb8-b9e3-21c5e00241c3',fare:35000,distanceKm:35,tripAmount:25000,hireAmount:10000,hireHours:2,passengerCapacity:4,extras:[],expiresAt:new Date(Date.now()+600000).toISOString()};
   else if(path==='/v1/taxibee-services/orders')data={orders:orders.map(o=>({...o,service:o.is_ride?'charter':'parcel'}))};
   else if(path==='/v1/lists'){const id='parcel-list-'+ ++listNo;items.set(id,body.items);data={listId:id};status=201;}
   else if(path==='/v1/orders'||path==='/v1/car/bookings'){
@@ -87,7 +88,7 @@ try{
  await page.click('[data-action="svc-place"][data-point="pickup"]');await page.click('[data-action="svc-pick-place"][data-index="0"]');await page.click('[data-action="svc-place"][data-point="destination"]');await page.click('[data-action="svc-pick-place"][data-index="1"]');
  await page.fill('#svc-hours','2');await page.fill('#svc-scheduledFor','2026-11-25T13:00');await page.click('[data-action="svc-next"]');await page.click('[data-action="svc-quote"]');await page.click('[data-action="svc-next"]');await page.check('#svc-consent');await page.click('[data-action="svc-confirm"]');
  await page.waitForFunction(()=>document.querySelector('#main-content').innerText.includes('Assigned server vehicle'));assert.equal(charterCreated,1);
- const booking=writes.find(w=>w.path==='/v1/car/bookings').body;assert.equal(booking.categoryId,'luxury-real');assert.equal(booking.hireHours,2);assert.equal(booking.scheduledFor,'2026-11-25T10:00:00.000Z');
+ const booking=writes.find(w=>w.path==='/v1/car/bookings').body;assert.equal(booking.categoryId,'luxury-real');assert.equal(booking.hireHours,2);assert.equal(booking.scheduledFor,'2026-11-25T10:00:00.000Z');assert.equal(booking.vipQuoteId,'d94235f2-201d-4fb8-b9e3-21c5e00241c3');assert.equal(booking.vipExpectedFare,35000);
  pending=true;await page.check('input[name="svc-payment"][value="mobile"]');await page.fill('#svc-msisdn','+256772111222');await page.check('#svc-payment-consent');await page.click('[data-action="svc-pay"]');await page.waitForFunction(()=>document.querySelector('#main-content').innerText.includes('Provider approval pending'));assert.equal(await page.locator('[data-action="svc-pay"]').count(),0,'Pending approval must not be reported as collected or paid twice');
  await page.setViewportSize({width:1440,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:evidence+'/charter-live-desktop.png',fullPage:true});
  let started;const wait=new Promise(resolve=>{started=resolve;});delayed=started;await page.evaluate(()=>document.querySelector('[data-action="svc-refresh-order"]').click());await wait;await page.evaluate(()=>window.signOut());release();delayed=null;

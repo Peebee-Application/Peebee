@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { OrderRow } from "@peebee/shared";
 import {activeOrderCard} from "./active-order-card";
+import { scheduledCarNotice } from "./car-scheduled-notice";
 import {publishActiveOrder,readActiveOrder,subscribeActiveOrder} from "./active-order-store";
 const base={id:"o",customer_id:"c",type:"shopping",is_ride:0,restaurant_id:null,store_id:null,stage:"Shop",rider_id:"r",rider_name:"Kato M.",pin_code:"1234",payment_rail:"float",destination_area:"Namate"} as OrderRow;
 test("each active order category has a distinct label and real stage copy",()=>{
@@ -32,4 +33,26 @@ test("shared active-order updates do not cross accounts or live/practice scopes"
   publishActiveOrder("c:live",base);assert.equal(readActiveOrder("c:live"),base);assert.equal(readActiveOrder("other:live"),undefined);assert.equal(readActiveOrder("c:practice"),undefined);
   publishActiveOrder("c:live",null);assert.equal(readActiveOrder("c:live"),null);assert.equal(updates,2);
   unsubscribe();publishActiveOrder("c:practice",base);assert.equal(updates,2);assert.equal(readActiveOrder("c:live"),undefined);
+});
+
+test("scheduled Car notices distinguish Uganda pickup requests from confirmed driver arrival", () => {
+  const booking = { scheduledFor: "2027-01-07T21:30:00.000Z", serviceGroup: "standard", vehicleKind: "passenger" };
+  const expectedTime = new Intl.DateTimeFormat("en-UG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Kampala" }).format(new Date(booking.scheduledFor));
+  const unassigned = scheduledCarNotice(booking, "Match", false);
+  assert.equal(unassigned?.label, `Requested pickup: ${expectedTime} (EAT)`);
+  assert.match(expectedTime, /8 Jan 2027/); // UTC evening is the next calendar day in Uganda.
+  assert.match(unassigned?.detail ?? "", /Driver not assigned yet/);
+  const assigned = scheduledCarNotice(booking, "Match", true);
+  assert.equal(assigned?.label, unassigned?.label);
+  assert.match(assigned?.detail ?? "", /not a confirmed arrival estimate/);
+  assert.equal(scheduledCarNotice(booking, "PickedUp", true)?.detail, null);
+  assert.equal(scheduledCarNotice(booking, "Settle", true)?.detail, null);
+  assert.equal(scheduledCarNotice(booking, "Cancelled", true), null);
+  assert.equal(scheduledCarNotice({ ...booking, scheduledFor: null }, "Match", false), null);
+  assert.equal(scheduledCarNotice({ ...booking, scheduledFor: "invalid" }, "Match", false), null);
+  for (const other of [{ serviceGroup: "luxury" }, { serviceGroup: "ambulance" }, { vehicleKind: "cargo" }]) {
+    const special = scheduledCarNotice({ ...booking, ...other }, "Match", false);
+    assert.match(special?.label ?? "", /^Scheduled pickup:/);
+    assert.equal(special?.detail, null);
+  }
 });

@@ -15,7 +15,7 @@ import { api, errorMessage } from "../../lib/api";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { currentLocationPlace, loadPlaces, placeFields, placeFromSaved, type Place, type PlacesBootstrap } from "../../lib/places";
 import {
-  arrivalLabel, bodaExact, bodaFare, carPickupTimeBlock, categoryFare, formatUgx, haversineKm, predictUsual, rideBoardWhenChoices, toLocalInput, whenLabel, withinSchedule,
+  arrivalLabel, bodaExact, bodaFare, carPickupTimeBlock, categoryFare, formatUgx, haversineKm, matchingRideQuote, predictUsual, rideBoardArrivalMinutes, rideBoardDistanceLabel, rideBoardWhenChoices, toLocalInput, whenLabel, withinSchedule,
 } from "../../lib/ride-home";
 import { saveSelfDriveRoute } from "../../lib/selfdrive-route";
 import { useSpecialCarServices } from "../../lib/special-car";
@@ -145,8 +145,7 @@ export function RideHome() {
   // Multi-stop + Name your fare (Boda).
   const [stops, setStops] = useState<Place[]>([]);
   const [stopPicker, setStopPicker] = useState(false);
-  const [rideQuote, setRideQuote] = useState<RideQuote | null>(null);
-  const [rideQuoteState, setRideQuoteState] = useState<"idle" | "loading" | "ok" | "failed">("idle");
+  const [rideQuoteResult, setRideQuoteResult] = useState<{ key: string; quote: RideQuote | null; state: "loading" | "ok" | "failed" } | null>(null);
   const [nyfOn, setNyfOn] = useState(false);
   const [nyfValue, setNyfValue] = useState<number | null>(null);
   const [offering, setOffering] = useState(false);
@@ -240,20 +239,23 @@ export function RideHome() {
   // per-stop fee, and the Name-your-fare band. If the API doesn't offer it
   // (older server), stops and offers simply aren't shown.
   const stopsKey = stops.map((s) => `${s.lat},${s.lng}`).join(";");
+  const bodaQuoteKey = routeKey == null ? null : `${routeKey}:${stopsKey}`;
+  const currentRideQuote = matchingRideQuote(rideQuoteResult, bodaQuoteKey);
+  const rideQuote = currentRideQuote?.quote ?? null;
+  const rideQuoteState = currentRideQuote?.state ?? (bodaQuoteKey == null ? "idle" : "loading");
   useEffect(() => {
-    setRideQuote(null);
-    if (!routeKey || p?.lat == null || p.lng == null || d?.lat == null || d.lng == null) { setRideQuoteState("idle"); return; }
+    if (!bodaQuoteKey || p?.lat == null || p.lng == null || d?.lat == null || d.lng == null) return;
     let live = true;
-    setRideQuoteState("loading");
+    setRideQuoteResult({ key: bodaQuoteKey, quote: null, state: "loading" });
     api.getRideQuote({
       pickupLat: p.lat, pickupLng: p.lng, destinationLat: d.lat, destinationLng: d.lng,
       stops: stops.filter((s) => s.lat != null && s.lng != null).map((s) => ({ lat: s.lat!, lng: s.lng! })),
     })
-      .then((q) => { if (live) { setRideQuote(q); setRideQuoteState("ok"); } })
-      .catch(() => { if (live) setRideQuoteState("failed"); });
+      .then((q) => { if (live) setRideQuoteResult({ key: bodaQuoteKey, quote: q, state: "ok" }); })
+      .catch(() => { if (live) setRideQuoteResult({ key: bodaQuoteKey, quote: null, state: "failed" }); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeKey, stopsKey]);
+  }, [bodaQuoteKey]);
   const maxStops = rideQuoteState === "ok" ? rideQuote?.maxStops ?? 0 : 0;
   const offerBand = rideQuote?.offers ?? null;
 
@@ -265,7 +267,7 @@ export function RideHome() {
     const out: BoardOption[] = [];
     if (bodaOn) out.push({
       id: "boda", prefer: "boda", title: "Boda", icon: BodaIcon, direct: true,
-      sub: later ? "Boda rides are booked for now" : multi ? `${stops.length} stop${stops.length === 1 ? "" : "s"} · +${formatUgx(rideQuote?.stopFees ?? 0)} stop fees` : "Quickest through traffic",
+      sub: later ? "Boda rides are booked for now" : multi ? `${stops.length} stop${stops.length === 1 ? "" : "s"} · ${rideQuote ? `+${formatUgx(rideQuote.stopFees)} stop fees` : "Checking stop fees"}` : "Motorcycle ride",
       // The server quote when there is one; otherwise the same rate the server uses (single destination only).
       fare: rideQuote?.quote ?? (multi ? null : bodaFare(km, rates?.ratePerKm, rates?.minimum)),
       roundedFrom: rideQuote ? rideQuote.roundedFrom ?? null : multi || rates == null ? null : bodaExact(km, rates.ratePerKm, rates.minimum),
@@ -320,8 +322,7 @@ export function RideHome() {
     if (next && next.id !== selected) setSelected(next.id);
   }, [route, options, prefer, selected]);
   const chosen = options.find((o) => o.id === selected) ?? null;
-  const stopMinutes = stops.length * 3;
-  const arrive = arrivalLabel(rideMin != null ? rideMin + stopMinutes : null, whenAt);
+  const arrive = arrivalLabel(rideBoardArrivalMinutes(rideMin, stops.length), whenAt);
 
   // Name your fare: only for Boda "now", only when the server offers a band.
   const nyfAvailable = chosen?.id === "boda" && !whenAt && !!offerBand && rideQuote != null;
@@ -572,8 +573,8 @@ export function RideHome() {
                   <span className="block truncate text-sm font-semibold text-ink-500">{route.pickup?.label ?? "Pickup"}</span>
                   <span className="block truncate text-[15px] font-bold text-ink">{route.destination.label}</span>
                   <span className="flex flex-wrap gap-1.5 text-xs font-semibold text-ink-500">
-                    {roadKm != null && <span className="ride-pill"><Route className="h-3.5 w-3.5" aria-hidden />{roadKm.toFixed(1)} km</span>}
-                    {rideMin != null && <span className="ride-pill"><Clock className="h-3.5 w-3.5" aria-hidden />{rideMin} min ride</span>}
+                    {roadKm != null && <span className="ride-pill"><Route className="h-3.5 w-3.5" aria-hidden />{rideBoardDistanceLabel(roadKm, !!road, stops.length > 0)}</span>}
+                    {rideMin != null && stops.length === 0 && <span className="ride-pill"><Clock className="h-3.5 w-3.5" aria-hidden />{rideMin} min est.</span>}
                     {canChooseTime ? (
                       <button type="button" className="ride-pill" aria-label={`Pickup time: ${whenLabel(whenAt)}`} aria-expanded={whenOpen}
                         aria-controls="ride-board-when" onClick={() => setWhenOpen((open) => !open)}>
@@ -608,7 +609,7 @@ export function RideHome() {
               <fieldset>
                 <legend className="mb-2 flex w-full items-baseline justify-between">
                   <span className="text-[15px] font-bold text-ink">Compare rides</span>
-                  <span className="text-xs font-semibold text-ink-500">Upfront fares · pay by MoMo</span>
+                  <span className="text-xs font-semibold text-ink-500">Compare fares · review before paying</span>
                 </legend>
                 <div className="ride-board overflow-hidden rounded-[22px]">
                   {options.map((o) => {
@@ -687,6 +688,21 @@ export function RideHome() {
                 </div>
               </fieldset>
 
+              {chosen?.id === "boda" && (
+                <section className="rounded-2xl border border-[rgb(var(--color-ink-500)/0.2)] p-3 text-xs text-ink-500" aria-label="Boda fare breakdown">
+                  {rideQuoteState === "ok" && rideQuote ? (
+                    <>
+                      <dl className="space-y-1">
+                        <div className="flex justify-between gap-3"><dt>App fare before stop fees</dt><dd className="font-semibold tabular-nums text-ink">{formatUgx(rideQuote.base)}</dd></div>
+                        {rideQuote.stops > 0 && <div className="flex justify-between gap-3"><dt>Stop fees ({rideQuote.stops})</dt><dd className="font-semibold tabular-nums text-ink">{formatUgx(rideQuote.stopFees)}</dd></div>}
+                        <div className="flex justify-between gap-3 font-semibold text-ink"><dt>Quoted fare</dt><dd className="tabular-nums">{formatUgx(rideQuote.quote)}</dd></div>
+                      </dl>
+                      <p className="mt-2">Fare uses {rideQuote.distanceKm.toFixed(1)} km straight-line distance through all selected places, adjusted by applicable pricing settings. Road distance may vary.</p>
+                    </>
+                  ) : <p>Estimated fare only. The app will check the current quote before booking. Boda pricing uses straight-line distance, not road distance.</p>}
+                  {stops.length > 0 && <p className="mt-1">The route estimate above excludes detours through stops. Arrival time will depend on the full journey.</p>}
+                </section>
+              )}
               {nyfAvailable && offerBand && rideQuote && nyfValue != null && (
                 <NameYourFare on={nyfOn} onToggle={setNyfOn} quote={rideQuote.quote} band={offerBand} value={nyfValue} onChange={setNyfValue} />
               )}

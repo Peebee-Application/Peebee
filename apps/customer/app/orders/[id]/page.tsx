@@ -658,9 +658,12 @@ export default function OrderDetailPage() {
           onConfirmCancelSearch={confirmCancelSearch}
           onChanged={() => void load().catch(() => {})}
           onRated={handleRated}
-          onComplete={() => run(() => api.handoverOrder(orderId, order.pin_code as string))}
+          onComplete={(confirmChauffeurService) => run(() => api.handoverOrder(orderId, order.pin_code as string, confirmChauffeurService))}
           onCashPaid={() => run(() => api.confirmRideCashPaid(orderId))}
         />
+        {order.passenger_name && <div className="mx-auto max-w-lg px-4 pb-6">
+          <PassengerCard name={order.passenger_name} phone={order.passenger_phone ?? null} shareToken={order.share_token ?? null} stage={order.stage} />
+        </div>}
         {carpoolHold && <div className="px-5 pb-6"><CarpoolSeatSummary hold={carpoolHold}/></div>}
         {overlays}
       </>
@@ -709,9 +712,6 @@ export default function OrderDetailPage() {
         )}
         {!!order.is_ride && order.stage !== "Cancelled" && (
           <CarRideNotice orderId={orderId} stage={order.stage} hasDriver={!!order.rider_id} onChanged={() => void load().catch(() => {})} />
-        )}
-        {!!order.is_ride && order.passenger_name && order.stage !== "Cancelled" && (
-          <PassengerCard name={order.passenger_name} phone={order.passenger_phone ?? null} shareToken={order.share_token ?? null} />
         )}
         {(awaitingRiderOrPayment || order.stage === "Cancelled") && order.type === "parcel" && order.pickup_area && (
           <p className="flex items-center gap-1.5 text-sm text-ink-500">

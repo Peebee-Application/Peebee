@@ -28,7 +28,18 @@ const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString(
 export const carNow: Scenario = (c, call) => book(call, "car ride", "/car/bookings", carTrip(c, { serviceTier: "convenient", vehicleSize: "normal" }));
 export const carComfortLarge: Scenario = (c, call) => book(call, "comfort minivan", "/car/bookings", carTrip(c, { serviceTier: "comfort", vehicleSize: "large" }));
 export const carScheduled: Scenario = (c, call) => book(call, "scheduled car", "/car/bookings", carTrip(c, { serviceTier: "convenient", vehicleSize: "normal", scheduledFor: inHours(4) }));
-export const luxuryHire: Scenario = (c, call) => book(call, "luxury hire", "/car/bookings", carTrip(c, { categoryId: "peebee-luxury-sedan", hireHours: 3, scheduledFor: inHours(6) }));
+export const luxuryHire: Scenario = async (c, call) => {
+  const input = carTrip(c, {
+    categoryId: "peebee-luxury-sedan", hireHours: 3, scheduledFor: inHours(6),
+    vipRequirements: { passengers: 1, luggage: 0, wheelchairAccessible: false, extras: [] },
+  });
+  const review = await call("POST", "/car/vip/quote", input);
+  if (review.status !== 200) {
+    console.error("Practice demo luxury review refused:", review.status, JSON.stringify(review.body).slice(0, 200));
+    return null;
+  }
+  return book(call, "luxury hire", "/car/bookings", { ...input, vipQuoteId: review.body.quoteId, vipExpectedFare: review.body.fare });
+};
 export const ambulance: Scenario = (c, call) => book(call, "ambulance", "/car/bookings", carTrip(c, { categoryId: "peebee-ambulance-basic" }));
 export const cargoMove: Scenario = (c, call) => book(call, "cargo move", "/car/bookings", carTrip(c, { categoryId: "peebee-cargo-pickup", cargoDescription: "Sofa set and two mattresses" }));
 

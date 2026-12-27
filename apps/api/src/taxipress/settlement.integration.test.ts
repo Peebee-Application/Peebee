@@ -148,6 +148,12 @@ test("taxipress: boarding confirmation and settlement", async (t) => {
       const row = await client.execute({ sql: "SELECT commission, driver_amount, payment_method FROM taxipress_settlements WHERE booking_id = ?", args: [paid.booking.id] });
       assert.deepEqual([row.rows[0].commission, row.rows[0].driver_amount, row.rows[0].payment_method], [1000, 9000, "app"]);
       assert.equal(await balance("d1"), 0, "the driver's personal wallet is unchanged");
+      const manifest = await json<{ bookings: Array<{ id: string; status: string; paymentStatus: string; settlementRecorded: boolean }> }>(await call("d1", "taxipress/taxi/me"));
+      const passenger = manifest.bookings.find((booking) => booking.id === paid.booking.id);
+      assert.ok(passenger);
+      assert.equal(passenger.status, "boarded");
+      assert.equal(passenger.paymentStatus, "paid");
+      assert.equal(passenger.settlementRecorded, true);
     });
 
     await t.test("a passenger can only board once", async () => {

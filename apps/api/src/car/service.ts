@@ -286,22 +286,49 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     ? (JSON.parse(String(moveRow.agreement_snapshot_json)) as { shares?: CarShares; deal?: DealTerms | null; assignmentId?: string | null; vehicleId?: string | null; ownerId?: string | null })
     : null;
   let shares = snapshot?.shares ?? resolveShares(category, (await getCarSettings()).shares);
-  // RS2-04: For RideShare seat bookings, honor the immutable accepted shares snapshot frozen at booking time.
-  if (!snapshot?.shares && (await hasTable("carpool_seats")) && (await hasColumn("carpool_seats", "terms_snapshot_json"))) {
-    const snapRow = (await db.execute({ sql: "SELECT terms_snapshot_json FROM carpool_seats WHERE order_id = ? LIMIT 1", args: [orderId] })).rows[0] as Row | undefined;
-    if (snapRow?.terms_snapshot_json) {
-      try {
-        const snap = JSON.parse(String(snapRow.terms_snapshot_json)) as { shares?: { owner?: number; driver?: number; platform?: number } };
-        const s = snap?.shares;
-        if (s && Number.isFinite(s.owner) && Number.isFinite(s.driver) && Number.isFinite(s.platform) && Number(s.owner) + Number(s.driver) + Number(s.platform) === 100) {
-          shares = { owner: Number(s.owner), driver: Number(s.driver), platform: Number(s.platform) };
+  // RS2-04 / RS2R-04: For RideShare seat bookings, verify real collected payment exists and honor the immutable accepted shares snapshot (fail closed if corrupted).
+  if (!snapshot?.shares && (await hasTable("carpool_seats"))) {
+    const hasTermsSnap = await hasColumn("carpool_seats", "terms_snapshot_json");
+    const snapRow = (await db.execute({
+      sql: `SELECT id${hasTermsSnap ? ", terms_snapshot_json" : ""} FROM carpool_seats WHERE order_id = ? LIMIT 1`,
+      args: [orderId],
+    })).rows[0] as Row | undefined;
+    if (snapRow) {
+      const paid = (await db.execute({
+        sql: "SELECT 1 FROM payments WHERE order_id = ? AND type = 'collection' AND status = 'successful' LIMIT 1",
+        args: [orderId],
+      })).rows.length > 0;
+      if (!paid) return false;
+      if (hasTermsSnap && snapRow.terms_snapshot_json) {
+        let validSnapShares: { owner: number; driver: number; platform: number } | null = null;
+        try {
+          const snap = JSON.parse(String(snapRow.terms_snapshot_json)) as { shares?: { owner?: number; driver?: number; platform?: number } };
+          const s = snap?.shares;
+          if (s && Number.isFinite(s.owner) && Number.isFinite(s.driver) && Number.isFinite(s.platform) && Number(s.owner) + Number(s.driver) + Number(s.platform) === 100) {
+            validSnapShares = { owner: Number(s.owner), driver: Number(s.driver), platform: Number(s.platform) };
+          }
+        } catch {
+          validSnapShares = null;
         }
-      } catch { /* fall back to resolved category/default shares */ }
+        if (!validSnapShares) return false;
+        shares = validSnapShares;
+      }
     }
   }
   const driverId = String(order.rider_id);
+  const reservation = (await hasTable("vip_reservations")) ? (await db.execute({
+    sql: "SELECT * FROM vip_reservations WHERE order_id = ? AND environment = ? AND driver_id = ?",
+    args: [orderId, String(order.environment), driverId],
+  })).rows[0] : undefined;
+  const agreement = reservation ? JSON.parse(String(reservation.agreement_json)) as {
+    shares: CarShares; deal: DealTerms | null; assignedAt: string;
+  } : null;
+  if (agreement) shares = agreement.shares;
   const withTerms = await hasColumn("vehicle_assignments", "fee_type");
-  const assignment = (
+  const assignment = reservation ? (await db.execute({
+    sql: "SELECT id AS assignment_id, rent_paid_total FROM vehicle_assignments WHERE id = ?",
+    args: [String(reservation.assignment_id)],
+  })).rows[0] : (
     await db.execute({
       sql: `SELECT v.id, v.owner_id, a.id AS assignment_id, a.assigned_at${withTerms ? ", a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.rent_paid_total" : ""}
             FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id
@@ -309,15 +336,16 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
       args: [driverId, String(booking.vehicle_id ?? "")],
     })
   ).rows[0] as Row | undefined;
-  const deal = snapshot ? (snapshot.deal ?? null) : (withTerms ? dealOf(assignment) : null);
-  const owed = deal && assignment ? rentDue(deal, new Date(`${String(assignment.assigned_at).replace(" ", "T")}Z`), Number(assignment.rent_paid_total ?? 0)) : 0;
+  const deal = agreement ? agreement.deal : snapshot ? (snapshot.deal ?? null) : (withTerms ? dealOf(assignment) : null);
+  const rentPaid = Number(assignment?.rent_paid_total ?? 0);
+  const owed = deal && assignment ? rentDue(deal, new Date(`${String(agreement?.assignedAt ?? assignment.assigned_at).replace(" ", "T")}Z`), rentPaid) : 0;
   // MOVE-DA05: Contracted loading labor (helper_fare) is reconciled directly to the crew/driver executing loading,
   // while transport/access pool is split per the frozen owner/driver/platform agreement.
   const helperPayout = moveRow ? Math.min(pool, Math.max(0, Number(moveRow.helper_fare ?? 0))) : 0;
   const splitBasePool = pool - helperPayout;
   const parts = splitWithDeal(splitBasePool, shares, deal, owed);
-  const vehicleId = (booking.vehicle_id as string | null) ?? snapshot?.vehicleId ?? (assignment ? String(assignment.id) : null);
-  const ownerId = (booking.owner_id as string | null) ?? snapshot?.ownerId ?? (assignment ? String(assignment.owner_id) : null);
+  const vehicleId = reservation ? String(reservation.vehicle_id) : (booking.vehicle_id as string | null) ?? snapshot?.vehicleId ?? (assignment ? String(assignment.id) : null);
+  const ownerId = reservation ? String(reservation.owner_id) : (booking.owner_id as string | null) ?? snapshot?.ownerId ?? (assignment ? String(assignment.owner_id) : null);
   // No owner on record (shouldn't happen): the owner's part goes to the driver rather than being lost.
   const environment = order.environment === "sandbox" ? "sandbox" : "live";
   const ownerAmount = ownerId ? parts.owner : 0;
@@ -347,7 +375,8 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     args: [vehicleId, ownerId, driverId, effectiveShares.owner, effectiveShares.driver, effectiveShares.platform, pool, ownerAmount, driverAmount, parts.platform, orderId],
   };
   const rentStmt: DbStatement[] = parts.rentCollected > 0 && assignment
-    ? [{ sql: "UPDATE vehicle_assignments SET rent_paid_total = rent_paid_total + ? WHERE id = ?", args: [parts.rentCollected, String(assignment.assignment_id)] }]
+    ? [{ sql: `UPDATE vehicle_assignments SET rent_paid_total = rent_paid_total + ? WHERE id = ?${reservation ? " AND rent_paid_total = ?" : ""}`,
+        args: [parts.rentCollected, String(assignment.assignment_id), ...(reservation ? [rentPaid] : [])] }, ...(reservation ? [requireChangedRow] : [])]
     : [];
   const eventStmt: DbStatement = {
     sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Settle', ?, ?)",
@@ -380,6 +409,7 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     return true;
   }
 
+  if (reservation) throw new Error("VIP settlement requires the provider wallet migration");
   // Fallback when provider_wallets migration has not landed yet.
   await executeBatch([
     ...leadingStatements,
