@@ -134,3 +134,24 @@ export function rideProgress(stage: string): number {
 export function formatUgx(n: number): string {
   return `UGX ${n.toLocaleString("en-UG")}`;
 }
+
+/** Describe the offer relative to the server's fare, not a prediction of rider behaviour. */
+export function offerTone(amount: number, quote: number): { label: string; hint: string; tone: "low" | "fair" | "quick" } {
+  if (amount < quote * 0.9) return { label: "Low offer", hint: "Below the app fare; riders may counter or decline", tone: "low" };
+  if (amount < quote) return { label: "Near app fare", hint: "Below the app fare; rider acceptance is not guaranteed", tone: "fair" };
+  return { label: amount === quote ? "App fare" : "Above app fare", hint: "Riders may accept, counter or decline; pickup time is not guaranteed", tone: "quick" };
+}
+
+/** Ride board route estimates are direct pickup-to-destination; they don't include intermediate detours. */
+export function rideBoardDistanceLabel(km: number, roadRoute: boolean, hasStops: boolean): string {
+  const basis = roadRoute ? "road estimate" : "straight-line";
+  return `${km.toFixed(1)} km ${basis}${hasStops ? " (direct)" : ""}`;
+}
+export function rideBoardArrivalMinutes(minutes: number | null, stops: number): number | null {
+  return stops > 0 ? null : minutes;
+}
+
+/** Only show a server quote for the currently selected coordinates and ordered stop list. */
+export function matchingRideQuote<T extends { key: string }>(response: T | null, key: string | null): T | null {
+  return key != null && response?.key === key ? response : null;
+}
