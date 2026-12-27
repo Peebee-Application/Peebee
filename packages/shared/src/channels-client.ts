@@ -159,7 +159,12 @@ export type LiveHostView = { id: string; postId: string; status: "ready" | "live
 /** A broadcast (videos aired back to back) or a premiere (a video's first showing). */
 export type AiringView = {
   id: string; kind: "broadcast" | "premiere"; status: "scheduled" | "on_air" | "ended"; title: string | null; startsAt: string; endsAt: string;
+  /** Duration of one pass, excluding repeat plays and transition grace. */
   durationSeconds: number; items: number; loops: number; reminders: number; remindMe: boolean;
+  /** Scheduled content across all plays, not actual delivered/viewed time. */
+  scheduledContentSeconds?: number;
+  /** Time after scheduled content before the scheduler closes the airing. */
+  scheduleGraceSeconds?: number;
 };
 export type AiringPlay = {
   kind: "broadcast" | "premiere"; status: "on_air"; serverNow: string; startsAt: string; endsAt: string;

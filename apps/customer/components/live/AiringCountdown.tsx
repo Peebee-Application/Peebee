@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 
-import { KIND_LABEL, countdownText, whenText } from "@peebee/shared/creator-studio/airing-format";
+import { KIND_LABEL, countdownText, whenText, airingContentLabel } from "@peebee/shared/creator-studio/airing-format";
 export { KIND_LABEL, countdownText, whenText };
 
 /**
@@ -52,6 +52,7 @@ export function AiringCountdown({ post, event, fullscreen, onStarted }: { post: 
   // "absolute" and "relative" must not both be on one element: whichever the stylesheet lists last would win.
   const frame = fullscreen ? "absolute inset-0" : "relative aspect-[4/5] w-full overflow-hidden rounded-3xl";
   const label = KIND_LABEL[event.kind];
+  const schedule = airingContentLabel(event);
   return (
     <div className={`${frame} flex flex-col items-center justify-center gap-4 bg-neutral-950 p-6 text-center text-white ${fullscreen ? "pr-20" : ""}`}>
       {post.media.coverUrl && <div className="absolute inset-0 bg-cover bg-center opacity-35" style={{ backgroundImage: `url(${post.media.coverUrl})` }} aria-hidden />}
@@ -61,6 +62,7 @@ export function AiringCountdown({ post, event, fullscreen, onStarted }: { post: 
         <h2 className="text-xl font-extrabold leading-tight">{event.title || post.caption}</h2>
         <div role="timer" aria-label={`Starts in ${countdownText(left)}`} className="text-5xl font-extrabold tabular-nums">{left > 0 ? countdownText(left) : "Starting…"}</div>
         <p className="inline-flex items-center gap-1.5 text-sm text-white/80"><CalendarClock className="h-4 w-4" aria-hidden />{whenText(event.startsAt)}</p>
+        {schedule&&<p className="text-xs text-white/80">{schedule}</p>}
         {!post.isMine ? (
           <button type="button" disabled={busy} onClick={() => void toggle()} aria-pressed={remind.on} className={`inline-flex min-h-12 items-center gap-2 rounded-full px-6 text-sm font-bold transition active:scale-95 disabled:opacity-60 ${remind.on ? "bg-white/90 text-ink" : "bg-gold text-ink-gold"}`}>
             {remind.on ? <><BellRing className="h-4 w-4" aria-hidden />Reminder set</> : <><Bell className="h-4 w-4" aria-hidden />Remind me</>}
