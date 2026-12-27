@@ -354,24 +354,54 @@ test("Rides P0/P1 remediation suite: shared world/auth/lifecycle/settlement + Am
 
   await t.test("Selfdrive & Owner-driver deals: licence date, inspection photos/lock, deposit rollback, finance resolve, per-world rent", async () => {
     await setPlatformEnvironment("live");
-    await client.execute("INSERT INTO selfdrive_renter_kyc (user_id, nin, national_id_key, residential_address, residence_method, status) VALUES ('cust', 'CM900001234567', 'kyc/cust-id.jpg', 'Kololo Plot 1', 'bill', 'approved')");
-    await client.execute("INSERT INTO rental_listings (vehicle_id, daily_price, deposit_amount, active, environment) VALUES ('v_rs', 90000, 50000, 1, 'live')");
+    // A fully reviewed synthetic renter and listing match the current live-mode booking contract.
+    // This suite binds an isolated in-memory database; no actual identity, documents or funds are used.
+    const verifiedThrough = new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10);
+    await client.execute({
+      sql: `INSERT INTO selfdrive_renter_kyc (
+        user_id, nin, national_id_key, residential_address, residence_method, residence_bill_key,
+        permit_number, permit_expiry, permit_photo_key, date_of_birth, review_expires_at,
+        permit_verified, permit_verified_by, permit_verified_at, status
+      ) VALUES ('cust', 'CM900001234567', 'kyc/cust-id.jpg', 'Kololo Plot 1', 'bill', 'kyc/cust-bill.jpg',
+        'UG123456', ?, 'kyc/cust-permit.jpg', '1990-01-01', ?, 1, 'finance_adm', datetime('now'), 'approved')`,
+      args: [verifiedThrough, verifiedThrough],
+    });
+    await client.execute({
+      sql: `INSERT INTO rental_listings (
+        vehicle_id, daily_price, deposit_amount, active, environment,
+        insurance_expires_on, roadworthy_expires_on, insurance_verified, insurance_verified_by,
+        insurance_verified_at, roadworthy_verified, roadworthy_verified_by, roadworthy_verified_at
+      ) VALUES ('v_rs', 90000, 50000, 1, 'live', ?, ?, 1, 'finance_adm', datetime('now'),
+        1, 'finance_adm', datetime('now'))`,
+      args: [verifiedThrough, verifiedThrough],
+    });
 
     const startsAt = new Date(Date.now() + 2 * 3600_000).toISOString();
-    const endsAt = new Date(Date.now() + 26 * 3600_000).toISOString();
+    const endsAt = new Date(new Date(startsAt).getTime() + 24 * 3600_000).toISOString();
+    const quote = await call("POST", "/car/rentals/quote", "cust", {
+      vehicleId: "v_rs", startsAt, endsAt, periodType: "full_day",
+    });
+    assert.equal(quote.status, 200, JSON.stringify(quote.body));
+    assert.ok(quote.body.quoteId);
+    assert.equal(quote.body.total, 140000);
+    const acceptedBooking = {
+      vehicleId: "v_rs", startsAt, endsAt, licenceNumber: "UG123456", periodType: "full_day",
+      termsAccepted: true, termsVersion: quote.body.termsVersion, ageConfirmed: true,
+      quoteId: quote.body.quoteId, expectedTotal: quote.body.total, quoteVersion: quote.body.quoteVersion,
+    };
 
-    // Impossible licence expiry 2099-99-99 rejected (400)
+    // Impossible licence expiry 2099-99-99 rejected (400), after meeting earlier consent prerequisites.
     const badLic = await call("POST", "/car/rentals", "cust", {
-      vehicleId: "v_rs", startsAt, endsAt, licenceNumber: "UG123456", licenceExpiry: "2099-99-99",
+      ...acceptedBooking, licenceExpiry: "2099-99-99", requestIdempotencyKey: "rides-selfdrive-invalid-licence",
     });
     assert.equal(badLic.status, 400);
     assert.equal(badLic.body.error, "invalid_licence_expiry");
 
-    // Valid booking
+    // Valid booking through the same reviewed quote, with accepted terms and distinct request intent.
     const rnt = await call("POST", "/car/rentals", "cust", {
-      vehicleId: "v_rs", startsAt, endsAt, licenceNumber: "UG123456", licenceExpiry: "2030-12-31",
+      ...acceptedBooking, licenceExpiry: verifiedThrough, requestIdempotencyKey: "rides-selfdrive-valid-booking",
     });
-    assert.equal(rnt.status, 201);
+    assert.equal(rnt.status, 201, JSON.stringify(rnt.body));
     const rentalId = String(rnt.body.id);
 
     // Cross-world decision denied
