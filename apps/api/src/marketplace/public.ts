@@ -23,14 +23,16 @@ export function withPracticeStorePhotos(row: Row): Row {
  * A store's plan (`pro_tier`, `elite_tier`) is never public: customers don't see subscription status.
  */
 const PUBLIC_STORE_FIELDS = [
-  "id", "name", "slug", "category", "sub_category", "description", "announcement", "logo_url", "banner_url",
+  "id", "name", "slug", "category", "sub_category", "department", "description", "announcement", "logo_url", "banner_url",
   "address", "lat", "lng", "is_open", "delivery_enabled", "pickup_enabled",
-  "min_order_amount", "is_live", "live_channel_title", "live_stream_url", "live_started_at",
+  "min_order_amount", "inventory_mode", "mall_id", "mall_name", "opening_hours_json",
+  "delivery_eta_min_minutes", "delivery_eta_max_minutes",
+  "is_live", "live_channel_title", "live_stream_url", "live_started_at",
   "live_viewer_count", "custom_domain", "theme_layout", "theme_accent", "hero_headline",
   "hero_subheadline", "hero_cta_text", "seo_title", "seo_description", "loyalty_enabled",
   "loyalty_cashback_percent", "b2b_wholesale_enabled", "b2b_min_order_amount", "web_store_enabled",
   // computed by the route
-  "distance_km", "subdomain_url", "marketplace_url",
+  "distance_km", "subdomain_url", "marketplace_url", "open_now",
 ] as const;
 
 export function toPublicStore(row: Row): Row {

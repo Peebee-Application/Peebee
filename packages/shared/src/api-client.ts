@@ -2832,13 +2832,39 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
 
     // Marketplace Customer Endpoints
-    async getMarketplaceStores(category?: string, lat?: number | null, lng?: number | null) {
+    async getMarketplaceStores(
+      category?: string,
+      lat?: number | null,
+      lng?: number | null,
+      options?: { department?: string; mallId?: string; limit?: number; offset?: number },
+    ) {
       const params = new URLSearchParams();
       if (category) params.set("category", category);
       if (lat != null && !isNaN(lat)) params.set("lat", String(lat));
       if (lng != null && !isNaN(lng)) params.set("lng", String(lng));
+      if (options?.department && options.department !== "all") params.set("department", options.department);
+      if (options?.mallId) params.set("mallId", options.mallId);
+      if (options?.limit != null) params.set("limit", String(options.limit));
+      if (options?.offset != null) params.set("offset", String(options.offset));
       const q = params.toString() ? `?${params.toString()}` : "";
-      return request<{ stores: any[] }>(`/v1/marketplace/stores${q}`);
+      return request<{ stores: any[]; total?: number; hasMore?: boolean; nextOffset?: number | null; demoCatalog?: boolean }>(`/v1/marketplace/stores${q}`);
+    },
+    async getMarketplaceMalls() {
+      return request<{
+        malls: Array<{
+          id: string;
+          slug: string;
+          name: string;
+          area: string | null;
+          city: string;
+          address: string | null;
+          lat: number | null;
+          lng: number | null;
+          verificationStatus: string;
+          storeCount: number;
+        }>;
+        groupingOnly: boolean;
+      }>("/v1/marketplace/malls");
     },
     async getStoreFollow(id: string) {
       return request<{ following: boolean }>(`/v1/marketplace/stores/${encodeURIComponent(id)}/follow`);
@@ -2955,12 +2981,35 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         appliedDiscount?: {
           id: string;
           storeId: string;
+          storeName?: string;
           code: string;
           title: string;
           kind: "percent" | "fixed" | "free_delivery" | "bogo";
           discountAmount: number;
           freeDelivery: boolean;
+          minOrderAmount?: number;
+          expiresAt?: string | null;
+          bogoRule?: string;
         } | null;
+        appliedDiscounts?: Array<{
+          id: string;
+          storeId: string;
+          storeName?: string;
+          code: string;
+          title: string;
+          kind: "percent" | "fixed" | "free_delivery" | "bogo";
+          discountAmount: number;
+          freeDelivery: boolean;
+          minOrderAmount?: number;
+          expiresAt?: string | null;
+          bogoRule?: string;
+        }>;
+        promoPolicy?: {
+          stackingMode: "per_store" | "single_basket";
+          autoSelectionRule: "highest_value";
+          bogoRule: string;
+          minimumBasis: string;
+        };
         loyaltyCashbackUgx?: number;
         deliveryFee: number;
         total: number;
@@ -2970,7 +3019,16 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         options?: { rider: number; relay: number | null };
         /** "Direct" (one rider all the way) is promised in under this many hours (admin setting). */
         directMaxHours?: number;
-        stores: Array<{ storeId: string; storeName: string; itemsTotal: number; deliveryFee: number }>;
+        stores: Array<{
+          storeId: string;
+          storeName: string;
+          rawItemsTotal?: number;
+          discountAmount?: number;
+          itemsTotal: number;
+          deliveryFee: number;
+          freeDelivery?: boolean;
+          inventoryMode?: string;
+        }>;
         /** One rider's whole trip along the road; null without a delivery location. */
         trip?: BagTrip | null;
         /** A long trip by matatu relay: the rider collects from every store first. */
