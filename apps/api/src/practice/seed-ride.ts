@@ -1,5 +1,6 @@
 import { PRACTICE_ENTEBBE } from "@peebee/shared/practice-entebbe";
 import { type DbStatement } from "../db/client.js";
+import { hasTable } from "../lib/schema.js";
 import { runSeed } from "./batch.js";
 import { PRACTICE_CUSTOMERS } from "./personas.js";
 
@@ -67,6 +68,12 @@ const TRIPS = [
 
 export async function seedRide(): Promise<void> {
   const s: DbStatement[] = [];
+  const vipReady = await hasTable("vip_vehicle_inventory");
+  if (vipReady) s.push({
+    sql: `INSERT OR IGNORE INTO users (id, phone, name, password_hash, role, status, phone_verified_at, admin_role)
+          VALUES ('prac_vip_reviewer', '0000003199', 'Practice VIP reviewer', ?, 'admin', 'active', datetime('now'), 'super_admin')`,
+    args: [NO_PASSWORD],
+  });
 
   PRACTICE_OWNERS.forEach((o, i) => {
     s.push(user(o.id, o.name, `00000030${String(i + 1).padStart(2, "0")}`));
@@ -80,6 +87,9 @@ export async function seedRide(): Promise<void> {
     const pos = at(d.d[0], d.d[1]);
     s.push(user(id, d.name, `00000031${d.n}`));
     s.push({ sql: "INSERT OR IGNORE INTO car_partners (user_id, owner_status, driver_status, reviewed_at) VALUES (?, 'none', 'approved', datetime('now'))", args: [id] });
+    if (vipReady && d.category.startsWith("peebee-luxury-")) {
+      s.push({ sql: "UPDATE car_partners SET licence_key = ?, licence_expiry = '2035-12-31' WHERE user_id = ?", args: [`practice/licence-${d.n}.jpg`, id] });
+    }
     s.push({
       sql: `INSERT OR IGNORE INTO vehicles (id, owner_id, category_id, plate, make, model, year, colour, status, reviewed_at, service_class, condition_grade, seat_capacity, features_json, accepts_convenient)
             VALUES (?, ?, ?, ?, ?, ?, 2020, 'White', 'approved', datetime('now'), ?, 'excellent', ?, '["Air conditioning","Bluetooth"]', 1)`,
@@ -87,6 +97,14 @@ export async function seedRide(): Promise<void> {
     });
     s.push({ sql: "INSERT OR IGNORE INTO vehicle_assignments (id, vehicle_id, driver_id, status, assigned_by) VALUES (?, ?, ?, 'active', ?)", args: [`prac_asg_${d.n}`, vehicleId, id, owner] });
     s.push({ sql: "INSERT OR REPLACE INTO car_driver_state (driver_id, vehicle_id, online, lat, lng) VALUES (?, ?, 1, ?, ?)", args: [id, vehicleId, pos.lat, pos.lng] });
+    if (vipReady && d.category.startsWith("peebee-luxury-")) s.push({
+      sql: `INSERT OR IGNORE INTO vip_vehicle_inventory (vehicle_id, environment, passenger_seats, luggage_pieces, wheelchair_accessible, extras_json, verification_expires_at, verified_by)
+            VALUES (?, 'sandbox', ?, ?, 0, ?, '2035-12-31T23:59:59.000Z', 'prac_vip_reviewer')`,
+      args: [vehicleId, d.seats, d.seats - 1, JSON.stringify([
+        { kind: "child_seat", quantity: 1, unitPrice: 5000 }, { kind: "flowers", quantity: 1, unitPrice: 15000 },
+        { kind: "airport_meet", quantity: 1, unitPrice: 0 }, { kind: "water", quantity: d.seats, unitPrice: 0 },
+      ])],
+    });
   }
 
   for (const r of RENTALS) {
