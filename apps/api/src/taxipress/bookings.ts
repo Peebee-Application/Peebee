@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { taxipressFarePerSeat } from "@peebee/shared";
+import { taxipressFarePerSeat, type TaxipressManifestRequests } from "@peebee/shared";
 import { markOpenTicket, openTicketColumnsReady, openTicketOf } from "./open-tickets.js";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
@@ -221,6 +221,8 @@ export type ManifestPassenger = {
   children: number;
   bags: number;
   travellerName: string | null;
+  requests: TaxipressManifestRequests | null;
+  settlementRecorded: boolean;
 };
 
 /** The passengers booked on a taxi, for its driver. */
@@ -229,15 +231,25 @@ export async function manifestFor(queueId: string): Promise<ManifestPassenger[]>
   await releaseStaleBookings();
   const rows = (await db.execute({ sql: `${SQL.replace("u.name AS driver_name", "u.name AS driver_name, pu.name AS passenger_name, pu.phone AS passenger_phone").replace("LEFT JOIN users u ON u.id = b.driver_id", "LEFT JOIN users u ON u.id = b.driver_id LEFT JOIN users pu ON pu.id = b.passenger_id")}
       WHERE b.queue_id = ? AND b.status != 'cancelled' ORDER BY b.created_at`, args: [queueId] })).rows as Row[];
+  const languages = (await getTaxipressSettings()).languages;
   return Promise.all(rows.map(async (row) => {
     const b = await toBooking(row, false);
     const d = b.details;
+    const hasRequests = d && (d.children > 0 || d.luggageAmount > 0 ||
+      Object.values(d.luggage).some((qty) => (qty ?? 0) > 0) ||
+      (d.assistance != null && d.assistance !== "none") || d.language != null);
     return {
       id: b.id, passengerName: (row.passenger_name as string | null) ?? null, passengerPhone: (d?.forSomeoneElse && d.travellerPhone) || ((row.passenger_phone as string | null) ?? null),
       seats: b.seats, amount: b.amount, paymentMethod: b.paymentMethod, paymentStatus: b.paymentStatus, status: b.status,
       seatNumbers: b.seatNumbers,
-      adults: d?.adults ?? b.seats, children: d?.children ?? 0, bags: d ? luggageCount(JSON.stringify(d.luggage)) : 0,
+      adults: d && d.adults + d.childSeats === b.seats ? d.adults : Math.max(0, b.seats - (d?.childSeats ?? 0)), children: d?.children ?? 0, bags: d ? luggageCount(JSON.stringify(d.luggage)) : 0,
       travellerName: d?.forSomeoneElse ? d.travellerName : null,
+      requests: d && hasRequests ? {
+        childSeats: d.childSeats, luggage: d.luggage, luggageAmount: d.luggageAmount,
+        assistance: d.assistance, language: d.language,
+        languageName: languages.find((item) => item.code === d.language)?.name ?? null,
+      } : null,
+      settlementRecorded: b.receiptRef != null,
     };
   }));
 }
