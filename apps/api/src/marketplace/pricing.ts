@@ -16,7 +16,28 @@ export type ClientCheckoutItem = {
   imageUrl?: string;
 };
 
-export type PricingFailure = { ok: false; status: 400 | 409; error: string; message: string; productId: string; storeId?: string; shortfallUgx?: number };
+export type PricingFailure = {
+  ok: false;
+  status: 400 | 409;
+  error: string;
+  message: string;
+  productId: string;
+  storeId?: string;
+  shortfallUgx?: number;
+  minOrderUgx?: number;
+  subtotalUgx?: number;
+};
+
+/**
+ * Single effective per-store minimum order policy (RET-DA05):
+ * null/undefined or <= 0 means no store minimum (0 UGX).
+ * Always evaluated against the store's gross catalogue subtotal before discounts or delivery fees.
+ */
+export function effectiveStoreMinimumUgx(minOrderAmount: unknown): number {
+  if (minOrderAmount == null || minOrderAmount === "") return 0;
+  const parsed = Number(minOrderAmount);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
+}
 export type PricingSuccess<T extends ClientCheckoutItem> = { ok: true; items: T[]; sellableStores: ReadonlyMap<string, Row> };
 
 /**
@@ -136,12 +157,13 @@ export function retailCheckoutRefusal(pricing: PricingSuccess<ClientCheckoutItem
   for (const [storeId, store] of sellableStores) {
     const total = totals.get(storeId);
     if (!total) continue;
-    const shortfallUgx = Number(store.min_order_amount ?? 0) - total.subtotal;
+    const minOrderUgx = effectiveStoreMinimumUgx(store.min_order_amount);
+    const shortfallUgx = minOrderUgx - total.subtotal;
     if (!Number.isFinite(shortfallUgx) || shortfallUgx <= 0) continue;
     return {
       ok: false, status: 400, error: "store_minimum_not_met",
-      message: `Add UGX ${shortfallUgx.toLocaleString("en-UG")} of items from ${String(store.name)} to meet this store’s minimum.`,
-      productId: total.productId, storeId, shortfallUgx,
+      message: `Add UGX ${shortfallUgx.toLocaleString("en-UG")} of items from ${String(store.name)} to meet this store’s UGX ${minOrderUgx.toLocaleString("en-UG")} minimum (based on catalogue subtotal before discounts).`,
+      productId: total.productId, storeId, shortfallUgx, minOrderUgx, subtotalUgx: total.subtotal,
     };
   }
   return null;

@@ -78,6 +78,12 @@ export default function RentPage() {
   const [kycBusy, setKycBusy] = useState(false);
   const [issuedPins, setIssuedPins] = useState<Record<string, { pin: string; phase: string; expiresAt?: string }>>({});
   const [disputeNotes, setDisputeNotes] = useState<Record<string, string>>({});
+  const [extHours, setExtHours] = useState<Record<string, string>>({});
+  const [termsVersion] = useState("2026-12-v1");
+  const [incidentOpen, setIncidentOpen] = useState<string | null>(null);
+  const [incidentType, setIncidentType] = useState<"breakdown" | "collision" | "lost_keys" | "replacement_requested">("breakdown");
+  const [incidentNote, setIncidentNote] = useState("");
+  const [bookingKeyMap, setBookingKeyMap] = useState<Record<string, string>>({});
   const [inspectionModal, setInspectionModal] = useState<{
     rentalId: string;
     plate?: string | null;
@@ -195,7 +201,12 @@ export default function RentPage() {
     try {
       const end = rentalEnd();
       const expectedTotal = rentalQuote(v, periodType, hourCount, dayCount) + v.deposit;
-      const requestIdempotencyKey = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `rm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const intentSig = `${v.id}:${startsAt}:${end.toISOString()}:${periodType}:${expectedTotal}`;
+      let requestIdempotencyKey = bookingKeyMap[intentSig];
+      if (!requestIdempotencyKey) {
+        requestIdempotencyKey = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `rm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        setBookingKeyMap((prev) => ({ ...prev, [intentSig]: requestIdempotencyKey! }));
+      }
       const created = await api.rentalRequest({
         vehicleId: v.id,
         startsAt: new Date(startsAt).toISOString(),
@@ -249,6 +260,45 @@ export default function RentPage() {
       await api.submitRentalDisputeResponse(rentalId, note);
       setNotice("Your response has been added for Peebee review.");
       setDisputeNotes((prev) => ({ ...prev, [rentalId]: "" }));
+      loadMine();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function requestExtension(r: Rental) {
+    const extraHrs = Math.max(1, Math.min(72, Number(extHours[r.id] || "2") || 2));
+    const nextEnd = new Date(new Date(r.ends_at).getTime() + extraHrs * 3_600_000).toISOString();
+    const hourlyRate = r.hourly_price ?? Math.round((r.rent_amount / Math.max(1, r.days)) * 1.2 / 24);
+    const expectedAdditionalRent = extraHrs * hourlyRate;
+    setBusy(`ext_${r.id}`);
+    setError("");
+    try {
+      const res = await api.requestRentalExtension(r.id, nextEnd, true, {
+        expectedAdditionalRent,
+        termsAccepted: true,
+        termsVersion,
+      });
+      setNotice(`Extension requested (+${extraHrs}h · ${ugx(res.additionalRent)}). Waiting for owner approval.`);
+      loadMine();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function submitIncident(rentalId: string) {
+    if (incidentNote.trim().length < 3) return;
+    setBusy(`inc_${rentalId}`);
+    setError("");
+    try {
+      await api.reportRentalIncident(rentalId, incidentType, incidentNote.trim());
+      setNotice("Incident logged. Peebee and the owner have been notified.");
+      setIncidentOpen(null);
+      setIncidentNote("");
       loadMine();
     } catch (err) {
       setError(errorMessage(err));
@@ -637,7 +687,47 @@ export default function RentPage() {
                     Confirm return & get PIN
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setIncidentOpen(incidentOpen === r.id ? null : r.id)}
+                  className="min-h-9 rounded-full bg-red-50 px-3 text-xs font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300"
+                >
+                  Report incident
+                </button>
               </>
+            )}
+            {r.status === "active" && (
+              <div className="flex w-full items-center gap-2 pt-1">
+                <input
+                  type="number"
+                  min={1}
+                  max={72}
+                  value={extHours[r.id] ?? "2"}
+                  onChange={(e) => setExtHours((p) => ({ ...p, [r.id]: e.target.value }))}
+                  aria-label="Extra hours"
+                  className="w-20 rounded-xl border border-[var(--border-faint)] px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={busy === `ext_${r.id}`}
+                  onClick={() => requestExtension(r)}
+                  className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink"
+                >
+                  Request +{extHours[r.id] ?? "2"}h extension
+                </button>
+              </div>
+            )}
+            {incidentOpen === r.id && (
+              <div className="w-full space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
+                <Select value={incidentType} onValueChange={(v) => setIncidentType(v as typeof incidentType)} className={field}>
+                  <option value="breakdown">Breakdown / Tow needed</option>
+                  <option value="collision">Collision / Accident</option>
+                  <option value="lost_keys">Lost keys</option>
+                  <option value="replacement_requested">Request replacement car</option>
+                </Select>
+                <input value={incidentNote} onChange={(e) => setIncidentNote(e.target.value)} placeholder="Describe location and what happened" className={field} />
+                <button type="button" disabled={busy === `inc_${r.id}` || incidentNote.trim().length < 3} onClick={() => submitIncident(r.id)} className="min-h-9 rounded-full bg-gold px-4 text-xs font-bold text-ink-gold disabled:opacity-50">Submit incident</button>
+              </div>
             )}
             {(r.status === "completed" || r.status === "disputed") && (
               <button

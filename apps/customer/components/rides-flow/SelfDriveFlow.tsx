@@ -15,8 +15,9 @@ import { B4Row, BeforeYouPay, Chips, cx, DAYPART_TIMES, daypartOf, ErrorNote, He
 type Step = "dates" | "cars" | "car" | "before" | "payment" | "booked";
 type Filter = "all" | "vip" | "standard" | "suv" | "vans";
 type PeriodType = "hourly" | "half_day" | "full_day";
-type State = { step: Step; start: string; end: string; time: string; periodType: PeriodType; hours: number; vehicleId: string | null; filter: Filter; rentalId: string | null; rentalStatus: string | null; replacePermit: boolean };
-const START: State = { step: "dates", start: "", end: "", time: "09:00", periodType: "full_day", hours: 3, vehicleId: null, filter: "all", rentalId: null, rentalStatus: null, replacePermit: false };
+type State = { step: Step; start: string; end: string; time: string; periodType: PeriodType; hours: number; vehicleId: string | null; filter: Filter; rentalId: string | null; rentalStatus: string | null; replacePermit: boolean; requestKey: string };
+const newRequestKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `sd-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+const START: State = { step: "dates", start: "", end: "", time: "09:00", periodType: "full_day", hours: 3, vehicleId: null, filter: "all", rentalId: null, rentalStatus: null, replacePermit: false, requestKey: "" };
 const BACK: Partial<Record<Step, Step>> = { cars: "dates", car: "cars", before: "car", payment: "before" };
 const FILTERS: Array<{ id: Filter; label: string; icon?: typeof Crown }> = [
   { id: "all", label: "All" }, { id: "vip", label: "VIP", icon: Crown }, { id: "standard", label: "Standard" }, { id: "suv", label: "SUV & 4WD" }, { id: "vans", label: "Vans" },
@@ -64,7 +65,8 @@ export function SelfDriveFlow() {
   const [bill, setBill] = useState<File | null>(null);
   const [termsVersion, setTermsVersion] = useState<string>("2026-12-v1");
   const [minRenterAge, setMinRenterAge] = useState<number>(23);
-  const [requestKey] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `sd-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`));
+  const requestKey = s.requestKey || newRequestKey();
+  useEffect(() => { if (!s.requestKey) patch({ requestKey }); }, [s.requestKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -113,12 +115,31 @@ export function SelfDriveFlow() {
 
   async function continueToPayment() {
     setError(null);
-    if (!verified && profile?.status !== "pending") {
+    if (profile?.status === "pending") {
+      setError("Your identity and driving permit documents are currently under review. Payment unlocks once approved.");
+      return;
+    }
+    if (!verified) {
       if (!idPhoto || !nin.trim() || !address.trim() || !bill) { setIdSheet(true); return; }
       setBusy(true);
       try {
-        await api.submitSelfDriveRenterProfile({ nin: nin.trim(), residentialAddress: address.trim(), residenceMethod: "bill", nationalId: idPhoto, residenceBill: bill });
-        setProfile(await api.selfDriveRenterProfile());
+        await api.submitSelfDriveRenterProfile({
+          nin: nin.trim(),
+          residentialAddress: address.trim(),
+          residenceMethod: "bill",
+          nationalId: idPhoto,
+          residenceBill: bill,
+          permitPhoto: permitPhoto ?? undefined,
+          permitNumber: permitNo.trim() || undefined,
+          permitExpiry: permitExp || undefined,
+        });
+        const updated = await api.selfDriveRenterProfile();
+        setProfile(updated);
+        if (updated.status !== "approved") {
+          setError("Your identity and permit documents were submitted for review. Payment unlocks once approved.");
+          setBusy(false);
+          return;
+        }
       } catch (e) { setError(errorMessage(e)); setBusy(false); return; }
       setBusy(false);
     }
@@ -127,7 +148,7 @@ export function SelfDriveFlow() {
 
   async function payNow() {
     if (!car || busy) return;
-    if (pay === "momo") { router.push(`/wallet?topup=${rent + deposit}`); return; }
+    if (pay === "momo") { router.push(`/wallet?topup=${rent + deposit}&returnTo=${encodeURIComponent("/rent")}`); return; }
     setBusy(true); setError(null);
     try {
       const licenceNumber = returning ? savedPermit!.licence_number : permitNo.trim();

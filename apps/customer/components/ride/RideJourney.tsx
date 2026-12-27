@@ -85,32 +85,32 @@ export function RideJourney({
   let title: string;
   let sub: string | null;
   if (moment === "ready") {
-    title = `Your ${Kind} is confirmed`;
-    sub = `${firstName ?? "Your rider"} is getting ready to come to you`;
+    title = moving ? "Your truck is confirmed" : `Your ${Kind} is confirmed`;
+    sub = `${firstName ?? (moving ? "Your driver" : "Your rider")} is getting ready to head to collection`;
   } else if (moment === "onway") {
-    title = `Your ${Kind} is on the way`;
+    title = moving ? "Your truck is on the way" : `Your ${Kind} is on the way`;
     sub = [firstName, order.eta_minutes ? `~${order.eta_minutes} min away` : null].filter(Boolean).join(" · ") || null;
   } else if (moment === "here") {
-    title = "Your ride is here";
-    sub = firstName ? `${firstName} is waiting at your pickup point` : "Your rider is waiting at your pickup point";
+    title = moving ? "Truck arrived for loading" : "Your ride is here";
+    sub = firstName ? `${firstName} is at collection — verify manifest & loading` : "Your driver is waiting at collection";
   } else if (moment === "riding") {
-    title = "Ride on…";
+    title = moving ? "Cargo in transit" : "Ride on…";
     sub = `To ${destination}${order.eta_minutes ? ` · ~${order.eta_minutes} min` : ""}`;
   } else if (moment === "arrived") {
-    title = "You’ve arrived!";
+    title = moving ? "Move delivered" : "You’ve arrived!";
     sub = destination;
   } else if (awaitingPay) {
     title = group === "ambulance" ? "Crew accepted · payment required" : `Pay to confirm your ${Kind}`;
     sub = group === "ambulance" ? "Acceptance does not mean the ambulance is already on its way." : firstName ? `${firstName} is matched` : "Your rider is matched";
   } else {
-    title = scheduled ? "Ride booked" : `Finding your ${Kind}…`;
-    sub = scheduled ? new Date(scheduled).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" }) : paid && !order.rider_id ? "Paid. Waiting for a rider to take it" : "This usually takes a minute";
+    title = scheduled ? (moving ? "Move booked" : "Ride booked") : `Finding your ${Kind}…`;
+    sub = scheduled ? new Date(scheduled).toLocaleString("en-UG", { dateStyle: "medium", timeStyle: "short" }) : paid && !order.rider_id ? "Paid. Waiting for an eligible driver to accept" : "This usually takes a minute";
   }
 
   const at = STEPS.indexOf(moment);
 
   useRegisterNavPrimaryAction(moment === "riding" ? {
-    label: "I’VE ARRIVED", confirmation: true, confirmationLabel: "I’VE ARRIVED", closeToHome: true,
+    label: moving ? "CONFIRM UNLOADING" : "I’VE ARRIVED", confirmation: true, confirmationLabel: moving ? "CONFIRM UNLOADING" : "I’VE ARRIVED", closeToHome: true,
     disabled: busy || !order.pin_code, busy, onClick: onComplete,
   } : moment === "arrived" ? arrivalPayment.receiptAvailable ? {
     label: "View receipt", icon: ReceiptText, closeToHome: true, onClick: () => setReceiptOpen(true),

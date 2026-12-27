@@ -12,6 +12,8 @@ export type ServeClaims = {
   creator: string | null;
   viewer: string;
   slot: string;
+  /** Unix seconds when issued. */
+  iat?: number;
   /** Unix seconds. */
   exp: number;
 };

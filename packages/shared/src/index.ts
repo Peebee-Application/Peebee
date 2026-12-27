@@ -77,6 +77,10 @@ export {
   startPracticeMode,
 } from "./practice-runtime.js";
 export type {
+  MoveManifestInput,
+  MoveQuoteResponse,
+  AdminMoveQueueItem,
+  AdminMoveClaim,
   ListStatus,
   ListSummary,
   ListItem,
@@ -179,6 +183,7 @@ export type {
   AdminSelfDriveRenterKyc,
   RentalVehicle,
   OwnerRentalVehicle,
+  RentalExtension,
   AdminRental,
   CarpoolTrip,
   CarpoolSeatHold,

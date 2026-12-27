@@ -77,6 +77,10 @@ import type {
   AdminCarCategoryInput,
   AdminCarPartner,
   AdminCarVehicle,
+  AdminMoveClaim,
+  AdminMoveQueueItem,
+  MoveManifestInput,
+  MoveQuoteResponse,
   AdminStats,
   AuthUser,
   AvailableJob,
@@ -2832,13 +2836,39 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     },
 
     // Marketplace Customer Endpoints
-    async getMarketplaceStores(category?: string, lat?: number | null, lng?: number | null) {
+    async getMarketplaceStores(
+      category?: string,
+      lat?: number | null,
+      lng?: number | null,
+      options?: { department?: string; mallId?: string; limit?: number; offset?: number },
+    ) {
       const params = new URLSearchParams();
       if (category) params.set("category", category);
       if (lat != null && !isNaN(lat)) params.set("lat", String(lat));
       if (lng != null && !isNaN(lng)) params.set("lng", String(lng));
+      if (options?.department && options.department !== "all") params.set("department", options.department);
+      if (options?.mallId) params.set("mallId", options.mallId);
+      if (options?.limit != null) params.set("limit", String(options.limit));
+      if (options?.offset != null) params.set("offset", String(options.offset));
       const q = params.toString() ? `?${params.toString()}` : "";
-      return request<{ stores: any[] }>(`/v1/marketplace/stores${q}`);
+      return request<{ stores: any[]; total?: number; hasMore?: boolean; nextOffset?: number | null; demoCatalog?: boolean }>(`/v1/marketplace/stores${q}`);
+    },
+    async getMarketplaceMalls() {
+      return request<{
+        malls: Array<{
+          id: string;
+          slug: string;
+          name: string;
+          area: string | null;
+          city: string;
+          address: string | null;
+          lat: number | null;
+          lng: number | null;
+          verificationStatus: string;
+          storeCount: number;
+        }>;
+        groupingOnly: boolean;
+      }>("/v1/marketplace/malls");
     },
     async getStoreFollow(id: string) {
       return request<{ following: boolean }>(`/v1/marketplace/stores/${encodeURIComponent(id)}/follow`);
@@ -2955,12 +2985,35 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         appliedDiscount?: {
           id: string;
           storeId: string;
+          storeName?: string;
           code: string;
           title: string;
           kind: "percent" | "fixed" | "free_delivery" | "bogo";
           discountAmount: number;
           freeDelivery: boolean;
+          minOrderAmount?: number;
+          expiresAt?: string | null;
+          bogoRule?: string;
         } | null;
+        appliedDiscounts?: Array<{
+          id: string;
+          storeId: string;
+          storeName?: string;
+          code: string;
+          title: string;
+          kind: "percent" | "fixed" | "free_delivery" | "bogo";
+          discountAmount: number;
+          freeDelivery: boolean;
+          minOrderAmount?: number;
+          expiresAt?: string | null;
+          bogoRule?: string;
+        }>;
+        promoPolicy?: {
+          stackingMode: "per_store" | "single_basket";
+          autoSelectionRule: "highest_value";
+          bogoRule: string;
+          minimumBasis: string;
+        };
         loyaltyCashbackUgx?: number;
         deliveryFee: number;
         total: number;
@@ -2970,7 +3023,16 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         options?: { rider: number; relay: number | null };
         /** "Direct" (one rider all the way) is promised in under this many hours (admin setting). */
         directMaxHours?: number;
-        stores: Array<{ storeId: string; storeName: string; itemsTotal: number; deliveryFee: number }>;
+        stores: Array<{
+          storeId: string;
+          storeName: string;
+          rawItemsTotal?: number;
+          discountAmount?: number;
+          itemsTotal: number;
+          deliveryFee: number;
+          freeDelivery?: boolean;
+          inventoryMode?: string;
+        }>;
         /** One rider's whole trip along the road; null without a delivery location. */
         trip?: BagTrip | null;
         /** A long trip by matatu relay: the rider collects from every store first. */
@@ -3518,6 +3580,73 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async bookCar(input: CarBookingInput & { scheduledFor?: string }) {
       return request<{ order: OrderRow }>("/v1/car/bookings", { method: "POST", body: JSON.stringify(input) });
     },
+    async createMoveQuote(input: {
+      categoryId: string;
+      pickupArea?: string;
+      pickupAddress?: string;
+      pickupLat: number;
+      pickupLng: number;
+      destinationArea?: string;
+      destinationAddress?: string;
+      destinationLat: number;
+      destinationLng: number;
+      manifest: MoveManifestInput;
+      helpersRequested?: number;
+      scheduledFor?: string;
+    }) {
+      return request<MoveQuoteResponse>("/v1/car/move/quotes", { method: "POST", body: JSON.stringify(input) });
+    },
+    async bookMoveFromQuote(input: { quoteId: string; requestId: string; senderName?: string; senderPhone?: string; recipientName?: string; recipientPhone?: string }) {
+      return request<{ order: OrderRow; move: Record<string, unknown>; resumed?: boolean }>("/v1/car/move/bookings", { method: "POST", body: JSON.stringify(input) });
+    },
+    async getMoveBooking(orderId: string) {
+      return request<{ role: string; move: Record<string, unknown>; manifest: MoveManifestInput; orderStage: string; revisions: Array<Record<string, unknown>>; evidence: Array<Record<string, unknown>>; claims: Array<Record<string, unknown>>; events: Array<Record<string, unknown>> }>(`/v1/car/move/bookings/${orderId}`);
+    },
+    async moveArriveCollection(orderId: string) {
+      return request<{ ok: true; freightStage: string }>(`/v1/car/move/bookings/${orderId}/arrive-collection`, { method: "POST" });
+    },
+    async moveConfirmManifest(orderId: string) {
+      return request<{ ok: true; bothAgreed: boolean; freightStage: string }>(`/v1/car/move/bookings/${orderId}/manifest-confirm`, { method: "POST" });
+    },
+    async moveConfirmLoading(orderId: string, input?: { loadingCode?: string; conditionNote?: string }) {
+      return request<{ ok: true; custodyActive: boolean; freightStage: string }>(`/v1/car/move/bookings/${orderId}/loading-confirm`, { method: "POST", body: JSON.stringify(input ?? {}) });
+    },
+    async moveTransit(orderId: string, action: "depart" | "arrive_destination") {
+      return request<{ ok: true; freightStage: string }>(`/v1/car/move/bookings/${orderId}/transit`, { method: "POST", body: JSON.stringify({ action }) });
+    },
+    async moveConfirmUnloading(orderId: string, input: { condition: "good" | "partial" | "damaged" | "refused"; conditionNote?: string; unloadingCode?: string }) {
+      return request<{ ok: true; bothConfirmed?: boolean; custodyActive: boolean; freightStage: string; claimId?: string }>(`/v1/car/move/bookings/${orderId}/unloading-confirm`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async moveProposeRevision(orderId: string, input: { reason: "extra_distance" | "stairs_access" | "extra_labor" | "waiting_time" | "load_change" | "extra_stop"; details: string; deltaAmount: number }) {
+      return request<{ id: string; status: string }>(`/v1/car/move/bookings/${orderId}/revisions`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async moveDecideRevision(orderId: string, revId: string, approve: boolean) {
+      return request<{ ok: true; status: string }>(`/v1/car/move/bookings/${orderId}/revisions/${revId}/decide`, { method: "POST", body: JSON.stringify({ approve }) });
+    },
+    async moveReportClaim(orderId: string, input: { kind: string; description: string; affectedItems?: string[]; claimedAmount?: number }) {
+      return request<{ id: string; status: string }>(`/v1/car/move/bookings/${orderId}/claims`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async moveRecovery(orderId: string, input: { action: "confirm_return_to_sender" | "release_for_rematch"; loadingCode?: string; note: string }) {
+      return request<{ ok: true; freightStage: string }>(`/v1/car/move/bookings/${orderId}/recovery`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async adminVerifyVehicleFreight(vehicleId: string, input: { verifiedPayloadKg: number; cargoLengthCm?: number | null; cargoWidthCm?: number | null; cargoHeightCm?: number | null; availableHelpers?: number; notes?: string }) {
+      return request<{ ok: true }>(`/v1/admin/car/vehicles/${vehicleId}/verify-freight`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async adminMoveQueue() {
+      return request<{ environment: string; bookings: AdminMoveQueueItem[]; activeCustodyCount: number; openClaimsCount: number }>("/v1/admin/car/move/queue");
+    },
+    async adminReviewMoveRestricted(orderId: string, status: "approved" | "rejected", note: string) {
+      return request<{ ok: true }>(`/v1/admin/car/move/bookings/${orderId}/review-restricted`, { method: "POST", body: JSON.stringify({ status, note }) });
+    },
+    async adminMoveClaims() {
+      return request<{ environment: string; claims: AdminMoveClaim[] }>("/v1/admin/car/move/claims");
+    },
+    async adminReviewMoveClaim(claimId: string, input: { decision: "approve_for_finance" | "reject"; recommendedPayoutAmount?: number; resolutionNote: string }) {
+      return request<{ ok: true; status: string }>(`/v1/admin/car/move/claims/${claimId}/review`, { method: "POST", body: JSON.stringify(input) });
+    },
+    async adminFinanceApproveMoveClaim(claimId: string, input?: { payoutAmount?: number; note?: string }) {
+      return request<{ ok: true; status: string; payoutAmount: number }>(`/v1/admin/car/move/claims/${claimId}/finance-approve`, { method: "POST", body: JSON.stringify(input ?? {}) });
+    },
 
     // Peebee Car — partners (owners and drivers)
     async carMe() {
@@ -3665,6 +3794,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       licenceNumber: string;
       licenceExpiry: string;
       periodType?: "hourly" | "half_day" | "full_day";
+      quoteId?: string;
       expectedTotal?: number;
       quoteVersion?: string;
       termsAccepted?: boolean;
@@ -3683,7 +3813,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async ownerRentals() {
       return request<{ vehicles: OwnerRentalVehicle[]; rentals: Rental[] }>("/v1/car/rentals/my-vehicles");
     },
-    async saveRentalListing(vehicleId: string, input: { dailyPrice: number; depositAmount: number; notes?: string; active: boolean; hourlyEnabled?: boolean; halfDayEnabled?: boolean; fullDayEnabled?: boolean; pickupArea?: string; pickupAddress?: string }) {
+    async saveRentalListing(vehicleId: string, input: { dailyPrice: number; depositAmount: number; notes?: string; active: boolean; hourlyEnabled?: boolean; halfDayEnabled?: boolean; fullDayEnabled?: boolean; pickupArea?: string; pickupAddress?: string; insurancePolicyRef?: string; insuranceExpiresOn?: string; roadworthyExpiresOn?: string }) {
       return request<{ ok: true }>(`/v1/car/rentals/listings/${vehicleId}`, { method: "PUT", body: JSON.stringify(input) });
     },
     async decideRental(id: string, approve: boolean) {
@@ -3692,8 +3822,28 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async handoverRental(id: string, handoverPin?: string) {
       return request<{ ok: true }>(`/v1/car/rentals/${id}/handover`, { method: "POST", body: JSON.stringify(handoverPin ? { handoverPin } : {}) });
     },
-    async returnRental(id: string, damageClaim?: number, options?: { returnPin?: string; disputed?: boolean; disputeReason?: string }) {
-      return request<{ ok: true; status: string }>(`/v1/car/rentals/${id}/return`, { method: "POST", body: JSON.stringify({ damageClaim, ...options }) });
+    async returnRental(id: string, damageClaim?: number, options?: { returnPin?: string; disputed?: boolean; disputeReason?: string; keysReturned?: boolean }) {
+      return request<{ ok: true; status: string; keysReturned?: boolean }>(`/v1/car/rentals/${id}/return`, { method: "POST", body: JSON.stringify({ damageClaim, ...options }) });
+    },
+    async confirmRentalPhysicalReturn(id: string) {
+      return request<{ ok: true; keysReturned: boolean }>(`/v1/car/rentals/${id}/confirm-physical-return`, { method: "POST" });
+    },
+    async markRentalNoShow(id: string) {
+      return request<{ ok: true; status: string; refunded?: number }>(`/v1/car/rentals/${id}/no-show`, { method: "POST" });
+    },
+    async getRentalExtensions(id: string) {
+      return request<{ extensions: import("./domain.js").RentalExtension[] }>(`/v1/car/rentals/${id}/extensions`);
+    },
+    async requestRentalExtension(
+      id: string,
+      requestedEndsAt: string,
+      acceptPrice = true,
+      options?: { expectedAdditionalRent?: number; termsAccepted?: boolean; termsVersion?: string },
+    ) {
+      return request<{ id: string; additionalRent: number; requestedEndsAt: string; expiresAt?: string; termsVersion?: string; status: string }>(`/v1/car/rentals/${id}/extensions`, { method: "POST", body: JSON.stringify({ requestedEndsAt, acceptPrice, ...options }) });
+    },
+    async decideRentalExtension(id: string, extId: string, approve: boolean) {
+      return request<{ ok: true; status: string }>(`/v1/car/rentals/${id}/extensions/${extId}/decision`, { method: "POST", body: JSON.stringify({ approve }) });
     },
     async getRentalInspections(rentalId: string) {
       return request<{ pickup: RentalInspection | null; return: RentalInspection | null; allInspections?: RentalInspection[] }>(`/v1/car/rentals/${rentalId}/inspections`);
@@ -3720,7 +3870,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async selfDriveRenterProfile() {
       return request<SelfDriveRenterKycProfile>("/v1/car/rentals/renter-profile");
     },
-    async submitSelfDriveRenterProfile(input: { nin: string; residentialAddress: string; residenceMethod: SelfDriveResidenceMethod; nationalId: Blob; rentReceipt?: Blob; landlordLetter?: Blob; residenceBill?: Blob; tenancyStart?: string; tenancyEnd?: string }) {
+    async submitSelfDriveRenterProfile(input: { nin: string; residentialAddress: string; residenceMethod: SelfDriveResidenceMethod; nationalId: Blob; rentReceipt?: Blob; landlordLetter?: Blob; residenceBill?: Blob; tenancyStart?: string; tenancyEnd?: string; permitPhoto?: Blob; permitNumber?: string; permitExpiry?: string; permitClass?: string; dateOfBirth?: string }) {
       const form = new FormData();
       form.append("nin", input.nin); form.append("residentialAddress", input.residentialAddress); form.append("residenceMethod", input.residenceMethod); form.append("nationalId", input.nationalId, "national-id-document");
       if (input.rentReceipt) form.append("rentReceipt", input.rentReceipt, "rent-receipt");
@@ -3728,6 +3878,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       if (input.residenceBill) form.append("residenceBill", input.residenceBill, "residence-bill");
       if (input.tenancyStart) form.append("tenancyStart", input.tenancyStart);
       if (input.tenancyEnd) form.append("tenancyEnd", input.tenancyEnd);
+      if (input.permitPhoto) form.append("permitPhoto", input.permitPhoto, "driving-permit");
+      if (input.permitNumber) form.append("permitNumber", input.permitNumber);
+      if (input.permitExpiry) form.append("permitExpiry", input.permitExpiry);
+      if (input.permitClass) form.append("permitClass", input.permitClass);
+      if (input.dateOfBirth) form.append("dateOfBirth", input.dateOfBirth);
       const res = await f(`${root}/v1/car/rentals/renter-profile`, { method: "POST", headers: authHeaders(), body: form });
       return json<{ ok: true; status: "pending" | "approved" }>(res);
     },
