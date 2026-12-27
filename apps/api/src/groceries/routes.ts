@@ -441,6 +441,13 @@ groceriesRoutes.get("/groceries/markets", async (c) => {
   return c.json({ markets: res.rows, enabled: true });
 });
 
+function marketFeeEstimate(market: Row, shoppingDeliveryFee: number) {
+  return {
+    shoppingFee: Number(market.default_shopping_fee ?? 3000),
+    deliveryFee: roundFare(shoppingDeliveryFee),
+  };
+}
+
 groceriesRoutes.get("/groceries/markets/:id", async (c) => {
   if (!(await hasTable("grocery_markets"))) return c.json({ error: "migration_pending" }, 503);
   const id = String(c.req.param("id"));
@@ -463,7 +470,11 @@ groceriesRoutes.get("/groceries/markets/:id", async (c) => {
     sql: "SELECT COUNT(*) AS n FROM grocery_market_outlets WHERE market_id = ? AND status = 'active'",
     args: [String(market.id)],
   })).rows[0]?.n ?? 0);
-  return c.json({ market, guides, affiliatedVendorCount: vendorCount });
+  const deliverySettings = await getDeliverySettings();
+  return c.json({
+    market, guides, affiliatedVendorCount: vendorCount,
+    feeEstimate: marketFeeEstimate(market, deliverySettings.shoppingDeliveryFee),
+  });
 });
 
 // ============================================================================
@@ -483,6 +494,7 @@ const marketOrderSchema = z.object({
     note: z.string().trim().max(240).optional(),
   })).min(1).max(50),
   approvedBudgetUgx: z.number().int().positive(),
+  expectedFees: z.object({ shoppingFee: z.number().int().nonnegative(), deliveryFee: z.number().int().nonnegative() }).optional(),
   destinationArea: z.string().trim().min(1).max(120),
   destinationAddress: z.string().trim().max(240).optional(),
   destinationLat: z.number().min(-90).max(90).optional(),
@@ -508,7 +520,7 @@ groceriesRoutes.post("/groceries/markets/:id/orders", requireAuth, async (c) => 
   const idempotencyKey = c.req.header("Idempotency-Key")?.trim() || null;
   const supportsIdem = Boolean(idempotencyKey && (await hasTable("grocery_market_order_requests")));
   const requestHash = idempotencyKey
-    ? JSON.stringify({ marketId: String(market.id), items: d.items, approvedBudgetUgx: d.approvedBudgetUgx, destinationArea: d.destinationArea, allowOutsideMarket: d.allowOutsideMarket })
+    ? JSON.stringify({ marketId: String(market.id), items: d.items, approvedBudgetUgx: d.approvedBudgetUgx, destinationArea: d.destinationArea, allowOutsideMarket: d.allowOutsideMarket, expectedFees: d.expectedFees })
     : "";
   if (supportsIdem && idempotencyKey) {
     const prev = (await db.execute({
@@ -520,14 +532,17 @@ groceriesRoutes.post("/groceries/markets/:id/orders", requireAuth, async (c) => 
         return c.json({ error: "idempotency_conflict", message: "This Idempotency-Key was already used for a different market basket." }, 409);
       }
       const existingOrder = (await db.execute({ sql: "SELECT * FROM orders WHERE id = ?", args: [String(prev.order_id)] })).rows[0];
-      const shoppingFeePrev = Number(market.default_shopping_fee ?? 3000);
-      const deliveryFeePrev = Number(existingOrder?.delivery_fee ?? 0);
+      if (!existingOrder || existingOrder.shopping_fee == null || existingOrder.delivery_fee == null) {
+        return c.json({ error: "order_recovery_pending", message: "The original order or its fees could not be confirmed. Contact support before trying again." }, 409);
+      }
+      const shoppingFeePrev = Number(existingOrder.shopping_fee);
+      const deliveryFeePrev = Number(existingOrder.delivery_fee);
       return c.json({
         ok: true,
         idempotentReplay: true,
         order: existingOrder,
         market: { id: market.id, name: market.name, shoppingFee: shoppingFeePrev },
-        fees: { shoppingFee: shoppingFeePrev, deliveryFee: deliveryFeePrev, approvedBudgetUgx: d.approvedBudgetUgx, total: Number(existingOrder?.estimated_total ?? 0) },
+        fees: { shoppingFee: shoppingFeePrev, deliveryFee: deliveryFeePrev, approvedBudgetUgx: d.approvedBudgetUgx, total: d.approvedBudgetUgx + shoppingFeePrev + deliveryFeePrev },
       }, 200);
     }
   }
@@ -550,8 +565,14 @@ groceriesRoutes.post("/groceries/markets/:id/orders", requireAuth, async (c) => 
 
   const deliverySettings = await getDeliverySettings();
 
-  const shoppingFee = Number(market.default_shopping_fee ?? 3000);
-  const deliveryFee = roundFare(deliverySettings.shoppingDeliveryFee);
+  const { shoppingFee, deliveryFee } = marketFeeEstimate(market, deliverySettings.shoppingDeliveryFee);
+  if (d.expectedFees && (d.expectedFees.shoppingFee !== shoppingFee || d.expectedFees.deliveryFee !== deliveryFee)) {
+    return c.json({
+      error: "market_fee_changed",
+      message: "Market fees have changed. Review the updated estimate before continuing.",
+      feeEstimate: { shoppingFee, deliveryFee },
+    }, 409);
+  }
   const estimatedTotal = d.approvedBudgetUgx + shoppingFee + deliveryFee;
 
   if (deliverySettings.maxOrderValue && estimatedTotal > deliverySettings.maxOrderValue) {

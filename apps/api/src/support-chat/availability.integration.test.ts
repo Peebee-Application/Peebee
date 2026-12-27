@@ -56,7 +56,12 @@ test("what a visitor is offered depends on the hours, who is online and what the
   assert.equal(on({ offlineMode: "ai_only" }, at(2, "18:00"), 2).offer, "none");
   assert.equal(on({}, at(2, "08:00"), 0).offer, "talk", "within hours and nobody watching: still offered (staff are pushed)");
   assert.deepEqual([on({ needsStaff: true }, at(2, "08:00"), 0).reason, on({ needsStaff: true }, at(2, "08:00"), 0).offer], ["nobody", "message"]);
-  assert.equal(on({ needsStaff: true }, at(2, "08:00"), null).offer, "talk", "unknown presence never blocks");
+  const unknown = on({ needsStaff: true }, at(2, "08:00"), null);
+  assert.deepEqual([unknown.state, unknown.reason, unknown.offer, unknown.agentsOnline], ["offline", null, "message", null], "required staff presence is not established");
+  assert.equal(on({ needsStaff: true, offlineMode: "ai_only" }, at(2, "08:00"), null).offer, "none");
+  assert.equal(on({ needsStaff: false }, at(2, "08:00"), null).offer, "talk", "admin can choose scheduled availability without a presence requirement");
+  assert.equal(on({ needsStaff: true }, at(2, "08:00"), 1).offer, "talk", "confirmed staff presence");
+  assert.deepEqual([on({ needsStaff: true }, at(2, "18:00"), null).reason, on({ needsStaff: true }, at(2, "18:00"), null).offer], ["hours", "message"], "outside hours takes precedence");
   assert.equal(on({}, at(2, "08:00"), 5, false).offer, "none", "the admin switch for talking to a person wins");
 });
 
