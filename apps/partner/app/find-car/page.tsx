@@ -4,6 +4,7 @@ import type { DriverCar, DriverDeals } from "@peebee/shared";
 import { CarFront, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AuthImage } from "../../components/AuthImage";
+import { DealRentCalendar } from "../../components/DealRentCalendar";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { describeTerms } from "../../lib/terms";
@@ -98,7 +99,7 @@ export default function FindCarPage() {
                 <SectionTitle title="Cars you drive" />
                 <ListRows>
                   {connections.map((c) => (
-                    <div key={c.assignmentId} className="pv-row"><span className="pv-row-text"><strong>{c.car} · {c.plate}</strong><small>{c.ownCar ? "Your own car" : "Owner " + c.ownerName}</small>{!c.ownCar && c.terms && <span className="text-sm text-ink-500 whitespace-normal break-words">{describeTerms(c.terms)}</span>}{!c.ownCar && c.terms?.feeType === "rent" && <small>Outstanding rent: UGX {c.rentOwed.toLocaleString("en-UG")}</small>}</span></div>
+                    <div key={c.assignmentId} className="pv-row"><div className="pv-row-text"><strong>{c.car} · {c.plate}</strong><small>{c.ownCar ? "Your own car" : "Owner " + c.ownerName}</small>{!c.ownCar && c.terms && <span className="text-sm text-ink-500 whitespace-normal break-words">{describeTerms(c.terms)}</span>}{!c.ownCar && c.terms?.feeType === "rent" && <><small>Outstanding rent: UGX {c.rentOwed.toLocaleString("en-UG")}</small><DealRentCalendar calendar={c.rentCalendar} /></>}</div></div>
                   ))}
                 </ListRows>
               </>

@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { describeTerms } from "../lib/terms";
 
+import { DealRentCalendar } from "./DealRentCalendar";
+
 const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
 
 /** The cars a driver is connected to on agreed terms, with rent owed and a way to pay it. */
@@ -55,7 +57,7 @@ export function DriverConnections() {
               )}
             </div>
           )}
-          {c.terms?.feeType === "rent" && <p className="text-base text-ink-500">Reported amount still owed. Outstanding rent may also be collected from ride earnings.</p>}
+          {c.terms?.feeType === "rent" && <><p className="text-base text-ink-500">Reported amount still owed. Outstanding rent may also be collected from ride earnings.</p><DealRentCalendar calendar={c.rentCalendar} /></>}
         </div>
       ))}
     </section>

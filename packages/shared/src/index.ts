@@ -171,6 +171,7 @@ export type {
   BiddingSettings,
   CarSettings,
   DealTermsView,
+  DealRentCalendar,
   DealTermsInput,
   OwnerDeals,
   DriverCar,

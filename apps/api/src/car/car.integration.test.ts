@@ -995,8 +995,15 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
 
     // Rent can also be paid from the wallet; two days on, more is owed.
     await client.execute({ sql: "UPDATE vehicle_assignments SET assigned_at = datetime('now', '-2 days') WHERE vehicle_id = ? AND status = 'active'", args: [carB] });
-    const conn = (await json(await call("GET", "/car/deals/my", "d2"))).connections[0] as { assignmentId: string; rentOwed: number };
+    const conn = (await json(await call("GET", "/car/deals/my", "d2"))).connections[0] as { assignmentId: string; rentOwed: number; rentCalendar: { startedAt: string; asOf: string; period: string; periodsAssessed: number; assessedRentUgx: number; currentPeriodEndsAt: string } };
     assert.equal(conn.rentOwed, 2000, "three started days (3,000) less the 1,000 already paid");
+    assert.equal(conn.rentCalendar.periodsAssessed, 3);
+    assert.equal(conn.rentCalendar.assessedRentUgx, 3000, "calendar is gross assessed rent rather than the outstanding balance");
+    assert.equal(Date.parse(conn.rentCalendar.currentPeriodEndsAt) - Date.parse(conn.rentCalendar.startedAt), 3 * 86_400_000);
+    const ownerCalendar = ((await json(await call("GET", "/car/deals/owner", "oc"))).vehicles.find((v: { id: string }) => v.id === carB)).driver.rentCalendar;
+    assert.equal(ownerCalendar.startedAt, conn.rentCalendar.startedAt);
+    assert.equal(ownerCalendar.assessedRentUgx, conn.rentCalendar.assessedRentUgx, "both parties see the same contracted assessment");
+    assert.equal(ownerCalendar.currentPeriodEndsAt, conn.rentCalendar.currentPeriodEndsAt);
     await client.execute("UPDATE provider_wallets SET balance=0 WHERE provider_type='car' AND environment='live' AND provider_id='d2'");
     assert.equal((await call("POST", "/car/deals/rent/pay", "d2", { assignmentId: conn.assignmentId })).status, 402, "needs the money in the wallet");
     await client.execute("UPDATE provider_wallets SET balance=5000 WHERE provider_type='car' AND environment='live' AND provider_id='d2'");

@@ -3571,6 +3571,17 @@ export type DealTermsInput = {
   notes?: string;
 };
 
+/** Read-only calendar from the agreed rate and the server's existing rent assessment.
+ * It does not certify collected funds, balance reconciliation, or future charges. */
+export type DealRentCalendar = {
+  startedAt: string;
+  asOf: string;
+  period: "day" | "week";
+  periodsAssessed: number;
+  assessedRentUgx: number;
+  currentPeriodEndsAt: string;
+};
+
 export type OwnerDeals = {
   vehicles: Array<{
     id: string;
@@ -3578,7 +3589,7 @@ export type OwnerDeals = {
     name: string;
     status: string;
     terms: (DealTermsView & { open: boolean; notes: string | null }) | null;
-    driver: { id: string; name: string; since: string | null; deal: DealTermsView | null; rentOwed: number } | null;
+    driver: { id: string; name: string; since: string | null; deal: DealTermsView | null; rentOwed: number; rentCalendar?: DealRentCalendar | null } | null;
   }>;
   requests: Array<{
     id: string;
@@ -3606,7 +3617,7 @@ export type DriverCar = {
 
 export type DriverDeals = {
   requests: Array<{ id: string; vehicleId: string; car: string; ownerName: string; status: "pending" | "accepted" | "declined" | "withdrawn"; terms: DealTermsView; createdAt: string | null }>;
-  connections: Array<{ assignmentId: string; vehicleId: string; car: string; plate: string; ownerName: string; ownCar: boolean; terms: DealTermsView | null; rentOwed: number }>;
+  connections: Array<{ assignmentId: string; vehicleId: string; car: string; plate: string; ownerName: string; ownCar: boolean; terms: DealTermsView | null; rentOwed: number; rentCalendar?: DealRentCalendar | null }>;
 };
 
 // ---------------------------------------------------------------------------

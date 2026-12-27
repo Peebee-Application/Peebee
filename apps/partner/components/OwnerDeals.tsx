@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { agreementStartedLabel, describeTerms } from "../lib/terms";
 
+import { DealRentCalendar } from "./DealRentCalendar";
+
 const ugx = (n: number) => `UGX ${Number(n).toLocaleString("en-UG")}`;
 
 /** On the owner's home: drivers asking for a car, and the drivers currently using their cars. */
@@ -61,6 +63,7 @@ export function OwnerDealsPanel() {
               <p className="text-base text-ink-500">{describeTerms(v.driver!.deal)}</p>
               {agreementStartedLabel(v.driver!.since) && <p className="text-base text-ink-500">Agreement started: {agreementStartedLabel(v.driver!.since)}</p>}
               {v.driver!.deal?.feeType === "rent" && <p className="text-base text-ink">Outstanding rent: <strong>{ugx(v.driver!.rentOwed)}</strong><span className="block text-ink-500">Reported amount still owed, not the total rent collected.</span></p>}
+              {v.driver!.deal?.feeType === "rent" && <DealRentCalendar calendar={v.driver!.rentCalendar} />}
               <button type="button" onClick={() => act(() => api.dealsEnd(v.id))} className="min-h-12 text-base font-bold text-red-600">End this agreement</button>
             </div>
           ))}
