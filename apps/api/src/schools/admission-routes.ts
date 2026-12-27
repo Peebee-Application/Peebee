@@ -126,7 +126,7 @@ schoolAdmissionRoutes.get("/schools/:schoolId/admissions", requireAuth, async (c
     await db.execute({
       sql: `SELECT a.* FROM school_academic_admissions a JOIN edu_schools s ON s.id=a.school_id
             WHERE a.school_id=? AND a.environment=? AND s.status='active'
-              AND ${schoolAnyLiveAuthorizedSQL(env, "s.id", "s.owner_id", ["sprouts", "foundations", "academy", "campus"])}
+              AND (${ACADEMIC_SCHOOL_STAGES.map(stage=>`(a.stage='${stage}' AND ${schoolLiveAuthorizedSQL(env,"s.id","s.owner_id",stageToLiveScope(stage))})`).join(" OR ")})
               AND EXISTS(SELECT 1 FROM users caller WHERE caller.id=? AND ${schoolActorSQL("s", "caller.id", authority.staffReady, "registrar", env)})
             ORDER BY a.created_at DESC,a.id LIMIT 500`,
       args: [schoolId, env, actor],

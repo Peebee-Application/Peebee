@@ -1,6 +1,6 @@
 import { db } from "../db/client.js";
 import { hasTable } from "../lib/schema.js";
-import { getOperationalSchoolEnvironment, schoolPolicyKey, type SchoolEnv } from "./live-authorization.js";
+import { getOperationalSchoolEnvironment, schoolAnyLiveAuthorizedSQL, schoolPolicyKey, type SchoolEnv } from "./live-authorization.js";
 
 export type SchoolStaffRole = "registrar" | "bursar" | "academic_coordinator" | "examiner";
 
@@ -42,9 +42,10 @@ export async function schoolActor(school: string, actor: string, role: SchoolSta
   const env = await getOperationalSchoolEnvironment();
   if (!env) return null;
   const staff = await staffSchemaReady();
+  const scopes = role === "bursar" ? ["subscription_billing","tuition_billing"] as const : ["sprouts","foundations","academy","campus"] as const;
   const row = (
     await db.execute({
-      sql: `SELECT s.id,s.owner_id,s.name,s.streams FROM edu_schools s JOIN users caller ON caller.id=? WHERE s.id=? AND s.status='active' AND s.kind!='independent_tutor' AND ${schoolActorSQL("s", "caller.id", staff, role, env)}`,
+      sql: `SELECT s.id,s.owner_id,s.name,s.streams FROM edu_schools s JOIN users caller ON caller.id=? WHERE s.id=? AND s.status='active' AND s.kind!='independent_tutor' AND ${env === "live" ? staffVerifiedUserSQL("caller") : "1=1"} AND ${schoolAnyLiveAuthorizedSQL(env,"s.id","s.owner_id",scopes)} AND ${schoolActorSQL("s", "caller.id", staff, role, env)}`,
       args: [actor, school],
     })
   ).rows[0];

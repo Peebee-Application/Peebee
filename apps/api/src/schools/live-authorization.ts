@@ -87,13 +87,35 @@ export function adaptSchoolSql(
   scopes: readonly SchoolLiveCapabilityScope[],
 ): string {
   if (env === "sandbox") return sql;
+  if (!scopes.length) throw new Error("School live scope required");
   const scopeList = scopes.map((s) => `'${s}'`).join(",");
+  const stageScopes = scopes.filter(s => ["sprouts", "foundations", "academy", "campus"].includes(s));
   return sql
     .replaceAll("'school_subscription_sandbox_policy'", "'school_subscription_live_policy'")
     .replaceAll("'sandbox'", "'live'")
     .replace(
       /\b([a-z0-9_]+)\.status\s*=\s*'pilot_approved'/gi,
-      `($1.status='pilot_approved' AND EXISTS(SELECT 1 FROM school_live_authorizations _la WHERE _la.school_id=$1.school_id AND _la.environment='live' AND _la.scope IN (${scopeList}) AND _la.status='approved' AND _la.approved_by IS NOT NULL AND _la.approved_by<>_la.proposed_by AND _la.approved_by<>_la.owner_id AND _la.proposed_by<>_la.owner_id AND _la.expires_at>datetime('now')))`,
+      (_match, profile: string) => {
+        const approved = `EXISTS(SELECT 1 FROM school_live_authorizations _la
+          JOIN edu_schools _ls ON _ls.id=_la.school_id AND _ls.owner_id=_la.owner_id
+          JOIN users _lo ON _lo.id=_ls.owner_id
+          WHERE _la.school_id=${profile}.school_id AND _la.environment='live'
+          AND _la.scope IN (${scopeList}) AND _la.status='approved'
+          AND _la.approved_by IS NOT NULL AND _la.approved_by<>_la.proposed_by
+          AND _la.approved_by<>_la.owner_id AND _la.proposed_by<>_la.owner_id
+          AND _la.expires_at>datetime('now') AND _ls.status='active'
+          AND _ls.kind!='independent_tutor' AND _lo.status='active'
+          AND (_lo.phone_verified_at IS NOT NULL OR _lo.email_verified_at IS NOT NULL))`;
+        // Shared academic queries often lack a per-row stage predicate. For
+        // these legacy queries, conservatively require every relevant stage
+        // in the school's pilot profile to remain independently authorized.
+        // A suspended stage cannot borrow a different stage's approval.
+        const stageChecks = stageScopes.length > 1 ? stageScopes.map(scope => {
+          const stage = scope === "campus" ? "compass" : scope;
+          return `(instr(','||${profile}.stages||',',',${stage},')=0 OR ${schoolLiveAuthorizedSQL("live", profile+".school_id", "(SELECT owner_id FROM edu_schools WHERE id="+profile+".school_id)", scope)})`;
+        }).join(" AND ") : "1=1";
+        return `(${profile}.status='pilot_approved' AND ${profile}.environment='live' AND ${approved} AND ${stageChecks})`;
+      },
     );
 }
 
@@ -104,7 +126,8 @@ export function adaptSchoolSql(
 export function createSchoolDb(scopes: readonly SchoolLiveCapabilityScope[]) {
   return {
     async execute(stmt: Parameters<typeof db.execute>[0]) {
-      const env = (await getSchoolEnvironment()) ?? "sandbox";
+      const env = await getSchoolEnvironment();
+      if (!env) throw new Error("School operations are unavailable in Practice.");
       if (typeof stmt === "string") {
         return db.execute(adaptSchoolSql(stmt, env, scopes));
       }
@@ -120,7 +143,8 @@ export function createSchoolExecuteBatch(scopes: readonly SchoolLiveCapabilitySc
   return async (
     statements: Parameters<typeof rawExecuteBatch>[0],
   ) => {
-    const env = (await getSchoolEnvironment()) ?? "sandbox";
+    const env = await getSchoolEnvironment();
+    if (!env) throw new Error("School operations are unavailable in Practice.");
     if (env === "sandbox") return rawExecuteBatch(statements);
     const adapted = statements.map((s) =>
       typeof s === "string"
@@ -220,6 +244,10 @@ export function schoolLiveAuthorizedSQL(
       AND la.approved_by <> la.owner_id
       AND la.proposed_by <> la.owner_id
       AND la.expires_at > datetime('now')
+      AND EXISTS (SELECT 1 FROM edu_schools ls JOIN users lo ON lo.id=ls.owner_id
+        WHERE ls.id=la.school_id AND ls.owner_id=la.owner_id AND ls.status='active'
+          AND ls.kind!='independent_tutor' AND lo.status='active'
+          AND (lo.phone_verified_at IS NOT NULL OR lo.email_verified_at IS NOT NULL))
   )`;
 }
 
@@ -247,6 +275,10 @@ export function schoolAnyLiveAuthorizedSQL(
       AND la.approved_by <> la.owner_id
       AND la.proposed_by <> la.owner_id
       AND la.expires_at > datetime('now')
+      AND EXISTS (SELECT 1 FROM edu_schools ls JOIN users lo ON lo.id=ls.owner_id
+        WHERE ls.id=la.school_id AND ls.owner_id=la.owner_id AND ls.status='active'
+          AND ls.kind!='independent_tutor' AND lo.status='active'
+          AND (lo.phone_verified_at IS NOT NULL OR lo.email_verified_at IS NOT NULL))
   )`;
 }
 

@@ -484,6 +484,8 @@ export function educationMethods(request: RequestFn) {
     async schoolTuitionPropose(schoolId:string,draft:SchoolTuitionDraft){return request<{id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/tuition-obligations`,{method:"POST",body:JSON.stringify(draft)});},
     async schoolTuitionReview(schoolId:string,id:string,revision:number,decision:"issue"|"reject"|"void",reason:string){return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/tuition-obligations/${encodeURIComponent(id)}/review`,{method:"POST",body:JSON.stringify({revision,decision,reason,confirmed:true})});},
     async schoolTuitionPay(id:string,revision:number,amountUgx:number,expectedBalanceUgx:number,requestId:string){return request<{ok:true;receipt:{id:string;reconciled:boolean}}>(`/v1/academic/me/tuition-obligations/${encodeURIComponent(id)}/pay`,{method:"POST",body:JSON.stringify({revision,amountUgx,expectedBalanceUgx,requestId,confirmSandboxWallet:true})});},
+    async schoolTuitionLiveRefund(schoolId:string,receiptId:string,reason:string){return request<{id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/tuition-live-refunds`,{method:"POST",body:JSON.stringify({receiptId,reason,confirmed:true})});},
+    async schoolTuitionLiveRefundReview(schoolId:string,refundId:string,revision:number,approve:boolean,reason:string){return request<{ok:boolean}>(`/v1/schools/${encodeURIComponent(schoolId)}/tuition-live-refunds/${encodeURIComponent(refundId)}/review`,{method:"POST",body:JSON.stringify({revision,approve,reason,confirmed:true})});},
     async schoolTuitionRefund(schoolId:string,id:string,receiptId:string,reason:string){return request<{id:string}>(`/v1/schools/${encodeURIComponent(schoolId)}/tuition-obligations/${encodeURIComponent(id)}/refunds`,{method:"POST",body:JSON.stringify({receiptId,reason,confirmed:true})});},
     async schoolTuitionRefundReview(schoolId:string,id:string,refundId:string,revision:number,approve:boolean,reason:string){return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/tuition-obligations/${encodeURIComponent(id)}/refunds/${encodeURIComponent(refundId)}/review`,{method:"POST",body:JSON.stringify({revision,approve,reason,confirmed:true})});},
     async mySchoolTuition(){return request<{ready:boolean;records:SchoolTuitionRecord[]}>(`/v1/academic/me/tuition-obligations`);},
@@ -555,7 +557,7 @@ export function educationMethods(request: RequestFn) {
     async votePrivateSchoolPoll(sessionId:string,roomId:string,pollId:string,revision:number,choice:number) {return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/polls/${encodeURIComponent(pollId)}/vote`,{method:"POST",body:JSON.stringify({revision,choice})});},
     async closePrivateSchoolPoll(sessionId:string,roomId:string,pollId:string,revision:number) {return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/private-classroom/${encodeURIComponent(roomId)}/polls/${encodeURIComponent(pollId)}/close`,{method:"POST",body:JSON.stringify({revision})});},
     async schoolClassroomReadiness(sessionId:string) {
-      return request<{ready:boolean;owner:boolean;teacher:boolean;student:boolean;teacherRoles:{id:string;accountId:string;revision:number}[];plan:{status:string;captureMode:string;revision:number;teacherRoleId?:string}|null;mediaAvailable:false}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/classroom-readiness`);
+      return request<{ready:boolean;environment?:"live"|"sandbox";owner:boolean;teacher:boolean;student:boolean;teacherRoles:{id:string;accountId:string;revision:number}[];plan:{status:string;captureMode:string;revision:number;teacherRoleId?:string}|null;mediaAvailable:false}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/classroom-readiness`);
     },
     async schoolProposeClassroom(sessionId:string,input:{teacherRoleId:string;captureMode:"fixed_indoor"|"portable_indoor"|"portable_outdoor";revision:number}) {
       return request<{ok:true}>(`/v1/academic/sessions/${encodeURIComponent(sessionId)}/classroom-readiness/propose`,{method:"POST",body:JSON.stringify(input)});
@@ -576,7 +578,7 @@ export function educationMethods(request: RequestFn) {
       return request<{ok:true}>(`/v1/schools/${encodeURIComponent(schoolId)}/academic-accounts/${encodeURIComponent(roleId)}/review`,{method:"POST",body:JSON.stringify({revision,status,identityConfirmed})});
     },
     async myAcademicAccounts() {
-      return request<{ready:boolean;roles:AcademicAccountRole[];sessions:AcademicPersonalSession[]}>("/v1/academic/me");
+      return request<{ready:boolean;environment?:"live"|"sandbox";roles:AcademicAccountRole[];sessions:AcademicPersonalSession[]}>("/v1/academic/me");
     },
     async acceptAcademicAccount(roleId:string,revision:number) {
       return request<{ok:true}>(`/v1/academic/me/${encodeURIComponent(roleId)}/accept`,{method:"POST",body:JSON.stringify({revision})});

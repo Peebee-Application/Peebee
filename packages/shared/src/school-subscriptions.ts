@@ -118,12 +118,12 @@ export type SchoolSubscriptionContractPreview = {
 export type SchoolSubscriptionCyclePreview = {
  id:string;contractId:string;cycleNumber:number;estimate:SchoolSubscriptionEstimate;measuredAt:string;periodStart:string;periodEnd:string;graceUntil:string;
  status:"quoted"|"acknowledged"|"cancelled";revision:number;
- settlementEligible?:boolean;settlement?:SchoolSubscriptionSettlement;
+ settlementEligible?:boolean;settlement?:SchoolSubscriptionSettlement;settlementPending?:boolean;
 };
 export type SchoolSubscriptionSettlement = {
  id:string;amountUgx:number;settledAt:string;method:"sandbox_wallet"|"wallet"|"mtn_momo"|"airtel_money"|"card"|"zero_charge";reconciled:boolean;
 };
 export type SchoolSubscriptionCycleView = {
- ready:boolean;enabled:boolean;rosterStudents:number;contracts:SchoolSubscriptionContractPreview[];cycles:SchoolSubscriptionCyclePreview[];
+ ready:boolean;environment?:"live"|"sandbox";enabled:boolean;rosterStudents:number;contracts:SchoolSubscriptionContractPreview[];cycles:SchoolSubscriptionCyclePreview[];
  settlementReady?:boolean;settlementEnabled?:boolean;
 };

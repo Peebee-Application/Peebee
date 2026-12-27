@@ -29,13 +29,13 @@ export const schoolClassroomReadinessRoutes=new Hono();const routes=schoolClassr
 routes.get('/academic/sessions/:sessionId/classroom-readiness',requireAuth,async c=>{
  if(!await ready())return c.json({ready:false,owner:false,teacher:false,student:false,teacherRoles:[],plan:null,mediaAvailable:false});
  const sid=c.req.param('sessionId')??'',actor=c.get('user').sub;
- const a=(await db.execute({sql:`SELECT (${owner}) AS owner,(${student}) AS student,(${ownTeacher} AND ${current}) AS teacher,q.status,q.capture_mode,q.revision,q.teacher_role_id,(${current}) AS current FROM school_academic_sessions x LEFT JOIN school_classroom_readiness q ON q.session_id=x.id WHERE x.id=? AND ${scope}`,args:[actor,actor,actor,sid]})).rows[0];
+ const a=(await db.execute({sql:`SELECT x.environment,(${owner}) AS owner,(${student}) AS student,(${ownTeacher} AND ${current}) AS teacher,q.status,q.capture_mode,q.revision,q.teacher_role_id,(${current}) AS current FROM school_academic_sessions x LEFT JOIN school_classroom_readiness q ON q.session_id=x.id WHERE x.id=? AND ${scope}`,args:[actor,actor,actor,sid]})).rows[0];
  if(!a||(!Number(a.owner)&&!Number(a.student)&&!Number(a.teacher)))return denied(c);
  const owns=Number(a.owner)===1,teaches=Number(a.teacher)===1;
  const roles=owns?(await db.execute({sql:`SELECT m.id,m.account_id,m.revision FROM school_academic_sessions x JOIN school_academic_account_roles m ON m.school_id=x.school_id AND m.class_id=x.class_id WHERE x.id=? AND ${scope} AND ${owner} AND ${teacher} ORDER BY m.account_id LIMIT 200`,args:[sid,actor]})).rows:[];
  const valid=Number(a.current)===1;
  const maySee=owns||teaches||(Number(a.student)===1&&valid&&a.status==='approved');
- return c.json({ready:true,owner:owns,teacher:teaches,student:Number(a.student)===1,teacherRoles:roles.map(r=>({id:String(r.id),accountId:String(r.account_id),revision:Number(r.revision)})),plan:maySee&&a.status?{status:valid?String(a.status):'stale',captureMode:String(a.capture_mode),revision:Number(a.revision),...(owns?{teacherRoleId:String(a.teacher_role_id)}:{})}:null,mediaAvailable:false});
+ return c.json({ready:true,environment:a.environment==="live"?"live":"sandbox",owner:owns,teacher:teaches,student:Number(a.student)===1,teacherRoles:roles.map(r=>({id:String(r.id),accountId:String(r.account_id),revision:Number(r.revision)})),plan:maySee&&a.status?{status:valid?String(a.status):'stale',captureMode:String(a.capture_mode),revision:Number(a.revision),...(owns?{teacherRoleId:String(a.teacher_role_id)}:{})}:null,mediaAvailable:false});
 });
 routes.post('/academic/sessions/:sessionId/classroom-readiness/propose',requireAuth,async c=>{
  if(!await ready())return unavailable(c);const sid=c.req.param('sessionId')??'',actor=c.get('user').sub,p=proposal.safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
