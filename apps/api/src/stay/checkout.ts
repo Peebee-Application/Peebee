@@ -133,7 +133,7 @@ stayCheckoutRoutes.post("/listings/:id/checkout", requireAuth, requireRole("cust
 });
 
 stayCheckoutRoutes.get("/checkout/:id", requireAuth, requireRole("customer"), async c => {
-  if (!(await enabled())) return c.json({ error: "stay_checkout_unavailable", message: "Stay checkout is not open." }, 503);
+  if (inPractice() || !(await hasTable("stay_checkout_intents"))) return c.json({ error: "stay_checkout_unavailable" }, 503);
   const id = c.req.param("id")!;
   const row = isStayCheckoutId(id) ? await byId(c.get("user").sub, id) : undefined;
   if (!row) return c.json({ error: "stay_checkout_not_found", message: "This Stay checkout was not found." }, 404);
@@ -141,15 +141,18 @@ stayCheckoutRoutes.get("/checkout/:id", requireAuth, requireRole("customer"), as
 });
 
 stayCheckoutRoutes.delete("/checkout/:id", requireAuth, requireRole("customer"), async c => {
-  if (!(await enabled())) return c.json({ error: "stay_checkout_unavailable", message: "Stay checkout is not open." }, 503);
+  if (inPractice() || !(await hasTable("stay_checkout_intents"))) return c.json({ error: "stay_checkout_unavailable" }, 503);
   const id = c.req.param("id")!;
   const row = isStayCheckoutId(id) ? await byId(c.get("user").sub, id) : undefined;
   if (!row) return c.json({ error: "stay_checkout_not_found", message: "This Stay checkout was not found." }, 404);
-  await db.execute({
-    sql: `UPDATE stay_intervals SET status = 'released' WHERE id = ? AND status = 'held'
-          AND EXISTS (SELECT 1 FROM stay_checkout_intents WHERE id = ? AND environment = ? AND guest_id = ?)`,
-    args: [id, id, row.environment,c.get("user").sub],
-  });
-  if(row.environment==="live")await db.execute({sql:"UPDATE space_bookings SET status='cancelled' WHERE id=? AND status='accepted' AND EXISTS(SELECT 1 FROM stay_intervals WHERE id=? AND status='released')",args:[id,id]});
+  await executeBatch([
+    {sql: `UPDATE stay_intervals SET status='released' WHERE id=? AND status='held'
+      AND EXISTS(SELECT 1 FROM stay_checkout_intents WHERE id=? AND environment=? AND guest_id=?)`,
+      args:[id,id,row.environment,c.get("user").sub]},
+    ...(row.environment==="live" ? [{
+      sql:"UPDATE space_bookings SET status='cancelled',access_json=NULL WHERE id=? AND status='accepted' AND EXISTS(SELECT 1 FROM stay_intervals WHERE id=? AND status='released')",
+      args:[id,id],
+    }] : []),
+  ]);
   return c.json({ ok: true });
 });

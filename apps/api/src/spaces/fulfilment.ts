@@ -65,29 +65,32 @@ export async function preparePickup(
 
   const row = (
     await db.execute({
-      sql: `SELECT b.id, b.detail, b.access_json, s.public_json, s.private_json
+      sql: `SELECT b.id, b.starts, b.ends, b.detail, b.access_json, s.public_json
             FROM space_bookings b
             JOIN spaces s ON s.id = b.space_id
             WHERE b.id = ? AND b.customer = ? AND s.environment = ? AND s.cluster = 'storage' AND b.status = 'confirmed'`,
       args: [spacePickup.booking, userId, environment],
     })
   ).rows[0];
-  if (!row) return null;
+  if (!row || Date.now() < Number(row.starts)) return null;
 
   const intakeConfirmed = (
     await db.execute({
-      sql: `SELECT 1 FROM space_events
+      sql: `SELECT payload FROM space_events
             WHERE booking = ? AND kind = 'intake' AND confirmed_by IS NOT NULL
+              AND unixepoch(recorded_at)*1000+999 >= ?
               AND NOT EXISTS (SELECT 1 FROM space_events WHERE booking = ? AND kind = 'release')`,
-      args: [spacePickup.booking, spacePickup.booking],
+      args: [spacePickup.booking, row.starts, spacePickup.booking],
     })
   ).rows[0];
   if (!intakeConfirmed) return null;
 
-  const access: Values = JSON.parse(String(row.access_json ?? row.private_json ?? "{}"));
+  const access: Values = JSON.parse(String(row.access_json ?? "{}"));
   const pub: Values = JSON.parse(String(row.public_json ?? "{}"));
   const detail: Values = JSON.parse(String(row.detail ?? "{}"));
 
+  const actualCount = Number(JSON.parse(String(intakeConfirmed.payload)).count);
+  if (!Number.isSafeInteger(actualCount) || actualCount < 1 || actualCount > Number(detail.quantity)) return null;
   const area = (pub.zone || pub.parish || pub.division || pub.district || "").trim().slice(0, 80) || undefined;
   const addressParts = [access.plot_unit, pub.zone, pub.parish, pub.division, pub.district]
     .map((v) => (v ?? "").trim())
@@ -102,7 +105,7 @@ export async function preparePickup(
   const detailLines = [
     `Spaces storage pickup (${spacePickup.booking})`,
     detail.title ? `Facility: ${detail.title}` : "",
-    detail.category ? `Category: ${detail.category}${detail.quantity ? ` (qty ${detail.quantity})` : ""}` : "",
+    detail.category ? `Category: ${detail.category}${actualCount ? ` (qty ${actualCount})` : ""}` : "",
     access.access_notes ? `Access: ${access.access_notes}` : "",
     `Destination: ${spacePickup.destination.trim()}`,
   ]

@@ -34,7 +34,7 @@ const hostView = (row: ListingRow): HostStayListing => ({ ...publicView(row), st
 export const stayRoutes = new Hono();
 stayRoutes.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
-  if (inPractice() || !(await getStaySettings()).catalogueEnabled) return c.json({ error: "stay_unavailable", message: "Stay is not open yet." }, 503);
+  if (inPractice() || (!(await getStaySettings()).catalogueEnabled && !/\/stay\/checkout\/[^/]+$/.test(c.req.path))) return c.json({ error: "stay_unavailable", message: "Stay is not open yet." }, 503);
   const pending = await migrationPending(c, "0199_spaces_stay.sql", "stay_listings", "stay_intervals");
   if (pending) return pending;
   await next();

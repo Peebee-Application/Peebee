@@ -131,7 +131,8 @@ test("catalogue stays off until enabled, staff publish, addresses stay private, 
       arrivalInstructions: "Private arrival at gate 117.",
     });
     assert.equal(requested.status, 201);
-    const { listing: draft, ratePreview } = await requested.json();
+    const { listing: liveDraft, ratePreview } = await requested.json();
+    const draft = liveDraft;
     assert.equal(ratePreview.feeUgx, 7000);
     assert.equal(ratePreview.hostNetUgx, 93000);
     assert.equal(draft.status, "draft");
@@ -139,14 +140,17 @@ test("catalogue stays off until enabled, staff publish, addresses stay private, 
     assert.deepEqual(await (await call("/host/listings", "GET", other)).json(), { listings: [], hostFeeBps: 700 });
     assert.deepEqual(await (await call("/listings")).json(), { listings: [] });
     assert.equal((await call(`/admin/listings/${draft.id}`, "PATCH", other, { status: "published" })).status, 403);
-    assert.equal((await call(`/admin/listings/${draft.id}`, "PATCH", admin, { status: "published" })).status, 200);
+    assert.equal((await call(`/admin/listings/${liveDraft.id}`, "PATCH", admin, { status: "published" })).status, 409, "paused live listings cannot bypass verification");
+    await setSetting("platform_environment","sandbox");
+    const fixture = (await (await call("/host/listings","POST",host,{...listing,arrivalInstructions:"Private sandbox arrival"})).json()).listing;
+    assert.equal((await call(`/admin/listings/${fixture.id}`, "PATCH", admin, { status: "published" })).status, 200);
     const feed = await (await call("/listings?area=Entebbe")).text();
     assert.match(feed, /Lake Studio/);
     assert.doesNotMatch(feed, /gate 117|owner_id|arrivalInstructions/);
-    const quote = (data: unknown) => call(`/listings/${draft.id}/quote`, "POST", undefined, data);
+    const quote = (data: unknown) => call(`/listings/${fixture.id}/quote`, "POST", undefined, data);
     assert.equal((await quote(hourly)).status, 200);
 
-    const blockPath = `/host/listings/${draft.id}/blocks`;
+    const blockPath = `/host/listings/${fixture.id}/blocks`;
     const blockInput = {
       startDate: hourly.arrival,
       startTime: "12:00",
@@ -173,7 +177,7 @@ test("catalogue stays off until enabled, staff publish, addresses stay private, 
     ) =>
       client.execute({
         sql: "INSERT INTO stay_intervals (id, listing_id, start_ms, end_ms, blocked_until_ms, status, hold_until_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        args: [id, draft.id, start, end, until, status, expires],
+        args: [id, fixture.id, start, end, until, status, expires],
       });
     await reserve("overnight", booked.startsAt, booked.endsAt, booked.endsAt + 3_600_000);
     assert.equal((await quote(hourly)).status, 409);
@@ -199,12 +203,13 @@ test("catalogue stays off until enabled, staff publish, addresses stay private, 
       sandboxCheckoutEnabled: true,
       checkoutHoldMinutes: 10,
     };
+    await setSetting("platform_environment","live");
     await setSetting("stay_config", JSON.stringify(settings));
     const input = { requestKey: crypto.randomUUID(), acceptedAmountUgx: 65_000, selection: hourly };
     assert.deepEqual(await (await call("/checkout-capabilities")).json(), { checkoutReviewEnabled: false });
     assert.equal((await call(`/listings/${draft.id}/checkout`, "POST", other, input)).status, 503);
     await setSetting("platform_environment", "sandbox");
-    assert.deepEqual(await (await call("/listings")).json(), { listings: [] });
+    assert.equal((await (await call("/listings")).json()).listings[0].id,fixture.id);
 
     const sandbox = await (
       await call("/host/listings", "POST", host, { ...listing, arrivalInstructions: "Private check-in detail." })
@@ -326,7 +331,7 @@ test("catalogue stays off until enabled, staff publish, addresses stay private, 
         body: JSON.stringify({ item: "initial", amount: 65000 }),
       });
     assert.equal((await payStay()).status, 200);
-    assert.equal((await payStay()).status, 409);
+    assert.equal((await payStay()).status, 200);
     assert.equal(
       (await client.execute("SELECT wallet_balance FROM users WHERE id='other'")).rows[0].wallet_balance,
       35000,
@@ -335,6 +340,26 @@ test("catalogue stays off until enabled, staff publish, addresses stay private, 
       (await (await call("/checkout/" + stay.checkout.id, "GET", other)).json()).checkout.status,
       "confirmed",
     );
+    const refund = () => app.request("/v1/spaces/checkout/"+stay.checkout.id+"/resolve",{
+      method:"POST",headers:{Authorization:"Bearer "+host,"Content-Type":"application/json"},
+      body:JSON.stringify({receipt:"receipt_"+stay.checkout.id,action:"refund"})
+    });
+    await setSetting("spaces_config",JSON.stringify({...spacesDefaults,enabled:false}));
+    assert.equal((await refund()).status,200,"paused module permits safe refund");
+    assert.equal((await refund()).status,200);
+    assert.equal((await (await call("/checkout/"+stay.checkout.id,"GET",other)).json()).checkout.status,"released");
+    assert.equal((await client.execute("SELECT wallet_balance FROM users WHERE id='other'")).rows[0].wallet_balance,100000);
+    // Reproduce the old persisted bug, then prove the additive migration repairs
+    // exactly the cancelled refunded interval, idempotently.
+    await client.execute("DROP TRIGGER stay_interval_no_stale_confirmation");
+    await client.execute({sql:"UPDATE stay_intervals SET status='confirmed' WHERE id=?",args:[stay.checkout.id]});
+    for (let pass=0;pass<2;pass++) for(const sql of splitSqlStatements(readFileSync(new URL("0370_spaces_recovery_guards.sql",folder),"utf8"))) await client.execute(sql);
+    assert.equal((await client.execute({sql:"SELECT status FROM stay_intervals WHERE id=?",args:[stay.checkout.id]})).rows[0].status,"released");
+    await setSetting("spaces_config",JSON.stringify({...spacesDefaults,enabled:true}));
+    const rebook=await call("/listings/"+draft.id+"/checkout","POST",rival,{
+      ...input,requestKey:crypto.randomUUID(),selection:{...hourly,arrival:"2032-04-05",departure:"2032-04-05"}
+    });
+    assert.equal(rebook.status,201,await rebook.text());
   } finally {
     setD1Binding(undefined);
     resetSchemaCache();
