@@ -7,7 +7,6 @@ import { CodeQr } from "../CodeQr";
 import { ChevronDown, ChevronRight, Copy, Gift, Hourglass, Mail, MessageCircle, Share2, Sparkles, Ticket, Users } from "lucide-react";
 import Link from "next/link";
 import { useHeaderDrawerOptional } from "../../lib/header-drawer";
-import { AccountSheet } from "../header-drawer/AccountSheet";
 const inPractice = () => isCustomerUiPractice() || isPracticeMode();
 
 export function InviteFriendsCard({ownerId}:{ownerId?:string}){
@@ -15,20 +14,6 @@ export function InviteFriendsCard({ownerId}:{ownerId?:string}){
   useEffect(()=>{queueMicrotask(()=>setPractice(inPractice()));},[]);
   if(practice===null)return null;
   return practice?<PracticeInviteFriendsCard/>:ownerId?<LiveInviteFriendsCard/>:null;
-}
-
-function InviteRow({ joined, points, onOpen }: { joined?: number; points?: number; onOpen: () => void }) {
-  return (
-    <button type="button" className="a-invite d-card" onClick={onOpen} aria-haspopup="dialog">
-      <span className="a-chip is-gold"><Gift size={20} strokeWidth={2} aria-hidden /></span>
-      <span className="a-invite-text">
-        <span className="a-tile-title">Invite friends</span>
-        {joined != null && <span className="a-tile-sub">{joined} joined</span>}
-      </span>
-      {points != null && <span className="a-invite-tag">{points} pts</span>}
-      <ChevronRight className="d-chev" size={20} strokeWidth={2} aria-hidden />
-    </button>
-  );
 }
 
 function CodeCard({ code, qr, rate }: { code: string; qr?: string; rate?: string }) {
@@ -60,11 +45,8 @@ function StatRows({ rows }: { rows: [string, number, typeof Users, boolean?][] }
 
 function PracticeInviteFriendsCard(){
   const [notice,setNotice]=useState("");
-  const [open,setOpen]=useState(false);
-  return <>
-  <InviteRow joined={3} points={40} onOpen={()=>setOpen(true)} />
-  {open && <AccountSheet title="Invite friends" onClose={()=>setOpen(false)}>
-  <section role="region" aria-label="Practice invitations" data-testid="practice-invite-friends" className="a-sheet-stack">
+  return <section role="region" aria-label="Practice invitations" data-testid="practice-invite-friends" className="a-invite-inline a-sheet-stack">
+    <h2 className="a-invite-heading">Invite friends</h2>
     <CodeCard code="DEMO" qr="DEMO" rate="1 point = UGX 100" />
     <div className="a-share">{([["WhatsApp",MessageCircle,true],["Email",Mail,false],["Copy link",Copy,false]] as const).map(([channel,Icon,gold])=><button key={channel} type="button" className="a-share-btn d-card" aria-label={`Simulate ${channel}`} onClick={()=>setNotice(`Simulated ${channel} invitation. Nothing was sent or copied.`)}><span className={`a-chip${gold?" is-gold":""}`}><Icon size={20} strokeWidth={2} aria-hidden /></span>{channel}</button>)}
       <button type="button" className="a-share-btn d-card" aria-label="Simulate Share" onClick={()=>setNotice("Simulated Share invitation. Nothing was sent or copied.")}><span className="a-chip"><Share2 size={20} strokeWidth={2} aria-hidden /></span>Share</button>
@@ -72,14 +54,11 @@ function PracticeInviteFriendsCard(){
     {notice&&<p role="status" className="a-notice">{notice}</p>}
     <StatRows rows={[["Friends joined",3,Users],["Signup points",5,Sparkles],["Under review",20,Hourglass],["Released",40,Gift,true]]} />
     <p className="a-practice-note">Practice only · Example referral rewards. No real invitations or earnings.</p>
-  </section>
-  </AccountSheet>}
-  </>;
+  </section>;
 }
 
 function LiveInviteFriendsCard(){
   const drawer=useHeaderDrawerOptional();
-  const [open,setOpen]=useState(false);
   const [friendOpen,setFriendOpen]=useState(false);
   const [data,setData]=useState<Awaited<ReturnType<typeof api.getReferral>>|null>(null);
   const [code,setCode]=useState("");
@@ -91,10 +70,8 @@ function LiveInviteFriendsCard(){
   const message="Join me on Peebee: "+url;
   const ready=!!data&&data.enabled&&!!url;
   async function apply(){if(busy||inPractice())return;setBusy(true);try{await api.applyReferral(code.trim());setCode("");sessionStorage.removeItem("peebee_invite_pending");setNotice("Invitation recorded.");}catch(e){setNotice(errorMessage(e));}finally{setBusy(false);}}
-  return <>
-  <InviteRow joined={data?.invited??undefined} points={data?.earnedPoints??undefined} onOpen={()=>setOpen(true)} />
-  {open && <AccountSheet title="Invite friends" onClose={()=>setOpen(false)}>
-  <section className="a-sheet-stack">
+  return <section className="a-invite-inline a-sheet-stack" aria-label="Invite friends">
+  <h2 className="a-invite-heading">Invite friends</h2>
   {!data?<p>Loading invitations…</p>:!ready?<p>Invitations are unavailable.</p>:<>
   <CodeCard code={data.code??""} qr={url} rate={data.rewardsEnabled&&data.pointValueUgx?`1 point = UGX ${data.pointValueUgx.toLocaleString("en-UG")}`:undefined} />
   <div className="a-share">
@@ -123,7 +100,5 @@ function LiveInviteFriendsCard(){
     </Link>}
   </div>
   {notice&&<p role="status" className="a-notice">{notice}</p>}
-  </section>
-  </AccountSheet>}
-  </>;
+  </section>;
 }
