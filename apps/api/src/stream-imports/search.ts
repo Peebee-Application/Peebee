@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { db, executeBatch } from "../db/client.js";
 import { ChannelsError } from "../channels/common.js";
 import { getPlatformEnvironment, getRawSetting, setRawSetting } from "../lib/settings.js";
+import { parsePublicHttpsUrl } from "../video/url-guard.js";
 import { filterVideos, getStreamImportsConfig, socialUrl, type ImportPlatform, type SearchFilters, type SearchVideo } from "./settings.js";
 import { requireImports, requireImportPlatform } from "./service.js";
 import { interactiveSearch } from "./interactive.js";
@@ -59,7 +60,11 @@ export async function queueSearch(query: string, platform: ImportPlatform, actor
   return { searchId: id, query, platform, dispatched: await wakeRunner() };
 }
 export async function searchResult(id: string, token: string, videos: SearchVideo[], error: string | null) {
-  const valid = videos.filter(v => socialUrl(v.url, true)).map(v => ({ ...v, url: socialUrl(v.url, true)!.url, thumbnail: v.thumbnail?.startsWith("https://") ? v.thumbnail : null }));
+  const valid = videos.filter(v => socialUrl(v.url, true)).map(v => ({
+    ...v,
+    url: socialUrl(v.url, true)!.url,
+    thumbnail: v.thumbnail ? parsePublicHttpsUrl(v.thumbnail)?.toString() ?? null : null,
+  }));
   const updated = await db.execute({ sql: "UPDATE stream_import_searches SET status = ?, results_json = ?, error = ?, lease_until = NULL WHERE id = ? AND environment = ? AND status = 'running' AND lease_token = ? AND lease_until >= datetime('now')", args: [error ? "failed" : "complete", JSON.stringify(valid), error, id, await getPlatformEnvironment(), token] });
   if (!updated.rowsAffected) throw new ChannelsError("lease_expired", "Search lease expired.", 409);
 }

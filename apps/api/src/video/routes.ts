@@ -149,20 +149,23 @@ videoRoutes.get("/video/assets/:id/playback", requireAuth, async (c) => {
   if (!row) return c.json({ error: "not_found" }, 404);
   const isOwner = row.owner_id === user.sub;
   if (!isOwner && (await hasTable("posts"))) {
-    const post = (await db.execute({
-      sql: "SELECT id, status, access, publisher_type, publisher_id, environment FROM posts WHERE video_asset_id = ? ORDER BY created_at DESC LIMIT 1",
+    const posts = (await db.execute({
+      sql: "SELECT id, status, access, publisher_type, publisher_id, environment FROM posts WHERE video_asset_id = ? AND status != 'removed' ORDER BY created_at DESC LIMIT 20",
       args: [row.id],
-    })).rows[0] as Record<string, unknown> | undefined;
-    if (post) {
+    })).rows as Array<Record<string, unknown>>;
+    if (posts.length > 0) {
       const env = await getPlatformEnvironment();
-      if (post.status !== "published" || post.environment !== env) return c.json({ error: "not_found" }, 404);
-      if (post.access !== "free") return c.json({ error: "locked" }, 403);
-      if (post.publisher_type === "channel" && (await hasTable("channels"))) {
-        const ch = (await db.execute({ sql: "SELECT status FROM channels WHERE id = ?", args: [String(post.publisher_id)] })).rows[0] as Record<string, unknown> | undefined;
+      for (const post of posts) {
+        if (post.access !== "free") return c.json({ error: "locked" }, 403);
+        const early = await premiereBlocksPlayback(String(post.id));
+        if (early) return c.json({ error: "premiere_not_started", startsAt: early.startsAt }, 403);
+      }
+      const playable = posts.find((p) => p.status === "published" && p.environment === env);
+      if (!playable) return c.json({ error: "not_found" }, 404);
+      if (playable.publisher_type === "channel" && (await hasTable("channels"))) {
+        const ch = (await db.execute({ sql: "SELECT status FROM channels WHERE id = ?", args: [String(playable.publisher_id)] })).rows[0] as Record<string, unknown> | undefined;
         if (!ch || ch.status !== "active") return c.json({ error: "not_found" }, 404);
       }
-      const early = await premiereBlocksPlayback(String(post.id));
-      if (early) return c.json({ error: "premiere_not_started", startsAt: early.startsAt }, 403);
     }
   }
   try {

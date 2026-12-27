@@ -269,9 +269,9 @@ export default function WithdrawPage() {
     load();
   }, [load]);
 
-  // A payout in flight is checked every few seconds until it settles.
+  // A payout in flight is checked every few seconds until it settles (skip manual bank transfers).
   useEffect(() => {
-    const pending = o?.recent.filter((r) => r.status === "pending") ?? [];
+    const pending = o?.recent.filter((r) => r.status === "pending" && r.network !== "Bank") ?? [];
     if (pending.length === 0) return;
     timer.current = setInterval(async () => {
       for (const w of pending) await api.refreshCreatorWithdrawal(w.id).catch(() => undefined);
@@ -498,7 +498,10 @@ export default function WithdrawPage() {
                   setBusy("wd");
                   setMsg(null);
                   try {
-                    const r = await api.withdraw({ amountUgx: amount, payoutAccountId: accountId });
+                    const idempotencyKey = typeof crypto !== "undefined" && "randomUUID" in crypto
+                      ? crypto.randomUUID()
+                      : `wd_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+                    const r = await api.withdraw({ amountUgx: amount, payoutAccountId: accountId, idempotencyKey });
                     setAmount(0);
                     setMsg({ ok: true, text: `${ugx(r.amountUgx)} withdrawal request submitted.` });
                     load();

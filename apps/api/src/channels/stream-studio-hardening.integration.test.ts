@@ -13,9 +13,13 @@ test("Audit 24 unit guards: namesMatch, ownMediaPath, Cloudinary overwrite=false
   assert.equal(namesMatch("John Doe", "John Doe"), true);
   assert.equal(namesMatch("Jane Doe John", "John Doe"), true);
 
-  // 24.5: ownMediaPath enforces owner prefix when ownerUserId is provided
+  // 24.5: ownMediaPath enforces owner prefix and media kind when provided
   assert.equal(ownMediaPath("/v1/public/media/channels/u1/img_1.jpg", "u1"), "/v1/public/media/channels/u1/img_1.jpg");
   assert.equal(ownMediaPath("/v1/public/media/channels/u2/img_1.jpg", "u1"), null);
+  assert.equal(ownMediaPath("/v1/public/media/channels/u1/img_1.jpg", "u1", "image"), "/v1/public/media/channels/u1/img_1.jpg");
+  assert.equal(ownMediaPath("/v1/public/media/channels/u1/aud_1.mp3", "u1", "image"), null);
+  assert.equal(ownMediaPath("/v1/public/media/channels/u1/aud_1.mp3", "u1", "audio"), "/v1/public/media/channels/u1/aud_1.mp3");
+  assert.equal(ownMediaPath("/v1/public/media/channels/u1/img_1.jpg", "u1", "audio"), null);
 
   // 24.7: Cloudinary direct upload signs overwrite=false
   const upload = await cloudinaryAdapter.createUpload!(
@@ -190,6 +194,15 @@ test("Audit 24 integration: causes approval, escrow lock, goal lock, payout cust
   assert.equal(w2.status, 201);
   assert.equal(w2.json.withdrawalId, w1.json.withdrawalId, "duplicate Idempotency-Key must return same withdrawal");
 
+  // Reusing same Idempotency-Key with a different amount must return 409 idempotency_conflict
+  const wConflict = await call("/creator/withdrawals", {
+    token: creator,
+    headers: { "Idempotency-Key": "idem-wd-1" },
+    body: { amountUgx: 50000, payoutAccountId: acctId },
+  });
+  assert.equal(wConflict.status, 409, "mismatched Idempotency-Key payload must fail with 409");
+  assert.equal(wConflict.json.error, "idempotency_conflict");
+
   // Admin sees bank details and can fail & refund the bank withdrawal
   const adminWds = await call("/admin/channels/withdrawals", { token: admin });
   assert.equal(adminWds.status, 200);
@@ -230,4 +243,43 @@ test("Audit 24 integration: causes approval, escrow lock, goal lock, payout cust
   await call(`/ads/e/${d2.json.ad.token}/impression`, { method: "POST" });
   const impCount = Number(((await client.execute({ sql: "SELECT COUNT(*) AS n FROM ad_events WHERE campaign_id = ? AND event = 'impression'", args: [campId] })).rows[0] as Record<string, unknown>).n);
   assert.equal(impCount, 1, "pre-minted serve tokens must not bypass maxAdsPerView/viewerCapPerHour");
+
+  // --- Audit 24 Pass-2 regression checks ---
+  // 1. PPV price_changed guard + retaining PPV unlock after switching post to members
+  const ppvBadPrice = await call(`/posts/${pollId}/unlock`, { token: viewer, body: { expectedPriceUgx: 1000 } });
+  assert.equal(ppvBadPrice.status, 409, "stale expectedPriceUgx must return 409 price_changed");
+  assert.equal(ppvBadPrice.json.error, "price_changed");
+  const ppvOk = await call(`/posts/${pollId}/unlock`, { token: viewer, body: { expectedPriceUgx: 5000 } });
+  assert.equal(ppvOk.status, 200);
+  await call(`/posts/${pollId}`, { method: "PATCH", token: creator, body: { access: "members" } });
+  const afterSwitch = await call(`/posts/${pollId}`, { token: viewer });
+  assert.equal(afterSwitch.status, 200);
+  assert.equal(afterSwitch.json.post.locked, null, "prior PPV buyer must retain access after post switches to members");
+
+  // 2. Protected video rejected in free broadcast & store broadcast blocked
+  const protVid = await addVideo(client, "c1", { duration: 60, protectedVideo: true });
+  const protBcast = await call("/airings/broadcast", {
+    token: creator,
+    body: { publisherType: "channel", publisherId: channelId, title: "Protected Leak Test", assetIds: [protVid], startsAt: new Date(Date.now() + 20 * 60_000).toISOString() },
+  });
+  assert.equal(protBcast.status, 400);
+  assert.equal(protBcast.json.error, "protected_video_not_allowed");
+  const storeBcast = await call("/airings/broadcast", {
+    token: creator,
+    body: { publisherType: "store", publisherId: "sto_fake", title: "Store Bypass", assetIds: [vidId], startsAt: new Date(Date.now() + 20 * 60_000).toISOString() },
+  });
+  assert.equal(storeBcast.status, 403);
+  assert.equal(storeBcast.json.error, "store_live_route_required");
+
+  // 3. Admin badge 404 on unknown channel & channel link label fallback to hostname + avatar IDOR blocked
+  const badBadge = await call("/admin/channels/chn_missing/badge", { token: admin, body: { verified: true } });
+  assert.equal(badBadge.status, 404);
+  const patchedCh = await call("/channels/me", {
+    method: "PATCH",
+    token: creator,
+    body: { avatarPath: "/v1/public/media/channels/v1/img_stolen.jpg", links: [{ label: "", url: "https://example.org/studio" }] },
+  });
+  assert.equal(patchedCh.status, 200);
+  assert.equal(patchedCh.json.channel.avatarUrl, null, "other user avatarPath must be rejected");
+  assert.equal(patchedCh.json.channel.links[0].label, "example.org", "blank link label must fall back to hostname");
 });

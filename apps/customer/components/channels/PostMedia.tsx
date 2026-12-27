@@ -65,7 +65,7 @@ export function PostMedia({ post, muted, fullscreen = false, onChanged }: { post
       <div className={`${fullscreen ? "absolute inset-0" : "w-full rounded-3xl"} flex flex-col justify-center gap-4 overflow-auto p-6 ${fullscreen ? "pr-20" : ""} ${fullscreen ? "bg-gradient-to-br from-neutral-900 via-neutral-950 to-black text-white" : "bg-[rgb(var(--surface-muted))] text-ink"}`}>
         {post.locked ? <LockPanel post={post} onUnlocked={refresh} dark={fullscreen} /> : (
           <>
-            {post.caption && !post.poll && <p className={`whitespace-pre-wrap break-words font-semibold leading-snug ${fullscreen ? "text-2xl" : "text-lg"}`}>{post.caption}</p>}
+            {post.caption && <p className={`whitespace-pre-wrap break-words font-semibold leading-snug ${fullscreen ? "text-2xl" : "text-lg"}`}>{post.caption}</p>}
             <PollView post={post} onVoted={refresh} dark={fullscreen} />
           </>
         )}
@@ -75,8 +75,16 @@ export function PostMedia({ post, muted, fullscreen = false, onChanged }: { post
 
   // A broadcast or premiere: a countdown first, then everyone watching together. A premiere that has ended is an ordinary video.
   const event = post.event;
+  if (event && (event.status === "scheduled" || event.status === "on_air") && post.locked) {
+    return (
+      <div className={`${frame} flex items-center justify-center p-5 ${fullscreen ? "bg-neutral-950" : "bg-[rgb(var(--surface-muted))]"}`}>
+        {post.media.coverUrl && <div className="absolute inset-0 bg-cover bg-center opacity-25 blur-xl" style={{ backgroundImage: `url(${post.media.coverUrl})` }} aria-hidden />}
+        <div className="relative w-full max-w-sm"><LockPanel post={post} onUnlocked={refresh} dark={fullscreen} /></div>
+      </div>
+    );
+  }
   if (event?.status === "scheduled") return <AiringCountdown post={post} event={event} fullscreen={fullscreen} onStarted={() => void refresh()} />;
-  if (event?.status === "on_air" && !post.locked) return <AiringPlayer post={post} muted={muted} fullscreen={fullscreen} onEnded={() => void refresh()} />;
+  if (event?.status === "on_air") return <AiringPlayer post={post} muted={muted} fullscreen={fullscreen} onEnded={() => void refresh()} />;
   if (event?.status === "ended" && event.kind === "broadcast") {
     return <div className={`${frame} flex items-center justify-center bg-neutral-950 p-6 text-center text-sm font-semibold text-white/80`}>This broadcast has ended.</div>;
   }

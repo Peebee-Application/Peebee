@@ -4,7 +4,7 @@ import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
-import { getAsset, type VideoAssetRow } from "../video/service.js";
+import { getAsset, refreshAsset, type VideoAssetRow } from "../video/service.js";
 import { parsePublicHttpsUrl } from "../video/url-guard.js";
 import { entitlement, type Entitlement } from "./access.js";
 import { loadEventViews, type EventView } from "./events.js";
@@ -102,7 +102,7 @@ async function validateContent(userId: string, input: PostInput, cfg: ChannelsCo
   const tags = [...new Set((input.tags ?? []).map((t) => t.trim().toLowerCase().replace(/^#/, "")).filter((t) => /^[\p{L}\p{N}_]{1,30}$/u.test(t)))].slice(0, cfg.publishing.maxTags);
 
   const out: Cleaned = {
-    caption: caption || null, tags, media: {}, poll: null, coverPath: ownMediaPath(input.coverPath, userId), video: null,
+    caption: caption || null, tags, media: {}, poll: null, coverPath: ownMediaPath(input.coverPath, userId, "image"), video: null,
     access: "free", priceUgx: 0, previewSeconds: 0, minTierId: null,
   };
 
@@ -113,14 +113,14 @@ async function validateContent(userId: string, input: PostInput, cfg: ChannelsCo
     if (asset.status === "failed") throw new ChannelsError("video_failed", "That video could not be processed.", 400);
     out.video = asset;
   } else if (type === "image" || type === "carousel") {
-    const images = (input.images ?? []).map((v) => ownMediaPath(v, userId)).filter((v): v is string => !!v);
+    const images = (input.images ?? []).map((v) => ownMediaPath(v, userId, "image")).filter((v): v is string => !!v);
     if (type === "image" && images.length !== 1) throw new ChannelsError("image_required", "Add one picture.", 400);
     if (type === "carousel" && (images.length < 2 || images.length > cfg.publishing.maxCarouselImages)) {
       throw new ChannelsError("carousel_size", `A carousel needs 2 to ${cfg.publishing.maxCarouselImages} pictures.`, 400);
     }
     out.media.images = images;
   } else if (type === "audio") {
-    const audio = ownMediaPath(input.audioPath, userId);
+    const audio = ownMediaPath(input.audioPath, userId, "audio");
     if (!audio) throw new ChannelsError("audio_required", "Add an audio file.", 400);
     out.media.audioPath = audio;
   } else if (type === "live" && !event) {
@@ -320,7 +320,10 @@ export async function publishPost(user: { sub: string; role: string }, postId: s
     }
   }
   if (post.video_asset_id) {
-    const asset = await getAsset(post.video_asset_id);
+    let asset = await getAsset(post.video_asset_id);
+    if (asset && (asset.status === "uploading" || asset.status === "processing")) {
+      asset = await refreshAsset(asset).catch(() => asset);
+    }
     if (!asset || asset.status !== "ready") throw new ChannelsError("video_not_ready", "Your video is still processing. Try again in a moment.", 409);
   }
   const poll = parseJson<{ question?: string; options: string[] }>(post.poll_json, { options: [] });
@@ -336,7 +339,10 @@ export async function publishPost(user: { sub: string; role: string }, postId: s
 export async function deletePost(user: { sub: string }, postId: string): Promise<void> {
   const post = await getPost(postId);
   if (!post || post.author_id !== user.sub || post.status === "removed") throw new ChannelsError("not_found", "Post not found.", 404);
-  await db.execute({ sql: "UPDATE posts SET status = 'removed', removed_reason = 'Deleted by the author', updated_at = datetime('now') WHERE id = ?", args: [postId] });
+  await db.execute({ sql: "UPDATE posts SET status = 'removed', removed_reason = 'Deleted by the author', live_status = CASE WHEN live_status IS NOT NULL THEN 'ended' ELSE NULL END, updated_at = datetime('now') WHERE id = ?", args: [postId] });
+  if (await hasTable("live_sessions")) {
+    await db.execute({ sql: "UPDATE live_sessions SET status = 'ended', ended_at = COALESCE(ended_at, datetime('now')), helper_code = NULL, helper_code_expires_at = NULL WHERE post_id = ? AND status != 'ended'", args: [postId] });
+  }
 }
 
 /** Staff decision on a post waiting in review, or a reported post. */
@@ -344,9 +350,13 @@ export async function moderatePost(postId: string, action: "approve" | "remove",
   const post = await getPost(postId);
   if (!post) throw new ChannelsError("not_found", "Post not found.", 404);
   if (action === "approve") {
-    await db.execute({ sql: "UPDATE posts SET status = 'published', published_at = COALESCE(published_at, datetime('now')), removed_reason = NULL, updated_at = datetime('now') WHERE id = ? AND status IN ('review', 'removed')", args: [postId] });
+    const res = await db.execute({ sql: "UPDATE posts SET status = 'published', published_at = COALESCE(published_at, datetime('now')), removed_reason = NULL, updated_at = datetime('now') WHERE id = ? AND status IN ('review', 'removed')", args: [postId] });
+    if (!res.rowsAffected) throw new ChannelsError("not_in_review", "This post is not waiting for review.", 409);
   } else {
-    await db.execute({ sql: "UPDATE posts SET status = 'removed', removed_reason = ?, updated_at = datetime('now') WHERE id = ?", args: [(reason ?? "Removed by staff").slice(0, 300), postId] });
+    await db.execute({ sql: "UPDATE posts SET status = 'removed', removed_reason = ?, live_status = CASE WHEN live_status IS NOT NULL THEN 'ended' ELSE NULL END, updated_at = datetime('now') WHERE id = ?", args: [(reason ?? "Removed by staff").slice(0, 300), postId] });
+    if (await hasTable("live_sessions")) {
+      await db.execute({ sql: "UPDATE live_sessions SET status = 'ended', ended_at = COALESCE(ended_at, datetime('now')), helper_code = NULL, helper_code_expires_at = NULL WHERE post_id = ? AND status != 'ended'", args: [postId] });
+    }
   }
   return (await getPost(postId))!;
 }
@@ -366,7 +376,10 @@ export async function publishDuePosts(): Promise<number> {
     const tags = parseJson<string[]>(post.tags_json, []);
     let status = (await needsReview(post.publisher_type, post.publisher_id, `${post.caption ?? ""} ${poll.question ?? ""} ${poll.options.join(" ")} ${tags.join(" ")}`, cfg)) ? "review" : "published";
     if (post.video_asset_id) {
-      const asset = await getAsset(post.video_asset_id);
+      let asset = await getAsset(post.video_asset_id);
+      if (asset && (asset.status === "uploading" || asset.status === "processing")) {
+        asset = await refreshAsset(asset).catch(() => asset);
+      }
       if (!asset || asset.status === "failed" || asset.status === "deleted") status = "removed";
       else if (asset.status !== "ready") continue;
     }

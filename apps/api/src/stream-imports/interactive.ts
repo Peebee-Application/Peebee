@@ -1,4 +1,5 @@
 import { ChannelsError } from "../channels/common.js";
+import { parsePublicHttpsUrl } from "../video/url-guard.js";
 import { socialUrl, type ImportPlatform, type SearchVideo, type StreamImportsConfig } from "./settings.js";
 
 type Item = Record<string, any>;
@@ -42,7 +43,8 @@ export function normalizeSearchItems(items: unknown[], platform: ImportPlatform,
     }
     const parsed = socialUrl(String(v.url ?? ""), true);
     if (!parsed || parsed.platform !== platform || videos.some(video => video.url === parsed.url)) continue;
-    videos.push({ url: parsed.url, title: String(v.title ?? "Video").slice(0, 300), creator: String(v.creator ?? "").slice(0, 160), duration: number(v.duration), views: number(v.views), width: number(v.width), height: number(v.height), timestamp: number(v.timestamp), thumbnail: typeof v.thumbnail === "string" && v.thumbnail.startsWith("https://") ? v.thumbnail.slice(0, 2000) : null });
+    const thumb = typeof v.thumbnail === "string" ? parsePublicHttpsUrl(v.thumbnail)?.toString().slice(0, 2000) ?? null : null;
+    videos.push({ url: parsed.url, title: String(v.title ?? "Video").slice(0, 300), creator: String(v.creator ?? "").slice(0, 160), duration: number(v.duration), views: number(v.views), width: number(v.width), height: number(v.height), timestamp: number(v.timestamp), thumbnail: thumb });
   }
   return videos;
 }

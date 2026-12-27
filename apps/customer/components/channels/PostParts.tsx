@@ -75,15 +75,24 @@ export function LockPanel({ post, onUnlocked, dark = false }: { post: PostView; 
   const lock = post.locked;
   const handle = post.publisher?.handle ?? null;
   const [tiers, setTiers] = useState<TierView[]>([]);
+  const [membersGetPpvFree, setMembersGetPpvFree] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!handle || !user) return;
     api.publicChannel(handle).then((r) => setTiers(r.tiers)).catch(() => setTiers([]));
-  }, [handle, user]);
+    if (lock?.access === "pay_per_view") {
+      api.channelsConfig().then((c) => setMembersGetPpvFree(!!c.monetization?.membersGetPayPerViewFree)).catch(() => setMembersGetPpvFree(false));
+    }
+  }, [handle, user, lock?.access]);
 
   if (!lock) return null;
+  const minTier = lock.minTierId ? tiers.find((t) => t.id === lock.minTierId) : null;
+  const eligibleTiers =
+    lock.access === "pay_per_view"
+      ? membersGetPpvFree ? tiers : []
+      : minTier ? tiers.filter((t) => t.priceUgx >= minTier.priceUgx) : tiers;
   const tone = dark ? "text-white" : "text-ink";
   const sub = dark ? "text-white/70" : "text-ink-500";
 
@@ -114,16 +123,16 @@ export function LockPanel({ post, onUnlocked, dark = false }: { post: PostView; 
       ) : (
         <>
           {lock.access === "pay_per_view" && (
-            <button type="button" disabled={busy !== null} onClick={() => run("ppv", () => api.unlockPost(post.id))} className="min-h-11 rounded-full bg-gold px-6 text-sm font-bold text-ink-gold disabled:opacity-60">
+            <button type="button" disabled={busy !== null} onClick={() => run("ppv", () => api.unlockPost(post.id, lock.priceUgx))} className="min-h-11 rounded-full bg-gold px-6 text-sm font-bold text-ink-gold disabled:opacity-60">
               {busy === "ppv" ? "Unlocking…" : `Unlock for ${ugx(lock.priceUgx)}`}
             </button>
           )}
-          {tiers.map((t) => (
+          {eligibleTiers.map((t) => (
             <button key={t.id} type="button" disabled={busy !== null} onClick={() => run(t.id, () => api.subscribeToTier(t.id))} className={`min-h-11 rounded-full px-6 text-sm font-bold disabled:opacity-60 ${lock.access === "members" ? "bg-gold text-ink-gold" : dark ? "bg-white/15 text-white" : "bg-[rgb(var(--surface-card))] text-ink"}`}>
               {busy === t.id ? "Joining…" : `Join ${t.name} · ${ugx(t.priceUgx)}/${t.periodDays === 30 ? "month" : `${t.periodDays} days`}`}
             </button>
           ))}
-          {lock.access === "members" && tiers.length === 0 && <p className={`text-sm ${sub}`}>Memberships are not open yet.</p>}
+          {lock.access === "members" && eligibleTiers.length === 0 && <p className={`text-sm ${sub}`}>Memberships are not open yet.</p>}
           <p className={`text-xs ${sub}`}>Paid from your Peebee wallet. <Link href="/wallet" className="font-semibold text-gold">Top up</Link></p>
         </>
       )}

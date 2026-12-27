@@ -95,7 +95,7 @@ export async function decide(input: {
                  (SELECT COALESCE(SUM(e.cost_milli), 0) FROM ad_events e WHERE e.campaign_id = c.id AND e.created_at >= date('now')) AS today_milli
           FROM ad_creatives cr JOIN ad_campaigns c ON c.id = cr.campaign_id
           WHERE c.status = 'active' AND c.environment = ? AND cr.status = 'approved'
-            AND (c.starts_at IS NULL OR c.starts_at <= datetime('now')) AND (c.ends_at IS NULL OR c.ends_at > datetime('now'))
+            AND (c.starts_at IS NULL OR datetime(c.starts_at) <= datetime('now')) AND (c.ends_at IS NULL OR datetime(c.ends_at) > datetime('now'))
             AND cr.duration_seconds <= ?
             AND (c.is_house = 1 OR c.spent_milli < c.budget_ugx * 1000)`,
     args: [env, config.maxAdSeconds],
@@ -179,13 +179,18 @@ export async function recordEvent(token: string, event: AdEvent): Promise<{ reco
     const bot = (await db.execute({ sql: "SELECT user_id FROM stream_bots WHERE user_id = ?", args: [claims.creator] })).rows[0];
     botCreator = !!bot;
   }
+  let suspendedCreator = false;
+  if (claims.creator && (await hasTable("channels"))) {
+    const ch = (await db.execute({ sql: "SELECT status FROM channels WHERE owner_id = ? AND environment = ?", args: [claims.creator, camp.environment as string] })).rows[0] as Row | undefined;
+    suspendedCreator = !!ch && ch.status === "suspended";
+  }
 
   let cost = camp.is_house === 1 || selfView || !campaignBillable ? 0 : eventCostMilli(camp.pricing_model as "cpm" | "cpv" | "cpc", Number(camp.rate_ugx), event);
   if (cost > 0 && Number(camp.daily_cap_ugx) > 0) {
     const todayMilli = await count("SELECT COALESCE(SUM(cost_milli), 0) AS n FROM ad_events WHERE campaign_id = ? AND created_at >= date('now')", [claims.campaign]);
     if (todayMilli + cost > Number(camp.daily_cap_ugx) * 1000) cost = 0;
   }
-  const share = claims.creator && !selfView && !botCreator ? creatorShareMilli(cost, config.creatorSharePercent) : 0;
+  const share = claims.creator && !selfView && !botCreator && !suspendedCreator ? creatorShareMilli(cost, config.creatorSharePercent) : 0;
 
   // Insert with 0 cost/share first so settleAdShare() can NEVER claim an unfunded over-budget event.
   const eventId = newId("evt");
@@ -223,14 +228,16 @@ const milliToUgx = (m: number) => Math.floor(m / 1000);
 
 /** Per-campaign totals for the Admin report. */
 export async function campaignReport(): Promise<Array<Record<string, unknown>>> {
+  const env = await getPlatformEnvironment();
   const res = await db.execute({
     sql: `SELECT c.id, c.name, c.advertiser_name, c.status, c.pricing_model, c.rate_ugx, c.budget_ugx, c.spent_milli, c.is_house,
                  COALESCE(SUM(e.event = 'impression'), 0) AS impressions, COALESCE(SUM(e.event = 'complete'), 0) AS completes,
                  COALESCE(SUM(e.event = 'click'), 0) AS clicks, COALESCE(SUM(e.event = 'skip'), 0) AS skips,
                  COALESCE(SUM(e.creator_share_milli), 0) AS creator_milli
           FROM ad_campaigns c LEFT JOIN ad_events e ON e.campaign_id = c.id
+          WHERE c.environment = ?
           GROUP BY c.id ORDER BY c.created_at DESC LIMIT 200`,
-    args: [],
+    args: [env],
   });
   return (res.rows as unknown as Row[]).map((r) => ({
     id: r.id, name: r.name, advertiser: r.advertiser_name, status: r.status, pricingModel: r.pricing_model, rateUgx: r.rate_ugx,
@@ -243,10 +250,11 @@ export async function campaignReport(): Promise<Array<Record<string, unknown>>> 
 /** What a creator has earned from ads on their videos. */
 export async function creatorEarnings(creatorId: string, days = 30) {
   if (!(await adsReady())) return { impressions: 0, earnedUgx: 0, days };
+  const env = await getPlatformEnvironment();
   const res = await db.execute({
     sql: `SELECT COALESCE(SUM(event = 'impression'), 0) AS impressions, COALESCE(SUM(creator_share_milli), 0) AS milli
-          FROM ad_events WHERE creator_id = ? AND created_at > datetime('now', ?)`,
-    args: [creatorId, `-${days} days`],
+          FROM ad_events WHERE creator_id = ? AND environment = ? AND created_at > datetime('now', ?)`,
+    args: [creatorId, env, `-${days} days`],
   });
   const r = res.rows[0] as Row | undefined;
   return { impressions: Number(r?.impressions ?? 0), earnedUgx: milliToUgx(Number(r?.milli ?? 0)), days };

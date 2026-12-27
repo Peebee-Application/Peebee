@@ -117,7 +117,33 @@ export function ChannelPageClient({ handle }: { handle: string }) {
           </div>
           {c.bio && <p className="whitespace-pre-wrap break-words text-sm text-ink">{c.bio}</p>}
           <p className="flex gap-4 text-sm text-ink-500"><span className="flex items-center gap-1.5"><Users className="h-4 w-4" aria-hidden /><strong className="text-ink">{compactNumber(followers)}</strong> followers</span><span><strong className="text-ink">{compactNumber(c.postCount)}</strong> posts</span></p>
-          {data.membership && <p className="rounded-2xl bg-gold/15 px-4 py-3 text-sm font-semibold text-gold">You are a member until {new Date(`${data.membership.currentPeriodEnd.replace(" ", "T")}Z`).toLocaleDateString()}{!data.membership.autoRenew ? " (not renewing)" : ""}</p>}
+          {data.membership && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-gold/15 px-4 py-3 text-sm font-semibold text-gold">
+              <span>You are a member until {new Date(`${data.membership.currentPeriodEnd.replace(" ", "T")}Z`).toLocaleDateString()}{!data.membership.autoRenew ? " (not renewing)" : ""}</span>
+              {data.membership.autoRenew && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={async () => {
+                    if (!data.membership || !window.confirm("Stop auto-renewing this membership? You keep access until the end of your paid period.")) return;
+                    setBusy("cancel_sub");
+                    setError(null);
+                    try {
+                      await api.cancelSubscription(data.membership.id);
+                      await load();
+                    } catch (err) {
+                      setError(errorMessage(err));
+                    } finally {
+                      setBusy(null);
+                    }
+                  }}
+                  className="shrink-0 rounded-full bg-gold/20 px-3 py-1.5 text-xs font-bold text-ink disabled:opacity-50"
+                >
+                  {busy === "cancel_sub" ? "Stopping…" : "Cancel renewal"}
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div role="tablist" className="filter-bar mt-4 flex gap-2 overflow-x-auto px-4">

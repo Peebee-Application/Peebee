@@ -49,6 +49,12 @@ export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPl
   const bringable = (providers ?? []).filter((p) => p.byo.allowed && (p.key === "link" || p.byo.connected));
   const byoEnabled = (providers ?? []).some((p) => p.byo.allowed);
 
+  useEffect(() => {
+    if (!providers) return;
+    if (choice === "platform" && !platformOk && mine.length > 0) setChoice(mine[0]!.key);
+    if (bringable.length > 0 && !bringable.some((p) => p.key === bringProvider)) setBringProvider(bringable[0]!.key);
+  }, [providers, platformOk, mine, bringable, choice, bringProvider]);
+
   async function onFile(file: File) {
     setBusy(true);
     setError(null);
