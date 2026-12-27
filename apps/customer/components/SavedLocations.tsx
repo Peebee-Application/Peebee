@@ -11,7 +11,7 @@ import { api, errorMessage } from "../lib/api";
 const LocationMapPicker = dynamic(() => import("./LocationMapPicker").then(m => m.LocationMapPicker), { ssr: false });
 const suggestedNames = [{ label: "Home", Icon: Home }, { label: "Office", Icon: Briefcase }, { label: "Workplace", Icon: Building2 }, { label: "School", Icon: GraduationCap }, { label: "Church", Icon: Church }];
 
-export function SavedLocations() {
+export function SavedLocations({ title = "Saved locations" }: { title?: string } = {}) {
   const [locations, setLocations] = useState<SavedLocation[]>([]);
   const [adding, setAdding] = useState(false);
   const [label, setLabel] = useState("");
@@ -83,7 +83,7 @@ export function SavedLocations() {
   return (
     <section className="home-card space-y-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-500">Saved locations</h2>
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-500">{title}</h2>
         {!adding && (
           <button onClick={() => { setAdding(true); setStep("name"); }} className="min-h-11 px-2 text-sm font-bold text-gold">
             + Add
