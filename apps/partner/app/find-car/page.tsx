@@ -87,7 +87,7 @@ export default function FindCarPage() {
               <ListRows>
                 {pending.map((r) => (
                   <div key={r.id} className="pv-row">
-                    <span className="pv-row-text"><strong>{r.car}</strong><small>{r.ownerName}</small><small>Submitted terms: {describeTerms(r.terms)}</small></span>
+                    <span className="pv-row-text"><strong>{r.car}</strong><small>{r.ownerName}</small><span className="text-sm text-ink-500 whitespace-normal break-words">Submitted terms: {describeTerms(r.terms)}</span></span>
                     <Button variant="ghost" size="sm" disabled={busy === r.id} onClick={() => act(r.id, () => api.dealsWithdraw(r.id))}>Withdraw</Button>
                   </div>
                 ))}
@@ -98,7 +98,7 @@ export default function FindCarPage() {
                 <SectionTitle title="Cars you drive" />
                 <ListRows>
                   {connections.map((c) => (
-                    <div key={c.assignmentId} className="pv-row"><span className="pv-row-text"><strong>{c.car} · {c.plate}</strong><small>{c.ownCar ? "Your own car" : "Owner " + c.ownerName}</small>{!c.ownCar && c.terms && <small>{describeTerms(c.terms)}</small>}{!c.ownCar && c.terms?.feeType === "rent" && <small>Outstanding rent: UGX {c.rentOwed.toLocaleString("en-UG")}</small>}</span></div>
+                    <div key={c.assignmentId} className="pv-row"><span className="pv-row-text"><strong>{c.car} · {c.plate}</strong><small>{c.ownCar ? "Your own car" : "Owner " + c.ownerName}</small>{!c.ownCar && c.terms && <span className="text-sm text-ink-500 whitespace-normal break-words">{describeTerms(c.terms)}</span>}{!c.ownCar && c.terms?.feeType === "rent" && <small>Outstanding rent: UGX {c.rentOwed.toLocaleString("en-UG")}</small>}</span></div>
                   ))}
                 </ListRows>
               </>
