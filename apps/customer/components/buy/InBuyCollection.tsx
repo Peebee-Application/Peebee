@@ -35,16 +35,27 @@ function useBuyShops() {
   const [shops, setShops] = useState<Shop[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   useEffect(() => {
     let cancelled = false;
+    setLoaded(false);
+    setLoadError(null);
     (async () => {
-      const [g, s] = await Promise.all([
-        api.getMarketplaceStores("groceries", lat, lng).catch(() => ({ stores: [] as Shop[] })),
-        api.getMarketplaceStores("stores", lat, lng).catch(() => ({ stores: [] as Shop[] })),
+      const results = await Promise.allSettled([
+        api.getMarketplaceStores("groceries", lat, lng),
+        api.getMarketplaceStores("stores", lat, lng),
       ]);
       if (cancelled) return;
+      const g = results[0].status === "fulfilled" ? results[0].value : null;
+      const s = results[1].status === "fulfilled" ? results[1].value : null;
+      if (!g && !s) {
+        setLoadError("We couldn't load nearby stores right now. Check your connection and try again.");
+        setLoaded(true);
+        return;
+      }
       const seen = new Set<string>();
-      const all = [...(g.stores ?? []), ...(s.stores ?? [])]
+      const all = [...(g?.stores ?? []), ...(s?.stores ?? [])]
         .filter((x) => x?.id && x.category !== "pharmacy" && !seen.has(x.id) && !!seen.add(x.id))
         .map((x) => {
           let d = x.distance_km ?? null;
@@ -53,7 +64,7 @@ function useBuyShops() {
         })
         .sort((a, b) => (a.distance_km ?? 1e9) - (b.distance_km ?? 1e9));
       setShops(all);
-      const lists = await Promise.all(all.slice(0, 8).map((st) =>
+      const lists = await Promise.all(all.slice(0, 12).map((st) =>
         api.getMarketplaceStoreProducts(st.id)
           .then((r) => (r.products ?? []).map((p: Product) => ({ ...p, store_id: st.id, store_name: st.name, store_slug: st.slug, store_category: st.category, price: Number(p.price) || 0 })))
           .catch(() => [] as Product[]),
@@ -61,8 +72,8 @@ function useBuyShops() {
       if (!cancelled) { setProducts(lists.flat()); setLoaded(true); }
     })();
     return () => { cancelled = true; };
-  }, [lat, lng]);
-  return { shops, products, loaded };
+  }, [lat, lng, retryCount]);
+  return { shops, products, loaded, loadError, retry: () => setRetryCount((n) => n + 1) };
 }
 
 function Shell({ title, id, query, onQuery, placeholder, filters, active, onSelect, children }: {
@@ -118,7 +129,7 @@ function addProduct(p: Product, chosen?: MarketVariant) {
 }
 
 export function DealsCollection() {
-  const { products, loaded } = useBuyShops();
+  const { products, loaded, loadError, retry } = useBuyShops();
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
   const names = useMemo(() => buyCategoryNames(products), [products]);
@@ -147,9 +158,18 @@ export function DealsCollection() {
       {loaded && slides.length > 0 && <CollectionHero slides={slides} label="Deals" />}
       {!loaded && <p className="sr-only" role="status">Loading deals</p>}
       {!loaded && <div className="shop-skel" aria-hidden="true"><i /><i /><i /><i /></div>}
-      {loaded && rows.length === 0 && <p className="shop-empty">Nothing in this filter yet.</p>}
+      {loaded && loadError && (
+        <div role="alert" className="rounded-[22px] border border-red-500/25 bg-red-500/10 p-4 text-center text-xs text-red-700 space-y-2">
+          <p className="font-semibold">{loadError}</p>
+          <button type="button" onClick={retry} className="rounded-full bg-gold px-4 py-1.5 font-bold text-ink-gold">Retry</button>
+        </div>
+      )}
+      {loaded && !loadError && rows.length === 0 && <p className="shop-empty">Nothing in this filter yet.</p>}
       {rows.length > 0 && (
         <>
+          <p className="text-[11px] text-ink-500">
+            Struck-through prices are merchant compare-at catalogue prices. Qualifying store promotional offers and delivery fees are calculated per store at checkout.
+          </p>
           <MarketFeaturedProducts products={rows} onAdd={addProduct} />
           <div className="market-product-grid grid grid-cols-2">
             {rows.map((p) => <MarketProductCard photoStyle key={p.id} product={p} onAdd={(v) => addProduct(p, v)} />)}
@@ -161,7 +181,7 @@ export function DealsCollection() {
 }
 
 export function NearbyCollection() {
-  const { shops, loaded } = useBuyShops();
+  const { shops, loaded, loadError, retry } = useBuyShops();
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
   const kinds = useMemo(() => {
@@ -183,7 +203,7 @@ export function NearbyCollection() {
   const slides: CollectionSlide[] = shown.slice(0, 4).map((shop) => ({
     id: shop.id,
     title: shop.name,
-    subtitle: shop.distance_km != null ? formatDistanceKm(shop.distance_km) : undefined,
+    subtitle: shop.distance_km != null ? formatDistanceKm(shop.distance_km) : "Distance unavailable",
     imageUrl: shop.banner_url || shop.logo_url,
     href: `/store/${shop.id}`,
     cta: "View shop",
@@ -193,11 +213,18 @@ export function NearbyCollection() {
       {loaded && slides.length > 0 && <CollectionHero slides={slides} label="Shops near you" />}
       {!loaded && <p className="sr-only" role="status">Loading shops</p>}
       {!loaded && <div className="shop-skel" aria-hidden="true"><i /><i /></div>}
-      {loaded && shown.length === 0 && <p className="shop-empty">No shops in this filter yet.</p>}
+      {loaded && loadError && (
+        <div role="alert" className="rounded-[22px] border border-red-500/25 bg-red-500/10 p-4 text-center text-xs text-red-700 space-y-2">
+          <p className="font-semibold">{loadError}</p>
+          <button type="button" onClick={retry} className="rounded-full bg-gold px-4 py-1.5 font-bold text-ink-gold">Retry</button>
+        </div>
+      )}
+      {loaded && !loadError && shown.length === 0 && <p className="shop-empty">No verified stores nearby match this filter yet.</p>}
       {shown.length > 0 && (
         <div className="space-y-3">
           {shown.map((s) => {
             const open = truthy(s.is_open ?? 1);
+            const minAmt = s.min_order_amount != null && Number(s.min_order_amount) > 0 ? Number(s.min_order_amount) : 0;
             const service = [truthy(s.delivery_enabled ?? 1) ? "Delivery" : null, truthy(s.pickup_enabled) ? "Pickup" : null, "Escrow"].filter(Boolean).join(" · ");
             return (
               <PushLink key={s.id} href={`/store/${s.id}`} className="buy-press flex items-center gap-3.5 rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3.5 shadow-[var(--shadow-card)]">
@@ -208,8 +235,8 @@ export function NearbyCollection() {
                   <span className="buy-nearby-name block text-sm font-bold text-ink">{s.name}</span>
                   <span className="mt-0.5 block text-xs font-semibold text-ink-500">
                     <span>{open ? "Open" : "Closed"}</span>
-                    {s.distance_km != null ? ` · ${formatDistanceKm(s.distance_km)}` : ""}
-                    {s.min_order_amount ? ` · Min ${ugx(s.min_order_amount)}` : ""}
+                    {s.distance_km != null ? ` · ${formatDistanceKm(s.distance_km)}` : " · Distance unavailable"}
+                    {` · ${minAmt > 0 ? `Min ${ugx(minAmt)}` : "No minimum"}`}
                   </span>
                   <span className="mt-1 block text-[11px] font-semibold text-ink-500">{service}</span>
                 </span>

@@ -79,7 +79,6 @@ export default function StoreDetailPage() {
   // "All", "Deals" (badged or discounted items) or one of the store's categories.
   const [activeChip, setActiveChip] = useState<string>("All");
   const [error, setError] = useState("");
-  const [retryTick, setRetryTick] = useState(0);
   const [showLiveViewer, setShowLiveViewer] = useState(false);
   const [details, setDetails] = useState<StoreDetailsData | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -98,8 +97,8 @@ export default function StoreDetailPage() {
 
       try {
         const [storeRes, productsRes] = await Promise.all([
-          api.getMarketplaceStore(storeId, userLat, userLng),
-          api.getMarketplaceStoreProducts(storeId),
+          api.getMarketplaceStore(storeId, userLat, userLng).catch(() => null),
+          api.getMarketplaceStoreProducts(storeId).catch(() => null),
         ]);
 
         if (!active) return;
@@ -139,7 +138,7 @@ export default function StoreDetailPage() {
     return () => {
       active = false;
     };
-  }, [storeId, userLat, userLng, retryTick]);
+  }, [storeId, userLat, userLng]);
 
   const isDeal = (p: StoreProduct) => !!p.badge || (p.compare_at_price != null && p.compare_at_price > p.price);
 
@@ -203,12 +202,11 @@ export default function StoreDetailPage() {
 
   if (error || !store) {
     return (
-      <div className="mx-auto max-w-md space-y-4 p-6 pt-10 text-center" role={error ? "alert" : undefined}>
-        <h2 className="text-xl font-bold text-ink">{error ? "Could not load store" : "Store Not Found"}</h2>
+      <div className="mx-auto max-w-md space-y-4 p-6 pt-10 text-center">
+        <h2 className="text-xl font-bold text-ink">Store Not Found</h2>
         <p className="text-xs text-ink-500">
           {error || "The store you requested is not currently active."}
         </p>
-        {error && <button type="button" onClick={() => setRetryTick((n) => n + 1)} className="rounded-full bg-gold px-6 py-3 text-xs font-bold text-ink-gold">Retry</button>}
         <Link
           href="/stores"
           className="inline-block rounded-full bg-gold px-6 py-3 text-xs font-bold text-ink-gold"

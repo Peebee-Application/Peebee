@@ -86,7 +86,8 @@ function cleanLinks(raw: unknown, max: number): Array<{ label: string; url: stri
   for (const item of raw.slice(0, max)) {
     const url = parsePublicHttpsUrl(String((item as Row)?.url ?? ""));
     if (!url) throw new ChannelsError("invalid_link", "Links must be public https addresses.", 400);
-    out.push({ label: String((item as Row)?.label ?? url.hostname).slice(0, 40), url: url.toString() });
+    const rawLabel = String((item as Row)?.label ?? "").trim();
+    out.push({ label: (rawLabel || url.hostname).slice(0, 40), url: url.toString() });
   }
   return out;
 }
@@ -124,7 +125,7 @@ export async function openChannel(userId: string, input: OpenChannelInput): Prom
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         id, userId, handle, displayName, (input.bio ?? "").trim().slice(0, cfg.general.maxBioChars) || null,
-        ownMediaPath(input.avatarPath), ownMediaPath(input.bannerPath), input.category?.trim().slice(0, 40) || null,
+        ownMediaPath(input.avatarPath, userId, "image"), ownMediaPath(input.bannerPath, userId, "image"), input.category?.trim().slice(0, 40) || null,
         JSON.stringify(cleanLinks(input.links, cfg.general.maxLinks)), await getPlatformEnvironment(),
       ],
     });
@@ -166,8 +167,8 @@ export async function updateChannel(userId: string, input: Partial<OpenChannelIn
   }
   if (input.bio !== undefined) { sets.push("bio = ?"); args.push(input.bio.trim().slice(0, cfg.general.maxBioChars) || null); }
   if (input.category !== undefined) { sets.push("category = ?"); args.push(input.category.trim().slice(0, 40) || null); }
-  if (input.avatarPath !== undefined) { sets.push("avatar_url = ?"); args.push(ownMediaPath(input.avatarPath)); }
-  if (input.bannerPath !== undefined) { sets.push("banner_url = ?"); args.push(ownMediaPath(input.bannerPath)); }
+  if (input.avatarPath !== undefined) { sets.push("avatar_url = ?"); args.push(ownMediaPath(input.avatarPath, userId, "image")); }
+  if (input.bannerPath !== undefined) { sets.push("banner_url = ?"); args.push(ownMediaPath(input.bannerPath, userId, "image")); }
   if (input.links !== undefined) { sets.push("links_json = ?"); args.push(JSON.stringify(cleanLinks(input.links, cfg.general.maxLinks))); }
   if (sets.length) {
     await db.execute({ sql: `UPDATE channels SET ${sets.join(", ")}, updated_at = datetime('now') WHERE id = ?`, args: [...args, ch.id] });
@@ -205,8 +206,9 @@ export async function serializeChannel(ch: Row, origin: string, viewerId: string
 
 export async function follow(userId: string, channelId: string): Promise<void> {
   await requireChannels();
+  const env = await getPlatformEnvironment();
   const ch = await getChannelById(channelId);
-  if (!ch || ch.status !== "active") throw new ChannelsError("not_found", "Channel not found.", 404);
+  if (!ch || ch.status !== "active" || ch.environment !== env) throw new ChannelsError("not_found", "Channel not found.", 404);
   if (ch.owner_id === userId) throw new ChannelsError("own_channel", "You cannot follow your own channel.", 400);
   const res = await db.execute({ sql: "INSERT OR IGNORE INTO channel_follows (channel_id, user_id) VALUES (?, ?)", args: [channelId, userId] });
   if (res.rowsAffected) await db.execute({ sql: "UPDATE channels SET follower_count = follower_count + 1 WHERE id = ?", args: [channelId] });

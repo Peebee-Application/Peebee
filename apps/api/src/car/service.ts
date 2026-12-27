@@ -6,6 +6,7 @@ import { hasColumn, hasTable } from "../lib/schema.js";
 import { getCarSettings, getPlatformEnvironment, type CarShares } from "../lib/settings.js";
 import { creditProviderWorkWallet, debitProviderWorkWallet, providerWalletCreditStatements, providerWorkWalletBalance } from "../wallet/provider-work-wallet.js";
 import { newId } from "../lib/ids.js";
+import { hasScheduledMoveConflict, snapshotMoveAgreement, vehicleFitsMoveBooking } from "./move.js";
 import { acceptsTier, standardCategoryOnly, type CarServiceTier } from "./tiers.js";
 
 type Row = Record<string, unknown>;
@@ -110,11 +111,73 @@ export function quoteFare(category: Row, distanceKm: number | null): number {
 /** Most hours a Luxury car can be hired for on one booking. */
 export const MAX_HIRE_HOURS = 24;
 
+export type MoveFareOptions = {
+  helpersRequested?: number | null;
+  pickupFloors?: number | null;
+  dropoffFloors?: number | null;
+};
+
+export type MoveFareBreakdown = {
+  straightLineKm: number;
+  estimatedRoadKm: number;
+  roadDistanceFactor: number;
+  transportFare: number;
+  helpersSupported: boolean;
+  maxHelpers: number;
+  helpersRequested: number;
+  helpersIncluded: number;
+  helperFeePerHelper: number;
+  helperFare: number;
+  stairsFeePerFloor: number;
+  accessFare: number;
+  totalFare: number;
+};
+
+/**
+ * Canonical Peebee Move freight fare calculation (MOVE-DA05):
+ * Estimates road distance using the category's road_distance_factor, computes transport fare,
+ * and adds explicit contracted loading helper labor and stairs/access charges so differing
+ * labor/access requests are transparently priced and reconciled.
+ */
+export function moveFareBreakdown(category: Row, straightLineKm: number | null, options: MoveFareOptions = {}): MoveFareBreakdown {
+  const safeStraightKm = Math.max(0, Math.round((straightLineKm ?? 0) * 10) / 10);
+  const roadDistanceFactor = Number(category.road_distance_factor ?? 1.25);
+  const estimatedRoadKm = Math.round(safeStraightKm * roadDistanceFactor * 10) / 10;
+  const transportFare = quoteFare(category, estimatedRoadKm);
+  const helpersRequested = Math.max(0, Math.floor(Number(options.helpersRequested ?? 0)));
+  const helpersSupported = Number(category.helpers_supported ?? 0) === 1 && Number(category.max_helpers ?? 0) > 0;
+  const maxHelpers = helpersSupported ? Math.max(0, Math.floor(Number(category.max_helpers ?? 0))) : 0;
+  const helpersIncluded = helpersSupported ? Math.min(helpersRequested, maxHelpers) : 0;
+  const helperFeePerHelper = Math.max(0, Number(category.helper_fee_per_helper ?? 0));
+  const helperFare = helpersIncluded * helperFeePerHelper;
+  const stairsFeePerFloor = Math.max(0, Number(category.stairs_fee_per_floor ?? 0));
+  const floors = Math.max(0, Math.floor(Number(options.pickupFloors ?? 0))) + Math.max(0, Math.floor(Number(options.dropoffFloors ?? 0)));
+  const accessFare = floors * stairsFeePerFloor;
+  return {
+    straightLineKm: safeStraightKm,
+    estimatedRoadKm,
+    roadDistanceFactor,
+    transportFare,
+    helpersSupported,
+    maxHelpers,
+    helpersRequested,
+    helpersIncluded,
+    helperFeePerHelper,
+    helperFare,
+    stairsFeePerFloor,
+    accessFare,
+    totalFare: transportFare + helperFare + accessFare,
+  };
+}
+
 /**
  * A category fare: distance × the category's rate (never below its minimum), plus, for Luxury, the hours of hire at the
- * category's hourly rate (the car and chauffeur staying with the customer for a wedding, party or red-carpet arrival).
+ * category's hourly rate, and for Cargo/Move when labor/access options are supplied, the contracted helper and stairs fees.
  */
-export function categoryFare(category: Row, distanceKm: number | null, hireHours?: number | null): number {
+export function categoryFare(category: Row, distanceKm: number | null, hireHours?: number | null, cargoOptions?: MoveFareOptions | null): number {
+  if (category.kind === "cargo" && cargoOptions) {
+    return moveFareBreakdown(category, distanceKm, cargoOptions).totalFare;
+  }
   const hours = category.service_group === "luxury" && hireHours && hireHours > 0 ? Math.min(MAX_HIRE_HOURS, Math.floor(hireHours)) : 0;
   return quoteFare(category, distanceKm) + hours * (Number(category.rate_per_hour) || 0);
 }
@@ -123,11 +186,12 @@ export function categoryFare(category: Row, distanceKm: number | null, hireHours
 export async function nearbyCategoryDrivers(categoryId: string, lat: number, lng: number, radiusKm: number): Promise<number> {
   const environment = await getPlatformEnvironment();
   const freshnessClause = environment === "sandbox" ? "" : "AND s.updated_at >= datetime('now', '-30 minutes')";
+  const maintClause = (await hasColumn("vehicles", "maintenance_until")) ? "AND (v.maintenance_until IS NULL OR datetime(v.maintenance_until) <= datetime('now'))" : "";
   const result = await db.execute({
     sql: `SELECT s.lat, s.lng FROM car_driver_state s
           JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
             AND (p.licence_expiry IS NULL OR date(p.licence_expiry) >= date('now'))
-          JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved' AND v.category_id = ?
+          JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved' AND v.category_id = ? ${maintClause}
           JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.driver_id = s.driver_id AND a.status = 'active'
           WHERE s.online = 1 AND s.lat IS NOT NULL AND s.lng IS NOT NULL ${freshnessClause} AND ${visibleInWorld(environment, "s.driver_id")}
             AND s.driver_id NOT IN (SELECT rider_id FROM orders WHERE rider_id IS NOT NULL AND environment = ? AND stage NOT IN ('Settle', 'Cancelled'))`,
@@ -162,13 +226,22 @@ export async function findCarCandidate(
   const preference = tier && await hasColumn("vehicles", "accepts_convenient");
   const standardOnly = await standardCategoryOnly("cat");
   const orderEnv = String(order.environment) === "sandbox" ? "sandbox" : "live";
+  const moveBooking = (await hasTable("move_bookings"))
+    ? ((await db.execute({ sql: "SELECT * FROM move_bookings WHERE order_id = ?", args: [orderId] })).rows[0] as Row | undefined)
+    : undefined;
+  if (moveBooking && Number(moveBooking.restricted_review_required) === 1 && moveBooking.restricted_review_status !== "approved") {
+    return null;
+  }
+  const hasFreightCols = await hasColumn("vehicles", "verified_payload_kg");
+  const hasInsuranceCol = await hasColumn("vehicles", "insurance_expiry");
+  const maintClause = hasFreightCols ? "AND (v.maintenance_until IS NULL OR datetime(v.maintenance_until) <= datetime('now'))" : "";
   const freshnessClause = orderEnv === "sandbox" ? "" : "AND s.updated_at >= datetime('now', '-30 minutes')";
   const eligible = await db.execute({
-    sql: `SELECT u.id, u.name, s.lat, s.lng${tier ? ", v.service_class, v.seat_capacity" : ""}${preference ? ", v.accepts_convenient" : ""} FROM car_driver_state s
+    sql: `SELECT u.id, u.name, s.lat, s.lng${tier ? ", v.service_class, v.seat_capacity" : ""}${preference ? ", v.accepts_convenient" : ""}${hasFreightCols ? ", v.verified_payload_kg, v.cargo_length_cm, v.cargo_width_cm, v.cargo_height_cm, v.available_helpers, v.maintenance_until" : ""}${hasInsuranceCol ? ", v.insurance_expiry" : ""} FROM car_driver_state s
           JOIN users u ON u.id = s.driver_id
           JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
             AND (p.licence_expiry IS NULL OR date(p.licence_expiry) >= date('now'))
-          JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved' ${tier ? "" : "AND v.category_id = ?"}
+          JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved' ${tier ? "" : "AND v.category_id = ?"} ${maintClause}
           ${tier ? `JOIN vehicle_categories cat ON cat.id = v.category_id AND cat.kind = 'passenger'${standardOnly}` : ""}
           JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.driver_id = s.driver_id AND a.status = 'active'
           WHERE s.online = 1 ${freshnessClause} AND ${visibleInWorld(orderEnv, "s.driver_id")}
@@ -182,6 +255,8 @@ export async function findCarCandidate(
   for (const row of eligible.rows as Row[]) {
     if (tier && !acceptsTier(row as { service_class: unknown; accepts_convenient: unknown; seat_capacity: unknown; lat: unknown; lng: unknown }, tier, carSettings.servicePricing!.xlMinSeats, tier === "xl" ? "large" : size)) continue;
     if (tier && (row.lat == null || row.lng == null)) continue;
+    if (moveBooking && hasFreightCols && !vehicleFitsMoveBooking(row, moveBooking)) continue;
+    if (moveBooking?.scheduled_for && (await hasScheduledMoveConflict(String(row.id), orderEnv, String(moveBooking.scheduled_for), Number(moveBooking.estimated_duration_minutes ?? 90), orderId))) continue;
     const km = lat != null && lng != null && row.lat != null && row.lng != null ? haversineKm(lat, lng, Number(row.lat), Number(row.lng)) : null;
     if (km != null && km > maxPickupKm) continue;
     // Keep Comfort cars for Comfort requests when a Convenient car can serve this ride.
@@ -204,18 +279,40 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
   if (!booking || booking.settled_at) return false;
 
   const category = (await db.execute({ sql: "SELECT * FROM vehicle_categories WHERE id = ?", args: [String(booking.category_id)] })).rows[0] as Row | undefined;
-  let shares = resolveShares(category, (await getCarSettings()).shares);
-  // RS2-04: For RideShare seat bookings, honor the immutable accepted shares snapshot frozen at booking time.
-  if ((await hasTable("carpool_seats")) && (await hasColumn("carpool_seats", "terms_snapshot_json"))) {
-    const snapRow = (await db.execute({ sql: "SELECT terms_snapshot_json FROM carpool_seats WHERE order_id = ? LIMIT 1", args: [orderId] })).rows[0] as Row | undefined;
-    if (snapRow?.terms_snapshot_json) {
-      try {
-        const snap = JSON.parse(String(snapRow.terms_snapshot_json)) as { shares?: { owner?: number; driver?: number; platform?: number } };
-        const s = snap?.shares;
-        if (s && Number.isFinite(s.owner) && Number.isFinite(s.driver) && Number.isFinite(s.platform) && Number(s.owner) + Number(s.driver) + Number(s.platform) === 100) {
-          shares = { owner: Number(s.owner), driver: Number(s.driver), platform: Number(s.platform) };
+  const moveRow = (await hasTable("move_bookings"))
+    ? ((await db.execute({ sql: "SELECT agreement_snapshot_json, helper_fare FROM move_bookings WHERE order_id = ?", args: [orderId] })).rows[0] as Row | undefined)
+    : undefined;
+  const snapshot = moveRow?.agreement_snapshot_json
+    ? (JSON.parse(String(moveRow.agreement_snapshot_json)) as { shares?: CarShares; deal?: DealTerms | null; assignmentId?: string | null; vehicleId?: string | null; ownerId?: string | null })
+    : null;
+  let shares = snapshot?.shares ?? resolveShares(category, (await getCarSettings()).shares);
+  // RS2-04 / RS2R-04: For RideShare seat bookings, verify real collected payment exists and honor the immutable accepted shares snapshot (fail closed if corrupted).
+  if (!snapshot?.shares && (await hasTable("carpool_seats"))) {
+    const hasTermsSnap = await hasColumn("carpool_seats", "terms_snapshot_json");
+    const snapRow = (await db.execute({
+      sql: `SELECT id${hasTermsSnap ? ", terms_snapshot_json" : ""} FROM carpool_seats WHERE order_id = ? LIMIT 1`,
+      args: [orderId],
+    })).rows[0] as Row | undefined;
+    if (snapRow) {
+      const paid = (await db.execute({
+        sql: "SELECT 1 FROM payments WHERE order_id = ? AND type = 'collection' AND status = 'successful' LIMIT 1",
+        args: [orderId],
+      })).rows.length > 0;
+      if (!paid) return false;
+      if (hasTermsSnap && snapRow.terms_snapshot_json) {
+        let validSnapShares: { owner: number; driver: number; platform: number } | null = null;
+        try {
+          const snap = JSON.parse(String(snapRow.terms_snapshot_json)) as { shares?: { owner?: number; driver?: number; platform?: number } };
+          const s = snap?.shares;
+          if (s && Number.isFinite(s.owner) && Number.isFinite(s.driver) && Number.isFinite(s.platform) && Number(s.owner) + Number(s.driver) + Number(s.platform) === 100) {
+            validSnapShares = { owner: Number(s.owner), driver: Number(s.driver), platform: Number(s.platform) };
+          }
+        } catch {
+          validSnapShares = null;
         }
-      } catch { /* fall back to resolved category/default shares */ }
+        if (!validSnapShares) return false;
+        shares = validSnapShares;
+      }
     }
   }
   const driverId = String(order.rider_id);
@@ -239,16 +336,20 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
       args: [driverId, String(booking.vehicle_id ?? "")],
     })
   ).rows[0] as Row | undefined;
-  const deal = agreement ? agreement.deal : withTerms ? dealOf(assignment) : null;
+  const deal = agreement ? agreement.deal : snapshot ? (snapshot.deal ?? null) : (withTerms ? dealOf(assignment) : null);
   const rentPaid = Number(assignment?.rent_paid_total ?? 0);
   const owed = deal && assignment ? rentDue(deal, new Date(`${String(agreement?.assignedAt ?? assignment.assigned_at).replace(" ", "T")}Z`), rentPaid) : 0;
-  const parts = splitWithDeal(pool, shares, deal, owed);
-  const vehicleId = reservation ? String(reservation.vehicle_id) : (booking.vehicle_id as string | null) ?? (assignment ? String(assignment.id) : null);
-  const ownerId = reservation ? String(reservation.owner_id) : (booking.owner_id as string | null) ?? (assignment ? String(assignment.owner_id) : null);
+  // MOVE-DA05: Contracted loading labor (helper_fare) is reconciled directly to the crew/driver executing loading,
+  // while transport/access pool is split per the frozen owner/driver/platform agreement.
+  const helperPayout = moveRow ? Math.min(pool, Math.max(0, Number(moveRow.helper_fare ?? 0))) : 0;
+  const splitBasePool = pool - helperPayout;
+  const parts = splitWithDeal(splitBasePool, shares, deal, owed);
+  const vehicleId = reservation ? String(reservation.vehicle_id) : (booking.vehicle_id as string | null) ?? snapshot?.vehicleId ?? (assignment ? String(assignment.id) : null);
+  const ownerId = reservation ? String(reservation.owner_id) : (booking.owner_id as string | null) ?? snapshot?.ownerId ?? (assignment ? String(assignment.owner_id) : null);
   // No owner on record (shouldn't happen): the owner's part goes to the driver rather than being lost.
   const environment = order.environment === "sandbox" ? "sandbox" : "live";
   const ownerAmount = ownerId ? parts.owner : 0;
-  const driverAmount = parts.driver + (ownerId ? 0 : parts.owner);
+  const driverAmount = parts.driver + helperPayout + (ownerId ? 0 : parts.owner);
   const effectiveShares = deal?.feeType === "share" ? { owner: 0, driver: 0, platform: shares.platform } : shares;
 
   const driverCreditStmts = driverAmount > 0
@@ -282,16 +383,24 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     args: [
       newId("evt"),
       orderId,
-      `Car ride split — owner ${ownerAmount.toLocaleString("en-UG")}, driver ${driverAmount.toLocaleString("en-UG")}, platform ${parts.platform.toLocaleString("en-UG")} (UGX)`,
+      `Car ride split — owner ${ownerAmount.toLocaleString("en-UG")}, driver ${driverAmount.toLocaleString("en-UG")}, platform ${parts.platform.toLocaleString("en-UG")} (UGX)${helperPayout > 0 ? ` [includes helper labor ${helperPayout.toLocaleString("en-UG")} UGX]` : ""}`,
       actorId,
     ],
   };
+
+  const moveCompleteStmt: DbStatement[] = moveRow
+    ? [{
+        sql: "UPDATE move_bookings SET freight_stage = 'completed', custody_active = 0, helper_payout_amount = ?, completed_at = datetime('now'), updated_at = datetime('now') WHERE order_id = ?",
+        args: [helperPayout, orderId],
+      }]
+    : [];
 
   if (driverCreditStmts !== null && ownerCreditStmts !== null) {
     await executeBatch([
       ...leadingStatements,
       claimBookingStmt,
       requireChangedRow,
+      ...moveCompleteStmt,
       ...rentStmt,
       ...driverCreditStmts,
       ...ownerCreditStmts,
@@ -306,6 +415,7 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     ...leadingStatements,
     claimBookingStmt,
     requireChangedRow,
+    ...moveCompleteStmt,
     ...rentStmt,
     eventStmt,
   ]);
@@ -332,6 +442,7 @@ export async function stampCarBooking(orderId: string, driverId: string): Promis
           WHERE order_id = ?`,
     args: [driverId, driverId, driverId, orderId],
   });
+  await snapshotMoveAgreement(orderId, driverId).catch(() => undefined);
 }
 
 /**

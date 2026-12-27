@@ -135,6 +135,28 @@ const donateSchema = z.object({
   msisdn: z.string().max(20).optional(),
 });
 
+function allowedWebOrigin(reqOrigin: string | undefined, fallbackOrigin: string): string {
+  if (!reqOrigin) return fallbackOrigin;
+  try {
+    const parsed = new URL(reqOrigin);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return fallbackOrigin;
+    const host = parsed.hostname.toLowerCase();
+    const fallbackHost = new URL(fallbackOrigin).hostname.toLowerCase();
+    if (
+      host === fallbackHost ||
+      host === "peebee.online" ||
+      host.endsWith(".peebee.online") ||
+      host === "localhost" ||
+      host === "127.0.0.1"
+    ) {
+      return parsed.origin;
+    }
+  } catch {
+    /* ignore malformed origin */
+  }
+  return fallbackOrigin;
+}
+
 causesRoutes.post("/public/causes/:slug/donate", async (c) => {
   try {
     const user = await optionalUser(c);
@@ -143,8 +165,7 @@ causesRoutes.post("/public/causes/:slug/donate", async (c) => {
     const body = donateSchema.safeParse(await c.req.json().catch(() => ({})));
     if (!body.success) throw new ChannelsError("invalid_body", "Check the details and try again.", 400);
     const slug = c.req.param("slug") as string;
-    const reqOrigin = c.req.header("origin");
-    const webOrigin = reqOrigin && /^https?:\/\/[^/\s]+$/i.test(reqOrigin) ? reqOrigin : originOf(c);
+    const webOrigin = allowedWebOrigin(c.req.header("origin"), originOf(c));
     const returnUrl = `${webOrigin}/give/${encodeURIComponent(slug)}`;
     const r = await donate({ slug, donorId: user?.id ?? null, returnUrl, ...body.data });
     return c.json(r, 201);

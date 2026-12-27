@@ -53,7 +53,7 @@ export const cloudinaryAdapter: VideoAdapter = {
     if (input.protectedPlayback) throw new VideoProviderError(P, "unsupported", "Cloudinary videos can only be public for now. Choose another provider for locked videos.");
     const publicId = `peebee/${randomBytes(9).toString("hex")}`;
     const timestamp = String(Math.floor(Date.now() / 1000));
-    const params = { public_id: publicId, timestamp };
+    const params = { overwrite: "false", public_id: publicId, timestamp };
     return {
       externalId: publicId,
       uploadUrl: `https://api.cloudinary.com/v1_1/${encodeURIComponent(creds.cloudName!)}/video/upload`,

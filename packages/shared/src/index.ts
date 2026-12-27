@@ -78,6 +78,10 @@ export {
   startPracticeMode,
 } from "./practice-runtime.js";
 export type {
+  MoveManifestInput,
+  MoveQuoteResponse,
+  AdminMoveQueueItem,
+  AdminMoveClaim,
   ListStatus,
   ListSummary,
   ListItem,

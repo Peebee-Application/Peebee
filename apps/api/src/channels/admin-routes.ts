@@ -6,11 +6,12 @@ import { requirePermission } from "../admin/permissions.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { clientIp } from "../lib/ratelimit.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 import { freezeCause, refundCause, reviewCause, serializeCause, getCauseById, type CauseRow } from "./causes.js";
-import { ageOn, reviewKyc } from "./kyc.js";
+import { adminSettleBankWithdrawal, ageOn, reviewKyc } from "./kyc.js";
+import { adminEndLive, liveReady } from "./live.js";
 import { ChannelsError, channelsReady, fail, type Row } from "./common.js";
 import { moderatePost, getPost } from "./posts.js";
 import { describePublishers, publisherKey } from "./publishers.js";
@@ -38,26 +39,27 @@ channelsAdminRoutes.get("/admin/channels", ...viewGate, async (c) => {
     causes: (await hasTable("causes")) && (await hasTable("donations")),
     rewards: (await hasTable("reward_rates")) && (await hasTable("creator_points")),
   };
-  const openPostReports = ready ? await count("SELECT COUNT(*) AS n FROM post_reports WHERE status = 'open'") : 0;
+  const env = await getPlatformEnvironment();
+  const openPostReports = ready ? await count("SELECT COUNT(*) AS n FROM post_reports r JOIN posts p ON p.id = r.post_id WHERE r.status = 'open' AND p.environment = ?", [env]) : 0;
   const openCauseReports = ready && (await hasTable("cause_reports")) ? await count(
     "SELECT COUNT(*) AS n FROM cause_reports r JOIN causes c ON c.id = r.cause_id WHERE r.status = 'open' AND c.environment = ?",
-    [await getPlatformEnvironment()],
+    [env],
   ) : 0;
   const stats = ready
     ? {
-        channels: await count("SELECT COUNT(*) AS n FROM channels"),
-        suspendedChannels: await count("SELECT COUNT(*) AS n FROM channels WHERE status = 'suspended'"),
-        postsPublished: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'published'"),
-        postsInReview: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'review'"),
+        channels: await count("SELECT COUNT(*) AS n FROM channels WHERE environment = ?", [env]),
+        suspendedChannels: await count("SELECT COUNT(*) AS n FROM channels WHERE status = 'suspended' AND environment = ?", [env]),
+        postsPublished: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'published' AND environment = ?", [env]),
+        postsInReview: await count("SELECT COUNT(*) AS n FROM posts WHERE status = 'review' AND environment = ?", [env]),
         openReports: openPostReports + openCauseReports,
         openPostReports,
         openCauseReports,
         kycPending: tables.money ? await count("SELECT COUNT(*) AS n FROM creator_kyc WHERE status = 'pending'") : 0,
-        causesWaiting: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'submitted'") : 0,
-        liveCauses: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'live'") : 0,
-        withdrawalsPending: tables.money ? await count("SELECT COUNT(*) AS n FROM creator_withdrawals WHERE status = 'pending'") : 0,
-        creatorBalancesUgx: tables.money ? await count("SELECT COALESCE(SUM(available_ugx), 0) AS n FROM creator_balances") : 0,
-        rewardPointsOutstanding: tables.rewards ? await count("SELECT COALESCE(SUM(points), 0) AS n FROM creator_points") : 0,
+        causesWaiting: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'submitted' AND environment = ?", [env]) : 0,
+        liveCauses: tables.causes ? await count("SELECT COUNT(*) AS n FROM causes WHERE status = 'live' AND environment = ?", [env]) : 0,
+        withdrawalsPending: tables.money ? await count("SELECT COUNT(*) AS n FROM creator_withdrawals WHERE status = 'pending' AND environment = ?", [env]) : 0,
+        creatorBalancesUgx: tables.money ? await count("SELECT COALESCE(SUM(available_ugx), 0) AS n FROM creator_balances WHERE environment = ?", [env]) : 0,
+        rewardPointsOutstanding: tables.rewards ? await count("SELECT COALESCE(SUM(points), 0) AS n FROM creator_points WHERE environment = ?", [env]) : 0,
       }
     : null;
   return c.json({ migrationApplied: ready, tables, stats, currentRateUgxPer1000: tables.rewards ? await currentRate() : 0 });
@@ -131,8 +133,9 @@ channelsAdminRoutes.post("/admin/channels/points/void", ...moderateGate, async (
 
 channelsAdminRoutes.get("/admin/channels/posts", ...viewGate, async (c) => {
   if (!(await channelsReady())) return c.json({ posts: [] });
+  const env = await getPlatformEnvironment();
   const status = ["review", "published", "removed", "scheduled", "draft"].includes(c.req.query("status") ?? "") ? (c.req.query("status") as string) : "review";
-  const rows = (await db.execute({ sql: "SELECT * FROM posts WHERE status = ? ORDER BY updated_at DESC LIMIT 100", args: [status] })).rows as Row[];
+  const rows = (await db.execute({ sql: "SELECT * FROM posts WHERE status = ? AND environment = ? ORDER BY updated_at DESC LIMIT 100", args: [status, env] })).rows as Row[];
   const pubs = await describePublishers(rows.map((r) => ({ type: String(r.publisher_type), id: String(r.publisher_id) })));
   return c.json({
     posts: rows.map((r) => ({
@@ -160,11 +163,12 @@ channelsAdminRoutes.post("/admin/channels/posts/:id/moderate", ...moderateGate, 
 
 channelsAdminRoutes.get("/admin/channels/reports", ...viewGate, async (c) => {
   if (!(await channelsReady())) return c.json({ reports: [] });
+  const env = await getPlatformEnvironment();
   const status = c.req.query("status") === "all" ? null : "open";
   const rows = (await db.execute({
     sql: `SELECT r.id, r.reason, r.details, r.status, r.created_at, p.id AS post_id, p.caption, p.type, p.status AS post_status, p.report_count, p.publisher_type, p.publisher_id
-          FROM post_reports r JOIN posts p ON p.id = r.post_id ${status ? "WHERE r.status = 'open'" : ""} ORDER BY r.created_at DESC LIMIT 100`,
-    args: [],
+          FROM post_reports r JOIN posts p ON p.id = r.post_id WHERE p.environment = ? ${status ? "AND r.status = 'open'" : ""} ORDER BY r.created_at DESC LIMIT 100`,
+    args: [env],
   })).rows as Row[];
   return c.json({ reports: rows.map((r) => ({ id: String(r.id), reason: String(r.reason), details: (r.details as string) ?? null, status: String(r.status), createdAt: String(r.created_at), post: { id: String(r.post_id), caption: (r.caption as string) ?? "", type: String(r.type), status: String(r.post_status), reportCount: Number(r.report_count), publisherType: String(r.publisher_type), publisherId: String(r.publisher_id) } })) });
 });
@@ -205,6 +209,7 @@ channelsAdminRoutes.post("/admin/channels/cause-reports/:id/resolve", ...moderat
       args: [body.data.action, c.get("user").sub, c.req.param("id") as string, await getPlatformEnvironment()],
     });
     if (!r.rowsAffected) throw new ChannelsError("not_found", "No open fundraiser report was found.", 404);
+    await logActivity({ actor: c.get("user"), action: `channels.cause_report.${body.data.action}`, entityType: "cause_report", entityId: c.req.param("id") as string, summary: `Marked fundraiser report ${body.data.action}`, ip: clientIp(c) });
     return c.json({ ok: true });
   } catch (err) {
     return fail(c, err);
@@ -220,6 +225,9 @@ channelsAdminRoutes.post("/admin/channels/reports/:id/resolve", ...moderateGate,
     const rep = (await db.execute({ sql: "SELECT * FROM post_reports WHERE id = ?", args: [id] })).rows[0] as Row | undefined;
     if (!rep) throw new ChannelsError("not_found", "Report not found.", 404);
     const post = await getPost(String(rep.post_id));
+    if (body.data.action === "suspend_channel" && (!post || post.publisher_type !== "channel")) {
+      throw new ChannelsError("not_a_channel", "This post was not published by a channel.", 400);
+    }
     if (body.data.action === "remove_post" && post) await moderatePost(post.id, "remove", body.data.reason);
     if (body.data.action === "dismiss" && post && post.status === "review") await moderatePost(post.id, "approve");
     if (body.data.action === "suspend_channel" && post && post.publisher_type === "channel") {
@@ -239,11 +247,12 @@ channelsAdminRoutes.post("/admin/channels/reports/:id/resolve", ...moderateGate,
 
 channelsAdminRoutes.get("/admin/channels/list", ...viewGate, async (c) => {
   if (!(await channelsReady())) return c.json({ channels: [] });
+  const env = await getPlatformEnvironment();
   const q = (c.req.query("q") ?? "").trim().toLowerCase();
   const rows = (await db.execute({
     sql: `SELECT c.*, u.name AS owner_name, u.phone AS owner_phone FROM channels c JOIN users u ON u.id = c.owner_id
-          ${q ? "WHERE lower(c.handle) LIKE ? OR lower(c.display_name) LIKE ?" : ""} ORDER BY c.created_at DESC LIMIT 100`,
-    args: q ? [`%${q}%`, `%${q}%`] : [],
+          WHERE c.environment = ? ${q ? "AND (lower(c.handle) LIKE ? OR lower(c.display_name) LIKE ?)" : ""} ORDER BY c.created_at DESC LIMIT 100`,
+    args: q ? [env, `%${q}%`, `%${q}%`] : [env],
   })).rows as Row[];
   return c.json({ channels: rows.map((r) => ({ id: String(r.id), handle: String(r.handle), displayName: String(r.display_name), ownerName: String(r.owner_name ?? ""), ownerPhone: String(r.owner_phone ?? ""), status: String(r.status), suspendedReason: (r.suspended_reason as string) ?? null, verified: Number(r.verified_badge) === 1, followers: Number(r.follower_count), createdAt: String(r.created_at) })) });
 });
@@ -267,7 +276,8 @@ channelsAdminRoutes.post("/admin/channels/:id/badge", ...moderateGate, async (c)
   const body = z.object({ verified: z.boolean() }).safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: "invalid_body" }, 400);
   const id = c.req.param("id") as string;
-  await db.execute({ sql: "UPDATE channels SET verified_badge = ?, updated_at = datetime('now') WHERE id = ?", args: [body.data.verified ? 1 : 0, id] });
+  const res = await db.execute({ sql: "UPDATE channels SET verified_badge = ?, updated_at = datetime('now') WHERE id = ?", args: [body.data.verified ? 1 : 0, id] });
+  if (!res.rowsAffected) return c.json({ error: "not_found", message: "Channel not found." }, 404);
   await logActivity({ actor: c.get("user"), action: "channels.channel.badge", entityType: "channel", entityId: id, summary: `${body.data.verified ? "Gave" : "Removed"} the verified badge`, ip: clientIp(c) });
   return c.json({ ok: true });
 });
@@ -307,11 +317,14 @@ channelsAdminRoutes.get("/admin/channels/kyc/:userId", ...kycGate, async (c) => 
 });
 
 channelsAdminRoutes.get("/admin/channels/kyc/:userId/document/:which", ...kycGate, async (c) => {
-  const k = (await db.execute({ sql: "SELECT * FROM creator_kyc WHERE user_id = ?", args: [c.req.param("userId") as string] })).rows[0] as Row | undefined;
-  const key = k ? ({ front: k.id_front_key, back: k.id_back_key, selfie: k.selfie_key, address: k.proof_of_address_key, company: k.company_doc_key } as Record<string, unknown>)[c.req.param("which") as string] : null;
+  const userId = c.req.param("userId") as string;
+  const which = c.req.param("which") as string;
+  const k = (await db.execute({ sql: "SELECT * FROM creator_kyc WHERE user_id = ?", args: [userId] })).rows[0] as Row | undefined;
+  const key = k ? ({ front: k.id_front_key, back: k.id_back_key, selfie: k.selfie_key, address: k.proof_of_address_key, company: k.company_doc_key } as Record<string, unknown>)[which] : null;
   if (typeof key !== "string") return c.json({ error: "not_found" }, 404);
   const object = await getR2Bucket().get(key);
   if (!object) return c.json({ error: "not_found" }, 404);
+  await logActivity({ actor: c.get("user"), action: "channels.kyc.document.view", entityType: "user", entityId: userId, summary: `Viewed KYC document (${which})`, ip: clientIp(c) });
   return new Response(object.body, { headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType, "image/jpeg"), "Cache-Control": "private, no-store" } });
 });
 
@@ -378,7 +391,14 @@ channelsAdminRoutes.post("/admin/channels/causes/:id/refund-all", ...causesGate,
     const cause = await getCauseById(id);
     if (!cause) throw new ChannelsError("not_found", "Cause not found.", 404);
     if (Number(cause.released_ugx) > 0) throw new ChannelsError("already_released", "Money has already been released to the creator, so a full refund cannot be made from here.", 409);
-    await db.execute({ sql: "UPDATE causes SET status = 'closed', ended_at = COALESCE(ended_at, datetime('now')), updated_at = datetime('now') WHERE id = ? AND status IN ('live', 'frozen', 'ended')", args: [id] });
+    const hasRefunding = await hasColumn("causes", "refunding_at");
+    const locked = await db.execute({
+      sql: hasRefunding
+        ? "UPDATE causes SET status = 'closed', refunding_at = datetime('now'), ended_at = COALESCE(ended_at, datetime('now')), updated_at = datetime('now') WHERE id = ? AND released_ugx = 0 AND refunding_at IS NULL AND status IN ('live', 'frozen', 'ended', 'closed')"
+        : "UPDATE causes SET status = 'closed', ended_at = COALESCE(ended_at, datetime('now')), updated_at = datetime('now') WHERE id = ? AND released_ugx = 0 AND status IN ('live', 'frozen', 'ended', 'closed')",
+      args: [id],
+    });
+    if (!locked.rowsAffected) throw new ChannelsError("already_released", "This cause cannot be refunded (already released or refund in progress).", 409);
     const n = await refundCause(id, body.data.reason);
     await logActivity({ actor: c.get("user"), action: "channels.cause.refund_all", entityType: "cause", entityId: id, summary: `Refunded ${n} donations to "${cause.title}": ${body.data.reason}`, ip: clientIp(c) });
     return c.json({ refunded: n });
@@ -389,8 +409,101 @@ channelsAdminRoutes.post("/admin/channels/causes/:id/refund-all", ...causesGate,
 
 // ------------------------------------------------------------------- withdrawals
 
-channelsAdminRoutes.get("/admin/channels/withdrawals", ...viewGate, async (c) => {
+channelsAdminRoutes.get("/admin/channels/withdrawals", ...kycGate, async (c) => {
   if (!(await hasTable("creator_withdrawals"))) return c.json({ withdrawals: [] });
-  const rows = (await db.execute({ sql: "SELECT w.*, u.name AS user_name, u.phone FROM creator_withdrawals w JOIN users u ON u.id = w.user_id ORDER BY w.created_at DESC LIMIT 100", args: [] })).rows as Row[];
-  return c.json({ withdrawals: rows.map((r) => ({ id: String(r.id), userName: String(r.user_name ?? ""), phone: String(r.phone ?? ""), amountUgx: Number(r.amount_ugx), status: String(r.status), network: (r.network as string) ?? null, environment: String(r.environment), createdAt: String(r.created_at) })) });
+  const env = await getPlatformEnvironment();
+  const rows = (await db.execute({
+    sql: `SELECT w.*, u.name AS user_name, u.phone, a.account_name AS payout_account_name, a.type AS payout_account_type
+          FROM creator_withdrawals w
+          JOIN users u ON u.id = w.user_id
+          LEFT JOIN creator_payout_accounts a ON a.id = w.payout_account_id
+          WHERE w.environment = ?
+          ORDER BY w.created_at DESC LIMIT 100`,
+    args: [env],
+  })).rows as Row[];
+  return c.json({
+    withdrawals: rows.map((r) => ({
+      id: String(r.id),
+      userName: String(r.user_name ?? ""),
+      phone: String(r.phone ?? ""),
+      amountUgx: Number(r.amount_ugx),
+      status: String(r.status),
+      provider: (r.provider as string) ?? null,
+      network: (r.network as string) ?? null,
+      accountNumber: (r.msisdn as string) ?? null,
+      accountName: (r.payout_account_name as string) ?? null,
+      accountType: (r.payout_account_type as string) ?? null,
+      environment: String(r.environment),
+      createdAt: String(r.created_at),
+    })),
+  });
+});
+
+/** Manual settlement for pending bank_transfer creator withdrawals. */
+channelsAdminRoutes.post("/admin/channels/withdrawals/:id/settle", ...kycGate, async (c) => {
+  try {
+    const body = z.object({ decision: z.enum(["paid", "failed"]), notes: z.string().max(300).optional() }).safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) throw new ChannelsError("invalid_body", "Choose paid or failed.", 400);
+    const id = c.req.param("id") as string;
+    const settled = await adminSettleBankWithdrawal(id, body.data.decision);
+    await logActivity({
+      actor: c.get("user"),
+      action: `channels.withdrawal.${body.data.decision}`,
+      entityType: "creator_withdrawal",
+      entityId: id,
+      summary: `Marked bank withdrawal (${settled.amountUgx.toLocaleString()} UGX) ${settled.status}${body.data.notes ? `: ${body.data.notes}` : ""}`,
+      ip: clientIp(c),
+    });
+    return c.json({ ok: true, status: settled.status });
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+// ------------------------------------------------------------------- live moderation
+
+channelsAdminRoutes.get("/admin/channels/live", ...viewGate, async (c) => {
+  if (!(await liveReady())) return c.json({ streams: [] });
+  const env = await getPlatformEnvironment();
+  const rows = (await db.execute({
+    sql: `SELECT s.id, s.post_id, s.host_id, s.publisher_type, s.publisher_id, s.title, s.status, s.viewer_peak, s.comment_count, s.started_at, s.created_at, u.name AS host_name
+          FROM live_sessions s JOIN users u ON u.id = s.host_id
+          WHERE s.status = 'live' AND s.environment = ?
+          ORDER BY s.started_at DESC LIMIT 100`,
+    args: [env],
+  })).rows as Row[];
+  return c.json({
+    streams: rows.map((r) => ({
+      id: String(r.id),
+      postId: String(r.post_id),
+      hostName: String(r.host_name ?? ""),
+      publisherType: String(r.publisher_type),
+      publisherId: String(r.publisher_id),
+      title: (r.title as string) ?? "",
+      peakViewers: Number(r.viewer_peak ?? 0),
+      comments: Number(r.comment_count ?? 0),
+      startedAt: (r.started_at as string) ?? String(r.created_at),
+    })),
+  });
+});
+
+channelsAdminRoutes.post("/admin/channels/live/:id/end", ...moderateGate, async (c) => {
+  try {
+    const body = z.object({ reason: z.string().trim().min(3).max(300) }).safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) throw new ChannelsError("reason_required", "Give a reason for ending this stream.", 400);
+    const id = c.req.param("id") as string;
+    const ended = await adminEndLive(id, body.data.reason);
+    await logActivity({
+      actor: c.get("user"),
+      action: "channels.live.force_end",
+      entityType: "live_session",
+      entityId: id,
+      summary: `Force-ended live stream: ${body.data.reason}`,
+      after: { postId: ended.post_id, status: ended.status },
+      ip: clientIp(c),
+    });
+    return c.json({ ok: true });
+  } catch (err) {
+    return fail(c, err);
+  }
 });

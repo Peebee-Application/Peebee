@@ -179,4 +179,3 @@ export function addToCalendar(when: When, title: string, place: string, estimate
   const start = kampalaInstant(when.day, when.time);
   downloadCalendarEvent(start, estimatedEndAt ? new Date(estimatedEndAt) : new Date(start.getTime() + 3_600_000), title, place);
 }
-

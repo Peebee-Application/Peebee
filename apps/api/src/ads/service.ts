@@ -95,7 +95,7 @@ export async function decide(input: {
                  (SELECT COALESCE(SUM(e.cost_milli), 0) FROM ad_events e WHERE e.campaign_id = c.id AND e.created_at >= date('now')) AS today_milli
           FROM ad_creatives cr JOIN ad_campaigns c ON c.id = cr.campaign_id
           WHERE c.status = 'active' AND c.environment = ? AND cr.status = 'approved'
-            AND (c.starts_at IS NULL OR c.starts_at <= datetime('now')) AND (c.ends_at IS NULL OR c.ends_at > datetime('now'))
+            AND (c.starts_at IS NULL OR datetime(c.starts_at) <= datetime('now')) AND (c.ends_at IS NULL OR datetime(c.ends_at) > datetime('now'))
             AND cr.duration_seconds <= ?
             AND (c.is_house = 1 OR c.spent_milli < c.budget_ugx * 1000)`,
     args: [env, config.maxAdSeconds],
@@ -107,9 +107,10 @@ export async function decide(input: {
   const chosen = pool[Math.floor(Math.random() * pool.length)]!;
 
   const serveId = newId("srv");
+  const nowSec = Math.floor(Date.now() / 1000);
   const claims: ServeClaims = {
     serve: serveId, campaign: chosen.campaign_id, creative: chosen.creative_id, asset: asset.id, creator: asset.owner_id,
-    viewer: input.viewerKey, slot: input.slot, exp: Math.floor(Date.now() / 1000) + SERVE_TTL_SECONDS,
+    viewer: input.viewerKey, slot: input.slot, iat: nowSec, exp: nowSec + SERVE_TTL_SECONDS,
   };
   return {
     serveId,
@@ -146,39 +147,69 @@ export function creatorShareMilli(costMilli: number, percent: number): number {
 export async function recordEvent(token: string, event: AdEvent): Promise<{ recorded: boolean; clickUrl?: string | null }> {
   const claims = verifyServe(token);
   if (!claims || !(await adsReady())) return { recorded: false };
-  const camp = (await db.execute({ sql: "SELECT pricing_model, rate_ugx, is_house, budget_ugx, environment FROM ad_campaigns WHERE id = ?", args: [claims.campaign] })).rows[0] as Row | undefined;
+  const camp = (await db.execute({ sql: "SELECT status, pricing_model, rate_ugx, is_house, budget_ugx, daily_cap_ugx, starts_at, ends_at, environment FROM ad_campaigns WHERE id = ?", args: [claims.campaign] })).rows[0] as Row | undefined;
   const creative = (await db.execute({ sql: "SELECT click_url FROM ad_creatives WHERE id = ?", args: [claims.creative] })).rows[0] as Row | undefined;
   if (!camp || !creative) return { recorded: false };
   const clickUrl = (creative.click_url as string | null) ?? null;
 
-  // Every later event needs the impression first.
-  if (event !== "impression" && (await count("SELECT COUNT(*) AS n FROM ad_events WHERE serve_id = ? AND event = 'impression'", [claims.serve])) === 0) {
-    return { recorded: false, clickUrl };
+  const config = await getAdsConfig();
+  if (event === "impression") {
+    // Re-enforce viewer caps on impression so pre-minting serve tokens cannot bypass frequency caps.
+    if ((await count("SELECT COUNT(*) AS n FROM ad_events WHERE viewer_key = ? AND event = 'impression' AND created_at > datetime('now', '-1 hour')", [claims.viewer])) >= config.viewerCapPerHour) {
+      return { recorded: false, clickUrl };
+    }
+    if (claims.asset && (await count("SELECT COUNT(*) AS n FROM ad_events WHERE viewer_key = ? AND video_asset_id = ? AND event = 'impression' AND created_at > datetime('now', '-30 minutes')", [claims.viewer, claims.asset])) >= config.maxAdsPerView) {
+      return { recorded: false, clickUrl };
+    }
+  } else {
+    // Every later event needs the impression first.
+    if ((await count("SELECT COUNT(*) AS n FROM ad_events WHERE serve_id = ? AND event = 'impression'", [claims.serve])) === 0) {
+      return { recorded: false, clickUrl };
+    }
   }
 
-  const config = await getAdsConfig();
-  const selfView = !!claims.creator && claims.viewer === claims.creator;
-  let cost = camp.is_house === 1 || selfView ? 0 : eventCostMilli(camp.pricing_model as "cpm" | "cpv" | "cpc", Number(camp.rate_ugx), event);
-  let share = claims.creator && !selfView ? creatorShareMilli(cost, config.creatorSharePercent) : 0;
+  const nowMs = Date.now();
+  const startsOk = !camp.starts_at || new Date(`${String(camp.starts_at).replace(" ", "T")}Z`).getTime() <= nowMs;
+  const endsOk = !camp.ends_at || new Date(`${String(camp.ends_at).replace(" ", "T")}Z`).getTime() > nowMs;
+  const campaignBillable = camp.status === "active" && startsOk && endsOk;
 
+  const selfView = !!claims.creator && claims.viewer === claims.creator;
+  let botCreator = false;
+  if (claims.creator && (await hasTable("stream_bots"))) {
+    const bot = (await db.execute({ sql: "SELECT user_id FROM stream_bots WHERE user_id = ?", args: [claims.creator] })).rows[0];
+    botCreator = !!bot;
+  }
+  let suspendedCreator = false;
+  if (claims.creator && (await hasTable("channels"))) {
+    const ch = (await db.execute({ sql: "SELECT status FROM channels WHERE owner_id = ? AND environment = ?", args: [claims.creator, camp.environment as string] })).rows[0] as Row | undefined;
+    suspendedCreator = !!ch && ch.status === "suspended";
+  }
+
+  let cost = camp.is_house === 1 || selfView || !campaignBillable ? 0 : eventCostMilli(camp.pricing_model as "cpm" | "cpv" | "cpc", Number(camp.rate_ugx), event);
+  if (cost > 0 && Number(camp.daily_cap_ugx) > 0) {
+    const todayMilli = await count("SELECT COALESCE(SUM(cost_milli), 0) AS n FROM ad_events WHERE campaign_id = ? AND created_at >= date('now')", [claims.campaign]);
+    if (todayMilli + cost > Number(camp.daily_cap_ugx) * 1000) cost = 0;
+  }
+  const share = claims.creator && !selfView && !botCreator && !suspendedCreator ? creatorShareMilli(cost, config.creatorSharePercent) : 0;
+
+  // Insert with 0 cost/share first so settleAdShare() can NEVER claim an unfunded over-budget event.
   const eventId = newId("evt");
   const inserted = await db.execute({
     sql: `INSERT OR IGNORE INTO ad_events (id, serve_id, event, campaign_id, creative_id, video_asset_id, creator_id, viewer_key, slot, cost_milli, creator_share_milli, environment)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [eventId, claims.serve, event, claims.campaign, claims.creative, claims.asset, claims.creator, claims.viewer, claims.slot, cost, share, camp.environment as string],
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
+    args: [eventId, claims.serve, event, claims.campaign, claims.creative, claims.asset, claims.creator, claims.viewer, claims.slot, camp.environment as string],
   });
   if (!inserted.rowsAffected) return { recorded: false, clickUrl };
 
   if (cost > 0) {
-    // Reserve the spend atomically; a campaign that cannot afford this event is over budget.
+    // Reserve the spend atomically; only credit cost_milli & creator_share_milli after budget is reserved.
     const reserved = await db.execute({
-      sql: "UPDATE ad_campaigns SET spent_milli = spent_milli + ?, updated_at = datetime('now') WHERE id = ? AND spent_milli + ? <= budget_ugx * 1000",
+      sql: "UPDATE ad_campaigns SET spent_milli = spent_milli + ?, updated_at = datetime('now') WHERE id = ? AND status = 'active' AND spent_milli + ? <= budget_ugx * 1000",
       args: [cost, claims.campaign, cost],
     });
-    if (!reserved.rowsAffected) {
-      cost = 0;
-      share = 0;
-      await db.execute({ sql: "UPDATE ad_events SET cost_milli = 0, creator_share_milli = 0 WHERE id = ?", args: [eventId] });
+    if (reserved.rowsAffected) {
+      await db.execute({ sql: "UPDATE ad_events SET cost_milli = ?, creator_share_milli = ? WHERE id = ?", args: [cost, share, eventId] });
+    } else {
       await db.execute({ sql: "UPDATE ad_campaigns SET status = 'ended', updated_at = datetime('now') WHERE id = ? AND status = 'active'", args: [claims.campaign] });
     }
   }
@@ -197,14 +228,16 @@ const milliToUgx = (m: number) => Math.floor(m / 1000);
 
 /** Per-campaign totals for the Admin report. */
 export async function campaignReport(): Promise<Array<Record<string, unknown>>> {
+  const env = await getPlatformEnvironment();
   const res = await db.execute({
     sql: `SELECT c.id, c.name, c.advertiser_name, c.status, c.pricing_model, c.rate_ugx, c.budget_ugx, c.spent_milli, c.is_house,
                  COALESCE(SUM(e.event = 'impression'), 0) AS impressions, COALESCE(SUM(e.event = 'complete'), 0) AS completes,
                  COALESCE(SUM(e.event = 'click'), 0) AS clicks, COALESCE(SUM(e.event = 'skip'), 0) AS skips,
                  COALESCE(SUM(e.creator_share_milli), 0) AS creator_milli
           FROM ad_campaigns c LEFT JOIN ad_events e ON e.campaign_id = c.id
+          WHERE c.environment = ?
           GROUP BY c.id ORDER BY c.created_at DESC LIMIT 200`,
-    args: [],
+    args: [env],
   });
   return (res.rows as unknown as Row[]).map((r) => ({
     id: r.id, name: r.name, advertiser: r.advertiser_name, status: r.status, pricingModel: r.pricing_model, rateUgx: r.rate_ugx,
@@ -217,10 +250,11 @@ export async function campaignReport(): Promise<Array<Record<string, unknown>>> 
 /** What a creator has earned from ads on their videos. */
 export async function creatorEarnings(creatorId: string, days = 30) {
   if (!(await adsReady())) return { impressions: 0, earnedUgx: 0, days };
+  const env = await getPlatformEnvironment();
   const res = await db.execute({
     sql: `SELECT COALESCE(SUM(event = 'impression'), 0) AS impressions, COALESCE(SUM(creator_share_milli), 0) AS milli
-          FROM ad_events WHERE creator_id = ? AND created_at > datetime('now', ?)`,
-    args: [creatorId, `-${days} days`],
+          FROM ad_events WHERE creator_id = ? AND environment = ? AND created_at > datetime('now', ?)`,
+    args: [creatorId, env, `-${days} days`],
   });
   const r = res.rows[0] as Row | undefined;
   return { impressions: Number(r?.impressions ?? 0), earnedUgx: milliToUgx(Number(r?.milli ?? 0)), days };

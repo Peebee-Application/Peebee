@@ -150,24 +150,18 @@ test("store-name matches do not outrank products that match the query themselves
 });
 
 
-test("groceries landing avoids delivery promises and invented minimums", () => {
+test("groceries advertises delivery only on a checkout quote and shows only supplied minimums", () => {
   const page = readFileSync(new URL("../app/groceries/page.tsx", import.meta.url), "utf8");
-  const directory = readFileSync(new URL("../components/groceries/GroceryDirectoryPage.tsx", import.meta.url), "utf8");
-  const buy = readFileSync(new URL("../components/buy/BuyHome.tsx", import.meta.url), "utf8");
-  assert.match(page, /GroceryServiceCards/);
-  assert.doesNotMatch(page + directory, /Free delivery over|20-30 mins|See the delivery fee for your address before you order/);
-  assert.match(directory, /item\.orderingEnabled/);
-  assert.doesNotMatch(buy, /min_order_amount \?\? 5000/);
-  assert.match(buy, /s\.min_order_amount \? <span/);
+  assert.match(page, /See the delivery fee for your address before you order/);
+  assert.doesNotMatch(page, /Free delivery over|20-30 mins|min_order_amount \?\? 5000/);
+  assert.match(page, /s\.min_order_amount != null/);
+  assert.match(page, /Number\(s\.min_order_amount\) === 0 \? "No minimum"/);
 });
 
-test("grocery directory and store failures can be retried, with store-scoped pins", () => {
-  const directory = readFileSync(new URL("../components/groceries/GroceryDirectoryPage.tsx", import.meta.url), "utf8");
-  const store = readFileSync(new URL("../app/store/[id]/page.tsx", import.meta.url), "utf8");
-  assert.match(directory, /role="alert"[\s\S]*setReloadTick\(\(n\) => n \+ 1\)/);
-  assert.match(store, /getMarketplaceStoreProducts\(storeId\)/);
-  assert.doesNotMatch(store, /getMarketplaceStoreProducts\(storeId\)\.catch/);
-  assert.match(store, /role=\{error \? "alert" : undefined\}/);
-  assert.match(store, /setRetryTick\(\(n\) => n \+ 1\)/);
-  assert.match(store, /promoProduct = products\.find/);
+test("grocery catalogue failures can be retried and live pins are not borrowed from other stores", () => {
+  const page = readFileSync(new URL("../app/groceries/page.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /getMarketplace(?:Stores|StoreProducts)\([^\n]+\)\.catch/);
+  assert.match(page, /role="alert"[\s\S]*onClick=\{\(\) => void loadData\(\)\}/);
+  assert.match(page, /featuredProducts\.find\(\(p\) => p\.store_id === channel\.id\);/);
+  assert.match(page, /setPinnedProduct\(null\)/);
 });

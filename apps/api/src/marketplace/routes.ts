@@ -11,14 +11,14 @@ import { getDeliverySettings, getMarketplaceSettings, getMatchingSettings, getPl
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { haversineKm } from "../lib/geo.js";
 import { round1, roadLegsKm, shortestPickupOrder } from "../lib/road-distance.js";
-import { roundFare, type MatchingMode } from "@peebee/shared";
+import { parseOpeningHours, roundFare, storeOpenState, type MatchingMode } from "@peebee/shared";
 import { snapshotTimeFees } from "../orders/time-fees.js";
 import { notifyUser } from "../lib/webpush.js";
 import { insertRelayLegs, planRelay, relayChargeFor, resolveLastMile, type RelayLastMile, type RelayMeet, type RelayPlan } from "../relay/service.js";
 import { getRelaySettings } from "../relay/settings.js";
 
 import { digitalLmsRoutes } from "./digital-lms.js";
-import { priceCheckoutItems, retailCheckoutRefusal } from "./pricing.js";
+import { effectiveStoreMinimumUgx, priceCheckoutItems, retailCheckoutRefusal } from "./pricing.js";
 import { allocateItemDiscounts } from "./item-discounts.js";
 import { VariationError, getProductVariationSettings, variationsSchema, withOptions, writeProductVariations } from "./variations.js";
 import { demoCatalogAllowed, findPublicStore, isStoreUnavailable, toPublicProduct, toPublicStore, withPracticeStorePhotos } from "./public.js";
@@ -3311,40 +3311,88 @@ const storeModuleKey = (category: unknown): string => (category === "groceries" 
 const STORE_MODULES = ["buy.marketplace", "buy.shopping", "buy.pharmacy"] as const;
 const storeOffline = async (category: unknown): Promise<boolean> => !(await isModuleLive(storeModuleKey(category)));
 
+export type RetailDepartmentKey = "fashion" | "beauty" | "electronics" | "home_kitchen" | "general";
+
+/** Normalizes a retail store's explicit department or sub_category into an approved retail department. */
+export function resolveRetailDepartment(store: Row): RetailDepartmentKey {
+  const raw = String(store.department ?? store.sub_category ?? "").trim().toLowerCase();
+  if (!raw) return "general";
+  if (/(fashion|boutique|cloth|apparel|footwear|shoe|sneaker|accessor|bag|jewel)/.test(raw)) return "fashion";
+  if (/(beauty|cosmetic|skincare|skin|hair|salon|makeup|fragrance)/.test(raw)) return "beauty";
+  if (/(electronic|gadget|phone|tech|audio|computer|laptop|appliance)/.test(raw)) return "electronics";
+  if (/(home|kitchen|furniture|decor|living|household|cookware|bedding)/.test(raw)) return "home_kitchen";
+  return "general";
+}
+
+function isStoreOpenNow(store: Row, now = new Date()): boolean {
+  if (store.is_open != null && Number(store.is_open) !== 1) return false;
+  const hours = parseOpeningHours(store.opening_hours_json);
+  return hours ? storeOpenState(hours, now).open : true;
+}
+
 marketplaceRoutes.get("/marketplace/stores", async (c) => {
-  const category = c.req.query("category"); // 'groceries' | 'stores'
+  const category = c.req.query("category"); // 'groceries' | 'stores' | 'pharmacy'
+  const department = c.req.query("department")?.trim().toLowerCase() || null;
+  const mallId = c.req.query("mallId")?.trim() || null;
   const latParam = c.req.query("lat");
   const lngParam = c.req.query("lng");
+  const limitParam = c.req.query("limit");
+  const offsetParam = c.req.query("offset");
   const userLat = latParam != null && latParam !== "" ? parseFloat(latParam) : null;
   const userLng = lngParam != null && lngParam !== "" ? parseFloat(lngParam) : null;
   const hasUserCoords = userLat != null && !isNaN(userLat) && userLng != null && !isNaN(userLng);
   const environment = await getPlatformEnvironment();
 
-  let query = "SELECT * FROM stores WHERE status = 'active' AND environment = ?";
+  const hasMallsTable = await hasTable("retail_malls");
+  const hasMallIdCol = hasMallsTable && (await hasColumn("stores", "mall_id"));
+
+  let query = hasMallIdCol
+    ? `SELECT s.*, CASE WHEN m.status = 'active' AND m.verification_status = 'verified' THEN m.name ELSE NULL END AS mall_name
+       FROM stores s LEFT JOIN retail_malls m ON m.id = s.mall_id AND m.environment = s.environment
+       WHERE s.status = 'active' AND s.environment = ?`
+    : "SELECT s.* FROM stores s WHERE s.status = 'active' AND s.environment = ?";
   // A store that chose not to be listed in the app is only reachable by its own web address.
-  if (await hasColumn("stores", "listed_in_app")) query += " AND listed_in_app = 1";
+  if (await hasColumn("stores", "listed_in_app")) query += " AND s.listed_in_app = 1";
   const args: (string | number)[] = [environment];
 
   if (category && (category === "groceries" || category === "stores" || category === "pharmacy")) {
-    query += " AND category = ?";
+    query += " AND s.category = ?";
     args.push(category);
   }
+  if (mallId && hasMallIdCol) {
+    query += " AND s.mall_id = ?";
+    args.push(mallId);
+  }
 
-  query += " ORDER BY is_live DESC, is_open DESC, name";
+  query += " ORDER BY s.is_live DESC, s.is_open DESC, s.name";
   const res = await db.execute({ sql: query, args });
 
   let stores = res.rows as Row[];
   const eligibility = await Promise.all(stores.map(async store => (await storePlan(store)).features.catalog));
   stores = stores.filter((_, index) => eligibility[index]);
-  if (stores.length === 0 && (await demoCatalogAllowed())) {
+  let isDemoCatalog = false;
+  if (stores.length === 0 && !mallId && (await demoCatalogAllowed())) {
     // Sandbox only: demo stores so browsing and testing works immediately.
     stores = DEMO_MARKETPLACE_STORES.filter((s) => !category || s.category === category);
+    isDemoCatalog = stores.length > 0;
   }
 
   // A store whose module is switched off in Admin → Services is not listed at all.
   {
     const live = await liveModules(STORE_MODULES);
     stores = stores.filter((s) => live[storeModuleKey(s.category)] !== false);
+  }
+
+  const now = new Date();
+  stores = stores.map((s) => ({
+    ...s,
+    department: resolveRetailDepartment(s),
+    open_now: isStoreOpenNow(s, now),
+    min_order_amount: effectiveStoreMinimumUgx(s.min_order_amount),
+  }));
+
+  if (department && department !== "all") {
+    stores = stores.filter((s) => String(s.department) === department);
   }
 
   if (hasUserCoords) {
@@ -3367,7 +3415,131 @@ marketplaceRoutes.get("/marketplace/stores", async (c) => {
     });
   }
 
-  return c.json({ stores: stores.map(toPublicStore) });
+  const total = stores.length;
+  const offset = offsetParam != null && offsetParam !== "" ? Math.max(0, parseInt(offsetParam, 10) || 0) : 0;
+  const limit = limitParam != null && limitParam !== "" ? Math.min(200, Math.max(1, parseInt(limitParam, 10) || total || 50)) : null;
+  const page = limit != null ? stores.slice(offset, offset + limit) : stores.slice(offset);
+  const hasMore = limit != null && offset + page.length < total;
+
+  return c.json({
+    stores: page.map(toPublicStore),
+    total,
+    hasMore,
+    nextOffset: hasMore ? offset + page.length : null,
+    demoCatalog: isDemoCatalog,
+  });
+});
+
+/** Public list of Admin-verified physical malls (grouping only — never a merchant payee; tenants are independent stores). */
+marketplaceRoutes.get("/marketplace/malls", async (c) => {
+  if (!(await hasTable("retail_malls")) || !(await hasColumn("stores", "mall_id"))) {
+    return c.json({ malls: [], groupingOnly: true });
+  }
+  const environment = await getPlatformEnvironment();
+  const res = await db.execute({
+    sql: `SELECT m.id, m.slug, m.name, m.area, m.city, m.address, m.lat, m.lng, m.verification_status,
+                 COUNT(CASE WHEN s.status = 'active' AND s.category = 'stores' AND s.environment = m.environment THEN 1 END) AS store_count
+          FROM retail_malls m
+          LEFT JOIN stores s ON s.mall_id = m.id
+          WHERE m.environment = ? AND m.status = 'active' AND m.verification_status = 'verified'
+          GROUP BY m.id
+          ORDER BY store_count DESC, m.name ASC`,
+    args: [environment],
+  });
+  return c.json({
+    malls: (res.rows as Row[]).map((m) => ({
+      id: String(m.id),
+      slug: String(m.slug),
+      name: String(m.name),
+      area: m.area ? String(m.area) : null,
+      city: m.city ? String(m.city) : "Kampala",
+      address: m.address ? String(m.address) : null,
+      lat: m.lat != null ? Number(m.lat) : null,
+      lng: m.lng != null ? Number(m.lng) : null,
+      verificationStatus: String(m.verification_status),
+      storeCount: Number(m.store_count ?? 0),
+    })),
+    groupingOnly: true,
+  });
+});
+
+const adminMallCreateSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  area: z.string().trim().max(100).optional(),
+  city: z.string().trim().max(80).default("Kampala"),
+  address: z.string().trim().max(240).optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  verification_status: z.enum(["candidate", "verified", "disabled"]).default("candidate"),
+});
+
+const adminMallPatchSchema = adminMallCreateSchema.partial().extend({
+  status: z.enum(["active", "inactive"]).optional(),
+});
+
+marketplaceRoutes.get("/admin/marketplace/malls", requireAuth, requireRole("admin"), async (c) => {
+  if (!(await hasTable("retail_malls"))) return c.json({ malls: [], migrationRequired: true });
+  const environment = await getPlatformEnvironment();
+  const res = await db.execute({
+    sql: `SELECT m.*, COUNT(CASE WHEN s.status = 'active' THEN 1 END) AS store_count
+          FROM retail_malls m LEFT JOIN stores s ON s.mall_id = m.id
+          WHERE m.environment = ? GROUP BY m.id ORDER BY m.created_at DESC`,
+    args: [environment],
+  });
+  return c.json({ malls: res.rows, groupingOnly: true });
+});
+
+marketplaceRoutes.post("/admin/marketplace/malls", requireAuth, requireRole("admin"), async (c) => {
+  if (!(await hasTable("retail_malls"))) return c.json({ error: "migration_required", message: "Apply migration 0358 first." }, 503);
+  const parsed = adminMallCreateSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const d = parsed.data;
+  const id = newId("mall");
+  const slug = `${slugify(d.name)}-${id.slice(-4)}`;
+  const environment = await getPlatformEnvironment();
+  await db.execute({
+    sql: `INSERT INTO retail_malls (id, slug, name, area, city, address, lat, lng, verification_status, status, environment)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+    args: [id, slug, d.name, d.area ?? null, d.city, d.address ?? null, d.lat ?? null, d.lng ?? null, d.verification_status, environment],
+  });
+  const created = (await db.execute({ sql: "SELECT * FROM retail_malls WHERE id = ?", args: [id] })).rows[0];
+  return c.json({ mall: created, groupingOnly: true }, 201);
+});
+
+marketplaceRoutes.patch("/admin/marketplace/malls/:id", requireAuth, requireRole("admin"), async (c) => {
+  if (!(await hasTable("retail_malls"))) return c.json({ error: "migration_required" }, 503);
+  const parsed = adminMallPatchSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const id = c.req.param("id")!;
+  const sets: string[] = ["updated_at = datetime('now')"];
+  const args: Array<string | number | null> = [];
+  for (const [col, val] of Object.entries(parsed.data)) {
+    if (val !== undefined) {
+      sets.push(`${col} = ?`);
+      args.push(val as string | number | null);
+    }
+  }
+  args.push(id);
+  const upd = await db.execute({ sql: `UPDATE retail_malls SET ${sets.join(", ")} WHERE id = ?`, args });
+  if (!upd.rowsAffected) return c.json({ error: "mall_not_found" }, 404);
+  const row = (await db.execute({ sql: "SELECT * FROM retail_malls WHERE id = ?", args: [id] })).rows[0];
+  return c.json({ mall: row });
+});
+
+marketplaceRoutes.patch("/admin/marketplace/stores/:id/mall", requireAuth, requireRole("admin"), async (c) => {
+  if (!(await hasTable("retail_malls")) || !(await hasColumn("stores", "mall_id"))) {
+    return c.json({ error: "migration_required" }, 503);
+  }
+  const parsed = z.object({ mallId: z.string().min(1).max(80).nullable() }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+  const storeId = c.req.param("id")!;
+  if (parsed.data.mallId) {
+    const mall = (await db.execute({ sql: "SELECT id FROM retail_malls WHERE id = ? AND status = 'active'", args: [parsed.data.mallId] })).rows[0];
+    if (!mall) return c.json({ error: "mall_not_found", message: "Physical mall record not found or inactive." }, 404);
+  }
+  const upd = await db.execute({ sql: "UPDATE stores SET mall_id = ? WHERE id = ?", args: [parsed.data.mallId, storeId] });
+  if (!upd.rowsAffected) return c.json({ error: "store_not_found" }, 404);
+  return c.json({ ok: true, storeId, mallId: parsed.data.mallId });
 });
 
 marketplaceRoutes.get("/marketplace/stores/:id", async (c) => {
@@ -3967,11 +4139,22 @@ async function webStoreRefusal(items: Array<{ storeId: string }>, salesChannel: 
 type AppliedDiscountSummary = {
   id: string;
   storeId: string;
+  storeName: string;
   code: string;
   title: string;
   kind: "percent" | "fixed" | "free_delivery" | "bogo";
   discountAmount: number;
   freeDelivery: boolean;
+  minOrderAmount: number;
+  expiresAt: string | null;
+  bogoRule?: "one_cheapest_unit_free_per_store_order";
+};
+
+type PromoPolicySummary = {
+  stackingMode: "per_store" | "single_basket";
+  autoSelectionRule: "highest_value";
+  bogoRule: "one_cheapest_unit_free_per_store_order";
+  minimumBasis: "per_store_gross_subtotal_before_discounts";
 };
 
 async function evaluateBagPromosAndLoyalty(
@@ -3980,28 +4163,37 @@ async function evaluateBagPromosAndLoyalty(
 ): Promise<{
   discountAmount: number;
   appliedDiscount: AppliedDiscountSummary | null;
+  appliedDiscounts: AppliedDiscountSummary[];
+  appliedDiscountsByStore: Map<string, AppliedDiscountSummary>;
+  promoPolicy: PromoPolicySummary;
   loyaltyCashbackUgx: number;
   discountByStore: Map<string, number>;
   freeDeliveryStoreIds: Set<string>;
 }> {
   const discountByStore = new Map<string, number>();
   const freeDeliveryStoreIds = new Set<string>();
-  let appliedDiscount: AppliedDiscountSummary | null = null;
+  const appliedDiscounts: AppliedDiscountSummary[] = [];
+  const appliedDiscountsByStore = new Map<string, AppliedDiscountSummary>();
   let loyaltyCashbackUgx = 0;
 
   const mktSettings = await getMarketplaceSettings();
   const hasDiscounts = await hasTable("store_discounts");
   const hasLoyaltyCol = await hasColumn("stores", "loyalty_enabled");
   const cleanCode = promoCode?.trim().toUpperCase() || "";
+  const stackingRaw = String((await db.execute("SELECT value FROM settings WHERE key = 'marketplace_promo_stacking_mode'").catch(() => ({ rows: [] }))).rows[0]?.value ?? "per_store");
+  const stackingMode: "per_store" | "single_basket" = stackingRaw === "single_basket" ? "single_basket" : "per_store";
 
   for (const stop of stops) {
-    if (hasDiscounts && !appliedDiscount) {
+    const canEvaluateStore = hasDiscounts && (stackingMode === "per_store" || appliedDiscounts.length === 0);
+    if (canEvaluateStore) {
       const discRes = await db.execute({
         sql: cleanCode
-          ? "SELECT * FROM store_discounts WHERE store_id = ? AND status = 'active' AND (starts_at IS NULL OR starts_at <= datetime('now')) AND (expires_at IS NULL OR expires_at > datetime('now')) AND (UPPER(code) = ? OR is_automatic = 1) ORDER BY CASE WHEN UPPER(code) = ? THEN 0 ELSE 1 END, created_at DESC"
-          : "SELECT * FROM store_discounts WHERE store_id = ? AND status = 'active' AND (starts_at IS NULL OR starts_at <= datetime('now')) AND (expires_at IS NULL OR expires_at > datetime('now')) AND is_automatic = 1 ORDER BY created_at DESC",
+          ? "SELECT * FROM store_discounts WHERE store_id = ? AND status = 'active' AND (starts_at IS NULL OR starts_at <= datetime('now')) AND (expires_at IS NULL OR expires_at > datetime('now')) AND (UPPER(code) = ? OR is_automatic = 1) ORDER BY CASE WHEN UPPER(code) = ? THEN 0 ELSE 1 END, created_at DESC, id ASC"
+          : "SELECT * FROM store_discounts WHERE store_id = ? AND status = 'active' AND (starts_at IS NULL OR starts_at <= datetime('now')) AND (expires_at IS NULL OR expires_at > datetime('now')) AND is_automatic = 1 ORDER BY created_at DESC, id ASC",
         args: cleanCode ? [stop.storeId, cleanCode, cleanCode] : [stop.storeId],
       });
+
+      let best: { summary: AppliedDiscountSummary; isExplicitCode: boolean; benefitUgx: number } | null = null;
       for (const d of discRes.rows as Row[]) {
         const minOrder = Number(d.min_order_amount || 0);
         const maxUses = d.max_uses != null ? Number(d.max_uses) : null;
@@ -4027,22 +4219,38 @@ async function evaluateBagPromosAndLoyalty(
           }
         } else if (kind === "free_delivery") {
           freeDel = true;
-          freeDeliveryStoreIds.add(stop.storeId);
         }
 
-        if (amount > 0 || freeDel) {
-          discountByStore.set(stop.storeId, amount);
-          appliedDiscount = {
-            id: String(d.id),
-            storeId: stop.storeId,
-            code: String(d.code),
-            title: String(d.title),
-            kind,
-            discountAmount: amount,
-            freeDelivery: freeDel,
-          };
-          break;
+        if (amount <= 0 && !freeDel) continue;
+        const isExplicitCode = Boolean(cleanCode && String(d.code ?? "").trim().toUpperCase() === cleanCode);
+        const benefitUgx = amount + (freeDel ? stop.deliveryFee : 0);
+        const summary: AppliedDiscountSummary = {
+          id: String(d.id),
+          storeId: stop.storeId,
+          storeName: stop.storeName,
+          code: String(d.code),
+          title: String(d.title),
+          kind,
+          discountAmount: amount,
+          freeDelivery: freeDel,
+          minOrderAmount: minOrder,
+          expiresAt: d.expires_at ? String(d.expires_at) : null,
+          ...(kind === "bogo" ? { bogoRule: "one_cheapest_unit_free_per_store_order" as const } : {}),
+        };
+        if (
+          !best ||
+          (isExplicitCode && !best.isExplicitCode) ||
+          (isExplicitCode === best.isExplicitCode && benefitUgx > best.benefitUgx)
+        ) {
+          best = { summary, isExplicitCode, benefitUgx };
         }
+      }
+
+      if (best) {
+        discountByStore.set(stop.storeId, best.summary.discountAmount);
+        if (best.summary.freeDelivery) freeDeliveryStoreIds.add(stop.storeId);
+        appliedDiscounts.push(best.summary);
+        appliedDiscountsByStore.set(stop.storeId, best.summary);
       }
     }
 
@@ -4063,7 +4271,15 @@ async function evaluateBagPromosAndLoyalty(
   const totalItemDiscount = Array.from(discountByStore.values()).reduce((a, b) => a + b, 0);
   return {
     discountAmount: totalItemDiscount,
-    appliedDiscount,
+    appliedDiscount: appliedDiscounts[0] ?? null,
+    appliedDiscounts,
+    appliedDiscountsByStore,
+    promoPolicy: {
+      stackingMode,
+      autoSelectionRule: "highest_value",
+      bogoRule: "one_cheapest_unit_free_per_store_order",
+      minimumBasis: "per_store_gross_subtotal_before_discounts",
+    },
     loyaltyCashbackUgx,
     discountByStore,
     freeDeliveryStoreIds,
@@ -4127,8 +4343,8 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   if (refused) return c.json(refused, 403);
   const retail = retailCheckoutRefusal(pricing);
   if (retail) {
-    const { error, message, productId, storeId, shortfallUgx } = retail;
-    return c.json({ error, message, productId, storeId, shortfallUgx }, retail.status);
+    const { error, message, productId, storeId, shortfallUgx, minOrderUgx, subtotalUgx } = retail;
+    return c.json({ error, message, productId, storeId, shortfallUgx, minOrderUgx, subtotalUgx }, retail.status);
   }
   const bag = await planMarketplaceDelivery(pricing.items, d, environment);
   const stops = bag.stops;
@@ -4153,10 +4369,12 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
       stop.deliveryFee = 0;
     }
   }
-  // Atomic stock reservation & decrement for stock-managed stores (prevents overselling).
+  // Atomic stock reservation & decrement for stock-managed stores (prevents overselling and respects track_inventory=0).
   const hasStockRes = await hasTable("store_stock_reservations");
   const hasOutletInv = await hasTable("store_outlet_inventory");
+  const hasTrackInvCol = await hasColumn("store_products", "track_inventory");
   const stockCheckStatements: DbStatement[] = [];
+  const stockRollbackStatements: DbStatement[] = [];
   const pendingReservations: Array<{ orderId: string; storeId: string; productId: string; variantId: string | null; outletId: string | null; quantity: number }> = [];
   const preallocatedOrderIds = stops.map(() => newId("ord"));
   const resMinutes = Math.max(5, Number((await db.execute("SELECT value FROM settings WHERE key = 'groceries_stock_reservation_minutes'")).rows[0]?.value ?? 20) || 20);
@@ -4166,16 +4384,26 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
     if (stop.inventoryMode === "confirm_availability") continue;
     const stopOrderId = preallocatedOrderIds[stopIndex];
     for (const it of stop.items) {
-      const dbProd = (await db.execute({ sql: "SELECT id FROM store_products WHERE id = ? AND store_id = ?", args: [it.productId, stop.storeId] })).rows[0];
+      const dbProd = (await db.execute({
+        sql: `SELECT id${hasTrackInvCol ? ", track_inventory" : ""} FROM store_products WHERE id = ? AND store_id = ?`,
+        args: [it.productId, stop.storeId],
+      })).rows[0] as Row | undefined;
       if (!dbProd) continue;
+      if (hasTrackInvCol && (dbProd.track_inventory === 0 || dbProd.track_inventory === false)) continue;
       stockCheckStatements.push(
         { sql: "UPDATE store_products SET inventory_quantity = inventory_quantity - ? WHERE id = ? AND store_id = ? AND inventory_quantity >= ?", args: [it.quantity, it.productId, stop.storeId, it.quantity] },
         requireChangedRow,
+      );
+      stockRollbackStatements.push(
+        { sql: "UPDATE store_products SET inventory_quantity = inventory_quantity + ? WHERE id = ? AND store_id = ?", args: [it.quantity, it.productId, stop.storeId] },
       );
       if (it.variantId) {
         stockCheckStatements.push(
           { sql: "UPDATE store_product_variants SET inventory_quantity = inventory_quantity - ? WHERE id = ? AND product_id = ? AND inventory_quantity >= ?", args: [it.quantity, it.variantId, it.productId, it.quantity] },
           requireChangedRow,
+        );
+        stockRollbackStatements.push(
+          { sql: "UPDATE store_product_variants SET inventory_quantity = inventory_quantity + ? WHERE id = ? AND product_id = ?", args: [it.quantity, it.variantId, it.productId] },
         );
       }
       if (stop.outletId && hasOutletInv) {
@@ -4184,6 +4412,9 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
           stockCheckStatements.push(
             { sql: "UPDATE store_outlet_inventory SET quantity = quantity - ?, updated_at = datetime('now') WHERE store_id = ? AND product_id = ? AND outlet_id = ? AND quantity >= ?", args: [it.quantity, stop.storeId, it.productId, stop.outletId, it.quantity] },
             requireChangedRow,
+          );
+          stockRollbackStatements.push(
+            { sql: "UPDATE store_outlet_inventory SET quantity = quantity + ?, updated_at = datetime('now') WHERE store_id = ? AND product_id = ? AND outlet_id = ?", args: [it.quantity, stop.storeId, it.productId, stop.outletId] },
           );
         }
       }
@@ -4200,14 +4431,25 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
     }
   }
 
-  if (promoEval.appliedDiscount && (await hasTable("store_discounts"))) {
-    // Claimed in one conditional update, so the last use of a limited code can't be taken twice.
-    const claim = await db.execute({
-      sql: "UPDATE store_discounts SET uses_count = uses_count + 1 WHERE id = ? AND (max_uses IS NULL OR uses_count < max_uses)",
-      args: [promoEval.appliedDiscount.id],
-    });
-    if (!claim.rowsAffected) {
-      return c.json({ error: "promo_exhausted", message: "That offer has just been used up. Review your bag and try again." }, 409);
+  if (promoEval.appliedDiscounts.length > 0 && (await hasTable("store_discounts"))) {
+    const claimedIds: string[] = [];
+    for (const applied of promoEval.appliedDiscounts) {
+      // Claimed in one conditional update, so the last use of a limited code can't be taken twice.
+      const claim = await db.execute({
+        sql: "UPDATE store_discounts SET uses_count = uses_count + 1 WHERE id = ? AND (max_uses IS NULL OR uses_count < max_uses)",
+        args: [applied.id],
+      });
+      if (!claim.rowsAffected) {
+        // Roll back any already-claimed promo uses and decremented stock so nothing leaks on promo_exhausted.
+        for (const prevId of claimedIds) {
+          await db.execute({ sql: "UPDATE store_discounts SET uses_count = MAX(0, uses_count - 1) WHERE id = ?", args: [prevId] }).catch(() => {});
+        }
+        if (stockRollbackStatements.length > 0) {
+          await executeBatch(stockRollbackStatements).catch(() => {});
+        }
+        return c.json({ error: "promo_exhausted", message: `The offer "${applied.title}" has just been used up. Review your bag and try again.` }, 409);
+      }
+      claimedIds.push(applied.id);
     }
   }
   const createdOrders: Row[] = [];
@@ -4216,6 +4458,7 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   const supportsMerchantOrderStatus = await hasColumn("orders", "merchant_order_status");
   const supportsMerchantPickupCode = await hasColumn("orders", "merchant_pickup_code");
   const supportsAvailabilityExpires = await hasColumn("orders", "availability_expires_at");
+  const supportsPromoSnapshot = await hasColumn("orders", "applied_promo_snapshot_json");
   const confirmAvailMinutes = Math.max(5, Number((await db.execute("SELECT value FROM settings WHERE key = 'groceries_confirm_availability_minutes'")).rows[0]?.value ?? 15) || 15);
   // Migration 0189: remember which product each line came from, for verified product reviews.
   const tracksProducts = await hasColumn("list_items", "source_product_id");
@@ -4254,6 +4497,17 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
     if (supportsAvailabilityExpires && stop.inventoryMode === "confirm_availability") {
       extraCols.push("availability_expires_at");
       extraArgs.push(new Date(Date.now() + confirmAvailMinutes * 60_000).toISOString());
+    }
+    const storeAppliedPromo = promoEval.appliedDiscountsByStore.get(stop.storeId) ?? null;
+    if (supportsPromoSnapshot && storeAppliedPromo) {
+      extraCols.push("applied_promo_snapshot_json");
+      extraArgs.push(JSON.stringify({
+        ...storeAppliedPromo,
+        stackingMode: promoEval.promoPolicy.stackingMode,
+        autoSelectionRule: promoEval.promoPolicy.autoSelectionRule,
+        minimumBasis: promoEval.promoPolicy.minimumBasis,
+        refundAllocationBasis: storeAppliedPromo.kind === "bogo" ? "item_discount_or_proportional" : "proportional",
+      }));
     }
     const storeCol = extraCols.length ? `, ${extraCols.join(", ")}` : "";
     const storeVal = extraCols.length ? `, ${extraCols.map(() => "?").join(", ")}` : "";
@@ -4297,7 +4551,7 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
 
     if (tracksItemDiscounts) {
       const discount = promoEval.discountByStore.get(stop.storeId) ?? 0;
-      const kind = promoEval.appliedDiscount?.storeId === stop.storeId ? promoEval.appliedDiscount.kind : undefined;
+      const kind = promoEval.appliedDiscountsByStore.get(stop.storeId)?.kind;
       const allocations = allocateItemDiscounts(stop.items, discount, kind);
       orderStatements.push(...allocations.map((allocation, index) => ({
         sql: "INSERT INTO bundle_item_discount_allocations(item_id,order_id,quantity,unit_price,gross_amount,proportional_discount,specific_discount,specific_free_units) VALUES (?,?,?,?,?,?,?,?)",
@@ -4416,8 +4670,8 @@ marketplaceRoutes.post("/marketplace/checkout/quote", requireAuth, async (c) => 
   if (refused) return c.json(refused, 403);
   const retail = retailCheckoutRefusal(pricing);
   if (retail) {
-    const { error, message, productId, storeId, shortfallUgx } = retail;
-    return c.json({ error, message, productId, storeId, shortfallUgx }, retail.status);
+    const { error, message, productId, storeId, shortfallUgx, minOrderUgx, subtotalUgx } = retail;
+    return c.json({ error, message, productId, storeId, shortfallUgx, minOrderUgx, subtotalUgx }, retail.status);
   }
   const bag = await planMarketplaceDelivery(pricing.items, parsed.data, await getPlatformEnvironment());
   const { stops, trip } = bag;
@@ -4437,6 +4691,8 @@ marketplaceRoutes.post("/marketplace/checkout/quote", requireAuth, async (c) => 
     rawItemsTotal,
     discountAmount,
     appliedDiscount: promoEval.appliedDiscount,
+    appliedDiscounts: promoEval.appliedDiscounts,
+    promoPolicy: promoEval.promoPolicy,
     loyaltyCashbackUgx: promoEval.loyaltyCashbackUgx,
     deliveryFee,
     total: itemsTotal + deliveryFee,
@@ -4446,7 +4702,20 @@ marketplaceRoutes.post("/marketplace/checkout/quote", requireAuth, async (c) => 
     options: { rider: trip?.fee ?? deliveryFee, relay: relayed?.fee ?? null },
     /** "Direct" (one rider all the way) is promised in under this many hours (admin setting). */
     directMaxHours: (await getRelaySettings()).directMaxHours,
-    stores: stops.map((stop) => ({ storeId: stop.storeId, storeName: stop.storeName, itemsTotal: stop.itemsTotal, deliveryFee: stop.deliveryFee })),
+    stores: stops.map((stop) => {
+      const storeDisc = promoEval.discountByStore.get(stop.storeId) ?? 0;
+      return {
+        storeId: stop.storeId,
+        storeName: stop.storeName,
+        rawItemsTotal: stop.itemsTotal,
+        discountAmount: storeDisc,
+        itemsTotal: Math.max(0, stop.itemsTotal - storeDisc),
+        deliveryFee: stop.deliveryFee,
+        freeDelivery: promoEval.freeDeliveryStoreIds.has(stop.storeId),
+        appliedDiscount: promoEval.appliedDiscountsByStore.get(stop.storeId) ?? null,
+        inventoryMode: stop.inventoryMode ?? "stock_managed",
+      };
+    }),
     // One rider's whole trip along the road: each leg, the direct trip and the distance the other stops add.
     trip,
     // A long trip by matatu relay: the rider collects from every store, then each leg as priced.

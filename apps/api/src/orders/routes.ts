@@ -59,6 +59,7 @@ import {
   validateStops,
 } from "./ride-extras.js";
 import { findCarCandidate, isAmbulanceOrder, isCarOrder, settleCarBooking, stampCarBooking } from "../car/service.js";
+import { isMoveCustodyActive } from "../car/move.js";
 import { recordChauffeurEvent, retainedHire } from "../car/chauffeur.js";
 import { isVipContract } from "../car/vip-fleet.js";
 import { vipAdjustmentRoutes } from "../car/vip-adjustments.js";
@@ -2101,6 +2102,12 @@ orderRoutes.post("/orders/:id/cancel", async (c) => {
       message: "Food is already in your custody or out for delivery. Contact support or follow the return/exception flow instead of cancelling.",
     }, 409);
   }
+  if (await isMoveCustodyActive(id)) {
+    return c.json({
+      error: "custody_pending",
+      message: "Move cargo is already loaded in your custody. Report a vehicle failure or complete an authorized return-to-sender instead of cancelling.",
+    }, 409);
+  }
   // Goods parcels & relay legs: never strand a parcel in custody or rewind a relayed order to Match/Create.
   if (order.type === "parcel" && !order.is_ride) {
     if (await releaseUncollectedLastMileLeg(id, user.sub)) {
@@ -2428,16 +2435,22 @@ orderRoutes.post("/orders/:id/fund", async (c) => {
       if (Number(freshSeat.eligible) !== 1) {
         return c.json({ error: "trip_not_eligible", message: "This trip's driver, vehicle, or route is no longer active. Search again for another trip." }, 409);
       }
-      // RS2-04: Never charge an unconfirmed or drifted fare relative to the immutable accepted seat terms snapshot.
-      const expectedSeatTotal = (() => {
-        if (hasTermsSnap && seatRow.terms_snapshot_json) {
-          try {
-            const snap = JSON.parse(String(seatRow.terms_snapshot_json)) as { total?: number };
-            if (Number.isFinite(Number(snap.total)) && Number(snap.total) > 0) return Number(snap.total);
-          } catch { /* fallback to seatRow.amount */ }
+      // RS2-04 / RS2R-04: Never charge an unconfirmed, drifted, or corrupted fare relative to the immutable accepted seat terms snapshot.
+      let expectedSeatTotal = Number(seatRow.amount);
+      if (hasTermsSnap && seatRow.terms_snapshot_json) {
+        let snapTotal: number | null = null;
+        try {
+          const snap = JSON.parse(String(seatRow.terms_snapshot_json)) as { total?: unknown };
+          const n = Number(snap?.total);
+          if (Number.isFinite(n) && n > 0) snapTotal = n;
+        } catch {
+          snapTotal = null;
         }
-        return Number(seatRow.amount);
-      })();
+        if (snapTotal == null) {
+          return c.json({ error: "invalid_terms_snapshot", message: "The saved seat terms are invalid. Cancel this hold and re-confirm before paying." }, 409);
+        }
+        expectedSeatTotal = snapTotal;
+      }
       const currentOrderTotal = Number((order.final_total as number | null) ?? (order.estimated_total as number | null) ?? 0);
       if (currentOrderTotal !== expectedSeatTotal) {
         return c.json({ error: "terms_mismatch", message: "The seat fare no longer matches your accepted booking terms. Cancel this hold and re-confirm before paying." }, 409);

@@ -14,8 +14,8 @@ export function isPrivateHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".lan") || host.endsWith(".home.arpa")) return true;
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return PRIVATE_V4.some((re) => re.test(host));
-  // IPv6 literals: loopback, unspecified, unique-local, link-local, and v4-mapped.
-  if (host.includes(":")) return host === "::1" || host === "::" || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || host.startsWith("::ffff:");
+  // IPv6 literals: loopback, unspecified, unique-local, link-local, NAT64, multicast, and v4-mapped/compatible.
+  if (host.includes(":")) return host === "::1" || host === "::" || /^f[cd]/.test(host) || /^fe[89ab]/.test(host) || /^ff/.test(host) || host.startsWith("64:ff9b:") || host.startsWith("::ffff:") || host.startsWith("::");
   // A bare number or hex/octal-looking host can be an IP in disguise.
   if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) return true;
   return !host.includes(".");
