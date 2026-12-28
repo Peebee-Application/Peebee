@@ -47,7 +47,7 @@ async function notifyUser(params: {
     sql: `INSERT INTO care_notifications (id, recipient_user_id, appointment_id, channel, notification_type, title, message, discreet_ref, status)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sent')`,
     args: [
-      newId(),
+      newId("care"),
       params.recipientUserId,
       params.appointmentId ?? null,
       params.channel ?? "in_app",
@@ -228,7 +228,6 @@ careRoutes.use("/appointments*", requireAuth);
 careRoutes.use("/notifications*", requireAuth);
 
 careRoutes.get("/dependants", async (c) => {
-  const user = c.get("user") as { id: string };
   const res = await db.execute({
     sql: `SELECT id, full_name, relationship, date_of_birth, gender, consent_confirmed, created_at
           FROM care_dependants WHERE guardian_user_id = ? ORDER BY created_at DESC`,
@@ -238,7 +237,6 @@ careRoutes.get("/dependants", async (c) => {
 });
 
 careRoutes.post("/dependants", async (c) => {
-  const user = c.get("user") as { id: string };
   const body = z
     .object({
       full_name: z.string().min(2),
@@ -249,7 +247,7 @@ careRoutes.post("/dependants", async (c) => {
     })
     .parse(await c.req.json());
 
-  const id = newId();
+  const id = newId("care");
   await db.execute({
     sql: `INSERT INTO care_dependants (id, guardian_user_id, full_name, relationship, date_of_birth, gender, consent_confirmed)
           VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -259,7 +257,6 @@ careRoutes.post("/dependants", async (c) => {
 });
 
 careRoutes.get("/appointments", async (c) => {
-  const user = c.get("user") as { id: string };
   const res = await db.execute({
     sql: `SELECT a.*, p.full_name AS practitioner_name, f.name AS facility_name, f.district, f.area,
                  q.ticket_number, q.status AS queue_status
@@ -278,7 +275,6 @@ careRoutes.post("/appointments", async (c) => {
   const gate = await isCareFeatureEnabled("care_appointments_enabled");
   if (!gate.allowed) return c.json({ error: gate.reason }, 403);
 
-  const user = c.get("user") as { id: string };
   const body = z
     .object({
       practitioner_id: z.string().min(1),
@@ -318,7 +314,7 @@ careRoutes.post("/appointments", async (c) => {
     return c.json({ error: "Selected slot is no longer available." }, 409);
   }
 
-  const id = newId();
+  const id = newId("care");
   const bookingRef = makeRef("PB-CARE");
   await db.execute({
     sql: `INSERT INTO care_appointments (
@@ -354,7 +350,6 @@ careRoutes.post("/appointments", async (c) => {
 });
 
 careRoutes.post("/appointments/:id/reschedule", async (c) => {
-  const user = c.get("user") as { id: string };
   const id = c.req.param("id");
   const body = z
     .object({
@@ -375,7 +370,6 @@ careRoutes.post("/appointments/:id/reschedule", async (c) => {
 });
 
 careRoutes.post("/appointments/:id/cancel", async (c) => {
-  const user = c.get("user") as { id: string };
   const id = c.req.param("id");
   const body = z.object({ reason: z.string().default("") }).parse(await c.req.json().catch(() => ({})));
 
@@ -390,7 +384,6 @@ careRoutes.post("/appointments/:id/cancel", async (c) => {
 });
 
 careRoutes.post("/appointments/:id/check-in", async (c) => {
-  const user = c.get("user") as { id: string };
   const id = c.req.param("id");
 
   const apptRes = await db.execute({
@@ -414,7 +407,7 @@ careRoutes.post("/appointments/:id/check-in", async (c) => {
   await db.execute({
     sql: `INSERT OR IGNORE INTO care_queue_entries (id, appointment_id, facility_id, practitioner_id, queue_date, ticket_number, status)
           VALUES (?, ?, ?, ?, ?, ?, 'waiting')`,
-    args: [newId(), id, appt.facility_id, appt.practitioner_id, appt.appointment_date, ticketNumber],
+    args: [newId("care"), id, appt.facility_id, appt.practitioner_id, appt.appointment_date, ticketNumber],
   });
   await db.execute({
     sql: `UPDATE care_appointments SET status = 'checked_in', updated_at = datetime('now') WHERE id = ?`,
@@ -425,7 +418,6 @@ careRoutes.post("/appointments/:id/check-in", async (c) => {
 });
 
 careRoutes.get("/notifications", async (c) => {
-  const user = c.get("user") as { id: string };
   const res = await db.execute({
     sql: `SELECT id, appointment_id, channel, notification_type, title, message, discreet_ref, status, created_at
           FROM care_notifications WHERE recipient_user_id = ? ORDER BY created_at DESC LIMIT 50`,
@@ -441,7 +433,6 @@ careRoutes.get("/notifications", async (c) => {
 careRoutes.use("/partner/*", requireAuth);
 
 careRoutes.post("/partner/facilities", async (c) => {
-  const user = c.get("user") as { id: string };
   const body = z
     .object({
       name: z.string().min(2),
@@ -456,7 +447,7 @@ careRoutes.post("/partner/facilities", async (c) => {
     })
     .parse(await c.req.json());
 
-  const id = newId();
+  const id = newId("care");
   await db.execute({
     sql: `INSERT INTO care_facilities (
             id, owner_user_id, name, facility_type, license_number, licensing_body, license_expires_at,
@@ -478,13 +469,12 @@ careRoutes.post("/partner/facilities", async (c) => {
   });
   await db.execute({
     sql: `INSERT INTO care_facility_staff (id, facility_id, user_id, role, status) VALUES (?, ?, ?, 'facility_admin', 'active')`,
-    args: [newId(), id, getUserId(c)],
+    args: [newId("care"), id, getUserId(c)],
   });
   return c.json({ id, verification_status: "pending" }, 201);
 });
 
 careRoutes.post("/partner/practitioners", async (c) => {
-  const user = c.get("user") as { id: string };
   const body = z
     .object({
       full_name: z.string().min(2),
@@ -498,7 +488,7 @@ careRoutes.post("/partner/practitioners", async (c) => {
     })
     .parse(await c.req.json());
 
-  const id = newId();
+  const id = newId("care");
   await db.execute({
     sql: `INSERT INTO care_practitioners (
             id, user_id, full_name, registration_number, licensing_body, license_expires_at,
@@ -531,7 +521,7 @@ careRoutes.post("/partner/affiliations", async (c) => {
     })
     .parse(await c.req.json());
 
-  const id = newId();
+  const id = newId("care");
   await db.execute({
     sql: `INSERT INTO care_affiliations (
             id, practitioner_id, facility_id, affiliation_type, consultation_fee_ugx, is_facility_estimate, status
@@ -555,7 +545,7 @@ careRoutes.post("/partner/schedules", async (c) => {
     })
     .parse(await c.req.json());
 
-  const id = newId();
+  const id = newId("care");
   await db.execute({
     sql: `INSERT INTO care_schedules (id, affiliation_id, practitioner_id, facility_id, day_of_week, start_time, end_time, slot_duration_minutes, max_patients_per_slot)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -565,7 +555,6 @@ careRoutes.post("/partner/schedules", async (c) => {
 });
 
 careRoutes.post("/partner/appointments/:id/confirm", async (c) => {
-  const user = c.get("user") as { id: string };
   const id = c.req.param("id");
   const apptRes = await db.execute({
     sql: `SELECT id, booking_ref, patient_user_id, appointment_date, slot_start FROM care_appointments WHERE id = ?`,
@@ -674,7 +663,7 @@ careRoutes.post("/partner/subscriptions/subscribe", async (c) => {
   if (!planRes.rows.length) return c.json({ error: "Plan not found" }, 404);
   const plan = planRes.rows[0];
 
-  const invoiceId = newId();
+  const invoiceId = newId("care");
   const receiptRef = makeRef("CARE-INV");
   const now = new Date().toISOString().slice(0, 10);
   const end = new Date(Date.now() + 30 * 86400 * 1000).toISOString().slice(0, 10);
@@ -708,7 +697,6 @@ careRoutes.get("/admin/verifications/pending", async (c) => {
 });
 
 careRoutes.post("/admin/verifications/:entityType/:id", async (c) => {
-  const admin = c.get("user") as { id: string };
   const entityType = c.req.param("entityType") as "facility" | "practitioner" | "affiliation";
   const id = c.req.param("id");
   const body = z.object({ status: z.enum(["verified", "active", "suspended", "rejected"]), notes: z.string().default("") }).parse(await c.req.json());
@@ -723,7 +711,7 @@ careRoutes.post("/admin/verifications/:entityType/:id", async (c) => {
 
   await db.execute({
     sql: `INSERT INTO care_verification_history (id, entity_type, entity_id, new_status, actor_user_id, notes) VALUES (?, ?, ?, ?, ?, ?)`,
-    args: [newId(), entityType, id, body.status, getUserId(c), body.notes],
+    args: [newId("care"), entityType, id, body.status, getUserId(c), body.notes],
   });
   await logActivity({
     actor: { sub: getUserId(c), name: "Admin", adminRole: "super_admin" },
@@ -742,8 +730,7 @@ careRoutes.get("/admin/feature-flags", async (c) => {
 });
 
 careRoutes.put("/admin/feature-flags", async (c) => {
-  const admin = c.get("user") as { id: string };
-  const body = z.record(z.boolean()).parse(await c.req.json());
+  const body = z.record(z.string(), z.boolean()).parse(await c.req.json());
   const current = await getCareFeatureFlags();
   const next: CareFeatureFlags = { ...DEFAULT_CARE_FEATURE_FLAGS, ...current, ...body };
 
@@ -784,7 +771,6 @@ careRoutes.use("/pharmacy/*", requireAuth);
 careRoutes.use("/insurance/*", requireAuth);
 
 careRoutes.post("/clinical/consents", async (c) => {
-  const user = c.get("user") as { id: string };
   const body = z
     .object({
       practitioner_id: z.string().optional(),
@@ -792,7 +778,7 @@ careRoutes.post("/clinical/consents", async (c) => {
       scope: z.enum(["intake", "records", "remote_consult", "pharmacy", "insurance"]),
     })
     .parse(await c.req.json());
-  const id = newId();
+  const id = newId("care");
   await db.execute({
     sql: `INSERT INTO care_clinical_consents (id, patient_user_id, practitioner_id, facility_id, scope, status)
           VALUES (?, ?, ?, ?, ?, 'active')`,
@@ -818,7 +804,7 @@ careRoutes.post("/clinical/encounters", async (c) => {
   const gate = await isCareFeatureEnabled(flag, { isSandbox: body.is_synthetic_sandbox });
   if (!gate.allowed) return c.json({ error: gate.reason }, 403);
 
-  const id = newId();
+  const id = newId("care");
   await db.execute({
     sql: `INSERT INTO care_clinical_encounters (id, appointment_id, patient_user_id, practitioner_id, facility_id, encounter_type, chief_complaint, is_synthetic_sandbox)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -835,7 +821,7 @@ careRoutes.post("/clinical/prescriptions", async (c) => {
       practitioner_id: z.string().min(1),
       prescriber_reg_number: z.string().min(2),
       facility_id: z.string().min(1),
-      medications: z.array(z.record(z.any())).min(1),
+      medications: z.array(z.record(z.string(), z.any())).min(1),
       instructions: z.string().default(""),
       valid_until: z.string().min(8),
       is_synthetic_sandbox: z.boolean().default(false),
@@ -845,7 +831,7 @@ careRoutes.post("/clinical/prescriptions", async (c) => {
   const gate = await isCareFeatureEnabled("care_prescriptions_enabled", { isSandbox: body.is_synthetic_sandbox });
   if (!gate.allowed) return c.json({ error: gate.reason }, 403);
 
-  const id = newId();
+  const id = newId("care");
   const rxRef = makeRef("RX");
   const smsCode = Math.random().toString(36).slice(2, 8).toUpperCase();
   await db.execute({
@@ -857,14 +843,13 @@ careRoutes.post("/clinical/prescriptions", async (c) => {
 });
 
 careRoutes.post("/pharmacy/fulfillments", async (c) => {
-  const user = c.get("user") as { id: string };
   const body = z
     .object({
       prescription_id: z.string().min(1),
       pharmacy_store_id: z.string().min(1),
       nda_license_number: z.string().min(2),
       status: z.enum(["confirmed", "partial", "fulfilled", "flagged"]),
-      supplied_items: z.array(z.record(z.any())).default([]),
+      supplied_items: z.array(z.record(z.string(), z.any())).default([]),
       is_synthetic_sandbox: z.boolean().default(false),
     })
     .parse(await c.req.json());
@@ -872,7 +857,7 @@ careRoutes.post("/pharmacy/fulfillments", async (c) => {
   const gate = await isCareFeatureEnabled("care_pharmacy_fulfillment_enabled", { isSandbox: body.is_synthetic_sandbox });
   if (!gate.allowed) return c.json({ error: gate.reason }, 403);
 
-  const id = newId();
+  const id = newId("care");
   await db.execute({
     sql: `INSERT INTO care_pharmacy_fulfillments (id, prescription_id, pharmacy_store_id, pharmacist_user_id, nda_license_number, status, supplied_items_json)
           VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -898,7 +883,7 @@ careRoutes.post("/insurance/claims", async (c) => {
   const gate = await isCareFeatureEnabled("care_insurance_enabled", { isSandbox: body.is_synthetic_sandbox });
   if (!gate.allowed) return c.json({ error: gate.reason }, 403);
 
-  const id = newId();
+  const id = newId("care");
   const claimRef = makeRef("CLM");
   await db.execute({
     sql: `INSERT INTO care_insurance_claims (id, claim_ref, policy_id, insurer_id, encounter_id, facility_id, total_amount_ugx, insurer_covered_ugx, patient_copay_ugx, status, is_synthetic_sandbox)
