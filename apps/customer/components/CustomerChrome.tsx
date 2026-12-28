@@ -1,10 +1,10 @@
 "use client";
 
-import { Bell, Bike, BookOpen, BriefcaseBusiness, Building2, CircleHelp, Clapperboard, Home, Megaphone, Menu, Settings, ShoppingBag, UtensilsCrossed, Wallet, X } from "lucide-react";
-import Link from "next/link";
+import { Menu } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useChatDrawer } from "../lib/chat-drawer";
+import { drawerRooms } from "../lib/drawer-rooms";
 import { useHeaderDrawer } from "../lib/header-drawer";
 import { useHomeMenu } from "../lib/home-menu";
 import { useModules } from "../lib/modules";
@@ -12,6 +12,7 @@ import { BrandHeader } from "./BrandHeader";
 import { HeaderWordmark } from "./HeaderWordmark";
 import { OfflineBanner } from "./OfflineBanner";
 import { StaleDataNotice } from "./StaleDataNotice";
+import { TwoRoomsDrawer } from "./TwoRoomsDrawer";
 
 const brandDescriptionId = "customer-current-location";
 const taglines = ["Go with Peebee", "Food, rides and more", "Find your next stop", "Shop closer to home"];
@@ -100,36 +101,22 @@ export function CustomerChrome({ children, navigation, hasNav }: { children: Rea
     }
   }, [pathname]);
 
-  const destinations = [
-    { href: "/", label: "Home", Icon: Home },
-    ...(isEnabled("ride") ? [{ href: "/ride", label: menu.clusters.ride.label, Icon: Bike }] : []),
-    ...(isEnabled("buy") ? [{ href: "/shopping", label: menu.clusters.shopping.label, Icon: ShoppingBag }] : []),
-    ...(isEnabled("buy.food") ? [{ href: "/food", label: menu.clusters.food.label, Icon: UtensilsCrossed }] : []),
-    ...(isEnabled("learn") ? [{ href: "/learn", label: menu.clusters.learn.label, Icon: BookOpen }] : []),
-    ...(isEnabled("hive") ? [{ href: "/services", label: menu.clusters.hive.label, Icon: BriefcaseBusiness }] : []),
-    { href: "/clarion", label: "Clarion", Icon: Megaphone },
-    { href: "/studio", label: "Studio", Icon: Clapperboard },
-    ...(menu.navigation.spacesEnabled ? [{ href: "/spaces", label: menu.navigation.spacesLabel, Icon: Building2 }] : []),
-    { href: "/wallet", label: "Wallet", Icon: Wallet },
-    { href: "/notifications", label: "Notifications", Icon: Bell },
-    { href: "/settings", label: "Settings", Icon: Settings },
-    { href: "/help", label: "Help", Icon: CircleHelp },
-  ];
+  const rooms = drawerRooms({
+    labels: {
+      ride: menu.clusters.ride.label,
+      shopping: menu.clusters.shopping.label,
+      food: menu.clusters.food.label,
+      learn: menu.clusters.learn.label,
+      hive: menu.clusters.hive.label,
+    },
+    spaces: { enabled: menu.navigation.spacesEnabled, label: menu.navigation.spacesLabel },
+    isEnabled,
+  });
 
   return (
     <div className="customer-chrome" data-side-open={sideOpen} data-nav={hasNav}>
-      <aside id="customer-side-drawer" className="customer-side-drawer" role="dialog" aria-modal="true" aria-label="Peebee menu" inert={!sideOpen}>
-        <div className="customer-side-drawer-heading">
-          <strong>Peebee</strong>
-          <button ref={closer} type="button" aria-label="Close sidebar" onClick={closeSidebar}><X size={22} aria-hidden /></button>
-        </div>
-        <nav aria-label="Peebee destinations">
-          {destinations.map(({ href, label, Icon }) => (
-            <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined} onClick={() => setSidebarPath(null)}>
-              <Icon size={21} aria-hidden />{label}
-            </Link>
-          ))}
-        </nav>
+      <aside id="customer-side-drawer" className="customer-side-drawer customer-side-drawer--rooms" role="dialog" aria-modal="true" aria-label="Peebee menu" inert={!sideOpen}>
+        <TwoRoomsDrawer open={sideOpen} pathname={pathname} rooms={rooms} closerRef={closer} onClose={closeSidebar} onNavigate={() => setSidebarPath(null)} />
       </aside>
       <div className="customer-chrome-surface" inert={sideOpen}>
         <BrandHeader

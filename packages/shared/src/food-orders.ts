@@ -37,7 +37,34 @@ export const FOOD_ORDER_HISTORY_STAGES = [
   "Settle",
   "Cancelled",
 ] as const;
-export function foodOrderStatus(stage: string): string {
+type FoodOrderStatusContext = Pick<FoodSellerOrder, "funded" | "sellerStatus" | "fulfillmentMode">;
+
+export function foodOrderAwaitingConfirmation(stage: string, funded?: boolean): boolean {
+  return ["Create", "Match", "Fund"].includes(stage) || (funded === false && ["Shop", "Approve", "Substitute"].includes(stage));
+}
+
+export function foodOrderStatus(stage: string, context: FoodOrderStatusContext = {}): string {
+  const collection = context.fulfillmentMode === "collection";
+  if (stage === "Cancelled") return "Cancelled";
+  if (stage === "Settle") return "Completed";
+  if (stage === "Handover") return collection ? "Collected · settlement pending" : "Delivered · settlement pending";
+  if (stage === "Create" && collection) return "Awaiting confirmation";
+  if (stage === "Fund" || stage === "Match" || (context.funded === false && ["Shop", "Approve", "Substitute"].includes(stage))) {
+    return "Awaiting payment confirmation";
+  }
+  if (["Shop", "Approve"].includes(stage) && context.sellerStatus) {
+    const status: Record<FoodSellerStatus, string> = {
+      pending_acceptance: "Awaiting seller acceptance",
+      accepted: "Accepted",
+      preparing: "Preparing",
+      ready: collection ? "Ready for customer collection" : "Ready for rider pickup",
+      picked_up: collection ? "Customer collection confirmed" : "Pickup confirmed",
+      rejected: "Declined · review order",
+      cancelled: "Cancelled",
+    };
+    const label = status[context.sellerStatus];
+    if (label) return label;
+  }
   const labels: Record<string, string> = {
     Create: "Awaiting a rider",
     Match: "Awaiting payment confirmation",

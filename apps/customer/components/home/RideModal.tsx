@@ -2,10 +2,12 @@
 
 import { RoundedNote } from "../RoundedNote";
 import { BookingDateTimePicker } from "../places/BookingDateTimePicker";
+import { canAutoBookReviewedBoda } from "../../lib/boda-review";
 import { toLocalInput } from "../../lib/ride-home";
+import { canAutoBookReviewedCar, carFareContext, matchingCarFare, reviewCarFare, type CarFareResult } from "../../lib/car-fare-review";
 import { useModules } from "../../lib/modules";
 import { ApiError, DEFAULT_RIDE_TRACKING_SETTINGS, roundFare } from "@peebee/shared";
-import type { CarCategory, RidePassenger, RideStopInput, SavedPassenger } from "@peebee/shared";
+import type { CarCategory, RidePassenger, RideStopInput, SavedPassenger, VipBookingQuote } from "@peebee/shared";
 import { Ambulance, ChevronRight, Crown, Route, Truck, User, Users } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -18,11 +20,16 @@ import { placeFields } from "../../lib/places";
 import { RouteSummary } from "./RouteSummary";
 import { RideTimeEstimate } from "./RideTimeEstimate";
 import { HoldToCall } from "../ride/HoldToCall";
+import { DEFAULT_VIP_REQUIREMENTS, VipQuoteBreakdown, VipRequirementsFields } from "../ride/VipRequirementsFields";
 import { PracticeVehiclePhoto, PracticeVehiclePhotoCredits, practiceVehiclePhotoUrl, usePracticeVehiclePhotos } from "../PracticeVehiclePhoto";
 import { SpecialCarServices, specialFare } from "./SpecialCarServices";
 import { WhoIsRiding } from "../WhoIsRiding";
 import { saveSelfDriveRoute } from "../../lib/selfdrive-route";
 import { useRegisterNavPrimaryAction, useRegisterNavBack, goBackOr } from "../../lib/nav-primary-action";
+
+function scheduleInput(timestamp: number, kampala: boolean) {
+  return kampala ? new Date(timestamp + 3 * 3_600_000).toISOString().slice(0, 16) : toLocalInput(new Date(timestamp));
+}
 
 /** Great-circle distance in km — mirrors apps/api/src/lib/geo.ts, used only
  * for the live fare preview here; the backend recomputes it authoritatively. */
@@ -106,7 +113,9 @@ export function RideModal({
   const [tierPricing, setTierPricing] = useState<{ ratePerKm: number; minimumFare: number; comfortPremiumPercent: number; xlPremiumPercent: number; xlMinSeats: number } | null>(null);
   const [tier, setTier] = useState<"convenient" | "comfort">(initialTier);
   const [vehicleSize, setVehicleSize] = useState<"normal" | "large">(initialSize);
-  const [tierOptions, setTierOptions] = useState<Array<{ size: "normal" | "large"; tier: "convenient" | "comfort"; fare: number; roundedFrom?: number | null; nearby: number }>>([]);
+  const [tierFareResult, setTierFareResult] = useState<CarFareResult | null>(null);
+  const [tierFareRetry, setTierFareRetry] = useState(0);
+  const standardCarSubmitting = useRef(false);
   const [categories, setCategories] = useState<CarCategory[]>([]);
   const [carSubMode, setCarSubMode] = useState<"passenger" | "cargo" | "luxury" | "ambulance">(initialService ?? (initialCargo ? "cargo" : "passenger"));
   const [configLoaded, setConfigLoaded] = useState(false);
@@ -116,8 +125,9 @@ export function RideModal({
   const [tripNote, setTripNote] = useState("");
   const [vipAvailability, setVipAvailability] = useState<{ key: string; count: number | "failed" } | null>(null);
   const [vipRetry, setVipRetry] = useState(0);
-  const [vipReprice, setVipReprice] = useState<{ key: string; fare: number } | null>(null);
-  const vipBookingAttempt = useRef<{ payload: string; id: string } | null>(null);
+  const [vipReview, setVipReview] = useState<{ key: string; quote: VipBookingQuote } | null>(null);
+  const [vipRequirements, setVipRequirements] = useState(DEFAULT_VIP_REQUIREMENTS);
+  const [vipGuestConsent, setVipGuestConsent] = useState<RidePassenger | null>(null);
   const vipSubmitting = useRef(false);
   const [emergencyNumber, setEmergencyNumber] = useState("");
   const [availability, setAvailability] = useState<{ key: string; count: number | "failed" } | null>(null);
@@ -168,7 +178,7 @@ export function RideModal({
         if (!cfg.onDemandEnabled && cfg.scheduled) setWhen("later");
         if (cfg.categories) setCategories(cfg.categories);
         if (cfg.emergencyNumber) setEmergencyNumber(cfg.emergencyNumber);
-        if (cfg.maxHireHours) setMaxHireHours(cfg.maxHireHours);
+        if (cfg.maxHireHours != null) setMaxHireHours(cfg.maxHireHours);
         setConfigLoaded(true);
       })
       .catch(() => { setTierPricing(null); setConfigLoaded(true); });
@@ -195,14 +205,20 @@ export function RideModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, quoteKey]);
 
+  const carContext = carFareContext({ pickupLat, pickupLng, destinationLat, destinationLng }, when === "later" ? pickupAt : null);
+  const tierReview = matchingCarFare(tierFareResult, carContext);
+  const tierOptions = tierReview?.options ?? [];
   useEffect(() => {
-    if (!tierPricing || pickupLat == null || pickupLng == null || destinationLat == null || destinationLng == null) return;
+    if (mode !== "car" || carSubMode !== "passenger" || !tierPricing || !carContext) return;
     let active = true;
-    api.getCarServiceOptions({ pickupLat, pickupLng, destinationLat, destinationLng })
-      .then((result) => { if (active) setTierOptions(result.options); })
-      .catch(() => { if (active) setTierOptions([]); });
+    setTierFareResult(null);
+    api.getCarServiceOptions(carContext.route)
+      .then((result) => { if (active) setTierFareResult(reviewCarFare(carContext, result)); })
+      .catch((err) => { if (active) setTierFareResult({ key: carContext.key, options: [], error: errorMessage(err) }); });
     return () => { active = false; };
-  }, [tierPricing, pickupLat, pickupLng, destinationLat, destinationLng]);
+    // Coordinates and selected pickup belong to the same review.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, carSubMode, tierPricing, carContext?.key, tierFareRetry]);
 
   // "Next: payment" is the bottom nav's right capsule (an intermediate step:
   // white in light, grey in dark), not an in-sheet button. Same handler,
@@ -219,6 +235,8 @@ export function RideModal({
   const navLuxury = luxuryCats.find((c) => c.id === luxuryId) ?? (luxuryId ? undefined : luxuryCats[0]);
   const vipHourly = Number(navLuxury?.rate_per_hour ?? 0) > 0;
   const vipKey = JSON.stringify([navLuxury?.id, pickupLat, pickupLng, destinationLat, destinationLng, when, pickupAt, hireHours]);
+  const vipReviewKey = JSON.stringify([vipKey, route, passenger, tripNote.trim(), vipRequirements]);
+  const vipQuote = vipReview?.key === vipReviewKey ? vipReview.quote : null;
   const vipNearby = vipAvailability?.key === vipKey ? vipAvailability.count : null;
   useEffect(() => {
     if (mode !== "car" || carSubMode !== "luxury" || when !== "now" || !navLuxury || pickupLat == null || pickupLng == null) return;
@@ -249,21 +267,21 @@ export function RideModal({
     </aside>
   ) : null;
   const navCarOption = tierOptions.find((o) => o.size === vehicleSize && o.tier === tier);
-  const navFare = mode === "car" && carSubMode === "luxury" ? (navLuxury ? vipReprice?.key === vipKey ? vipReprice.fare : specialFare(navLuxury, distanceKm, vipHourly ? hireHours : 0) : null)
+  const navFare = mode === "car" && carSubMode === "luxury" ? (navLuxury ? vipQuote?.fare ?? specialFare(navLuxury, distanceKm, vipHourly ? hireHours : 0) : null)
     : mode === "car" && carSubMode === "ambulance" ? (navAmbulance ? specialFare(navAmbulance, distanceKm) : null)
     : mode === "car" && carSubMode === "cargo"
     ? navCargo ? cargoFare(navCargo) : null
     : mode === "car" && tierPricing ? navCarOption?.fare ?? null
     : liveEstimate ?? (estimatedTotal ? Number(estimatedTotal) : null);
   const specialBlocked = mode === "car" && (
-    (carSubMode === "luxury" && (!navLuxury || (hireHours > 0 && !vipHourly) || (when === "later" ? !schedule || !pickupAt : !nowOk || typeof vipNearby !== "number" || vipNearby <= 0)))
+    (carSubMode === "luxury" && (!navLuxury || (passenger && vipGuestConsent !== passenger) || (hireHours > 0 && !vipHourly) || (when === "later" ? !schedule || !pickupAt : !nowOk || typeof vipNearby !== "number" || vipNearby <= 0)))
     || (carSubMode === "ambulance" && (!navAmbulance || typeof nearbyCrew !== "number" || nearbyCrew <= 0))
   );
-  const submitDisabled = busy || (mode === "boda" && liveEstimate == null) || specialBlocked || (mode === "car" && carSubMode === "passenger" && (tierOptions.length === 0 || (when === "now" && !navCarOption?.nearby) || (when === "later" && !pickupAt))) || (mode === "car" && carSubMode === "cargo" && (!navCargo || navFare == null || navFare <= 0 || (when === "later" ? !pickupAt || !schedule : !nowOk)));
+  const submitDisabled = busy || (mode === "boda" && liveEstimate == null) || specialBlocked || (mode === "car" && carSubMode === "passenger" && (!carContext || !navCarOption || navCarOption.fare <= 0 || (when === "now" && (!nowOk || !navCarOption.nearby)) || (when === "later" && (!schedule || !pickupAt)))) || (mode === "car" && carSubMode === "cargo" && (!navCargo || navFare == null || navFare <= 0 || (when === "later" ? !pickupAt || !schedule : !nowOk)));
   const submitShown = !choosing && !!route && !pickingWho && (!carMenuOpen || !!tierPricing || carSubMode === "cargo" || carSubMode === "luxury" || carSubMode === "ambulance");
   useRegisterNavPrimaryAction(submitShown ? {
     tone: "step",
-    label: busy ? "Please wait…" : mode === "car" && carSubMode === "ambulance" ? "Request transport" : "Payment",
+    label: busy ? "Please wait…" : mode === "car" && carSubMode === "ambulance" ? "Request transport" : mode === "car" && carSubMode === "luxury" ? vipQuote ? "Accept quote and continue" : "Review VIP quote" : "Payment",
     detail: navFare != null && Number.isFinite(navFare) && navFare > 0 ? `UGX ${navFare.toLocaleString("en-UG")}` : undefined,
     disabled: submitDisabled,
     busy,
@@ -276,8 +294,24 @@ export function RideModal({
 
   // "Book" on the Ride home: submit once the fare and availability are known.
   const autoBooked = useRef(false);
-  const autoBookReady = autoBook && !autoBooked.current && configLoaded && submitShown && !submitDisabled
-    && (mode === "boda" ? liveEstimate != null && (initialFare == null || initialFare === liveEstimate) : carSubMode === "passenger" ? tierOptions.length > 0 : true);
+  const initialCarContext = carFareContext({
+    pickupLat: initialRoute?.pickup?.lat, pickupLng: initialRoute?.pickup?.lng,
+    destinationLat: initialRoute?.destination?.lat, destinationLng: initialRoute?.destination?.lng,
+  }, initialPickupAt ?? null);
+  const sameCarSelection = !!initialCarContext && initialCarContext.key === carContext?.key && tier === initialTier && vehicleSize === initialSize;
+  const carFareAgrees = canAutoBookReviewedCar(initialFare, navCarOption?.fare, sameCarSelection);
+  const bodaFareAgrees = canAutoBookReviewedBoda(initialFare, liveEstimate);
+  const autoBookReady = autoBook && !autoBooked.current && configLoaded && submitShown && !submitDisabled && carSubMode !== "luxury"
+    && (mode === "boda" ? (initialRoute ? bodaFareAgrees : liveEstimate != null)
+      : carSubMode === "passenger" ? carFareAgrees : true);
+  useEffect(() => {
+    // A reviewed Boda handoff that displays a changed total cannot silently resume auto-booking.
+    if (autoBook && mode === "boda" && initialRoute && liveEstimate != null && !bodaFareAgrees) autoBooked.current = true;
+  }, [autoBook, mode, initialRoute, liveEstimate, bodaFareAgrees]);
+  useEffect(() => {
+    // Do not resume automatic booking later after a changed price/selection has been shown.
+    if (autoBook && mode === "car" && carSubMode === "passenger" && tierReview && !carFareAgrees) autoBooked.current = true;
+  }, [autoBook, mode, carSubMode, tierReview, carFareAgrees]);
   useEffect(() => {
     if (!autoBookReady) return;
     autoBooked.current = true;
@@ -303,7 +337,13 @@ export function RideModal({
   }
 
   async function submit() {
-    if (!route || cargoSubmitting.current || vipSubmitting.current || submittingAmbulance.current) return;
+    if (!route || cargoSubmitting.current || vipSubmitting.current || submittingAmbulance.current || standardCarSubmitting.current) return;
+    const isStandardCar = mode === "car" && carSubMode === "passenger";
+    if (isStandardCar && (!carContext || !navCarOption || navCarOption.fare <= 0 || submitDisabled)) {
+      setError("Review the current car fare and pickup time before continuing.");
+      return;
+    }
+    if (isStandardCar) standardCarSubmitting.current = true;
     const isMoving = mode === "car" && carSubMode === "cargo";
     if (isMoving) cargoSubmitting.current = true;
     const isVip = mode === "car" && carSubMode === "luxury";
@@ -336,14 +376,19 @@ export function RideModal({
             destinationLat: df.lat,
             destinationLng: df.lng,
             // Ambulance transport only accepts a request for now.
-            ...(carSubMode === "luxury" && when === "later" ? { scheduledFor: new Date(pickupAt).toISOString() } : {}),
+            ...(carSubMode === "luxury" && when === "later" ? { scheduledFor: new Date(`${pickupAt}+03:00`).toISOString() } : {}),
             ...(passenger ? { passenger } : {}),
+            ...(isVip ? { vipRequirements, ...(passenger && vipGuestConsent === passenger ? { guestConsent: true as const } : {}) } : {}),
           };
           let attempt = {};
           if (isVip) {
-            const payload = JSON.stringify(input);
-            if (vipBookingAttempt.current?.payload !== payload) vipBookingAttempt.current = { id: crypto.randomUUID(), payload };
-            attempt = { vipRequestId: vipBookingAttempt.current.id, vipExpectedFare: navFare };
+            if (!vipQuote) {
+              const checked = await api.quoteVipBooking(input);
+              setVipReview({ key: vipReviewKey, quote: checked });
+              setBusy(false);
+              return;
+            }
+            attempt = { vipQuoteId: vipQuote.quoteId, vipExpectedFare: vipQuote.fare };
           }
           let key = {};
           if (ambulanceActive) {
@@ -380,10 +425,11 @@ export function RideModal({
           router.push(`/orders/${order.id}/pay`);
           return;
         }
-        if (tierPricing) {
+        if (isStandardCar && tierPricing && carContext && navCarOption) {
           const { order } = await api.bookCar({
             serviceTier: tier,
             vehicleSize,
+            tierExpectedFare: navCarOption.fare,
             pickupArea: pf.area,
             pickupAddress: pf.address,
             pickupLat: pf.lat,
@@ -392,13 +438,18 @@ export function RideModal({
             destinationAddress: df.address,
             destinationLat: df.lat,
             destinationLng: df.lng,
-            ...(when === "later" ? { scheduledFor: new Date(pickupAt).toISOString() } : {}),
+            ...(carContext.route.scheduledFor ? { scheduledFor: carContext.route.scheduledFor } : {}),
             ...(passenger ? { passenger } : {}),
           });
           onClose();
           router.push(`/orders/${order.id}/pay`);
           return;
         }
+      }
+      if (mode === "car") {
+        setError("Review the current car fare before continuing.");
+        setBusy(false);
+        return;
       }
       // Refresh on confirmation. A changed price requires another deliberate tap.
       const fresh = await api.getRideQuote(quoteInput());
@@ -434,6 +485,11 @@ export function RideModal({
       if (err instanceof ApiError && err.code === "fare_changed" && typeof err.details?.quote === "number") {
         setBodaQuote({ key: quoteKey, fare: err.details.quote });
       }
+      if (isStandardCar && err instanceof ApiError && ["tier_fare_changed", "tier_fare_review_required"].includes(err.code ?? "")) {
+        autoBooked.current = true;
+        setTierFareResult(null);
+        setTierFareRetry((value) => value + 1);
+      }
       if (isMoving && err instanceof ApiError) {
         if (err.code === "cargo_fare_changed" && typeof err.details?.fare === "number") {
           setCargoFareOverride({ key: cargoFareKey, fare: err.details.fare });
@@ -443,8 +499,8 @@ export function RideModal({
         }
       }
       if (isVip && err instanceof ApiError) {
-        if (err.code === "vip_fare_changed" && typeof err.details?.fare === "number") {
-          setVipReprice({ key: vipKey, fare: err.details.fare });
+        if (err.code === "vip_fare_changed" || err.code === "vip_review_required") {
+          setVipReview(null);
           api.getCarConfig().then((cfg) => setCategories(cfg.categories ?? [])).catch(() => {});
         }
         if (err.code === "no_nearby_car") setVipAvailability({ key: vipKey, count: 0 });
@@ -460,6 +516,7 @@ export function RideModal({
       setBusy(false);
     } finally {
       if (isMoving) cargoSubmitting.current = false;
+      if (isStandardCar) standardCarSubmitting.current = false;
       if (isVip) vipSubmitting.current = false;
       if (ambulanceActive) submittingAmbulance.current = false;
     }
@@ -477,9 +534,9 @@ export function RideModal({
       </div>
       {when === "later" && (
         <>
-          <BookingDateTimePicker label="Pickup time" value={pickupAt || null}
-            min={toLocalInput(new Date(Date.now() + schedule.minLeadMinutes * 60_000 + 59_999))}
-            max={schedule.maxAdvanceHours ? toLocalInput(new Date(Date.now() + schedule.maxAdvanceHours * 3_600_000)) : undefined}
+          <BookingDateTimePicker label={carSubMode === "luxury" ? "Pickup time (EAT)" : "Pickup time"} value={pickupAt || null}
+            min={scheduleInput(Date.now() + schedule.minLeadMinutes * 60_000 + 59_999, carSubMode === "luxury")}
+            max={schedule.maxAdvanceHours ? scheduleInput(Date.now() + schedule.maxAdvanceHours * 3_600_000, carSubMode === "luxury") : undefined}
             onChange={setPickupAt} />
           <p className="text-xs text-ink-500">At least {schedule.minLeadMinutes} minutes ahead{schedule.maxAdvanceHours ? `, up to ${schedule.maxAdvanceHours} hours` : ""}.</p>
         </>
@@ -582,6 +639,7 @@ export function RideModal({
             </p>
           </div>
         ) : carMenuOpen && mode === "car" && (carSubMode === "luxury" || carSubMode === "ambulance") ? (
+          <>
           <SpecialCarServices
             kind={carSubMode}
             categories={carSubMode === "luxury" ? luxuryCats : ambulanceCats}
@@ -598,10 +656,19 @@ export function RideModal({
             vipNearby={vipNearby}
             retryVipNearby={() => { setVipAvailability(null); setVipRetry((count) => count + 1); }}
             canScheduleVip={!!schedule}
-            selectedVipFare={vipReprice?.key === vipKey ? vipReprice.fare : null}
+            selectedVipFare={vipQuote?.fare ?? null}
             schedule={scheduleControl}
             later={carSubMode === "luxury" && when === "later"}
           />
+          {carSubMode === "luxury" && <>
+            <div className="home-card"><VipRequirementsFields value={vipRequirements} onChange={setVipRequirements} /></div>
+            {passenger && <label className="flex items-center gap-2">
+              <input type="checkbox" checked={vipGuestConsent === passenger} onChange={(event) => setVipGuestConsent(event.target.checked ? passenger : null)} />
+              The passenger agreed to share their contact details for this trip
+            </label>}
+            {vipQuote && <div className="home-card"><VipQuoteBreakdown quote={vipQuote} /></div>}
+          </>}
+          </>
         ) : carMenuOpen && mode === "car" && carSubMode === "cargo" ? (
           <div className="space-y-3">
             {scheduleControl}
@@ -681,12 +748,18 @@ export function RideModal({
                 {(() => {
                   const selectedOption = tierOptions.find((option) => option.size === vehicleSize && option.tier === tier);
                   return selectedOption ? <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-xs text-ink-500">{selectedOption.nearby > 0 ? `${selectedOption.nearby} available` : "No cars nearby"}{tier === "comfort" ? ` · ${tierPricing.comfortPremiumPercent}% comfort premium` : " · standard fare"}{vehicleSize === "large" ? ` · ${tierPricing.xlPremiumPercent}% large-car premium` : ""}</span>
+                    <span className="text-xs text-ink-500">{when === "later" ? "Requested pickup" : selectedOption.nearby > 0 ? `${selectedOption.nearby} available` : "No cars nearby"}{tier === "comfort" ? ` · ${tierPricing.comfortPremiumPercent}% comfort premium` : " · standard fare"}{vehicleSize === "large" ? ` · ${tierPricing.xlPremiumPercent}% large-car premium` : ""}</span>
                     <span className="shrink-0 text-right text-sm font-bold text-ink">UGX {selectedOption.fare.toLocaleString("en-UG")}<RoundedNote amount={selectedOption.fare} from={selectedOption.roundedFrom} /></span>
-                  </div> : <p className="text-xs text-ink-500">Checking availability and fare…</p>;
+                  </div> : <p className="text-xs text-ink-500">{tierReview?.error ?? (when === "later" && !pickupAt ? "Choose the requested pickup time to see the scheduled fare." : "Checking availability and fare…")}</p>;
                 })()}
               </div>
-              {tierOptions.length === 0 && <p className="text-sm text-ink-500">Checking nearby cars and prices…</p>}
+              {when === "later" && navCarOption?.scheduledAdjustment != null && (
+                <p className="text-xs text-ink-500" role="status">{navCarOption.scheduledAdjustment > 0
+                  ? `Includes UGX ${navCarOption.scheduledAdjustment.toLocaleString("en-UG")} scheduled fare adjustment.`
+                  : "No additional scheduled adjustment in the reviewed fare."} Pickup availability is not guaranteed.</p>
+              )}
+              {tierReview?.error && <button type="button" className="text-sm font-bold text-gold" onClick={() => { setTierFareResult(null); setTierFareRetry((value) => value + 1); }}>Refresh car fare</button>}
+              {tierOptions.length === 0 && !tierReview?.error && carContext && <p className="text-sm text-ink-500">Checking nearby cars and prices…</p>}
               {when === "now" && tierOptions.find((o) => o.size === vehicleSize && o.tier === tier)?.nearby === 0 && (() => {
                 const alternate = tierOptions.filter((o) => o.size === vehicleSize && o.tier !== tier && o.nearby > 0).sort((a, b) => a.fare - b.fare)[0];
                 return alternate ? <div className="rounded-xl bg-gold/10 p-3 text-sm text-ink">No {tier} {vehicleSize} car is nearby. {alternate.tier} is available for UGX {alternate.fare.toLocaleString("en-UG")}.
@@ -714,6 +787,7 @@ export function RideModal({
           />
         ) : null}
 
+        {mode === "car" && carSubMode === "passenger" && initialFare != null && navCarOption && initialFare !== navCarOption.fare && <p role="status" className="text-sm text-ink">The current fare is UGX {navCarOption.fare.toLocaleString("en-UG")}. Review it and confirm again.</p>}
         {mode === "boda" && initialFare != null && liveEstimate != null && initialFare !== liveEstimate && <p role="status" className="text-sm text-ink">The fare is now UGX {liveEstimate.toLocaleString("en-UG")}. Review it and confirm again.</p>}
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       </div>

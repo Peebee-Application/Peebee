@@ -1,3 +1,4 @@
+import { foodPrepLabel } from "./food-prep";
 import { handlePracticeRequest } from "@peebee/shared";
 /**
  * Server-side data and text for a product's or dish's own shareable page:
@@ -129,7 +130,7 @@ export function dishText(d: PublicDish) {
     sentence(item.description),
     restaurant.cuisine ? `${restaurant.name} is a ${restaurant.cuisine} ${kind}${restaurant.address ? ` at ${restaurant.address}` : ""}.` : restaurant.address ? `${restaurant.name} is at ${restaurant.address}.` : "",
     item.categoryName ? `On the menu under ${item.categoryName}.` : "",
-    item.prepTimeMinutes ? `Ready in about ${item.prepTimeMinutes} minutes.` : "",
+    foodPrepLabel(item.prepTimeMinutes) ?? "",
     extras.length ? `Make it yours: ${extras.join("; ")}.` : "",
     item.available ? "Order in the Peebee app and a Peebee rider brings it hot to your door." : "Not available right now; open Peebee to see the rest of the menu.",
   ].filter(Boolean).join(" ");

@@ -11,7 +11,7 @@ import { Suspense, useEffect, useState } from "react";
 import { api, errorMessage } from "../../../../../lib/api";
 import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../lib/nav-primary-action";
 import { taxipressOptions, useTaxipress } from "../../../../../lib/taxipress";
-import { clock, emptyDraft, minutesFromNow, readDraft, saveDraft, seatsFor, ugx, type TaxipressDraft } from "../../../../../lib/taxipress-draft";
+import { clock, emptyDraft, minutesFromNow, readDraft, saveDraft, seatsFor, taxipressTravellerDetailsValid, taxipressTravellerReady, updateTaxipressDraft, ugx, type TaxipressDraft } from "../../../../../lib/taxipress-draft";
 
 const REFRESH_MS = 10_000;
 const MAX_PASSENGERS = 18;
@@ -40,11 +40,11 @@ function BookLine() {
     const saved = readDraft(routeId);
     const taxi = params.get("taxi");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft lives in sessionStorage, readable only after mount
-    setDraftState({ ...(saved ?? emptyDraft(routeId)), ...(taxi ? { queueId: taxi } : {}) });
+    setDraftState(updateTaxipressDraft(saved ?? emptyDraft(routeId), taxi ? { queueId: taxi } : {}));
     setRestored(true);
   }, [routeId, params]);
 
-  const setDraft = (patch: Partial<TaxipressDraft>) => setDraftState((d) => { const next = { ...d, ...patch }; saveDraft(next); return next; });
+  const setDraft = (patch: Partial<TaxipressDraft>) => setDraftState((d) => { const next = updateTaxipressDraft(d, patch); saveDraft(next); return next; });
 
   useEffect(() => {
     let live = true;
@@ -70,11 +70,9 @@ function BookLine() {
   const total = fare == null ? null : taxipressPassengerFare(fare, draft.adults, childSeats, childPct);
   const fits = selected ? seats <= selected.seatsLeft : false;
   const emergencyOk = !draft.emergencyPhone.trim() || isTaxipressPhone(draft.emergencyPhone);
-  const someoneOk = !draft.forSomeoneElse || (draft.travellerName.trim().length >= 2 && isTaxipressPhone(draft.travellerPhone) && emergencyOk);
-  const ready = restored && selected && fits && someoneOk && seats >= 1 && total != null;
-
-
   const forOthers = details && taxipressOptions(taxipress).forOthers;
+  const travellerValid = taxipressTravellerDetailsValid(draft);
+  const ready = restored && selected && fits && taxipressTravellerReady(draft, forOthers) && seats >= 1 && total != null;
   const justMe = draft.adults === 1 && draft.children === 0 && !draft.forSomeoneElse;
   // The person picked from the contacts sheet (or typed to match one): shown as a tile with a Change button.
   const chosenContact = draft.forSomeoneElse && draft.travellerName.trim().length >= 2 && saved.some((p) => p.phone === draft.travellerPhone.trim() && p.name === draft.travellerName.trim());
@@ -84,10 +82,10 @@ function BookLine() {
         <h2 className="text-base font-bold text-ink">Who is travelling?</h2>
         <span className="text-xs text-ink-500">{justMe ? "Just you · 1 seat" : `${seats} seat${seats === 1 ? "" : "s"} · ${total == null ? "Fare unavailable" : ugx(total)}`}</span>
       </div>
-      {forOthers && (
+      {(forOthers || draft.forSomeoneElse) && (
         <div role="radiogroup" aria-label="Booking for" className="grid grid-cols-2 gap-1 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
           {([[false, "Me"], [true, "Someone else"]] as const).map(([value, text]) => (
-            <button key={text} type="button" role="radio" aria-checked={draft.forSomeoneElse === value} onClick={() => setDraft({ forSomeoneElse: value })}
+            <button key={text} type="button" role="radio" aria-checked={draft.forSomeoneElse === value} disabled={value && !forOthers} onClick={() => setDraft({ forSomeoneElse: value })}
               className={`min-h-11 rounded-xl text-sm font-bold ${draft.forSomeoneElse === value ? "bg-[rgb(var(--surface-card))] text-ink shadow-sm" : "text-ink-500"}`}>
               {text}
             </button>
@@ -120,6 +118,12 @@ function BookLine() {
           <Field icon={Phone} label="Passenger phone" value={draft.travellerPhone} type="tel" inputMode="tel" autoComplete="tel" onChange={(travellerPhone) => setDraft({ travellerPhone })} />
           <Field icon={ShieldAlert} label="Emergency contact (optional)" value={draft.emergencyPhone} type="tel" inputMode="tel" onChange={(emergencyPhone) => setDraft({ emergencyPhone })} />
           {!emergencyOk && <p role="alert" className="text-xs font-semibold">Enter a valid emergency phone number, or leave it blank.</p>}
+          {!forOthers && <p role="status" className="text-sm text-ink-500">Booking for someone else is currently unavailable. Choose Me to continue or return later.</p>}
+          <p className="text-sm text-ink-500">The ticket is for this passenger. You are the booking account and manage payment, changes and cancellation. Confirm their details and permission before continuing.</p>
+          <label className="flex items-start gap-3 text-sm font-semibold text-ink">
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-gold" checked={draft.travellerReviewed === true} disabled={!travellerValid || !forOthers} onChange={(e) => setDraft({ travellerReviewed: e.target.checked })} />
+            I confirmed the passenger and that I have permission to provide these contact details for this journey.
+          </label>
         </div>
       )}
       <Stepper label="Adults" note="Age 13 and above" value={draft.adults} min={1} max={MAX_PASSENGERS - draft.children} onChange={(adults) => setDraft({ adults })} />
@@ -142,7 +146,7 @@ function BookLine() {
     sublabel: justMe ? undefined : `${seats} seat${seats === 1 ? "" : "s"}`,
     detail: selected ? total == null ? "Fare unavailable" : ugx(total) : "Choose a taxi",
     disabled: !ready,
-    onClick: () => { if (ready) router.push(`/ride/taxipress/book/${routeId}/${selected!.id}`); },
+    onClick: () => { if (ready) { saveDraft(draft); router.push(`/ride/taxipress/book/${routeId}/${selected!.id}`); } },
   });
 
   return (
@@ -196,7 +200,7 @@ function BookLine() {
           startAdding={contacts.adding}
           onPick={(person: RidePassenger | null) => {
             setContacts(null);
-            if (person) setDraft({ forSomeoneElse: true, travellerName: person.name, travellerPhone: person.phone });
+            if (person) setDraft({ forSomeoneElse: true, travellerName: person.name, travellerPhone: person.phone, travellerReviewed: false });
             else setDraft({ forSomeoneElse: false });
           }}
           onClose={() => setContacts(null)}

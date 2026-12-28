@@ -8,6 +8,7 @@ import { useCustomerLocation } from "../../../../lib/location";
 import {
   createMarketOrder,
   fetchMarketDetail,
+  GroceriesApiError,
   type MarketDetailGuide,
   type MarketDetailResponse,
 } from "../../../../lib/groceries-api";
@@ -130,12 +131,13 @@ export default function MarketDetailPage() {
 
   const lines = Object.values(basket);
   const guideSubtotal = lines.reduce((sum, l) => sum + Math.round(l.maxUnitPrice * l.quantity), 0);
-  const effectiveBudget = customBudgetUgx.trim() ? Math.max(1000, Math.round(Number(customBudgetUgx) || 0)) : guideSubtotal;
-  const shoppingFee = Number(detail?.market.default_shopping_fee ?? 3000);
-  const estimatedDeliveryFee = 3000;
+  const effectiveBudget = Math.max(1000, customBudgetUgx.trim() ? Math.round(Number(customBudgetUgx) || 0) : guideSubtotal);
+  const feeEstimate = detail?.feeEstimate;
+  const feesKnown = Boolean(feeEstimate && Number.isSafeInteger(feeEstimate.shoppingFee) && feeEstimate.shoppingFee >= 0
+    && Number.isSafeInteger(feeEstimate.deliveryFee) && feeEstimate.deliveryFee >= 0);
 
   async function handleCheckout() {
-    if (!detail || lines.length === 0) return;
+    if (!detail || lines.length === 0 || !feesKnown || !feeEstimate) return;
     setSubmitting(true);
     setSubmitError("");
     if (!idempotencyKeyRef.current) {
@@ -156,7 +158,8 @@ export default function MarketDetailPage() {
             allowSubstitution: l.allowSubstitution,
             note: l.qualityNote || undefined,
           })),
-          approvedBudgetUgx: Math.max(1000, effectiveBudget),
+          approvedBudgetUgx: effectiveBudget,
+          expectedFees: feeEstimate,
           destinationArea: destinationArea.trim() || "Entebbe",
           destinationAddress: destinationAddress.trim() || undefined,
           destinationLat: lat ?? undefined,
@@ -170,6 +173,12 @@ export default function MarketDetailPage() {
       }
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "Could not submit Market order.");
+      if (err instanceof GroceriesApiError && err.code === "market_fee_changed") {
+        // The API refused the old estimate before creating an order. The next click is separate consent.
+        idempotencyKeyRef.current = "";
+        setDetail((prev) => prev ? { ...prev, feeEstimate: undefined } : prev);
+        setReloadTick((n) => n + 1);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -416,23 +425,24 @@ export default function MarketDetailPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-ink-500">Market shopping fee</span>
-                  <strong className="text-ink">UGX {shoppingFee.toLocaleString()}</strong>
+                  <strong className="text-ink">{feesKnown && feeEstimate ? `UGX ${feeEstimate.shoppingFee.toLocaleString()}` : "Unavailable"}</strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-ink-500">Estimated delivery fare</span>
-                  <strong className="text-ink">UGX {estimatedDeliveryFee.toLocaleString()}</strong>
+                  <strong className="text-ink">{feesKnown && feeEstimate ? `UGX ${feeEstimate.deliveryFee.toLocaleString()}` : "Unavailable"}</strong>
                 </div>
                 <div className="flex justify-between border-t border-[var(--border-faint)] pt-1.5 text-sm">
                   <span className="font-bold text-ink">Estimated total hold</span>
-                  <strong className="text-ink">UGX {(effectiveBudget + shoppingFee + estimatedDeliveryFee).toLocaleString()}</strong>
+                  <strong className="text-ink">{feesKnown && feeEstimate ? `UGX ${(effectiveBudget + feeEstimate.shoppingFee + feeEstimate.deliveryFee).toLocaleString()}` : "Awaiting current fees"}</strong>
                 </div>
               </div>
 
+              {!feesKnown && <button type="button" className="text-xs font-bold text-gold underline" onClick={() => setReloadTick((n) => n + 1)}>Refresh fee estimate</button>}
               {submitError && <p role="alert" className="text-xs font-semibold text-red-600">{submitError}</p>}
 
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || !feesKnown || loading}
                 onClick={() => void handleCheckout()}
                 className="flex w-full items-center justify-center gap-2 rounded-full bg-gold py-3.5 text-sm font-black text-ink-gold disabled:opacity-50"
               >

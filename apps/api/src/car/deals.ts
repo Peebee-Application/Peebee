@@ -9,6 +9,7 @@ import { notifyUser } from "../lib/webpush.js";
 import { creditProviderWorkWallet, debitProviderWorkWallet, providerWalletCreditStatements, providerWalletDebitStatements } from "../wallet/provider-work-wallet.js";
 import { dealOf, endAssignment, rentDue, type DealTerms } from "./service.js";
 import { vehiclePhotoIds } from "./routes.js";
+import { dealRentCalendar } from "./deal-calendar.js";
 
 type Row = Record<string, unknown>;
 
@@ -118,7 +119,31 @@ dealRoutes.get("/car/deals/owner", async (c) => {
           WHERE r.owner_id = ? AND r.status = 'pending' ORDER BY r.created_at ASC`,
     args: [user.sub],
   })).rows as Row[];
+  // Only owner-accepted ended deals on currently owned vehicles in the
+  // current environment. A missing environment migration is not a complete history.
+  const endedAgreements = await hasColumn("vehicle_assignments", "environment")
+    ? (await db.execute({
+        sql: `SELECT a.id, a.vehicle_id, v.plate, v.make, v.model, d.name AS driver_name,
+                     a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.assigned_at, a.ended_at
+              FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id JOIN users d ON d.id = a.driver_id
+              WHERE a.status = 'ended' AND a.fee_type IN ('rent', 'share')
+                AND v.owner_id = ? AND a.assigned_by = ? AND a.environment = ?
+              ORDER BY a.ended_at DESC, a.id DESC LIMIT 30`,
+        args: [user.sub, user.sub, (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live"],
+      })).rows as Row[] : null;
+  const storedDate = (value: unknown) => {
+    if (!value) return null;
+    const raw = String(value);
+    const date = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw) ? fromDb(raw) : /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(raw) ? new Date(raw) : null;
+    return date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  };
+  const asOf = new Date();
   return c.json({
+    endedAgreements: endedAgreements?.map((a) => ({
+      assignmentId: String(a.id), vehicleId: String(a.vehicle_id), vehicleName: [a.make, a.model].filter(Boolean).join(" ") || String(a.plate),
+      plate: String(a.plate), driverName: String(a.driver_name), terms: termsView(a),
+      startedAt: storedDate(a.assigned_at), endedAt: storedDate(a.ended_at),
+    })) ?? null,
     vehicles: vehicles.map((v) => {
       const deal = v.driver_id
         ? dealOf({ fee_type: v.deal_fee_type, owner_share_percent: v.deal_share, rent_amount: v.deal_rent, rent_period: v.deal_period })
@@ -130,7 +155,8 @@ dealRoutes.get("/car/deals/owner", async (c) => {
           ? {
               id: v.driver_id, name: v.driver_name, since: iso(v.assigned_at),
               deal,
-              rentOwed: deal ? rentDue(deal, fromDb(String(v.assigned_at)), Number(v.rent_paid_total ?? 0)) : 0,
+              rentOwed: deal ? rentDue(deal, fromDb(String(v.assigned_at)), Number(v.rent_paid_total ?? 0), asOf) : 0,
+              rentCalendar: deal ? dealRentCalendar(deal, fromDb(String(v.assigned_at)), rentDue(deal, fromDb(String(v.assigned_at)), 0, asOf), asOf) : null,
             }
           : null,
       };
@@ -270,6 +296,7 @@ dealRoutes.get("/car/deals/my", async (c) => {
           WHERE a.driver_id = ? AND a.status = 'active'`,
     args: [user.sub],
   })).rows as Row[];
+  const asOf = new Date();
   return c.json({
     requests: requests.map((r) => ({ id: r.id, vehicleId: r.vehicle_id, car: [r.make, r.model].filter(Boolean).join(" ") || r.plate, ownerName: r.owner_name, status: r.status, terms: termsView(r), createdAt: iso(r.created_at) })),
     connections: assignments.map((a) => {
@@ -277,7 +304,8 @@ dealRoutes.get("/car/deals/my", async (c) => {
       return {
         assignmentId: a.id, vehicleId: a.vehicle_id, car: [a.make, a.model].filter(Boolean).join(" ") || a.plate, plate: a.plate, ownerName: a.owner_name, ownCar: a.owner_id === user.sub,
         terms: deal ? { feeType: deal.feeType, ownerSharePercent: deal.ownerSharePercent, rentAmount: deal.rentAmount, rentPeriod: deal.rentPeriod } : null,
-        rentOwed: deal ? rentDue(deal, fromDb(String(a.assigned_at)), Number(a.rent_paid_total ?? 0)) : 0,
+        rentOwed: deal ? rentDue(deal, fromDb(String(a.assigned_at)), Number(a.rent_paid_total ?? 0), asOf) : 0,
+        rentCalendar: deal && a.owner_id !== user.sub ? dealRentCalendar(deal, fromDb(String(a.assigned_at)), rentDue(deal, fromDb(String(a.assigned_at)), 0, asOf), asOf) : null,
       };
     }),
   });

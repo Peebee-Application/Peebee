@@ -17,6 +17,8 @@ import { providerHosted } from "@peebee/shared/provider-path";
 import { PageHeader } from "@peebee/shared/provider-ui";
 import { compressImage } from "../../lib/image-compress";
 import { TermsEditor } from "../../components/TermsEditor";
+import { VipVehicleInventory } from "../../components/VipVehicleInventory";
+import { enteredRegistrationPlate, vehiclePhotoPolicy, vehicleReviewSummary, type PhotoPolicy } from "../../lib/vehicle-readiness";
 
 const field = "min-h-14 w-full rounded-xl border border-[var(--border-faint)] px-3 text-lg";
 
@@ -28,7 +30,10 @@ const groupRank = (c: { kind: string; service_group?: string }) => (c.kind === "
 export default function VehiclesPage() {
   const { me, mode, refreshMe, user } = useAuth();
   const [categories, setCategories] = useState<CarCategory[]>([]);
-  const [limits, setLimits] = useState({ max: 8, minRequired: 0 });
+  const [photoPolicy, setPhotoPolicy] = useState<PhotoPolicy | null>(null);
+  const [configState, setConfigState] = useState<"checking" | "ready" | "unavailable">("checking");
+  const [configReload, setConfigReload] = useState(0);
+  const limits = photoPolicy ?? { max: 0, minRequired: 0 };
   const [tiersEnabled, setTiersEnabled] = useState(false);
   const [dealLimits, setDealLimits] = useState<NonNullable<Awaited<ReturnType<typeof api.getCarConfig>>["deals"]> | null>(null);
   const [dealVehicles, setDealVehicles] = useState<OwnerDeals["vehicles"]>([]);
@@ -44,7 +49,6 @@ export default function VehiclesPage() {
     model: string;
     bodyType: string;
     seatCapacity: string;
-    pseudoPlate: string;
     townDailyUgx: number;
     upcountryDailyUgx: number;
     isVip: boolean;
@@ -75,7 +79,6 @@ export default function VehiclesPage() {
     setServiceClass(defaults.serviceClass);
     setConditionGrade(defaults.conditionGrade);
     setFeatures((prev) => Array.from(new Set([...prev, ...defaults.features])));
-    if (!plate) setPlate(defaults.pseudoPlate);
 
     if (defaults.isVip) {
       const luxuryCat = categories.find((c) => c.service_group === "luxury" || /luxury/i.test(c.name));
@@ -91,7 +94,6 @@ export default function VehiclesPage() {
       model: defaults.model,
       bodyType: defaults.bodyType,
       seatCapacity: defaults.seatCapacity,
-      pseudoPlate: defaults.pseudoPlate,
       townDailyUgx: defaults.townDailyUgx,
       upcountryDailyUgx: defaults.upcountryDailyUgx,
       isVip: defaults.isVip,
@@ -134,13 +136,18 @@ export default function VehiclesPage() {
   }
 
   useEffect(() => {
+    let current = true;
     api.getCarConfig().then((c) => {
+      if (!current) return;
       setCategories(c.categories);
       setTiersEnabled(Boolean(c.serviceTiers));
-      if (c.vehiclePhotos) setLimits(c.vehiclePhotos);
+      const policy = vehiclePhotoPolicy(c.vehiclePhotos);
+      setPhotoPolicy(policy);
+      setConfigState(policy ? "ready" : "unavailable");
       setDealLimits(c.deals ?? null);
-    }).catch(() => undefined);
-  }, []);
+    }).catch(() => { if (current) { setPhotoPolicy(null); setConfigState("unavailable"); } });
+    return () => { current = false; };
+  }, [configReload]);
   useEffect(() => {
     if (!dealLimits) return;
     api.dealsOwner().then((d) => setDealVehicles(d.vehicles)).catch(() => undefined);
@@ -153,7 +160,7 @@ export default function VehiclesPage() {
   const approvedDriver = me.driverStatus === "approved";
 
   function pick(files: FileList | null, existing = 0) {
-    if (!files) return;
+    if (!files || !photoPolicy) return;
     const room = Math.max(0, limits.max - existing - picked.length);
     const next = Array.from(files).slice(0, room).map((file) => ({ id: `${file.name}-${file.size}-${Math.random()}`, file, preview: URL.createObjectURL(file) }));
     if (files.length > room) setError(`A vehicle can have up to ${limits.max} photos.`);
@@ -185,10 +192,13 @@ export default function VehiclesPage() {
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
+    const registrationPlate = enteredRegistrationPlate(plate);
+    if (!registrationPlate) { setError("Enter the number plate shown on your actual vehicle."); return; }
+    if (picked.length > 0 && (!photoPolicy || picked.length > photoPolicy.max)) { setError("Refresh the photo requirements and review the photos before submitting."); return; }
     setBusy(true);
     setError("");
     try {
-      const { id } = await api.carAddVehicle({ categoryId, plate, make: (make === "Other" ? customMake : make) || undefined, model: model || undefined, modelCatalogId: modelCatalogId || undefined, year: Number(year) || undefined, colour: colour || undefined, lastServiceDate, serviceClass: specialSelected ? "convenient" : serviceClass, acceptsConvenient: specialSelected ? false : acceptsConvenient, conditionGrade, seatCapacity: Number(seatCapacity) || undefined, features });
+      const { id } = await api.carAddVehicle({ categoryId, plate: registrationPlate, make: (make === "Other" ? customMake : make) || undefined, model: model || undefined, modelCatalogId: modelCatalogId || undefined, year: Number(year) || undefined, colour: colour || undefined, lastServiceDate, serviceClass: specialSelected ? "convenient" : serviceClass, acceptsConvenient: specialSelected ? false : acceptsConvenient, conditionGrade, seatCapacity: Number(seatCapacity) || undefined, features });
       const sent = await uploadAll(id, picked);
       if (sent < picked.length) setError(`The vehicle was submitted, but only ${sent} of ${picked.length} photos uploaded. You can add the rest from its card below.`);
       picked.forEach((p) => URL.revokeObjectURL(p.preview));
@@ -211,7 +221,7 @@ export default function VehiclesPage() {
   }
 
   async function addToExisting(vehicleId: string, files: FileList | null, have: number) {
-    if (!files || files.length === 0) return;
+    if (!files || files.length === 0 || !vehicleId || !photoPolicy) return;
     const room = Math.max(0, limits.max - have);
     const chosen = Array.from(files).slice(0, room).map((file) => ({ id: file.name, file, preview: "" }));
     setBusy(true);
@@ -246,7 +256,7 @@ export default function VehiclesPage() {
     }
   }
 
-  const step1Ok = Boolean(categoryId && plate && (make === "Other" ? customMake && model : modelCatalogId || model) && year);
+  const step1Ok = Boolean(categoryId && enteredRegistrationPlate(plate) && (make === "Other" ? customMake && model : modelCatalogId || model) && year);
   const step2Ok = Boolean(seatCapacity && lastServiceDate);
   const pill = (on: boolean) => `min-h-12 rounded-full px-4 text-base font-bold ${on ? "bg-gold text-ink-gold" : "bg-gold/15 text-ink"}`;
   return (
@@ -254,11 +264,12 @@ export default function VehiclesPage() {
       {providerHosted && <PageHeader kicker="Car · Owner" title="Vehicles" />}
       <TabBar label="Vehicles" active={tab} onChange={setTab} tabs={[{ id: "cars", label: "My cars", icon: CarFront, count: me.vehicles.length }, { id: "add", label: "Add a car", icon: Plus }]} />
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      {tab === "cars" && me.ownerStatus !== "approved" && <p className="text-base text-ink-500">Your owner profile is being checked.</p>}
+      {configState !== "ready" && <div className="home-card space-y-2" aria-live="polite"><p className="text-base text-ink-500">{configState === "checking" ? "Checking current vehicle photo requirements…" : "Current vehicle photo requirements are unavailable. Refresh before adding photos."}</p>{configState === "unavailable" && <button type="button" onClick={() => { setConfigState("checking"); setConfigReload((n) => n + 1); }} className="min-h-12 rounded-full bg-gold/15 px-4 font-bold text-ink">Refresh requirements</button>}</div>}
+      {tab === "cars" && me.ownerStatus !== "approved" && <p className="text-base text-ink-500">Owner role: {me.ownerStatus === "none" ? "Not applied" : me.ownerStatus === "pending" ? "Pending review" : me.ownerStatus === "suspended" ? "Paused" : "Not approved"}. Vehicle approval is separate.</p>}
       {tab === "cars" && me.vehicles.length === 0 && (
         <button type="button" onClick={() => setTab("add")} className="home-card flex min-h-20 w-full items-center justify-center gap-3 text-xl font-bold text-gold"><Plus className="h-7 w-7" aria-hidden /> Add your first car</button>
       )}
-      {tab === "cars" && me.vehicles.map((v) => (
+      {tab === "cars" && me.vehicles.map((v) => { const readiness = vehicleReviewSummary(v.status, v.photos.length, photoPolicy); return (
         <section key={v.id} className="home-card space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -267,9 +278,11 @@ export default function VehiclesPage() {
             </div>
             <span className={`shrink-0 rounded-full px-3 py-1 text-sm font-bold capitalize ${v.status === "approved" ? "bg-green/15 text-green" : "bg-amber-500/15 text-amber-600"}`}>{v.status}</span>
           </div>
+          {me.ownerStatus === "approved" && categories.some((c) => c.id === v.category_id && c.service_group === "luxury") && <VipVehicleInventory vehicleId={v.id} seats={v.seat_capacity} />}
           <p className="text-lg text-ink">
-            {v.status === "approved" ? (v.driver_name ? `Driver: ${v.driver_name}` : "Waiting for a driver") : "Being checked"}
+            {v.status === "approved" ? (v.driver_name ? `Driver: ${v.driver_name}` : "Waiting for a driver") : readiness.review}
           </p>
+          <p className="text-sm text-ink-500">{readiness.photos}. Registration details and photos are submitted information, not independent verification.</p>
           {v.status === "approved" && approvedDriver && (!v.driver_id || v.driver_id === user?.id) && (
             <button
               type="button"
@@ -314,7 +327,7 @@ export default function VehiclesPage() {
                 ))}
               </div>
             )}
-            {v.photos.length < limits.max && (
+            {photoPolicy && v.photos.length < limits.max && (
               <>
                 <button
                   type="button"
@@ -334,7 +347,7 @@ export default function VehiclesPage() {
             <Fuel className="h-5 w-5 text-gold" aria-hidden /> Fuel
           </Link>
         </section>
-      ))}
+      ); })}
       <input
         ref={addInput}
         type="file"
@@ -359,8 +372,8 @@ export default function VehiclesPage() {
           ))}
         </Select>
         {specialSelected?.service_group === "luxury" && <p className="rounded-xl bg-gold/10 p-3 text-xs text-ink">Luxury cars get weddings, parties, red carpet and VIP bookings. Peebee checks the car and its condition before it can take them.</p>}
-        {specialSelected?.service_group === "ambulance" && <p className="rounded-xl bg-red-50 p-3 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-300">Ambulances get emergency requests and are sent at once. Peebee checks the vehicle, its medical equipment and the crew&apos;s qualifications before it can take any. Add clear photos and keep your documents ready.</p>}
-        <input required value={plate} onChange={(e) => setPlate(e.target.value)} placeholder="Number plate" className={field} />
+        {specialSelected?.service_group === "ambulance" && <p className="rounded-xl bg-red-50 p-3 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-300">This registers the requested ambulance vehicle category. It does not verify clinical capability or permit emergency dispatch. Current operator, crew and equipment evidence must be independently verified under the approved operating procedure before live service.</p>}
+        <label className="block space-y-1 text-base font-semibold text-ink-500">Actual vehicle number plate<input required value={plate} onChange={(e) => setPlate(e.target.value)} placeholder="Number plate on your vehicle" className={field} maxLength={16} autoCapitalize="characters" /><span className="block text-sm font-normal">Enter the registered plate yourself. Reference models do not verify registration.</span></label>
         <div className="grid grid-cols-1 gap-3">
           <Select sizing="stretch" required value={make} onValueChange={handleMakeChange} className={field} aria-label="Vehicle make">
             <option value="">Choose make…</option>
@@ -429,7 +442,7 @@ export default function VehiclesPage() {
               )}
             </div>
             <p className="text-ink-500">
-              Body: <strong className="text-ink">{systemHelperInfo.bodyType}</strong> · Seats: <strong className="text-ink">{systemHelperInfo.seatCapacity}</strong> · Suggested Plate: <strong className="font-mono text-ink">{systemHelperInfo.pseudoPlate}</strong>
+              Body: <strong className="text-ink">{systemHelperInfo.bodyType}</strong> · Seats: <strong className="text-ink">{systemHelperInfo.seatCapacity}</strong>
             </p>
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
               <span className="rounded bg-black/5 px-2 py-0.5 dark:bg-white/10">
@@ -440,7 +453,7 @@ export default function VehiclesPage() {
               </span>
             </div>
             <p className="text-[10px] text-ink-500 italic">
-              Category, seats, condition, and features were automatically populated. You can edit any value below.
+              Category, seats, condition and features are reference suggestions. Confirm every value against your actual vehicle before submitting.
             </p>
           </div>
         )}
@@ -466,7 +479,7 @@ export default function VehiclesPage() {
         {step === 3 && <>
         <div className="space-y-2">
           <p className="text-base font-semibold text-ink-500">
-            Photos ({picked.length}/{limits.max}){limits.minRequired > 0 ? ` — at least ${limits.minRequired} needed` : ""}. Show the front, back, sides, inside and number plate.
+            {photoPolicy ? `Photos (${picked.length}/${limits.max})${limits.minRequired > 0 ? ` — at least ${limits.minRequired} needed for review` : ""}` : "Current photo limits unavailable"}. Show the front, back, sides, inside and actual number plate. Photos can be added after submission; approval remains separate.
           </p>
           <div className="grid grid-cols-3 gap-2">
             {picked.map((p) => (
@@ -478,11 +491,11 @@ export default function VehiclesPage() {
                 </button>
               </div>
             ))}
-            {picked.length < limits.max && (
-              <label className="flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[var(--border-faint)] text-base font-semibold text-ink-500">
+            {photoPolicy && picked.length < limits.max && (
+              <label className="flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[var(--border-faint)] text-base font-semibold text-ink-500 focus-within:ring-2 focus-within:ring-gold">
                 <Camera className="h-5 w-5" />
                 Add
-                <input type="file" accept="image/*" multiple hidden onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
+                <input type="file" accept="image/*" multiple className="sr-only" aria-label="Add vehicle photos" disabled={busy} onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
               </label>
             )}
           </div>

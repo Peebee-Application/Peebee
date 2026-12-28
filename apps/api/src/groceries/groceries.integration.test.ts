@@ -286,6 +286,33 @@ test("Peebee Groceries P0 remediation, Step 2 (Supermarkets & Grocery Shops), an
   const mIdemConflict = await req(storeBuyer, "/groceries/markets/gmkt_kitoro/orders", "POST", { ...idemPayload, approvedBudgetUgx: 12000 }, { "Idempotency-Key": "mkt-idem-1" });
   assert.equal(mIdemConflict.status, 409);
 
+  // A changed fee must be displayed and approved before an order is created.
+  const previousDetail = await json(await app.request("/v1/groceries/markets/gmkt_kitoro"));
+  const originalEstimate = previousDetail.feeEstimate;
+  const priorDelivery = (await db.execute("SELECT value FROM settings WHERE key = 'shopping_delivery_fee'")).rows[0]?.value;
+  await db.execute("INSERT OR REPLACE INTO settings (key,value) VALUES ('shopping_delivery_fee','5000')");
+  await db.execute({ sql: "UPDATE grocery_markets SET default_shopping_fee = ? WHERE id = 'gmkt_kitoro'", args: [originalEstimate.shoppingFee + 1000] });
+  invalidateSettingsCache();
+  const changed = await json(await app.request("/v1/groceries/markets/gmkt_kitoro"));
+  assert.deepEqual(changed.feeEstimate, { shoppingFee: originalEstimate.shoppingFee + 1000, deliveryFee: 5000 });
+  const countBefore = Number((await db.execute("SELECT COUNT(*) AS n FROM orders")).rows[0].n);
+  const refused = await req(storeBuyer, "/groceries/markets/gmkt_kitoro/orders", "POST", { ...idemPayload, expectedFees: originalEstimate }, { "Idempotency-Key": "mkt-fee-review" });
+  assert.equal(refused.status, 409);
+  assert.equal((await json(refused)).error, "market_fee_changed");
+  assert.equal(Number((await db.execute("SELECT COUNT(*) AS n FROM orders")).rows[0].n), countBefore);
+  const refreshed = await req(storeBuyer, "/groceries/markets/gmkt_kitoro/orders", "POST", { ...idemPayload, expectedFees: changed.feeEstimate }, { "Idempotency-Key": "mkt-fee-review" });
+  assert.equal(refreshed.status, 201);
+  const refreshedBody = await json(refreshed);
+  assert.deepEqual(refreshedBody.fees, { ...changed.feeEstimate, approvedBudgetUgx: 9000, total: 9000 + changed.feeEstimate.shoppingFee + 5000 });
+  // A replay uses the order's stored fees, not today's market settings.
+  const earlierReplay = await req(storeBuyer, "/groceries/markets/gmkt_kitoro/orders", "POST", idemPayload, { "Idempotency-Key": "mkt-idem-1" });
+  assert.equal(earlierReplay.status, 200);
+  assert.deepEqual((await json(earlierReplay)).fees, mIdem1Body.fees);
+  await db.execute({ sql: "UPDATE grocery_markets SET default_shopping_fee = ? WHERE id = 'gmkt_kitoro'", args: [originalEstimate.shoppingFee] });
+  if (priorDelivery == null) await db.execute("DELETE FROM settings WHERE key = 'shopping_delivery_fee'");
+  else await db.execute({ sql: "INSERT OR REPLACE INTO settings (key,value) VALUES ('shopping_delivery_fee', ?)", args: [String(priorDelivery)] });
+  invalidateSettingsCache();
+
   // Admin dispute refund cap cannot exceed order total
   const dspOver = await req(storeBuyer, "/groceries/disputes", "POST", {
     orderId: mIdem1Body.order.id,

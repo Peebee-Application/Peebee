@@ -1,3 +1,4 @@
+import { stageTicketView } from './stage-ticket-view.mjs';
 import type { ApiClient } from '../../../packages/shared/src/api-client';
 import type { AuthUser, ChatMessage, SavedPassenger, WalletAlert } from '../../../packages/shared/src/domain';
 import type { TaxipressBooking, TaxipressConfig, TaxipressTaxiProfile, TaxipressTracking } from '../../../packages/shared/src/taxipress';
@@ -210,7 +211,7 @@ export function installCustomerFeatures(c: Context) {
   ui.renderTicket = () => {
     if (!c.user()) return signInPrompt('Your ticket');
     const b = booking();
-    return originalTicket() + (b ? `<article class="card"><div class="button-row">${button('taxibee-track-booking', 'Track journey')}${button('taxibee-open-chat', 'Chat with driver')}${button('taxibee-open-call', 'Call driver')}${b.ticketCode ? button('taxibee-ticket-download', 'Download ticket') : ''}${b.ticketCode && c.config()?.ticketSharingEnabled ? button('taxibee-ticket-share-form', 'Send ticket') : ''}${b.status === 'completed' ? button('taxibee-rating-form', 'Rate journey') : ''}${b.receiptRef ? `<a class="button button--ghost" href="https://app.peebee.online/receipt/${encodeURIComponent(b.receiptRef)}">View receipt</a>` : ''}</div></article>` : '');
+    return originalTicket() + (b ? `<article class="card"><div class="button-row">${button('taxibee-track-booking', 'Track journey')}${button('taxibee-open-chat', 'Chat with driver')}${button('taxibee-open-call', 'Call driver')}${stageTicketView(b).boardingReady ? button('taxibee-ticket-download', 'Download ticket') : ''}${stageTicketView(b).boardingReady && c.config()?.ticketSharingEnabled ? button('taxibee-ticket-share-form', 'Send ticket') : ''}${b.status === 'completed' ? button('taxibee-rating-form', 'Rate journey') : ''}${b.receiptRef ? `<a class="button button--ghost" href="https://app.peebee.online/receipt/${encodeURIComponent(b.receiptRef)}">View receipt</a>` : ''}</div></article>` : '');
   };
   const liveProfile = ui.renderProfile, liveWallet = ui.renderWallet, liveTickets = ui.renderTickets;
   ui.renderProfile = () => c.user() ? liveProfile() : signInPrompt('Your Peebee account');
@@ -239,7 +240,7 @@ export function installCustomerFeatures(c: Context) {
     if (action === 'taxibee-passenger-delete') { await owned(api.deletePassenger(el.dataset.id || '')); return act('taxibee-passengers', el); }
     if (action === 'taxibee-passenger-use') {
       const p = passengers.find(p => p.id === el.dataset.id); if (!p || !c.config()?.bookForOthersEnabled) throw new Error('Booking for other passengers is not available.');
-      state.isBookingForSomeoneElse = true; state.otherTravelerName = p.name; state.otherTravelerPhone = p.phone;
+      state.isBookingForSomeoneElse = true; state.otherTravelerName = p.name; state.otherTravelerPhone = p.phone; state.emergencyContact = '';
       ui.closeModal(); ui.navigate('book'); return;
     }
     if (action === 'taxibee-locations') {
@@ -281,9 +282,9 @@ export function installCustomerFeatures(c: Context) {
       return reloadScreen('driver-chat');
     }
     if (action === 'taxibee-ticket-download') {
-      const b = requireBooking(); if (!b.ticketCode) throw new Error('This ticket has no boarding code yet.');
+      const b = requireBooking(); if (!stageTicketView(b).boardingReady) throw new Error('This ticket is not currently ready for boarding.');
       const qr = await owned(QRCode.toDataURL(b.ticketCode, { width: 240, margin: 1 }));
-      download(`Taxibee-${b.id.replace(/[^a-z0-9_-]/gi, '')}.html`, `<!doctype html><html><head><meta charset="utf-8"><title>Taxibee ticket</title><style>body{font:18px system-ui;max-width:560px;margin:40px auto;padding:24px;color:#1a1a1a;background:#faf8ef}img{width:240px}h1{border-bottom:4px solid #c9a227}</style></head><body><h1>Taxibee by Peebee</h1><h2>${esc(b.route.fromName)} → ${esc(b.route.toName)}</h2><p>Passenger: ${esc(b.details?.travellerName || c.user()?.name)}</p><p>Reference: ${esc(b.id)}</p><p>${esc(b.taxi.plate)} · ${b.seats} space(s)</p>${b.seatNumbers?.length ? `<p>Seat numbers: ${esc(b.seatNumbers.join(', '))}</p>` : ''}<p>Booking: ${esc(b.status)} · Payment: ${esc(b.paymentStatus)}</p><p>Amount: ${money(b.amount)}</p><img src="${qr}" alt="Boarding QR"><h2>${esc(b.ticketCode)}</h2>${ticketUrl(b) ? `<p><a href="${esc(ticketUrl(b))}">Check current ticket status</a></p>` : ''}<p>Saved ${esc(new Date().toISOString())}. Current server status determines boarding eligibility.</p></body></html>`, 'text/html');
+      download(`Taxibee-${b.id.replace(/[^a-z0-9_-]/gi, '')}.html`, `<!doctype html><html><head><meta charset="utf-8"><title>Taxibee ticket</title><style>body{font:18px system-ui;max-width:560px;margin:40px auto;padding:24px;color:#1a1a1a;background:#faf8ef}img{width:240px}h1{border-bottom:4px solid #c9a227}</style></head><body><h1>Taxibee by Peebee</h1><h2>${esc(b.route.fromName)} → ${esc(b.route.toName)}</h2><p>Passenger: ${esc(b.details?.travellerName || c.user()?.name)}</p><p>Reference: ${esc(b.id)}</p><p>${esc(b.taxi.plate)} · ${b.seats} space(s)</p>${b.seatNumbers?.length ? `<p>Seat numbers: ${esc(b.seatNumbers.join(', '))}</p>` : ''}<p>Trip: ${esc(stageTicketView(b).journey)} · Payment: ${esc(stageTicketView(b).payment)}</p><p>Booked amount: ${money(b.amount)}</p><img src="${qr}" alt="Boarding QR"><h2>${esc(b.ticketCode)}</h2>${ticketUrl(b) ? `<p><a href="${esc(ticketUrl(b))}">Check current ticket status</a></p>` : ''}<p>Saved ${esc(new Date().toISOString())}. Current server status determines boarding eligibility.</p></body></html>`, 'text/html');
       return;
     }
     if (action === 'taxibee-wallet-statement') {

@@ -3,7 +3,7 @@
 import { isPracticeMode } from "@peebee/shared";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 import { Phone } from "lucide-react";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { emergencyCallTarget, requestEmergencyDial } from "../../lib/emergency-call";
 
 const subscribe = () => () => {};
@@ -21,48 +21,83 @@ const openDialler = (number: string) => { window.location.href = `tel:${number}`
 export function HoldToCall({ number, fill = false, dial = openDialler }: { number: string; /** Injectable for QA; never invoke a device dialler in tests. */ dial?: (number: string) => void; /** Stretch to the width of a narrow card; the touch target stays full size. */ fill?: boolean }) {
   const simulated = useSyncExternalStore(subscribe, inPractice, () => false);
   const [completed, setCompleted] = useState(false);
-  const [holding, setHolding] = useState(false);
+  const [holdingNumber, setHoldingNumber] = useState<string | null>(null);
+  const holding = holdingNumber === number;
   const [hint, setHint] = useState(false);
+  const [confirmationNumber, setConfirmationNumber] = useState<string | null>(null);
+  const confirmation = useRef<string | null>(null);
   const timer = useRef<number | null>(null);
   const started = useRef(0);
   const hintId = useId();
+  const confirmationId = useId();
+  const [lastNumber, setLastNumber] = useState(number);
+  if (lastNumber !== number) {
+    setLastNumber(number);
+    setConfirmationNumber(null);
+    setHoldingNumber(null);
+  }
+  const confirming = confirmationNumber === number;
 
   const clear = () => {
     if (timer.current != null) window.clearTimeout(timer.current);
     timer.current = null;
   };
-  useEffect(() => {
-    const interrupt = () => { clear(); setHolding(false); };
+  useLayoutEffect(() => {
+    const interrupt = () => { clear(); setHoldingNumber(null); confirmation.current = null; setConfirmationNumber(null); };
     window.addEventListener("blur", interrupt);
     document.addEventListener("visibilitychange", interrupt);
     return () => {
       clear();
+      confirmation.current = null;
       window.removeEventListener("blur", interrupt);
       document.removeEventListener("visibilitychange", interrupt);
     };
-  }, []);
+  }, [number]);
+
+  function finishCall() {
+    // Recheck the current mode at the deliberate confirmation, not only at render.
+    if (simulated || inPractice()) setCompleted(true);
+    else requestEmergencyDial(number, false, (target) => {
+      if ("vibrate" in navigator) navigator.vibrate?.(30);
+      dial(target.slice(4));
+    });
+  }
+
+  function openConfirmation() {
+    if (holding || (!inPractice() && !emergencyCallTarget(number, false))) return;
+    confirmation.current = number;
+    setConfirmationNumber(number);
+    setCompleted(false);
+  }
+
+  function closeConfirmation() {
+    confirmation.current = null;
+    setConfirmationNumber(null);
+  }
+
+  function confirmCall() {
+    if (confirmation.current !== number || holding) return;
+    closeConfirmation();
+    finishCall();
+  }
 
   function start() {
     if ((!inPractice() && !emergencyCallTarget(number, false)) || timer.current != null) return;
+    closeConfirmation();
     started.current = Date.now();
-    setHolding(true);
+    setHoldingNumber(number);
     setHint(false);
     setCompleted(false);
     timer.current = window.setTimeout(() => {
       timer.current = null;
-      setHolding(false);
-      // Check again at completion: Practice may have started during the hold.
-      if (simulated || inPractice()) setCompleted(true);
-      else requestEmergencyDial(number, false, (target) => {
-        if ("vibrate" in navigator) navigator.vibrate?.(30);
-        dial(target.slice(4));
-      });
+      setHoldingNumber(null);
+      finishCall();
     }, HOLD_MS);
   }
   function cancel() {
     if (timer.current == null) return;
     clear();
-    setHolding(false);
+    setHoldingNumber(null);
     if (Date.now() - started.current < HOLD_MS) setHint(true);
   }
 
@@ -88,6 +123,21 @@ export function HoldToCall({ number, fill = false, dial = openDialler }: { numbe
         <span className="whitespace-nowrap">{simulated ? "Practice · simulate call" : `Hold · call ${number}`}</span>
         <span aria-hidden className="ride-hold__bar" />
       </button>
+      <button type="button" disabled={holding} aria-expanded={confirming} aria-controls={confirmationId}
+        onClick={() => confirming ? closeConfirmation() : openConfirmation()}
+        className="min-h-11 rounded-xl px-3 text-xs font-semibold text-ink underline underline-offset-2">
+        Use confirmation instead of holding
+      </button>
+      {confirming && (
+        <div id={confirmationId} role="group" aria-label="Confirm emergency call" className="w-full rounded-xl border border-[var(--border-faint)] bg-cream p-3 text-sm">
+          <p className="font-semibold text-ink">{simulated ? "Simulate opening the dialler?" : `Open the device dialler for ${number}?`}</p>
+          <p className="mt-1 text-xs text-ink-500">{simulated ? "No real call will be placed." : "The device handles the call. The app does not confirm emergency response."}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={closeConfirmation} className="min-h-11 rounded-xl border border-[var(--border-faint)] px-3 text-xs font-bold text-ink">Cancel</button>
+            <button type="button" onClick={confirmCall} className="ride-hold min-h-11 rounded-xl px-3 text-xs font-bold text-white">{simulated ? "Simulate call" : "Open dialler"}</button>
+          </div>
+        </div>
+      )}
       <span id={hintId} role="status" className={`text-[11px] font-semibold ${hint || completed || simulated ? "text-[rgb(var(--ride-red))]" : "sr-only"}`}>
         {completed ? "Simulated emergency call complete. No call was placed." : simulated ? (holding ? "Keep holding to simulate" : "Practice only. Hold to simulate; no call will be placed.") : hint ? "Press and hold to call" : holding ? "Keep holding to call" : `Press and hold for about a second to call ${number}`}
       </span>

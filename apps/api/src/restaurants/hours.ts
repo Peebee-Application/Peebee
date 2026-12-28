@@ -5,7 +5,8 @@ type Business = Record<string, unknown>;
 export function scheduledOpen(business: Business, now = new Date()): boolean | null {
   const open = String(business.open_time ?? "");
   const close = String(business.close_time ?? "");
-  if (!/^\d{2}:\d{2}$/.test(open) || !/^\d{2}:\d{2}$/.test(close) || open === close || business.status !== "active") return null;
+  const validTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  if (!validTime.test(open) || !validTime.test(close) || open === close || business.status !== "active" || !Number.isFinite(now.getTime())) return null;
   const local = new Date(now.getTime() + 3 * 60 * 60 * 1000);
   const day = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - 3 * 60 * 60 * 1000;
   const boundary = (hm: string) => {
@@ -19,7 +20,9 @@ export function scheduledOpen(business: Business, now = new Date()): boolean | n
   const raw = String((haveManualTimestamp ? business.manual_availability_at : business.updated_at) ?? "");
   const updated = Date.parse(raw.includes("T") ? raw : raw.replace(" ", "T") + "Z");
   if (Number.isFinite(updated) && updated >= Math.max(opened, closed)) return null;
-  if (!haveManualTimestamp && !Number.isFinite(updated)) return null;
+  // A null new-column value means no manual override. A malformed stored
+  // timestamp is not evidence that an override has expired.
+  if (!Number.isFinite(updated) && (!haveManualTimestamp || business.manual_availability_at != null)) return null;
   return opened > closed;
 }
 

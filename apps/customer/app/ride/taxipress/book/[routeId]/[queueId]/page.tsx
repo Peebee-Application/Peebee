@@ -9,7 +9,8 @@ import { api, errorMessage } from "../../../../../../lib/api";
 import { isCustomerUiPractice } from "../../../../../../lib/practice/mode";
 import { goBackOr, useRegisterNavBack, useRegisterNavPrimaryAction } from "../../../../../../lib/nav-primary-action";
 import { taxipressOptions, useTaxipress } from "../../../../../../lib/taxipress";
-import { clearDraft, clock, emptyDraft, readDraft, saveDraft, seatsFor, setPayReturn, ugx, type TaxipressDraft } from "../../../../../../lib/taxipress-draft";
+import { summarizeLuggageQuote } from "../../../../../../lib/taxipress-disclosure";
+import { clearDraft, clock, emptyDraft, readDraft, saveDraft, seatsFor, setPayReturn, taxipressDraftForTaxi, taxipressTravellerReady, updateTaxipressDraft, ugx, type TaxipressDraft } from "../../../../../../lib/taxipress-draft";
 
 const practicePaysImmediately = () => isCustomerUiPractice() || (!isServerPractice() && isPracticeMode());
 function subscribePracticeChange(listener: () => void) {
@@ -33,17 +34,18 @@ export default function OptionsPage() {
   const practice = useSyncExternalStore(subscribePracticeChange, practicePaysImmediately, () => false);
   const [queue, setQueue] = useState<TaxipressQueueView | null>(null);
   const [draft, setDraftState] = useState<TaxipressDraft | null>(null);
+  const [draftLoaded, setDraftLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft lives in sessionStorage, readable only after mount
-  useEffect(() => { setDraftState({ ...(readDraft(routeId) ?? emptyDraft(routeId)), queueId }); }, [routeId, queueId]);
+  useEffect(() => { setDraftState(taxipressDraftForTaxi(readDraft(routeId), routeId, queueId)); setDraftLoaded(true); }, [routeId, queueId]);
   useEffect(() => {
     let live = true;
     api.getTaxipressQueue(routeId).then((q) => { if (live) setQueue(q); }).catch((err) => { if (live) setError(errorMessage(err)); });
     return () => { live = false; };
   }, [routeId]);
-  const setDraft = (patch: Partial<TaxipressDraft>) => setDraftState((d) => { const next = { ...(d ?? emptyDraft(routeId, queueId)), ...patch }; saveDraft(next); return next; });
+  const setDraft = (patch: Partial<TaxipressDraft>) => setDraftState((d) => { if (!d) return null; const next = updateTaxipressDraft(d, patch); saveDraft(next); return next; });
 
   const van = queue?.line.find((v) => v.id === queueId) ?? null;
   const route = queue?.route ?? null;
@@ -56,18 +58,19 @@ export default function OptionsPage() {
   const seats = details ? seatsFor(d.adults, d.children, maxLap) : d.adults;
   const ride = fare == null ? null : taxipressPassengerFare(fare, d.adults, childSeats, taxipress.childSeatFarePercent ?? 100);
   const opts = taxipressOptions(taxipress);
+  const passengerReviewed = !!draft && taxipressTravellerReady(draft, opts.forOthers);
   const prices = opts.prices;
   const luggageOn = details && opts.luggage;
-  const luggageAmount = luggageOn ? opts.luggageTypes.reduce((sum, t) => sum + (prices[t] ?? 0) * (d.luggage[t] ?? 0), 0) : 0;
+  const { pricedAmount: luggageAmount, selectedCount, assessmentCount } = summarizeLuggageQuote(luggageOn, opts.luggageTypes, prices, d.luggage);
   const total = ride == null ? null : ride + luggageAmount;
-  const chosen = luggageAmount > 0 || opts.luggageTypes.some((t) => (d.luggage[t] ?? 0) > 0)
+  const chosen = selectedCount > 0
     || (opts.assistance && !!d.assistance && d.assistance !== "none")
     || (opts.language && !!d.language);
   const openOffered = taxipress.openTicketsEnabled === true;
   const party = d.children > 0 ? `${d.adults}+${d.children}` : `${d.adults}`;
 
   async function book(withOptions: boolean) {
-    if (!van || busy || ride == null) return;
+    if (!van || !draft || !passengerReviewed || busy || ride == null) return;
     setBusy(true);
     setError("");
     try {
@@ -102,9 +105,9 @@ export default function OptionsPage() {
     tone: "gold",
     icon: ArrowRight,
     label: busy ? "Booking…" : practice ? "Book with practice wallet" : "Payment",
-    detail: total == null ? "Fare unavailable" : ugx(total),
+    detail: total == null ? "Fare unavailable" : assessmentCount > 0 ? `${ugx(total)} + stage quote` : ugx(total),
     busy,
-    disabled: busy || !draft || !van || ride == null,
+    disabled: busy || !passengerReviewed || !van || ride == null,
     onClick: () => void book(true),
   } : {
     tone: "gold",
@@ -112,9 +115,17 @@ export default function OptionsPage() {
     label: busy ? "Booking…" : practice ? "Book with practice wallet" : "Skip to payment",
     detail: ride == null ? "Fare unavailable" : ugx(ride),
     busy,
-    disabled: busy || !draft || !van || ride == null,
+    disabled: busy || !passengerReviewed || !van || ride == null,
     onClick: () => void book(false),
   });
+
+  if (draftLoaded && !passengerReviewed) return (
+    <main className="space-y-3 px-5 pb-8 pt-6">
+      <h1 className="page-title">Review passenger details</h1>
+      <p role="status" className="text-sm text-ink-500">Return to the selected taxi and review who will travel before booking.</p>
+      <Link href={`/ride/taxipress/book/${routeId}?taxi=${queueId}`} className="inline-flex min-h-11 items-center font-bold text-gold">Review passenger</Link>
+    </main>
+  );
 
   if (queue && (!van || !route)) {
     return (
@@ -141,6 +152,15 @@ export default function OptionsPage() {
         )}
       </header>
 
+      {draft?.forSomeoneElse && (
+        <section aria-label="Reviewed passenger" className="space-y-1 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3 text-sm">
+          <h2 className="font-bold text-ink">Travelling passenger</h2>
+          <p className="text-ink">{draft.travellerName} · {draft.travellerPhone}</p>
+          <p className="text-xs text-ink-500">You are booking for this person. They need their ticket to travel. You manage this booking and any cancellation or refund.</p>
+          <Link href={`/ride/taxipress/book/${routeId}?taxi=${queueId}`} className="inline-flex min-h-9 items-center font-bold text-gold">Change passenger</Link>
+        </section>
+      )}
+
       {luggageOn && (
         <section aria-label="Luggage" className="space-y-2">
           <div className="flex items-baseline justify-between px-1">
@@ -156,7 +176,7 @@ export default function OptionsPage() {
                 <div key={t} className={`flex w-[8.25rem] shrink-0 snap-start flex-col rounded-[22px] border p-3 ${n > 0 ? "border-gold bg-gold/15" : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))]"}`}>
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gold/15 text-gold"><Icon className="h-5 w-5" aria-hidden /></span>
                   <span className="mt-2 text-sm font-bold text-ink">{TAXIPRESS_LUGGAGE_LABELS[t].name}</span>
-                  <span className="mt-auto pt-3 text-xs text-ink-500">{price == null ? TAXIPRESS_LUGGAGE_LABELS[t].note : price === 0 ? "Free" : `${TAXIPRESS_LUGGAGE_LABELS[t].note.replace("Up to ", "≤")} · ${price.toLocaleString("en-UG")}`}</span>
+                  <span className="mt-auto pt-3 text-xs text-ink-500">{price == null ? (t === "commercial" ? "Priced at the stage" : `${TAXIPRESS_LUGGAGE_LABELS[t].note} · Priced at the stage`) : price === 0 ? "Free" : `${TAXIPRESS_LUGGAGE_LABELS[t].note.replace("Up to ", "≤")} · ${price.toLocaleString("en-UG")}`}</span>
                   <span className="mt-2 flex items-center justify-between rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-0.5">
                     <button type="button" aria-label={`Fewer ${TAXIPRESS_LUGGAGE_LABELS[t].name}`} disabled={n <= 0} onClick={() => setDraft({ luggage: { ...d.luggage, [t]: n - 1 } })} className="flex h-9 w-9 items-center justify-center rounded-full text-ink disabled:opacity-30"><Minus className="h-4 w-4" aria-hidden /></button>
                     <span className="text-sm font-bold text-ink">{n}</span>
@@ -166,12 +186,23 @@ export default function OptionsPage() {
               );
             })}
           </div>
+          {selectedCount > 0 && ride != null && total != null && (
+            <div className="space-y-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3" role="status">
+              <dl className="space-y-1 text-sm">
+                <div className="flex justify-between gap-3"><dt className="text-ink-500">Passenger fare</dt><dd className="font-semibold text-ink">{ugx(ride)}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-ink-500">Priced luggage</dt><dd className="font-semibold text-ink">{ugx(luggageAmount)}</dd></div>
+                <div className="flex justify-between gap-3 border-t border-[var(--border-faint)] pt-2"><dt className="font-semibold text-ink">Booking estimate</dt><dd className="font-bold text-ink">{ugx(total)}</dd></div>
+              </dl>
+              {assessmentCount > 0 && <p className="text-sm text-ink-500">{assessmentCount} luggage item{assessmentCount === 1 ? " needs" : "s need"} a stage assessment. The charge is not included in this estimate and is not necessarily free. Ask the operator for a price and confirm that the taxi can carry the items before loading.</p>}
+            </div>
+          )}
         </section>
       )}
 
       {details && opts.assistance && (
         <section aria-label="Assistance" className="space-y-2">
-          <h2 className="px-1 text-base font-bold text-ink">Assistance</h2>
+          <h2 className="px-1 text-base font-bold text-ink">Assistance request</h2>
+          <p className="px-1 text-xs text-ink-500">Tell the operator what help you need. Check that the operator can provide it before boarding.</p>
           <div className="grid grid-cols-2 gap-2">
             {ASSISTANCE.map(({ id, label, icon: Icon }) => {
               const on = d.assistance === id;
@@ -188,6 +219,7 @@ export default function OptionsPage() {
       {details && opts.language && (
         <section aria-label="Preferred language" className="space-y-2">
           <h2 className="px-1 text-base font-bold text-ink">Preferred language</h2>
+          <p className="px-1 text-xs text-ink-500">This is a preference, not a guarantee that the driver speaks the language.</p>
           <div role="radiogroup" className="flex flex-wrap gap-1 rounded-2xl bg-[rgb(var(--surface-muted))] p-1">
             {opts.languages.map((l) => (
               <button key={l.code} type="button" role="radio" aria-checked={d.language === l.code} onClick={() => setDraft({ language: d.language === l.code ? null : l.code })} className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-bold ${d.language === l.code ? "bg-[rgb(var(--surface-card))] text-ink shadow-sm" : "text-ink-500"}`}>

@@ -82,10 +82,12 @@ test("taxipress: a ticket can be sent on, and a separate secure capability shows
     assert.equal((await call("stranger", `taxipress/bookings/${id}/send`, { name: "Rose", phone: "0700000004" })).status, 404);
     assert.equal((await call("buyer", `taxipress/bookings/${id}/send`, { name: "R", phone: "x" })).status, 400);
 
-    const sent = await json<{ ok: boolean; code: string; publicViewToken: string; onPeebee: boolean }>(await call("buyer", `taxipress/bookings/${id}/send`, { name: "Rose Nakato", phone: "+256 700 000 004" }));
+    const sent = await json<{ ok: boolean; code: string; publicViewToken: string; onPeebee: boolean }>(await call("buyer", `taxipress/bookings/${id}/send`, { name: "Rose Nakato", phone: "+256 700 000 004", emergencyPhone: "0700000007" }));
     assert.equal(sent.ok, true);
     assert.equal(sent.code, ticketCode);
     assert.equal(sent.onPeebee, true);
+    const ownerTicket = await json<{ booking: { details: { emergencyPhone: string | null } } }>(await call("buyer", `taxipress/bookings/${id}`));
+    assert.equal(ownerTicket.booking.details.emergencyPhone, "0700000007");
 
     await client.execute("INSERT INTO users (id, phone, name, password_hash, role, phone_verified_at) VALUES ('foreign', '+254700000004', 'Foreign Customer', 'hash', 'customer', datetime('now'))");
     tokens.foreign = await signToken({sub:'foreign',role:'customer'});
@@ -121,6 +123,8 @@ test("taxipress: a ticket can be sent on, and a separate secure capability shows
     assert.equal((await call('friend',`taxipress/bookings/${id}`)).status,404);
     await client.execute("UPDATE users SET phone_verified_at = datetime('now') WHERE id = 'friend'");
     const changed = await json<{publicViewToken:string}>(await call('buyer', `taxipress/bookings/${id}/send`, {name:'Other Traveller',phone:'0700000005'}));
+    const updatedTicket = await json<{ booking: { details: { emergencyPhone: string | null } } }>(await call("buyer", `taxipress/bookings/${id}`));
+    assert.equal(updatedTicket.booking.details.emergencyPhone, null, "new passenger uses their own emergency contact");
     assert.equal((await app.request(`/v1/taxipress-ticket/${sent.publicViewToken}`)).status, 404, 'reassignment invalidates old viewing links');
     assert.equal((await app.request(`/v1/taxipress-ticket/${changed.publicViewToken}`)).status, 200);
     const fresh = await json<{publicViewToken:string}>(await call('buyer', `taxipress/bookings/${id}/send`, {name:'Rose Nakato',phone:'0700000004'}));

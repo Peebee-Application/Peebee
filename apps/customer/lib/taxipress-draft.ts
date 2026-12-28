@@ -1,6 +1,6 @@
 "use client";
 
-import type { TaxipressAssistance, TaxipressLanguage, TaxipressLuggageType } from "@peebee/shared";
+import { isTaxipressPhone, type TaxipressAssistance, type TaxipressLanguage, type TaxipressLuggageType } from "@peebee/shared";
 
 /** A TaxiPress booking being put together across steps 2 and 3, kept for this tab only. */
 export type TaxipressDraft = {
@@ -12,6 +12,8 @@ export type TaxipressDraft = {
   travellerName: string;
   travellerPhone: string;
   emergencyPhone: string;
+  /** Explicit booker review of this passenger, not independent passenger acceptance. */
+  travellerReviewed?: boolean;
   luggage: Partial<Record<TaxipressLuggageType, number>>;
   assistance: TaxipressAssistance;
   language: TaxipressLanguage | null;
@@ -22,7 +24,37 @@ export type TaxipressDraft = {
 const KEY = "peebee.taxipress.draft";
 
 export function emptyDraft(routeId: string, queueId = ""): TaxipressDraft {
-  return { routeId, queueId, adults: 1, children: 0, forSomeoneElse: false, travellerName: "", travellerPhone: "", emergencyPhone: "", luggage: {}, assistance: "none", language: null };
+  return { routeId, queueId, adults: 1, children: 0, forSomeoneElse: false, travellerName: "", travellerPhone: "", emergencyPhone: "", travellerReviewed: false, luggage: {}, assistance: "none", language: null };
+}
+
+/** Changing the selected taxi, party or passenger invalidates their previous review. */
+export function updateTaxipressDraft(draft: TaxipressDraft, patch: Partial<TaxipressDraft>): TaxipressDraft {
+  const next = { ...draft, ...patch };
+  if (!next.forSomeoneElse) {
+    return { ...next, travellerName: "", travellerPhone: "", emergencyPhone: "", travellerReviewed: false };
+  }
+  const personChanged = next.travellerName.trim() !== draft.travellerName.trim()
+    || next.travellerPhone.trim() !== draft.travellerPhone.trim();
+  if (personChanged && !("emergencyPhone" in patch)) next.emergencyPhone = "";
+  const reviewChanged = personChanged || next.forSomeoneElse !== draft.forSomeoneElse
+    || next.emergencyPhone.trim() !== draft.emergencyPhone.trim() || next.routeId !== draft.routeId
+    || next.queueId !== draft.queueId || next.adults !== draft.adults || next.children !== draft.children;
+  if (reviewChanged) next.travellerReviewed = false;
+  return next;
+}
+
+export function taxipressTravellerDetailsValid(draft: TaxipressDraft): boolean {
+  return !draft.forSomeoneElse || (draft.travellerName.trim().length >= 2
+    && isTaxipressPhone(draft.travellerPhone.trim())
+    && (!draft.emergencyPhone.trim() || isTaxipressPhone(draft.emergencyPhone.trim())));
+}
+
+export function taxipressTravellerReady(draft: TaxipressDraft, forOthers: boolean): boolean {
+  return !draft.forSomeoneElse || (forOthers && draft.travellerReviewed === true && taxipressTravellerDetailsValid(draft));
+}
+
+export function taxipressDraftForTaxi(draft: TaxipressDraft | null, routeId: string, queueId: string): TaxipressDraft | null {
+  return draft?.routeId === routeId && draft.queueId === queueId ? draft : null;
 }
 
 export function readDraft(routeId: string): TaxipressDraft | null {

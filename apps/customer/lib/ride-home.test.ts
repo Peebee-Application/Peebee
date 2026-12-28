@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_ROUNDING_RULE, setRoundingRule } from "@peebee/shared";
-import { arrivalLabel, bodaFare, carPickupTimeBlock, rideBoardWhenChoices, predictUsual, rideProgress, toLocalInput, whenChoices, whenLabel, withinSchedule } from "./ride-home";
+import { arrivalLabel, bodaFare, carPickupTimeBlock, matchingRideQuote, offerTone, rideBoardArrivalMinutes, rideBoardDistanceLabel, rideBoardWhenChoices, predictUsual, rideProgress, toLocalInput, whenChoices, whenLabel, withinSchedule } from "./ride-home";
 
 const at = (y: number, m: number, d: number, h: number, min = 0) => new Date(y, m - 1, d, h, min);
 
@@ -71,4 +71,28 @@ test("scheduled-only Car leaves Boda available now without enabling immediate Ca
   assert.equal(carPickupTimeBlock(null, false, false), "Unavailable now");
   assert.equal(carPickupTimeBlock(null, true, true), undefined);
   assert.ok(rideBoardWhenChoices(rules, false, false, now).every((choice) => choice.at != null));
+});
+
+test("route distance labels distinguish road estimate, straight-line and direct itinerary", () => {
+  assert.equal(rideBoardDistanceLabel(4.2, true, false), "4.2 km road estimate");
+  assert.equal(rideBoardDistanceLabel(4.2, false, false), "4.2 km straight-line");
+  assert.equal(rideBoardDistanceLabel(4.2, true, true), "4.2 km road estimate (direct)");
+  assert.equal(rideBoardArrivalMinutes(12, 0), 12);
+  assert.equal(rideBoardArrivalMinutes(12, 1), null);
+  assert.equal(rideBoardArrivalMinutes(null, 0), null);
+});
+test("offer labels describe fare comparison without promising rider acceptance", () => {
+  assert.equal(offerTone(8000, 10000).label, "Low offer");
+  assert.equal(offerTone(9500, 10000).label, "Near app fare");
+  assert.equal(offerTone(10000, 10000).label, "App fare");
+  assert.equal(offerTone(11000, 10000).label, "Above app fare");
+  assert.match(offerTone(11000, 10000).hint, /not guaranteed/);
+});
+
+test("only the quote for the current ordered itinerary is displayed", () => {
+  const old = { key: "pickup:destination:stop1;stop2", quote: 10000 };
+  assert.equal(matchingRideQuote(old, old.key), old);
+  assert.equal(matchingRideQuote(old, "pickup:destination:stop2;stop1"), null);
+  assert.equal(matchingRideQuote(old, "otherPickup:destination:stop1;stop2"), null);
+  assert.equal(matchingRideQuote(old, null), null);
 });

@@ -12,7 +12,7 @@ import { agentsOnline } from "./presence.js";
 export type Availability = {
   /** "online": a person can answer now. "offline": nobody can right now. */
   state: "online" | "offline";
-  /** Why it is offline. */
+  /** Why it is offline, or null when presence cannot be established or human support is disabled. */
   reason: "hours" | "nobody" | null;
   /** What the visitor is offered: talk to a person, leave a message, or nothing (the assistant only). */
   offer: "talk" | "message" | "none";
@@ -64,9 +64,11 @@ export function computeAvailability(s: AvailabilitySettings, now: Date, online: 
   if (!humanEnabled) return { state: "offline", reason: null, offer: "none", hours, agentsOnline: online };
   let reason: Availability["reason"] = null;
   if (!withinHours(s, now)) reason = "hours";
-  // Presence is only known once migration 0156 is applied; until then it cannot say that nobody is there.
+  // When the admin requires staff, unknown presence cannot establish live availability.
+  // Keep reason null (not "nobody") and agentsOnline null rather than claiming zero staff.
   else if (s.needsStaff && online === 0) reason = "nobody";
-  if (!reason) return { state: "online", reason: null, offer: "talk", hours, agentsOnline: online };
+  const presenceUnconfirmed = s.needsStaff && online === null;
+  if (!reason && !presenceUnconfirmed) return { state: "online", reason: null, offer: "talk", hours, agentsOnline: online };
   return { state: "offline", reason, offer: s.offlineMode === "ai_only" ? "none" : "message", hours, agentsOnline: online };
 }
 

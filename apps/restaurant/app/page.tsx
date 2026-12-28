@@ -2,6 +2,7 @@
 
 import {
   foodOrderStatus,
+  foodOrderAwaitingConfirmation,
   type FoodSellerOrder,
   type FoodSellerOrders,
 } from "@peebee/shared";
@@ -58,8 +59,9 @@ function OrderCard({
 }) {
   const [acting, setActing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const awaiting = order.stage === "Create" || order.stage === "Match";
   const funded = order.funded ?? !["Create", "Match", "Fund", "Cancelled"].includes(order.stage);
+  const awaiting = foodOrderAwaitingConfirmation(order.stage, funded);
+  const collection = order.fulfillmentMode === "collection";
   const sellerStatus = order.sellerStatus ?? (funded ? "pending_acceptance" : null);
   const count = order.items.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -91,7 +93,7 @@ function OrderCard({
             </span>
           </span>
           <span className="pv-badge pv-badge--gold max-w-[45%] whitespace-normal py-1 text-right leading-tight">
-            {foodOrderStatus(order.stage)}
+            {foodOrderStatus(order.stage, { funded, sellerStatus, fulfillmentMode: order.fulfillmentMode })}
           </span>
         </button>
       ) : (
@@ -105,20 +107,20 @@ function OrderCard({
             </p>
           </div>
           <span className="pv-badge pv-badge--gold max-w-[45%] whitespace-normal py-1 text-right leading-tight">
-            {foodOrderStatus(order.stage)}
+            {foodOrderStatus(order.stage, { funded, sellerStatus, fulfillmentMode: order.fulfillmentMode })}
           </span>
         </div>
       )}
       {awaiting && (
         <p className="pv-info pv-info--neutral">
-          <Clock className="h-5 w-5 shrink-0" aria-hidden /> Do not prepare yet: waiting for confirmation.
+          <Clock className="h-5 w-5 shrink-0" aria-hidden /> Do not prepare yet: waiting for order and payment confirmation.
         </p>
       )}
       {!history && funded && ["Shop", "Approve", "Substitute"].includes(order.stage) && (
         <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
           {order.pickupCode && (
             <p className="text-base font-bold">
-              Pickup handover code: <span className="tracking-widest text-gold">{order.pickupCode}</span>
+              {collection ? "Collection code:" : "Pickup handover code:"} <span className="tracking-widest text-gold">{order.pickupCode}</span>
             </p>
           )}
           {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
@@ -160,7 +162,7 @@ function OrderCard({
                 onClick={() => void runAction(() => api.markFoodOrderReady(order.id, 1))}
                 className="pv-button pv-button--primary pv-button--sm"
               >
-                {acting ? "Working…" : "Mark ready for pickup"}
+                {acting ? "Working…" : collection ? "Mark ready for collection" : "Mark ready for pickup"}
               </button>
             )}
             {sellerStatus === "ready" && !order.sellerConfirmedAt && (
@@ -170,10 +172,10 @@ function OrderCard({
                 onClick={() => void runAction(() => api.confirmFoodOrderPickup(order.id, { pickupCode: order.pickupCode ?? undefined }))}
                 className="pv-button pv-button--primary pv-button--sm"
               >
-                {acting ? "Working…" : "Confirm pickup handover"}
+                {acting ? "Working…" : collection ? "Confirm customer collection" : "Confirm pickup handover"}
               </button>
             )}
-            {order.sellerConfirmedAt && !order.riderConfirmedAt && (
+            {!collection && order.sellerConfirmedAt && !order.riderConfirmedAt && (
               <p className="text-sm text-ink-500">Pickup confirmed by kitchen · waiting for rider confirmation.</p>
             )}
           </div>
@@ -203,8 +205,8 @@ function OrderCard({
       </details>
       <div className="flex items-center justify-between gap-2 border-t border-[var(--border-faint)] pt-3">
         <p className="flex min-w-0 items-center gap-2 truncate text-base text-ink-500">
-          <Bike className="h-5 w-5 shrink-0" aria-hidden />
-          {order.riderName ?? "No rider yet"}
+          {collection ? <ClipboardList className="h-5 w-5 shrink-0" aria-hidden /> : <Bike className="h-5 w-5 shrink-0" aria-hidden />}
+          {collection ? "Customer collection" : order.riderName ?? "No rider yet"}
         </p>
         <Link
           href={`/chat/${encodeURIComponent(order.customerId)}`}
@@ -297,7 +299,7 @@ function OrdersInbox() {
   }, [view, load]);
   const orders = feed?.orders ?? [];
   const selected = orders.find((order) => order.id === selectedId) ?? orders[0] ?? null;
-  const awaitingCount = orders.filter((order) => order.stage === "Create" || order.stage === "Match").length;
+  const awaitingCount = orders.filter((order) => foodOrderAwaitingConfirmation(order.stage, order.funded)).length;
   const withRider = orders.filter((order) => order.riderName).length;
   const value = orders.reduce((sum, order) => sum + (order.itemsTotal ?? 0), 0);
   return (

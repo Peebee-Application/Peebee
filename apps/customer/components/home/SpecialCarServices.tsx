@@ -5,6 +5,7 @@ import type { CarCategory } from "@peebee/shared";
 import { Minus, Plus } from "lucide-react";
 import { useState } from "react";
 import { PracticeVehiclePhoto } from "../PracticeVehiclePhoto";
+import { ambulanceAvailabilityMessage } from "../../lib/ambulance-request";
 
 const VIP_PHOTOS: Record<string, string> = { "practice-luxury-sedan": "mercedes-s-class", "practice-luxury-suv": "range-rover-vogue", "practice-luxury-limo": "lincoln-town-car-limousine", "practice-luxury-transfer": "lexus-es-300h" };
 
@@ -54,25 +55,23 @@ export function SpecialCarServices(p: Props) {
               <button key={cat.id} type="button" aria-pressed={cat.id === selected.id} onClick={() => p.onSelect(cat.id)}
                 className="select-card text-left">
                 <span className="select-card__title text-sm text-ink">{cat.name}</span>
-                {cat.description && <span className="select-card__sub">{cat.description}</span>}
-                <span className="select-card__title mt-1 text-sm text-ink">{money(specialFare(cat, p.distanceKm))}</span>
+                {cat.description && <span className="select-card__sub">Intended category scope: {cat.description}</span>}
+                <span className="select-card__title mt-1 text-sm text-ink">Estimated transport fare: {money(specialFare(cat, p.distanceKm))}</span>
               </button>
             ))}
           </div>
         )}
         {p.categories.length === 1 && (
-          <p className="text-xs text-ink-500">{selected.description ?? selected.name} · <span className="font-bold text-ink">{money(specialFare(selected, p.distanceKm))}</span></p>
+          <p className="text-xs text-ink-500">{selected.name}{selected.description ? ` · Intended category scope: ${selected.description}` : ""} · <span className="font-bold text-ink">Estimated transport fare: {money(specialFare(selected, p.distanceKm))}</span></p>
         )}
+        <p className="text-xs text-ink-500">Categories and transport fare estimates do not confirm the crew’s qualifications, available equipment or suitability for the patient. Do not wait for an app request in an emergency.</p>
         <div className="space-y-1">
           <label htmlFor="amb-note" className="block text-xs font-semibold text-ink-500">What does the crew need to know? (optional)</label>
           <textarea id="amb-note" rows={3} maxLength={300} value={p.note} onChange={(e) => p.onNote(e.target.value)} placeholder="Share only what the assigned crew needs for this pickup"
             className="w-full resize-none rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 py-2.5 text-[15px] outline-none focus:border-gold" />
         </div>
         <p className="text-xs text-ink-500" role="status">
-          {p.ambulanceNearby === "failed" ? "Availability couldn’t be verified. You can retry the check." :
-            p.ambulanceNearby == null ? "Checking for a crew near your pickup…" :
-            p.ambulanceNearby === 0 ? "No crew is currently available for this pickup." :
-            "A nearby crew is available to receive your request. No crew has accepted yet. Payment is reviewed after a crew accepts."}
+          {ambulanceAvailabilityMessage(p.ambulanceNearby)}
         </p>
         {(p.ambulanceNearby === 0 || p.ambulanceNearby === "failed") &&
           <button type="button" onClick={p.onRetryAmbulance} className="min-h-10 text-sm font-bold text-ink">Retry availability</button>}

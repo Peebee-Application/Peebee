@@ -7,14 +7,13 @@ import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/cli
 import { postLedgerTransaction } from "../ledger/service.js";
 import { creditWallet, debitWallet } from "../wallet/service.js";
 import { newId } from "../lib/ids.js";
-import { getDeliverySettings, getMarketplaceSettings, getMatchingSettings, getPlatformEnvironment } from "../lib/settings.js";
+import { getDeliverySettings, getMarketplaceSettings, getMatchingSettings, getPlatformEnvironment, getTimeFeeSettings } from "../lib/settings.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { haversineKm } from "../lib/geo.js";
 import { round1, roadLegsKm, shortestPickupOrder } from "../lib/road-distance.js";
-import { parseOpeningHours, roundFare, storeOpenState, type MatchingMode } from "@peebee/shared";
-import { snapshotTimeFees } from "../orders/time-fees.js";
+import { parseOpeningHours, roundFare, storeOpenState, timeFeePolicy, type MatchingMode } from "@peebee/shared";
 import { notifyUser } from "../lib/webpush.js";
-import { insertRelayLegs, planRelay, relayChargeFor, resolveLastMile, type RelayLastMile, type RelayMeet, type RelayPlan } from "../relay/service.js";
+import { relayLegStatements, planRelay, relayChargeFor, resolveLastMile, type RelayLastMile, type RelayMeet, type RelayPlan } from "../relay/service.js";
 import { getRelaySettings } from "../relay/settings.js";
 
 import { digitalLmsRoutes } from "./digital-lms.js";
@@ -2697,6 +2696,11 @@ marketplaceRoutes.post("/merchants/me/stock-transfers", requireAuth, async (c) =
 // 7h. VIP Customer CRM & Loyalty Cashback Directory
 // ---------------------------------------------------------------------------
 marketplaceRoutes.get("/merchants/me/crm-customers", requireAuth, async (c) => {
+  const limit = Number(c.req.query("limit") ?? 200);
+  const offset = Number(c.req.query("offset") ?? 0);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0) {
+    return c.json({ error: "invalid_pagination" }, 400);
+  }
   await settleLoyalty().catch(() => {});
   const user = c.get("user");
   const memberRes = await db.execute({
@@ -2710,28 +2714,36 @@ marketplaceRoutes.get("/merchants/me/crm-customers", requireAuth, async (c) => {
   if (!store || !(await hasTable("store_customer_loyalty"))) {
     return c.json({
       customers: [],
+      pagination: { offset, limit, hasMore: false },
       summary: { totalCustomers: 0, vipCount: 0, repeatCount: 0, b2bCount: 0, totalLoyaltyBalanceUgx: 0 },
     });
   }
 
   const res = await db.execute({
-    sql: "SELECT * FROM store_customer_loyalty WHERE store_id = ? ORDER BY total_spent_ugx DESC, last_order_at DESC LIMIT 200",
-    args: [String(store.id)],
+    sql: "SELECT * FROM store_customer_loyalty WHERE store_id = ? ORDER BY total_spent_ugx DESC, last_order_at DESC, id ASC LIMIT ? OFFSET ?",
+    args: [String(store.id), limit + 1, offset],
   });
-  const customers = res.rows as Row[];
-  const vipCount = customers.filter((r) => r.tier === "vip").length;
-  const repeatCount = customers.filter((r) => r.tier === "repeat").length;
-  const b2bCount = customers.filter((r) => r.tier === "b2b").length;
-  const totalLoyaltyBalanceUgx = customers.reduce((sum, r) => sum + Number(r.points_balance_ugx || 0), 0);
+  const customers = res.rows.slice(0, limit) as Row[];
+  // The bounded customer-detail list is not the merchant's balance report.
+  const totals = (await db.execute({
+    sql: `SELECT COUNT(*) AS total_customers,
+      COALESCE(SUM(CASE WHEN tier = 'vip' THEN 1 ELSE 0 END), 0) AS vip_count,
+      COALESCE(SUM(CASE WHEN tier = 'repeat' THEN 1 ELSE 0 END), 0) AS repeat_count,
+      COALESCE(SUM(CASE WHEN tier = 'b2b' THEN 1 ELSE 0 END), 0) AS b2b_count,
+      COALESCE(SUM(points_balance_ugx), 0) AS total_loyalty_balance_ugx
+      FROM store_customer_loyalty WHERE store_id = ?`,
+    args: [String(store.id)],
+  })).rows[0] as Row;
 
   return c.json({
     customers,
+    pagination: { offset, limit, hasMore: res.rows.length > limit },
     summary: {
-      totalCustomers: customers.length,
-      vipCount,
-      repeatCount,
-      b2bCount,
-      totalLoyaltyBalanceUgx,
+      totalCustomers: Number(totals.total_customers),
+      vipCount: Number(totals.vip_count),
+      repeatCount: Number(totals.repeat_count),
+      b2bCount: Number(totals.b2b_count),
+      totalLoyaltyBalanceUgx: Number(totals.total_loyalty_balance_ugx),
     },
   });
 });
@@ -4374,7 +4386,6 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   const hasOutletInv = await hasTable("store_outlet_inventory");
   const hasTrackInvCol = await hasColumn("store_products", "track_inventory");
   const stockCheckStatements: DbStatement[] = [];
-  const stockRollbackStatements: DbStatement[] = [];
   const pendingReservations: Array<{ orderId: string; storeId: string; productId: string; variantId: string | null; outletId: string | null; quantity: number }> = [];
   const preallocatedOrderIds = stops.map(() => newId("ord"));
   const resMinutes = Math.max(5, Number((await db.execute("SELECT value FROM settings WHERE key = 'groceries_stock_reservation_minutes'")).rows[0]?.value ?? 20) || 20);
@@ -4394,16 +4405,10 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
         { sql: "UPDATE store_products SET inventory_quantity = inventory_quantity - ? WHERE id = ? AND store_id = ? AND inventory_quantity >= ?", args: [it.quantity, it.productId, stop.storeId, it.quantity] },
         requireChangedRow,
       );
-      stockRollbackStatements.push(
-        { sql: "UPDATE store_products SET inventory_quantity = inventory_quantity + ? WHERE id = ? AND store_id = ?", args: [it.quantity, it.productId, stop.storeId] },
-      );
       if (it.variantId) {
         stockCheckStatements.push(
           { sql: "UPDATE store_product_variants SET inventory_quantity = inventory_quantity - ? WHERE id = ? AND product_id = ? AND inventory_quantity >= ?", args: [it.quantity, it.variantId, it.productId, it.quantity] },
           requireChangedRow,
-        );
-        stockRollbackStatements.push(
-          { sql: "UPDATE store_product_variants SET inventory_quantity = inventory_quantity + ? WHERE id = ? AND product_id = ?", args: [it.quantity, it.variantId, it.productId] },
         );
       }
       if (stop.outletId && hasOutletInv) {
@@ -4413,9 +4418,6 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
             { sql: "UPDATE store_outlet_inventory SET quantity = quantity - ?, updated_at = datetime('now') WHERE store_id = ? AND product_id = ? AND outlet_id = ? AND quantity >= ?", args: [it.quantity, stop.storeId, it.productId, stop.outletId, it.quantity] },
             requireChangedRow,
           );
-          stockRollbackStatements.push(
-            { sql: "UPDATE store_outlet_inventory SET quantity = quantity + ?, updated_at = datetime('now') WHERE store_id = ? AND product_id = ? AND outlet_id = ?", args: [it.quantity, stop.storeId, it.productId, stop.outletId] },
-          );
         }
       }
       if (hasStockRes) {
@@ -4423,33 +4425,15 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
       }
     }
   }
-  if (stockCheckStatements.length > 0) {
-    try {
-      await executeBatch(stockCheckStatements);
-    } catch {
-      return c.json({ error: "out_of_stock", message: "One or more items just sold out. Refresh your bag and try again." }, 409);
-    }
-  }
-
+  // Checkout core commits stock, offer claims, customer orders and their durable reservation records together.
+  // A rejected write rolls back the whole batch; there is no separate compensating credit.
+  const checkoutStatements: DbStatement[] = [...stockCheckStatements];
   if (promoEval.appliedDiscounts.length > 0 && (await hasTable("store_discounts"))) {
-    const claimedIds: string[] = [];
     for (const applied of promoEval.appliedDiscounts) {
-      // Claimed in one conditional update, so the last use of a limited code can't be taken twice.
-      const claim = await db.execute({
+      checkoutStatements.push({
         sql: "UPDATE store_discounts SET uses_count = uses_count + 1 WHERE id = ? AND (max_uses IS NULL OR uses_count < max_uses)",
         args: [applied.id],
-      });
-      if (!claim.rowsAffected) {
-        // Roll back any already-claimed promo uses and decremented stock so nothing leaks on promo_exhausted.
-        for (const prevId of claimedIds) {
-          await db.execute({ sql: "UPDATE store_discounts SET uses_count = MAX(0, uses_count - 1) WHERE id = ?", args: [prevId] }).catch(() => {});
-        }
-        if (stockRollbackStatements.length > 0) {
-          await executeBatch(stockRollbackStatements).catch(() => {});
-        }
-        return c.json({ error: "promo_exhausted", message: `The offer "${applied.title}" has just been used up. Review your bag and try again.` }, 409);
-      }
-      claimedIds.push(applied.id);
+      }, requireChangedRow);
     }
   }
   const createdOrders: Row[] = [];
@@ -4463,10 +4447,11 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
   // Migration 0189: remember which product each line came from, for verified product reviews.
   const tracksProducts = await hasColumn("list_items", "source_product_id");
   const tracksItemDiscounts = await hasTable("bundle_item_discount_allocations");
+  const feeSettings = await getTimeFeeSettings();
 
   for (const [stopIndex, stop] of stops.entries()) {
     const listId = newId("list");
-    await db.execute({
+    checkoutStatements.push({
       sql: "INSERT INTO lists (id, customer_id, title, status, environment) VALUES (?, ?, ?, 'active', ?)",
       args: [listId, user.sub, `${stop.storeName} Order`, environment],
     });
@@ -4476,7 +4461,7 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
       const itemName = it.variantTitle ? `${it.title} (${it.variantTitle})` : it.title;
       const itemId = newId("item");
       itemIds.push(itemId);
-      await db.execute(tracksProducts
+      checkoutStatements.push(tracksProducts
         ? { sql: "INSERT INTO list_items (id, list_id, name, quantity, unit_price, source_product_id) VALUES (?, ?, ?, ?, ?, ?)", args: [itemId, listId, itemName, it.quantity, it.price, it.productId] }
         : { sql: "INSERT INTO list_items (id, list_id, name, quantity, unit_price) VALUES (?, ?, ?, ?, ?)", args: [itemId, listId, itemName, it.quantity, it.price] });
     }
@@ -4558,21 +4543,63 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
         args: [itemIds[index], orderId, stop.items[index].quantity, stop.items[index].price, allocation.gross, allocation.proportional, allocation.specific, allocation.freeUnits],
       })));
     }
-    await executeBatch(orderStatements);
-
-    await snapshotTimeFees(orderId, stop.deliveryFee);
+    checkoutStatements.push(...orderStatements, {
+      sql: "UPDATE orders SET time_fee_policy = ? WHERE id = ? AND time_fee_policy IS NULL",
+      args: [JSON.stringify(timeFeePolicy(feeSettings, stop.deliveryFee)), orderId],
+    });
     if (relay) {
       // Every store's order rides the same relay; only the first pickup carries its fees (the
       // others' legs are free and are handed over with it, one code for the whole bag).
       const plan = stopIndex === 0 ? relay.plan : { ...relay.plan, legs: relay.plan.legs.map((leg) => ({ ...leg, fee: 0 })), total: 0, collectTotal: 0 };
-      await insertRelayLegs(orderId, plan, relay.lastMile, relay.meet);
-      await db.execute({
+      checkoutStatements.push(...await relayLegStatements(orderId, plan, relay.lastMile, relay.meet));
+      checkoutStatements.push({
         sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, ?, ?, ?)",
         args: [newId("evt"), orderId, stage, `Relay delivery by boda and matatu (${relay.plan.direction})`, user.sub],
       });
     }
     createdOrders.push({ id: orderId });
+  }
 
+  // Several stores in one bag are one delivery: one rider collects from every
+  // store in turn, and the customer pays once (see orders/bundle-funding.ts).
+  if (createdOrders.length > 1 && (await hasColumn("orders", "delivery_bundle_id"))) {
+    const leadId = String(createdOrders[0].id);
+    checkoutStatements.push(...createdOrders.map((order) => ({
+      sql: "UPDATE orders SET delivery_bundle_id = ? WHERE id = ?",
+      args: [leadId, String(order.id)],
+    })));
+  }
+
+  const ids = createdOrders.map((order) => String(order.id));
+  if (hasStockRes && pendingReservations.length > 0) {
+    checkoutStatements.push(
+      ...pendingReservations.map((r) => ({
+        sql: "INSERT INTO store_stock_reservations (id, order_id, store_id, product_id, variant_id, outlet_id, quantity, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'reserved', ?)",
+        args: [newId("sres"), r.orderId, r.storeId, r.productId, r.variantId, r.outletId, r.quantity, resExpiresAt],
+      })),
+    );
+  }
+  if (supportsIdempotency && idempotencyKey) {
+    checkoutStatements.push({
+      sql: "INSERT INTO marketplace_checkout_requests (environment, user_id, idempotency_key, request_hash, order_ids_json) VALUES (?, ?, ?, ?, ?)",
+      args: [environment, user.sub, idempotencyKey, requestHash, JSON.stringify(ids)],
+    });
+  }
+  try {
+    await executeBatch(checkoutStatements);
+  } catch (err) {
+    // A conditional stock/offer guard or duplicate request may have changed since review.
+    // The database batch is atomic; don't perform any speculative compensation.
+    if (/JSON path|bad path|malformed JSON/i.test(String(err))) {
+      return c.json({ error: "checkout_review_required", message: "Availability or an offer changed. Review your bag and try again." }, 409);
+    }
+    console.error("Marketplace checkout core did not confirm", err);
+    return c.json({ error: "checkout_not_confirmed", message: "We could not confirm the checkout. Check your orders before retrying the same checkout." }, 503);
+  }
+
+  // Loyalty is a separate accounting workflow, never run before the checkout has committed.
+  for (const [stopIndex, stop] of stops.entries()) {
+    const orderId = preallocatedOrderIds[stopIndex];
     // Cashback for this store's share of the bag; credited when the admin-chosen moment arrives (see loyalty.ts).
     try {
       const mktSettings = await getMarketplaceSettings();
@@ -4600,32 +4627,6 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
     } catch (err) {
       console.error("loyalty ledger update failed", err);
     }
-  }
-
-  // Several stores in one bag are one delivery: one rider collects from every
-  // store in turn, and the customer pays once (see orders/bundle-funding.ts).
-  if (createdOrders.length > 1 && (await hasColumn("orders", "delivery_bundle_id"))) {
-    const leadId = String(createdOrders[0].id);
-    await executeBatch(createdOrders.map((order) => ({
-      sql: "UPDATE orders SET delivery_bundle_id = ? WHERE id = ?",
-      args: [leadId, String(order.id)],
-    })));
-  }
-
-  const ids = createdOrders.map((order) => String(order.id));
-  if (hasStockRes && pendingReservations.length > 0) {
-    await executeBatch(
-      pendingReservations.map((r) => ({
-        sql: "INSERT INTO store_stock_reservations (id, order_id, store_id, product_id, variant_id, outlet_id, quantity, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'reserved', ?)",
-        args: [newId("sres"), r.orderId, r.storeId, r.productId, r.variantId, r.outletId, r.quantity, resExpiresAt],
-      })),
-    ).catch((err) => console.error("Failed to record stock reservations", err));
-  }
-  if (supportsIdempotency && idempotencyKey) {
-    await db.execute({
-      sql: "INSERT OR IGNORE INTO marketplace_checkout_requests (environment, user_id, idempotency_key, request_hash, order_ids_json) VALUES (?, ?, ?, ?, ?)",
-      args: [environment, user.sub, idempotencyKey, requestHash, JSON.stringify(ids)],
-    }).catch(() => {});
   }
   const full = await db.execute({
     sql: `SELECT o.*, c.name as customer_name, r.name as rider_name FROM orders o

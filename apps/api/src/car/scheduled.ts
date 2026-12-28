@@ -2,7 +2,7 @@ import { db } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
-import { getCarSettings, type CarScheduledSettings } from "../lib/settings.js";
+import { getCarSettings, getPlatformEnvironment, type CarScheduledSettings } from "../lib/settings.js";
 import { notifyUser } from "../lib/webpush.js";
 
 type Row = Record<string, unknown>;
@@ -50,6 +50,53 @@ export function judgeDriver(input: { distanceKm: number | null; minutesToPickup:
   return { verdict: eta > Math.max(0, input.minutesToPickup) + 5 ? "late_risk" : "on_track", etaMinutes: Math.round(eta * 10) / 10 };
 }
 
+/** Read-only display projection. Never treats the old alert grace as on-time arrival. */
+export function scheduledPickupWatch(input: {
+  stage: string; assigned: boolean; scheduledFor: string; now: Date;
+  distanceKm: number | null; lastPingAgeMinutes: number | null;
+  settings: CarScheduledSettings;
+}) {
+  const { stage, assigned, settings: s, now } = input;
+  const checkedAt = now.toISOString();
+  const minutesToPickup = (Date.parse(input.scheduledFor) - now.getTime()) / 60000;
+  const missed = minutesToPickup < 0;
+  const base = { checkedAt, missed, etaMinutes: null as number | null };
+  if (stage === "Arrived") return { ...base, status: "arrival_recorded" as const };
+  if (!["Create", "Match", "Shop", "Substitute", "Approve", "Fund", "Deliver"].includes(stage)) return null;
+  if (!assigned) return { ...base, status: "unassigned" as const };
+  if (!s.enabled || s.maxAdvanceHours == null || minutesToPickup > s.watchMinutes) {
+    return { ...base, status: "awaiting_watch" as const };
+  }
+  const estimate = judgeDriver({
+    distanceKm: input.distanceKm, minutesToPickup, avgSpeedKmh: s.avgSpeedKmh,
+    lastPingAgeMinutes: input.lastPingAgeMinutes, noSignalMinutes: s.noSignalMinutes,
+  });
+  if (estimate.etaMinutes == null || !Number.isFinite(estimate.etaMinutes)) {
+    return { ...base, status: "no_signal" as const };
+  }
+  const status = missed ? "overdue" : estimate.verdict === "late_risk" ? "late_risk"
+    : estimate.etaMinutes > minutesToPickup ? "within_grace" : "provisional" ;
+  return { ...base, status, etaMinutes: estimate.etaMinutes } as const;
+}
+
+/** Calculate from the currently assigned driver's recorded location, not an old alert. */
+export async function readScheduledPickupWatch(orderId: string, environment: string, scheduledFor: string) {
+  const order = (await db.execute({
+    sql: `SELECT o.stage, o.rider_id, o.pickup_lat, o.pickup_lng, d.lat, d.lng, d.updated_at AS ping_at
+          FROM orders o LEFT JOIN car_driver_state d ON d.driver_id = o.rider_id
+          WHERE o.id = ? AND o.environment = ?`, args: [orderId, environment],
+  })).rows[0];
+  if (!order) return null;
+  const now = new Date();
+  const settings = (await getCarSettings()).scheduled;
+  const distanceKm = order.lat != null && order.lng != null && order.pickup_lat != null && order.pickup_lng != null
+    ? haversineKm(Number(order.pickup_lat), Number(order.pickup_lng), Number(order.lat), Number(order.lng)) : null;
+  const age = order.ping_at ? (now.getTime() - fromDbTime(String(order.ping_at)).getTime()) / 60000 : null;
+  return scheduledPickupWatch({ stage: String(order.stage), assigned: !!order.rider_id, scheduledFor, now,
+    distanceKm: distanceKm != null && Number.isFinite(distanceKm) ? distanceKm : null,
+    lastPingAgeMinutes: age != null && Number.isFinite(age) && age >= 0 ? age : null, settings });
+}
+
 /**
  * Every couple of minutes: for assigned scheduled car rides inside the watch
  * window that haven't started yet, check where the driver is. If they look
@@ -62,6 +109,39 @@ export async function sweepScheduledRides(): Promise<{ checked: number; warned: 
   if (!(await scheduledAvailable(settings.scheduled))) return { checked: 0, warned: 0, opened: 0 };
   const s = settings.scheduled;
   const hasChecks = await hasTable("scheduled_checks");
+  if (await hasTable("vip_reservations")) {
+    const environment = await getPlatformEnvironment();
+    const reminders = await db.execute({
+      sql: `SELECT o.id, o.customer_id, o.rider_id, o.stage, b.scheduled_for, r.accepted_at FROM vip_booking_quotes q
+            JOIN orders o ON o.id = q.order_id AND o.environment = q.environment
+            JOIN car_bookings b ON b.order_id = o.id
+            LEFT JOIN vip_reservations r ON r.order_id = o.id AND r.driver_id = o.rider_id
+            WHERE o.environment = ? AND o.stage IN ('Create','Match','Fund','Shop') AND b.scheduled_for BETWEEN datetime('now') AND datetime('now', ?)
+              AND NOT EXISTS (SELECT 1 FROM order_events e WHERE e.id = 'vip-reminder:' || o.id || ':' || b.scheduled_for || ':' || COALESCE(o.rider_id, 'pending'))
+            ORDER BY b.scheduled_for LIMIT 50`,
+      args: [environment, `+${s.watchMinutes} minutes`],
+    });
+    for (const row of reminders.rows) {
+      const id = String(row.id);
+      const accepted = Boolean(row.accepted_at);
+      const inserted = await db.execute({
+        sql: "INSERT OR IGNORE INTO order_events (id, order_id, stage, note) VALUES (?, ?, ?, ?)",
+        args: [`vip-reminder:${id}:${row.scheduled_for}:${row.rider_id ?? "pending"}`, id, String(row.stage),
+          accepted ? "Scheduled VIP reservation reminder" : "Scheduled VIP pickup is approaching; chauffeur confirmation pending"],
+      });
+      if (!inserted.rowsAffected) continue;
+      await notifyUser(String(row.customer_id), {
+        title: accepted ? "Your VIP pickup is approaching" : "Your VIP request awaits a chauffeur",
+        body: "Open Peebee to review the current booking and payment status.",
+        url: `/orders/${id}`, tag: `vip-reminder-${id}`,
+      }).catch(() => {});
+      if (accepted && row.rider_id) await notifyUser(String(row.rider_id), {
+        title: "Scheduled chauffeur service approaching",
+        body: "Check the confirmed service interval and vehicle in your Partner app.",
+        url: "/dashboard", tag: `vip-reminder-${id}`,
+      }).catch(() => {});
+    }
+  }
   let warned = 0;
   let opened = 0;
 
