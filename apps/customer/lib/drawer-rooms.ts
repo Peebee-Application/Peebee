@@ -2,7 +2,7 @@ import { CLARION_NAV_ITEMS } from "./clarion-nav";
 import { STUDIO_TABS } from "./studio-nav";
 
 /** The Two Rooms drawer: a rail of modules, and the chosen module's room beside it. */
-export type DrawerRoomId = "ride" | "buy" | "eat" | "learn" | "work" | "clarion" | "studio" | "spaces" | "wallet";
+export type DrawerRoomId = "ride" | "buy" | "eat" | "learn" | "work" | "clarion" | "studio" | "spaces";
 export type DrawerIcon =
   | "bike" | "car" | "taxi" | "crown" | "users" | "key" | "truck" | "ambulance"
   | "bag" | "basket" | "pill" | "store" | "deals" | "package"
@@ -84,11 +84,6 @@ export function drawerRooms({ labels, spaces, isEnabled }: DrawerRoomOptions): D
       { id: "all", label: "All spaces", href: "/spaces", icon: "building" as const, keywords: "venue hall office" },
       { id: "stay", label: "Stay", href: "/spaces/stay", icon: "bed" as const, keywords: "room hotel lodge accommodation overnight" },
     ] }] : []),
-    { id: "wallet", label: "Wallet", href: "/wallet", icon: "wallet", keywords: "wallet money balance pay", links: [
-      { id: "wallet", label: "Wallet", href: "/wallet", icon: "wallet", keywords: "balance" },
-      { id: "topup", label: "Top up", href: "/wallet?tab=topup", icon: "plus", keywords: "deposit mobile money momo add" },
-      { id: "accounts", label: "Accounts", href: "/wallet?tab=accounts", icon: "bank", keywords: "savings shared" },
-    ] },
   ];
   return rooms.filter(room => !room.module || isEnabled(room.module)).map(room => ({ ...room, links: room.links.filter(on) }));
 }

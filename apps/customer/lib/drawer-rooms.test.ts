@@ -6,7 +6,7 @@ const labels = { ride: "Ride", shopping: "Buy", food: "Eat", learn: "Learn", hiv
 const all = drawerRooms({ labels, spaces: { enabled: true, label: "Spaces" }, isEnabled: () => true });
 
 test("rooms follow the old drawer order with Ride first", () => {
-  assert.deepEqual(all.map(r => r.id), ["ride", "buy", "eat", "learn", "work", "clarion", "studio", "spaces", "wallet"]);
+  assert.deepEqual(all.map(r => r.id), ["ride", "buy", "eat", "learn", "work", "clarion", "studio", "spaces"]);
 });
 
 test("switched-off modules and sections drop out", () => {
@@ -31,4 +31,11 @@ test("search finds rooms, sections and quick words", () => {
   assert.equal(searchDrawer("laundy", all)[0].href, "/services/laundry");
   assert.deepEqual(searchDrawer("   ", all), []);
   assert.deepEqual(searchDrawer("zzzz", all), []);
+});
+
+test("wallet is hidden from the drawer and its search", () => {
+  assert.ok(!all.some(r => (r.id as string) === "wallet"));
+  for (const q of ["wallet", "top up", "balance", "accounts", "momo"]) {
+    assert.ok(!searchDrawer(q, all).some(r => r.href.startsWith("/wallet")), q);
+  }
 });
