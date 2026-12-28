@@ -19,7 +19,7 @@ import { CartPushProvider } from "../cart-push/CartPushReveal";
 import { useFoodQuickAdd } from "../../lib/use-food-quick-add";
 import { useEatLocation } from "../../lib/use-eat-location";
 import { formatDistanceKm } from "../../lib/location";
-import { businessTypeOf, collectDishes, cuisineTags, dishesUnder, featuredDishes, hoursLabel, matchesQuery, menuSections, quickDishes, type SubHomeDish } from "../../lib/food-subhome";
+import { foodDiscoveryCategory, collectDishes, cuisineTags, dishesUnder, featuredDishes, hoursLabel, matchesQuery, menuSections, quickDishes, type SubHomeDish } from "../../lib/food-subhome";
 
 const BADGE: Record<MenuItemBadge, string> = { trending: "Popular", new: "New", sale: "Offer" };
 
@@ -226,7 +226,6 @@ const MOODS: Mood[] = [
 ];
 
 type FoodSubHomeType = FoodBusinessType | "cafe";
-const CAFE_MATCH = /cafe|café|coffee/i;
 
 export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
   const router = useRouter();
@@ -256,9 +255,7 @@ export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
     return () => { live = false; };
   }, [attempt]);
 
-  const businesses = useMemo(() => (all ?? []).filter((b) => type === "cafe"
-    ? businessTypeOf(b) === "restaurant" && CAFE_MATCH.test(`${b.name} ${b.cuisine ?? ""} ${b.description ?? ""}`)
-    : businessTypeOf(b) === type), [all, type]);
+  const businesses = useMemo(() => (all ?? []).filter((b) => foodDiscoveryCategory(b) === type), [all, type]);
 
   useEffect(() => {
     let live = true;

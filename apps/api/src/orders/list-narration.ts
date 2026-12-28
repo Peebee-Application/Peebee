@@ -4,6 +4,30 @@ import { numberToLuganda } from "../speech/luganda-numbers.js";
 
 type Row = Record<string, unknown>;
 
+/** A missing decimal is an older list row; an invalid present decimal is not a legacy integer. */
+function positiveQuantity(value: unknown): number | null {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function priceUgx(value: unknown): number | null {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+/** Keep exact digits outside the native-confirmed positive whole-number range. */
+function moneyWords(n: number): string {
+  return n > 0 && n < 1_000_000 ? numberToLuganda(n) : String(n);
+}
+
+export function listAudioTextHash(items: Row[], voice: string, mode: LugandaTranslateMode, market: boolean): string {
+  return `gemini:v2:${voice}:${mode}:${market}:${JSON.stringify(items.map((i) => [
+    i.id, i.quantity, i.quantity_decimal, i.name, i.unit_label, i.unit_price, i.catalog_variant_id, i.note,
+  ]))}`;
+}
+
 // Only through 10th — an 11th+ item just repeats "ekidako" ("the next
 // one"), per the reference given for this feature; a Peebee shopping list
 // realistically never runs much past this anyway.
@@ -26,23 +50,18 @@ function ordinal(index: number): string {
  * its value (an earlier provider turned "sixteen thousand" into a phrase
  * worth 10x), which is too risky for something read out as a price.
  *
- * A quantity of 1 (a single heap/bunch — tomatoes, onions, the usual way
- * loose vegetables are priced) is read as just "item. price.", with no
- * "each" and no repeated total — there's nothing to multiply. A quantity
- * above 1 (a countable/weighed unit — "2 kilograms of rice") states the
- * unit price ("...buli emu") and the line total ("...awamu") separately.
+ * Keep measured quantities and units outside the translation request. A
+ * quantity other than one uses the unit price and rounded line estimate.
+ * Do not announce a full list total when any line cannot be estimated,
+ * or for market orders where the budget and fees are a separate amount.
  */
-export async function buildLugandaListNarration(items: Row[], mode: LugandaTranslateMode = "per_item"): Promise<string> {
+export async function buildLugandaListNarration(items: Row[], mode: LugandaTranslateMode = "per_item", market = false): Promise<string> {
   // Translated concurrently rather than one at a time — a list of any real
   // size turns this into several sequential translation round-trips, and a
   // single slow one in the chain was enough to trip a platform-level
   // timeout in production (confirmed live: an otherwise-identical retry
   // succeeded in well under half the time a sequential run took).
-  const namePhrases = items.map((item) => {
-    const quantity = Number(item.quantity) || 1;
-    const name = String(item.name);
-    return quantity > 1 ? `${quantity} ${name}` : name;
-  });
+  const namePhrases = items.map((item) => String(item.name));
   // "whole_list" asks for everything in one request (a handful of requests
   // saved per list); if the answer doesn't line up it quietly does it item by
   // item instead, so the choice only ever affects cost, never correctness.
@@ -54,27 +73,32 @@ export async function buildLugandaListNarration(items: Row[], mode: LugandaTrans
 
   const parts: string[] = [];
   let grandTotal = 0;
+  let completeEstimate = items.length > 0;
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    const quantity = Number(item.quantity) || 1;
-    const unitPrice = item.unit_price != null ? Number(item.unit_price) : null;
-    let line = `${ordinal(i)}, ${lugandaNames[i]}.`;
-    if (unitPrice != null) {
-      if (quantity > 1) {
-        const lineTotal = quantity * unitPrice;
-        grandTotal += lineTotal;
-        line += ` Ssiringi ${numberToLuganda(unitPrice)} buli emu. Ssiringi ${numberToLuganda(lineTotal)} awamu.`;
+    const quantity = positiveQuantity(item.quantity_decimal ?? item.quantity);
+    const unit = typeof item.unit_label === "string" ? item.unit_label.trim() : "";
+    const unitPrice = priceUgx(item.unit_price);
+    // The stored measurement is not produced or changed by translation.
+    const count = quantity !== null && (quantity !== 1 || unit) ? `${quantity}${unit ? ` ${unit}` : ""} ` : "";
+    let line = `${ordinal(i)}, ${count}${lugandaNames[i]}.`;
+    const lineTotal = quantity !== null && unitPrice !== null ? Math.round(quantity * unitPrice) : null;
+    if (unitPrice !== null && lineTotal !== null && Number.isSafeInteger(lineTotal)) {
+      grandTotal += lineTotal;
+      if (quantity !== 1) {
+        line += ` Ssiringi ${moneyWords(unitPrice)} buli emu. Ssiringi ${moneyWords(lineTotal)} awamu.`;
       } else {
-        grandTotal += unitPrice;
-        line += ` Ssiringi ${numberToLuganda(unitPrice)}.`;
+        line += ` Ssiringi ${moneyWords(unitPrice)}.`;
       }
+    } else {
+      completeEstimate = false;
     }
     parts.push(line);
   }
 
-  if (grandTotal > 0) {
-    parts.push(`Omugatte gwonna: Ssiringi ${numberToLuganda(grandTotal)}.`);
+  if (!market && completeEstimate && Number.isSafeInteger(grandTotal) && grandTotal > 0) {
+    parts.push(`Omugatte gwonna: Ssiringi ${moneyWords(grandTotal)}.`);
   }
 
   return parts.join(" ");

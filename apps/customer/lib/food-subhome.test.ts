@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collectDishes, cuisineTags, dishesUnder, featuredDishes, hoursLabel, matchesQuery, menuSections, quickDishes } from "./food-subhome";
+import { foodDiscoveryCategory, collectDishes, cuisineTags, dishesUnder, featuredDishes, hoursLabel, matchesQuery, menuSections, quickDishes } from "./food-subhome";
 
 const r = (id: string, extra: object = {}) => ({ id, name: id, is_open: 1, business_type: "restaurant", cuisine: "Pizza · Italian", ...extra }) as any;
 const i = (id: string, extra: object = {}) => ({ id, name: id, price: 5000, available: 1, is_featured: 0, prep_time_minutes: 20, photo_key: null, options: [], ...extra }) as any;
@@ -33,4 +33,19 @@ test("hours only when published; query matching", () => {
   assert.equal(hoursLabel({ open_time: "08:00", close_time: "22:00" } as any), "08:00–22:00");
   assert.equal(hoursLabel({ open_time: null, close_time: "22:00" } as any), null);
   assert.ok(matchesQuery("Chicken Pilau", " pil")); assert.ok(!matchesQuery("Rolex", "pizza")); assert.ok(matchesQuery("x", ""));
+});
+
+test("Eat home and category directories share exclusive discovery membership", () => {
+  const venues = [
+    r("restaurant"), r("Cafe sunrise"), r("b", { cuisine: "Coffee" }),
+    r("c", { business_type: null, description: "Brunch café" }),
+    r("coffee bakery", { business_type: "bakery" }),
+    r("coffee kitchen", { business_type: "kitchen" }),
+    r("coffee juice", { business_type: "juices" }),
+    r("coffee street", { business_type: "street_food" }),
+    r("legacy", { business_type: null, cuisine: null }),
+  ];
+  assert.deepEqual(venues.map(foodDiscoveryCategory), ["restaurant","cafe","cafe","cafe","bakery","kitchen","juices","street_food","restaurant"]);
+  assert.equal(venues.filter(v => foodDiscoveryCategory(v) === "restaurant").length, 2);
+  assert.equal(venues.filter(v => foodDiscoveryCategory(v) === "cafe").length, 3);
 });

@@ -139,15 +139,46 @@ test("Audit 11 end-to-end: departments, verified malls, multi-store promos, atom
   assert.equal(quoteData.promoPolicy.stackingMode, "per_store");
   assert.equal(quoteData.promoPolicy.autoSelectionRule, "highest_value");
 
+  // Simulate an ordinary database write failure late in checkout, then retry the same bag.
+  // All durable checkout state must remain unchanged, including promotion claims and stock.
+  const counts = async () => ({
+    orders: Number((await db.execute("SELECT COUNT(*) AS n FROM orders")).rows[0]!.n),
+    lists: Number((await db.execute("SELECT COUNT(*) AS n FROM lists")).rows[0]!.n),
+    reservations: Number((await db.execute("SELECT COUNT(*) AS n FROM store_stock_reservations")).rows[0]!.n),
+    requests: Number((await db.execute("SELECT COUNT(*) AS n FROM marketplace_checkout_requests")).rows[0]!.n),
+    stock: Number((await db.execute("SELECT inventory_quantity FROM store_products WHERE id = 'prod_dress'")).rows[0]!.inventory_quantity),
+    promoUses: (await db.execute("SELECT id, uses_count FROM store_discounts WHERE id IN ('disc_f_big','disc_h_3000') ORDER BY id")).rows.map((row) => Number(row.uses_count)),
+  });
+  const before = await counts();
+  await db.execute("CREATE TRIGGER fixture_reservation_write_failure BEFORE INSERT ON store_stock_reservations BEGIN SELECT RAISE(ABORT, 'fixture unavailable'); END");
+  const failedCheckout = await app.request("/v1/marketplace/checkout", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${shopperToken}`, "Content-Type": "application/json", "Idempotency-Key": "audit11-bag-retry" },
+    body: JSON.stringify({ items: bagItems }),
+  });
+  assert.equal(failedCheckout.status, 503);
+  assert.equal((await failedCheckout.json() as any).error, "checkout_not_confirmed");
+  assert.deepEqual(await counts(), before);
+  await db.execute("DROP TRIGGER fixture_reservation_write_failure");
+
   // Checkout succeeds even though prod_pan has track_inventory=0 & inventory_quantity=0!
   const checkoutRes = await app.request("/v1/marketplace/checkout", {
     method: "POST",
-    headers: { Authorization: `Bearer ${shopperToken}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${shopperToken}`, "Content-Type": "application/json", "Idempotency-Key": "audit11-bag-retry" },
     body: JSON.stringify({ items: bagItems }),
   });
   assert.equal(checkoutRes.status, 201);
   const placed = (await checkoutRes.json()) as { orders: Array<{ id: string; store_id: string; applied_promo_snapshot_json?: string }> };
   assert.equal(placed.orders.length, 2);
+  const after = await counts();
+  const replay = await app.request("/v1/marketplace/checkout", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${shopperToken}`, "Content-Type": "application/json", "Idempotency-Key": "audit11-bag-retry" },
+    body: JSON.stringify({ items: bagItems }),
+  });
+  assert.equal(replay.status, 200);
+  assert.deepEqual((await replay.json() as any).orders.map((order: any) => order.id), placed.orders.map(order => order.id));
+  assert.deepEqual(await counts(), after);
 
   // Verify tracked product decremented 5 -> 4, untracked stayed 0, and both orders have promo snapshots & allocations
   const dressStock = Number((await db.execute("SELECT inventory_quantity FROM store_products WHERE id = 'prod_dress'")).rows[0]!.inventory_quantity);

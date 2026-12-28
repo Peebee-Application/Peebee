@@ -169,6 +169,10 @@ test("gas: sandbox sales pay out as simulated withdrawals that never reach the a
 
   const sandboxSales = await call("/manager/sales-summary?period=today", { token: manager });
   assert.equal(sandboxSales.json.summary.availableBalanceUgx, 15000, "sandbox shows only sandbox sales");
+  const sandboxAttendants = await call("/manager/attendants", { token: manager });
+  assert.equal(sandboxAttendants.json.attendants.find((a: Json) => a.id === "fatt_lugogo_1").total_ugx_today, 15000);
+  const sandboxTransactions = await call("/manager/transactions", { token: manager });
+  assert.equal(sandboxTransactions.json.transactions.reduce((sum: number, row: Json) => sum + Number(row.total_ugx), 0), 15000);
   const wd = await call("/manager/withdrawals", { token: manager, body: { amountUgx: 15000, destinationType: "momo", destinationDetails: details } });
   assert.equal(wd.status, 200);
   assert.equal(wd.json.withdrawal.status, "completed", "a sandbox payout is simulated at once");
@@ -184,6 +188,10 @@ test("gas: sandbox sales pay out as simulated withdrawals that never reach the a
   await setSetting("platform_environment", "live");
   const live = await call("/manager/sales-summary?period=today", { token: manager });
   assert.equal(live.json.summary.availableBalanceUgx, 20000);
+  const liveAttendants = await call("/manager/attendants", { token: manager });
+  assert.equal(liveAttendants.json.attendants.find((a: Json) => a.id === "fatt_lugogo_1").total_ugx_today, 20000);
+  const liveTransactions = await call("/manager/transactions", { token: manager });
+  assert.equal(liveTransactions.json.transactions.reduce((sum: number, row: Json) => sum + Number(row.total_ugx), 0), 20000);
   assert.equal((await call("/manager/withdrawals", { token: manager })).json.withdrawals.length, 0, "the live list shows no sandbox payouts");
   const liveWd = await call("/manager/withdrawals", { token: manager, body: { amountUgx: 20000, destinationType: "momo", destinationDetails: details } });
   assert.equal(liveWd.json.withdrawal.status, "pending", "a live request waits for an admin to pay it");
@@ -413,7 +421,7 @@ test("gas refund queue: a failed cancellation remains pending and retries only t
 });
 
 test("gas reviewed amount: price change requires reconfirmation, recovery returns one receipt, and partial refund retries", async () => {
-  const { client, call, mkUser, wallet, loginAttendant } = await setup();
+  const { client, call, mkUser, wallet, loginAttendant, loginManager } = await setup();
   const rider = await mkUser("sample_amount_rider", "rider", 50000);
   const attendant = await loginAttendant();
   const gen = await call("/rider/generate-code", { token: rider, body: { vehiclePlate: "UFE 731P", amountUgx: 15000 } });
@@ -448,4 +456,12 @@ test("gas reviewed amount: price change requires reconfirmation, recovery return
   await client.execute(`UPDATE fuel_dispenses SET created_at = datetime(date('now','+3 hours'),'-3 hours','+5 minutes') WHERE id = '${confirmed.json.receipt.id}'`);
   const day = await call("/shift/summary", { token: attendant });
   assert.equal(day.json.summary.total_ugx, 10000, "Kampala midnight starts on the previous UTC day");
+  const manager = await loginManager();
+  const staff = await call("/manager/attendants", { token: manager });
+  assert.equal(staff.status, 200);
+  const attendantToday = staff.json.attendants.find((a: Json) => a.id === "fatt_lugogo_1");
+  assert.equal(attendantToday.total_ugx_today, 10000);
+  assert.equal(attendantToday.total_dispenses_today, 1);
+  const managerDay = await call("/manager/sales-summary?period=today", { token: manager });
+  assert.equal(managerDay.json.summary.totalRevenueUgx, day.json.summary.total_ugx);
 });

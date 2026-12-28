@@ -487,6 +487,7 @@ export default function StationManagerPage() {
                       </span>
                     </div>
 
+                    <p className="text-sm text-ink-500">Today · Kampala time</p>
                     <p className="text-lg text-ink-500">
                       <strong className="text-2xl font-black tabular-nums text-green">{ugx(att.total_ugx_today ?? 0)}</strong>
                       <span> · {Number(att.total_litres_today ?? 0).toFixed(1)} L · {att.total_dispenses_today ?? 0}×</span>
@@ -562,6 +563,7 @@ export default function StationManagerPage() {
           </div>
 
           <section className="home-card !bg-black-700 text-white dark:!bg-black">
+            <p className="text-sm text-white/80">{salesPeriod === "today" ? "Today · Kampala time" : salesPeriod === "week" ? "Rolling 7 days" : salesPeriod === "month" ? "Rolling 30 days" : "All recorded sales"}</p>
             <p className="text-4xl font-black tabular-nums text-green-400">{ugx(salesSummary?.totalRevenueUgx ?? 0)}</p>
             <p className="mt-1 text-lg text-white/70">
               {(salesSummary?.totalLitres ?? 0).toFixed(1)} L · {salesSummary?.totalTransactions ?? 0} refuels

@@ -54,8 +54,8 @@ const FAINT = "#E8E1D6";
 const COPY: Record<ReceiptStatus, { pill: string; heading: string; message: string; pillBg: string; pillFg: string }> = {
   successful: { pill: "Successful", heading: "Payment received", message: "Thank you. Your payment went through and this email is your receipt.", pillBg: GOLD, pillFg: INK },
   pending: { pill: "Pending", heading: "Payment pending", message: "We are waiting for your payment to be confirmed. You do not need to pay again; we will email you as soon as it settles.", pillBg: CREAM, pillFg: INK },
-  abandoned: { pill: "Abandoned", heading: "Payment not completed", message: "This checkout was started but never completed, so you have not been charged. You can try again from the Peebee app whenever you are ready.", pillBg: FAINT, pillFg: INK },
-  unsuccessful: { pill: "Unsuccessful", heading: "Payment unsuccessful", message: "Your payment did not go through and no money was taken for it. Please check your balance or payment method and try again in the Peebee app.", pillBg: INK, pillFg: CREAM },
+  abandoned: { pill: "Unconfirmed", heading: "Payment confirmation unavailable", message: "Peebee has not confirmed the outcome of this checkout. Payment confirmation can arrive later. Do not pay again while the payment is unresolved. Check your payment status and balance in the Peebee app; if money was deducted or you are unsure, contact support with this reference.", pillBg: FAINT, pillFg: INK },
+  unsuccessful: { pill: "Unsuccessful", heading: "Payment unsuccessful", message: "This payment was reported unsuccessful. Check your payment status and balance before trying again. If money was deducted or you are unsure, contact support with this reference.", pillBg: INK, pillFg: CREAM },
 };
 
 export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -91,7 +91,7 @@ export function receiptSubject(input: Pick<ReceiptInput, "status" | "module" | "
   switch (input.status) {
     case "successful": return `Your Peebee receipt: ${input.module}, ${amount}`;
     case "pending": return `Payment pending: ${input.module}, ${amount}`;
-    case "abandoned": return `Checkout not completed: ${input.module}, ${amount}`;
+    case "abandoned": return `Payment not confirmed: ${input.module}, ${amount}`;
     default: return `Payment unsuccessful: ${input.module}, ${amount}`;
   }
 }
