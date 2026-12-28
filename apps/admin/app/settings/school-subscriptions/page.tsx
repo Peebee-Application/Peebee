@@ -4,6 +4,7 @@ import { ACADEMIC_SCHOOL_STAGES, SCHOOL_DELIVERY_MODELS, SCHOOL_BILLING_MODES, S
   type SchoolSubscriptionPlan, type SchoolSubscriptionAdminView, type SchoolSubscriptionPolicy, type AcademicSchoolStage,
   type SchoolDeliveryModel } from "@peebee/shared";
 import { useEffect, useState } from "react";
+import { SchoolEstimateBreakdown } from "@peebee/shared/school-estimate-breakdown";
 import { SchoolTimetableCapacity } from "./SchoolTimetableCapacity";
 import { SchoolCyclePreviews } from "./SchoolCyclePreviews";
 import { SchoolCalendarPolicy } from "./SchoolCalendarPolicy";
@@ -161,12 +162,13 @@ export default function SchoolSubscriptionsPage() {
         {base && view.policy.allowSchoolOverrides && <label className="flex items-center gap-2"><input type="checkbox" checked={!!custom} disabled={!canEdit} onChange={e=>setCustom(e.target.checked?{...base}:null)}/>Customize school terms</label>}
         {custom && <Terms plan={custom} lockId disabled={!canEdit} onChange={setCustom}/>}
         {estimate && <p className="font-bold text-lg">{fmt(estimate.totalUgx)} per {estimate.periodDays} days • estimated {estimate.billableStudents} billable students</p>}
+        {estimate && <SchoolEstimateBreakdown estimate={estimate} bounds={custom ?? base ?? undefined} />}
         {current && <p className="text-sm">Current proposal revision {current.revision}: {current.status}; {fmt(current.estimate.totalUgx)}. A new proposal does not rewrite its history.</p>}
         <button disabled={!canEdit || !view.policy.enabled || !estimate || !school} onClick={()=>void propose()} className="rounded-xl bg-gold px-5 py-3 font-semibold text-black disabled:opacity-50">Create proposal</button>
       </section>}
       {view.ready && <><SproutsSafety canManage={!!canEdit} /><SproutsCustodyReview canManage={!!canEdit} /></>}
       {school && view.ready && <><SchoolClassroomCommissioning key={"commissioning-"+school.id} schoolId={school.id} schoolName={school.name} canManage={!!canEdit}/><SchoolReadiness key={school.id} school={school} canManage={!!canEdit} onSaved={load} /><SchoolCalendarPolicy key={"calendar-"+school.id} schoolId={school.id} canManage={!!canEdit} /><SchoolCyclePreviews key={"cycles-"+school.id} schoolId={school.id} canManage={!!canEdit} policyRevision={view.policy.revision}/>{school.stages.some(s=>s!=="sprouts")&&<SchoolTimetableCapacity key={"capacity-"+school.id} schoolId={school.id} canManage={!!canEdit}/>}</>}
-      {!!view.offers.length && <section className="space-y-3"><h2 className="font-bold text-lg">Current {view.environment} proposals</h2>{view.offers.map(o=><div key={o.id} className="rounded-xl border p-3"><p className="font-semibold">{o.schoolName} · {o.plan.name}</p><p>{nameFor(o.stage)} · {nameFor(o.deliveryModel)} · {nameFor(o.plan.mode)} · revision {o.revision} · {o.status}</p><p>{fmt(o.estimate.totalUgx)} / {o.estimate.periodDays} days (estimate)</p><p>Planned classroom delivery: {SCHOOL_CLASSROOM_PROVIDER_LABELS[o.plan.classroomProvider??"interactive_only"]}</p></div>)}</section>}
+      {!!view.offers.length && <section className="space-y-3"><h2 className="font-bold text-lg">Current {view.environment} proposals</h2>{view.offers.map(o=><div key={o.id} className="rounded-xl border p-3"><p className="font-semibold">{o.schoolName} · {o.plan.name}</p><p>{nameFor(o.stage)} · {nameFor(o.deliveryModel)} · {nameFor(o.plan.mode)} · revision {o.revision} · {o.status}</p><p>{fmt(o.estimate.totalUgx)} / {o.estimate.periodDays} days (estimate)</p><SchoolEstimateBreakdown estimate={o.estimate} bounds={o.plan} /><p>Planned classroom delivery: {SCHOOL_CLASSROOM_PROVIDER_LABELS[o.plan.classroomProvider??"interactive_only"]}</p></div>)}</section>}
     </>}
   </main>;
 }

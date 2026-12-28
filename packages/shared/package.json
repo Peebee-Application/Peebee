@@ -32,6 +32,8 @@
     "./school-formal-results": "./src/SchoolFormalResultsPanel.tsx",
     "./sprouts-guided-activity": "./src/SproutsGuidedActivity.tsx",
     "./school-statement-summary": "./src/SchoolStatementSummary.tsx",
+    "./school-estimate-breakdown": "./src/SchoolEstimateBreakdown.tsx",
+    "./school-estimate-disclosure": "./src/school-estimate-disclosure.ts",
     "./campus-research-workspace": "./src/CampusResearchWorkspace.tsx",
     "./school-lesson-workspace": "./src/SchoolLessonWorkspacePanel.tsx",
     "./school-classroom-readiness": "./src/SchoolClassroomReadinessPanel.tsx",
