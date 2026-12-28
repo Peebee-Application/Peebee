@@ -67,3 +67,27 @@ test("food quote wording does not conflate fallback with route distance", () => 
   assert.match(foodQuoteBasis(0,false), /Distance-based/);
   assert.match(foodQuoteBasis(3,true), /first pickup keeps its quoted fee/);
 });
+
+
+test("manual or invalid legacy hours are not advertised as a schedule", () => {
+  for (const invalid of ["24:00","09:60","99:99","9:00","",null]) {
+    assert.equal(hoursLabel({open_time:invalid,close_time:"18:00"} as any),null);
+    assert.equal(hoursLabel({open_time:"09:00",close_time:invalid} as any),null);
+  }
+  assert.equal(hoursLabel({open_time:"00:00",close_time:"00:00"} as any),null);
+  assert.equal(hoursLabel({open_time:"18:00",close_time:"02:00"} as any),"18:00–02:00");
+});
+
+import { foodPrepLabel, isQuickFoodPrep } from "./food-prep";
+test("prep estimates are valid seller-provided minutes, not arrival guarantees", () => {
+  for (const value of [null, undefined, 0, -1, 1.5, 241, Infinity, NaN, "15"]) {
+    assert.equal(foodPrepLabel(value),null);
+    assert.equal(isQuickFoodPrep(value,30),false);
+  }
+  for (const minutes of [1,15,30,240]) assert.equal(foodPrepLabel(minutes),`Est. ${minutes} min prep`);
+  assert.equal(isQuickFoodPrep(30,30),true);
+  assert.equal(isQuickFoodPrep(31,30),false);
+  assert.equal(isQuickFoodPrep(15,NaN),false);
+  const dishes = [0,-1,15,30,31,1.5,241].map((minutes)=>({item:i(String(minutes),{prep_time_minutes:minutes}),restaurant:r("a")}));
+  assert.deepEqual(quickDishes(dishes,30).map(d=>d.item.id),["15","30"]);
+});

@@ -1,4 +1,5 @@
 import type { FoodBusinessType, MenuItem, Restaurant, RestaurantMenu } from "@peebee/shared";
+import { isQuickFoodPrep } from "./food-prep";
 
 /** A dish on a sub home, with the business it comes from. */
 export type SubHomeDish = { item: MenuItem; restaurant: Restaurant };
@@ -28,7 +29,7 @@ export function collectDishes(businesses: Restaurant[], menus: Record<string, Re
 
 export const featuredDishes = (dishes: SubHomeDish[]) => dishes.filter((d) => d.item.is_featured === 1);
 export const quickDishes = (dishes: SubHomeDish[], maxMinutes: number) =>
-  dishes.filter((d) => d.item.prep_time_minutes != null && d.item.prep_time_minutes > 0 && d.item.prep_time_minutes <= maxMinutes);
+  dishes.filter((d) => isQuickFoodPrep(d.item.prep_time_minutes, maxMinutes));
 export const dishesUnder = (dishes: SubHomeDish[], ugx: number) => dishes.filter((d) => d.item.price <= ugx);
 
 /** Cuisine words the businesses themselves use ("Pizza · Italian"), most common first. */
@@ -66,5 +67,7 @@ export function matchesQuery(text: string, query: string) {
 
 /** "08:00–22:00" when the business published its hours; null otherwise. */
 export function hoursLabel(r: Pick<Restaurant, "open_time" | "close_time">): string | null {
-  return r.open_time && r.close_time ? `${r.open_time}–${r.close_time}` : null;
+  const validTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  return r.open_time && r.close_time && r.open_time !== r.close_time && validTime.test(r.open_time) && validTime.test(r.close_time)
+    ? `${r.open_time}–${r.close_time}` : null;
 }

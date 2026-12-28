@@ -1,4 +1,5 @@
 "use client";
+import { foodPrepLabel } from "../../../lib/food-prep";
 import { DeliveryLocationPrompt } from "../../../components/places/DeliveryLocationPrompt";
 import { BookingPlaceField } from "../../../components/places/BookingPlaceField";
 
@@ -143,7 +144,7 @@ function DishMeta({ item, insight, showPrep = true }: { item: MenuItem; insight?
   const rating = insight?.averageRating != null ? insight.averageRating.toFixed(1) : null;
   return (
     <span className="fc-meta">
-      {showPrep && item.prep_time_minutes ? <span className="fc-meta__item"><Clock size={13} aria-hidden="true" />{item.prep_time_minutes} min</span> : null}
+      {showPrep && foodPrepLabel(item.prep_time_minutes) ? <span className="fc-meta__item"><Clock size={13} aria-hidden="true" />{foodPrepLabel(item.prep_time_minutes)}</span> : null}
       {rating ? (
         <span className="fc-meta__item fc-meta__extra" aria-label={`Rated ${rating} out of 5`}><Star size={13} aria-hidden="true" />{rating}</span>
       ) : insight?.orderCount ? (
@@ -211,7 +212,7 @@ function FeaturedDishCard(props: DishCardProps) {
         <span className="fc-feature__blur" />
         <span className="fc-feature__tint" />
       </span>
-      {item.prep_time_minutes ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{item.prep_time_minutes} min</span> : null}
+      {foodPrepLabel(item.prep_time_minutes) ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{foodPrepLabel(item.prep_time_minutes)}</span> : null}
       <DishBadge label={badge} corner="right" />
       <span className="fc-feature__body">
         <DishName item={item} />
@@ -239,7 +240,7 @@ function GeneralDishCard(props: DishCardProps) {
       <span className={`fc-menu__media ${photoUrl ? "" : "is-empty"}`} aria-hidden="true">
         {photoUrl ? <img src={photoUrl} alt="" loading="lazy" decoding="async" /> : <UtensilsCrossed size={34} />}
       </span>
-      {item.prep_time_minutes ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{item.prep_time_minutes} min</span> : null}
+      {foodPrepLabel(item.prep_time_minutes) ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{foodPrepLabel(item.prep_time_minutes)}</span> : null}
       {item.badge && <DishBadge label={DISH_BADGE_LABEL[item.badge]} corner="right" />}
       <span className="fc-menu__panel">
         <DishName item={item} />

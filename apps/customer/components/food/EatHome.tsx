@@ -1,4 +1,5 @@
 "use client";
+import { foodPrepLabel } from "../../lib/food-prep";
 /* eslint-disable @next/next/no-img-element -- demo and authenticated blob photos are rendered directly. */
 
 import { haversineKm, type FoodNearbyItem, type Restaurant } from "@peebee/shared";
@@ -158,7 +159,7 @@ function RailCard({ item }: { item: FoodNearbyItem }) {
     <article className="eh-bc">
       <Link href={dishHref(item)} className="eh-hit" aria-label={`View ${item.name} from ${item.restaurantName}`} />
       <Photo src={photo} />
-      {item.prepTimeMinutes ? <span className="eh-gpill"><Clock aria-hidden="true" />{item.prepTimeMinutes} min</span> : null}
+      {foodPrepLabel(item.prepTimeMinutes) ? <span className="eh-gpill"><Clock aria-hidden="true" />{foodPrepLabel(item.prepTimeMinutes)}</span> : null}
       <div className="eh-frost">
         <h3>{item.name}</h3>
         {item.description && <p>{item.description}</p>}
@@ -174,7 +175,7 @@ function GridCard({ item }: { item: FoodNearbyItem }) {
     <article className="eh-gc">
       <Link href={dishHref(item)} className="eh-hit" aria-label={`View ${item.name} from ${item.restaurantName}`} />
       <Photo src={photo} />
-      {item.prepTimeMinutes ? <span className="eh-gpill"><Clock aria-hidden="true" />{item.prepTimeMinutes} min</span> : null}
+      {foodPrepLabel(item.prepTimeMinutes) ? <span className="eh-gpill"><Clock aria-hidden="true" />{foodPrepLabel(item.prepTimeMinutes)}</span> : null}
       <div className="eh-frost">
         <h3>{item.name}</h3>
         <Place item={item} />
