@@ -89,6 +89,9 @@ jobs:
         run: node --experimental-strip-types --test apps/customer/scripts/home-discovery.test.mjs
       - name: Learn catalogue search regression tests
         run: pnpm --filter api exec tsx --test ../../packages/shared/src/learn-catalog-request.test.ts ../../packages/shared/src/learn-play-bridge.test.ts
+      - name: Customer quiz score disclosure tests
+        working-directory: apps/api
+        run: TSX_TSCONFIG_PATH=../customer/tsconfig.json node --import tsx --test ../customer/lib/quiz-score-disclosure.test.ts
       - name: Nested Sprouts school regression tests
         run: pnpm --filter api exec tsx --test --test-concurrency=4 src/schools/sprouts/*.integration.test.ts
       - name: School family Kampala week regression
