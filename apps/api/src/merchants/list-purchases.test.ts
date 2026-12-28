@@ -31,6 +31,12 @@ test("list QR purchases reserve distinct items, require the correct merchant and
         amount: number;
     }>) => ({ orderId: 'order-a', outletCode: 'TEST-LIST-QR', amount: items.reduce((sum, item) => sum + item.amount, 0), items, riderLat: 0.347596, riderLng: 32.58252, accuracyM: 5, capturedAt: new Date().toISOString() });
     const data = async (res: Response) => await res.json() as any;
+    const budgetSnapshot = async () => {
+        const response = await call(rider, '/rider/orders/order-a/merchant-purchases');
+        assert.equal(response.status, 200);
+        return (await data(response)).budget;
+    };
+    assert.deepEqual(await budgetSnapshot(), {funded:10000, allocated:0, refunded:0, reserved:0, remaining:10000});
     assert.equal((await call(otherRider, '/merchant-payments', 'POST', body([{ itemId: 'rice', amount: 4000 }]), 'not-assigned')).status, 403);
     assert.equal((await call(rider, '/merchant-payments', 'POST', body([{ itemId: 'not-in-list', amount: 4000 }]), 'bad-item')).status, 400);
     const creation = await call(rider, '/merchant-payments', 'POST', body([{ itemId: 'rice', amount: 4000 }]), 'rice-first');
@@ -38,6 +44,7 @@ test("list QR purchases reserve distinct items, require the correct merchant and
     assert.equal(creation.status, 201, JSON.stringify(created));
     const payment = created.payment;
     assert.match(payment.purchase_code, /^LP-[A-F0-9]{16}$/);
+    assert.deepEqual(await budgetSnapshot(), {funded:10000, allocated:0, refunded:0, reserved:4000, remaining:6000});
     assert.equal((await call(rider, '/merchant-payments', 'POST', body([{ itemId: 'rice', amount: 4000 }]), 'rice-first')).status, 200, 'same request retries safely');
     assert.equal((await call(rider, '/merchant-payments', 'POST', body([{ itemId: 'rice', amount: 4000 }]), 'rice-again')).status, 409, 'one item cannot be paid twice');
     assert.equal((await call(rider, '/merchant-payments', 'POST', body([{ itemId: 'oil', amount: 7000 }]), 'over-budget')).status, 409, 'pending requests reserve the funded budget');
@@ -49,6 +56,7 @@ test("list QR purchases reserve distinct items, require the correct merchant and
     const confirmed = await data(await call(owner, `/merchant-payments/${payment.id}/merchant-confirm`, 'POST', { amount: 4000 }));
     assert.equal(confirmed.payment.delivery_pending, true, JSON.stringify(confirmed));
     assert.equal(confirmed.payment.status, 'held');
+    assert.deepEqual(await budgetSnapshot(), {funded:10000, allocated:4000, refunded:0, reserved:0, remaining:6000});
     await call(owner, `/merchant-payments/${payment.id}/merchant-confirm`, 'POST', { amount: 4000 });
     let balance = (await db.execute("SELECT held,available FROM merchant_balances WHERE merchant_id='merchant-a' AND environment='sandbox'")).rows[0];
     assert.equal(balance.held, 4000);
@@ -58,6 +66,7 @@ test("list QR purchases reserve distinct items, require the correct merchant and
     assert.equal(balance.available, 0, 'rider cannot cause an early release');
     const oil = await data(await call(rider, '/merchant-payments', 'POST', body([{ itemId: 'oil', amount: 3000 }]), 'oil-first'));
     assert.equal((await call(rider, `/merchant-payments/${oil.payment.id}/rider-cancel`, 'POST')).status, 200);
+    assert.deepEqual(await budgetSnapshot(), {funded:10000, allocated:4000, refunded:0, reserved:0, remaining:6000});
     const oilRetry = await call(rider, '/merchant-payments', 'POST', { ...body([{ itemId: 'oil', amount: 3000 }]), outletCode: 'TEST-LIST-QR-B' }, 'oil-retry');
     assert.equal(oilRetry.status, 201, 'cancelled requests release item reservation');
     assert.equal((await call(rider, '/orders/order-a/deliver', 'POST', {})).status, 409, 'pending purchases prevent departure');

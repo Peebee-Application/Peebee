@@ -987,6 +987,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         destinationLng?: number;
         paymentRail?: "escrow" | "float";
         bundleWithOrderId?: string;
+        expectedTotal?: number;
       },
     ) {
       return request<{ order: OrderRow }>(`/v1/restaurants/${restaurantId}/order`, {
@@ -3374,9 +3375,10 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         body: JSON.stringify(input),
       });
     },
-    async getMerchantCrmCustomers() {
+    async getMerchantCrmCustomers(pagination?: { offset: number; limit: number }) {
       return request<{
         customers: StoreCustomerLoyalty[];
+        pagination?: { offset: number; limit: number; hasMore: boolean };
         summary: {
           totalCustomers: number;
           vipCount: number;
@@ -3384,7 +3386,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
           b2bCount: number;
           totalLoyaltyBalanceUgx: number;
         };
-      }>("/v1/merchants/me/crm-customers");
+      }>(pagination ? `/v1/merchants/me/crm-customers?offset=${pagination.offset}&limit=${pagination.limit}` : "/v1/merchants/me/crm-customers");
     },
     async getMerchantSuppliers() {
       return request<{ suppliers: StoreSupplier[] }>("/v1/merchants/me/suppliers");

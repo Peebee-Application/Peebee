@@ -278,6 +278,10 @@ export default function MerchantProStorePage() {
   const [posSales, setPosSales] = useState<StorePosSale[]>([]);
   const [stockTransfers, setStockTransfers] = useState<StoreStockTransfer[]>([]);
   const [crmCustomers, setCrmCustomers] = useState<StoreCustomerLoyalty[]>([]);
+  const [crmPage, setCrmPage] = useState<{ offset: number; limit: number; hasMore: boolean } | null>(null);
+  const [crmPageBusy, setCrmPageBusy] = useState(false);
+  const [crmError, setCrmError] = useState("");
+  const crmRequest = useRef(0);
 
   // Phase 4 states: Suppliers, POs, Bundles, Win-Back
   const [suppliers, setSuppliers] = useState<StoreSupplier[]>([]);
@@ -497,9 +501,32 @@ export default function MerchantProStorePage() {
     window.scrollTo({ top: 0 });
   }
 
+  async function loadCrmPage(offset: number) {
+    if (!merchant || crmPageBusy || loading || store?.merchant_id !== merchant.id) return;
+    const request = ++crmRequest.current;
+    const storeRequest = loadRequest.current;
+    setCrmPageBusy(true);
+    setCrmError("");
+    try {
+      const result = await api.getMerchantCrmCustomers({ offset, limit: 50 });
+      if (request !== crmRequest.current || storeRequest !== loadRequest.current) return;
+      setCrmCustomers(result.customers);
+      setCrmSummary(result.summary);
+      setCrmPage(result.pagination ?? null);
+    } catch (err) {
+      if (request === crmRequest.current && storeRequest === loadRequest.current) setCrmError(errorMessage(err));
+    } finally {
+      if (request === crmRequest.current && storeRequest === loadRequest.current) setCrmPageBusy(false);
+    }
+  }
+
   async function loadData() {
     if (!merchant) return;
     const request = ++loadRequest.current;
+    ++crmRequest.current;
+    setCrmPageBusy(false);
+    setCrmPage(null);
+    setCrmError("");
     setLoading(true);
     setError("");
     const unavailable: string[] = [];
@@ -540,9 +567,8 @@ export default function MerchantProStorePage() {
           (s.plan?.isElite ? api.getMerchantEliteAnalytics() : Promise.resolve({analytics: null})).catch(() => { failed("POS report"); return { analytics: previous ? analytics : null }; }),
           (s.plan?.isElite ? api.getMerchantPosSales() : Promise.resolve({sales: []})).catch(() => { failed("PosSales"); return { sales: previous ? posSales : [] }; }),
           (s.plan?.isElite ? api.getMerchantStockTransfers() : Promise.resolve({transfers: []})).catch(() => { failed("StockTransfers"); return { transfers: previous ? stockTransfers : [] }; }),
-          (s.plan?.isElite ? api.getMerchantCrmCustomers() : Promise.resolve({customers: [], summary: null})).catch(() => { failed("CrmCustomers"); return {
-            customers: [],
-            summary: { totalCustomers: 0, vipCount: 0, repeatCount: 0, b2bCount: 0, totalLoyaltyBalanceUgx: 0 },
+          (s.plan?.isElite ? api.getMerchantCrmCustomers({ offset: 0, limit: 50 }) : Promise.resolve({customers: [], summary: null, pagination: undefined})).catch(() => { failed("CrmCustomers"); return {
+            customers: [], summary: null, pagination: undefined,
           }; }),
           (s.plan?.features?.catalog ? api.getMerchantStorefrontSections() : Promise.resolve({sections: []})).catch(() => { failed("StorefrontSections"); return { sections: previous ? storefrontSections : [] }; }),
           (s.plan?.isElite ? api.getMerchantSmsLogs() : Promise.resolve({logs: []})).catch(() => { failed("SmsLogs"); return { logs: previous ? smsLogs : [] }; }),
@@ -569,7 +595,12 @@ export default function MerchantProStorePage() {
         setPosSales(posRes.sales || []);
         setStockTransfers(trfRes.transfers || []);
         setCrmCustomers(crmRes.customers || []);
+        setCrmPage(crmRes.pagination ?? null);
         if (crmRes.summary) setCrmSummary(crmRes.summary);
+        else {
+          setCrmSummary({ totalCustomers: 0, vipCount: 0, repeatCount: 0, b2bCount: 0, totalLoyaltyBalanceUgx: 0 });
+          if (s.plan?.isElite) setCrmError("Customer directory could not load. Retry before relying on these totals.");
+        }
         setAnalytics(anaRes.analytics);
 
         if (invRes.outlets?.[0] && !selectedInvOutlet) {
@@ -2556,39 +2587,37 @@ export default function MerchantProStorePage() {
                     </p>
                   </div>
                   <span className="rounded-full bg-gold/15 px-3 py-1 text-xs font-black text-gold">
-                    {crmSummary.totalCustomers} Buyers
+                    {crmError && !crmPage ? "Totals unavailable" : `${crmSummary.totalCustomers} Buyers`}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2.5">
                   <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3">
                     <span className="text-[10px] font-bold uppercase text-gold">VIP Tier Buyers</span>
-                    <p className="mt-1 text-lg font-black text-ink">{crmSummary.vipCount}</p>
+                    <p className="mt-1 text-lg font-black text-ink">{crmError && !crmPage ? "—" : crmSummary.vipCount}</p>
                   </div>
                   <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3">
                     <span className="text-[10px] font-bold uppercase text-ink-500">Repeat Buyers</span>
-                    <p className="mt-1 text-lg font-black text-ink">{crmSummary.repeatCount}</p>
+                    <p className="mt-1 text-lg font-black text-ink">{crmError && !crmPage ? "—" : crmSummary.repeatCount}</p>
                   </div>
                   <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3">
                     <span className="text-[10px] font-bold uppercase text-ink-500">Points Available</span>
                     <p className="mt-1 font-mono text-sm font-black text-gold">
-                      {ugx(crmSummary.totalLoyaltyBalanceUgx)}
+                      {crmError && !crmPage ? "—" : ugx(crmSummary.totalLoyaltyBalanceUgx)}
                     </p>
                   </div>
                 </div>
 
-                {crmCustomers.length === 0 ? (
+                {crmError && <p role="alert" className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3 text-xs">{crmError} <button type="button" className="font-bold underline" onClick={() => void loadCrmPage(crmPage?.offset ?? 0)} disabled={crmPageBusy || loading}>Retry</button></p>}
+                {crmCustomers.length === 0 && !crmError ? (
                   <div className="rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-xs text-ink-500">
-                    Customer profiles and VIP loyalty points populate automatically as shoppers purchase on your
-                    Dedicated Storefront, the Peebee App, or your Walk-In POS Register.
+                    {crmPage && crmPage.offset > 0 ? "No buyers on this page. Return to the previous page or refresh the directory." : "Customer profiles and VIP loyalty points populate as shoppers purchase on your dedicated storefront, Peebee app or walk-in POS register."}
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {crmSummary.totalCustomers > crmCustomers.length && (
-                      <p role="status" className="text-xs text-ink-500">
-                        Showing {crmCustomers.length} of {crmSummary.totalCustomers} recorded buyers, ordered by spend. The totals above include all recorded buyers.
-                      </p>
-                    )}
+                    {crmCustomers.length > 0 && <p role="status" className="text-xs text-ink-500">
+                      Showing {(crmPage?.offset ?? 0) + 1}–{(crmPage?.offset ?? 0) + crmCustomers.length} of {crmSummary.totalCustomers} recorded buyers, ordered by spend. Totals cover all recorded buyers; rankings may change as new sales arrive.
+                    </p>}
                     {crmCustomers.map((cust) => (
                       <div
                         key={cust.id}
@@ -2623,6 +2652,10 @@ export default function MerchantProStorePage() {
                     ))}
                   </div>
                 )}
+                {crmPage && (crmPage.offset > 0 || crmPage.hasMore) && <div className="flex justify-between gap-3">
+                  <button type="button" disabled={crmPageBusy || loading || crmPage.offset === 0} className="rounded-xl border border-[var(--border-faint)] px-4 py-2 text-sm disabled:opacity-40" onClick={() => void loadCrmPage(Math.max(0, crmPage.offset - crmPage.limit))}>Previous</button>
+                  <button type="button" disabled={crmPageBusy || loading || !crmPage.hasMore} className="rounded-xl border border-[var(--border-faint)] px-4 py-2 text-sm disabled:opacity-40" onClick={() => void loadCrmPage(crmPage.offset + crmPage.limit)}>{crmPageBusy ? "Loading…" : "Next"}</button>
+                </div>}
               </div>
             </div>
           )}
