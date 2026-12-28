@@ -525,7 +525,7 @@ contractRoutes.get("/earnings", async (c) => {
   const user = c.get("user");
   const w = (await db.execute({
     sql: `SELECT COALESCE(SUM(paid_to_worker_ugx), 0) AS paid,
-                 COALESCE(SUM(CASE WHEN status IN ('active', 'disputed') THEN price_ugx - (SELECT COALESCE(SUM(m.amount_ugx - m.worker_fee_ugx), 0) FROM talent_milestones m WHERE m.contract_id = talent_contracts.id AND m.status = 'released') ELSE 0 END), 0) AS upcoming,
+                 COALESCE(SUM(CASE WHEN status IN ('active', 'disputed') THEN (SELECT COALESCE(SUM(m.amount_ugx - m.worker_fee_ugx), 0) FROM talent_milestones m WHERE m.contract_id = talent_contracts.id AND m.status IN ('pending', 'submitted')) ELSE 0 END), 0) AS upcoming,
                  COUNT(*) AS contracts
           FROM talent_contracts WHERE worker_id = ?`,
     args: [user.sub],
