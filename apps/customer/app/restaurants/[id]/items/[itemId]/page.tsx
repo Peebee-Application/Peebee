@@ -1,3 +1,4 @@
+import { foodPrepLabel } from "../../../../../lib/food-prep";
 import type { Metadata } from "next";
 import { SharedItemGate } from "../../../../../components/SharedItemGate";
 import { absoluteImage, dishJsonLd, dishPath, dishText, fetchPublicDish, jsonLd, SITE_URL, ugx } from "../../../../../lib/public-share";
@@ -53,7 +54,7 @@ export default async function DishPage({ params }: Props) {
           image: dish.item.photo ? absoluteImage(dish.item.photo) : null,
           description: text.longDescription,
           details: [
-            dish.item.prepTimeMinutes ? `Ready in about ${dish.item.prepTimeMinutes} minutes` : "",
+            foodPrepLabel(dish.item.prepTimeMinutes) ?? "",
             ...dish.item.options.filter((o) => o.choices.length).map((o) =>
               `${o.name}${o.required ? "" : " (optional)"}: ${o.choices.map((c) => (c.priceDelta > 0 ? `${c.name} +${ugx(c.priceDelta)}` : c.name)).join(", ")}`),
             dish.restaurant.address ? `${dish.restaurant.name}: ${dish.restaurant.address}` : "",
