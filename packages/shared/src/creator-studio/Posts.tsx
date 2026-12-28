@@ -2,11 +2,12 @@
 
 import type { PostStatus, PostView } from "../index.js";
 import { BarChart3, Eye, FileText, Images, Music, Send, Trash2, Video } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { CsNotice } from "./kit.js";
 import { useStudio, StudioLink } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
 import { compactNumber, timeAgo, ugx } from "./format.js";
+import { postScheduleDetail } from "./post-schedule.js";
 
 const FILTERS: Array<{ id: PostStatus | "all"; label: string }> = [
   { id: "all", label: "All" }, { id: "published", label: "Published" }, { id: "draft", label: "Drafts" }, { id: "scheduled", label: "Scheduled" }, { id: "review", label: "In review" }, { id: "removed", label: "Removed" },
@@ -19,7 +20,6 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   removed: { label: "Removed", cls: " cs-pill--red" },
 };
 const TYPE_ICON: Record<string, typeof FileText> = { video: Video, live: Video, audio: Music, poll: BarChart3, images: Images, carousel: Images, image: Images, text: FileText };
-const goesLive = (at: string) => new Date(`${at.replace(" ", "T")}Z`).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** Your posts: an inset 2×3 filter grid, then one card per post with paired actions. "Create a post" sits in the bottom nav. */
 export default function MyPostsPage() {
@@ -29,17 +29,37 @@ export default function MyPostsPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    api.myPosts(filter === "all" ? undefined : filter).then((r) => setPosts(r.posts)).catch((e) => setError(errorMessage(e)));
-  }, [filter]);
-  useEffect(load, [load]);
+  const [reload, setReload] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    let active = true;
+    setPosts(null);
+    setError(null);
+    api.myPosts(filter === "all" ? undefined : filter).then((r) => {
+      if (active) setPosts(r.posts);
+    }).catch((e) => {
+      if (active) setError(errorMessage(e));
+    });
+    return () => { active = false; };
+  }, [api, filter, reload]);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  function refresh() {
+    setNow(Date.now());
+    setPosts(null);
+    setError(null);
+    setReload((version) => version + 1);
+  }
 
   async function act(id: string, fn: () => Promise<unknown>) {
     setBusy(id);
     setError(null);
     try {
       await fn();
-      load();
+      refresh();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -51,8 +71,9 @@ export default function MyPostsPage() {
     <div className="cs cs--posts">
       <h1 className="page-title">Your posts</h1>
       <div className="cs-track" role="group" aria-label="Post filters">
-        {FILTERS.map((f) => <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} className={filter === f.id ? "cs-chip is-on" : "cs-chip"}>{f.label}</button>)}
+        {FILTERS.map((f) => <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => { if (filter !== f.id) { setPosts(null); setError(null); setFilter(f.id); } }} className={filter === f.id ? "cs-chip is-on" : "cs-chip"}>{f.label}</button>)}
       </div>
+      <button type="button" className="cs-btn cs-btn--sm" onClick={refresh} disabled={posts === null && !error}>Refresh posts</button>
       {error && <CsNotice tone="error">{error}</CsNotice>}
       {posts === null && !error && <p className="cs-empty" aria-busy="true">Loading…</p>}
       {posts?.length === 0 && <p className="cs-empty">Nothing here yet. <StudioLink href="/studio/new">Create a post</StudioLink></p>}
@@ -82,7 +103,7 @@ export default function MyPostsPage() {
                 <p className="cs-post-meta">
                   {p.status === "published"
                     ? <>{compactNumber(p.counts.views)} views · {compactNumber(p.counts.likes)} likes<br />{compactNumber(p.counts.comments)} comments · {timeAgo(p.publishedAt)}{access}</>
-                    : p.status === "scheduled" && p.scheduledAt ? `Goes live ${goesLive(p.scheduledAt)}${access}` : `Saved ${timeAgo(p.createdAt)} ago${access}`}
+                    : p.status === "scheduled" ? `${postScheduleDetail(p.scheduledAt, now)}${access}` : `Saved ${timeAgo(p.createdAt)} ago${access}`}
                 </p>
               </div>
             </div>
