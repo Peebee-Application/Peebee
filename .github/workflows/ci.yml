@@ -61,6 +61,8 @@ jobs:
         run: pnpm --filter api exec tsx --test ../admin/lib/video-preview.test.ts
       - name: Admin Hire dispute review checks
         run: pnpm --filter api exec tsx --test ../admin/lib/talent-dispute-review.test.ts
+      - name: Customer ambulance request disclosure tests
+        run: pnpm --filter api exec tsx --test ../customer/lib/ambulance-request.test.ts
       - name: Customer Spaces Practice booking terms tests
         run: pnpm --filter api exec tsx --test ../customer/lib/practice/spaces-bookings.test.ts
       - name: Menu editor save and retry tests
@@ -85,6 +87,12 @@ jobs:
         run: pnpm --filter api exec tsx --test --test-concurrency=4 src/schools/sprouts/*.integration.test.ts
       - name: School family Kampala week regression
         run: pnpm --filter api exec tsx --test ../customer/app/learn/school-family/week.test.ts
+      - name: Rides booking review and participant presentation
+        run: pnpm --filter api exec tsx --test ../customer/lib/selfdrive-booking-review.test.ts ../customer/lib/selfdrive-extension-review.test.ts ../customer/lib/selfdrive-inspection-review.test.ts ../partner/lib/selfdrive-return-review.test.ts ../customer/lib/ride-passengers.test.ts ../rider/lib/ride-participants.test.ts ../customer/lib/car-fare-review.test.ts ../../packages/shared/src/practice-car-fare.test.ts ../../packages/shared/src/practice-rideshare-checkout.test.ts ../customer/lib/boda-review.test.ts ../rider/lib/ride-stop-itinerary.test.ts ../customer/lib/vip-quote-review.test.ts ../../packages/shared/src/practice-vip-quote.test.ts ../partner/lib/vip-fleet-calendar.test.ts ../customer/lib/emergency-call.test.ts ../../packages/shared/src/ambulance-transport-status.test.ts ../customer/lib/rideshare-segment-review.test.ts ../customer/lib/vip-retained-review.test.ts ../customer/lib/ride-time-fee-records.test.ts
+      - name: Move quote review and fleet term disclosures
+        run: node --experimental-strip-types --test apps/customer/scripts/move-quote-review.test.mjs apps/partner/lib/terms.test.mjs apps/customer/scripts/move-handover-review.test.mjs apps/partner/lib/onboarding.test.mjs apps/partner/lib/vehicle-readiness.test.mjs apps/partner/scripts/move-driver-review.test.mjs apps/partner/lib/deal-history.test.mjs packages/shared/scripts/move-incident-review.test.mjs
+      - name: Customer TaxiPress booking and receipt disclosures
+        run: pnpm --filter api exec tsx --test ../customer/lib/taxipress-disclosure.test.ts
       - name: Customer cart and card pricing tests
         run: pnpm --filter api exec tsx --test ../customer/lib/cart.test.ts ../customer/lib/product-pricing.test.ts ../customer/lib/buy-home.test.ts ../customer/lib/shopping-features.test.ts ../customer/lib/hive-home.test.ts ../customer/lib/food-subhome.test.ts ../customer/lib/eat-home.test.ts ../customer/lib/home-screensaver.test.ts ../customer/lib/wallet-css.test.ts ../customer/lib/wallet-when.test.ts ../customer/lib/wallet-contact.test.ts ../customer/lib/wallet-load.test.ts ../customer/lib/sw-cache.test.ts ../customer/lib/learn-reviewed-practice.test.ts ../customer/lib/stale-fetch.test.ts ../customer/lib/nav-layout.test.ts ../customer/lib/nav-up.test.ts ../customer/lib/fix-flow.test.ts ../customer/lib/clean-home.test.ts ../customer/lib/hire-home.test.ts ../customer/lib/practice-talent.test.ts ../customer/components/laundry/laundry-package-photo.test.ts ../customer/lib/ride-home.test.ts ../customer/lib/ride-search-cancel.test.ts ../customer/lib/dish-paper.test.ts ../customer/lib/dish-cart-reviews.test.ts ../customer/lib/venue-home.test.ts ../customer/lib/venue-page.test.ts ../customer/lib/clarion-updates.test.ts ../customer/lib/spotlight-feed.test.ts
 

@@ -9,8 +9,7 @@ import { api, errorMessage } from "../../../../lib/api";
 import { useRegisterNavBack } from "../../../../lib/nav-primary-action";
 import { goUpFromModule } from "../../../../lib/nav-up";
 import { ordinal } from "../../../../lib/taxipress-draft";
-
-const PAY: Record<TaxipressBooking["paymentStatus"], string> = { unpaid: "Payment due", paid: "Paid", pay_driver: "Pay the driver", cancelled: "Cancelled" };
+import { ticketPayment } from "../../../../lib/taxipress-disclosure";
 
 /** Every TaxiPress ticket: active ones first, past ones on the second tab. */
 export default function MyTicketsPage() {
@@ -55,7 +54,7 @@ export default function MyTicketsPage() {
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gold/15 text-gold"><Ticket className="h-5 w-5" aria-hidden /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-base font-bold text-ink">{taxipressTown(b.route.fromName)} → {taxipressTown(b.route.toName)}</span>
-                <span className="block truncate text-xs text-ink-500"><span className="font-mono">{b.taxi.plate}</span> · {b.sharedWithMe ? `Sent by ${b.sentBy ?? "a friend"}` : PAY[b.paymentStatus]}</span>
+                <span className="block truncate text-xs text-ink-500"><span className="font-mono">{b.taxi.plate}</span> · {b.sharedWithMe ? `Sent by ${b.sentBy ?? "a friend"}` : ticketPayment(b).label}</span>
               </span>
               <span className="shrink-0 text-xs font-bold text-gold">{state(b)}</span>
               <ChevronRight className="h-4 w-4 shrink-0 text-ink-500" aria-hidden />

@@ -4,11 +4,12 @@ import { PracticeVehiclePhotoCredits } from "../../../components/PracticeVehicle
 
 import { useRegisterNavPrimaryAction, useRegisterNavBack } from "../../../lib/nav-primary-action";
 import { DatePicker } from "@peebee/shared/date-time-picker";
-import type { Rental, RentalInspection, RentalVehicle, SelfDriveResidenceMethod, SelfDriveRenterKycProfile } from "@peebee/shared";
+import type { Rental, RentalExtension, RentalInspection, RentalVehicle, SelfDriveResidenceMethod, SelfDriveRenterKycProfile } from "@peebee/shared";
 import { ChevronLeft, Crown, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../../lib/api";
+import { createRentalReview, renterDocumentsReady, reviewedRentalRequest, RentalReviewError, type RentalReview } from "../../../lib/selfdrive-booking-review";
 import { BookingDateTimePicker, BookingDropdown } from "../../../components/places/BookingDateTimePicker";
 import type { PlaceResult } from "../../../components/PlaceFlow";
 import { useRoadRoute } from "../../../lib/useRoadRoute";
@@ -16,6 +17,8 @@ import { RentalVehicleGallery } from "../../../components/RentalVehicleGallery";
 import { RentalCarDetails } from "../../../components/RentalCarDetails";
 import { loadSelfDriveRoute } from "../../../lib/selfdrive-route";
 import { InspectionWalkaroundModal } from "../../../components/InspectionWalkaroundModal";
+import { reviewedInspection, currentPin } from "../../../lib/selfdrive-inspection-review";
+import { extensionEnd, matchesExtensionReview, extensionStatus, type ExtensionQuote } from "../../../lib/selfdrive-extension-review";
 import { Select } from "@peebee/shared/select";
 
 const ugx = (n: number | null) => `UGX ${Number(n ?? 0).toLocaleString("en-UG")}`;
@@ -65,25 +68,34 @@ export default function RentPage() {
   const [tripDistanceOverrides, setTripDistanceOverrides] = useState<Record<string, number | null>>({});
   const [renterProfile, setRenterProfile] = useState<SelfDriveRenterKycProfile | null>(null);
   const [kycOpen, setKycOpen] = useState(false);
-  const [pendingVehicle, setPendingVehicle] = useState<RentalVehicle | null>(null);
+  const [review, setReview] = useState<(RentalReview & { licenceNumber: string; licenceExpiry: string }) | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [nin, setNin] = useState("");
   const [residentialAddress, setResidentialAddress] = useState("");
   const [residenceMethod, setResidenceMethod] = useState<SelfDriveResidenceMethod>("rent_and_landlord_letter");
   const [nationalIdFile, setNationalIdFile] = useState<File | null>(null);
+  const [permitPhoto, setPermitPhoto] = useState<File | null>(null);
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [permitClass, setPermitClass] = useState("");
   const [rentReceiptFile, setRentReceiptFile] = useState<File | null>(null);
   const [landlordLetterFile, setLandlordLetterFile] = useState<File | null>(null);
   const [residenceBillFile, setResidenceBillFile] = useState<File | null>(null);
   const [tenancyStart, setTenancyStart] = useState("");
   const [tenancyEnd, setTenancyEnd] = useState("");
   const [kycBusy, setKycBusy] = useState(false);
-  const [issuedPins, setIssuedPins] = useState<Record<string, { pin: string; phase: string; expiresAt?: string }>>({});
+  const [issuedPins, setIssuedPins] = useState<Record<string, { pin: string; phase: string; expiresAt?: string; inspectionId?: string }>>({});
   const [disputeNotes, setDisputeNotes] = useState<Record<string, string>>({});
   const [extHours, setExtHours] = useState<Record<string, string>>({});
-  const [termsVersion] = useState("2026-12-v1");
+  const [extensions, setExtensions] = useState<Record<string, RentalExtension[]>>({});
+  const [extensionReview, setExtensionReview] = useState<ExtensionQuote | null>(null);
+  const [extensionAccepted, setExtensionAccepted] = useState(false);
+  const extensionPending = useRef(false);
   const [incidentOpen, setIncidentOpen] = useState<string | null>(null);
   const [incidentType, setIncidentType] = useState<"breakdown" | "collision" | "lost_keys" | "replacement_requested">("breakdown");
   const [incidentNote, setIncidentNote] = useState("");
-  const [bookingKeyMap, setBookingKeyMap] = useState<Record<string, string>>({});
+  const bookingKeyMap = useRef<Record<string, string>>({});
+  const bookingPending = useRef(false);
   const [inspectionModal, setInspectionModal] = useState<{
     rentalId: string;
     plate?: string | null;
@@ -92,14 +104,19 @@ export default function RentPage() {
     readOnly?: boolean;
     existing?: RentalInspection | null;
     comparison?: RentalInspection | null;
+    acknowledge?: boolean;
   } | null>(null);
 
-  const openInspection = async (r: Rental, phase: "pickup" | "return") => {
+  const openInspection = async (r: Rental, phase: "pickup" | "return", mode: "view" | "review" | "own" = "view") => {
     setBusy(`insp_${r.id}`);
     try {
       const res = await api.getRentalInspections(r.id);
-      const existing = phase === "pickup" ? res.pickup : res.return;
-      const comparison = phase === "return" ? res.pickup : null;
+      const all = res.allInspections ?? [res.pickup, res.return].filter((i): i is RentalInspection => Boolean(i));
+      const existing = mode === "own" ? [...all].reverse().find((i) => i.phase === phase && i.inspector_role === "renter") ?? null
+        : mode === "review" ? reviewedInspection(all, phase, r.id)
+        : phase === "pickup" ? res.pickup : res.return;
+      if (mode === "review" && !existing) throw new Error("A complete inspection is not yet available for review.");
+      const comparison = phase === "return" ? reviewedInspection(all, "pickup", r.id) ?? res.pickup : null;
       setInspectionModal({
         rentalId: r.id,
         plate: r.plate,
@@ -107,7 +124,8 @@ export default function RentPage() {
         phase,
         existing,
         comparison,
-        readOnly: r.status === "completed" || (phase === "pickup" && r.status === "active"),
+        readOnly: mode !== "own",
+        acknowledge: mode === "review",
       });
     } catch (err) {
       setError(errorMessage(err));
@@ -121,7 +139,15 @@ export default function RentPage() {
   const rentalEnd = () => rentalEndAt(startsAt, periodType, hourCount, dayCount);
 
   const loadMine = useCallback(() => {
-    api.myRentals().then((r) => setMine(r.rentals)).catch(() => undefined);
+    api.myRentals().then((r) => {
+      setMine(r.rentals);
+      for (const rental of r.rentals) {
+        if (rental.vehicle_id.startsWith("practice-rent-") || rental.vehicle_id.startsWith("demo-rent-")) continue;
+        api.getRentalExtensions(rental.id)
+          .then((result) => setExtensions((prev) => ({ ...prev, [rental.id]: result.extensions })))
+          .catch(() => undefined);
+      }
+    }).catch(() => undefined);
   }, []);
   useEffect(() => {
     loadMine();
@@ -149,11 +175,18 @@ export default function RentPage() {
     return () => { active = false; };
   }, []);
 
+  function clearReview() {
+    setReview(null);
+    setTermsAccepted(false);
+    setAgeConfirmed(false);
+  }
+
   async function continueToPayment(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     setNotice("");
-    if (!selectedVehicle) return;
+    if (!selectedVehicle || busy || kycOpen || kycBusy) return;
+    clearReview();
     if (!startsAt || startsAt < defaultPickup()) {
       setError("Choose a pickup time at least 30 minutes ahead.");
       return;
@@ -165,9 +198,14 @@ export default function RentPage() {
     }
     setBusy("availability");
     try {
-      const res = await api.rentalSearch(new Date(startsAt).toISOString(), end.toISOString());
-      const available = res.vehicles.filter((vehicle) => vehicle.hourlyEnabled !== false || vehicle.halfDayEnabled !== false || vehicle.fullDayEnabled !== false);
-      const refreshedSelection = available.find((vehicle) => vehicle.id === selectedVehicle.id);
+      const startIso = new Date(startsAt).toISOString();
+      const endIso = end.toISOString();
+      const [res, profile] = await Promise.all([
+        api.rentalSearch(startIso, endIso),
+        api.selfDriveRenterProfile(),
+      ]);
+      setRenterProfile(profile);
+      const refreshedSelection = res.vehicles.find((vehicle) => vehicle.id === selectedVehicle.id);
       if (!refreshedSelection) {
         setSelectedVehicle(null);
         setBookingStep(null);
@@ -175,80 +213,77 @@ export default function RentPage() {
         return;
       }
       setSelectedVehicle(refreshedSelection);
-      let profile = renterProfile;
-      if (!profile) {
-        profile = await api.selfDriveRenterProfile();
-        setRenterProfile(profile);
-      }
-      if (profile.status !== "approved") {
-        setKycOpen(true);
+      const currentReview = createRentalReview(refreshedSelection, {
+        startsAt: startIso, endsAt: endIso, periodType,
+      }, {
+        termsVersion: res.termsVersion, minRenterAge: res.minRenterAge, simulation: profile.isSimulated === true,
+      });
+      if (!renterDocumentsReady(profile)) {
+        setKycOpen(profile.status !== "pending");
         setNotice(profile.status === "pending"
           ? "Your renter documents are awaiting review. Payment becomes available after approval."
-          : "Complete renter identity and residence checks before payment.");
+          : "Complete identity, residence and driving permit verification before payment.");
         return;
       }
+      setKycOpen(false);
+      setReview({ ...currentReview, licenceNumber: licence.trim(), licenceExpiry: expiry });
       setBookingStep("payment");
     } catch (err) {
-      setError(errorMessage(err));
+      setError(err instanceof RentalReviewError ? err.message : errorMessage(err));
     } finally {
       setBusy(null);
     }
   }
 
   async function placeRental(v: RentalVehicle) {
+    if (bookingPending.current || !review || review.vehicleId !== v.id || !renterDocumentsReady(renterProfile) || !termsAccepted || !ageConfirmed) return;
+    bookingPending.current = true;
     setBusy(v.id);
     setError("");
     try {
-      const end = rentalEnd();
-      const expectedTotal = rentalQuote(v, periodType, hourCount, dayCount) + v.deposit;
-      const intentSig = `${v.id}:${startsAt}:${end.toISOString()}:${periodType}:${expectedTotal}`;
-      let requestIdempotencyKey = bookingKeyMap[intentSig];
+      const acceptance = { licenceNumber: review.licenceNumber, licenceExpiry: review.licenceExpiry, termsAccepted, ageConfirmed };
+      const intentSig = JSON.stringify(review);
+      let requestIdempotencyKey = bookingKeyMap.current[intentSig];
       if (!requestIdempotencyKey) {
         requestIdempotencyKey = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `rm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-        setBookingKeyMap((prev) => ({ ...prev, [intentSig]: requestIdempotencyKey! }));
+        bookingKeyMap.current[intentSig] = requestIdempotencyKey;
       }
-      const created = await api.rentalRequest({
-        vehicleId: v.id,
-        startsAt: new Date(startsAt).toISOString(),
-        endsAt: end.toISOString(),
-        licenceNumber: licence,
-        licenceExpiry: expiry,
-        periodType,
-        expectedTotal,
-        quoteVersion: v.quoteVersion,
-        termsAccepted: true,
-        ageConfirmed: true,
-        requestIdempotencyKey,
-      });
+      const created = await api.rentalRequest(reviewedRentalRequest(review, acceptance, requestIdempotencyKey));
       setNotice(created.status === "approved" ? "Demo rental approved. It will start at your selected pickup time." : created.status === "active" ? "Rental confirmed. Your rental clock is running." : "Payment held. Your rental request is with the vehicle owner for approval.");
       setVehicles((current) => current?.filter((vehicle) => vehicle.id !== v.id) ?? current);
       setSelectedVehicle(null);
       setBookingStep(null);
+      clearReview();
       loadMine();
     } catch (err) {
+      const code = err && typeof err === "object" && "code" in err ? err.code : undefined;
+      if (typeof code === "string" && ["quote_changed", "quote_required", "quote_expired", "quote_invalid", "terms_version_changed", "period_unavailable", "not_available", "verification_required", "permit_not_verified", "verification_expired", "dob_missing"].includes(code)) {
+        clearReview();
+        setBookingStep("details");
+        if (["verification_required", "permit_not_verified", "verification_expired", "dob_missing"].includes(code)) {
+          setKycOpen(true);
+          api.selfDriveRenterProfile().then(setRenterProfile).catch(() => undefined);
+        }
+      }
+      // A network interruption may have occurred after acceptance; refresh the rentals list and keep the same request key.
+      loadMine();
       setError(errorMessage(err));
     } finally {
+      bookingPending.current = false;
       setBusy(null);
     }
   }
 
-  async function acknowledgeInspection(r: Rental, phase: "pickup" | "return") {
-    setBusy(`ack_${r.id}_${phase}`);
-    setError("");
-    try {
-      const res = await api.getRentalInspections(r.id);
-      const insp = phase === "pickup" ? res.pickup : res.return;
-      if (!insp) { setError(`No ${phase} inspection has been uploaded yet.`); return; }
-      const ack = await api.acknowledgeRentalInspection(r.id, insp.id, insp.version);
-      const pin = ack.handoverPin ?? ack.returnPin;
-      if (pin) setIssuedPins((prev) => ({ ...prev, [`${r.id}:${phase}`]: { pin, phase, expiresAt: ack.expiresAt } }));
-      setNotice(pin ? `Confirmed ${phase} inspection. Share PIN ${pin} with the owner in person.` : `Confirmed ${phase} inspection.`);
-      loadMine();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
+  async function acknowledgeInspection(rentalId: string, insp: RentalInspection) {
+    const refreshed = await api.getRentalInspections(rentalId);
+    const current = reviewedInspection(refreshed.allInspections ?? [refreshed.pickup, refreshed.return].filter((i): i is RentalInspection => Boolean(i)), insp.phase, rentalId);
+    if (!current || current.id !== insp.id || current.version !== insp.version) throw new Error("Inspection changed. Close and reopen it to review the latest photos.");
+    const ack = await api.acknowledgeRentalInspection(rentalId, insp.id, insp.version);
+    const pin = ack.handoverPin ?? ack.returnPin;
+    if (!pin) throw new Error("A confirmation PIN was not issued. Refresh the inspection before trying again.");
+    setIssuedPins((prev) => ({ ...prev, [`${rentalId}:${insp.phase}`]: { pin, phase: insp.phase, expiresAt: ack.expiresAt, inspectionId: insp.id } }));
+    setNotice(`Confirmed ${insp.phase} inspection. Share the PIN with the owner in person.`);
+    loadMine();
   }
 
   async function submitDisputeNote(rentalId: string) {
@@ -268,24 +303,47 @@ export default function RentPage() {
     }
   }
 
-  async function requestExtension(r: Rental) {
-    const extraHrs = Math.max(1, Math.min(72, Number(extHours[r.id] || "2") || 2));
-    const nextEnd = new Date(new Date(r.ends_at).getTime() + extraHrs * 3_600_000).toISOString();
-    const hourlyRate = r.hourly_price ?? Math.round((r.rent_amount / Math.max(1, r.days)) * 1.2 / 24);
-    const expectedAdditionalRent = extraHrs * hourlyRate;
+  async function reviewExtension(r: Rental) {
+    const nextEnd = extensionEnd(r.ends_at, extHours[r.id] ?? "2");
+    if (!nextEnd || extensionPending.current) return;
+    extensionPending.current = true;
+    setExtensionReview(null);
+    setExtensionAccepted(false);
     setBusy(`ext_${r.id}`);
     setError("");
     try {
-      const res = await api.requestRentalExtension(r.id, nextEnd, true, {
-        expectedAdditionalRent,
-        termsAccepted: true,
-        termsVersion,
-      });
-      setNotice(`Extension requested (+${extraHrs}h · ${ugx(res.additionalRent)}). Waiting for owner approval.`);
-      loadMine();
+      const quote = await api.getRentalExtensionQuote(r.id, nextEnd);
+      if (!matchesExtensionReview(quote, r, extHours[r.id] ?? "2")) throw new Error("The return time changed. Refresh the rental and review again.");
+      setExtensionReview(quote);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
+      extensionPending.current = false;
+      setBusy(null);
+    }
+  }
+
+  async function requestExtension(r: Rental) {
+    if (extensionPending.current || !extensionReview || !extensionAccepted || !matchesExtensionReview(extensionReview, r, extHours[r.id] ?? "2")) return;
+    extensionPending.current = true;
+    setBusy(`ext_${r.id}`);
+    setError("");
+    try {
+      const res = await api.requestRentalExtension(r.id, extensionReview.requestedEndsAt, true, {
+        expectedAdditionalRent: extensionReview.additionalRent,
+        expectedCurrentEndsAt: extensionReview.currentEndsAt,
+        termsAccepted: extensionAccepted,
+        termsVersion: extensionReview.termsVersion,
+      });
+      setExtensions((prev) => ({ ...prev, [r.id]: [{ id: res.id, rental_id: r.id, requested_ends_at: res.requestedEndsAt, additional_rent: res.additionalRent, status: "requested", expires_at: res.expiresAt }, ...(prev[r.id] ?? []).filter((item) => item.id !== res.id)] }));
+      setNotice(`Extension requested (${ugx(res.additionalRent)}). Your original return time still applies until the owner approves.`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setExtensionReview(null);
+      setExtensionAccepted(false);
+      extensionPending.current = false;
+      loadMine();
       setBusy(null);
     }
   }
@@ -311,7 +369,7 @@ export default function RentPage() {
     setError("");
     setNotice("");
     setSelectedVehicle(v);
-    setPendingVehicle(v);
+    clearReview();
     setBookingStep("details");
     setKycOpen(false);
     setStartsAt(searched.pickup);
@@ -322,17 +380,17 @@ export default function RentPage() {
 
   async function submitRenterProfile(e: React.FormEvent) {
     e.preventDefault();
-    if (!nationalIdFile || (residenceMethod === "rent_and_landlord_letter" && (!rentReceiptFile || !landlordLetterFile)) || (residenceMethod === "bill" && !residenceBillFile)) {
-      setError("Add your National ID scan and the selected proof of residence documents."); return;
+    if (!nationalIdFile || !permitPhoto || !dateOfBirth || licence.trim().length < 4 || !expiry || (residenceMethod === "rent_and_landlord_letter" && (!rentReceiptFile || !landlordLetterFile)) || (residenceMethod === "bill" && !residenceBillFile)) {
+      setError("Add your National ID, residence and driving permit evidence, including your date of birth."); return;
     }
     setKycBusy(true); setError("");
     try {
-      const result = await api.submitSelfDriveRenterProfile({ nin, residentialAddress, residenceMethod, nationalId: nationalIdFile, rentReceipt: rentReceiptFile ?? undefined, landlordLetter: landlordLetterFile ?? undefined, residenceBill: residenceBillFile ?? undefined, tenancyStart: tenancyStart || undefined, tenancyEnd: tenancyEnd || undefined });
+      await api.submitSelfDriveRenterProfile({ nin, residentialAddress, residenceMethod, nationalId: nationalIdFile, rentReceipt: rentReceiptFile ?? undefined, landlordLetter: landlordLetterFile ?? undefined, residenceBill: residenceBillFile ?? undefined, tenancyStart: tenancyStart || undefined, tenancyEnd: tenancyEnd || undefined, permitNumber: licence.trim(), permitExpiry: expiry, permitClass: permitClass.trim() || undefined, permitPhoto, dateOfBirth });
       const updated = await api.selfDriveRenterProfile();
       setRenterProfile(updated);
       setKycOpen(false);
-      setNotice(result.status === "approved" ? "Verification approved. Review your rental and payment details to continue." : "Your documents were submitted privately for review. Payment will be available after approval.");
-      if (updated.status === "approved" && pendingVehicle) setBookingStep("payment");
+      setNotice(renterDocumentsReady(updated) ? "Your documents are approved. Continue to refresh availability and review your rental terms." : "Your documents were submitted privately for review. Payment will be available after approval.");
+      setNationalIdFile(null); setPermitPhoto(null); setRentReceiptFile(null); setLandlordLetterFile(null); setResidenceBillFile(null); setNin("");
     } catch (err) { setError(errorMessage(err)); }
     finally { setKycBusy(false); }
   }
@@ -341,7 +399,7 @@ export default function RentPage() {
     try {
       const updated = await api.selfDriveRenterProfile();
       setRenterProfile(updated);
-      if (updated.status === "approved" && pendingVehicle) { setKycOpen(false); setBookingStep("payment"); setNotice("Your profile is approved. Review the rental total to continue to payment."); }
+      if (renterDocumentsReady(updated)) { setKycOpen(false); setNotice("Your profile is approved. Continue to refresh availability and review your rental total."); }
     } catch (err) { setError(errorMessage(err)); }
   }
 
@@ -365,12 +423,13 @@ export default function RentPage() {
   // Booking steps run from the bottom nav's right capsule: "Continue" is an
   // intermediate step (white/grey); paying is the final, gold step. The
   // details step submits the form so its built-in field validation still runs.
-  const rentalTotal = selectedVehicle ? rentalQuote(selectedVehicle, periodType, hourCount, dayCount) + selectedVehicle.deposit : 0;
+  const rentalTotal = review?.expectedTotal ?? 0;
   const periodOff = !!selectedVehicle && ((periodType === "hourly" && selectedVehicle.hourlyEnabled === false) || (periodType === "half_day" && selectedVehicle.halfDayEnabled === false) || (periodType === "full_day" && selectedVehicle.fullDayEnabled === false));
   // Booking steps: Back goes payment → details → available cars.
   useRegisterNavBack(!!selectedVehicle && !!bookingStep, () => {
-    if (bookingStep === "payment") { setBookingStep("details"); return; }
-    setSelectedVehicle(null); setPendingVehicle(null); setBookingStep(null); setKycOpen(false); setError(""); setNotice("");
+    if (busy === "availability" || bookingPending.current) return;
+    if (bookingStep === "payment") { clearReview(); setBookingStep("details"); return; }
+    setSelectedVehicle(null); clearReview(); setBookingStep(null); setKycOpen(false); setError(""); setNotice("");
   });
   useRegisterNavPrimaryAction(
     selectedVehicle && bookingStep === "details"
@@ -378,7 +437,7 @@ export default function RentPage() {
           tone: "step",
           label: busy === "availability" ? "Checking…" : "Continue",
           sublabel: "Verify & pay",
-          disabled: busy === "availability" || periodOff,
+          disabled: busy === "availability" || periodOff || kycOpen || kycBusy,
           busy: busy === "availability",
           onClick: () => (document.getElementById("rent-details-form") as HTMLFormElement | null)?.requestSubmit(),
         }
@@ -389,7 +448,7 @@ export default function RentPage() {
             label: busy === selectedVehicle.id ? "Paying…" : "Pay",
             detail: ugx(rentalTotal),
             sublabel: "Wallet",
-            disabled: busy === selectedVehicle.id,
+            disabled: busy === selectedVehicle.id || !review || !termsAccepted || !ageConfirmed || !renterDocumentsReady(renterProfile),
             busy: busy === selectedVehicle.id,
             onClick: () => placeRental(selectedVehicle),
           }
@@ -406,7 +465,7 @@ export default function RentPage() {
 
       {bookingStep && selectedVehicle ? (
         <>
-          <button type="button" onClick={() => { setSelectedVehicle(null); setPendingVehicle(null); setBookingStep(null); setKycOpen(false); setError(""); setNotice(""); }} className="min-h-9 rounded-full bg-[rgb(var(--surface-muted))] px-3 text-sm font-semibold text-ink">‹ Available cars</button>
+          <button type="button" disabled={busy === "availability" || busy === selectedVehicle.id} onClick={() => { setSelectedVehicle(null); clearReview(); setBookingStep(null); setKycOpen(false); setError(""); setNotice(""); }} className="min-h-9 rounded-full bg-[rgb(var(--surface-muted))] px-3 text-sm font-semibold text-ink">‹ Available cars</button>
           <section className="overflow-hidden rounded-[28px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] shadow-[var(--shadow-card)]">
             <RentalVehicleGallery vehicleId={selectedVehicle.id} photoIds={selectedVehicle.photos ?? []} name={selectedVehicle.name} />
             <div className="space-y-3 p-4">
@@ -429,7 +488,7 @@ export default function RentPage() {
                   { id: "half_day", label: "Half-day · 6 hours", disabled: selectedVehicle.halfDayEnabled === false },
                   { id: "full_day", label: "Full day · 24 hours", disabled: selectedVehicle.fullDayEnabled === false },
                 ]} />
-                {periodType === "hourly" && <label className="block space-y-1 text-xs font-semibold text-ink-500">Number of hours<input aria-label="Number of rental hours" type="number" min={1} max={24} value={hourCount} onChange={(e) => setHourCount(Math.min(24, Math.max(1, Number(e.target.value) || 1)))} className={field} /></label>}
+                {periodType === "hourly" && <label className="block space-y-1 text-xs font-semibold text-ink-500">Number of hours<input aria-label="Number of rental hours" type="number" min={1} max={24} value={hourCount} onChange={(e) => setHourCount(Math.min(24, Math.max(1, Math.floor(Number(e.target.value)) || 1)))} className={field} /></label>}
                 {periodType === "full_day" && maxDays > 1 && <label className="block space-y-1 text-xs font-semibold text-ink-500">Number of days<input aria-label="Number of rental days" type="number" min={1} max={maxDays} value={dayCount} onChange={(e) => setDayCount(Math.min(maxDays, Math.max(1, Math.floor(Number(e.target.value)) || 1)))} className={field} /></label>}
                 <p className="text-xs text-ink-500">Return by {when(rentalEnd().toISOString())}. Rental time starts when the owner hands over the car.</p>
               </div>
@@ -440,36 +499,46 @@ export default function RentPage() {
                 <div className="mt-1 flex justify-between gap-3"><span className="text-ink-500">Refundable deposit</span><b className="text-ink">{ugx(selectedVehicle.deposit)}</b></div>
               </div>
             </form>
-          ) : (
+          ) : review ? (
             <section className="home-card space-y-4">
               <div><p className="text-xs font-bold uppercase tracking-wide text-gold">Payment</p><h2 className="mt-1 text-lg font-bold text-ink">Review your rental</h2></div>
               <div className="space-y-2 rounded-2xl bg-[rgb(var(--surface-muted))] p-4 text-sm">
-                <div className="flex justify-between gap-3"><span className="text-ink-500">Pickup</span><b className="text-right text-ink">{when(new Date(startsAt).toISOString())}</b></div>
-                <div className="flex justify-between gap-3"><span className="text-ink-500">Return</span><b className="text-right text-ink">{when(rentalEnd().toISOString())}</b></div>
-                <div className="flex justify-between gap-3"><span className="text-ink-500">Rental ({periodType.replace("_", " ")})</span><b className="text-ink">{ugx(rentalQuote(selectedVehicle, periodType, hourCount, dayCount))}</b></div>
-                <div className="flex justify-between gap-3"><span className="text-ink-500">Refundable deposit</span><b className="text-ink">{ugx(selectedVehicle.deposit)}</b></div>
-                <div className="border-t border-[var(--border-faint)] pt-2"><div className="flex justify-between gap-3 text-base"><b className="text-ink">Total due now</b><b className="text-ink">{ugx(rentalQuote(selectedVehicle, periodType, hourCount, dayCount) + selectedVehicle.deposit)}</b></div></div>
+                <div className="flex justify-between gap-3"><span className="text-ink-500">Pickup</span><b className="text-right text-ink">{when(review.startsAt)}</b></div>
+                <div className="flex justify-between gap-3"><span className="text-ink-500">Return</span><b className="text-right text-ink">{when(review.endsAt)}</b></div>
+                <div className="flex justify-between gap-3"><span className="text-ink-500">Rental ({review.periodType.replace("_", " ")})</span><b className="text-ink">{ugx(review.rent)}</b></div>
+                <div className="flex justify-between gap-3"><span className="text-ink-500">Refundable deposit</span><b className="text-ink">{ugx(review.deposit)}</b></div>
+                <div className="flex justify-between gap-3"><span className="text-ink-500">Driving permit</span><b className="text-ink">••••{review.licenceNumber.slice(-2)} · expires {review.licenceExpiry}</b></div>
+                <div className="border-t border-[var(--border-faint)] pt-2"><div className="flex justify-between gap-3 text-base"><b className="text-ink">Total due now</b><b className="text-ink">{ugx(review.expectedTotal)}</b></div></div>
               </div>
-              <p className="text-xs text-ink-500">Payment uses your Peebee wallet. Rent and the refundable deposit are held while the vehicle owner responds. The deposit is returned when the car is returned undamaged.</p>
-              <button type="button" onClick={() => setBookingStep("details")} className="min-h-10 w-full rounded-full border border-[var(--border-faint)] px-4 text-sm font-semibold text-ink">Edit booking details</button>
+              <p className="text-xs text-ink-500">Payment uses your Peebee wallet. Rent and the refundable deposit are held while the vehicle owner responds. Pickup and return require inspection and custody confirmation; documented damage or overtime may affect your deposit. The car is not reserved by this price review.</p>
+              <p className="text-xs font-semibold text-ink">{review.termsVersion ? `Rental terms version: ${review.termsVersion}` : "Practice rental terms (simulation)"}</p>
+              <label className="flex items-start gap-2 text-sm font-medium text-ink"><input type="checkbox" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} disabled={busy === selectedVehicle.id} /> I agree to the current rental terms and the total shown above.</label>
+              <label className="flex items-start gap-2 text-sm font-medium text-ink"><input type="checkbox" checked={ageConfirmed} onChange={(e) => setAgeConfirmed(e.target.checked)} disabled={busy === selectedVehicle.id} /> I confirm I am at least {review.minRenterAge} years old.</label>
+              <button type="button" disabled={busy === selectedVehicle.id} onClick={() => { clearReview(); setBookingStep("details"); }} className="min-h-10 w-full rounded-full border border-[var(--border-faint)] px-4 text-sm font-semibold text-ink">Edit booking details</button>
             </section>
-          )}
+          ) : null}
 
-          {renterProfile?.status !== "approved" && (
+          {bookingStep === "details" && !renterProfile?.isSimulated && (
             <section className="home-card space-y-2">
-              <h2 className="text-sm font-bold text-ink">Renter identity and residence verification</h2>
-              <p className="text-xs text-ink-500">Self-drive rentals require your 14-character NIN, a National ID scan and proof of current residence. Documents are reviewed by authorised Peebee staff and are not shared with vehicle owners.</p>
+              <h2 className="text-sm font-bold text-ink">Renter identity, residence and driving permit verification</h2>
+              <p className="text-xs text-ink-500">Self-drive rentals require your 14-character NIN, a National ID scan, proof of current residence, date of birth, and a driving permit. Documents are reviewed by authorised Peebee staff and are not shared with vehicle owners.</p>
+              {renterDocumentsReady(renterProfile) && <p className="text-xs font-semibold text-green">Your driving permit profile is approved. You may update documents if your information changed.</p>}
               {renterProfile?.status === "pending" && <><p className="text-xs font-semibold text-ink">Your documents are awaiting review. {renterProfile.ninMasked ?? "NIN received"}.</p><button type="button" onClick={refreshRenterProfile} className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink">Check review status</button></>}
               {renterProfile?.status === "rejected" && <p className="text-xs font-semibold text-ink">Please correct and resubmit: {renterProfile.reviewNotes ?? "The documents need an update."}</p>}
-              {renterProfile?.status !== "pending" && <button type="button" onClick={() => setKycOpen((value) => !value)} className="min-h-9 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold">{kycOpen ? "Close verification form" : renterProfile?.status === "rejected" ? "Update verification profile" : "Complete renter verification"}</button>}
+              {renterProfile?.status !== "pending" && <button type="button" onClick={() => setKycOpen((value) => !value)} className="min-h-9 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold">{kycOpen ? "Close verification form" : renterProfile?.status === "rejected" || renterProfile?.status === "approved" ? "Update verification profile" : "Complete renter verification"}</button>}
             </section>
           )}
-          {kycOpen && renterProfile?.status !== "approved" && (
+          {bookingStep === "details" && kycOpen && !renterProfile?.isSimulated && (
             <form onSubmit={submitRenterProfile} className="home-card space-y-3">
-              <h2 className="text-sm font-bold text-ink">Identity and residence checks</h2>
+              <h2 className="text-sm font-bold text-ink">Identity, residence and driving permit checks</h2>
               <label className="block space-y-1 text-xs font-semibold text-ink-500">National Identification Number (NIN)<input required value={nin} onChange={(e) => setNin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 14))} maxLength={14} minLength={14} autoComplete="off" placeholder="14-character NIN" className={field} /></label>
               <label className="block space-y-1 text-xs font-semibold text-ink-500">Current residential address<input required minLength={5} maxLength={250} value={residentialAddress} onChange={(e) => setResidentialAddress(e.target.value)} placeholder="Area, street or village, house number or landmark" className={field} /></label>
               <label className="block space-y-1 text-xs font-semibold text-ink-500">Scanned National ID (photo or PDF)<input required type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setNationalIdFile(e.target.files?.[0] ?? null)} className={field} /></label>
+              <label className="block space-y-1 text-xs font-semibold text-ink-500">Date of birth<DatePicker aria-label="Date of birth" required value={dateOfBirth} onValueChange={setDateOfBirth} className={field} /></label>
+              <label className="block space-y-1 text-xs font-semibold text-ink-500">Driving permit number<input required minLength={4} maxLength={30} value={licence} onChange={(e) => setLicence(e.target.value)} className={field} /></label>
+              <label className="block space-y-1 text-xs font-semibold text-ink-500">Driving permit expiry<DatePicker aria-label="Driving permit expiry" required value={expiry} onValueChange={setExpiry} className={field} /></label>
+              <label className="block space-y-1 text-xs font-semibold text-ink-500">Permit class (optional)<input maxLength={40} value={permitClass} onChange={(e) => setPermitClass(e.target.value)} className={field} /></label>
+              <label className="block space-y-1 text-xs font-semibold text-ink-500">Driving permit photo or PDF<input required type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setPermitPhoto(e.target.files?.[0] ?? null)} className={field} /></label>
               <label className="block space-y-1 text-xs font-semibold text-ink-500">Proof of residence<Select sizing="stretch" value={residenceMethod} onValueChange={(v) => setResidenceMethod(v as SelfDriveResidenceMethod)} className={field}><option value="rent_and_landlord_letter">Recent rent receipt + landlord/landlady letter</option><option value="bill">Utility or service bill in my name</option></Select></label>
               {residenceMethod === "rent_and_landlord_letter" ? <>
                 <p className="text-xs text-ink-500">The letter should confirm that you are a tenant and state the tenancy period.</p>
@@ -629,6 +698,8 @@ export default function RentPage() {
           {r.status === "disputed" && (
             <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
               <p className="text-xs text-ink-500">The owner reported a dispute{r.damage_claim > 0 ? ` (${ugx(r.damage_claim)} claimed)` : ""}. Peebee is reviewing it before your deposit is settled.</p>
+              <p className="text-xs font-medium text-ink">{r.keys_returned_confirmed ? "Owner or Peebee recorded the physical vehicle and keys return. Settlement remains under review." : "Physical vehicle and key return is not yet confirmed."}</p>
+              <button type="button" onClick={() => openInspection(r, "return", "own")} className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink">Add your own return evidence</button>
               {r.renter_dispute_note ? (
                 <p className="text-xs font-medium text-ink">Your note: {r.renter_dispute_note}</p>
               ) : (
@@ -639,10 +710,10 @@ export default function RentPage() {
               )}
             </div>
           )}
-          {issuedPins[`${r.id}:pickup`] && r.status === "approved" && (
+          {issuedPins[`${r.id}:pickup`] && r.status === "approved" && r.renter_handover_ack_at && currentPin(issuedPins[`${r.id}:pickup`], r.pickup_inspection_id, now) && (
             <p className="rounded-xl bg-gold/15 px-3 py-2 text-xs font-bold text-ink">Handover PIN: {issuedPins[`${r.id}:pickup`].pin} (share in person at pickup)</p>
           )}
-          {issuedPins[`${r.id}:return`] && r.status === "active" && (
+          {issuedPins[`${r.id}:return`] && r.status === "active" && r.renter_return_ack_at && currentPin(issuedPins[`${r.id}:return`], r.return_inspection_id, now) && (
             <p className="rounded-xl bg-gold/15 px-3 py-2 text-xs font-bold text-ink">Return PIN: {issuedPins[`${r.id}:return`].pin} (share in person on return)</p>
           )}
 
@@ -657,14 +728,15 @@ export default function RentPage() {
                 📸 Pickup Inspection (Photos)
               </button>
             )}
+            {r.status === "approved" && <button type="button" onClick={() => openInspection(r, "pickup", "own")} className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink">Record your own pickup evidence</button>}
             {r.status === "approved" && r.pickup_inspection_id && (
               <button
                 type="button"
                 disabled={busy === `ack_${r.id}_pickup`}
-                onClick={() => acknowledgeInspection(r, "pickup")}
+                onClick={() => openInspection(r, "pickup", "review")}
                 className="min-h-9 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold"
               >
-                Confirm pickup & get PIN
+                Review pickup & get PIN
               </button>
             )}
             {r.status === "active" && (
@@ -677,14 +749,15 @@ export default function RentPage() {
                 >
                   📸 Return Inspection (Photos)
                 </button>
+                <button type="button" onClick={() => openInspection(r, "return", "own")} className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink">Record your own return evidence</button>
                 {r.return_inspection_id && (
                   <button
                     type="button"
                     disabled={busy === `ack_${r.id}_return`}
-                    onClick={() => acknowledgeInspection(r, "return")}
+                    onClick={() => openInspection(r, "return", "review")}
                     className="min-h-9 rounded-full bg-gold px-3 text-xs font-bold text-ink-gold"
                   >
-                    Confirm return & get PIN
+                    Review return & get PIN
                   </button>
                 )}
                 <button
@@ -696,25 +769,35 @@ export default function RentPage() {
                 </button>
               </>
             )}
-            {r.status === "active" && (
-              <div className="flex w-full items-center gap-2 pt-1">
-                <input
-                  type="number"
-                  min={1}
-                  max={72}
-                  value={extHours[r.id] ?? "2"}
-                  onChange={(e) => setExtHours((p) => ({ ...p, [r.id]: e.target.value }))}
-                  aria-label="Extra hours"
-                  className="w-20 rounded-xl border border-[var(--border-faint)] px-2.5 py-1.5 text-xs"
-                />
-                <button
-                  type="button"
-                  disabled={busy === `ext_${r.id}`}
-                  onClick={() => requestExtension(r)}
-                  className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink"
-                >
-                  Request +{extHours[r.id] ?? "2"}h extension
-                </button>
+            {(extensions[r.id] ?? []).map((ext) => (
+              <div key={ext.id} className="w-full rounded-xl border border-[var(--border-faint)] p-3 text-xs">
+                <p className="font-bold text-ink">Extension to {when(ext.requested_ends_at)} · {ugx(ext.additional_rent)}</p>
+                <p className="text-ink-500">{extensionStatus(ext.status, ext.expires_at, now)}</p>
+              </div>
+            ))}
+            {r.status === "active" && (r.vehicle_id.startsWith("demo-rent-") || r.vehicle_id.startsWith("practice-rent-")) && <p className="w-full text-xs text-ink-500">Extension review is not available in this rental simulation.</p>}
+            {r.status === "active" && !r.vehicle_id.startsWith("demo-rent-") && !r.vehicle_id.startsWith("practice-rent-") && (
+              <div className="w-full space-y-2 pt-1">
+                <div className="flex items-center gap-2">
+                  <input type="number" min={1} max={72} step={1} value={extHours[r.id] ?? "2"}
+                    disabled={busy === `ext_${r.id}`}
+                    onChange={(e) => { setExtHours((p) => ({ ...p, [r.id]: e.target.value })); setExtensionReview(null); setExtensionAccepted(false); }}
+                    aria-label="Extra hours" className="w-20 rounded-xl border border-[var(--border-faint)] px-2.5 py-1.5 text-xs" />
+                  <button type="button" disabled={busy === `ext_${r.id}` || !extensionEnd(r.ends_at, extHours[r.id] ?? "2") || (extensions[r.id] ?? []).some((e) => e.status === "requested" && (!e.expires_at || Date.parse(e.expires_at) > now))}
+                    onClick={() => reviewExtension(r)} className="min-h-9 rounded-full bg-gold/15 px-3 text-xs font-bold text-ink disabled:opacity-50">
+                    Review extension price
+                  </button>
+                </div>
+                {extensionReview && matchesExtensionReview(extensionReview, r, extHours[r.id] ?? "2") && (
+                  <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3 text-xs">
+                    <p className="font-bold text-ink">Current return: {when(extensionReview.currentEndsAt)}</p>
+                    <p className="font-bold text-ink">Requested return: {when(extensionReview.requestedEndsAt)}</p>
+                    <p className="font-bold text-ink">Additional rent: {ugx(extensionReview.additionalRent)}</p>
+                    <p className="text-ink-500">The price review does not reserve time. Availability is checked when requesting; the wallet is charged only on owner approval. Keep the original return time until approved.</p>
+                    <label className="flex gap-2"><input type="checkbox" checked={extensionAccepted} onChange={(e) => setExtensionAccepted(e.target.checked)} /> I accept this additional rent and rental terms version {extensionReview.termsVersion}.</label>
+                    <button type="button" disabled={!extensionAccepted || busy === `ext_${r.id}`} onClick={() => requestExtension(r)} className="min-h-10 w-full rounded-full bg-gold px-3 font-bold text-ink-gold disabled:opacity-50">Request reviewed extension</button>
+                  </div>
+                )}
               </div>
             )}
             {incidentOpen === r.id && (
@@ -755,6 +838,7 @@ export default function RentPage() {
           readOnly={inspectionModal.readOnly}
           existingInspection={inspectionModal.existing}
           comparisonInspection={inspectionModal.comparison}
+          onAcknowledge={inspectionModal.acknowledge && inspectionModal.existing ? () => acknowledgeInspection(inspectionModal.rentalId, inspectionModal.existing!) : undefined}
           onClose={() => setInspectionModal(null)}
           onSuccess={() => {
             loadMine();

@@ -1,7 +1,7 @@
 "use client";
 
 import { Select } from "@peebee/shared/select";
-import { ApiError, type TaxipressBoardingResult, type TaxipressDriverView, type TaxipressLineEntry } from "@peebee/shared";
+import { ApiError, taxipressManifestPresentation, type TaxipressBoardingResult, type TaxipressDriverView, type TaxipressLineEntry, type TaxipressManifestPassenger } from "@peebee/shared";
 import { ArrowLeft, Bus, Minus, Plus, QrCode, Users } from "lucide-react";
 import Link from "next/link";
 import { Accordion } from "../../components/Accordion";
@@ -333,9 +333,9 @@ function Board({ view, onChange }: { view: TaxipressDriverView; onChange: () => 
             </div>
             {showParty && (
               <Stats>
-                <Stat label="Adults" value={live.reduce((n, b) => n + (b.adults ?? b.seats), 0)} />
-                <Stat label="Children" value={live.reduce((n, b) => n + (b.children ?? 0), 0)} />
-                <Stat label="Bags" value={live.reduce((n, b) => n + (b.bags ?? 0), 0)} />
+                <Stat label="Adult / legacy seats" value={live.reduce((n, b) => n + (b.adults ?? b.seats), 0)} />
+                <Stat label="Children recorded" value={live.reduce((n, b) => n + (b.children ?? 0), 0)} />
+                <Stat label="Bags requested" value={live.reduce((n, b) => n + (b.bags ?? 0), 0)} />
                 <Stat label="Sold at the stage" value={entry.walkUpSeats} />
               </Stats>
             )}
@@ -406,7 +406,7 @@ function Board({ view, onChange }: { view: TaxipressDriverView; onChange: () => 
           {view.bookings.length === 0 ? <EmptyState icon={<Bus />} title="No passengers booked yet" /> : (
             <ListRows>
               {view.bookings.map((b) => {
-                const onBoard = b.status === "boarded" || b.status === "completed";
+                const presentation = taxipressManifestPresentation(b);
                 const adults = b.adults ?? b.seats;
                 const extra = (b.children ?? 0) + (b.bags ?? 0) > 0 ? " · " + adults + " adult" + (adults === 1 ? "" : "s") + (b.children ? ", " + b.children + " child" + (b.children === 1 ? "" : "ren") : "") + (b.bags ? " · " + b.bags + " bag" + (b.bags === 1 ? "" : "s") : "") : "";
                 return (
@@ -414,11 +414,11 @@ function Board({ view, onChange }: { view: TaxipressDriverView; onChange: () => 
                     <span className="pv-row-text">
                       <strong>{(b.travellerName ?? b.passengerName ?? "Passenger") + " · " + b.seats + " seat" + (b.seats === 1 ? "" : "s")}</strong>
                       <small>{b.seatNumbers?.length ? "Seats: " + b.seatNumbers.join(", ") : ""}{extra}</small>
+                      <ManifestRequests booking={b} />
                     </span>
                     <span className="pc-passenger-side">
-                      <Badge tone={onBoard ? "green" : b.paymentStatus === "paid" ? "green" : b.paymentStatus === "pay_driver" ? "gold" : "neutral"}>
-                        {onBoard ? "On board" : b.paymentStatus === "paid" ? "Paid" : b.paymentStatus === "pay_driver" ? "Collect " + ugx(b.amount) : "Payment due"}
-                      </Badge>
+                      <Badge tone={presentation.travelTone}>{presentation.travel}</Badge>
+                      <Badge tone={presentation.paymentTone}>{presentation.payment}</Badge>
                       {b.status === "booked" && noShowOpen && <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => api.taxipressNoShow(b.id))}>No-show</Button>}
                     </span>
                   </li>
@@ -534,8 +534,10 @@ function Board({ view, onChange }: { view: TaxipressDriverView; onChange: () => 
       {view.bookings.length > 0 && (
         <Accordion title="Passengers" icon={Users} summary={view.bookings.length} defaultOpen>
           <ul className="space-y-1.5">
-            {view.bookings.map((b) => (
-              <li key={b.id} className="flex items-center justify-between gap-3 rounded-xl bg-[rgb(var(--surface-muted))] px-3 py-2">
+            {view.bookings.map((b) => {
+              const presentation = taxipressManifestPresentation(b);
+              return (
+              <li key={b.id} className="flex items-start justify-between gap-3 rounded-xl bg-[rgb(var(--surface-muted))] px-3 py-2">
                 <span className="min-w-0">
                   <span className="block truncate text-lg font-bold text-ink">{b.travellerName ?? b.passengerName ?? "Passenger"} · {b.seats} seat{b.seats === 1 ? "" : "s"}</span>
                   {!!b.seatNumbers?.length && <span className="block text-sm font-bold text-ink">Seats: {b.seatNumbers.join(', ')}</span>}
@@ -543,15 +545,18 @@ function Board({ view, onChange }: { view: TaxipressDriverView; onChange: () => 
                     <span className="block truncate text-sm text-ink-500">{b.adults ?? b.seats} adult{(b.adults ?? b.seats) === 1 ? "" : "s"}{b.children ? `, ${b.children} child${b.children === 1 ? "" : "ren"}` : ""}{b.bags ? ` · ${b.bags} bag${b.bags === 1 ? "" : "s"}` : ""}</span>
                   )}
                   {b.passengerPhone && <a href={`tel:${b.passengerPhone}`} className="block text-sm text-ink-500 underline-offset-2 hover:underline">{b.passengerPhone}</a>}
+                  <ManifestRequests booking={b} />
                 </span>
-                <span className={`shrink-0 text-right text-base font-bold ${b.paymentStatus === "paid" ? "text-green" : b.paymentStatus === "pay_driver" ? "text-gold" : "text-ink-500"}`}>
-                  {b.status === "boarded" || b.status === "completed" ? "On board ✓" : b.paymentStatus === "paid" ? "Paid" : b.paymentStatus === "pay_driver" ? `Collect UGX ${b.amount.toLocaleString("en-UG")}` : "Payment due"}
+                <span className="min-w-0 max-w-[45%] shrink-0 space-y-1 text-right text-sm font-bold">
+                  <span className="block text-ink">{presentation.travel}</span>
+                  <span className={`block ${presentation.paymentTone === "green" ? "text-green" : presentation.paymentTone === "gold" ? "text-gold" : "text-ink-500"}`}>{presentation.payment}</span>
                   {b.status === "booked" && noShowOpen && (
                     <button type="button" disabled={busy} onClick={() => run(() => api.taxipressNoShow(b.id))} className="mt-1 block min-h-14 w-full rounded-lg border border-[var(--border-faint)] px-2 text-sm font-bold text-ink disabled:opacity-50">No-show</button>
                   )}
                 </span>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </Accordion>
       )}
@@ -575,6 +580,28 @@ function Board({ view, onChange }: { view: TaxipressDriverView; onChange: () => 
   );
 }
 
+/** Passenger requests are visible in both operator layouts, but are not presented as acknowledged. */
+function ManifestRequests({ booking }: { booking: TaxipressManifestPassenger }) {
+  const info = taxipressManifestPresentation(booking);
+  return (
+    <span className="mt-1 block space-y-1 text-xs text-ink-500">
+      {!info.requestsRecorded && booking.status === "booked" && <span className="block">No passenger requests recorded.</span>}
+      {info.childSeats != null && (booking.children ?? 0) > 0 && (
+        <span className="block">Children with reserved seats: {info.childSeats}. Check actual passenger capacity before departure.</span>
+      )}
+      {info.assistance && <span className="block">Assistance requested: {info.assistance}</span>}
+      {info.language && <span className="block">Language preference: {info.language}</span>}
+      {info.luggage.length > 0 && (
+        <>
+          <span className="block">Luggage requested: {info.luggage.join(", ")}</span>
+          {info.luggageAmount != null && <span className="block">Luggage included in booking: {ugx(info.luggageAmount)}. If a separate stage assessment applies, agree it before loading.</span>}
+        </>
+      )}
+      {info.needsReview && <span className="block font-semibold text-ink">Review requests with the passenger before boarding.</span>}
+    </span>
+  );
+}
+
 /** Who is on this taxi's bookings: adults, children and bags (shown once a booking carries them), and stage sales. */
 function PartyCounts({ bookings, walkUps }: { bookings: TaxipressDriverView["bookings"]; walkUps: number }) {
   const live = bookings.filter((b) => b.status === "booked" || b.status === "boarded");
@@ -582,7 +609,7 @@ function PartyCounts({ bookings, walkUps }: { bookings: TaxipressDriverView["boo
   const adults = live.reduce((n, b) => n + (b.adults ?? b.seats), 0);
   const children = live.reduce((n, b) => n + (b.children ?? 0), 0);
   const bags = live.reduce((n, b) => n + (b.bags ?? 0), 0);
-  const tiles = [["Adults", adults], ["Children", children], ["Bags", bags], ["Sold at the stage", walkUps]] as const;
+  const tiles = [["Adult / legacy seats", adults], ["Children recorded", children], ["Bags requested", bags], ["Sold at the stage", walkUps]] as const;
   return (
     <dl className="grid grid-cols-2 gap-2">
       {tiles.map(([label, n]) => (

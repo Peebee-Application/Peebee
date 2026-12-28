@@ -26,7 +26,7 @@ async function catalog() {
   const extras=charterEnabled && await hasColumn('vehicle_categories','service_group');
   const categories=charterEnabled ? (await db.execute(`SELECT c.id,c.name,c.seats${extras ? ',c.service_group,c.rate_per_hour' : ", 'standard' AS service_group,0 AS rate_per_hour"}
     FROM vehicle_categories c WHERE c.active=1 AND c.kind='passenger' AND EXISTS(SELECT 1 FROM vehicles v WHERE v.category_id=c.id AND v.status='approved' AND ${visibleInWorld(world,'v.owner_id')}${world==='live'?" AND v.id NOT LIKE 'demo-%' AND v.owner_id NOT LIKE 'demo-%'":''}) ORDER BY c.sort,c.name`)).rows.filter(c=>c.service_group!=='ambulance' && (c.service_group!=='luxury'||luxury)) : [];
-  return {parcelEnabled,relayEnabled,routes,charterEnabled,onDemandEnabled:car.onDemandEnabled,categories,maxHireHours:MAX_HIRE_HOURS,
+  return {parcelEnabled,relayEnabled,routes,charterEnabled,onDemandEnabled:car.onDemandEnabled,categories,maxHireHours:car.vipMaxHireHours ?? MAX_HIRE_HOURS,
     scheduled:charterEnabled && await scheduledAvailable(car.scheduled) ? {minLeadMinutes:car.scheduled.minLeadMinutes,maxAdvanceHours:car.scheduled.maxAdvanceHours} : null,
     tracking:{enabled:tracking.enabled,pollAfterSeconds:tracking.routeRefreshSeconds,staleAfterSeconds:tracking.staleAfterSeconds}};
 }
@@ -42,7 +42,7 @@ taxibeeServiceRoutes.post('/taxibee-services/charter-quote',async c=>{
   const live=await catalog();
   const category=live.categories.find(r=>r.id===parsed.data.categoryId);
   if(!live.charterEnabled || !category) return c.json({message:'This vehicle category is not available.'},409);
-  if(parsed.data.hireHours && (category.service_group!=='luxury'||!(Number(category.rate_per_hour)>0))) return c.json({message:'Hourly chauffeur hire is not offered for this category.'},400);
+  if(parsed.data.hireHours && (parsed.data.hireHours>live.maxHireHours||category.service_group!=='luxury'||!(Number(category.rate_per_hour)>0))) return c.json({message:'The requested chauffeur duration is not offered for this category.'},400);
   const raw=(await db.execute({sql:'SELECT * FROM vehicle_categories WHERE id=? AND active=1',args:[category.id]})).rows[0] as Row;
   const distanceKm=haversineKm(parsed.data.pickupLat,parsed.data.pickupLng,parsed.data.destinationLat,parsed.data.destinationLng);
   c.header('Cache-Control','no-store');return c.json({fare:categoryFare(raw,distanceKm,parsed.data.hireHours),distanceKm:Math.round(distanceKm*10)/10});

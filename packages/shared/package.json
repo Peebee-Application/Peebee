@@ -68,6 +68,7 @@
     "./business-theme": "./src/BusinessTheme.tsx",
     "./practice-ui": "./src/PracticeUI.tsx",
     "./rides-flow-ui": "./src/rides-flow-ui.tsx",
+    "./move-incident-panel": "./src/MoveIncidentPanel.tsx",
     "./practice-talent": "./src/practice-talent.ts",
     "./qr": "./src/qr.ts",
     "./qr-code": "./src/QrCode.tsx",

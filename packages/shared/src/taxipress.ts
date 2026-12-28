@@ -379,6 +379,11 @@ export type TaxipressReturnPackage = {
   checkout:{wallet:number;mobileMoney:number;baseAmount:number}|null;wallet?:number;mobileMoney?:number;
 };
 
+/** Only the booking requests needed by the operator to prepare the journey. */
+export type TaxipressManifestRequests = Pick<TaxipressBookingDetails, "childSeats" | "luggage" | "luggageAmount" | "assistance" | "language"> & {
+  languageName?: string | null;
+};
+
 /** A passenger on a driver's taxi. */
 export type TaxipressManifestPassenger = {
   seatNumbers?: string[];
@@ -394,7 +399,49 @@ export type TaxipressManifestPassenger = {
   children?: number;
   bags?: number;
   travellerName?: string | null;
+  /** Missing or null on older or seats-only bookings. These are requests, not operator confirmation. */
+  requests?: TaxipressManifestRequests | null;
+  /** Presence of the recorded booking settlement; not proof of cash collection or arrival. */
+  settlementRecorded?: boolean;
 };
+
+export function taxipressManifestPresentation(b: TaxipressManifestPassenger) {
+  const travel = b.status === "boarded" ? "Boarded"
+    : b.status === "completed" ? "Trip complete"
+    : b.status === "no_show" ? "No-show"
+    : b.status === "cancelled" ? "Cancelled"
+    : "Booked";
+  const travelTone = b.status === "boarded" || b.status === "completed" ? "green" as const : "neutral" as const;
+  const cancelled = b.status === "cancelled" || b.status === "no_show" || b.paymentStatus === "cancelled";
+  const settlementRecorded = b.settlementRecorded === true;
+  const payment = cancelled ? "Closed booking"
+    : settlementRecorded ? "Settlement recorded"
+    : b.paymentStatus === "paid" ? "Paid in app"
+    : b.paymentStatus === "pay_driver" && b.status === "booked" ? `Collect UGX ${b.amount.toLocaleString("en-UG")}`
+    : b.paymentStatus === "pay_driver" ? "Cash — settlement not confirmed"
+    : "Payment due";
+  const paymentTone = cancelled ? "neutral" as const
+    : settlementRecorded || b.paymentStatus === "paid" ? "green" as const
+    : b.paymentStatus === "pay_driver" ? "gold" as const
+    : "neutral" as const;
+
+  const requests = b.requests;
+  const luggage = requests ? TAXIPRESS_LUGGAGE_TYPES
+    .filter((type) => Number(requests.luggage[type] ?? 0) > 0)
+    .map((type) => `${requests.luggage[type]} × ${TAXIPRESS_LUGGAGE_LABELS[type].name}`) : [];
+  const assistance = requests?.assistance && requests.assistance !== "none"
+    ? ({ boarding: "Boarding help", priority: "Priority seating", mobility: "Mobility support" })[requests.assistance] : null;
+  const language = requests?.language
+    ? requests.languageName || TAXIPRESS_DEFAULT_LANGUAGES.find((item) => item.code === requests.language)?.name || requests.language
+    : null;
+  const needsReview = b.status === "booked" && (luggage.length > 0 || !!assistance || !!language);
+  return {
+    travel, travelTone, payment, paymentTone, luggage, assistance, language, needsReview,
+    requestsRecorded: requests != null,
+    luggageAmount: requests?.luggageAmount ?? null,
+    childSeats: requests?.childSeats ?? null,
+  };
+}
 
 /** The taxis waiting on a route, with the route's fare, for the passenger's choice. */
 export type TaxipressQueueView = {

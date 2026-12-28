@@ -1,6 +1,7 @@
 import { taxipressPassengerFare } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
+import { normalizePhone } from "../lib/validation.js";
 import type { LineEntry } from "./queue.js";
 import { LUGGAGE_TYPES, offeredLuggageTypes, type LuggageType, type TaxipressSettings } from "./settings.js";
 
@@ -47,6 +48,17 @@ export type BookingDetailsInput = {
 };
 
 export type BookingDetails = BookingDetailsInput & { childSeats: number; luggageAmount: number };
+
+/** Reassign an existing ticket without carrying over the previous traveller's emergency contact. */
+export function redirectedTicketDetails(base: BookingDetails, person: { name: string; phone: string; emergencyPhone?: string | null }): BookingDetails {
+  const prior = normalizePhone(base.travellerPhone ?? "");
+  const sameTraveller = prior != null && prior === normalizePhone(person.phone)
+    && base.travellerName?.trim().toLocaleLowerCase() === person.name.trim().toLocaleLowerCase();
+  return {
+    ...base, forSomeoneElse: true, travellerName: person.name, travellerPhone: person.phone,
+    emergencyPhone: person.emergencyPhone === undefined ? (sameTraveller ? base.emergencyPhone : null) : person.emergencyPhone,
+  };
+}
 
 export type Priced = { seats: number; childSeats: number; fareAmount: number; luggageAmount: number; amount: number; error: string | null };
 

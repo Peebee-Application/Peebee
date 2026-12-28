@@ -30,7 +30,7 @@ try {
   });
   await page.addScriptTag({ content: outputFiles[0].text });
   await page.clock.install();
-  const hold = page.locator('button');
+  const hold = page.getByRole('button', { name: /Hold · call|Practice · simulate call/ });
   const pointer = (type) => hold.dispatchEvent(type, { pointerType: 'touch', pointerId: 1, button: 0 });
   for (const mode of ['live', 'ui', 'legacy']) {
     await page.evaluate(mode => { window.dials = []; window.renderCall(mode); }, mode);
@@ -66,11 +66,29 @@ try {
       assert.match(await hold.textContent(), /Practice · simulate/);
       assert.match(await page.getByRole('status').first().textContent(), /No call was placed/);
     }
+    // Alternative for screen-reader users or those unable to maintain a hold.
+    const expected = await page.evaluate(() => window.dials.slice());
+    await page.getByRole('button', { name: 'Use confirmation instead of holding' }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.deepEqual(await page.evaluate(() => window.dials), expected);
+    await page.getByRole('button', { name: 'Use confirmation instead of holding' }).click();
+    await page.getByRole('button', { name: mode === 'live' ? 'Open dialler' : 'Simulate call', exact: true }).click();
+    assert.deepEqual(await page.evaluate(() => window.dials), mode === 'live' ? [...expected, '000123'] : expected);
     // Unmount cancels an in-flight timer.
     const beforeUnmount = await page.evaluate(() => window.dials);
     await pointer('pointerdown'); await page.clock.runFor(600);
-    await page.evaluate(() => window.__callRoot.render(null)); await page.clock.runFor(1201);
+    assert.match(await hold.getAttribute('class'), /\bis-holding\b/, `${mode}: hold is active before unmount`);
     assert.deepEqual(await page.evaluate(() => window.dials), beforeUnmount);
+    // createRoot.render(null) merely schedules a concurrent render. Commit the
+    // unmount before advancing the clock, otherwise a stale mounted timer can
+    // legitimately expire before React has processed the scheduled update.
+    await page.evaluate(() => {
+      window.__callRoot.unmount();
+      window.__callRoot = undefined;
+    });
+    await hold.waitFor({ state: 'detached' });
+    await page.clock.runFor(1201);
+    assert.deepEqual(await page.evaluate(() => window.dials), beforeUnmount, `${mode}: unmount cancels the active hold`);
   }
   // Starting Practice while a live hold is in flight also fails closed.
   await page.evaluate(() => { window.dials = []; window.renderCall('live'); }); await hold.waitFor();
