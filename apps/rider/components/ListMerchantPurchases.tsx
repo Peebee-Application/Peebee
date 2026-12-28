@@ -15,7 +15,7 @@ function purchaseLabel(payment: MerchantPayment) {
   if (payment.status === "disputed") return "Disputed";
   if (payment.delivery_pending) return "Pending customer receipt";
   if (payment.status === "held") return payment.risk_state === "held" ? "Held for review" : "Awaiting settlement";
-  if (payment.purchase_status === "released") return "Settled";
+  if (payment.purchase_status === "released") return "Released to merchant balance";
   return payment.status === "awaiting_confirmation" ? "Awaiting merchant" : payment.status.replaceAll("_", " ");
 }
 
@@ -116,7 +116,17 @@ export function ListMerchantPurchases({ detail, onActive }: {
         return <section className="home-card space-y-3"><h2 className="text-xl font-bold">Merchant purchases</h2><p className="text-base text-ink-500">QR purchases require a digitally funded merchant-payment order. This order uses a different funding method.</p></section>;
     return <section className="home-card space-y-5">
     <h2 className="text-xl font-bold">Merchant purchases</h2>
-    {budget && <p className="flex justify-between gap-3 text-lg"><span>Left to spend</span><strong>{formatUgx(budget.remaining)}</strong></p>}
+    {budget ? <div className="space-y-2 rounded-2xl border border-[var(--border-faint)] p-4">
+      <h3 className="font-semibold">Goods funding</h3>
+      <dl className="space-y-2 text-base">
+        <div className="flex justify-between gap-3"><dt>Funded goods principal</dt><dd>{formatUgx(budget.funded)}</dd></div>
+        <div className="flex justify-between gap-3"><dt>Allocated to merchants</dt><dd>{formatUgx(budget.allocated)}</dd></div>
+        <div className="flex justify-between gap-3"><dt>Reserved pending confirmation</dt><dd>{formatUgx(budget.reserved)}</dd></div>
+        <div className="flex justify-between gap-3"><dt>Recorded principal returned</dt><dd>{budget.refunded == null ? "Not reported" : formatUgx(budget.refunded)}</dd></div>
+        <div className="flex justify-between gap-3 border-t border-[var(--border-faint)] pt-2 text-lg font-bold"><dt>Left for goods</dt><dd>{formatUgx(budget.remaining)}</dd></div>
+      </dl>
+      <p className="text-sm text-ink-500">Delivery and other charges are separate. Allocations and recorded returns are not proof of a merchant payout or customer cash receipt.</p>
+    </div> : <p className="text-base text-ink-500">Goods funding not yet available.</p>}
     <button type="button" className="job-secondary w-full" onClick={() => start()}><QrCode aria-hidden/>Scan merchant QR</button>
     {purchases.map(row => <button type="button" className="flex min-h-16 w-full items-center justify-between gap-3 text-left" key={row.id} onClick={() => start(row)}><span><strong>{row.outlet_name || row.display_name || "Merchant"}</strong><span className="block text-base text-ink-500">{purchaseLabel(row)}</span></span><strong>{formatUgx(row.amount)}</strong></button>)}
     {!open && error && <p role="alert" className="text-base">{error}</p>}

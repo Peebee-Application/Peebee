@@ -31,6 +31,7 @@ import {
 import { resolveMerchantPolicy } from "./policy.js";
 
 import { listPurchasesReady, listPurchase, purchaseDetails, purchaseReservation, releaseListPurchases } from "./list-purchases.js";
+import { summarizeListPurchaseBudget } from "./list-purchase-budget.js";
 
 export const merchantRoutes = new Hono();
 type Row = Record<string, unknown>;
@@ -512,8 +513,8 @@ merchantRoutes.get("/rider/orders/:id/merchant-purchases", requireAuth, requireR
   const budget=(await db.execute({sql:"SELECT principal_funded,principal_allocated,principal_refunded FROM order_budgets WHERE order_id=?",args:[String(order.id)]})).rows[0] as Row|undefined;
   const rows=(await db.execute({sql:`SELECT mp.*,o.name AS outlet_name,m.display_name FROM merchant_payments mp JOIN list_merchant_purchases p ON p.payment_id=mp.id
     JOIN merchant_outlets o ON o.id=mp.outlet_id JOIN merchants m ON m.id=mp.merchant_id WHERE mp.order_id=? ORDER BY mp.created_at`,args:[String(order.id)]})).rows as Row[];
-  const reserved=rows.filter(row=>row.status==='awaiting_confirmation').reduce((sum,row)=>sum+Number(row.amount),0);
-  return c.json({budget:{funded:Number(budget?.principal_funded??0),allocated:Number(budget?.principal_allocated??0),reserved,remaining:Math.max(0,Number(budget?.principal_funded??0)-Number(budget?.principal_allocated??0)-Number(budget?.principal_refunded??0)-reserved)},purchases:await Promise.all(rows.map(async row=>({...row,...await purchaseDetails(String(row.id))})))});
+  const summary = summarizeListPurchaseBudget(budget, rows);
+  return c.json({budget:summary,purchases:await Promise.all(rows.map(async row=>({...row,...await purchaseDetails(String(row.id))})))});
 });
 merchantRoutes.post("/merchant-payments/:id/rider-cancel",requireAuth,requireRole("rider"),async(c)=>{
   if (!await listPurchasesReady()) return c.json({error:"list_purchases_not_ready"},503);

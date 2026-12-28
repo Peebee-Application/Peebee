@@ -2696,6 +2696,11 @@ marketplaceRoutes.post("/merchants/me/stock-transfers", requireAuth, async (c) =
 // 7h. VIP Customer CRM & Loyalty Cashback Directory
 // ---------------------------------------------------------------------------
 marketplaceRoutes.get("/merchants/me/crm-customers", requireAuth, async (c) => {
+  const limit = Number(c.req.query("limit") ?? 200);
+  const offset = Number(c.req.query("offset") ?? 0);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0) {
+    return c.json({ error: "invalid_pagination" }, 400);
+  }
   await settleLoyalty().catch(() => {});
   const user = c.get("user");
   const memberRes = await db.execute({
@@ -2709,15 +2714,16 @@ marketplaceRoutes.get("/merchants/me/crm-customers", requireAuth, async (c) => {
   if (!store || !(await hasTable("store_customer_loyalty"))) {
     return c.json({
       customers: [],
+      pagination: { offset, limit, hasMore: false },
       summary: { totalCustomers: 0, vipCount: 0, repeatCount: 0, b2bCount: 0, totalLoyaltyBalanceUgx: 0 },
     });
   }
 
   const res = await db.execute({
-    sql: "SELECT * FROM store_customer_loyalty WHERE store_id = ? ORDER BY total_spent_ugx DESC, last_order_at DESC LIMIT 200",
-    args: [String(store.id)],
+    sql: "SELECT * FROM store_customer_loyalty WHERE store_id = ? ORDER BY total_spent_ugx DESC, last_order_at DESC, id ASC LIMIT ? OFFSET ?",
+    args: [String(store.id), limit + 1, offset],
   });
-  const customers = res.rows as Row[];
+  const customers = res.rows.slice(0, limit) as Row[];
   // The bounded customer-detail list is not the merchant's balance report.
   const totals = (await db.execute({
     sql: `SELECT COUNT(*) AS total_customers,
@@ -2731,6 +2737,7 @@ marketplaceRoutes.get("/merchants/me/crm-customers", requireAuth, async (c) => {
 
   return c.json({
     customers,
+    pagination: { offset, limit, hasMore: res.rows.length > limit },
     summary: {
       totalCustomers: Number(totals.total_customers),
       vipCount: Number(totals.vip_count),
