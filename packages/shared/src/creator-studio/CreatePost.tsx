@@ -8,6 +8,7 @@ import { OpenChannel } from "./OpenChannel.js";
 import { Button, Card, Chip, Notice, TextArea, TextField } from "./ui.js";
 import { useMyChannel } from "./useMyChannel.js";
 import { VideoPicker } from "./VideoPicker.js";
+import { canUseVideoDraft, isVideoPreparing } from "./video-preparation.js";
 import { AttachPicker, AttachRow, toAttachmentRefs } from "./AttachPicker.js";
 import { useStudio, StudioLink } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
@@ -80,7 +81,7 @@ export default function NewPostPage() {
   const tagList = tags.split(/[\s,]+/).map((t) => t.replace(/^#/, "")).filter(Boolean);
   const pollOk = !pollOn || pollOptions.filter((o) => o.trim()).length >= 2;
   const mediaOk =
-    type === "video" ? !!video && video.status !== "failed" && (access === "free" || video.visibility === "protected")
+    type === "video" ? !!video && canUseVideoDraft(video.status) && (access === "free" || video.visibility === "protected")
     : type === "image" ? images.length === 1
     : type === "carousel" ? images.length >= 2
     : type === "audio" ? !!audio
@@ -304,7 +305,7 @@ export default function NewPostPage() {
         <Button variant="plain" disabled={busy !== null || !mediaOk} onClick={() => submit(false)} className="flex-1">{busy === "draft" ? "Saving…" : "Save draft"}</Button>
         <Button disabled={busy !== null || !mediaOk || !pollOk || !priceOk || !scheduleOk || !premiereOk || (type === "video" && video?.status !== "ready" && !schedule)} onClick={() => submit(true)} className="flex-[1.4]">{busy === "publish" ? "Posting…" : premiereOn ? "Set the premiere" : schedule ? "Schedule" : "Post"}</Button>
       </div>
-      {type === "video" && video && video.status !== "ready" && video.status !== "failed" && <p className="text-center text-xs text-ink-500">You can post as soon as your video is ready, or save a draft now.</p>}
+      {type === "video" && video && isVideoPreparing(video.status) && <p className="text-center text-xs text-ink-500">You can post as soon as your video is ready, or save a draft now.</p>}
     </div>
   );
 }

@@ -212,6 +212,9 @@ test("broadcast: can repeat, up to what Admin allows", async () => {
   const air = (await send({ loops: 3 })).json.airing as Json;
   assert.equal(air.loops, 3);
   assert.equal(air.durationSeconds, 150, "one pass is 150 seconds");
+  assert.equal(air.scheduledContentSeconds,450,"all three plays count as scheduled content");
+  assert.equal(air.scheduleGraceSeconds,5,"scheduler grace is not content");
+  assert.equal(Date.parse(air.endsAt)-Date.parse(air.startsAt),455000);
   assert.equal(((await w.client.execute({ sql: "SELECT max_ends_at, starts_at FROM live_sessions WHERE id = ?", args: [air.id] })).rows.length), 1);
 
   // 160 seconds in: the second time round, ten seconds into the first video again.

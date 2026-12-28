@@ -3,7 +3,7 @@
 import type { MyAiring, PublisherView } from "../index.js";
 import { ArrowDown, ArrowUp, CalendarClock, CalendarPlus, Clock, ExternalLink, MessagesSquare, Minus, Plus, Radio, Trash2, Tv, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { countdownText, KIND_LABEL, whenText } from "./airing-format.js";
+import { countdownText, KIND_LABEL, whenText, airingContentLabel } from "./airing-format.js";
 import { CsField, CsLoading, CsNotice } from "./kit.js";
 import { useMyChannel } from "./useMyChannel.js";
 import { useStudio, useStudioNavAction, StudioLink } from "./runtime.js";
@@ -189,7 +189,7 @@ export default function BroadcastPage() {
                 <b aria-live="polite">{repeat === 1 ? "Plays once" : `Plays ${repeat} times`}</b>
                 <button type="button" aria-label="More times" disabled={repeat >= maxLoops} onClick={() => setLoops(repeat + 1)} className="cs-step-btn"><Plus aria-hidden /></button>
               </div>
-              {total > 0 && repeat > 1 && <p className="cs-muted">On air for {mmss(total * repeat)} in all.</p>}
+              {total > 0 && repeat > 1 && <p className="cs-muted">Scheduled content: {mmss(total * repeat)} across {repeat} plays. Actual playback may differ.</p>}
             </section>
           )}
 
@@ -222,7 +222,8 @@ export default function BroadcastPage() {
                   <div className="cs-air-top">
                     <div className="cs-air-copy">
                       <b>{a.title}</b>
-                      <small>{KIND_LABEL[a.kind]} · {whenText(a.startsAt)} · {mmss(a.durationSeconds)}{a.loops > 1 ? ` × ${a.loops}` : ""}</small>
+                      <small>{KIND_LABEL[a.kind]} · {whenText(a.startsAt)}</small>
+                      {airingContentLabel(a)&&<small>{airingContentLabel(a)} (planned, not actual viewing)</small>}
                       <small>{a.status === "scheduled" ? `Starts in ${countdownText(left)} · ${a.reminders} reminder${a.reminders === 1 ? "" : "s"}` : a.status === "on_air" ? "On air now" : `Ended · most watching ${a.peakViewers}`}</small>
                     </div>
                     <span className={a.status === "on_air" ? "cs-pill cs-pill--live" : a.status === "scheduled" ? "cs-pill" : "cs-pill cs-pill--muted"}>{a.status === "scheduled" ? "Scheduled" : a.status === "on_air" ? "On air" : "Ended"}</span>
