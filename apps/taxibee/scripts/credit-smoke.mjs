@@ -43,7 +43,7 @@ try{
  const paidStageTicket=async code=>{
   await page.waitForFunction(code=>document.querySelector('.ticket-status-banner')?.textContent==='Reserved — ready for boarding · Paid in app — no settlement receipt shown' && [...document.querySelectorAll('[data-real-qr]')].some(el=>el.getAttribute('data-real-qr')===code),code);
   assert.match(await page.locator('.verification-code').innerText(),new RegExp('^'+code+'$'));
-  assert.match(await page.locator('body').innerText(),/Booked amount/);
+  assert.match(await page.locator('body').innerText(),/Booked amount\s+UGX 5,000/i);
  };
  await checkout('corporate');await page.waitForSelector('#travel-account');assert.equal(await page.locator('#travel-account').inputValue(),account.id);await page.check('#booking-conditions');await page.click('[data-action="confirm-booking"]');await page.waitForSelector('#travel-payment-consent').catch(async e=>{console.error({text:(await page.locator('body').innerText()).slice(-2200),writes});throw e;});
  assert.match(await page.locator('#modal-root').innerText(),/Company credit charged: UGX 5,000/);

@@ -56,8 +56,26 @@ test("template renders every status with Peebee branding, UGX amounts and EAT ti
   }
   assert.match(renderReceipt({ status: "successful", amount: 1, reference: "x", module: "Food", at: new Date() }).html, />Successful</);
   assert.match(renderReceipt({ status: "pending", amount: 1, reference: "x", module: "Food", at: new Date() }).html, />Pending</);
-  assert.match(renderReceipt({ status: "abandoned", amount: 1, reference: "x", module: "Food", at: new Date() }).html, />Abandoned</);
+  assert.match(renderReceipt({ status: "abandoned", amount: 1, reference: "x", module: "Food", at: new Date() }).html, />Unconfirmed</);
   assert.match(renderReceipt({ status: "unsuccessful", amount: 1, reference: "x", module: "Food", at: new Date() }).html, />Unsuccessful</);
+});
+
+test("unconfirmed and unsuccessful receipts never assert that the payer was not charged", () => {
+  const input = { amount: 25000, reference: "EXAMPLE", module: "Wallet top-up", at: "2026-12-27 12:00:00" };
+  const unconfirmed = renderReceipt({ ...input, status: "abandoned" });
+  assert.match(unconfirmed.subject, /Payment not confirmed/);
+  for (const body of [unconfirmed.text, unconfirmed.html]) {
+    assert.match(body, /Payment confirmation can arrive later/);
+    assert.match(body, /Do not pay again while the payment is unresolved/);
+    assert.doesNotMatch(body, /have not been charged|no money was taken/i);
+  }
+  const failed = renderReceipt({ ...input, status: "unsuccessful" });
+  for (const body of [failed.text, failed.html]) {
+    assert.match(body, /reported unsuccessful/);
+    assert.match(body, /Check your payment status and balance/);
+    assert.doesNotMatch(body, /have not been charged|no money was taken/i);
+  }
+  assert.match(renderReceipt({ ...input, status: "successful" }).text, /Your payment went through/);
 });
 
 test("order module labels", () => {
@@ -128,6 +146,20 @@ test("a failure after an abandoned receipt is not sent again; sandbox and no-ema
   assert.equal(await receiptFor("wallet_topup", "nm"), "no_email");
   assert.equal(await receiptFor("wallet_topup", "nm"), "duplicate");
   assert.equal(sent.length, 1);
+});
+
+test("a late successful confirmation supersedes an earlier unconfirmed checkout email", async () => {
+  const { client, sent } = await setup();
+  await addTopup(client, "late", "pending", 120);
+  assert.equal(await receiptFor("wallet_topup", "late"), "sent");
+  assert.match(sent[0].subject, /Payment not confirmed/);
+  assert.match(sent[0].text, /Do not pay again while the payment is unresolved/);
+  await client.execute("UPDATE wallet_topups SET status = 'successful', updated_at = datetime('now') WHERE id = 'late'");
+  assert.equal(await receiptFor("wallet_topup", "late"), "sent");
+  assert.match(sent[1].subject, /Your Peebee receipt/);
+  assert.match(sent[1].text, /Your payment went through/);
+  assert.equal(await receiptFor("wallet_topup", "late"), "duplicate");
+  assert.equal(sent.length, 2);
 });
 
 test("a provider error is recorded and never thrown; a missing table sends nothing", async () => {

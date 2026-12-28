@@ -143,11 +143,16 @@ try {
   await page.getByRole("button",{name:"More seats",exact:true}).click();
   await page.getByRole("button",{name:/^Continue, 2 seats · UGX 12,000/}).click();
   await page.getByRole("radiogroup",{name:"Pay with"}).getByRole("radio",{name:/Wallet/}).click();
+  await page.getByText("Seat fare total", {exact:true}).waitFor();
+  const seatPayment = page.getByRole("button", {name:/^Slide to confirm: Pay, UGX 12,000 seat fare · Wallet\./});
+  await seatPayment.waitFor();
+  assert.equal(await seatPayment.isDisabled(), true, "reviewed seat fare still requires current ride rules consent");
+  assert.equal(await page.evaluate(()=>window.__peebeePracticeSession.requests.filter(r=>r.method==="POST"&&(r.path.endsWith("/seats")||r.path.endsWith("/fund"))).length),0);
   await page.getByRole("switch",{name:"I agree to the ride rules"}).click();
-  await page.getByRole("button",{name:/Slide to confirm: Pay, UGX 12,000 · Wallet/}).press("Enter");
+  await seatPayment.press("Enter");
   await page.getByText("Trip completion PIN",{exact:false}).first().waitFor({ timeout: 60000 });
   assert.equal(await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("button",{name:"Pay now",exact:true}).count(),0);
-  assert.equal(await page.evaluate(()=>window.__peebeePracticeSession.requests.filter(r=>r.path.endsWith("/fund")&&r.method==="POST").length),1);
+  assert.deepEqual(await page.evaluate(()=>window.__peebeePracticeSession.requests.filter(r=>r.method==="POST"&&(r.path.endsWith("/seats")||r.path.endsWith("/fund"))).map(r=>[r.path.endsWith("/seats")?"seat hold":"funding",r.status])),[["seat hold",201],["funding",200]]);
   await assertIsolated("Ride Share booked payment state");
 
   // Data changes survive client navigation, then disappear on a document refresh.

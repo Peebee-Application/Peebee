@@ -5,6 +5,14 @@ export type SubHomeDish = { item: MenuItem; restaurant: Restaurant };
 
 export const businessTypeOf = (r: Pick<Restaurant, "business_type">): FoodBusinessType => (r.business_type ?? "restaurant") as FoodBusinessType;
 
+/** Existing cafe discovery heuristic, not a verified merchant business type.
+ * Every Eat entry point must use the same category membership. Explicit
+ * non-restaurant types take precedence over cafe text. */
+export function foodDiscoveryCategory(r: Pick<Restaurant, "business_type" | "name" | "cuisine" | "description">): FoodBusinessType | "cafe" {
+  const type = businessTypeOf(r);
+  return type === "restaurant" && /cafe|café|coffee/i.test(`${r.name} ${r.cuisine ?? ""} ${r.description ?? ""}`) ? "cafe" : type;
+}
+
 /** Every orderable dish of these businesses (open ones first, then by name order the menu gives). */
 export function collectDishes(businesses: Restaurant[], menus: Record<string, RestaurantMenu | undefined>): SubHomeDish[] {
   const out: SubHomeDish[] = [];
