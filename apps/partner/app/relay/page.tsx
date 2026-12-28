@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { QrCodeImage } from "../../components/QrCodeImage";
 import { QrScanner } from "../../components/QrScanner";
 import { RelayTimeline } from "../../components/RelayTimeline";
+import { formatRelayWhen } from "../../lib/relay-timeline";
 import { api, errorMessage } from "../../lib/api";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { Badge, Button, Card, EmptyState, Field, IconButton, InfoBox, ListRow, ListRows, PageHeader, SectionTitle } from "@peebee/shared/provider-ui";
@@ -359,7 +360,7 @@ function OperatorBoard() {
           <ListRows>
             {data.recent.slice(0, 8).map((r) => (
               <li key={r.id} className="pv-row">
-                <span className="pv-row-text"><strong>{r.direction ? r.direction + " · " : ""}{r.from_name} → {r.to_name}</strong><small>{formatWhen(r.handed_over_at)}</small></span>
+                <span className="pv-row-text"><strong>{r.direction ? r.direction + " · " : ""}{r.from_name} → {r.to_name}</strong><small>{formatRelayWhen(r.handed_over_at)}</small></span>
                 {r.paid_amount != null ? <strong className="tabular-nums">{ugx(r.paid_amount)}</strong> : <Badge tone="gold">Pending</Badge>}
               </li>
             ))}
@@ -375,7 +376,7 @@ function OperatorBoard() {
                   {r.direction ? <strong className="mr-1.5">{r.direction}</strong> : null}
                   {r.from_name} → {r.to_name}
                 </span>
-                <span className="text-base text-ink-500">{formatWhen(r.handed_over_at)}</span>
+                <span className="text-base text-ink-500">{formatRelayWhen(r.handed_over_at)}</span>
               </span>
               <strong className="shrink-0 text-ink">{r.paid_amount != null ? ugx(r.paid_amount) : "Pending"}</strong>
             </div>
@@ -860,10 +861,4 @@ function useShareLocation(legIds: string[]) {
       window.clearInterval(timer);
     };
   }, [key]);
-}
-
-function formatWhen(iso: string) {
-  const d = new Date(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("en-UG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
