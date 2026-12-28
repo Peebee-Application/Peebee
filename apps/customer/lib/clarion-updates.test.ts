@@ -45,3 +45,5 @@ test("featured Practice stories use only the listing's own media and do not labe
     assert.ok(!updates.some(x => x.mediaType === "video"));
   }
 });
+
+import "./project-resource-presentation.test";
