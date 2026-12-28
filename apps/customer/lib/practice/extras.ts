@@ -17,6 +17,7 @@ export function createExtraSimulation() {
   const followUpMessages = new Map<string, FollowUpMessage[]>();
   let locations = [{ id: "practice-location", user_id: "practice-customer", label: "Practice home", area: "Entebbe City", address: "Kitoro Road", lat: 0.0612, lng: 32.4637, created_at: at() }, { id: "practice-work", user_id: "practice-customer", label: "Work", area: "Entebbe", address: "Lakeside Gardens", lat: 0.055, lng: 32.469, created_at: at() }];
   let providerBalance = 50000;
+  let practiceUsername = "amina";
   let supportStatus = "ai";
   const messages: Array<{ id: number; from: string; text: string; at: string; agentName?: string }> = [];
   const availability = { state: "online", reason: null, offer: "talk", hours: null, agentsOnline: 1 };
@@ -123,7 +124,18 @@ export function createExtraSimulation() {
     }
     if (path === "/v1/users/me/profile") { const user = JSON.parse(window.localStorage.getItem("peebee_customer_user")!); user.name = String(body.name ?? user.name); window.localStorage.setItem("peebee_customer_user", JSON.stringify(user)); return json({ name: user.name }); }
     if (path === "/v1/users/me/profile-photo") return json({ hasProfilePhoto: method !== "DELETE" });
-    if (path === "/v1/users/me/username" && method === "GET") return json({ username: null, canEdit: false, minLength: 0, maxLength: 0 });
+    if (path === "/v1/users/me/username" && method === "GET") return json({ username: practiceUsername, canEdit: true, minLength: 3, maxLength: 30 });
+    if (path === "/v1/users/me/username" && method === "PATCH") {
+      const next = String(body.username ?? "").trim().replace(/^@/, "").toLowerCase();
+      if (!/^[a-z0-9_]{3,30}$/.test(next)) return json({ error: "invalid_username", message: "Use 3–30 letters, numbers or underscores." }, 400);
+      practiceUsername = next;
+      return json({ username: practiceUsername });
+    }
+    if (path === "/v1/users/me/username/available" && method === "GET") {
+      const u = (url.searchParams.get("u") ?? "").trim().replace(/^@/, "").toLowerCase();
+      if (!/^[a-z0-9_]{3,30}$/.test(u)) return json({ username: u, available: false, reason: "invalid" });
+      return json({ username: u, available: true });
+    }
     if (path === "/v1/users/discovery/search") return json({ message: "People search is unavailable in Practice." }, 403);
     if (path.startsWith("/v1/users/discovery/profiles/")) return json({ message: "This profile is unavailable in Practice." }, 404);
     if (path.startsWith("/v1/account-tools/contact/")) return json({ message: "Contact details cannot be changed in Practice." }, 403);

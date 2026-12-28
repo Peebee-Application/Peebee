@@ -34,3 +34,9 @@ export interface AccountUsername {
   minLength: number;
   maxLength: number;
 }
+
+export interface UsernameAvailability {
+  username: string;
+  available: boolean;
+  reason?: "invalid" | "taken" | "reserved";
+}
