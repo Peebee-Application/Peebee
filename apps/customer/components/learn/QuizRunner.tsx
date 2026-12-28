@@ -4,6 +4,7 @@ import type { LearnerLessonDetail, QuizAnswer, QuizAttemptStart, QuizResult, Ser
 import { ArrowDown, ArrowUp, CheckCircle2, ClipboardCheck, Clock, GraduationCap, XCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+import { quizScoreDisclosure } from "../../lib/quiz-score-disclosure";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { Select } from "@peebee/shared/select";
 
@@ -365,6 +366,7 @@ export function QuizRunner({
   }
 
   if (stage === "result" && result) {
+    const scoreDisclosure = quizScoreDisclosure(result.earned, result.total, result.scorePercent);
     return (
       <div className="flex flex-col gap-5">
         <div className="ln-card items-center text-center">
@@ -374,6 +376,7 @@ export function QuizRunner({
             {result.earned} of {result.total} points · pass mark {result.passMark}%
             {result.attemptsAllowed > 0 && ` · ${Math.max(0, result.attemptsAllowed - result.attemptsUsed)} attempt${result.attemptsAllowed - result.attemptsUsed === 1 ? "" : "s"} left`}
           </p>
+          {scoreDisclosure && <p className="text-xs text-ink-500">{scoreDisclosure}</p>}
           {!result.passed && attemptsLeft === 0 && (
             <p className="text-sm text-ink-500">You&apos;ve used every attempt. Ask your tutor if you need another chance.</p>
           )}
