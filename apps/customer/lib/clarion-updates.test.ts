@@ -1,3 +1,4 @@
+import "./fundraiser-count.test";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { clarionMilestoneCards, clarionReactionsFor, normalizeClarionMilestones } from "@peebee/shared";

@@ -211,7 +211,7 @@ function useLiveProjects() {
 
 const causeCard = (cause: CauseView) => ({
   id: cause.id, title: cause.title, image: cause.coverUrl ?? "/clarion/school-kits.webp", organizer: cause.channel?.displayName ?? cause.beneficiary ?? undefined,
-  raised: cause.raisedUgx, goal: cause.goalUgx, supporters: cause.donorCount, daysLeft: cause.daysLeft, stage: "Fundraising",
+  raised: cause.raisedUgx, goal: cause.goalUgx, supporters: cause.donorCount, countKind: "donations" as const, daysLeft: cause.daysLeft, stage: "Fundraising",
 });
 
 function ClarionLive({ section, onHome, query, onQueryChange, projectFilter, onProjectsSandboxChange }: { section: ClarionSection; onHome: boolean; query: string; onQueryChange: (q:string)=>void; projectFilter: string; onProjectsSandboxChange: (sandbox: boolean) => void }) {

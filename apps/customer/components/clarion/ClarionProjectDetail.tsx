@@ -1,5 +1,7 @@
 "use client";
 
+import { donationCountLabel } from "../../lib/fundraiser-count";
+
 /* eslint-disable @next/next/no-img-element */
 import {
   ArrowUpDown,
@@ -247,7 +249,7 @@ export function ClarionProjectDetail({
             </span>
             <strong className="clr-proj-hero__amount">{ugx(project.raisedUgx)}</strong>
             <p className="clr-proj-hero__meta">
-              of {ugx(project.goalUgx)} · <b>{project.contributorCount}</b> backers · <b>{project.daysLeft}d</b> left
+              of {ugx(project.goalUgx)} · <b>{project.entityType === "cause" ? donationCountLabel(project.contributorCount) : `${project.contributorCount} backers`}</b> · <b>{project.daysLeft}d</b> left
             </p>
           </div>
           <div className="clr-proj-ring" aria-label={`${pct}% funded`}>
@@ -343,9 +345,9 @@ export function ClarionProjectDetail({
           onClick={() => setSupportersOpen((v) => !v)}
         >
           <div className="clr-proj-supporters__copy">
-            <b>Contributors</b>
+            <b>{project.entityType === "cause" ? "Recent donations" : "Contributors"}</b>
             <span>
-              {project.contributorCount} {project.contributorCount === 1 ? "person" : "people"} backing this project
+              {project.entityType === "cause" ? donationCountLabel(project.contributorCount) : `${project.contributorCount} ${project.contributorCount === 1 ? "person" : "people"} backing this project`}
             </span>
           </div>
           <div className="clr-proj-supporters__right">
@@ -353,7 +355,7 @@ export function ClarionProjectDetail({
               {project.contributors.slice(0, 3).map((c) => (
                 <span key={c.id}>{initialsOf(c.name)}</span>
               ))}
-              {project.contributorCount > 3 && <span className="is-gold">+{project.contributorCount - 3}</span>}
+              {project.entityType !== "cause" && project.contributorCount > 3 && <span className="is-gold">+{project.contributorCount - 3}</span>}
             </div>
             <ChevronDown size={18} className={`clr-proj-chev ${supportersOpen ? "is-rot" : ""}`} aria-hidden />
           </div>
