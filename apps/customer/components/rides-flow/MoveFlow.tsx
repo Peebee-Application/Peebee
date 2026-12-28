@@ -6,6 +6,7 @@ import { PracticeVehiclePhotoCredits } from "../PracticeVehiclePhoto";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+import { matchingMoveQuote, moveHelperRequest, moveQuoteExpired, moveQuoteReviewKey, moveReviewFor, pendingMoveOrder, type MoveQuoteReview } from "../../lib/move-quote-review";
 import { useAuth } from "../../lib/auth-context";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
 import { addToCalendar } from "./VipFlow";
@@ -76,11 +77,11 @@ export function MoveFlow() {
   const [s, setS] = useFlowState<State>("peebee_move_flow_v2", START);
   const patch = (p: Partial<State>) => setS((prev) => ({ ...prev, ...p }));
   const [pay, setPay] = useState<PayMethod>("momo");
-  const [terms, setTerms] = useState(false);
-  const [fits, setFits] = useState(false);
+  const [review, setReview] = useState<MoveQuoteReview | null>(null);
+  const [quoteVersion, setQuoteVersion] = useState(0);
+  const [expiredQuoteId, setExpiredQuoteId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [quoteLoading, setQuoteLoading] = useState(false);
-  const [serverQuote, setServerQuote] = useState<MoveQuoteResponse["quote"] | null>(null);
+  const [quoteResult, setQuoteResult] = useState<{ key: string; quote: MoveQuoteResponse["quote"] | null; error?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { categories, fareOf, km } = useCategoryQuotes(route, (c) => c.kind === "cargo");
 
@@ -96,19 +97,16 @@ export function MoveFlow() {
     ? sorted.find((c) => c.id === s.categoryId) ?? null
     : sorted.find((c) => !c.max_payload_kg || c.max_payload_kg >= s.estimatedWeightKg) ?? sorted[0] ?? null;
 
-  const estimatedFare = serverQuote ? serverQuote.totalFare : (chosen ? fareOf(chosen) : 0);
   const pickup = route?.pickup.label ?? "Current location";
   const dest = route?.destination.label ?? "Choose where to";
   const capacity = chosen?.max_payload_kg ? `${chosen.max_payload_kg.toLocaleString("en-UG")} kg` : (chosen?.size_label ?? chosen?.name ?? "");
 
-  // Fetch immutable server Move quote whenever entering quote step or changing quote inputs.
-  useEffect(() => {
-    if (s.step !== "quote" || !chosen || !route) return;
-    let active = true;
-    setQuoteLoading(true);
-    setError(null);
+  const helperLimit = chosen?.helpers_supported ? (chosen.max_helpers ?? 6) : 0;
+  const requestedHelpers = moveHelperRequest(s.helpers, !!chosen?.helpers_supported, helperLimit);
+  const quoteInput = useMemo<Parameters<typeof api.createMoveQuote>[0] | null>(() => {
+    if ((s.step !== "quote" && s.step !== "booked") || !chosen || !route) return null;
     const p = route.pickup, d = route.destination;
-    api.createMoveQuote({
+    return {
       categoryId: chosen.id,
       pickupArea: p.area ?? undefined,
       pickupAddress: p.address ?? p.label,
@@ -118,7 +116,7 @@ export function MoveFlow() {
       destinationAddress: d.address ?? d.label,
       destinationLat: d.lat,
       destinationLng: d.lng,
-      helpersRequested: s.helpers,
+      helpersRequested: requestedHelpers,
       ...(s.when.mode === "later" ? { scheduledFor: kampalaInstant(s.when.day, s.when.time).toISOString() } : {}),
       manifest: {
         loadPreset: s.load,
@@ -133,22 +131,57 @@ export function MoveFlow() {
         pickupFloors: s.pickupFloors,
         dropoffFloors: s.dropoffFloors,
       },
-    })
-      .then((res) => { if (active) setServerQuote(res.quote); })
+    };
+  }, [chosen, route, requestedHelpers, s.step, s.when.mode, s.when.day, s.when.time, s.load, s.itemSummary, s.packageCount, s.estimatedWeightKg, s.maxLengthCm, s.maxWidthCm, s.maxHeightCm, s.fragile, s.loadingAccess, s.pickupFloors, s.dropoffFloors]);
+  // Changing any quote input, recipient or refresh invalidates the old displayed price immediately.
+  const quoteKey = moveQuoteReviewKey(quoteInput, quoteVersion, user?.id, s.recipientName, s.recipientPhone);
+  const serverQuote = matchingMoveQuote(quoteKey, quoteResult);
+  const currentReview = serverQuote ? moveReviewFor(serverQuote.id, review) : null;
+  const quoteExpired = !!serverQuote && expiredQuoteId === serverQuote.id;
+  const pendingOrder = pendingMoveOrder(s.step, s.orderId);
+  const currentQuoteResult = quoteResult?.key === quoteKey ? quoteResult : null;
+  const quoteLoading = s.step === "quote" && !!quoteInput && !pendingOrder && !currentQuoteResult;
+  const refreshQuote = () => { setReview(null); setError(null); setQuoteVersion((v) => v + 1); };
+
+  // Fetch a new immutable quote only for the current input. A saved order resumes payment instead.
+  useEffect(() => {
+    if (s.step !== "quote" || !quoteInput || !quoteKey || s.orderId || quoteResult?.key === quoteKey) return;
+    let active = true;
+    api.createMoveQuote(quoteInput)
+      .then((res) => {
+        if (!active) return;
+        if (moveQuoteExpired(res.quote.expiresAt, Date.now())) setExpiredQuoteId(res.quote.id);
+        setQuoteResult({ key: quoteKey, quote: res.quote });
+      })
       .catch((err) => {
         if (!active) return;
-        setServerQuote(null);
-        setError(errorMessage(err));
-      })
-      .finally(() => { if (active) setQuoteLoading(false); });
+        setQuoteResult({ key: quoteKey, quote: null, error: errorMessage(err) });
+      });
     return () => { active = false; };
-  }, [s.step, chosen?.id, route?.pickup.lat, route?.pickup.lng, route?.destination.lat, route?.destination.lng, s.load, s.itemSummary, s.packageCount, s.estimatedWeightKg, s.maxLengthCm, s.maxWidthCm, s.maxHeightCm, s.fragile, s.loadingAccess, s.pickupFloors, s.dropoffFloors, s.helpers, s.when.mode, s.when.day, s.when.time]);
+  }, [s.step, s.orderId, quoteInput, quoteKey, quoteResult]);
+
+  useEffect(() => {
+    if (!serverQuote || s.step !== "quote") return;
+    const expiresIn = Date.parse(serverQuote.expiresAt) - Date.now();
+    const timer = setTimeout(() => setExpiredQuoteId(serverQuote.id), Number.isFinite(expiresIn) ? Math.max(0, expiresIn) : 0);
+    return () => clearTimeout(timer);
+  }, [serverQuote, s.step]);
 
   async function book() {
-    if (!chosen || !route || busy || missingSelectedCategory) return;
+    if (busy) return;
+    if (s.orderId) { router.push(`/orders/${s.orderId}/pay`); return; }
+    if (!chosen || !route || missingSelectedCategory) return;
     // MOVE-DA05: Fail closed — never create an uncontracted cargo booking without a server-issued Move quote.
-    if (!serverQuote) {
-      setError("A verified Move quote is required before booking. Please refresh your quote.");
+    if (!serverQuote || quoteLoading || moveQuoteExpired(serverQuote.expiresAt, Date.now())) {
+      setError("A current Move quote is required before booking. Please refresh your quote.");
+      return;
+    }
+    if (!currentReview?.fits || !currentReview.terms) {
+      setError("Please confirm the manifest and terms for this quote before booking.");
+      return;
+    }
+    if (s.when.mode === "now" && serverQuote.supplyAvailable === 0) {
+      setError(serverQuote.supplyMessage);
       return;
     }
     if (serverQuote.suitabilityStatus === "unsuitable") {
@@ -159,7 +192,7 @@ export function MoveFlow() {
     setError(null);
     try {
       const p = route.pickup, d = route.destination;
-      const sig = JSON.stringify([chosen.id, serverQuote.id, s.load, s.estimatedWeightKg, s.helpers, s.when, p.lat, p.lng, d.lat, d.lng, serverQuote.totalFare]);
+      const sig = JSON.stringify([chosen.id, serverQuote.id, s.load, s.estimatedWeightKg, requestedHelpers, s.when, p.lat, p.lng, d.lat, d.lng, serverQuote.totalFare]);
       const reqId = s.requestSig === sig && s.requestId ? s.requestId : crypto.randomUUID();
       if (s.requestId !== reqId || s.requestSig !== sig) patch({ requestId: reqId, requestSig: sig });
 
@@ -185,15 +218,17 @@ export function MoveFlow() {
     }
   }
 
-  const back = BACK[s.step];
+  const back = pendingOrder || busy ? undefined : BACK[s.step];
   useRegisterNavBack(!!back, () => { if (back) patch({ step: back }); });
   const unsuitable = serverQuote?.suitabilityStatus === "unsuitable";
   const noNowSupply = serverQuote && s.when.mode === "now" && serverQuote.supplyAvailable === 0;
   const action: NavPrimaryAction | null = (() => {
     switch (s.step) {
       case "load": return chosen && !missingSelectedCategory ? { label: "Continue", sublabel: `${chosen.name.split(" ")[0]} · ${ugx(fareOf(chosen))}`, disabled: !route || s.estimatedWeightKg <= 0, onClick: () => patch({ step: "when", categoryId: chosen.id }) } : null;
-      case "when": return { label: "Review quote", sublabel: whenText(s.when), onClick: () => patch({ step: "quote" }) };
-      case "quote": return { label: "Pay", detail: `${ugx(estimatedFare)} · ${pay === "wallet" ? "Wallet" : "MTN"}`, confirmation: true, confirmationLabel: "Slide to pay", disabled: !terms || !fits || !chosen || !serverQuote || busy || quoteLoading || unsuitable || Boolean(noNowSupply) || missingSelectedCategory, busy: busy || quoteLoading, onClick: book };
+      case "when": return { label: "Review quote", sublabel: whenText(s.when), disabled: !route || !chosen || missingSelectedCategory, onClick: () => { refreshQuote(); patch({ step: "quote" }); } };
+      case "quote": return pendingOrder
+        ? { label: "Continue to order", disabled: busy, onClick: () => router.push(`/orders/${pendingOrder}/pay`) }
+        : { label: "Pay", detail: serverQuote && !quoteExpired ? `${ugx(serverQuote.totalFare)} · ${pay === "wallet" ? "Wallet" : "MTN"}` : "Verified quote required", confirmation: true, confirmationLabel: "Slide to pay", disabled: !currentReview?.terms || !currentReview.fits || !chosen || !serverQuote || busy || quoteLoading || quoteExpired || unsuitable || Boolean(noNowSupply) || missingSelectedCategory, busy: busy || quoteLoading, onClick: book };
       case "booked": return { label: "Track move", icon: Truck, companion: { label: "Add to calendar", onClick: () => addToCalendar(s.when, "Move", pickup) }, onClick: () => { if (s.orderId) router.push(`/orders/${s.orderId}`); } };
     }
   })();
@@ -334,18 +369,19 @@ export function MoveFlow() {
                 <div className="rfx-t">Loading helpers</div>
                 <div className="rfx-s">
                   {chosen?.helpers_supported
-                    ? `Up to ${chosen.max_helpers ?? 6} helpers · ${ugx(chosen.helper_fee_per_helper ?? 0)} each`
+                    ? `Up to ${helperLimit} helpers · ${ugx(chosen.helper_fee_per_helper ?? 0)} each`
                     : "Customer arranges loading (helpers not contracted for this class)"}
                 </div>
               </div>
             </div>
             <Stepper
-              value={chosen?.helpers_supported ? Math.min(s.helpers, chosen.max_helpers ?? 6) : 0}
+              value={requestedHelpers}
               label="helpers"
               min={0}
-              max={chosen?.helpers_supported ? (chosen.max_helpers ?? 6) : 0}
+              max={helperLimit}
               onChange={(n) => patch({ helpers: n })}
             />
+            {s.helpers !== requestedHelpers && <p className="text-xs text-ink-500">This truck class supports {requestedHelpers} of your previous {s.helpers} requested helpers. The quote will use the count shown above; arrange any remaining loading separately or choose another class.</p>}
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
               <span>Loading access</span>
               <select
@@ -384,7 +420,16 @@ export function MoveFlow() {
           <WhenPicker value={s.when} onChange={(w) => patch({ when: w })} dayStyle="chips" times={4} />
         </>
       )}
-      {s.step === "quote" && chosen && (
+      {pendingOrder && (
+        <>
+          <Head title="Your Move request" />
+          <div className="rfx-card" role="status">
+            <p className="rfx-t">Your Move request is saved</p>
+            <p className="rfx-s">Continue to the existing order to check the payment status or complete payment. You do not need to create another booking.</p>
+          </div>
+        </>
+      )}
+      {s.step === "quote" && !pendingOrder && chosen && (
         <>
           <Head title="Your Move quote" />
           <PayWith value={pay} onChange={setPay} phone={user?.phone} />
@@ -396,13 +441,15 @@ export function MoveFlow() {
                 <div className="rfx-s">{route?.pickup.label.split(",")[0].replace(/ /g, "\u00a0")} → {route?.destination.label.split(",")[0].replace(/ /g, "\u00a0")} · {whenText(s.when).replace(/ /g, "\u00a0")}</div>
               </div>
             </div>
-            <Kv k={serverQuote ? `Transport · ~${serverQuote.estimatedRoadKm} km est. road` : (km ? `Transport · ~${Math.round(km)} km` : "Transport")} v={ugx(serverQuote ? serverQuote.transportFare : estimatedFare)} />
+            <Kv k={serverQuote ? `Transport · ~${serverQuote.estimatedRoadKm} km est. road` : (km ? `Transport estimate · ~${Math.round(km)} km` : "Transport estimate")} v={ugx(serverQuote ? serverQuote.transportFare : fareOf(chosen))} />
             {serverQuote ? (
               <>
+                <Kv k="Helpers requested / included" v={`${serverQuote.helpersRequested} / ${serverQuote.helpersIncluded}`} />
                 <Kv
                   k={serverQuote.helpersIncluded > 0 ? `${serverQuote.helpersIncluded} contracted helper${serverQuote.helpersIncluded === 1 ? "" : "s"} (${ugx(serverQuote.helperFeePerHelper)} ea)` : "Loading labor"}
                   v={serverQuote.helpersIncluded > 0 ? ugx(serverQuote.helperFare) : "Customer arranges"}
                 />
+                {serverQuote.helpersIncluded < serverQuote.helpersRequested && <p className="text-xs text-ink-500">The quote includes fewer helpers than requested. Arrange the remaining help yourself or go back to change your request.</p>}
                 {serverQuote.accessFare > 0 && <Kv k="Stairs / access fee" v={ugx(serverQuote.accessFare)} />}
                 <Kv
                   k="Declared load"
@@ -412,13 +459,20 @@ export function MoveFlow() {
             ) : (
               <Kv k="Loading & tariff" v={quoteLoading ? "Calculating verified quote…" : "Unavailable — retry quote"} />
             )}
-            <Kv k="Total agreed price" v={ugx(estimatedFare)} total />
+            <Kv k="Total quoted price" v={serverQuote ? ugx(serverQuote.totalFare) : "Awaiting verified quote"} total />
             {serverQuote && (
               <p className="mt-2 text-xs text-ink-500">
-                {serverQuote.supplyMessage} · {serverQuote.helperNote} Any extra stops, waiting time, or load changes require your in-app approval before charging. Quote v{serverQuote.tariffVersion} expires at {new Date(serverQuote.expiresAt).toLocaleTimeString("en-UG", { hour: "2-digit", minute: "2-digit" })}.
+                {serverQuote.supplyMessage} · {serverQuote.helperNote} Any extra stops, waiting time, or load changes require your in-app approval before charging. Quote v{serverQuote.tariffVersion} expires at {new Date(serverQuote.expiresAt).toLocaleTimeString("en-UG", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Kampala" })} EAT.
               </p>
             )}
           </div>
+          {!quoteLoading && (!serverQuote || quoteExpired) && (
+            <div className="rfx-card" role="status">
+              <p className="rfx-t">{quoteExpired ? "This quote has expired" : "A verified quote is not ready"}</p>
+              <p className="rfx-s">Refresh to review the current price, helpers and manifest before paying.</p>
+              <button type="button" className="rfx-btn sm" disabled={busy} onClick={refreshQuote}>Refresh quote</button>
+            </div>
+          )}
           {serverQuote && serverQuote.suitabilityStatus !== "suitable" && (
             <div className="rfx-card" role="alert" style={{ borderColor: "rgba(220,38,38,0.4)" }}>
               <div className="rfx-row">
@@ -430,15 +484,17 @@ export function MoveFlow() {
               </div>
             </div>
           )}
-          <BeforeYouPay>
-            <B4Row icon={Package} title={`Manifest accurate & within ${capacity.replace(/^Up to /i, "")}`} right={<OkTick on={fits} onClick={() => setFits(!fits)} label="Manifest accurate and within vehicle limit" />} />
-            <B4Row icon={FileText} title={"I agree to the Move\u00a0freight terms"} right={<Toggle on={terms} onChange={setTerms} label="I agree to the Move freight terms" />} />
-          </BeforeYouPay>
+          {serverQuote && currentReview && !quoteLoading && !quoteExpired && !unsuitable && (
+            <BeforeYouPay>
+              <B4Row icon={Package} title={`Manifest accurate & within ${capacity.replace(/^Up to /i, "")}`} right={<OkTick on={currentReview.fits} onClick={() => setReview((prev) => ({ ...moveReviewFor(serverQuote.id, prev), fits: !currentReview.fits }))} label="Manifest accurate and within vehicle limit" />} />
+              <B4Row icon={FileText} title={"I agree to the Move\u00a0freight terms"} right={<Toggle on={currentReview.terms} onChange={(v) => setReview((prev) => ({ ...moveReviewFor(serverQuote.id, prev), terms: v }))} label="I agree to the Move freight terms" />} />
+            </BeforeYouPay>
+          )}
         </>
       )}
       {s.step === "booked" && chosen && (
         <>
-          <div className="rd-map" style={{ height: 250 }}><MapArt height={250} kind="move" /><span className="rfx-pill glass" style={{ position: "absolute", left: 12, top: 12 }}><span className="rfx-dot" />{s.when.mode === "now" ? "Finding your truck" : "Truck assigned before pick-up"}</span></div>
+          <div className="rd-map" style={{ height: 250 }}><MapArt height={250} kind="move" /><span className="rfx-pill glass" style={{ position: "absolute", left: 12, top: 12 }}><span className="rfx-dot" />{s.when.mode === "now" ? "Finding your truck" : "Awaiting eligible truck"}</span></div>
           <Success compact icon={Check} title="Move booked" sub={`${s.when.mode === "now" ? "Now" : `${dayLong(s.when.day)} · ${clock(s.when.time)}`}${serverQuote?.helpersIncluded ? ` · ${serverQuote.helpersIncluded} helpers` : ""}`} />
           <div className="rfx-card">
             <div className="rd-drv"><IcoChip icon={Truck} /><div className="rfx-sp"><div className="rfx-t">{shortName(chosen.name)}</div><div className="rfx-s">{capacity}</div></div></div>
@@ -447,10 +503,11 @@ export function MoveFlow() {
               <button type="button" className="rfx-btn sm" onClick={() => { if (s.orderId) router.push(`/orders/${s.orderId}?call=1`); }}><Phone size={18} aria-hidden />Call</button>
             </div>
           </div>
-          <RouteBox a={pickup} b={dest} right={<Pill tone="gold">{ugx(estimatedFare)}</Pill>} />
+          <RouteBox a={pickup} b={dest} right={serverQuote ? <Pill tone="gold">{ugx(serverQuote.totalFare)}</Pill> : undefined} />
+          {!serverQuote && <p className="rfx-s">View the confirmed fare and payment status in your order.</p>}
         </>
       )}
-      <ErrorNote message={error} />
+      <ErrorNote message={error ?? currentQuoteResult?.error ?? null} />
       {s.step === "load" && <PracticeVehiclePhotoCredits />}
     </div>
   );

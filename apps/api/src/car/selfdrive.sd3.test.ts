@@ -285,9 +285,20 @@ test("SD3 Cases 6, 7, 8, 11: live custody mandatory even when settings off, vers
   const curRow = (await client.execute({ sql: "SELECT ends_at, hourly_price FROM rentals WHERE id = ?", args: [r.id] })).rows[0] as any;
   const extEnd = new Date(Date.parse(`${String(curRow.ends_at).replace(" ", "T")}Z`) + 2 * 3_600_000).toISOString();
   const expectedAdd = 2 * Number(curRow.hourly_price);
+  const quoteBalance = await bal("rA");
+  const quoteResponse = await call("GET", `/car/rentals/${r.id}/extensions/quote?requestedEndsAt=${encodeURIComponent(extEnd)}`, "rA");
+  assert.equal(quoteResponse.status, 200);
+  const extensionQuote = await json(quoteResponse);
+  assert.equal(extensionQuote.rentalId, r.id);
+  assert.equal(extensionQuote.requestedEndsAt, extEnd);
+  assert.equal(extensionQuote.additionalRent, expectedAdd);
+  assert.equal(extensionQuote.termsVersion, "2026-12-v1");
+  assert.equal(await bal("rA"), quoteBalance);
+  assert.equal((await json(await call("GET", `/car/rentals/${r.id}/extensions`, "rA"))).extensions.length, 0);
+
   assert.equal((await call("POST", `/car/rentals/${r.id}/extensions`, "rA", { requestedEndsAt: extEnd, acceptPrice: true })).status, 400); // missing termsAccepted
   assert.equal((await call("POST", `/car/rentals/${r.id}/extensions`, "rA", { requestedEndsAt: extEnd, acceptPrice: true, termsAccepted: true, termsVersion: "2026-12-v1" })).status, 400); // missing expectedAdditionalRent
-  const ext = await json(await call("POST", `/car/rentals/${r.id}/extensions`, "rA", { requestedEndsAt: extEnd, acceptPrice: true, termsAccepted: true, termsVersion: "2026-12-v1", expectedAdditionalRent: expectedAdd }));
+  const ext = await json(await call("POST", `/car/rentals/${r.id}/extensions`, "rA", { requestedEndsAt: extensionQuote.requestedEndsAt, acceptPrice: true, termsAccepted: true, termsVersion: extensionQuote.termsVersion, expectedAdditionalRent: extensionQuote.additionalRent, expectedCurrentEndsAt: extensionQuote.currentEndsAt }));
   assert.ok(ext.id);
   const balBeforeExt = await bal("rA");
   assert.equal((await call("POST", `/car/rentals/${r.id}/extensions/${ext.id}/decision`, "own1", { approve: true })).status, 200);

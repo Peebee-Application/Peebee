@@ -169,6 +169,10 @@ test("gas: sandbox sales pay out as simulated withdrawals that never reach the a
 
   const sandboxSales = await call("/manager/sales-summary?period=today", { token: manager });
   assert.equal(sandboxSales.json.summary.availableBalanceUgx, 15000, "sandbox shows only sandbox sales");
+  const sandboxAttendants = await call("/manager/attendants", { token: manager });
+  assert.equal(sandboxAttendants.json.attendants.find((a: Json) => a.id === "fatt_lugogo_1").total_ugx_today, 15000);
+  const sandboxTransactions = await call("/manager/transactions", { token: manager });
+  assert.equal(sandboxTransactions.json.transactions.reduce((sum: number, row: Json) => sum + Number(row.total_ugx), 0), 15000);
   const wd = await call("/manager/withdrawals", { token: manager, body: { amountUgx: 15000, destinationType: "momo", destinationDetails: details } });
   assert.equal(wd.status, 200);
   assert.equal(wd.json.withdrawal.status, "completed", "a sandbox payout is simulated at once");
@@ -184,6 +188,10 @@ test("gas: sandbox sales pay out as simulated withdrawals that never reach the a
   await setSetting("platform_environment", "live");
   const live = await call("/manager/sales-summary?period=today", { token: manager });
   assert.equal(live.json.summary.availableBalanceUgx, 20000);
+  const liveAttendants = await call("/manager/attendants", { token: manager });
+  assert.equal(liveAttendants.json.attendants.find((a: Json) => a.id === "fatt_lugogo_1").total_ugx_today, 20000);
+  const liveTransactions = await call("/manager/transactions", { token: manager });
+  assert.equal(liveTransactions.json.transactions.reduce((sum: number, row: Json) => sum + Number(row.total_ugx), 0), 20000);
   assert.equal((await call("/manager/withdrawals", { token: manager })).json.withdrawals.length, 0, "the live list shows no sandbox payouts");
   const liveWd = await call("/manager/withdrawals", { token: manager, body: { amountUgx: 20000, destinationType: "momo", destinationDetails: details } });
   assert.equal(liveWd.json.withdrawal.status, "pending", "a live request waits for an admin to pay it");
@@ -376,6 +384,11 @@ test("gas: dispense uses the pump price and the voucher's own limits", async () 
   assert.equal((await call("/dispense", { token: attendant, body: { code, productId: "prod_diesel", totalUgx: 5000 } })).json.error, "product_mismatch");
   assert.equal((await call("/dispense", { token: attendant, body: { code, productId: "prod_petrol", totalUgx: 10001 } })).json.error, "limit_exceeded");
   assert.equal((await call("/dispense", { token: attendant, body: { code, productId: "prod_petrol", litres: 1, totalUgx: 10 } })).json.error, "bad_request", "amount must match litres × pump price");
+  const withinTolerance = await call("/dispense", { token: attendant, body: { code, productId: "prod_petrol", litres: 1, totalUgx: 5425 } });
+  assert.equal(withinTolerance.status, 409);
+  assert.equal(withinTolerance.json.error, "fuel_amount_review_required");
+  assert.equal(withinTolerance.json.computedTotalUgx, 5450);
+  assert.equal((await call("/verify-code", { token: attendant, body: { code } })).json.valid, true, "review leaves voucher active");
   assert.equal((await call("/verify-code", { token: attendant, body: { code: "12" } })).status, 400, "no partial code matching");
 
   const ok = await call("/dispense", { token: attendant, body: { code, productId: "prod_petrol", litres: 1 } });
@@ -413,7 +426,7 @@ test("gas refund queue: a failed cancellation remains pending and retries only t
 });
 
 test("gas reviewed amount: price change requires reconfirmation, recovery returns one receipt, and partial refund retries", async () => {
-  const { client, call, mkUser, wallet, loginAttendant } = await setup();
+  const { client, call, mkUser, wallet, loginAttendant, loginManager } = await setup();
   const rider = await mkUser("sample_amount_rider", "rider", 50000);
   const attendant = await loginAttendant();
   const gen = await call("/rider/generate-code", { token: rider, body: { vehiclePlate: "UFE 731P", amountUgx: 15000 } });
@@ -430,7 +443,8 @@ test("gas reviewed amount: price change requires reconfirmation, recovery return
   const confirmed = await call("/dispense", { token: attendant, body: { ...request, expectedPricePerLitre: 5200 } });
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json));
   assert.equal(confirmed.json.receipt.total_ugx, 10000);
-  assert.equal(confirmed.json.receipt.litres_dispensed, 1.92);
+  assert.equal(confirmed.json.receipt.litres_dispensed, 1.923);
+  assert.equal(Number((await client.execute({ sql: "SELECT litres_dispensed FROM fuel_dispenses WHERE id = ?", args: [confirmed.json.receipt.id] })).rows[0].litres_dispensed), 1.923);
   assert.equal(confirmed.json.refund_pending, true);
   assert.equal(await wallet("sample_amount_rider"), 35000);
   assert.equal((await call("/rider/dispenses", { token: rider })).json.refunds[0].refund_due_ugx, 5000);
@@ -438,6 +452,7 @@ test("gas reviewed amount: price change requires reconfirmation, recovery return
   await client.execute("DROP TRIGGER mock_rider_credit_unavailable");
   const repeat = await call("/dispense", { token: attendant, body: { ...request, expectedPricePerLitre: 5200 } });
   assert.equal(repeat.json.receipt.id, confirmed.json.receipt.id);
+  assert.equal(repeat.json.receipt.litres_dispensed, 1.923);
   assert.equal(repeat.json.repeated, true);
   assert.equal(repeat.json.refund_pending, false);
   assert.equal(await wallet("sample_amount_rider"), 40000);
@@ -448,4 +463,12 @@ test("gas reviewed amount: price change requires reconfirmation, recovery return
   await client.execute(`UPDATE fuel_dispenses SET created_at = datetime(date('now','+3 hours'),'-3 hours','+5 minutes') WHERE id = '${confirmed.json.receipt.id}'`);
   const day = await call("/shift/summary", { token: attendant });
   assert.equal(day.json.summary.total_ugx, 10000, "Kampala midnight starts on the previous UTC day");
+  const manager = await loginManager();
+  const staff = await call("/manager/attendants", { token: manager });
+  assert.equal(staff.status, 200);
+  const attendantToday = staff.json.attendants.find((a: Json) => a.id === "fatt_lugogo_1");
+  assert.equal(attendantToday.total_ugx_today, 10000);
+  assert.equal(attendantToday.total_dispenses_today, 1);
+  const managerDay = await call("/manager/sales-summary?period=today", { token: manager });
+  assert.equal(managerDay.json.summary.totalRevenueUgx, day.json.summary.total_ugx);
 });

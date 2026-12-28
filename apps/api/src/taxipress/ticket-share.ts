@@ -6,7 +6,7 @@ import { consume, clientIp } from "../lib/ratelimit.js";
 import { notifyUser } from "../lib/webpush.js";
 import { bookingFor, bookingsReady, ticketRowById } from "./bookings.js";
 import { ticketViewId, ticketViewToken, verifyTicketView } from './ticket-capability.js';
-import { loadDetails, phoneTail, saveDetails } from "./details.js";
+import { loadDetails, phoneTail, redirectedTicketDetails, saveDetails } from "./details.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { getTaxipressSettings } from "./settings.js";
 
@@ -102,7 +102,7 @@ export type SendResult = { ok: true; code: string; publicViewToken: string; onPe
  * appears in their My tickets and they are told; if not, the buyer sends the code (see publicTicket). The buyer keeps paying for
  * it and can still cancel it.
  */
-export async function sendTicket(bookingId: string, buyerId: string, person: { name: string; phone: string }): Promise<SendResult | { error: string; message: string; status: 404 | 409 | 403 }> {
+export async function sendTicket(bookingId: string, buyerId: string, person: { name: string; phone: string; emergencyPhone?: string | null }): Promise<SendResult | { error: string; message: string; status: 404 | 409 | 403 }> {
   if (!(await getTaxipressSettings()).ticketSharingEnabled) return { error: "sharing_off", message: "Sending tickets isn't available right now.", status: 403 };
   const currentEnv = await getPlatformEnvironment();
   // Only the actual buyer (never a shared recipient) may send or redirect a ticket.
@@ -120,7 +120,7 @@ export async function sendTicket(bookingId: string, buyerId: string, person: { n
     travellerName: null, travellerPhone: null, emergencyPhone: null,
   };
   const owner = { customerId: buyerId, environment: await getPlatformEnvironment() };
-  await saveDetails(bookingId, { ...base, forSomeoneElse: true, travellerName: person.name, travellerPhone: person.phone }, owner);
+  await saveDetails(bookingId, redirectedTicketDetails(base, person), owner);
   const recipient = await userByPhone(person.phone, buyerId);
   if (recipient) {
     await notifyUser(recipient.id, {

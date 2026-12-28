@@ -824,6 +824,36 @@ test("merchant elite tier: upgrades to elite, manages Store 2.0 theme, smart col
     assert.equal(crmData.customers[0].total_spent_ugx, 532000);
     assert.equal(crmData.customers[0].points_balance_ugx, 18600);
 
+    // The detail preview is bounded; headline balances and tiers include every stored customer.
+    await client.execute({
+      sql: `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 249)
+        INSERT INTO store_customer_loyalty (id, store_id, customer_phone, points_balance_ugx, total_spent_ugx, tier)
+        SELECT 'crm-fixture-' || n, ?, 'fixture-' || n, 1000, n,
+          CASE n % 4 WHEN 1 THEN 'repeat' WHEN 2 THEN 'vip' WHEN 3 THEN 'b2b' ELSE 'standard' END FROM seq`,
+      args: [String(updatedStore.id)],
+    });
+    const fullCrmRes = await req("/merchants/me/crm-customers");
+    assert.equal(fullCrmRes.status, 200);
+    const fullCrm = (await fullCrmRes.json()) as any;
+    assert.equal(fullCrm.customers.length, 200);
+    assert.deepEqual(fullCrm.pagination, { offset: 0, limit: 200, hasMore: true });
+    const secondRes = await req("/merchants/me/crm-customers?offset=200&limit=200");
+    assert.equal(secondRes.status, 200);
+    const second = (await secondRes.json()) as any;
+    assert.equal(second.customers.length, 50);
+    assert.deepEqual(second.pagination, { offset: 200, limit: 200, hasMore: false });
+    assert.deepEqual(second.summary, fullCrm.summary);
+    assert.equal(new Set([...fullCrm.customers, ...second.customers].map((row: any) => row.id)).size, 250);
+    assert.equal((await req("/merchants/me/crm-customers?offset=-1&limit=50")).status, 400);
+    assert.equal((await req("/merchants/me/crm-customers?limit=201")).status, 400);
+    assert.deepEqual(fullCrm.summary, {
+      totalCustomers: 250, vipCount: 63, repeatCount: 63, b2bCount: 62, totalLoyaltyBalanceUgx: 267600,
+    });
+    await client.execute({
+      sql: "DELETE FROM store_customer_loyalty WHERE store_id = ? AND id LIKE 'crm-fixture-%'",
+      args: [String(updatedStore.id)],
+    });
+
     // 16. Supplier Directory (Phase 4)
     const supRes = await req("/merchants/me/suppliers", "POST", {
       name: "Mukwano Wholesalers Ltd",

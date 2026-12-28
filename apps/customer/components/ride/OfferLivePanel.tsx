@@ -136,7 +136,7 @@ export function OfferLivePanel({
       )}
 
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] text-ink-500">Nothing is charged until you accept a rider.</span>
+        <span className="text-[11px] text-ink-500">Accepting a rider is not payment. Review the agreed fare and pay separately.</span>
         <button
           type="button"
           disabled={!!busy}

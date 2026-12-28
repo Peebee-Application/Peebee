@@ -2,19 +2,12 @@
 
 import { HandCoins } from "lucide-react";
 import { useId } from "react";
-import { formatUgx } from "../../lib/ride-home";
+import { formatUgx, offerTone } from "../../lib/ride-home";
 
 export type FareBand = { min: number; max: number };
 
-/** How an offer reads against the app's quote. */
-export function offerTone(amount: number, quote: number): { label: string; hint: string; tone: "low" | "fair" | "quick" } {
-  if (amount < quote * 0.9) return { label: "Low offer", hint: "Fewer riders accept — expect counters", tone: "low" };
-  if (amount < quote) return { label: "Fair offer", hint: "Most riders accept or counter close to it", tone: "fair" };
-  return { label: "Quick pickup", hint: "At or above the app fare — riders accept fast", tone: "quick" };
-}
-
 /**
- * Name your fare on the fare board (Boda only): a slider inside the fair-price
+ * Name your fare on the fare board (Boda only): a slider inside the rounded price
  * band the server allows around the app's quote. Off = book at the app fare.
  */
 export function NameYourFare({
@@ -41,7 +34,7 @@ export function NameYourFare({
         <span className="ride-tile flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px]"><HandCoins className="h-5 w-5" aria-hidden /></span>
         <span className="min-w-0 flex-1">
           <span id={`${id}-t`} className="block text-[15px] font-bold text-ink">Name your fare</span>
-          <span className="block text-xs text-ink-500">{on ? "Riders accept or counter your price" : `Or book Boda at ${formatUgx(quote)}`}</span>
+          <span className="block text-xs text-ink-500">{on ? "Riders can accept, counter or decline your offer" : `Or book Boda at ${formatUgx(quote)}`}</span>
         </span>
         <button
           type="button"
@@ -80,7 +73,7 @@ export function NameYourFare({
             <button type="button" onClick={() => onChange(quote)} className="underline-offset-2 hover:underline">App fare {formatUgx(quote)}</button>
             <span>{formatUgx(band.max)}</span>
           </div>
-          <p className="text-xs text-ink-500">{tone.hint}. You only pay once you accept a rider.</p>
+          <p className="text-xs text-ink-500">{tone.hint}. Review the accepted fare before paying.</p>
         </div>
       )}
     </section>

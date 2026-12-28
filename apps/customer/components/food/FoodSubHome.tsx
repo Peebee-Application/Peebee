@@ -1,4 +1,5 @@
 "use client";
+import { foodPrepLabel, isQuickFoodPrep } from "../../lib/food-prep";
 /* eslint-disable @next/next/no-img-element -- blob/demo photos, same as the restaurant page */
 
 import { FOOD_BUSINESS_TYPES, foodBusinessLabel, haversineKm, type FoodBusinessType, type MenuItem, type MenuItemBadge, type Restaurant, type RestaurantMenu } from "@peebee/shared";
@@ -19,7 +20,7 @@ import { CartPushProvider } from "../cart-push/CartPushReveal";
 import { useFoodQuickAdd } from "../../lib/use-food-quick-add";
 import { useEatLocation } from "../../lib/use-eat-location";
 import { formatDistanceKm } from "../../lib/location";
-import { businessTypeOf, collectDishes, cuisineTags, dishesUnder, featuredDishes, hoursLabel, matchesQuery, menuSections, quickDishes, type SubHomeDish } from "../../lib/food-subhome";
+import { foodDiscoveryCategory, collectDishes, cuisineTags, dishesUnder, featuredDishes, hoursLabel, matchesQuery, menuSections, quickDishes, type SubHomeDish } from "../../lib/food-subhome";
 
 const BADGE: Record<MenuItemBadge, string> = { trending: "Popular", new: "New", sale: "Offer" };
 
@@ -100,7 +101,7 @@ function FeaturedCard({ d, showPlace = true }: { d: SubHomeDish; showPlace?: boo
         {photo ? <img src={photo} alt="" loading="lazy" decoding="async" /> : <UtensilsCrossed size={44} />}
         <span className="fc-feature__blur" /><span className="fc-feature__tint" />
       </span>
-      {d.item.prep_time_minutes ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{d.item.prep_time_minutes} min</span> : null}
+      {foodPrepLabel(d.item.prep_time_minutes) ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{foodPrepLabel(d.item.prep_time_minutes)}</span> : null}
       {d.item.badge && <span className="fc-badge fc-overlay fc-overlay--right"><BadgeCheck size={12} strokeWidth={2.4} aria-hidden="true" />{BADGE[d.item.badge]}</span>}
       <span className="fc-feature__body">
         <h3 className="fc-name" title={d.item.name}>{d.item.name}</h3>
@@ -119,7 +120,7 @@ function GeneralCard({ d }: { d: SubHomeDish }) {
       <Link href={dishHref(d)} className="fc-hit" aria-label={`View ${d.item.name} from ${d.restaurant.name}`} />
       <span className={`fc-general__media ${photo ? "" : "is-empty"}`}>
         {photo ? <img src={photo} alt="" loading="lazy" decoding="async" /> : <UtensilsCrossed size={34} />}
-        {d.item.prep_time_minutes ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{d.item.prep_time_minutes} min</span> : null}
+        {foodPrepLabel(d.item.prep_time_minutes) ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{foodPrepLabel(d.item.prep_time_minutes)}</span> : null}
         {d.item.badge && <span className="fc-badge fc-overlay fc-overlay--right"><BadgeCheck size={12} strokeWidth={2.4} aria-hidden="true" />{BADGE[d.item.badge]}</span>}
       </span>
       <span className="fc-general__body">
@@ -219,14 +220,13 @@ const COPY: Record<FoodBusinessType | "cafe", { eyebrow: string; title: string; 
 
 type Mood = { key: string; label: string; Icon: typeof Flame; test: (d: SubHomeDish) => boolean };
 const MOODS: Mood[] = [
-  { key: "quick", label: "Under 30 min", Icon: Timer, test: (d) => !!d.item.prep_time_minutes && d.item.prep_time_minutes <= 30 },
+  { key: "quick", label: "≤30 min prep", Icon: Timer, test: (d) => isQuickFoodPrep(d.item.prep_time_minutes, 30) },
   { key: "trending", label: "Popular", Icon: Flame, test: (d) => d.item.badge === "trending" },
   { key: "new", label: "New", Icon: Sparkles, test: (d) => d.item.badge === "new" },
   { key: "sale", label: "Offers", Icon: Tag, test: (d) => d.item.badge === "sale" },
 ];
 
 type FoodSubHomeType = FoodBusinessType | "cafe";
-const CAFE_MATCH = /cafe|café|coffee/i;
 
 export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
   const router = useRouter();
@@ -256,9 +256,7 @@ export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
     return () => { live = false; };
   }, [attempt]);
 
-  const businesses = useMemo(() => (all ?? []).filter((b) => type === "cafe"
-    ? businessTypeOf(b) === "restaurant" && CAFE_MATCH.test(`${b.name} ${b.cuisine ?? ""} ${b.description ?? ""}`)
-    : businessTypeOf(b) === type), [all, type]);
+  const businesses = useMemo(() => (all ?? []).filter((b) => foodDiscoveryCategory(b) === type), [all, type]);
 
   useEffect(() => {
     let live = true;
@@ -377,7 +375,7 @@ export function FoodSubHome({ type }: { type: FoodSubHomeType }) {
       {openFilterBar}
       {nearbySection}
       {rankedPlaces.length > 0 && <Section id="fsh-all-places" title="Stalls" aside={`${rankedPlaces.length} ${rankedPlaces.length === 1 ? "stall" : "stalls"}`}><div className="fsh-list">{rankedPlaces.map(({ b, distanceKm }) => <NearbyBusinessRow key={b.id} b={b} distanceKm={distanceKm} icon={ChefHat} />)}</div></Section>}
-      {quick.length > 0 && <Section title="Quick bites" aside="Ready in 15 min or less"><Grid dishes={quick.slice(0, 6)} /></Section>}
+      {quick.length > 0 && <Section title="Quick bites" aside="Est. prep 15 min or less"><Grid dishes={quick.slice(0, 6)} /></Section>}
       <Link href="/juices" className="fsh-combo"><span className="fsh-combo__ic"><Link2 size={18} aria-hidden="true" /></span><span><b>Add a juice</b><small className="fsh-muted">Combine baskets from two places into one delivery</small></span><ChevronRight size={18} className="fsh-muted" aria-hidden="true" /></Link>
       {cheap.length > 0 && <Section title="Under UGX 10,000"><Rail dishes={cheap.slice(0, 8)} label="Dishes under UGX 10,000" /></Section>}
     </>;

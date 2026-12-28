@@ -1,4 +1,5 @@
 "use client";
+import { foodPrepLabel } from "../../../lib/food-prep";
 import { DeliveryLocationPrompt } from "../../../components/places/DeliveryLocationPrompt";
 import { BookingPlaceField } from "../../../components/places/BookingPlaceField";
 
@@ -24,6 +25,7 @@ import { useRisingPaper, usePrefersReducedMotion } from "../../../components/foo
 import { useDishPaperFit } from "../../../components/food/useDishPaperFit";
 import { DishOptionLines } from "../../../components/food/DishOptionLines";
 import { foodCartCheckoutTarget } from "../../../lib/food-cart-checkout";
+import { reviewedFoodTotals, foodQuoteBasis } from "../../../lib/food-quote-review";
 import { FoodCartSheet, type FoodCartSheetGroup } from "../../../components/food/FoodCartSheet";
 import { DishCartReveal, DishNavCartButton, type DishRevealLine } from "../../../components/food/DishCartReveal";
 import { DishReviewsButton, DishReviewsDrawer } from "../../../components/food/DishReviewsDrawer";
@@ -142,7 +144,7 @@ function DishMeta({ item, insight, showPrep = true }: { item: MenuItem; insight?
   const rating = insight?.averageRating != null ? insight.averageRating.toFixed(1) : null;
   return (
     <span className="fc-meta">
-      {showPrep && item.prep_time_minutes ? <span className="fc-meta__item"><Clock size={13} aria-hidden="true" />{item.prep_time_minutes} min</span> : null}
+      {showPrep && foodPrepLabel(item.prep_time_minutes) ? <span className="fc-meta__item"><Clock size={13} aria-hidden="true" />{foodPrepLabel(item.prep_time_minutes)}</span> : null}
       {rating ? (
         <span className="fc-meta__item fc-meta__extra" aria-label={`Rated ${rating} out of 5`}><Star size={13} aria-hidden="true" />{rating}</span>
       ) : insight?.orderCount ? (
@@ -210,7 +212,7 @@ function FeaturedDishCard(props: DishCardProps) {
         <span className="fc-feature__blur" />
         <span className="fc-feature__tint" />
       </span>
-      {item.prep_time_minutes ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{item.prep_time_minutes} min</span> : null}
+      {foodPrepLabel(item.prep_time_minutes) ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{foodPrepLabel(item.prep_time_minutes)}</span> : null}
       <DishBadge label={badge} corner="right" />
       <span className="fc-feature__body">
         <DishName item={item} />
@@ -238,7 +240,7 @@ function GeneralDishCard(props: DishCardProps) {
       <span className={`fc-menu__media ${photoUrl ? "" : "is-empty"}`} aria-hidden="true">
         {photoUrl ? <img src={photoUrl} alt="" loading="lazy" decoding="async" /> : <UtensilsCrossed size={34} />}
       </span>
-      {item.prep_time_minutes ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{item.prep_time_minutes} min</span> : null}
+      {foodPrepLabel(item.prep_time_minutes) ? <span className="fc-glass-pill fc-overlay fc-overlay--left"><Clock size={13} aria-hidden="true" />{foodPrepLabel(item.prep_time_minutes)}</span> : null}
       {item.badge && <DishBadge label={DISH_BADGE_LABEL[item.badge]} corner="right" />}
       <span className="fc-menu__panel">
         <DishName item={item} />
@@ -1145,37 +1147,40 @@ export default function RestaurantPage() {
   const itemsTotal = cart.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
   const cartCount = cart.reduce((sum, l) => sum + l.quantity, 0);
 
-  // The delivery fee is asked of the server (the same distance price the order is charged with), so what
-  // checkout shows is final. Checkout stays off until it arrives.
+  // Ask the server for the quote; keep checkout off until it arrives and explicitly
+  // submit the reviewed menu + delivery amount so a later price change cannot silently replace it.
   const placeForFee = placeFields(delivery);
   const joinOrderId = combineOther ? null : selectedBundleOrderId;
   const feeKey = delivery ? `${id}|${combineOther?.id ?? ""}|${joinOrderId ?? ""}|${placeForFee.lat ?? ""},${placeForFee.lng ?? ""}` : null;
-  const [feeQuote, setFeeQuote] = useState<{ key: string; fee: number; shared: SharedDelivery | null } | null>(null);
+  const [feeQuote, setFeeQuote] = useState<{ key: string; fee: number; shared: SharedDelivery | null; distanceKm: number | null } | null>(null);
   const [feeQuoteError, setFeeQuoteError] = useState<string | null>(null);
   const [feeRetry, setFeeRetry] = useState(0);
   useEffect(() => {
     if (!feeKey || step !== "checkout" || cart.length === 0) return;
     if (combineOtherId && !combineOther) return;
     let live = true;
+    setFeeQuote(null);
     setFeeQuoteError(null);
     api.getRestaurantDeliveryQuote(id, { lat: placeForFee.lat, lng: placeForFee.lng, alsoFrom: combineOther?.id ?? null, bundleWith: joinOrderId })
-      .then((r) => { if (live) setFeeQuote({ key: feeKey, fee: r.deliveryFee, shared: r.shared ?? null }); })
+      .then((r) => { if (live) setFeeQuote({ key: feeKey, fee: r.deliveryFee, shared: r.shared ?? null, distanceKm: r.distanceKm ?? null }); })
       .catch((err) => { if (live) setFeeQuoteError(errorMessage(err)); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feeKey, combineOtherId, combineOther?.id, step, feeRetry, cart.length]);
   const confirmedFee = feeQuote && feeQuote.key === feeKey ? feeQuote.fee : null;
   const confirmedShared = feeQuote && feeQuote.key === feeKey ? feeQuote.shared : null;
+  const confirmedDistance = feeQuote && feeQuote.key === feeKey ? feeQuote.distanceKm : null;
 
   const selectedBundle = combineOther ? null : bundleCandidates.find((candidate) => candidate.id === selectedBundleOrderId) ?? null;
 
   const combineOtherItemsTotal = combineOther ? combineOther.lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0) : 0;
-  const sharedDelivery = combineOther != null && confirmedFee != null;
+  const sharedDelivery = combineOther != null && confirmedShared != null;
+  const reviewedTotals = reviewedFoodTotals(combineOther ? "combined" : joinOrderId ? "join" : "single", itemsTotal, combineOtherItemsTotal, confirmedFee, confirmedShared);
 
 
 
   async function checkout() {
-    if (!deliveryFeeKnown) return;
+    if (!deliveryFeeKnown || !reviewedTotals) return;
     const d = placeFields(delivery);
     if (!d.area && !d.address) {
       setError(t("restaurant_choose_delivery_location"));
@@ -1198,6 +1203,7 @@ export default function RestaurantPage() {
         const first = await api.orderFromRestaurant(combineOther.id, {
           items: combineOther.lines.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, choiceIds: l.choiceIds })),
           ...shared,
+          expectedTotal: reviewedTotals.first!,
         });
         removeFoodCart(`${cartStoragePrefix}${combineOther.id}`);
         chooseCombine(null);
@@ -1206,6 +1212,7 @@ export default function RestaurantPage() {
             items: cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, choiceIds: l.choiceIds })),
             ...shared,
             bundleWithOrderId: first.order.id,
+            expectedTotal: reviewedTotals.current,
           });
         } catch (err) {
           // The first order exists already; keep this cart so nothing is lost, and say so.
@@ -1225,6 +1232,7 @@ export default function RestaurantPage() {
         destinationLat: d.lat,
         destinationLng: d.lng,
         paymentRail: "escrow",
+        expectedTotal: reviewedTotals.current,
         ...(selectedBundleOrderId ? { bundleWithOrderId: selectedBundleOrderId } : {}),
       });
       updateCart([]);
@@ -1232,6 +1240,8 @@ export default function RestaurantPage() {
       router.push(`/orders/${selectedBundleOrderId ?? order.id}/pay`);
     } catch (err) {
       setError(errorMessage(err));
+      setFeeQuote(null);
+      setFeeQuoteError("Review the current delivery fee and total before trying again. If a menu price changed, return to the menu and review the affected items.");
       setBusy(false);
     }
   }
@@ -1245,7 +1255,7 @@ export default function RestaurantPage() {
   // The whole delivery for everything paid together: for a shared delivery, both orders' parts.
   const estimatedFee = confirmedFee;
   // Checkout stays off until the delivery fee is worked out, so the customer never pays an unconfirmed amount.
-  const deliveryFeeKnown = !!delivery && estimatedFee != null && Number.isFinite(estimatedFee) && (!selectedBundle || !!confirmedShared);
+  const deliveryFeeKnown = !!delivery && estimatedFee != null && !feeQuoteError && !!reviewedTotals && (!joinOrderId || !!selectedBundle);
   // Joining an unpaid order: it is paid together with this one, so its items are in the total too.
   const joinedItemsTotal = selectedBundle ? Math.max(0, Number(selectedBundle.estimated_total ?? 0) - Number(selectedBundle.delivery_fee ?? 0)) : 0;
   const checkoutItemsTotal = itemsTotal + (combineOther ? combineOtherItemsTotal : 0) + joinedItemsTotal;
@@ -1446,6 +1456,11 @@ export default function RestaurantPage() {
               <span>{confirmedFee != null ? formatUgx(confirmedFee) : feeQuoteError ? "Couldn't confirm" : !delivery ? "Choose location" : "Calculating…"}</span>
             </div>
             {checkoutPickups.length > 1 && <DeliveryLines delivery={{ mode: "rider", pickups: checkoutPickups }} />}
+            {confirmedShared && <div className="space-y-1 text-xs text-ink-500">
+              <div className="flex justify-between gap-2"><span>{confirmedShared.firstPickup.name} (first pickup)</span><span>{formatUgx(confirmedShared.firstPickup.fee)}</span></div>
+              <div className="flex justify-between gap-2"><span>{confirmedShared.addedStop.name} (added stop)</span><span>{formatUgx(confirmedShared.addedStop.fee)}</span></div>
+            </div>}
+            {confirmedFee != null && <p className="text-xs text-ink-500">{foodQuoteBasis(confirmedDistance, !!confirmedShared)}</p>}
           </div>
           <hr className="border-[var(--border-faint)]" />
           <div className="flex items-center justify-between text-lg font-bold text-ink">
@@ -1455,7 +1470,7 @@ export default function RestaurantPage() {
           {(combineOther || selectedBundle) && <p className="text-xs text-ink-500">You pay this total once.</p>}
         </section>}
 
-        {feeQuoteError && delivery && <button type="button" onClick={() => setFeeRetry((n) => n + 1)} className="min-h-11 w-full rounded-full border border-[var(--border-faint)] px-4 text-sm font-bold text-ink">Couldn&apos;t confirm the delivery fee. Try again</button>}
+        {feeQuoteError && delivery && <button type="button" onClick={() => setFeeRetry((n) => n + 1)} className="min-h-11 w-full rounded-full border border-[var(--border-faint)] px-4 text-sm font-bold text-ink">{feeQuoteError} Retry delivery quote</button>}
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         {!delivery && <p className="text-center text-xs text-ink-500">Choose a delivery location to check out.</p>}
 

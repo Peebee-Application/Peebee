@@ -3,14 +3,17 @@
 import { Check, Link2, MessageCircle, Users } from "lucide-react";
 import { useState } from "react";
 import { useTranslate } from "../lib/i18n";
+import { canSharePassengerTrip } from "../lib/ride-passengers";
 
 /** Shown to the booker on a ride they booked for someone else: who is riding
- * and one tap to send them their private trip link (driver, live progress and
- * the PIN to give the driver). The booker keeps paying and stays in charge. */
-export function PassengerCard({ name, phone, shareToken }: { name: string; phone: string | null; shareToken: string | null }) {
+ * and one tap to manually share their private trip progress link. The booker
+ * remains responsible for payment and confirmation. */
+export function PassengerCard({ name, phone, shareToken, stage }: { name: string; phone: string | null; shareToken: string | null; stage: string }) {
   const t = useTranslate();
   const [copied, setCopied] = useState(false);
-  const link = shareToken && typeof window !== "undefined" ? `${window.location.origin}/trip/${shareToken}` : null;
+  const [shareFailed, setShareFailed] = useState(false);
+  const ended = stage === "Settle" || stage === "Cancelled";
+  const link = canSharePassengerTrip(stage, Boolean(shareToken)) && typeof window !== "undefined" ? `${window.location.origin}/trip/${shareToken}` : null;
   const message = link ? `${t("trip_share_text")} ${link}` : "";
   // wa.me wants the number as digits only, with the country code; a local "07…" number gets Uganda's.
   const digits = (phone ?? "").replace(/\D/g, "");
@@ -18,16 +21,21 @@ export function PassengerCard({ name, phone, shareToken }: { name: string; phone
 
   async function share() {
     if (!link) return;
+    setShareFailed(false);
     try {
       if (navigator.share) {
-        await navigator.share({ text: message });
-        return;
+        try {
+          await navigator.share({ text: message });
+          return;
+        } catch (error) {
+          if (error instanceof Error && error.name === "AbortError") return;
+        }
       }
       await navigator.clipboard.writeText(link);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Sharing was dismissed — nothing to do.
+      setShareFailed(true);
     }
   }
 
@@ -38,6 +46,8 @@ export function PassengerCard({ name, phone, shareToken }: { name: string; phone
         {t("trip_riding", { name })}
         {phone && <span className="font-normal text-ink-500">· {phone}</span>}
       </p>
+      <p className="text-sm leading-5 text-ink-500">{t("trip_booker_responsibility")}</p>
+      {link ? <p className="text-xs leading-5 text-ink-500">{t("trip_private_link")}</p> : <p className="text-xs leading-5 text-ink-500">{t(ended ? "trip_link_ended" : "trip_link_unavailable")}</p>}
       {link && (
         <div className="flex gap-2">
           <button type="button" onClick={() => void share()} className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-gold px-3 text-sm font-bold text-ink-gold">
@@ -57,6 +67,7 @@ export function PassengerCard({ name, phone, shareToken }: { name: string; phone
           )}
         </div>
       )}
+      {shareFailed && <p role="alert" className="text-xs text-red-700">{t("trip_share_failed")}</p>}
     </div>
   );
 }

@@ -138,7 +138,8 @@ selfDriveRoutes.use("/car/rentals/*", async (c, next) => {
     (method === "POST" && (path === "/v1/car/rentals" || path === "/v1/car/rentals/quote"))
     || (method === "GET" && (path === "/v1/car/rentals/listings" || path === "/v1/car/rentals/my-vehicles"))
     || (method === "PUT" && path.startsWith("/v1/car/rentals/listings/"))
-    || (method === "POST" && /^\/v1\/car\/rentals\/[^/]+\/extensions$/.test(path));
+    || (method === "POST" && /^\/v1\/car\/rentals\/[^/]+\/extensions$/.test(path))
+    || (method === "GET" && /^\/v1\/car\/rentals\/[^/]+\/extensions\/quote$/.test(path));
   if (!s.enabled || !s.selfDrive.enabled || s.selfDrive.platformPercent == null) {
     if (isIntake) {
       return c.json({ error: "selfdrive_disabled", message: "Self-drive isn't available right now." }, 403);
@@ -2377,6 +2378,37 @@ selfDriveRoutes.get("/car/rentals/:id/extensions", async (c) => {
   });
 });
 
+/** Read the current extension price without creating a request or reserving time. */
+selfDriveRoutes.get("/car/rentals/:id/extensions/quote", requireRole("customer"), async (c) => {
+  if (!(await hasTable("rental_extensions"))) return c.json({ error: "extensions_unavailable" }, 503);
+  const id = c.req.param("id") as string;
+  const user = c.get("user");
+  const environment = await getPlatformEnvironment();
+  const { selfDrive } = await getCarSettings();
+  const rental = (await db.execute({ sql: "SELECT * FROM rentals WHERE id = ? AND renter_id = ? AND environment = ? AND status = 'active'", args: [id, user.sub, environment] })).rows[0] as Row | undefined;
+  if (!rental) return c.json({ error: "not_found", message: "Only an active rental can be extended." }, 404);
+  const currentEnd = fromDb(String(rental.ends_at));
+  const requestedEnd = new Date(c.req.query("requestedEndsAt") ?? "");
+  if (!Number.isFinite(requestedEnd.getTime()) || requestedEnd <= currentEnd) {
+    return c.json({ error: "invalid_dates", message: "The new return time must be after the current return time." }, 400);
+  }
+  if (rentalDays(fromDb(String(rental.starts_at)), requestedEnd) > selfDrive.maxDays) {
+    return c.json({ error: "too_long", message: `Total rental duration cannot exceed ${selfDrive.maxDays} days.` }, 400);
+  }
+  return c.json({
+    rentalId: id,
+    currentEndsAt: currentEnd.toISOString(),
+    requestedEndsAt: requestedEnd.toISOString(),
+    additionalRent: extensionCharge(rental, currentEnd, requestedEnd),
+    termsVersion: selfDrive.termsVersion ?? "2026-12-v1",
+  });
+});
+
+function extensionCharge(rental: Row, currentEnd: Date, requestedEnd: Date): number {
+  const extraHours = Math.max(1, Math.round((requestedEnd.getTime() - currentEnd.getTime()) / 3_600_000));
+  return extraHours * (Number(rental.hourly_price) || rentalHourlyPrice(Number(rental.daily_price)));
+}
+
 /** Request an authorized rental extension (checks live eligibility, mandatory quote/terms consent, unified calendar). */
 selfDriveRoutes.post("/car/rentals/:id/extensions", requireRole("customer"), async (c) => {
   if (!(await hasTable("rental_extensions"))) return c.json({ error: "extensions_unavailable" }, 503);
@@ -2388,6 +2420,7 @@ selfDriveRoutes.post("/car/rentals/:id/extensions", requireRole("customer"), asy
     termsAccepted: z.boolean().optional(),
     termsVersion: z.string().trim().max(40).optional(),
     expectedAdditionalRent: z.number().int().min(0).optional(),
+    expectedCurrentEndsAt: z.string().max(40).optional(),
   }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
   const environment = await getPlatformEnvironment();
@@ -2406,6 +2439,9 @@ selfDriveRoutes.post("/car/rentals/:id/extensions", requireRole("customer"), asy
   const rental = (await db.execute({ sql: "SELECT * FROM rentals WHERE id = ? AND renter_id = ? AND environment = ? AND status = 'active'", args: [id, user.sub, environment] })).rows[0] as Row | undefined;
   if (!rental) return c.json({ error: "not_found", message: "Only an active rental can be extended." }, 404);
   const currentEnd = fromDb(String(rental.ends_at));
+  if (parsed.data.expectedCurrentEndsAt != null && Date.parse(parsed.data.expectedCurrentEndsAt) !== currentEnd.getTime()) {
+    return c.json({ error: "quote_changed", message: "The current return time changed. Review the extension again." }, 409);
+  }
   const requestedEnd = new Date(parsed.data.requestedEndsAt);
   if (Number.isNaN(requestedEnd.getTime()) || requestedEnd.getTime() <= currentEnd.getTime()) {
     return c.json({ error: "invalid_dates", message: "The new return time must be after the current return time." }, 400);
@@ -2431,8 +2467,7 @@ selfDriveRoutes.post("/car/rentals/:id/extensions", requireRole("customer"), asy
   })).rows.length > 0;
   if (!avail) return c.json({ error: "extension_conflict", message: "Another booking or maintenance window overlaps the requested extension." }, 409);
 
-  const extraHours = Math.max(1, Math.round((requestedEnd.getTime() - currentEnd.getTime()) / 3_600_000));
-  const additionalRent = extraHours * (Number(rental.hourly_price) || rentalHourlyPrice(Number(rental.daily_price)));
+  const additionalRent = extensionCharge(rental, currentEnd, requestedEnd);
   if (isLive && parsed.data.expectedAdditionalRent == null) {
     return c.json({ error: "quote_required", message: "Confirm the exact extension charge before requesting.", additionalRent }, 400);
   }

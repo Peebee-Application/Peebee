@@ -5,6 +5,7 @@ import { Select } from "@peebee/shared/select";
 import type { CarConfig, OwnerDeals } from "@peebee/shared";
 import { useState } from "react";
 import { api, errorMessage } from "../lib/api";
+import { rentPeriodDisclosure } from "../lib/terms";
 
 const field = "min-h-14 w-full rounded-xl border border-[var(--border-faint)] px-3";
 type Vehicle = OwnerDeals["vehicles"][number];
@@ -70,7 +71,7 @@ export function TermsEditor({ vehicle, limits, onSaved }: { vehicle: Vehicle; li
             <option value="day">per day</option>
             <option value="week">per week</option>
           </Select>
-          <p className="col-span-2 text-base text-ink-500">The driver keeps their ride earnings and pays you this rent, taken from their rides or paid from their wallet.{limits.maxRentPerDay > 0 ? ` At most UGX ${limits.maxRentPerDay.toLocaleString("en-UG")} a day.` : ""}</p>
+          <p className="col-span-2 text-base text-ink-500">The driver pays this rent to the owner through ride earnings or their wallet. {rentPeriodDisclosure(period)}{limits.maxRentPerDay > 0 ? ` Daily-equivalent offer limit: UGX ${limits.maxRentPerDay.toLocaleString("en-UG")}. This does not prorate a weekly charge.` : ""}</p>
         </div>
       )}
       {error && <p className="rounded-xl bg-red-50 p-3 text-lg text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}

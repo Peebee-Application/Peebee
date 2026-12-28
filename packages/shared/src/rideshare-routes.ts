@@ -295,16 +295,16 @@ function kmBetween(a: [string, number, number], b: [string, number, number]) {
   return 6371 * 2 * Math.asin(Math.sqrt(h));
 }
 
-const practiceBookings = new Map<string, number>();
+type PracticeSeatHold = { tripId: string; seats: number; status: string };
 const practiceFollows = new Map<string, string | null>();
 const practiceDriverRoutes: RideshareDriverRoute[] = [];
 
-function practiceTrip(route: PracticeRoute, driver: PracticeDriver, day: string): RideshareDriverTrip | null {
+function practiceTrip(route: PracticeRoute, driver: PracticeDriver, day: string, hold?: PracticeSeatHold | null): RideshareDriverTrip | null {
   if (!driver.days.includes(rideshareWeekday(day))) return null;
   const depart = rideshareDeparture(day, driver.time);
   if (!depart) return null;
   const tripId = `rsp-${day}-${driver.id}`;
-  const booked = practiceBookings.get(tripId) ?? 0;
+  const booked = hold?.tripId === tripId && hold.status !== "cancelled" ? hold.seats : 0;
   return {
     tripId, routeId: `route-${driver.id}`, departAt: depart.toISOString(), schedule: rideshareScheduleLabel(driver.days),
     driverId: driver.id, driverName: driver.name, driverPhoto: driver.photo, rating: driver.rating, vehicleName: driver.vehicle,
@@ -313,8 +313,8 @@ function practiceTrip(route: PracticeRoute, driver: PracticeDriver, day: string)
   };
 }
 
-function practiceRouteTrips(route: PracticeRoute, days: string[]): RideshareDriverTrip[] {
-  return days.flatMap((day) => route.drivers.map((d) => practiceTrip(route, d, day)).filter((t): t is RideshareDriverTrip => !!t))
+function practiceRouteTrips(route: PracticeRoute, days: string[], hold?: PracticeSeatHold | null): RideshareDriverTrip[] {
+  return days.flatMap((day) => route.drivers.map((d) => practiceTrip(route, d, day, hold)).filter((t): t is RideshareDriverTrip => !!t))
     .sort((a, b) => a.departAt.localeCompare(b.departAt));
 }
 
@@ -337,17 +337,35 @@ function findPracticeRoute(from: string | null, to: string | null) {
   return PRACTICE_RIDESHARE_ROUTES.find((r) => rideshareRouteKey(r.from[0], r.to[0]) === rideshareRouteKey(from ?? "", to ?? ""));
 }
 
-export function practiceRideshareRouteDetail(from: string, to: string, date: string, now = new Date()): RideshareRouteDetail | null {
+export function practiceRideshareRouteDetail(from: string, to: string, date: string, now = new Date(), hold?: PracticeSeatHold | null): RideshareRouteDetail | null {
   const route = findPracticeRoute(from, to);
   if (!route) return null;
-  const trips = practiceRouteTrips(route, [date]).filter((t) => Date.parse(t.departAt) > now.getTime() - 30 * 60_000);
+  const trips = practiceRouteTrips(route, [date], hold).filter((t) => Date.parse(t.departAt) > now.getTime() - 30 * 60_000);
   const after = carpoolDayBounds(date)?.end.getTime() ?? now.getTime();
-  const nextTrip = trips.length ? null : practiceRouteTrips(route, rideshareUpcomingDays(21, new Date(Math.max(after, now.getTime())))).find((t) => Date.parse(t.departAt) > Math.max(after - 86_400_000, now.getTime())) ?? null;
+  const nextTrip = trips.length ? null : practiceRouteTrips(route, rideshareUpcomingDays(21, new Date(Math.max(after, now.getTime()))), hold).find((t) => Date.parse(t.departAt) > Math.max(after - 86_400_000, now.getTime())) ?? null;
   const key = rideshareRouteKey(route.from[0], route.to[0]);
   return {
-    from: route.from[0], to: route.to[0], date, drivers: route.drivers.length, trips,
+    from: route.from[0], to: route.to[0], date, drivers: route.drivers.length, trips, maxSeatsPerBooking: 3,
     pickups: route.pickups, dropoffs: route.dropoffs, following: practiceFollows.has(key), notifyOn: practiceFollows.get(key) ?? null, nextTrip,
   };
+}
+
+/** Resolve the fixture selected on the route screen for the canonical Practice order simulator. */
+export function practiceRideshareBookingOffer(id: string, now = new Date()) {
+  const match = /^rsp-(\d{4}-\d{2}-\d{2})-(rsp-[^/]+)$/.exec(id);
+  if (!match) return null;
+  for (const route of PRACTICE_RIDESHARE_ROUTES) {
+    const driver = route.drivers.find((candidate) => candidate.id === match[2]);
+    if (!driver) continue;
+    const trip = practiceTrip(route, driver, match[1]!);
+    if (!trip || Date.parse(trip.departAt) <= now.getTime()) return null;
+    return { trip, from: route.from, to: route.to };
+  }
+  return null;
+}
+
+export function practiceRideshareDriver(id: string | null) {
+  return PRACTICE_RIDESHARE_ROUTES.flatMap((route) => route.drivers).find((driver) => driver.id === id);
 }
 
 export const PRACTICE_RIDESHARE_DRIVER_ROUTES: RideshareDriverRoute[] = [
@@ -386,11 +404,11 @@ export function practiceRideshareUpcoming(now = new Date()): RideshareUpcomingTr
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
-/** Practice answers for the route-based Rideshare endpoints (and booking one of its seats). */
-export function practiceRideshareRoutesRequest(path: string, method: string, body: Record<string, unknown>, query: URLSearchParams): Response | null {
+/** Practice route browsing and driver-management answers. Seat funding uses the canonical order simulator. */
+export function practiceRideshareRoutesRequest(path: string, method: string, body: Record<string, unknown>, query: URLSearchParams, hold?: PracticeSeatHold | null): Response | null {
   if (method === "GET" && path === "/v1/car/rideshare/routes") return json({ routes: practiceRideshareRouteSummaries(), nearLabel: "Entebbe" });
   if (method === "GET" && path === "/v1/car/rideshare/route") {
-    const detail = practiceRideshareRouteDetail(query.get("from") ?? "", query.get("to") ?? "", query.get("date") || kampalaCarpoolDate());
+    const detail = practiceRideshareRouteDetail(query.get("from") ?? "", query.get("to") ?? "", query.get("date") || kampalaCarpoolDate(), new Date(), hold);
     return detail ? json(detail) : json({ error: "route_not_found", message: "That route has no drivers yet." }, 404);
   }
   if (path === "/v1/car/rideshare/follows") {
@@ -408,12 +426,5 @@ export function practiceRideshareRoutesRequest(path: string, method: string, bod
   }
   const status = /^\/v1\/car\/rideshare\/my-routes\/([^/]+)\/status$/.exec(path);
   if (method === "POST" && status) return json({ ok: true });
-  const book = /^\/v1\/car\/carpool\/trips\/(rsp-[^/]+)\/seats$/.exec(path);
-  if (method === "POST" && book) {
-    const seats = Math.max(1, Number(body.seats ?? 1));
-    practiceBookings.set(book[1]!, (practiceBookings.get(book[1]!) ?? 0) + seats);
-    return json({ order: { id: `practice-rs-${book[1]}`, status: "awaiting_payment", total: seats * Number(body.expectedSeatPrice ?? 0), pin_code: "4821" } }, 201);
-  }
-  if (method === "POST" && /^\/v1\/orders\/practice-rs-[^/]+\/fund$/.test(path)) return json({ order: { id: path.split("/")[3], status: "paid" }, payment: { id: "practice-payment", status: "succeeded", network: null } });
   return null;
 }

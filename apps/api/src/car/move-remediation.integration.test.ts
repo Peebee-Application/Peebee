@@ -39,10 +39,10 @@ function bindDatabase(client: Client) {
   } as unknown as D1Database);
 }
 
-async function setupMigratedDb(): Promise<Client> {
+async function setupMigratedDb(withMove = true): Promise<Client> {
   const client = createClient({ url: ":memory:" });
   const dir = join(import.meta.dirname, "../db/migrations");
-  const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+  const files = readdirSync(dir).filter((f) => f.endsWith(".sql") && (withMove || f !== "0359_move_freight_operations.sql")).sort();
   for (const f of files) {
     const sql = readFileSync(join(dir, f), "utf8");
     for (const stmt of splitSqlStatements(sql)) {
@@ -55,6 +55,15 @@ async function setupMigratedDb(): Promise<Client> {
     }
   }
   return client;
+}
+
+/** Disposable fixture representing a normal assigned cargo booking created before structured Move. */
+async function seedAssignedLegacyCargo(client: Client, customerId: string, driverId: string) {
+  await client.execute({ sql: "INSERT INTO lists (id, customer_id, title, environment) VALUES ('legacy-move-list', ?, 'Legacy cargo', 'live')", args: [customerId] });
+  await client.execute({ sql: `INSERT INTO orders (id, list_id, customer_id, rider_id, stage, payment_rail, type, is_ride, environment)
+    VALUES ('legacy-move-order', 'legacy-move-list', ?, ?, 'Shop', 'escrow', 'parcel', 1, 'live')`, args: [customerId, driverId] });
+  await client.execute({ sql: `INSERT INTO car_bookings (id, order_id, customer_id, category_id, driver_id, environment)
+    VALUES ('legacy-move-car', 'legacy-move-order', ?, 'peebee-cargo-van', ?, 'live')`, args: [customerId, driverId] });
 }
 
 const ROUTE = {
@@ -172,6 +181,15 @@ test("Peebee Move freight operations remediation (P0-1 through P1-7 & 23-case ma
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
   }
+
+  // The same assigned driver can continue a genuine pre-existing legacy cargo order after migration.
+  await seedAssignedLegacyCargo(client, "cust-1", "drv-1");
+  const legacyView = await call("GET", "/car/move/bookings/legacy-move-order", "drv-1");
+  assert.equal(legacyView.status, 409);
+  assert.equal((await legacyView.json() as { error: string }).error, "legacy_move_booking");
+  await client.execute("DELETE FROM car_bookings WHERE id = 'legacy-move-car'");
+  await client.execute("DELETE FROM orders WHERE id = 'legacy-move-order'");
+  await client.execute("DELETE FROM lists WHERE id = 'legacy-move-list'");
 
   // Case 1 & 3: All 4 truck classes carry numeric limits; overweight load is rejected as unsuitable
   const cfgRes = await call("GET", "/car/config", "cust-1");
@@ -302,7 +320,10 @@ test("Peebee Move freight operations remediation (P0-1 through P1-7 & 23-case ma
   // Case 20: Unrelated user cannot read Move booking or evidence
   assert.equal((await call("GET", `/car/move/bookings/${orderId}`, "other-1")).status, 404);
   // Driver does not see customer's secret loading/unloading codes
-  const drvView = await (await call("GET", `/car/move/bookings/${orderId}`, "drv-1")).json() as { move: Record<string, unknown> };
+  const drvResponse = await call("GET", `/car/move/bookings/${orderId}`, "drv-1");
+  assert.equal(drvResponse.status, 200);
+  const drvView = await drvResponse.json() as { role: string; move: Record<string, unknown> };
+  assert.equal(drvView.role, "driver");
   assert.equal(drvView.move.loading_code, undefined);
   assert.equal(drvView.move.unloading_code, undefined);
 
@@ -472,4 +493,34 @@ test("Peebee Move freight operations remediation (P0-1 through P1-7 & 23-case ma
   const retJson = await retOk.json() as { freightStage: string; custodyActive: boolean };
   assert.equal(retJson.freightStage, "returned");
   assert.equal(retJson.custodyActive, false);
+});
+
+
+test("an assigned legacy cargo booking remains readable before the Move migration without treating partial schema as legacy", async (t) => {
+  process.env.JWT_SECRET = "legacy-move-read-test-secret";
+  resetSchemaCache();
+  const client = await setupMigratedDb(false);
+  bindDatabase(client);
+  t.after(async () => { setD1Binding(undefined); resetSchemaCache(); await client.close(); });
+  await setPlatformEnvironment("live"); // isolated database world, not a live service
+  await client.execute("INSERT INTO users (id, name, phone, role, password_hash) VALUES ('legacy-customer', 'Test Customer', '+256770000101', 'customer', 'x'), ('legacy-driver', 'Test Driver', '+256770000102', 'customer', 'x')");
+  await seedAssignedLegacyCargo(client, "legacy-customer", "legacy-driver");
+  const app = new Hono().route("/v1", moveRoutes);
+  const token = await signToken({ sub: "legacy-driver", role: "customer" });
+  const read = () => app.request("http://test/v1/car/move/bookings/legacy-move-order", { headers: { Authorization: `Bearer ${token}` } });
+  const legacy = await read();
+  assert.equal(legacy.status, 409);
+  assert.equal((await legacy.json() as { error: string }).error, "legacy_move_booking");
+
+  // A partial migration is an availability problem, not evidence of a legacy contract.
+  await client.execute("ALTER TABLE vehicle_categories ADD COLUMN max_payload_kg INTEGER");
+  resetSchemaCache();
+  const partialColumns = await read();
+  assert.equal(partialColumns.status, 503);
+  assert.equal((await partialColumns.json() as { error: string }).error, "migration_pending");
+  await client.execute("CREATE TABLE move_quotes (id TEXT PRIMARY KEY)");
+  resetSchemaCache();
+  const partial = await read();
+  assert.equal(partial.status, 503);
+  assert.equal((await partial.json() as { error: string }).error, "migration_pending");
 });

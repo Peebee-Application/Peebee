@@ -134,7 +134,10 @@ test("taxipress: passengers book seats", async (t) => {
 
     let first!: Booking;
     await t.test("a passenger books seats and pays next", async () => {
-      const res = await book("a", van1.id, 2, "app");
+      const res = await call("a", "taxipress/bookings", {
+        queueId: van1.id, adults: 2, children: 0, childSeats: 0, payment: "app",
+        luggage: { personal: 2, commercial: 1 }, assistance: "boarding", language: "en",
+      });
       assert.equal(res.status, 201);
       const body = await json<{ booking: Booking; order: { id: string; rider_id: string; stage: string } }>(res);
       first = body.booking;
@@ -208,6 +211,18 @@ test("taxipress: passengers book seats", async (t) => {
       assert.ok(view.bookings.every((b) => !("ticketCode" in b) || b.ticketCode == null));
       assert.equal(view.bookings[0].passengerName, "a");
       assert.equal(view.bookings[0].paymentStatus, "unpaid");
+      const passenger = view.bookings.find((booking) => booking.id === first.id);
+      assert.ok(passenger);
+      assert.deepEqual(passenger.requests, {
+        childSeats: 0, luggage: { personal: 2, commercial: 1 }, luggageAmount: 0,
+        assistance: "boarding", language: "en", languageName: "English",
+      });
+      assert.equal(passenger.settlementRecorded, false);
+      const seatsOnly = view.bookings.find((booking) => booking.id !== first.id);
+      assert.ok(seatsOnly);
+      assert.equal(seatsOnly.requests, null);
+      assert.equal(seatsOnly.adults, seatsOnly.seats, "legacy seats are not undercounted by the default adults column");
+      assert.equal(seatsOnly.settlementRecorded, false);
     });
 
     await t.test("a passenger sees their own bookings and tickets only", async () => {

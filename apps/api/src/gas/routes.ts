@@ -13,6 +13,7 @@ import { consume } from "../lib/ratelimit.js";
 import { randomInt } from "../lib/random.js";
 import { generatePin, hashPin, pinAttemptGuard, pinMatches, requireAttendant, requireManager, signGasToken, validatePinFormat } from "./auth.js";
 import { burnPinCheck } from "./auth.js";
+import { estimatedFuelLitres } from "./fuel-quantity.js";
 import { closeVoucher, expireStaleVouchers, findVoucher, holdForVoucher, normalizeVoucherCode, refundToRider, settleVoucherRefund, voucherRefundsReady, vouchersReady, voucherEnvironment } from "./vouchers.js";
 
 export const gasRoutes = new Hono();
@@ -597,7 +598,7 @@ gasRoutes.post("/attendants/login", async (c) => {
   }
 
   const shift = await db.execute({
-    sql: `SELECT id FROM fuel_attendant_shifts WHERE attendant_id = ? AND outlet_id = ? AND status = 'open' AND date(opened_at) = date('now') LIMIT 1`,
+    sql: `SELECT id FROM fuel_attendant_shifts WHERE attendant_id = ? AND outlet_id = ? AND status = 'open' AND date(opened_at, '+3 hours') = date('now', '+3 hours') LIMIT 1`,
     args: [found.id, found.outlet_id],
   });
   if (shift.rows.length === 0) {
@@ -808,6 +809,7 @@ gasRoutes.post("/dispense", requireAttendant, async (c) => {
   ).rows[0] as Row | undefined;
   if (!priced) return c.json({ error: "product_not_sold", message: "This station has no price set for that product." }, 400);
   const pricePerLitre = Number(priced.price_per_unit);
+  if (!Number.isSafeInteger(pricePerLitre) || pricePerLitre <= 0) return c.json({ error: "invalid_pump_price", message: "No valid outlet price is available. Ask the station manager to verify the price." }, 409);
   if (parsed.data.expectedPricePerLitre != null && parsed.data.expectedPricePerLitre !== pricePerLitre) {
     return c.json({ error: "fuel_price_changed", message: "The price changed. Review the updated quote before confirming.", pricePerLitre }, 409);
   }
@@ -819,9 +821,13 @@ gasRoutes.post("/dispense", requireAttendant, async (c) => {
     if (totalUgx != null && Math.abs(totalUgx - computed) > Math.max(50, computed * 0.01)) {
       return c.json({ error: "bad_request", message: "Litres and amount don't match the pump price." }, 400);
     }
+    if (totalUgx != null && totalUgx !== computed) {
+      return c.json({ error: "fuel_amount_review_required", message: "Review the amount calculated from the entered litres and outlet price before confirming.", computedTotalUgx: computed, pricePerLitre }, 409);
+    }
     totalUgx = computed;
   } else {
-    litres = Math.round((totalUgx! / pricePerLitre) * 100) / 100;
+    // Amount is authoritative; retain a 1 mL estimate, not a pump measurement.
+    litres = estimatedFuelLitres(totalUgx!, pricePerLitre);
   }
   if (!totalUgx || totalUgx <= 0 || !litres || litres <= 0) return c.json({ error: "bad_request", message: "Nothing to dispense." }, 400);
 
@@ -1229,6 +1235,7 @@ async function attendantAtOutlet(id: string, outletId: string): Promise<Row | nu
 
 gasRoutes.get("/manager/attendants", requireManager, async (c) => {
   const actor = c.get("gasActor");
+  const environment = await getPlatformEnvironment();
   const status = c.req.query("status");
   const res = await db.execute({
     sql: `SELECT ${ATTENDANT_PUBLIC} FROM fuel_pump_attendants a
@@ -1239,8 +1246,8 @@ gasRoutes.get("/manager/attendants", requireManager, async (c) => {
   const attendants = res.rows as Row[];
   const stats = await db.execute({
     sql: `SELECT attendant_id, COUNT(*) AS total_dispenses, COALESCE(SUM(litres_dispensed), 0) AS total_litres, COALESCE(SUM(total_ugx), 0) AS total_ugx
-          FROM fuel_dispenses WHERE outlet_id = ? AND date(created_at) = date('now') GROUP BY attendant_id`,
-    args: [actor.outletId],
+          FROM fuel_dispenses WHERE outlet_id = ? AND environment = ? AND date(created_at, '+3 hours') = date('now', '+3 hours') GROUP BY attendant_id`,
+    args: [actor.outletId, environment],
   });
   const byId = new Map((stats.rows as Row[]).map((r) => [String(r.attendant_id), r]));
   for (const a of attendants) {
@@ -1434,6 +1441,7 @@ gasRoutes.get("/manager/sales-summary", requireManager, async (c) => {
 
 gasRoutes.get("/manager/transactions", requireManager, async (c) => {
   const actor = c.get("gasActor");
+  const environment = await getPlatformEnvironment();
   const limit = Math.min(100, Math.max(1, Number(c.req.query("limit")) || 50));
   const offset = Math.max(0, Number(c.req.query("offset")) || 0);
   const res = await db.execute({
@@ -1445,8 +1453,8 @@ gasRoutes.get("/manager/transactions", requireManager, async (c) => {
           JOIN fuel_products p ON p.id = d.product_id
           LEFT JOIN users u ON u.id = d.rider_id
           LEFT JOIN fuel_pump_attendants a ON a.id = d.attendant_id
-          WHERE d.outlet_id = ? ORDER BY d.created_at DESC LIMIT ? OFFSET ?`,
-    args: [actor.outletId, limit, offset],
+          WHERE d.outlet_id = ? AND d.environment = ? ORDER BY d.created_at DESC LIMIT ? OFFSET ?`,
+    args: [actor.outletId, environment, limit, offset],
   });
   return c.json({ ok: true, transactions: res.rows });
 });

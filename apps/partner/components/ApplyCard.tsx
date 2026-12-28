@@ -1,24 +1,40 @@
 "use client";
 
 import { useState } from "react";
+import { DatePicker } from "@peebee/shared/date-time-picker";
+import { validOptionalLicenceDate } from "../lib/onboarding";
 import { api, errorMessage } from "../lib/api";
 import { useAuth, type PartnerMode } from "../lib/auth-context";
 
 /** Shown while the person isn't yet an approved owner/driver. */
 export function ApplyCard({ mode }: { mode: PartnerMode }) {
-  const { me, refreshMe } = useAuth();
-  const status = (mode === "owner" ? me?.ownerStatus : me?.driverStatus) ?? "none";
+  const { me, meReady, refreshMe } = useAuth();
+  const status = mode === "owner" ? me?.ownerStatus : me?.driverStatus;
   const [licence, setLicence] = useState("");
   const [hasCar, setHasCar] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const noun = mode === "owner" ? "a car owner" : "a driver";
+  async function refreshStatus() {
+    setBusy(true);
+    setError("");
+    try { await refreshMe(); }
+    finally { setBusy(false); }
+  }
+  if (!meReady || !me || !status) return (
+    <section className="home-card space-y-3" aria-live="polite">
+      <p className="text-xl font-bold text-ink">{!meReady ? "Checking application status…" : "Application status unavailable"}</p>
+      {meReady && <><p className="text-base text-ink-500">Refresh to check your existing role before sending another application.</p><button type="button" disabled={busy} onClick={refreshStatus} className="min-h-12 rounded-full bg-gold/15 px-4 text-base font-bold text-ink disabled:opacity-50">{busy ? "Checking…" : "Refresh status"}</button></>}
+    </section>
+  );
+  if (status === "approved") return <section className="home-card"><p className="text-xl font-bold text-ink">Role approved</p><p className="text-base text-ink-500">Your {mode} role has been approved. Each vehicle and its assignment are handled separately.</p></section>;
   if (status === "pending") {
     return (
-      <section className="home-card space-y-1">
-        <p className="text-xl font-bold text-ink">Application received</p>
-        <p className="text-base text-ink-500">Peebee is reviewing it.</p>
+      <section className="home-card space-y-3" aria-live="polite">
+        <p className="text-xl font-bold text-ink">Application received · pending</p>
+        <p className="text-base text-ink-500">Your role is not yet approved. Complete any requested document uploads on your dashboard and wait for the independent review.</p>
+        <button type="button" disabled={busy} onClick={refreshStatus} className="min-h-12 rounded-full bg-gold/15 px-4 text-base font-bold text-ink disabled:opacity-50">{busy ? "Checking…" : "Refresh status"}</button>
       </section>
     );
   }
@@ -26,13 +42,19 @@ export function ApplyCard({ mode }: { mode: PartnerMode }) {
     return (
       <section className="home-card">
         <p className="text-xl font-bold text-ink">Account paused</p>
-        <p className="text-base text-ink-500">Contact Peebee support.</p>
+        <p className="text-base text-ink-500">Contact Peebee support. Uploading files or adding a car does not restore role approval.</p>
+        <button type="button" disabled={busy} onClick={refreshStatus} className="mt-3 min-h-12 rounded-full bg-gold/15 px-4 text-base font-bold text-ink disabled:opacity-50">{busy ? "Checking…" : "Refresh status"}</button>
       </section>
     );
   }
 
   async function apply(e: React.FormEvent) {
     e.preventDefault();
+    if (busy || (status !== "none" && status !== "rejected")) return;
+    if (mode === "driver" && (hasCar === null || !validOptionalLicenceDate(licence))) {
+      setError(hasCar === null ? "Choose whether you have a car." : "Choose a valid licence expiry date.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -51,8 +73,8 @@ export function ApplyCard({ mode }: { mode: PartnerMode }) {
         <p className="text-2xl font-black text-ink">Become {noun}</p>
         <p className="text-base text-ink-500">
           {mode === "owner"
-            ? "Put your car to work and earn on every ride."
-            : "Drive and earn on every ride."}
+            ? "Apply as an owner. Your role and each car are reviewed separately."
+            : "Apply as a driver. Role approval and an approved assigned car are separate steps."}
         </p>
         {status === "rejected" && <p className="mt-1 text-base font-semibold text-red-600">Not approved last time. You can apply again.</p>}
       </div>
@@ -68,8 +90,9 @@ export function ApplyCard({ mode }: { mode: PartnerMode }) {
               type="button"
               role="radio"
               aria-checked={hasCar === value}
+              disabled={busy}
               onClick={() => setHasCar(value as boolean)}
-              className="select-card min-h-16 text-left"
+              className="select-card min-h-16 text-left disabled:opacity-50"
             >
               <span className="select-card__title text-lg text-ink">{label as string}</span>
               <span className="select-card__sub !text-base">{hint as string}</span>
@@ -78,9 +101,13 @@ export function ApplyCard({ mode }: { mode: PartnerMode }) {
         </div>
       )}
       {mode === "driver" && (
-        <input value={licence} onChange={(e) => setLicence(e.target.value)} placeholder="Licence expiry (YYYY-MM-DD)" className="min-h-14 w-full rounded-xl border border-[var(--border-faint)] px-3 text-lg" />
+        <div className="space-y-1">
+          <label htmlFor="driver-licence-expiry" className="block text-base font-semibold text-ink-500">Driving licence expiry (if available)</label>
+          <DatePicker id="driver-licence-expiry" value={licence} onValueChange={setLicence} placeholder="Choose licence expiry" disabled={busy} className="min-h-14 w-full rounded-xl border border-[var(--border-faint)] px-3 text-lg" />
+          <p className="text-sm text-ink-500">Use the date printed on your licence. The expiry date is not a document upload or an approval decision.</p>
+        </div>
       )}
-      {error && <p className="rounded-xl bg-red-50 p-3 text-lg text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-lg text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
       <button disabled={busy || (mode === "driver" && hasCar === null)} className="min-h-16 w-full rounded-full bg-gold text-xl font-extrabold text-ink-gold disabled:opacity-50">{busy ? "Please wait…" : "Apply"}</button>
     </form>
   );

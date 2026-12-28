@@ -995,8 +995,15 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
 
     // Rent can also be paid from the wallet; two days on, more is owed.
     await client.execute({ sql: "UPDATE vehicle_assignments SET assigned_at = datetime('now', '-2 days') WHERE vehicle_id = ? AND status = 'active'", args: [carB] });
-    const conn = (await json(await call("GET", "/car/deals/my", "d2"))).connections[0] as { assignmentId: string; rentOwed: number };
+    const conn = (await json(await call("GET", "/car/deals/my", "d2"))).connections[0] as { assignmentId: string; rentOwed: number; rentCalendar: { startedAt: string; asOf: string; period: string; periodsAssessed: number; assessedRentUgx: number; currentPeriodEndsAt: string } };
     assert.equal(conn.rentOwed, 2000, "three started days (3,000) less the 1,000 already paid");
+    assert.equal(conn.rentCalendar.periodsAssessed, 3);
+    assert.equal(conn.rentCalendar.assessedRentUgx, 3000, "calendar is gross assessed rent rather than the outstanding balance");
+    assert.equal(Date.parse(conn.rentCalendar.currentPeriodEndsAt) - Date.parse(conn.rentCalendar.startedAt), 3 * 86_400_000);
+    const ownerCalendar = ((await json(await call("GET", "/car/deals/owner", "oc"))).vehicles.find((v: { id: string }) => v.id === carB)).driver.rentCalendar;
+    assert.equal(ownerCalendar.startedAt, conn.rentCalendar.startedAt);
+    assert.equal(ownerCalendar.assessedRentUgx, conn.rentCalendar.assessedRentUgx, "both parties see the same contracted assessment");
+    assert.equal(ownerCalendar.currentPeriodEndsAt, conn.rentCalendar.currentPeriodEndsAt);
     await client.execute("UPDATE provider_wallets SET balance=0 WHERE provider_type='car' AND environment='live' AND provider_id='d2'");
     assert.equal((await call("POST", "/car/deals/rent/pay", "d2", { assignmentId: conn.assignmentId })).status, 402, "needs the money in the wallet");
     await client.execute("UPDATE provider_wallets SET balance=5000 WHERE provider_type='car' AND environment='live' AND provider_id='d2'");
@@ -1014,6 +1021,16 @@ test("peebee car: category -> approvals -> assignment -> booking -> bid -> settl
     assert.equal(ended.status, "ended");
     assert.equal(ended.rent_unpaid_at_end, 2500, "6 started days (6,000) less the 3,000 already paid leaves 3,000; the driver's 500 wallet covers some of it");
     assert.equal((await json(await call("GET", "/car/deals/cars", "d1"))).cars.some((x: { id: string }) => x.id === carB), true, "the car is open for drivers again");
+    // The ended assignment retains its original terms even when the owner changes the next offer.
+    assert.equal((await call("PUT", `/car/deals/terms/${carB}`, "oc", { open: true, feeType: "rent", rentAmount: 2000, rentPeriod: "day" })).status, 200);
+    const ownerHistory = await json(await call("GET", "/car/deals/owner", "oc"));
+    const historical = ownerHistory.endedAgreements.find((entry: { vehicleId: string }) => entry.vehicleId === carB);
+    assert.equal(historical.assignmentId, conn.assignmentId);
+    assert.equal(historical.terms.rentAmount, 1000);
+    assert.equal(historical.terms.rentPeriod, "day");
+    assert.ok(historical.startedAt && historical.endedAt);
+    assert.equal(ownerHistory.vehicles.find((v: { id: string }) => v.id === carB).driver, null);
+    assert.equal(ownerHistory.vehicles.find((v: { id: string }) => v.id === carB).terms.rentAmount, 2000);
   });
 });
 
@@ -1125,6 +1142,13 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
   assert.equal(Number((await client.execute("SELECT COUNT(*) AS count FROM car_bookings")).rows[0].count), 1);
 
   await t.test("VIP keeps the quoted hire, private note and scheduled time on the same order", async () => {
+    await setPlatformEnvironment("sandbox");
+    await client.execute("UPDATE car_partners SET driver_status='approved',licence_key='vip-licence',licence_expiry='2100-01-01' WHERE user_id='owner'");
+    await client.execute("INSERT INTO users (id,phone,name,password_hash,role) VALUES ('vip-owner','vip-owner','Fleet','h','customer')");
+    await client.execute("INSERT INTO car_partners (user_id,owner_status) VALUES ('vip-owner','approved')");
+    await client.execute("INSERT INTO vehicles (id,owner_id,category_id,plate,status) VALUES ('vip-limo','vip-owner','peebee-luxury-limo','VIP 901','approved')");
+    await client.execute("INSERT INTO vehicle_assignments (id,vehicle_id,driver_id) VALUES ('vip-limo-assignment','vip-limo','owner')");
+    await client.execute("INSERT INTO vip_vehicle_inventory (vehicle_id,environment,passenger_seats,luggage_pieces,wheelchair_accessible,extras_json,verified_by,verification_expires_at) VALUES ('vip-limo','sandbox',8,3,0,'[]','admin','2100-01-01T00:00:00.000Z')");
     const input = {
       categoryId: "peebee-luxury-limo",
       vipRequestId: "a64829e7-b7af-44b4-b9f5-34591110c30d",
@@ -1133,17 +1157,17 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
       pickupLat: 0.06, pickupLng: 32.46, pickupAddress: "Practice pickup",
       destinationLat: 0.07, destinationLng: 32.47, destinationAddress: "Practice venue",
     };
-    const { fare } = await json(await call("POST", "/car/quote", "cust", input));
+    const { fare, quoteId } = await json(await call("POST", "/car/vip/quote", "cust", input));
     assert.equal(fare, 440_000);
-    const stale = await call("POST", "/car/bookings", "cust", { ...input, vipExpectedFare: 200_000 });
+    const stale = await call("POST", "/car/bookings", "cust", { ...input, vipQuoteId: quoteId, vipExpectedFare: 200_000 });
     assert.equal(stale.status, 409);
-    assert.equal((await json(stale)).error, "vip_fare_changed");
-    const booking = await call("POST", "/car/bookings", "cust", { ...input, vipExpectedFare: fare });
+    assert.equal((await json(stale)).error, "vip_review_required");
+    const booking = await call("POST", "/car/bookings", "cust", { ...input, vipQuoteId: quoteId, vipExpectedFare: fare });
     assert.equal(booking.status, 201);
     const order = (await json(booking)).order;
     assert.equal(order.estimated_total, fare);
     assert.equal(order.rider_id, null);
-    const retry = await call("POST", "/car/bookings", "cust", { ...input, vipExpectedFare: fare });
+    const retry = await call("POST", "/car/bookings", "cust", { ...input, vipQuoteId: quoteId, vipExpectedFare: fare });
     assert.equal(retry.status, 200);
     assert.equal((await json(retry)).order.id, order.id);
     const info = await json(await call("GET", `/car/bookings/${order.id}/info`, "cust"));
@@ -1154,6 +1178,7 @@ test("self-drive inspections, ledger deposit escrow hold/settlement, and cargo b
     const list = (await client.execute({ sql: "SELECT title FROM lists WHERE id = ?", args: [order.list_id] })).rows[0];
     assert.doesNotMatch(String(list.title), /rehearsal/);
     assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM car_bookings WHERE category_id='peebee-luxury-limo'")).rows[0].n), 1);
+    await setPlatformEnvironment("live");
   });
 
   // 2. Self-Drive Rental with Deposit Escrow Hold
