@@ -1,4 +1,5 @@
 import { createHash,randomBytes } from "node:crypto";
+import { projectBudgetForecast } from "./budget-forecast.js";
 import { Hono, type Context, type Handler } from "hono";
 import { z } from "zod";
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
@@ -101,15 +102,16 @@ async function computeForecast(p:Project,milestones:Record<string,unknown>[],tas
   const overdueTasks=tasks.filter(t=>t.status!=="done"&&typeof t.due_date==="string"&&t.due_date<today).length;
   const daysToTarget=p.target_date?Math.ceil((Date.parse(p.target_date+"T00:00:00Z")-Date.parse(today+"T00:00:00Z"))/86400000):null;
   const scheduleHealth=overdueMilestones>0||overdueTasks>0||(daysToTarget!==null&&daysToTarget<0&&p.status!=="completed")?"delayed":blockedMilestones>0||dueSoonMilestones>0||(daysToTarget!==null&&daysToTarget<=7&&completedMilestones<totalMilestones)?"at_risk":totalMilestones>0||p.target_date?"on_track":"no_dates";
-  let budgetCapUgx:number|null=null,committedUgx:number|null=null,spentUgx:number|null=null,remainingBudgetUgx:number|null=null;
+  let budgetCapUgx:number|null=null,committedUgx:number|null=null,spentUgx:number|null=null,remainingBudgetUgx:number|null=null,budgetVarianceUgx:number|null=null,overBudgetUgx:number|null=null;
+  let spendingBasis:"sandbox_ledger"|"reported_expenses"|null=null;
   if(sandbox&&p.finance_mode==="pooled"&&await hasTable("clarion_project_budget_categories")){
     const row=await get<{cap:number;committed:number;spent:number}>("SELECT COALESCE(SUM(cap),0) cap,COALESCE(SUM(committed),0) committed,COALESCE(SUM(spent),0) spent FROM clarion_project_budget_categories WHERE project_id=?",[p.id]);
-    if(row&&Number(row.cap)>0){budgetCapUgx=Number(row.cap);committedUgx=Number(row.committed);spentUgx=Number(row.spent);remainingBudgetUgx=Math.max(0,budgetCapUgx-committedUgx-spentUgx);}
+    if(row&&Number(row.cap)>0){budgetCapUgx=Number(row.cap);committedUgx=Number(row.committed);spentUgx=Number(row.spent);({remainingBudgetUgx,budgetVarianceUgx,overBudgetUgx}=projectBudgetForecast(budgetCapUgx,committedUgx,spentUgx));spendingBasis="sandbox_ledger";}
   }else if(sandbox&&(p.finance_mode==="self"||p.finance_mode==="external")){
     const row=await get<{reported:number}>("SELECT COALESCE(SUM(amount_ugx),0) reported FROM clarion_project_expenses WHERE project_id=?",[p.id]);
-    spentUgx=Number(row?.reported??0);
+    spentUgx=Number(row?.reported??0);spendingBasis="reported_expenses";
   }
-  return {completedMilestones,totalMilestones,remainingMilestones:totalMilestones-completedMilestones,overdueMilestones,blockedMilestones,dueSoonMilestones,completedTasks,totalTasks,overdueTasks,targetDate:p.target_date,daysToTarget,scheduleHealth,budgetCapUgx,committedUgx,spentUgx,remainingBudgetUgx};
+  return {completedMilestones,totalMilestones,remainingMilestones:totalMilestones-completedMilestones,overdueMilestones,blockedMilestones,dueSoonMilestones,completedTasks,totalTasks,overdueTasks,targetDate:p.target_date,daysToTarget,scheduleHealth,budgetCapUgx,committedUgx,spentUgx,remainingBudgetUgx,budgetVarianceUgx,overBudgetUgx,spendingBasis};
 }
 function csvCell(value:unknown){const raw=String(value??"").replace(/\r?\n/g," ");const safe=/^[=+\-@\t\r]/.test(raw)?"'"+raw:raw;return /[",]/.test(safe)?`"${safe.replaceAll('"','""')}"`:safe;}
 clarionProjectsRoutes.get(base,protectedPlanningRoute(async c=>{
