@@ -369,6 +369,9 @@ test("Rides P0/P1 remediation suite: shared world/auth/lifecycle/settlement + Am
     await client.execute("INSERT INTO users (id, phone, name, password_hash, role, wallet_balance, wallet_balance_sandbox, created_at) VALUES ('rental_cust', '+256700000014', 'Rental Fixture Customer', 'h', 'customer', 500000, 500000, datetime('now', '-200 days'))");
     await client.execute("INSERT INTO personal_wallets (user_id) VALUES ('rental_cust')");
     tokens.rental_cust = await signToken({ sub: 'rental_cust', role: 'customer' });
+    // It also has its own rental vehicle; the preceding RideShare fixture retains its recurring route.
+    // Keep independent legitimate rental availability deterministic across clock/date boundaries.
+    await client.execute("INSERT INTO vehicles (id, owner_id, category_id, plate, make, model, status) VALUES ('v_rental_fixture', 'own', 'cat_4seat', 'UBB 124R', 'Toyota', 'Premio', 'approved')");
     const verifiedThrough = new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10);
     await client.execute({
       sql: `INSERT INTO selfdrive_renter_kyc (
@@ -384,7 +387,7 @@ test("Rides P0/P1 remediation suite: shared world/auth/lifecycle/settlement + Am
         vehicle_id, daily_price, deposit_amount, active, environment,
         insurance_expires_on, roadworthy_expires_on, insurance_verified, insurance_verified_by,
         insurance_verified_at, roadworthy_verified, roadworthy_verified_by, roadworthy_verified_at
-      ) VALUES ('v_rs', 90000, 50000, 1, 'live', ?, ?, 1, 'finance_adm', datetime('now'),
+      ) VALUES ('v_rental_fixture', 90000, 50000, 1, 'live', ?, ?, 1, 'finance_adm', datetime('now'),
         1, 'finance_adm', datetime('now'))`,
       args: [verifiedThrough, verifiedThrough],
     });
@@ -392,13 +395,13 @@ test("Rides P0/P1 remediation suite: shared world/auth/lifecycle/settlement + Am
     const startsAt = new Date(Date.now() + 2 * 3600_000).toISOString();
     const endsAt = new Date(new Date(startsAt).getTime() + 24 * 3600_000).toISOString();
     const quote = await call("POST", "/car/rentals/quote", "rental_cust", {
-      vehicleId: "v_rs", startsAt, endsAt, periodType: "full_day",
+      vehicleId: "v_rental_fixture", startsAt, endsAt, periodType: "full_day",
     });
     assert.equal(quote.status, 200, JSON.stringify(quote.body));
     assert.ok(quote.body.quoteId);
     assert.equal(quote.body.total, 140000);
     const acceptedBooking = {
-      vehicleId: "v_rs", startsAt, endsAt, licenceNumber: "UG123456", periodType: "full_day",
+      vehicleId: "v_rental_fixture", startsAt, endsAt, licenceNumber: "UG123456", periodType: "full_day",
       termsAccepted: true, termsVersion: quote.body.termsVersion, ageConfirmed: true,
       quoteId: quote.body.quoteId, expectedTotal: quote.body.total, quoteVersion: quote.body.quoteVersion,
     };
