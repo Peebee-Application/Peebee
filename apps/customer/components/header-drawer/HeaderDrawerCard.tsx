@@ -5,6 +5,7 @@ import { useHeaderDrawer, type HeaderDrawerSection } from "../../lib/header-draw
 import { drawerFont } from "./drawer-font";
 import { NotificationsExpanded, ProfileExpanded, SettingsExpanded, WalletExpanded } from "./expanded";
 import "./header-drawer.css";
+import "./account-redesign.css";
 import { NotificationsPreview, ProfilePreview, SettingsPreview, WalletPreview } from "./previews";
 
 const TABS: { id: HeaderDrawerSection; label: string; Icon: LucideIcon }[] = [
@@ -71,6 +72,8 @@ export function HeaderDrawerCard({
           );
         })}
       </div>
+      <div className="acct-topfade" aria-hidden />
+      <div className="acct-botfade" aria-hidden />
       {preview ? (
         <div className="customer-drawer-preview" role="tabpanel">
           {section === "profile" && <ProfilePreview onOpen={() => drawer.openSection("profile")} />}
