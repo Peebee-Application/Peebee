@@ -59,6 +59,30 @@ async function notifyUser(params: {
   });
 }
 
+async function hasFacilityAccess(userId: string, facilityId: string): Promise<boolean> {
+  const res = await db.execute({
+    sql: `SELECT 1 FROM care_facilities WHERE id = ? AND owner_user_id = ?
+          UNION ALL
+          SELECT 1 FROM care_facility_staff WHERE facility_id = ? AND user_id = ? AND status = 'active'
+          LIMIT 1`,
+    args: [facilityId, userId, facilityId, userId],
+  });
+  return res.rows.length > 0;
+}
+
+async function hasAppointmentPartnerAccess(userId: string, appointmentId: string): Promise<boolean> {
+  const res = await db.execute({
+    sql: `SELECT 1 FROM care_appointments a
+          LEFT JOIN care_facilities f ON f.id = a.facility_id
+          LEFT JOIN care_facility_staff s ON s.facility_id = a.facility_id AND s.user_id = ? AND s.status = 'active'
+          LEFT JOIN care_practitioners p ON p.id = a.practitioner_id
+          WHERE a.id = ? AND (f.owner_user_id = ? OR s.user_id IS NOT NULL OR p.user_id = ?)
+          LIMIT 1`,
+    args: [userId, appointmentId, userId, userId],
+  });
+  return res.rows.length > 0;
+}
+
 // ============================================================================
 // PUBLIC / DIRECTORY (Phase 1)
 // ============================================================================
@@ -567,6 +591,9 @@ careRoutes.post("/partner/appointments/:id/confirm", async (c) => {
 
 careRoutes.post("/partner/appointments/:id/delay", async (c) => {
   const id = c.req.param("id");
+  if (!(await hasAppointmentPartnerAccess(getUserId(c), id))) {
+    return c.json({ error: "forbidden", message: "Not authorized for this facility or practitioner." }, 403);
+  }
   const body = z.object({ delay_minutes: z.number().int().min(5), delay_reason: z.string().default("") }).parse(await c.req.json());
 
   const apptRes = await db.execute({
@@ -593,6 +620,9 @@ careRoutes.post("/partner/appointments/:id/delay", async (c) => {
 
 careRoutes.get("/partner/queue/:facilityId", async (c) => {
   const facilityId = c.req.param("facilityId");
+  if (!(await hasFacilityAccess(getUserId(c), facilityId))) {
+    return c.json({ error: "forbidden", message: "Not authorized for this facility queue." }, 403);
+  }
   const date = c.req.query("date") ?? todayKampala();
   const res = await db.execute({
     sql: `SELECT q.id, q.appointment_id, q.ticket_number, q.status, q.priority_rank, q.checked_in_at, q.called_at,
