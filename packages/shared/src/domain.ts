@@ -1675,7 +1675,8 @@ export type AdminMerchantProfileResponse = {
 };
 
 export type ListPurchaseItem = { list_item_id: string; name: string; quantity: number; amount: number };
-export type ListPurchaseBudget = { funded: number; allocated: number; reserved: number; remaining: number };
+/** Recorded goods principal, not wallet balance. Refunded may be absent on older servers. */
+export type ListPurchaseBudget = { funded: number; allocated: number; reserved: number; remaining: number; refunded?: number };
 
 export type MerchantPayment = {
   purchase_code?: string;
