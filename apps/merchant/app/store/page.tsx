@@ -2552,7 +2552,7 @@ export default function MerchantProStorePage() {
                   <div>
                     <h3 className="font-bold text-base text-ink">VIP Customer CRM & Loyalty Cashback Ledger</h3>
                     <p className="text-xs text-ink-500">
-                      Unified buyer segments across Dedicated Storefront, Peebee App Marketplace, and Walk-In POS
+                      Buyer and loyalty totals across this store’s recorded storefront, marketplace and walk-in POS customers.
                     </p>
                   </div>
                   <span className="rounded-full bg-gold/15 px-3 py-1 text-xs font-black text-gold">
@@ -2584,6 +2584,11 @@ export default function MerchantProStorePage() {
                   </div>
                 ) : (
                   <div className="space-y-2">
+                    {crmSummary.totalCustomers > crmCustomers.length && (
+                      <p role="status" className="text-xs text-ink-500">
+                        Showing {crmCustomers.length} of {crmSummary.totalCustomers} recorded buyers, ordered by spend. The totals above include all recorded buyers.
+                      </p>
+                    )}
                     {crmCustomers.map((cust) => (
                       <div
                         key={cust.id}

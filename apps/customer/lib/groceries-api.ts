@@ -98,7 +98,12 @@ export type MarketDetailResponse = {
   };
   guides: MarketDetailGuide[];
   affiliatedVendorCount: number;
+  feeEstimate?: { shoppingFee: number; deliveryFee: number };
 };
+
+export class GroceriesApiError extends Error {
+  constructor(message: string, readonly code?: string) { super(message); }
+}
 
 async function groceriesFetch<T>(
   path: string,
@@ -118,7 +123,7 @@ async function groceriesFetch<T>(
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(String((data as { message?: string; error?: string }).message || (data as { error?: string }).error || `Request failed (${res.status})`));
+    throw new GroceriesApiError(String((data as { message?: string; error?: string }).message || (data as { error?: string }).error || `Request failed (${res.status})`), (data as { error?: string }).error);
   }
   return data as T;
 }
@@ -164,6 +169,7 @@ export function createMarketOrder(
       note?: string;
     }>;
     approvedBudgetUgx: number;
+    expectedFees?: { shoppingFee: number; deliveryFee: number };
     destinationArea: string;
     destinationAddress?: string;
     destinationLat?: number;
