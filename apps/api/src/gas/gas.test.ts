@@ -384,6 +384,11 @@ test("gas: dispense uses the pump price and the voucher's own limits", async () 
   assert.equal((await call("/dispense", { token: attendant, body: { code, productId: "prod_diesel", totalUgx: 5000 } })).json.error, "product_mismatch");
   assert.equal((await call("/dispense", { token: attendant, body: { code, productId: "prod_petrol", totalUgx: 10001 } })).json.error, "limit_exceeded");
   assert.equal((await call("/dispense", { token: attendant, body: { code, productId: "prod_petrol", litres: 1, totalUgx: 10 } })).json.error, "bad_request", "amount must match litres × pump price");
+  const withinTolerance = await call("/dispense", { token: attendant, body: { code, productId: "prod_petrol", litres: 1, totalUgx: 5425 } });
+  assert.equal(withinTolerance.status, 409);
+  assert.equal(withinTolerance.json.error, "fuel_amount_review_required");
+  assert.equal(withinTolerance.json.computedTotalUgx, 5450);
+  assert.equal((await call("/verify-code", { token: attendant, body: { code } })).json.valid, true, "review leaves voucher active");
   assert.equal((await call("/verify-code", { token: attendant, body: { code: "12" } })).status, 400, "no partial code matching");
 
   const ok = await call("/dispense", { token: attendant, body: { code, productId: "prod_petrol", litres: 1 } });
@@ -438,7 +443,8 @@ test("gas reviewed amount: price change requires reconfirmation, recovery return
   const confirmed = await call("/dispense", { token: attendant, body: { ...request, expectedPricePerLitre: 5200 } });
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json));
   assert.equal(confirmed.json.receipt.total_ugx, 10000);
-  assert.equal(confirmed.json.receipt.litres_dispensed, 1.92);
+  assert.equal(confirmed.json.receipt.litres_dispensed, 1.923);
+  assert.equal(Number((await client.execute({ sql: "SELECT litres_dispensed FROM fuel_dispenses WHERE id = ?", args: [confirmed.json.receipt.id] })).rows[0].litres_dispensed), 1.923);
   assert.equal(confirmed.json.refund_pending, true);
   assert.equal(await wallet("sample_amount_rider"), 35000);
   assert.equal((await call("/rider/dispenses", { token: rider })).json.refunds[0].refund_due_ugx, 5000);
@@ -446,6 +452,7 @@ test("gas reviewed amount: price change requires reconfirmation, recovery return
   await client.execute("DROP TRIGGER mock_rider_credit_unavailable");
   const repeat = await call("/dispense", { token: attendant, body: { ...request, expectedPricePerLitre: 5200 } });
   assert.equal(repeat.json.receipt.id, confirmed.json.receipt.id);
+  assert.equal(repeat.json.receipt.litres_dispensed, 1.923);
   assert.equal(repeat.json.repeated, true);
   assert.equal(repeat.json.refund_pending, false);
   assert.equal(await wallet("sample_amount_rider"), 40000);
