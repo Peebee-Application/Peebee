@@ -41,10 +41,60 @@ interface Appointment {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
+const PRACTICE_DOCTORS: PractitionerListing[] = [
+  {
+    practitioner_id: "prac_demo_1",
+    full_name: "Dr. Sarah Okello",
+    qualifications: "MBChB, MMed (Pediatrics)",
+    specialties_json: '["Pediatrics","General Practice"]',
+    languages_json: '["English","Luganda"]',
+    practitioner_type: "independent",
+    affiliation_id: "aff_demo_1",
+    consultation_fee_ugx: 50000,
+    is_facility_estimate: 0,
+    facility_id: "fac_demo_1",
+    facility_name: "Kololo Care Clinic",
+    facility_type: "clinic",
+    district: "Kampala",
+    area: "Kololo",
+  },
+  {
+    practitioner_id: "prac_demo_2",
+    full_name: "Dr. David Mukasa",
+    qualifications: "MBChB, MMed (Internal Medicine)",
+    specialties_json: '["Internal Medicine","Cardiology"]',
+    languages_json: '["English","Luganda","Runyankole"]',
+    practitioner_type: "hospital_doctor",
+    affiliation_id: "aff_demo_2",
+    consultation_fee_ugx: 80000,
+    is_facility_estimate: 1,
+    facility_id: "fac_demo_2",
+    facility_name: "Nakasero Specialist Hospital",
+    facility_type: "hospital",
+    district: "Kampala",
+    area: "Nakasero",
+  },
+];
+
 export default function CustomerCarePage() {
+  const [practiceMode, setPracticeMode] = useState(true);
   const [tab, setTab] = useState<"directory" | "appointments">("directory");
-  const [practitioners, setPractitioners] = useState<PractitionerListing[]>([]);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [practitioners, setPractitioners] = useState<PractitionerListing[]>(PRACTICE_DOCTORS);
+  const [appointments, setAppointments] = useState<Appointment[]>([
+    {
+      id: "appt_demo_1",
+      booking_ref: "PB-CARE-DEMO1",
+      practitioner_name: "Dr. Sarah Okello",
+      facility_name: "Kololo Care Clinic",
+      appointment_date: new Date().toISOString().slice(0, 10),
+      slot_start: "10:00",
+      slot_end: "10:30",
+      status: "confirmed",
+      estimated_wait_minutes: 10,
+      delay_minutes: 0,
+      ticket_number: "A03",
+    },
+  ]);
   const [specialty, setSpecialty] = useState("");
   const [district, setDistrict] = useState("");
   const [selected, setSelected] = useState<PractitionerListing | null>(null);
@@ -53,6 +103,16 @@ export default function CustomerCarePage() {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
+    if (practiceMode) {
+      setPractitioners(
+        PRACTICE_DOCTORS.filter((p) => {
+          if (specialty && !p.specialties_json.toLowerCase().includes(specialty.toLowerCase())) return false;
+          if (district && !`${p.district} ${p.area}`.toLowerCase().includes(district.toLowerCase())) return false;
+          return true;
+        })
+      );
+      return;
+    }
     const params = new URLSearchParams();
     if (specialty) params.set("specialty", specialty);
     if (district) params.set("district", district);
@@ -60,7 +120,7 @@ export default function CustomerCarePage() {
       .then((r) => r.json())
       .then((d) => setPractitioners(d.practitioners ?? []))
       .catch(() => setPractitioners([]));
-  }, [specialty, district]);
+  }, [specialty, district, practiceMode]);
 
   const loadAppointments = () => {
     const token = typeof window !== "undefined" ? localStorage.getItem("peebee_token") : null;
