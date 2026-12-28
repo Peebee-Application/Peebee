@@ -399,6 +399,7 @@ export type { FixBrief, FixChip, FixPriceGuideSnap, FixQuestion, FixTrade } from
 export * from "./work-blueprints.js";
 export * from "./work-provider-fields.js";
 export * from "./talent-client.js";
+export * from "./care-client.js";
 export { TALENT_DEMO } from "./practice-talent.js";
 export * from "./talent-admin-client.js";
 export * from "./video-ads-client.js";

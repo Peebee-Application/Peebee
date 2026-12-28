@@ -1,291 +1,460 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type {
+  CareAppointment,
+  CareDependant,
+  CareNotification,
+  CarePractitionerListing,
+  CareSlotOption,
+} from "@peebee/shared";
+import { api, errorMessage } from "../../lib/api";
 
-interface PractitionerListing {
-  practitioner_id: string;
-  full_name: string;
-  qualifications: string;
-  specialties_json: string;
-  languages_json: string;
-  practitioner_type: string;
-  affiliation_id: string;
-  consultation_fee_ugx: number;
-  is_facility_estimate: number;
-  facility_id: string;
-  facility_name: string;
-  facility_type: string;
-  district: string;
-  area: string;
+type CareTab = "directory" | "appointments" | "dependants" | "updates";
+
+function parseJsonList(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
 }
-
-interface SlotOption {
-  slot_start: string;
-  slot_end: string;
-  available: number;
-}
-
-interface Appointment {
-  id: string;
-  booking_ref: string;
-  practitioner_name: string;
-  facility_name: string;
-  appointment_date: string;
-  slot_start: string;
-  slot_end: string;
-  status: string;
-  estimated_wait_minutes: number;
-  delay_minutes: number;
-  ticket_number?: string | null;
-}
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
-
-const PRACTICE_DOCTORS: PractitionerListing[] = [
-  {
-    practitioner_id: "prac_demo_1",
-    full_name: "Dr. Sarah Okello",
-    qualifications: "MBChB, MMed (Pediatrics)",
-    specialties_json: '["Pediatrics","General Practice"]',
-    languages_json: '["English","Luganda"]',
-    practitioner_type: "independent",
-    affiliation_id: "aff_demo_1",
-    consultation_fee_ugx: 50000,
-    is_facility_estimate: 0,
-    facility_id: "fac_demo_1",
-    facility_name: "Kololo Care Clinic",
-    facility_type: "clinic",
-    district: "Kampala",
-    area: "Kololo",
-  },
-  {
-    practitioner_id: "prac_demo_2",
-    full_name: "Dr. David Mukasa",
-    qualifications: "MBChB, MMed (Internal Medicine)",
-    specialties_json: '["Internal Medicine","Cardiology"]',
-    languages_json: '["English","Luganda","Runyankole"]',
-    practitioner_type: "hospital_doctor",
-    affiliation_id: "aff_demo_2",
-    consultation_fee_ugx: 80000,
-    is_facility_estimate: 1,
-    facility_id: "fac_demo_2",
-    facility_name: "Nakasero Specialist Hospital",
-    facility_type: "hospital",
-    district: "Kampala",
-    area: "Nakasero",
-  },
-];
 
 export default function CustomerCarePage() {
-  const [practiceMode, setPracticeMode] = useState(true);
-  const [tab, setTab] = useState<"directory" | "appointments">("directory");
-  const [practitioners, setPractitioners] = useState<PractitionerListing[]>(PRACTICE_DOCTORS);
-  const [appointments, setAppointments] = useState<Appointment[]>([
-    {
-      id: "appt_demo_1",
-      booking_ref: "PB-CARE-DEMO1",
-      practitioner_name: "Dr. Sarah Okello",
-      facility_name: "Kololo Care Clinic",
-      appointment_date: new Date().toISOString().slice(0, 10),
-      slot_start: "10:00",
-      slot_end: "10:30",
-      status: "confirmed",
-      estimated_wait_minutes: 10,
-      delay_minutes: 0,
-      ticket_number: "A03",
-    },
-  ]);
+  const [tab, setTab] = useState<CareTab>("directory");
+  const [offline, setOffline] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Directory filters & data
   const [specialty, setSpecialty] = useState("");
   const [district, setDistrict] = useState("");
-  const [selected, setSelected] = useState<PractitionerListing | null>(null);
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [slots, setSlots] = useState<SlotOption[]>([]);
-  const [message, setMessage] = useState("");
+  const [facilityType, setFacilityType] = useState("");
+  const [maxFee, setMaxFee] = useState("");
+  const [practitioners, setPractitioners] = useState<CarePractitionerListing[]>([]);
+
+  // Slot & booking modal state
+  const [selected, setSelected] = useState<CarePractitionerListing | null>(null);
+  const [date, setDate] = useState(() => new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10));
+  const [slots, setSlots] = useState<CareSlotOption[]>([]);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [slotsReason, setSlotsReason] = useState<string | null>(null);
+  const [bookingDependantId, setBookingDependantId] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Appointments, dependants, notifications
+  const [appointments, setAppointments] = useState<CareAppointment[]>([]);
+  const [dependants, setDependants] = useState<CareDependant[]>([]);
+  const [notifications, setNotifications] = useState<CareNotification[]>([]);
+
+  // Dependant form
+  const [depName, setDepName] = useState("");
+  const [depRel, setDepRel] = useState("child");
+  const [depDob, setDepDob] = useState("");
+
+  // Reschedule state
+  const [reschedulingId, setReschedulingId] = useState<string | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState(() => new Date(Date.now() + 27 * 3600 * 1000).toISOString().slice(0, 10));
+  const [rescheduleStart, setRescheduleStart] = useState("10:00");
+  const [rescheduleEnd, setRescheduleEnd] = useState("10:30");
 
   useEffect(() => {
-    if (practiceMode) {
-      setPractitioners(
-        PRACTICE_DOCTORS.filter((p) => {
-          if (specialty && !p.specialties_json.toLowerCase().includes(specialty.toLowerCase())) return false;
-          if (district && !`${p.district} ${p.area}`.toLowerCase().includes(district.toLowerCase())) return false;
-          return true;
-        })
-      );
-      return;
+    const sync = () => setOffline(typeof navigator !== "undefined" && !navigator.onLine);
+    sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
+
+  const loadDirectory = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.careDirectoryPractitioners({
+        specialty: specialty.trim() || undefined,
+        district: district.trim() || undefined,
+        facility_type: facilityType || undefined,
+        max_fee_ugx: maxFee ? Number(maxFee) : undefined,
+      });
+      setPractitioners(res.practitioners ?? []);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
     }
-    const params = new URLSearchParams();
-    if (specialty) params.set("specialty", specialty);
-    if (district) params.set("district", district);
-    fetch(`${API_BASE}/v1/care/directory/practitioners?${params.toString()}`)
-      .then((r) => r.json())
-      .then((d) => setPractitioners(d.practitioners ?? []))
-      .catch(() => setPractitioners([]));
-  }, [specialty, district, practiceMode]);
+  }, [specialty, district, facilityType, maxFee]);
 
-  const loadAppointments = () => {
-    const token = typeof window !== "undefined" ? localStorage.getItem("peebee_token") : null;
-    if (!token) return;
-    fetch(`${API_BASE}/v1/care/appointments`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => r.json())
-      .then((d) => setAppointments(d.appointments ?? []))
-      .catch(() => setAppointments([]));
-  };
+  const loadAppointments = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [apptRes, depRes] = await Promise.all([
+        api.careMyAppointments(),
+        api.careDependants().catch(() => ({ dependants: [] })),
+      ]);
+      setAppointments(apptRes.appointments ?? []);
+      setDependants(depRes.dependants ?? []);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadDependants = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.careDependants();
+      setDependants(res.dependants ?? []);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadNotifications = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.careNotifications();
+      setNotifications(res.notifications ?? []);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (tab === "appointments") loadAppointments();
-  }, [tab]);
+    if (tab === "directory") void loadDirectory();
+    if (tab === "appointments") void loadAppointments();
+    if (tab === "dependants") void loadDependants();
+    if (tab === "updates") void loadNotifications();
+  }, [tab, loadDirectory, loadAppointments, loadDependants, loadNotifications]);
 
-  const loadSlots = (p: PractitionerListing, targetDate: string) => {
+  const openSlots = async (p: CarePractitionerListing, targetDate: string) => {
     setSelected(p);
-    fetch(`${API_BASE}/v1/care/directory/practitioners/${p.practitioner_id}/slots?facility_id=${p.facility_id}&date=${targetDate}`)
-      .then((r) => r.json())
-      .then((d) => setSlots(d.slots ?? []))
-      .catch(() => setSlots([]));
+    setSlotsLoading(true);
+    setSlotsReason(null);
+    setError(null);
+    try {
+      const [slotRes, depRes] = await Promise.all([
+        api.carePractitionerSlots(p.practitioner_id, { facility_id: p.facility_id, date: targetDate }),
+        api.careDependants().catch(() => ({ dependants: [] })),
+      ]);
+      setSlots(slotRes.slots ?? []);
+      setSlotsReason(slotRes.unavailable_reason ?? null);
+      setDependants(depRes.dependants ?? []);
+    } catch (e) {
+      setError(errorMessage(e));
+      setSlots([]);
+    } finally {
+      setSlotsLoading(false);
+    }
   };
 
-  const bookSlot = async (slot: SlotOption) => {
-    if (!selected) return;
-    const token = localStorage.getItem("peebee_token");
-    if (!token) {
-      setMessage("Please sign in to request an appointment.");
-      return;
-    }
-    const res = await fetch(`${API_BASE}/v1/care/appointments`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
+  const handleBook = async (slot: CareSlotOption) => {
+    if (!selected || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api.careBookAppointment({
         practitioner_id: selected.practitioner_id,
         facility_id: selected.facility_id,
         affiliation_id: selected.affiliation_id,
         appointment_date: date,
         slot_start: slot.slot_start,
         slot_end: slot.slot_end,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setMessage(data.error ?? "Could not submit request.");
-      return;
+        dependant_id: bookingDependantId || undefined,
+      });
+      setNotice(`Request ${res.booking_ref} submitted. Status: ${res.status}. Awaiting facility confirmation.`);
+      setSelected(null);
+      setTab("appointments");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setSubmitting(false);
     }
-    setMessage(`Request ${data.booking_ref} submitted. Awaiting facility confirmation.`);
-    setSelected(null);
-    setTab("appointments");
+  };
+
+  const handleCheckIn = async (id: string) => {
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api.careCheckInAppointment(id);
+      setNotice(`Checked in. Private queue ticket: ${res.ticket_number}.`);
+      await loadAppointments();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
+  const handleCancel = async (id: string) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await api.careCancelAppointment(id, "Cancelled by patient");
+      setNotice("Appointment cancelled.");
+      await loadAppointments();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
+  const handleReschedule = async (id: string) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await api.careRescheduleAppointment(id, {
+        appointment_date: rescheduleDate,
+        slot_start: rescheduleStart,
+        slot_end: rescheduleEnd,
+      });
+      setReschedulingId(null);
+      setNotice("Appointment rescheduled.");
+      await loadAppointments();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
+  const handleAddDependant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await api.careAddDependant({
+        full_name: depName.trim(),
+        relationship: depRel,
+        date_of_birth: depDob || undefined,
+        consent_confirmed: true,
+      });
+      setDepName("");
+      setDepDob("");
+      setNotice("Dependant added.");
+      await loadDependants();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   };
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-6">
       <h1 className="page-title mb-4">Peebee Care</h1>
 
-      <div className="filter-bar mb-4" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "directory"}
-          onClick={() => setTab("directory")}
-          className="px-4 py-2 text-sm font-medium"
-        >
-          Find a Doctor
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "appointments"}
-          onClick={() => setTab("appointments")}
-          className="px-4 py-2 text-sm font-medium"
-        >
-          My Appointments
-        </button>
+      {offline && (
+        <div role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          You appear to be offline. Reconnect to view live doctor availability and manage appointments.
+        </div>
+      )}
+
+      <div className="filter-bar mb-4" role="tablist" aria-label="Peebee Care sections">
+        {(
+          [
+            ["directory", "Find a Doctor"],
+            ["appointments", "My Appointments"],
+            ["dependants", "Dependants"],
+            ["updates", "Updates"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className="px-4 py-2 text-sm font-medium whitespace-nowrap"
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      {message && (
-        <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          {message}
+      {notice && (
+        <div role="status" className="mb-4 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">
+          {notice}
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => {
+              if (tab === "directory") void loadDirectory();
+              if (tab === "appointments") void loadAppointments();
+              if (tab === "dependants") void loadDependants();
+              if (tab === "updates") void loadNotifications();
+            }}
+            className="rounded-lg bg-red-900 px-3 py-1 text-xs font-medium text-white"
+          >
+            Retry
+          </button>
         </div>
       )}
 
       {tab === "directory" && (
         <section className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="field-box flex items-center rounded-xl px-3 py-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="field-box rounded-xl px-3 py-2">
               <input
                 type="text"
-                placeholder="Specialty (e.g. Pediatrics, General)"
+                aria-label="Specialty"
+                placeholder="Specialty (e.g. Pediatrics)"
                 value={specialty}
                 onChange={(e) => setSpecialty(e.target.value)}
                 className="w-full text-sm outline-none"
               />
             </div>
-            <div className="field-box flex items-center rounded-xl px-3 py-2">
+            <div className="field-box rounded-xl px-3 py-2">
               <input
                 type="text"
-                placeholder="District or area (e.g. Kampala, Kololo)"
+                aria-label="District or area"
+                placeholder="District or area (Kampala)"
                 value={district}
                 onChange={(e) => setDistrict(e.target.value)}
                 className="w-full text-sm outline-none"
               />
             </div>
+            <select
+              aria-label="Facility type"
+              value={facilityType}
+              onChange={(e) => setFacilityType(e.target.value)}
+              className="rounded-xl px-3 py-2 text-sm"
+            >
+              <option value="">All facility types</option>
+              <option value="hospital">Hospital</option>
+              <option value="clinic">Clinic</option>
+              <option value="consulting_room">Consulting Room</option>
+            </select>
+            <div className="field-box rounded-xl px-3 py-2">
+              <input
+                type="number"
+                aria-label="Max fee UGX"
+                placeholder="Max fee (UGX)"
+                value={maxFee}
+                onChange={(e) => setMaxFee(e.target.value)}
+                className="w-full text-sm outline-none"
+              />
+            </div>
           </div>
 
-          {practitioners.length === 0 ? (
-            <p className="rounded-xl bg-white p-6 text-sm text-neutral-600">
-              No verified practitioners match your filter yet.
-            </p>
+          {loading ? (
+            <div className="rounded-2xl bg-[var(--surface-1,#fff)] p-6 text-sm text-[var(--ink-muted,#666)]">
+              Loading verified practitioners…
+            </div>
+          ) : practitioners.length === 0 ? (
+            <div className="rounded-2xl bg-[var(--surface-1,#fff)] p-6 text-sm text-[var(--ink-muted,#666)]">
+              No verified doctors match your current filters. Try clearing a filter or checking another district.
+            </div>
           ) : (
             <div className="space-y-3">
-              {practitioners.map((p) => (
-                <div key={p.affiliation_id} className="rounded-2xl bg-white p-4 shadow-sm">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-semibold">{p.full_name}</h2>
-                      <p className="text-sm text-neutral-600">
-                        {p.facility_name} ({p.facility_type}) · {p.district} {p.area}
-                      </p>
-                      <p className="mt-1 text-xs text-neutral-500">
-                        {p.is_facility_estimate ? "Estimated fee: " : "Consultation fee: "}
-                        UGX {Number(p.consultation_fee_ugx ?? 0).toLocaleString()}
-                      </p>
+              {practitioners.map((p) => {
+                const specs = parseJsonList(p.specialties_json);
+                const langs = parseJsonList(p.languages_json);
+                return (
+                  <article key={p.affiliation_id} className="rounded-2xl bg-[var(--surface-1,#fff)] p-4 shadow-sm">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <h2 className="text-base font-semibold">{p.full_name}</h2>
+                        <p className="text-xs text-[var(--ink-muted,#555)]">
+                          {p.qualifications ? `${p.qualifications} · ` : ""}
+                          Reg: {p.registration_number} ({p.licensing_body})
+                        </p>
+                        <p className="text-sm">
+                          {p.facility_name} ({p.facility_type.replace("_", " ")}) · {p.district}
+                          {p.area ? `, ${p.area}` : ""}
+                        </p>
+                        {specs.length > 0 && (
+                          <p className="text-xs text-[var(--ink-muted,#555)]">
+                            Specialties: {specs.join(", ")} · Languages: {langs.join(", ")}
+                          </p>
+                        )}
+                        <p className="text-xs font-medium">
+                          {p.is_facility_estimate ? "Facility estimate: " : "Consultation fee: "}
+                          UGX {Number(p.consultation_fee_ugx ?? 0).toLocaleString()}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void openSlots(p, date)}
+                        className="rounded-xl bg-[var(--ink,#18181b)] px-4 py-2 text-sm font-medium text-white"
+                      >
+                        Check Times
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => loadSlots(p, date)}
-                      className="rounded-xl bg-neutral-900 px-4 py-2 text-sm font-medium text-white"
-                    >
-                      View Slots
-                    </button>
-                  </div>
-                </div>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           )}
 
           {selected && (
-            <div className="rounded-2xl border border-neutral-200 bg-white p-4">
-              <div className="mb-3 flex items-center justify-between">
-                <h3 className="font-semibold">
-                  Available times for {selected.full_name} at {selected.facility_name}
-                </h3>
+            <div className="rounded-2xl border border-neutral-200 bg-[var(--surface-1,#fff)] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold">
+                    {selected.full_name} at {selected.facility_name}
+                  </h3>
+                  <p className="text-xs text-[var(--ink-muted,#666)]">
+                    All times are in Uganda time (Africa/Kampala). Requests require facility confirmation.
+                  </p>
+                </div>
+                <button type="button" onClick={() => setSelected(null)} className="text-xs underline">
+                  Close
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <input
                   type="date"
+                  aria-label="Appointment date"
                   value={date}
                   onChange={(e) => {
                     setDate(e.target.value);
-                    loadSlots(selected, e.target.value);
+                    void openSlots(selected, e.target.value);
                   }}
-                  className="rounded-lg px-2 py-1 text-sm"
+                  className="rounded-xl px-3 py-2 text-sm"
                 />
+                <select
+                  aria-label="Booking for"
+                  value={bookingDependantId}
+                  onChange={(e) => setBookingDependantId(e.target.value)}
+                  className="rounded-xl px-3 py-2 text-sm"
+                >
+                  <option value="">Booking for myself</option>
+                  {dependants.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      Dependant: {d.full_name} ({d.relationship})
+                    </option>
+                  ))}
+                </select>
               </div>
-              {slots.length === 0 ? (
-                <p className="text-sm text-neutral-600">No open slots on this date.</p>
+
+              {slotsLoading ? (
+                <p className="text-sm text-[var(--ink-muted,#666)]">Checking live availability…</p>
+              ) : slotsReason ? (
+                <p className="text-sm text-amber-800">{slotsReason}</p>
+              ) : slots.length === 0 ? (
+                <p className="text-sm text-[var(--ink-muted,#666)]">No open slots on this date.</p>
               ) : (
                 <div className="flex flex-wrap gap-2">
                   {slots.map((s) => (
                     <button
                       key={s.slot_start}
                       type="button"
-                      onClick={() => bookSlot(s)}
-                      className="rounded-xl border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100"
+                      disabled={submitting}
+                      onClick={() => void handleBook(s)}
+                      className="rounded-xl border border-neutral-300 px-3 py-2 text-sm font-medium hover:bg-neutral-100 disabled:opacity-50"
                     >
                       {s.slot_start} – {s.slot_end}
                     </button>
@@ -299,31 +468,160 @@ export default function CustomerCarePage() {
 
       {tab === "appointments" && (
         <section className="space-y-3">
-          {appointments.length === 0 ? (
-            <p className="rounded-xl bg-white p-6 text-sm text-neutral-600">
-              No appointments found.
+          {loading ? (
+            <p className="rounded-2xl bg-[var(--surface-1,#fff)] p-6 text-sm">Loading appointments…</p>
+          ) : appointments.length === 0 ? (
+            <p className="rounded-2xl bg-[var(--surface-1,#fff)] p-6 text-sm text-[var(--ink-muted,#666)]">
+              You have no appointments yet. Find a verified doctor to request a visit.
             </p>
           ) : (
             appointments.map((a) => (
-              <div key={a.id} className="rounded-2xl bg-white p-4 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                    {a.booking_ref}
+              <article key={a.id} className="rounded-2xl bg-[var(--surface-1,#fff)] p-4 shadow-sm space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-muted,#666)]">
+                    Ref: {a.booking_ref}
                   </span>
-                  <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium">
-                    {a.status}
+                  <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-semibold uppercase">
+                    {a.status.replace("_", " ")}
                   </span>
                 </div>
-                <p className="mt-1 font-semibold">{a.practitioner_name}</p>
-                <p className="text-sm text-neutral-600">
-                  {a.facility_name} · {a.appointment_date} at {a.slot_start}
+                <p className="font-semibold">{a.practitioner_name}</p>
+                <p className="text-sm text-[var(--ink-muted,#555)]">
+                  {a.facility_name} · {a.appointment_date} · {a.slot_start}–{a.slot_end} ({a.timezone})
                 </p>
+                <div className="flex flex-wrap gap-3 text-xs text-[var(--ink-muted,#555)]">
+                  <span>Est. wait: {a.estimated_wait_minutes} min</span>
+                  {a.delay_minutes > 0 && (
+                    <span className="font-semibold text-amber-800">
+                      Delay: +{a.delay_minutes} min{a.delay_reason ? ` (${a.delay_reason})` : ""}
+                    </span>
+                  )}
+                  <span>Fee: UGX {Number(a.fee_ugx ?? 0).toLocaleString()}</span>
+                </div>
+                {a.arrival_instructions && <p className="text-xs text-[var(--ink-muted,#555)]">{a.arrival_instructions}</p>}
                 {a.ticket_number && (
-                  <p className="mt-2 text-sm font-medium text-emerald-700">
-                    Queue Ticket: {a.ticket_number}
+                  <p className="text-sm font-semibold text-emerald-700">
+                    Private Queue Ticket: {a.ticket_number} ({a.queue_status ?? "waiting"})
                   </p>
                 )}
+
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {(a.status === "confirmed" || a.status === "rescheduled") && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCheckIn(a.id)}
+                      className="rounded-xl bg-[var(--ink,#18181b)] px-3 py-1.5 text-xs font-medium text-white"
+                    >
+                      Check In at Facility
+                    </button>
+                  )}
+                  {(a.status === "requested" || a.status === "confirmed" || a.status === "rescheduled") && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setReschedulingId(reschedulingId === a.id ? null : a.id)}
+                        className="rounded-xl border border-neutral-300 px-3 py-1.5 text-xs font-medium"
+                      >
+                        Reschedule
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCancel(a.id)}
+                        className="rounded-xl border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {reschedulingId === a.id && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-neutral-200 p-3">
+                    <input type="date" value={rescheduleDate} onChange={(e) => setRescheduleDate(e.target.value)} className="rounded-lg px-2 py-1 text-xs" />
+                    <input type="time" value={rescheduleStart} onChange={(e) => setRescheduleStart(e.target.value)} className="rounded-lg px-2 py-1 text-xs" />
+                    <input type="time" value={rescheduleEnd} onChange={(e) => setRescheduleEnd(e.target.value)} className="rounded-lg px-2 py-1 text-xs" />
+                    <button
+                      type="button"
+                      onClick={() => void handleReschedule(a.id)}
+                      className="rounded-lg bg-[var(--ink,#18181b)] px-3 py-1 text-xs font-medium text-white"
+                    >
+                      Save New Time
+                    </button>
+                  </div>
+                )}
+              </article>
+            ))
+          )}
+        </section>
+      )}
+
+      {tab === "dependants" && (
+        <section className="space-y-4">
+          <form onSubmit={handleAddDependant} className="rounded-2xl bg-[var(--surface-1,#fff)] p-4 shadow-sm space-y-3">
+            <h2 className="text-base font-semibold">Add Authorised Dependant</h2>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="field-box rounded-xl px-3 py-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="Full name"
+                  value={depName}
+                  onChange={(e) => setDepName(e.target.value)}
+                  className="w-full text-sm outline-none"
+                />
               </div>
+              <select value={depRel} onChange={(e) => setDepRel(e.target.value)} className="rounded-xl px-3 py-2 text-sm">
+                <option value="child">Child</option>
+                <option value="parent">Parent</option>
+                <option value="spouse">Spouse</option>
+                <option value="ward">Ward</option>
+              </select>
+              <input type="date" value={depDob} onChange={(e) => setDepDob(e.target.value)} className="rounded-xl px-3 py-2 text-sm" />
+            </div>
+            <button type="submit" className="rounded-xl bg-[var(--ink,#18181b)] px-4 py-2 text-sm font-medium text-white">
+              Save Dependant
+            </button>
+          </form>
+
+          {dependants.length === 0 ? (
+            <p className="rounded-2xl bg-[var(--surface-1,#fff)] p-6 text-sm text-[var(--ink-muted,#666)]">
+              No dependants registered yet.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {dependants.map((d) => (
+                <div key={d.id} className="rounded-xl bg-[var(--surface-1,#fff)] p-3 shadow-sm flex items-center justify-between">
+                  <div>
+                    <p className="font-medium text-sm">{d.full_name}</p>
+                    <p className="text-xs text-[var(--ink-muted,#666)]">
+                      {d.relationship}
+                      {d.date_of_birth ? ` · DOB: ${d.date_of_birth}` : ""}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === "updates" && (
+        <section className="space-y-2">
+          {loading ? (
+            <p className="rounded-2xl bg-[var(--surface-1,#fff)] p-6 text-sm">Loading updates…</p>
+          ) : notifications.length === 0 ? (
+            <p className="rounded-2xl bg-[var(--surface-1,#fff)] p-6 text-sm text-[var(--ink-muted,#666)]">
+              No notifications yet.
+            </p>
+          ) : (
+            notifications.map((n) => (
+              <article key={n.id} className="rounded-2xl bg-[var(--surface-1,#fff)] p-4 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold">{n.title}</h2>
+                  <span className="text-xs text-[var(--ink-muted,#666)]">{n.created_at}</span>
+                </div>
+                <p className="mt-1 text-sm text-[var(--ink-muted,#555)]">{n.message}</p>
+              </article>
             ))
           )}
         </section>

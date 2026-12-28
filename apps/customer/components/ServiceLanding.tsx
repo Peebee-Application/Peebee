@@ -1,6 +1,6 @@
 "use client";
 
-import { Ambulance, ArrowRight, Briefcase, ClipboardList, Clock3, Flame, HardHat, ListChecks, Pill, ShoppingBasket, Sparkles, Store, WashingMachine, Wrench } from "lucide-react";
+import { Ambulance, ArrowRight, Briefcase, ClipboardList, Clock3, Flame, HardHat, ListChecks, Pill, ShoppingBasket, Sparkles, Stethoscope, Store, WashingMachine, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ComponentType } from "react";
@@ -40,6 +40,7 @@ const landingContent: Record<LandingGroup, { eyebrow: string; title: string; des
       { title: "Groceries", description: "Browse nearby markets and groceries.", icon: ShoppingBasket, href: "/groceries", module: "buy.shopping" },
       { title: "Stores", description: "Shop from verified local stores.", icon: Store, href: "/stores", module: "buy.marketplace" },
       { title: "Pharma", description: "Get everyday health essentials.", icon: Pill, href: "/pharmacy", module: "buy.pharmacy" },
+      { title: "Care", description: "Find verified doctors and book clinic visits.", icon: Stethoscope, href: "/care" },
       { title: "Spotlight", description: "Watch live shopping streams, reels & creator carousels.", icon: Flame, href: "/spotlight" },
     ],
   },

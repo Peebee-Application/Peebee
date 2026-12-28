@@ -12,6 +12,27 @@ import {
   isCareFeatureEnabled,
   type CareFeatureFlags,
 } from "./flags.js";
+import { carePhase2Routes } from "./phase2-routes.js";
+
+const DEFAULT_CARE_BOOKING_POLICIES = {
+  min_notice_minutes: 30,
+  max_advance_days: 60,
+  free_cancel_hours: 2,
+  default_slot_minutes: 30,
+  grace_period_days: 14,
+  allow_walk_ins: true,
+};
+
+async function getCareBookingPolicies() {
+  try {
+    if (!(await hasTable("settings"))) return { ...DEFAULT_CARE_BOOKING_POLICIES };
+    const res = await db.execute({ sql: `SELECT value FROM settings WHERE key = 'care_booking_policies' LIMIT 1`, args: [] });
+    if (!res.rows.length || !res.rows[0]?.value) return { ...DEFAULT_CARE_BOOKING_POLICIES };
+    return { ...DEFAULT_CARE_BOOKING_POLICIES, ...(JSON.parse(String(res.rows[0].value)) as Partial<typeof DEFAULT_CARE_BOOKING_POLICIES>) };
+  } catch {
+    return { ...DEFAULT_CARE_BOOKING_POLICIES };
+  }
+}
 
 export const careRoutes = new Hono();
 
@@ -369,13 +390,27 @@ careRoutes.post("/appointments/:id/reschedule", async (c) => {
     })
     .parse(await c.req.json());
 
-  const res = await db.execute({
+  const existing = await db.execute({
+    sql: `SELECT practitioner_id FROM care_appointments WHERE id = ? AND patient_user_id = ? AND status IN ('requested', 'confirmed', 'rescheduled')`,
+    args: [id, getUserId(c)],
+  });
+  if (!existing.rows.length) return c.json({ error: "Appointment cannot be rescheduled" }, 400);
+
+  const conflict = await db.execute({
+    sql: `SELECT id FROM care_appointments
+          WHERE practitioner_id = ? AND appointment_date = ? AND slot_start = ? AND id != ? AND status NOT IN ('cancelled', 'no_show')`,
+    args: [existing.rows[0].practitioner_id, body.appointment_date, body.slot_start, id],
+  });
+  if (conflict.rows.length > 0) {
+    return c.json({ error: "Requested reschedule slot is already taken." }, 409);
+  }
+
+  await db.execute({
     sql: `UPDATE care_appointments
           SET appointment_date = ?, slot_start = ?, slot_end = ?, status = 'rescheduled', updated_at = datetime('now')
-          WHERE id = ? AND patient_user_id = ? AND status IN ('requested', 'confirmed', 'rescheduled')`,
+          WHERE id = ? AND patient_user_id = ?`,
     args: [body.appointment_date, body.slot_start, body.slot_end, id, getUserId(c)],
   });
-  if (res.rowsAffected === 0) return c.json({ error: "Appointment cannot be rescheduled" }, 400);
   return c.json({ id, status: "rescheduled" });
 });
 
@@ -436,11 +471,60 @@ careRoutes.get("/notifications", async (c) => {
   return c.json({ notifications: res.rows });
 });
 
+careRoutes.post("/incidents", requireAuth, async (c) => {
+  const body = z
+    .object({
+      entity_type: z.string().min(2),
+      entity_id: z.string().min(1),
+      category: z.string().min(2),
+      description: z.string().min(5),
+    })
+    .parse(await c.req.json());
+
+  const id = newId("care");
+  await db.execute({
+    sql: `INSERT INTO care_incidents (id, reporter_user_id, entity_type, entity_id, category, description, status)
+          VALUES (?, ?, ?, ?, ?, ?, 'open')`,
+    args: [id, getUserId(c), body.entity_type, body.entity_id, body.category, body.description],
+  });
+  return c.json({ id, status: "open" }, 201);
+});
+
 // ============================================================================
 // PARTNER: ONBOARDING, SCHEDULING, QUEUE DESK, SUBSCRIPTIONS
 // ============================================================================
 
 careRoutes.use("/partner/*", requireAuth);
+
+careRoutes.get("/partner/workspace", async (c) => {
+  if (!(await hasTable("care_facilities"))) {
+    return c.json({ facilities: [], practitioner: null, affiliations: [] });
+  }
+  const userId = getUserId(c);
+  const facRes = await db.execute({
+    sql: `SELECT DISTINCT f.* FROM care_facilities f
+          LEFT JOIN care_facility_staff s ON s.facility_id = f.id AND s.user_id = ? AND s.status = 'active'
+          WHERE f.owner_user_id = ? OR s.user_id IS NOT NULL
+          ORDER BY f.created_at DESC`,
+    args: [userId, userId],
+  });
+  const pracRes = await db.execute({
+    sql: `SELECT * FROM care_practitioners WHERE user_id = ? LIMIT 1`,
+    args: [userId],
+  });
+  const practitioner = pracRes.rows[0] ?? null;
+  const affRes = await db.execute({
+    sql: `SELECT a.*, p.full_name AS practitioner_name, f.name AS facility_name
+          FROM care_affiliations a
+          JOIN care_practitioners p ON p.id = a.practitioner_id
+          JOIN care_facilities f ON f.id = a.facility_id
+          LEFT JOIN care_facility_staff s ON s.facility_id = f.id AND s.user_id = ? AND s.status = 'active'
+          WHERE p.user_id = ? OR f.owner_user_id = ? OR s.user_id IS NOT NULL
+          ORDER BY a.created_at DESC`,
+    args: [userId, userId, userId],
+  });
+  return c.json({ facilities: facRes.rows, practitioner, affiliations: affRes.rows });
+});
 
 careRoutes.post("/partner/facilities", async (c) => {
   const body = z
@@ -564,8 +648,80 @@ careRoutes.post("/partner/schedules", async (c) => {
   return c.json({ id }, 201);
 });
 
+careRoutes.post("/partner/exceptions", async (c) => {
+  const body = z
+    .object({
+      practitioner_id: z.string().min(1),
+      facility_id: z.string().optional(),
+      exception_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      exception_type: z.enum(["leave", "holiday", "override"]),
+      reason: z.string().default(""),
+    })
+    .parse(await c.req.json());
+
+  const id = newId("care");
+  await db.execute({
+    sql: `INSERT INTO care_schedule_exceptions (id, practitioner_id, facility_id, exception_date, exception_type, reason)
+          VALUES (?, ?, ?, ?, ?, ?)`,
+    args: [id, body.practitioner_id, body.facility_id ?? null, body.exception_date, body.exception_type, body.reason],
+  });
+
+  // Notify affected patients on leave/holiday before they travel
+  let affectedCount = 0;
+  if (body.exception_type === "leave" || body.exception_type === "holiday") {
+    const affected = await db.execute({
+      sql: `SELECT id, booking_ref, patient_user_id FROM care_appointments
+            WHERE practitioner_id = ? AND appointment_date = ? AND status IN ('requested', 'confirmed', 'rescheduled')`,
+      args: [body.practitioner_id, body.exception_date],
+    });
+    affectedCount = affected.rows.length;
+    for (const appt of affected.rows) {
+      await notifyUser({
+        recipientUserId: String(appt.patient_user_id),
+        appointmentId: String(appt.id),
+        notificationType: "practitioner_unavailable",
+        title: "Doctor availability update",
+        message: `Your appointment ${String(appt.booking_ref)} on ${body.exception_date} is affected by practitioner absence${body.reason ? ` (${body.reason})` : ""}. Please reschedule before travelling.`,
+        discreetRef: String(appt.booking_ref),
+      });
+    }
+  }
+  return c.json({ id, affected_appointments: affectedCount }, 201);
+});
+
+careRoutes.get("/partner/appointments", async (c) => {
+  const userId = getUserId(c);
+  const facilityId = c.req.query("facility_id") ?? "";
+  const date = c.req.query("date") ?? "";
+  const status = c.req.query("status") ?? "";
+
+  const res = await db.execute({
+    sql: `SELECT DISTINCT a.*, p.full_name AS practitioner_name, f.name AS facility_name,
+                 u.name AS patient_name, d.full_name AS dependant_name,
+                 q.ticket_number, q.status AS queue_status
+          FROM care_appointments a
+          JOIN care_practitioners p ON p.id = a.practitioner_id
+          JOIN care_facilities f ON f.id = a.facility_id
+          LEFT JOIN users u ON u.id = a.patient_user_id
+          LEFT JOIN care_dependants d ON d.id = a.dependant_id
+          LEFT JOIN care_facility_staff s ON s.facility_id = a.facility_id AND s.user_id = ? AND s.status = 'active'
+          LEFT JOIN care_queue_entries q ON q.appointment_id = a.id
+          WHERE (f.owner_user_id = ? OR s.user_id IS NOT NULL OR p.user_id = ?)
+            AND (? = '' OR a.facility_id = ?)
+            AND (? = '' OR a.appointment_date = ?)
+            AND (? = '' OR a.status = ?)
+          ORDER BY a.appointment_date ASC, a.slot_start ASC
+          LIMIT 100`,
+    args: [userId, userId, userId, facilityId, facilityId, date, date, status, status],
+  });
+  return c.json({ appointments: res.rows });
+});
+
 careRoutes.post("/partner/appointments/:id/confirm", async (c) => {
   const id = c.req.param("id");
+  if (!(await hasAppointmentPartnerAccess(getUserId(c), id))) {
+    return c.json({ error: "forbidden", message: "Not authorized for this facility or practitioner." }, 403);
+  }
   const apptRes = await db.execute({
     sql: `SELECT id, booking_ref, patient_user_id, appointment_date, slot_start FROM care_appointments WHERE id = ?`,
     args: [id],
@@ -586,6 +742,74 @@ careRoutes.post("/partner/appointments/:id/confirm", async (c) => {
     discreetRef: String(appt.booking_ref),
   });
   return c.json({ id, status: "confirmed" });
+});
+
+careRoutes.post("/partner/appointments/:id/decline", async (c) => {
+  const id = c.req.param("id");
+  if (!(await hasAppointmentPartnerAccess(getUserId(c), id))) {
+    return c.json({ error: "forbidden", message: "Not authorized for this facility or practitioner." }, 403);
+  }
+  const body = z.object({ reason: z.string().min(2) }).parse(await c.req.json());
+  const apptRes = await db.execute({
+    sql: `SELECT id, booking_ref, patient_user_id, appointment_date, slot_start FROM care_appointments WHERE id = ?`,
+    args: [id],
+  });
+  if (!apptRes.rows.length) return c.json({ error: "Appointment not found" }, 404);
+  const appt = apptRes.rows[0];
+
+  await db.execute({
+    sql: `UPDATE care_appointments SET status = 'cancelled', cancellation_reason = ?, cancelled_by_role = 'facility', updated_at = datetime('now') WHERE id = ?`,
+    args: [body.reason, id],
+  });
+  await notifyUser({
+    recipientUserId: String(appt.patient_user_id),
+    appointmentId: id,
+    notificationType: "appointment_declined",
+    title: "Appointment could not be confirmed",
+    message: `Request ${String(appt.booking_ref)} for ${String(appt.appointment_date)} at ${String(appt.slot_start)} was declined: ${body.reason}. Please pick another slot.`,
+    discreetRef: String(appt.booking_ref),
+  });
+  return c.json({ id, status: "cancelled" });
+});
+
+careRoutes.post("/partner/walk-ins", async (c) => {
+  const body = z
+    .object({
+      facility_id: z.string().min(1),
+      practitioner_id: z.string().min(1),
+      affiliation_id: z.string().min(1),
+      patient_name: z.string().min(2),
+      priority_level: z.enum(["routine", "urgent", "emergency_triage"]).default("routine"),
+    })
+    .parse(await c.req.json());
+
+  if (!(await hasFacilityAccess(getUserId(c), body.facility_id))) {
+    return c.json({ error: "forbidden", message: "Not authorized for this facility." }, 403);
+  }
+  const today = todayKampala();
+  const nowHHMM = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(11, 16);
+  const apptId = newId("care");
+  const bookingRef = makeRef("PB-WALK");
+  const countRes = await db.execute({
+    sql: `SELECT COUNT(*) AS cnt FROM care_queue_entries WHERE facility_id = ? AND queue_date = ?`,
+    args: [body.facility_id, today],
+  });
+  const ticketNumber = `W${String(Number(countRes.rows[0]?.cnt ?? 0) + 1).padStart(2, "0")}`;
+  const priorityRank = body.priority_level === "emergency_triage" ? 20 : body.priority_level === "urgent" ? 10 : 0;
+
+  await db.execute({
+    sql: `INSERT INTO care_appointments (
+            id, booking_ref, patient_user_id, practitioner_id, facility_id, affiliation_id,
+            appointment_date, slot_start, slot_end, status, is_walk_in, priority_level, priority_assigned_by_user_id, arrival_instructions
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'checked_in', 1, ?, ?, ?)`,
+    args: [apptId, bookingRef, getUserId(c), body.practitioner_id, body.facility_id, body.affiliation_id, today, nowHHMM, nowHHMM, body.priority_level, getUserId(c), `Walk-in: ${body.patient_name}`],
+  });
+  await db.execute({
+    sql: `INSERT INTO care_queue_entries (id, appointment_id, facility_id, practitioner_id, queue_date, ticket_number, status, priority_rank)
+          VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?)`,
+    args: [newId("care"), apptId, body.facility_id, body.practitioner_id, today, ticketNumber, priorityRank],
+  });
+  return c.json({ appointment_id: apptId, booking_ref: bookingRef, ticket_number: ticketNumber }, 201);
 });
 
 careRoutes.post("/partner/appointments/:id/delay", async (c) => {
@@ -625,7 +849,7 @@ careRoutes.get("/partner/queue/:facilityId", async (c) => {
   const date = c.req.query("date") ?? todayKampala();
   const res = await db.execute({
     sql: `SELECT q.id, q.appointment_id, q.ticket_number, q.status, q.priority_rank, q.checked_in_at, q.called_at,
-                 a.slot_start, a.priority_level, a.is_walk_in
+                 a.slot_start, a.priority_level, a.is_walk_in, a.booking_ref
           FROM care_queue_entries q
           JOIN care_appointments a ON a.id = q.appointment_id
           WHERE q.facility_id = ? AND q.queue_date = ?
@@ -637,6 +861,18 @@ careRoutes.get("/partner/queue/:facilityId", async (c) => {
 
 careRoutes.post("/partner/queue/:entryId/status", async (c) => {
   const entryId = c.req.param("entryId");
+  const entryRes = await db.execute({
+    sql: `SELECT q.facility_id, q.appointment_id, q.ticket_number, a.patient_user_id, a.booking_ref
+          FROM care_queue_entries q JOIN care_appointments a ON a.id = q.appointment_id
+          WHERE q.id = ?`,
+    args: [entryId],
+  });
+  if (!entryRes.rows.length) return c.json({ error: "Queue entry not found" }, 404);
+  const entry = entryRes.rows[0];
+  if (!(await hasFacilityAccess(getUserId(c), String(entry.facility_id)))) {
+    return c.json({ error: "forbidden", message: "Not authorized for this facility queue." }, 403);
+  }
+
   const body = z
     .object({
       status: z.enum(["waiting", "called", "attending", "completed", "skipped", "no_show"]),
@@ -652,12 +888,47 @@ careRoutes.post("/partner/queue/:entryId/status", async (c) => {
           WHERE id = ?`,
     args: [body.status, body.priority_rank ?? null, body.status, body.status, entryId],
   });
+
+  const mappedApptStatus =
+    body.status === "called" ? "called" :
+    body.status === "attending" ? "in_consultation" :
+    body.status === "completed" ? "completed" :
+    body.status === "no_show" ? "no_show" : null;
+  if (mappedApptStatus) {
+    await db.execute({
+      sql: `UPDATE care_appointments SET status = ?, updated_at = datetime('now') WHERE id = ?`,
+      args: [mappedApptStatus, entry.appointment_id],
+    });
+  }
+  if (body.status === "called") {
+    await notifyUser({
+      recipientUserId: String(entry.patient_user_id),
+      appointmentId: String(entry.appointment_id),
+      notificationType: "queue_called",
+      title: "Your queue ticket has been called",
+      message: `Ticket ${String(entry.ticket_number)} (${String(entry.booking_ref)}) is now being called. Please proceed to the consultation room.`,
+      discreetRef: String(entry.booking_ref),
+    });
+  }
   return c.json({ id: entryId, status: body.status });
 });
 
 careRoutes.get("/partner/subscriptions/plans", async (c) => {
   const res = await db.execute({ sql: `SELECT * FROM care_subscription_plans WHERE is_active = 1 ORDER BY monthly_fee_ugx ASC`, args: [] });
   return c.json({ plans: res.rows });
+});
+
+careRoutes.get("/partner/subscriptions/invoices", async (c) => {
+  const subscriberType = c.req.query("subscriber_type") ?? "";
+  const subscriberId = c.req.query("subscriber_id") ?? "";
+  if (subscriberType === "facility" && !(await hasFacilityAccess(getUserId(c), subscriberId))) {
+    return c.json({ error: "forbidden" }, 403);
+  }
+  const res = await db.execute({
+    sql: `SELECT * FROM care_subscription_invoices WHERE subscriber_type = ? AND subscriber_id = ? ORDER BY created_at DESC LIMIT 50`,
+    args: [subscriberType, subscriberId],
+  });
+  return c.json({ invoices: res.rows });
 });
 
 careRoutes.post("/partner/subscriptions/subscribe", async (c) => {
@@ -807,133 +1078,137 @@ careRoutes.get("/admin/dashboard", requirePermission("care.view"), async (c) => 
   });
 });
 
-// ============================================================================
-// PHASE 2: CLINICAL, PRESCRIPTIONS, PHARMACY, INSURANCE (SERVER-GATED OFF)
-// ============================================================================
-
-careRoutes.use("/clinical/*", requireAuth);
-careRoutes.use("/pharmacy/*", requireAuth);
-careRoutes.use("/insurance/*", requireAuth);
-
-careRoutes.post("/clinical/consents", async (c) => {
-  const body = z
-    .object({
-      practitioner_id: z.string().optional(),
-      facility_id: z.string().optional(),
-      scope: z.enum(["intake", "records", "remote_consult", "pharmacy", "insurance"]),
-    })
-    .parse(await c.req.json());
-  const id = newId("care");
-  await db.execute({
-    sql: `INSERT INTO care_clinical_consents (id, patient_user_id, practitioner_id, facility_id, scope, status)
-          VALUES (?, ?, ?, ?, ?, 'active')`,
-    args: [id, getUserId(c), body.practitioner_id ?? null, body.facility_id ?? null, body.scope],
+careRoutes.get("/admin/verifications/history", requirePermission("care.view"), async (c) => {
+  if (!(await hasTable("care_verification_history"))) return c.json({ history: [] });
+  const res = await db.execute({
+    sql: `SELECT id, entity_type, entity_id, previous_status, new_status, actor_user_id, notes, created_at
+          FROM care_verification_history ORDER BY created_at DESC LIMIT 100`,
+    args: [],
   });
-  return c.json({ id, status: "active" }, 201);
+  return c.json({ history: res.rows });
 });
 
-careRoutes.post("/clinical/encounters", async (c) => {
+careRoutes.get("/admin/policies", requirePermission("care.view"), async (c) => {
+  const policies = await getCareBookingPolicies();
+  return c.json({ policies });
+});
+
+careRoutes.put("/admin/policies", requirePermission("settings.manage"), async (c) => {
   const body = z
     .object({
-      appointment_id: z.string().optional(),
-      patient_user_id: z.string().min(1),
-      practitioner_id: z.string().min(1),
-      facility_id: z.string().min(1),
-      encounter_type: z.enum(["in_person", "remote_video", "remote_audio", "remote_chat"]).default("in_person"),
-      chief_complaint: z.string().default(""),
-      is_synthetic_sandbox: z.boolean().default(false),
+      min_notice_minutes: z.number().int().min(0).max(1440).optional(),
+      max_advance_days: z.number().int().min(1).max(365).optional(),
+      free_cancel_hours: z.number().int().min(0).max(168).optional(),
+      default_slot_minutes: z.number().int().min(10).max(120).optional(),
+      grace_period_days: z.number().int().min(1).max(90).optional(),
+      allow_walk_ins: z.boolean().optional(),
     })
     .parse(await c.req.json());
 
-  const flag = body.encounter_type === "in_person" ? "care_clinical_intake_enabled" : "care_remote_consultations_enabled";
-  const gate = await isCareFeatureEnabled(flag, { isSandbox: body.is_synthetic_sandbox });
-  if (!gate.allowed) return c.json({ error: gate.reason }, 403);
-
-  const id = newId("care");
+  const current = await getCareBookingPolicies();
+  const next = { ...current, ...body };
   await db.execute({
-    sql: `INSERT INTO care_clinical_encounters (id, appointment_id, patient_user_id, practitioner_id, facility_id, encounter_type, chief_complaint, is_synthetic_sandbox)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [id, body.appointment_id ?? null, body.patient_user_id, body.practitioner_id, body.facility_id, body.encounter_type, body.chief_complaint, body.is_synthetic_sandbox ? 1 : 0],
+    sql: `INSERT INTO settings (key, value, updated_at) VALUES ('care_booking_policies', ?, datetime('now'))
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
+    args: [JSON.stringify(next)],
   });
-  return c.json({ id, status: "intake_pending" }, 201);
+  await logActivity({
+    actor: getAdminActor(c),
+    action: "care_booking_policies_updated",
+    entityType: "settings",
+    entityId: "care_booking_policies",
+    summary: "Updated Peebee Care booking and queue policies",
+    before: current,
+    after: next,
+  });
+  return c.json({ policies: next });
 });
 
-careRoutes.post("/clinical/prescriptions", async (c) => {
+careRoutes.put("/admin/plans/:code", requirePermission("settings.manage"), async (c) => {
+  const code = c.req.param("code") ?? "";
+  if (!code) return c.json({ error: "missing_code" }, 400);
   const body = z
     .object({
-      encounter_id: z.string().min(1),
-      patient_user_id: z.string().min(1),
-      practitioner_id: z.string().min(1),
-      prescriber_reg_number: z.string().min(2),
-      facility_id: z.string().min(1),
-      medications: z.array(z.record(z.string(), z.any())).min(1),
-      instructions: z.string().default(""),
-      valid_until: z.string().min(8),
-      is_synthetic_sandbox: z.boolean().default(false),
+      monthly_fee_ugx: z.number().int().min(0).optional(),
+      sms_allowance: z.number().int().min(0).optional(),
+      additional_sms_fee_ugx: z.number().int().min(0).optional(),
+      max_staff_seats: z.number().int().min(1).optional(),
+      max_doctors: z.number().int().min(1).optional(),
+      is_active: z.boolean().optional(),
     })
     .parse(await c.req.json());
 
-  const gate = await isCareFeatureEnabled("care_prescriptions_enabled", { isSandbox: body.is_synthetic_sandbox });
-  if (!gate.allowed) return c.json({ error: gate.reason }, 403);
+  const existing = await db.execute({ sql: `SELECT * FROM care_subscription_plans WHERE code = ?`, args: [code] });
+  if (!existing.rows.length) return c.json({ error: "Plan not found" }, 404);
+  const prev = existing.rows[0];
 
-  const id = newId("care");
-  const rxRef = makeRef("RX");
-  const smsCode = Math.random().toString(36).slice(2, 8).toUpperCase();
   await db.execute({
-    sql: `INSERT INTO care_prescriptions (id, rx_ref, encounter_id, patient_user_id, practitioner_id, prescriber_reg_number, facility_id, medications_json, instructions, valid_until, discreet_sms_code, is_synthetic_sandbox)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [id, rxRef, body.encounter_id, body.patient_user_id, body.practitioner_id, body.prescriber_reg_number, body.facility_id, JSON.stringify(body.medications), body.instructions, body.valid_until, smsCode, body.is_synthetic_sandbox ? 1 : 0],
+    sql: `UPDATE care_subscription_plans
+          SET monthly_fee_ugx = COALESCE(?, monthly_fee_ugx),
+              sms_allowance = COALESCE(?, sms_allowance),
+              additional_sms_fee_ugx = COALESCE(?, additional_sms_fee_ugx),
+              max_staff_seats = COALESCE(?, max_staff_seats),
+              max_doctors = COALESCE(?, max_doctors),
+              is_active = COALESCE(?, is_active)
+          WHERE code = ?`,
+    args: [
+      body.monthly_fee_ugx ?? null,
+      body.sms_allowance ?? null,
+      body.additional_sms_fee_ugx ?? null,
+      body.max_staff_seats ?? null,
+      body.max_doctors ?? null,
+      body.is_active === undefined ? null : body.is_active ? 1 : 0,
+      code,
+    ],
   });
-  return c.json({ id, rx_ref: rxRef, discreet_sms_code: smsCode }, 201);
+  const updated = await db.execute({ sql: `SELECT * FROM care_subscription_plans WHERE code = ?`, args: [code] });
+  await logActivity({
+    actor: getAdminActor(c),
+    action: "care_subscription_plan_updated",
+    entityType: "care_subscription_plan",
+    entityId: code,
+    summary: `Updated Peebee Care subscription plan ${code}`,
+    before: prev,
+    after: updated.rows[0],
+  });
+  return c.json({ plan: updated.rows[0] });
 });
 
-careRoutes.post("/pharmacy/fulfillments", async (c) => {
+careRoutes.get("/admin/incidents", requirePermission("care.view"), async (c) => {
+  if (!(await hasTable("care_incidents"))) return c.json({ incidents: [] });
+  const res = await db.execute({
+    sql: `SELECT id, reporter_user_id, entity_type, entity_id, category, description, status, resolution_notes, created_at
+          FROM care_incidents ORDER BY created_at DESC LIMIT 100`,
+    args: [],
+  });
+  return c.json({ incidents: res.rows });
+});
+
+careRoutes.post("/admin/incidents/:id/status", requirePermission("care.manage"), async (c) => {
+  const id = c.req.param("id") ?? "";
+  if (!id) return c.json({ error: "missing_id" }, 400);
   const body = z
     .object({
-      prescription_id: z.string().min(1),
-      pharmacy_store_id: z.string().min(1),
-      nda_license_number: z.string().min(2),
-      status: z.enum(["confirmed", "partial", "fulfilled", "flagged"]),
-      supplied_items: z.array(z.record(z.string(), z.any())).default([]),
-      is_synthetic_sandbox: z.boolean().default(false),
+      status: z.enum(["investigating", "resolved", "closed"]),
+      resolution_notes: z.string().default(""),
     })
     .parse(await c.req.json());
 
-  const gate = await isCareFeatureEnabled("care_pharmacy_fulfillment_enabled", { isSandbox: body.is_synthetic_sandbox });
-  if (!gate.allowed) return c.json({ error: gate.reason }, 403);
-
-  const id = newId("care");
-  await db.execute({
-    sql: `INSERT INTO care_pharmacy_fulfillments (id, prescription_id, pharmacy_store_id, pharmacist_user_id, nda_license_number, status, supplied_items_json)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    args: [id, body.prescription_id, body.pharmacy_store_id, getUserId(c), body.nda_license_number, body.status, JSON.stringify(body.supplied_items)],
+  const res = await db.execute({
+    sql: `UPDATE care_incidents SET status = ?, resolution_notes = ?, assigned_admin_id = ?, updated_at = datetime('now') WHERE id = ?`,
+    args: [body.status, body.resolution_notes, getUserId(c), id],
   });
-  return c.json({ id, status: body.status }, 201);
+  if (res.rowsAffected === 0) return c.json({ error: "Incident not found" }, 404);
+  await logActivity({
+    actor: getAdminActor(c),
+    action: "care_incident_updated",
+    entityType: "care_incident",
+    entityId: id,
+    summary: `Updated Care incident ${id} to ${body.status}`,
+    after: body,
+  });
+  return c.json({ id, status: body.status });
 });
 
-careRoutes.post("/insurance/claims", async (c) => {
-  const body = z
-    .object({
-      policy_id: z.string().min(1),
-      insurer_id: z.string().min(1),
-      encounter_id: z.string().min(1),
-      facility_id: z.string().min(1),
-      total_amount_ugx: z.number().int().min(0),
-      insurer_covered_ugx: z.number().int().min(0),
-      patient_copay_ugx: z.number().int().min(0),
-      is_synthetic_sandbox: z.boolean().default(false),
-    })
-    .parse(await c.req.json());
-
-  const gate = await isCareFeatureEnabled("care_insurance_enabled", { isSandbox: body.is_synthetic_sandbox });
-  if (!gate.allowed) return c.json({ error: gate.reason }, 403);
-
-  const id = newId("care");
-  const claimRef = makeRef("CLM");
-  await db.execute({
-    sql: `INSERT INTO care_insurance_claims (id, claim_ref, policy_id, insurer_id, encounter_id, facility_id, total_amount_ugx, insurer_covered_ugx, patient_copay_ugx, status, is_synthetic_sandbox)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?)`,
-    args: [id, claimRef, body.policy_id, body.insurer_id, body.encounter_id, body.facility_id, body.total_amount_ugx, body.insurer_covered_ugx, body.patient_copay_ugx, body.is_synthetic_sandbox ? 1 : 0],
-  });
-  return c.json({ id, claim_ref: claimRef, status: "submitted" }, 201);
-});
+// Mount Phase 2 (Clinical, Prescriptions, Pharmacy, Insurance, USSD — server-gated OFF in production)
+careRoutes.route("/", carePhase2Routes);

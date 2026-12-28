@@ -1,0 +1,464 @@
+/**
+ * Typed client methods for Peebee Care (`/v1/care`).
+ * Wired into `createApiClient` in `packages/shared/src/api-client.ts` so
+ * Customer, Partner, and Admin apps all share Peebee's auth, timeout, and
+ * unauthorized-session handling.
+ */
+
+export type CareFacilityType = "hospital" | "clinic" | "consulting_room";
+export type CarePractitionerType = "hospital_doctor" | "visiting_doctor" | "independent";
+export type CareVerificationStatus = "pending" | "verified" | "suspended" | "expired" | "rejected";
+export type CareAffiliationStatus = "pending" | "active" | "suspended" | "ended";
+export type CareAppointmentStatus =
+  | "requested"
+  | "confirmed"
+  | "rescheduled"
+  | "checked_in"
+  | "called"
+  | "in_consultation"
+  | "completed"
+  | "cancelled"
+  | "no_show";
+export type CareQueueStatus = "waiting" | "called" | "attending" | "completed" | "skipped" | "no_show";
+
+export interface CareFeatureFlags {
+  care_appointments_enabled: boolean;
+  care_clinical_intake_enabled: boolean;
+  care_remote_consultations_enabled: boolean;
+  care_prescriptions_enabled: boolean;
+  care_pharmacy_fulfillment_enabled: boolean;
+  care_insurance_enabled: boolean;
+  care_clinical_payments_enabled: boolean;
+  care_sandbox_mode_enabled: boolean;
+}
+
+export interface CareBookingPolicies {
+  min_notice_minutes: number;
+  max_advance_days: number;
+  free_cancel_hours: number;
+  default_slot_minutes: number;
+  grace_period_days: number;
+  allow_walk_ins: boolean;
+}
+
+export interface CarePractitionerListing {
+  practitioner_id: string;
+  full_name: string;
+  photo_url: string;
+  registration_number: string;
+  licensing_body: string;
+  qualifications: string;
+  specialties_json: string;
+  languages_json: string;
+  practitioner_type: CarePractitionerType;
+  bio: string;
+  affiliation_id: string;
+  affiliation_type: string;
+  consultation_fee_ugx: number;
+  is_facility_estimate: number;
+  accepted_payment_methods_json: string;
+  facility_id: string;
+  facility_name: string;
+  facility_type: CareFacilityType;
+  district: string;
+  area: string;
+  address: string;
+  accessibility_notes: string;
+}
+
+export interface CareFacilityListing {
+  id: string;
+  name: string;
+  facility_type: CareFacilityType;
+  district: string;
+  area: string;
+  address: string;
+  operating_hours_json: string;
+  service_categories_json: string;
+  accessibility_notes: string;
+}
+
+export interface CareSlotOption {
+  slot_start: string;
+  slot_end: string;
+  available: number;
+}
+
+export interface CareDependant {
+  id: string;
+  full_name: string;
+  relationship: string;
+  date_of_birth: string | null;
+  gender: string | null;
+  consent_confirmed: number;
+  created_at: string;
+}
+
+export interface CareAppointment {
+  id: string;
+  booking_ref: string;
+  patient_user_id: string;
+  patient_name?: string;
+  dependant_id: string | null;
+  dependant_name?: string | null;
+  practitioner_id: string;
+  practitioner_name?: string;
+  facility_id: string;
+  facility_name?: string;
+  district?: string;
+  area?: string;
+  affiliation_id: string;
+  appointment_date: string;
+  slot_start: string;
+  slot_end: string;
+  timezone: string;
+  status: CareAppointmentStatus;
+  estimated_wait_minutes: number;
+  delay_minutes: number;
+  delay_reason: string;
+  arrival_instructions: string;
+  cancellation_reason: string;
+  cancelled_by_role: string | null;
+  fee_ugx: number;
+  is_walk_in: number;
+  priority_level: "routine" | "urgent" | "emergency_triage";
+  ticket_number?: string | null;
+  queue_status?: CareQueueStatus | null;
+  created_at: string;
+}
+
+export interface CareNotification {
+  id: string;
+  appointment_id: string | null;
+  channel: "in_app" | "sms" | "ussd";
+  notification_type: string;
+  title: string;
+  message: string;
+  discreet_ref: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface CareQueueEntry {
+  id: string;
+  appointment_id: string;
+  ticket_number: string;
+  status: CareQueueStatus;
+  priority_rank: number;
+  checked_in_at: string;
+  called_at: string | null;
+  slot_start: string;
+  priority_level: string;
+  is_walk_in: number;
+  booking_ref?: string;
+}
+
+export interface CareSubscriptionPlan {
+  id: string;
+  code: string;
+  name: string;
+  target_type: "practitioner" | "facility" | "both";
+  monthly_fee_ugx: number;
+  sms_allowance: number;
+  additional_sms_fee_ugx: number;
+  max_staff_seats: number;
+  max_doctors: number;
+  features_json: string;
+  is_active: number;
+}
+
+export interface CareSubscriptionInvoice {
+  id: string;
+  subscriber_type: "practitioner" | "facility";
+  subscriber_id: string;
+  plan_code: string;
+  amount_ugx: number;
+  period_start: string;
+  period_end: string;
+  status: "pending" | "paid" | "overdue" | "cancelled";
+  receipt_ref: string | null;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface CarePartnerFacility {
+  id: string;
+  name: string;
+  facility_type: CareFacilityType;
+  license_number: string;
+  licensing_body: string;
+  license_expires_at: string | null;
+  verification_status: CareVerificationStatus;
+  district: string;
+  area: string;
+  address: string;
+  subscription_plan_code: string;
+  subscription_status: string;
+  subscription_expires_at: string | null;
+}
+
+export interface CarePartnerPractitioner {
+  id: string;
+  full_name: string;
+  registration_number: string;
+  licensing_body: string;
+  license_expires_at: string | null;
+  qualifications: string;
+  specialties_json: string;
+  practitioner_type: CarePractitionerType;
+  verification_status: CareVerificationStatus;
+  subscription_plan_code: string;
+  subscription_status: string;
+}
+
+export interface CarePartnerAffiliation {
+  id: string;
+  practitioner_id: string;
+  practitioner_name?: string;
+  facility_id: string;
+  facility_name?: string;
+  affiliation_type: string;
+  consultation_fee_ugx: number;
+  is_facility_estimate: number;
+  status: CareAffiliationStatus;
+}
+
+export interface CareAdminIncident {
+  id: string;
+  reporter_user_id: string;
+  entity_type: string;
+  entity_id: string;
+  category: string;
+  description: string;
+  status: "open" | "investigating" | "resolved" | "closed";
+  resolution_notes: string;
+  created_at: string;
+}
+
+type RequestFn = <T>(path: string, init?: RequestInit) => Promise<T>;
+
+const enc = encodeURIComponent;
+
+function qs(params: Record<string, string | number | undefined | null>): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && String(v).trim() !== "") {
+      sp.set(k, String(v));
+    }
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : "";
+}
+
+export function careMethods(request: RequestFn) {
+  const post = <T>(path: string, body?: unknown) =>
+    request<T>(path, { method: "POST", body: body !== undefined ? JSON.stringify(body) : undefined });
+  const put = <T>(path: string, body: unknown) =>
+    request<T>(path, { method: "PUT", body: JSON.stringify(body) });
+
+  return {
+    // ---- Directory ----
+    careDirectoryPractitioners(params: { specialty?: string; district?: string; facility_type?: string; max_fee_ugx?: number } = {}) {
+      return request<{ practitioners: CarePractitionerListing[] }>(`/v1/care/directory/practitioners${qs(params)}`);
+    },
+    careDirectoryFacilities() {
+      return request<{ facilities: CareFacilityListing[] }>("/v1/care/directory/facilities");
+    },
+    carePractitionerSlots(practitionerId: string, params: { facility_id?: string; date: string }) {
+      return request<{ date: string; timezone: string; slots: CareSlotOption[]; unavailable_reason?: string }>(
+        `/v1/care/directory/practitioners/${enc(practitionerId)}/slots${qs(params)}`,
+      );
+    },
+
+    // ---- Customer ----
+    careDependants() {
+      return request<{ dependants: CareDependant[] }>("/v1/care/dependants");
+    },
+    careAddDependant(input: { full_name: string; relationship: string; date_of_birth?: string; gender?: string; consent_confirmed?: boolean }) {
+      return post<{ id: string; full_name: string }>("/v1/care/dependants", input);
+    },
+    careMyAppointments() {
+      return request<{ appointments: CareAppointment[] }>("/v1/care/appointments");
+    },
+    careBookAppointment(input: {
+      practitioner_id: string;
+      facility_id: string;
+      affiliation_id: string;
+      appointment_date: string;
+      slot_start: string;
+      slot_end: string;
+      dependant_id?: string;
+    }) {
+      return post<{ id: string; booking_ref: string; status: CareAppointmentStatus }>("/v1/care/appointments", input);
+    },
+    careRescheduleAppointment(id: string, input: { appointment_date: string; slot_start: string; slot_end: string }) {
+      return post<{ id: string; status: CareAppointmentStatus }>(`/v1/care/appointments/${enc(id)}/reschedule`, input);
+    },
+    careCancelAppointment(id: string, reason = "") {
+      return post<{ id: string; status: CareAppointmentStatus }>(`/v1/care/appointments/${enc(id)}/cancel`, { reason });
+    },
+    careCheckInAppointment(id: string) {
+      return post<{ appointment_id: string; status: CareAppointmentStatus; ticket_number: string }>(`/v1/care/appointments/${enc(id)}/check-in`);
+    },
+    careNotifications() {
+      return request<{ notifications: CareNotification[] }>("/v1/care/notifications");
+    },
+    careReportIncident(input: { entity_type: string; entity_id: string; category: string; description: string }) {
+      return post<{ id: string; status: string }>("/v1/care/incidents", input);
+    },
+
+    // ---- Partner ----
+    carePartnerWorkspace() {
+      return request<{
+        facilities: CarePartnerFacility[];
+        practitioner: CarePartnerPractitioner | null;
+        affiliations: CarePartnerAffiliation[];
+      }>("/v1/care/partner/workspace");
+    },
+    carePartnerRegisterFacility(input: {
+      name: string;
+      facility_type: CareFacilityType;
+      license_number: string;
+      licensing_body?: string;
+      license_expires_at?: string;
+      district?: string;
+      area?: string;
+      address?: string;
+      phone?: string;
+    }) {
+      return post<{ id: string; verification_status: CareVerificationStatus }>("/v1/care/partner/facilities", input);
+    },
+    carePartnerRegisterPractitioner(input: {
+      full_name: string;
+      registration_number: string;
+      licensing_body?: string;
+      license_expires_at?: string;
+      qualifications?: string;
+      specialties?: string[];
+      languages?: string[];
+      practitioner_type?: CarePractitionerType;
+    }) {
+      return post<{ id: string; verification_status: CareVerificationStatus }>("/v1/care/partner/practitioners", input);
+    },
+    carePartnerCreateAffiliation(input: {
+      practitioner_id: string;
+      facility_id: string;
+      affiliation_type?: "staff" | "visiting" | "independent_room";
+      consultation_fee_ugx?: number;
+      is_facility_estimate?: boolean;
+    }) {
+      return post<{ id: string; status: CareAffiliationStatus }>("/v1/care/partner/affiliations", input);
+    },
+    carePartnerAddSchedule(input: {
+      affiliation_id: string;
+      practitioner_id: string;
+      facility_id: string;
+      day_of_week: number;
+      start_time: string;
+      end_time: string;
+      slot_duration_minutes?: number;
+      break_start?: string;
+      break_end?: string;
+      max_patients_per_slot?: number;
+    }) {
+      return post<{ id: string }>("/v1/care/partner/schedules", input);
+    },
+    carePartnerAddException(input: {
+      practitioner_id: string;
+      facility_id?: string;
+      exception_date: string;
+      exception_type: "leave" | "holiday" | "override";
+      reason?: string;
+    }) {
+      return post<{ id: string; affected_appointments: number }>("/v1/care/partner/exceptions", input);
+    },
+    carePartnerAppointments(params: { facility_id?: string; date?: string; status?: string } = {}) {
+      return request<{ appointments: CareAppointment[] }>(`/v1/care/partner/appointments${qs(params)}`);
+    },
+    carePartnerConfirmAppointment(id: string) {
+      return post<{ id: string; status: CareAppointmentStatus }>(`/v1/care/partner/appointments/${enc(id)}/confirm`);
+    },
+    carePartnerDeclineAppointment(id: string, reason: string) {
+      return post<{ id: string; status: CareAppointmentStatus }>(`/v1/care/partner/appointments/${enc(id)}/decline`, { reason });
+    },
+    carePartnerDelayAppointment(id: string, input: { delay_minutes: number; delay_reason?: string }) {
+      return post<{ id: string; delay_minutes: number }>(`/v1/care/partner/appointments/${enc(id)}/delay`, input);
+    },
+    carePartnerCreateWalkIn(input: {
+      facility_id: string;
+      practitioner_id: string;
+      affiliation_id: string;
+      patient_name: string;
+      priority_level?: "routine" | "urgent" | "emergency_triage";
+    }) {
+      return post<{ appointment_id: string; booking_ref: string; ticket_number: string }>("/v1/care/partner/walk-ins", input);
+    },
+    carePartnerQueue(facilityId: string, date?: string) {
+      return request<{ facility_id: string; date: string; queue: CareQueueEntry[] }>(
+        `/v1/care/partner/queue/${enc(facilityId)}${qs({ date })}`,
+      );
+    },
+    carePartnerUpdateQueueStatus(entryId: string, input: { status: CareQueueStatus; priority_rank?: number }) {
+      return post<{ id: string; status: CareQueueStatus }>(`/v1/care/partner/queue/${enc(entryId)}/status`, input);
+    },
+    careSubscriptionPlans() {
+      return request<{ plans: CareSubscriptionPlan[] }>("/v1/care/partner/subscriptions/plans");
+    },
+    careSubscriptionInvoices(subscriberType: "practitioner" | "facility", subscriberId: string) {
+      return request<{ invoices: CareSubscriptionInvoice[] }>(
+        `/v1/care/partner/subscriptions/invoices${qs({ subscriber_type: subscriberType, subscriber_id: subscriberId })}`,
+      );
+    },
+    careSubscribe(input: { subscriber_type: "practitioner" | "facility"; subscriber_id: string; plan_code: string }) {
+      return post<{ invoice_id: string; receipt_ref: string; plan_code: string; amount_ugx: number }>(
+        "/v1/care/partner/subscriptions/subscribe",
+        input,
+      );
+    },
+
+    // ---- Admin ----
+    careAdminPendingVerifications() {
+      return request<{
+        facilities: Array<{ id: string; name: string; facility_type: string; license_number: string; licensing_body: string; license_expires_at: string | null; district: string; area: string; verification_status: string; created_at: string }>;
+        practitioners: Array<{ id: string; full_name: string; registration_number: string; licensing_body: string; license_expires_at: string | null; qualifications: string; specialties_json: string; practitioner_type: string; verification_status: string; created_at: string }>;
+        affiliations: Array<{ id: string; practitioner_id: string; practitioner_name: string; facility_id: string; facility_name: string; affiliation_type: string; consultation_fee_ugx: number; status: string; created_at: string }>;
+      }>("/v1/care/admin/verifications/pending");
+    },
+    careAdminVerify(entityType: "facility" | "practitioner" | "affiliation", id: string, input: { status: "verified" | "active" | "suspended" | "rejected" | "expired"; notes?: string }) {
+      return post<{ entityType: string; id: string; status: string }>(`/v1/care/admin/verifications/${enc(entityType)}/${enc(id)}`, input);
+    },
+    careAdminVerificationHistory() {
+      return request<{ history: Array<{ id: string; entity_type: string; entity_id: string; previous_status: string | null; new_status: string; actor_user_id: string; notes: string; created_at: string }> }>(
+        "/v1/care/admin/verifications/history",
+      );
+    },
+    careAdminFeatureFlags() {
+      return request<{ flags: CareFeatureFlags }>("/v1/care/admin/feature-flags");
+    },
+    careAdminUpdateFeatureFlags(patch: Partial<CareFeatureFlags>) {
+      return put<{ flags: CareFeatureFlags }>("/v1/care/admin/feature-flags", patch);
+    },
+    careAdminPolicies() {
+      return request<{ policies: CareBookingPolicies }>("/v1/care/admin/policies");
+    },
+    careAdminUpdatePolicies(patch: Partial<CareBookingPolicies>) {
+      return put<{ policies: CareBookingPolicies }>("/v1/care/admin/policies", patch);
+    },
+    careAdminUpdatePlan(code: string, patch: { monthly_fee_ugx?: number; sms_allowance?: number; additional_sms_fee_ugx?: number; max_staff_seats?: number; max_doctors?: number; is_active?: boolean }) {
+      return put<{ plan: CareSubscriptionPlan }>(`/v1/care/admin/plans/${enc(code)}`, patch);
+    },
+    careAdminDashboard() {
+      return request<{
+        appointments_by_status: Array<{ status: string; cnt: number }>;
+        facility_subscriptions: Array<{ subscription_plan_code: string; cnt: number }>;
+        open_incidents: number;
+      }>("/v1/care/admin/dashboard");
+    },
+    careAdminIncidents() {
+      return request<{ incidents: CareAdminIncident[] }>("/v1/care/admin/incidents");
+    },
+    careAdminResolveIncident(id: string, input: { status: "investigating" | "resolved" | "closed"; resolution_notes: string }) {
+      return post<{ id: string; status: string }>(`/v1/care/admin/incidents/${enc(id)}/status`, input);
+    },
+  };
+}
