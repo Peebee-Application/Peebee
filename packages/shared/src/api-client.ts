@@ -717,6 +717,11 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     async accountUsername() {
       return request<import("./account-username.js").AccountUsername>("/v1/users/me/username");
     },
+    async accountUsernameAvailable(u: string) {
+      return request<import("./account-username.js").UsernameAvailability>(
+        `/v1/users/me/username/available?u=${encodeURIComponent(u)}`,
+      );
+    },
     discoverySettings(settings?: import("./account-username.js").DiscoverySettings) {
       return request<import("./account-username.js").DiscoverySettings>("/v1/users/discovery/settings",
         settings ? { method: "PUT", body: JSON.stringify(settings) } : {});
