@@ -49,3 +49,13 @@ test("Eat home and category directories share exclusive discovery membership", (
   assert.equal(venues.filter(v => foodDiscoveryCategory(v) === "restaurant").length, 2);
   assert.equal(venues.filter(v => foodDiscoveryCategory(v) === "cafe").length, 3);
 });
+
+
+test("manual or invalid legacy hours are not advertised as a schedule", () => {
+  for (const invalid of ["24:00","09:60","99:99","9:00","",null]) {
+    assert.equal(hoursLabel({open_time:invalid,close_time:"18:00"} as any),null);
+    assert.equal(hoursLabel({open_time:"09:00",close_time:invalid} as any),null);
+  }
+  assert.equal(hoursLabel({open_time:"00:00",close_time:"00:00"} as any),null);
+  assert.equal(hoursLabel({open_time:"18:00",close_time:"02:00"} as any),"18:00–02:00");
+});

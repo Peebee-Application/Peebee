@@ -66,5 +66,7 @@ export function matchesQuery(text: string, query: string) {
 
 /** "08:00–22:00" when the business published its hours; null otherwise. */
 export function hoursLabel(r: Pick<Restaurant, "open_time" | "close_time">): string | null {
-  return r.open_time && r.close_time ? `${r.open_time}–${r.close_time}` : null;
+  const validTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  return r.open_time && r.close_time && r.open_time !== r.close_time && validTime.test(r.open_time) && validTime.test(r.close_time)
+    ? `${r.open_time}–${r.close_time}` : null;
 }
