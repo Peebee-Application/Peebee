@@ -3,7 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import type { BagRelay } from "../lib/bag-quote";
 import { relayLegLabel } from "./OrderBreakdown";
-import { LastMileChoice, pickMeetStageId, type LastMileChoiceValue } from "./LastMileChoice";
+import { LastMileChoice, RelayStationDisclosure, pickMeetStageId, type LastMileChoiceValue } from "./LastMileChoice";
 
 /** Whether the bag's relay asks the customer to choose now (door/collect, or meeting the matatu at a stage). */
 export function bagRelayHasChoice(relay: BagRelay | null): boolean {
@@ -63,7 +63,8 @@ export function BagRelayDetails({
   disabled?: boolean;
   className?: string;
 }) {
-  const { station, choice, toDoor, legs } = bagRelayShownLegs(relay, lastMile);
+  const { station, choice, toDoor, meeting, legs } = bagRelayShownLegs(relay, lastMile);
+  const pendingStation = !!station && relay.lastMile === "pending" && !relay.choiceAtOrder && !toDoor && !meeting;
   return (
     <div className={`space-y-1.5 text-[11px] text-ink-500 ${className}`}>
       {station && choice ? (
@@ -80,7 +81,10 @@ export function BagRelayDetails({
           disabled={disabled}
         />
       ) : station && !toDoor ? (
-        <p>Collect at {station}</p>
+        <div className="space-y-1">
+          <p>{pendingStation ? `Send to ${station}; decide on arrival` : `Collect at ${station}`}</p>
+          {pendingStation && <RelayStationDisclosure collectTotal={relay.collectTotal} doorTotal={relay.doorTotal} />}
+        </div>
       ) : null}
       <details className="group">
         <summary className="flex min-h-9 cursor-pointer select-none list-none items-center gap-1 text-[11px] font-semibold text-gold [&::-webkit-details-marker]:hidden">
@@ -105,7 +109,7 @@ export function BagRelayDetails({
         );
       })}
           <div className="flex justify-between gap-3 font-semibold text-ink">
-            <span>Total</span>
+            <span>{pendingStation ? "Delivery total now" : "Delivery total"}</span>
             <span>UGX {legs.reduce((sum, leg) => sum + leg.fee, 0).toLocaleString()}</span>
           </div>
         </div>

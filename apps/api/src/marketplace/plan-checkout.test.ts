@@ -90,6 +90,9 @@ test("plan changes go review → pay → verify → done, with proration, schedu
       assert.equal((await req(`/merchants/me/store/plan-checkouts/${body.checkout.id}/verify`, "POST", { code: wrong })).status, 400);
       const ok = (await (await req(`/merchants/me/store/plan-checkouts/${body.checkout.id}/verify`, "POST", { code: body.devCode })).json()) as any;
       assert.equal(ok.checkout.status, "active");
+      const recordedInterval = (await client.execute({sql:"SELECT starts_at, expires_at FROM store_subscriptions WHERE id = (SELECT subscription_id FROM plan_checkouts WHERE id = ?)",args:[body.checkout.id]})).rows[0];
+      assert.equal(String(recordedInterval.starts_at),body.checkout.startsAt);
+      assert.equal(String(recordedInterval.expires_at),body.checkout.expiresAt);
       assert.equal(await wallet(), 425000);
       proPaidAt = Date.now();
       const plans = (await (await req("/merchants/me/store/plans")).json()) as any;

@@ -12,7 +12,7 @@ import { useTranslate } from "../../lib/i18n";
 import { placeFields } from "../../lib/places";
 import { matchingParcelQuote } from "../../lib/parcel-quote";
 import { RouteSummary } from "./RouteSummary";
-import { LastMileChoice, pickMeetStageId, type LastMileChoiceValue } from "../LastMileChoice";
+import { LastMileChoice, RelayStationDisclosure, pickMeetStageId, type LastMileChoiceValue } from "../LastMileChoice";
 import { OrderVoiceNoteRecorder } from "./OrderVoiceNoteRecorder";
 import { deliveryModeName, deliveryModeSubtitle } from "../../lib/delivery-modes";
 
@@ -106,6 +106,7 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
   const stationChoice = station != null && (choiceAtOrder || meetStages.length > 0);
   const meeting = stationChoice && lastMile === "meet" && meetStages.length > 0;
   const toDoor = !station || (stationChoice && choiceAtOrder && lastMile === "door");
+  const pendingStation = !!station && !choiceAtOrder && !meeting;
   const relayFare = relay ? (toDoor ? relay.total : (relay.collectTotal as number)) : null;
   const relayLegs = relay ? relay.legs.filter((leg) => toDoor || leg.leg < 3) : [];
   const fare = relayed ? relayFare : boda ? boda.fee : null;
@@ -380,7 +381,7 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
                 <div className="flex items-center gap-2">
                   <Route className="h-4 w-4 shrink-0 text-gold" strokeWidth={2.25} aria-hidden />
                   <p className="flex-1 text-sm font-bold text-ink">Delivery · {deliveryModeName("relay")}</p>
-                  <p className="text-sm font-bold text-ink">Total UGX {(relayFare ?? relay.total).toLocaleString("en-UG")}</p>
+                  <p className="text-sm font-bold text-ink">{pendingStation ? "Total now" : "Total"} UGX {(relayFare ?? relay.total).toLocaleString("en-UG")}</p>
                 </div>
                 {station && stationChoice ? (
                   <LastMileChoice
@@ -396,7 +397,10 @@ export function ParcelModal({ onClose }: { onClose: () => void }) {
                     disabled={busy}
                   />
                 ) : station ? (
-                  <p className="text-xs text-ink-500">Collect at {station.name}, or send a rider when it arrives.</p>
+                  <div className="space-y-1">
+                    <p className="text-xs text-ink-500">Collect at {station.name}, or send a rider when it arrives.</p>
+                    <RelayStationDisclosure collectTotal={relay.collectTotal} doorTotal={relay.total} />
+                  </div>
                 ) : null}
                 <ul className="space-y-1 border-t border-[var(--border-faint)] pt-2">
                   {relayLegs.map((leg) => (
