@@ -29,7 +29,7 @@ import { professionalStudioRoutes } from "./professional-routes.js";
 import { learnCommunityRoutes } from "./community-routes.js";
 import { studyRoutes } from "./study-routes.js";
 import { activeDeepPass, getDeepPassSettings, deepPassRoutes } from "./deep-pass.js";
-import { visibleStudyLessons,studyRevision } from "./study-plan.js";
+import { visibleStudyLessons,studyRevision,lessonProgressPct } from "./study-plan.js";
 import {stageDraftSchema} from "./stage-draft-schema.js";
 import {
   getProviderCapabilities,
@@ -1933,23 +1933,40 @@ authed.post("/lessons/:id/complete", async (c) => {
     ],
   });
 
-  // Count only lesson IDs in the accessible snapshot. The SQL computes the
-  // progress update from current committed completions so concurrent updates
-  // cannot overwrite a newer result with an older count.
-  const totalLessons=Math.max(1,visibleIds.length);
-  const ids=JSON.stringify(visibleIds);
+  // Access checks above use released/readable lessons, but course progress
+  // refers to the full effective edition (approved snapshot for learners).
+  // Keep current visible-study progress separate from the full curriculum.
+  const courseIds=[...new Set(detail.modules.flatMap(m=>m.lessons.map(l=>l.id)))];
+  const totalLessons=courseIds.length;
+  const ids=JSON.stringify(courseIds);
+  const releasedIds=JSON.stringify([...new Set(visibleIds)]);
+  const releasedTotalLessons=new Set(visibleIds).size;
+  // Compute against committed lesson progress in SQL so concurrent updates
+  // cannot overwrite a newer count. Never round incomplete progress to 100.
   await db.execute({
-    sql:`UPDATE learn_enrollments SET progress_pct=MIN(100,ROUND((SELECT COUNT(*) FROM learn_lesson_progress p
-        WHERE p.enrollment_id=learn_enrollments.id AND p.is_completed=1 AND p.lesson_id IN (SELECT value FROM json_each(?)))*100.0/?)),
-        completed_at=CASE WHEN (SELECT COUNT(*) FROM learn_lesson_progress p WHERE p.enrollment_id=learn_enrollments.id
-          AND p.is_completed=1 AND p.lesson_id IN (SELECT value FROM json_each(?)))>=? THEN COALESCE(completed_at,datetime('now')) ELSE completed_at END WHERE id=?`,
+    sql:`UPDATE learn_enrollments SET progress_pct=CASE WHEN (SELECT COUNT(*) FROM learn_lesson_progress p
+      WHERE p.enrollment_id=learn_enrollments.id AND p.is_completed=1 AND p.lesson_id IN (SELECT value FROM json_each(?)))>=?
+      THEN 100 ELSE MIN(99,ROUND((SELECT COUNT(*) FROM learn_lesson_progress p
+      WHERE p.enrollment_id=learn_enrollments.id AND p.is_completed=1 AND p.lesson_id IN (SELECT value FROM json_each(?)))*100.0/?)) END WHERE id=?`,
     args:[ids,totalLessons,ids,totalLessons,enrollmentId],
   });
-  const doneRow=await oneRow("SELECT COUNT(*) AS cnt FROM learn_lesson_progress WHERE enrollment_id=? AND is_completed=1 AND lesson_id IN (SELECT value FROM json_each(?))",[enrollmentId,ids]);
+  // Preserve historical completion dates, and only record a new completion
+  // if all lessons in this edition are done, regardless of displayed percent.
+  const completion=await db.execute({
+    sql:`UPDATE learn_enrollments SET completed_at=datetime('now') WHERE id=? AND completed_at IS NULL
+      AND (SELECT COUNT(*) FROM learn_lesson_progress p WHERE p.enrollment_id=learn_enrollments.id
+        AND p.is_completed=1 AND p.lesson_id IN (SELECT value FROM json_each(?)))>=?`,
+    args:[enrollmentId,ids,totalLessons],
+  });
+  const doneRow=await oneRow(`SELECT COUNT(*) AS cnt,
+    COUNT(CASE WHEN lesson_id IN (SELECT value FROM json_each(?)) THEN 1 END) AS released_cnt
+    FROM learn_lesson_progress WHERE enrollment_id=? AND is_completed=1 AND lesson_id IN (SELECT value FROM json_each(?))`,
+    [releasedIds,enrollmentId,ids]);
   const completedLessons=Number(doneRow?.cnt??0);
-  const progressPct=Math.min(100,Math.round(completedLessons*100/totalLessons));
+  const releasedCompletedLessons=Number(doneRow?.released_cnt??0);
+  const progressPct=lessonProgressPct(completedLessons,totalLessons);
 
-  if (progressPct >= 100 && detail.originMode === "explorer") {
+  if (completion.rowsAffected > 0 && detail.originMode === "explorer") {
     void recordOutcomeEvent({
       eventType: "exploration_completed",
       courseId,
@@ -1959,7 +1976,10 @@ authed.post("/lessons/:id/complete", async (c) => {
     });
   }
 
-  return c.json({ ok: true, progressPct, completedLessons, totalLessons });
+  return c.json({ ok: true, progressPct, completedLessons, totalLessons,
+    releasedProgressPct:lessonProgressPct(releasedCompletedLessons,releasedTotalLessons),
+    releasedCompletedLessons,releasedTotalLessons });
+
 });
 
 authed.post("/assessments/:id/submit", async (c) => {

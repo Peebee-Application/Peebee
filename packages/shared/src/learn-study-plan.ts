@@ -3,6 +3,10 @@ import type { LearnStudioCourseDetail, LearnStudioLesson } from "./ai/providers.
 export function studyRevision(course: LearnStudioCourseDetail): number {
   return Number((course.isOwner ? course.currentRevision : course.publishedRevision) || 1);
 }
+/** Reserve 100% for an actual complete set, not a rounded near-complete value. */
+export function lessonProgressPct(completed:number,total:number):number {
+  return total<=0?0:completed>=total?100:Math.min(99,Math.round(completed*100/total));
+}
 export function visibleStudyLessons(course: LearnStudioCourseDetail) {
   const stages=course.modules.flatMap(m=>m.lessons).find(l=>Array.isArray(l.content.stageData))?.content.stageData;
   return course.modules.flatMap(m=>m.lessons.filter(l=>!l.isLocked).map(l=>{
@@ -47,7 +51,7 @@ export function buildStudyPlan(course:LearnStudioCourseDetail,now=Date.now()) {
   const priority={review_revision:0,needs_review:1,revision_due:2,not_studied:3,practice_needed:4,studied:5};
   const next=[...entries].sort((a,b)=>priority[a.status]-priority[b.status]||a.index-b.index)[0];
   const completed=entries.filter(l=>l.completed).length;
-  return {revision:studyRevision(course),totalLessons:entries.length,completedLessons:completed,progressPct:entries.length?Math.round(completed*100/entries.length):0,
+  return {revision:studyRevision(course),totalLessons:entries.length,completedLessons:completed,progressPct:lessonProgressPct(completed,entries.length),
     nextLessonId:next?.lessonId??null,lessons:entries.map(({index:_index,...l})=>l)};
 }
 

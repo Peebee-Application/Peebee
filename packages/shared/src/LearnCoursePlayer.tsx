@@ -20,6 +20,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LearnStudioCourseDetail, LearnStudioExamSubmissionResult } from "./ai/providers.js";
 import { friendlyErrorMessage } from "./api-client.js";
+import { lessonProgressPct } from "./learn-study-plan.js";
 import type { learnStudioMethods } from "./learn-studio-client.js";
 
 type LearnStudioApi = ReturnType<typeof learnStudioMethods>;
@@ -445,7 +446,7 @@ export function LearnCoursePlayer({
   const mediaImgUrl = api.learnStudioMediaUrl(lesson?.mediaUrl || course.coverImageUrl);
   const completedCount = flatLessons.filter((l) => l.isCompleted).length;
   const progressPct =
-    flatLessons.length > 0 ? Math.round((completedCount / flatLessons.length) * 100) : course.progressPct ?? 0;
+    flatLessons.length > 0 ? lessonProgressPct(completedCount, flatLessons.length) : course.progressPct ?? 0;
 
   return (
     <div className="space-y-5 pb-10">

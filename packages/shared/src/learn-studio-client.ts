@@ -248,7 +248,7 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
       lessonId: string,
       body?: { pollResponse?: string; reflectionResponse?: string; completed?: boolean },
     ) =>
-      request<{ ok: boolean; progressPct: number; completedLessons: number; totalLessons: number }>(
+      request<{ ok: boolean; progressPct: number; completedLessons: number; totalLessons: number; releasedProgressPct?: number; releasedCompletedLessons?: number; releasedTotalLessons?: number }>(
         `${root}/lessons/${encodeURIComponent(lessonId)}/complete`,
         json(body ?? {}),
       ),
