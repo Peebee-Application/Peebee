@@ -3,6 +3,7 @@
 import type { RelayLegStatus, RelayTrack } from "@peebee/shared";
 import { Bike, Bus, Fuel } from "lucide-react";
 import type { ReactNode } from "react";
+import { formatRelayWhen, relayReleaseLabel } from "../lib/relay-timeline";
 
 const legStatus: Record<RelayLegStatus, string> = {
   waiting: "Waiting",
@@ -13,12 +14,6 @@ const legStatus: Record<RelayLegStatus, string> = {
   done: "Done",
 };
 
-export function formatWhen(iso: string | null | undefined) {
-  if (!iso) return "";
-  const d = new Date(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("en-UG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-}
 
 type Step = { key: string; icon: ReactNode; title: string; detail: string; status: string; done: boolean; active: boolean };
 
@@ -41,7 +36,7 @@ export function RelayTimeline({ track, showEvents = true }: { track: RelayTrack;
       key: leg.id,
       icon: boda ? <Bike className={iconClass} aria-hidden /> : <Bus className={iconClass} aria-hidden />,
       title: `${who}: ${leg.fromName ?? "?"} → ${leg.toName ?? "?"}`,
-      detail: [leg.providerName, leg.handedOverAt ? `Handed over ${formatWhen(leg.handedOverAt)}` : leg.startedAt ? `Started ${formatWhen(leg.startedAt)}` : ""]
+      detail: [leg.providerName, leg.handedOverAt ? `Handover recorded ${formatRelayWhen(leg.handedOverAt)}` : leg.startedAt ? `Started ${formatRelayWhen(leg.startedAt)}` : ""]
         .filter(Boolean)
         .join(" · "),
       status: legStatus[leg.status],
@@ -50,13 +45,13 @@ export function RelayTimeline({ track, showEvents = true }: { track: RelayTrack;
     });
     if (leg.leg === 2 && relay.dropMode === "station") {
       const released = relay.releasedAt
-        ? `${relay.releasedTo === "customer" ? "Collected by customer" : "Given to rider"} ${formatWhen(relay.releasedAt)}`
+        ? `${relayReleaseLabel(relay.releasedTo)} ${formatRelayWhen(relay.releasedAt)}`
         : "";
       steps.push({
         key: "station",
         icon: <Fuel className={iconClass} aria-hidden />,
         title: `Station: ${relay.station?.name ?? leg.toName ?? "petrol station"}`,
-        detail: [relay.heldAt ? `Received ${formatWhen(relay.heldAt)}` : "", released].filter(Boolean).join(" · "),
+        detail: [relay.heldAt ? `Receipt recorded ${formatRelayWhen(relay.heldAt)}` : "", released].filter(Boolean).join(" · "),
         status: relay.releasedAt ? "Done" : relay.heldAt ? "Holding" : "Waiting",
         done: !!relay.releasedAt,
         active: heldAtStation(relay),
@@ -105,7 +100,7 @@ export function RelayTimeline({ track, showEvents = true }: { track: RelayTrack;
             {events.map((e, i) => (
               <li key={`${e.created_at}-${i}`} className="flex justify-between gap-3 text-xs">
                 <span className="min-w-0 text-ink">{e.note || e.stage}</span>
-                <span className="shrink-0 text-ink-500">{formatWhen(e.created_at)}</span>
+                <span className="shrink-0 text-ink-500">{formatRelayWhen(e.created_at)}</span>
               </li>
             ))}
           </ul>

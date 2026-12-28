@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import "./retail-directory.test";
 import { DEFAULT_SHOPPING_FEATURES, resolveShoppingFeatures } from "@peebee/shared";
 
 test("shopping features stay off and drop blank slides", () => {
