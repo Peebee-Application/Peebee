@@ -159,6 +159,19 @@ test("Peebee Care end-to-end Phase 1 booking, queue, subscriptions, and Phase 2 
       body: JSON.stringify({ encounter_id: "enc_1", patient_user_id: "u_patient", practitioner_id: practitionerId, prescriber_reg_number: "UMDPC-DOC-555", facility_id: facilityId, medications: [{ name: "Paracetamol" }], valid_until: "2027-01-10" }),
     });
     assert.equal(rxBlocked.status, 403);
+
+    // 6. Authorization: patient cannot call partner delay or facility queue endpoints
+    const unauthDelay = await app.request(`/v1/care/partner/appointments/${appointmentId}/delay`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${patientToken}` },
+      body: JSON.stringify({ delay_minutes: 15 }),
+    });
+    assert.equal(unauthDelay.status, 403);
+
+    const unauthQueue = await app.request(`/v1/care/partner/queue/${facilityId}`, {
+      headers: { Authorization: `Bearer ${patientToken}` },
+    });
+    assert.equal(unauthQueue.status, 403);
   } finally {
     client.close();
   }
