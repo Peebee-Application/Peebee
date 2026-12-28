@@ -42,8 +42,9 @@ function DispenseContent() {
   const ugx = (amount: number) => `UGX ${Number(amount).toLocaleString()}`;
 
   // Current active unit price
-  const activeProduct = prices.find((p) => p.product_id === selectedProductId) ?? prices[0];
-  const unitPrice = activeProduct?.price_per_unit ?? 5450;
+  const activeProduct = prices.find((p) => p.product_id === selectedProductId);
+  const unitPrice = activeProduct?.price_per_unit ?? 0;
+  const validPrice = Number.isSafeInteger(unitPrice) && unitPrice > 0;
 
   // Load code verification
   useEffect(() => {
@@ -68,14 +69,12 @@ function DispenseContent() {
         } else if (res.valid) {
           setCodeData(res.code);
           setPrices(res.outlet_prices);
-          if (res.code.fuel_product_id) {
-            setSelectedProductId(res.code.fuel_product_id);
-          }
+          setSelectedProductId(res.code.fuel_product_id ?? res.outlet_prices[0]?.product_id ?? "");
           // Default amount: either code authorized amount or preset 20,000
           const initialUgx = Math.min(20000, res.code.authorized_amount_ugx);
           setAmountUgx(String(initialUgx));
-          const initialPrice = res.outlet_prices.find((row) => row.product_id === res.code.fuel_product_id)?.price_per_unit ?? res.outlet_prices[0]?.price_per_unit;
-          setLitres(initialPrice ? (initialUgx / initialPrice).toFixed(2) : "");
+          const initialPrice = res.outlet_prices.find((row) => row.product_id === (res.code.fuel_product_id ?? res.outlet_prices[0]?.product_id))?.price_per_unit ?? 0;
+          setLitres(Number.isSafeInteger(initialPrice) && initialPrice > 0 ? (initialUgx / initialPrice).toFixed(3) : "");
           setInputMode("ugx");
         }
       } catch (e) {
@@ -96,7 +95,7 @@ function DispenseContent() {
     setInputMode("ugx");
     const num = Number(val) || 0;
     if (num > 0 && unitPrice > 0) {
-      setLitres((num / unitPrice).toFixed(2));
+      setLitres((num / unitPrice).toFixed(3));
     } else {
       setLitres("");
     }
@@ -116,10 +115,15 @@ function DispenseContent() {
   function handleProductChange(productId: string) {
     setSelectedProductId(productId);
     const prod = prices.find((p) => p.product_id === productId);
-    const price = prod?.price_per_unit ?? 5450;
+    const price = prod?.price_per_unit ?? 0;
+    if (!Number.isSafeInteger(price) || price <= 0) {
+      if (inputMode === "ugx") setLitres("");
+      else setAmountUgx("");
+      return;
+    }
     if (inputMode === "ugx") {
       const num = Number(amountUgx) || 0;
-      setLitres(num > 0 ? (num / price).toFixed(2) : "");
+      setLitres(num > 0 ? (num / price).toFixed(3) : "");
     } else {
       const num = Number(litres) || 0;
       setAmountUgx(num > 0 ? String(Math.round(num * price)) : "");
@@ -127,13 +131,17 @@ function DispenseContent() {
   }
 
   async function handleConfirmDispense() {
-    if (!codeData || !activeProduct || !outlet) return;
+    if (!codeData || !activeProduct || !outlet || !validPrice) return;
     const finalAmount = Number(amountUgx);
-    if (!finalAmount || finalAmount <= 0) {
+    if (!Number.isSafeInteger(finalAmount) || finalAmount <= 0) {
       setError("Please enter a valid fuel amount.");
       return;
     }
 
+    if (inputMode === "litres" && (!Number.isFinite(Number(litres)) || Number(litres) <= 0 || Math.round(Number(litres) * unitPrice) !== finalAmount)) {
+      setError("Review the entered litres and calculated amount before confirming.");
+      return;
+    }
     if (finalAmount > codeData.authorized_amount_ugx) {
       setError(`Amount exceeds limit of ${ugx(codeData.authorized_amount_ugx)}`);
       return;
@@ -163,7 +171,7 @@ function DispenseContent() {
       const updated = e instanceof ApiError && e.code === "fuel_price_changed" ? Number(e.details?.pricePerLitre) : NaN;
       if (Number.isFinite(updated) && updated > 0) {
         setPrices((prev) => prev.map((row) => row.product_id === activeProduct.product_id ? { ...row, price_per_unit: updated } : row));
-        if (inputMode === "ugx") setLitres((finalAmount / updated).toFixed(2));
+        if (inputMode === "ugx") setLitres((finalAmount / updated).toFixed(3));
         else setAmountUgx(String(Math.round(Number(litres) * updated)));
         setError("The price changed. Review the new amount and confirm again.");
       } else {
@@ -245,11 +253,13 @@ function DispenseContent() {
           {/* Large Totals Badge */}
           <div className="rounded-2xl border border-gold/30 bg-gold/10 p-3.5 text-center">
             <span className="text-xs font-bold text-ink-500">
-              Total Volume Dispensed: <strong>{completedReceipt.litres_dispensed} Litres</strong>
+              Recorded volume: <strong>{completedReceipt.litres_dispensed} L</strong>
             </span>
             <div className="text-2xl font-black text-ink">
               {ugx(completedReceipt.total_ugx)}
             </div>
+            <p className="mt-1 text-xs text-ink-500">Recorded amount is authoritative. Volume may be calculated from the amount; pump measurement is not independently verified.</p>
+            {Math.round(completedReceipt.litres_dispensed * completedReceipt.price_per_litre) !== completedReceipt.total_ugx && <p className="mt-1 text-xs text-ink-500">Recorded volume × price, rounded: {ugx(Math.round(completedReceipt.litres_dispensed * completedReceipt.price_per_litre))}. Volume precision may differ from the recorded amount.</p>}
           </div>
 
           <div className="flex flex-col items-center gap-1.5">
@@ -357,7 +367,8 @@ function DispenseContent() {
                 key={p.product_id}
                 type="button"
                 onClick={() => handleProductChange(p.product_id)}
-                className={`flex flex-col items-start rounded-2xl border p-3 text-left transition ${
+                disabled={!!codeData?.fuel_product_id && p.product_id !== codeData.fuel_product_id}
+                className={`flex flex-col items-start rounded-2xl border p-3 text-left transition disabled:opacity-40 ${
                   isSelected
                     ? "border-gold bg-gold/10 text-ink ring-2 ring-gold"
                     : "border-[var(--border-faint)] bg-[rgb(var(--surface-input))] text-ink hover:border-gold/40"
@@ -378,7 +389,7 @@ function DispenseContent() {
         <div className="flex items-center justify-between">
           <label className="text-xs font-bold text-ink-500">Refuel Amount</label>
           <span className="text-xs text-ink-500 font-mono">
-            Rate: {ugx(unitPrice)}/L
+            {validPrice ? `Outlet rate: ${ugx(unitPrice)}/L` : "No verified outlet rate"}
           </span>
         </div>
 
@@ -399,7 +410,7 @@ function DispenseContent() {
             <span className="text-[10px] font-bold uppercase text-ink-500">Litres (L){inputMode === "ugx" ? " · estimated" : ""}</span>
             <input
               type="number"
-              step="0.01"
+              step="0.001"
               value={litres}
               onChange={(e) => handleLitresChange(e.target.value)}
               placeholder="e.g. 3.67"
@@ -435,6 +446,10 @@ function DispenseContent() {
           )}
         </div>
 
+        {codeData && validPrice && Number.isSafeInteger(Number(amountUgx)) && Number(amountUgx) > 0 && Number(amountUgx) <= codeData.authorized_amount_ugx && (
+          <p className="text-xs text-ink-500">Review against the pump before recording. Unused authorized amount: {ugx(codeData.authorized_amount_ugx - Number(amountUgx))}. Refund is confirmed separately.</p>
+        )}
+
         {/* Pump lane selection */}
         <div className="flex items-center justify-between border-t border-[var(--border-faint)] pt-3 text-xs">
           <span className="text-ink-500">Pump Nozzle</span>
@@ -460,11 +475,11 @@ function DispenseContent() {
       {/* Confirm Dispense Button */}
       <button
         type="button"
-        disabled={dispensing || !Number(amountUgx)}
+        disabled={dispensing || !codeData || !validPrice || !Number.isSafeInteger(Number(amountUgx)) || Number(amountUgx) <= 0 || Number(amountUgx) > codeData.authorized_amount_ugx}
         onClick={handleConfirmDispense}
         className="min-h-14 w-full rounded-2xl bg-gold text-base font-bold text-ink-gold shadow-[var(--shadow-glow-gold)] transition active:scale-[0.98] disabled:opacity-40"
       >
-        {dispensing ? "Dispensing fuel…" : `Confirm & Dispense ${ugx(Number(amountUgx) || 0)}`}
+        {dispensing ? "Recording fuel sale…" : `Confirm recorded sale ${ugx(Number(amountUgx) || 0)}`}
       </button>
     </div>
   );

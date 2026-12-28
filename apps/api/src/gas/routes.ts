@@ -13,6 +13,7 @@ import { consume } from "../lib/ratelimit.js";
 import { randomInt } from "../lib/random.js";
 import { generatePin, hashPin, pinAttemptGuard, pinMatches, requireAttendant, requireManager, signGasToken, validatePinFormat } from "./auth.js";
 import { burnPinCheck } from "./auth.js";
+import { estimatedFuelLitres } from "./fuel-quantity.js";
 import { closeVoucher, expireStaleVouchers, findVoucher, holdForVoucher, normalizeVoucherCode, refundToRider, settleVoucherRefund, voucherRefundsReady, vouchersReady, voucherEnvironment } from "./vouchers.js";
 
 export const gasRoutes = new Hono();
@@ -808,6 +809,7 @@ gasRoutes.post("/dispense", requireAttendant, async (c) => {
   ).rows[0] as Row | undefined;
   if (!priced) return c.json({ error: "product_not_sold", message: "This station has no price set for that product." }, 400);
   const pricePerLitre = Number(priced.price_per_unit);
+  if (!Number.isSafeInteger(pricePerLitre) || pricePerLitre <= 0) return c.json({ error: "invalid_pump_price", message: "No valid outlet price is available. Ask the station manager to verify the price." }, 409);
   if (parsed.data.expectedPricePerLitre != null && parsed.data.expectedPricePerLitre !== pricePerLitre) {
     return c.json({ error: "fuel_price_changed", message: "The price changed. Review the updated quote before confirming.", pricePerLitre }, 409);
   }
@@ -819,9 +821,13 @@ gasRoutes.post("/dispense", requireAttendant, async (c) => {
     if (totalUgx != null && Math.abs(totalUgx - computed) > Math.max(50, computed * 0.01)) {
       return c.json({ error: "bad_request", message: "Litres and amount don't match the pump price." }, 400);
     }
+    if (totalUgx != null && totalUgx !== computed) {
+      return c.json({ error: "fuel_amount_review_required", message: "Review the amount calculated from the entered litres and outlet price before confirming.", computedTotalUgx: computed, pricePerLitre }, 409);
+    }
     totalUgx = computed;
   } else {
-    litres = Math.round((totalUgx! / pricePerLitre) * 100) / 100;
+    // Amount is authoritative; retain a 1 mL estimate, not a pump measurement.
+    litres = estimatedFuelLitres(totalUgx!, pricePerLitre);
   }
   if (!totalUgx || totalUgx <= 0 || !litres || litres <= 0) return c.json({ error: "bad_request", message: "Nothing to dispense." }, 400);
 
