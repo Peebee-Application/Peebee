@@ -22,6 +22,7 @@ import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api, errorMessage, getStoredToken } from "../../lib/api";
 import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { homeLeaseEstimate } from "../../lib/home-lease-estimate";
+import { isSpacePriceFilter, matchesSpaceDiscoveryFilters } from "../../lib/space-discovery-filters";
 import { SpacePhoto, upload } from "./SpaceMedia";
 import { Reservations } from "./Reservations";
 import "./spaces.css";
@@ -436,10 +437,11 @@ export function SpaceCatalogue({ cluster, initialHost = false }: { cluster: Clus
     [cluster],
   );
 
+  const filterFields = { pricing_currency: commonFields.pricing_currency, power_tier: commonFields.power_tier, ...formats[cluster] };
   const visible = rows.filter(
     ({ data: d }) =>
       Object.values(d).join(" ").toLowerCase().includes(q.toLowerCase()) &&
-      Object.entries(filters).every(([k, v]) => !v || (Number.isFinite(+v) ? +d[k] >= +v : d[k] === v)),
+      matchesSpaceDiscoveryFilters(d, filters, filterFields),
   );
 
   const activeFilterCount = Object.values(filters).filter(Boolean).length;
@@ -586,18 +588,22 @@ export function SpaceCatalogue({ cluster, initialHost = false }: { cluster: Clus
                 )}
               </div>
               <div className="grid grid-cols-2 gap-3">
-                {Object.entries({ power_tier: commonFields.power_tier, ...formats[cluster] })
+                {Object.entries(filterFields)
                   .filter(([, v]) => Array.isArray(v) || v === "positive" || v === "number")
                   .map(([k, v]) => {
                     const title = formatFieldTitle(k);
+                    const priceFilter = isSpacePriceFilter(k);
                     return (
                       <label key={k} className="sp-label capitalize">
-                        {k.replaceAll("_", " ")}
+                        {priceFilter ? `Maximum ${title}` : typeof v === "string" ? `Minimum ${title}` : title}
                         {typeof v === "string" ? (
                           <input
                             className="sp-field"
                             type="number"
-                            placeholder="Minimum"
+                            min={0}
+                            aria-label={priceFilter ? `Maximum ${title}` : `Minimum ${title}`}
+                            disabled={priceFilter && !filters.pricing_currency}
+                            placeholder={priceFilter ? (filters.pricing_currency || "Select currency first") : "Minimum"}
                             value={filters[k] ?? ""}
                             onChange={(e) => filter({ ...filters, [k]: e.target.value })}
                           />
@@ -607,7 +613,13 @@ export function SpaceCatalogue({ cluster, initialHost = false }: { cluster: Clus
                             className="sp-field font-normal normal-case"
                             aria-label={title}
                             value={filters[k] ?? ""}
-                            onValueChange={(next) => filter({ ...filters, [k]: next })}
+                            onValueChange={(next) => filter((previous) => {
+                              const updated = { ...previous, [k]: next };
+                              if (k === "pricing_currency" && next !== previous.pricing_currency) {
+                                for (const key of Object.keys(updated)) if (isSpacePriceFilter(key)) delete updated[key];
+                              }
+                              return updated;
+                            })}
                           >
                             <option value="">Any</option>
                             {v.map((x) => (
