@@ -1,5 +1,7 @@
 "use client";
 
+import { donationCountLabel } from "../../lib/fundraiser-count";
+
 import { ClarionLink as Link, useClarionRouter as useRouter } from "../../lib/clarion-web-surface";
 import { CLARION_DEFAULT_MILESTONES, type CauseView, type ClarionMilestones } from "@peebee/shared";
 import { friendlyErrorMessage } from "@peebee/shared";
@@ -253,7 +255,7 @@ export function ClarionManageCampaign({ id }: { id: string }) {
       <div className="clr-stat">
         <p className="clr-stat-big"><b>{ugx(cause.raisedUgx)}</b><span>of {ugx(cause.goalUgx)}</span></p>
         <GoldBar value={cause.percent} label="Funding progress" />
-        <p className="clr-stat-row"><span><UsersRound aria-hidden />{cause.donorCount} donors</span><span><CalendarClock aria-hidden />{cause.daysLeft} days left</span></p>
+        <p className="clr-stat-row"><span><UsersRound aria-hidden />{donationCountLabel(cause.donorCount)}</span><span><CalendarClock aria-hidden />{cause.daysLeft} days left</span></p>
       </div>
       {msg && <p role="status" className={`clr-note${msg.ok ? "" : " clr-note--error"}`}>{msg.text}</p>}
       {cause.rejectionReason && <p className="clr-note clr-note--error">Needs changes: {cause.rejectionReason}</p>}
