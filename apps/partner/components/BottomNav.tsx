@@ -1,6 +1,6 @@
 "use client";
 
-import { Bus, CarFront, Fuel, KeyRound, LayoutGrid, LifeBuoy, Package, Route, Search, Settings, Users, UserRound, WalletCards } from "lucide-react";
+import { Bus, CarFront, Fuel, KeyRound, LayoutGrid, LifeBuoy, Package, Route, Search, Settings, Users, UserRound, Stethoscope, WalletCards } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { providerHosted } from "@peebee/shared/provider-path";
@@ -31,6 +31,7 @@ export function useCarTabs() {
     { href: "/taxipress", label: "Taxipress", icon: Bus, module: "ride.taxipress" },
     { href: "/relay", label: "Parcels", icon: Package, module: "deliver.relay" },
     { href: "/wallet", label: "Earnings", icon: WalletCards },
+    { href: "/care", label: "Care", icon: Stethoscope },
     { href: "/business", label: "Business", icon: Settings },
   ];
   const standaloneTabs: { href: string; label: string; icon: typeof LayoutGrid; module?: string }[] =
