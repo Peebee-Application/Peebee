@@ -1,1 +1,1 @@
-export { studyRevision, visibleStudyLessons, studyBlocks, buildStudyPlan, groundedReview } from "@peebee/shared/learn-study-plan";
+export { studyRevision, visibleStudyLessons, lessonProgressPct, studyBlocks, buildStudyPlan, groundedReview } from "@peebee/shared/learn-study-plan";

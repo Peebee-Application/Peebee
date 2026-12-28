@@ -46,7 +46,12 @@ test("study companion uses real progress and quiz evidence, private notes/bookma
   assert.ok(!JSON.stringify(reviewed).includes("MY PRIVATE STUDY NOTE"));
   assert.ok(!JSON.stringify(reviewed).includes("correctIndex"));
   const complete=await request(learner,`/lessons/${lesson.lessonId}/complete`,"POST",{completed:true});
-  assert.equal(complete.status,200,await complete.text());
+  assert.equal(complete.status,200);
+  const completion=await complete.json() as any;
+  assert.equal(completion.completedLessons,1);
+  assert.equal(completion.totalLessons,plan.totalLessons);
+  assert.equal(completion.releasedCompletedLessons,1);
+  assert.equal(completion.releasedTotalLessons,plan.totalLessons);
   const fresh=await (await request(learner,`/courses/${cid}/study-plan`)).json() as any;
   assert.equal(fresh.completedLessons,1);
   assert.equal(fresh.resume.blockId,block.id);
@@ -86,4 +91,22 @@ test("study companion uses real progress and quiz evidence, private notes/bookma
   assert.equal(fallback.storageReady,false);
   assert.equal(fallback.completedLessons,1);
   assert.equal((await request(learner,`/courses/${cid}/study-notes/${lesson.lessonId}`,"PUT",{note:"not saved",revision:plan.revision})).status,503);
+  // Completing ordinary remaining lessons records exactly one outcome.
+  const remaining=plan.lessons.slice(1);
+  for(const item of remaining){
+    const saved=await request(learner,`/lessons/${item.lessonId}/complete`,"POST",{completed:true});
+    assert.equal(saved.status,200,await saved.text());
+  }
+  const last=plan.lessons.at(-1);
+  const replay=await request(learner,`/lessons/${last.lessonId}/complete`,"POST",{completed:true});
+  assert.equal(replay.status,200);
+  const result=await replay.json() as any;
+  assert.equal(result.progressPct,100);
+  assert.equal(result.completedLessons,result.totalLessons);
+  const completed=(await db.execute({sql:"SELECT completed_at,progress_pct FROM learn_enrollments WHERE user_id=? AND course_id=?",args:["study_learner",cid]})).rows[0];
+  assert.ok(completed.completed_at);
+  assert.equal(completed.progress_pct,100);
+  const outcomes=(await db.execute({sql:"SELECT COUNT(*) AS n FROM learn_outcome_events WHERE course_id=? AND event_type='exploration_completed'",args:[cid]})).rows[0];
+  assert.equal(Number(outcomes.n),1);
+
 });
