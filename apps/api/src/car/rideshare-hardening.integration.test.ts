@@ -441,6 +441,9 @@ test("RideShare Phase 2 hardening (P0-1..P1-5): per-vehicle capacity, insurance,
   });
   assert.equal(conflictWithRental.status, 409, "RideShare trip overlapping active self-drive rental on same vehicle is rejected");
   assert.equal(conflictWithRental.data.error, "schedule_conflict");
+  // This rental exists solely for the overlap scenario above. Clear that isolated
+  // fixture so the later daily route tests are not blocked by its clock-relative dates.
+  assert.equal((await client.execute("DELETE FROM rentals WHERE id = 'rnt-overlap'")).rowsAffected, 1);
 
   // P0-1c: Reducing actual vehicle seat_capacity below trip seats_total blocks new bookings immediately!
   await client.execute("UPDATE vehicles SET seat_capacity = 3 WHERE id = 'veh2'");
@@ -640,7 +643,7 @@ test("RideShare Phase 2 hardening (P0-1..P1-5): per-vehicle capacity, insurance,
     days: [0, 1, 2, 3, 4, 5, 6], departTime: "07:00", seats: 2, seatPrice: 12_000,
     insuranceConfirmed: true, termsAccepted: true,
   });
-  assert.equal(routeCreate.status, 201);
+  assert.equal(routeCreate.status, 201, "ordinary nonoverlapping recurring schedule should publish");
   const rs2rRouteId = String(routeCreate.data.id);
   const slotsAfterCreate = (await client.execute({
     sql: "SELECT COUNT(*) AS n FROM carpool_schedule_slots WHERE trip_id IN (SELECT id FROM carpool_trips WHERE route_id = ?)",
