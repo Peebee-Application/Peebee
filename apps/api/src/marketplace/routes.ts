@@ -19,6 +19,7 @@ import { getRelaySettings } from "../relay/settings.js";
 import { digitalLmsRoutes } from "./digital-lms.js";
 import { effectiveStoreMinimumUgx, priceCheckoutItems, retailCheckoutRefusal } from "./pricing.js";
 import { allocateItemDiscounts } from "./item-discounts.js";
+import { reviewedPurchaseReceipt } from "./purchase-receipt.js";
 import { VariationError, getProductVariationSettings, variationsSchema, withOptions, writeProductVariations } from "./variations.js";
 import { demoCatalogAllowed, findPublicStore, isStoreUnavailable, toPublicProduct, toPublicStore, withPracticeStorePhotos } from "./public.js";
 import { checkDomain, normalizeHostname, verifyRecordName, verifyRecordValue } from "../lib/domains.js";
@@ -2933,50 +2934,48 @@ marketplaceRoutes.post("/merchants/me/purchase-orders/:id/receive", requireAuth,
 
   const body = await c.req.json().catch(() => ({}));
   const targetOutletId = (body.outlet_id as string | undefined) || (po.outlet_id as string | undefined) || null;
-
-  let items = [];
-  try {
-    items = JSON.parse(String(po.items_json || "[]"));
-  } catch {
-    items = [];
+  if (po.outlet_id && targetOutletId !== po.outlet_id) {
+    return c.json({ error: "purchase_order_outlet_mismatch", message: "Receive at the destination on this purchase order." }, 409);
+  }
+  if (targetOutletId && !(await hasTable("store_outlet_inventory"))) {
+    return c.json({ error: "outlet_inventory_not_available" }, 409);
+  }
+  if (targetOutletId) {
+    const outlet = await db.execute({ sql: "SELECT 1 FROM merchant_outlets WHERE id = ? AND merchant_id = ? AND status = 'active'", args: [targetOutletId, merchantId] });
+    if (!outlet.rows.length) return c.json({ error: "purchase_order_outlet_unavailable" }, 409);
   }
 
-  // Stock receiving into outlet inventory and master product stock
+  const items = reviewedPurchaseReceipt(po.items_json, body.receivedItems);
+  if (!items) return c.json({ error: "full_receipt_review_required", message: "Enter the actual received quantity for every ordered line. Short, damaged or partial receipts must remain open; this receipt workflow only records complete accepted stock." }, 409);
+
+  // One batch reserves the receipt exactly once and posts every inventory movement.
+  // If any row is missing or the batch fails, the PO and stock remain unchanged.
+  const writes: DbStatement[] = [{
+    sql: `UPDATE store_purchase_orders SET status = 'received', received_at = datetime('now'), outlet_id = ?
+          WHERE id = ? AND store_id = ? AND status IN ('draft', 'ordered') AND items_json = ?
+          AND (outlet_id IS NULL OR outlet_id = ?) AND (? IS NULL OR EXISTS (SELECT 1 FROM merchant_outlets WHERE id = ? AND merchant_id = ? AND status = 'active'))`,
+    args: [targetOutletId, id, String(store.id), String(po.items_json), targetOutletId, targetOutletId, targetOutletId, merchantId],
+  }, requireChangedRow];
   for (const item of items) {
-    const qty = Math.max(1, parseInt(String(item.quantity || "1"), 10));
-    if (targetOutletId && (await hasTable("store_outlet_inventory"))) {
-      const existing = await db.execute({
-        sql: "SELECT id, quantity FROM store_outlet_inventory WHERE store_id = ? AND outlet_id = ? AND product_id = ? LIMIT 1",
-        args: [String(store.id), String(targetOutletId), String(item.productId)],
-      });
-      if (existing.rows.length > 0) {
-        await db.execute({
-          sql: "UPDATE store_outlet_inventory SET quantity = quantity + ? WHERE id = ?",
-          args: [qty, String((existing.rows[0] as Row).id)],
-        });
-      } else {
-        const invId = "inv_" + crypto.randomUUID().slice(0, 12);
-        await db.execute({
-          sql: "INSERT INTO store_outlet_inventory (id, store_id, outlet_id, product_id, quantity) VALUES (?, ?, ?, ?, ?)",
-          args: [invId, String(store.id), String(targetOutletId || ''), String(item.productId), qty],
-        });
-      }
-    }
-
-    // Update master catalog product quantity
-    if (item.productId) {
-      await db.execute({
-        sql: "UPDATE store_products SET inventory_quantity = inventory_quantity + ? WHERE id = ? AND store_id = ?",
-        args: [qty, String(item.productId), String(store.id)],
-      });
+    writes.push({
+      sql: "UPDATE store_products SET inventory_quantity = inventory_quantity + ?, updated_at = datetime('now') WHERE id = ? AND store_id = ?",
+      args: [item.quantity, item.productId, String(store.id)],
+    }, requireChangedRow);
+    if (targetOutletId) {
+      writes.push({
+        sql: `INSERT INTO store_outlet_inventory (id, store_id, outlet_id, product_id, quantity)
+          VALUES (?, ?, ?, ?, ?) ON CONFLICT(product_id, outlet_id) DO UPDATE SET quantity = quantity + excluded.quantity, updated_at = datetime('now') WHERE store_id = excluded.store_id`,
+        args: ["inv_" + crypto.randomUUID().slice(0, 12), String(store.id), targetOutletId, item.productId, item.quantity],
+      }, requireChangedRow);
     }
   }
-
-  await db.execute({
-    sql: "UPDATE store_purchase_orders SET status = 'received', received_at = datetime('now') WHERE id = ?",
-    args: [id],
-  });
-
+  try {
+    await executeBatch(writes);
+  } catch {
+    const current = (await db.execute({ sql: "SELECT status FROM store_purchase_orders WHERE id = ? AND store_id = ?", args: [id, String(store.id)] })).rows[0] as Row | undefined;
+    if (current?.status === "received") return c.json({ ok: true, poId: id, status: "received", itemsReceivedCount: 0, message: "already_received" });
+    return c.json({ error: "purchase_receipt_not_recorded", message: "Stock receipt could not be recorded. Refresh the purchase order before retrying; no partial receipt is supported." }, 409);
+  }
   return c.json({ ok: true, poId: id, status: "received", itemsReceivedCount: items.length });
 });
 
