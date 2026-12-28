@@ -690,7 +690,9 @@ try {
   await active().waitFor({ timeout: 60000 });
   assert.equal(new URL(page.url()).searchParams.get("practice"), "ui", "/studio/causes redirect keeps practice mode");
   await page.getByRole("button", { name: "Open sidebar" }).click();
-  await page.getByRole("link", { name: "Clarion", exact: true }).waitFor();
+  // The Two Rooms drawer: the Clarion rail button opens the Clarion room, whose title links to /clarion.
+  await page.locator(".trd-rail").getByRole("button", { name: "Clarion", exact: true }).click();
+  await page.locator(".trd-room").getByRole("link", { name: "Clarion", exact: true }).waitFor();
   await assertIsolated("Clarion actions");
 
   await open("/clarion");
