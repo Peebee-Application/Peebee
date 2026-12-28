@@ -2,10 +2,11 @@
 
 import type { VideoAssetView, VideoProviderOption } from "../index.js";
 import { CheckCircle2, Film, Link2, Upload } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStudio } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
 import { Button, Chip, Notice, TextField } from "./ui.js";
+import { isVideoPreparing, videoPreparationDetail, watchVideoPreparation } from "./video-preparation.js";
 
 type Mode = "upload" | "bring";
 
@@ -26,23 +27,21 @@ export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPl
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const stopCheck = useRef<(() => void) | null>(null);
+  const [checkUnavailable, setCheckUnavailable] = useState(false);
 
   useEffect(() => { api.videoProviders().then((r) => { setProviders(r.providers); setMaxSeconds(r.maxDurationSeconds); }).catch((e) => setError(errorMessage(e))); }, []);
 
-  // Wait for the provider to finish preparing the video.
-  const poll = useCallback((id: string) => {
-    const t = setInterval(async () => {
-      try {
-        const r = await api.videoAsset(id);
-        onAsset(r.asset);
-        if (r.asset.status === "ready" || r.asset.status === "failed") clearInterval(t);
-      } catch { /* try again */ }
-    }, 3000);
-    return () => clearInterval(t);
-  }, [onAsset]);
+  // Read the selected asset once at a time, and discard responses from an old selection.
+  const assetId = asset?.id;
+  const preparing = asset ? isVideoPreparing(asset.status) : false;
   useEffect(() => {
-    if (asset && (asset.status === "uploading" || asset.status === "processing") && progress === null) return poll(asset.id);
-  }, [asset, progress, poll]);
+    setCheckUnavailable(false);
+    if (!assetId || !preparing || progress !== null || busy) return;
+    const stop = watchVideoPreparation(async () => (await api.videoAsset(assetId)).asset, onAsset, setCheckUnavailable);
+    stopCheck.current = stop;
+    return () => { stop(); if (stopCheck.current === stop) stopCheck.current = null; };
+  }, [api, assetId, preparing, progress, busy, onAsset]);
 
   const platformOk = providers?.some((p) => p.platform.available && p.supportsDirectUpload && (!protectedPlayback || p.supportsProtectedPlayback)) ?? false;
   const mine = (providers ?? []).filter((p) => p.byo.allowed && p.byo.connected && p.supportsDirectUpload && (!protectedPlayback || p.supportsProtectedPlayback));
@@ -56,6 +55,7 @@ export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPl
   }, [providers, platformOk, mine, bringable, choice, bringProvider]);
 
   async function onFile(file: File) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     setProgress(0);
@@ -77,6 +77,7 @@ export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPl
   }
 
   async function bring() {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -95,14 +96,14 @@ export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPl
     return (
       <div className="space-y-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-4">
         <div className="flex items-center gap-3">
-          {asset.status === "ready" ? <CheckCircle2 className="h-6 w-6 shrink-0 text-green" aria-hidden /> : asset.status === "failed" ? <Film className="h-6 w-6 shrink-0 text-red-600" aria-hidden /> : <div className="h-6 w-6 shrink-0 animate-spin rounded-full border-2 border-gold border-t-transparent" aria-hidden />}
+          {asset.status === "ready" ? <CheckCircle2 className="h-6 w-6 shrink-0 text-green" aria-hidden /> : (asset.status === "failed" || asset.status === "deleted") ? <Film className="h-6 w-6 shrink-0 text-red-600" aria-hidden /> : <div className="h-6 w-6 shrink-0 animate-spin rounded-full border-2 border-gold border-t-transparent" aria-hidden />}
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-bold text-ink">{asset.title || "Your video"}</p>
-            <p className="text-xs text-ink-500">{asset.status === "ready" ? `Ready${asset.durationSeconds ? ` · ${Math.floor(asset.durationSeconds / 60)}:${String(Math.round(asset.durationSeconds % 60)).padStart(2, "0")}` : ""}` : asset.status === "failed" ? asset.error ?? "This video could not be used." : progress !== null ? `Uploading… ${Math.round(progress * 100)}%` : "Getting it ready…"}</p>
+            <p className="text-xs text-ink-500" role="status">{videoPreparationDetail(asset, progress, checkUnavailable)}</p>
           </div>
-          <button type="button" onClick={() => onAsset(null)} className="text-xs font-bold text-ink-500">Change</button>
+          <button type="button" disabled={busy} onClick={() => { stopCheck.current?.(); setCheckUnavailable(false); onAsset(null); }} className="text-xs font-bold text-ink-500">Change</button>
         </div>
-        {progress !== null && <div className="h-2 overflow-hidden rounded-full bg-[rgb(var(--surface-card))]"><div className="h-full bg-gold transition-all" style={{ width: `${Math.round(progress * 100)}%` }} /></div>}
+        {progress !== null && <div className="h-2 overflow-hidden rounded-full bg-[rgb(var(--surface-card))]"><div className="h-full bg-gold transition-all" style={{ width: `${Math.round(Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0)) * 100)}%` }} /></div>}
         {notLocked && <Notice tone="error">This video was added as public, so it cannot be locked. Change it and upload again with locking on.</Notice>}
       </div>
     );
