@@ -181,6 +181,11 @@ test("pharmacy: prescription lifecycle with a server-computed quote and an audit
   });
   assert.equal(quote.status, 200);
   assert.equal(quote.json.prescription.quotedTotalUgx, 37000, "total is the sum of the lines, whatever the client sent");
+  const recorded = (await call("/prescriptions", { token: customer })).json.prescriptions[0];
+  assert.equal(recorded.status, "priced_ready");
+  assert.equal(recorded.quotedTotalUgx, 37000);
+  assert.equal(recorded.quotedItems.reduce((sum: number, item: {quantity: number; unitPrice: number}) => sum + item.quantity * item.unitPrice, 0), 37000);
+  assert.equal(recorded.deliveryFeeUgx, rx.deliveryFeeUgx, "delivery estimate is separate from medicine subtotal");
 
   assert.equal((await call(`/pharmacist/prescriptions/${rx.id}`, { method: "PATCH", token: vine, body: { status: "dispensed" } })).status, 200);
   const back = await call(`/pharmacist/prescriptions/${rx.id}`, { method: "PATCH", token: vine, body: { status: "priced_ready", quotedItems: [{ name: "X", quantity: 1, unitPrice: 1 }] } });

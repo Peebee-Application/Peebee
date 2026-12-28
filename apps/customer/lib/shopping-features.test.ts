@@ -24,3 +24,17 @@ test("shopping features stay off and drop blank slides", () => {
     assert.equal(["/groceries", "/stores", "/pharmacy"].includes(href), false);
   }
 });
+
+
+import { pharmacyQuoteDisclosure } from "./pharmacy-quote";
+test("pharmacy quote separates recorded medicine subtotal and unbooked delivery estimate", () => {
+  const quote={quotedItems:[{quantity:3,unitPrice:4000},{quantity:2,unitPrice:1500}],quotedTotalUgx:15000,deliveryAddress:"sample",deliveryFeeUgx:5000};
+  assert.deepEqual(pharmacyQuoteDisclosure(quote),{medicineSubtotal:15000,deliveryRequested:true,deliveryEstimate:5000});
+  assert.deepEqual(pharmacyQuoteDisclosure({...quote,deliveryAddress:""}),{medicineSubtotal:15000,deliveryRequested:false,deliveryEstimate:null});
+  assert.equal(pharmacyQuoteDisclosure({...quote,deliveryFeeUgx:0}).deliveryEstimate,0);
+  for(const invalid of [-1,NaN,Infinity,1.5,"5000",null]) assert.equal(pharmacyQuoteDisclosure({...quote,deliveryFeeUgx:invalid}).deliveryEstimate,null);
+  assert.equal(pharmacyQuoteDisclosure({...quote,quotedTotalUgx:15001}).medicineSubtotal,null);
+  assert.equal(pharmacyQuoteDisclosure({...quote,quotedItems:[]}).medicineSubtotal,null);
+  assert.equal(pharmacyQuoteDisclosure({...quote,quotedItems:[{quantity:1,unitPrice:0}],quotedTotalUgx:0}).medicineSubtotal,0);
+  for(const item of [{quantity:0,unitPrice:1},{quantity:101,unitPrice:1},{quantity:1,unitPrice:-1},{quantity:1,unitPrice:10000001}]) assert.equal(pharmacyQuoteDisclosure({...quote,quotedItems:[item]}).medicineSubtotal,null);
+});
