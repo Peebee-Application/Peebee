@@ -1,4 +1,5 @@
 "use client";
+import { smsReportStatus, smsRecordedCost } from "../../lib/sms-report";
 
 import { DatePicker } from "@peebee/shared/date-time-picker";
 import { ExistingDigitalPurchases } from "../../components/store/ExistingDigitalPurchases";
@@ -293,7 +294,7 @@ export default function MerchantProStorePage() {
   const [smsBody, setSmsBody] = useState("");
   const [smsMessageType, setSmsMessageType] = useState<"pos_receipt" | "order_confirmation" | "dispatch_alert" | "abandoned_cart">("pos_receipt");
   const [sendingSms, setSendingSms] = useState(false);
-  const [lastSmsSent, setLastSmsSent] = useState<{ id: string; whatsappUrl?: string } | null>(null);
+  const [lastSmsSent, setLastSmsSent] = useState<{ id: string; status: string; costUgx: number } | null>(null);
   const [inactiveCustomers, setInactiveCustomers] = useState<StoreCustomerLoyalty[]>([]);
 
   // New PO form
@@ -636,6 +637,7 @@ export default function MerchantProStorePage() {
       return;
     }
     setSendingSms(true);
+    setLastSmsSent(null);
     try {
       const res = await api.sendMerchantSms({
         recipient_phone: smsRecipientPhone,
@@ -643,11 +645,11 @@ export default function MerchantProStorePage() {
         message_type: smsMessageType,
         body: smsBody,
       });
-      setLastSmsSent({ id: res.logId, whatsappUrl: res.whatsappShareUrl });
-      const refreshed = await api.getMerchantSmsLogs().catch(() => ({ logs: [] }));
-      setSmsLogs(refreshed.logs || []);
-      setSmsBody("");
-      alert("SMS notification processed (" + res.status + ")! Tracking ID: " + res.logId);
+      setLastSmsSent({ id: res.logId, status: res.status, costUgx: res.costUgx });
+      const refreshed = await api.getMerchantSmsLogs().catch(() => null);
+      if (refreshed) setSmsLogs(refreshed.logs || []);
+      else setError("SMS logs could not refresh. The displayed recent records may be out of date.");
+      if (res.ok && res.status !== "failed") setSmsBody("");
     } catch (err) {
       alert("Failed to send SMS: " + errorMessage(err));
     } finally {
@@ -4450,26 +4452,23 @@ export default function MerchantProStorePage() {
               {/* Top SMS Status Bar */}
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 shadow-xs">
-                  <span className="text-[10px] font-bold uppercase text-ink-500">SMS Gateway Status</span>
-                  <div className="mt-1 flex items-center gap-1.5 font-bold text-sm text-emerald-600">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Online · {settings?.smsProvider || "Simulator"}
-                  </div>
-                  <span className="text-[10px] text-ink-400">Zero Carrier Cost Simulation</span>
+                  <span className="text-[10px] font-bold uppercase text-ink-500">SMS Gateway Configuration</span>
+                  <div className="mt-1 font-bold text-sm text-ink">{settings?.smsProvider ?? "Not reported"}</div>
+                  <span className="text-[10px] text-ink-400">{settings?.smsProvider === "simulator" ? "Simulation only; no carrier delivery" : "Configured provider; availability and recipient delivery unverified"}</span>
                 </div>
 
                 <div className="rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 shadow-xs">
                   <span className="text-[10px] font-bold uppercase text-ink-500">Rate Per SMS</span>
                   <div className="mt-1 font-mono text-base font-black text-ink">
-                    UGX {settings?.eliteSmsCostPerMessageUgx || 35}
+                    {smsRecordedCost(settings?.eliteSmsCostPerMessageUgx)}
                   </div>
-                  <span className="text-[10px] text-ink-400">Uganda Local Networks</span>
+                  <span className="text-[10px] text-ink-400">Configured rate per accepted message; actual provider invoice separate</span>
                 </div>
 
                 <div className="rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 shadow-xs">
-                  <span className="text-[10px] font-bold uppercase text-ink-500">Total SMS Dispatched</span>
-                  <div className="mt-1 font-mono text-base font-black text-gold">{smsLogs.length} messages</div>
-                  <span className="text-[10px] text-emerald-600 font-semibold">100% Delivery Rate</span>
+                  <span className="text-[10px] font-bold uppercase text-ink-500">Recent SMS Records</span>
+                  <div className="mt-1 font-mono text-base font-black text-gold">{smsLogs.length} shown</div>
+                  <span className="text-[10px] text-ink-400">Latest 50 records; no verified delivery rate</span>
                 </div>
 
                 <div className="rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 shadow-xs">
@@ -4531,13 +4530,7 @@ export default function MerchantProStorePage() {
                       <Select sizing="stretch" id="store-field-66" value={smsMessageType} onValueChange={(__val) => {
                           const val = __val as any;
                           setSmsMessageType(val);
-                          if (val === "pos_receipt") {
-                            setSmsBody(`Thank you for shopping at ${store?.name || "our store"}! Your digital POS receipt code is #POS-0892. Amount: UGX 48,925. View receipt: https://${store?.slug || "store"}.peebee.online/receipts/0892`);
-                          } else if (val === "order_confirmation") {
-                            setSmsBody(`Your order with ${store?.name || "our store"} has been received and verified. Boda rider will be dispatched shortly!`);
-                          } else if (val === "dispatch_alert") {
-                            setSmsBody(`Peebee Dispatch Alert: Boda rider is en route with your package from ${store?.name || "our store"}. Keep your phone nearby.`);
-                          }
+                          // Keep the operator-authored message. Selecting a type does not verify a receipt or dispatch.
                         }} className="mt-1 w-full rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] px-3 py-2 text-xs font-bold text-ink">
                         <option value="pos_receipt">Digital POS Receipt</option>
                         <option value="order_confirmation">Storefront Order Confirmation</option>
@@ -4560,7 +4553,7 @@ export default function MerchantProStorePage() {
 
                   <div className="flex items-center justify-between pt-1">
                     <span className="text-[11px] text-ink-400">
-                      Standard GSM: {smsBody.length} characters ({Math.ceil(smsBody.length / 160) || 1} SMS segment)
+                      {smsBody.length} characters · carrier segment count not verified
                     </span>
                     <button
                       type="submit"
@@ -4573,18 +4566,9 @@ export default function MerchantProStorePage() {
                 </form>
 
                 {lastSmsSent && (
-                  <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 flex items-center justify-between text-xs">
-                    <span className="font-bold text-emerald-700">✓ SMS successfully dispatched! Tracking ID: {lastSmsSent.id}</span>
-                    {lastSmsSent.whatsappUrl && (
-                      <a
-                        href={lastSmsSent.whatsappUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-full bg-emerald-600 text-white px-3 py-1 font-bold text-[11px] flex items-center gap-1 shadow-xs"
-                      >
-                        Share via WhatsApp
-                      </a>
-                    )}
+                  <div role={lastSmsSent.status === "failed" ? "alert" : "status"} className="rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-3 space-y-1 text-xs">
+                    <p className={lastSmsSent.status === "failed" ? "font-bold text-red-700" : "font-bold text-ink"}>{smsReportStatus(lastSmsSent.status).label}</p>
+                    <p className="text-ink-500">Log ID: {lastSmsSent.id} · Recorded cost: {smsRecordedCost(lastSmsSent.costUgx)}</p>
                   </div>
                 )}
               </div>
@@ -4592,7 +4576,7 @@ export default function MerchantProStorePage() {
               {/* Recent SMS Delivery Logs */}
               <div className="rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5 shadow-sm space-y-3">
                 <div className="flex items-center justify-between border-b border-[var(--border-faint)] pb-3">
-                  <h4 className="font-bold text-xs uppercase tracking-wider text-ink-500">Recent SMS Delivery Logs</h4>
+                  <h4 className="font-bold text-xs uppercase tracking-wider text-ink-500">Recent SMS Submission Logs</h4>
                   <span className="text-xs text-ink-400">{smsLogs.length} recorded</span>
                 </div>
 
@@ -4618,9 +4602,9 @@ export default function MerchantProStorePage() {
                           <p className="text-[11px] text-ink-500 mt-1 line-clamp-1">{log.body}</p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-mono text-[10px] text-ink-400">UGX {log.cost_ugx || 35}</span>
-                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
-                            {log.status}
+                          <span className="font-mono text-[10px] text-ink-400">{smsRecordedCost(log.cost_ugx)}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${smsReportStatus(log.status).tone === "error" ? "bg-red-500/15 text-red-700" : "bg-[rgb(var(--surface-card))] text-ink"}`}>
+                            {smsReportStatus(log.status).label}
                           </span>
                         </div>
                       </div>

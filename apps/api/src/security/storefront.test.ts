@@ -4,6 +4,7 @@ import { addAdmin, addMerchantStore, addUser, anonymous, app, freshDatabase } fr
 import { setDomainLookupForTests } from "../lib/domains.js";
 import { settleLoyalty } from "../marketplace/loyalty.js";
 import { setSmsSenderForTests } from "../lib/sms-gateway.js";
+import { setSetting } from "../lib/settings.js";
 
 const json = async (res: Response) => (await res.json()) as any;
 
@@ -245,6 +246,11 @@ test("merchant texts are logged honestly and billed only when a provider accepte
   assert.equal(sent.status, "delivered");
   assert.ok(sent.costUgx > 0);
   assert.equal(sent.externalMessageId, "AT-1");
+  await setSetting("marketplace_elite_sms_cost_per_message_ugx", "0");
+  const free = await json(await send());
+  assert.equal(free.status, "delivered");
+  assert.equal(free.costUgx, 0, "configured zero rate must remain zero");
+  await setSetting("marketplace_elite_sms_cost_per_message_ugx", "35");
 
   setSmsSenderForTests(async () => ({ status: "failed", provider: "africas_talking", error: "no balance" }));
   const failed = await send();
@@ -255,7 +261,7 @@ test("merchant texts are logged honestly and billed only when a provider accepte
   setSmsSenderForTests(null);
 
   const logs = await client.execute("SELECT status, cost_ugx FROM store_sms_logs ORDER BY created_at");
-  assert.deepEqual(logs.rows.map((r) => [r.status, Number(r.cost_ugx) > 0]), [["simulated", false], ["delivered", true], ["failed", false]]);
+  assert.deepEqual(logs.rows.map((r) => `${r.status}:${Number(r.cost_ugx) > 0}`).sort(), ["delivered:false", "delivered:true", "failed:false", "simulated:false"]);
 });
 
 test("page sections hold only what the merchant wrote, validated; nothing is invented", async () => {
@@ -307,3 +313,4 @@ test("an unchanged domain can be saved again (and a malformed pixel id cannot)",
   const row = (await client.execute({ sql: "SELECT tiktok_pixel_id FROM stores WHERE id = ?", args: [seller.storeId] })).rows[0];
   assert.equal(row.tiktok_pixel_id, "C0ABCDEF123", "stored in the shape the page expects");
 });
+

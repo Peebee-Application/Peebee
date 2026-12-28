@@ -2612,7 +2612,7 @@ export async function getMarketplaceSettings(): Promise<MarketplaceSettings> {
     eliteWinbackEnabled: eliteWinbackStr !== "0",
     eliteStorefrontSectionsEnabled: eliteStorefrontSectionsStr !== "0",
     eliteSmsAlertsEnabled: eliteSmsAlertsStr !== "0",
-    eliteSmsCostPerMessageUgx: Math.max(0, Number(eliteSmsCostStr) || 35),
+    eliteSmsCostPerMessageUgx: Math.max(0, eliteSmsCostStr.trim() !== "" && Number.isFinite(Number(eliteSmsCostStr)) ? Number(eliteSmsCostStr) : 35),
     smsProvider: (smsProviderStr === "africas_talking" || smsProviderStr === "twilio") ? smsProviderStr : "simulator",
     eliteDigitalProductsEnabled: eliteDigitalProductsStr !== "0",
     eliteLmsSyncEnabled: eliteLmsSyncStr !== "0",
