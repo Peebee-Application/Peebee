@@ -1,5 +1,12 @@
 "use client";
 
+import { relayStationDisclosure } from "../lib/relay-station-disclosure";
+
+export function RelayStationDisclosure({ collectTotal, doorTotal }: { collectTotal: number | null | undefined; doorTotal: number | null | undefined }) {
+  const { amount, rider } = relayStationDisclosure(collectTotal, doorTotal);
+  return <p className="px-1 text-xs text-ink-500">{amount} {rider}</p>;
+}
+
 export type LastMileChoiceValue = "door" | "collect" | "meet";
 
 export type MeetStageOption = { id: string; name: string; distanceKm: number; isStation: boolean };
@@ -45,7 +52,7 @@ export function LastMileChoice({
         { value: "door", label: "Deliver to my door", total: doorTotal },
         { value: "collect", label: `I'll collect at ${stationName}`, total: collectTotal },
       ]
-    : [{ value: "door", label: `Collect at ${stationName} or send a rider`, total: collectTotal }];
+    : [{ value: "door", label: `Send to ${stationName}; decide on arrival`, total: collectTotal }];
   if (canMeet) options.push({ value: "meet", label: "Meet the matatu at a stage", total: collectTotal });
   const current: LastMileChoiceValue = value === "meet" && !canMeet ? "door" : !choiceAtOrder && value === "collect" ? "door" : value;
   const selectedStage = pickMeetStageId(stages, meetStageId);
@@ -76,6 +83,9 @@ export function LastMileChoice({
               <span className="select-card__title min-w-0 flex-1 text-sm text-ink">{option.label}</span>
               <span className="shrink-0 whitespace-nowrap text-sm font-bold text-ink">UGX {option.total.toLocaleString("en-UG")}</span>
             </button>
+            {!choiceAtOrder && option.value === "door" && selected && (
+              <RelayStationDisclosure collectTotal={collectTotal} doorTotal={doorTotal} />
+            )}
             {option.value === "meet" && (
               <p className="px-1 text-[11px] text-ink-500">The matatu can&apos;t wait. If you miss it, collect at {stationName}.</p>
             )}

@@ -79,6 +79,12 @@ jobs:
         run: pnpm --filter api exec tsx --test ../customer/lib/personalized-home.test.ts ../customer/lib/home-rotation.test.ts ../customer/lib/active-order-card.test.ts ../customer/lib/home-wallet.test.ts
       - name: Parcel route quote regression tests
         run: node --experimental-strip-types --test apps/customer/scripts/parcel-quote.test.mjs
+      - name: Relay station price disclosure tests
+        working-directory: apps/api
+        run: TSX_TSCONFIG_PATH=../customer/tsconfig.json node --import tsx --test ../customer/lib/relay-station-disclosure.test.ts
+      - name: Relay operator timeline tests
+        working-directory: apps/api
+        run: TSX_TSCONFIG_PATH=../partner/tsconfig.json node --import tsx --test ../partner/lib/relay-timeline.test.ts
       - name: Customer Home weather and discovery tests
         run: node --experimental-strip-types --test apps/customer/scripts/home-discovery.test.mjs
       - name: Learn catalogue search regression tests
