@@ -16,6 +16,7 @@ import { inPractice } from "../db/practice-context.js";
 import { hasColumn } from "../lib/schema.js";
 import { getUsernamePolicy } from "./username-settings.js";
 import { discoveryRoutes } from "./discovery.js";
+import { consume } from "../lib/ratelimit.js";
 import { normalizeUsername, USERNAME_PATTERN } from "@peebee/shared/account-username";
 
 export const userRoutes = new Hono();
@@ -32,6 +33,35 @@ userRoutes.get("/users/me/username", async (c) => {
   })).rows[0] : undefined;
   c.header("Cache-Control", "private, no-store");
   return c.json({ username: (row?.username as string | null | undefined) ?? null, canEdit: enabled && !!row, minLength, maxLength });
+});
+
+userRoutes.get("/users/me/username/available", async (c) => {
+  const { sub } = c.get("user");
+  const policy = await getUsernamePolicy();
+  if (!policy.enabled || inPractice() || sub.startsWith("prac_") || !(await hasColumn("users", "username"))) {
+    return c.json({ error: "username_unavailable", message: "Username checking is currently unavailable." }, 403);
+  }
+  const rate = await consume(`username-available:${sub}`, 30, 60);
+  if (!rate.allowed) {
+    c.header("Retry-After", String(rate.retryAfterSeconds));
+    return c.json({ error: "rate_limited", message: "Too many username checks. Wait a moment." }, 429);
+  }
+  const username = normalizeUsername(c.req.query("u") ?? "");
+  c.header("Cache-Control", "private, no-store");
+  if (!USERNAME_PATTERN.test(username) || username.length < policy.minLength || username.length > policy.maxLength) {
+    return c.json({ username, available: false, reason: "invalid" as const });
+  }
+  if (policy.reserved.includes(username)) {
+    return c.json({ username, available: false, reason: "reserved" as const });
+  }
+  const existing = await db.execute({
+    sql: "SELECT 1 FROM users WHERE username = ? AND id != ? LIMIT 1",
+    args: [username, sub],
+  });
+  if (existing.rows.length > 0) {
+    return c.json({ username, available: false, reason: "taken" as const });
+  }
+  return c.json({ username, available: true });
 });
 
 userRoutes.patch("/users/me/username", async (c) => {
