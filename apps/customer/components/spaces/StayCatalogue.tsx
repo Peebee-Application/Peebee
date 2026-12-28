@@ -20,6 +20,7 @@ import { useGuestAccess } from "../../lib/guest-access";
 import { api, errorMessage, getStoredToken } from "../../lib/api";
 import { useRegisterNavBack } from "../../lib/nav-primary-action";
 import { formatUgx } from "../../lib/order-display";
+import { stayQuoteWindow } from "../../lib/stay-quote-window";
 import { rememberReturnTo } from "../../lib/return-to";
 import { DEMO_STAY_PHOTOS } from "../../lib/practice/spaces";
 import "./spaces.css";
@@ -254,6 +255,7 @@ function StayDetail({ listing, close, requestedHours }: { requestedHours: number
     }
   }
 
+  const reviewedWindow = quote ? stayQuoteWindow(quote.quote, quote.selection) : null;
   const eligibleExtras = listing.extras
     .map((extra, index) => ({ extra, index }))
     .filter(({ extra }) => (extra.unit !== "hour" || mode === "hourly") && (extra.unit !== "night" || mode === "nightly"));
@@ -423,8 +425,17 @@ function StayDetail({ listing, close, requestedHours }: { requestedHours: number
         <div className="sp-card sp-card--pad sp-stack-sm" role="status">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-lg font-bold">Price estimate</h3>
-            <span className="sp-pill sp-pill--green">Available</span>
+            <span className="sp-pill sp-pill--green">Available when checked</span>
           </div>
+          {reviewedWindow ? (
+            <dl className="sp-kv-list">
+              <div className="sp-kv-row"><dt>Stay</dt><dd>{reviewedWindow.mode} · {reviewedWindow.guests}</dd></div>
+              <div className="sp-kv-row"><dt>Arrival (EAT)</dt><dd>{reviewedWindow.start}</dd></div>
+              <div className="sp-kv-row"><dt>Departure (EAT)</dt><dd>{reviewedWindow.end}</dd></div>
+            </dl>
+          ) : (
+            <p className="text-xs text-ink-500">The quoted stay details could not be displayed. Review the dates and times in checkout.</p>
+          )}
           <div className="space-y-2 text-sm">
             {quote.quote.lines.map((line, index) => (
               <p key={index} className="flex justify-between gap-3">
@@ -437,7 +448,7 @@ function StayDetail({ listing, close, requestedHours }: { requestedHours: number
               <span>{ugx(quote.quote.totalUgx)}</span>
             </p>
           </div>
-          <p className="text-xs text-ink-500">No reservation was made and no payment was taken.</p>
+          <p className="text-xs text-ink-500">No reservation was made and no payment was taken. Availability and price are checked again at checkout.</p>
           {checkoutEnabled && (
             <button
               className="ph-primary"
