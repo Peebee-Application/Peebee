@@ -49,3 +49,21 @@ test("Eat home and category directories share exclusive discovery membership", (
   assert.equal(venues.filter(v => foodDiscoveryCategory(v) === "restaurant").length, 2);
   assert.equal(venues.filter(v => foodDiscoveryCategory(v) === "cafe").length, 3);
 });
+
+import { reviewedFoodTotals, foodQuoteBasis } from "./food-quote-review";
+test("food quote review sends each order's own accepted total", () => {
+  const split = {firstPickup:{fee:6000},addedStop:{fee:1500}};
+  assert.deepEqual(reviewedFoodTotals("single",12000,0,6000,null),{current:18000,first:null});
+  assert.deepEqual(reviewedFoodTotals("combined",12000,20000,7500,split),{current:13500,first:26000});
+  assert.deepEqual(reviewedFoodTotals("join",12000,0,7500,split),{current:13500,first:null});
+  assert.deepEqual(reviewedFoodTotals("combined",12000,20000,6000,{firstPickup:{fee:6000},addedStop:{fee:0}}),{current:12000,first:26000});
+  for (const fee of [null,-1,1.5,Infinity]) assert.equal(reviewedFoodTotals("single",12000,0,fee,null),null);
+  assert.equal(reviewedFoodTotals("combined",12000,20000,7500,null),null);
+  assert.equal(reviewedFoodTotals("join",12000,0,7400,split),null);
+  assert.equal(reviewedFoodTotals("single",Number.MAX_SAFE_INTEGER,0,1,null),null);
+});
+test("food quote wording does not conflate fallback with route distance", () => {
+  assert.match(foodQuoteBasis(null,false), /Configured delivery fee/);
+  assert.match(foodQuoteBasis(0,false), /Distance-based/);
+  assert.match(foodQuoteBasis(3,true), /first pickup keeps its quoted fee/);
+});

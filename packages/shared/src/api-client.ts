@@ -981,6 +981,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         destinationLng?: number;
         paymentRail?: "escrow" | "float";
         bundleWithOrderId?: string;
+        expectedTotal?: number;
       },
     ) {
       return request<{ order: OrderRow }>(`/v1/restaurants/${restaurantId}/order`, {
