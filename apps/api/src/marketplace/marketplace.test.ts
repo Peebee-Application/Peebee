@@ -836,6 +836,16 @@ test("merchant elite tier: upgrades to elite, manages Store 2.0 theme, smart col
     assert.equal(fullCrmRes.status, 200);
     const fullCrm = (await fullCrmRes.json()) as any;
     assert.equal(fullCrm.customers.length, 200);
+    assert.deepEqual(fullCrm.pagination, { offset: 0, limit: 200, hasMore: true });
+    const secondRes = await req("/merchants/me/crm-customers?offset=200&limit=200");
+    assert.equal(secondRes.status, 200);
+    const second = (await secondRes.json()) as any;
+    assert.equal(second.customers.length, 50);
+    assert.deepEqual(second.pagination, { offset: 200, limit: 200, hasMore: false });
+    assert.deepEqual(second.summary, fullCrm.summary);
+    assert.equal(new Set([...fullCrm.customers, ...second.customers].map((row: any) => row.id)).size, 250);
+    assert.equal((await req("/merchants/me/crm-customers?offset=-1&limit=50")).status, 400);
+    assert.equal((await req("/merchants/me/crm-customers?limit=201")).status, 400);
     assert.deepEqual(fullCrm.summary, {
       totalCustomers: 250, vipCount: 63, repeatCount: 63, b2bCount: 62, totalLoyaltyBalanceUgx: 267600,
     });
