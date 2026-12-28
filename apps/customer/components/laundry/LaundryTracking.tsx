@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { parseWorkDate } from "../work/work-utils";
 import { plain, ugx } from "./laundry-data";
+import { laundryClosedStatus } from "./laundry-closed-status";
 
 type Step = "booked" | "rider_pickup" | "picked_up" | "received" | "approval" | "washing" | "ready" | "rider_assigned" | "out_for_delivery" | "delivered";
 /** What the customer follows. Like food, they never meet the laundry: riders carry their own bags both ways. */
@@ -53,7 +54,8 @@ function position(steps: Step[], laundry: WorkLaundryDetail, awaiting: boolean):
 export function LaundryTracking({ job, laundry, busy, onApprove, onReturn }: {
   job: WorkJob; laundry: WorkLaundryDetail; busy: string | null; onApprove: () => Promise<void>; onReturn: () => Promise<void>;
 }) {
-  const live = !["cancelled", "refunded", "expired"].includes(job.status);
+  const closed = laundryClosedStatus(job.status);
+  const live = !closed;
   const policy = laundry.policy;
   const awaiting = live && policy?.status === "awaiting_approval" && job.status === "in_progress";
   // A counter price (order sent without approved bags) is a new total; a bag policy check is an extra charge.
@@ -77,6 +79,18 @@ export function LaundryTracking({ job, laundry, busy, onApprove, onReturn }: {
   const activeLeg = laundry.stage === "booked" ? { leg: pickupLeg, label: "Pickup rider", note: "To the laundry" }
     : ["delivery_requested", "out_for_delivery"].includes(laundry.stage) ? { leg: deliveryLeg, label: "Delivery rider", note: "To you" } : null;
   const decided = policy?.status === "approved" ? "Approved" : policy?.status === "return_as_is" ? (policy.kind === "counter" ? "Returned unwashed" : "Returned as they are") : null;
+
+  if (closed) return (
+    <>
+      <section className="lp-card lp-sum" aria-label="Laundry order status" role="status">
+        <h2 className="text-lg font-bold">{closed.title}</h2>
+        <p className="text-sm text-ink-500">{closed.detail}</p>
+        {job.cancelReason ? <p className="text-sm">Reason: {job.cancelReason}</p> : null}
+        <Link href="/wallet" className="font-bold underline">Review Wallet</Link>
+        <Link href="/help" className="font-bold underline">Contact Peebee support</Link>
+      </section>
+    </>
+  );
 
   return (
     <>
