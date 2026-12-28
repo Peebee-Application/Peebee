@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../../../lib/api";
 import { downloadCsv } from "../../../../lib/csv";
 import { formatUgx } from "../../../../lib/order-display";
+import { rslaBarPercent, rslaReportMonth } from "../../../../lib/rsla-chart-display";
 
 const LOAN_STATUS_LABEL: Record<keyof StageReports["loansCount"], string> = {
   pending: "Pending",
@@ -19,9 +20,30 @@ const LOAN_STATUS_LABEL: Record<keyof StageReports["loansCount"], string> = {
 const TABS = ["Contributions", "Loans", "Member Activity", "Cycle Insights"] as const;
 type Tab = (typeof TABS)[number];
 
-function monthLabel(key: string): string {
-  const [y, m] = key.split("-");
-  return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString("en-UG", { month: "short" });
+type MonthlyValue = "contributions" | "loans" | "repayments" | "activeContributors";
+const reportValue = (value: number, key: MonthlyValue) =>
+  Number.isFinite(value) && value >= 0 ? (key === "activeContributors" ? String(value) : formatUgx(value)) : "Unavailable";
+
+function MonthlyValues({ series, columns }: {
+  series: StageReports["monthlySeries"];
+  columns: { key: MonthlyValue; label: string }[];
+}) {
+  return (
+    <details className="mt-3 text-xs">
+      <summary className="cursor-pointer font-semibold text-ink">Show monthly values</summary>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full text-left">
+          <thead><tr><th scope="col" className="py-1 pr-3">Month (EAT)</th>{columns.map(c => <th scope="col" key={c.key} className="py-1 text-right">{c.label}</th>)}</tr></thead>
+          <tbody>{series.map(row => (
+            <tr key={row.month}>
+              <th scope="row" className="py-1 pr-3 font-medium">{rslaReportMonth(row.month, true)}</th>
+              {columns.map(c => <td key={c.key} className="py-1 text-right">{reportValue(row[c.key], c.key)}</td>)}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </details>
+  );
 }
 
 const PIE_COLORS = ["#C9A227", "#101010", "#2F855A", "#B45309", "#7C3AED", "#DB2777", "#0891B2", "#DC2626", "#4B5563", "#65A30D"];
@@ -32,22 +54,25 @@ function MiniBarChart({ series, valueKey, color, label }: {
   color: string;
   label: string;
 }) {
-  const max = Math.max(1, ...series.map((s) => s[valueKey]));
+  const max = Math.max(1, ...series.map((s) => s[valueKey]).filter(Number.isFinite));
   return (
     <div className="home-card !py-3">
       <p className="mb-3 text-xs font-bold uppercase tracking-wide text-ink-500">{label}</p>
-      <div className="flex h-28 items-end gap-1.5">
+      <div aria-hidden="true" className="flex h-28 items-end gap-1.5">
         {series.map((s) => (
-          <div key={s.month} className="flex flex-1 flex-col items-center gap-1">
-            <div
-              className="w-full rounded-t"
-              style={{ height: `${Math.max(2, (s[valueKey] / max) * 100)}%`, backgroundColor: color }}
-              title={valueKey === "activeContributors" ? String(s[valueKey]) : formatUgx(s[valueKey])}
-            />
-            <span className="text-[9px] text-ink-500">{monthLabel(s.month)}</span>
+          <div key={s.month} className="flex h-full min-w-0 flex-1 flex-col items-center gap-1">
+            <div className="flex w-full flex-1 items-end">
+              <div
+                className="w-full rounded-t"
+                style={{ height: `${rslaBarPercent(s[valueKey], max)}%`, backgroundColor: color }}
+                title={reportValue(s[valueKey], valueKey)}
+              />
+            </div>
+            <span className="text-[9px] text-ink-500">{rslaReportMonth(s.month)}</span>
           </div>
         ))}
       </div>
+      <MonthlyValues series={series} columns={[{ key: valueKey, label: valueKey === "activeContributors" ? "Members" : "Amount (UGX)" }]} />
     </div>
   );
 }
@@ -70,10 +95,11 @@ function TrendLineChart({ series }: { series: StageReports["monthlySeries"] }) {
           <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#101010]" />Loans</span>
         </div>
       </div>
-      <svg viewBox={`0 0 ${w} ${h}`} className="h-28 w-full">
+      <svg aria-hidden="true" viewBox={`0 0 ${w} ${h}`} className="h-28 w-full">
         <polyline points={points("contributions")} fill="none" stroke="#C9A227" strokeWidth="2" />
         <polyline points={points("loans")} fill="none" stroke="#101010" strokeWidth="2" />
       </svg>
+      <MonthlyValues series={series} columns={[{ key: "contributions", label: "Contributions (UGX)" }, { key: "loans", label: "Loans (UGX)" }]} />
     </div>
   );
 }
@@ -105,7 +131,7 @@ function VisibleSavingsPie({ topSavers }: { topSavers: StageReports["topSavers"]
     <div className="home-card !py-3">
       <p className="mb-3 text-xs font-bold uppercase tracking-wide text-ink-500">Share of displayed confirmed savings</p>
       <div className="flex items-center gap-4">
-        <svg viewBox="0 0 100 100" className="h-28 w-28 shrink-0">
+        <svg aria-hidden="true" viewBox="0 0 100 100" className="h-28 w-28 shrink-0">
           {slices.map((s, i) => (
             s.fraction === 1
               ? <circle key={i} cx={cx} cy={cy} r={radius} fill={s.color} />
@@ -113,7 +139,7 @@ function VisibleSavingsPie({ topSavers }: { topSavers: StageReports["topSavers"]
           ))}
         </svg>
         <ul className="min-w-0 flex-1 space-y-1">
-          {slices.slice(0, 6).map((s, i) => (
+          {slices.map((s, i) => (
             <li key={i} className="flex items-center gap-1.5 text-xs">
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
               <span className="min-w-0 flex-1 truncate text-ink">{s.name}</span>
