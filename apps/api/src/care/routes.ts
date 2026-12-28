@@ -3,7 +3,8 @@ import { z } from "zod";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasTable } from "../lib/schema.js";
-import { requireAuth, requireRole } from "../auth/middleware.js";
+import { requireAuth, requireRole, type RequestUser } from "../auth/middleware.js";
+import { requirePermission } from "../admin/permissions.js";
 import { logActivity } from "../admin/activity.js";
 import {
   DEFAULT_CARE_FEATURE_FLAGS,
@@ -25,9 +26,18 @@ function todayKampala(): string {
   return new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-function getUserId(c: { get: (key: string) => unknown }): string {
-  const u = c.get("user") as { id?: string; sub?: string } | undefined;
-  return String(u?.id ?? u?.sub ?? "");
+function getUserId(c: { get: (key: "user") => RequestUser | undefined }): string {
+  const u = c.get("user");
+  return String(u?.sub ?? "");
+}
+
+function getAdminActor(c: { get: (key: "user") => RequestUser | undefined }) {
+  const u = c.get("user");
+  return {
+    sub: String(u?.sub ?? ""),
+    name: String(u?.name ?? "Admin"),
+    adminRole: (u?.adminRole ?? "super_admin") as NonNullable<RequestUser["adminRole"]>,
+  };
 }
 
 function makeRef(prefix: string): string {
@@ -689,47 +699,70 @@ careRoutes.post("/partner/subscriptions/subscribe", async (c) => {
 
 careRoutes.use("/admin/*", requireAuth, requireRole("admin"));
 
-careRoutes.get("/admin/verifications/pending", async (c) => {
-  const facilities = await db.execute({ sql: `SELECT id, name, facility_type, license_number, licensing_body, verification_status, created_at FROM care_facilities WHERE verification_status = 'pending'`, args: [] });
-  const practitioners = await db.execute({ sql: `SELECT id, full_name, registration_number, licensing_body, practitioner_type, verification_status, created_at FROM care_practitioners WHERE verification_status = 'pending'`, args: [] });
-  const affiliations = await db.execute({ sql: `SELECT id, practitioner_id, facility_id, affiliation_type, status, created_at FROM care_affiliations WHERE status = 'pending'`, args: [] });
+careRoutes.get("/admin/verifications/pending", requirePermission("care.view"), async (c) => {
+  if (!(await hasTable("care_facilities"))) {
+    return c.json({ facilities: [], practitioners: [], affiliations: [] });
+  }
+  const facilities = await db.execute({ sql: `SELECT id, name, facility_type, license_number, licensing_body, license_expires_at, district, area, verification_status, created_at FROM care_facilities WHERE verification_status = 'pending' ORDER BY created_at DESC`, args: [] });
+  const practitioners = await db.execute({ sql: `SELECT id, full_name, registration_number, licensing_body, license_expires_at, qualifications, specialties_json, practitioner_type, verification_status, created_at FROM care_practitioners WHERE verification_status = 'pending' ORDER BY created_at DESC`, args: [] });
+  const affiliations = await db.execute({
+    sql: `SELECT a.id, a.practitioner_id, p.full_name AS practitioner_name, a.facility_id, f.name AS facility_name, a.affiliation_type, a.consultation_fee_ugx, a.status, a.created_at
+          FROM care_affiliations a
+          JOIN care_practitioners p ON p.id = a.practitioner_id
+          JOIN care_facilities f ON f.id = a.facility_id
+          WHERE a.status = 'pending' ORDER BY a.created_at DESC`,
+    args: [],
+  });
   return c.json({ facilities: facilities.rows, practitioners: practitioners.rows, affiliations: affiliations.rows });
 });
 
-careRoutes.post("/admin/verifications/:entityType/:id", async (c) => {
+careRoutes.post("/admin/verifications/:entityType/:id", requirePermission("care.manage"), async (c) => {
   const entityType = c.req.param("entityType") as "facility" | "practitioner" | "affiliation";
-  const id = c.req.param("id");
-  const body = z.object({ status: z.enum(["verified", "active", "suspended", "rejected"]), notes: z.string().default("") }).parse(await c.req.json());
+  if (!["facility", "practitioner", "affiliation"].includes(entityType)) {
+    return c.json({ error: "invalid_entity_type" }, 400);
+  }
+  const id = c.req.param("id") ?? "";
+  if (!id) return c.json({ error: "missing_id" }, 400);
+  const body = z.object({ status: z.enum(["verified", "active", "suspended", "rejected", "expired"]), notes: z.string().default("") }).parse(await c.req.json());
 
+  let previousStatus: string | null = null;
   if (entityType === "facility") {
-    await db.execute({ sql: `UPDATE care_facilities SET verification_status = ?, verified_by_user_id = ?, verified_at = datetime('now') WHERE id = ?`, args: [body.status, getUserId(c), id] });
+    const prev = await db.execute({ sql: `SELECT verification_status FROM care_facilities WHERE id = ?`, args: [id] });
+    previousStatus = prev.rows[0]?.verification_status ? String(prev.rows[0].verification_status) : null;
+    await db.execute({ sql: `UPDATE care_facilities SET verification_status = ?, verified_by_user_id = ?, verified_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`, args: [body.status === "active" ? "verified" : body.status, getUserId(c), id] });
   } else if (entityType === "practitioner") {
-    await db.execute({ sql: `UPDATE care_practitioners SET verification_status = ?, verified_by_user_id = ?, verified_at = datetime('now') WHERE id = ?`, args: [body.status, getUserId(c), id] });
+    const prev = await db.execute({ sql: `SELECT verification_status FROM care_practitioners WHERE id = ?`, args: [id] });
+    previousStatus = prev.rows[0]?.verification_status ? String(prev.rows[0].verification_status) : null;
+    await db.execute({ sql: `UPDATE care_practitioners SET verification_status = ?, verified_by_user_id = ?, verified_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`, args: [body.status === "active" ? "verified" : body.status, getUserId(c), id] });
   } else if (entityType === "affiliation") {
-    await db.execute({ sql: `UPDATE care_affiliations SET status = ?, approved_by_admin_at = datetime('now') WHERE id = ?`, args: [body.status === "verified" ? "active" : body.status, id] });
+    const prev = await db.execute({ sql: `SELECT status FROM care_affiliations WHERE id = ?`, args: [id] });
+    previousStatus = prev.rows[0]?.status ? String(prev.rows[0].status) : null;
+    const mapped = body.status === "verified" ? "active" : body.status === "rejected" || body.status === "expired" ? "ended" : body.status;
+    await db.execute({ sql: `UPDATE care_affiliations SET status = ?, approved_by_admin_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`, args: [mapped, id] });
   }
 
   await db.execute({
-    sql: `INSERT INTO care_verification_history (id, entity_type, entity_id, new_status, actor_user_id, notes) VALUES (?, ?, ?, ?, ?, ?)`,
-    args: [newId("care"), entityType, id, body.status, getUserId(c), body.notes],
+    sql: `INSERT INTO care_verification_history (id, entity_type, entity_id, previous_status, new_status, actor_user_id, notes) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    args: [newId("care"), entityType, id, previousStatus, body.status, getUserId(c), body.notes],
   });
   await logActivity({
-    actor: { sub: getUserId(c), name: "Admin", adminRole: "super_admin" },
+    actor: getAdminActor(c),
     action: `care_${entityType}_verification`,
     entityType,
     entityId: id,
     summary: `Set ${entityType} ${id} verification to ${body.status}`,
+    before: { status: previousStatus },
     after: { status: body.status },
   });
   return c.json({ entityType, id, status: body.status });
 });
 
-careRoutes.get("/admin/feature-flags", async (c) => {
+careRoutes.get("/admin/feature-flags", requirePermission("care.view"), async (c) => {
   const flags = await getCareFeatureFlags();
   return c.json({ flags });
 });
 
-careRoutes.put("/admin/feature-flags", async (c) => {
+careRoutes.put("/admin/feature-flags", requirePermission("settings.manage"), async (c) => {
   const body = z.record(z.string(), z.boolean()).parse(await c.req.json());
   const current = await getCareFeatureFlags();
   const next: CareFeatureFlags = { ...DEFAULT_CARE_FEATURE_FLAGS, ...current, ...body };
@@ -740,17 +773,21 @@ careRoutes.put("/admin/feature-flags", async (c) => {
     args: [JSON.stringify(next)],
   });
   await logActivity({
-    actor: { sub: getUserId(c), name: "Admin", adminRole: "super_admin" },
+    actor: getAdminActor(c),
     action: "care_feature_flags_updated",
     entityType: "settings",
     entityId: "care_feature_flags",
     summary: "Updated Peebee Care feature flags",
+    before: current,
     after: next,
   });
   return c.json({ flags: next });
 });
 
-careRoutes.get("/admin/dashboard", async (c) => {
+careRoutes.get("/admin/dashboard", requirePermission("care.view"), async (c) => {
+  if (!(await hasTable("care_appointments"))) {
+    return c.json({ appointments_by_status: [], facility_subscriptions: [], open_incidents: 0, expiring_soon: 0 });
+  }
   const appts = await db.execute({
     sql: `SELECT status, COUNT(*) AS cnt FROM care_appointments GROUP BY status`,
     args: [],
@@ -759,7 +796,15 @@ careRoutes.get("/admin/dashboard", async (c) => {
     sql: `SELECT subscription_plan_code, COUNT(*) AS cnt FROM care_facilities GROUP BY subscription_plan_code`,
     args: [],
   });
-  return c.json({ appointments_by_status: appts.rows, facility_subscriptions: subs.rows });
+  const incidents = await db.execute({
+    sql: `SELECT COUNT(*) AS cnt FROM care_incidents WHERE status IN ('open', 'investigating')`,
+    args: [],
+  });
+  return c.json({
+    appointments_by_status: appts.rows,
+    facility_subscriptions: subs.rows,
+    open_incidents: Number(incidents.rows[0]?.cnt ?? 0),
+  });
 });
 
 // ============================================================================
