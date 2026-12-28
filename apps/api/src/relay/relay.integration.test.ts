@@ -11,7 +11,7 @@ import { splitSqlStatements } from "../db/split-sql.js";
 import { orderRoutes } from "../orders/routes.js";
 import { relayRoutes } from "./routes.js";
 import { resetSchemaCache } from "../lib/schema.js";
-import { setPlatformEnvironment } from "../lib/settings.js";
+import { getSettingRaw, setPlatformEnvironment, setSetting } from "../lib/settings.js";
 import { reconcilePayment } from "../payments/reconciliation.js";
 
 // The payment mocks settle from a hash of the provider reference; pick references that do / don't succeed.
@@ -106,6 +106,59 @@ test("relay delivery: boda -> matatu -> boda with coded handoffs and split payou
       assert.equal(there.relay?.routeCode, "KAM ⇄ ENT");
       assert.equal(there.relay?.routeName, "Kampala - Entebbe", "the full name is kept for older clients");
       assert.equal((await quoteFor(DOOR, PICKUP)).relay?.direction, "ENT - KAM");
+    });
+
+    await t.test("quote compares road-priced routes, not the approximate winner", async () => {
+      const secondBoard = { lat: 0.31, lng: 32.60 };
+      const secondDrop = { lat: 0.05, lng: 32.45 };
+      const alternative = await call("staff", "admin/relay/routes", {
+        name: "Alternative route", stageAName: "Alternative boarding", stageALat: secondBoard.lat, stageALng: secondBoard.lng,
+        stageBName: "Alternative drop", stageBLat: secondDrop.lat, stageBLng: secondDrop.lng, parcelFare: 6000,
+      });
+      assert.equal(alternative.status, 201);
+      const alternativeId = ((await alternative.json()) as { id: string }).id;
+      const originalProvider = await getSettingRaw("maps_active_provider");
+      const originalRouter = await getSettingRaw("routing_server_url");
+      const originalFetch = globalThis.fetch;
+      try {
+        await setSetting("maps_active_provider", "streetmaps");
+        await setSetting("routing_server_url", "");
+        assert.equal((await quoteFor(PICKUP, DOOR)).relay?.routeName, "Kampala - Entebbe", "fallback estimate prefers the nearby stages");
+
+        const pair = (from: typeof PICKUP, to: typeof DOOR) => `${from.lng},${from.lat};${to.lng},${to.lat}`;
+        const direct = pair(PICKUP, DOOR);
+        const primary = [pair(PICKUP, KAMPALA), pair(ENTEBBE, DOOR)];
+        const secondary = [pair(PICKUP, secondBoard), pair(secondDrop, DOOR)];
+        const calls = new Set<string>();
+        let inaccessible = false;
+        globalThis.fetch = (async (input) => {
+          const url = new URL(String(input));
+          const coords = decodeURIComponent(url.pathname.split("/").at(-1)!);
+          calls.add(coords);
+          const distance = coords === direct ? 35_000 : primary.includes(coords) ? (inaccessible ? 18_000 : 7_000) : secondary.includes(coords) ? (inaccessible ? 18_000 : 2_000) : null;
+          // All routing is mocked; no external service is contacted.
+          if (url.hostname !== "routing.test" || distance === null) return new Response("{}", { status: 400 });
+          return new Response(JSON.stringify({ code: "Ok", routes: [{ legs: [{ distance }] }] }), { status: 200 });
+        }) as typeof fetch;
+        await setSetting("routing_server_url", "https://routing.test");
+        const quoted = (await (await call("customer", `relay/quote?pickupLat=${PICKUP.lat}&pickupLng=${PICKUP.lng}&destinationLat=${DOOR.lat}&destinationLng=${DOOR.lng}`)).json()) as {
+          relay: { routeName: string; total: number; legs: { distanceKm: number; fee: number }[] } | null;
+        };
+        assert.equal(quoted.relay?.routeName, "Alternative route", "the mocked road-based access prices reverse the approximate ranking");
+        assert.equal(quoted.relay?.total, 14000);
+        assert.deepEqual(quoted.relay?.legs.map((leg) => leg.fee), [4000, 6000, 4000]);
+        assert.equal(quoted.relay?.legs[0].distanceKm, 2);
+        assert.equal(quoted.relay?.legs[2].distanceKm, 2);
+        assert.ok([...primary, ...secondary, direct].every((leg) => calls.has(leg)), "all viable candidates and direct distance were priced");
+
+        inaccessible = true;
+        assert.equal((await quoteFor(PICKUP, DOOR)).relay, null, "no relay when both candidates require at least as much boda travel as direct");
+      } finally {
+        globalThis.fetch = originalFetch;
+        await setSetting("routing_server_url", originalRouter);
+        await setSetting("maps_active_provider", originalProvider);
+        await client.execute({ sql: "DELETE FROM relay_routes WHERE id = ?", args: [alternativeId] });
+      }
     });
 
     await t.test("staff set ticket codes; the route runs both ways, KLA - EBB and EBB - KLA", async () => {

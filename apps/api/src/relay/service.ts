@@ -6,7 +6,7 @@ import { isGuestOrder } from "../guest/service.js";
 import { roundFare } from "@peebee/shared";
 import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
-import { getRoadSettings, roadLegsKm } from "../lib/road-distance.js";
+import { roadKm } from "../lib/road-distance.js";
 import { newId } from "../lib/ids.js";
 import { riderPayout } from "../lib/monetization.js";
 import { randomInt } from "../lib/random.js";
@@ -87,9 +87,9 @@ export async function relayReady(): Promise<boolean> {
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /**
- * The cheapest relay for a delivery, or null when it should go on one boda as usual.
- * Distances follow the road. A rider collecting from several stores first starts at
- * `opts.start` and rides `opts.leadInKm` before `pickup` (the last store); `opts.tripKm`
+ * The lowest priced eligible door-to-door relay estimate, or null when it should go on one boda as usual.
+ * Compare all candidates using available road routing (or the configured distance estimate).
+ * A rider collecting from several stores first starts at `opts.start` and rides `opts.leadInKm` before `pickup` (the last store); `opts.tripKm`
  * is the whole one-rider trip, which decides whether a relay is worth offering.
  */
 export async function planRelay(
@@ -99,12 +99,22 @@ export async function planRelay(
 ): Promise<RelayPlan | null> {
   const settings = await getRelaySettings();
   if (!settings.enabled || !(await relayReady())) return null;
-  const { factor } = await getRoadSettings();
-  const road = (a: Point, b: Point) => haversineKm(a.lat, a.lng, b.lat, b.lng) * factor;
   const leadInKm = opts.leadInKm ?? 0;
   const start = opts.start ?? pickup;
-  const directKm = opts.tripKm ?? road(pickup, destination);
-  if (directKm < settings.minDistanceKm) return null;
+  // Use the same routing/fallback implementation for the direct trip and every
+  // candidate boda leg. Cache identical legs while evaluating multiple routes.
+  const distances = new Map<string, Promise<number>>();
+  const road = (a: Point, b: Point) => {
+    const key = JSON.stringify([a.lat, a.lng, b.lat, b.lng]);
+    let distance = distances.get(key);
+    if (!distance) {
+      distance = roadKm(a, b);
+      distances.set(key, distance);
+    }
+    return distance;
+  };
+  const directKm = opts.tripKm ?? (leadInKm + await road(pickup, destination));
+  if (!Number.isFinite(directKm) || directKm < settings.minDistanceKm) return null;
 
   const relayWorld = await getPlatformEnvironment();
   const routes = ((await db.execute("SELECT * FROM relay_routes WHERE active = 1")).rows as Row[]).filter((r) => visibleHere(relayWorld, String(r.id)));
@@ -138,10 +148,13 @@ export async function planRelay(
       { lat: board.stage.lat, lng: board.stage.lng, index: stages.indexOf(board.stage) },
       { lat: alight.lat, lng: alight.lng, index: alightIndex },
     );
-    const firstKm = leadInKm + board.km * factor;
-    const lastKm = road(alight, destination);
-    // The matatu has to actually carry it most of the way.
-    if (firstKm + lastKm >= directKm) continue;
+    // Refine every geographically eligible candidate BEFORE comparing prices.
+    // A longer access leg on the road can reverse the straight-line ranking.
+    const [toBoard, toDoor] = await Promise.all([road(pickup, board.stage), road(alight, destination)]);
+    const firstKm = leadInKm + toBoard;
+    const lastKm = toDoor;
+    // The two boda legs must be shorter than taking one boda all the way.
+    if (!Number.isFinite(firstKm) || !Number.isFinite(lastKm) || firstKm < 0 || lastKm < 0 || firstKm + lastKm >= directKm) continue;
     const legs: RelayLegPlan[] = [
       {
         leg: 1, kind: "boda", fromName: start.name || pickup.name || "Pickup", fromLat: start.lat, fromLng: start.lng,
@@ -159,7 +172,7 @@ export async function planRelay(
       },
     ];
     const total = legs.reduce((sum, leg) => sum + leg.fee, 0);
-    if (!best || total < best.total) {
+    if (!best || total < best.total || (total === best.total && String(route.id) < best.routeId)) {
       const meetStages = dropMode === "station" && stagePickup
         ? rest
             .map((stage) => ({ ...stage, distanceKm: round1(haversineKm(stage.lat, stage.lng, destination.lat, destination.lng)) }))
@@ -174,23 +187,7 @@ export async function planRelay(
       };
     }
   }
-  return best ? withRoadDistances(best, pickup, leadInKm) : null;
-}
-
-/** With a routing server, the chosen plan's boda legs get their true road distances and fees. */
-async function withRoadDistances(plan: RelayPlan, pickup: Point, leadInKm: number): Promise<RelayPlan> {
-  if (!(await getRoadSettings()).routingServerUrl) return plan;
-  const { deliveryRatePerKm, minimumDeliveryFee } = await getDeliverySettings();
-  const [first, , last] = plan.legs;
-  const [toBoard] = await roadLegsKm([pickup, { lat: first.toLat, lng: first.toLng }]);
-  const [toDoor] = await roadLegsKm([{ lat: last.fromLat, lng: last.fromLng }, { lat: last.toLat, lng: last.toLng }]);
-  first.distanceKm = round1(leadInKm + toBoard);
-  last.distanceKm = round1(toDoor);
-  first.fee = roundFare(first.distanceKm * deliveryRatePerKm, minimumDeliveryFee);
-  last.fee = roundFare(last.distanceKm * deliveryRatePerKm, minimumDeliveryFee);
-  plan.total = plan.legs.reduce((sum, leg) => sum + leg.fee, 0);
-  if (plan.dropMode === "station") plan.collectTotal = first.fee + plan.legs[1].fee;
-  return plan;
+  return best;
 }
 
 /** Migration 0106 adds defined route stages and meeting the matatu. */
