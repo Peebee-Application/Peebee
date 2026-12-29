@@ -104,16 +104,21 @@ dealRoutes.get("/car/deals/owner", async (c) => {
   const hasReqEnv = await hasColumn("driver_requests", "environment");
   const hasSandboxRentCol = await hasColumn("vehicle_assignments", "rent_paid_total_sandbox");
   const rentCol = environment === "sandbox" && hasSandboxRentCol ? "rent_paid_total_sandbox" : "rent_paid_total";
+  const asgEnvSql = hasAsgEnv
+    ? environment === "sandbox"
+      ? " AND (a.environment = 'sandbox' OR a.id LIKE 'prac_%' OR EXISTS (SELECT 1 FROM users u WHERE u.id = a.driver_id AND (u.is_demo = 1 OR u.id LIKE 'prac_%' OR u.id LIKE 'demo_%')))"
+      : " AND a.environment = 'live'"
+    : "";
   const vehicles = (await db.execute({
     sql: `SELECT v.id, v.plate, v.make, v.model, v.status, t.open_to_drivers, t.fee_type, t.owner_share_percent, t.rent_amount, t.rent_period, t.notes,
                  a.driver_id, d.name AS driver_name, a.assigned_at, a.fee_type AS deal_fee_type, a.owner_share_percent AS deal_share, a.rent_amount AS deal_rent,
                  a.rent_period AS deal_period, a.${rentCol} AS effective_rent_paid_total
           FROM vehicles v
           LEFT JOIN vehicle_terms t ON t.vehicle_id = v.id
-          LEFT JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.status = 'active'${hasAsgEnv ? " AND a.environment = ?" : ""}
+          LEFT JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.status = 'active'${asgEnvSql}
           LEFT JOIN users d ON d.id = a.driver_id
           WHERE v.owner_id = ? ORDER BY v.created_at DESC`,
-    args: hasAsgEnv ? [environment, user.sub] : [user.sub],
+    args: [user.sub],
   })).rows as Row[];
   const requests = (await db.execute({
     sql: `SELECT r.id, r.vehicle_id, v.plate, r.driver_id, d.name AS driver_name, r.fee_type, r.owner_share_percent, r.rent_amount, r.rent_period, r.created_at,
@@ -307,11 +312,16 @@ dealRoutes.get("/car/deals/my", async (c) => {
           WHERE r.driver_id = ?${hasReqEnv ? " AND r.environment = ?" : ""} ORDER BY r.created_at DESC LIMIT 30`,
     args: hasReqEnv ? [user.sub, environment] : [user.sub],
   })).rows as Row[];
+  const asgEnvSql = hasAsgEnv
+    ? environment === "sandbox"
+      ? " AND (a.environment = 'sandbox' OR a.id LIKE 'prac_%' OR EXISTS (SELECT 1 FROM users u WHERE u.id = a.driver_id AND (u.is_demo = 1 OR u.id LIKE 'prac_%' OR u.id LIKE 'demo_%')))"
+      : " AND a.environment = 'live'"
+    : "";
   const assignments = (await db.execute({
     sql: `SELECT a.id, a.vehicle_id, v.plate, v.make, v.model, o.name AS owner_name, v.owner_id, a.assigned_at, a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.${rentCol} AS effective_rent_paid_total
           FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id JOIN users o ON o.id = v.owner_id
-          WHERE a.driver_id = ? AND a.status = 'active'${hasAsgEnv ? " AND a.environment = ?" : ""}`,
-    args: hasAsgEnv ? [user.sub, environment] : [user.sub],
+          WHERE a.driver_id = ? AND a.status = 'active'${asgEnvSql}`,
+    args: [user.sub],
   })).rows as Row[];
   const asOf = new Date();
   return c.json({

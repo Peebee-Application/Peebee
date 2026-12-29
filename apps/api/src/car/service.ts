@@ -329,6 +329,11 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
   const hasAsgEnv = await hasColumn("vehicle_assignments", "environment");
   const hasSandboxRentCol = await hasColumn("vehicle_assignments", "rent_paid_total_sandbox");
   const rentCol = environment === "sandbox" && hasSandboxRentCol ? "rent_paid_total_sandbox" : "rent_paid_total";
+  const asgEnvSql = hasAsgEnv
+    ? environment === "sandbox"
+      ? " AND (a.environment = 'sandbox' OR a.id LIKE 'prac_%' OR EXISTS (SELECT 1 FROM users u WHERE u.id = a.driver_id AND (u.is_demo = 1 OR u.id LIKE 'prac_%' OR u.id LIKE 'demo_%')))"
+      : " AND a.environment = 'live'"
+    : "";
   const assignment = reservation ? (await db.execute({
     sql: `SELECT id AS assignment_id, ${rentCol} AS effective_rent_paid_total FROM vehicle_assignments WHERE id = ?`,
     args: [String(reservation.assignment_id)],
@@ -336,8 +341,8 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     await db.execute({
       sql: `SELECT v.id, v.owner_id, a.id AS assignment_id, a.assigned_at${withTerms ? `, a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.${rentCol} AS effective_rent_paid_total` : ""}
             FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id
-            WHERE a.driver_id = ? AND a.status = 'active'${hasAsgEnv ? " AND a.environment = ?" : ""} ORDER BY (v.id = ?) DESC LIMIT 1`,
-      args: hasAsgEnv ? [driverId, environment, String(booking.vehicle_id ?? "")] : [driverId, String(booking.vehicle_id ?? "")],
+            WHERE a.driver_id = ? AND a.status = 'active'${asgEnvSql} ORDER BY (v.id = ?) DESC LIMIT 1`,
+      args: [driverId, String(booking.vehicle_id ?? "")],
     })
   ).rows[0] as Row | undefined;
   const deal = agreement ? agreement.deal : snapshot ? (snapshot.deal ?? null) : (withTerms ? dealOf(assignment) : null);
