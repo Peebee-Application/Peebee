@@ -168,6 +168,8 @@ export function CareWaitlistRemindersWalletPanel({ locale }: { locale: CareLocal
   const [reminders, setReminders] = useState<CareReminderSchedule[]>([]);
   const [wallets, setWallets] = useState<CareFamilyWallet[]>([]);
   const [ledger, setLedger] = useState<CareFamilyWalletLedgerEntry[]>([]);
+  const [approversControlDestination, setApproversControlDestination] = useState(false);
+  const [purposeAccountsEnabled, setPurposeAccountsEnabled] = useState(true);
   const [birthDate, setBirthDate] = useState("");
   const [walletLabel, setWalletLabel] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -185,6 +187,8 @@ export function CareWaitlistRemindersWalletPanel({ locale }: { locale: CareLocal
       setReminders(rRes.reminders ?? []);
       setWallets(fRes.wallets ?? []);
       setLedger(fRes.ledger ?? []);
+      setApproversControlDestination(Boolean(fRes.approvers_control_destination));
+      setPurposeAccountsEnabled(fRes.purpose_accounts_enabled !== false);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -286,6 +290,8 @@ export function CareWaitlistRemindersWalletPanel({ locale }: { locale: CareLocal
       <FamilyCareAccountsPanel
         accounts={wallets}
         ledger={ledger}
+        approversControlDestination={approversControlDestination}
+        purposeAccountsEnabled={purposeAccountsEnabled}
         onRefresh={load}
         onNotice={(msg) => setNotice(msg)}
         onError={(msg) => setError(msg || null)}

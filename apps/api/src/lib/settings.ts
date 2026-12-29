@@ -332,6 +332,16 @@ const DEFAULTS = {
   wallet_request_per_hour: "10",
   /** How long a successful transfer key is remembered, in hours. */
   wallet_idempotency_hours: "24",
+  /** When on, Family Care Account managers/approvers decide whether approved withdrawals may go to Peebee Wallet, Mobile Money, or a Purpose Account. When off, the beneficiary chooses freely. */
+  care_family_approvers_control_destination: "0",
+  /** Master switch for Peebee Purpose Accounts (Peebee-only monitored spend accounts). */
+  purpose_accounts_enabled: "1",
+  /** Maximum active Purpose Accounts a customer can own. */
+  purpose_account_max_per_user: "10",
+  /** Default monthly spending cap (UGX) for a newly created Purpose Account. */
+  purpose_account_default_monthly_limit_ugx: "500000",
+  /** Maximum monthly spending cap (UGX) allowed on any Purpose Account. */
+  purpose_account_max_monthly_limit_ugx: "20000000",
   /** Money-moved alerts. SMS defaults off because each message is charged. */
   wallet_alert_email_sent: "1",
   wallet_alert_email_received: "1",
@@ -1903,6 +1913,8 @@ export async function getWalletAccountSettings() {
     maxAccounts, suggested, transferPerHour, lookupPerHour, sharePerHour, freezeEnabled, sendFromShared, providerTransfersEnabled,
     contactsMax, nicknames, includeFrozen, requestsEnabled, expiryHours, maxOpen, contactsOnly, allowCancel,
     declinesVisible, laterHours, notify, requestPerHour, idempotencyHours,
+    careFamilyApproversControlDestination, purposeAccountsEnabled, purposeAccountMaxPerUser,
+    purposeAccountDefaultMonthlyLimitUgx, purposeAccountMaxMonthlyLimitUgx,
   ] = await Promise.all([
     getSetting("wallet_max_accounts"),
     getSetting("wallet_suggested_names"),
@@ -1925,6 +1937,11 @@ export async function getWalletAccountSettings() {
     getSetting("wallet_request_notify"),
     getSetting("wallet_request_per_hour"),
     getSetting("wallet_idempotency_hours"),
+    getSetting("care_family_approvers_control_destination"),
+    getSetting("purpose_accounts_enabled"),
+    getSetting("purpose_account_max_per_user"),
+    getSetting("purpose_account_default_monthly_limit_ugx"),
+    getSetting("purpose_account_max_monthly_limit_ugx"),
   ]);
   const names = suggested.split(",").map((n) => n.trim()).filter(Boolean).slice(0, 20);
   return {
@@ -1949,6 +1966,28 @@ export async function getWalletAccountSettings() {
     requestNotify: notify !== "0",
     requestPerHour: clampInt(requestPerHour, DEFAULTS.wallet_request_per_hour, 1, 500),
     idempotencyHours: clampInt(idempotencyHours, DEFAULTS.wallet_idempotency_hours, 1, 24 * 30),
+    careFamilyApproversControlDestination: careFamilyApproversControlDestination === "1",
+    purposeAccountsEnabled: purposeAccountsEnabled !== "0",
+    purposeAccountMaxPerUser: clampInt(purposeAccountMaxPerUser, DEFAULTS.purpose_account_max_per_user, 1, 50),
+    purposeAccountDefaultMonthlyLimitUgx: clampInt(purposeAccountDefaultMonthlyLimitUgx, DEFAULTS.purpose_account_default_monthly_limit_ugx, 10_000, 50_000_000),
+    purposeAccountMaxMonthlyLimitUgx: clampInt(purposeAccountMaxMonthlyLimitUgx, DEFAULTS.purpose_account_max_monthly_limit_ugx, 50_000, 100_000_000),
+  };
+}
+
+export async function getPurposeAccountSettings() {
+  const [enabled, maxPerUser, defaultMonthlyLimitUgx, maxMonthlyLimitUgx, approversControlDestination] = await Promise.all([
+    getSetting("purpose_accounts_enabled"),
+    getSetting("purpose_account_max_per_user"),
+    getSetting("purpose_account_default_monthly_limit_ugx"),
+    getSetting("purpose_account_max_monthly_limit_ugx"),
+    getSetting("care_family_approvers_control_destination"),
+  ]);
+  return {
+    enabled: enabled !== "0",
+    maxPerUser: clampInt(maxPerUser, DEFAULTS.purpose_account_max_per_user, 1, 50),
+    defaultMonthlyLimitUgx: clampInt(defaultMonthlyLimitUgx, DEFAULTS.purpose_account_default_monthly_limit_ugx, 10_000, 50_000_000),
+    maxMonthlyLimitUgx: clampInt(maxMonthlyLimitUgx, DEFAULTS.purpose_account_max_monthly_limit_ugx, 50_000, 100_000_000),
+    careFamilyApproversControlDestination: approversControlDestination === "1",
   };
 }
 
