@@ -117,6 +117,7 @@ export function ManageCelebrationHub({
   guests,
   giftsTotalUgx,
   giftsCount,
+  giftsAreRecent = false,
   wishesCount,
   updatesCount,
   commentsCount,
@@ -141,6 +142,7 @@ export function ManageCelebrationHub({
   guests: GuestVM[];
   giftsTotalUgx: number;
   giftsCount: number;
+  giftsAreRecent?: boolean;
   wishesCount: number;
   updatesCount: number;
   commentsCount?: number;
@@ -187,8 +189,8 @@ export function ManageCelebrationHub({
   if (isOwner && giftsVisible) {
     tools.push({
       id: "gifts",
-      label: "Gifts received",
-      value: giftsCount ? ugx(giftsTotalUgx) : "Optional",
+      label: giftsAreRecent ? "Recent gifts" : "Recorded gifts",
+      value: giftsCount ? ugx(giftsTotalUgx) : giftsAreRecent ? "Total unavailable" : "Optional",
       icon: Gift,
       onClick: () => onNavigate("gifts"),
     });
@@ -936,26 +938,33 @@ export function CheckInStaffSheet({
 
 export function GiftsReceivedScreen({
   gifts,
+  giftSummary,
   giftsEnabled,
   onToggleGifts,
   busy,
 }: {
   gifts: GiftRecordVM[];
+  giftSummary?: { count: number; totalUgx: number } | null;
   giftsEnabled: boolean;
   onToggleGifts?: (enabled: boolean) => void;
   busy?: boolean;
 }) {
-  const total = gifts.reduce((sum, g) => sum + g.amountUgx, 0);
+  const recentTotal = gifts.reduce((sum, g) => sum + g.amountUgx, 0);
+  const total = giftSummary?.totalUgx ?? recentTotal;
+  const count = giftSummary?.count ?? gifts.length;
+  const recentOnly = giftSummary === null;
 
   return (
     <div className="cc cc-root">
-      <Heading title="Gifts" count={gifts.length} sub="Paid directly to your Peebee wallet" />
+      <Heading title="Gifts" count={count} sub="Gift records for this celebration" />
 
       <div className="cc-char">
-        <p className="cc-k">Total received · UGX 0 fee</p>
+        <p className="cc-k">{recentOnly ? "Recent recorded gifts" : "Total recorded gifts"}</p>
         <div className="cc-big">{ugx(total)}</div>
         <p className="cc-sm" style={{ marginTop: 6 }}>
-          {plural(gifts.length, "optional gift")} · RSVP and entry never require payment.
+          {plural(count, "optional gift")} · RSVP and entry never require payment.
+          {recentOnly ? " Full-history total unavailable." : count > gifts.length ? ` Showing the latest ${gifts.length} of ${count} records.` : ""}
+          {" This is not your current wallet balance."}
         </p>
       </div>
 
@@ -977,7 +986,7 @@ export function GiftsReceivedScreen({
       {gifts.length === 0 ? (
         <div className="cc-card cc-empty">
           <span className="cc-ico" aria-hidden><Gift size={28} /></span>
-          <div className="cc-t">No gifts received yet</div>
+          <div className="cc-t">{recentOnly ? "No recent gift records" : "No gifts recorded yet"}</div>
           <p className="cc-s">Optional gifts from invited guests will appear here.</p>
         </div>
       ) : (

@@ -118,6 +118,19 @@ test("private Celebration: verified RSVP, pass reopen, staffed admission and den
     await client.execute("UPDATE users SET wallet_balance_sandbox=10000 WHERE id='owner'");
     const giftRecords=await client.execute("SELECT COUNT(*) AS n FROM clarion_celebration_gifts");
     assert.equal(Number(giftRecords.rows[0].n),1);
+    const initialGiftSummary=await (await call(`/clarion/celebrations/${eventId}`,"GET",owner)).json();
+    assert.deepEqual(initialGiftSummary.giftSummary,{count:1,totalUgx:10000});
+    // Synthetic reporting-only rows in the disposable database. No payment or wallet changes.
+    try {
+      await client.batch(Array.from({length:124},(_,i)=>({sql:"INSERT INTO clarion_celebration_gifts(id,event_id,guest_id,payer_id,beneficiary_id,environment,amount_ugx,request_key) VALUES(?,?,?,?,?,'sandbox',?,?)",args:["report-fixture-"+i,eventId,guestId,"payer","owner",10000,"report-fixture-"+i]})),"write");
+      const report=await (await call(`/clarion/celebrations/${eventId}`,"GET",owner)).json();
+      assert.equal(report.gifts.length,100);
+      assert.deepEqual(report.giftSummary,{count:125,totalUgx:1250000});
+      assert.equal(report.gifts.reduce((sum:number,g:{amount_ugx:number})=>sum+g.amount_ugx,0),1000000);
+    } finally {
+      await client.execute("DELETE FROM clarion_celebration_gifts WHERE id LIKE 'report-fixture-%'");
+    }
+
     const yes = await call(`/guest/celebration/${eventId}/rsvp`, "POST", undefined, { ...auth, answer: "yes" });
     assert.equal(yes.status, 200);
     const reopened = await call(`/guest/celebration/${eventId}/view`, "POST", undefined, auth);
