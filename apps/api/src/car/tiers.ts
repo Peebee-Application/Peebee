@@ -1,5 +1,5 @@
 import { visibleInWorld } from "../practice/people.js";
-import { computeFare, DEFAULT_PRICING_CONFIG, roundFare, type FareService, type GeoPoint } from "@peebee/shared";
+import { ceil500, computeFare, DEFAULT_PRICING_CONFIG, floor500, roundFare, type FareService, type GeoPoint } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { haversineKm } from "../lib/geo.js";
 import { hasColumn } from "../lib/schema.js";
@@ -36,16 +36,17 @@ export type TierFareContext = { now?: Date; pickup?: GeoPoint | null; dropoff?: 
 
 /**
  * A car fare. The distance, minimum and any tapering, fuel adjustment, peak/night/zone markup and fees come from the fare
- * engine (Admin → Pricing); the Comfort and large-car premiums are applied on top as before.
+ * engine (Admin → Pricing); the Comfort and large-car premiums are applied on top, while honoring the configured maximum fare ceiling.
  */
 export function tierFare(distanceKm: number, tier: CarServiceTier, pricing: Awaited<ReturnType<typeof getCarServicePricing>>, size?: CarVehicleSize, ctx: TierFareContext = {}): number {
   return tierFareDetail(distanceKm, tier, pricing, size, ctx).fare;
 }
 
 /** A car fare, and what it was before rounding when rounding changed it (for the "rounded up from…" note). */
-export function tierFareDetail(distanceKm: number, tier: CarServiceTier, pricing: Awaited<ReturnType<typeof getCarServicePricing>>, size?: CarVehicleSize, ctx: TierFareContext = {}): { fare: number; roundedFrom: number | null } {
+export function tierFareDetail(distanceKm: number, tier: CarServiceTier, pricing: Awaited<ReturnType<typeof getCarServicePricing>>, size?: CarVehicleSize, ctx: TierFareContext = {}): { fare: number; roundedFrom: number | null; maximumApplied: boolean } {
   const service: FareService = size === "large" || tier === "xl" ? "car_xl" : tier === "comfort" ? "car_comfort" : "car_convenient";
-  const breakdown = computeFare(pricing.engine ?? DEFAULT_PRICING_CONFIG, {
+  const engine = pricing.engine ?? DEFAULT_PRICING_CONFIG;
+  const breakdown = computeFare(engine, {
     service, rates: { ratePerKm: pricing.ratePerKm, minimumFare: pricing.minimumFare }, distanceKm, now: ctx.now ?? new Date(),
     pickup: ctx.pickup, dropoff: ctx.dropoff, demandRatio: ctx.demandRatio, scheduled: ctx.scheduled,
   });
@@ -53,26 +54,41 @@ export function tierFareDetail(distanceKm: number, tier: CarServiceTier, pricing
   const comfortPremium = tier === "comfort" ? pricing.comfortPremiumPercent : 0;
   const sizePremium = size === "large" || tier === "xl" ? pricing.xlPremiumPercent : 0;
   const factor = (1 + comfortPremium / 100) * (1 + sizePremium / 100);
-  const fare = roundFare(base * factor, 0);
+  const rawWithPremium = roundFare(base * factor, 0);
+  const profileMax = engine.profiles[service]?.maximumFare ?? 0;
+  const maxConfigured = profileMax > 0 ? Math.max(floor500(profileMax), ceil500(1)) : 0;
+  const cappedAfterPremium = maxConfigured > 0 && rawWithPremium > maxConfigured;
+  const fare = cappedAfterPremium ? maxConfigured : rawWithPremium;
+  const maximumApplied = breakdown.maximumApplied || cappedAfterPremium;
   // Before rounding: the engine's own figure, unless a minimum or highest fare decided the price.
-  const exact = breakdown.minimumApplied || breakdown.maximumApplied ? base * factor : breakdown.subtotal * factor;
-  return { fare, roundedFrom: Math.round(exact) !== fare ? Math.round(exact) : null };
+  const exact = breakdown.minimumApplied || maximumApplied ? base * factor : breakdown.subtotal * factor;
+  const roundedFrom = cappedAfterPremium ? null : Math.round(exact) !== fare ? Math.round(exact) : null;
+  return { fare, roundedFrom, maximumApplied };
 }
 
-/** Online, free drivers with a pickup location in the customer's radius. */
+/** Online, free, currently eligible drivers with a fresh pickup location in the customer's radius. */
 export async function nearbyTierCounts(lat: number, lng: number, radiusKm: number, xlMinSeats: number): Promise<Record<CarVehicleSize, Record<Exclude<CarServiceTier, "xl">, number>>> {
   const environment = await getPlatformEnvironment();
-  const standardOnly = await standardCategoryOnly("cat");
+  const [standardOnly, hasAssignEnv, hasLicenceExpiry] = await Promise.all([
+    standardCategoryOnly("cat"),
+    hasColumn("vehicle_assignments", "environment"),
+    hasColumn("car_partners", "licence_expiry"),
+  ]);
+  const assignEnvSql = hasAssignEnv ? " AND a.environment = ?" : "";
+  const licenceSql = hasLicenceExpiry ? " AND (p.licence_expiry IS NULL OR date(p.licence_expiry) >= date('now'))" : "";
+  const args: string[] = hasAssignEnv ? [environment, environment] : [environment];
   const result = await db.execute({
     sql: `SELECT s.lat, s.lng, v.service_class, v.accepts_convenient, v.seat_capacity
           FROM car_driver_state s
-          JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'
+          JOIN car_partners p ON p.user_id = s.driver_id AND p.driver_status = 'approved'${licenceSql}
           JOIN vehicles v ON v.id = s.vehicle_id AND v.status = 'approved'
           JOIN vehicle_categories cat ON cat.id = v.category_id AND cat.kind = 'passenger'${standardOnly}
-          JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.driver_id = s.driver_id AND a.status = 'active'
-          WHERE s.online = 1 AND s.lat IS NOT NULL AND s.lng IS NOT NULL AND ${visibleInWorld(environment, "s.driver_id")}
+          JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.driver_id = s.driver_id AND a.status = 'active'${assignEnvSql}
+          WHERE s.online = 1 AND s.lat IS NOT NULL AND s.lng IS NOT NULL
+            AND (s.updated_at IS NULL OR s.updated_at > datetime('now', '-15 minutes'))
+            AND ${visibleInWorld(environment, "s.driver_id")}
             AND s.driver_id NOT IN (SELECT rider_id FROM orders WHERE rider_id IS NOT NULL AND environment = ? AND stage NOT IN ('Settle', 'Cancelled'))`,
-    args: [environment],
+    args,
   });
   const counts: Record<CarVehicleSize, Record<Exclude<CarServiceTier, "xl">, number>> = {
     normal: { convenient: 0, comfort: 0 }, large: { convenient: 0, comfort: 0 },

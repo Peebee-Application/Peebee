@@ -136,7 +136,7 @@ carRoutes.get("/car/service-options", async (c) => {
   const counts = await nearbyTierCounts(t.pickupLat, t.pickupLng, settings.maxPickupKm, pricing.xlMinSeats);
   const where = { pickup: { lat: t.pickupLat, lng: t.pickupLng }, dropoff: { lat: t.destinationLat, lng: t.destinationLng }, demandRatio: pricing.engine?.multipliers.demand.enabled ? await currentDemandRatio() : null };
   const options = (["normal", "large"] as const).flatMap((size) => (["convenient", "comfort"] as const).map((tier) => ({ size, tier, ...reviewedTierFare(distanceKm, tier, pricing, size, where, !!schedule.scheduledFor), nearby: counts[size][tier] })));
-  return c.json({ distanceKm: Math.round(distanceKm * 10) / 10, scheduledFor: schedule.scheduledFor, options });
+  return c.json({ distanceKm: Math.round(distanceKm * 10) / 10, distanceBasis: "straight_line", scheduledFor: schedule.scheduledFor, options });
 });
 
 /** How many cars of one category (Luxury, Ambulance, a cargo type…) are online and free near a point. */
@@ -995,14 +995,14 @@ carRoutes.post("/car/quote", async (c) => {
     const detail = reviewedTierFare(distanceKm, parsed.data.serviceTier, pricing, size, {
       pickup: { lat: parsed.data.pickupLat, lng: parsed.data.pickupLng }, dropoff: { lat: parsed.data.destinationLat, lng: parsed.data.destinationLng }, demandRatio,
     }, !!schedule.scheduledFor);
-    return c.json({ ...detail, scheduledFor: schedule.scheduledFor, distanceKm: Math.round(distanceKm * 10) / 10 });
+    return c.json({ ...detail, distanceBasis: "straight_line", scheduledFor: schedule.scheduledFor, distanceKm: Math.round(distanceKm * 10) / 10 });
   }
   const category = await activeCategory(parsed.data.categoryId!);
   if (!category) return c.json({ error: "invalid_category" }, 400);
   if (parsed.data.hireHours && (category.service_group !== "luxury" || !(Number(category.rate_per_hour) > 0))) {
     return c.json({ error: "hire_not_offered", message: "Hiring by the hour isn't offered for this car." }, 400);
   }
-  return c.json({ fare: categoryFare(category, distanceKm, parsed.data.hireHours), distanceKm: Math.round(distanceKm * 10) / 10 });
+  return c.json({ fare: categoryFare(category, distanceKm, parsed.data.hireHours), distanceBasis: "straight_line", distanceKm: Math.round(distanceKm * 10) / 10 });
 });
 
 /** Book a car now. Creates the ride's list and order (same payment, tracking,
