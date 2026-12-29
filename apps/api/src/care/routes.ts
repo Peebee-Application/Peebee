@@ -12,6 +12,8 @@ import {
   isCareFeatureEnabled,
   type CareFeatureFlags,
 } from "./flags.js";
+import { inPractice } from "../db/practice-context.js";
+import { seedCare } from "../practice/seed-care.js";
 import { carePhase2Routes } from "./phase2-routes.js";
 import { careWave1Routes, notifyWaitlistOnSlotFreed } from "./wave1-routes.js";
 
@@ -37,9 +39,18 @@ async function getCareBookingPolicies() {
 
 export const careRoutes = new Hono();
 
+let carePracticeSeeded = false;
 careRoutes.use("*", async (c, next) => {
   if (!c.req.path.includes("/directory/")) {
     c.header("Cache-Control", "private, no-store");
+  }
+  if (inPractice() && !carePracticeSeeded) {
+    try {
+      await seedCare();
+      carePracticeSeeded = true;
+    } catch {
+      // Non-fatal if migrations are pending
+    }
   }
   await next();
 });
