@@ -42,6 +42,7 @@ import {
   Smartphone,
   Sparkles,
   Store,
+  Stethoscope,
   Trophy,
   User,
   UserRound,
@@ -154,6 +155,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings/provider-identity", label: "Provider identity", icon: Fingerprint, hint: "ID, live selfie, passkeys and provider review", keywords: "kyc verification selfie passkey identity review", visible: can("settings.manage") },
       { href: "/staff", label: "Staff accounts", icon: ShieldCheck, hint: "Team access and roles", visible: superOnly },
       { href: "/onboarding", label: "Sales onboarding", icon: Store, hint: "Agents and activation policy", visible: superOnly },
+      { href: "/care", label: "Peebee Care", icon: Stethoscope, hint: "Healthcare verification & feature gates", visible: can("care.view") },
     ],
   },
   {

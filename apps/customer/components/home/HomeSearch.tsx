@@ -138,7 +138,15 @@ export function HomeSearch({ available }: { available: HomeShortcut[] }) {
     settings.spaces?.enabled &&
     resolveHomeMenu(settings.homeMenu).navigation.spacesEnabled &&
     (isCustomerUiPractice() || !isPracticeMode());
-  const directory: HomeShortcut[] = stay
+  const careShortcut: HomeShortcut = {
+    id: "care",
+    label: "Peebee Care",
+    description: "Find verified doctors, clinics and book appointments",
+    href: "/care",
+    icon: "pill",
+    module: "buy.pharmacy",
+  };
+  const baseDirectory: HomeShortcut[] = stay
     ? [
         ...available,
         {
@@ -151,6 +159,9 @@ export function HomeSearch({ available }: { available: HomeShortcut[] }) {
         },
       ]
     : available;
+  const directory: HomeShortcut[] = baseDirectory.some((s) => s.href === "/care")
+    ? baseDirectory
+    : [...baseDirectory, careShortcut];
   const scope = "pb-search:" + isPracticeMode() + ":" + (user?.id ?? "guest");
   return (
     <Panel key={scope} scope={scope} remember={!!user} available={directory} />
