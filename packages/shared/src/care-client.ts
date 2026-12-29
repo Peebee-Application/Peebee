@@ -645,6 +645,40 @@ export function careMethods(request: RequestFn) {
         avg_delay_minutes: number;
       }>(`/v1/care/partner/analytics/${enc(facilityId)}`);
     },
+    careVaultDocuments(sandbox = false) {
+      return request<{
+        documents: Array<{
+          id: string;
+          document_type: string;
+          title: string;
+          issuer_name: string;
+          mime_type: string;
+          issued_date: string | null;
+          created_at: string;
+        }>;
+      }>(`/v1/care/vault/documents${qs({ sandbox: sandbox ? 1 : undefined })}`);
+    },
+    careUploadVaultDocument(input: {
+      document_type: "lab_result" | "imaging" | "vaccination_card" | "allergy_card" | "discharge_summary" | "other";
+      title: string;
+      issuer_name?: string;
+      storage_key: string;
+      issued_date?: string;
+      is_synthetic_sandbox?: boolean;
+    }) {
+      return post<{ id: string; document_type: string; title: string }>("/v1/care/vault/documents", input);
+    },
+    careCreateShareGrant(input: {
+      practitioner_id: string;
+      scopes: Array<"lab_result" | "imaging" | "vaccination_card" | "allergy_card" | "discharge_summary" | "other">;
+      duration_minutes?: number;
+      is_synthetic_sandbox?: boolean;
+    }) {
+      return post<{ id: string; pass_code: string; expires_at: string; status: string }>("/v1/care/vault/share-grants", input);
+    },
+    careRevokeShareGrant(id: string) {
+      return post<{ id: string; status: string }>(`/v1/care/vault/share-grants/${enc(id)}/revoke`);
+    },
     careVaultAccessLogs() {
       return request<{ logs: Array<{ id: string; actor_name: string; action: string; created_at: string }> }>("/v1/care/vault/access-logs");
     },

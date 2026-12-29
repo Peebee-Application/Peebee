@@ -17,8 +17,9 @@ import {
   CareWaitlistRemindersWalletPanel,
   EmergencyGuidanceBanner,
 } from "../../components/care/Wave1Panels";
+import { HealthVaultPanel } from "../../components/care/HealthVaultPanel";
 
-type CareTab = "directory" | "services" | "appointments" | "reminders" | "dependants" | "updates";
+type CareTab = "directory" | "services" | "appointments" | "reminders" | "vault" | "dependants" | "updates";
 
 function parseJsonList(raw: string): string[] {
   try {
@@ -286,6 +287,7 @@ export default function CustomerCarePage() {
             ["services", "Labs & Services"],
             ["appointments", "Appointments"],
             ["reminders", "Waitlist & Wallet"],
+            ["vault", "Health Vault"],
             ["dependants", "Dependants"],
             ["updates", "Updates"],
           ] as const
@@ -518,6 +520,7 @@ export default function CustomerCarePage() {
 
       {tab === "services" && <CareServicesDirectoryPanel />}
       {tab === "reminders" && <CareWaitlistRemindersWalletPanel locale={locale} />}
+      {tab === "vault" && <HealthVaultPanel />}
 
       {tab === "appointments" && (
         <section className="space-y-3">
