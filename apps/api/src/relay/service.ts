@@ -301,6 +301,28 @@ export function relayChargeFor(plan: RelayPlan, lastMile: RelayLastMile): number
   return plan.dropMode === "station" && lastMile !== "door" ? plan.collectTotal ?? plan.total : plan.total;
 }
 
+/**
+ * Explicit quote breakdown (PL-DA04): distinguishes an unavailable station collection estimate
+ * (`collectTotal: null`, `lastMileUpgradeAmount: null`) from a genuinely zero last-mile upgrade fee.
+ */
+export function relayQuoteBreakdown(plan: RelayPlan, lastMile: RelayLastMile): {
+  initialAmount: number;
+  doorTotal: number;
+  collectTotal: number | null;
+  collectTotalAvailable: boolean;
+  lastMileUpgradeAmount: number | null;
+  upgradeAvailable: boolean;
+} {
+  const collectTotal = plan.collectTotal ?? null;
+  const collectTotalAvailable = collectTotal !== null;
+  const initialAmount = relayChargeFor(plan, lastMile);
+  const lastMileUpgradeAmount =
+    plan.dropMode === "station" && collectTotalAvailable ? Math.max(0, plan.total - collectTotal) : null;
+  const upgradeAvailable =
+    plan.dropMode === "station" && lastMile !== "door" && collectTotalAvailable;
+  return { initialAmount, doorTotal: plan.total, collectTotal, collectTotalAvailable, lastMileUpgradeAmount, upgradeAvailable };
+}
+
 export type RelayMeet = RouteStage;
 
 /** The last-mile choice an order starts with: stage routes always go to the door. */
