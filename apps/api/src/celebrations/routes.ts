@@ -145,9 +145,14 @@ celebrationRoutes.get("/clarion/celebrations/:eventId", requireAuth, guarded(asy
   const checkInStaff=owner?(await db.execute({sql:"SELECT u.id,u.name FROM clarion_celebration_staff s JOIN users u ON u.id=s.user_id WHERE s.event_id=? AND u.status='active' ORDER BY u.name",args:[e.id]})).rows:[];
   const giftsReady=owner && await celebrationGiftsReady();
   const giftSettings=owner && await hasTable("clarion_celebration_gift_settings") ? (await db.execute({sql:"SELECT enabled FROM clarion_celebration_gift_settings WHERE event_id=?",args:[e.id]})).rows[0]:null;
-  const giftRows=owner && await hasTable("clarion_celebration_gifts") ? (await db.execute({sql:"SELECT x.id,g.name,x.amount_ugx,x.created_at FROM clarion_celebration_gifts x JOIN clarion_celebration_guests g ON g.id=x.guest_id WHERE x.event_id=? AND x.environment=? ORDER BY x.created_at DESC LIMIT 100",args:[e.id,await getPlatformEnvironment()]})).rows:[];
+  // The window aggregates and the recent rows are from the same event/environment snapshot.
+  // These are recorded gifts, not a statement of the current wallet balance.
+  const giftHistoryReady=owner && await hasTable("clarion_celebration_gifts");
+  const giftRows=giftHistoryReady ? (await db.execute({sql:"SELECT x.id,g.name,x.amount_ugx,x.created_at,COUNT(*) OVER () AS recorded_count,SUM(x.amount_ugx) OVER () AS recorded_total FROM clarion_celebration_gifts x JOIN clarion_celebration_guests g ON g.id=x.guest_id WHERE x.event_id=? AND x.environment=? ORDER BY x.created_at DESC,x.id DESC LIMIT 100",args:[e.id,await getPlatformEnvironment()]})).rows:[];
+  const giftSummary=giftHistoryReady ? {count:Number(giftRows[0]?.recorded_count??0),totalUgx:Number(giftRows[0]?.recorded_total??0)}:null;
+  const recentGifts=giftRows.map(({id,name,amount_ugx,created_at})=>({id,name,amount_ugx,created_at}));
   const occasionProfile=await profile(e);
-  return c.json({ checkInStaff,birthdayReminderReady:owner&&e.template==="birthday"&&await birthdayReminderReady(),birthdayReminderEnabled:owner&&await birthdayReminderEventEnabled(e.id),giftsReady,giftsEnabled:!!giftSettings?.enabled,gifts:giftRows,event: owner ? e : { id:e.id,template:e.template,title:e.title,starts_at:e.starts_at,status:e.status,venue:null,occasion:occasionProfile.occasion }, owner, guests, wishes, profile:owner?occasionProfile:null, contentReady: await contentReady(), preview: { template: e.template, title: e.title, guestState: "unverified", venue: null, attendees: null } });
+  return c.json({ checkInStaff,birthdayReminderReady:owner&&e.template==="birthday"&&await birthdayReminderReady(),birthdayReminderEnabled:owner&&await birthdayReminderEventEnabled(e.id),giftsReady,giftsEnabled:!!giftSettings?.enabled,gifts:recentGifts,giftSummary,event: owner ? e : { id:e.id,template:e.template,title:e.title,starts_at:e.starts_at,status:e.status,venue:null,occasion:occasionProfile.occasion }, owner, guests, wishes, profile:owner?occasionProfile:null, contentReady: await contentReady(), preview: { template: e.template, title: e.title, guestState: "unverified", venue: null, attendees: null } });
 }));
 celebrationRoutes.post("/clarion/celebrations/:eventId/publish", requireAuth, guarded(async c => {
   const e = await event(c.req.param("eventId")!);

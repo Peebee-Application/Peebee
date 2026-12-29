@@ -53,6 +53,7 @@ type EventDetail = {
   giftsReady: boolean;
   giftsEnabled: boolean;
   gifts: { id: string; name: string; amount_ugx: number; created_at: string }[];
+  giftSummary?: { count: number; totalUgx: number } | null;
   profile: { occasion: OccasionKey; story: string } | null;
   owner: boolean;
   contentReady: boolean;
@@ -624,7 +625,8 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
     checkedIn: !!g.checked_in_at,
     inviteVersion: g.invite_version,
   }));
-  const giftsTotalUgx = detail.gifts.reduce((sum, g) => sum + g.amount_ugx, 0);
+  const giftSummary = detail.giftSummary ?? null;
+  const giftsTotalUgx = giftSummary?.totalUgx ?? detail.gifts.reduce((sum, g) => sum + g.amount_ugx, 0);
   const wishes = content
     ? content.wishes.map((w) => ({ id: w.guest_id, name: w.name, text: w.text, hidden: !!w.hidden }))
     : detail.wishes.map((w, i) => ({ id: `w-${i}`, name: w.name, text: w.text }));
@@ -665,7 +667,8 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
           story={detail.profile?.story}
           guests={guests}
           giftsTotalUgx={giftsTotalUgx}
-          giftsCount={detail.gifts.length}
+          giftsCount={giftSummary?.count ?? detail.gifts.length}
+          giftsAreRecent={giftSummary === null}
           wishesCount={wishes.length}
           updatesCount={updates.length}
           commentsCount={comments.length}
@@ -731,6 +734,7 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
             amountUgx: g.amount_ugx,
             date: formatKampalaDate(g.created_at),
           }))}
+          giftSummary={giftSummary}
           giftsEnabled={detail.giftsEnabled}
           busy={busy}
           onToggleGifts={
