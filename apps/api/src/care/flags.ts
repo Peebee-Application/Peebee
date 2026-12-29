@@ -1,4 +1,5 @@
 import { db } from "../db/client.js";
+import { inPractice } from "../db/practice-context.js";
 import { hasTable } from "../lib/schema.js";
 
 export interface CareFeatureFlags {
@@ -53,6 +54,11 @@ export async function isCareFeatureEnabled(
   flag: keyof CareFeatureFlags,
   options?: { isSandbox?: boolean }
 ): Promise<{ allowed: boolean; reason?: string }> {
+  // Isolated Practice Mode uses fictional prac_* accounts and data — all Care
+  // features are active for interactive testing without affecting Live gates.
+  if (inPractice()) {
+    return { allowed: true };
+  }
   const flags = await getCareFeatureFlags();
   if (flags[flag]) {
     return { allowed: true };
