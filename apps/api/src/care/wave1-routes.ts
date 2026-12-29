@@ -5,6 +5,7 @@ import { newId } from "../lib/ids.js";
 import { hasTable } from "../lib/schema.js";
 import { requireAuth, type RequestUser } from "../auth/middleware.js";
 import { isCareFeatureEnabled } from "./flags.js";
+import { buildFamilyAccountsRoutes } from "./family-accounts.js";
 
 /**
  * Peebee Care Wave 1 Expansion Routes (Non-Clinical Phase 1):
@@ -448,118 +449,9 @@ careWave1Routes.post("/reminders/:id/status", requireAuth, async (c) => {
 });
 
 // ============================================================================
-// 5. FAMILY & DIASPORA CARE WALLETS (FINANCIAL-ONLY RECEIPTS, ZERO CLINICAL INFO)
+// 5. JOINT FAMILY CARE ACCOUNTS (FINANCIAL-ONLY RECEIPTS, ZERO CLINICAL INFO)
+//    Mounted on /family-accounts (canonical) and /family-wallets (legacy alias)
 // ============================================================================
-
-careWave1Routes.get("/family-wallets", requireAuth, async (c) => {
-  if (!(await hasTable("care_family_wallets"))) return c.json({ wallets: [], ledger: [] });
-  const userId = getUserId(c);
-  const wRes = await db.execute({
-    sql: `SELECT * FROM care_family_wallets WHERE sponsor_user_id = ? OR beneficiary_user_id = ? ORDER BY created_at DESC`,
-    args: [userId, userId],
-  });
-  const lRes = await db.execute({
-    sql: `SELECT l.id, l.wallet_id, l.entry_type, l.amount_ugx, l.facility_id, l.facility_name, l.receipt_ref, l.created_at
-          FROM care_family_wallet_ledger l
-          JOIN care_family_wallets w ON w.id = l.wallet_id
-          WHERE w.sponsor_user_id = ? OR w.beneficiary_user_id = ?
-          ORDER BY l.created_at DESC LIMIT 50`,
-    args: [userId, userId],
-  });
-  return c.json({ wallets: wRes.rows, ledger: lRes.rows });
-});
-
-careWave1Routes.post("/family-wallets", requireAuth, async (c) => {
-  if (!(await hasTable("care_family_wallets"))) return c.json({ error: "Family Care Wallets require migration 0364." }, 503);
-  const body = z
-    .object({
-      beneficiary_label: z.string().min(2),
-      beneficiary_user_id: z.string().optional(),
-      dependant_id: z.string().optional(),
-      monthly_limit_ugx: z.number().int().min(10000).default(500000),
-    })
-    .parse(await c.req.json());
-
-  const id = newId("care");
-  await db.execute({
-    sql: `INSERT INTO care_family_wallets (id, sponsor_user_id, beneficiary_label, beneficiary_user_id, dependant_id, balance_ugx, monthly_limit_ugx, status)
-          VALUES (?, ?, ?, ?, ?, 0, ?, 'active')`,
-    args: [id, getUserId(c), body.beneficiary_label, body.beneficiary_user_id ?? null, body.dependant_id ?? null, body.monthly_limit_ugx],
-  });
-  return c.json({ id, balance_ugx: 0, status: "active" }, 201);
-});
-
-careWave1Routes.post("/family-wallets/:id/topup", requireAuth, async (c) => {
-  const id = c.req.param("id") ?? "";
-  const body = z.object({ amount_ugx: z.number().int().min(1000) }).parse(await c.req.json());
-
-  const wRes = await db.execute({
-    sql: `SELECT id, balance_ugx FROM care_family_wallets WHERE id = ? AND sponsor_user_id = ? AND status = 'active'`,
-    args: [id, getUserId(c)],
-  });
-  if (!wRes.rows.length) return c.json({ error: "Active Care wallet not found for this sponsor." }, 404);
-
-  const receiptRef = makeRef("CARE-TOPUP");
-  await db.execute({
-    sql: `UPDATE care_family_wallets SET balance_ugx = balance_ugx + ?, updated_at = datetime('now') WHERE id = ?`,
-    args: [body.amount_ugx, id],
-  });
-  await db.execute({
-    sql: `INSERT INTO care_family_wallet_ledger (id, wallet_id, entry_type, amount_ugx, facility_name, receipt_ref)
-          VALUES (?, ?, 'topup', ?, 'Sponsor Top-Up', ?)`,
-    args: [newId("care"), id, body.amount_ugx, receiptRef],
-  });
-  return c.json({ id, receipt_ref: receiptRef, balance_ugx: Number(wRes.rows[0].balance_ugx) + body.amount_ugx });
-});
-
-careWave1Routes.post("/family-wallets/:id/settle", requireAuth, async (c) => {
-  const id = c.req.param("id") ?? "";
-  const userId = getUserId(c);
-  const body = z
-    .object({
-      facility_id: z.string().min(1),
-      amount_ugx: z.number().int().min(1000),
-    })
-    .parse(await c.req.json());
-
-  const facRes = await db.execute({
-    sql: `SELECT id, name FROM care_facilities WHERE id = ? AND verification_status = 'verified'`,
-    args: [body.facility_id],
-  });
-  if (!facRes.rows.length) return c.json({ error: "Verified facility not found." }, 404);
-
-  const wRes = await db.execute({
-    sql: `SELECT id, balance_ugx, sponsor_user_id FROM care_family_wallets
-          WHERE id = ? AND (sponsor_user_id = ? OR beneficiary_user_id = ?) AND status = 'active'`,
-    args: [id, userId, userId],
-  });
-  if (!wRes.rows.length) return c.json({ error: "Authorized Care wallet not found." }, 403);
-  const bal = Number(wRes.rows[0].balance_ugx ?? 0);
-  if (bal < body.amount_ugx) return c.json({ error: "Insufficient Care wallet balance." }, 400);
-
-  const receiptRef = makeRef("CARE-PAY");
-  const facilityName = String(facRes.rows[0].name);
-  await db.execute({
-    sql: `UPDATE care_family_wallets SET balance_ugx = balance_ugx - ?, updated_at = datetime('now') WHERE id = ?`,
-    args: [body.amount_ugx, id],
-  });
-  await db.execute({
-    sql: `INSERT INTO care_family_wallet_ledger (id, wallet_id, entry_type, amount_ugx, facility_id, facility_name, receipt_ref)
-          VALUES (?, ?, 'facility_settlement', ?, ?, ?, ?)`,
-    args: [newId("care"), id, body.amount_ugx, body.facility_id, facilityName, receiptRef],
-  });
-
-  // Financial-only receipt notification to sponsor — NEVER exposes clinical info
-  await db.execute({
-    sql: `INSERT INTO care_notifications (id, recipient_user_id, channel, notification_type, title, message, discreet_ref, status)
-          VALUES (?, ?, 'in_app', 'family_wallet_receipt', 'Family Care payment receipt', ?, ?, 'sent')`,
-    args: [
-      newId("care"),
-      String(wRes.rows[0].sponsor_user_id),
-      `UGX ${body.amount_ugx.toLocaleString()} paid to verified facility ${facilityName}. Receipt: ${receiptRef}.`,
-      receiptRef,
-    ],
-  });
-
-  return c.json({ id, receipt_ref: receiptRef, facility_name: facilityName, remaining_balance_ugx: bal - body.amount_ugx });
-});
+const familyAccountsRouter = buildFamilyAccountsRoutes();
+careWave1Routes.route("/family-accounts", familyAccountsRouter);
+careWave1Routes.route("/family-wallets", familyAccountsRouter);

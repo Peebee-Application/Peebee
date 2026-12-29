@@ -300,19 +300,55 @@ export interface CareReminderSchedule {
   status: "scheduled" | "sent" | "completed" | "dismissed";
 }
 
-export interface CareFamilyWallet {
+export interface CareFamilyAccountMember {
+  user_id: string;
+  name: string | null;
+  role: "manager" | "contributor" | "beneficiary";
+  can_contribute: number;
+  can_spend: number;
+  created_at: string;
+}
+
+export interface CareFamilyAccountLeeway {
+  id: string;
+  beneficiary_user_id: string;
+  beneficiary_name?: string | null;
+  granted_by_user_id: string;
+  max_amount_ugx: number;
+  used_amount_ugx: number;
+  allow_wallet_transfer: number;
+  allow_momo_withdraw: number;
+  reason: string;
+  status: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface CareFamilyAccount {
   id: string;
   sponsor_user_id: string;
   beneficiary_label: string;
+  beneficiary_user_id?: string | null;
   balance_ugx: number;
   monthly_limit_ugx: number;
+  spent_this_month_ugx?: number;
+  remaining_monthly_ugx?: number;
+  my_role?: "manager" | "contributor" | "beneficiary";
+  can_contribute?: boolean;
+  can_spend?: boolean;
+  members?: CareFamilyAccountMember[];
+  active_leeways?: CareFamilyAccountLeeway[];
   currency: string;
   status: string;
 }
 
+/** @deprecated Prefer CareFamilyAccount */
+export type CareFamilyWallet = CareFamilyAccount;
+
 export interface CareFamilyWalletLedgerEntry {
   id: string;
   wallet_id: string;
+  account_id?: string;
   entry_type: "topup" | "facility_settlement" | "refund";
   amount_ugx: number;
   facility_id: string | null;
@@ -617,18 +653,99 @@ export function careMethods(request: RequestFn) {
     careUpdateReminderStatus(id: string, status: "completed" | "dismissed") {
       return post<{ id: string; status: string }>(`/v1/care/reminders/${enc(id)}/status`, { status });
     },
+    careFamilyAccounts() {
+      return request<{ accounts: CareFamilyAccount[]; wallets: CareFamilyAccount[]; ledger: CareFamilyWalletLedgerEntry[] }>(
+        "/v1/care/family-accounts",
+      );
+    },
+    careCreateFamilyAccount(input: {
+      beneficiary_label: string;
+      beneficiary_identifier?: string;
+      monthly_limit_ugx?: number;
+      dependant_id?: string;
+    }) {
+      return post<{ id: string; balance_ugx: number; monthly_limit_ugx: number; status: string }>("/v1/care/family-accounts", input);
+    },
+    careAddFamilyAccountMember(
+      accountId: string,
+      input: { identifier: string; role: "manager" | "contributor" | "beneficiary"; can_contribute?: boolean; can_spend?: boolean },
+    ) {
+      return post<{ ok: boolean; user_id: string; role: string }>(
+        `/v1/care/family-accounts/${enc(accountId)}/members`,
+        input,
+      );
+    },
+    careRemoveFamilyAccountMember(accountId: string, userId: string) {
+      return request<{ ok: boolean }>(`/v1/care/family-accounts/${enc(accountId)}/members/${enc(userId)}`, {
+        method: "DELETE",
+      });
+    },
+    careContributeFamilyAccount(
+      accountId: string,
+      input: { amount_ugx: number; funding_source: "wallet" | "mobile_money" | "card" | "sandbox_simulated"; msisdn?: string },
+    ) {
+      return post<{ id: string; receipt_ref: string; balance_ugx?: number; status?: string; redirect_url?: string }>(
+        `/v1/care/family-accounts/${enc(accountId)}/contribute`,
+        input,
+      );
+    },
+    careSettleFamilyAccount(accountId: string, input: { facility_id: string; amount_ugx: number }) {
+      return post<{
+        id: string;
+        receipt_ref: string;
+        facility_name: string;
+        remaining_balance_ugx: number;
+        spent_this_month_ugx: number;
+        remaining_monthly_ugx: number;
+      }>(`/v1/care/family-accounts/${enc(accountId)}/settle`, input);
+    },
+    careGrantFamilyAccountLeeway(
+      accountId: string,
+      input: {
+        beneficiary_user_id: string;
+        max_amount_ugx: number;
+        allow_wallet_transfer: boolean;
+        allow_momo_withdraw: boolean;
+        expires_in_hours?: number;
+        reason?: string;
+      },
+    ) {
+      return post<{ id: string; status: string; expires_at: string }>(
+        `/v1/care/family-accounts/${enc(accountId)}/leeway`,
+        input,
+      );
+    },
+    careRevokeFamilyAccountLeeway(accountId: string, leewayId: string) {
+      return post<{ ok: boolean }>(`/v1/care/family-accounts/${enc(accountId)}/leeway/${enc(leewayId)}/revoke`, {});
+    },
+    careReleaseFamilyAccountFunds(
+      accountId: string,
+      input: { leeway_id: string; destination: "wallet" | "mtn_momo" | "airtel_money"; amount_ugx: number; msisdn?: string },
+    ) {
+      return post<{
+        id: string;
+        receipt_ref: string;
+        payout_ref: string | null;
+        destination: string;
+        amount_ugx: number;
+        remaining_balance_ugx: number;
+        remaining_leeway_ugx: number;
+      }>(`/v1/care/family-accounts/${enc(accountId)}/release`, input);
+    },
     careFamilyWallets() {
-      return request<{ wallets: CareFamilyWallet[]; ledger: CareFamilyWalletLedgerEntry[] }>("/v1/care/family-wallets");
+      return request<{ accounts: CareFamilyAccount[]; wallets: CareFamilyAccount[]; ledger: CareFamilyWalletLedgerEntry[] }>(
+        "/v1/care/family-accounts",
+      );
     },
     careCreateFamilyWallet(input: { beneficiary_label: string; monthly_limit_ugx?: number; dependant_id?: string }) {
-      return post<{ id: string; balance_ugx: number; status: string }>("/v1/care/family-wallets", input);
+      return post<{ id: string; balance_ugx: number; status: string }>("/v1/care/family-accounts", input);
     },
     careTopUpFamilyWallet(id: string, amount_ugx: number) {
-      return post<{ id: string; receipt_ref: string; balance_ugx: number }>(`/v1/care/family-wallets/${enc(id)}/topup`, { amount_ugx });
+      return post<{ id: string; receipt_ref: string; balance_ugx: number }>(`/v1/care/family-accounts/${enc(id)}/contribute`, { amount_ugx });
     },
     careSettleFamilyWallet(id: string, input: { facility_id: string; amount_ugx: number }) {
       return post<{ id: string; receipt_ref: string; facility_name: string; remaining_balance_ugx: number }>(
-        `/v1/care/family-wallets/${enc(id)}/settle`,
+        `/v1/care/family-accounts/${enc(id)}/settle`,
         input,
       );
     },
