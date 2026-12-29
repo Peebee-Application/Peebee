@@ -74,9 +74,13 @@ export async function nearbyTierCounts(lat: number, lng: number, radiusKm: numbe
     hasColumn("vehicle_assignments", "environment"),
     hasColumn("car_partners", "licence_expiry"),
   ]);
-  const assignEnvSql = hasAssignEnv ? " AND a.environment = ?" : "";
+  const assignEnvSql = hasAssignEnv
+    ? environment === "sandbox"
+      ? " AND (a.environment = 'sandbox' OR EXISTS (SELECT 1 FROM users u WHERE u.id = s.driver_id AND (u.is_demo = 1 OR u.id LIKE 'prac_%' OR u.id LIKE 'demo_%')))"
+      : " AND a.environment = 'live'"
+    : "";
   const licenceSql = hasLicenceExpiry ? " AND (p.licence_expiry IS NULL OR date(p.licence_expiry) >= date('now'))" : "";
-  const args: string[] = hasAssignEnv ? [environment, environment] : [environment];
+  const args: string[] = [environment];
   const result = await db.execute({
     sql: `SELECT s.lat, s.lng, v.service_class, v.accepts_convenient, v.seat_capacity
           FROM car_driver_state s
