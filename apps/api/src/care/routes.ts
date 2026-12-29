@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
+import { haversineKm } from "../lib/geo.js";
 import { requireAuth, requireRole, type RequestUser } from "../auth/middleware.js";
 import { requirePermission } from "../admin/permissions.js";
 import { logActivity } from "../admin/activity.js";
@@ -131,24 +132,54 @@ async function hasAppointmentPartnerAccess(userId: string, appointmentId: string
 // PUBLIC / DIRECTORY (Phase 1)
 // ============================================================================
 
+function parseCoord(raw: string | undefined): number | null {
+  if (raw == null || raw.trim() === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function inferProfession(row: Record<string, unknown>): string {
+  const explicit = String(row.profession ?? "").trim().toLowerCase();
+  if (explicit) return explicit;
+  const body = String(row.licensing_body ?? "").toUpperCase();
+  const hay = `${String(row.full_name ?? "")} ${String(row.qualifications ?? "")} ${String(row.specialties_json ?? "")}`.toLowerCase();
+  if (hay.includes("midwif") || hay.includes("midwife")) return "midwife";
+  if (body === "UNMC" || hay.includes("nurse") || hay.includes("nursing") || hay.includes("bsn") || hay.includes("rn")) return "nurse";
+  if (hay.includes("clinical officer")) return "clinical_officer";
+  return "doctor";
+}
+
 careRoutes.get("/directory/practitioners", async (c) => {
   if (!(await hasTable("care_practitioners"))) {
-    return c.json({ practitioners: [] });
+    return c.json({ practitioners: [], located: false });
   }
+  const q = (c.req.query("q") ?? "").trim().slice(0, 80).toLowerCase();
+  const professionFilter = (c.req.query("profession") ?? "").trim().toLowerCase();
   const specialty = (c.req.query("specialty") ?? "").trim().toLowerCase();
   const district = (c.req.query("district") ?? "").trim().toLowerCase();
+  const language = (c.req.query("language") ?? "").trim().toLowerCase();
   const facilityType = (c.req.query("facility_type") ?? "").trim();
   const maxFee = Number(c.req.query("max_fee_ugx") ?? "0");
+  const lat = parseCoord(c.req.query("lat"));
+  const lng = parseCoord(c.req.query("lng"));
+  const located = lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  const radiusKmRaw = parseCoord(c.req.query("radius_km"));
+  const radiusKm = radiusKmRaw != null && radiusKmRaw > 0 ? Math.min(200, Math.max(0.5, radiusKmRaw)) : null;
+  const requestedSort = (c.req.query("sort") ?? "").trim().toLowerCase();
+  const sort = requestedSort || (located ? "nearest" : "name_asc");
   const today = todayKampala();
+  const hasProfessionCol = await hasColumn("care_practitioners", "profession");
 
   const res = await db.execute({
     sql: `SELECT
             p.id AS practitioner_id, p.full_name, p.photo_url, p.registration_number, p.licensing_body,
             p.qualifications, p.specialties_json, p.languages_json, p.practitioner_type, p.bio,
+            ${hasProfessionCol ? "p.profession," : "'doctor' AS profession,"}
+            p.created_at AS practitioner_created_at,
             a.id AS affiliation_id, a.affiliation_type, a.consultation_fee_ugx, a.is_facility_estimate,
             a.accepted_payment_methods_json,
             f.id AS facility_id, f.name AS facility_name, f.facility_type, f.district, f.area, f.address,
-            f.accessibility_notes
+            f.latitude, f.longitude, f.accessibility_notes
           FROM care_practitioners p
           JOIN care_affiliations a ON a.practitioner_id = p.id AND a.status = 'active'
           JOIN care_facilities f ON f.id = a.facility_id
@@ -160,37 +191,135 @@ careRoutes.get("/directory/practitioners", async (c) => {
     args: [today, today],
   });
 
-  const rows = res.rows.filter((r) => {
-    if (specialty) {
-      const specs = String(r.specialties_json ?? "[]").toLowerCase();
-      if (!specs.includes(specialty)) return false;
+  const enriched = res.rows
+    .map((r): Record<string, unknown> & { profession: string; distance_km: number | null } => {
+      const row = r as Record<string, unknown>;
+      const resolvedProfession = hasProfessionCol && row.profession ? String(row.profession).toLowerCase() : inferProfession(row);
+      let distanceKm: number | null = null;
+      if (located && typeof row.latitude === "number" && typeof row.longitude === "number") {
+        distanceKm = Math.round(haversineKm(lat!, lng!, row.latitude, row.longitude) * 10) / 10;
+      }
+      return {
+        ...row,
+        profession: resolvedProfession,
+        distance_km: distanceKm,
+      };
+    })
+    .filter((r) => {
+      if (professionFilter && professionFilter !== "all") {
+        const prof = String(r.profession ?? "doctor").toLowerCase();
+        if (professionFilter === "doctor") {
+          if (prof !== "doctor" && prof !== "specialist") return false;
+        } else if (prof !== professionFilter) {
+          return false;
+        }
+      }
+      if (q) {
+        const hay = [
+          r.full_name,
+          r.profession,
+          r.qualifications,
+          r.specialties_json,
+          r.bio,
+          r.facility_name,
+          r.district,
+          r.area,
+          r.address,
+        ]
+          .map((v) => String(v ?? ""))
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (specialty) {
+        const specs = String(r.specialties_json ?? "[]").toLowerCase();
+        if (!specs.includes(specialty)) return false;
+      }
+      if (district) {
+        const d = `${String(r.district ?? "")} ${String(r.area ?? "")} ${String(r.address ?? "")}`.toLowerCase();
+        if (!d.includes(district)) return false;
+      }
+      if (language) {
+        const langs = String(r.languages_json ?? "[]").toLowerCase();
+        if (!langs.includes(language)) return false;
+      }
+      if (facilityType && String(r.facility_type) !== facilityType) return false;
+      if (maxFee > 0 && Number(r.consultation_fee_ugx ?? 0) > maxFee) return false;
+      if (located && radiusKm != null) {
+        if (r.distance_km == null || r.distance_km > radiusKm) return false;
+      }
+      return true;
+    });
+
+  enriched.sort((a, b) => {
+    if (sort === "nearest" && located) {
+      const da = a.distance_km ?? Infinity;
+      const dbDist = b.distance_km ?? Infinity;
+      if (da !== dbDist) return da - dbDist;
+    } else if (sort === "fee_asc") {
+      const diff = Number(a.consultation_fee_ugx ?? 0) - Number(b.consultation_fee_ugx ?? 0);
+      if (diff !== 0) return diff;
+    } else if (sort === "fee_desc") {
+      const diff = Number(b.consultation_fee_ugx ?? 0) - Number(a.consultation_fee_ugx ?? 0);
+      if (diff !== 0) return diff;
+    } else if (sort === "newest") {
+      const ca = String(a.practitioner_created_at ?? "");
+      const cb = String(b.practitioner_created_at ?? "");
+      if (ca !== cb) return cb.localeCompare(ca);
     }
-    if (district) {
-      const d = `${String(r.district ?? "")} ${String(r.area ?? "")}`.toLowerCase();
-      if (!d.includes(district)) return false;
-    }
-    if (facilityType && String(r.facility_type) !== facilityType) return false;
-    if (maxFee > 0 && Number(r.consultation_fee_ugx ?? 0) > maxFee) return false;
-    return true;
+    return String(a.full_name ?? "").localeCompare(String(b.full_name ?? ""));
   });
 
-  return c.json({ practitioners: rows });
+  return c.json({ practitioners: enriched, located, sort, radius_km: radiusKm });
 });
 
 careRoutes.get("/directory/facilities", async (c) => {
   if (!(await hasTable("care_facilities"))) {
-    return c.json({ facilities: [] });
+    return c.json({ facilities: [], located: false });
   }
+  const q = (c.req.query("q") ?? "").trim().slice(0, 80).toLowerCase();
+  const lat = parseCoord(c.req.query("lat"));
+  const lng = parseCoord(c.req.query("lng"));
+  const located = lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  const radiusKmRaw = parseCoord(c.req.query("radius_km"));
+  const radiusKm = radiusKmRaw != null && radiusKmRaw > 0 ? Math.min(200, Math.max(0.5, radiusKmRaw)) : null;
+  const sort = (c.req.query("sort") ?? "").trim().toLowerCase() || (located ? "nearest" : "name_asc");
   const today = todayKampala();
   const res = await db.execute({
-    sql: `SELECT id, name, facility_type, district, area, address, operating_hours_json, service_categories_json, accessibility_notes
+    sql: `SELECT id, name, facility_type, district, area, address, latitude, longitude, operating_hours_json, service_categories_json, accessibility_notes
           FROM care_facilities
           WHERE verification_status = 'verified'
             AND (license_expires_at IS NULL OR license_expires_at >= ?)
           ORDER BY name ASC`,
     args: [today],
   });
-  return c.json({ facilities: res.rows });
+  const facilities = res.rows
+    .map((r): Record<string, unknown> & { distance_km: number | null } => {
+      const row = r as Record<string, unknown>;
+      let distanceKm: number | null = null;
+      if (located && typeof row.latitude === "number" && typeof row.longitude === "number") {
+        distanceKm = Math.round(haversineKm(lat!, lng!, row.latitude, row.longitude) * 10) / 10;
+      }
+      return { ...row, distance_km: distanceKm };
+    })
+    .filter((r) => {
+      if (q) {
+        const hay = `${String(r.name ?? "")} ${String(r.district ?? "")} ${String(r.area ?? "")} ${String(r.address ?? "")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (located && radiusKm != null) {
+        if (r.distance_km == null || r.distance_km > radiusKm) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (sort === "nearest" && located) {
+        const diff = (a.distance_km ?? Infinity) - (b.distance_km ?? Infinity);
+        if (diff !== 0) return diff;
+      }
+      return String(a.name ?? "").localeCompare(String(b.name ?? ""));
+    });
+  return c.json({ facilities, located, sort, radius_km: radiusKm });
 });
 
 careRoutes.get("/directory/practitioners/:id/slots", async (c) => {
@@ -606,29 +735,54 @@ careRoutes.post("/partner/practitioners", async (c) => {
       specialties: z.array(z.string()).default(["General Practice"]),
       languages: z.array(z.string()).default(["English"]),
       practitioner_type: z.enum(["hospital_doctor", "visiting_doctor", "independent"]).default("independent"),
+      profession: z.enum(["doctor", "nurse", "midwife", "clinical_officer", "specialist"]).optional(),
     })
     .parse(await c.req.json());
 
   const id = newId("care");
-  await db.execute({
-    sql: `INSERT INTO care_practitioners (
-            id, user_id, full_name, registration_number, licensing_body, license_expires_at,
-            qualifications, specialties_json, languages_json, practitioner_type, verification_status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-    args: [
-      id,
-      getUserId(c),
-      body.full_name,
-      body.registration_number,
-      body.licensing_body,
-      body.license_expires_at ?? null,
-      body.qualifications,
-      JSON.stringify(body.specialties),
-      JSON.stringify(body.languages),
-      body.practitioner_type,
-    ],
-  });
-  return c.json({ id, verification_status: "pending" }, 201);
+  const resolvedProfession = body.profession ?? (body.licensing_body.toUpperCase() === "UNMC" ? "nurse" : "doctor");
+  const hasProfessionCol = await hasColumn("care_practitioners", "profession");
+  await db.execute(
+    hasProfessionCol
+      ? {
+          sql: `INSERT INTO care_practitioners (
+                  id, user_id, full_name, registration_number, licensing_body, license_expires_at,
+                  qualifications, specialties_json, languages_json, practitioner_type, profession, verification_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+          args: [
+            id,
+            getUserId(c),
+            body.full_name,
+            body.registration_number,
+            body.licensing_body,
+            body.license_expires_at ?? null,
+            body.qualifications,
+            JSON.stringify(body.specialties),
+            JSON.stringify(body.languages),
+            body.practitioner_type,
+            resolvedProfession,
+          ],
+        }
+      : {
+          sql: `INSERT INTO care_practitioners (
+                  id, user_id, full_name, registration_number, licensing_body, license_expires_at,
+                  qualifications, specialties_json, languages_json, practitioner_type, verification_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+          args: [
+            id,
+            getUserId(c),
+            body.full_name,
+            body.registration_number,
+            body.licensing_body,
+            body.license_expires_at ?? null,
+            body.qualifications,
+            JSON.stringify(body.specialties),
+            JSON.stringify(body.languages),
+            body.practitioner_type,
+          ],
+        },
+  );
+  return c.json({ id, profession: resolvedProfession, verification_status: "pending" }, 201);
 });
 
 careRoutes.post("/partner/affiliations", async (c) => {

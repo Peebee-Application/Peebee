@@ -39,10 +39,17 @@ export default function CustomerCarePage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   // Directory filters & data
+  const [query, setQuery] = useState("");
+  const [profession, setProfession] = useState<"all" | "doctor" | "nurse" | "midwife" | "clinical_officer">("all");
   const [specialty, setSpecialty] = useState("");
   const [district, setDistrict] = useState("");
+  const [language, setLanguage] = useState("");
   const [facilityType, setFacilityType] = useState("");
   const [maxFee, setMaxFee] = useState("");
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [radiusKm, setRadiusKm] = useState("");
+  const [sortBy, setSortBy] = useState<"nearest" | "fee_asc" | "fee_desc" | "name_asc" | "newest">("name_asc");
   const [practitioners, setPractitioners] = useState<CarePractitionerListing[]>([]);
 
   // Slot & booking modal state
@@ -81,15 +88,44 @@ export default function CustomerCarePage() {
     };
   }, []);
 
+  const useMyLocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setError("Location is not available on this device. Filter by city or town instead.");
+      return;
+    }
+    setLocating(true);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setSortBy("nearest");
+        if (!radiusKm) setRadiusKm("10");
+        setLocating(false);
+      },
+      () => {
+        setError("Could not read your location. You can still search by city or town.");
+        setLocating(false);
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 },
+    );
+  };
+
   const loadDirectory = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const res = await api.careDirectoryPractitioners({
+        q: query.trim() || undefined,
+        profession: profession !== "all" ? profession : undefined,
         specialty: specialty.trim() || undefined,
         district: district.trim() || undefined,
+        language: language.trim() || undefined,
         facility_type: facilityType || undefined,
         max_fee_ugx: maxFee ? Number(maxFee) : undefined,
+        lat: userCoords?.lat,
+        lng: userCoords?.lng,
+        radius_km: userCoords && radiusKm ? Number(radiusKm) : undefined,
+        sort: sortBy,
       });
       setPractitioners(res.practitioners ?? []);
     } catch (e) {
@@ -97,7 +133,7 @@ export default function CustomerCarePage() {
     } finally {
       setLoading(false);
     }
-  }, [specialty, district, facilityType, maxFee]);
+  }, [query, profession, specialty, district, language, facilityType, maxFee, userCoords, radiusKm, sortBy]);
 
   const loadAppointments = useCallback(async () => {
     setLoading(true);
@@ -283,10 +319,10 @@ export default function CustomerCarePage() {
       <div className="filter-bar mb-4" role="tablist" aria-label="Peebee Care sections">
         {(
           [
-            ["directory", "Doctors"],
+            ["directory", "Doctors & Nurses"],
             ["services", "Labs & Services"],
             ["appointments", "Appointments"],
-            ["reminders", "Waitlist & Wallet"],
+            ["reminders", "Waitlist & Accounts"],
             ["vault", "Health Vault"],
             ["dependants", "Dependants"],
             ["updates", "Updates"],
@@ -331,7 +367,90 @@ export default function CustomerCarePage() {
 
       {tab === "directory" && (
         <section className="space-y-4">
+          <div className="filter-bar" role="tablist" aria-label="Practitioner role">
+            {(
+              [
+                ["all", "All"],
+                ["doctor", "Doctors"],
+                ["nurse", "Nurses"],
+                ["midwife", "Midwives"],
+                ["clinical_officer", "Clinical Officers"],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                role="tab"
+                aria-selected={profession === val}
+                onClick={() => setProfession(val)}
+                className="px-3.5 py-1.5 text-xs font-medium whitespace-nowrap"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="field-box rounded-xl px-3 py-2 sm:col-span-2">
+              <input
+                type="search"
+                aria-label="Search doctors, nurses, specialties, or clinics"
+                placeholder="Search doctor, nurse, specialty, or clinic…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="w-full text-sm outline-none"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={userCoords ? () => { setUserCoords(null); setRadiusKm(""); if (sortBy === "nearest") setSortBy("name_asc"); } : useMyLocation}
+                disabled={locating}
+                className="flex-1 rounded-xl bg-[var(--ink,#18181b)] px-3 py-2 text-xs font-medium text-white whitespace-nowrap disabled:opacity-50"
+              >
+                {locating ? "Locating…" : userCoords ? "Near me · On" : "Use my location"}
+              </button>
+              {userCoords && (
+                <select
+                  aria-label="Distance radius"
+                  value={radiusKm}
+                  onChange={(e) => setRadiusKm(e.target.value)}
+                  className="rounded-xl px-2.5 py-2 text-xs"
+                >
+                  <option value="">Any distance</option>
+                  <option value="2">Within 2 km</option>
+                  <option value="5">Within 5 km</option>
+                  <option value="10">Within 10 km</option>
+                  <option value="25">Within 25 km</option>
+                  <option value="50">Within 50 km</option>
+                </select>
+              )}
+            </div>
+
+            <select
+              aria-label="Sort practitioners"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="rounded-xl px-3 py-2 text-sm"
+            >
+              {userCoords && <option value="nearest">Nearest first</option>}
+              <option value="name_asc">Name (A–Z)</option>
+              <option value="fee_asc">Lowest fee first</option>
+              <option value="fee_desc">Highest fee first</option>
+              <option value="newest">Recently verified</option>
+            </select>
+
+            <div className="field-box rounded-xl px-3 py-2">
+              <input
+                type="text"
+                aria-label="City, town, or district"
+                placeholder="City / town (e.g. Kampala, Entebbe)"
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                className="w-full text-sm outline-none"
+              />
+            </div>
             <div className="field-box rounded-xl px-3 py-2">
               <input
                 type="text"
@@ -345,54 +464,67 @@ export default function CustomerCarePage() {
             <div className="field-box rounded-xl px-3 py-2">
               <input
                 type="text"
-                aria-label="District or area"
-                placeholder="District or area (Kampala)"
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
+                aria-label="Language"
+                placeholder="Language (e.g. Luganda)"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
                 className="w-full text-sm outline-none"
               />
             </div>
-            <select
-              aria-label="Facility type"
-              value={facilityType}
-              onChange={(e) => setFacilityType(e.target.value)}
-              className="rounded-xl px-3 py-2 text-sm"
-            >
-              <option value="">All facility types</option>
-              <option value="hospital">Hospital</option>
-              <option value="clinic">Clinic</option>
-              <option value="consulting_room">Consulting Room</option>
-            </select>
-            <div className="field-box rounded-xl px-3 py-2">
-              <input
-                type="number"
-                aria-label="Max fee UGX"
-                placeholder="Max fee (UGX)"
-                value={maxFee}
-                onChange={(e) => setMaxFee(e.target.value)}
-                className="w-full text-sm outline-none"
-              />
+            <div className="flex gap-2">
+              <select
+                aria-label="Facility type"
+                value={facilityType}
+                onChange={(e) => setFacilityType(e.target.value)}
+                className="flex-1 rounded-xl px-2.5 py-2 text-xs"
+              >
+                <option value="">All facilities</option>
+                <option value="hospital">Hospital</option>
+                <option value="clinic">Clinic</option>
+                <option value="consulting_room">Consulting Room</option>
+              </select>
+              <div className="field-box w-28 rounded-xl px-2.5 py-2">
+                <input
+                  type="number"
+                  aria-label="Max fee UGX"
+                  placeholder="Max UGX"
+                  value={maxFee}
+                  onChange={(e) => setMaxFee(e.target.value)}
+                  className="w-full text-xs outline-none"
+                />
+              </div>
             </div>
           </div>
 
           {loading ? (
             <div className="rounded-2xl bg-[var(--surface-1,#fff)] p-6 text-sm text-[var(--ink-muted,#666)]">
-              Loading verified practitioners…
+              Loading verified doctors and nurses…
             </div>
           ) : practitioners.length === 0 ? (
             <div className="rounded-2xl bg-[var(--surface-1,#fff)] p-6 text-sm text-[var(--ink-muted,#666)]">
-              No verified doctors match your current filters. Try clearing a filter or checking another district.
+              No verified doctors or nurses match your current filters. Try widening your distance radius or clearing a filter.
             </div>
           ) : (
             <div className="space-y-3">
               {practitioners.map((p) => {
                 const specs = parseJsonList(p.specialties_json);
                 const langs = parseJsonList(p.languages_json);
+                const profLabel = (p.profession ?? "doctor").replace("_", " ");
                 return (
                   <article key={p.affiliation_id} className="rounded-2xl bg-[var(--surface-1,#fff)] p-4 shadow-sm">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1">
-                        <h2 className="text-base font-semibold">{p.full_name}</h2>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-semibold">{p.full_name}</h2>
+                          <span className="rounded-full bg-[var(--surface-muted,#f4f4f5)] px-2.5 py-0.5 text-xs font-medium capitalize">
+                            {profLabel}
+                          </span>
+                          {typeof p.distance_km === "number" && (
+                            <span className="rounded-full bg-[var(--surface-muted,#f4f4f5)] px-2.5 py-0.5 text-xs font-semibold">
+                              {p.distance_km} km away
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-[var(--ink-muted,#555)]">
                           {p.qualifications ? `${p.qualifications} · ` : ""}
                           Reg: {p.registration_number} ({p.licensing_body})
