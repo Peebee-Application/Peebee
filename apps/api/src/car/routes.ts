@@ -134,9 +134,9 @@ carRoutes.get("/car/service-options", async (c) => {
   const distanceKm = haversineKm(t.pickupLat, t.pickupLng, t.destinationLat, t.destinationLng);
   await ensureSandboxCarDrivers(t.pickupLat, t.pickupLng);
   const counts = await nearbyTierCounts(t.pickupLat, t.pickupLng, settings.maxPickupKm, pricing.xlMinSeats);
-  const where = { pickup: { lat: t.pickupLat, lng: t.pickupLng }, dropoff: { lat: t.destinationLat, lng: t.destinationLng }, demandRatio: pricing.engine?.multipliers.demand.enabled ? await currentDemandRatio() : null };
+  const where = { pickup: { lat: t.pickupLat, lng: t.pickupLng }, dropoff: { lat: t.destinationLat, lng: t.destinationLng }, demandRatio: pricing.engine?.multipliers.demand.enabled ? await currentDemandRatio({ service: "car_convenient", pickup: { lat: t.pickupLat, lng: t.pickupLng } }) : null };
   const options = (["normal", "large"] as const).flatMap((size) => (["convenient", "comfort"] as const).map((tier) => ({ size, tier, ...reviewedTierFare(distanceKm, tier, pricing, size, where, !!schedule.scheduledFor), nearby: counts[size][tier] })));
-  return c.json({ distanceKm: Math.round(distanceKm * 10) / 10, scheduledFor: schedule.scheduledFor, options });
+  return c.json({ distanceKm: Math.round(distanceKm * 10) / 10, distanceBasis: "straight_line", scheduledFor: schedule.scheduledFor, options });
 });
 
 /** How many cars of one category (Luxury, Ambulance, a cargo type…) are online and free near a point. */
@@ -991,11 +991,11 @@ carRoutes.post("/car/quote", async (c) => {
     const size = parsed.data.vehicleSize ?? (parsed.data.serviceTier === "xl" ? "large" : "normal");
     const schedule = await tierQuoteSchedule(parsed.data.scheduledFor, settings);
     if ("error" in schedule) return c.json({ error: schedule.error, message: schedule.message }, schedule.status);
-    const demandRatio = pricing.engine?.multipliers.demand.enabled ? await currentDemandRatio() : null;
+    const demandRatio = pricing.engine?.multipliers.demand.enabled ? await currentDemandRatio({ service: "car_convenient", pickup: { lat: parsed.data.pickupLat, lng: parsed.data.pickupLng } }) : null;
     const detail = reviewedTierFare(distanceKm, parsed.data.serviceTier, pricing, size, {
       pickup: { lat: parsed.data.pickupLat, lng: parsed.data.pickupLng }, dropoff: { lat: parsed.data.destinationLat, lng: parsed.data.destinationLng }, demandRatio,
     }, !!schedule.scheduledFor);
-    return c.json({ ...detail, scheduledFor: schedule.scheduledFor, distanceKm: Math.round(distanceKm * 10) / 10 });
+    return c.json({ ...detail, distanceBasis: "straight_line", scheduledFor: schedule.scheduledFor, distanceKm: Math.round(distanceKm * 10) / 10 });
   }
   const category = await activeCategory(parsed.data.categoryId!);
   if (!category) return c.json({ error: "invalid_category" }, 400);
@@ -1005,6 +1005,7 @@ carRoutes.post("/car/quote", async (c) => {
   const isAmbulanceQuote = category.service_group === "ambulance";
   return c.json({
     fare: categoryFare(category, distanceKm, parsed.data.hireHours),
+    distanceBasis: "straight_line",
     distanceKm: Math.round(distanceKm * 10) / 10,
     ...(isAmbulanceQuote
       ? {
@@ -1102,7 +1103,7 @@ carRoutes.post("/car/bookings", requireRole("customer"), async (c) => {
   if (isVip && t.passenger && !(await rideForOtherAvailable())) return c.json({ error: "guest_unavailable" }, 409);
 
   const distanceKm = haversineKm(t.pickupLat, t.pickupLng, t.destinationLat, t.destinationLng);
-  const demandRatio = isTier && settings.servicePricing!.engine?.multipliers.demand.enabled ? await currentDemandRatio() : null;
+  const demandRatio = isTier && settings.servicePricing!.engine?.multipliers.demand.enabled ? await currentDemandRatio({ service: "car_convenient", pickup: { lat: t.pickupLat, lng: t.pickupLng } }) : null;
   const fare = vipQuote ? Number(vipQuote.trip_amount) + Number(vipQuote.hire_amount) + Number(vipQuote.extras_amount) : isTier
     ? tierFare(distanceKm, parsed.data.serviceTier!, settings.servicePricing!, vehicleSize, { pickup: { lat: t.pickupLat, lng: t.pickupLng }, dropoff: { lat: t.destinationLat, lng: t.destinationLng }, demandRatio, scheduled: !!scheduledAt })
     : categoryFare(category, distanceKm, parsed.data.hireHours);

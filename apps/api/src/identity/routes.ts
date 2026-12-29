@@ -7,6 +7,22 @@ import { requireAuth } from "../auth/middleware.js";
 import { policy, ready, status, event, now, type World } from "./policy.js";
 import { authentic, configured, documentSession, fingerprint, liveDecision, liveSession } from "./vendors.js";
 import { passkeyRoutes } from "./passkeys.js";
+import { encryptSecret, isCredentialsEncryptionConfigured } from "../lib/crypto.js";
+import { hasTable } from "../lib/schema.js";
+import {
+  getIdentityPlatformPolicy,
+  identityPlatformReady,
+  recomputeUserKycTier,
+} from "./routing.js";
+import {
+  routeCheckSimSwap,
+  routeStartDocumentSession,
+  routeVerifyKyb,
+  routeVerifyNin,
+  routeVerifyPhoneKyc,
+  routeVerifyTin,
+} from "./adapters/index.js";
+import { verifySmileIdWebhook } from "./adapters/smile-id.js";
 export const identityRoutes = new Hono();
 identityRoutes.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
@@ -120,6 +136,61 @@ identityRoutes.post("/veriff", async (c) => {
       hash,
       v.attemptId ?? null,
     );
+  return c.json({ received: true });
+});
+identityRoutes.post("/webhooks/smile-id", async (c) => {
+  const sig = c.req.header("x-signature") || c.req.header("signature");
+  const ts = c.req.header("x-timestamp") || c.req.header("timestamp");
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const bodySig = typeof body?.signature === "string" ? body.signature : sig;
+  const bodyTs = typeof body?.timestamp === "string" ? body.timestamp : ts;
+  if (!(await verifySmileIdWebhook(bodySig, bodyTs))) {
+    return c.json({ error: "unauthorized" }, 401);
+  }
+  if (!(await identityPlatformReady()) || !body) return c.json({ received: true });
+
+  const partnerParams = (body.PartnerParams ?? body.partner_params ?? {}) as Record<string, unknown>;
+  const jobId = String(partnerParams.job_id ?? "");
+  const resultCode = String(body.ResultCode ?? "");
+  if (!jobId) return c.json({ received: true });
+
+  const approved = ["0810", "1012", "1020", "1021"].includes(resultCode);
+  const nextState = approved ? "approved" : resultCode ? "declined" : "review";
+  const row = (
+    await db.execute({
+      sql: "SELECT id, user_id, environment, capability, doc_type FROM identity_verifications WHERE id = ? AND vendor = 'smile_id'",
+      args: [jobId],
+    })
+  ).rows[0];
+  if (!row) return c.json({ received: true });
+
+  const t = now();
+  await db.execute({
+    sql: "UPDATE identity_verifications SET state = ?, reason = ?, decided_at = ? WHERE id = ?",
+    args: [nextState, `smile_id_${resultCode || "webhook"}`, t, jobId],
+  });
+  if (approved) {
+    const world = String(row.environment) as World;
+    const userId = String(row.user_id);
+    await db.execute({
+      sql: `INSERT INTO user_kyc_profiles(user_id, environment, kyc_tier, liveness_verified_at, updated_at)
+            VALUES(?, ?, 0, ?, ?)
+            ON CONFLICT(user_id, environment) DO UPDATE SET liveness_verified_at = COALESCE(user_kyc_profiles.liveness_verified_at, excluded.liveness_verified_at), updated_at = excluded.updated_at`,
+      args: [userId, world, t, t],
+    });
+    if (row.doc_type === "driving_permit") {
+      await db.execute({
+        sql: "UPDATE user_kyc_profiles SET permit_verified_at = ?, updated_at = ? WHERE user_id = ? AND environment = ?",
+        args: [t, t, userId, world],
+      });
+    } else if (row.doc_type === "passport") {
+      await db.execute({
+        sql: "UPDATE user_kyc_profiles SET passport_verified_at = ?, updated_at = ? WHERE user_id = ? AND environment = ?",
+        args: [t, t, userId, world],
+      });
+    }
+    await recomputeUserKycTier(userId, world);
+  }
   return c.json({ received: true });
 });
 identityRoutes.use("*", requireAuth);
@@ -267,4 +338,334 @@ identityRoutes.post("/withdraw", async (c) => {
   ]);
   await event(user, world, "consent.withdrawn");
   return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Unified Identity Platform v2 (All Users: NIN, Phone KYC, TIN, KYB, Docs)
+// ---------------------------------------------------------------------------
+async function recordUnifiedVerification(params: {
+  id: string;
+  userId: string;
+  world: World;
+  capability: "nin" | "phone_kyc" | "sim_swap" | "tin" | "kyb" | "document" | "liveness" | "face_dedup";
+  vendor: "mock" | "laboremus" | "smile_id" | "veriff" | "aws" | "nita_ughub" | "mtn_kyc" | "airtel_kyc";
+  docType?: string | null;
+  state: "starting" | "pending" | "review" | "approved" | "declined" | "expired";
+  externalId?: string | null;
+  identifierHash?: string | null;
+  maskedIdentifier?: string | null;
+  score?: number | null;
+  claims?: Record<string, unknown>;
+  reason?: string | null;
+  consentVersion: string;
+}) {
+  const t = now();
+  const claimsEncrypted =
+    params.claims && isCredentialsEncryptionConfigured()
+      ? await encryptSecret(JSON.stringify(params.claims))
+      : null;
+
+  await db.execute({
+    sql: `INSERT INTO identity_verifications(
+            id, user_id, environment, capability, vendor, doc_type, state,
+            external_id, identifier_hash, masked_identifier, score, claims_encrypted,
+            consent_version, reason, cost_micros, created_at, expires_at, decided_at
+          ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)`,
+    args: [
+      params.id,
+      params.userId,
+      params.world,
+      params.capability,
+      params.vendor,
+      params.docType ?? null,
+      params.state,
+      params.externalId ?? null,
+      params.identifierHash ?? null,
+      params.maskedIdentifier ?? null,
+      params.score ?? null,
+      claimsEncrypted,
+      params.consentVersion,
+      params.reason ?? null,
+      t,
+      t + 1800,
+      ["approved", "declined"].includes(params.state) ? t : null,
+    ],
+  });
+
+  if (params.state === "approved" && (await hasTable("user_kyc_profiles"))) {
+    const colMap: Partial<Record<typeof params.capability, string>> = {
+      nin: "nin_verified_at",
+      phone_kyc: "phone_kyc_verified_at",
+      tin: "tin_verified_at",
+      kyb: "kyb_verified_at",
+      liveness: "liveness_verified_at",
+    };
+    const col =
+      params.capability === "document"
+        ? params.docType === "driving_permit"
+          ? "permit_verified_at"
+          : params.docType === "passport"
+            ? "passport_verified_at"
+            : null
+        : colMap[params.capability] ?? null;
+
+    await db.execute({
+      sql: `INSERT INTO user_kyc_profiles(user_id, environment, kyc_tier, updated_at)
+            VALUES(?, ?, 0, ?)
+            ON CONFLICT(user_id, environment) DO UPDATE SET updated_at = excluded.updated_at`,
+      args: [params.userId, params.world, t],
+    });
+    if (col) {
+      await db.execute({
+        sql: `UPDATE user_kyc_profiles SET ${col} = ?, updated_at = ? WHERE user_id = ? AND environment = ?`,
+        args: [t, t, params.userId, params.world],
+      });
+    }
+    await recomputeUserKycTier(params.userId, params.world);
+  }
+}
+
+identityRoutes.get("/kyc/status", requireAuth, async (c) => {
+  const [readyV2, world, p] = await Promise.all([
+    identityPlatformReady(),
+    getPlatformEnvironment(),
+    getIdentityPlatformPolicy(),
+  ]);
+  if (!readyV2) {
+    return c.json({ ready: false, enabled: p.enabled, world, kycTier: 0, profile: null });
+  }
+  const userId = c.get("user").sub;
+  const profile =
+    (
+      await db.execute({
+        sql: `SELECT kyc_tier, nin_verified_at, phone_kyc_verified_at, permit_verified_at,
+                     passport_verified_at, tin_verified_at, kyb_verified_at,
+                     liveness_verified_at, last_sim_swap_at, review_flag, updated_at
+              FROM user_kyc_profiles WHERE user_id = ? AND environment = ?`,
+        args: [userId, world],
+      })
+    ).rows[0] ?? null;
+  return c.json({
+    ready: true,
+    enabled: p.enabled,
+    world,
+    kycTier: Number(profile?.kyc_tier ?? 0),
+    profile,
+    limits: {
+      tier0DailyUgx: p.tier0WalletDailyLimitUgx,
+      tier1DailyUgx: p.tier1WalletDailyLimitUgx,
+      tier2DailyUgx: p.tier2WalletDailyLimitUgx,
+      tier3DailyUgx: p.tier3WalletDailyLimitUgx,
+    },
+  });
+});
+
+identityRoutes.post("/kyc/verify-nin", requireAuth, async (c) => {
+  const [readyV2, p, basePolicy, world] = await Promise.all([
+    identityPlatformReady(),
+    getIdentityPlatformPolicy(),
+    policy(),
+    getPlatformEnvironment(),
+  ]);
+  if (!readyV2) return c.json({ error: "migration_pending" }, 503);
+  if (!p.enabled) return c.json({ error: "disabled" }, 403);
+  const parsed = z
+    .object({
+      nin: z.string().trim().min(10).max(20),
+      cardNumber: z.string().trim().max(20).optional(),
+      surname: z.string().trim().max(80).optional(),
+      givenNames: z.string().trim().max(80).optional(),
+      dateOfBirth: z.string().trim().max(20).optional(),
+    })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues }, 400);
+
+  const checkId = newId("idv");
+  const outcome = await routeVerifyNin({ checkId, ...parsed.data });
+  const identifierHash = process.env.IDENTITY_HASH_SECRET
+    ? fingerprint("UG", "NIN", parsed.data.nin)
+    : null;
+  await recordUnifiedVerification({
+    id: checkId,
+    userId: c.get("user").sub,
+    world,
+    capability: "nin",
+    vendor: outcome.vendor,
+    docType: "national_id",
+    state: outcome.state,
+    externalId: outcome.externalId,
+    identifierHash,
+    maskedIdentifier: outcome.maskedIdentifier,
+    score: outcome.score,
+    claims: outcome.claims,
+    reason: outcome.reason,
+    consentVersion: basePolicy.consentVersion,
+  });
+  return c.json({ id: checkId, state: outcome.state, vendor: outcome.vendor, reason: outcome.reason });
+});
+
+identityRoutes.post("/kyc/verify-phone", requireAuth, async (c) => {
+  const [readyV2, p, basePolicy, world] = await Promise.all([
+    identityPlatformReady(),
+    getIdentityPlatformPolicy(),
+    policy(),
+    getPlatformEnvironment(),
+  ]);
+  if (!readyV2) return c.json({ error: "migration_pending" }, 503);
+  if (!p.enabled) return c.json({ error: "disabled" }, 403);
+  const parsed = z
+    .object({
+      msisdn: z.string().trim().min(9).max(20),
+      firstName: z.string().trim().max(80).optional(),
+      lastName: z.string().trim().max(80).optional(),
+      nin: z.string().trim().max(20).optional(),
+    })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues }, 400);
+
+  const checkId = newId("idv");
+  const [phoneOutcome, simSwapOutcome] = await Promise.all([
+    routeVerifyPhoneKyc({ checkId, ...parsed.data }),
+    routeCheckSimSwap({ checkId: newId("idv"), msisdn: parsed.data.msisdn }),
+  ]);
+
+  await recordUnifiedVerification({
+    id: checkId,
+    userId: c.get("user").sub,
+    world,
+    capability: "phone_kyc",
+    vendor: phoneOutcome.vendor,
+    docType: "msisdn",
+    state: simSwapOutcome.state === "declined" ? "review" : phoneOutcome.state,
+    externalId: phoneOutcome.externalId,
+    maskedIdentifier: phoneOutcome.maskedIdentifier,
+    score: phoneOutcome.score,
+    claims: phoneOutcome.claims,
+    reason: simSwapOutcome.state === "declined" ? simSwapOutcome.reason : phoneOutcome.reason,
+    consentVersion: basePolicy.consentVersion,
+  });
+
+  return c.json({
+    id: checkId,
+    state: simSwapOutcome.state === "declined" ? "review" : phoneOutcome.state,
+    vendor: phoneOutcome.vendor,
+    simSwapFlagged: simSwapOutcome.state === "declined",
+    reason: simSwapOutcome.state === "declined" ? simSwapOutcome.reason : phoneOutcome.reason,
+  });
+});
+
+identityRoutes.post("/kyc/verify-tin", requireAuth, async (c) => {
+  const [readyV2, p, basePolicy, world] = await Promise.all([
+    identityPlatformReady(),
+    getIdentityPlatformPolicy(),
+    policy(),
+    getPlatformEnvironment(),
+  ]);
+  if (!readyV2) return c.json({ error: "migration_pending" }, 503);
+  if (!p.enabled) return c.json({ error: "disabled" }, 403);
+  const parsed = z
+    .object({ tin: z.string().trim().min(8).max(20), expectedName: z.string().trim().max(120).optional() })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues }, 400);
+
+  const checkId = newId("idv");
+  const outcome = await routeVerifyTin({ checkId, ...parsed.data });
+  const identifierHash = process.env.IDENTITY_HASH_SECRET
+    ? fingerprint("UG", "TIN", parsed.data.tin)
+    : null;
+  await recordUnifiedVerification({
+    id: checkId,
+    userId: c.get("user").sub,
+    world,
+    capability: "tin",
+    vendor: outcome.vendor,
+    docType: "tin",
+    state: outcome.state,
+    externalId: outcome.externalId,
+    identifierHash,
+    maskedIdentifier: outcome.maskedIdentifier,
+    score: outcome.score,
+    claims: outcome.claims,
+    reason: outcome.reason,
+    consentVersion: basePolicy.consentVersion,
+  });
+  return c.json({ id: checkId, state: outcome.state, vendor: outcome.vendor, reason: outcome.reason });
+});
+
+identityRoutes.post("/kyc/verify-kyb", requireAuth, async (c) => {
+  const [readyV2, p, basePolicy, world] = await Promise.all([
+    identityPlatformReady(),
+    getIdentityPlatformPolicy(),
+    policy(),
+    getPlatformEnvironment(),
+  ]);
+  if (!readyV2) return c.json({ error: "migration_pending" }, 503);
+  if (!p.enabled) return c.json({ error: "disabled" }, 403);
+  const parsed = z
+    .object({
+      registrationNumber: z.string().trim().min(3).max(60),
+      businessName: z.string().trim().max(160).optional(),
+      tin: z.string().trim().max(20).optional(),
+      kccaReference: z.string().trim().max(60).optional(),
+    })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues }, 400);
+
+  const checkId = newId("idv");
+  const outcome = await routeVerifyKyb({ checkId, ...parsed.data });
+  await recordUnifiedVerification({
+    id: checkId,
+    userId: c.get("user").sub,
+    world,
+    capability: "kyb",
+    vendor: outcome.vendor,
+    docType: "ursb",
+    state: outcome.state,
+    externalId: outcome.externalId,
+    maskedIdentifier: outcome.maskedIdentifier,
+    score: outcome.score,
+    claims: outcome.claims,
+    reason: outcome.reason,
+    consentVersion: basePolicy.consentVersion,
+  });
+  return c.json({ id: checkId, state: outcome.state, vendor: outcome.vendor, reason: outcome.reason });
+});
+
+identityRoutes.post("/kyc/document-session", requireAuth, async (c) => {
+  const [readyV2, p, basePolicy, world] = await Promise.all([
+    identityPlatformReady(),
+    getIdentityPlatformPolicy(),
+    policy(),
+    getPlatformEnvironment(),
+  ]);
+  if (!readyV2) return c.json({ error: "migration_pending" }, 503);
+  if (!p.enabled) return c.json({ error: "disabled" }, 403);
+  const parsed = z
+    .object({
+      docType: z.enum(["national_id", "driving_permit", "passport", "refugee_id"]),
+      country: z.string().trim().length(2).optional(),
+    })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues }, 400);
+
+  const checkId = newId("idv");
+  const session = await routeStartDocumentSession({
+    checkId,
+    userId: c.get("user").sub,
+    docType: parsed.data.docType,
+    country: parsed.data.country ?? "UG",
+  });
+  await recordUnifiedVerification({
+    id: checkId,
+    userId: c.get("user").sub,
+    world,
+    capability: "document",
+    vendor: session.vendor,
+    docType: parsed.data.docType,
+    state: "pending",
+    externalId: session.externalId,
+    reason: `${session.vendor}_session_started`,
+    consentVersion: basePolicy.consentVersion,
+  });
+  return c.json({ id: checkId, ...session });
 });

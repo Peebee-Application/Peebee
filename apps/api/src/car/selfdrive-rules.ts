@@ -54,8 +54,10 @@ export function normalizeRentalInterval(
   return { ok: true, value: { start, end: canonicalEnd, units, hours: units * 24, days: units } };
 }
 
+const KAMPALA_OFFSET_MS = 3 * 3_600_000;
+
 /** Strict calendar date parser for YYYY-MM-DD (rejects 2026-02-30 etc.). */
-export function parseCalendarDate(value: string): { year: number; month: number; day: number; endOfDayUtc: Date } | null {
+export function parseCalendarDate(value: string): { year: number; month: number; day: number; endOfDayUtc: Date; endOfDayKampala: Date } | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const [year, month, day] = value.split("-").map(Number);
   const endOfDayUtc = new Date(Date.UTC(year, month - 1, day, 23, 59, 59));
@@ -67,18 +69,46 @@ export function parseCalendarDate(value: string): { year: number; month: number;
   ) {
     return null;
   }
-  return { year, month, day, endOfDayUtc };
+  const endOfDayKampala = new Date(endOfDayUtc.getTime() - KAMPALA_OFFSET_MS);
+  return { year, month, day, endOfDayUtc, endOfDayKampala };
 }
 
-/** Exact age in completed years on refDate (UTC). */
+/** Exact age in completed years on refDate using Africa/Kampala (EAT, UTC+3) calendar date. */
 export function ageYearsOnDate(dobStr: string, refDate = new Date()): number | null {
   const dob = parseCalendarDate(dobStr);
   if (!dob) return null;
-  let age = refDate.getUTCFullYear() - dob.year;
-  const m = refDate.getUTCMonth() + 1;
-  const d = refDate.getUTCDate();
+  const eat = new Date(refDate.getTime() + KAMPALA_OFFSET_MS);
+  let age = eat.getUTCFullYear() - dob.year;
+  const m = eat.getUTCMonth() + 1;
+  const d = eat.getUTCDate();
   if (m < dob.month || (m === dob.month && d < dob.day)) age -= 1;
   return age;
+}
+
+/**
+ * Compare a selected Self Drive period rent against eligible cheaper period alternatives
+ * (e.g. 24h hourly at 120% daily vs full-day at 100% daily) without silently switching the contract.
+ */
+export function cheaperPeriodAlternative(input: {
+  periodType: RentalPeriodType;
+  hours: number;
+  dailyPrice: number;
+  currentRent: number;
+  allowedPeriods: RentalPeriodType[];
+}): { periodType: RentalPeriodType; rent: number; savings: number } | null {
+  const { periodType, hours, dailyPrice, currentRent, allowedPeriods } = input;
+  if (!Number.isFinite(dailyPrice) || dailyPrice <= 0 || !Number.isFinite(currentRent) || currentRent <= 0) return null;
+  const candidates: Array<{ periodType: RentalPeriodType; rent: number }> = [];
+  if (periodType === "hourly" && hours <= 6 && allowedPeriods.includes("half_day")) {
+    candidates.push({ periodType: "half_day", rent: Math.round(dailyPrice * 0.6) });
+  }
+  if (periodType === "hourly" && hours <= 24 && allowedPeriods.includes("full_day")) {
+    candidates.push({ periodType: "full_day", rent: Math.round(dailyPrice) });
+  }
+  const best = candidates
+    .filter((c) => c.rent < currentRent)
+    .sort((a, b) => a.rent - b.rent)[0];
+  return best ? { periodType: best.periodType, rent: best.rent, savings: currentRent - best.rent } : null;
 }
 
 const INSPECTION_MAX_BYTES = 8 * 1024 * 1024;

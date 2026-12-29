@@ -22,3 +22,32 @@ test("percentage fees still resolve to a whole UGX 500 denomination", () => {
   assert.equal(policy.cancellationFee % 500, 0);
   assert.equal(policy.waitingFee % 500, 0);
 });
+
+test("enabled time fees configured as 0 resolve to UGX 0 (free) instead of forcing UGX 500", () => {
+  const policy = timeFeePolicy({
+    ...DEFAULT_TIME_FEES,
+    cancellationEnabled: true,
+    cancellationType: "flat",
+    cancellationValue: 0,
+    waitingEnabled: true,
+    waitingType: "percent",
+    waitingValue: 0,
+  }, 10_000);
+  assert.equal(policy.cancellationFee, 0);
+  assert.equal(policy.waitingFee, 0);
+  assert.equal(timeFeeNotice(policy, true), "");
+});
+
+test("disabled time fees resolve to UGX 0 regardless of configured value", () => {
+  const policy = timeFeePolicy({
+    ...DEFAULT_TIME_FEES,
+    cancellationEnabled: false,
+    cancellationValue: 2_000,
+    waitingEnabled: false,
+    waitingValue: 1_500,
+  }, 10_000);
+  assert.equal(policy.cancellationFee, 0);
+  assert.equal(policy.waitingFee, 0);
+  assert.equal(timeFeeNotice(policy, true), "");
+});
+

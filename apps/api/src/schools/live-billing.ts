@@ -589,25 +589,47 @@ routes.get("/academic/me/tuition-payment-intents", requireAuth, async (c) => {
   const env = await getSchoolEnvironment();
   if (!env || !(await tuitionReady())) return c.json({ ready: false, intents: [], receipts: [] });
   const actor = c.get("user").sub;
-  const [intentsRes, receiptsRes] = await Promise.all([
+  const rawLimit = Number(c.req.query("limit") ?? 100);
+  const rawOffset = Number(c.req.query("offset") ?? 0);
+  const limit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(1, Math.floor(rawLimit))) : 100;
+  const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
+  const [intentsRes, receiptsRes, intentCountRes, receiptCountRes] = await Promise.all([
     db.execute({
       sql: `SELECT * FROM school_tuition_payment_intents
             WHERE payer_id = ? AND environment = ?
-            ORDER BY created_at DESC LIMIT 100`,
-      args: [actor, env],
+            ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+      args: [actor, env, limit, offset],
     }),
     db.execute({
       sql: `SELECT r.*, f.id AS refund_id, f.status AS refund_status, f.revision AS refund_revision, f.reviewed_at AS refund_reviewed_at
             FROM school_tuition_live_receipts r
             LEFT JOIN school_tuition_live_refunds f ON f.receipt_id = r.id AND f.status != 'rejected'
             WHERE r.payer_id = ? AND r.environment = ?
-            ORDER BY r.paid_at DESC LIMIT 100`,
+            ORDER BY r.paid_at DESC LIMIT ? OFFSET ?`,
+      args: [actor, env, limit, offset],
+    }),
+    db.execute({
+      sql: `SELECT COUNT(*) AS c FROM school_tuition_payment_intents WHERE payer_id = ? AND environment = ?`,
+      args: [actor, env],
+    }),
+    db.execute({
+      sql: `SELECT COUNT(*) AS c FROM school_tuition_live_receipts WHERE payer_id = ? AND environment = ?`,
       args: [actor, env],
     }),
   ]);
+  const totalIntents = Number((intentCountRes.rows[0] as Row | undefined)?.c ?? intentsRes.rows.length);
+  const totalReceipts = Number((receiptCountRes.rows[0] as Row | undefined)?.c ?? receiptsRes.rows.length);
   return c.json({
     ready: true,
     environment: env,
+    pagination: {
+      limit,
+      offset,
+      totalIntents,
+      totalReceipts,
+      hasMoreIntents: offset + intentsRes.rows.length < totalIntents,
+      hasMoreReceipts: offset + receiptsRes.rows.length < totalReceipts,
+    },
     intents: intentsRes.rows.map((r) => shapeTuitionIntent(r as Row)),
     receipts: receiptsRes.rows.map((r) => ({
       id: String(r.id),

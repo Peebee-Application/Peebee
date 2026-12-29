@@ -66,8 +66,8 @@ export async function planTopupFor(topup: Row, env: PlatformEnvironment): Promis
   let used = { coverUsedByCustomer: 0, coverUsedByEveryone: 0 };
   if (credit.topup.feeMode === "make_whole" && (await creditAvailable())) {
     const [mine, all] = await Promise.all([
-      db.execute({ sql: "SELECT COALESCE(SUM(amount), 0) AS s FROM credit_ledger WHERE user_id = ? AND type = 'fee_cover' AND environment = ? AND created_at >= datetime('now', 'start of month')", args: [String(topup.user_id), env] }),
-      db.execute({ sql: "SELECT COALESCE(SUM(amount), 0) AS s FROM credit_ledger WHERE type = 'fee_cover' AND environment = ? AND created_at >= datetime('now', 'start of month')", args: [env] }),
+      db.execute({ sql: "SELECT COALESCE(SUM(amount), 0) AS s FROM credit_ledger WHERE user_id = ? AND type = 'fee_cover' AND environment = ? AND created_at >= datetime('now', '+3 hours', 'start of month', '-3 hours')", args: [String(topup.user_id), env] }),
+      db.execute({ sql: "SELECT COALESCE(SUM(amount), 0) AS s FROM credit_ledger WHERE type = 'fee_cover' AND environment = ? AND created_at >= datetime('now', '+3 hours', 'start of month', '-3 hours')", args: [env] }),
     ]);
     used = { coverUsedByCustomer: Number((mine.rows[0] as Row).s), coverUsedByEveryone: Number((all.rows[0] as Row).s) };
   }

@@ -147,7 +147,7 @@ costingAdminRoutes.get("/admin/money-flow/report", async (c) => {
   const days = Math.min(365, Math.max(1, Number(c.req.query("days")) || 30));
   const env = await getPlatformEnvironment();
   const since = `-${days} days`;
-  const [byModule, recent, taxes] = await Promise.all([
+  const [byModule, recent, taxes, missingSplitsRes, paymentsRes] = await Promise.all([
     db.execute({
       sql: `SELECT module, COUNT(*) AS orders, SUM(gross) AS gross, SUM(customer_pays) AS customer_pays, SUM(gateway_fee) AS gateway_fee, SUM(tax_total) AS tax_total,
                    SUM(commission) AS commission, SUM(maintenance) AS maintenance, SUM(provider_share) AS provider_share, SUM(platform_net) AS platform_net,
@@ -157,6 +157,22 @@ costingAdminRoutes.get("/admin/money-flow/report", async (c) => {
     }),
     db.execute({ sql: "SELECT * FROM payment_splits WHERE environment = ? ORDER BY created_at DESC LIMIT 30", args: [env] }),
     db.execute({ sql: "SELECT taxes FROM payment_splits WHERE environment = ? AND tax_total > 0 AND created_at >= datetime('now', ?)", args: [env, since] }),
+    db.execute({
+      sql: `SELECT COUNT(*) AS count,
+                   COALESCE(SUM((SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.order_id = o.id AND p.type = 'collection' AND p.status = 'successful')), 0) AS collected
+            FROM orders o
+            WHERE o.environment = ? AND o.stage = 'Settle' AND o.updated_at >= datetime('now', ?)
+              AND NOT EXISTS (SELECT 1 FROM payment_splits ps WHERE ps.order_id = o.id)`,
+      args: [env, since],
+    }),
+    db.execute({
+      sql: `SELECT COALESCE(SUM(CASE WHEN p.type = 'collection' AND p.status = 'successful' THEN p.amount ELSE 0 END), 0) AS collected,
+                   COALESCE(SUM(CASE WHEN p.type = 'refund' AND p.status = 'successful' THEN p.amount ELSE 0 END), 0) AS refunded
+            FROM payments p
+            JOIN orders o ON o.id = p.order_id
+            WHERE o.environment = ? AND p.created_at >= datetime('now', ?)`,
+      args: [env, since],
+    }),
   ]);
   const byTax = new Map<string, { name: string; amount: number }>();
   for (const r of taxes.rows as Row[]) {
@@ -167,9 +183,23 @@ costingAdminRoutes.get("/admin/money-flow/report", async (c) => {
     }
   }
   const sum = (key: string) => (byModule.rows as Row[]).reduce((s, r) => s + Number(r[key] ?? 0), 0);
+  const missingRow = missingSplitsRes.rows[0] as Row | undefined;
+  const payRow = paymentsRes.rows[0] as Row | undefined;
+  const actualCollected = Number(payRow?.collected ?? 0);
+  const actualRefunded = Number(payRow?.refunded ?? 0);
   return c.json({
-    available: true, days, byModule: byModule.rows, recent: recent.rows, taxPayable: [...byTax.entries()].map(([id, v]) => ({ id, ...v })),
+    available: true, days, environment: env, reportedAt: new Date().toISOString(),
+    byModule: byModule.rows, recent: recent.rows, taxPayable: [...byTax.entries()].map(([id, v]) => ({ id, ...v })),
     totals: { orders: sum("orders"), gross: sum("gross"), customer_pays: sum("customer_pays"), gateway_fee: sum("gateway_fee"), tax_total: sum("tax_total"), commission: sum("commission"), maintenance: sum("maintenance"), provider_share: sum("provider_share"), platform_net: sum("platform_net"), promo_cost: sum("promo_cost"), service_fee: sum("service_fee") },
+    completeness: {
+      missingSplitOrders: Number(missingRow?.count ?? 0),
+      missingSplitCollected: Number(missingRow?.collected ?? 0),
+    },
+    reconciliation: {
+      actualCollected,
+      actualRefunded,
+      netCollected: actualCollected - actualRefunded,
+    },
   });
 });
 

@@ -27,8 +27,12 @@ export type OrderTimeFees = TimeFeePolicy & {
 };
 
 export function timeFeePolicy(settings: TimeFeeSettings, fare: number): TimeFeePolicy {
-  const fee = (enabled: boolean, type: "flat" | "percent", value: number) =>
-    enabled ? Math.max(500, snap500(type === "flat" ? value : Math.max(0, fare) * value / 100)) : 0;
+  const fee = (enabled: boolean, type: "flat" | "percent", value: number) => {
+    if (!enabled) return 0;
+    const raw = type === "flat" ? value : Math.max(0, fare) * value / 100;
+    if (!Number.isFinite(raw) || raw <= 0) return 0;
+    return Math.max(500, snap500(raw));
+  };
   return {
     cancellationFee: fee(settings.cancellationEnabled, settings.cancellationType, settings.cancellationValue),
     waitingFee: fee(settings.waitingEnabled, settings.waitingType, settings.waitingValue),

@@ -1,6 +1,21 @@
 import {spacesConfig,getSpacesConfig} from "../spaces/config.js";
 import {identityKey,policySchema,policy as identityPolicy,ready as identityReady,now as identityNow} from "../identity/policy.js";
 import {configured as identityVendors} from "../identity/vendors.js";
+import {
+  identityPlatformKey,
+  identityPlatformPolicySchema,
+  getIdentityPlatformPolicy,
+  saveIdentityPlatformPolicy,
+  identityPlatformReady,
+} from "../identity/routing.js";
+import {
+  IDENTITY_VENDOR_IDS,
+  getAllIdentityVendorStatuses,
+  saveIdentityVendorCredentials,
+  type IdentityVendorId,
+} from "../identity/credentials.js";
+import { testIdentityVendorConnection } from "../identity/adapters/index.js";
+import { isCredentialsEncryptionConfigured } from "../lib/crypto.js";
 import { hasTable } from "../lib/schema.js";
 import { notifyUser } from "../lib/webpush.js";
 import {getCustomerTools,customerToolsSchema} from '../account-tools/settings.js';
@@ -153,6 +168,99 @@ settingsRoutes.post(identityPath+"/:id",requireAuth,requireRole("admin"),require
  await logActivity({actor,action:"identity."+action,entityType:"provider_check",entityId:id,summary:"Provider identity "+action,after:{note,world,user}});
  return c.json({ok:true});
 });
+
+const identityPlatformPath = "/admin/settings/identity-platform";
+settingsRoutes.get(identityPlatformPath, requireAuth, requireRole("admin"), requirePermission("settings.manage"), async (c) => {
+  const [ready, world, settings, vendors] = await Promise.all([
+    identityPlatformReady(),
+    getPlatformEnvironment(),
+    getIdentityPlatformPolicy(),
+    getAllIdentityVendorStatuses(),
+  ]);
+  return c.json({
+    ready,
+    encryptionConfigured: isCredentialsEncryptionConfigured(),
+    world,
+    settings,
+    vendors,
+  });
+});
+
+settingsRoutes.put(identityPlatformPath, requireAuth, requireRole("admin"), requireSuperAdmin(), async (c) => {
+  const parsed = identityPlatformPolicySchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json(
+      { error: "invalid", message: parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join(", ") },
+      400,
+    );
+  }
+  const next = parsed.data;
+  if (next.enabled && !(await identityPlatformReady())) {
+    return c.json(
+      { error: "migration_pending", message: "Apply migration 0366_identity_platform_v2.sql before enabling." },
+      409,
+    );
+  }
+  const before = await getIdentityPlatformPolicy();
+  await saveIdentityPlatformPolicy(next);
+  await logActivity({
+    actor: c.get("user"),
+    action: "identity.platform.policy",
+    entityType: "settings",
+    entityId: identityPlatformKey,
+    summary: "Updated unified identity platform routing and KYC policy",
+    before,
+    after: next,
+  });
+  return c.json({ ok: true, settings: next });
+});
+
+settingsRoutes.put(
+  `${identityPlatformPath}/credentials/:vendor`,
+  requireAuth,
+  requireRole("admin"),
+  requireSuperAdmin(),
+  async (c) => {
+    const vendor = c.req.param("vendor") as IdentityVendorId;
+    if (!IDENTITY_VENDOR_IDS.includes(vendor)) {
+      return c.json({ error: "unknown_vendor", message: "Unknown identity vendor." }, 400);
+    }
+    const body = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return c.json({ error: "invalid", message: "Expected a JSON object of credential fields." }, 400);
+    }
+    try {
+      const result = await saveIdentityVendorCredentials(vendor, body as Record<string, string | null | undefined>);
+      await logActivity({
+        actor: c.get("user"),
+        action: "identity.credentials.updated",
+        entityType: "identity_credentials",
+        entityId: vendor,
+        summary: `Updated encrypted credentials for ${vendor}`,
+        after: { vendor, savedFields: result.saved, clearedFields: result.cleared },
+      });
+      return c.json({ ok: true, ...result });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to save credentials.";
+      return c.json({ error: msg.startsWith("migration_pending") ? "migration_pending" : "credentials_error", message: msg }, 409);
+    }
+  },
+);
+
+settingsRoutes.post(
+  `${identityPlatformPath}/test/:vendor`,
+  requireAuth,
+  requireRole("admin"),
+  requireSuperAdmin(),
+  async (c) => {
+    const vendor = c.req.param("vendor") as IdentityVendorId;
+    if (!IDENTITY_VENDOR_IDS.includes(vendor)) {
+      return c.json({ error: "unknown_vendor", message: "Unknown identity vendor." }, 400);
+    }
+    const result = await testIdentityVendorConnection(vendor);
+    return c.json(result, result.ok ? 200 : 400);
+  },
+);
 
 settingsRoutes.get("/admin/settings/bundle-issues",requireAuth,requireRole("admin"),requirePermission("settings.manage"),async c=>{
   if(!await hasTable("bundle_resolutions")) return c.json({issues:[]});

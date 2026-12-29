@@ -387,7 +387,8 @@ rideshareRouteRoutes.get("/car/rideshare/my-routes", async (c) => {
     sql: "SELECT * FROM rideshare_routes WHERE driver_id = ? AND environment = ? AND status != 'deleted' ORDER BY status = 'live' DESC, created_at DESC LIMIT 30",
     args: [user.sub, environment],
   })).rows as Row[];
-  const today = carpoolDayBounds(kampalaCarpoolDate())!;
+  const kampalaDate = kampalaCarpoolDate();
+  const today = carpoolDayBounds(kampalaDate)!;
   const routes = [];
   for (const r of rows) {
     const stat = (await db.execute({
@@ -396,22 +397,33 @@ rideshareRouteRoutes.get("/car/rideshare/my-routes", async (c) => {
             FROM carpool_trips WHERE route_id = ?`,
       args: [toDbTime(today.start), toDbTime(today.end), String(r.id)],
     })).rows[0] as Row | undefined;
+    const departingTodaySeats = Number(stat?.today ?? 0);
     routes.push({
       id: String(r.id), from: String(r.origin_label), to: String(r.dest_label), stops: parseStops(r.stops_json), days: maskToDays(Number(r.days_mask)),
       departTime: String(r.depart_time), seats: Number(r.seats), seatPrice: Number(r.seat_price), status: r.status === "paused" ? "paused" : "live",
-      bookedToday: Number(stat?.today ?? 0), nextDepartAt: stat?.next_at ? fromDb(String(stat.next_at)).toISOString() : null,
+      bookedToday: departingTodaySeats, departingTodaySeats,
+      nextDepartAt: stat?.next_at ? fromDb(String(stat.next_at)).toISOString() : null,
     });
   }
 
-  // Truthful financial metrics (bounded to [now - 7 days, now]):
-  // - seatsBooked: active assigned booked seats (excluding cancelled or detached bookings)
-  // - earnedWeek: actual settled driver wallet credits from carpool orders in the last 7 days
-  // - heldWeek: paid-in-escrow (unsettled) gross fares on active assigned bookings
-  // - grossWeek: gross collected fares on active assigned bookings
-  const activeStats = (await db.execute({
+  // Truthful financial metrics (RS-DA04):
+  // - currentCommitments (unbounded by booking age): all active unsettled seats and held escrow, so seats booked >7d ago for upcoming trips stay visible
+  // - cohortWeek (bounded to [now - 7 days, now] by booking creation): seats booked and gross collected in the rolling 7-day window
+  // - earnedWeek (bounded to [now - 7 days, now] by settlement timestamp): actual settled driver wallet credits
+  const currentCommitments = (await db.execute({
     sql: `SELECT COALESCE(SUM(cs.seats), 0) AS seats,
-                 COALESCE(SUM(CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id = cs.order_id AND p.type = 'collection' AND p.status = 'successful') THEN cs.amount ELSE 0 END), 0) AS gross,
-                 COALESCE(SUM(CASE WHEN o.stage NOT IN ('Settle', 'Cancelled') AND EXISTS(SELECT 1 FROM payments p WHERE p.order_id = cs.order_id AND p.type = 'collection' AND p.status = 'successful') THEN cs.amount ELSE 0 END), 0) AS held
+                 COALESCE(SUM(CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id = cs.order_id AND p.type = 'collection' AND p.status = 'successful') THEN cs.amount ELSE 0 END), 0) AS held
+          FROM carpool_seats cs
+          JOIN carpool_trips t ON t.id = cs.trip_id
+          JOIN orders o ON o.id = cs.order_id
+          WHERE t.driver_id = ? AND t.environment = ? AND cs.status = 'booked'
+            AND o.stage NOT IN ('Settle', 'Cancelled') AND o.rider_id = t.driver_id`,
+    args: [user.sub, environment],
+  })).rows[0] as Row | undefined;
+
+  const cohortWeek = (await db.execute({
+    sql: `SELECT COALESCE(SUM(cs.seats), 0) AS seats,
+                 COALESCE(SUM(CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.order_id = cs.order_id AND p.type = 'collection' AND p.status = 'successful') THEN cs.amount ELSE 0 END), 0) AS gross
           FROM carpool_seats cs
           JOIN carpool_trips t ON t.id = cs.trip_id
           JOIN orders o ON o.id = cs.order_id
@@ -432,14 +444,21 @@ rideshareRouteRoutes.get("/car/rideshare/my-routes", async (c) => {
     args: [user.sub, environment, user.sub, environment],
   })).rows[0] as Row | undefined;
 
+  const activeSeats = Number(currentCommitments?.seats ?? 0);
+  const heldActive = Number(currentCommitments?.held ?? 0);
   return c.json({
     routes,
     stats: {
       routes: routes.length,
-      seatsBooked: Number(activeStats?.seats ?? 0),
+      seatsBooked: Number(cohortWeek?.seats ?? 0),
+      activeSeats,
+      bookedSeatsWeek: Number(cohortWeek?.seats ?? 0),
       earnedWeek: Number(settledStats?.settled ?? 0),
-      heldWeek: Number(activeStats?.held ?? 0),
-      grossWeek: Number(activeStats?.gross ?? 0),
+      heldWeek: heldActive,
+      heldActive,
+      grossWeek: Number(cohortWeek?.gross ?? 0),
+      reportedAt: new Date().toISOString(),
+      kampalaDate,
     },
   });
 });

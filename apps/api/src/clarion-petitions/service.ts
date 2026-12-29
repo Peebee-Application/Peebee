@@ -439,6 +439,13 @@ async function recomputePetitionTargetStatus(petitionId: string): Promise<void> 
       sql: "UPDATE clarion_petitions SET status = 'collecting', updated_at = datetime('now') WHERE id = ?",
       args: [petitionId],
     });
+    await addTimelineEvent({
+      petitionId,
+      eventType: "reopened_collecting",
+      title: "Petition returned to collecting (below target)",
+      body: `Eligible signatures are now ${counts.eligible} of ${target}. Earlier target-reached milestone remains historical; petition is collecting again and has not been submitted.`,
+      actorRole: "system",
+    });
   }
 }
 

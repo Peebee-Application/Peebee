@@ -422,11 +422,20 @@ export async function bookSeats(c: Context, input: BookInput, bundle?: {packageI
     const bookingId = newId("tpb");
     const seatColumns = await seatingReady();
     const packageColumns = !!bundle;
+    const hasCommissionSnap = await hasColumn("taxipress_bookings", "commission_snapshot_json");
+    const commissionSnapshotJson = hasCommissionSnap
+      ? JSON.stringify({
+          commissionType: settings.commissionType,
+          commissionDigitalPercent: settings.commissionDigitalPercent,
+          commissionCashPercent: settings.commissionCashPercent,
+          commissionFlatUgx: settings.commissionFlatUgx,
+        })
+      : null;
     const inserted = await db.execute({
-      sql: `INSERT INTO taxipress_bookings (id, order_id, queue_id, taxipress_route_id, passenger_id, driver_id, seats, fare_per_seat, amount, payment_method, ticket_code, environment${seatColumns ? ',seat_reservation_id' : ''}${packageColumns ? ',return_package_id,return_leg' : ''})
-            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${seatColumns ? ',?' : ''}${packageColumns ? ',?,?' : ''}
+      sql: `INSERT INTO taxipress_bookings (id, order_id, queue_id, taxipress_route_id, passenger_id, driver_id, seats, fare_per_seat, amount, payment_method, ticket_code, environment${seatColumns ? ',seat_reservation_id' : ''}${packageColumns ? ',return_package_id,return_leg' : ''}${hasCommissionSnap ? ',commission_snapshot_json' : ''})
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${seatColumns ? ',?' : ''}${packageColumns ? ',?,?' : ''}${hasCommissionSnap ? ',?' : ''}
             ${bundle?.redemptionToken ? "WHERE EXISTS (SELECT 1 FROM taxipress_return_packages WHERE id = ? AND redeem_token = ? AND return_state = 'redeeming' AND redeem_until > datetime('now'))" : ''}`,
-      args: [bookingId, orderId, input.queueId, String(entry.taxipress_route_id), user.sub, String(entry.driver_id), seatCount, farePerSeat, amount, payment, newTicketCode(), environment,...(seatColumns ? [allocation?.id ?? null] : []),...(bundle ? [bundle.packageId,bundle.leg] : []),...(bundle?.redemptionToken ? [bundle.packageId,bundle.redemptionToken] : [])],
+      args: [bookingId, orderId, input.queueId, String(entry.taxipress_route_id), user.sub, String(entry.driver_id), seatCount, farePerSeat, amount, payment, newTicketCode(), environment,...(seatColumns ? [allocation?.id ?? null] : []),...(bundle ? [bundle.packageId,bundle.leg] : []),...(hasCommissionSnap ? [commissionSnapshotJson] : []),...(bundle?.redemptionToken ? [bundle.packageId,bundle.redemptionToken] : [])],
     });
     if (!inserted.rowsAffected) throw new Error('Return redemption claim expired');
     bookingInserted = true;

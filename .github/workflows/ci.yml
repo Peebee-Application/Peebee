@@ -92,6 +92,9 @@ jobs:
       - name: Customer quiz score disclosure tests
         working-directory: apps/api
         run: TSX_TSCONFIG_PATH=../customer/tsconfig.json node --import tsx --test ../customer/lib/quiz-score-disclosure.test.ts
+      - name: Learn generation status presentation tests
+        working-directory: apps/api
+        run: node --import tsx --test ../../packages/shared/src/learn-stage/generation-display.test.ts
       - name: Nested Sprouts school regression tests
         run: pnpm --filter api exec tsx --test --test-concurrency=4 src/schools/sprouts/*.integration.test.ts
       - name: School family Kampala week regression

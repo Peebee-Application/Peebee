@@ -96,6 +96,10 @@ export function splitHeld(held: number, commissionPercent: number, refundUgx: nu
 /**
  * Splits held money when the customer also attached an Urgent Express Bonus (`urgentBonusUgx`),
  * whose commission is controlled separately by `urgentBonusCommissionPercent` (default 0% so 100% motivates the pro).
+ *
+ * WRK-DA03: `refundPriority` defaults to `"base_first"` (preserving legacy behaviour where surviving
+ * payout covers the bonus first), and supports `"bonus_first"` when a customer disputes urgent-service
+ * failure so the unearned urgent bonus is refunded before reducing base labour.
  */
 export function splitHeldWithBonus(
   held: number,
@@ -103,11 +107,15 @@ export function splitHeldWithBonus(
   urgentBonusUgx: number,
   urgentBonusCommissionPercent: number,
   refundUgx: number,
+  refundPriority: "base_first" | "bonus_first" = "base_first",
 ) {
   if (urgentBonusUgx <= 0) return splitHeld(held, commissionPercent, refundUgx);
   const refund = Math.max(0, Math.min(held, Math.round(refundUgx)));
   const providerSide = held - refund;
-  const bonusShare = Math.min(providerSide, Math.max(0, Math.round(urgentBonusUgx)));
+  const clampedBonus = Math.min(held, Math.max(0, Math.round(urgentBonusUgx)));
+  const bonusShare = refundPriority === "bonus_first"
+    ? Math.max(0, clampedBonus - refund)
+    : Math.min(providerSide, clampedBonus);
   const baseShare = providerSide - bonusShare;
   const commission = percentOf(baseShare, commissionPercent) + percentOf(bonusShare, urgentBonusCommissionPercent);
   return { refund, commission, payout: providerSide - commission };
