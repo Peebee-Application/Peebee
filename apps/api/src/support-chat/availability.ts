@@ -50,13 +50,19 @@ export function describeHours(s: AvailabilitySettings): string | null {
   return `${days}${clock(s.openHour)} to ${clock(s.closeHour)} (UTC${s.utcOffset >= 0 ? "+" : "−"}${Math.abs(s.utcOffset)})`;
 }
 
-/** Pure: is the team on at this moment according to the hours? */
+/** Pure: is the team on at this moment according to the hours? Supports both same-day and overnight (cross-midnight) shifts. */
 export function withinHours(s: AvailabilitySettings, now: Date): boolean {
   if (!s.hoursEnabled) return true;
+  if (s.openHour === s.closeHour) return false;
   const local = new Date(now.getTime() + s.utcOffset * 3_600_000);
-  const day = DAYS[local.getUTCDay()];
+  const dayIdx = local.getUTCDay();
+  const day = DAYS[dayIdx];
   const hour = local.getUTCHours() + local.getUTCMinutes() / 60;
-  return s.days.includes(day) && hour >= s.openHour && hour < s.closeHour;
+  if (s.openHour < s.closeHour) {
+    return s.days.includes(day) && hour >= s.openHour && hour < s.closeHour;
+  }
+  const prevDay = DAYS[(dayIdx + 6) % 7];
+  return (s.days.includes(day) && hour >= s.openHour) || (s.days.includes(prevDay) && hour < s.closeHour);
 }
 
 export function computeAvailability(s: AvailabilitySettings, now: Date, online: number | null, humanEnabled: boolean): Availability {
