@@ -3167,6 +3167,7 @@ export type RentalVehicle = {
   id: string;
   name: string;
   year?: number | null;
+  modelCatalogId?: string | null;
   category: string;
   seats: number | null;
   dailyPrice: number;
