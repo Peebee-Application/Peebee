@@ -176,10 +176,11 @@ vipAdjustmentRoutes.post("/admin/car/vip-adjustments/:adjustmentId/review", requ
             SELECT ?, ?, 'refund', 'wallet', ?, 'UGX', 'successful'
             WHERE (SELECT COALESCE(SUM(CASE type WHEN 'collection' THEN amount WHEN 'refund' THEN -amount ELSE 0 END),0) FROM payments WHERE order_id = ? AND status = 'successful') >= ?
             AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ? AND (status IN ('pending','unknown') OR (type IN ('disbursement','refund') AND status = 'successful')))
+            AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ? AND type = 'collection' AND provider <> 'wallet' AND status = 'successful')
             AND NOT EXISTS (SELECT 1 FROM wallet_ledger WHERE order_id = ? AND environment = ? AND type = 'order_payment' AND (user_id <> ? OR wallet_id IS NOT NULL))
             AND NOT EXISTS (SELECT 1 FROM credit_ledger WHERE order_id = ? AND environment = ? AND type = 'spend')
             AND NOT EXISTS (SELECT 1 FROM travel_charges WHERE order_id = ?)`,
-      args: [`vip-refund:${adjustmentId}`, id, amount, id, amount, id, id, environment, recipient, id, environment, id],
+      args: [`vip-refund:${adjustmentId}`, id, amount, id, amount, id, id, id, environment, recipient, id, environment, id],
     }, requireChangedRow, ...movements, {
       sql: "UPDATE orders SET final_total = MAX(0, COALESCE(final_total, estimated_total) - ?) WHERE id = ?",
       args: [amount, id],
@@ -200,5 +201,7 @@ vipAdjustmentRoutes.post("/admin/car/vip-adjustments/:adjustmentId/review", requ
     if (!race(error)) throw error;
     return c.json({ error: "vip_refund_review_required", message: "The booking, payment rail or funding state requires reconciliation." }, 409);
   }
-  return c.json({ status });
+  return c.json({ status, refundDestination: refund ? "primary_wallet" : null, refundAmount: refund ? amount : 0 });
 });
+
+export { classifyVipRefundDestination } from "./vip-refund-policy.js";
