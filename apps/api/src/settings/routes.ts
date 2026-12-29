@@ -456,6 +456,10 @@ export async function fullSettings() {
     purposeAccountMaxPerUser: walletAccounts.purposeAccountMaxPerUser,
     purposeAccountDefaultMonthlyLimitUgx: walletAccounts.purposeAccountDefaultMonthlyLimitUgx,
     purposeAccountMaxMonthlyLimitUgx: walletAccounts.purposeAccountMaxMonthlyLimitUgx,
+    clearanceRequestsEnabled: walletAccounts.clearanceRequestsEnabled,
+    clearanceRequestExpiryHours: walletAccounts.clearanceRequestExpiryHours,
+    clearanceRequestMaxAmountUgx: walletAccounts.clearanceRequestMaxAmountUgx,
+    clearanceAllowedModes: walletAccounts.clearanceAllowedModes,
     walletAlertEmailSent: walletAlerts.email.sent,
     walletAlertEmailReceived: walletAlerts.email.received,
     walletAlertSmsSent: walletAlerts.sms.sent,
@@ -947,6 +951,10 @@ const updateSchema = z.object({
   purposeAccountMaxPerUser: z.number().int().min(1).max(50).optional(),
   purposeAccountDefaultMonthlyLimitUgx: z.number().int().min(10_000).max(50_000_000).optional(),
   purposeAccountMaxMonthlyLimitUgx: z.number().int().min(50_000).max(100_000_000).optional(),
+  clearanceRequestsEnabled: z.boolean().optional(),
+  clearanceRequestExpiryHours: z.number().int().min(1).max(24 * 30).optional(),
+  clearanceRequestMaxAmountUgx: z.number().int().min(10_000).max(100_000_000).optional(),
+  clearanceAllowedModes: z.string().max(400).optional(),
   walletAlertEmailSent: z.boolean().optional(),
   walletAlertEmailReceived: z.boolean().optional(),
   walletAlertSmsSent: z.boolean().optional(),
@@ -1058,6 +1066,10 @@ const PAYMENTS_FIELDS = [
   "purposeAccountMaxPerUser",
   "purposeAccountDefaultMonthlyLimitUgx",
   "purposeAccountMaxMonthlyLimitUgx",
+  "clearanceRequestsEnabled",
+  "clearanceRequestExpiryHours",
+  "clearanceRequestMaxAmountUgx",
+  "clearanceAllowedModes",
   "walletAlertEmailSent",
   "walletAlertEmailReceived",
   "walletAlertSmsSent",
@@ -1291,6 +1303,10 @@ settingsRoutes.put(
     if (parsed.data.purposeAccountMaxPerUser != null) await setSetting("purpose_account_max_per_user", String(parsed.data.purposeAccountMaxPerUser));
     if (parsed.data.purposeAccountDefaultMonthlyLimitUgx != null) await setSetting("purpose_account_default_monthly_limit_ugx", String(parsed.data.purposeAccountDefaultMonthlyLimitUgx));
     if (parsed.data.purposeAccountMaxMonthlyLimitUgx != null) await setSetting("purpose_account_max_monthly_limit_ugx", String(parsed.data.purposeAccountMaxMonthlyLimitUgx));
+    if (parsed.data.clearanceRequestsEnabled != null) await setSetting("clearance_requests_enabled", parsed.data.clearanceRequestsEnabled ? "1" : "0");
+    if (parsed.data.clearanceRequestExpiryHours != null) await setSetting("clearance_request_expiry_hours", String(parsed.data.clearanceRequestExpiryHours));
+    if (parsed.data.clearanceRequestMaxAmountUgx != null) await setSetting("clearance_request_max_amount_ugx", String(parsed.data.clearanceRequestMaxAmountUgx));
+    if (parsed.data.clearanceAllowedModes != null) await setSetting("clearance_allowed_modes", parsed.data.clearanceAllowedModes);
     if (parsed.data.walletAlertEmailSent != null) await setSetting("wallet_alert_email_sent", parsed.data.walletAlertEmailSent ? "1" : "0");
     if (parsed.data.walletAlertEmailReceived != null) await setSetting("wallet_alert_email_received", parsed.data.walletAlertEmailReceived ? "1" : "0");
     if (parsed.data.walletAlertSmsSent != null) await setSetting("wallet_alert_sms_sent", parsed.data.walletAlertSmsSent ? "1" : "0");
