@@ -125,8 +125,8 @@ async function rewardReferrer(order: Row): Promise<void> {
        AND NOT EXISTS(SELECT 1 FROM invite_reward_holds h WHERE h.referrer_id=p.referred_by AND h.environment=o.environment AND h.reversed_spent_ugx>0)
        AND (SELECT COALESCE(SUM(amount),0) FROM payments WHERE order_id=o.id AND type='collection' AND status='successful')>=?
        AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=o.id AND type='refund' AND status IN ('pending','successful'))
-       AND (SELECT COALESCE(SUM(amount_ugx),0) FROM invite_reward_holds WHERE environment=o.environment AND created_at>=datetime('now','start of month') AND state<>'void')+?<=?
-       AND (SELECT COALESCE(SUM(amount_ugx),0) FROM invite_reward_holds WHERE referrer_id=p.referred_by AND environment=o.environment AND created_at>=datetime('now','start of month') AND state<>'void')+?<=?`,
+       AND (SELECT COALESCE(SUM(amount_ugx),0) FROM invite_reward_holds WHERE environment=o.environment AND created_at>=datetime('now','+3 hours','start of month','-3 hours') AND state<>'void')+?<=?
+       AND (SELECT COALESCE(SUM(amount_ugx),0) FROM invite_reward_holds WHERE referrer_id=p.referred_by AND environment=o.environment AND created_at>=datetime('now','+3 hours','start of month','-3 hours') AND state<>'void')+?<=?`,
     args:[points,r.pointValueUgx,amount,'+'+r.holdDays+' days',r.expiryDays,String(order.id),env,String(order.customer_id),r.minimumQualifyingUgx,amount,r.monthlyBudgetUgx,amount,r.monthlyReferrerCapUgx],
   });
 }
