@@ -155,6 +155,22 @@ export default function CustomerWalletSettingsPage() {
     <SettingsPageShell eyebrow="Finance & Pricing" title="Customer wallet" loading={loading}>
       {!canManagePayments ? (
         <p className="text-sm text-ink-500">You don&apos;t have permission to manage wallet settings.</p>
+      ) : !loading && !settingsReady ? (
+        <div className="admin-card space-y-3 p-5">
+          <p role="alert" className="text-sm text-ink">
+            {error ?? "Current settings couldn\u2019t be loaded. No changes can be made until they load."}
+          </p>
+          <button
+            type="button"
+            className="admin-btn-gold px-4 py-2 text-xs font-bold"
+            onClick={() => {
+              setLoading(true);
+              setLoadAttempt((count) => count + 1);
+            }}
+          >
+            Try again
+          </button>
+        </div>
       ) : (
         <div className="flex items-start gap-5">
           <SectionNav items={SECTIONS} activeId={activeSection} onSelect={jumpTo} />
@@ -164,10 +180,11 @@ export default function CustomerWalletSettingsPage() {
             <SectionCard id="limits" icon={Gauge} title="Limits">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-ink-500">Max balance (verified)</label>
+                  <label htmlFor="wallet-verified-cap" className="text-xs font-medium text-ink-500">Max balance (verified)</label>
                   <div className="field-box flex items-center gap-2 rounded-xl border border-[var(--border-faint)] px-3.5 py-2.5">
                     <span className="text-xs font-semibold text-ink-500">UGX</span>
                     <input
+                      id="wallet-verified-cap"
                       type="number"
                       value={walletVerifiedCap}
                       onChange={(e) => {
@@ -180,10 +197,11 @@ export default function CustomerWalletSettingsPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-ink-500">Max single top-up</label>
+                  <label htmlFor="wallet-max-topup" className="text-xs font-medium text-ink-500">Max single top-up</label>
                   <div className="field-box flex items-center gap-2 rounded-xl border border-[var(--border-faint)] px-3.5 py-2.5">
                     <span className="text-xs font-semibold text-ink-500">UGX</span>
                     <input
+                      id="wallet-max-topup"
                       type="number"
                       value={walletMaxTopup}
                       onChange={(e) => {
@@ -196,10 +214,11 @@ export default function CustomerWalletSettingsPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-ink-500">Unverified max balance</label>
+                  <label htmlFor="wallet-unverified-cap" className="text-xs font-medium text-ink-500">Unverified cap (UGX)</label>
                   <div className="field-box flex items-center gap-2 rounded-xl border border-[var(--border-faint)] px-3.5 py-2.5">
                     <span className="text-xs font-semibold text-ink-500">UGX</span>
                     <input
+                      id="wallet-unverified-cap"
                       type="number"
                       value={walletUnverifiedCap}
                       onChange={(e) => {

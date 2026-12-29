@@ -38,7 +38,7 @@ try {
     for (const p of [page, stale]) p.on("pageerror", e => errors.push(e.message));
     const go = async (p, path, title) => { await p.goto(origin+path,{waitUntil:"domcontentloaded"}); await p.getByRole("heading",{name:title,exact:true,level:1}).waitFor(); };
     await go(stale,"/settings/channels","Channels");
-    await stale.getByRole("button",{name:"Save settings",exact:true}).waitFor();
+    await stale.getByRole("button",{name:"Save changes",exact:true}).waitFor();
     assert.equal(await stale.getByRole("switch",{name:"Clarion Projects live planning",exact:true}).count(),0);
     assert.equal(await stale.getByRole("switch",{name:"Public guest resource commitments",exact:true}).count(),0);
     assert.equal(await stale.getByRole("switch",{name:"Private Clarion circles",exact:true}).count(),0);
@@ -54,7 +54,7 @@ try {
     await guest.click();
     await page.locator("[id=\"f-projects.guestOffersPerHour\"]").fill("11");
     await page.locator("[id=\"f-projects.guestMaxQuantity\"]").fill("17");
-    await page.getByRole("button",{name:"Save settings",exact:true}).click();
+    await page.getByRole("button",{name:"Save changes",exact:true}).click();
     await page.getByText("Clarion settings saved.",{exact:true}).first().waitFor();
     assert.equal(config.projects.livePlanningEnabled,true);
     assert.equal(config.projects.guestResourcesEnabled,true);
@@ -63,7 +63,7 @@ try {
     assert.equal(config.projects.sandboxWalletEnabled,false);
     assert.equal(config.projects.sandboxProviderEnabled,false);
     assert.deepEqual(Object.keys(writes[0]),["projects"]);
-    await stale.getByRole("button",{name:"Save settings",exact:true}).click();
+    await stale.getByRole("button",{name:"Save changes",exact:true}).click();
     assert.equal(await stale.locator("input:invalid,select:invalid").count(),0,"Current defaults and in-range saved settings must be valid browser inputs");
     await stale.getByText("Channels settings saved.",{exact:true}).first().waitFor();
     assert.equal(config.projects.livePlanningEnabled,true);
@@ -96,7 +96,7 @@ try {
     assert.equal(await example.getAttribute("aria-checked"),"false");
     await master.click();
     assert.equal(await example.isDisabled(),true);
-    await page.getByRole("button",{name:"Save settings",exact:true}).click();
+    await page.getByRole("button",{name:"Save changes",exact:true}).click();
     await page.getByText("Clarion settings saved.",{exact:true}).first().waitFor();
     assert.equal(config.practiceDiscovery.enabled,false);
     assert.equal(config.practiceDiscovery.disabledExamples.length,1);
@@ -105,7 +105,7 @@ try {
     assert.equal(config.projects.guestMaxQuantity,17);
     assert.equal(config.causes.enabled,false);
     assert.equal(config.celebrations.enabled,false);
-    await stale.getByRole("button",{name:"Save settings",exact:true}).click();
+    await stale.getByRole("button",{name:"Save changes",exact:true}).click();
     await stale.getByText("Channels settings saved.",{exact:true}).first().waitFor();
     await stale.waitForFunction(()=>!document.querySelector("[type=submit]:disabled"));
     assert.equal(config.practiceDiscovery.enabled,false);

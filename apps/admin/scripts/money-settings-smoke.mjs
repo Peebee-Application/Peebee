@@ -69,7 +69,7 @@ try {
     await page.goto(`${origin}/settings/${screen}`);
     const panel = page.locator(".admin-page");
     const retry = panel.getByRole("button", { name: "Try again", exact: true });
-    const save = panel.getByRole("button", { name: "Save settings", exact: true });
+    const save = panel.getByRole("button", { name: "Save changes", exact: true });
     const activation = panel.getByRole("button", { name: /^(Enabled|Disabled)$/ });
     await retry.waitFor();
     await panel.getByRole("alert").waitFor();
