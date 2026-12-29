@@ -238,7 +238,7 @@ export function SelfDriveFlow() {
           {shown.map((v) => (
             <button key={v.id} type="button" aria-pressed={car?.id === v.id} className={cx("rd-veh row", car?.id === v.id && "on")} onClick={() => car?.id === v.id ? patch({ step: "car", vehicleId: v.id }) : patch({ vehicleId: v.id })}>
               <div className="ph">{photo(v) ? <img src={photo(v)!} alt="" /> : <Car size={34} aria-hidden />}</div>
-              <div className="rfx-sp"><div className="nm">{v.name}{v.isVip && <> <span className="rfx-pill gold" style={{ height: 22, fontSize: 11, padding: "0 8px" }}>VIP</span></>}</div><div className="sb">{carSub(v)}</div><div className="pr" style={{ marginTop: 4 }}>{ugx(v.dailyPrice)} <small style={{ fontSize: 12, color: "var(--rfx-mute)", fontWeight: 650 }}>/ day</small></div></div>
+              <div className="rfx-sp" style={{ minWidth: 0 }}><div className="nm" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", textOverflow: "ellipsis" }}>{v.name}{v.isVip && <> <span className="rfx-pill gold" style={{ height: 22, fontSize: 11, padding: "0 8px" }}>VIP</span></>}</div><div className="sb">{carSub(v)}</div><div className="pr" style={{ marginTop: 4 }}>{ugx(v.dailyPrice)} <small style={{ fontSize: 12, color: "var(--rfx-mute)", fontWeight: 650 }}>/ day</small></div></div>
               <ChevronRight size={20} aria-hidden />
             </button>
           ))}
