@@ -5,6 +5,7 @@ import { PROVIDER_TYPES } from "@peebee/shared/provider-workspaces";
 import { SettingsPageShell } from "../../../components/SettingsPageShell";
 import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
+import { IdentityPlatformPanel } from "./IdentityPlatformPanel";
 type Data = Awaited<ReturnType<typeof api.getProviderIdentity>>;
 const sections: Record<string, Record<string, string>> = {
   Rollout: {
@@ -220,6 +221,7 @@ export default function IdentitySettings() {
           ))}
         </>
       )}
+      <IdentityPlatformPanel />
     </SettingsPageShell>
   );
 }
