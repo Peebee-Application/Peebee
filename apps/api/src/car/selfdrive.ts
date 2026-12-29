@@ -1845,7 +1845,11 @@ selfDriveRoutes.post("/car/rentals/quote", requireRole("customer"), async (c) =>
       hours: norm.value.hours,
       dailyPrice: Number(listing.daily_price),
       currentRent: rent,
-      allowedPeriods: selfDrive.allowedPeriods,
+      allowedPeriods: [
+        ...(hourlyEnabled ? (["hourly"] as const) : []),
+        ...(halfDayEnabled ? (["half_day"] as const) : []),
+        ...(fullDayEnabled ? (["full_day"] as const) : []),
+      ],
     }),
   });
 });
