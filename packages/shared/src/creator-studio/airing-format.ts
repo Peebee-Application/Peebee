@@ -17,3 +17,19 @@ export function countdownText(ms: number): string {
 export function whenText(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 }
+
+
+/** Human-readable planned content time. The end buffer never counts as content or actual viewing. */
+function durationText(seconds:number):string {
+  const s=Math.max(0,Math.round(seconds));
+  return [Math.floor(s/3600)?`${Math.floor(s/3600)}h`:"",Math.floor(s%3600/60)?`${Math.floor(s%3600/60)}m`:"",s%60?`${s%60}s`:""].filter(Boolean).join(" ")||"0s";
+}
+
+export function airingContentLabel(airing:Pick<AiringView,"durationSeconds"|"loops"|"scheduledContentSeconds">):string|null {
+  const pass=airing.durationSeconds;
+  if(!Number.isFinite(pass)||pass<=0)return null;
+  const plays=Number.isInteger(airing.loops)&&airing.loops>0?airing.loops:1;
+  const total=pass*plays;
+  // Legacy servers and Practice payloads only have durationSeconds and loops.
+  return plays>1?`Programme ${durationText(pass)} · ${plays} plays · Scheduled content ${durationText(total)}`:`Scheduled content ${durationText(total)}`;
+}
