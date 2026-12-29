@@ -14,6 +14,8 @@ test("channels config: defaults are complete, stable and safe", () => {
   assert.equal(c.causes.enabled, false);
   assert.equal(c.projects.guestResourcesEnabled, false);
   assert.equal(c.projects.livePlanningEnabled, false);
+  assert.equal(c.projects.livePilotEnabled,false);
+  assert.equal(c.projects.livePilotAccountIds,"");
   assert.equal(c.rewards.enabled, false);
   assert.equal(c.kyc.withdrawalsEnabled, false);
   // The agreed starting values.
@@ -101,4 +103,19 @@ test("Practice discovery belongs only to Clarion calls; scoped saves protect exa
   assert.deepEqual(next.projects,selected.projects);
   assert.equal(next.causes.enabled,false);
   assert.equal(next.celebrations.enabled,false);
+});
+
+
+test("restricted Projects pilot cannot silently activate public planning or guest offers",()=>{
+  const stale=mergeChannelsConfig(DEFAULT_CHANNELS_CONFIG,{projects:{livePlanningEnabled:true,guestResourcesEnabled:true}});
+  const pilot=mergeChannelsConfig(stale,{projects:{livePilotEnabled:true,livePilotAccountIds:" owner, second_id "}});
+  assert.equal(pilot.projects.livePilotAccountIds,"owner,second_id");
+  assert.equal(pilot.projects.livePlanningEnabled,false);
+  assert.equal(pilot.projects.guestResourcesEnabled,false);
+  const stopped=mergeChannelsConfig(pilot,{projects:{livePilotEnabled:false}});
+  assert.equal(stopped.projects.livePlanningEnabled,false);
+  assert.equal(stopped.projects.guestResourcesEnabled,false);
+  for(const malformed of ["owner,+256123", "owner,,second", "owner,"+"z".repeat(2050), Array.from({length:21},(_,i)=>`u${i}`).join(",")]){
+    assert.equal(mergeChannelsConfig(pilot,{projects:{livePilotAccountIds:malformed}}).projects.livePilotAccountIds,"");
+  }
 });
