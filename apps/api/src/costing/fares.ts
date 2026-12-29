@@ -54,14 +54,12 @@ export async function currentDemandRatio(options?: { service?: FareService; pick
     const orderArgs: Array<string | number> = [env];
 
     const hasCarBookings = await hasTable("car_bookings");
-    if (service === "boda") {
-      orderWhere.push("is_ride = 1 AND type = 'parcel'");
-      if (hasCarBookings) orderWhere.push("NOT EXISTS (SELECT 1 FROM car_bookings cb WHERE cb.order_id = orders.id)");
-    } else if (isCarService(service)) {
+    if (isCarService(service)) {
       orderWhere.push("is_ride = 1 AND type = 'parcel'");
       if (hasCarBookings) orderWhere.push("EXISTS (SELECT 1 FROM car_bookings cb WHERE cb.order_id = orders.id)");
-    } else if (service === "parcel") {
-      orderWhere.push("is_ride = 0 AND type = 'parcel'");
+    } else if (service === "boda" || service === "parcel") {
+      orderWhere.push("type = 'parcel'");
+      if (hasCarBookings) orderWhere.push("NOT EXISTS (SELECT 1 FROM car_bookings cb WHERE cb.order_id = orders.id)");
     }
 
     const hasPickup = !!(pickup && Number.isFinite(pickup.lat) && Number.isFinite(pickup.lng));
@@ -76,7 +74,7 @@ export async function currentDemandRatio(options?: { service?: FareService; pick
         hasColumn("orders", "pickup_lng"),
       ]);
       if (hasOrderPickupLat && hasOrderPickupLng) {
-        orderWhere.push("pickup_lat BETWEEN ? AND ? AND pickup_lng BETWEEN ? AND ?");
+        orderWhere.push("(pickup_lat IS NULL OR (pickup_lat BETWEEN ? AND ? AND pickup_lng BETWEEN ? AND ?))");
         orderArgs.push(minLat, maxLat, minLng, maxLng);
       }
     }
