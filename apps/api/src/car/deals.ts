@@ -99,16 +99,21 @@ dealRoutes.put("/car/deals/terms/:vehicleId", async (c) => {
 /** The owner's cars with their terms and current driver, plus the applications waiting for an answer. */
 dealRoutes.get("/car/deals/owner", async (c) => {
   const user = c.get("user");
+  const environment = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";
+  const hasAsgEnv = await hasColumn("vehicle_assignments", "environment");
+  const hasReqEnv = await hasColumn("driver_requests", "environment");
+  const hasSandboxRentCol = await hasColumn("vehicle_assignments", "rent_paid_total_sandbox");
+  const rentCol = environment === "sandbox" && hasSandboxRentCol ? "rent_paid_total_sandbox" : "rent_paid_total";
   const vehicles = (await db.execute({
     sql: `SELECT v.id, v.plate, v.make, v.model, v.status, t.open_to_drivers, t.fee_type, t.owner_share_percent, t.rent_amount, t.rent_period, t.notes,
                  a.driver_id, d.name AS driver_name, a.assigned_at, a.fee_type AS deal_fee_type, a.owner_share_percent AS deal_share, a.rent_amount AS deal_rent,
-                 a.rent_period AS deal_period, a.rent_paid_total
+                 a.rent_period AS deal_period, a.${rentCol} AS effective_rent_paid_total
           FROM vehicles v
           LEFT JOIN vehicle_terms t ON t.vehicle_id = v.id
-          LEFT JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.status = 'active'
+          LEFT JOIN vehicle_assignments a ON a.vehicle_id = v.id AND a.status = 'active'${hasAsgEnv ? " AND a.environment = ?" : ""}
           LEFT JOIN users d ON d.id = a.driver_id
           WHERE v.owner_id = ? ORDER BY v.created_at DESC`,
-    args: [user.sub],
+    args: hasAsgEnv ? [environment, user.sub] : [user.sub],
   })).rows as Row[];
   const requests = (await db.execute({
     sql: `SELECT r.id, r.vehicle_id, v.plate, r.driver_id, d.name AS driver_name, r.fee_type, r.owner_share_percent, r.rent_amount, r.rent_period, r.created_at,
@@ -116,12 +121,12 @@ dealRoutes.get("/car/deals/owner", async (c) => {
                  (SELECT COUNT(*) FROM car_bookings b WHERE b.driver_id = r.driver_id AND b.status = 'completed') AS rides_done
           FROM driver_requests r JOIN vehicles v ON v.id = r.vehicle_id JOIN users d ON d.id = r.driver_id
           LEFT JOIN car_partners p ON p.user_id = r.driver_id
-          WHERE r.owner_id = ? AND r.status = 'pending' ORDER BY r.created_at ASC`,
-    args: [user.sub],
+          WHERE r.owner_id = ? AND r.status = 'pending'${hasReqEnv ? " AND r.environment = ?" : ""} ORDER BY r.created_at ASC`,
+    args: hasReqEnv ? [user.sub, environment] : [user.sub],
   })).rows as Row[];
   // Only owner-accepted ended deals on currently owned vehicles in the
   // current environment. A missing environment migration is not a complete history.
-  const endedAgreements = await hasColumn("vehicle_assignments", "environment")
+  const endedAgreements = hasAsgEnv
     ? (await db.execute({
         sql: `SELECT a.id, a.vehicle_id, v.plate, v.make, v.model, d.name AS driver_name,
                      a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.assigned_at, a.ended_at
@@ -129,7 +134,7 @@ dealRoutes.get("/car/deals/owner", async (c) => {
               WHERE a.status = 'ended' AND a.fee_type IN ('rent', 'share')
                 AND v.owner_id = ? AND a.assigned_by = ? AND a.environment = ?
               ORDER BY a.ended_at DESC, a.id DESC LIMIT 30`,
-        args: [user.sub, user.sub, (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live"],
+        args: [user.sub, user.sub, environment],
       })).rows as Row[] : null;
   const storedDate = (value: unknown) => {
     if (!value) return null;
@@ -139,6 +144,9 @@ dealRoutes.get("/car/deals/owner", async (c) => {
   };
   const asOf = new Date();
   return c.json({
+    environment,
+    reportedAt: asOf.toISOString(),
+    billingPolicy: "started_period",
     endedAgreements: endedAgreements?.map((a) => ({
       assignmentId: String(a.id), vehicleId: String(a.vehicle_id), vehicleName: [a.make, a.model].filter(Boolean).join(" ") || String(a.plate),
       plate: String(a.plate), driverName: String(a.driver_name), terms: termsView(a),
@@ -148,6 +156,7 @@ dealRoutes.get("/car/deals/owner", async (c) => {
       const deal = v.driver_id
         ? dealOf({ fee_type: v.deal_fee_type, owner_share_percent: v.deal_share, rent_amount: v.deal_rent, rent_period: v.deal_period })
         : null;
+      const rentPaidTotal = Number(v.effective_rent_paid_total ?? 0);
       return {
         id: v.id, plate: v.plate, name: [v.make, v.model].filter(Boolean).join(" "), status: v.status,
         terms: v.fee_type ? { open: v.open_to_drivers === 1, ...termsView(v), notes: v.notes } : null,
@@ -155,7 +164,8 @@ dealRoutes.get("/car/deals/owner", async (c) => {
           ? {
               id: v.driver_id, name: v.driver_name, since: iso(v.assigned_at),
               deal,
-              rentOwed: deal ? rentDue(deal, fromDb(String(v.assigned_at)), Number(v.rent_paid_total ?? 0), asOf) : 0,
+              rentPaidTotal,
+              rentOwed: deal ? rentDue(deal, fromDb(String(v.assigned_at)), rentPaidTotal, asOf) : 0,
               rentCalendar: deal ? dealRentCalendar(deal, fromDb(String(v.assigned_at)), rentDue(deal, fromDb(String(v.assigned_at)), 0, asOf), asOf) : null,
             }
           : null,
@@ -220,9 +230,11 @@ dealRoutes.post("/car/deals/requests/:id/decision", async (c) => {
 dealRoutes.post("/car/deals/vehicles/:vehicleId/end", async (c) => {
   const vehicleId = c.req.param("vehicleId") as string;
   const user = c.get("user");
+  const environment = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";
+  const hasAsgEnv = await hasColumn("vehicle_assignments", "environment");
   const row = (await db.execute({
-    sql: "SELECT a.driver_id FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id WHERE a.vehicle_id = ? AND v.owner_id = ? AND a.status = 'active'",
-    args: [vehicleId, user.sub],
+    sql: `SELECT a.driver_id FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id WHERE a.vehicle_id = ? AND v.owner_id = ? AND a.status = 'active'${hasAsgEnv ? " AND a.environment = ?" : ""}`,
+    args: hasAsgEnv ? [vehicleId, user.sub, environment] : [vehicleId, user.sub],
   })).rows[0] as Row | undefined;
   if (!row) return c.json({ error: "not_found" }, 404);
   const driverId = String(row.driver_id);
@@ -284,27 +296,37 @@ dealRoutes.post("/car/deals/cars/:vehicleId/request", async (c) => {
 /** My applications and the cars I'm connected to, with rent owed. */
 dealRoutes.get("/car/deals/my", async (c) => {
   const user = c.get("user");
+  const environment = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";
+  const hasAsgEnv = await hasColumn("vehicle_assignments", "environment");
+  const hasReqEnv = await hasColumn("driver_requests", "environment");
+  const hasSandboxRentCol = await hasColumn("vehicle_assignments", "rent_paid_total_sandbox");
+  const rentCol = environment === "sandbox" && hasSandboxRentCol ? "rent_paid_total_sandbox" : "rent_paid_total";
   const requests = (await db.execute({
     sql: `SELECT r.id, r.vehicle_id, v.plate, v.make, v.model, o.name AS owner_name, r.status, r.fee_type, r.owner_share_percent, r.rent_amount, r.rent_period, r.created_at
           FROM driver_requests r JOIN vehicles v ON v.id = r.vehicle_id JOIN users o ON o.id = r.owner_id
-          WHERE r.driver_id = ? ORDER BY r.created_at DESC LIMIT 30`,
-    args: [user.sub],
+          WHERE r.driver_id = ?${hasReqEnv ? " AND r.environment = ?" : ""} ORDER BY r.created_at DESC LIMIT 30`,
+    args: hasReqEnv ? [user.sub, environment] : [user.sub],
   })).rows as Row[];
   const assignments = (await db.execute({
-    sql: `SELECT a.id, a.vehicle_id, v.plate, v.make, v.model, o.name AS owner_name, v.owner_id, a.assigned_at, a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.rent_paid_total
+    sql: `SELECT a.id, a.vehicle_id, v.plate, v.make, v.model, o.name AS owner_name, v.owner_id, a.assigned_at, a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.${rentCol} AS effective_rent_paid_total
           FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id JOIN users o ON o.id = v.owner_id
-          WHERE a.driver_id = ? AND a.status = 'active'`,
-    args: [user.sub],
+          WHERE a.driver_id = ? AND a.status = 'active'${hasAsgEnv ? " AND a.environment = ?" : ""}`,
+    args: hasAsgEnv ? [user.sub, environment] : [user.sub],
   })).rows as Row[];
   const asOf = new Date();
   return c.json({
+    environment,
+    reportedAt: asOf.toISOString(),
+    billingPolicy: "started_period",
     requests: requests.map((r) => ({ id: r.id, vehicleId: r.vehicle_id, car: [r.make, r.model].filter(Boolean).join(" ") || r.plate, ownerName: r.owner_name, status: r.status, terms: termsView(r), createdAt: iso(r.created_at) })),
     connections: assignments.map((a) => {
       const deal = dealOf(a);
+      const rentPaidTotal = Number(a.effective_rent_paid_total ?? 0);
       return {
         assignmentId: a.id, vehicleId: a.vehicle_id, car: [a.make, a.model].filter(Boolean).join(" ") || a.plate, plate: a.plate, ownerName: a.owner_name, ownCar: a.owner_id === user.sub,
         terms: deal ? { feeType: deal.feeType, ownerSharePercent: deal.ownerSharePercent, rentAmount: deal.rentAmount, rentPeriod: deal.rentPeriod } : null,
-        rentOwed: deal ? rentDue(deal, fromDb(String(a.assigned_at)), Number(a.rent_paid_total ?? 0), asOf) : 0,
+        rentPaidTotal,
+        rentOwed: deal ? rentDue(deal, fromDb(String(a.assigned_at)), rentPaidTotal, asOf) : 0,
         rentCalendar: deal && a.owner_id !== user.sub ? dealRentCalendar(deal, fromDb(String(a.assigned_at)), rentDue(deal, fromDb(String(a.assigned_at)), 0, asOf), asOf) : null,
       };
     }),
