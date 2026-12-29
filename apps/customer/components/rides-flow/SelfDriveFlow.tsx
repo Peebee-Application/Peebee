@@ -3,7 +3,7 @@
 import type { Rental, RentalVehicle, SelfDriveRenterKycProfile } from "@peebee/shared";
 import { PracticeVehiclePhotoCredits } from "../PracticeVehiclePhoto";
 import { DatePicker } from "@peebee/shared/date-time-picker";
-import { Armchair, Camera, Car, ChevronLeft, ChevronRight, Crown, FileText, Gauge, IdCard, KeyRound, Lock, Luggage, MapPin, MessageCircle, Navigation, ShieldCheck, Sparkles, User } from "lucide-react";
+import { Armchair, Calendar, Camera, Car, ChevronLeft, ChevronRight, Crown, FileText, Gauge, IdCard, KeyRound, Lock, Luggage, MapPin, MessageCircle, Navigation, ShieldCheck, Sparkles, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
@@ -28,10 +28,22 @@ const PERIODS: Array<{ id: PeriodType; label: string }> = [
 const isSuv = (v: RentalVehicle) => /suv|4wd|4x4/i.test(`${v.bodyType ?? ""} ${v.category}`);
 const isVan = (v: RentalVehicle) => /van|mpv|bus/i.test(`${v.bodyType ?? ""} ${v.category}`) || (v.seats ?? 0) >= 7;
 const matches = (v: RentalVehicle, f: Filter) => f === "all" || (f === "vip" ? !!v.isVip : f === "suv" ? isSuv(v) : f === "vans" ? isVan(v) : !v.isVip && !isSuv(v) && !isVan(v));
+const MODEL_PHOTOS: Record<string, string> = {
+  "suzuki-alto": "/vehicles/practice/suzuki-alto.webp",
+  "toyota-passo": "/vehicles/practice/toyota-passo.webp",
+  "toyota-vitz": "/vehicles/practice/toyota-vitz.webp",
+  "nissan-note": "/vehicles/practice/nissan-note.webp",
+};
 const photo = (v: RentalVehicle) => {
   if (v.image && (v.image.startsWith("http") || v.image.startsWith("/") || v.image.startsWith("data:"))) return v.image;
   const first = v.photos?.[0];
   if (first && (first.startsWith("http") || first.startsWith("/") || first.startsWith("data:"))) return first;
+  if (v.modelCatalogId && MODEL_PHOTOS[v.modelCatalogId]) return MODEL_PHOTOS[v.modelCatalogId];
+  const nm = v.name.toLowerCase();
+  if (nm.includes("alto")) return MODEL_PHOTOS["suzuki-alto"];
+  if (nm.includes("passo")) return MODEL_PHOTOS["toyota-passo"];
+  if (nm.includes("vitz") || nm.includes("yaris")) return MODEL_PHOTOS["toyota-vitz"];
+  if (/\bnote\b/.test(nm)) return MODEL_PHOTOS["nissan-note"];
   return null;
 };
 const carSub = (v: RentalVehicle) => [v.bodyType ?? v.category, v.seats ? `${v.seats} seats` : null, v.features?.find((f) => /manual|automatic/i.test(f)) ?? null].filter(Boolean).join(" · ");
@@ -226,7 +238,7 @@ export function SelfDriveFlow() {
           {shown.map((v) => (
             <button key={v.id} type="button" aria-pressed={car?.id === v.id} className={cx("rd-veh row", car?.id === v.id && "on")} onClick={() => car?.id === v.id ? patch({ step: "car", vehicleId: v.id }) : patch({ vehicleId: v.id })}>
               <div className="ph">{photo(v) ? <img src={photo(v)!} alt="" /> : <Car size={34} aria-hidden />}</div>
-              <div className="rfx-sp"><div className="nm">{v.name}{v.isVip && <> <span className="rfx-pill gold" style={{ height: 22, fontSize: 11, padding: "0 8px" }}>VIP</span></>}</div><div className="sb">{carSub(v)}</div><div className="pr" style={{ marginTop: 4 }}>{ugx(v.dailyPrice)} <small style={{ fontSize: 12, color: "var(--rfx-mute)", fontWeight: 650 }}>/ day</small></div></div>
+              <div className="rfx-sp" style={{ minWidth: 0 }}><div className="nm" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", textOverflow: "ellipsis" }}>{v.name}{v.isVip && <> <span className="rfx-pill gold" style={{ height: 22, fontSize: 11, padding: "0 8px" }}>VIP</span></>}</div><div className="sb">{carSub(v)}</div><div className="pr" style={{ marginTop: 4 }}>{ugx(v.dailyPrice)} <small style={{ fontSize: 12, color: "var(--rfx-mute)", fontWeight: 650 }}>/ day</small></div></div>
               <ChevronRight size={20} aria-hidden />
             </button>
           ))}
@@ -236,14 +248,15 @@ export function SelfDriveFlow() {
       {s.step === "car" && car && (
         <>
           <div className="rd-car-hero">
-            <div className="ph" style={{ height: 160 }}>{photo(car) ? <img src={photo(car)!} alt="" /> : <Car size={56} aria-hidden />}</div>
-            <div style={{ padding: "14px 16px" }} className="rfx-row"><div className="rfx-sp"><div className="rfx-t" style={{ fontSize: 19 }}>{car.name}</div><div className="rfx-s">{carSub(car)}</div></div><div className="rd-price">{ugx(car.dailyPrice)}<small>per day</small></div></div>
+            <div className="ph" style={{ height: 160, overflow: "hidden" }}>{photo(car) ? <img src={photo(car)!} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /> : <Car size={56} aria-hidden />}</div>
+            <div style={{ padding: "14px 16px" }} className="rfx-row"><div className="rfx-sp" style={{ minWidth: 0 }}><div className="rfx-t" style={{ fontSize: 19, overflowWrap: "anywhere" }}>{car.name}</div><div className="rfx-s">{carSub(car)}</div></div><div className="rd-price" style={{ flexShrink: 0 }}>{ugx(car.dailyPrice)}<small>per day</small></div></div>
             {(car.photos?.length ?? 0) > 1 && <div className="rd-dots" style={{ paddingBottom: 12 }}>{car.photos!.slice(0, 5).map((_, i) => <i key={i} className={i === 0 ? "on" : ""} />)}</div>}
           </div>
-          <div className="rfx-grid g3">
+          <div className="rfx-grid g2">
             <div className="rfx-tile" style={{ alignItems: "center", textAlign: "center" }}><Armchair size={22} style={{ color: "var(--rfx-goldtx)" }} aria-hidden /><b style={{ fontSize: 15 }}>{car.seats ?? "—"}</b><small>seats</small></div>
             <div className="rfx-tile" style={{ alignItems: "center", textAlign: "center" }}><Luggage size={22} style={{ color: "var(--rfx-goldtx)" }} aria-hidden /><b style={{ fontSize: 15 }}>{car.luggageLitres ? `${car.luggageLitres} L` : "Boot"}</b><small>luggage</small></div>
             <div className="rfx-tile" style={{ alignItems: "center", textAlign: "center" }}><Gauge size={22} style={{ color: "var(--rfx-goldtx)" }} aria-hidden /><b style={{ fontSize: 15, textTransform: "capitalize" }}>{car.condition ?? "Good"}</b><small>condition</small></div>
+            <div className="rfx-tile" style={{ alignItems: "center", textAlign: "center" }}><Calendar size={22} style={{ color: "var(--rfx-goldtx)" }} aria-hidden /><b style={{ fontSize: 15 }}>{car.year ?? "—"}</b><small>model year</small></div>
           </div>
           {(car.features?.length ?? 0) > 0 && (
             <div><h2 className="rfx-h2" style={{ marginBottom: 8 }}>Features</h2><div className="rr-stopchips">{car.features!.slice(0, 8).map((f) => <span key={f} className="rfx-chip"><Sparkles size={16} aria-hidden />{f}</span>)}</div></div>
