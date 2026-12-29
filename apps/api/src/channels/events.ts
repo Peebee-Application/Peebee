@@ -131,13 +131,16 @@ async function announceOnAir(row: EventRow) {
 // ------------------------------------------------------------------ viewing
 
 export type EventView = {
-  id: string; kind: EventKind; status: EventStatus; title: string | null; startsAt: string; endsAt: string; durationSeconds: number; items: number; loops: number; reminders: number; remindMe: boolean;
+  id: string; kind: EventKind; status: EventStatus; title: string | null; startsAt: string; endsAt: string; durationSeconds: number; scheduledContentSeconds: number; scheduleGraceSeconds: number; items: number; loops: number; reminders: number; remindMe: boolean;
 };
 
 function viewOf(row: EventRow, reminders: number, remindMe: boolean): EventView {
+  const program=programOf(row),durationSeconds=totalSeconds(program),loops=loopsOf(row);
+  const scheduledContentSeconds=durationSeconds*loops;
+  const scheduleGraceSeconds=Math.max(0,(toTime(row.max_ends_at)-toTime(row.starts_at))/1000-scheduledContentSeconds);
   return {
     id: row.id, kind: row.kind, status: statusOf(row), title: row.title ?? null, startsAt: new Date(toTime(row.starts_at)).toISOString(), endsAt: new Date(toTime(row.max_ends_at)).toISOString(),
-    durationSeconds: totalSeconds(programOf(row)), items: programOf(row).length, loops: loopsOf(row), reminders, remindMe,
+    durationSeconds, scheduledContentSeconds, scheduleGraceSeconds, items: program.length, loops, reminders, remindMe,
   };
 }
 
