@@ -451,6 +451,11 @@ export async function fullSettings() {
     walletRequestNotify: walletAccounts.requestNotify,
     walletRequestPerHour: walletAccounts.requestPerHour,
     walletIdempotencyHours: walletAccounts.idempotencyHours,
+    careFamilyApproversControlDestination: walletAccounts.careFamilyApproversControlDestination,
+    purposeAccountsEnabled: walletAccounts.purposeAccountsEnabled,
+    purposeAccountMaxPerUser: walletAccounts.purposeAccountMaxPerUser,
+    purposeAccountDefaultMonthlyLimitUgx: walletAccounts.purposeAccountDefaultMonthlyLimitUgx,
+    purposeAccountMaxMonthlyLimitUgx: walletAccounts.purposeAccountMaxMonthlyLimitUgx,
     walletAlertEmailSent: walletAlerts.email.sent,
     walletAlertEmailReceived: walletAlerts.email.received,
     walletAlertSmsSent: walletAlerts.sms.sent,
@@ -937,6 +942,11 @@ const updateSchema = z.object({
   walletRequestNotify: z.boolean().optional(),
   walletRequestPerHour: z.number().int().min(1).max(500).optional(),
   walletIdempotencyHours: z.number().int().min(1).max(24 * 30).optional(),
+  careFamilyApproversControlDestination: z.boolean().optional(),
+  purposeAccountsEnabled: z.boolean().optional(),
+  purposeAccountMaxPerUser: z.number().int().min(1).max(50).optional(),
+  purposeAccountDefaultMonthlyLimitUgx: z.number().int().min(10_000).max(50_000_000).optional(),
+  purposeAccountMaxMonthlyLimitUgx: z.number().int().min(50_000).max(100_000_000).optional(),
   walletAlertEmailSent: z.boolean().optional(),
   walletAlertEmailReceived: z.boolean().optional(),
   walletAlertSmsSent: z.boolean().optional(),
@@ -1043,6 +1053,11 @@ const PAYMENTS_FIELDS = [
   "walletRequestNotify",
   "walletRequestPerHour",
   "walletIdempotencyHours",
+  "careFamilyApproversControlDestination",
+  "purposeAccountsEnabled",
+  "purposeAccountMaxPerUser",
+  "purposeAccountDefaultMonthlyLimitUgx",
+  "purposeAccountMaxMonthlyLimitUgx",
   "walletAlertEmailSent",
   "walletAlertEmailReceived",
   "walletAlertSmsSent",
@@ -1271,6 +1286,11 @@ settingsRoutes.put(
     if (parsed.data.walletRequestNotify != null) await setSetting("wallet_request_notify", parsed.data.walletRequestNotify ? "1" : "0");
     if (parsed.data.walletRequestPerHour != null) await setSetting("wallet_request_per_hour", String(parsed.data.walletRequestPerHour));
     if (parsed.data.walletIdempotencyHours != null) await setSetting("wallet_idempotency_hours", String(parsed.data.walletIdempotencyHours));
+    if (parsed.data.careFamilyApproversControlDestination != null) await setSetting("care_family_approvers_control_destination", parsed.data.careFamilyApproversControlDestination ? "1" : "0");
+    if (parsed.data.purposeAccountsEnabled != null) await setSetting("purpose_accounts_enabled", parsed.data.purposeAccountsEnabled ? "1" : "0");
+    if (parsed.data.purposeAccountMaxPerUser != null) await setSetting("purpose_account_max_per_user", String(parsed.data.purposeAccountMaxPerUser));
+    if (parsed.data.purposeAccountDefaultMonthlyLimitUgx != null) await setSetting("purpose_account_default_monthly_limit_ugx", String(parsed.data.purposeAccountDefaultMonthlyLimitUgx));
+    if (parsed.data.purposeAccountMaxMonthlyLimitUgx != null) await setSetting("purpose_account_max_monthly_limit_ugx", String(parsed.data.purposeAccountMaxMonthlyLimitUgx));
     if (parsed.data.walletAlertEmailSent != null) await setSetting("wallet_alert_email_sent", parsed.data.walletAlertEmailSent ? "1" : "0");
     if (parsed.data.walletAlertEmailReceived != null) await setSetting("wallet_alert_email_received", parsed.data.walletAlertEmailReceived ? "1" : "0");
     if (parsed.data.walletAlertSmsSent != null) await setSetting("wallet_alert_sms_sent", parsed.data.walletAlertSmsSent ? "1" : "0");

@@ -18,6 +18,9 @@ const FIELDS = [
   ["walletRequestLaterHours", "Later snooze (hours)", "number"],
   ["walletRequestPerHour", "Requests created per hour", "number"],
   ["walletIdempotencyHours", "How long a successful send key is kept (hours)", "number"],
+  ["purposeAccountMaxPerUser", "Purpose Accounts per customer", "number"],
+  ["purposeAccountDefaultMonthlyLimitUgx", "Purpose Account default monthly cap (UGX)", "number"],
+  ["purposeAccountMaxMonthlyLimitUgx", "Purpose Account max monthly cap (UGX)", "number"],
 ] as const;
 
 const ALERTS = [
@@ -39,6 +42,8 @@ const SWITCHES = [
   ["walletRequestAllowCancel", "The requester can cancel an open request."],
   ["walletRequestDeclinesVisible", "The requester can see that a request was declined."],
   ["walletRequestNotify", "Highlight incoming requests in the wallet. There is no separate push service."],
+  ["purposeAccountsEnabled", "Enable Peebee Purpose Accounts (Peebee-only monitored spend accounts with category rules and itemized non-medical receipts)."],
+  ["careFamilyApproversControlDestination", "Family Care Account approvers decide whether approved withdrawals may go to Peebee Wallet, Mobile Money, or a Purpose Account. Off: beneficiaries choose freely."],
 ] as const;
 
 export default function CustomerWalletSettingsPage() {
@@ -104,6 +109,9 @@ export default function CustomerWalletSettingsPage() {
         walletRequestLaterHours: Number(text.walletRequestLaterHours),
         walletRequestPerHour: Number(text.walletRequestPerHour),
         walletIdempotencyHours: Number(text.walletIdempotencyHours),
+        purposeAccountMaxPerUser: Number(text.purposeAccountMaxPerUser),
+        purposeAccountDefaultMonthlyLimitUgx: Number(text.purposeAccountDefaultMonthlyLimitUgx),
+        purposeAccountMaxMonthlyLimitUgx: Number(text.purposeAccountMaxMonthlyLimitUgx),
         walletFreezeEnabled: !!flags.walletFreezeEnabled,
         providerWalletTransfersEnabled: !!flags.providerWalletTransfersEnabled,
         walletSendFromShared: !!flags.walletSendFromShared,
@@ -114,6 +122,8 @@ export default function CustomerWalletSettingsPage() {
         walletRequestAllowCancel: !!flags.walletRequestAllowCancel,
         walletRequestDeclinesVisible: !!flags.walletRequestDeclinesVisible,
         walletRequestNotify: !!flags.walletRequestNotify,
+        purposeAccountsEnabled: !!flags.purposeAccountsEnabled,
+        careFamilyApproversControlDestination: !!flags.careFamilyApproversControlDestination,
         walletAlertEmailSent: !!flags.walletAlertEmailSent,
         walletAlertEmailReceived: !!flags.walletAlertEmailReceived,
         walletAlertSmsSent: !!flags.walletAlertSmsSent,

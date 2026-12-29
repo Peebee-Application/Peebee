@@ -18,6 +18,7 @@ import { workAdminMethods } from "./work-admin-client.js";
 import { talentMethods } from "./talent-client.js";
 import { talentAdminMethods } from "./talent-admin-client.js";
 import { careMethods } from "./care-client.js";
+import { purposeAccountMethods } from "./purpose-accounts-client.js";
 import { educationMethods } from "./education-client.js";
 import { learningCreatorMethods } from "./learn-creator.js";
 import { learnStudioMethods } from "./learn-studio-client.js";
@@ -4974,6 +4975,7 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     ...talentMethods(request),
     ...talentAdminMethods(request),
     ...careMethods(request),
+    ...purposeAccountMethods(request),
     ...educationMethods(request),
     ...learningCreatorMethods(request),
     ...learnStudioMethods(request, root),
