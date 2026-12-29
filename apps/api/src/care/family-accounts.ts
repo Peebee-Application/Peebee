@@ -17,9 +17,10 @@ import { z } from "zod";
 import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { requireAuth } from "../auth/middleware.js";
 import { newId } from "../lib/ids.js";
-import { hasTable } from "../lib/schema.js";
-import { getPlatformEnvironment, getRawSetting } from "../lib/settings.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
+import { getPlatformEnvironment, getPurposeAccountSettings, getRawSetting } from "../lib/settings.js";
 import { creditWallet, debitWallet, resolveCustomerByIdentifier } from "../wallet/service.js";
+import { creditPurposeAccountFromCareRelease } from "../wallet/purpose-accounts.js";
 import { initiateCollection, initiateDisbursement, paymentProviderErrorResponse, paymentProviderHttpStatus } from "../payments/service.js";
 
 export const careFamilyAccountPolicyKey = "care_family_accounts_v1";
@@ -195,8 +196,13 @@ export function buildFamilyAccountsRoutes(): Hono {
 
         let members: Record<string, unknown>[] = [];
         let activeLeeways: Record<string, unknown>[] = [];
+        let withdrawalRequests: Record<string, unknown>[] = [];
         if (v2) {
-          const [mRes, lRes] = await Promise.all([
+          const [hasReqTable, hasPurposeCol] = await Promise.all([
+            hasTable("care_family_account_withdrawal_requests"),
+            hasColumn("care_family_account_leeway", "allow_purpose_account"),
+          ]);
+          const [mRes, lRes, rRes] = await Promise.all([
             db.execute({
               sql: `SELECT m.user_id, u.name, m.role, m.can_contribute, m.can_spend, m.created_at
                     FROM care_family_account_members m
@@ -208,6 +214,7 @@ export function buildFamilyAccountsRoutes(): Hono {
             db.execute({
               sql: `SELECT l.id, l.beneficiary_user_id, u.name AS beneficiary_name, l.granted_by_user_id,
                            l.max_amount_ugx, l.used_amount_ugx, l.allow_wallet_transfer, l.allow_momo_withdraw,
+                           ${hasPurposeCol ? "l.allow_purpose_account" : "1 AS allow_purpose_account"},
                            l.reason, l.status, l.expires_at, l.created_at
                     FROM care_family_account_leeway l
                     LEFT JOIN users u ON u.id = l.beneficiary_user_id
@@ -215,9 +222,23 @@ export function buildFamilyAccountsRoutes(): Hono {
                     ORDER BY l.created_at DESC`,
               args: [accountId],
             }),
+            hasReqTable
+              ? db.execute({
+                  sql: `SELECT r.id, r.beneficiary_user_id, u.name AS beneficiary_name, r.requested_amount_ugx,
+                               r.approved_amount_ugx, r.reason, r.status, r.decided_by_user_id, r.decision_note,
+                               r.leeway_id, r.created_at, r.decided_at
+                        FROM care_family_account_withdrawal_requests r
+                        LEFT JOIN users u ON u.id = r.beneficiary_user_id
+                        WHERE r.account_id = ?
+                        ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, r.created_at DESC
+                        LIMIT 20`,
+                  args: [accountId],
+                })
+              : Promise.resolve({ rows: [] }),
           ]);
           members = mRes.rows as Record<string, unknown>[];
           activeLeeways = lRes.rows as Record<string, unknown>[];
+          withdrawalRequests = rRes.rows as Record<string, unknown>[];
         }
 
         return {
@@ -229,6 +250,7 @@ export function buildFamilyAccountsRoutes(): Hono {
           can_spend: access?.canSpend ?? false,
           members,
           active_leeways: activeLeeways,
+          withdrawal_requests: withdrawalRequests,
         };
       }),
     );
@@ -247,7 +269,14 @@ export function buildFamilyAccountsRoutes(): Hono {
       ledger = lRes.rows as Record<string, unknown>[];
     }
 
-    return c.json({ accounts, wallets: accounts, ledger });
+    const purposeSettings = await getPurposeAccountSettings();
+    return c.json({
+      accounts,
+      wallets: accounts,
+      ledger,
+      approvers_control_destination: purposeSettings.careFamilyApproversControlDestination,
+      purpose_accounts_enabled: purposeSettings.enabled,
+    });
   });
 
   // 2. CREATE JOINT CARE ACCOUNT
@@ -637,55 +666,269 @@ export function buildFamilyAccountsRoutes(): Hono {
       .object({
         beneficiary_user_id: z.string().trim().min(1),
         max_amount_ugx: z.number().int().min(1000).max(policy.maxLeewayAmountUgx),
-        allow_wallet_transfer: z.boolean().default(true),
-        allow_momo_withdraw: z.boolean().default(true),
+        allow_wallet_transfer: z.boolean().optional(),
+        allow_momo_withdraw: z.boolean().optional(),
+        allow_purpose_account: z.boolean().optional(),
         expires_in_hours: z.number().int().min(1).max(720).optional(),
         reason: z.string().trim().max(240).default(""),
       })
       .safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success || (!parsed.data.allow_wallet_transfer && !parsed.data.allow_momo_withdraw)) {
-      return c.json({ error: "invalid", message: "Specify beneficiary, amount, and at least one allowed destination." }, 400);
+    if (!parsed.success) {
+      return c.json({ error: "invalid", message: "Specify beneficiary and approved amount." }, 400);
     }
 
-    const { beneficiary_user_id, max_amount_ugx, allow_wallet_transfer, allow_momo_withdraw, reason } = parsed.data;
+    const { beneficiary_user_id, max_amount_ugx, reason } = parsed.data;
     const beneficiaryAccess = await getMemberAccess(accountId, beneficiary_user_id);
     if (!beneficiaryAccess) {
       return c.json({ error: "not_a_member", message: "Target user must be a member or beneficiary of this Care Account." }, 400);
     }
 
+    const purposeSettings = await getPurposeAccountSettings();
+    const approverControls = purposeSettings.careFamilyApproversControlDestination;
+    const allowWallet = approverControls ? (parsed.data.allow_wallet_transfer ?? true) : true;
+    const allowMomo = approverControls ? (parsed.data.allow_momo_withdraw ?? true) : true;
+    const allowPurpose = approverControls ? (parsed.data.allow_purpose_account ?? true) : true;
+    if (!allowWallet && !allowMomo && !allowPurpose) {
+      return c.json({ error: "destination_required", message: "Allow at least one destination (Wallet, Mobile Money, or Purpose Account)." }, 400);
+    }
+
     const hours = parsed.data.expires_in_hours ?? policy.defaultLeewayExpiryHours;
     const expiresAt = new Date(Date.now() + hours * 3600_000).toISOString().replace("T", " ").slice(0, 19);
     const leewayId = newId("care");
+    const hasPurposeCol = await hasColumn("care_family_account_leeway", "allow_purpose_account");
 
-    await db.execute({
-      sql: `INSERT INTO care_family_account_leeway (
-              id, account_id, beneficiary_user_id, granted_by_user_id,
-              max_amount_ugx, used_amount_ugx, allow_wallet_transfer, allow_momo_withdraw,
-              reason, status, expires_at
-            ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'active', ?)`,
-      args: [
-        leewayId,
-        accountId,
-        beneficiary_user_id,
-        managerId,
-        max_amount_ugx,
-        allow_wallet_transfer ? 1 : 0,
-        allow_momo_withdraw ? 1 : 0,
-        reason,
-        expiresAt,
-      ],
-    });
+    if (hasPurposeCol) {
+      await db.execute({
+        sql: `INSERT INTO care_family_account_leeway (
+                id, account_id, beneficiary_user_id, granted_by_user_id,
+                max_amount_ugx, used_amount_ugx, allow_wallet_transfer, allow_momo_withdraw, allow_purpose_account,
+                reason, status, expires_at
+              ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'active', ?)`,
+        args: [
+          leewayId, accountId, beneficiary_user_id, managerId, max_amount_ugx,
+          allowWallet ? 1 : 0, allowMomo ? 1 : 0, allowPurpose ? 1 : 0,
+          reason, expiresAt,
+        ],
+      });
+    } else {
+      await db.execute({
+        sql: `INSERT INTO care_family_account_leeway (
+                id, account_id, beneficiary_user_id, granted_by_user_id,
+                max_amount_ugx, used_amount_ugx, allow_wallet_transfer, allow_momo_withdraw,
+                reason, status, expires_at
+              ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'active', ?)`,
+        args: [
+          leewayId, accountId, beneficiary_user_id, managerId, max_amount_ugx,
+          allowWallet ? 1 : 0, allowMomo ? 1 : 0,
+          reason, expiresAt,
+        ],
+      });
+    }
 
     return c.json({
       id: leewayId,
       account_id: accountId,
       beneficiary_user_id,
       max_amount_ugx,
-      allow_wallet_transfer,
-      allow_momo_withdraw,
+      allow_wallet_transfer: allowWallet,
+      allow_momo_withdraw: allowMomo,
+      allow_purpose_account: allowPurpose,
       expires_at: expiresAt,
       status: "active",
     }, 201);
+  });
+
+  // 7b. BENEFICIARY REQUESTS A WITHDRAWAL (managers approve amount; beneficiary chooses destination)
+  router.post("/:id/withdrawal-requests", requireAuth, async (c) => {
+    if (!(await hasTable("care_family_account_withdrawal_requests"))) {
+      return c.json({ error: "migration_pending", message: "Apply migration 0369_care_family_account_requests.sql first." }, 503);
+    }
+    const policy = await getCareFamilyAccountPolicy();
+    if (!policy.allowBeneficiaryLeeway) {
+      return c.json({ error: "disabled", message: "Beneficiary withdrawal requests are currently disabled by Peebee." }, 403);
+    }
+    const accountId = c.req.param("id") ?? "";
+    const userId = getUserId(c);
+    const access = await getMemberAccess(accountId, userId);
+    if (!access || access.status !== "active") {
+      return c.json({ error: "forbidden", message: "Active Care Account not found." }, 403);
+    }
+
+    const parsed = z
+      .object({
+        requested_amount_ugx: z.number().int().min(1000).max(policy.maxLeewayAmountUgx),
+        reason: z.string().trim().max(240).default(""),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: "invalid", issues: parsed.error.issues }, 400);
+    }
+
+    const { requested_amount_ugx, reason } = parsed.data;
+    if (requested_amount_ugx > access.balanceUgx) {
+      return c.json({ error: "insufficient_balance", message: "Requested amount exceeds the Care Account balance." }, 400);
+    }
+
+    const reqId = newId("care");
+    const reqRef = makeRef("CARE-REQ");
+    await db.execute({
+      sql: `INSERT INTO care_family_account_withdrawal_requests (
+              id, account_id, beneficiary_user_id, requested_amount_ugx, reason, status
+            ) VALUES (?, ?, ?, ?, ?, 'pending')`,
+      args: [reqId, accountId, userId, requested_amount_ugx, reason],
+    });
+
+    const userRow = (await db.execute({ sql: "SELECT name FROM users WHERE id = ?", args: [userId] })).rows[0];
+    const requesterName = userRow?.name ? String(userRow.name) : "Beneficiary";
+    await notifyManagers(
+      accountId,
+      access.sponsorUserId,
+      "Family Care Account withdrawal request",
+      `${requesterName} requested approval to withdraw UGX ${requested_amount_ugx.toLocaleString()} from ${access.beneficiaryLabel}.`,
+      reqRef,
+    );
+
+    return c.json({
+      id: reqId,
+      account_id: accountId,
+      beneficiary_user_id: userId,
+      requested_amount_ugx,
+      reason,
+      status: "pending",
+    }, 201);
+  });
+
+  // 7c. MANAGER APPROVES OR DECLINES A BENEFICIARY WITHDRAWAL REQUEST
+  router.post("/:id/withdrawal-requests/:requestId/decide", requireAuth, async (c) => {
+    if (!(await hasTable("care_family_account_withdrawal_requests")) || !(await hasTable("care_family_account_leeway"))) {
+      return c.json({ error: "migration_pending", message: "Apply migrations 0367 and 0369 first." }, 503);
+    }
+    const accountId = c.req.param("id") ?? "";
+    const requestId = c.req.param("requestId") ?? "";
+    const managerId = getUserId(c);
+    const access = await getMemberAccess(accountId, managerId);
+    if (!access || access.status !== "active" || access.role !== "manager") {
+      return c.json({ error: "forbidden", message: "Only an account manager can approve or decline withdrawal requests." }, 403);
+    }
+
+    const policy = await getCareFamilyAccountPolicy();
+    const parsed = z
+      .object({
+        action: z.enum(["approve", "decline"]),
+        approved_amount_ugx: z.number().int().min(1000).max(policy.maxLeewayAmountUgx).optional(),
+        allow_wallet_transfer: z.boolean().optional(),
+        allow_momo_withdraw: z.boolean().optional(),
+        allow_purpose_account: z.boolean().optional(),
+        expires_in_hours: z.number().int().min(1).max(720).optional(),
+        note: z.string().trim().max(240).default(""),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues }, 400);
+
+    const reqRes = await db.execute({
+      sql: `SELECT * FROM care_family_account_withdrawal_requests WHERE id = ? AND account_id = ? AND status = 'pending'`,
+      args: [requestId, accountId],
+    });
+    const reqRow = reqRes.rows[0];
+    if (!reqRow) {
+      return c.json({ error: "not_found", message: "Pending withdrawal request not found." }, 404);
+    }
+
+    const beneficiaryUserId = String(reqRow.beneficiary_user_id);
+    const { action, note } = parsed.data;
+
+    if (action === "decline") {
+      await db.execute({
+        sql: `UPDATE care_family_account_withdrawal_requests
+              SET status = 'declined', decided_by_user_id = ?, decision_note = ?, decided_at = datetime('now')
+              WHERE id = ? AND status = 'pending'`,
+        args: [managerId, note, requestId],
+      });
+      await db.execute({
+        sql: `INSERT INTO care_notifications (id, recipient_user_id, channel, notification_type, title, message, discreet_ref, status)
+              VALUES (?, ?, 'in_app', 'family_wallet_receipt', 'Care Account withdrawal declined', ?, ?, 'sent')`,
+        args: [
+          newId("care"),
+          beneficiaryUserId,
+          `Your request for UGX ${Number(reqRow.requested_amount_ugx).toLocaleString()} from ${access.beneficiaryLabel} was declined.${note ? ` Note: ${note}` : ""}`,
+          makeRef("CARE-DEC"),
+        ],
+      });
+      return c.json({ ok: true, id: requestId, status: "declined" });
+    }
+
+    const purposeSettings = await getPurposeAccountSettings();
+    const approverControls = purposeSettings.careFamilyApproversControlDestination;
+    const allowWallet = approverControls ? (parsed.data.allow_wallet_transfer ?? true) : true;
+    const allowMomo = approverControls ? (parsed.data.allow_momo_withdraw ?? true) : true;
+    const allowPurpose = approverControls ? (parsed.data.allow_purpose_account ?? true) : true;
+    if (!allowWallet && !allowMomo && !allowPurpose) {
+      return c.json({ error: "destination_required", message: "Allow at least one destination (Wallet, Mobile Money, or Purpose Account)." }, 400);
+    }
+
+    const approvedAmount = parsed.data.approved_amount_ugx ?? Number(reqRow.requested_amount_ugx);
+    const hours = parsed.data.expires_in_hours ?? policy.defaultLeewayExpiryHours;
+    const expiresAt = new Date(Date.now() + hours * 3600_000).toISOString().replace("T", " ").slice(0, 19);
+    const leewayId = newId("care");
+    const hasPurposeCol = await hasColumn("care_family_account_leeway", "allow_purpose_account");
+
+    await executeBatch([
+      hasPurposeCol
+        ? {
+            sql: `INSERT INTO care_family_account_leeway (
+                    id, account_id, beneficiary_user_id, granted_by_user_id,
+                    max_amount_ugx, used_amount_ugx, allow_wallet_transfer, allow_momo_withdraw, allow_purpose_account,
+                    reason, status, expires_at
+                  ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'active', ?)`,
+            args: [
+              leewayId, accountId, beneficiaryUserId, managerId, approvedAmount,
+              allowWallet ? 1 : 0, allowMomo ? 1 : 0, allowPurpose ? 1 : 0,
+              String(reqRow.reason ?? ""), expiresAt,
+            ],
+          }
+        : {
+            sql: `INSERT INTO care_family_account_leeway (
+                    id, account_id, beneficiary_user_id, granted_by_user_id,
+                    max_amount_ugx, used_amount_ugx, allow_wallet_transfer, allow_momo_withdraw,
+                    reason, status, expires_at
+                  ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'active', ?)`,
+            args: [
+              leewayId, accountId, beneficiaryUserId, managerId, approvedAmount,
+              allowWallet ? 1 : 0, allowMomo ? 1 : 0,
+              String(reqRow.reason ?? ""), expiresAt,
+            ],
+          },
+      {
+        sql: `UPDATE care_family_account_withdrawal_requests
+              SET status = 'approved', approved_amount_ugx = ?, decided_by_user_id = ?, decision_note = ?, leeway_id = ?, decided_at = datetime('now')
+              WHERE id = ? AND status = 'pending'`,
+        args: [approvedAmount, managerId, note, leewayId, requestId],
+      },
+      requireChangedRow,
+    ]);
+
+    await db.execute({
+      sql: `INSERT INTO care_notifications (id, recipient_user_id, channel, notification_type, title, message, discreet_ref, status)
+            VALUES (?, ?, 'in_app', 'family_wallet_receipt', 'Care Account withdrawal approved', ?, ?, 'sent')`,
+      args: [
+        newId("care"),
+        beneficiaryUserId,
+        `Approved up to UGX ${approvedAmount.toLocaleString()} from ${access.beneficiaryLabel}.`,
+        makeRef("CARE-APR"),
+      ],
+    });
+
+    return c.json({
+      ok: true,
+      id: requestId,
+      status: "approved",
+      approved_amount_ugx: approvedAmount,
+      allow_wallet_transfer: allowWallet,
+      allow_momo_withdraw: allowMomo,
+      allow_purpose_account: allowPurpose,
+      leeway_id: leewayId,
+      expires_at: expiresAt,
+    });
   });
 
   // 8. REVOKE LEEWAY
@@ -705,7 +948,7 @@ export function buildFamilyAccountsRoutes(): Hono {
     return c.json({ ok: true });
   });
 
-  // 9. BENEFICIARY RELEASE FUNDS UNDER APPROVED LEEWAY (Peebee Wallet or MTN MoMo / Airtel Money)
+  // 9. BENEFICIARY RELEASE FUNDS UNDER APPROVED LEEWAY
   router.post("/:id/release", requireAuth, async (c) => {
     if (!(await hasV2Tables())) {
       return c.json({ error: "migration_pending", message: "Apply migration 0367_care_family_accounts_v2.sql first." }, 503);
@@ -715,15 +958,16 @@ export function buildFamilyAccountsRoutes(): Hono {
     const parsed = z
       .object({
         leeway_id: z.string().trim().min(1),
-        destination: z.enum(["wallet", "mtn_momo", "airtel_money"]),
+        destination: z.enum(["wallet", "mtn_momo", "airtel_money", "purpose_account"]),
         amount_ugx: z.number().int().min(1000),
         msisdn: z.string().trim().min(9).max(20).optional(),
+        purpose_account_id: z.string().trim().min(1).optional(),
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues }, 400);
 
-    const { leeway_id, destination, amount_ugx, msisdn } = parsed.data;
-    if (destination !== "wallet" && !msisdn) {
+    const { leeway_id, destination, amount_ugx, msisdn, purpose_account_id } = parsed.data;
+    if ((destination === "mtn_momo" || destination === "airtel_money") && !msisdn) {
       return c.json({ error: "msisdn_required", message: "Provide an MTN or Airtel phone number for mobile money withdrawal." }, 400);
     }
 
@@ -741,12 +985,23 @@ export function buildFamilyAccountsRoutes(): Hono {
     if (!lw) {
       return c.json({ error: "leeway_not_approved", message: "No active manager approval found for this transfer or withdrawal." }, 403);
     }
-    if (destination === "wallet" && Number(lw.allow_wallet_transfer) !== 1) {
-      return c.json({ error: "destination_not_allowed", message: "Manager approval does not permit wallet transfers." }, 403);
+
+    const purposeSettings = await getPurposeAccountSettings();
+    if (purposeSettings.careFamilyApproversControlDestination) {
+      if (destination === "wallet" && Number(lw.allow_wallet_transfer ?? 1) !== 1) {
+        return c.json({ error: "destination_not_allowed", message: "Approvers did not allow Peebee Wallet transfers on this approval." }, 403);
+      }
+      if ((destination === "mtn_momo" || destination === "airtel_money") && Number(lw.allow_momo_withdraw ?? 1) !== 1) {
+        return c.json({ error: "destination_not_allowed", message: "Approvers did not allow Mobile Money withdrawals on this approval." }, 403);
+      }
+      if (destination === "purpose_account" && Number(lw.allow_purpose_account ?? 1) !== 1) {
+        return c.json({ error: "destination_not_allowed", message: "Approvers did not allow Purpose Account transfers on this approval." }, 403);
+      }
     }
-    if (destination !== "wallet" && Number(lw.allow_momo_withdraw) !== 1) {
-      return c.json({ error: "destination_not_allowed", message: "Manager approval does not permit mobile money withdrawals." }, 403);
+    if (destination === "purpose_account" && !purposeSettings.enabled) {
+      return c.json({ error: "purpose_accounts_disabled", message: "Purpose Accounts are currently disabled by Admin." }, 403);
     }
+
     const maxAmt = Number(lw.max_amount_ugx);
     const usedAmt = Number(lw.used_amount_ugx);
     if (usedAmt + amount_ugx > maxAmt) {
@@ -786,6 +1041,7 @@ export function buildFamilyAccountsRoutes(): Hono {
     }
 
     let payoutRef: string | null = null;
+    let purposeAccountResult: { purposeAccountId: string; purposeAccountName: string; created: boolean } | null = null;
     try {
       if (destination === "wallet") {
         await creditWallet(userId, amount_ugx, {
@@ -794,6 +1050,23 @@ export function buildFamilyAccountsRoutes(): Hono {
           note: `Approved transfer from Care Account (${access.beneficiaryLabel})`,
           actorId: userId,
           idempotencyKey: receiptRef,
+        });
+      } else if (destination === "purpose_account") {
+        // Gather all active managers + sponsor so they can monitor itemized spend on the Purpose Account
+        const mgrRes = await db.execute({
+          sql: `SELECT user_id FROM care_family_account_members WHERE account_id = ? AND role = 'manager' AND status = 'active'`,
+          args: [accountId],
+        });
+        const managerIds = Array.from(new Set([access.sponsorUserId, ...mgrRes.rows.map((r) => String(r.user_id))]));
+        purposeAccountResult = await creditPurposeAccountFromCareRelease({
+          beneficiaryUserId: userId,
+          actorUserId: userId,
+          sourceFamilyAccountId: accountId,
+          sourceAccountLabel: access.beneficiaryLabel,
+          managerUserIds: managerIds,
+          amountUgx: amount_ugx,
+          receiptRef,
+          purposeAccountId: purpose_account_id,
         });
       } else {
         const res = await initiateDisbursement({
@@ -806,7 +1079,7 @@ export function buildFamilyAccountsRoutes(): Hono {
         payoutRef = res.providerRef ?? receiptRef;
       }
     } catch (err) {
-      // Roll back account & leeway if downstream wallet credit / MoMo disbursement failed
+      // Roll back account & leeway if downstream credit / disbursement failed
       await executeBatch([
         {
           sql: `UPDATE care_family_wallets SET balance_ugx = balance_ugx + ?, updated_at = datetime('now') WHERE id = ?`,
@@ -823,9 +1096,11 @@ export function buildFamilyAccountsRoutes(): Hono {
     const label =
       destination === "wallet"
         ? "Approved Beneficiary Wallet Transfer"
-        : destination === "mtn_momo"
-          ? "Approved Beneficiary MTN MoMo Withdrawal"
-          : "Approved Beneficiary Airtel Money Withdrawal";
+        : destination === "purpose_account"
+          ? `Approved Purpose Account Transfer (${purposeAccountResult?.purposeAccountName ?? "Purpose Account"})`
+          : destination === "mtn_momo"
+            ? "Approved Beneficiary MTN MoMo Withdrawal"
+            : "Approved Beneficiary Airtel Money Withdrawal";
 
     await executeBatch([
       {
@@ -835,7 +1110,7 @@ export function buildFamilyAccountsRoutes(): Hono {
           newId("care"),
           accountId,
           userId,
-          destination === "wallet" ? "beneficiary_wallet_transfer" : "beneficiary_momo_withdrawal",
+          destination === "wallet" || destination === "purpose_account" ? "beneficiary_wallet_transfer" : "beneficiary_momo_withdrawal",
           amount_ugx,
           label,
           leeway_id,
@@ -863,6 +1138,8 @@ export function buildFamilyAccountsRoutes(): Hono {
       payout_ref: payoutRef,
       destination,
       amount_ugx,
+      purpose_account_id: purposeAccountResult?.purposeAccountId ?? null,
+      purpose_account_name: purposeAccountResult?.purposeAccountName ?? null,
       remaining_balance_ugx: access.balanceUgx - amount_ugx,
       remaining_leeway_ugx: Math.max(0, maxAmt - nextUsed),
     });

@@ -332,6 +332,24 @@ const DEFAULTS = {
   wallet_request_per_hour: "10",
   /** How long a successful transfer key is remembered, in hours. */
   wallet_idempotency_hours: "24",
+  /** When on, Family Care Account managers/approvers decide whether approved withdrawals may go to Peebee Wallet, Mobile Money, or a Purpose Account. When off, the beneficiary chooses freely. */
+  care_family_approvers_control_destination: "0",
+  /** Master switch for Peebee Purpose Accounts (Peebee-only monitored spend accounts). */
+  purpose_accounts_enabled: "1",
+  /** Maximum active Purpose Accounts a customer can own. */
+  purpose_account_max_per_user: "10",
+  /** Default monthly spending cap (UGX) for a newly created Purpose Account. */
+  purpose_account_default_monthly_limit_ugx: "500000",
+  /** Maximum monthly spending cap (UGX) allowed on any Purpose Account. */
+  purpose_account_max_monthly_limit_ugx: "20000000",
+  /** Master switch for Universal Send for Clearance / Sponsored Pay across Peebee modes. */
+  clearance_requests_enabled: "1",
+  /** Default expiry window (hours) for an unpaid clearance request. */
+  clearance_request_expiry_hours: "72",
+  /** Maximum single clearance request amount (UGX). */
+  clearance_request_max_amount_ugx: "20000000",
+  /** Comma-separated Peebee modes enabled for Send for Clearance. */
+  clearance_allowed_modes: "list,buy,eat,ride,spaces,learn,care_prescription,care_lab_test,care_appointment",
   /** Money-moved alerts. SMS defaults off because each message is charged. */
   wallet_alert_email_sent: "1",
   wallet_alert_email_received: "1",
@@ -1089,6 +1107,8 @@ export type CarSettings = {
   maxPickupKm: number;
   /** Phone number shown with Ambulance requests. */
   emergencyNumber?: string;
+  /** True only when an operator has explicitly stored car_emergency_number in settings (distinct from code fallback). */
+  emergencyNumberConfigured?: boolean;
   /** Sandbox only: demo car drivers take the rides testers book. */
   sandboxDemo?: boolean;
   /** Seconds each demo driver step waits for a real person to act first. */
@@ -1256,6 +1276,14 @@ export async function getCarSettings(): Promise<CarSettings> {
     shares,
     maxPickupKm: Math.min(200, Math.max(1, Number(maxKm) || 10)),
     emergencyNumber: /^[0-9+*#]{2,15}$/.test(String(emergencyNumber ?? "").trim()) ? String(emergencyNumber).trim() : "999",
+    emergencyNumberConfigured: await (async () => {
+      try {
+        const row = (await db.execute({ sql: "SELECT value FROM settings WHERE key = 'car_emergency_number'", args: [] })).rows[0] as { value?: unknown } | undefined;
+        return Boolean(row && /^[0-9+*#]{2,15}$/.test(String(row.value ?? "").trim()));
+      } catch {
+        return false;
+      }
+    })(),
     sandboxDemo: sandboxDemo !== "0",
     sandboxDemoStepSeconds: clamp(sandboxDemoStep, 3, 600, 12),
     servicePricing: await getCarServicePricing(),
@@ -1893,6 +1921,9 @@ export async function getWalletAccountSettings() {
     maxAccounts, suggested, transferPerHour, lookupPerHour, sharePerHour, freezeEnabled, sendFromShared, providerTransfersEnabled,
     contactsMax, nicknames, includeFrozen, requestsEnabled, expiryHours, maxOpen, contactsOnly, allowCancel,
     declinesVisible, laterHours, notify, requestPerHour, idempotencyHours,
+    careFamilyApproversControlDestination, purposeAccountsEnabled, purposeAccountMaxPerUser,
+    purposeAccountDefaultMonthlyLimitUgx, purposeAccountMaxMonthlyLimitUgx,
+    clearanceEnabled, clearanceExpiryHours, clearanceMaxAmountUgx, clearanceAllowedModes,
   ] = await Promise.all([
     getSetting("wallet_max_accounts"),
     getSetting("wallet_suggested_names"),
@@ -1915,6 +1946,15 @@ export async function getWalletAccountSettings() {
     getSetting("wallet_request_notify"),
     getSetting("wallet_request_per_hour"),
     getSetting("wallet_idempotency_hours"),
+    getSetting("care_family_approvers_control_destination"),
+    getSetting("purpose_accounts_enabled"),
+    getSetting("purpose_account_max_per_user"),
+    getSetting("purpose_account_default_monthly_limit_ugx"),
+    getSetting("purpose_account_max_monthly_limit_ugx"),
+    getSetting("clearance_requests_enabled"),
+    getSetting("clearance_request_expiry_hours"),
+    getSetting("clearance_request_max_amount_ugx"),
+    getSetting("clearance_allowed_modes"),
   ]);
   const names = suggested.split(",").map((n) => n.trim()).filter(Boolean).slice(0, 20);
   return {
@@ -1939,6 +1979,51 @@ export async function getWalletAccountSettings() {
     requestNotify: notify !== "0",
     requestPerHour: clampInt(requestPerHour, DEFAULTS.wallet_request_per_hour, 1, 500),
     idempotencyHours: clampInt(idempotencyHours, DEFAULTS.wallet_idempotency_hours, 1, 24 * 30),
+    careFamilyApproversControlDestination: careFamilyApproversControlDestination === "1",
+    purposeAccountsEnabled: purposeAccountsEnabled !== "0",
+    purposeAccountMaxPerUser: clampInt(purposeAccountMaxPerUser, DEFAULTS.purpose_account_max_per_user, 1, 50),
+    purposeAccountDefaultMonthlyLimitUgx: clampInt(purposeAccountDefaultMonthlyLimitUgx, DEFAULTS.purpose_account_default_monthly_limit_ugx, 10_000, 50_000_000),
+    purposeAccountMaxMonthlyLimitUgx: clampInt(purposeAccountMaxMonthlyLimitUgx, DEFAULTS.purpose_account_max_monthly_limit_ugx, 50_000, 100_000_000),
+    clearanceRequestsEnabled: clearanceEnabled !== "0",
+    clearanceRequestExpiryHours: clampInt(clearanceExpiryHours, DEFAULTS.clearance_request_expiry_hours, 1, 24 * 30),
+    clearanceRequestMaxAmountUgx: clampInt(clearanceMaxAmountUgx, DEFAULTS.clearance_request_max_amount_ugx, 10_000, 100_000_000),
+    clearanceAllowedModes: clearanceAllowedModes || DEFAULTS.clearance_allowed_modes,
+  };
+}
+
+export async function getClearanceRequestSettings() {
+  const [enabled, expiryHours, maxAmountUgx, allowedModesRaw] = await Promise.all([
+    getSetting("clearance_requests_enabled"),
+    getSetting("clearance_request_expiry_hours"),
+    getSetting("clearance_request_max_amount_ugx"),
+    getSetting("clearance_allowed_modes"),
+  ]);
+  const allowedModes = allowedModesRaw
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+  return {
+    enabled: enabled !== "0",
+    expiryHours: clampInt(expiryHours, DEFAULTS.clearance_request_expiry_hours, 1, 24 * 30),
+    maxAmountUgx: clampInt(maxAmountUgx, DEFAULTS.clearance_request_max_amount_ugx, 10_000, 100_000_000),
+    allowedModes: allowedModes.length ? allowedModes : DEFAULTS.clearance_allowed_modes.split(","),
+  };
+}
+
+export async function getPurposeAccountSettings() {
+  const [enabled, maxPerUser, defaultMonthlyLimitUgx, maxMonthlyLimitUgx, approversControlDestination] = await Promise.all([
+    getSetting("purpose_accounts_enabled"),
+    getSetting("purpose_account_max_per_user"),
+    getSetting("purpose_account_default_monthly_limit_ugx"),
+    getSetting("purpose_account_max_monthly_limit_ugx"),
+    getSetting("care_family_approvers_control_destination"),
+  ]);
+  return {
+    enabled: enabled !== "0",
+    maxPerUser: clampInt(maxPerUser, DEFAULTS.purpose_account_max_per_user, 1, 50),
+    defaultMonthlyLimitUgx: clampInt(defaultMonthlyLimitUgx, DEFAULTS.purpose_account_default_monthly_limit_ugx, 10_000, 50_000_000),
+    maxMonthlyLimitUgx: clampInt(maxMonthlyLimitUgx, DEFAULTS.purpose_account_max_monthly_limit_ugx, 50_000, 100_000_000),
+    careFamilyApproversControlDestination: approversControlDestination === "1",
   };
 }
 

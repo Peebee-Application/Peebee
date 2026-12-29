@@ -309,6 +309,8 @@ export default function MerchantProStorePage() {
   const [poNotes, setPoNotes] = useState("");
   const [poSubmitting, setPoSubmitting] = useState(false);
   const [receivingPoId, setReceivingPoId] = useState<string | null>(null);
+  const [reviewPoId, setReviewPoId] = useState<string | null>(null);
+  const [reviewQuantities, setReviewQuantities] = useState<string[]>([]);
 
   // New Supplier form
   const [showNewSupplier, setShowNewSupplier] = useState(false);
@@ -3816,34 +3818,44 @@ export default function MerchantProStorePage() {
                               {ugx(po.total_cost_ugx)}
                             </span>
 
-                            {po.status !== "received" && (
-                              <button
-                                type="button"
-                                disabled={receivingPoId === po.id}
-                                onClick={async () => {
-                                  setReceivingPoId(po.id);
-                                  try {
-                                    const res = await api.receiveMerchantPurchaseOrder(po.id);
-                                    if (res.ok) {
-                                      setNotice(`PO ${po.po_number} received: ${res.itemsReceivedCount} product(s) added to stock.`);
-                                      const poRes = await api.getMerchantPurchaseOrders();
-                                      setPurchaseOrders(poRes.purchaseOrders || []);
-                                      api.getMerchantProProducts().then((res) => setProducts(res.products || [])).catch(() => {});
-                                    }
-                                  } catch (err) {
-                                    setNotice("Receiving failed: " + errorMessage(err));
-                                  } finally {
-                                    setReceivingPoId(null);
-                                  }
-                                }}
-                                className="flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow transition active:scale-95 disabled:opacity-50"
-                              >
-                                <Check className="h-3.5 w-3.5" />
-                                <span>{receivingPoId === po.id ? "Receiving..." : "1-Tap Receive Stock"}</span>
+                            {(po.status === "draft" || po.status === "ordered") && reviewPoId !== po.id && (
+                              <button type="button" disabled={receivingPoId !== null} onClick={() => { setReviewPoId(po.id); setReviewQuantities((po.items ?? []).map(() => "")); }} className="flex items-center gap-1.5 rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-ink-gold disabled:opacity-50">
+                                Review stock receipt
                               </button>
                             )}
                           </div>
                         </div>
+
+                        {reviewPoId === po.id && (po.status === "draft" || po.status === "ordered") && (
+                          <div className="space-y-2 rounded-xl border border-[var(--border-faint)] p-3">
+                            <p className="text-xs text-ink-500">Enter only physically counted, accepted stock. This workflow supports a complete receipt; leave short, damaged or partial orders open. Receiving stock does not pay the supplier.</p>
+                            {(po.items ?? []).map((item, index) => (
+                              <label key={`${item.productId}-${index}`} className="flex items-center justify-between gap-2 text-xs">
+                                <span>{item.title} · ordered {item.quantity}</span>
+                                <input aria-label={`Accepted quantity for ${item.title}, line ${index + 1}`} inputMode="numeric" value={reviewQuantities[index] ?? ""} disabled={receivingPoId !== null} onChange={e => setReviewQuantities(prev => prev.map((v, i) => i === index ? e.target.value.replace(/\D/g, "") : v))} className="w-20 rounded-lg border border-[var(--border-faint)] bg-[rgb(var(--surface-input))] px-2 py-1 text-right" placeholder="Count" />
+                              </label>
+                            ))}
+                            <div className="flex items-center justify-end gap-2">
+                              <button type="button" disabled={receivingPoId !== null} onClick={() => setReviewPoId(null)} className="rounded-lg px-3 py-2 text-xs font-bold text-ink-500">Cancel</button>
+                              <button type="button" disabled={receivingPoId !== null || !po.items?.length || !po.items.every((item, i) => reviewQuantities[i] !== "" && Number(reviewQuantities[i]) === item.quantity)} onClick={async () => {
+                                setReceivingPoId(po.id);
+                                try {
+                                  const res = await api.receiveMerchantPurchaseOrder(po.id, undefined, (po.items ?? []).map((item, index) => ({productId: item.productId, quantity: Number(reviewQuantities[index])})));
+                                  if (res.ok) {
+                                    setNotice(res.itemsReceivedCount === 0 ? `PO ${po.po_number} was already received; no further stock added.` : `PO ${po.po_number}: ${res.itemsReceivedCount} reviewed line(s) received.`);
+                                    setReviewPoId(null);
+                                    const poRes = await api.getMerchantPurchaseOrders();
+                                    setPurchaseOrders(poRes.purchaseOrders || []);
+                                    api.getMerchantProProducts().then(res => setProducts(res.products || [])).catch(() => {});
+                                  }
+                                } catch (err) { setNotice("Receiving failed: " + errorMessage(err)); }
+                                finally { setReceivingPoId(null); }
+                              }} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                                {receivingPoId === po.id ? "Recording…" : "Confirm full receipt"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         {/* Items preview */}
                         <div className="flex items-center gap-2 flex-wrap text-[11px] text-ink-500 border-t border-[var(--border-faint)] pt-2">

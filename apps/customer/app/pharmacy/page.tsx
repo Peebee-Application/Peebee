@@ -16,6 +16,7 @@ import { addToCart, useCart } from "../../lib/cart";
 import { useCartPushReveal } from "../../components/cart-push/CartPushReveal";
 import { formatDistanceKm, useCustomerLocation } from "../../lib/location";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
+import { pharmacyQuoteDisclosure } from "../../lib/pharmacy-quote";
 
 interface PharmacyStore {
   id: string;
@@ -53,7 +54,7 @@ const ugx = (amount: number) => `UGX ${Math.round(amount).toLocaleString("en-UG"
 const RX_STATUS: Record<PharmacyPrescription["status"], { label: string; tone: "" | "is-done" | "is-off" }> = {
   pending_review: { label: "Pharmacist reviewing", tone: "" },
   priced_ready: { label: "Quote ready", tone: "is-done" },
-  dispensed: { label: "Dispensed", tone: "is-done" },
+  dispensed: { label: "Dispensing recorded", tone: "is-done" },
   declined: { label: "Declined", tone: "is-off" },
   cancelled: { label: "Cancelled", tone: "is-off" },
 };
@@ -262,13 +263,14 @@ export default function PharmacyPage() {
             {rxShown.map((rx) => {
               const s = RX_STATUS[rx.status] ?? RX_STATUS.pending_review;
               const canCancel = rx.status === "pending_review" || rx.status === "priced_ready";
+              const quote = pharmacyQuoteDisclosure(rx);
               return (
                 <li key={rx.id} className="rx-row rounded-2xl px-4 py-3">
                   <div className="flex items-start gap-3">
                     <span className={`rx-status ${s.tone} mt-1.5 flex items-center`} aria-hidden><span className="rx-status-dot h-2 w-2 rounded-full" /></span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline justify-between gap-2">
-                        <span className="truncate text-sm font-bold text-ink">{s.label}{rx.status === "priced_ready" && rx.quotedTotalUgx > 0 ? ` · ${ugx(rx.quotedTotalUgx)}` : ""}</span>
+                        <span className="truncate text-sm font-bold text-ink">{s.label}</span>
                         <span className="shrink-0 text-[11px] tabular-nums text-ink-500">{shortDate(rx.createdAt)}</span>
                       </span>
                       <span className="mt-0.5 flex items-center justify-between gap-2">
@@ -277,7 +279,14 @@ export default function PharmacyPage() {
                       </span>
                     </span>
                   </div>
-                  {rx.status === "priced_ready" && <p className="mt-2 text-xs text-ink-500">Quote only. No payment has been taken and delivery has not been booked.</p>}
+                  {rx.status === "priced_ready" && (
+                    <div className="mt-2 space-y-1 border-t border-[var(--border-faint)] pt-2 text-xs text-ink-500">
+                      <div className="flex justify-between gap-2"><span>Quoted medicine subtotal</span><strong className="text-ink">{quote.medicineSubtotal === null ? "Needs pharmacy review" : ugx(quote.medicineSubtotal)}</strong></div>
+                      <div className="flex justify-between gap-2"><span>Delivery estimate (not booked)</span><span>{!quote.deliveryRequested ? "Not requested" : quote.deliveryEstimate === null ? "Not confirmed" : ugx(quote.deliveryEstimate)}</span></div>
+                      <p>Quote only. No payment has been taken and delivery has not been booked. Final charges, if applicable, require separate confirmation.</p>
+                    </div>
+                  )}
+                  {rx.status === "dispensed" && <p className="mt-2 text-xs text-ink-500">The pharmacy recorded dispensing. This status is not proof of payment or delivery.</p>}
                   {rx.status === "priced_ready" && (rx.dosageInstructions || rx.pharmacistNotes) && (
                     <p className="mt-2 line-clamp-2 border-t border-[var(--border-faint)] pt-2 text-xs text-ink-500">{rx.dosageInstructions || rx.pharmacistNotes}</p>
                   )}

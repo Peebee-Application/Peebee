@@ -891,12 +891,28 @@ test("merchant elite tier: upgrades to elite, manages Store 2.0 theme, smart col
     assert.equal(poCreate.totalCost, 2750000);
     assert.ok(String(poCreate.poNumber).startsWith("PO-"));
 
-    // 1-Tap Stock Receiving
-    const poReceiveRes = await req(`/merchants/me/purchase-orders/${poCreate.id}/receive`, "POST", {});
+    // Explicitly reviewed, atomic full stock receiving.
+    const receivePath = `/merchants/me/purchase-orders/${poCreate.id}/receive`;
+    const actual = {receivedItems:[{productId:prodBody.productId,quantity:25}]};
+    assert.equal((await req(receivePath,"POST",{})).status,409);
+    assert.equal((await req(receivePath,"POST",{receivedItems:[{productId:prodBody.productId,quantity:20}]})).status,409);
+    const beforeQty = Number((await client.execute({sql:"SELECT quantity FROM store_outlet_inventory WHERE outlet_id='out_acacia' AND product_id=?",args:[prodBody.productId]})).rows[0].quantity);
+    const beforeMaster = Number((await client.execute({sql:"SELECT inventory_quantity FROM store_products WHERE id=?",args:[prodBody.productId]})).rows[0].inventory_quantity);
+    await client.execute("CREATE TRIGGER po_fixture_inventory_unavailable BEFORE UPDATE ON store_outlet_inventory BEGIN SELECT RAISE(ABORT, 'synthetic inventory write unavailable'); END");
+    assert.equal((await req(receivePath,"POST",actual)).status,409);
+    await client.execute("DROP TRIGGER po_fixture_inventory_unavailable");
+    assert.equal((await client.execute({sql:"SELECT status FROM store_purchase_orders WHERE id=?",args:[poCreate.id]})).rows[0].status,"draft");
+    assert.equal(Number((await client.execute({sql:"SELECT quantity FROM store_outlet_inventory WHERE outlet_id='out_acacia' AND product_id=?",args:[prodBody.productId]})).rows[0].quantity),beforeQty);
+    assert.equal(Number((await client.execute({sql:"SELECT inventory_quantity FROM store_products WHERE id=?",args:[prodBody.productId]})).rows[0].inventory_quantity),beforeMaster);
+    const poReceiveRes = await req(receivePath, "POST", actual);
     assert.equal(poReceiveRes.status, 200);
     const poReceive = (await poReceiveRes.json()) as any;
     assert.equal(poReceive.status, "received");
     assert.equal(poReceive.itemsReceivedCount, 1);
+    const repeatedReceipt = await req(receivePath,"POST",actual);
+    assert.equal(repeatedReceipt.status,200);
+    assert.equal(((await repeatedReceipt.json()) as any).itemsReceivedCount,0);
+    assert.equal(Number((await client.execute({sql:"SELECT inventory_quantity FROM store_products WHERE id=?",args:[prodBody.productId]})).rows[0].inventory_quantity),beforeMaster+25);
 
     // Verify outlet inventory was credited with 25 new units
     const invAfterPoRes = await req("/merchants/me/outlet-inventory?outlet_id=out_acacia");

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Select } from "@peebee/shared/select";
 import type { CareFamilyAccount, CareFamilyWalletLedgerEntry } from "@peebee/shared";
 import { useState } from "react";
@@ -8,6 +9,8 @@ import { api, errorMessage } from "../../lib/api";
 interface Props {
   accounts: CareFamilyAccount[];
   ledger: CareFamilyWalletLedgerEntry[];
+  approversControlDestination?: boolean;
+  purposeAccountsEnabled?: boolean;
   onRefresh: () => Promise<void>;
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
@@ -17,7 +20,15 @@ const inputCls = "w-full rounded-xl px-3 py-2 text-sm";
 const primaryBtn = "rounded-xl bg-[var(--ink,#18181b)] px-3.5 py-2 text-xs font-medium text-white disabled:opacity-50";
 const secondaryBtn = "rounded-xl border border-[var(--border-faint,#e4e4e7)] px-3 py-1.5 text-xs font-medium disabled:opacity-50";
 
-export function FamilyCareAccountsPanel({ accounts, ledger, onRefresh, onNotice, onError }: Props) {
+export function FamilyCareAccountsPanel({
+  accounts,
+  ledger,
+  approversControlDestination = false,
+  purposeAccountsEnabled = true,
+  onRefresh,
+  onNotice,
+  onError,
+}: Props) {
   const [label, setLabel] = useState("");
   const [monthlyLimit, setMonthlyLimit] = useState("500000");
   const [beneficiaryId, setBeneficiaryId] = useState("");
@@ -35,9 +46,16 @@ export function FamilyCareAccountsPanel({ accounts, ledger, onRefresh, onNotice,
   const [leewayAmount, setLeewayAmount] = useState<Record<string, string>>({});
   const [leewayReason, setLeewayReason] = useState<Record<string, string>>({});
 
-  const [releaseDest, setReleaseDest] = useState<Record<string, "wallet" | "mtn_momo" | "airtel_money">>({});
+  const [approveWallet, setApproveWallet] = useState<Record<string, boolean>>({});
+  const [approveMomo, setApproveMomo] = useState<Record<string, boolean>>({});
+  const [approvePurpose, setApprovePurpose] = useState<Record<string, boolean>>({});
+
+  const [releaseDest, setReleaseDest] = useState<Record<string, "wallet" | "mtn_momo" | "airtel_money" | "purpose_account">>({});
   const [releaseAmount, setReleaseAmount] = useState<Record<string, string>>({});
   const [releaseMsisdn, setReleaseMsisdn] = useState<Record<string, string>>({});
+
+  const [reqAmount, setReqAmount] = useState<Record<string, string>>({});
+  const [reqReason, setReqReason] = useState<Record<string, string>>({});
 
   async function run(work: () => Promise<string>) {
     setBusy(true);
@@ -300,12 +318,10 @@ export function FamilyCareAccountsPanel({ accounts, ledger, onRefresh, onNotice,
                             await api.careGrantFamilyAccountLeeway(acc.id, {
                               beneficiary_user_id: target,
                               max_amount_ugx: maxAmt,
-                              allow_wallet_transfer: true,
-                              allow_momo_withdraw: true,
                               reason: leewayReason[acc.id]?.trim() || undefined,
                             });
                             setLeewayReason((p) => ({ ...p, [acc.id]: "" }));
-                            return `Approved up to UGX ${maxAmt.toLocaleString()} transfer/withdrawal leeway.`;
+                            return `Approved up to UGX ${maxAmt.toLocaleString()}. Beneficiary may withdraw to Peebee Wallet, MTN MoMo, or Airtel Money.`;
                           })
                         }
                       >
@@ -317,12 +333,161 @@ export function FamilyCareAccountsPanel({ accounts, ledger, onRefresh, onNotice,
               </div>
             )}
 
+            <div className="space-y-2 border-t pt-2.5">
+              <p className="font-semibold">Request withdrawal (beneficiary)</p>
+              <p className="text-[var(--ink-muted,#666)]">
+                Request manager approval for an amount. Once approved, you decide whether to send it to your Peebee Wallet,
+                MTN MoMo, or Airtel Money.
+              </p>
+              <div className="grid gap-2 md:grid-cols-3">
+                <input
+                  type="number"
+                  min={1000}
+                  step={5000}
+                  placeholder="Amount to request (UGX)"
+                  value={reqAmount[acc.id] ?? "50000"}
+                  onChange={(e) => setReqAmount((p) => ({ ...p, [acc.id]: e.target.value }))}
+                  className={inputCls}
+                />
+                <input
+                  type="text"
+                  placeholder="Note / reason (optional)"
+                  value={reqReason[acc.id] ?? ""}
+                  onChange={(e) => setReqReason((p) => ({ ...p, [acc.id]: e.target.value }))}
+                  className={inputCls}
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={secondaryBtn}
+                  onClick={() =>
+                    void run(async () => {
+                      const amt = Math.max(1000, Number(reqAmount[acc.id] ?? 50000));
+                      await api.careRequestFamilyAccountWithdrawal(acc.id, {
+                        requested_amount_ugx: amt,
+                        reason: reqReason[acc.id]?.trim() || undefined,
+                      });
+                      setReqReason((p) => ({ ...p, [acc.id]: "" }));
+                      return `Withdrawal request for UGX ${amt.toLocaleString()} sent to account managers.`;
+                    })
+                  }
+                >
+                  Request withdrawal
+                </button>
+              </div>
+            </div>
+
+            {acc.withdrawal_requests && acc.withdrawal_requests.length > 0 && (
+              <div className="space-y-2 border-t pt-2.5">
+                <p className="font-semibold">Withdrawal requests</p>
+                {acc.withdrawal_requests.map((r) => (
+                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2.5">
+                    <div>
+                      <p>
+                        <strong>{r.beneficiary_name || r.beneficiary_user_id.slice(0, 8)}</strong> · Requested UGX{" "}
+                        {Number(r.requested_amount_ugx).toLocaleString()} · <span className="uppercase">{r.status}</span>
+                      </p>
+                      {r.reason && <p className="text-[var(--ink-muted,#666)]">{r.reason}</p>}
+                    </div>
+                    {isManager && r.status === "pending" && (
+                      <div className="space-y-2">
+                        {approversControlDestination && (
+                          <div className="flex flex-wrap gap-3 text-[11px]">
+                            <label className="flex items-center gap-1">
+                              <input
+                                type="checkbox"
+                                checked={approveWallet[r.id] ?? true}
+                                onChange={(e) => setApproveWallet((p) => ({ ...p, [r.id]: e.target.checked }))}
+                              />
+                              Wallet
+                            </label>
+                            <label className="flex items-center gap-1">
+                              <input
+                                type="checkbox"
+                                checked={approveMomo[r.id] ?? true}
+                                onChange={(e) => setApproveMomo((p) => ({ ...p, [r.id]: e.target.checked }))}
+                              />
+                              Mobile Money
+                            </label>
+                            {purposeAccountsEnabled && (
+                              <label className="flex items-center gap-1">
+                                <input
+                                  type="checkbox"
+                                  checked={approvePurpose[r.id] ?? true}
+                                  onChange={(e) => setApprovePurpose((p) => ({ ...p, [r.id]: e.target.checked }))}
+                                />
+                                Purpose Account
+                              </label>
+                            )}
+                          </div>
+                        )}
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className={primaryBtn}
+                            onClick={() =>
+                              void run(async () => {
+                                await api.careDecideFamilyAccountWithdrawalRequest(acc.id, r.id, {
+                                  action: "approve",
+                                  ...(approversControlDestination
+                                    ? {
+                                        allow_wallet_transfer: approveWallet[r.id] ?? true,
+                                        allow_momo_withdraw: approveMomo[r.id] ?? true,
+                                        allow_purpose_account: approvePurpose[r.id] ?? true,
+                                      }
+                                    : {}),
+                                });
+                                return `Approved UGX ${Number(r.requested_amount_ugx).toLocaleString()}.`;
+                              })
+                            }
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className={secondaryBtn}
+                            onClick={() =>
+                              void run(async () => {
+                                await api.careDecideFamilyAccountWithdrawalRequest(acc.id, r.id, { action: "decline" });
+                                return "Withdrawal request declined.";
+                              })
+                            }
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             {acc.active_leeways && acc.active_leeways.length > 0 && (
               <div className="space-y-2 border-t pt-2.5">
-                <p className="font-semibold">Active manager-approved leeway</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold">Approved withdrawals</p>
+                  {purposeAccountsEnabled && (
+                    <Link href="/wallet/purpose-accounts" className="text-xs font-semibold underline">
+                      Open Purpose Accounts
+                    </Link>
+                  )}
+                </div>
                 {acc.active_leeways.map((lw) => {
                   const remainingLw = Math.max(0, Number(lw.max_amount_ugx) - Number(lw.used_amount_ugx));
-                  const dest = releaseDest[lw.id] ?? "wallet";
+                  const canWallet = !approversControlDestination || Number(lw.allow_wallet_transfer ?? 1) === 1;
+                  const canMomo = !approversControlDestination || Number(lw.allow_momo_withdraw ?? 1) === 1;
+                  const canPurpose =
+                    purposeAccountsEnabled &&
+                    (!approversControlDestination || Number(lw.allow_purpose_account ?? 1) === 1);
+                  const fallbackDest = canWallet
+                    ? "wallet"
+                    : canPurpose
+                      ? "purpose_account"
+                      : "mtn_momo";
+                  const dest = releaseDest[lw.id] ?? fallbackDest;
                   return (
                     <div key={lw.id} className="rounded-lg border p-2.5 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -353,12 +518,16 @@ export function FamilyCareAccountsPanel({ accounts, ledger, onRefresh, onNotice,
                           className={inputCls}
                           value={dest}
                           onValueChange={(v) =>
-                            setReleaseDest((p) => ({ ...p, [lw.id]: v as "wallet" | "mtn_momo" | "airtel_money" }))
+                            setReleaseDest((p) => ({
+                              ...p,
+                              [lw.id]: v as "wallet" | "mtn_momo" | "airtel_money" | "purpose_account",
+                            }))
                           }
                         >
-                          {lw.allow_wallet_transfer === 1 && <option value="wallet">Transfer to Peebee Wallet</option>}
-                          {lw.allow_momo_withdraw === 1 && <option value="mtn_momo">Withdraw to MTN MoMo</option>}
-                          {lw.allow_momo_withdraw === 1 && <option value="airtel_money">Withdraw to Airtel Money</option>}
+                          {canWallet && <option value="wallet">Transfer to Peebee Wallet</option>}
+                          {canPurpose && <option value="purpose_account">Purpose Account (Peebee-only monitored)</option>}
+                          {canMomo && <option value="mtn_momo">Withdraw to MTN MoMo</option>}
+                          {canMomo && <option value="airtel_money">Withdraw to Airtel Money</option>}
                         </Select>
                         <input
                           type="number"
@@ -369,7 +538,7 @@ export function FamilyCareAccountsPanel({ accounts, ledger, onRefresh, onNotice,
                           onChange={(e) => setReleaseAmount((p) => ({ ...p, [lw.id]: e.target.value }))}
                           className={inputCls}
                         />
-                        {dest !== "wallet" ? (
+                        {dest === "mtn_momo" || dest === "airtel_money" ? (
                           <input
                             type="tel"
                             placeholder="Phone (+2567...)"
@@ -391,9 +560,14 @@ export function FamilyCareAccountsPanel({ accounts, ledger, onRefresh, onNotice,
                                 leeway_id: lw.id,
                                 destination: dest,
                                 amount_ugx: amt,
-                                msisdn: dest !== "wallet" ? releaseMsisdn[lw.id]?.trim() : undefined,
+                                msisdn:
+                                  dest === "mtn_momo" || dest === "airtel_money"
+                                    ? releaseMsisdn[lw.id]?.trim()
+                                    : undefined,
                               });
-                              return `Released UGX ${amt.toLocaleString()} via ${dest} (${res.receipt_ref}).`;
+                              return res.purpose_account_name
+                                ? `Moved UGX ${amt.toLocaleString()} into ${res.purpose_account_name} (${res.receipt_ref}).`
+                                : `Released UGX ${amt.toLocaleString()} via ${dest} (${res.receipt_ref}).`;
                             })
                           }
                         >

@@ -949,6 +949,18 @@ export type DeliverySettings = {
   walletRequestNotify: boolean;
   walletRequestPerHour: number;
   walletIdempotencyHours: number;
+  /** When true, Family Care Account approvers decide whether approved withdrawals may go to Wallet, Mobile Money, or a Purpose Account. */
+  careFamilyApproversControlDestination?: boolean;
+  /** Master switch for Peebee Purpose Accounts (Peebee-only monitored spend accounts). */
+  purposeAccountsEnabled?: boolean;
+  purposeAccountMaxPerUser?: number;
+  purposeAccountDefaultMonthlyLimitUgx?: number;
+  purposeAccountMaxMonthlyLimitUgx?: number;
+  /** Master switch for Universal Send for Clearance / Sponsored Pay across Peebee modes. */
+  clearanceRequestsEnabled?: boolean;
+  clearanceRequestExpiryHours?: number;
+  clearanceRequestMaxAmountUgx?: number;
+  clearanceAllowedModes?: string;
   /** Money-moved alerts. SMS defaults off. */
   walletAlertEmailSent: boolean;
   walletAlertEmailReceived: boolean;

@@ -13,6 +13,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+import { retailDirectoryStatus } from "../../lib/retail-directory";
 import { LiveStreamChannel, LiveStreamViewer, PinnedProduct } from "../../components/LiveStreamViewer";
 import { CartDrawer } from "../../components/CartDrawer";
 import { ShoppingExtras } from "../../components/shopping/ShoppingExtras";
@@ -137,6 +138,8 @@ export default function StoresPage() {
   const [selectedDepartment, setSelectedDepartment] = useState<DepartmentKey>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [error, setError] = useState("");
+  const [moreError, setMoreError] = useState("");
+  const directoryRequest = useRef(0);
 
   // Live Stream modal state
   const [activeLiveChannel, setActiveLiveChannel] = useState<LiveStreamChannel | null>(null);
@@ -164,7 +167,10 @@ export default function StoresPage() {
   );
 
   const loadData = useCallback(async () => {
+    const request = ++directoryRequest.current;
     setLoading(true);
+    setLoadingMore(false);
+    setMoreError("");
     setError("");
     try {
       const [storesRes, liveRes, mallsRes] = await Promise.all([
@@ -178,6 +184,7 @@ export default function StoresPage() {
         api.getMarketplaceMalls().catch(() => ({ malls: [], groupingOnly: true })),
       ]);
 
+      if (request !== directoryRequest.current) return;
       const retailStores = enrichStores((storesRes.stores || []) as MarketplaceStore[]);
       setStores(retailStores);
       setTotalStores(storesRes.total ?? retailStores.length);
@@ -235,26 +242,33 @@ export default function StoresPage() {
             }
           }),
         );
-        setFeaturedProducts(results.flat());
+        if (request === directoryRequest.current) setFeaturedProducts(results.flat());
       } else {
         setFeaturedProducts([]);
       }
     } catch (err) {
+      if (request !== directoryRequest.current) return;
       setError(errorMessage(err));
       setStores([]);
       setFeaturedProducts([]);
+      setTotalStores(0);
+      setHasMore(false);
+      setNextOffset(null);
     } finally {
-      setLoading(false);
+      if (request === directoryRequest.current) setLoading(false);
     }
   }, [userLat, userLng, selectedDepartment, selectedMallId, enrichStores]);
 
   useEffect(() => {
     void loadData();
+    return () => { directoryRequest.current++; };
   }, [loadData]);
 
   async function handleLoadMore() {
-    if (loadingMore || !hasMore || nextOffset == null) return;
+    if (loading || loadingMore || !hasMore || nextOffset == null) return;
+    const request = directoryRequest.current;
     setLoadingMore(true);
+    setMoreError("");
     try {
       const moreRes = await api.getMarketplaceStores("stores", userLat, userLng, {
         department: selectedDepartment,
@@ -262,6 +276,7 @@ export default function StoresPage() {
         limit: PAGE_SIZE,
         offset: nextOffset,
       });
+      if (request !== directoryRequest.current) return;
       const moreStores = enrichStores((moreRes.stores || []) as MarketplaceStore[]);
       setStores((prev) => {
         const seen = new Set(prev.map((s) => s.id));
@@ -271,9 +286,9 @@ export default function StoresPage() {
       setHasMore(Boolean(moreRes.hasMore));
       setNextOffset(moreRes.nextOffset ?? null);
     } catch (err) {
-      setError(errorMessage(err));
+      if (request === directoryRequest.current) setMoreError(errorMessage(err));
     } finally {
-      setLoadingMore(false);
+      if (request === directoryRequest.current) setLoadingMore(false);
     }
   }
 
@@ -330,12 +345,14 @@ export default function StoresPage() {
     () =>
       stores.filter((s) => {
         if (!q) return true;
-        return `${s.name} ${s.description || ""} ${s.address || ""} ${s.mall_name || ""} ${s.sub_category || ""}`
+        return `${s.name} ${s.description || ""} ${s.address || ""} ${s.mall_name || ""} ${s.sub_category || ""} ${DEPARTMENT_LABEL[s.department || "general"] ?? ""}`
           .toLowerCase()
           .includes(q);
       }),
     [stores, q],
   );
+
+  const directoryStatus = retailDirectoryStatus({ query: q, matched: filteredStores.length, loaded: stores.length, total: totalStores, hasMore: hasMore && nextOffset != null, demo: isDemoCatalog });
 
   const filteredProducts = useMemo(
     () =>
@@ -448,7 +465,7 @@ export default function StoresPage() {
       )}
 
       <PromoBanner
-        eyebrow="Verified local merchants"
+        eyebrow={isDemoCatalog ? "Preview catalogue" : "Verified local merchants"}
         title="Browse participating stores by department"
         body="See the delivery fee for your address before you order. Per-store minimums apply to each store's catalogue subtotal before discounts."
         icon={<ShoppingBasket className="h-8 w-8" aria-hidden />}
@@ -464,7 +481,7 @@ export default function StoresPage() {
             {selectedDepartment === "all" ? "Nearby Participating Stores" : `${activeDeptMeta.label} Directory`}
           </h2>
           <span className="text-xs font-medium text-ink-500">
-            {filteredStores.length} of {totalStores} {totalStores === 1 ? "store" : "stores"}
+            {directoryStatus.count}
           </span>
         </div>
 
@@ -495,8 +512,8 @@ export default function StoresPage() {
         ) : filteredStores.length === 0 ? (
           <div className="rounded-[24px] bg-[rgb(var(--surface-muted))] p-8 text-center text-sm text-ink-500 space-y-2">
             <Store className="mx-auto h-7 w-7 text-ink-500/60" aria-hidden />
-            <p className="font-semibold text-ink">No verified stores nearby in this department yet.</p>
-            <p className="text-xs">Try another department, clear your search, or check back as local merchants onboard.</p>
+            <p className="font-semibold text-ink">{directoryStatus.emptyTitle}</p>
+            <p className="text-xs">{directoryStatus.emptyHelp}</p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -553,7 +570,7 @@ export default function StoresPage() {
                     </p>
                     <p className="mt-0.5 text-xs text-ink-500 line-clamp-1">
                       {s.address ? `${s.address.split(",")[0]} · ` : ""}
-                      {s.description || "Independent verified Peebee merchant"}
+                      {s.description || (isDemoCatalog ? "Preview merchant" : "Independent verified Peebee merchant")}
                     </p>
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-ink-500">
                       <span className="flex items-center gap-1 text-gold">
@@ -569,18 +586,19 @@ export default function StoresPage() {
               );
             })}
 
-            {hasMore && (
-              <div className="pt-2 text-center">
-                <button
-                  type="button"
-                  onClick={() => void handleLoadMore()}
-                  disabled={loadingMore}
-                  className="rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-6 py-2.5 text-xs font-bold text-ink shadow-[var(--shadow-card)] disabled:opacity-50"
-                >
-                  {loadingMore ? "Loading more stores…" : `Load more stores (${totalStores - stores.length} remaining)`}
-                </button>
-              </div>
-            )}
+          </div>
+        )}
+        {!loading && !error && directoryStatus.canLoadMore && (
+          <div className="pt-2 text-center space-y-2">
+            {moreError && <p role="alert" className="text-xs font-semibold text-red-700">{moreError}</p>}
+            <button
+              type="button"
+              onClick={() => void handleLoadMore()}
+              disabled={loadingMore}
+              className="rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-6 py-2.5 text-xs font-bold text-ink shadow-[var(--shadow-card)] disabled:opacity-50"
+            >
+              {loadingMore ? "Loading more stores…" : moreError ? "Retry loading more stores" : "Load more stores"}
+            </button>
           </div>
         )}
       </section>
