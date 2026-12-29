@@ -146,6 +146,39 @@ test("Joint Family Care Accounts: multi-contributor real funding, enforced month
       body: JSON.stringify({ leeway_id: leewayId, destination: "wallet", amount_ugx: 5_000 }),
     });
     assert.equal(relExtra.status, 403);
+
+    // 6. Beneficiary initiates a withdrawal request; manager approves amount ONLY; beneficiary chooses Airtel Money
+    const wReqRes = await app.request(`/v1/care/family-accounts/${accountId}/withdrawal-requests`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${beneficiaryToken}` },
+      body: JSON.stringify({ requested_amount_ugx: 25_000, reason: "Clinic transport & medicine" }),
+    });
+    assert.equal(wReqRes.status, 201);
+    const { id: reqId } = (await wReqRes.json()) as { id: string };
+
+    // Manager approves the request
+    const decideRes = await app.request(`/v1/care/family-accounts/${accountId}/withdrawal-requests/${reqId}/decide`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${managerToken}` },
+      body: JSON.stringify({ action: "approve" }),
+    });
+    assert.equal(decideRes.status, 200);
+    const { leeway_id: approvedLeewayId } = (await decideRes.json()) as { leeway_id: string };
+    assert.ok(approvedLeewayId);
+
+    // Beneficiary withdraws to ANY Airtel Money number at their own discretion
+    const relAirtel = await app.request(`/v1/care/family-accounts/${accountId}/release`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${beneficiaryToken}` },
+      body: JSON.stringify({
+        leeway_id: approvedLeewayId,
+        destination: "airtel_money",
+        amount_ugx: 25_000,
+        msisdn: "+256701222333",
+      }),
+    });
+    assert.equal(relAirtel.status, 200);
+    assert.equal(((await relAirtel.json()) as { remaining_balance_ugx: number }).remaining_balance_ugx, 25_000);
   } finally {
     client.close();
   }

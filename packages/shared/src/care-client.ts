@@ -324,6 +324,21 @@ export interface CareFamilyAccountLeeway {
   created_at: string;
 }
 
+export interface CareFamilyAccountWithdrawalRequest {
+  id: string;
+  beneficiary_user_id: string;
+  beneficiary_name?: string | null;
+  requested_amount_ugx: number;
+  approved_amount_ugx: number | null;
+  reason: string;
+  status: "pending" | "approved" | "declined" | "cancelled";
+  decided_by_user_id: string | null;
+  decision_note: string;
+  leeway_id: string | null;
+  created_at: string;
+  decided_at: string | null;
+}
+
 export interface CareFamilyAccount {
   id: string;
   sponsor_user_id: string;
@@ -338,6 +353,7 @@ export interface CareFamilyAccount {
   can_spend?: boolean;
   members?: CareFamilyAccountMember[];
   active_leeways?: CareFamilyAccountLeeway[];
+  withdrawal_requests?: CareFamilyAccountWithdrawalRequest[];
   currency: string;
   status: string;
 }
@@ -704,14 +720,28 @@ export function careMethods(request: RequestFn) {
       input: {
         beneficiary_user_id: string;
         max_amount_ugx: number;
-        allow_wallet_transfer: boolean;
-        allow_momo_withdraw: boolean;
         expires_in_hours?: number;
         reason?: string;
       },
     ) {
       return post<{ id: string; status: string; expires_at: string }>(
         `/v1/care/family-accounts/${enc(accountId)}/leeway`,
+        input,
+      );
+    },
+    careRequestFamilyAccountWithdrawal(accountId: string, input: { requested_amount_ugx: number; reason?: string }) {
+      return post<{ id: string; status: string; requested_amount_ugx: number }>(
+        `/v1/care/family-accounts/${enc(accountId)}/withdrawal-requests`,
+        input,
+      );
+    },
+    careDecideFamilyAccountWithdrawalRequest(
+      accountId: string,
+      requestId: string,
+      input: { action: "approve" | "decline"; approved_amount_ugx?: number; expires_in_hours?: number; note?: string },
+    ) {
+      return post<{ ok: boolean; id: string; status: string; approved_amount_ugx?: number; leeway_id?: string }>(
+        `/v1/care/family-accounts/${enc(accountId)}/withdrawal-requests/${enc(requestId)}/decide`,
         input,
       );
     },
