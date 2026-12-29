@@ -89,7 +89,7 @@ carRoutes.get("/car/config", async (c) => {
     : null;
   const selfDrive = settings.selfDrive.enabled && settings.selfDrive.platformPercent != null && (await hasTable("rentals")) ? { maxDays: settings.selfDrive.maxDays } : null;
   const serviceTiers = await hasColumn("car_bookings", "service_tier") && await hasColumn("car_bookings", "vehicle_size") && await hasColumn("vehicles", "accepts_convenient") ? settings.servicePricing : null;
-  return c.json({ onDemandEnabled: settings.onDemandEnabled, matchingMode: settings.matchingMode, emergencyNumber: settings.emergencyNumber ?? "999", maxHireHours: settings.vipMaxHireHours, scheduled, carpool, selfDrive, serviceTiers, vehiclePhotos: settings.vehiclePhotos, kyc: settings.kyc, deals: settings.deals.enabled && (await hasTable("driver_requests")) && (await hasColumn("vehicle_assignments", "fee_type")) ? { shareEnabled: settings.deals.shareEnabled, rentEnabled: settings.deals.rentEnabled, minOwnerSharePercent: settings.deals.minOwnerSharePercent, maxOwnerSharePercent: settings.deals.maxOwnerSharePercent, maxRentPerDay: settings.deals.maxRentPerDay } : null, categories: await hideSwitchedOffGroups(categories.rows as Row[]) });
+  return c.json({ onDemandEnabled: settings.onDemandEnabled, matchingMode: settings.matchingMode, emergencyNumber: settings.emergencyNumber ?? "999", emergencyNumberConfigured: Boolean(settings.emergencyNumberConfigured), maxHireHours: settings.vipMaxHireHours, scheduled, carpool, selfDrive, serviceTiers, vehiclePhotos: settings.vehiclePhotos, kyc: settings.kyc, deals: settings.deals.enabled && (await hasTable("driver_requests")) && (await hasColumn("vehicle_assignments", "fee_type")) ? { shareEnabled: settings.deals.shareEnabled, rentEnabled: settings.deals.rentEnabled, minOwnerSharePercent: settings.deals.minOwnerSharePercent, maxOwnerSharePercent: settings.deals.maxOwnerSharePercent, maxRentPerDay: settings.deals.maxRentPerDay } : null, categories: await hideSwitchedOffGroups(categories.rows as Row[]) });
 });
 
 /** Match the booking's schedule window and fee context without changing tariff policy. */
@@ -1002,7 +1002,17 @@ carRoutes.post("/car/quote", async (c) => {
   if (parsed.data.hireHours && (category.service_group !== "luxury" || !(Number(category.rate_per_hour) > 0))) {
     return c.json({ error: "hire_not_offered", message: "Hiring by the hour isn't offered for this car." }, 400);
   }
-  return c.json({ fare: categoryFare(category, distanceKm, parsed.data.hireHours), distanceKm: Math.round(distanceKm * 10) / 10 });
+  const isAmbulanceQuote = category.service_group === "ambulance";
+  return c.json({
+    fare: categoryFare(category, distanceKm, parsed.data.hireHours),
+    distanceKm: Math.round(distanceKm * 10) / 10,
+    ...(isAmbulanceQuote
+      ? {
+          provisionalClinicalQuote: true,
+          fareNote: "Indicative straight-line transport estimate only; licensed crew, oxygen, equipment, and receiving-facility suitability require provider confirmation.",
+        }
+      : {}),
+  });
 });
 
 /** Book a car now. Creates the ride's list and order (same payment, tracking,
