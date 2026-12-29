@@ -280,6 +280,7 @@ async function activate(row: Row): Promise<Row> {
     store, merchantId: String(row.merchant_id), userId: String(row.user_id), tier: tier as PaidTier,
     billingCycle: String(row.billing_cycle) === "yearly" ? "yearly" : "monthly",
     amount: Number(row.amount) || 0,
+    startsAt: String(row.starts_at),
     expiresAt: String(row.expires_at),
     environment,
     idempotencyKey: `merchant-plan-checkout:${id}`,

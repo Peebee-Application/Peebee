@@ -37,7 +37,7 @@ const timeAgo = (iso: string) => {
 const STATUS_LABEL: Record<PharmacyPrescription["status"], string> = {
   pending_review: "Awaiting review",
   priced_ready: "Quote sent",
-  dispensed: "Dispensed",
+  dispensed: "Dispensing recorded",
   declined: "Declined",
   cancelled: "Cancelled by patient",
 };
@@ -147,8 +147,8 @@ function PrescriptionsWorkbench({ pharmacyId }: { pharmacyId: string }) {
   function addLine() {
     const quantity = Number(draft.quantity);
     const unitPrice = Number(draft.unitPrice);
-    if (!draft.name.trim() || !Number.isInteger(quantity) || quantity < 1 || !Number.isInteger(unitPrice) || unitPrice < 0 || draft.unitPrice === "") {
-      say("error", "Enter the medicine name, a whole quantity and the price per unit.");
+    if (!draft.name.trim() || !Number.isInteger(quantity) || quantity < 1 || quantity > 100 || !Number.isInteger(unitPrice) || unitPrice < 0 || unitPrice > 10_000_000 || draft.unitPrice === "" || items.length >= 30) {
+      say("error", "Enter a name, quantity (1–100), unit price (0–10,000,000 UGX), and use at most 30 quote lines.");
       return;
     }
     setItems((prev) => [
@@ -171,7 +171,7 @@ function PrescriptionsWorkbench({ pharmacyId }: { pharmacyId: string }) {
       });
       if (version !== request.current || currentCase.current !== active.id) return;
       setCases((prev) => prev.map((c) => (c.id === res.prescription.id ? res.prescription : c)));
-      say("ok", status === "priced_ready" ? "Quote sent to the patient. No payment was taken." : status === "dispensed" ? "Marked as dispensed." : "Prescription declined.");
+      say("ok", status === "priced_ready" ? "Quote sent to the patient. No payment was taken." : status === "dispensed" ? "Dispensing recorded; payment and delivery are not confirmed." : "Prescription declined.");
     } catch (err) {
       if (version === request.current && currentCase.current === active.id) say("error", errorMessage(err));
     } finally {
@@ -343,8 +343,8 @@ function PrescriptionsWorkbench({ pharmacyId }: { pharmacyId: string }) {
 
             <div className="flex items-center justify-between rounded-2xl bg-gold/10 p-3 pt-2">
               <div>
-                <span className="text-base font-bold text-ink-500">Quote total</span>
-                <p className="text-sm text-ink-500">This quote does not take payment or arrange delivery.</p>
+                <span className="text-base font-bold text-ink-500">Medicine subtotal</span>
+                <p className="text-sm text-ink-500">{active.deliveryAddress.trim() ? `Separately recorded delivery estimate: ${Number.isSafeInteger(active.deliveryFeeUgx) && active.deliveryFeeUgx >= 0 ? ugx(active.deliveryFeeUgx) : "not confirmed"}.` : "Delivery not requested."} This quote does not take payment or arrange delivery.</p>
               </div>
               <span className="font-mono text-base font-black text-ink">{ugx(subtotal)}</span>
             </div>
@@ -359,7 +359,7 @@ function PrescriptionsWorkbench({ pharmacyId }: { pharmacyId: string }) {
                   value={advice}
                   maxLength={1000}
                   onChange={(e) => setAdvice(e.target.value)}
-                  placeholder="e.g. Take after food. Complete all 5 days."
+                  placeholder="Enter your pharmacist-reviewed instructions"
                   className="w-full bg-transparent p-3 text-base text-ink focus:outline-none resize-none"
                 />
               </div>

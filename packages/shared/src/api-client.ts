@@ -3460,12 +3460,12 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         body: JSON.stringify(input),
       });
     },
-    async receiveMerchantPurchaseOrder(id: string, outlet_id?: string | null) {
+    async receiveMerchantPurchaseOrder(id: string, outlet_id?: string | null, receivedItems?: Array<{productId: string; quantity: number}>) {
       return request<{ ok: boolean; poId: string; status: "received"; itemsReceivedCount: number }>(
         `/v1/merchants/me/purchase-orders/${encodeURIComponent(id)}/receive`,
         {
           method: "POST",
-          body: JSON.stringify({ outlet_id }),
+          body: JSON.stringify({ outlet_id, receivedItems }),
         }
       );
     },
