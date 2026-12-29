@@ -120,7 +120,7 @@ test("Audit 03 RideShare: RS-DA04 separates active commitments from 7d booking c
   assert.equal(body.routes.length, 1);
   assert.equal(body.routes[0]!.departingTodaySeats, 2);
   assert.equal(body.stats.activeSeats, 2);
-  assert.equal(body.stats.seatsBooked, 2);
+  assert.equal(body.stats.seatsBooked, 0);
   assert.equal(body.stats.heldActive, 30_000);
   assert.equal(body.stats.heldWeek, 30_000);
   assert.equal(body.stats.bookedSeatsWeek, 0);

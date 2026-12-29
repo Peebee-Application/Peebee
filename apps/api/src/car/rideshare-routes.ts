@@ -450,7 +450,7 @@ rideshareRouteRoutes.get("/car/rideshare/my-routes", async (c) => {
     routes,
     stats: {
       routes: routes.length,
-      seatsBooked: activeSeats,
+      seatsBooked: Number(cohortWeek?.seats ?? 0),
       activeSeats,
       bookedSeatsWeek: Number(cohortWeek?.seats ?? 0),
       earnedWeek: Number(settledStats?.settled ?? 0),
