@@ -14,17 +14,149 @@ import { requireAuth } from "../auth/middleware.js";
 import { hasPeebeeRole } from "../auth/roles.js";
 import { securityAccount } from "../security/state.js";
 import { issueSessionToken } from "../security/tokens.js";
+import { hasTable } from "../lib/schema.js";
 import { policy, ready, event, now } from "./policy.js";
+import { getIdentityPlatformPolicy } from "./routing.js";
 
 export const passkeyRoutes = new Hono();
 const site = () => new URL(process.env.PROVIDER_APP_URL || "https://provider.peebee.online");
+
+const PEEBEE_APP_ORIGINS = [
+  "https://peebee.online",
+  "https://app.peebee.online",
+  "https://customer.peebee.online",
+  "https://rider.peebee.online",
+  "https://provider.peebee.online",
+  "https://merchant.peebee.online",
+  "https://partner.peebee.online",
+  "https://car.peebee.online",
+  "https://restaurant.peebee.online",
+  "https://pharmacy.peebee.online",
+  "https://work.peebee.online",
+  "https://learn.peebee.online",
+  "https://gas.peebee.online",
+  "https://admin.peebee.online",
+];
+
+async function passkeyRpConfig() {
+  const providerSite = site();
+  const platform = await getIdentityPlatformPolicy();
+  const customRpId = process.env.WEBAUTHN_RP_ID?.trim();
+  const crossApp = platform.crossAppPasskeys || Boolean(customRpId);
+  const rpID = customRpId || (crossApp ? "peebee.online" : providerSite.hostname);
+  const extraOrigins = (process.env.WEBAUTHN_ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const origins = crossApp
+    ? Array.from(new Set([providerSite.origin, ...PEEBEE_APP_ORIGINS, ...extraOrigins]))
+    : [providerSite.origin, ...extraOrigins];
+  const expectedRPID = crossApp ? Array.from(new Set([rpID, providerSite.hostname])) : rpID;
+  return {
+    rpName: crossApp ? "Peebee" : "Peebee Provider",
+    rpID,
+    expectedRPID,
+    expectedOrigin: origins.length === 1 ? origins[0] : origins,
+    requireUserVerification: true as const,
+  };
+}
+
+export async function userHasPasskey(userId: string): Promise<boolean> {
+  if (!(await hasTable("provider_passkeys"))) return false;
+  const row = (
+    await db.execute({ sql: "SELECT 1 FROM provider_passkeys WHERE user_id = ? LIMIT 1", args: [userId] })
+  ).rows[0];
+  return Boolean(row);
+}
+
+export async function createStepUpPasskeyOptions(challengeId: string, userId: string, expiresAtMs: number) {
+  if (!(await hasTable("provider_passkeys")) || !(await hasTable("security_passkey_challenges"))) return null;
+  const rows = (
+    await db.execute({ sql: "SELECT id FROM provider_passkeys WHERE user_id = ?", args: [userId] })
+  ).rows;
+  if (!rows.length) return null;
+  const cfg = await passkeyRpConfig();
+  const options = await generateAuthenticationOptions({
+    rpID: cfg.rpID,
+    userVerification: "required",
+    allowCredentials: rows.map((r) => ({ id: String(r.id) })),
+  });
+  await db.execute({
+    sql: `INSERT OR REPLACE INTO security_passkey_challenges(challenge_id, user_id, webauthn_challenge, expires_at)
+          VALUES(?, ?, ?, ?)`,
+    args: [challengeId, userId, options.challenge, Math.floor(expiresAtMs / 1000)],
+  });
+  return options;
+}
+
+export async function verifyStepUpPasskeyAssertion(
+  challengeId: string,
+  userId: string,
+  assertion: unknown,
+): Promise<boolean> {
+  if (!(await hasTable("provider_passkeys")) || !(await hasTable("security_passkey_challenges"))) return false;
+  const parsed = z.object({ id: z.string().min(1) }).passthrough().safeParse(assertion);
+  if (!parsed.success) return false;
+  const response = parsed.data;
+
+  const chRow = (
+    await db.execute({
+      sql: "DELETE FROM security_passkey_challenges WHERE challenge_id = ? AND user_id = ? AND expires_at > ? RETURNING webauthn_challenge",
+      args: [challengeId, userId, now()],
+    })
+  ).rows[0];
+  if (!chRow?.webauthn_challenge) return false;
+
+  const key = (
+    await db.execute({
+      sql: "SELECT id, public_key, counter FROM provider_passkeys WHERE id = ? AND user_id = ?",
+      args: [response.id, userId],
+    })
+  ).rows[0];
+  if (!key) return false;
+
+  const cfg = await passkeyRpConfig();
+  const result = await verifyAuthenticationResponse({
+    expectedOrigin: cfg.expectedOrigin,
+    expectedRPID: cfg.expectedRPID,
+    requireUserVerification: cfg.requireUserVerification,
+    expectedChallenge: String(chRow.webauthn_challenge),
+    response: response as unknown as Parameters<typeof verifyAuthenticationResponse>[0]["response"],
+    credential: {
+      id: String(key.id),
+      publicKey: new Uint8Array(Buffer.from(String(key.public_key), "base64url")),
+      counter: Number(key.counter),
+    },
+  }).catch(() => null);
+  if (!result?.verified) return false;
+
+  const updated = await db.execute({
+    sql: "UPDATE provider_passkeys SET counter = ?, last_used = ? WHERE id = ? AND user_id = ? AND counter = ?",
+    args: [result.authenticationInfo.newCounter, now(), String(key.id), userId, Number(key.counter)],
+  });
+  return updated.rowsAffected === 1;
+}
+
 const enabled = async () => (await policy()).passkeys && (await ready()) && (await getPlatformEnvironment()) === "live";
-passkeyRoutes.get("/options", async (c) => c.json({ enabled: await enabled() }));
+passkeyRoutes.get("/options", async (c) => {
+  const cfg = await passkeyRpConfig();
+  return c.json({ enabled: await enabled(), rpID: cfg.rpID });
+});
 passkeyRoutes.use("*", async (c, next) => {
   if (!(await enabled())) return c.json({ error: "disabled" }, 403);
   if (!(await consume("identity:key:" + (await hashKey(clientIp(c))), (await policy()).keyAttempts, 60)).allowed)
     return c.json({ error: "rate_limited" }, 429);
   await next();
+});
+passkeyRoutes.get("/list", requireAuth, async (c) => {
+  const user = c.get("user").sub;
+  const rows = (
+    await db.execute({
+      sql: "SELECT id, created_at, last_used FROM provider_passkeys WHERE user_id = ? ORDER BY created_at DESC",
+      args: [user],
+    })
+  ).rows;
+  return c.json({ keys: rows });
 });
 async function challenge(options: { challenge: string }, user: string | null) {
   const id = crypto.randomUUID();
@@ -43,11 +175,11 @@ async function take(id: string, user: string | null) {
   ).rows[0];
   return row ? String(row.challenge) : null;
 }
-const expected = () => ({ expectedOrigin: site().origin, expectedRPID: site().hostname, requireUserVerification: true });
 const answer = z.object({ id: z.string().uuid(), response: z.object({ id: z.string().min(1) }).passthrough() });
-passkeyRoutes.post("/login", async (c) =>
-  c.json(await challenge(await generateAuthenticationOptions({ rpID: site().hostname, userVerification: "required" }), null)),
-);
+passkeyRoutes.post("/login", async (c) => {
+  const cfg = await passkeyRpConfig();
+  return c.json(await challenge(await generateAuthenticationOptions({ rpID: cfg.rpID, userVerification: "required" }), null));
+});
 passkeyRoutes.post("/authenticate", async (c) => {
   const input = answer.safeParse(await c.req.json().catch(() => null));
   if (!input.success) return c.json({ error: "invalid" }, 400);
@@ -73,8 +205,11 @@ passkeyRoutes.post("/authenticate", async (c) => {
   if (((await securityAccount(user))?.token_epoch || null) !== epoch) return c.json({ error: "invalid" }, 401);
   const role = (await hasPeebeeRole(user, "customer")) ? "customer" : (await hasPeebeeRole(user, "rider")) ? "rider" : null;
   if (!role) return c.json({ error: "invalid" }, 401);
+  const cfg = await passkeyRpConfig();
   const result = await verifyAuthenticationResponse({
-    ...expected(),
+    expectedOrigin: cfg.expectedOrigin,
+    expectedRPID: cfg.expectedRPID,
+    requireUserVerification: cfg.requireUserVerification,
     expectedChallenge,
     response: response as unknown as Parameters<typeof verifyAuthenticationResponse>[0]["response"],
     credential: {
@@ -95,9 +230,10 @@ passkeyRoutes.post("/authenticate", async (c) => {
 });
 passkeyRoutes.post("/register", requireAuth, async (c) => {
   const user = c.get("user").sub;
+  const cfg = await passkeyRpConfig();
   const opts = await generateRegistrationOptions({
-    rpName: "Peebee Provider",
-    rpID: site().hostname,
+    rpName: cfg.rpName,
+    rpID: cfg.rpID,
     userID: new TextEncoder().encode(user),
     userName: user,
     attestationType: "none",
@@ -124,8 +260,11 @@ passkeyRoutes.post("/save", requireAuth, async (c) => {
     !(await bcrypt.compare(password, String(row.password_hash)))
   )
     return c.json({ error: "invalid", message: "Check your password or sign in again." }, 403);
+  const cfg = await passkeyRpConfig();
   const result = await verifyRegistrationResponse({
-    ...expected(),
+    expectedOrigin: cfg.expectedOrigin,
+    expectedRPID: cfg.expectedRPID,
+    requireUserVerification: cfg.requireUserVerification,
     expectedChallenge,
     response: response as unknown as Parameters<typeof verifyRegistrationResponse>[0]["response"],
   }).catch(() => null);

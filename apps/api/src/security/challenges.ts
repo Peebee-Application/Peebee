@@ -26,6 +26,12 @@ import {
   securityHash,
   securityActionHash,
 } from "./crypto.js";
+import {
+  createStepUpPasskeyOptions,
+  userHasPasskey,
+  verifyStepUpPasskeyAssertion,
+} from "../identity/passkeys.js";
+import { getIdentityPlatformPolicy } from "../identity/routing.js";
 export async function passwordProof(userId: string, password: string) {
   const key = "security-password:" + userId;
   if (!(await checkLockout(key)).allowed) return false;
@@ -227,21 +233,30 @@ export async function issueChallenge(
     sql: "DELETE FROM security_challenges WHERE expires_at<?",
     args: [Date.now() - 86400000],
   });
+  const baseMethods = account?.enabled_at
+    ? purpose === "session"
+      ? ["totp", "recovery"]
+      : ["totp"]
+    : ["password"];
+  const platform = await getIdentityPlatformPolicy();
+  const canUsePasskey =
+    platform.passkeyWalletStepUp && (await userHasPasskey(user.sub));
+  const passkeyOptions = canUsePasskey
+    ? await createStepUpPasskeyOptions(id, user.sub, expires)
+    : null;
+  const methods = passkeyOptions ? ["passkey", ...baseMethods] : baseMethods;
   return c.json(
     {
       error: "security_verification_required",
       message:
         purpose === "session"
-          ? "Enter your authenticator code to continue."
+          ? "Confirm your identity to continue."
           : "Confirm this payment request.",
       challenge: {
         id,
         purpose,
-        methods: account?.enabled_at
-          ? purpose === "session"
-            ? ["totp", "recovery"]
-            : ["totp"]
-          : ["password"],
+        methods,
+        ...(passkeyOptions ? { passkeyOptions } : {}),
         action: purpose === "payment" ? await actionSummary(c, user) : null,
         expiresAt: expires,
       },
@@ -255,12 +270,13 @@ export async function verifyChallenge(c: Context) {
     data = await c.req.json().catch(() => null),
     p = await getSecurityPolicy(),
     now = Date.now();
-  if (
-    !data ||
-    !["password", "totp", "recovery"].includes(data.method) ||
-    typeof data.value !== "string" ||
-    data.value.length > 100
-  )
+  const isPasskey = data?.method === "passkey" && data?.assertion && typeof data.assertion === "object";
+  const isStandard =
+    data &&
+    ["password", "totp", "recovery"].includes(data.method) &&
+    typeof data.value === "string" &&
+    data.value.length <= 100;
+  if (!isPasskey && !isStandard)
     return c.json(
       {
         error: "invalid_security_proof",
@@ -299,16 +315,18 @@ export async function verifyChallenge(c: Context) {
   const state = await securityAccount(user.sub);
   if ((state?.factor_version || null) !== row.factor_version)
     return c.json({ message: "Account security changed. Start again." }, 409);
-  const ok = state?.enabled_at
-    ? await factorProof(
-        state,
-        data.value,
-        data.method,
-        row.purpose === "session",
-      )
-    : row.purpose === "payment" &&
-      data.method === "password" &&
-      (await passwordProof(user.sub, data.value));
+  const ok = isPasskey
+    ? await verifyStepUpPasskeyAssertion(id, user.sub, data.assertion)
+    : state?.enabled_at
+      ? await factorProof(
+          state,
+          data.value,
+          data.method,
+          row.purpose === "session",
+        )
+      : row.purpose === "payment" &&
+        data.method === "password" &&
+        (await passwordProof(user.sub, data.value));
   if (!ok) {
     await securityAudit(user.sub, "verification.failed", {
       purpose: row.purpose,

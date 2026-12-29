@@ -2766,6 +2766,41 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
     }>("/v1/admin/settings/provider-identity"+(sandbox?"?sandbox=1":"")),
     saveProviderIdentity: (settings: Record<string,unknown>) => request<{ok:boolean}>("/v1/admin/settings/provider-identity",{method:"PUT",body:JSON.stringify(settings)}),
     reviewProviderIdentity: (id:string,action:string,note:string,sandbox=false) => request<{ok:boolean}>("/v1/admin/settings/provider-identity/"+encodeURIComponent(id)+(sandbox?"?sandbox=1":""),{method:"POST",body:JSON.stringify({action,note})}),
+    getIdentityPlatform: () => request<{
+      ready: boolean;
+      encryptionConfigured: boolean;
+      world: string;
+      settings: Record<string, string | boolean | number>;
+      vendors: Record<string, {
+        label: string;
+        configured: boolean;
+        fields: {
+          key: string;
+          label: string;
+          secret: boolean;
+          required: boolean;
+          placeholder?: string;
+          helpText?: string;
+          source: "db" | "env" | "unset";
+          preview: string | null;
+        }[];
+      }>;
+    }>("/v1/admin/settings/identity-platform"),
+    saveIdentityPlatform: (settings: Record<string, unknown>) =>
+      request<{ ok: boolean; settings: Record<string, string | boolean | number> }>(
+        "/v1/admin/settings/identity-platform",
+        { method: "PUT", body: JSON.stringify(settings) },
+      ),
+    saveIdentityVendorCredentials: (vendor: string, fields: Record<string, string | null>) =>
+      request<{ ok: boolean; saved: string[]; cleared: string[] }>(
+        `/v1/admin/settings/identity-platform/credentials/${encodeURIComponent(vendor)}`,
+        { method: "PUT", body: JSON.stringify(fields) },
+      ),
+    testIdentityVendor: (vendor: string) =>
+      request<{ ok: boolean; vendor: string; mode: string; message: string; latencyMs?: number }>(
+        `/v1/admin/settings/identity-platform/test/${encodeURIComponent(vendor)}`,
+        { method: "POST" },
+      ),
     async getSettings() {
       const res = await request<{ settings: DeliverySettings }>("/v1/settings");
       const available = res.settings.modules?.available;
