@@ -21,7 +21,8 @@ export const PLAN_LABEL: Record<string, string> = {
   merchant: "Merchant", pro_store: "Merchant Pro (Store)", pro_live: "Merchant Pro (Live)", elite: "Merchant Elite",
 };
 
-export const periodDays = (cycle: "monthly" | "yearly") => (cycle === "yearly" ? 365 : 30);
+export { periodDays } from "./plan-credit.js";
+import { periodDays, unusedPaidCredit } from "./plan-credit.js";
 
 /** The admin's price for a plan and billing period; 0 while plan pricing is in its free mode. */
 export function planPrice(settings: MarketplaceSettings, tier: PlanTier, cycle: "monthly" | "yearly"): number {
@@ -31,33 +32,15 @@ export function planPrice(settings: MarketplaceSettings, tier: PlanTier, cycle: 
   return cycle === "yearly" ? base * 10 : base;
 }
 
-const toMs = (value: unknown): number => {
-  if (value == null || value === "") return NaN;
-  const raw = String(value);
-  return Date.parse(raw.includes("T") || raw.endsWith("Z") ? raw : `${raw.replace(" ", "T")}Z`);
-};
-
-/**
- * What the unused part of the plan in force is worth: the money actually paid for it, spread evenly over the time it
- * covers. A free period is worth nothing, so while plans are free there is never a credit.
- */
+/** Unused paid intervals retain their individual cash basis when their terms are recorded. */
 export async function unusedCredit(storeId: string, currentPlan: string, now = Date.now()): Promise<{ credit: number; days: number }> {
   const planCol = await hasColumn("store_subscriptions", "plan");
   const res = await db.execute({
-    sql: `SELECT amount_paid, starts_at, expires_at, ${planCol ? "plan" : "tier AS plan"} FROM store_subscriptions
+    sql: `SELECT amount_paid, starts_at, expires_at, billing_cycle, ${planCol ? "plan" : "tier AS plan"} FROM store_subscriptions
           WHERE store_id = ? AND status = 'active'`,
     args: [storeId],
   });
-  const rows = (res.rows as Row[]).filter((r) => (String(r.plan ?? "") || "pro_live") === currentPlan && toMs(r.expires_at) > now);
-  if (rows.length === 0) return { credit: 0, days: 0 };
-  const paid = rows.reduce((sum, r) => sum + (Number(r.amount_paid) || 0), 0);
-  const start = Math.min(...rows.map((r) => toMs(r.starts_at)).filter(Number.isFinite));
-  const end = Math.max(...rows.map((r) => toMs(r.expires_at)));
-  const span = end - start;
-  const remaining = Math.max(0, end - now);
-  const days = Math.floor(remaining / 86_400_000);
-  if (!(span > 0) || paid <= 0) return { credit: 0, days };
-  return { credit: Math.max(0, Math.floor((paid * remaining) / span)), days };
+  return unusedPaidCredit((res.rows as Row[]).filter(r => (String(r.plan ?? "") || "pro_live") === currentPlan), now);
 }
 
 export type PurchaseResult =
@@ -75,6 +58,7 @@ export async function applyPlanPurchase(input: {
   tier: PaidTier;
   billingCycle: "monthly" | "yearly";
   amount: number;
+  startsAt?: string;
   expiresAt: string;
   environment: PlatformEnvironment;
   idempotencyKey?: string;
@@ -83,6 +67,10 @@ export async function applyPlanPurchase(input: {
   extra?: (subscriptionId: string) => DbStatement[];
 }): Promise<PurchaseResult> {
   const { store, merchantId, userId, tier, billingCycle, amount, expiresAt, environment } = input;
+  const endMs = Date.parse(expiresAt);
+  const startMs = input.startsAt ? Date.parse(input.startsAt) : endMs - periodDays(billingCycle) * 86_400_000;
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || Math.abs(endMs - startMs - periodDays(billingCycle) * 86_400_000) > 1000) return { ok: false, error: "plan_change_failed" };
+  const startsAt = new Date(startMs).toISOString();
   const hasEliteCol = await hasColumn("stores", "elite_tier");
   const hasLegacyCol = await hasColumn("stores", "plan_legacy");
   const subId = newId("sub");
@@ -112,8 +100,8 @@ export async function applyPlanPurchase(input: {
   // store_subscriptions.tier can only hold the two Pro tiers, so Elite is filed under pro_live and named in `plan`.
   const subTier = tier === "elite" ? "pro_live" : tier;
   statements.push((await hasColumn("store_subscriptions", "plan"))
-    ? { sql: "INSERT INTO store_subscriptions (id, store_id, merchant_id, tier, plan, amount_paid, billing_cycle, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)", args: [subId, String(store.id), merchantId, subTier, tier, amount, billingCycle, expiresAt] }
-    : { sql: "INSERT INTO store_subscriptions (id, store_id, merchant_id, tier, amount_paid, billing_cycle, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?)", args: [subId, String(store.id), merchantId, subTier, amount, billingCycle, expiresAt] });
+    ? { sql: "INSERT INTO store_subscriptions (id, store_id, merchant_id, tier, plan, amount_paid, billing_cycle, status, starts_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)", args: [subId, String(store.id), merchantId, subTier, tier, amount, billingCycle, startsAt, expiresAt] }
+    : { sql: "INSERT INTO store_subscriptions (id, store_id, merchant_id, tier, amount_paid, billing_cycle, status, starts_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)", args: [subId, String(store.id), merchantId, subTier, amount, billingCycle, startsAt, expiresAt] });
   statements.push(...(input.extra?.(subId) ?? []));
 
   try {
