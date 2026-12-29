@@ -7,32 +7,32 @@ import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
 import { toast } from "../shell/Toaster";
 
-const input = "w-full rounded-xl border border-[var(--border-faint)] px-4 py-3.5 text-base outline-none focus:border-gold";
+const input = "w-full rounded-xl border border-[var(--border-faint)] px-3.5 py-2.5 text-sm font-semibold text-ink outline-none focus:border-gold";
 
 export function Card({ title, hint, children, badge }: { title?: string; hint?: string; children: ReactNode; badge?: ReactNode }) {
   return (
-    <section className="home-card space-y-4">
+    <section className="admin-card overflow-hidden">
       {(title || hint) && (
-        <header className="flex items-start justify-between gap-3">
+        <header className="flex items-start justify-between gap-3 border-b border-[var(--border-faint)] px-5 py-4">
           <div>
-            {title && <h2 className="text-lg font-extrabold text-ink">{title}</h2>}
-            {hint && <p className="mt-0.5 text-sm text-ink-500">{hint}</p>}
+            {title && <h2 className="text-[15px] font-extrabold text-ink">{title}</h2>}
+            {hint && <p className="mt-0.5 text-xs text-ink-500">{hint}</p>}
           </div>
           {badge}
         </header>
       )}
-      {children}
+      <div className="space-y-4 p-5">{children}</div>
     </section>
   );
 }
 
 export function Toggle({ label, hint, checked, onChange, disabled }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
-    <label className="flex items-start gap-2.5">
+    <label className="flex items-center gap-3">
       <Switch checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span>
-        <span className="block text-base font-bold text-ink">{label}</span>
-        {hint && <span className="block text-sm text-ink-500">{hint}</span>}
+        <span className="block text-sm font-bold text-ink">{label}</span>
+        {hint && <span className="block text-xs text-ink-500">{hint}</span>}
       </span>
     </label>
   );
@@ -40,10 +40,10 @@ export function Toggle({ label, hint, checked, onChange, disabled }: { label: st
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="space-y-1">
-      <span className="block text-sm font-bold text-ink-500">{label}</span>
+    <div className="space-y-1.5">
+      <span className="block text-xs font-medium text-ink-500">{label}</span>
       {children}
-      {hint && <span className="block text-sm text-ink-500">{hint}</span>}
+      {hint && <span className="block text-[11px] text-ink-500">{hint}</span>}
     </div>
   );
 }

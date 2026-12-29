@@ -1,6 +1,8 @@
 "use client";
 
 import type {
+  ActivityLogEntry,
+  AdminOrderRow,
   AdminStats,
   FailedPayment,
   IntegrationsStatus,
@@ -11,10 +13,12 @@ import type {
 import {
   Activity,
   AlertTriangle,
-  ArrowUpRight,
   Bike,
   CheckCircle2,
   ChevronRight,
+  ClipboardList,
+  CreditCard,
+  LayoutGrid,
   Package,
   ShoppingBag,
   Store,
@@ -26,11 +30,20 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { TabBar } from "../components/TabBar";
+import {
+  AvatarBadge,
+  HeroKpiCard,
+  KpiCard,
+  SectionCard,
+  SegmentedControl,
+  StatusPill,
+  type PillTone,
+} from "../components/ui/AdminKit";
 import { visibleGroupsByZone } from "../lib/admin-nav";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 import { loadIncome } from "../lib/income";
-import { formatDate, formatUgx } from "../lib/order-display";
+import { formatDate, formatUgx, orderTitle, stageLabel } from "../lib/order-display";
 
 const RANGE_LABEL: Record<OrderOverviewRange, string> = {
   today: "Today",
@@ -53,11 +66,42 @@ const MODULE_ICON: Record<OrderModuleKey, typeof Package> = {
   food: Store,
 };
 
+function stageTone(stage: string): PillTone {
+  switch (stage) {
+    case "Settle":
+      return "green";
+    case "Deliver":
+    case "Shop":
+    case "Arrive":
+      return "blue";
+    case "Match":
+    case "Fund":
+    case "Handover":
+    case "Create":
+      return "amber";
+    default:
+      return "muted";
+  }
+}
+
+function greetingPrefix(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function formattedTodayEyebrow(): string {
+  return new Date()
+    .toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })
+    .toUpperCase();
+}
+
 function StatCard({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="home-card !p-4 text-center">
-      <p className="text-sm font-semibold text-ink-500">{label}</p>
-      <p className="mt-1 text-3xl font-extrabold text-ink">{value}</p>
+    <div className="admin-card p-4 text-center">
+      <p className="text-xs font-semibold text-ink-500">{label}</p>
+      <p className="mt-1 text-2xl font-extrabold text-ink tabular-nums">{value}</p>
     </div>
   );
 }
@@ -83,111 +127,92 @@ function OrdersByModule() {
   }, [overview, view]);
 
   return (
-    <section className="home-card space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-extrabold text-ink">Orders by module</h2>
-          <p className="text-xs text-ink-500">
-            Rides, parcels, shopping, food. Other income streams live under Finance &amp; Pricing.
+    <SectionCard
+      icon={ShoppingBag}
+      title="Orders by module"
+      right={
+        <SegmentedControl
+          label="Metric"
+          value={view}
+          onChange={setView}
+          options={[
+            { id: "revenue", label: "Revenue" },
+            { id: "profit", label: "Income" },
+          ]}
+        />
+      }
+    >
+      <div className="space-y-4">
+        <SegmentedControl
+          label="Time range"
+          value={range}
+          onChange={setRange}
+          options={(Object.keys(RANGE_LABEL) as OrderOverviewRange[]).map((r) => ({
+            id: r,
+            label: RANGE_LABEL[r],
+          }))}
+        />
+
+        {error && (
+          <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+            {error}
           </p>
-        </div>
-        <div className="filter-bar flex rounded-full bg-[rgb(var(--surface-muted))] p-0.5">
-          {(["revenue", "profit"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setView(v)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                view === v ? "bg-[rgb(var(--surface-card))] text-ink shadow-sm" : "text-ink-500"
-              }`}
-              data-active={view === v}
-            >
-              {v === "revenue" ? "Revenue" : "Income"}
-            </button>
-          ))}
-        </div>
-      </div>
+        )}
 
-      <div className="filter-bar grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {(Object.keys(RANGE_LABEL) as OrderOverviewRange[]).map((r) => (
-          <button
-            key={r}
-            type="button"
-            onClick={() => setRange(r)}
-            className={`min-h-10 rounded-full px-3.5 py-2 text-xs font-bold transition ${
-              range === r
-                ? "bg-gold text-ink-gold shadow-sm"
-                : "bg-[rgb(var(--surface-muted))] text-ink-500 hover:text-ink"
-            }`}
-            data-active={range === r}
-          >
-            {RANGE_LABEL[r]}
-          </button>
-        ))}
-      </div>
-
-      {error && (
-        <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
-          {error}
-        </p>
-      )}
-
-      {overview && (
-        <>
-          <div className="grid grid-cols-2 gap-3 border-y border-[var(--border-faint)] py-3">
-            <div>
-              <p className="text-xs font-semibold text-ink-500">Total orders</p>
-              <p className="text-2xl font-extrabold text-ink">{overview.totals.orderCount}</p>
+        {overview && (
+          <>
+            <div className="grid grid-cols-2 gap-3 border-y border-[var(--border-faint)] py-3">
+              <div>
+                <p className="text-xs font-semibold text-ink-500">Total orders</p>
+                <p className="text-2xl font-extrabold text-ink tabular-nums">
+                  {overview.totals.orderCount}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-ink-500">
+                  {view === "revenue" ? "Order value" : "Platform income"}
+                </p>
+                <p className="text-2xl font-extrabold text-ink tabular-nums">
+                  {formatUgx(overview.totals[view])}
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-xs font-semibold text-ink-500">
-                {view === "revenue" ? "Order value" : "Platform income"}
-              </p>
-              <p className="text-2xl font-extrabold text-ink">{formatUgx(overview.totals[view])}</p>
-            </div>
-          </div>
 
-          <ul className="space-y-3">
-            {modules.map((m) => {
-              const Icon = MODULE_ICON[m.key];
-              const shareOfTotal =
-                overview.totals[view] > 0 ? (m[view] / overview.totals[view]) * 100 : 0;
-              return (
-                <li key={m.key} className="space-y-1.5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="pb-icon-chip h-8 w-8 shrink-0">
-                      <Icon className="h-4 w-4" strokeWidth={2} aria-hidden />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink">
-                      {MODULE_LABEL[m.key]}
-                    </span>
-                    <span className="text-xs text-ink-500">
-                      {m.orderCount} order{m.orderCount === 1 ? "" : "s"}
-                    </span>
-                    <span className="w-28 text-right text-sm font-extrabold text-ink">
-                      {formatUgx(m[view])}
-                    </span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-[rgb(var(--surface-muted))]">
-                    <div
-                      className="h-1.5 rounded-full bg-gold transition-all"
-                      style={{ width: `${Math.min(100, shareOfTotal)}%` }}
-                    />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-
-          {view === "profit" && (
-            <p className="text-xs text-ink-500">
-              Gross income, not profit. Cash orders&apos; cut is taken from the rider&apos;s wallet
-              at settle, so it isn&apos;t counted here.
-            </p>
-          )}
-        </>
-      )}
-    </section>
+            <ul className="space-y-3">
+              {modules.map((m) => {
+                const Icon = MODULE_ICON[m.key];
+                const shareOfTotal =
+                  overview.totals[view] > 0 ? (m[view] / overview.totals[view]) * 100 : 0;
+                return (
+                  <li key={m.key} className="space-y-1.5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="pb-icon-chip h-8 w-8 shrink-0">
+                        <Icon className="h-4 w-4" strokeWidth={1.9} aria-hidden />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink">
+                        {MODULE_LABEL[m.key]}
+                      </span>
+                      <span className="text-xs text-ink-500 tabular-nums">
+                        {m.orderCount} order{m.orderCount === 1 ? "" : "s"}
+                      </span>
+                      <span className="w-28 text-right text-sm font-extrabold text-ink tabular-nums">
+                        {formatUgx(m[view])}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[rgb(var(--surface-muted))]">
+                      <div
+                        className="h-1.5 rounded-full bg-gold transition-all"
+                        style={{ width: `${Math.min(100, shareOfTotal)}%` }}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </div>
+    </SectionCard>
   );
 }
 
@@ -201,6 +226,8 @@ export default function OverviewPage() {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [integrations, setIntegrations] = useState<IntegrationsStatus | null>(null);
   const [failedPayments, setFailedPayments] = useState<FailedPayment[]>([]);
+  const [liveOrders, setLiveOrders] = useState<AdminOrderRow[]>([]);
+  const [recentActivity, setRecentActivity] = useState<ActivityLogEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<OverviewTab>("today");
   const [allIncome, setAllIncome] = useState<{
@@ -210,19 +237,25 @@ export default function OverviewPage() {
   } | null>(null);
 
   const load = useCallback(() => {
-    Promise.all([api.adminStats(), api.adminIntegrations()])
-      .then(([s, i]) => {
+    Promise.all([
+      api.adminStats(),
+      api.adminIntegrations(),
+      api.adminListOrders({ limit: 5 }).catch(() => ({ orders: [] as AdminOrderRow[] })),
+      api.adminActivityLog({ limit: 5 }).catch(() => ({ entries: [] as ActivityLogEntry[] })),
+    ])
+      .then(([s, i, o, a]) => {
         setError(null);
         setStats(s.stats);
         setIntegrations(i.integrations);
         setFailedPayments(i.recentFailedPayments);
+        setLiveOrders(o.orders);
+        setRecentActivity(a.entries);
       })
       .catch((err) => setError(errorMessage(err)));
   }, []);
 
   useEffect(() => {
     load();
-    // Once a minute. Both calls read whole tables, and a 15-second poll was enough to trip D1's 10-second row budget.
     const interval = setInterval(load, 60_000);
     return () => clearInterval(interval);
   }, [load]);
@@ -235,18 +268,18 @@ export default function OverviewPage() {
 
   if (error) {
     return (
-      <p className="m-4 rounded-xl bg-red-50 px-4 py-3 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300">
+      <p className="m-6 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
         {error}
       </p>
     );
   }
   if (!stats || !integrations) {
     return (
-      <div className="space-y-4 p-4 lg:p-7">
+      <div className="space-y-5 px-4 py-6 lg:px-8">
         <div className="admin-skeleton h-10 w-64 rounded-2xl" />
         <div className="grid gap-4 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="admin-skeleton h-32 rounded-[24px]" />
+            <div key={i} className="admin-skeleton h-36 rounded-[20px]" />
           ))}
         </div>
       </div>
@@ -260,32 +293,22 @@ export default function OverviewPage() {
   const firstName = (user?.name ?? "Admin").split(/\s+/)[0];
 
   return (
-    <div className="space-y-5 px-4 pb-8 pt-4 lg:px-7 lg:pt-5">
-      {/* Payments being mocked is the most dangerous thing to miss, so it stays a banner on every viewport. */}
-      {simulated && (
-        <section
-          role="alert"
-          className="flex items-start gap-3 rounded-[24px] border-2 border-red-500/80 bg-red-50 px-5 py-3.5 dark:bg-red-950/40"
-        >
-          <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400"
-            strokeWidth={2.25}
-            aria-hidden
-          />
-          <div className="space-y-0.5">
-            <p className="text-sm font-extrabold text-red-700 dark:text-red-400">
-              Simulated payments
-            </p>
-            <p className="text-xs leading-relaxed text-red-700 dark:text-red-300">
-              No real money moves. Every figure here is test data until mobile money is live.
-            </p>
-          </div>
-        </section>
-      )}
-
+    <div className="space-y-5 px-4 pb-8 pt-4 lg:px-8 lg:pt-6">
       {/* ======================== MOBILE OVERVIEW (< 1024px) ======================== */}
       <div className="space-y-4 lg:hidden">
-        <h1 className="text-2xl font-extrabold text-ink">Overview</h1>
+        {simulated && (
+          <section
+            role="alert"
+            className="flex items-start gap-2.5 rounded-2xl border border-amber-500/40 bg-[#fdf3df] px-4 py-3 text-[#9a6b16] dark:bg-amber-500/15 dark:text-amber-300"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            <p className="text-xs font-semibold">
+              Simulated payments — no real money moves until mobile money is live.
+            </p>
+          </section>
+        )}
+
+        <h1 className="admin-title">Overview</h1>
 
         <TabBar
           label="Overview"
@@ -308,14 +331,12 @@ export default function OverviewPage() {
               <StatCard label="Verified riders" value={stats.verifiedRiders} />
               <StatCard label="Restaurants" value={stats.totalRestaurants} />
             </section>
-            <Link href="/people/types" className="home-card flex min-h-16 items-center gap-3">
-              <span className="pb-icon-chip h-10 w-10 shrink-0">
-                <UsersRound className="h-5 w-5" aria-hidden />
+            <Link href="/people/types" className="admin-card flex min-h-14 items-center gap-3 p-4">
+              <span className="pb-icon-chip h-9 w-9 shrink-0">
+                <UsersRound className="h-4 w-4" aria-hidden />
               </span>
-              <span className="min-w-0 flex-1 text-base font-bold text-ink">
-                Every kind of user
-              </span>
-              <ChevronRight className="h-5 w-5 text-ink-500/60" aria-hidden />
+              <span className="min-w-0 flex-1 text-sm font-bold text-ink">All user types</span>
+              <ChevronRight className="h-4 w-4 text-ink-500" aria-hidden />
             </Link>
             <OrdersByModule />
           </>
@@ -323,232 +344,217 @@ export default function OverviewPage() {
 
         {tab === "money" && (
           <>
-            <Link
-              href="/income"
-              className="home-card block !bg-black-700 text-white dark:!bg-black"
-            >
-              <p className="text-sm font-semibold text-white/70">All income, last 30 days</p>
-              <p className="mt-1 text-4xl font-extrabold text-gold">
-                {allIncome ? formatUgx(allIncome.total) : "…"}
-              </p>
-              <p className="mt-1 text-sm text-white/70">
-                {allIncome
-                  ? `Rides, parcels, shopping, food, Learn, subscriptions and more. ${allIncome.counted} of ${allIncome.streams} streams totalled.`
-                  : "Every way Peebee earns."}
-              </p>
+            <Link href="/income" className="block">
+              <HeroKpiCard
+                icon={Wallet}
+                label="Income · 30 days"
+                value={allIncome ? formatUgx(allIncome.total) : "…"}
+                sub={`GMV ${formatUgx(stats.settledGmv)}`}
+                badge={allIncome ? `${allIncome.counted}/${allIncome.streams}` : undefined}
+              />
             </Link>
-            <section className="home-card">
-              <p className="text-sm font-semibold text-ink-500">Settled GMV, all time</p>
-              <p className="mt-1 text-3xl font-extrabold text-ink">
-                {formatUgx(stats.settledGmv)}
-              </p>
-            </section>
             <section className="grid grid-cols-3 gap-3">
-              <StatCard label="Pending" value={stats.paymentsByStatus.pending ?? 0} />
               <StatCard label="Paid" value={stats.paymentsByStatus.successful ?? 0} />
+              <StatCard label="Pending" value={stats.paymentsByStatus.pending ?? 0} />
               <StatCard label="Failed" value={stats.paymentsByStatus.failed ?? 0} />
             </section>
           </>
         )}
 
         {tab === "system" && (
-          <section className="home-card space-y-4">
-            <h2 className="text-lg font-extrabold text-ink">Connections</h2>
-            {integrations.mobileMoney.providers.map((provider) => (
-              <div key={provider.key} className="flex items-center gap-3 text-base">
-                {provider.configured ? (
-                  <CheckCircle2 className="h-6 w-6 shrink-0 text-green" strokeWidth={2} aria-hidden />
-                ) : (
-                  <span className="h-6 w-6 shrink-0 rounded-full bg-gold/70" aria-hidden />
-                )}
-                <span className="text-ink">
-                  {provider.displayName}: {provider.configured ? "connected" : "demo"}
-                  {provider.active
-                    ? provider.priority === 0
-                      ? " · primary"
-                      : " · fallback"
-                    : " · off"}
-                </span>
+          <SectionCard icon={CreditCard} title="Connections">
+            <div className="space-y-3">
+              {integrations.mobileMoney.providers.map((provider) => (
+                <div key={provider.key} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="font-semibold text-ink">{provider.displayName}</span>
+                  <StatusPill
+                    tone={
+                      provider.active
+                        ? provider.priority === 0
+                          ? "gold"
+                          : "green"
+                        : "muted"
+                    }
+                  >
+                    {provider.active
+                      ? provider.priority === 0
+                        ? "Primary"
+                        : "On"
+                      : "Off"}
+                  </StatusPill>
+                </div>
+              ))}
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="font-semibold text-ink">Document storage</span>
+                <StatusPill tone={integrations.storage.configured ? "green" : "muted"}>
+                  {integrations.storage.configured ? "On" : "Off"}
+                </StatusPill>
               </div>
-            ))}
-            <div className="flex items-center gap-3 text-base">
-              {integrations.storage.configured ? (
-                <CheckCircle2 className="h-6 w-6 shrink-0 text-green" strokeWidth={2} aria-hidden />
-              ) : (
-                <XCircle className="h-6 w-6 shrink-0 text-red-600" strokeWidth={2} aria-hidden />
-              )}
-              <span className="text-ink">
-                Document storage: {integrations.storage.configured ? "connected" : "not connected"}
-              </span>
             </div>
-
-            {failedPayments.length > 0 && (
-              <div className="space-y-2 border-t border-[var(--border-faint)] pt-4">
-                <p className="flex items-center gap-2 text-base font-bold text-red-700">
-                  <AlertTriangle className="h-5 w-5" strokeWidth={2} aria-hidden />
-                  Failed payments
-                </p>
-                <ul className="space-y-2">
-                  {failedPayments.map((p) => (
-                    <li
-                      key={p.id}
-                      className="flex items-center justify-between gap-2 text-sm text-ink-500"
-                    >
-                      <span className="min-w-0">
-                        {p.type} · {formatDate(p.created_at)}
-                        {p.late === "credited" && (
-                          <span className="ml-1.5 font-semibold text-green">· credited late</span>
-                        )}
-                        {p.late === "watching" && (
-                          <span className="ml-1.5 font-semibold text-gold">· watching</span>
-                        )}
-                      </span>
-                      <span className="shrink-0 text-base font-bold text-ink">
-                        {formatUgx(p.amount)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </section>
+          </SectionCard>
         )}
       </div>
 
-      {/* ======================== INDEPENDENT DESKTOP COMMAND CENTER (>= 1024px) ======================== */}
-      <div className="hidden space-y-6 lg:block">
-        {/* Customer-aligned Greeting Header */}
+      {/* ======================== DESKTOP COMMAND CENTER (>= 1024px) ======================== */}
+      <div className="hidden space-y-5 lg:block">
+        {/* Greeting Header */}
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-[28px] font-extrabold leading-tight tracking-[-0.025em] text-ink">
-              Welcome back, {firstName}
+            <p className="admin-eyebrow">{formattedTodayEyebrow()}</p>
+            <h1 className="admin-title">
+              {greetingPrefix()}, {firstName}
             </h1>
-            <p className="mt-1 text-sm font-medium text-ink-500">
-              Live command center across all Peebee functional operations and product modules.
-            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <Link
               href="/people/types"
-              className="flex items-center gap-1.5 rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-4 py-2 text-xs font-bold text-ink transition hover:border-gold/50"
+              className="admin-btn-secondary h-10 px-4 text-xs font-bold"
             >
-              <UsersRound className="h-3.5 w-3.5 text-gold" aria-hidden />
+              <UsersRound className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
               All user types
             </Link>
             <Link
               href="/orders"
-              className="admin-btn-gold flex items-center gap-1.5 !rounded-full px-4 py-2 text-xs font-extrabold"
+              className="admin-btn-gold h-10 px-4 text-xs font-extrabold"
             >
-              <Package className="h-3.5 w-3.5" aria-hidden />
+              <Package className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
               Live orders
             </Link>
           </div>
         </header>
 
-        {/* Hero Charcoal Income Pulse + 3 Circular-Chip KPI Cards */}
-        <div className="grid grid-cols-12 gap-5">
-          <Link
-            href="/income"
-            className="col-span-5 flex flex-col justify-between gap-5 rounded-[28px] border border-gold/25 bg-[#1a1a1a] p-6 text-white shadow-lg transition hover:border-gold/50"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-gold/20 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-gold-400">
-                  ● 30-Day Income
-                </span>
-                <p className="mt-3 text-3xl font-extrabold tracking-tight text-white">
-                  {allIncome ? formatUgx(allIncome.total) : "…"}
-                </p>
-                <p className="mt-1 text-xs text-white/65">
-                  {allIncome
-                    ? `${allIncome.counted} of ${allIncome.streams} income streams totalled`
-                    : "Every way Peebee earns across all modules"}
-                </p>
-              </div>
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-gold-400">
-                <ArrowUpRight className="h-4 w-4" aria-hidden />
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between border-t border-white/10 pt-3.5 text-xs">
-              <span className="text-white/65">Settled GMV (all time)</span>
-              <span className="font-extrabold text-gold-400">{formatUgx(stats.settledGmv)}</span>
-            </div>
+        {/* 4 Equal-Width KPI Cards: Obsidian Hero + 3 Crisp White Cards */}
+        <div className="grid grid-cols-4 gap-4">
+          <Link href="/income" className="block transition hover:opacity-95">
+            <HeroKpiCard
+              icon={Wallet}
+              label="Income · 30 days"
+              value={allIncome ? formatUgx(allIncome.total) : "…"}
+              sub={`GMV ${formatUgx(stats.settledGmv)}`}
+              badge={
+                allIncome
+                  ? `${allIncome.counted}/${allIncome.streams} streams`
+                  : undefined
+              }
+            />
           </Link>
 
-          <div className="col-span-7 grid grid-cols-3 gap-4">
-            <Link
-              href="/orders"
-              className="home-card flex flex-col justify-between gap-4 transition hover:border-gold/45"
-            >
-              <span className="pb-icon-chip h-11 w-11">
-                <Package className="h-5 w-5" strokeWidth={2} aria-hidden />
-              </span>
-              <div>
-                <p className="text-xs font-semibold text-ink-500">Active orders</p>
-                <p className="mt-0.5 text-2xl font-extrabold tracking-tight text-ink">
-                  {activeOrders}
-                </p>
-                <p className="mt-1 text-[11px] font-bold text-gold">
-                  {stats.paymentsByStatus.successful ?? 0} paid ·{" "}
-                  {stats.paymentsByStatus.pending ?? 0} pending
-                </p>
-              </div>
-            </Link>
+          <Link href="/orders" className="block transition hover:opacity-95">
+            <KpiCard
+              icon={Package}
+              label="Active orders"
+              value={activeOrders}
+              sub={`${stats.paymentsByStatus.successful ?? 0} paid · ${stats.paymentsByStatus.pending ?? 0} pending`}
+              subTone="gold"
+            />
+          </Link>
 
-            <Link
-              href="/people"
-              className="home-card flex flex-col justify-between gap-4 transition hover:border-gold/45"
-            >
-              <span className="pb-icon-chip h-11 w-11">
-                <Bike className="h-5 w-5" strokeWidth={2} aria-hidden />
-              </span>
-              <div>
-                <p className="text-xs font-semibold text-ink-500">Riders online</p>
-                <p className="mt-0.5 text-2xl font-extrabold tracking-tight text-ink">
-                  {stats.onlineRiders}
-                </p>
-                <p className="mt-1 text-[11px] font-bold text-gold">
-                  {stats.verifiedRiders} verified of {stats.totalRiders}
-                </p>
-              </div>
-            </Link>
+          <Link href="/people" className="block transition hover:opacity-95">
+            <KpiCard
+              icon={Bike}
+              iconTone="green"
+              label="Riders online"
+              value={stats.onlineRiders}
+              sub={`of ${stats.verifiedRiders} verified`}
+            />
+          </Link>
 
-            <Link
-              href="/people/types"
-              className="home-card flex flex-col justify-between gap-4 transition hover:border-gold/45"
-            >
-              <span className="pb-icon-chip h-11 w-11">
-                <UsersRound className="h-5 w-5" strokeWidth={2} aria-hidden />
-              </span>
-              <div>
-                <p className="text-xs font-semibold text-ink-500">Customers</p>
-                <p className="mt-0.5 text-2xl font-extrabold tracking-tight text-ink">
-                  {stats.totalCustomers}
-                </p>
-                <p className="mt-1 text-[11px] font-bold text-gold">
-                  {stats.totalRestaurants} restaurants live
-                </p>
-              </div>
-            </Link>
-          </div>
+          <Link href="/people/types" className="block transition hover:opacity-95">
+            <KpiCard
+              icon={UsersRound}
+              label="Customers"
+              value={stats.totalCustomers.toLocaleString()}
+              sub={`${stats.totalRestaurants} restaurants live`}
+              subTone="green"
+            />
+          </Link>
         </div>
 
-        {/* 2-Column Desktop Split: Modules + Orders on Left (8 cols), System Health on Right (4 cols) */}
-        <div className="grid grid-cols-12 items-start gap-6">
-          <div className="col-span-8 space-y-6">
-            {/* Customer-Style Product Modules Grid with Lucide Icon Chips */}
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-extrabold tracking-tight text-ink">Product Modules</h2>
+        {/* 2-Column Split: Live orders + Product modules (8 cols) | Payments + Activity (4 cols) */}
+        <div className="grid grid-cols-12 items-start gap-5">
+          <div className="col-span-8 space-y-5">
+            {/* Live Orders Table */}
+            <SectionCard
+              icon={Package}
+              title="Live orders"
+              count={activeOrders}
+              noPadding
+              right={
+                <Link
+                  href="/orders"
+                  className="text-xs font-bold text-[#9a7a16] hover:underline dark:text-gold-400"
+                >
+                  View all
+                </Link>
+              }
+            >
+              {liveOrders.length === 0 ? (
+                <p className="px-5 py-8 text-center text-sm text-ink-500">
+                  No orders recorded yet.
+                </p>
+              ) : (
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Order</th>
+                      <th>Customer</th>
+                      <th>Stage</th>
+                      <th className="text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {liveOrders.map((order) => (
+                      <tr key={order.id} className="cursor-pointer">
+                        <td className="font-mono text-xs font-semibold text-ink-500">
+                          <Link href={`/orders/${order.id}`} className="hover:text-ink">
+                            {order.id.slice(0, 8).toUpperCase()}
+                          </Link>
+                        </td>
+                        <td>
+                          <Link
+                            href={`/orders/${order.id}`}
+                            className="flex items-center gap-2.5"
+                          >
+                            <AvatarBadge name={order.customer_name ?? order.rider_name ?? "Order"} />
+                            <div className="min-w-0">
+                              <p className="truncate font-bold text-ink">
+                                {order.customer_name ?? orderTitle(order)}
+                              </p>
+                              <p className="truncate text-xs text-ink-500">
+                                {order.destination_area ?? order.pickup_area ?? order.type}
+                              </p>
+                            </div>
+                          </Link>
+                        </td>
+                        <td>
+                          <StatusPill tone={stageTone(order.stage)}>
+                            {stageLabel(order.stage, order.type)}
+                          </StatusPill>
+                        </td>
+                        <td className="text-right font-bold text-ink tabular-nums">
+                          {formatUgx(order.final_total ?? order.estimated_total)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </SectionCard>
+
+            {/* Product Modules */}
+            <SectionCard
+              icon={LayoutGrid}
+              title="Product modules"
+              right={
                 <Link
                   href="/settings/services"
-                  className="text-xs font-bold text-gold hover:underline"
+                  className="text-xs font-bold text-[#9a7a16] hover:underline dark:text-gold-400"
                 >
-                  Manage switches →
+                  Services switch
                 </Link>
-              </div>
-              <div className="grid grid-cols-2 gap-3.5">
+              }
+            >
+              <div className="grid grid-cols-2 gap-3">
                 {moduleGroups.map((mod) => {
                   const Icon = mod.icon;
                   const firstHref = mod.items[0]?.href ?? "/settings";
@@ -556,123 +562,153 @@ export default function OverviewPage() {
                     <Link
                       key={mod.id}
                       href={firstHref}
-                      className="home-card flex items-center gap-3.5 !p-4 transition hover:border-gold/45"
+                      className="flex items-center gap-3 rounded-2xl border border-[var(--border-faint)] p-3.5 transition hover:border-gold/50 hover:bg-[#faf8ef]/60 dark:hover:bg-white/[0.02]"
                     >
-                      <span className="pb-icon-chip h-11 w-11 shrink-0">
-                        <Icon className="h-5 w-5" strokeWidth={2} aria-hidden />
+                      <span className="pb-icon-chip h-9 w-9 shrink-0">
+                        <Icon className="h-4 w-4" strokeWidth={1.9} aria-hidden />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-sm font-bold text-ink">{mod.label}</span>
-                          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden />
-                        </div>
-                        <p className="mt-0.5 truncate text-xs text-ink-500">
+                        <p className="truncate text-sm font-bold text-ink">{mod.label}</p>
+                        <p className="truncate text-xs text-ink-500">
                           {mod.description ?? `${mod.items.length} views`}
                         </p>
                       </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-ink-500/60" aria-hidden />
                     </Link>
                   );
                 })}
               </div>
-            </section>
+            </SectionCard>
 
-            {/* Live Orders Breakdown */}
             <OrdersByModule />
           </div>
 
-          {/* Right Column: System Health, Payment Status & Failed Payments */}
+          {/* Right Column: Payments + Activity */}
           <div className="col-span-4 space-y-5">
-            <section className="home-card space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-extrabold text-ink">System &amp; Connections</h2>
-                <Link href="/settings/payments" className="text-xs font-bold text-gold hover:underline">
+            <SectionCard
+              icon={CreditCard}
+              title="Payments"
+              right={
+                <Link
+                  href="/settings/payments"
+                  className="text-xs font-bold text-[#9a7a16] hover:underline dark:text-gold-400"
+                >
                   Configure
                 </Link>
-              </div>
-
-              <div className="space-y-2.5 text-xs">
-                {integrations.mobileMoney.providers.map((provider) => (
-                  <div
-                    key={provider.key}
-                    className="flex items-center gap-2.5 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]/55 px-3 py-2.5"
-                  >
-                    {provider.configured ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-green" strokeWidth={2.2} aria-hidden />
-                    ) : (
-                      <span className="h-3.5 w-3.5 shrink-0 rounded-full bg-gold/80" aria-hidden />
-                    )}
-                    <span className="min-w-0 flex-1 truncate font-semibold text-ink">
-                      {provider.displayName}
-                    </span>
-                    <span className="shrink-0 text-[11px] font-medium text-ink-500">
-                      {provider.configured ? "Connected" : "Demo"}
-                      {provider.active
-                        ? provider.priority === 0
-                          ? " · Primary"
-                          : " · Fallback"
-                        : " · Off"}
-                    </span>
+              }
+            >
+              <div className="space-y-4">
+                <div className="grid grid-cols-3 gap-2.5 text-center">
+                  <div className="rounded-xl bg-[#f5f3ec] px-2 py-3 dark:bg-white/[0.04]">
+                    <p className="text-[11px] font-medium text-ink-500">Paid</p>
+                    <p className="mt-0.5 text-lg font-extrabold text-ink tabular-nums">
+                      {stats.paymentsByStatus.successful ?? 0}
+                    </p>
                   </div>
-                ))}
+                  <div className="rounded-xl bg-[#f5f3ec] px-2 py-3 dark:bg-white/[0.04]">
+                    <p className="text-[11px] font-medium text-ink-500">Pending</p>
+                    <p className="mt-0.5 text-lg font-extrabold text-ink tabular-nums">
+                      {stats.paymentsByStatus.pending ?? 0}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-[#f5f3ec] px-2 py-3 dark:bg-white/[0.04]">
+                    <p className="text-[11px] font-medium text-ink-500">Failed</p>
+                    <p className="mt-0.5 text-lg font-extrabold text-ink tabular-nums">
+                      {stats.paymentsByStatus.failed ?? 0}
+                    </p>
+                  </div>
+                </div>
 
-                <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]/55 px-3 py-2.5">
-                  {integrations.storage.configured ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-green" strokeWidth={2.2} aria-hidden />
-                  ) : (
-                    <XCircle className="h-4 w-4 shrink-0 text-red-600" strokeWidth={2.2} aria-hidden />
-                  )}
-                  <span className="min-w-0 flex-1 truncate font-semibold text-ink">
-                    Document storage
-                  </span>
-                  <span className="shrink-0 text-[11px] font-medium text-ink-500">
-                    {integrations.storage.configured ? "Connected" : "Off"}
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 border-t border-[var(--border-faint)] pt-3 text-center">
-                <div className="rounded-xl bg-[rgb(var(--surface-muted))]/60 p-2">
-                  <p className="text-[11px] font-semibold text-ink-500">Paid</p>
-                  <p className="text-base font-extrabold text-ink">
-                    {stats.paymentsByStatus.successful ?? 0}
-                  </p>
-                </div>
-                <div className="rounded-xl bg-[rgb(var(--surface-muted))]/60 p-2">
-                  <p className="text-[11px] font-semibold text-ink-500">Pending</p>
-                  <p className="text-base font-extrabold text-ink">
-                    {stats.paymentsByStatus.pending ?? 0}
-                  </p>
-                </div>
-                <div className="rounded-xl bg-[rgb(var(--surface-muted))]/60 p-2">
-                  <p className="text-[11px] font-semibold text-ink-500">Failed</p>
-                  <p className="text-base font-extrabold text-ink">
-                    {stats.paymentsByStatus.failed ?? 0}
-                  </p>
-                </div>
-              </div>
-
-              {failedPayments.length > 0 && (
-                <div className="space-y-2 border-t border-[var(--border-faint)] pt-3">
-                  <p className="flex items-center gap-1.5 text-xs font-extrabold text-red-600 dark:text-red-400">
-                    <AlertTriangle className="h-4 w-4" strokeWidth={2.2} aria-hidden />
-                    Recent failed payments ({failedPayments.length})
-                  </p>
-                  <ul className="space-y-2">
-                    {failedPayments.slice(0, 5).map((p) => (
-                      <li
-                        key={p.id}
-                        className="flex items-center justify-between gap-2 text-xs text-ink-500"
+                <ul className="divide-y divide-[var(--border-faint)]">
+                  {integrations.mobileMoney.providers.map((provider) => (
+                    <li
+                      key={provider.key}
+                      className="flex items-center justify-between gap-2 py-2.5 text-[13px]"
+                    >
+                      <span className="truncate font-medium text-ink-500">
+                        {provider.displayName}
+                      </span>
+                      <StatusPill
+                        tone={
+                          provider.active
+                            ? provider.priority === 0
+                              ? "gold"
+                              : "green"
+                            : "muted"
+                        }
                       >
-                        <span className="min-w-0 truncate">
-                          {p.type} · {formatDate(p.created_at)}
-                        </span>
-                        <span className="shrink-0 font-bold text-ink">{formatUgx(p.amount)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                        {provider.active
+                          ? provider.priority === 0
+                            ? "Primary"
+                            : "On"
+                          : "Off"}
+                      </StatusPill>
+                    </li>
+                  ))}
+                  <li className="flex items-center justify-between gap-2 py-2.5 text-[13px]">
+                    <span className="truncate font-medium text-ink-500">Document storage</span>
+                    <StatusPill tone={integrations.storage.configured ? "green" : "muted"}>
+                      {integrations.storage.configured ? "On" : "Off"}
+                    </StatusPill>
+                  </li>
+                </ul>
+
+                {failedPayments.length > 0 && (
+                  <div className="space-y-2 border-t border-[var(--border-faint)] pt-3">
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-red-600 dark:text-red-400">
+                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+                      Recent failed ({failedPayments.length})
+                    </p>
+                    <ul className="space-y-1.5">
+                      {failedPayments.slice(0, 3).map((p) => (
+                        <li
+                          key={p.id}
+                          className="flex items-center justify-between gap-2 text-xs text-ink-500"
+                        >
+                          <span className="truncate">
+                            {p.type} · {formatDate(p.created_at)}
+                          </span>
+                          <span className="shrink-0 font-bold text-ink tabular-nums">
+                            {formatUgx(p.amount)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </SectionCard>
+
+            {/* Activity Preview */}
+            <SectionCard
+              icon={ClipboardList}
+              title="Activity"
+              right={
+                <Link
+                  href="/activity"
+                  className="text-xs font-bold text-[#9a7a16] hover:underline dark:text-gold-400"
+                >
+                  View all
+                </Link>
+              }
+            >
+              {recentActivity.length === 0 ? (
+                <p className="text-xs text-ink-500">No recent activity.</p>
+              ) : (
+                <ul className="divide-y divide-[var(--border-faint)]">
+                  {recentActivity.map((entry) => (
+                    <li key={entry.id} className="py-2.5 first:pt-0 last:pb-0">
+                      <p className="truncate text-[13px] font-semibold text-ink">
+                        {entry.summary}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-ink-500">
+                        {entry.actor_name} · {formatDate(entry.created_at)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
               )}
-            </section>
+            </SectionCard>
           </div>
         </div>
       </div>

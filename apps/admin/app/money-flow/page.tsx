@@ -195,27 +195,72 @@ export default function MoneyFlowPage() {
 function Report({ report }: { report: Report | null }) {
   if (!report?.available || !report.totals) return null;
   const t = report.totals;
-  const cell = (n: number) => <span className="text-ink">{ugx(n)}</span>;
+  const gross = Math.max(1, t.customer_pays || t.gross || 1);
+  const pct = (v: number) => `${((v / gross) * 100).toFixed(1)}%`;
+  const rows = [
+    { party: "Riders, drivers & merchants", share: pct(t.provider_share), amount: t.provider_share },
+    { party: "Peebee", share: pct(t.platform_net), amount: t.platform_net },
+    { party: "Tax", share: pct(t.tax_total), amount: t.tax_total },
+    { party: "Gateways", share: pct(t.gateway_fee), amount: t.gateway_fee },
+    { party: "Maintenance reserve", share: pct(t.maintenance), amount: t.maintenance },
+  ];
+
   return (
-    <Card title={`Last ${report.days} days`} hint={`${t.orders.toLocaleString("en-UG")} settled rides and deliveries. Customers paid ${ugx(t.customer_pays)}.`}>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {[["Rider / driver received", t.provider_share], ["Peebee commission", t.commission], ["Gateway fees", t.gateway_fee], ["Tax", t.tax_total], ["Maintenance reserve", t.maintenance], ["Discounts Peebee funded", t.promo_cost]].map(([label, n]) => (
-          <div key={String(label)} className="rounded-xl bg-surface-muted p-3"><p className="text-xs text-ink-500">{label}</p><p className="mt-0.5 text-[15px] font-bold text-ink">{ugx(Number(n))}</p></div>
-        ))}
-      </div>
-      <p className="text-sm text-ink-500">Peebee kept <strong className="text-ink">{ugx(t.platform_net)}</strong> after fees, tax and discounts{t.service_fee > 0 ? ` (plus ${ugx(t.service_fee)} of service fees)` : ""}.</p>
-      {report.taxPayable.length > 0 && (
-        <div>
-          <p className="mb-1 text-xs font-semibold text-ink-500">Tax to pay</p>
-          <ul className="space-y-1 text-sm">{report.taxPayable.map((x) => <li key={x.id} className="flex justify-between"><span className="text-ink">{x.name}</span><strong className="text-ink">{ugx(x.amount)}</strong></li>)}</ul>
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="admin-card p-5">
+          <p className="text-xs font-medium text-ink-500">Customers paid</p>
+          <p className="mt-1 text-2xl font-extrabold text-ink tabular-nums">
+            {ugx(t.customer_pays)}
+          </p>
         </div>
-      )}
-      {report.byModule.length > 0 && (
-        <ul className="space-y-1.5 text-xs text-ink-500">
-          {report.byModule.map((r) => <li key={r.module}><strong className="text-ink">{MONEY_MODULE_LABEL[r.module]}</strong> · {r.orders} orders · {cell(r.gross)} · commission {cell(r.commission)} · gateway {cell(r.gateway_fee)} · tax {cell(r.tax_total)}</li>)}
-        </ul>
-      )}
-    </Card>
+        <div className="admin-card p-5">
+          <p className="text-xs font-medium text-ink-500">Peebee kept</p>
+          <p className="mt-1 text-2xl font-extrabold text-ink tabular-nums">
+            {ugx(t.platform_net)}
+          </p>
+          <p className="mt-1 text-xs font-semibold text-[#9a7a16]">{pct(t.platform_net)}</p>
+        </div>
+        <div className="admin-card p-5">
+          <p className="text-xs font-medium text-ink-500">Gateway fees</p>
+          <p className="mt-1 text-2xl font-extrabold text-ink tabular-nums">
+            {ugx(t.gateway_fee)}
+          </p>
+          <p className="mt-1 text-xs text-ink-500">{pct(t.gateway_fee)}</p>
+        </div>
+        <div className="admin-card p-5">
+          <p className="text-xs font-medium text-ink-500">Tax set aside</p>
+          <p className="mt-1 text-2xl font-extrabold text-ink tabular-nums">
+            {ugx(t.tax_total)}
+          </p>
+          <p className="mt-1 text-xs text-ink-500">{pct(t.tax_total)}</p>
+        </div>
+      </div>
+
+      <div className="admin-table-card overflow-x-auto">
+        <div className="border-b border-[var(--border-faint)] px-5 py-4">
+          <h2 className="text-[15px] font-extrabold text-ink">Where each shilling goes</h2>
+        </div>
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Party</th>
+              <th className="text-right">Share</th>
+              <th className="text-right">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.party}>
+                <td className="font-semibold text-ink">{r.party}</td>
+                <td className="text-right font-bold text-ink tabular-nums">{r.share}</td>
+                <td className="text-right font-bold text-ink tabular-nums">{ugx(r.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 

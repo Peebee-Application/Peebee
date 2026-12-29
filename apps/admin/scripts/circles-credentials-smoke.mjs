@@ -71,7 +71,7 @@ try {
       await assertShell();
     };
     const draft = page.locator("#circles-private-key");
-    const save = page.getByRole("button", { name: "Save settings", exact: true });
+    const save = page.getByRole("button", { name: "Save changes", exact: true });
     await pick([]); // Cancel: page and original settings stay usable.
     assert.equal(await draft.inputValue(), "");
     assert.equal(writes.length, 0);

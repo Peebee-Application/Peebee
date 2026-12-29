@@ -1,18 +1,18 @@
 "use client";
 
-import { Fold } from "../../components/Fold";
-import { MODULES, MODULE_CLUSTERS, PRACTICE_MODULES, resolveModuleAvailability, type ModuleFlags, type PracticeWorldStatus } from "@peebee/shared";
-import Link from "next/link";
+import {
+  MODULE_CLUSTERS,
+  PRACTICE_MODULES,
+  resolveModuleAvailability,
+  type ModuleFlags,
+  type PracticeWorldStatus,
+} from "@peebee/shared";
+import { ChevronDown, FlaskConical, RotateCcw, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { SettingsPageShell } from "../../components/SettingsPageShell";
+import { PageHeader } from "../../components/SettingsPageShell";
+import { StatusPill, ToolbarSearch } from "../../components/ui/AdminKit";
 import { Switch } from "../../components/ui/Switch";
 import { api, errorMessage } from "../../lib/api";
-
-const COVERAGE_CLASS: Record<"full" | "partial" | "none", string> = {
-  full: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200",
-  partial: "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200",
-  none: "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-200",
-};
 
 export default function PracticePage() {
   const [flags, setFlags] = useState<ModuleFlags | null>(null);
@@ -22,106 +22,349 @@ export default function PracticePage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [clusterFilter, setClusterFilter] = useState("all");
+  const [coverageFilter, setCoverageFilter] = useState<"all" | "full" | "empty">("all");
+  const [clusterOpen, setClusterOpen] = useState(false);
+  const [covOpen, setCovOpen] = useState(false);
 
   useEffect(() => {
-    api.adminGetModules()
-      .then((r) => { setFlags(r.modules.flags); setPracticeMode(r.practiceModeEnabled); setSharedWorld(r.practiceSharedWorld); })
+    api
+      .adminGetModules()
+      .then((r) => {
+        setFlags(r.modules.flags);
+        setPracticeMode(r.practiceModeEnabled);
+        setSharedWorld(r.practiceSharedWorld);
+      })
       .catch((err) => setError(errorMessage(err)))
       .finally(() => setLoading(false));
     api.adminPracticeWorld().then(setWorld).catch(() => undefined);
   }, []);
 
   async function worldAction(label: string, run: () => Promise<unknown>) {
-    setBusy(label); setError(null);
-    try { await run(); setWorld(await api.adminPracticeWorld()); } catch (err) { setError(errorMessage(err)); } finally { setBusy(null); }
+    setBusy(label);
+    setError(null);
+    try {
+      await run();
+      setWorld(await api.adminPracticeWorld());
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function save(label: string, update: Parameters<typeof api.adminUpdateModules>[0]) {
-    setBusy(label); setError(null);
+    setBusy(label);
+    setError(null);
     try {
       const r = await api.adminUpdateModules(update);
-      setFlags(r.modules.flags); setPracticeMode(r.practiceModeEnabled); setSharedWorld(r.practiceSharedWorld);
-    } catch (err) { setError(errorMessage(err)); }
-    finally { setBusy(null); }
+      setFlags(r.modules.flags);
+      setPracticeMode(r.practiceModeEnabled);
+      setSharedWorld(r.practiceSharedWorld);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
   }
 
   const available = useMemo(() => (flags ? resolveModuleAvailability(flags) : null), [flags]);
   const totals = useMemo(() => {
     const filled = PRACTICE_MODULES.filter((m) => (world?.coverage?.[m.key] ?? 0) > 0).length;
-    return { filled, empty: PRACTICE_MODULES.length - filled, known: !!world?.coverage };
+    return { filled, total: PRACTICE_MODULES.length };
   }, [world]);
 
+  const clusterLabelById = useMemo(
+    () => Object.fromEntries(MODULE_CLUSTERS.map((c) => [c.id, c.label])),
+    []
+  );
+
+  const filteredModules = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return PRACTICE_MODULES.filter((m) => {
+      if (clusterFilter !== "all" && m.cluster !== clusterFilter) return false;
+      const count = world?.coverage?.[m.key] ?? 0;
+      if (coverageFilter === "full" && count === 0) return false;
+      if (coverageFilter === "empty" && count > 0) return false;
+      if (q && !`${m.label} ${clusterLabelById[m.cluster] ?? ""}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [search, clusterFilter, coverageFilter, world, clusterLabelById]);
+
   return (
-    <SettingsPageShell title="Practice" description="One simulated world for every app: people, content, rides, stores and channels that behave like the real thing without touching real money, orders or people." loading={loading}>
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      {flags && available && (
-        <div className="space-y-5">
-          <Fold head={<label className="flex items-start gap-3">
-              <Switch aria-label="Practice mode" checked={practiceMode} disabled={busy === "mode"} onChange={(e) => save("mode", { practiceModeEnabled: e.target.checked })} className="mt-0.5 shrink-0" />
-              <span className="min-w-0">
-                <span className="block text-sm font-bold text-ink">Practice mode {practiceMode ? "is available" : "is off"}</span>
-                <span className="block text-xs text-ink-500">Lets customers, riders, restaurants, merchants, fuel attendants and learners open the simulated world from their account. Nothing in it creates a real order, moves a balance, notifies a person or reaches a payment provider.</span>
-              </span>
-            </label>}>
-            <label className="flex items-start gap-3">
-              <Switch aria-label="Shared practice world" checked={sharedWorld} disabled={busy === "shared"} onChange={(e) => save("shared", { practiceSharedWorld: e.target.checked })} className="mt-0.5 shrink-0" />
-              <span className="min-w-0">
-                <span className="block text-sm font-bold text-ink">{sharedWorld ? "Practice runs on the shared world" : "Practice runs on each person\u2019s own device"}</span>
-                <span className="block text-xs text-ink-500">On each device (recommended) is free: the app plays the whole journey itself with sample people and screens, and nothing is stored on the platform. The shared world keeps demo people and orders on the server so practising riders, merchants and restaurants see what practising customers do, but a background job reads the database every 2 minutes to keep it busy. It is always on while the whole platform is in sandbox.</span>
-              </span>
-            </label>
-            <p className="text-xs text-ink-500">Which modules exist in the practice world is set on <Link href="/settings/services" className="font-bold text-ink underline">Services</Link> (Practice tab). A module can be on there while it is still off in Live. Manage which Clarion examples appear on live discovery on <Link href="/settings/clarion#practice-discovery" className="font-bold text-ink underline">Clarion settings</Link>.</p>
-          </Fold>
+    <div className="space-y-5 px-4 pb-10 pt-4 lg:px-8 lg:pt-6">
+      <PageHeader
+        eyebrow="Operations & Support"
+        title="Practice world"
+        actions={
+          <>
+            <button
+              type="button"
+              disabled={!!busy || !world?.seeded}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Clear every practice order and put demo balances back? Real data is not touched."
+                  )
+                ) {
+                  void worldAction("reset", () => api.adminResetPractice());
+                }
+              }}
+              className="admin-btn-secondary h-10 px-4 text-xs font-bold disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+              {busy === "reset" ? "Resetting…" : "Reset world"}
+            </button>
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => worldAction("seed", () => api.adminSeedPractice())}
+              className="admin-btn-gold h-10 px-4 text-xs font-extrabold disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden />
+              {busy === "seed" ? "Working…" : "Fill empty modules"}
+            </button>
+          </>
+        }
+      />
 
-          <Fold head={<div>
-              <h2 className="text-base font-bold text-ink">The shared practice world</h2>
-              <p className="text-xs text-ink-500">
-                One set of demo people, shops, menus and orders, the same data the platform-wide Sandbox shows. Practising users act as a demo persona inside it, so a demo customer&rsquo;s order reaches practising riders, merchants and restaurants.
-                {world?.platformEnvironment === "sandbox" ? " The whole platform is in sandbox right now, so everyone sees it." : " The platform is live, so only people who start practice see it."} Switch the whole platform on <Link href="/settings/platform" className="font-bold text-ink underline">Platform state</Link>.
-              </p>
-            </div>}>
-            {world && (
-              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {([["Customers", world.counts.customers], ["Riders", world.counts.riders], ["Merchants", world.counts.merchants], ["Restaurants", world.counts.restaurants], ["Stores", world.counts.stores], ["Products", world.counts.products], ["Dishes", world.counts.menuItems], ["Orders", world.counts.orders]] as const).map(([label, n]) => (
-                  <div key={label} className="rounded-xl bg-[rgb(var(--surface-muted))] px-3 py-2"><dt className="text-[11px] font-semibold text-ink-500">{label}</dt><dd className="text-lg font-bold text-ink">{n}</dd></div>
-                ))}
-              </dl>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={!!busy} onClick={() => worldAction("seed", () => api.adminSeedPractice())} className="admin-btn-gold min-h-10 px-4 text-sm font-bold">{busy === "seed" ? "Working…" : world?.seeded ? "Add anything missing" : "Lay down the practice world"}</button>
-              <button type="button" disabled={!!busy || !world?.seeded} onClick={() => worldAction("orders", () => api.adminPracticeOrders())} className="min-h-10 rounded-full border border-[var(--border-faint)] px-4 text-sm font-bold text-ink disabled:opacity-50">{busy === "orders" ? "Working…" : "Demo customers place orders now"}</button>
-              <button type="button" disabled={!!busy || !world?.seeded} onClick={() => { if (window.confirm("Clear every practice order and put demo balances back? Real data is not touched.")) void worldAction("reset", () => api.adminResetPractice()); }} className="min-h-10 rounded-full border border-red-300 px-4 text-sm font-bold text-red-700 disabled:opacity-50">{busy === "reset" ? "Working…" : "Reset practice orders and money"}</button>
-            </div>
-          </Fold>
+      {error && (
+        <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+          {error}
+        </p>
+      )}
 
-          <Fold title="What the practice world holds">
-            <p className="text-xs text-ink-500">
-              {totals.known ? `${totals.filled} of ${PRACTICE_MODULES.length} modules have demo data${totals.empty ? `; ${totals.empty} are empty and listed below` : ""}.` : "Lay the practice world down to see what each module holds."} The number beside each module is how many demo records it has right now.
-            </p>
-          </Fold>
-
-          {MODULE_CLUSTERS.filter((c) => PRACTICE_MODULES.some((m) => m.cluster === c.id)).map((cluster) => (
-            <section key={cluster.id} className="home-card space-y-3">
-              <h2 className="text-base font-bold text-ink">{cluster.label}</h2>
-              <ul className="divide-y divide-[var(--border-faint)]">
-                {PRACTICE_MODULES.filter((m) => m.cluster === cluster.id).map((m) => {
-                  const on = available[m.key]!.practice;
-                  return (
-                    <li key={m.key} className="space-y-1 py-3 first:pt-0 last:pb-0" style={{ paddingLeft: (m.key.split(".").length - 1) * 16 }}>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-ink">{m.label}</span>
-                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${(world?.coverage?.[m.key] ?? 0) > 0 ? COVERAGE_CLASS.full : COVERAGE_CLASS.none}`}>{world?.coverage ? ((world.coverage[m.key] ?? 0) > 0 ? `${world.coverage[m.key]} records` : "Empty") : "Not laid down"}</span>
-                        <span className="rounded-full bg-[rgb(var(--surface-muted))] px-2 py-0.5 text-[11px] font-bold text-ink-500">{on ? "On in Practice" : "Off in Practice"}</span>
-                      </div>
-                      {m.practice.has.length > 0 && <p className="text-xs text-ink-500"><span className="font-semibold text-ink">Has:</span> {m.practice.has.join(", ")}</p>}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
+      {loading ? (
+        <div className="grid gap-4 md:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="admin-skeleton h-24 rounded-[20px]" />
           ))}
         </div>
+      ) : (
+        flags &&
+        available && (
+          <>
+            {/* Top 3 Control Cards */}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <label className="admin-card px-5 py-4">
+                <Switch
+                  aria-label="Practice mode"
+                  checked={practiceMode}
+                  disabled={busy === "mode"}
+                  onChange={(e) => save("mode", { practiceModeEnabled: e.target.checked })}
+                />
+                <span>
+                  <span className="block text-sm font-extrabold text-ink">Practice mode</span>
+                  <span className="mt-0.5 block text-xs text-ink-500">
+                    ?practice=ui in every app
+                  </span>
+                </span>
+              </label>
+
+              <label className="admin-card px-5 py-4">
+                <Switch
+                  aria-label="Shared world"
+                  checked={sharedWorld}
+                  disabled={busy === "shared"}
+                  onChange={(e) => save("shared", { practiceSharedWorld: e.target.checked })}
+                />
+                <span>
+                  <span className="block text-sm font-extrabold text-ink">Shared world</span>
+                  <span className="mt-0.5 block text-xs text-ink-500">
+                    Everyone sees one world
+                  </span>
+                </span>
+              </label>
+
+              <div className="admin-card flex items-center gap-3.5 px-5 py-4">
+                <span className="pb-icon-chip h-10 w-10 shrink-0">
+                  <FlaskConical className="h-[18px] w-[18px]" strokeWidth={1.9} aria-hidden />
+                </span>
+                <div>
+                  <p className="text-xs font-medium text-ink-500">Modules filled</p>
+                  <p className="text-xl font-extrabold text-ink tabular-nums">
+                    {totals.filled} / {totals.total}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Filter Toolbar */}
+            <div className="admin-toolbar">
+              <ToolbarSearch
+                value={search}
+                onChange={setSearch}
+                placeholder="Search modules"
+              />
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClusterOpen((v) => !v);
+                    setCovOpen(false);
+                  }}
+                  className="admin-btn-secondary h-10 px-3.5 text-xs"
+                >
+                  <span className="text-ink-500">Cluster</span>
+                  <span className="font-bold text-ink">
+                    {clusterFilter === "all" ? "All" : clusterLabelById[clusterFilter]}
+                  </span>
+                  <ChevronDown className="h-3.5 w-3.5 text-ink-500" aria-hidden />
+                </button>
+                {clusterOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-10"
+                      onClick={() => setClusterOpen(false)}
+                      aria-hidden
+                    />
+                    <div className="absolute left-0 z-20 mt-2 w-48 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-1.5 shadow-xl">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClusterFilter("all");
+                          setClusterOpen(false);
+                        }}
+                        className={`block w-full rounded-xl px-3 py-2 text-left text-xs ${
+                          clusterFilter === "all"
+                            ? "bg-[#f5f0df] font-bold text-ink"
+                            : "font-medium text-ink hover:bg-black/[0.03]"
+                        }`}
+                      >
+                        All
+                      </button>
+                      {MODULE_CLUSTERS.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setClusterFilter(c.id);
+                            setClusterOpen(false);
+                          }}
+                          className={`block w-full rounded-xl px-3 py-2 text-left text-xs ${
+                            clusterFilter === c.id
+                              ? "bg-[#f5f0df] font-bold text-ink"
+                              : "font-medium text-ink hover:bg-black/[0.03]"
+                          }`}
+                        >
+                          {c.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCovOpen((v) => !v);
+                    setClusterOpen(false);
+                  }}
+                  className="admin-btn-secondary h-10 px-3.5 text-xs"
+                >
+                  <span className="text-ink-500">Coverage</span>
+                  <span className="font-bold text-ink capitalize">{coverageFilter}</span>
+                  <ChevronDown className="h-3.5 w-3.5 text-ink-500" aria-hidden />
+                </button>
+                {covOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-10"
+                      onClick={() => setCovOpen(false)}
+                      aria-hidden
+                    />
+                    <div className="absolute left-0 z-20 mt-2 w-40 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-1.5 shadow-xl">
+                      {(["all", "full", "empty"] as const).map((cov) => (
+                        <button
+                          key={cov}
+                          type="button"
+                          onClick={() => {
+                            setCoverageFilter(cov);
+                            setCovOpen(false);
+                          }}
+                          className={`block w-full rounded-xl px-3 py-2 text-left text-xs capitalize ${
+                            coverageFilter === cov
+                              ? "bg-[#f5f0df] font-bold text-ink"
+                              : "font-medium text-ink hover:bg-black/[0.03]"
+                          }`}
+                        >
+                          {cov}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <span className="ml-auto text-xs font-medium text-ink-500 tabular-nums">
+                {filteredModules.length} modules
+              </span>
+            </div>
+
+            {/* Modules Table */}
+            <div className="admin-table-card overflow-x-auto">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Module</th>
+                    <th>Cluster</th>
+                    <th className="text-right">Records</th>
+                    <th>Coverage</th>
+                    <th>Practice</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredModules.map((m) => {
+                    const count = world?.coverage?.[m.key] ?? 0;
+                    const on = available[m.key]?.practice ?? false;
+                    return (
+                      <tr key={m.key}>
+                        <td className="font-bold text-ink">{m.label}</td>
+                        <td className="text-ink-500">{clusterLabelById[m.cluster] ?? m.cluster}</td>
+                        <td className="text-right font-bold text-ink tabular-nums">{count}</td>
+                        <td>
+                          <StatusPill tone={count > 0 ? "green" : "red"}>
+                            {count > 0 ? "Full" : "Empty"}
+                          </StatusPill>
+                        </td>
+                        <td>
+                          <Switch
+                            checked={on}
+                            disabled={busy === m.key}
+                            onChange={(e) =>
+                              save(m.key, {
+                                practice: { [m.key]: e.target.checked },
+                              })
+                            }
+                            aria-label={`Toggle ${m.label} in practice`}
+                          />
+                        </td>
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            disabled={!!busy}
+                            onClick={() => worldAction("seed", () => api.adminSeedPractice())}
+                            className="admin-btn-secondary h-8 px-3.5 text-xs font-bold disabled:opacity-50"
+                          >
+                            {count > 0 ? "Refill" : "Fill"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )
       )}
-    </SettingsPageShell>
+    </div>
   );
 }

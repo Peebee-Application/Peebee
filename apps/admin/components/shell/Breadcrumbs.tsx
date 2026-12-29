@@ -64,15 +64,15 @@ export function Breadcrumbs({ inline = false }: { inline?: boolean }) {
           : "admin-crumbs hidden px-4 pt-4 lg:block lg:px-8 lg:pt-6"
       }
     >
-      <ol className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-ink-500">
+      <ol className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-medium text-ink-500">
         <li>
-          <span className="rounded-md bg-gold/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-gold">
+          <span className="rounded-md bg-gold/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#9a7a16] dark:text-gold-400">
             {zoneLabel}
           </span>
         </li>
         {crumbs.map((c, i) => (
-          <li key={i} className="flex items-center gap-1.5 min-w-0">
-            <ChevronRight className="h-3 w-3 shrink-0 opacity-50" aria-hidden />
+          <li key={i} className="flex min-w-0 items-center gap-1.5">
+            <ChevronRight className="h-3 w-3 shrink-0 opacity-45" aria-hidden />
             {c.href ? (
               <Link href={c.href} className="truncate hover:text-ink">
                 {c.label}
