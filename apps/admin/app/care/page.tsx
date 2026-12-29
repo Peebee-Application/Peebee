@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { CareAdminIncident, CareBookingPolicies, CareFeatureFlags } from "@peebee/shared";
+import type { CareAdminIncident, CareBookingPolicies, CareFeatureFlags, CareSubscriptionPlan } from "@peebee/shared";
 import { api, errorMessage } from "../../lib/api";
 
-type AdminTab = "verifications" | "flags" | "dashboard" | "history";
+type AdminTab = "verifications" | "flags" | "plans" | "dashboard" | "history";
 
 export default function AdminCarePage() {
   const [tab, setTab] = useState<AdminTab>("verifications");
@@ -14,6 +14,7 @@ export default function AdminCarePage() {
 
   const [flags, setFlags] = useState<CareFeatureFlags | null>(null);
   const [policies, setPolicies] = useState<CareBookingPolicies | null>(null);
+  const [plans, setPlans] = useState<CareSubscriptionPlan[]>([]);
   const [pending, setPending] = useState<{
     facilities: Array<{ id: string; name: string; facility_type: string; license_number: string; district: string }>;
     practitioners: Array<{ id: string; full_name: string; registration_number: string; practitioner_type: string }>;
@@ -30,9 +31,10 @@ export default function AdminCarePage() {
     setLoading(true);
     setError(null);
     try {
-      const [flagRes, polRes, pendRes, histRes, dashRes, incRes] = await Promise.all([
+      const [flagRes, polRes, planRes, pendRes, histRes, dashRes, incRes] = await Promise.all([
         api.careAdminFeatureFlags(),
         api.careAdminPolicies(),
+        api.careSubscriptionPlans(),
         api.careAdminPendingVerifications(),
         api.careAdminVerificationHistory(),
         api.careAdminDashboard(),
@@ -40,6 +42,7 @@ export default function AdminCarePage() {
       ]);
       setFlags(flagRes.flags);
       setPolicies(polRes.policies);
+      setPlans(planRes.plans ?? []);
       setPending(pendRes);
       setHistory(histRes.history ?? []);
       setDashboard(dashRes);
@@ -115,6 +118,7 @@ export default function AdminCarePage() {
           [
             ["verifications", `Verifications (${pending.facilities.length + pending.practitioners.length + pending.affiliations.length})`],
             ["flags", "Feature Gates & Policies"],
+            ["plans", "Subscription Plans"],
             ["dashboard", "Dashboard & Incidents"],
             ["history", "Verification History"],
           ] as const
@@ -238,6 +242,117 @@ export default function AdminCarePage() {
               </button>
             </form>
           )}
+        </section>
+      )}
+
+      {tab === "plans" && (
+        <section className="space-y-3">
+          <div className="rounded-2xl bg-white p-5 shadow-sm space-y-3">
+            <h2 className="text-base font-semibold">Software Subscription Packages (Fixed SaaS — Zero Consultation Commissions)</h2>
+            {plans.length === 0 ? (
+              <p className="text-sm text-neutral-500">No subscription plans loaded.</p>
+            ) : (
+              plans.map((p, idx) => (
+                <div key={p.code} className="rounded-xl border p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-sm">{p.name} <span className="text-xs font-mono text-neutral-500">({p.code})</span></p>
+                      <p className="text-xs text-neutral-500">Target: {p.target_type}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setError(null);
+                        try {
+                          await api.careAdminUpdatePlan(p.code, {
+                            monthly_fee_ugx: Number(p.monthly_fee_ugx),
+                            sms_allowance: Number(p.sms_allowance),
+                            additional_sms_fee_ugx: Number(p.additional_sms_fee_ugx),
+                            max_staff_seats: Number(p.max_staff_seats),
+                            max_doctors: Number(p.max_doctors),
+                          });
+                          setNotice(`Saved subscription plan ${p.name}.`);
+                          await loadAll();
+                        } catch (e) {
+                          setError(errorMessage(e));
+                        }
+                      }}
+                      className="rounded-xl bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white"
+                    >
+                      Save Plan
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 text-xs">
+                    <label className="space-y-1">
+                      <span>Monthly UGX</span>
+                      <input
+                        type="number"
+                        value={p.monthly_fee_ugx}
+                        onChange={(e) => {
+                          const next = [...plans];
+                          next[idx] = { ...p, monthly_fee_ugx: Number(e.target.value) };
+                          setPlans(next);
+                        }}
+                        className="w-full rounded-lg border px-2 py-1 text-sm"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span>SMS Cap</span>
+                      <input
+                        type="number"
+                        value={p.sms_allowance}
+                        onChange={(e) => {
+                          const next = [...plans];
+                          next[idx] = { ...p, sms_allowance: Number(e.target.value) };
+                          setPlans(next);
+                        }}
+                        className="w-full rounded-lg border px-2 py-1 text-sm"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span>Extra SMS UGX</span>
+                      <input
+                        type="number"
+                        value={p.additional_sms_fee_ugx}
+                        onChange={(e) => {
+                          const next = [...plans];
+                          next[idx] = { ...p, additional_sms_fee_ugx: Number(e.target.value) };
+                          setPlans(next);
+                        }}
+                        className="w-full rounded-lg border px-2 py-1 text-sm"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span>Max Staff</span>
+                      <input
+                        type="number"
+                        value={p.max_staff_seats}
+                        onChange={(e) => {
+                          const next = [...plans];
+                          next[idx] = { ...p, max_staff_seats: Number(e.target.value) };
+                          setPlans(next);
+                        }}
+                        className="w-full rounded-lg border px-2 py-1 text-sm"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span>Max Doctors</span>
+                      <input
+                        type="number"
+                        value={p.max_doctors}
+                        onChange={(e) => {
+                          const next = [...plans];
+                          next[idx] = { ...p, max_doctors: Number(e.target.value) };
+                          setPlans(next);
+                        }}
+                        className="w-full rounded-lg border px-2 py-1 text-sm"
+                      />
+                    </label>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </section>
       )}
 
