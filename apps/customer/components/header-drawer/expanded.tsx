@@ -1,7 +1,7 @@
 "use client";
 
 import type { WalletLedgerEntry } from "@peebee/shared";
-import type { DiscoverySettings } from "@peebee/shared/account-username";
+import type { AccountUsername, DiscoverySettings } from "@peebee/shared/account-username";
 import {
   MATCHING_MODE_DESCRIPTIONS,
   MATCHING_MODE_LABELS,
@@ -77,6 +77,7 @@ import { ProfilePhoto } from "../ProfilePhoto";
 import { SavedLocations } from "../SavedLocations";
 import { DeleteAccountPanel } from "../DeleteAccountPanel";
 import { AccountSheet } from "./AccountSheet";
+import { ProfileEditSheet } from "../account/ProfileEditSheet";
 
 function money(amount: number) {
   return `UGX ${Math.abs(amount).toLocaleString("en-UG")}`;
@@ -134,13 +135,14 @@ function Toggle({ on, disabled, label, onClick }: { on: boolean; disabled?: bool
 /* ---------------------------------------------------------------- Profile */
 
 function useUsername() {
-  const [username, setUsername] = useState<string | null>(null);
+  const [account, setAccount] = useState<AccountUsername | null>(null);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
-    api.accountUsername().then((r) => { if (live) setUsername(r.username ?? null); }).catch(() => {});
+    api.accountUsername().then((r) => { if (live) setAccount(r); }).catch(() => {});
     return () => { live = false; };
-  }, []);
-  return username;
+  }, [tick]);
+  return { account, username: account?.username ?? null, reload: () => setTick((v) => v + 1) };
 }
 
 function StudioTile({ username }: { username: string | null }) {
@@ -287,8 +289,9 @@ export function ProfileExpanded() {
   const t = useTranslate();
   const { user, logout, updateUser } = useAuth();
   const drawer = useHeaderDrawer();
-  const username = useUsername();
+  const { account, username, reload } = useUsername();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState<null | "name" | "username">(null);
   const initial = (user?.name?.trim()?.[0] ?? "P").toUpperCase();
   return (
     <div className="a-stack">
@@ -296,14 +299,27 @@ export function ProfileExpanded() {
         <span className="a-avatar"><ProfilePhoto size="lg" initials={initial} /></span>
         <span className="a-identity-text">
           <span className="a-identity-name">{user?.name ?? "—"}</span>
-          {username && <span className="a-identity-user">@{username}</span>}
+          {username
+            ? <span className="a-identity-user">@{username}</span>
+            : account?.canEdit && user
+              ? <button type="button" className="a-identity-set" onClick={() => setEditOpen("username")}><AtSign size={16} strokeWidth={2} aria-hidden />Set username</button>
+              : null}
         </span>
         {user && (
-          <button type="button" className="a-identity-edit" aria-label="Edit profile" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((v) => !v)}>
+          <button type="button" className="a-identity-edit" aria-label="Edit profile" aria-haspopup="dialog" onClick={() => setEditOpen("name")}>
             <Pencil size={20} strokeWidth={2} aria-hidden />
           </button>
         )}
       </section>
+
+      {editOpen && user && (
+        <ProfileEditSheet
+          account={account}
+          focusUsername={editOpen === "username"}
+          onClose={() => setEditOpen(null)}
+          onSaved={() => reload()}
+        />
+      )}
 
       <InviteFriendsCard key={user?.id ?? "guest"} ownerId={user?.id} />
 

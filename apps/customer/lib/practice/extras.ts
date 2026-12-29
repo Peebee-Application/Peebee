@@ -18,6 +18,7 @@ export function createExtraSimulation() {
   let locations = [{ id: "practice-location", user_id: "practice-customer", label: "Practice home", area: "Entebbe City", address: "Kitoro Road", lat: 0.0612, lng: 32.4637, created_at: at() }, { id: "practice-work", user_id: "practice-customer", label: "Work", area: "Entebbe", address: "Lakeside Gardens", lat: 0.055, lng: 32.469, created_at: at() }];
   let providerBalance = 50000;
   let practiceUsername = "amina";
+  let practicePhoto: Blob | null = null;
   let supportStatus = "ai";
   const messages: Array<{ id: number; from: string; text: string; at: string; agentName?: string }> = [];
   const availability = { state: "online", reason: null, offer: "talk", hours: null, agentsOnline: 1 };
@@ -123,7 +124,15 @@ export function createExtraSimulation() {
       return json({ ok: true });
     }
     if (path === "/v1/users/me/profile") { const user = JSON.parse(window.localStorage.getItem("peebee_customer_user")!); user.name = String(body.name ?? user.name); window.localStorage.setItem("peebee_customer_user", JSON.stringify(user)); return json({ name: user.name }); }
-    if (path === "/v1/users/me/profile-photo") return json({ hasProfilePhoto: method !== "DELETE" });
+    if (path === "/v1/users/me/profile-photo") {
+      if (method === "DELETE") { practicePhoto = null; return json({ hasProfilePhoto: false }); }
+      if (body.file instanceof Blob) practicePhoto = body.file;
+      return json({ hasProfilePhoto: true });
+    }
+    if (/^\/v1\/users\/[^/]+\/photo$/.test(path) && method === "GET") {
+      if (!practicePhoto) return json({ error: "not_found" }, 404);
+      return new Response(practicePhoto, { headers: { "Content-Type": practicePhoto.type || "image/jpeg", "Cache-Control": "no-store" } });
+    }
     if (path === "/v1/users/me/username" && method === "GET") return json({ username: practiceUsername, canEdit: true, minLength: 3, maxLength: 30 });
     if (path === "/v1/users/me/username" && method === "PATCH") {
       const next = String(body.username ?? "").trim().replace(/^@/, "").toLowerCase();
