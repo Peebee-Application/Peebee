@@ -1,4 +1,4 @@
-import { db } from "../db/client.js";
+import { db, requireChangedRow } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
@@ -97,6 +97,16 @@ export async function rewardsSummary(userId: string) {
   const valueUgx = cfg.rewards.rateLock === "at_earn" ? Math.floor(Number(row?.value_milli ?? 0) / 1000) : Math.floor((points * rate) / 1000);
   const last = (await db.execute({ sql: "SELECT created_at FROM reward_conversions WHERE creator_id = ? AND environment = ? ORDER BY created_at DESC LIMIT 1", args: [userId, env] })).rows[0] as Row | undefined;
   const history = (await db.execute({ sql: "SELECT id, points, requested_ugx, paid_ugx, scale_percent, created_at FROM reward_conversions WHERE creator_id = ? AND environment = ? ORDER BY created_at DESC LIMIT 20", args: [userId, env] })).rows as Row[];
+  const hasCarry = await hasColumn("creator_balances", "ad_share_carry_milli");
+  const adShareCarryMilli = hasCarry ? await readAdShareCarryMilli(userId, env) : 0;
+  let adSharePendingMilli = 0;
+  if ((await hasTable("ad_events")) && (await hasColumn("ad_events", "settled_at"))) {
+    const pendingRow = (await db.execute({
+      sql: "SELECT COALESCE(SUM(creator_share_milli), 0) AS n FROM ad_events WHERE creator_id = ? AND settled_at IS NULL AND creator_share_milli > 0 AND environment = ?",
+      args: [userId, env],
+    })).rows[0] as Row | undefined;
+    adSharePendingMilli = Number(pendingRow?.n ?? 0);
+  }
   let nextAt: string | null = null;
   if (last && cfg.rewards.cashoutCooldownDays > 0) {
     const t = new Date(`${String(last.created_at).replace(" ", "T")}Z`).getTime() + cfg.rewards.cashoutCooldownDays * 86_400_000;
@@ -111,6 +121,9 @@ export async function rewardsSummary(userId: string) {
     rateBasis: cfg.rewards.rateLock,
     minCashoutPoints: cfg.rewards.minCashoutPoints,
     nextCashoutAt: nextAt,
+    adShareCarryMilli,
+    adSharePendingMilli,
+    adShareCarryPolicy: hasCarry ? "carry_forward" : "floor_per_settlement",
     history: history.map((h) => ({ id: String(h.id), points: Number(h.points), requestedUgx: Number(h.requested_ugx), paidUgx: Number(h.paid_ugx), scalePercent: Number(h.scale_percent), createdAt: String(h.created_at) })),
   };
 }
@@ -202,7 +215,22 @@ export async function voidPoints(userId: string, points: number): Promise<void> 
   await db.execute({ sql: "UPDATE creator_points SET points = MAX(0, points - ?), value_milli = MAX(0, value_milli - ?) WHERE user_id = ? AND environment = ?", args: [take, value, userId, env] });
 }
 
-/** Moves a creator's share of ad revenue into their earnings. Safe to repeat; only unsettled events are taken. */
+async function readAdShareCarryMilli(userId: string, env: string): Promise<number> {
+  const row = (await db.execute({
+    sql: "SELECT ad_share_carry_milli FROM creator_balances WHERE user_id = ? AND environment = ?",
+    args: [userId, env],
+  })).rows[0] as Row | undefined;
+  return Math.max(0, Number(row?.ad_share_carry_milli ?? 0));
+}
+
+async function releaseAdEvents(ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200);
+    await db.execute({ sql: `UPDATE ad_events SET settled_at = NULL WHERE id IN (${chunk.map(() => "?").join(",")})`, args: chunk }).catch(() => {});
+  }
+}
+
+/** Moves a creator's share of ad revenue into their earnings. Safe to repeat; retains sub-UGX remainders when migration 0372 is applied. */
 export async function settleAdShare(userId: string): Promise<number> {
   const cfg = await requireChannels().catch(() => null);
   if (!cfg || !cfg.rewards.adShareEnabled) return 0;
@@ -210,16 +238,22 @@ export async function settleAdShare(userId: string): Promise<number> {
   if (!(await hasTable("ad_events")) || !(await hasColumn("ad_events", "settled_at"))) return 0;
   const env = await getPlatformEnvironment();
   if (await channelIsSuspended(userId, env)) return 0;
+  const hasCarry = await hasColumn("creator_balances", "ad_share_carry_milli");
+  const existingCarry = hasCarry ? await readAdShareCarryMilli(userId, env) : 0;
+
   const rows = (await db.execute({
     sql: "SELECT id, creator_share_milli FROM ad_events WHERE creator_id = ? AND settled_at IS NULL AND creator_share_milli > 0 AND environment = ? ORDER BY id LIMIT 5000",
     args: [userId, env],
   })).rows as Row[];
-  const total = rows.reduce((sum, r) => sum + Number(r.creator_share_milli), 0);
-  const ugx = Math.floor(total / 1000);
-  if (ugx <= 0) return 0;
+  const pendingMilli = rows.reduce((sum, r) => sum + Number(r.creator_share_milli), 0);
+  if (!hasCarry) {
+    const ugx = Math.floor(pendingMilli / 1000);
+    if (ugx <= 0) return 0;
+  } else if (existingCarry + pendingMilli < 1000) {
+    return 0;
+  }
 
-  // Claim the events first and credit exactly what was claimed: if another request got some of them
-  // already, those are theirs and are not counted twice.
+  // Claim the events first and account for exactly what was claimed so concurrent calls never double-count.
   const ids = rows.map((r) => String(r.id));
   const claimedIds: string[] = [];
   let claimedMilli = 0;
@@ -234,23 +268,62 @@ export async function settleAdShare(userId: string): Promise<number> {
       claimedMilli += Number(r.creator_share_milli);
     }
   }
-  const credit = Math.floor(claimedMilli / 1000);
-  if (credit <= 0) {
-    if (claimedIds.length) {
-      for (let i = 0; i < claimedIds.length; i += 200) {
-        const chunk = claimedIds.slice(i, i + 200);
-        await db.execute({ sql: `UPDATE ad_events SET settled_at = NULL WHERE id IN (${chunk.map(() => "?").join(",")})`, args: chunk }).catch(() => {});
-      }
+
+  if (!hasCarry) {
+    const credit = Math.floor(claimedMilli / 1000);
+    if (credit <= 0) {
+      if (claimedIds.length) await releaseAdEvents(claimedIds);
+      return 0;
     }
-    return 0;
+    try {
+      await creditCreator({ creatorId: userId, kind: "ad_share", grossUgx: credit, sourceId: `ad:${userId}:${claimedIds[claimedIds.length - 1]}:${claimedMilli}`, note: `Ad revenue share (${claimedIds.length} ads)`, clearingPurpose: "ad_revenue", environment: env });
+    } catch (err) {
+      await releaseAdEvents(claimedIds);
+      throw err;
+    }
+    return credit;
   }
-  try {
-    await creditCreator({ creatorId: userId, kind: "ad_share", grossUgx: credit, sourceId: `ad:${userId}:${claimedIds[claimedIds.length - 1]}:${claimedMilli}`, note: `Ad revenue share (${claimedIds.length} ads)`, clearingPurpose: "ad_revenue", environment: env });
-  } catch (err) {
-    for (let i = 0; i < claimedIds.length; i += 200) {
-      const chunk = claimedIds.slice(i, i + 200);
-      await db.execute({ sql: `UPDATE ad_events SET settled_at = NULL WHERE id IN (${chunk.map(() => "?").join(",")})`, args: chunk }).catch(() => {});
+
+  let availableMilli = existingCarry;
+  if (claimedMilli > 0) {
+    try {
+      const banked = await db.execute({
+        sql: `INSERT INTO creator_balances (user_id, environment, available_ugx, lifetime_ugx, ad_share_carry_milli)
+              VALUES (?, ?, 0, 0, ?)
+              ON CONFLICT(user_id, environment) DO UPDATE SET ad_share_carry_milli = ad_share_carry_milli + excluded.ad_share_carry_milli
+              RETURNING ad_share_carry_milli`,
+        args: [userId, env, claimedMilli],
+      });
+      availableMilli = Number((banked.rows[0] as Row | undefined)?.ad_share_carry_milli ?? existingCarry + claimedMilli);
+    } catch (err) {
+      await releaseAdEvents(claimedIds);
+      throw err;
     }
+  }
+
+  const credit = Math.floor(availableMilli / 1000);
+  if (credit <= 0) return 0;
+  const takeMilli = credit * 1000;
+  try {
+    await creditCreator({
+      creatorId: userId,
+      kind: "ad_share",
+      grossUgx: credit,
+      sourceId: `ad:${userId}:${env}:${claimedIds[claimedIds.length - 1] ?? "carry"}:${takeMilli}:${newId("adc")}`,
+      note: claimedIds.length ? `Ad revenue share (${claimedIds.length} ads)` : "Ad revenue share (carried balance)",
+      clearingPurpose: "ad_revenue",
+      environment: env,
+      additionalStatements: [
+        {
+          sql: "UPDATE creator_balances SET ad_share_carry_milli = ad_share_carry_milli - ? WHERE user_id = ? AND environment = ? AND ad_share_carry_milli >= ?",
+          args: [takeMilli, userId, env, takeMilli],
+        },
+        requireChangedRow,
+      ],
+    });
+  } catch (err) {
+    const remainingCarry = await readAdShareCarryMilli(userId, env).catch(() => takeMilli);
+    if (remainingCarry < takeMilli) return 0;
     throw err;
   }
   return credit;
