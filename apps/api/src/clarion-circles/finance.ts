@@ -350,6 +350,21 @@ export async function voteClose(circleId:string,cycleId:string,userId:string) {
  await atomic([...active(cycleId,userId,true),statement(`INSERT INTO clarion_circle_close_votes(cycle_id,user_id,journal_count) VALUES(?,?,(SELECT COUNT(*) FROM ${journalSql} WHERE cycle_id=?)) ON CONFLICT(cycle_id,user_id) DO UPDATE SET journal_count=excluded.journal_count,created_at=datetime('now')`,cycleId,userId,cycleId)]);
  return {approved:true};
 }
+export function allocateShareout(balance: number, holdings: Array<{ userId: string; shares: number }>): Array<{ userId: string; amount: number }> {
+  if (holdings.length === 0 || balance <= 0) return holdings.map((h) => ({ userId: h.userId, amount: 0 }));
+  const total = holdings.reduce((n, h) => n + BigInt(Math.max(0, Math.round(h.shares))), 0n);
+  if (total === 0n) return holdings.map((h) => ({ userId: h.userId, amount: 0 }));
+  const pool = BigInt(Math.round(balance));
+  const parts = holdings.map((h, index) => {
+    const num = pool * BigInt(Math.max(0, Math.round(h.shares)));
+    return { index, userId: h.userId, base: Number(num / total), rem: num % total };
+  });
+  let residual = Math.round(balance) - parts.reduce((a, p) => a + p.base, 0);
+  const order = [...parts].sort((a, b) => (a.rem !== b.rem ? (b.rem > a.rem ? 1 : -1) : a.userId.localeCompare(b.userId) || a.index - b.index));
+  for (let i = 0; i < residual; i++) order[i % order.length].base += 1;
+  return parts.map((p) => ({ userId: p.userId, amount: p.base }));
+}
+
 export async function closeCycle(circleId:string,cycleId:string,userId:string) {
  const {cycle}=await cycleFor(circleId,cycleId,userId,true);
  if(cycle.status!=="open")return {status:cycle.status};
@@ -364,7 +379,7 @@ export async function closeCycle(circleId:string,cycleId:string,userId:string) {
  const shares=await rows("SELECT user_id,shares FROM clarion_circle_holdings WHERE cycle_id=? AND shares>0 ORDER BY user_id",[cycleId]);
  const total=shares.reduce((n,s)=>n+BigInt(Number(s.shares)),0n);
  if(total===0n&&balance>0)reject(409,"no_shares","No eligible holdings.");
- let allocated=0;const payouts=shares.map((s,i)=>{const amount=i===shares.length-1?balance-allocated:Number(BigInt(balance)*BigInt(Number(s.shares))/total);allocated+=amount;return {userId:String(s.user_id),amount};});
+ const payouts=allocateShareout(balance,shares.map((s)=>({userId:String(s.user_id),shares:Number(s.shares)})));
  await atomic([...active(cycleId,userId,true),
  statement(`UPDATE clarion_circle_cycles SET status=?,closed_at=CASE WHEN pool_balance=0 THEN datetime('now') ELSE NULL END WHERE id=? AND status='open' AND pool_balance=? AND (SELECT COUNT(*) FROM clarion_circle_close_votes v JOIN clarion_circle_members m ON m.user_id=v.user_id AND m.circle_id=? AND m.status='active' AND ${officerClause("m")} WHERE v.cycle_id=? AND v.journal_count=?)>=2 AND (SELECT COUNT(*) FROM ${journalSql} WHERE cycle_id=?)=? AND NOT EXISTS(SELECT 1 FROM clarion_circle_loans WHERE cycle_id=? AND status IN ('requested','disbursed')) AND NOT EXISTS(SELECT 1 FROM ${collectionsSql} WHERE cycle_id=? AND status IN ('pending','review')) AND NOT EXISTS(SELECT 1 FROM clarion_circle_correction_cases WHERE cycle_id=? AND status='open') ${fineGuard}`,balance>0?"closing":"closed",cycleId,balance,circleId,cycleId,version,cycleId,version,cycleId,cycleId,cycleId),requireChangedRow,
  ...payouts.map(p=>statement("INSERT INTO clarion_circle_payouts(cycle_id,user_id,amount,paid_at) VALUES(?,?,?,CASE WHEN ?=0 THEN datetime('now') ELSE NULL END)",cycleId,p.userId,p.amount,p.amount))]);
