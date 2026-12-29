@@ -202,6 +202,31 @@ export async function addCauseUpdate(userId: string, causeId: string, body: stri
 
 const daysLeft = (endsAt: string) => Math.max(0, Math.ceil((new Date(`${endsAt.replace(" ", "T")}Z`).getTime() - Date.now()) / 86_400_000));
 
+/** Computes capped progress bar percentage alongside uncapped overfunding and gross-vs-net fee metrics (CAMP-DA01/DA04). */
+export function computeCauseFundingMetrics(goalUgx: number, raisedUgx: number, donationCutPercent: number | null, recordedFeeUgx?: number | null) {
+  const goal = Math.max(0, Number(goalUgx) || 0);
+  const raised = Math.max(0, Number(raisedUgx) || 0);
+  const actualPercent = goal > 0 ? Math.floor((raised / goal) * 100) : 0;
+  const percent = Math.min(100, actualPercent);
+  const overfundedUgx = Math.max(0, raised - goal);
+  const estimatedFeeUgx = recordedFeeUgx != null
+    ? Math.max(0, Math.min(raised, Number(recordedFeeUgx) || 0))
+    : donationCutPercent != null
+      ? Math.max(0, Math.min(raised, Math.round((raised * donationCutPercent) / 100)))
+      : null;
+  const netRaisedUgx = estimatedFeeUgx != null ? Math.max(0, raised - estimatedFeeUgx) : null;
+  return {
+    percent,
+    actualPercent,
+    overfundedUgx,
+    donationCutPercent,
+    goalBasis: "gross_donations" as const,
+    feeBasis: "gross_raised_before_fee" as const,
+    estimatedFeeUgx,
+    netRaisedUgx,
+  };
+}
+
 export async function serializeCause(c: CauseRow, origin: string, opts: { owner?: boolean } = {}) {
   const cfg = await requireCauses().catch(() => null);
   const channel = await getChannelById(c.channel_id);
@@ -251,6 +276,23 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
 
   const goal = Number(c.goal_ugx);
   const raised = Number(c.raised_ugx);
+  let recordedFeeUgx: number | null = null;
+  let recordedTipsUgx = 0;
+  if (opts.owner) {
+    try {
+      const hasFeeCol = await hasColumn("donations", "fee_ugx");
+      const hasTipCol = await hasColumn("donations", "tip_ugx");
+      if (hasFeeCol || hasTipCol) {
+        const feeRow = (await db.execute({
+          sql: `SELECT ${hasFeeCol ? "COALESCE(SUM(fee_ugx), 0)" : "0"} AS fees, ${hasTipCol ? "COALESCE(SUM(tip_ugx), 0)" : "0"} AS tips FROM donations WHERE cause_id = ? AND status = 'successful'`,
+          args: [c.id],
+        })).rows[0] as Row | undefined;
+        if (hasFeeCol) recordedFeeUgx = Number(feeRow?.fees ?? 0);
+        if (hasTipCol) recordedTipsUgx = Number(feeRow?.tips ?? 0);
+      }
+    } catch { /* fallback to configured fee rate */ }
+  }
+  const metrics = computeCauseFundingMetrics(goal, raised, cfg?.causes.donationCutPercent ?? null, recordedFeeUgx);
   return {
     id: c.id,
     slug: c.slug,
@@ -261,7 +303,17 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
     goalUgx: goal,
     raisedUgx: raised,
     releasedUgx: Number(c.released_ugx),
-    percent: goal > 0 ? Math.min(100, Math.floor((raised / goal) * 100)) : 0,
+    percent: metrics.percent,
+    actualPercent: metrics.actualPercent,
+    overfundedUgx: metrics.overfundedUgx,
+    donationCutPercent: metrics.donationCutPercent,
+    goalBasis: metrics.goalBasis,
+    feeBasis: metrics.feeBasis,
+    estimatedFeeUgx: metrics.estimatedFeeUgx,
+    netRaisedUgx: metrics.netRaisedUgx,
+    fundingProgressNote: metrics.overfundedUgx > 0
+      ? "Goal exceeded; progress bar is capped at 100%. Raised totals are gross before platform fees or refunds and do not guarantee release."
+      : "Raised totals are gross donations before platform fees or refunds; optional tips are separate.",
     donorCount: Number(c.donor_count),
     todayDonorCount,
     organizerVerified,
@@ -287,7 +339,7 @@ export async function serializeCause(c: CauseRow, origin: string, opts: { owner?
       };
     }),
     ...(opts.owner
-      ? { rejectionReason: (c.rejection_reason as string) ?? null, refundedUgx: Number(c.refunded_ugx), releasableUgx: cfg ? await releasable(c, cfg) : 0 }
+      ? { rejectionReason: (c.rejection_reason as string) ?? null, refundedUgx: Number(c.refunded_ugx), recordedFeeUgx, recordedTipsUgx, releasableUgx: cfg ? await releasable(c, cfg) : 0 }
       : {}),
   };
 }
