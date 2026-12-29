@@ -29,6 +29,13 @@ export function minutesSince(dbTime: string, now = Date.now()): number {
   return Number.isFinite(ms) ? Math.floor((now - ms) / 60_000) : 0;
 }
 
+/** Exact UTC ISO timestamp when the free-cancellation window expires for a booking. */
+export function freeCancelUntilIso(dbTime: string, freeCancelMinutes: number): string | null {
+  const ms = Date.parse(`${dbTime.replace(" ", "T")}Z`);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms + Math.max(0, freeCancelMinutes) * 60_000).toISOString();
+}
+
 /** A fee as a share of the fare, never more than what was actually collected. */
 export function feeOf(fare: number, percent: number, collected: number): number {
   return Math.max(0, Math.min(collected, Math.round((fare * percent) / 100)));
@@ -52,7 +59,8 @@ export function cancelTermsFor(
   }
   // Nothing paid in the app (cash, or an unpaid seat): there is nothing to keep or give back.
   if (input.method !== "app" || input.collected <= 0) return { allowed: true, reason: null, free: true, fee: 0, refund: 0 };
-  const free = minutesSince(input.createdAt, now) <= settings.freeCancelMinutes;
+  const createdMs = Date.parse(`${input.createdAt.replace(" ", "T")}Z`);
+  const free = Number.isFinite(createdMs) && now - createdMs <= Math.max(0, settings.freeCancelMinutes) * 60_000;
   const fee = free ? 0 : feeOf(input.amount, settings.cancelRetentionPercent, input.collected);
   return { allowed: true, reason: null, free: free || fee === 0, fee, refund: input.collected - fee };
 }

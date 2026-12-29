@@ -1,6 +1,6 @@
 import { db, executeBatch, requireChangedRow, type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { computeCheckoutFees, riderPayout } from "../lib/monetization.js";
 import { getMonetizationSettings } from "../lib/settings.js";
@@ -12,6 +12,28 @@ import { activeEntry, TaxipressError } from "./queue.js";
 import { getTaxipressSettings, type TaxipressSettings } from "./settings.js";
 
 type Row = Record<string, unknown>;
+type CommissionSettingsSnapshot = Pick<TaxipressSettings, "commissionType" | "commissionDigitalPercent" | "commissionCashPercent" | "commissionFlatUgx">;
+
+function parseCommissionSnapshot(raw: unknown): CommissionSettingsSnapshot | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CommissionSettingsSnapshot>;
+    if (
+      (parsed.commissionType === "percent" || parsed.commissionType === "flat") &&
+      typeof parsed.commissionDigitalPercent === "number" && Number.isFinite(parsed.commissionDigitalPercent) &&
+      typeof parsed.commissionCashPercent === "number" && Number.isFinite(parsed.commissionCashPercent) &&
+      typeof parsed.commissionFlatUgx === "number" && Number.isFinite(parsed.commissionFlatUgx)
+    ) {
+      return {
+        commissionType: parsed.commissionType,
+        commissionDigitalPercent: parsed.commissionDigitalPercent,
+        commissionCashPercent: parsed.commissionCashPercent,
+        commissionFlatUgx: parsed.commissionFlatUgx,
+      };
+    }
+  } catch { /* Fall back to current settings for legacy rows. */ }
+  return null;
+}
 
 const ugx = (n: number) => `UGX ${n.toLocaleString("en-UG")}`;
 
@@ -60,8 +82,9 @@ export async function confirmBoarding(driverId: string, rawCode: string): Promis
 
   let code = rawCode.trim().toUpperCase();
   if (/^[A-Z0-9]{6}$/.test(code)) code = `TXP-${code}`;
+  const hasCommissionSnap = await hasColumn("taxipress_bookings", "commission_snapshot_json");
   const booking = (await db.execute({
-    sql: `SELECT b.id, b.order_id, b.queue_id, b.passenger_id, b.seats, b.amount, b.payment_method, b.status, b.environment, u.name AS passenger_name
+    sql: `SELECT b.id, b.order_id, b.queue_id, b.passenger_id, b.seats, b.amount, b.payment_method, b.status, b.environment${hasCommissionSnap ? ", b.commission_snapshot_json" : ""}, u.name AS passenger_name
           FROM taxipress_bookings b LEFT JOIN users u ON u.id = b.passenger_id WHERE b.ticket_code = ?`,
     args: [code],
   })).rows[0] as Row | undefined;
@@ -88,8 +111,9 @@ export async function confirmBoarding(driverId: string, rawCode: string): Promis
   const fare = Number(booking.amount);
   const seats = Number(booking.seats);
   const environment = booking.environment === "sandbox" ? "sandbox" : "live";
-  const settings = await getTaxipressSettings();
-  const commission = commissionFor(settings, method, fare, seats);
+  const snapshot = parseCommissionSnapshot(booking.commission_snapshot_json);
+  const commissionSettings = snapshot ?? await getTaxipressSettings();
+  const commission = commissionFor(commissionSettings, method, fare, seats);
 
   let driverAmount: number;
   let takenFromDriver = 0;
