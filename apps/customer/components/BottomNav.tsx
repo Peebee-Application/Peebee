@@ -76,6 +76,7 @@ import { SPOTLIGHT_FILTERS, setSpotlightFilter, useSpotlightFilter, type Spotlig
 import { webClarionHref } from "../lib/clarion-web-surface";
 import { isCustomerUiPractice } from "../lib/practice/mode";
 import { CLARION_NAV_ITEMS, clarionNavItemForPath } from "../lib/clarion-nav";
+import { CARE_NAV_ITEMS, careNavItemForPath, isCarePath } from "../lib/care-nav";
 import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
 import { useOrderNavContext } from "../lib/order-nav-context";
 import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
@@ -83,7 +84,7 @@ import { NavAction } from "./NavAction";
 import { markInAppBack, resetInAppNavigation, useNavBack, useNavPrimaryAction, type NavPrimaryAction } from "../lib/nav-primary-action";
 import { goUpFromModule, writeModuleTrail } from "../lib/nav-up";
 
-type MenuGroup = "original" | "ride" | "shopping" | "food" | "hive" | "learn" | "spotlight" | "spaces" | "clarion" | "studio" | "wallet";
+type MenuGroup = "original" | "ride" | "shopping" | "food" | "hive" | "learn" | "spotlight" | "spaces" | "clarion" | "care" | "studio" | "wallet";
 type MenuItem = { id: string; label: string; /** The Services module that shows or hides this button. */ module?: string; /** A second name that swaps with `label`. */ alt?: { label: string; seconds: number }; icon: LucideIcon; href?: string; group?: Exclude<MenuGroup, "original" | "spotlight" | "studio" | "wallet">; disabled?: boolean; /** Its module is off and Admin chose to grey it out: the button stays, inactive. */ offline?: boolean; /** A Spotlight filter this button switches on. */ spotlight?: SpotlightFilter };
 
 // Service clusters open their home page and contextual submenu.
@@ -171,6 +172,7 @@ function learnItemForPath(pathname: string): string | null {
 function groupForPath(pathname: string): MenuGroup {
   if (pathname === "/wallet" || pathname.startsWith("/wallet/")) return "wallet";
   if (pathname === "/clarion" || pathname.startsWith("/clarion/")) return "clarion";
+  if (isCarePath(pathname)) return "care";
   if (pathname === "/studio" || pathname.startsWith("/studio/")) return "studio";
   if (pathname === "/spaces" || pathname.startsWith("/spaces/")) return "spaces";
   if (["/food", "/restaurants", "/kitchens", "/streetfood", "/juices", "/bakeries"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return "food";
@@ -186,6 +188,7 @@ function groupForPath(pathname: string): MenuGroup {
 
 function itemForPath(pathname: string): string | null {
     if (groupForPath(pathname) === "clarion") return clarionNavItemForPath(pathname);
+    if (groupForPath(pathname) === "care") return careNavItemForPath(pathname);
     if (groupForPath(pathname) === "studio") return "studio";
     if (pathname.startsWith("/spaces/")) return pathname.split("/")[2] ?? null;
     else if (pathname === "/restaurants" || pathname.startsWith("/restaurants/")) return "restaurant";
@@ -289,6 +292,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
         icon: item.icon,
         href: clarionWeb ? webClarionHref(item.href, isCustomerUiPractice()) : item.href,
       }))
+    : menuGroup === "care" ? CARE_NAV_ITEMS.map((item) => ({ id: item.id, label: item.label, icon: item.icon, href: item.href }))
     // Studio sections live in its page tabs and each Studio screen registers "Create a post" here;
     // a screen without that action (the composer) keeps the module strip with Studio selected.
     : menuGroup === "studio" ? originalMenu(homeMenu)
@@ -480,7 +484,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
             )
               : rightMode === "cart" ? <NavAction action={{ tone: "cart", label: "Cart", sublabel: `${cartCount} item${cartCount === 1 ? "" : "s"}`, detail: `UGX ${cartTotal.toLocaleString()}`, count: cartCount, onClick: () => setCartOpen(true) }} />
               : <div key="nav-links" className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": Math.max(1, menuItems.length) } as CSSProperties}>
-                <ul ref={menuRef} key={menuGroup} className="customer-nav-items" aria-label={menuGroup === "original" ? "Main menu" : `${menuGroup === "spotlight" ? "Stream" : menuGroup === "hive" ? "Work" : menuGroup === "clarion" ? "Clarion" : menuGroup === "studio" ? "Studio" : menuGroup} menu`}>
+                <ul ref={menuRef} key={menuGroup} className="customer-nav-items" aria-label={menuGroup === "original" ? "Main menu" : `${menuGroup === "spotlight" ? "Stream" : menuGroup === "hive" ? "Work" : menuGroup === "clarion" ? "Clarion" : menuGroup === "care" ? "Care" : menuGroup === "studio" ? "Studio" : menuGroup} menu`}>
                   {menuItems.map((item) => {
                     const Icon = item.icon;
                     const active = item.id === selectedKey;
@@ -488,7 +492,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
                     const className = `customer-nav-item ${active ? "is-active" : ""}`;
                     return <li key={item.id}>
                       {item.offline || item.disabled ? <button type="button" disabled aria-label={`${item.label}, currently unavailable`} className={className}>{content}</button>
-                        : item.group ? <button type="button" aria-label={`${item.label} home and submenu`} onClick={() => router.push(({ ride: "/ride", shopping: "/shopping", food: "/food", hive: "/services", learn: "/learn", spaces: "/spaces", clarion: "/clarion" })[item.group!])} className={className}>{content}</button>
+                        : item.group ? <button type="button" aria-label={`${item.label} home and submenu`} onClick={() => router.push(({ ride: "/ride", shopping: "/shopping", food: "/food", hive: "/services", learn: "/learn", spaces: "/spaces", clarion: "/clarion", care: "/care" })[item.group!])} className={className}>{content}</button>
                         : <Link href={item.href!} onClick={() => { if (item.spotlight) setSpotlightFilter(item.spotlight); }} aria-current={active ? "page" : undefined} className={className}>{content}</Link>}
                     </li>;
                   })}

@@ -304,6 +304,21 @@ export interface CareReminderSchedule {
   status: "scheduled" | "sent" | "completed" | "dismissed";
 }
 
+export type CareHomeVisitScope = "wound_care" | "vitals_monitoring" | "postnatal_check" | "physiotherapy" | "medication_adherence";
+
+/** A row of care_prescriptions as the patient sees it. medications_json holds the medicine lines. */
+export interface CarePrescription {
+  id: string;
+  rx_ref: string;
+  medications_json: string;
+  instructions?: string | null;
+  valid_until: string;
+  status: string;
+  created_at: string;
+  facility_id?: string | null;
+  dependant_id?: string | null;
+}
+
 export interface CareFamilyAccountMember {
   user_id: string;
   name: string | null;
@@ -884,6 +899,25 @@ export function careMethods(request: RequestFn) {
         walk_in_count: number;
         avg_delay_minutes: number;
       }>(`/v1/care/partner/analytics/${enc(facilityId)}`);
+    },
+    /** The signed-in patient's own prescriptions (newest first, max 50). */
+    careMyPrescriptions(sandbox = false) {
+      return request<{ prescriptions: CarePrescription[] }>(`/v1/care/clinical/prescriptions${qs({ sandbox: sandbox ? 1 : undefined })}`);
+    },
+    /** Book a verified home nurse. Clinician details come from the nurse's verified profile. */
+    careRequestHomeVisit(input: {
+      clinician_user_id: string;
+      clinician_council?: "UNMC" | "AHPC" | "UMDPC";
+      clinician_license_number: string;
+      supervising_facility_id: string;
+      service_scope: CareHomeVisitScope;
+      scheduled_date: string;
+      scheduled_time: string;
+      address_text: string;
+      dependant_id?: string;
+      is_synthetic_sandbox?: boolean;
+    }) {
+      return post<{ id: string; visit_ref: string; status: string }>("/v1/care/home-visits", input);
     },
     careVaultDocuments(sandbox = false) {
       return request<{

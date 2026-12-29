@@ -59,6 +59,7 @@ const MODULE_PREFIXES: Array<[prefix: string, id: string, home: string]> = [
   ["/learn", "learn", "/learn"],
   ["/clarion", "clarion", "/clarion"],
   ["/give", "clarion", "/clarion"],
+  ["/care", "care", "/care"],
   ["/spaces", "spaces", "/spaces"],
   ["/spotlight", "spotlight", "/spotlight"],
   ["/wallet", "wallet", "/wallet"],
