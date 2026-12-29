@@ -66,6 +66,37 @@ export function fareBand(quote: number, s: Pick<RideExtrasSettings, "offerMinPer
   return { min, max };
 }
 
+export type FareBandDisclosure = FareBand & {
+  nominalMinPercent: number;
+  nominalMaxPercent: number;
+  effectiveMinPercent: number;
+  effectiveMaxPercent: number;
+  roundingStep: number;
+  roundedRange: true;
+};
+
+/**
+ * RIDE-DA02: Exposes the exact UGX 500-rounded offer bounds alongside both nominal
+ * configured percentages and effective rounded percentages so callers never misstate
+ * rounded limits as exact percentage bounds.
+ */
+export function fareBandDisclosure(
+  quote: number,
+  s: Pick<RideExtrasSettings, "offerMinPercent" | "offerMaxPercent">,
+): FareBandDisclosure {
+  const { min, max } = fareBand(quote, s);
+  return {
+    min,
+    max,
+    nominalMinPercent: s.offerMinPercent,
+    nominalMaxPercent: s.offerMaxPercent,
+    effectiveMinPercent: quote > 0 ? Math.round((min / quote) * 100) : 0,
+    effectiveMaxPercent: quote > 0 ? Math.round((max / quote) * 100) : 0,
+    roundingStep: 500,
+    roundedRange: true,
+  };
+}
+
 const ugx = (n: number) => `UGX ${n.toLocaleString("en-UG")}`;
 
 /** Rounds an offer to the nearest UGX 500 and checks it against the band. */
