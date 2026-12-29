@@ -26,12 +26,17 @@ export async function celebrationGiftsReady() {
     && await hasTable("wallets") && await hasTable("personal_wallets")
     && await hasColumn("wallet_ledger","idempotency_key");
 }
+export const GIFT_RECIPIENT_BASIS = "event_owner_wallet" as const;
+export const GIFT_RECIPIENT_DISCLOSURE = "Wallet gifts go directly to the verified event owner's personal wallet (which may differ from the celebrant). Cancelling an RSVP does not automatically reverse a completed gift.";
+
 export async function giftRecipient(eventId:string) {
   if (!(await celebrationGiftsReady())) return null;
   const row=(await db.execute({sql:"SELECT e.owner_id FROM clarion_celebrations e JOIN clarion_celebration_gift_settings s ON s.event_id=e.id WHERE e.id=? AND e.status='published' AND s.enabled=1",args:[eventId]})).rows[0];
   if (!row) return null;
   const owner=await findActiveUserWithRoleById(String(row.owner_id),"customer");
-  return owner && await personalWalletIsActive(owner.id) ? {id:owner.id,name:owner.name}:null;
+  return owner && await personalWalletIsActive(owner.id)
+    ? {id:owner.id,name:owner.name,recipientBasis:GIFT_RECIPIENT_BASIS,recipientDisclosure:GIFT_RECIPIENT_DISCLOSURE}
+    : null;
 }
 const unavailable={status:404,body:{error:"celebration_gift_unavailable",message:"This celebration is not accepting wallet gifts."}};
 const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)))).map(b=>b.toString(16).padStart(2,"0")).join("");
@@ -54,7 +59,7 @@ export async function payCelebrationGift(input:{payerId:string;amount:number;req
   if (!guest) return unavailable;
   const findReceipt=async()=>(await db.execute({sql:"SELECT id,event_id,guest_id,beneficiary_id,amount_ugx FROM clarion_celebration_gifts WHERE payer_id=? AND environment=? AND request_key=?",args:[input.payerId,environment,input.requestKey]})).rows[0];
   const receiptResult=(row:Record<string,unknown>)=>row.event_id===input.access.eventId&&row.guest_id===guest.id&&Number(row.amount_ugx)===input.amount&&row.beneficiary_id===guest.owner_id
-    ? {status:200,body:{giftId:row.id,status:"successful",amountUgx:input.amount,replay:true}}
+    ? {status:200,body:{giftId:row.id,status:"successful",amountUgx:input.amount,recipientBasis:GIFT_RECIPIENT_BASIS,recipientDisclosure:GIFT_RECIPIENT_DISCLOSURE,replay:true}}
     : {status:409,body:{error:"gift_reference_reused",message:"That reference belongs to a different gift."}};
   const existing=await findReceipt();
   if(existing) return receiptResult(existing);
@@ -85,5 +90,5 @@ export async function payCelebrationGift(input:{payerId:string;amount:number;req
     if(replay) return receiptResult(replay);
     return {status:409,body:{error:"gift_not_completed",message:"No gift was recorded. Check wallet balance, account limits, and invitation status before retrying."}};
   }
-  return {status:201,body:{giftId,status:"successful",amountUgx:input.amount}};
+  return {status:201,body:{giftId,status:"successful",amountUgx:input.amount,recipientBasis:GIFT_RECIPIENT_BASIS,recipientDisclosure:GIFT_RECIPIENT_DISCLOSURE}};
 }
