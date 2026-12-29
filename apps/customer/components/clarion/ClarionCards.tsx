@@ -1,5 +1,7 @@
 "use client";
 
+import { donationCountLabel } from "../../lib/fundraiser-count";
+
 /* eslint-disable @next/next/no-img-element */
 import { ClarionLink as Link } from "../../lib/clarion-web-surface";
 import { CalendarClock, ChevronRight, LockKeyhole, MapPin, PenLine, UsersRound } from "lucide-react";
@@ -17,6 +19,7 @@ export type ClarionCardData = {
   goal?: number;
   target?: number;
   supporters: number;
+  countKind?: "donations";
   stage?: string;
   step?: readonly [number, number];
   daysLeft?: number;
@@ -80,7 +83,7 @@ export function CampaignCard({ item, href, onOpen }: { item: ClarionCardData; hr
         {item.goal ? <>
           <GoldBar value={value} label="Funding progress" />
           <span className="clr-money-row"><span><b>{shortUgx(item.raised ?? 0)}</b> of {shortUgx(item.goal)}</span><b className="clr-pct">{value}%</b></span>
-        </> : <span className="clr-meta"><UsersRound aria-hidden />{item.supporters} supporters</span>}
+        </> : <span className="clr-meta"><UsersRound aria-hidden />{item.countKind === "donations" ? donationCountLabel(item.supporters) : `${item.supporters} supporters`}</span>}
       </span>
     </Shell>
   );
@@ -102,7 +105,7 @@ export function ProjectCard({ item, href, onOpen }: { item: ClarionCardData; hre
         <span className="clr-title">{item.title}</span>
         {item.organizer && <span className="clr-meta">{item.organizer}</span>}
         <span className="clr-fund-row">
-          <span className="clr-fund-copy"><b>{shortUgx(item.raised ?? 0)}</b><small>raised · {item.supporters} donors</small></span>
+          <span className="clr-fund-copy"><b>{shortUgx(item.raised ?? 0)}</b><small>raised · {item.countKind === "donations" ? donationCountLabel(item.supporters) : `${item.supporters} donors`}</small></span>
           {item.goal ? <Ring value={value} /> : null}
         </span>
       </span>
