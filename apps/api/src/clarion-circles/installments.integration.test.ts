@@ -4,13 +4,28 @@ import { setupTestDb } from "./finance-test-fixture.js";
 import { setSetting,invalidateSettingsCache } from "../lib/settings.js";
 import { setD1Binding } from "../db/client.js";
 import { resetSchemaCache } from "../lib/schema.js";
-import { loanSchedule } from "./installments.js";
+import { loanSchedule,loanPortfolio } from "./installments.js";
 test("installment allocation uses confirmed payments, exact integer sum and immutable timestamps",()=>{
  const l={status:"disbursed",amount:1000,interest_amount:100,repaid:500,term_days:30,disbursed_at:"2026-01-01 00:00:00",due_at:"2026-01-31 00:00:00"};
  const schedule=loanSchedule(l,3,Date.parse("2026-01-25T00:00:00Z"));
  assert.ok(schedule);assert.deepEqual(schedule.installments.map(i=>[i.amount,i.paid,i.remaining,i.state]),[[366,366,0,"paid"],[366,134,232,"overdue"],[368,0,368,"upcoming"]]);assert.equal(schedule.overdueAmount,232);assert.equal(schedule.remaining,600);
  assert.equal(schedule.installments[2].dueAt,"2026-01-31T00:00:00.000Z");
  assert.equal(loanSchedule({...l,status:"requested"},3),null);
+});
+test("portfolio cohorts use UTC origination and cumulative confirmed repayment, not collection month",()=>{
+ const januaryLocal={status:"disbursed",amount:1000,interest_amount:100,repaid:250,disbursed_at:"2026-01-01T01:00:00+03:00",schedule:null};
+ const januaryUtc={status:"repaid",amount:2000,interest_amount:200,repaid:2200,disbursed_at:"2026-01-01T00:00:00Z",schedule:null};
+ const portfolio=loanPortfolio([januaryLocal,januaryUtc]);
+ assert.deepEqual(portfolio.months,[
+  {month:"2025-12",originatedCount:1,principal:1000,contractualInterest:100,confirmedRepayments:250,outstandingAmount:850},
+  {month:"2026-01",originatedCount:1,principal:2000,contractualInterest:200,confirmedRepayments:2200,outstandingAmount:0},
+ ]);
+ assert.equal(portfolio.confirmedRepayments,2450);
+ assert.equal(portfolio.outstandingPrincipal+portfolio.outstandingInterest,850);
+ const later=loanPortfolio([{...januaryLocal,repaid:500},januaryUtc]);
+ assert.equal(later.months[0]?.month,"2025-12");
+ assert.equal(later.months[0]?.confirmedRepayments,500);
+ assert.equal(later.months[0]?.outstandingAmount,600);
 });
 test("optional installments and portfolio preserve agreed rules after switch off and keep private balances",async()=>{
  const {client,call,tokens:{tAdmin,tHost,tMember,tOutsider,tPlatformAdmin}}=await setupTestDb();
