@@ -7,6 +7,7 @@ import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { CHECKOUT_METHODS, CheckoutMethodCards, type CheckoutMethod } from "../CheckoutMethodCards";
 import { PbCheckbox, PbChips, PbChoiceCard, PbSlider, PbToggleRow } from "../ui/PeebeeControls";
 import { Sheet, Status } from "./groups/GroupBits";
+import { groupTermLabel as period, commonGroupTerm, setGroupTerm, groupReceiptHistoryLabel, groupRefundLabel } from "../../lib/group-membership-disclosure";
 
 type Tier = "standard" | "vip";
 type Plan = { tier: Tier; enabled: number; price_ugx: number; period_days: number; benefits: string };
@@ -15,7 +16,6 @@ type Billing = { ready: boolean; recipientName: string | null; owner: boolean; p
 type Review = { tier: Tier; amount: number; periodDays: number; reference: string; attempted: boolean; receipt?: { membershipId: string; amountUgx: number; currentPeriodEnd: string } };
 const fmt = (n: number) => "UGX " + n.toLocaleString("en-UG");
 const title = (t: Tier) => t === "vip" ? "VIP" : "Standard";
-const period = (d: number) => d === 365 ? "1 year" : d + " days";
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-UG", { day: "numeric", month: "short", year: "numeric" });
 
 function useBilling(groupId: string) {
@@ -65,13 +65,13 @@ export function GroupMembershipScreen({ groupId, userId, refresh }: { groupId: s
       </div>
       {activeReceipt && <div className="gx-pend"><Star size={22} aria-hidden /><span className="gx-sp gx-t">{title(activeReceipt.tier)} until {day(activeReceipt.current_period_end)}</span></div>}
       {review && !review.receipt && <>
-        <p className="pb-label">Pay with</p>
+        <p className="pb-label">Membership is a one-time payment for {period(review.periodDays)}. It does not renew automatically.</p><p className="pb-label">Pay from wallet (other methods top up the wallet)</p>
         <CheckoutMethodCards methods={CHECKOUT_METHODS.filter(x => x.id === "wallet" || x.id === "mobile_money" || (x.id === "card" && card))} method={method} onChange={setMethod} />
         <div className="gx-card gx-kv"><div><span className="k">Wallet</span><span className="v">{balance === null ? "—" : fmt(balance)}</span></div><div><span className="k">{period(review.periodDays)}</span><span className="v">{fmt(review.amount)}</span></div><div className="total"><span className="k">Total</span><span className="v">{fmt(review.amount)}</span></div></div>
         {(short || method !== "wallet") && !review.attempted && <a className="gx-card gx-card--button" href={"/wallet?" + new URLSearchParams({ tab: "topup", amount: String(Math.max(review.amount - (balance ?? 0), 1000)), method: method === "wallet" ? "mobile_money" : method, gift: "1" })} target="_blank" rel="noreferrer"><span className="pb-ico"><Wallet size={22} aria-hidden /></span><span className="gx-sp gx-t">Top up wallet</span><ChevronRight size={20} aria-hidden /></a>}
         <button type="button" className="pb-btn" disabled={busy} onClick={() => run(wallet)}><RefreshCw size={18} aria-hidden />Refresh balance</button>
       </>}
-      {billing.receipts.length > 0 && <div className="gx-sec"><h2 className="gx-h2">Receipts</h2>{billing.receipts.map(r => <div key={r.id} className="gx-card gx-sec"><div className="gx-row"><span className="pb-ico pb-ico--grey"><ReceiptIcon size={20} aria-hidden /></span><div className="gx-sp"><div className="gx-t">{title(r.tier)}</div><div className="gx-s">Until {day(r.current_period_end)} · {r.refund_status === "refunded" ? "Refunded" : r.cancelled_at ? "Free after expiry" : r.is_active ? "Active" : "Expired"}</div></div><span className="pb-amt">{fmt(r.price_ugx)}</span></div>
+      {billing.receipts.length > 0 && <div className="gx-sec"><h2 className="gx-h2">Recent receipts</h2><p className="gx-s">{groupReceiptHistoryLabel(billing.receipts.length)}</p>{billing.receipts.map(r => <div key={r.id} className="gx-card gx-sec"><div className="gx-row"><span className="pb-ico pb-ico--grey"><ReceiptIcon size={20} aria-hidden /></span><div className="gx-sp"><div className="gx-t">{title(r.tier)}</div><div className="gx-s">Until {day(r.current_period_end)} · {r.refund_status === "refunded" ? "Refunded" : r.cancelled_at ? "Free after expiry" : r.is_active ? "Active" : "Expired"}</div></div><span className="pb-amt">{fmt(r.price_ugx)}</span></div>
         {!r.cancelled_at && !!r.is_active && <button type="button" className="pb-btn" disabled={busy} onClick={() => run(async () => { await api.clarionGroups(path + "/" + encodeURIComponent(r.id) + "/cancel", "POST"); await load(); })}>Keep free after expiry</button>}</div>)}</div>}
     </>}
     {billing && !billing.ready && <p className="gx-status">Paid membership is paused.</p>}
@@ -86,21 +86,22 @@ export function GroupTiersScreen({ groupId, refresh, onSaved }: { groupId: strin
   const [drafts, setDrafts] = useState<Draft[] | null>(null), [busy, setBusy] = useState(false);
   const limits = billing?.limits, maxPrice = Math.max(1000, limits?.maxPriceUgx ?? 100000);
   const periods = [30, 90, 365].filter(n => !limits || (n >= limits.minPeriodDays && n <= limits.maxPeriodDays));
-  const current: Draft[] = drafts ?? (billing ? (["standard", "vip"] as Tier[]).map(t => { const p = billing.plans.find(x => x.tier === t); return { tier: t, enabled: !!p?.enabled, price: p?.price_ugx ?? Math.min(t === "vip" ? 25000 : 10000, maxPrice), days: p?.period_days ?? (periods.includes(30) ? 30 : periods[0] ?? 30), benefits: p?.benefits ?? "" }; }) : []);
+  const current: Draft[] = drafts ?? (billing ? (["standard", "vip"] as Tier[]).map(t => { const p = billing.plans.find(x => x.tier === t); return { tier: t, enabled: !!p?.enabled, price: p?.price_ugx ?? Math.min(t === "vip" ? 25000 : 10000, maxPrice), days: p?.period_days ?? billing.plans[0]?.period_days ?? (periods.includes(30) ? 30 : periods[0] ?? 30), benefits: p?.benefits ?? "" }; }) : []);
   const set = (i: number, d: Partial<Draft>) => setDrafts(current.map((x, j) => j === i ? { ...x, ...d } : x));
-  async function save() { setBusy(true); setError(""); try { for (const d of current) await api.clarionGroups(path + "/plan", "POST", { tier: d.tier, enabled: d.enabled, priceUgx: d.price, periodDays: d.days, benefits: d.benefits }); await load(); await refresh(); setDrafts(null); onSaved(); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); } }
-  useRegisterNavPrimaryAction(billing?.owner ? { label: "Save", icon: Check, disabled: busy, busy, onClick: save } : null, 5);
+  const sharedDays = commonGroupTerm(current, periods);
+  async function save() { if (sharedDays === null) { setError("Choose one permitted duration for both tiers before saving."); return; } setBusy(true); setError(""); try { for (const d of current) await api.clarionGroups(path + "/plan", "POST", { tier: d.tier, enabled: d.enabled, priceUgx: d.price, periodDays: d.days, benefits: d.benefits }); await load(); await refresh(); setDrafts(null); onSaved(); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); } }
+  useRegisterNavPrimaryAction(billing?.owner ? { label: "Save", icon: Check, disabled: busy || sharedDays === null, busy, onClick: save } : null, 5);
   return <section className="gx gx-tiers" aria-label="Paid tiers" data-groups-screen="tiers">
     <h1 className="page-title">Paid tiers</h1>
     {!billing && !error && <div role="status" aria-label="Loading tiers" className="gx-skel" style={{ height: 200 }} />}
     {billing && !billing.ready && <p className="gx-status">Paid membership is paused.</p>}
+    {billing?.owner && <div className="gx-card gx-sec"><h2 className="gx-h2">Shared membership duration</h2><p className="gx-s">Standard and VIP use the same exact number of days. Prices and benefits remain separate. Payment is one-time, not automatic renewal.</p>{periods.length > 0 ? <div className="gx-tiles gx-tiles--3" role="group" aria-label="Duration for both tiers">{periods.map(n => <PbChoiceCard key={n} layout="compact" title={period(n)} selected={sharedDays === n} onSelect={() => setDrafts(setGroupTerm(current,n))} />)}</div> : <p className="gx-status">No permitted duration is available. Review Admin limits.</p>}{sharedDays === null && periods.length > 0 && <p className="gx-status">Choose a common duration to reconcile the saved tier settings.</p>}</div>}
     {billing?.owner && current.map((d, i) => <div key={d.tier} className="gx-card gx-sec">
       <PbToggleRow icon={d.tier === "vip" ? Crown : Star} label={title(d.tier)} sub={d.enabled ? undefined : fmt(d.price)} checked={d.enabled} disabled={!billing.ready && !d.enabled} onChange={enabled => set(i, { enabled })} />
       {d.enabled && <>
         <div className="gx-amount"><b>{fmt(d.price)}</b><small>per {period(d.days)}</small></div>
         <PbSlider label={title(d.tier) + " price"} min={500} max={maxPrice} step={500} buttonStep={1000} value={Math.min(maxPrice, d.price)} onChange={price => set(i, { price })} valueText={fmt(d.price)} ticks={[fmt(500).replace("UGX ", ""), Math.round(maxPrice / 2000) + "K", Math.round(maxPrice / 1000) + "K"]} />
         <PbChips label={title(d.tier) + " price presets"} value={d.price} onChange={price => set(i, { price })} options={[5000, 10000, 20000, 50000].filter(n => n <= maxPrice).map(n => ({ value: n, label: n.toLocaleString("en-UG") }))} />
-        {periods.length > 0 && <div className="gx-tiles gx-tiles--3" role="group" aria-label={title(d.tier) + " period"}>{periods.map(n => <PbChoiceCard key={n} layout="compact" title={period(n)} selected={d.days === n} onSelect={() => set(i, { days: n })} />)}</div>}
         <label><span className="sr-only">What members get</span><textarea className="gx-field" placeholder="What members get" value={d.benefits} maxLength={600} onChange={e => set(i, { benefits: e.target.value })} /></label>
       </>}
     </div>)}
@@ -122,11 +123,12 @@ export function GroupReceiptsScreen() {
     <h1 className="page-title">Receipts</h1>
     {!receipts && !error && <div role="status" aria-label="Loading receipts" className="gx-sec"><div className="gx-skel" style={{ height: 80 }} /><div className="gx-skel" style={{ height: 80 }} /></div>}
     {receipts?.length === 0 && <div className="gx-empty"><span className="pb-ico"><ReceiptIcon size={30} aria-hidden /></span><h2>No payments yet</h2></div>}
+    {receipts && receipts.length > 0 && <p className="gx-s">{groupReceiptHistoryLabel(receipts.length)}</p>}
     {receipts && receipts.length > 0 && <div className="pb-list">{receipts.map(r => <div key={r.id} className="gx-card gx-sec"><div className="gx-row"><span className="pb-ico pb-ico--grey"><ReceiptIcon size={20} aria-hidden /></span><div className="gx-sp"><div className="gx-t">{title(r.tier)}</div><div className="gx-s">{day(r.starts_at)} – {day(r.current_period_end)}</div></div><span className="pb-amt">{fmt(r.price_ugx)}<small>{r.id}</small></span></div>
-      {r.refund_status ? <p className="gx-s">Refund: {r.refund_status}</p> : enabled && <button type="button" className="pb-btn" onClick={() => { setRefundFor(r); setReason(""); }}>Ask for refund</button>}</div>)}</div>}
-    {owed.length > 0 && <div className="gx-sec"><h2 className="gx-h2">Refund requests</h2>{owed.map(r => <div key={r.membership_id} className="gx-card gx-sec"><div className="gx-row"><div className="gx-sp"><div className="gx-t">{r.reason}</div><div className="gx-s">{r.status}</div></div><span className="pb-amt">{fmt(r.price_ugx)}</span></div>
+      {r.refund_status ? <p className="gx-s">Refund: {groupRefundLabel(r.refund_status)}</p> : enabled && <button type="button" className="pb-btn" onClick={() => { setRefundFor(r); setReason(""); }}>Ask for refund</button>}</div>)}</div>}
+    {owed.length > 0 && <div className="gx-sec"><h2 className="gx-h2">Refund requests</h2>{owed.map(r => <div key={r.membership_id} className="gx-card gx-sec"><div className="gx-row"><div className="gx-sp"><div className="gx-t">{r.reason}</div><div className="gx-s">{groupRefundLabel(r.status)}</div></div><span className="pb-amt">{fmt(r.price_ugx)}</span></div>
       {r.status === "requested" && <><PbCheckbox checked={consent.includes(r.membership_id)} onChange={on => setConsent(c => on ? [...c, r.membership_id] : c.filter(x => x !== r.membership_id))}><span className="pb-row__text"><b>Allow {fmt(r.price_ugx)} from my wallet</b></span></PbCheckbox>
-        <button type="button" className="pb-btn pb-btn--gold" disabled={busy || !consent.includes(r.membership_id)} onClick={() => void action(r.membership_id, "/consent", { amountUgx: r.price_ugx, confirm: true }, "Refund allowed.")}>Allow refund</button></>}</div>)}</div>}
+        <button type="button" className="pb-btn pb-btn--gold" disabled={busy || !consent.includes(r.membership_id)} onClick={() => void action(r.membership_id, "/consent", { amountUgx: r.price_ugx, confirm: true }, "Refund consent recorded. Completion is separate.")}>Allow refund</button></>}</div>)}</div>}
     <Status notice={notice} error={error} />
     <Sheet open={!!refundFor} title="Ask for refund" onClose={() => setRefundFor(null)}>
       {refundFor && <><div className="gx-card gx-kv"><div><span className="k">{title(refundFor.tier)}</span><span className="v">{fmt(refundFor.price_ugx)}</span></div><div><span className="k">Receipt</span><span className="v">{refundFor.id}</span></div></div>

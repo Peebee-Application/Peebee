@@ -85,7 +85,7 @@ function CausesTab({ canReview }: { canReview: boolean }) {
               <p className="text-sm font-bold text-ink">{c.title}</p>
               <p className="text-xs text-ink-500">{c.ownerName} · @{c.channelHandle} · goal {ugx(c.goalUgx)} · {c.daysLeft ? `${c.daysLeft} days left` : "ends " + when(c.endsAt)}{c.beneficiary ? ` · for ${c.beneficiary}` : ""}</p>
               <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">{c.story}</p>
-              <p className="mt-1 text-xs text-ink-500">Raised {ugx(c.raisedUgx)} from {c.donorCount} donors{c.releasedUgx ? ` · released ${ugx(c.releasedUgx)}` : ""}</p>
+              <p className="mt-1 text-xs text-ink-500">Raised {ugx(c.raisedUgx)} across {c.donorCount} donation{c.donorCount === 1 ? "" : "s"}{c.releasedUgx ? ` · released ${ugx(c.releasedUgx)}` : ""}</p>
             </div>
             <Pill>{c.status}</Pill>
           </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { donationCountLabel } from "../../../lib/fundraiser-count";
+
 import { safeHttpsUrl, type CauseView } from "@peebee/shared";
 import {
   ArrowUpDown,
@@ -451,7 +453,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
         <WebDetailStory title={cause.title} label={isProject ? "Community project" : "Campaign"} image={cause.coverUrl ?? "/clarion/school-kits.webp"}
           action={<>
             <span className="cw-kicker">{statusLabel}</span><h2>{isProject ? "Support this project" : "Support this campaign"}</h2>
-            <p className="cw-total">{ugx(cause.raisedUgx)}</p><p>of {ugx(cause.goalUgx)} goal · {cause.donorCount} supporters</p>
+            <p className="cw-total">{ugx(cause.raisedUgx)}</p><p>of {ugx(cause.goalUgx)} goal · {donationCountLabel(cause.donorCount)}</p>
             {cause.goalUgx > 0 && <progress aria-label="Funding progress" value={Math.max(0, Math.min(100, cause.raisedUgx / cause.goalUgx * 100))} max={100} />}
             {accepting ? <button className="cw-button" type="button" onClick={() => needsSignIn ? signIn() : setGiveOpen(true)}>{needsSignIn ? "Sign in to give" : isProject ? "Fund project" : "Give to this campaign"}</button> : <p>Not accepting contributions.</p>}
             <button className="cw-secondary" type="button" onClick={() => setShareOpen(true)}>Share this page</button>
@@ -583,12 +585,12 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
                 <div className="cp-meta-left">
                   <span className="inline-flex items-center gap-1.5">
                     <Users size={15} aria-hidden />
-                    {cause.donorCount.toLocaleString("en-UG")} supporter{cause.donorCount === 1 ? "" : "s"}
+                    {donationCountLabel(cause.donorCount)}
                   </span>
                   {(cause.todayDonorCount ?? 0) > 0 && (
                     <span className="cp-today-pill">
                       <Sparkles aria-hidden />
-                      {cause.todayDonorCount} today
+                      {donationCountLabel(cause.todayDonorCount ?? 0)} today
                     </span>
                   )}
                 </div>
@@ -780,7 +782,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
         </section>
 
         {/* Inline drop-down Supporters card */}
-        <section className="cp-sup-card" aria-label="Supporters">
+        <section className="cp-sup-card" aria-label="Recent donations">
           <button
             type="button"
             className="cp-sup-trigger"
@@ -788,9 +790,9 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
             onClick={() => setSupportersOpen((v) => !v)}
           >
             <div className="cp-sup-left">
-              <strong>Supporters</strong>
+              <strong>Recent donations</strong>
               <span>
-                {cause.donorCount.toLocaleString("en-UG")} {cause.donorCount === 1 ? "person has" : "people have"} given
+                {donationCountLabel(cause.donorCount)}
               </span>
             </div>
             <div className="cp-sup-right">
@@ -811,7 +813,7 @@ export function CausePageClient({ slug, initialKind, webPath, useAppPresentation
             <div className="cp-sup-inner">
               <div className="cp-sup-body">
                 {enabledFilters.length > 0 && cause.donors.length > 0 && (
-                  <div className="cp-sup-filters" role="group" aria-label="Filter and sort supporters">
+                  <div className="cp-sup-filters" role="group" aria-label="Filter and sort donations">
                     {enabledFilters.includes("recent") && (
                       <button
                         type="button"
