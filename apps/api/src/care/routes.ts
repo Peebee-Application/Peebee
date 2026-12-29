@@ -14,6 +14,7 @@ import {
 } from "./flags.js";
 import { carePhase2Routes } from "./phase2-routes.js";
 import { careWave1Routes, notifyWaitlistOnSlotFreed } from "./wave1-routes.js";
+import { careWave2Routes } from "./wave2-routes.js";
 
 const DEFAULT_CARE_BOOKING_POLICIES = {
   min_notice_minutes: 30,
@@ -1227,5 +1228,7 @@ careRoutes.post("/admin/incidents/:id/status", requirePermission("care.manage"),
 
 // Mount Wave 1 expansions (Queue Display, Waitlist, Diagnostics Directory, UNEPI Reminders, Family Wallets)
 careRoutes.route("/", careWave1Routes);
+// Mount Wave 2 & 3 foundations (Health Vault, Home Nursing, Chronic Refills [Gated OFF], Facility Analytics)
+careRoutes.route("/", careWave2Routes);
 // Mount Phase 2 (Clinical, Prescriptions, Pharmacy, Insurance, USSD — server-gated OFF in production)
 careRoutes.route("/", carePhase2Routes);

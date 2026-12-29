@@ -29,6 +29,8 @@ export interface CareFeatureFlags {
   care_pharmacy_fulfillment_enabled: boolean;
   care_insurance_enabled: boolean;
   care_clinical_payments_enabled: boolean;
+  care_health_vault_enabled: boolean;
+  care_home_nursing_enabled: boolean;
   care_sandbox_mode_enabled: boolean;
 }
 
@@ -629,6 +631,22 @@ export function careMethods(request: RequestFn) {
         `/v1/care/family-wallets/${enc(id)}/settle`,
         input,
       );
+    },
+
+    // ---- Wave 2 & 3 ----
+    carePartnerAnalytics(facilityId: string) {
+      return request<{
+        facility_id: string;
+        total_appointments: number;
+        confirmation_rate_percent: number;
+        no_show_rate_percent: number;
+        cancelled_count: number;
+        walk_in_count: number;
+        avg_delay_minutes: number;
+      }>(`/v1/care/partner/analytics/${enc(facilityId)}`);
+    },
+    careVaultAccessLogs() {
+      return request<{ logs: Array<{ id: string; actor_name: string; action: string; created_at: string }> }>("/v1/care/vault/access-logs");
     },
   };
 }

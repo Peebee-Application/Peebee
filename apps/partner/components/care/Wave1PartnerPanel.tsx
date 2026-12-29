@@ -13,6 +13,13 @@ import { api, errorMessage } from "../../lib/api";
 export function Wave1PartnerPanel({ facilityId }: { facilityId: string }) {
   const [tokens, setTokens] = useState<CareDisplayToken[]>([]);
   const [services, setServices] = useState<CareFacilityService[]>([]);
+  const [analytics, setAnalytics] = useState<{
+    total_appointments: number;
+    confirmation_rate_percent: number;
+    no_show_rate_percent: number;
+    walk_in_count: number;
+    avg_delay_minutes: number;
+  } | null>(null);
   const [roomLabel, setRoomLabel] = useState("Main Waiting Room");
   const [svcCategory, setSvcCategory] = useState<CareServiceCategory>("laboratory");
   const [svcName, setSvcName] = useState("");
@@ -25,12 +32,14 @@ export function Wave1PartnerPanel({ facilityId }: { facilityId: string }) {
     if (!facilityId) return;
     setError(null);
     try {
-      const [tRes, sRes] = await Promise.all([
+      const [tRes, sRes, aRes] = await Promise.all([
         api.carePartnerDisplayTokens(facilityId),
         api.carePartnerFacilityServices(facilityId),
+        api.carePartnerAnalytics(facilityId).catch(() => null),
       ]);
       setTokens(tRes.tokens ?? []);
       setServices(sRes.services ?? []);
+      setAnalytics(aRes);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -48,6 +57,19 @@ export function Wave1PartnerPanel({ facilityId }: { facilityId: string }) {
     <section className="space-y-5">
       {notice && <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</div>}
       {error && <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</div>}
+
+      {analytics && (
+        <div className="rounded-2xl bg-white p-5 shadow-sm">
+          <h2 className="mb-3 text-base font-semibold">Facility Operational Analytics (Anonymized — Zero PII)</h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 text-center">
+            <div className="rounded-xl border p-3"><p className="text-xl font-bold">{analytics.total_appointments}</p><p className="text-[11px] text-neutral-500">Total Visits</p></div>
+            <div className="rounded-xl border p-3"><p className="text-xl font-bold">{analytics.confirmation_rate_percent}%</p><p className="text-[11px] text-neutral-500">Confirmed</p></div>
+            <div className="rounded-xl border p-3"><p className="text-xl font-bold">{analytics.no_show_rate_percent}%</p><p className="text-[11px] text-neutral-500">No-Show Rate</p></div>
+            <div className="rounded-xl border p-3"><p className="text-xl font-bold">{analytics.walk_in_count}</p><p className="text-[11px] text-neutral-500">Walk-Ins</p></div>
+            <div className="rounded-xl border p-3"><p className="text-xl font-bold">{analytics.avg_delay_minutes}m</p><p className="text-[11px] text-neutral-500">Avg Delay</p></div>
+          </div>
+        </div>
+      )}
 
       <div className="rounded-2xl bg-white p-5 shadow-sm space-y-3">
         <h2 className="text-base font-semibold">Waiting-Room Queue Display (TV / Tablet Mode)</h2>
