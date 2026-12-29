@@ -14,8 +14,9 @@ import type {
 } from "@peebee/shared";
 import { api, errorMessage } from "../../lib/api";
 import { Wave1PartnerPanel } from "../../components/care/Wave1PartnerPanel";
+import { PartnerInvoicesList, ScheduleAndLeavePanel } from "../../components/care/ScheduleAndLeavePanel";
 
-type PartnerTab = "desk" | "queue" | "display_services" | "onboarding" | "subscriptions";
+type PartnerTab = "desk" | "queue" | "schedules" | "display_services" | "onboarding" | "subscriptions";
 
 export default function PartnerCarePage() {
   const [tab, setTab] = useState<PartnerTab>("desk");
@@ -236,6 +237,7 @@ export default function PartnerCarePage() {
           [
             ["desk", "Appointments Desk"],
             ["queue", "Live Queue"],
+            ["schedules", "Schedules & Leave"],
             ["display_services", "TV Display & Labs"],
             ["onboarding", "Onboarding & Licenses"],
             ["subscriptions", "Subscriptions"],
@@ -257,6 +259,14 @@ export default function PartnerCarePage() {
       {notice && <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</div>}
       {error && <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</div>}
 
+      {tab === "schedules" && (
+        <ScheduleAndLeavePanel
+          facilities={facilities}
+          practitioner={practitioner}
+          affiliations={affiliations}
+          onChanged={loadWorkspace}
+        />
+      )}
       {tab === "display_services" && <Wave1PartnerPanel facilityId={selectedFacilityId} />}
 
       {tab === "desk" && (
@@ -419,23 +429,26 @@ export default function PartnerCarePage() {
       )}
 
       {tab === "subscriptions" && (
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {plans.map((p) => (
-            <div key={p.code} className="rounded-2xl bg-white p-5 shadow-sm space-y-2">
-              <h2 className="font-semibold">{p.name}</h2>
-              <p className="text-lg font-bold">UGX {Number(p.monthly_fee_ugx).toLocaleString()} / month</p>
-              <p className="text-xs text-neutral-600">
-                {p.sms_allowance} SMS included · Up to {p.max_doctors} doctor(s) · {p.max_staff_seats} staff seat(s)
-              </p>
-              <button
-                type="button"
-                onClick={() => void handleSubscribe(p.code)}
-                className="rounded-xl bg-neutral-900 px-4 py-2 text-xs font-medium text-white"
-              >
-                Select Plan
-              </button>
-            </div>
-          ))}
+        <section className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {plans.map((p) => (
+              <div key={p.code} className="rounded-2xl bg-white p-5 shadow-sm space-y-2">
+                <h2 className="font-semibold">{p.name}</h2>
+                <p className="text-lg font-bold">UGX {Number(p.monthly_fee_ugx).toLocaleString()} / month</p>
+                <p className="text-xs text-neutral-600">
+                  {p.sms_allowance} SMS included · Up to {p.max_doctors} doctor(s) · {p.max_staff_seats} staff seat(s)
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleSubscribe(p.code)}
+                  className="rounded-xl bg-neutral-900 px-4 py-2 text-xs font-medium text-white"
+                >
+                  Select Plan
+                </button>
+              </div>
+            ))}
+          </div>
+          <PartnerInvoicesList facilityId={selectedFacilityId} />
         </section>
       )}
     </main>
