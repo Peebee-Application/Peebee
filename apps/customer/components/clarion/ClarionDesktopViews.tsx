@@ -1,5 +1,7 @@
 "use client";
 
+import { donationCountLabel } from "../../lib/fundraiser-count";
+
 /* eslint-disable @next/next/no-img-element */
 import type { CauseView } from "@peebee/shared";
 import {
@@ -540,12 +542,12 @@ export function ClarionCampaignDesktop({
                   <div className="flex flex-wrap items-center gap-3 text-xs text-ink-500">
                     <span className="inline-flex items-center gap-1">
                       <Users size={14} aria-hidden />
-                      <b className="text-ink">{cause.donorCount.toLocaleString("en-UG")}</b> donors
+                      <b className="text-ink">{donationCountLabel(cause.donorCount)}</b>
                     </span>
                     {(cause.todayDonorCount ?? 0) > 0 && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#C9A227]/15 px-3 py-1 text-[11px] font-extrabold text-[#C9A227]">
                         <Sparkles size={12} aria-hidden />
-                        {cause.todayDonorCount} today
+                        {donationCountLabel(cause.todayDonorCount ?? 0)} today
                       </span>
                     )}
                     {accepting && (
@@ -705,8 +707,8 @@ export function ClarionCampaignDesktop({
           </section>
 
           <DesktopSupportersCard
-            title="Supporters"
-            subtitle={`${cause.donorCount.toLocaleString("en-UG")} ${cause.donorCount === 1 ? "person has" : "people have"} given`}
+            title="Recent donations"
+            subtitle={donationCountLabel(cause.donorCount)}
             items={supporters}
             enabledFilters={enabledFilters}
           />
@@ -797,7 +799,7 @@ export function ClarionProjectDesktop({
                     {ugx(project.raisedUgx)}
                   </b>
                   <p className="text-sm font-semibold text-white/80">
-                    of {ugx(project.goalUgx)} · <b className="text-white">{project.contributorCount}</b> backers ·{" "}
+                    of {ugx(project.goalUgx)} · <b className="text-white">{project.entityType === "cause" ? donationCountLabel(project.contributorCount) : `${project.contributorCount} backers`}</b> ·{" "}
                     <b className="text-white">{project.daysLeft}d</b> left
                   </p>
                 </div>
@@ -1053,7 +1055,7 @@ export function ClarionProjectDesktop({
           {/* Contributors Card */}
           <DesktopSupportersCard
             title="Contributors"
-            subtitle={`${project.contributorCount} people backing this project`}
+            subtitle={project.entityType === "cause" ? donationCountLabel(project.contributorCount) : `${project.contributorCount} people backing this project`}
             items={project.contributors}
             enabledFilters={enabledFilters}
           />

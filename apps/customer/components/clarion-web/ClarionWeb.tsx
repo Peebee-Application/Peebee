@@ -40,7 +40,7 @@ function practiceCards(section: WebSection): Card[] {
   return section === "projects" ? [book, ...cards] : cards;
 }
 function liveCard(c: CauseView, section: "campaigns" | "projects"): Card {
-  return { app: { id: c.id, title: c.title, image: c.coverUrl ?? "/clarion/school-kits.webp", organizer: c.channel?.displayName ?? c.beneficiary ?? undefined, raised: c.raisedUgx, goal: c.goalUgx, supporters: c.donorCount, daysLeft: c.daysLeft, stage: section === "projects" ? "Fundraising" : undefined }, id: c.id, kind: section, stage: section === "projects" ? "Fundraising" : undefined, days: c.daysLeft, title: c.title, description: c.beneficiary ? "Beneficiary: " + c.beneficiary : "View the story, progress and organizer’s latest updates.", label: "Public fundraiser", image: c.coverUrl ?? "/clarion/school-kits.webp",
+  return { app: { id: c.id, title: c.title, image: c.coverUrl ?? "/clarion/school-kits.webp", organizer: c.channel?.displayName ?? c.beneficiary ?? undefined, raised: c.raisedUgx, goal: c.goalUgx, supporters: c.donorCount, countKind: "donations", daysLeft: c.daysLeft, stage: section === "projects" ? "Fundraising" : undefined }, id: c.id, kind: section, stage: section === "projects" ? "Fundraising" : undefined, days: c.daysLeft, title: c.title, description: c.beneficiary ? "Beneficiary: " + c.beneficiary : "View the story, progress and organizer’s latest updates.", label: "Public fundraiser", image: c.coverUrl ?? "/clarion/school-kits.webp",
     href: "/clarion-web/" + section + "/" + encodeURIComponent(c.slug), detail: ugx(c.raisedUgx) + " raised", percent: c.goalUgx > 0 ? c.raisedUgx / c.goalUgx * 100 : undefined };
 }
 

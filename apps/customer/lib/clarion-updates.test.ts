@@ -1,3 +1,4 @@
+import "./fundraiser-count.test";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { clarionMilestoneCards, clarionReactionsFor, normalizeClarionMilestones } from "@peebee/shared";
@@ -45,3 +46,7 @@ test("featured Practice stories use only the listing's own media and do not labe
     assert.ok(!updates.some(x => x.mediaType === "video"));
   }
 });
+
+import "./project-forecast-presentation.test";
+import "./project-resource-presentation.test";
+import "./group-membership-disclosure.test";
