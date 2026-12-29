@@ -343,16 +343,27 @@ export async function contractFees(input: { employerId: string; workerId: string
 }
 
 /** Splits `total` across `weights` so the parts add up to `total` exactly. */
+/**
+ * HIRE-DA01: Deterministic largest-remainder (Hamilton) allocation across milestone weights.
+ * Guarantees exact conservation (sum === total), nonnegativity, and boundedness even for
+ * small totals across many milestones (where naive last-milestone residuals could go negative).
+ */
 export function allocate(total: number, weights: number[]): number[] {
-  const sum = weights.reduce((a, b) => a + b, 0);
-  if (sum <= 0 || total <= 0) return weights.map(() => 0);
-  let given = 0;
-  return weights.map((w, i) => {
-    if (i === weights.length - 1) return total - given;
-    const part = Math.round((total * w) / sum);
-    given += part;
-    return part;
+  const safeTotal = Math.max(0, Math.round(total));
+  const clean = weights.map((w) => (Number.isFinite(w) && w > 0 ? w : 0));
+  const sum = clean.reduce((a, b) => a + b, 0);
+  if (sum <= 0 || safeTotal <= 0) return weights.map(() => 0);
+  const parts = clean.map((w, index) => {
+    const exact = (safeTotal * w) / sum;
+    const base = Math.floor(exact);
+    return { index, base, rem: exact - base };
   });
+  let remainder = safeTotal - parts.reduce((acc, p) => acc + p.base, 0);
+  const order = [...parts].sort((a, b) => (b.rem !== a.rem ? b.rem - a.rem : a.index - b.index));
+  for (let i = 0; i < remainder; i++) {
+    order[i % order.length].base += 1;
+  }
+  return parts.map((p) => p.base);
 }
 
 // ---------------------------------------------------------------------------
