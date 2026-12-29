@@ -2,15 +2,28 @@
 
 import Link from "next/link";
 import { Select } from "@peebee/shared/select";
-import type { CareFamilyAccount, CareFamilyWalletLedgerEntry } from "@peebee/shared";
+import {
+  CARE_FAMILY_WITHDRAWAL_MODE_LABELS,
+  type CareFamilyAccount,
+  type CareFamilyWalletLedgerEntry,
+  type CareFamilyWithdrawalMode,
+} from "@peebee/shared";
 import { useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+
+const ALL_MODES: CareFamilyWithdrawalMode[] = [
+  "approval_required",
+  "free_withdraw",
+  "purpose_account_only",
+  "medical_only",
+];
 
 interface Props {
   accounts: CareFamilyAccount[];
   ledger: CareFamilyWalletLedgerEntry[];
   approversControlDestination?: boolean;
   purposeAccountsEnabled?: boolean;
+  allowedWithdrawalModes?: CareFamilyWithdrawalMode[];
   onRefresh: () => Promise<void>;
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
@@ -25,6 +38,7 @@ export function FamilyCareAccountsPanel({
   ledger,
   approversControlDestination = false,
   purposeAccountsEnabled = true,
+  allowedWithdrawalModes = ALL_MODES,
   onRefresh,
   onNotice,
   onError,
@@ -32,6 +46,7 @@ export function FamilyCareAccountsPanel({
   const [label, setLabel] = useState("");
   const [monthlyLimit, setMonthlyLimit] = useState("500000");
   const [beneficiaryId, setBeneficiaryId] = useState("");
+  const [createMode, setCreateMode] = useState<CareFamilyWithdrawalMode>("approval_required");
   const [busy, setBusy] = useState(false);
 
   // Per-account draft state
@@ -80,25 +95,27 @@ export function FamilyCareAccountsPanel({
         beneficiary_label: label.trim(),
         beneficiary_identifier: beneficiaryId.trim() || undefined,
         monthly_limit_ugx: limit,
+        withdrawal_mode: createMode,
       });
       setLabel("");
       setBeneficiaryId("");
-      return "Family Care Account created. Multiple contributors can fund it, and receipts stay strictly financial-only.";
+      return `Family Care Account created (${CARE_FAMILY_WITHDRAWAL_MODE_LABELS[createMode]}).`;
     });
   }
+
+  const selectableModes = ALL_MODES.filter((m) => allowedWithdrawalModes.includes(m));
 
   return (
     <div className="rounded-2xl bg-[var(--surface-1,#fff)] p-4 shadow-sm space-y-4">
       <div className="space-y-1">
         <h2 className="text-base font-semibold">Family Care Accounts</h2>
         <p className="text-xs text-[var(--ink-muted,#666)]">
-          Joint medical care accounts funded by one or more contributors. Authorized spenders can pay verified clinics,
-          hospitals, labs, and pharmacies up to the monthly limit. Managers can also grant a beneficiary approval to
-          transfer funds to their Peebee wallet or withdraw to MTN MoMo / Airtel Money.
+          Joint medical care accounts funded by one or more contributors. Choose a preset operating mode per account —
+          strictly medical facilities, manager approval required, direct withdraw without requests, or Peebee Purpose Account only.
         </p>
       </div>
 
-      <form onSubmit={handleCreate} className="grid gap-2 md:grid-cols-3">
+      <form onSubmit={handleCreate} className="grid gap-2 md:grid-cols-4">
         <input
           type="text"
           required
@@ -114,6 +131,18 @@ export function FamilyCareAccountsPanel({
           onChange={(e) => setBeneficiaryId(e.target.value)}
           className={inputCls}
         />
+        <Select
+          sizing="stretch"
+          className={inputCls}
+          value={createMode}
+          onValueChange={(v) => setCreateMode(v as CareFamilyWithdrawalMode)}
+        >
+          {selectableModes.map((m) => (
+            <option key={m} value={m}>
+              {CARE_FAMILY_WITHDRAWAL_MODE_LABELS[m]}
+            </option>
+          ))}
+        </Select>
         <div className="flex gap-2">
           <input
             type="number"
@@ -125,7 +154,7 @@ export function FamilyCareAccountsPanel({
             className={inputCls}
           />
           <button type="submit" disabled={busy} className={primaryBtn}>
-            Create Account
+            Create
           </button>
         </div>
       </form>
@@ -137,12 +166,16 @@ export function FamilyCareAccountsPanel({
         const isManager = acc.my_role === "manager";
         const canContribute = Boolean(acc.can_contribute);
         const src = contribSource[acc.id] ?? "wallet";
+        const mode: CareFamilyWithdrawalMode = acc.withdrawal_mode ?? "approval_required";
 
         return (
           <div key={acc.id} className="rounded-xl border p-3.5 space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-sm font-semibold">{acc.beneficiary_label}</p>
+                <p className="text-[11px] text-[var(--ink-muted,#666)]">
+                  Preset: <strong>{CARE_FAMILY_WITHDRAWAL_MODE_LABELS[mode]}</strong>
+                </p>
                 <p className="text-[var(--ink-muted,#666)]">
                   Balance: <strong>UGX {Number(acc.balance_ugx).toLocaleString()}</strong> · Monthly limit: UGX{" "}
                   {spent.toLocaleString()} / {limit.toLocaleString()} (Remaining: UGX {remainingMonthly.toLocaleString()})
@@ -333,49 +366,154 @@ export function FamilyCareAccountsPanel({
               </div>
             )}
 
-            <div className="space-y-2 border-t pt-2.5">
-              <p className="font-semibold">Request withdrawal (beneficiary)</p>
-              <p className="text-[var(--ink-muted,#666)]">
-                Request manager approval for an amount. Once approved, you decide whether to send it to your Peebee Wallet,
-                MTN MoMo, or Airtel Money.
-              </p>
-              <div className="grid gap-2 md:grid-cols-3">
-                <input
-                  type="number"
-                  min={1000}
-                  step={5000}
-                  placeholder="Amount to request (UGX)"
-                  value={reqAmount[acc.id] ?? "50000"}
-                  onChange={(e) => setReqAmount((p) => ({ ...p, [acc.id]: e.target.value }))}
-                  className={inputCls}
-                />
-                <input
-                  type="text"
-                  placeholder="Note / reason (optional)"
-                  value={reqReason[acc.id] ?? ""}
-                  onChange={(e) => setReqReason((p) => ({ ...p, [acc.id]: e.target.value }))}
-                  className={inputCls}
-                />
-                <button
-                  type="button"
-                  disabled={busy}
-                  className={secondaryBtn}
-                  onClick={() =>
-                    void run(async () => {
-                      const amt = Math.max(1000, Number(reqAmount[acc.id] ?? 50000));
-                      await api.careRequestFamilyAccountWithdrawal(acc.id, {
-                        requested_amount_ugx: amt,
-                        reason: reqReason[acc.id]?.trim() || undefined,
-                      });
-                      setReqReason((p) => ({ ...p, [acc.id]: "" }));
-                      return `Withdrawal request for UGX ${amt.toLocaleString()} sent to account managers.`;
-                    })
-                  }
-                >
-                  Request withdrawal
-                </button>
+            {isManager && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+                <span className="font-semibold">Account preset mode</span>
+                <div className="w-full sm:w-72">
+                  <Select
+                    sizing="stretch"
+                    className={inputCls}
+                    value={mode}
+                    onValueChange={(v) =>
+                      void run(async () => {
+                        const next = v as CareFamilyWithdrawalMode;
+                        await api.careUpdateFamilyAccountPolicy(acc.id, { withdrawal_mode: next });
+                        return `Updated preset to "${CARE_FAMILY_WITHDRAWAL_MODE_LABELS[next]}".`;
+                      })
+                    }
+                  >
+                    {selectableModes.map((m) => (
+                      <option key={m} value={m}>
+                        {CARE_FAMILY_WITHDRAWAL_MODE_LABELS[m]}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
               </div>
-            </div>
+            )}
+
+            {mode === "free_withdraw" || mode === "purpose_account_only" ? (
+              <div className="space-y-2 border-t pt-2.5">
+                <p className="font-semibold">
+                  {mode === "purpose_account_only"
+                    ? "Move directly to Purpose Account (no approval needed)"
+                    : "Withdraw or move funds directly (no approval needed)"}
+                </p>
+                <div className="grid gap-2 md:grid-cols-4">
+                  <Select
+                    sizing="stretch"
+                    className={inputCls}
+                    value={
+                      mode === "purpose_account_only"
+                        ? "purpose_account"
+                        : (releaseDest[`direct:${acc.id}`] ?? "wallet")
+                    }
+                    onValueChange={(v) =>
+                      setReleaseDest((p) => ({
+                        ...p,
+                        [`direct:${acc.id}`]: v as "wallet" | "mtn_momo" | "airtel_money" | "purpose_account",
+                      }))
+                    }
+                  >
+                    {mode === "free_withdraw" && <option value="wallet">Transfer to Peebee Wallet</option>}
+                    {purposeAccountsEnabled && <option value="purpose_account">Purpose Account (Peebee-only monitored)</option>}
+                    {mode === "free_withdraw" && <option value="mtn_momo">Withdraw to MTN MoMo</option>}
+                    {mode === "free_withdraw" && <option value="airtel_money">Withdraw to Airtel Money</option>}
+                  </Select>
+                  <input
+                    type="number"
+                    min={1000}
+                    placeholder="Amount (UGX)"
+                    value={releaseAmount[`direct:${acc.id}`] ?? "50000"}
+                    onChange={(e) => setReleaseAmount((p) => ({ ...p, [`direct:${acc.id}`]: e.target.value }))}
+                    className={inputCls}
+                  />
+                  {mode === "free_withdraw" &&
+                  ((releaseDest[`direct:${acc.id}`] ?? "wallet") === "mtn_momo" ||
+                    (releaseDest[`direct:${acc.id}`] ?? "wallet") === "airtel_money") ? (
+                    <input
+                      type="tel"
+                      placeholder="Phone (+2567...)"
+                      value={releaseMsisdn[`direct:${acc.id}`] ?? ""}
+                      onChange={(e) => setReleaseMsisdn((p) => ({ ...p, [`direct:${acc.id}`]: e.target.value }))}
+                      className={inputCls}
+                    />
+                  ) : (
+                    <div className="hidden md:block" />
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={primaryBtn}
+                    onClick={() =>
+                      void run(async () => {
+                        const directDest =
+                          mode === "purpose_account_only"
+                            ? "purpose_account"
+                            : (releaseDest[`direct:${acc.id}`] ?? "wallet");
+                        const amt = Math.max(1000, Number(releaseAmount[`direct:${acc.id}`] ?? 50000));
+                        const res = await api.careReleaseFamilyAccountFunds(acc.id, {
+                          destination: directDest,
+                          amount_ugx: amt,
+                          msisdn:
+                            directDest === "mtn_momo" || directDest === "airtel_money"
+                              ? releaseMsisdn[`direct:${acc.id}`]?.trim()
+                              : undefined,
+                        });
+                        return res.purpose_account_name
+                          ? `Moved UGX ${amt.toLocaleString()} into ${res.purpose_account_name} (${res.receipt_ref}).`
+                          : `Released UGX ${amt.toLocaleString()} via ${directDest} (${res.receipt_ref}).`;
+                      })
+                    }
+                  >
+                    Withdraw / Move
+                  </button>
+                </div>
+              </div>
+            ) : mode === "approval_required" ? (
+              <div className="space-y-2 border-t pt-2.5">
+                <p className="font-semibold">Request withdrawal (beneficiary)</p>
+                <p className="text-[var(--ink-muted,#666)]">
+                  Request manager approval for an amount. Once approved, release to Peebee Wallet, Purpose Account, MTN MoMo, or Airtel Money.
+                </p>
+                <div className="grid gap-2 md:grid-cols-3">
+                  <input
+                    type="number"
+                    min={1000}
+                    step={5000}
+                    placeholder="Amount to request (UGX)"
+                    value={reqAmount[acc.id] ?? "50000"}
+                    onChange={(e) => setReqAmount((p) => ({ ...p, [acc.id]: e.target.value }))}
+                    className={inputCls}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Note / reason (optional)"
+                    value={reqReason[acc.id] ?? ""}
+                    onChange={(e) => setReqReason((p) => ({ ...p, [acc.id]: e.target.value }))}
+                    className={inputCls}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={secondaryBtn}
+                    onClick={() =>
+                      void run(async () => {
+                        const amt = Math.max(1000, Number(reqAmount[acc.id] ?? 50000));
+                        await api.careRequestFamilyAccountWithdrawal(acc.id, {
+                          requested_amount_ugx: amt,
+                          reason: reqReason[acc.id]?.trim() || undefined,
+                        });
+                        setReqReason((p) => ({ ...p, [acc.id]: "" }));
+                        return `Withdrawal request for UGX ${amt.toLocaleString()} sent to account managers.`;
+                      })
+                    }
+                  >
+                    Request withdrawal
+                  </button>
+                </div>
+              </div>
+            ) : null}
 
             {acc.withdrawal_requests && acc.withdrawal_requests.length > 0 && (
               <div className="space-y-2 border-t pt-2.5">

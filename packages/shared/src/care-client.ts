@@ -344,6 +344,19 @@ export interface CareFamilyAccountWithdrawalRequest {
   decided_at: string | null;
 }
 
+export type CareFamilyWithdrawalMode =
+  | "medical_only"
+  | "approval_required"
+  | "free_withdraw"
+  | "purpose_account_only";
+
+export const CARE_FAMILY_WITHDRAWAL_MODE_LABELS: Record<CareFamilyWithdrawalMode, string> = {
+  medical_only: "Medical facilities only (no withdrawals)",
+  approval_required: "Manager approval required",
+  free_withdraw: "Direct withdraw — no approval needed",
+  purpose_account_only: "Purpose Account only — no approval needed",
+};
+
 export interface CareFamilyAccount {
   id: string;
   sponsor_user_id: string;
@@ -351,6 +364,8 @@ export interface CareFamilyAccount {
   beneficiary_user_id?: string | null;
   balance_ugx: number;
   monthly_limit_ugx: number;
+  withdrawal_mode?: CareFamilyWithdrawalMode;
+  direct_withdraw_limit_ugx?: number | null;
   spent_this_month_ugx?: number;
   remaining_monthly_ugx?: number;
   my_role?: "manager" | "contributor" | "beneficiary";
@@ -697,6 +712,7 @@ export function careMethods(request: RequestFn) {
         ledger: CareFamilyWalletLedgerEntry[];
         approvers_control_destination?: boolean;
         purpose_accounts_enabled?: boolean;
+        allowed_withdrawal_modes?: CareFamilyWithdrawalMode[];
       }>("/v1/care/family-accounts");
     },
     careCreateFamilyAccount(input: {
@@ -704,8 +720,35 @@ export function careMethods(request: RequestFn) {
       beneficiary_identifier?: string;
       monthly_limit_ugx?: number;
       dependant_id?: string;
+      withdrawal_mode?: CareFamilyWithdrawalMode;
+      direct_withdraw_limit_ugx?: number | null;
     }) {
-      return post<{ id: string; balance_ugx: number; monthly_limit_ugx: number; status: string }>("/v1/care/family-accounts", input);
+      return post<{
+        id: string;
+        balance_ugx: number;
+        monthly_limit_ugx: number;
+        withdrawal_mode?: CareFamilyWithdrawalMode;
+        status: string;
+      }>("/v1/care/family-accounts", input);
+    },
+    careUpdateFamilyAccountPolicy(
+      accountId: string,
+      input: {
+        withdrawal_mode?: CareFamilyWithdrawalMode;
+        monthly_limit_ugx?: number;
+        direct_withdraw_limit_ugx?: number | null;
+      },
+    ) {
+      return request<{
+        ok: boolean;
+        id: string;
+        withdrawal_mode: CareFamilyWithdrawalMode;
+        monthly_limit_ugx: number;
+        direct_withdraw_limit_ugx: number | null;
+      }>(`/v1/care/family-accounts/${enc(accountId)}/policy`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      });
     },
     careAddFamilyAccountMember(
       accountId: string,
@@ -787,7 +830,7 @@ export function careMethods(request: RequestFn) {
     careReleaseFamilyAccountFunds(
       accountId: string,
       input: {
-        leeway_id: string;
+        leeway_id?: string;
         destination: "wallet" | "mtn_momo" | "airtel_money" | "purpose_account";
         amount_ugx: number;
         msisdn?: string;
@@ -800,10 +843,11 @@ export function careMethods(request: RequestFn) {
         payout_ref: string | null;
         destination: string;
         amount_ugx: number;
+        withdrawal_mode?: CareFamilyWithdrawalMode;
         purpose_account_id?: string | null;
         purpose_account_name?: string | null;
         remaining_balance_ugx: number;
-        remaining_leeway_ugx: number;
+        remaining_leeway_ugx: number | null;
       }>(`/v1/care/family-accounts/${enc(accountId)}/release`, input);
     },
     careFamilyWallets() {
@@ -813,6 +857,7 @@ export function careMethods(request: RequestFn) {
         ledger: CareFamilyWalletLedgerEntry[];
         approvers_control_destination?: boolean;
         purpose_accounts_enabled?: boolean;
+        allowed_withdrawal_modes?: CareFamilyWithdrawalMode[];
       }>("/v1/care/family-accounts");
     },
     careCreateFamilyWallet(input: { beneficiary_label: string; monthly_limit_ugx?: number; dependant_id?: string }) {

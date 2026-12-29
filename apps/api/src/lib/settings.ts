@@ -334,6 +334,8 @@ const DEFAULTS = {
   wallet_idempotency_hours: "24",
   /** When on, Family Care Account managers/approvers decide whether approved withdrawals may go to Peebee Wallet, Mobile Money, or a Purpose Account. When off, the beneficiary chooses freely. */
   care_family_approvers_control_destination: "0",
+  /** Comma-separated preset operating modes allowed for Family Care Accounts: medical_only, approval_required, free_withdraw, purpose_account_only. */
+  care_family_allowed_withdrawal_modes: "medical_only,approval_required,free_withdraw,purpose_account_only",
   /** Master switch for Peebee Purpose Accounts (Peebee-only monitored spend accounts). */
   purpose_accounts_enabled: "1",
   /** Maximum active Purpose Accounts a customer can own. */
@@ -1923,7 +1925,7 @@ export async function getWalletAccountSettings() {
     declinesVisible, laterHours, notify, requestPerHour, idempotencyHours,
     careFamilyApproversControlDestination, purposeAccountsEnabled, purposeAccountMaxPerUser,
     purposeAccountDefaultMonthlyLimitUgx, purposeAccountMaxMonthlyLimitUgx,
-    clearanceEnabled, clearanceExpiryHours, clearanceMaxAmountUgx, clearanceAllowedModes,
+    clearanceEnabled, clearanceExpiryHours, clearanceMaxAmountUgx, clearanceAllowedModes, careFamilyAllowedModes,
   ] = await Promise.all([
     getSetting("wallet_max_accounts"),
     getSetting("wallet_suggested_names"),
@@ -1955,6 +1957,7 @@ export async function getWalletAccountSettings() {
     getSetting("clearance_request_expiry_hours"),
     getSetting("clearance_request_max_amount_ugx"),
     getSetting("clearance_allowed_modes"),
+    getSetting("care_family_allowed_withdrawal_modes"),
   ]);
   const names = suggested.split(",").map((n) => n.trim()).filter(Boolean).slice(0, 20);
   return {
@@ -1980,6 +1983,7 @@ export async function getWalletAccountSettings() {
     requestPerHour: clampInt(requestPerHour, DEFAULTS.wallet_request_per_hour, 1, 500),
     idempotencyHours: clampInt(idempotencyHours, DEFAULTS.wallet_idempotency_hours, 1, 24 * 30),
     careFamilyApproversControlDestination: careFamilyApproversControlDestination === "1",
+    careFamilyAllowedWithdrawalModes: careFamilyAllowedModes || DEFAULTS.care_family_allowed_withdrawal_modes,
     purposeAccountsEnabled: purposeAccountsEnabled !== "0",
     purposeAccountMaxPerUser: clampInt(purposeAccountMaxPerUser, DEFAULTS.purpose_account_max_per_user, 1, 50),
     purposeAccountDefaultMonthlyLimitUgx: clampInt(purposeAccountDefaultMonthlyLimitUgx, DEFAULTS.purpose_account_default_monthly_limit_ugx, 10_000, 50_000_000),
@@ -2011,19 +2015,27 @@ export async function getClearanceRequestSettings() {
 }
 
 export async function getPurposeAccountSettings() {
-  const [enabled, maxPerUser, defaultMonthlyLimitUgx, maxMonthlyLimitUgx, approversControlDestination] = await Promise.all([
+  const [enabled, maxPerUser, defaultMonthlyLimitUgx, maxMonthlyLimitUgx, approversControlDestination, allowedModesRaw] = await Promise.all([
     getSetting("purpose_accounts_enabled"),
     getSetting("purpose_account_max_per_user"),
     getSetting("purpose_account_default_monthly_limit_ugx"),
     getSetting("purpose_account_max_monthly_limit_ugx"),
     getSetting("care_family_approvers_control_destination"),
+    getSetting("care_family_allowed_withdrawal_modes"),
   ]);
+  const careFamilyAllowedWithdrawalModes = allowedModesRaw
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
   return {
     enabled: enabled !== "0",
     maxPerUser: clampInt(maxPerUser, DEFAULTS.purpose_account_max_per_user, 1, 50),
     defaultMonthlyLimitUgx: clampInt(defaultMonthlyLimitUgx, DEFAULTS.purpose_account_default_monthly_limit_ugx, 10_000, 50_000_000),
     maxMonthlyLimitUgx: clampInt(maxMonthlyLimitUgx, DEFAULTS.purpose_account_max_monthly_limit_ugx, 50_000, 100_000_000),
     careFamilyApproversControlDestination: approversControlDestination === "1",
+    careFamilyAllowedWithdrawalModes: careFamilyAllowedWithdrawalModes.length
+      ? careFamilyAllowedWithdrawalModes
+      : DEFAULTS.care_family_allowed_withdrawal_modes.split(","),
   };
 }
 

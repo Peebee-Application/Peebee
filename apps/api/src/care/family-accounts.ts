@@ -69,6 +69,17 @@ async function hasV2Tables(): Promise<boolean> {
   );
 }
 
+export const CARE_FAMILY_WITHDRAWAL_MODES = [
+  "medical_only",
+  "approval_required",
+  "free_withdraw",
+  "purpose_account_only",
+] as const;
+
+export type CareFamilyWithdrawalMode = (typeof CARE_FAMILY_WITHDRAWAL_MODES)[number];
+
+const withdrawalModeSchema = z.enum(CARE_FAMILY_WITHDRAWAL_MODES);
+
 type AccessInfo = {
   accountId: string;
   sponsorUserId: string;
@@ -76,6 +87,8 @@ type AccessInfo = {
   beneficiaryLabel: string;
   balanceUgx: number;
   monthlyLimitUgx: number;
+  withdrawalMode: CareFamilyWithdrawalMode;
+  directWithdrawLimitUgx: number | null;
   status: string;
   role: "manager" | "contributor" | "beneficiary";
   canContribute: boolean;
@@ -83,13 +96,20 @@ type AccessInfo = {
 };
 
 async function getMemberAccess(accountId: string, userId: string): Promise<AccessInfo | null> {
+  const hasPresetCols = await hasColumn("care_family_wallets", "withdrawal_mode");
   const accRes = await db.execute({
     sql: `SELECT id, sponsor_user_id, beneficiary_user_id, beneficiary_label, balance_ugx, monthly_limit_ugx, status
+                 ${hasPresetCols ? ", withdrawal_mode, direct_withdraw_limit_ugx" : ""}
           FROM care_family_wallets WHERE id = ?`,
     args: [accountId],
   });
   const acc = accRes.rows[0];
   if (!acc) return null;
+
+  const rawMode = hasPresetCols && acc.withdrawal_mode ? String(acc.withdrawal_mode) : "approval_required";
+  const withdrawalMode = ((CARE_FAMILY_WITHDRAWAL_MODES as readonly string[]).includes(rawMode)
+    ? rawMode
+    : "approval_required") as CareFamilyWithdrawalMode;
 
   const base = {
     accountId: String(acc.id),
@@ -98,6 +118,9 @@ async function getMemberAccess(accountId: string, userId: string): Promise<Acces
     beneficiaryLabel: String(acc.beneficiary_label),
     balanceUgx: Number(acc.balance_ugx ?? 0),
     monthlyLimitUgx: Number(acc.monthly_limit_ugx ?? 500_000),
+    withdrawalMode,
+    directWithdrawLimitUgx:
+      hasPresetCols && acc.direct_withdraw_limit_ugx != null ? Number(acc.direct_withdraw_limit_ugx) : null,
     status: String(acc.status),
   };
 
@@ -243,6 +266,8 @@ export function buildFamilyAccountsRoutes(): Hono {
 
         return {
           ...row,
+          withdrawal_mode: access?.withdrawalMode ?? "approval_required",
+          direct_withdraw_limit_ugx: access?.directWithdrawLimitUgx ?? null,
           spent_this_month_ugx: spentThisMonth,
           remaining_monthly_ugx: Math.max(0, monthlyLimit - spentThisMonth),
           my_role: access?.role ?? "beneficiary",
@@ -276,15 +301,19 @@ export function buildFamilyAccountsRoutes(): Hono {
       ledger,
       approvers_control_destination: purposeSettings.careFamilyApproversControlDestination,
       purpose_accounts_enabled: purposeSettings.enabled,
+      allowed_withdrawal_modes: purposeSettings.careFamilyAllowedWithdrawalModes,
     });
   });
 
-  // 2. CREATE JOINT CARE ACCOUNT
+  // 2. CREATE JOINT CARE ACCOUNT (with per-account preset operating mode)
   router.post("/", requireAuth, async (c) => {
     if (!(await hasTable("care_family_wallets"))) {
       return c.json({ error: "Family Care Accounts require migration 0364." }, 503);
     }
-    const policy = await getCareFamilyAccountPolicy();
+    const [policy, purposeSettings] = await Promise.all([
+      getCareFamilyAccountPolicy(),
+      getPurposeAccountSettings(),
+    ]);
     const parsed = z
       .object({
         beneficiary_label: z.string().trim().min(2).max(120),
@@ -292,11 +321,17 @@ export function buildFamilyAccountsRoutes(): Hono {
         beneficiary_identifier: z.string().trim().optional(),
         dependant_id: z.string().optional(),
         monthly_limit_ugx: z.number().int().min(10_000).max(policy.maxMonthlyLimitUgx).optional(),
+        withdrawal_mode: withdrawalModeSchema.default("approval_required"),
+        direct_withdraw_limit_ugx: z.number().int().min(1_000).max(policy.maxMonthlyLimitUgx).nullable().optional(),
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues }, 400);
 
     const body = parsed.data;
+    if (!purposeSettings.careFamilyAllowedWithdrawalModes.includes(body.withdrawal_mode)) {
+      return c.json({ error: "mode_not_allowed", message: `Preset "${body.withdrawal_mode}" is disabled by Admin.` }, 403);
+    }
+
     const creatorId = getUserId(c);
     let beneficiaryUserId = body.beneficiary_user_id ?? null;
     if (!beneficiaryUserId && body.beneficiary_identifier) {
@@ -307,11 +342,30 @@ export function buildFamilyAccountsRoutes(): Hono {
 
     const id = newId("care");
     const monthlyLimit = body.monthly_limit_ugx ?? policy.defaultMonthlyLimitUgx;
-    await db.execute({
-      sql: `INSERT INTO care_family_wallets (id, sponsor_user_id, beneficiary_label, beneficiary_user_id, dependant_id, balance_ugx, monthly_limit_ugx, status)
-            VALUES (?, ?, ?, ?, ?, 0, ?, 'active')`,
-      args: [id, creatorId, body.beneficiary_label, beneficiaryUserId, body.dependant_id ?? null, monthlyLimit],
-    });
+    const hasPresetCols = await hasColumn("care_family_wallets", "withdrawal_mode");
+
+    if (hasPresetCols) {
+      await db.execute({
+        sql: `INSERT INTO care_family_wallets (id, sponsor_user_id, beneficiary_label, beneficiary_user_id, dependant_id, balance_ugx, monthly_limit_ugx, withdrawal_mode, direct_withdraw_limit_ugx, status)
+              VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'active')`,
+        args: [
+          id,
+          creatorId,
+          body.beneficiary_label,
+          beneficiaryUserId,
+          body.dependant_id ?? null,
+          monthlyLimit,
+          body.withdrawal_mode,
+          body.direct_withdraw_limit_ugx ?? null,
+        ],
+      });
+    } else {
+      await db.execute({
+        sql: `INSERT INTO care_family_wallets (id, sponsor_user_id, beneficiary_label, beneficiary_user_id, dependant_id, balance_ugx, monthly_limit_ugx, status)
+              VALUES (?, ?, ?, ?, ?, 0, ?, 'active')`,
+        args: [id, creatorId, body.beneficiary_label, beneficiaryUserId, body.dependant_id ?? null, monthlyLimit],
+      });
+    }
 
     if (await hasTable("care_family_account_members")) {
       await db.execute({
@@ -328,7 +382,71 @@ export function buildFamilyAccountsRoutes(): Hono {
       }
     }
 
-    return c.json({ id, balance_ugx: 0, monthly_limit_ugx: monthlyLimit, status: "active" }, 201);
+    return c.json({
+      id,
+      balance_ugx: 0,
+      monthly_limit_ugx: monthlyLimit,
+      withdrawal_mode: hasPresetCols ? body.withdrawal_mode : "approval_required",
+      direct_withdraw_limit_ugx: body.direct_withdraw_limit_ugx ?? null,
+      status: "active",
+    }, 201);
+  });
+
+  // 2b. UPDATE ACCOUNT PRESET OPERATING MODE & LIMITS (manager-only)
+  router.patch("/:id/policy", requireAuth, async (c) => {
+    const accountId = c.req.param("id") ?? "";
+    const actorId = getUserId(c);
+    const access = await getMemberAccess(accountId, actorId);
+    if (!access || access.status !== "active" || access.role !== "manager") {
+      return c.json({ error: "forbidden", message: "Only an active account manager can update account presets." }, 403);
+    }
+
+    const [policy, purposeSettings] = await Promise.all([
+      getCareFamilyAccountPolicy(),
+      getPurposeAccountSettings(),
+    ]);
+    const parsed = z
+      .object({
+        withdrawal_mode: withdrawalModeSchema.optional(),
+        monthly_limit_ugx: z.number().int().min(10_000).max(policy.maxMonthlyLimitUgx).optional(),
+        direct_withdraw_limit_ugx: z.number().int().min(1_000).max(policy.maxMonthlyLimitUgx).nullable().optional(),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid", issues: parsed.error.issues }, 400);
+
+    const nextMode = parsed.data.withdrawal_mode ?? access.withdrawalMode;
+    if (!purposeSettings.careFamilyAllowedWithdrawalModes.includes(nextMode)) {
+      return c.json({ error: "mode_not_allowed", message: `Preset "${nextMode}" is disabled by Admin.` }, 403);
+    }
+
+    const nextMonthly = parsed.data.monthly_limit_ugx ?? access.monthlyLimitUgx;
+    const nextDirectLimit =
+      parsed.data.direct_withdraw_limit_ugx !== undefined
+        ? parsed.data.direct_withdraw_limit_ugx
+        : access.directWithdrawLimitUgx;
+
+    const hasPresetCols = await hasColumn("care_family_wallets", "withdrawal_mode");
+    if (hasPresetCols) {
+      await db.execute({
+        sql: `UPDATE care_family_wallets
+              SET withdrawal_mode = ?, monthly_limit_ugx = ?, direct_withdraw_limit_ugx = ?, updated_at = datetime('now')
+              WHERE id = ?`,
+        args: [nextMode, nextMonthly, nextDirectLimit, accountId],
+      });
+    } else {
+      await db.execute({
+        sql: `UPDATE care_family_wallets SET monthly_limit_ugx = ?, updated_at = datetime('now') WHERE id = ?`,
+        args: [nextMonthly, accountId],
+      });
+    }
+
+    return c.json({
+      ok: true,
+      id: accountId,
+      withdrawal_mode: hasPresetCols ? nextMode : "approval_required",
+      monthly_limit_ugx: nextMonthly,
+      direct_withdraw_limit_ugx: nextDirectLimit,
+    });
   });
 
   // 3. ADD OR UPDATE JOINT ACCOUNT MEMBER (manager, contributor, or beneficiary/spender)
@@ -753,6 +871,15 @@ export function buildFamilyAccountsRoutes(): Hono {
     if (!access || access.status !== "active") {
       return c.json({ error: "forbidden", message: "Active Care Account not found." }, 403);
     }
+    if (access.withdrawalMode === "medical_only") {
+      return c.json({ error: "withdrawals_disabled", message: "This Care Account is preset to Medical Facilities Only." }, 403);
+    }
+    if (access.withdrawalMode === "free_withdraw" || access.withdrawalMode === "purpose_account_only") {
+      return c.json({
+        error: "no_request_needed",
+        message: "This Care Account allows direct withdrawals without manager approval. Release funds directly.",
+      }, 400);
+    }
 
     const parsed = z
       .object({
@@ -948,7 +1075,7 @@ export function buildFamilyAccountsRoutes(): Hono {
     return c.json({ ok: true });
   });
 
-  // 9. BENEFICIARY RELEASE FUNDS UNDER APPROVED LEEWAY
+  // 9. BENEFICIARY RELEASE FUNDS (direct under free_withdraw/purpose_account_only presets, or via manager-approved leeway)
   router.post("/:id/release", requireAuth, async (c) => {
     if (!(await hasV2Tables())) {
       return c.json({ error: "migration_pending", message: "Apply migration 0367_care_family_accounts_v2.sql first." }, 503);
@@ -957,7 +1084,7 @@ export function buildFamilyAccountsRoutes(): Hono {
     const userId = getUserId(c);
     const parsed = z
       .object({
-        leeway_id: z.string().trim().min(1),
+        leeway_id: z.string().trim().min(1).optional(),
         destination: z.enum(["wallet", "mtn_momo", "airtel_money", "purpose_account"]),
         amount_ugx: z.number().int().min(1000),
         msisdn: z.string().trim().min(9).max(20).optional(),
@@ -976,68 +1103,104 @@ export function buildFamilyAccountsRoutes(): Hono {
       return c.json({ error: "forbidden", message: "Active Care Account not found." }, 403);
     }
 
-    const lwRes = await db.execute({
-      sql: `SELECT * FROM care_family_account_leeway
-            WHERE id = ? AND account_id = ? AND beneficiary_user_id = ? AND status = 'active' AND expires_at > datetime('now')`,
-      args: [leeway_id, accountId, userId],
-    });
-    const lw = lwRes.rows[0];
-    if (!lw) {
-      return c.json({ error: "leeway_not_approved", message: "No active manager approval found for this transfer or withdrawal." }, 403);
+    if (access.withdrawalMode === "medical_only") {
+      return c.json({ error: "withdrawals_disabled", message: "This Care Account is preset to Medical Facilities Only." }, 403);
     }
 
     const purposeSettings = await getPurposeAccountSettings();
-    if (purposeSettings.careFamilyApproversControlDestination) {
-      if (destination === "wallet" && Number(lw.allow_wallet_transfer ?? 1) !== 1) {
-        return c.json({ error: "destination_not_allowed", message: "Approvers did not allow Peebee Wallet transfers on this approval." }, 403);
-      }
-      if ((destination === "mtn_momo" || destination === "airtel_money") && Number(lw.allow_momo_withdraw ?? 1) !== 1) {
-        return c.json({ error: "destination_not_allowed", message: "Approvers did not allow Mobile Money withdrawals on this approval." }, 403);
-      }
-      if (destination === "purpose_account" && Number(lw.allow_purpose_account ?? 1) !== 1) {
-        return c.json({ error: "destination_not_allowed", message: "Approvers did not allow Purpose Account transfers on this approval." }, 403);
-      }
-    }
     if (destination === "purpose_account" && !purposeSettings.enabled) {
       return c.json({ error: "purpose_accounts_disabled", message: "Purpose Accounts are currently disabled by Admin." }, 403);
     }
 
-    const maxAmt = Number(lw.max_amount_ugx);
-    const usedAmt = Number(lw.used_amount_ugx);
-    if (usedAmt + amount_ugx > maxAmt) {
-      return c.json(
-        { error: "leeway_limit_exceeded", message: `Approved leeway remaining is UGX ${(maxAmt - usedAmt).toLocaleString()}.` },
-        400,
-      );
+    const isDirectPreset = access.withdrawalMode === "free_withdraw" || access.withdrawalMode === "purpose_account_only";
+    if (access.withdrawalMode === "purpose_account_only" && destination !== "purpose_account") {
+      return c.json({
+        error: "destination_not_allowed",
+        message: "This Care Account is preset to Purpose Account Only (no direct cash or Mobile Money withdrawals).",
+      }, 403);
     }
+
+    let lw: Record<string, unknown> | null = null;
+    let maxAmt = 0;
+    let usedAmt = 0;
+    let nextUsed = 0;
+    let nextLeewayStatus = "active";
+
+    if (isDirectPreset && !leeway_id) {
+      const directCap = access.directWithdrawLimitUgx ?? access.monthlyLimitUgx;
+      if (amount_ugx > directCap) {
+        return c.json({
+          error: "direct_limit_exceeded",
+          message: `Direct withdrawal limit is UGX ${directCap.toLocaleString()} for this Care Account.`,
+        }, 400);
+      }
+    } else {
+      if (!leeway_id) {
+        return c.json({ error: "leeway_required", message: "Manager approval is required for withdrawals on this Care Account." }, 403);
+      }
+      const lwRes = await db.execute({
+        sql: `SELECT * FROM care_family_account_leeway
+              WHERE id = ? AND account_id = ? AND beneficiary_user_id = ? AND status = 'active' AND expires_at > datetime('now')`,
+        args: [leeway_id, accountId, userId],
+      });
+      lw = (lwRes.rows[0] as Record<string, unknown> | undefined) ?? null;
+      if (!lw) {
+        return c.json({ error: "leeway_not_approved", message: "No active manager approval found for this transfer or withdrawal." }, 403);
+      }
+      if (purposeSettings.careFamilyApproversControlDestination) {
+        if (destination === "wallet" && Number(lw.allow_wallet_transfer ?? 1) !== 1) {
+          return c.json({ error: "destination_not_allowed", message: "Approvers did not allow Peebee Wallet transfers on this approval." }, 403);
+        }
+        if ((destination === "mtn_momo" || destination === "airtel_money") && Number(lw.allow_momo_withdraw ?? 1) !== 1) {
+          return c.json({ error: "destination_not_allowed", message: "Approvers did not allow Mobile Money withdrawals on this approval." }, 403);
+        }
+        if (destination === "purpose_account" && Number(lw.allow_purpose_account ?? 1) !== 1) {
+          return c.json({ error: "destination_not_allowed", message: "Approvers did not allow Purpose Account transfers on this approval." }, 403);
+        }
+      }
+      maxAmt = Number(lw.max_amount_ugx);
+      usedAmt = Number(lw.used_amount_ugx);
+      if (usedAmt + amount_ugx > maxAmt) {
+        return c.json(
+          { error: "leeway_limit_exceeded", message: `Approved leeway remaining is UGX ${(maxAmt - usedAmt).toLocaleString()}.` },
+          400,
+        );
+      }
+      nextUsed = usedAmt + amount_ugx;
+      nextLeewayStatus = nextUsed >= maxAmt ? "used" : "active";
+    }
+
     if (access.balanceUgx < amount_ugx) {
       return c.json({ error: "insufficient_balance", message: "Insufficient Care Account balance." }, 400);
     }
 
     const receiptRef = makeRef("CARE-REL");
     const env = await getPlatformEnvironment();
-    const nextUsed = usedAmt + amount_ugx;
-    const nextLeewayStatus = nextUsed >= maxAmt ? "used" : "active";
 
-    // Atomically reserve funds on Care Account & consume leeway allowance
+    // Atomically reserve funds on Care Account (& consume leeway if used)
     try {
-      await executeBatch([
+      const reserveBatch: Array<{ sql: string; args?: unknown[] }> = [
         {
           sql: `UPDATE care_family_wallets SET balance_ugx = balance_ugx - ?, updated_at = datetime('now')
                 WHERE id = ? AND status = 'active' AND balance_ugx >= ?`,
           args: [amount_ugx, accountId, amount_ugx],
         },
         requireChangedRow,
-        {
-          sql: `UPDATE care_family_account_leeway
-                SET used_amount_ugx = used_amount_ugx + ?, status = ?, updated_at = datetime('now')
-                WHERE id = ? AND status = 'active' AND (used_amount_ugx + ?) <= max_amount_ugx`,
-          args: [amount_ugx, nextLeewayStatus, leeway_id, amount_ugx],
-        },
-        requireChangedRow,
-      ]);
+      ];
+      if (lw && leeway_id) {
+        reserveBatch.push(
+          {
+            sql: `UPDATE care_family_account_leeway
+                  SET used_amount_ugx = used_amount_ugx + ?, status = ?, updated_at = datetime('now')
+                  WHERE id = ? AND status = 'active' AND (used_amount_ugx + ?) <= max_amount_ugx`,
+            args: [amount_ugx, nextLeewayStatus, leeway_id, amount_ugx],
+          },
+          requireChangedRow,
+        );
+      }
+      await executeBatch(reserveBatch);
     } catch {
-      return c.json({ error: "release_conflict", message: "Could not reserve funds. Check balance and approved leeway." }, 409);
+      return c.json({ error: "release_conflict", message: "Could not reserve funds. Check balance and limits." }, 409);
     }
 
     let payoutRef: string | null = null;
@@ -1047,12 +1210,11 @@ export function buildFamilyAccountsRoutes(): Hono {
         await creditWallet(userId, amount_ugx, {
           type: "transfer_in",
           environment: env,
-          note: `Approved transfer from Care Account (${access.beneficiaryLabel})`,
+          note: `Transfer from Care Account (${access.beneficiaryLabel})`,
           actorId: userId,
           idempotencyKey: receiptRef,
         });
       } else if (destination === "purpose_account") {
-        // Gather all active managers + sponsor so they can monitor itemized spend on the Purpose Account
         const mgrRes = await db.execute({
           sql: `SELECT user_id FROM care_family_account_members WHERE account_id = ? AND role = 'manager' AND status = 'active'`,
           args: [accountId],
@@ -1073,34 +1235,36 @@ export function buildFamilyAccountsRoutes(): Hono {
           referenceId: receiptRef,
           msisdn,
           amount: amount_ugx,
-          narrative: `Peebee Care Account approved payout (${access.beneficiaryLabel})`,
+          narrative: `Peebee Care Account payout (${access.beneficiaryLabel})`,
           forceMock: env === "sandbox",
         });
         payoutRef = res.providerRef ?? receiptRef;
       }
     } catch (err) {
-      // Roll back account & leeway if downstream credit / disbursement failed
-      await executeBatch([
+      const rollbackBatch: Array<{ sql: string; args?: unknown[] }> = [
         {
           sql: `UPDATE care_family_wallets SET balance_ugx = balance_ugx + ?, updated_at = datetime('now') WHERE id = ?`,
           args: [amount_ugx, accountId],
         },
-        {
+      ];
+      if (lw && leeway_id) {
+        rollbackBatch.push({
           sql: `UPDATE care_family_account_leeway SET used_amount_ugx = used_amount_ugx - ?, status = 'active', updated_at = datetime('now') WHERE id = ?`,
           args: [amount_ugx, leeway_id],
-        },
-      ]);
-      return c.json(paymentProviderErrorResponse(err, "Could not complete approved release."), paymentProviderHttpStatus(err));
+        });
+      }
+      await executeBatch(rollbackBatch);
+      return c.json(paymentProviderErrorResponse(err, "Could not complete release."), paymentProviderHttpStatus(err));
     }
 
     const label =
       destination === "wallet"
-        ? "Approved Beneficiary Wallet Transfer"
+        ? "Beneficiary Wallet Transfer"
         : destination === "purpose_account"
-          ? `Approved Purpose Account Transfer (${purposeAccountResult?.purposeAccountName ?? "Purpose Account"})`
+          ? `Purpose Account Transfer (${purposeAccountResult?.purposeAccountName ?? "Purpose Account"})`
           : destination === "mtn_momo"
-            ? "Approved Beneficiary MTN MoMo Withdrawal"
-            : "Approved Beneficiary Airtel Money Withdrawal";
+            ? "Beneficiary MTN MoMo Withdrawal"
+            : "Beneficiary Airtel Money Withdrawal";
 
     await executeBatch([
       {
@@ -1113,7 +1277,7 @@ export function buildFamilyAccountsRoutes(): Hono {
           destination === "wallet" || destination === "purpose_account" ? "beneficiary_wallet_transfer" : "beneficiary_momo_withdrawal",
           amount_ugx,
           label,
-          leeway_id,
+          leeway_id ?? null,
           receiptRef,
         ],
       },
@@ -1127,7 +1291,7 @@ export function buildFamilyAccountsRoutes(): Hono {
     await notifyManagers(
       accountId,
       access.sponsorUserId,
-      "Family Care Account approved release",
+      "Family Care Account release",
       `UGX ${amount_ugx.toLocaleString()} released via ${label}. Receipt: ${receiptRef}.`,
       receiptRef,
     );
@@ -1138,10 +1302,11 @@ export function buildFamilyAccountsRoutes(): Hono {
       payout_ref: payoutRef,
       destination,
       amount_ugx,
+      withdrawal_mode: access.withdrawalMode,
       purpose_account_id: purposeAccountResult?.purposeAccountId ?? null,
       purpose_account_name: purposeAccountResult?.purposeAccountName ?? null,
       remaining_balance_ugx: access.balanceUgx - amount_ugx,
-      remaining_leeway_ugx: Math.max(0, maxAmt - nextUsed),
+      remaining_leeway_ugx: lw ? Math.max(0, maxAmt - nextUsed) : null,
     });
   });
 

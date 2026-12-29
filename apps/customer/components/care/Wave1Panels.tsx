@@ -170,6 +170,12 @@ export function CareWaitlistRemindersWalletPanel({ locale }: { locale: CareLocal
   const [ledger, setLedger] = useState<CareFamilyWalletLedgerEntry[]>([]);
   const [approversControlDestination, setApproversControlDestination] = useState(false);
   const [purposeAccountsEnabled, setPurposeAccountsEnabled] = useState(true);
+  const [allowedWithdrawalModes, setAllowedWithdrawalModes] = useState<Array<"medical_only" | "approval_required" | "free_withdraw" | "purpose_account_only">>([
+    "approval_required",
+    "free_withdraw",
+    "purpose_account_only",
+    "medical_only",
+  ]);
   const [birthDate, setBirthDate] = useState("");
   const [walletLabel, setWalletLabel] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -189,6 +195,9 @@ export function CareWaitlistRemindersWalletPanel({ locale }: { locale: CareLocal
       setLedger(fRes.ledger ?? []);
       setApproversControlDestination(Boolean(fRes.approvers_control_destination));
       setPurposeAccountsEnabled(fRes.purpose_accounts_enabled !== false);
+      if (fRes.allowed_withdrawal_modes && fRes.allowed_withdrawal_modes.length > 0) {
+        setAllowedWithdrawalModes(fRes.allowed_withdrawal_modes);
+      }
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -292,6 +301,7 @@ export function CareWaitlistRemindersWalletPanel({ locale }: { locale: CareLocal
         ledger={ledger}
         approversControlDestination={approversControlDestination}
         purposeAccountsEnabled={purposeAccountsEnabled}
+        allowedWithdrawalModes={allowedWithdrawalModes}
         onRefresh={load}
         onNotice={(msg) => setNotice(msg)}
         onError={(msg) => setError(msg || null)}
