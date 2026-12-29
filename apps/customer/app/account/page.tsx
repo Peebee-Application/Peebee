@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, LogOut, Search, Settings, Shield, Wallet } from "lucide-react";
+import { ChevronRight, Fingerprint, LogOut, Search, Settings, Shield, Wallet } from "lucide-react";
 import Link from "next/link";
 import { ChannelEntryCard } from "../../components/channels/ChannelEntryCard";
 import { AccountProfileDetails } from "@peebee/shared/account-profile-details";
@@ -22,6 +22,15 @@ export default function AccountPage() {
   return (
     <div className="space-y-5 px-5 pb-6 pt-6">
       <h1 className="page-title">{t("account_title")}</h1>
+
+      <Link
+        href="/account/identity"
+        className="home-card flex items-center gap-3 !rounded-2xl !py-3 text-sm font-semibold text-ink"
+      >
+        <Fingerprint className="h-5 w-5 text-gold" strokeWidth={1.75} aria-hidden />
+        <span className="flex-1">Identity &amp; biometrics</span>
+        <ChevronRight className="h-4 w-4 text-ink-500" aria-hidden />
+      </Link>
 
       <button type="button" className="home-card flex w-full items-center gap-3 text-left" onClick={()=>{setSecurityError('');void api.manageAccountSecurity().catch(e=>setSecurityError(errorMessage(e)));}}><Shield className="h-5 w-5 text-gold"/>Authenticator and recovery codes</button>
       {securityError&&<p role="alert">{securityError}</p>}

@@ -2803,6 +2803,64 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         `/v1/admin/settings/identity-platform/test/${encodeURIComponent(vendor)}`,
         { method: "POST" },
       ),
+    getKycStatus: () =>
+      request<{
+        ready: boolean;
+        enabled: boolean;
+        world: string;
+        kycTier: number;
+        profile: {
+          kyc_tier: number;
+          nin_verified_at: number | null;
+          phone_kyc_verified_at: number | null;
+          permit_verified_at: number | null;
+          passport_verified_at: number | null;
+          tin_verified_at: number | null;
+          kyb_verified_at: number | null;
+          liveness_verified_at: number | null;
+          last_sim_swap_at: number | null;
+          review_flag: string | null;
+          updated_at: number;
+        } | null;
+        limits?: {
+          tier0DailyUgx: number;
+          tier1DailyUgx: number;
+          tier2DailyUgx: number;
+          tier3DailyUgx: number;
+        };
+      }>("/v1/identity/kyc/status"),
+    verifyKycNin: (body: { nin: string; cardNumber?: string; surname?: string; givenNames?: string; dateOfBirth?: string }) =>
+      request<{ id: string; state: string; vendor: string; reason: string }>("/v1/identity/kyc/verify-nin", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    verifyKycPhone: (body: { msisdn: string; firstName?: string; lastName?: string; nin?: string }) =>
+      request<{ id: string; state: string; vendor: string; simSwapFlagged?: boolean; reason: string }>(
+        "/v1/identity/kyc/verify-phone",
+        { method: "POST", body: JSON.stringify(body) },
+      ),
+    verifyKycTin: (body: { tin: string; expectedName?: string }) =>
+      request<{ id: string; state: string; vendor: string; reason: string }>("/v1/identity/kyc/verify-tin", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    verifyKycKyb: (body: { registrationNumber: string; businessName?: string; tin?: string; kccaReference?: string }) =>
+      request<{ id: string; state: string; vendor: string; reason: string }>("/v1/identity/kyc/verify-kyb", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    startKycDocumentSession: (body: { docType: "national_id" | "driving_permit" | "passport" | "refugee_id"; country?: string }) =>
+      request<{ id: string; vendor: string; externalId: string; launchUrl: string | null; sdkConfig?: Record<string, unknown> }>(
+        "/v1/identity/kyc/document-session",
+        { method: "POST", body: JSON.stringify(body) },
+      ),
+    getPasskeyOptions: () => request<{ enabled: boolean; rpID: string }>("/v1/identity/keys/options"),
+    listPasskeys: () => request<{ keys: { id: string; created_at: number; last_used: number | null }[] }>("/v1/identity/keys/list"),
+    startPasskeyRegister: () => request<{ id: string; options: Record<string, unknown> }>("/v1/identity/keys/register", { method: "POST" }),
+    savePasskey: (body: { id: string; password: string; response: Record<string, unknown> }) =>
+      request<{ ok: boolean }>("/v1/identity/keys/save", { method: "POST", body: JSON.stringify(body) }),
+    removePasskey: (id: string) =>
+      request<{ ok: boolean }>("/v1/identity/keys/remove", { method: "POST", body: JSON.stringify({ id }) }),
     async getSettings() {
       const res = await request<{ settings: DeliverySettings }>("/v1/settings");
       const available = res.settings.modules?.available;
