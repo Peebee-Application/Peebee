@@ -147,14 +147,30 @@ export async function createMerchantBusiness(input: Parameters<typeof merchantBu
   return result.created;
 }
 
+/**
+ * GRO-DA03: Vendor-purchase goods principal excludes both delivery_fee and
+ * shopping_fee (rider shopping-service labor), so shopping fees remain in
+ * settlement_escrow rather than inflating merchant-purchase principal.
+ */
+export function computeOrderShoppingPrincipal(order: {
+  final_total?: unknown;
+  estimated_total?: unknown;
+  delivery_fee?: unknown;
+  shopping_fee?: unknown;
+}): number {
+  const total = Number(order.final_total ?? order.estimated_total ?? 0);
+  const deliveryFee = Math.max(0, Number(order.delivery_fee ?? 0));
+  const shoppingFee = Math.max(0, Number(order.shopping_fee ?? 0));
+  return Math.max(0, total - deliveryFee - shoppingFee);
+}
+
 export async function ensureOrderBudget(orderId: string): Promise<Row> {
   const orderResult = await db.execute({ sql: "SELECT * FROM orders WHERE id = ?", args: [orderId] });
   const order = orderResult.rows[0] as Row | undefined;
   if (!order) throw new Error("Order not found");
   if (order.payment_rail !== "escrow") throw new Error("Merchant allocation requires a digitally funded order");
   const environment = order.environment as PlatformEnvironment;
-  const total = Number(order.final_total ?? order.estimated_total ?? 0);
-  const principal = Math.max(0, total - Number(order.delivery_fee ?? 0));
+  const principal = computeOrderShoppingPrincipal(order);
   const collectedResult = await db.execute({
     sql: `SELECT COALESCE(SUM(amount), 0) AS collected FROM payments
           WHERE order_id = ? AND type = 'collection' AND status = 'successful'`,
