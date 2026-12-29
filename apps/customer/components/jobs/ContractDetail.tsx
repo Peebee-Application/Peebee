@@ -9,6 +9,7 @@ import { ApplicationChat } from "./ApplicationChat";
 import { Badge, BusyButton, cardClass, EmptyState, FailureNote, Field, JobsPage, Notice, primaryBtn, secondaryBtn, Spinner } from "./JobsUI";
 import { fieldClass, formatUgx, formatWorkDate, jobsFailure, type JobsFailure } from "./jobs-utils";
 import { FREQ_LABEL, RepeatForm } from "./Recurrences";
+import { hirePaymentStatus, hireMilestoneAction, hireMilestoneDue } from "./hire-payment-status";
 
 export function ContractDetail({ id }: { id: string }) {
   const [data, setData] = useState<TalentContractDetail | null>(null);
@@ -52,15 +53,15 @@ export function ContractDetail({ id }: { id: string }) {
       <section className={`${cardClass} space-y-3`}>
         <div className="flex items-start justify-between gap-2"><h2 className="text-lg font-bold leading-snug">{c.title}</h2><Badge status={c.status} /></div>
         <p className="text-2xl font-bold text-gold">{formatUgx(worker ? milestones.reduce((t, m) => t + m.payoutUgx, 0) : c.priceUgx)}</p>
-        <p className="text-xs text-ink-500">{worker ? "Your pay after Peebee's fee." : `Job price. ${c.feeUgx > 0 ? `Plus a ${formatUgx(c.feeUgx)} Peebee fee.` : ""}`}</p>
+        <p className="text-xs text-ink-500">{worker ? "Agreed net pay after Peebee’s fee (not a receipt)." : `Agreed job price. ${c.feeUgx > 0 ? `Plus a ${formatUgx(c.feeUgx)} Peebee fee.` : ""}`}</p>
         <div className="flex items-center justify-between border-t border-[var(--border-faint)] pt-3 text-sm">
           <span><span className="block text-[11px] text-ink-500">{worker ? "Employer" : "Worker"}</span><strong>{c.otherParty.name}</strong></span>
           {c.otherParty.phone ? <a href={`tel:${c.otherParty.phone}`} className="inline-flex min-h-[44px] items-center gap-1.5 font-bold text-gold"><Phone className="h-4 w-4" aria-hidden />Call</a> : null}
         </div>
-        <p className="text-xs text-ink-500">{c.paymentMode === "escrow" ? (c.status === "active" || c.status === "disputed" ? `${formatUgx(c.heldUgx)} is held safely by Peebee.` : "Paid through Peebee.") : "Paid directly between you. Peebee collects only its fee."}</p>
+        <p className="text-xs text-ink-500">{hirePaymentStatus(c.paymentMode, c.status, formatUgx(c.heldUgx))}</p>
       </section>
 
-      {c.status === "disputed" ? <Notice tone="info" text={`A problem was raised${data.disputeReason ? `: "${data.disputeReason}"` : ""}. Peebee is reviewing it and payment is paused.`} /> : null}
+      {c.status === "disputed" ? <Notice tone="info" text={`A problem was raised${data.disputeReason ? `: "${data.disputeReason}"` : ""}. Peebee is reviewing it; further milestone approval is paused.`} /> : null}
       {data.resolutionNote ? <Notice tone="info" text={`Peebee's decision: ${data.resolutionNote}`} /> : null}
 
       <section className="space-y-2" aria-label="Steps">
@@ -72,7 +73,7 @@ export function ContractDetail({ id }: { id: string }) {
                 {m.status === "released" ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-gold" aria-hidden /> : m.status === "submitted" ? <Clock className="mt-0.5 h-5 w-5 shrink-0 text-gold" aria-hidden /> : <Circle className="mt-0.5 h-5 w-5 shrink-0 text-ink-500" aria-hidden />}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2"><strong className="min-w-0 break-words text-sm">{m.title}</strong><Badge status={m.status} /></div>
-                  <p className="text-xs text-ink-500">{formatUgx(worker ? m.payoutUgx : m.amountUgx)}{m.status === "submitted" && m.confirmBy ? ` · paid automatically ${formatWorkDate(m.confirmBy)} unless there's a problem` : ""}</p>
+                  <p className="text-xs text-ink-500">{formatUgx(worker ? m.payoutUgx : m.amountUgx)}{m.status === "submitted" && m.confirmBy ? ` · ${hireMilestoneDue(c.paymentMode)} ${formatWorkDate(m.confirmBy)} unless there’s a problem` : ""}</p>
                   {m.note ? <p className="pt-1 text-sm">&ldquo;{m.note}&rdquo;</p> : null}
                 </div>
               </div>
@@ -82,9 +83,10 @@ export function ContractDetail({ id }: { id: string }) {
                   <BusyButton busy={busy === `s${m.id}`} className={primaryBtn} onClick={() => act(`s${m.id}`, () => api.talentSubmitWork(c.id, { milestoneId: m.id, note }))}>{single ? "I've finished the work" : "Submit this step"}</BusyButton>
                 </div>
               ) : null}
+              {actions.release && m.status !== "released" && c.paymentMode === "direct" ? <p className="text-xs text-ink-500">Approval may record or collect Peebee fees; it does not transfer the worker’s pay.</p> : null}
               {actions.release && m.status !== "released" ? (
                 <BusyButton busy={busy === `r${m.id}`} className={m.status === "submitted" ? primaryBtn : secondaryBtn} onClick={() => act(`r${m.id}`, () => api.talentReleasePayment(c.id, m.id))}>
-                  {m.status === "submitted" ? `Approve and pay ${formatUgx(m.amountUgx)}` : `Pay ${formatUgx(m.amountUgx)} now`}
+                  {hireMilestoneAction(c.paymentMode, m.status, formatUgx(m.amountUgx))}
                 </BusyButton>
               ) : null}
             </li>
