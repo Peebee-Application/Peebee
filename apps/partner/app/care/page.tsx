@@ -15,8 +15,9 @@ import type {
 import { api, errorMessage } from "../../lib/api";
 import { Wave1PartnerPanel } from "../../components/care/Wave1PartnerPanel";
 import { PartnerInvoicesList, ScheduleAndLeavePanel } from "../../components/care/ScheduleAndLeavePanel";
+import { ClinicalSandboxPanel } from "../../components/care/ClinicalSandboxPanel";
 
-type PartnerTab = "desk" | "queue" | "schedules" | "display_services" | "onboarding" | "subscriptions";
+type PartnerTab = "desk" | "queue" | "schedules" | "display_services" | "onboarding" | "subscriptions" | "clinical_sandbox";
 
 export default function PartnerCarePage() {
   const [tab, setTab] = useState<PartnerTab>("desk");
@@ -241,6 +242,7 @@ export default function PartnerCarePage() {
             ["display_services", "TV Display & Labs"],
             ["onboarding", "Onboarding & Licenses"],
             ["subscriptions", "Subscriptions"],
+            ["clinical_sandbox", "Clinical Sandbox"],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -258,6 +260,8 @@ export default function PartnerCarePage() {
 
       {notice && <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</div>}
       {error && <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</div>}
+
+      {tab === "clinical_sandbox" && <ClinicalSandboxPanel practitioner={practitioner} facilities={facilities} />}
 
       {tab === "schedules" && (
         <ScheduleAndLeavePanel
