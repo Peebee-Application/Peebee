@@ -13,6 +13,7 @@ import { seedMoney } from "./seed-money.js";
 import { seedPartners } from "./seed-partners.js";
 import { seedRide } from "./seed-ride.js";
 import { seedWorkers } from "./seed-workers.js";
+import { seedCare } from "./seed-care.js";
 
 /** Practice accounts cannot be signed into with a password: a session token is the only way in. */
 const NO_PASSWORD = "practice-account-no-password";
@@ -156,6 +157,7 @@ export async function seedPracticeWorld(): Promise<PracticeCounts> {
   await seedElite();
   await seedPartners();
   await seedWorkers();
+  await seedCare();
   return practiceCounts();
 }
 
