@@ -324,20 +324,29 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     shares: CarShares; deal: DealTerms | null; assignedAt: string;
   } : null;
   if (agreement) shares = agreement.shares;
+  const environment = order.environment === "sandbox" ? "sandbox" : "live";
   const withTerms = await hasColumn("vehicle_assignments", "fee_type");
+  const hasAsgEnv = await hasColumn("vehicle_assignments", "environment");
+  const hasSandboxRentCol = await hasColumn("vehicle_assignments", "rent_paid_total_sandbox");
+  const rentCol = environment === "sandbox" && hasSandboxRentCol ? "rent_paid_total_sandbox" : "rent_paid_total";
+  const asgEnvSql = hasAsgEnv
+    ? environment === "sandbox"
+      ? " AND (a.environment = 'sandbox' OR a.id LIKE 'prac_%' OR EXISTS (SELECT 1 FROM users u WHERE u.id = a.driver_id AND (u.is_demo = 1 OR u.id LIKE 'prac_%' OR u.id LIKE 'demo_%')))"
+      : " AND a.environment = 'live'"
+    : "";
   const assignment = reservation ? (await db.execute({
-    sql: "SELECT id AS assignment_id, rent_paid_total FROM vehicle_assignments WHERE id = ?",
+    sql: `SELECT id AS assignment_id, ${rentCol} AS effective_rent_paid_total FROM vehicle_assignments WHERE id = ?`,
     args: [String(reservation.assignment_id)],
   })).rows[0] : (
     await db.execute({
-      sql: `SELECT v.id, v.owner_id, a.id AS assignment_id, a.assigned_at${withTerms ? ", a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.rent_paid_total" : ""}
+      sql: `SELECT v.id, v.owner_id, a.id AS assignment_id, a.assigned_at${withTerms ? `, a.fee_type, a.owner_share_percent, a.rent_amount, a.rent_period, a.${rentCol} AS effective_rent_paid_total` : ""}
             FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id
-            WHERE a.driver_id = ? AND a.status = 'active' ORDER BY (v.id = ?) DESC LIMIT 1`,
+            WHERE a.driver_id = ? AND a.status = 'active'${asgEnvSql} ORDER BY (v.id = ?) DESC LIMIT 1`,
       args: [driverId, String(booking.vehicle_id ?? "")],
     })
   ).rows[0] as Row | undefined;
   const deal = agreement ? agreement.deal : snapshot ? (snapshot.deal ?? null) : (withTerms ? dealOf(assignment) : null);
-  const rentPaid = Number(assignment?.rent_paid_total ?? 0);
+  const rentPaid = Number(assignment?.effective_rent_paid_total ?? 0);
   const owed = deal && assignment ? rentDue(deal, new Date(`${String(agreement?.assignedAt ?? assignment.assigned_at).replace(" ", "T")}Z`), rentPaid) : 0;
   // MOVE-DA05: Contracted loading labor (helper_fare) is reconciled directly to the crew/driver executing loading,
   // while transport/access pool is split per the frozen owner/driver/platform agreement.
@@ -347,7 +356,6 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
   const vehicleId = reservation ? String(reservation.vehicle_id) : (booking.vehicle_id as string | null) ?? snapshot?.vehicleId ?? (assignment ? String(assignment.id) : null);
   const ownerId = reservation ? String(reservation.owner_id) : (booking.owner_id as string | null) ?? snapshot?.ownerId ?? (assignment ? String(assignment.owner_id) : null);
   // No owner on record (shouldn't happen): the owner's part goes to the driver rather than being lost.
-  const environment = order.environment === "sandbox" ? "sandbox" : "live";
   const ownerAmount = ownerId ? parts.owner : 0;
   const driverAmount = parts.driver + helperPayout + (ownerId ? 0 : parts.owner);
   const effectiveShares = deal?.feeType === "share" ? { owner: 0, driver: 0, platform: shares.platform } : shares;
@@ -375,7 +383,7 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     args: [vehicleId, ownerId, driverId, effectiveShares.owner, effectiveShares.driver, effectiveShares.platform, pool, ownerAmount, driverAmount, parts.platform, orderId],
   };
   const rentStmt: DbStatement[] = parts.rentCollected > 0 && assignment
-    ? [{ sql: `UPDATE vehicle_assignments SET rent_paid_total = rent_paid_total + ? WHERE id = ?${reservation ? " AND rent_paid_total = ?" : ""}`,
+    ? [{ sql: `UPDATE vehicle_assignments SET ${rentCol} = COALESCE(${rentCol}, 0) + ? WHERE id = ?${reservation ? ` AND COALESCE(${rentCol}, 0) = ?` : ""}`,
         args: [parts.rentCollected, String(assignment.assignment_id), ...(reservation ? [rentPaid] : [])] }, ...(reservation ? [requireChangedRow] : [])]
     : [];
   const eventStmt: DbStatement = {
@@ -452,6 +460,7 @@ export async function stampCarBooking(orderId: string, driverId: string): Promis
  */
 export async function endAssignment(vehicleId: string, driverId: string, actorId: string): Promise<boolean> {
   const withTerms = await hasColumn("vehicle_assignments", "fee_type");
+  const hasSandboxRentCol = await hasColumn("vehicle_assignments", "rent_paid_total_sandbox");
   const a = (await db.execute({
     sql: `SELECT a.*, v.owner_id FROM vehicle_assignments a JOIN vehicles v ON v.id = a.vehicle_id WHERE a.vehicle_id = ? AND a.driver_id = ? AND a.status = 'active'`,
     args: [vehicleId, driverId],
@@ -462,15 +471,16 @@ export async function endAssignment(vehicleId: string, driverId: string, actorId
   await db.execute({ sql: "UPDATE car_driver_state SET online = 0, vehicle_id = NULL, updated_at = datetime('now') WHERE driver_id = ? AND vehicle_id = ?", args: [driverId, vehicleId] });
   const deal = withTerms ? dealOf(a) : null;
   if (deal && deal.feeType === "rent" && a.owner_id !== driverId) {
-    const prevPaid = Number(a.rent_paid_total ?? 0);
+    const environment = a.environment === "sandbox" ? "sandbox" : a.environment === "live" ? "live" : ((await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live");
+    const rentCol = environment === "sandbox" && hasSandboxRentCol ? "rent_paid_total_sandbox" : "rent_paid_total";
+    const prevPaid = Number(a[rentCol] ?? 0);
     const owed = rentDue(deal, new Date(`${String(a.assigned_at).replace(" ", "T")}Z`), prevPaid);
     if (owed > 0) {
-      const environment = (await getPlatformEnvironment()) === "sandbox" ? "sandbox" : "live";
       const column = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
       const workBalance = await providerWorkWalletBalance("car", driverId, environment);
       const balance = workBalance ?? Number(((await db.execute({ sql: `SELECT ${column} AS b FROM users WHERE id = ?`, args: [driverId] })).rows[0] as Row)?.b ?? 0);
       const pay = Math.min(owed, Math.max(0, balance));
-      const keyBase = `car-assignment-rent:${a.id}:end:paid-${prevPaid}`;
+      const keyBase = `car-assignment-rent:${a.id}:${environment}:end:paid-${prevPaid}`;
       if (pay > 0 && (await debitProviderWorkWallet({
         providerType: "car", providerId: driverId, amount: pay, environment, kind: "transfer_out",
         referenceType: "car_assignment_rent", referenceId: String(a.id), idempotencyKey: `${keyBase}:driver`,
@@ -482,7 +492,7 @@ export async function endAssignment(vehicleId: string, driverId: string, actorId
           legacyUserId: String(a.owner_id), actorId, note: "Car rent received",
         });
         await db.execute({
-          sql: "UPDATE vehicle_assignments SET rent_paid_total = COALESCE(rent_paid_total, 0) + ? WHERE id = ? AND COALESCE(rent_paid_total, 0) = ?",
+          sql: `UPDATE vehicle_assignments SET ${rentCol} = COALESCE(${rentCol}, 0) + ? WHERE id = ? AND COALESCE(${rentCol}, 0) = ?`,
           args: [pay, String(a.id), prevPaid],
         });
       }
