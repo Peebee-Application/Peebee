@@ -69,7 +69,7 @@ function DayRow({ days, time }: { days: number[]; time: string }) {
 function RouteCard({ r, onToggle }: { r: RideshareDriverRoute; onToggle: () => void }) {
   const live = r.status === "live";
   const next = r.nextDepartAt ? new Date(r.nextDepartAt) : null;
-  const booked = live ? `${r.bookedToday} booked today` : next ? `Next ${next.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", timeZone: "Africa/Kampala" })}` : "Paused";
+  const booked = live ? `${r.bookedToday} departing today` : next ? `Next ${next.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", timeZone: "Africa/Kampala" })}` : "Paused";
   return (
     <div className="rfx-card rr-mine">
       <div className="rfx-row">
@@ -308,7 +308,7 @@ export default function DriverRoutesPage() {
           <div><b>{mine.stats.seatsBooked}</b><small>Active seats</small></div>
           <div>
             <b>{ugx(mine.stats.earnedWeek)}</b>
-            <small>{mine.stats.heldWeek ? `Settled · ${ugx(mine.stats.heldWeek)} held` : "Settled (7d)"}</small>
+            <small>{mine.stats.heldWeek ? `Settled (7d) · ${ugx(mine.stats.heldWeek)} active held` : "Settled (7d)"}</small>
           </div>
         </div>
       )}

@@ -37,11 +37,13 @@ carpoolRoutes.use("/car/carpool/*", async (c, next) => {
 
 const fromDb = (ts: string) => new Date(`${ts.replace(" ", "T")}Z`);
 
-/** Estimate travel duration in minutes from route distance (minimum 45 min). */
-export function estimateTripDurationMinutes(distanceKm: number | null | undefined): number {
+/** Estimate travel duration in minutes from straight-line distance plus optional stop dwell (minimum 45 min). */
+export function estimateTripDurationMinutes(distanceKm: number | null | undefined, stopCount = 0): number {
   const km = Number(distanceKm ?? 0);
-  if (!Number.isFinite(km) || km <= 0) return 60;
-  return Math.max(45, Math.round((km / 45) * 60));
+  const stops = Number.isFinite(stopCount) && stopCount > 0 ? Math.floor(stopCount) : 0;
+  const dwellMin = stops * 5;
+  if (!Number.isFinite(km) || km <= 0) return 60 + dwellMin;
+  return Math.max(45, Math.round((km / 45) * 60) + dwellMin);
 }
 
 /** Conflict window includes travel duration plus a 30-minute turnover buffer (minimum 90 min). */
