@@ -9,6 +9,8 @@ export interface CareFeatureFlags {
   care_pharmacy_fulfillment_enabled: boolean;
   care_insurance_enabled: boolean;
   care_clinical_payments_enabled: boolean;
+  care_health_vault_enabled: boolean;
+  care_home_nursing_enabled: boolean;
   care_sandbox_mode_enabled: boolean;
 }
 
@@ -20,6 +22,8 @@ export const DEFAULT_CARE_FEATURE_FLAGS: CareFeatureFlags = {
   care_pharmacy_fulfillment_enabled: false,
   care_insurance_enabled: false,
   care_clinical_payments_enabled: false,
+  care_health_vault_enabled: false,
+  care_home_nursing_enabled: false,
   care_sandbox_mode_enabled: false,
 };
 
