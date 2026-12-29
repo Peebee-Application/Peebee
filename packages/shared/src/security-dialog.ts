@@ -1,4 +1,5 @@
 import { qrSvg } from "./qr.js";
+import { isWebAuthnSupported, runPasskeyAssertion } from "./webauthn-browser.js";
 export type SecurityCall = (path: string, data?: object) => Promise<any>;
 let tail: Promise<unknown> = Promise.resolve();
 function exclusive<T>(work: () => Promise<T>): Promise<T> {
@@ -245,20 +246,49 @@ export const completeSecurityCheck = (payload: any, call: SecurityCall) =>
     const ch = payload.challenge;
     if (!ch?.id || !Array.isArray(ch.methods))
       throw Error("Invalid security challenge.");
-    const password = ch.methods[0] === "password";
+
+    const text =
+      ch.purpose === "payment"
+        ? `${ch.action?.description || "Confirm this request"}${ch.action?.amount ? " · UGX " + Number(ch.action.amount).toLocaleString("en-UG") : ""}${ch.action?.recipient ? " · Recipient: " + ch.action.recipient : ""}. Approval applies once to this request and expires quickly.`
+        : "Confirm your identity to continue.";
+
+    const hasPasskey =
+      ch.methods.includes("passkey") &&
+      Boolean(ch.passkeyOptions?.challenge) &&
+      isWebAuthnSupported();
+    const fallbackMethods = ch.methods.filter((m: string) => m !== "passkey");
+
+    if (hasPasskey) {
+      const choice = await form(
+        ch.purpose === "payment"
+          ? "Confirm with biometrics"
+          : "Biometric verification",
+        text,
+        [],
+        fallbackMethods.length
+          ? ["Use fingerprint / Face ID", "Use code or password"]
+          : ["Use fingerprint / Face ID"],
+      );
+      if (choice.action === "Use fingerprint / Face ID") {
+        const assertion = await runPasskeyAssertion(ch.passkeyOptions);
+        return call("/challenges/" + encodeURIComponent(ch.id) + "/verify", {
+          method: "passkey",
+          assertion,
+        });
+      }
+    }
+
+    const activeMethods = fallbackMethods.length ? fallbackMethods : ch.methods;
+    const password = activeMethods[0] === "password";
     const fields: Field[] = password
       ? [{ name: "value", label: "Current Peebee password", type: "password" }]
       : [
-          { name: "method", label: "Proof type", options: ch.methods },
+          { name: "method", label: "Proof type", options: activeMethods },
           {
             name: "value",
             label: "Fresh authenticator or unused recovery code",
           },
         ];
-    const text =
-      ch.purpose === "payment"
-        ? `${ch.action?.description || "Confirm this request"}${ch.action?.amount ? " · UGX " + Number(ch.action.amount).toLocaleString("en-UG") : ""}${ch.action?.recipient ? " · Recipient: " + ch.action.recipient : ""}. Approval applies once to this request and expires quickly.`
-        : "Enter a fresh authenticator code or an unused recovery code. Codes cannot be reused.";
     const result = await form(
       ch.purpose === "payment"
         ? "Confirm protected action"

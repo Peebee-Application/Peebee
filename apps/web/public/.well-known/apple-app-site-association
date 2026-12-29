@@ -1,0 +1,20 @@
+{
+  "webcredentials": {
+    "apps": [
+      "TEAMID_PLACEHOLDER.online.peebee.customer"
+    ]
+  },
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "TEAMID_PLACEHOLDER.online.peebee.customer"
+        ],
+        "components": [
+          { "/": "/account/identity*" },
+          { "/": "/wallet*" }
+        ]
+      }
+    ]
+  }
+}
