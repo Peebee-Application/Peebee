@@ -1,16 +1,24 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type {
   CareAppointment,
   CareDependant,
+  CareLocale,
   CareNotification,
   CarePractitionerListing,
   CareSlotOption,
 } from "@peebee/shared";
 import { api, errorMessage } from "../../lib/api";
+import {
+  CARE_LOCALE_COPY,
+  CareServicesDirectoryPanel,
+  CareWaitlistRemindersWalletPanel,
+  EmergencyGuidanceBanner,
+} from "../../components/care/Wave1Panels";
 
-type CareTab = "directory" | "appointments" | "dependants" | "updates";
+type CareTab = "directory" | "services" | "appointments" | "reminders" | "dependants" | "updates";
 
 function parseJsonList(raw: string): string[] {
   try {
@@ -22,6 +30,7 @@ function parseJsonList(raw: string): string[] {
 }
 
 export default function CustomerCarePage() {
+  const [locale, setLocale] = useState<CareLocale>("en");
   const [tab, setTab] = useState<CareTab>("directory");
   const [offline, setOffline] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -248,7 +257,21 @@ export default function CustomerCarePage() {
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-6">
-      <h1 className="page-title mb-4">Peebee Care</h1>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h1 className="page-title">Peebee Care</h1>
+        <select
+          aria-label="Language"
+          value={locale}
+          onChange={(e) => setLocale(e.target.value as CareLocale)}
+          className="rounded-xl px-2.5 py-1.5 text-xs font-medium"
+        >
+          {(Object.entries(CARE_LOCALE_COPY) as Array<[CareLocale, { label: string }]>).map(([k, v]) => (
+            <option key={k} value={k}>{v.label}</option>
+          ))}
+        </select>
+      </div>
+
+      <EmergencyGuidanceBanner locale={locale} />
 
       {offline && (
         <div role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
@@ -259,8 +282,10 @@ export default function CustomerCarePage() {
       <div className="filter-bar mb-4" role="tablist" aria-label="Peebee Care sections">
         {(
           [
-            ["directory", "Find a Doctor"],
-            ["appointments", "My Appointments"],
+            ["directory", "Doctors"],
+            ["services", "Labs & Services"],
+            ["appointments", "Appointments"],
+            ["reminders", "Waitlist & Wallet"],
             ["dependants", "Dependants"],
             ["updates", "Updates"],
           ] as const
@@ -445,7 +470,32 @@ export default function CustomerCarePage() {
               ) : slotsReason ? (
                 <p className="text-sm text-amber-800">{slotsReason}</p>
               ) : slots.length === 0 ? (
-                <p className="text-sm text-[var(--ink-muted,#666)]">No open slots on this date.</p>
+                <div className="space-y-2">
+                  <p className="text-sm text-[var(--ink-muted,#666)]">No open slots on this date.</p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await api.careJoinWaitlist({
+                          practitioner_id: selected.practitioner_id,
+                          facility_id: selected.facility_id,
+                          affiliation_id: selected.affiliation_id,
+                          preferred_date: date,
+                          dependant_id: bookingDependantId || undefined,
+                          preferred_language: locale,
+                        });
+                        setNotice("Joined waitlist. You will be alerted automatically if an earlier slot opens.");
+                        setSelected(null);
+                        setTab("reminders");
+                      } catch (e) {
+                        setError(errorMessage(e));
+                      }
+                    }}
+                    className="rounded-xl bg-[var(--ink,#18181b)] px-4 py-2 text-xs font-medium text-white"
+                  >
+                    {CARE_LOCALE_COPY[locale].joinWaitlist}
+                  </button>
+                </div>
               ) : (
                 <div className="flex flex-wrap gap-2">
                   {slots.map((s) => (
@@ -465,6 +515,9 @@ export default function CustomerCarePage() {
           )}
         </section>
       )}
+
+      {tab === "services" && <CareServicesDirectoryPanel />}
+      {tab === "reminders" && <CareWaitlistRemindersWalletPanel locale={locale} />}
 
       {tab === "appointments" && (
         <section className="space-y-3">
@@ -507,13 +560,21 @@ export default function CustomerCarePage() {
 
                 <div className="flex flex-wrap gap-2 pt-2">
                   {(a.status === "confirmed" || a.status === "rescheduled") && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCheckIn(a.id)}
-                      className="rounded-xl bg-[var(--ink,#18181b)] px-3 py-1.5 text-xs font-medium text-white"
-                    >
-                      Check In at Facility
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleCheckIn(a.id)}
+                        className="rounded-xl bg-[var(--ink,#18181b)] px-3 py-1.5 text-xs font-medium text-white"
+                      >
+                        Check In at Facility
+                      </button>
+                      <Link
+                        href={`/ride/car?dest=${encodeURIComponent(a.facility_name ?? "Clinic")}`}
+                        className="rounded-xl border border-neutral-300 px-3 py-1.5 text-xs font-medium"
+                      >
+                        {CARE_LOCALE_COPY[locale].goToClinic}
+                      </Link>
+                    </>
                   )}
                   {(a.status === "requested" || a.status === "confirmed" || a.status === "rescheduled") && (
                     <>

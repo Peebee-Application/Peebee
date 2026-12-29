@@ -13,8 +13,9 @@ import type {
   CareSubscriptionPlan,
 } from "@peebee/shared";
 import { api, errorMessage } from "../../lib/api";
+import { Wave1PartnerPanel } from "../../components/care/Wave1PartnerPanel";
 
-type PartnerTab = "desk" | "queue" | "onboarding" | "subscriptions";
+type PartnerTab = "desk" | "queue" | "display_services" | "onboarding" | "subscriptions";
 
 export default function PartnerCarePage() {
   const [tab, setTab] = useState<PartnerTab>("desk");
@@ -235,6 +236,7 @@ export default function PartnerCarePage() {
           [
             ["desk", "Appointments Desk"],
             ["queue", "Live Queue"],
+            ["display_services", "TV Display & Labs"],
             ["onboarding", "Onboarding & Licenses"],
             ["subscriptions", "Subscriptions"],
           ] as const
@@ -254,6 +256,8 @@ export default function PartnerCarePage() {
 
       {notice && <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</div>}
       {error && <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</div>}
+
+      {tab === "display_services" && <Wave1PartnerPanel facilityId={selectedFacilityId} />}
 
       {tab === "desk" && (
         <section className="space-y-3">

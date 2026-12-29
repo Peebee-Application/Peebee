@@ -13,6 +13,7 @@ import {
   type CareFeatureFlags,
 } from "./flags.js";
 import { carePhase2Routes } from "./phase2-routes.js";
+import { careWave1Routes, notifyWaitlistOnSlotFreed } from "./wave1-routes.js";
 
 const DEFAULT_CARE_BOOKING_POLICIES = {
   min_notice_minutes: 30,
@@ -418,13 +419,27 @@ careRoutes.post("/appointments/:id/cancel", async (c) => {
   const id = c.req.param("id");
   const body = z.object({ reason: z.string().default("") }).parse(await c.req.json().catch(() => ({})));
 
-  const res = await db.execute({
+  const prev = await db.execute({
+    sql: `SELECT practitioner_id, facility_id, appointment_date, slot_start, slot_end FROM care_appointments
+          WHERE id = ? AND patient_user_id = ? AND status IN ('requested', 'confirmed', 'rescheduled')`,
+    args: [id, getUserId(c)],
+  });
+  if (!prev.rows.length) return c.json({ error: "Appointment cannot be cancelled" }, 400);
+
+  await db.execute({
     sql: `UPDATE care_appointments
           SET status = 'cancelled', cancellation_reason = ?, cancelled_by_role = 'patient', updated_at = datetime('now')
-          WHERE id = ? AND patient_user_id = ? AND status IN ('requested', 'confirmed', 'rescheduled')`,
+          WHERE id = ? AND patient_user_id = ?`,
     args: [body.reason, id, getUserId(c)],
   });
-  if (res.rowsAffected === 0) return c.json({ error: "Appointment cannot be cancelled" }, 400);
+  const freed = prev.rows[0];
+  await notifyWaitlistOnSlotFreed({
+    practitionerId: String(freed.practitioner_id),
+    facilityId: String(freed.facility_id),
+    appointmentDate: String(freed.appointment_date),
+    slotStart: String(freed.slot_start),
+    slotEnd: String(freed.slot_end),
+  });
   return c.json({ id, status: "cancelled" });
 });
 
@@ -1210,5 +1225,7 @@ careRoutes.post("/admin/incidents/:id/status", requirePermission("care.manage"),
   return c.json({ id, status: body.status });
 });
 
+// Mount Wave 1 expansions (Queue Display, Waitlist, Diagnostics Directory, UNEPI Reminders, Family Wallets)
+careRoutes.route("/", careWave1Routes);
 // Mount Phase 2 (Clinical, Prescriptions, Pharmacy, Insurance, USSD — server-gated OFF in production)
 careRoutes.route("/", carePhase2Routes);
