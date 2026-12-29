@@ -39,6 +39,9 @@ export function FamilyCareAccountsPanel({ accounts, ledger, onRefresh, onNotice,
   const [releaseAmount, setReleaseAmount] = useState<Record<string, string>>({});
   const [releaseMsisdn, setReleaseMsisdn] = useState<Record<string, string>>({});
 
+  const [reqAmount, setReqAmount] = useState<Record<string, string>>({});
+  const [reqReason, setReqReason] = useState<Record<string, string>>({});
+
   async function run(work: () => Promise<string>) {
     setBusy(true);
     onError("");
@@ -300,12 +303,10 @@ export function FamilyCareAccountsPanel({ accounts, ledger, onRefresh, onNotice,
                             await api.careGrantFamilyAccountLeeway(acc.id, {
                               beneficiary_user_id: target,
                               max_amount_ugx: maxAmt,
-                              allow_wallet_transfer: true,
-                              allow_momo_withdraw: true,
                               reason: leewayReason[acc.id]?.trim() || undefined,
                             });
                             setLeewayReason((p) => ({ ...p, [acc.id]: "" }));
-                            return `Approved up to UGX ${maxAmt.toLocaleString()} transfer/withdrawal leeway.`;
+                            return `Approved up to UGX ${maxAmt.toLocaleString()}. Beneficiary may withdraw to Peebee Wallet, MTN MoMo, or Airtel Money.`;
                           })
                         }
                       >
@@ -317,9 +318,100 @@ export function FamilyCareAccountsPanel({ accounts, ledger, onRefresh, onNotice,
               </div>
             )}
 
+            <div className="space-y-2 border-t pt-2.5">
+              <p className="font-semibold">Request withdrawal (beneficiary)</p>
+              <p className="text-[var(--ink-muted,#666)]">
+                Request manager approval for an amount. Once approved, you decide whether to send it to your Peebee Wallet,
+                MTN MoMo, or Airtel Money.
+              </p>
+              <div className="grid gap-2 md:grid-cols-3">
+                <input
+                  type="number"
+                  min={1000}
+                  step={5000}
+                  placeholder="Amount to request (UGX)"
+                  value={reqAmount[acc.id] ?? "50000"}
+                  onChange={(e) => setReqAmount((p) => ({ ...p, [acc.id]: e.target.value }))}
+                  className={inputCls}
+                />
+                <input
+                  type="text"
+                  placeholder="Note / reason (optional)"
+                  value={reqReason[acc.id] ?? ""}
+                  onChange={(e) => setReqReason((p) => ({ ...p, [acc.id]: e.target.value }))}
+                  className={inputCls}
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={secondaryBtn}
+                  onClick={() =>
+                    void run(async () => {
+                      const amt = Math.max(1000, Number(reqAmount[acc.id] ?? 50000));
+                      await api.careRequestFamilyAccountWithdrawal(acc.id, {
+                        requested_amount_ugx: amt,
+                        reason: reqReason[acc.id]?.trim() || undefined,
+                      });
+                      setReqReason((p) => ({ ...p, [acc.id]: "" }));
+                      return `Withdrawal request for UGX ${amt.toLocaleString()} sent to account managers.`;
+                    })
+                  }
+                >
+                  Request withdrawal
+                </button>
+              </div>
+            </div>
+
+            {acc.withdrawal_requests && acc.withdrawal_requests.length > 0 && (
+              <div className="space-y-2 border-t pt-2.5">
+                <p className="font-semibold">Withdrawal requests</p>
+                {acc.withdrawal_requests.map((r) => (
+                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2.5">
+                    <div>
+                      <p>
+                        <strong>{r.beneficiary_name || r.beneficiary_user_id.slice(0, 8)}</strong> · Requested UGX{" "}
+                        {Number(r.requested_amount_ugx).toLocaleString()} · <span className="uppercase">{r.status}</span>
+                      </p>
+                      {r.reason && <p className="text-[var(--ink-muted,#666)]">{r.reason}</p>}
+                    </div>
+                    {isManager && r.status === "pending" && (
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className={primaryBtn}
+                          onClick={() =>
+                            void run(async () => {
+                              await api.careDecideFamilyAccountWithdrawalRequest(acc.id, r.id, { action: "approve" });
+                              return `Approved UGX ${Number(r.requested_amount_ugx).toLocaleString()}. Beneficiary may withdraw to Wallet, MTN MoMo, or Airtel Money.`;
+                            })
+                          }
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className={secondaryBtn}
+                          onClick={() =>
+                            void run(async () => {
+                              await api.careDecideFamilyAccountWithdrawalRequest(acc.id, r.id, { action: "decline" });
+                              return "Withdrawal request declined.";
+                            })
+                          }
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             {acc.active_leeways && acc.active_leeways.length > 0 && (
               <div className="space-y-2 border-t pt-2.5">
-                <p className="font-semibold">Active manager-approved leeway</p>
+                <p className="font-semibold">Approved withdrawals (choose your payout destination)</p>
                 {acc.active_leeways.map((lw) => {
                   const remainingLw = Math.max(0, Number(lw.max_amount_ugx) - Number(lw.used_amount_ugx));
                   const dest = releaseDest[lw.id] ?? "wallet";
@@ -356,9 +448,9 @@ export function FamilyCareAccountsPanel({ accounts, ledger, onRefresh, onNotice,
                             setReleaseDest((p) => ({ ...p, [lw.id]: v as "wallet" | "mtn_momo" | "airtel_money" }))
                           }
                         >
-                          {lw.allow_wallet_transfer === 1 && <option value="wallet">Transfer to Peebee Wallet</option>}
-                          {lw.allow_momo_withdraw === 1 && <option value="mtn_momo">Withdraw to MTN MoMo</option>}
-                          {lw.allow_momo_withdraw === 1 && <option value="airtel_money">Withdraw to Airtel Money</option>}
+                          <option value="wallet">Transfer to Peebee Wallet</option>
+                          <option value="mtn_momo">Withdraw to MTN MoMo</option>
+                          <option value="airtel_money">Withdraw to Airtel Money</option>
                         </Select>
                         <input
                           type="number"
