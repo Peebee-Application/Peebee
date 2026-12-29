@@ -14,6 +14,7 @@ import { randomInt } from "../lib/random.js";
 import { generatePin, hashPin, pinAttemptGuard, pinMatches, requireAttendant, requireManager, signGasToken, validatePinFormat } from "./auth.js";
 import { burnPinCheck } from "./auth.js";
 import { estimatedFuelLitres } from "./fuel-quantity.js";
+import { gasWithdrawalDisclosure } from "./payout-disclosure.js";
 import { closeVoucher, expireStaleVouchers, findVoucher, holdForVoucher, normalizeVoucherCode, refundToRider, settleVoucherRefund, voucherRefundsReady, vouchersReady, voucherEnvironment } from "./vouchers.js";
 
 export const gasRoutes = new Hono();
@@ -1510,7 +1511,7 @@ gasRoutes.get("/manager/withdrawals", requireManager, async (c) => {
     if (typeof details === "string") {
       try { details = JSON.parse(details); } catch { /* keep as text */ }
     }
-    return { ...r, destination_details: details };
+    return { ...r, destination_details: details, ...gasWithdrawalDisclosure(r) };
   });
   return c.json({ ok: true, withdrawals });
 });
@@ -1575,6 +1576,7 @@ gasRoutes.post("/manager/withdrawals", requireManager, async (c) => {
     withdrawal: {
       id, outlet_id: actor.outletId, manager_id: actor.id, amount_ugx: amountUgx, fee_ugx: 0, destination_type: destinationType, destination_details: destinationDetails,
       status, reference, created_at: nowIso(), environment,
+      ...gasWithdrawalDisclosure({ environment, status, provider_ref: sandbox ? "sandbox-simulated" : null }),
       ...(sandbox ? { note: "Sandbox: simulated payout, no real money moves." } : {}),
     },
   });
@@ -1597,7 +1599,10 @@ gasRoutes.get("/admin/withdrawals", requirePermission("merchant_finance.manage")
           WHERE w.status = ?${byEnv ? " AND w.environment = ?" : ""} ORDER BY w.created_at ASC LIMIT 100`,
     args: byEnv ? [status, environment] : [status],
   });
-  return c.json({ ok: true, withdrawals: res.rows });
+  return c.json({
+    ok: true,
+    withdrawals: (res.rows as Row[]).map((r) => ({ ...r, ...gasWithdrawalDisclosure({ ...r, environment }) })),
+  });
 });
 
 /** pending/processing -> completed or failed, once. A failed request frees the money back to the station's balance. */
