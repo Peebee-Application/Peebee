@@ -28,6 +28,7 @@ function buildTransport(): typeof fetch {
     let body: Record<string, unknown> = {};
     try { body = JSON.parse(bodyText); } catch { /* Media stays in memory too. */ }
     if (init?.body instanceof Blob) body.file = init.body;
+    if (init?.body instanceof FormData) { const file = init.body.get("file"); if (file instanceof Blob) body.file = file; }
     const record = { path: url.pathname, method, status: 0 };
     window.__peebeePracticeSession!.requests.push(record);
     let response: Response;
