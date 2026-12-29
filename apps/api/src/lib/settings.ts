@@ -1089,6 +1089,8 @@ export type CarSettings = {
   maxPickupKm: number;
   /** Phone number shown with Ambulance requests. */
   emergencyNumber?: string;
+  /** True only when an operator has explicitly stored car_emergency_number in settings (distinct from code fallback). */
+  emergencyNumberConfigured?: boolean;
   /** Sandbox only: demo car drivers take the rides testers book. */
   sandboxDemo?: boolean;
   /** Seconds each demo driver step waits for a real person to act first. */
@@ -1256,6 +1258,14 @@ export async function getCarSettings(): Promise<CarSettings> {
     shares,
     maxPickupKm: Math.min(200, Math.max(1, Number(maxKm) || 10)),
     emergencyNumber: /^[0-9+*#]{2,15}$/.test(String(emergencyNumber ?? "").trim()) ? String(emergencyNumber).trim() : "999",
+    emergencyNumberConfigured: await (async () => {
+      try {
+        const row = (await db.execute({ sql: "SELECT value FROM settings WHERE key = 'car_emergency_number'", args: [] })).rows[0] as { value?: unknown } | undefined;
+        return Boolean(row && /^[0-9+*#]{2,15}$/.test(String(row.value ?? "").trim()));
+      } catch {
+        return false;
+      }
+    })(),
     sandboxDemo: sandboxDemo !== "0",
     sandboxDemoStepSeconds: clamp(sandboxDemoStep, 3, 600, 12),
     servicePricing: await getCarServicePricing(),
