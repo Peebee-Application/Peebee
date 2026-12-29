@@ -179,6 +179,55 @@ test("Joint Family Care Accounts: multi-contributor real funding, enforced month
     });
     assert.equal(relAirtel.status, 200);
     assert.equal(((await relAirtel.json()) as { remaining_balance_ugx: number }).remaining_balance_ugx, 25_000);
+
+    // 7. Per-account preset modes: switch to `free_withdraw` -> beneficiary withdraws directly WITHOUT any request or leeway_id
+    const switchFree = await app.request(`/v1/care/family-accounts/${accountId}/policy`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${managerToken}` },
+      body: JSON.stringify({ withdrawal_mode: "free_withdraw" }),
+    });
+    assert.equal(switchFree.status, 200);
+
+    const directRel = await app.request(`/v1/care/family-accounts/${accountId}/release`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${beneficiaryToken}` },
+      body: JSON.stringify({ destination: "wallet", amount_ugx: 10_000 }),
+    });
+    assert.equal(directRel.status, 200);
+    assert.equal(((await directRel.json()) as { remaining_balance_ugx: number }).remaining_balance_ugx, 15_000);
+
+    // Switch to `purpose_account_only` -> cash/MoMo blocked, direct Purpose Account move succeeds without request
+    await app.request(`/v1/care/family-accounts/${accountId}/policy`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${managerToken}` },
+      body: JSON.stringify({ withdrawal_mode: "purpose_account_only" }),
+    });
+    const blockedWallet = await app.request(`/v1/care/family-accounts/${accountId}/release`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${beneficiaryToken}` },
+      body: JSON.stringify({ destination: "wallet", amount_ugx: 5_000 }),
+    });
+    assert.equal(blockedWallet.status, 403);
+
+    const directPurpose = await app.request(`/v1/care/family-accounts/${accountId}/release`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${beneficiaryToken}` },
+      body: JSON.stringify({ destination: "purpose_account", amount_ugx: 5_000 }),
+    });
+    assert.equal(directPurpose.status, 200);
+
+    // Switch to `medical_only` -> withdrawals disabled completely
+    await app.request(`/v1/care/family-accounts/${accountId}/policy`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${managerToken}` },
+      body: JSON.stringify({ withdrawal_mode: "medical_only" }),
+    });
+    const blockedMedical = await app.request(`/v1/care/family-accounts/${accountId}/release`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${beneficiaryToken}` },
+      body: JSON.stringify({ destination: "purpose_account", amount_ugx: 5_000 }),
+    });
+    assert.equal(blockedMedical.status, 403);
   } finally {
     client.close();
   }

@@ -24,6 +24,7 @@ const FIELDS = [
   ["clearanceRequestExpiryHours", "Send for Clearance expiry (hours)", "number"],
   ["clearanceRequestMaxAmountUgx", "Send for Clearance max amount (UGX)", "number"],
   ["clearanceAllowedModes", "Send for Clearance enabled modes (comma-separated)", "text"],
+  ["careFamilyAllowedWithdrawalModes", "Family Care Account allowed presets (medical_only, approval_required, free_withdraw, purpose_account_only)", "text"],
 ] as const;
 
 const ALERTS = [
@@ -119,6 +120,7 @@ export default function CustomerWalletSettingsPage() {
         clearanceRequestExpiryHours: Number(text.clearanceRequestExpiryHours),
         clearanceRequestMaxAmountUgx: Number(text.clearanceRequestMaxAmountUgx),
         clearanceAllowedModes: text.clearanceAllowedModes,
+        careFamilyAllowedWithdrawalModes: text.careFamilyAllowedWithdrawalModes,
         walletFreezeEnabled: !!flags.walletFreezeEnabled,
         providerWalletTransfersEnabled: !!flags.providerWalletTransfersEnabled,
         walletSendFromShared: !!flags.walletSendFromShared,

@@ -452,6 +452,7 @@ export async function fullSettings() {
     walletRequestPerHour: walletAccounts.requestPerHour,
     walletIdempotencyHours: walletAccounts.idempotencyHours,
     careFamilyApproversControlDestination: walletAccounts.careFamilyApproversControlDestination,
+    careFamilyAllowedWithdrawalModes: walletAccounts.careFamilyAllowedWithdrawalModes,
     purposeAccountsEnabled: walletAccounts.purposeAccountsEnabled,
     purposeAccountMaxPerUser: walletAccounts.purposeAccountMaxPerUser,
     purposeAccountDefaultMonthlyLimitUgx: walletAccounts.purposeAccountDefaultMonthlyLimitUgx,
@@ -947,6 +948,7 @@ const updateSchema = z.object({
   walletRequestPerHour: z.number().int().min(1).max(500).optional(),
   walletIdempotencyHours: z.number().int().min(1).max(24 * 30).optional(),
   careFamilyApproversControlDestination: z.boolean().optional(),
+  careFamilyAllowedWithdrawalModes: z.string().max(300).optional(),
   purposeAccountsEnabled: z.boolean().optional(),
   purposeAccountMaxPerUser: z.number().int().min(1).max(50).optional(),
   purposeAccountDefaultMonthlyLimitUgx: z.number().int().min(10_000).max(50_000_000).optional(),
@@ -1062,6 +1064,7 @@ const PAYMENTS_FIELDS = [
   "walletRequestPerHour",
   "walletIdempotencyHours",
   "careFamilyApproversControlDestination",
+  "careFamilyAllowedWithdrawalModes",
   "purposeAccountsEnabled",
   "purposeAccountMaxPerUser",
   "purposeAccountDefaultMonthlyLimitUgx",
@@ -1299,6 +1302,7 @@ settingsRoutes.put(
     if (parsed.data.walletRequestPerHour != null) await setSetting("wallet_request_per_hour", String(parsed.data.walletRequestPerHour));
     if (parsed.data.walletIdempotencyHours != null) await setSetting("wallet_idempotency_hours", String(parsed.data.walletIdempotencyHours));
     if (parsed.data.careFamilyApproversControlDestination != null) await setSetting("care_family_approvers_control_destination", parsed.data.careFamilyApproversControlDestination ? "1" : "0");
+    if (parsed.data.careFamilyAllowedWithdrawalModes != null) await setSetting("care_family_allowed_withdrawal_modes", parsed.data.careFamilyAllowedWithdrawalModes);
     if (parsed.data.purposeAccountsEnabled != null) await setSetting("purpose_accounts_enabled", parsed.data.purposeAccountsEnabled ? "1" : "0");
     if (parsed.data.purposeAccountMaxPerUser != null) await setSetting("purpose_account_max_per_user", String(parsed.data.purposeAccountMaxPerUser));
     if (parsed.data.purposeAccountDefaultMonthlyLimitUgx != null) await setSetting("purpose_account_default_monthly_limit_ugx", String(parsed.data.purposeAccountDefaultMonthlyLimitUgx));

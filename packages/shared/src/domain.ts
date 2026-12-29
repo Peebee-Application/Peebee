@@ -951,6 +951,7 @@ export type DeliverySettings = {
   walletIdempotencyHours: number;
   /** When true, Family Care Account approvers decide whether approved withdrawals may go to Wallet, Mobile Money, or a Purpose Account. */
   careFamilyApproversControlDestination?: boolean;
+  careFamilyAllowedWithdrawalModes?: string;
   /** Master switch for Peebee Purpose Accounts (Peebee-only monitored spend accounts). */
   purposeAccountsEnabled?: boolean;
   purposeAccountMaxPerUser?: number;
