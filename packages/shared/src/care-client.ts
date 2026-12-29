@@ -53,6 +53,7 @@ export interface CarePractitionerListing {
   specialties_json: string;
   languages_json: string;
   practitioner_type: CarePractitionerType;
+  profession?: string;
   bio: string;
   affiliation_id: string;
   affiliation_type: string;
@@ -65,6 +66,9 @@ export interface CarePractitionerListing {
   district: string;
   area: string;
   address: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  distance_km?: number | null;
   accessibility_notes: string;
 }
 
@@ -380,8 +384,24 @@ export function careMethods(request: RequestFn) {
 
   return {
     // ---- Directory ----
-    careDirectoryPractitioners(params: { specialty?: string; district?: string; facility_type?: string; max_fee_ugx?: number } = {}) {
-      return request<{ practitioners: CarePractitionerListing[] }>(`/v1/care/directory/practitioners${qs(params)}`);
+    careDirectoryPractitioners(
+      params: {
+        q?: string;
+        profession?: string;
+        specialty?: string;
+        district?: string;
+        language?: string;
+        facility_type?: string;
+        max_fee_ugx?: number;
+        lat?: number;
+        lng?: number;
+        radius_km?: number;
+        sort?: "nearest" | "fee_asc" | "fee_desc" | "name_asc" | "newest";
+      } = {},
+    ) {
+      return request<{ practitioners: CarePractitionerListing[]; located?: boolean; sort?: string; radius_km?: number | null }>(
+        `/v1/care/directory/practitioners${qs(params)}`,
+      );
     },
     careDirectoryFacilities() {
       return request<{ facilities: CareFacilityListing[] }>("/v1/care/directory/facilities");
