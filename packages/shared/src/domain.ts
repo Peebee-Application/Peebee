@@ -3166,6 +3166,7 @@ export type AdminSelfDriveRenterKyc = {
 export type RentalVehicle = {
   id: string;
   name: string;
+  year?: number | null;
   category: string;
   seats: number | null;
   dailyPrice: number;

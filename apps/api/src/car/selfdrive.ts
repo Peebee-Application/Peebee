@@ -1715,6 +1715,7 @@ selfDriveRoutes.get("/car/rentals/listings", async (c) => {
       return {
         id: v.id,
         name: [v.colour, v.make, v.model].filter(Boolean).join(" ") || String(v.category_name),
+        year: v.year ? Number(v.year) : null,
         category: v.category_name,
         seats: hasProfiles ? Number(v.seat_capacity) || v.seats : v.seats,
         ownerName: String(v.owner_name ?? "Vehicle owner"),

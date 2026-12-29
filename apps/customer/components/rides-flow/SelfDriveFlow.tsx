@@ -3,7 +3,7 @@
 import type { Rental, RentalVehicle, SelfDriveRenterKycProfile } from "@peebee/shared";
 import { PracticeVehiclePhotoCredits } from "../PracticeVehiclePhoto";
 import { DatePicker } from "@peebee/shared/date-time-picker";
-import { Armchair, Camera, Car, ChevronLeft, ChevronRight, Crown, FileText, Gauge, IdCard, KeyRound, Lock, Luggage, MapPin, MessageCircle, Navigation, ShieldCheck, Sparkles, User } from "lucide-react";
+import { Armchair, Calendar, Camera, Car, ChevronLeft, ChevronRight, Crown, FileText, Gauge, IdCard, KeyRound, Lock, Luggage, MapPin, MessageCircle, Navigation, ShieldCheck, Sparkles, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
@@ -248,14 +248,15 @@ export function SelfDriveFlow() {
       {s.step === "car" && car && (
         <>
           <div className="rd-car-hero">
-            <div className="ph" style={{ height: 160 }}>{photo(car) ? <img src={photo(car)!} alt="" /> : <Car size={56} aria-hidden />}</div>
-            <div style={{ padding: "14px 16px" }} className="rfx-row"><div className="rfx-sp"><div className="rfx-t" style={{ fontSize: 19 }}>{car.name}</div><div className="rfx-s">{carSub(car)}</div></div><div className="rd-price">{ugx(car.dailyPrice)}<small>per day</small></div></div>
+            <div className="ph" style={{ height: 160, overflow: "hidden" }}>{photo(car) ? <img src={photo(car)!} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /> : <Car size={56} aria-hidden />}</div>
+            <div style={{ padding: "14px 16px" }} className="rfx-row"><div className="rfx-sp" style={{ minWidth: 0 }}><div className="rfx-t" style={{ fontSize: 19, overflowWrap: "anywhere" }}>{car.name}</div><div className="rfx-s">{carSub(car)}</div></div><div className="rd-price" style={{ flexShrink: 0 }}>{ugx(car.dailyPrice)}<small>per day</small></div></div>
             {(car.photos?.length ?? 0) > 1 && <div className="rd-dots" style={{ paddingBottom: 12 }}>{car.photos!.slice(0, 5).map((_, i) => <i key={i} className={i === 0 ? "on" : ""} />)}</div>}
           </div>
-          <div className="rfx-grid g3">
+          <div className="rfx-grid g2">
             <div className="rfx-tile" style={{ alignItems: "center", textAlign: "center" }}><Armchair size={22} style={{ color: "var(--rfx-goldtx)" }} aria-hidden /><b style={{ fontSize: 15 }}>{car.seats ?? "—"}</b><small>seats</small></div>
             <div className="rfx-tile" style={{ alignItems: "center", textAlign: "center" }}><Luggage size={22} style={{ color: "var(--rfx-goldtx)" }} aria-hidden /><b style={{ fontSize: 15 }}>{car.luggageLitres ? `${car.luggageLitres} L` : "Boot"}</b><small>luggage</small></div>
             <div className="rfx-tile" style={{ alignItems: "center", textAlign: "center" }}><Gauge size={22} style={{ color: "var(--rfx-goldtx)" }} aria-hidden /><b style={{ fontSize: 15, textTransform: "capitalize" }}>{car.condition ?? "Good"}</b><small>condition</small></div>
+            <div className="rfx-tile" style={{ alignItems: "center", textAlign: "center" }}><Calendar size={22} style={{ color: "var(--rfx-goldtx)" }} aria-hidden /><b style={{ fontSize: 15 }}>{car.year ?? "—"}</b><small>model year</small></div>
           </div>
           {(car.features?.length ?? 0) > 0 && (
             <div><h2 className="rfx-h2" style={{ marginBottom: 8 }}>Features</h2><div className="rr-stopchips">{car.features!.slice(0, 8).map((f) => <span key={f} className="rfx-chip"><Sparkles size={16} aria-hidden />{f}</span>)}</div></div>
