@@ -11,6 +11,7 @@ import { active, getSpacesConfig } from "./config.js";
 import { values, contact, valid } from "./validation.js";
 import { notifyUser } from "../lib/webpush.js";
 import { eventHook, paymentHooks, simulate } from "./hooks.js";
+import { extensionUnitHours } from "./extension-duration.js";
 export const bookingRoutes = new Hono();
 const app = bookingRoutes;
 app.use("*", requireAuth);
@@ -382,16 +383,16 @@ app.post("/:id", async (c) => {
     const extra = +p.units,
       unit = d.unit,
       config = await getSpacesConfig();
-    const hours =
-      unit === "week"
-        ? 168
-        : unit === "hour"
-          ? 1
-          : unit === "half_day"
-            ? config.halfDayHours
-            : r.cluster === "offices"
-              ? config.dayHours
-              : 24;
+    const hours = extensionUnitHours({
+      unit,
+      cluster: String(r.cluster),
+      startsMs: Number(r.starts),
+      endsMs: Number(r.ends),
+      bookedUnits: Number(d.units),
+      extraMinutes: Number(d.extra_minutes) || 0,
+      fallbackHalfDayHours: config.halfDayHours,
+      fallbackDayHours: config.dayHours,
+    });
     const until =
       unit === "month"
         ? addMonths(Number(r.starts), +d.units + extra) + (Number(d.extra_minutes) || 0) * 60000
