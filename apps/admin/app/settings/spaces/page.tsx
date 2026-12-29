@@ -6,14 +6,14 @@ import { StaySettingsPanel } from "../../../components/StaySettingsPanel";
 
 export default function SpacesSettingsPage() {
   return (
-    <SettingsPageShell
-      title="Spaces & Stay"
-      description="Verification, listing review, booking rules, support threads, and Stay short-term rental settings."
-      loading={false}
-    >
-      <div className="space-y-5">
-        <StaySettingsPanel />
-        <SpacesReview />
+    <SettingsPageShell eyebrow="Spaces & Stay" title="Spaces & Stay" loading={false}>
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-8">
+          <SpacesReview />
+        </div>
+        <div className="lg:col-span-4">
+          <StaySettingsPanel />
+        </div>
       </div>
     </SettingsPageShell>
   );

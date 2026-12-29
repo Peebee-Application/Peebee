@@ -1,8 +1,11 @@
 "use client";
 
 import { hasPermission } from "@peebee/shared";
+import { ArrowUpRight, Bell, Gauge, PlusCircle, Shield } from "lucide-react";
 import { useEffect, useState } from "react";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
+import { SectionCard, SectionNav } from "../../../components/ui/AdminKit";
+import { Switch } from "../../../components/ui/Switch";
 import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 
@@ -17,14 +20,14 @@ const FIELDS = [
   ["walletRequestMaxOpen", "Open requests at once", "number"],
   ["walletRequestLaterHours", "Later snooze (hours)", "number"],
   ["walletRequestPerHour", "Requests created per hour", "number"],
-  ["walletIdempotencyHours", "How long a successful send key is kept (hours)", "number"],
+  ["walletIdempotencyHours", "Send key retention (hours)", "number"],
   ["purposeAccountMaxPerUser", "Purpose Accounts per customer", "number"],
   ["purposeAccountDefaultMonthlyLimitUgx", "Purpose Account default monthly cap (UGX)", "number"],
   ["purposeAccountMaxMonthlyLimitUgx", "Purpose Account max monthly cap (UGX)", "number"],
   ["clearanceRequestExpiryHours", "Send for Clearance expiry (hours)", "number"],
   ["clearanceRequestMaxAmountUgx", "Send for Clearance max amount (UGX)", "number"],
-  ["clearanceAllowedModes", "Send for Clearance enabled modes (comma-separated)", "text"],
-  ["careFamilyAllowedWithdrawalModes", "Family Care Account allowed presets (medical_only, approval_required, free_withdraw, purpose_account_only)", "text"],
+  ["clearanceAllowedModes", "Send for Clearance enabled modes", "text"],
+  ["careFamilyAllowedWithdrawalModes", "Family Care allowed presets", "text"],
 ] as const;
 
 const ALERTS = [
@@ -36,24 +39,32 @@ const ALERTS = [
 ] as const;
 
 const SWITCHES = [
-  ["providerWalletTransfersEnabled", "Provider owners may move available work-wallet funds to their activated personal wallet. Rider reserves and merchant settlement freezes still apply."],
-  ["walletFreezeEnabled", "Customers can freeze an account. A freeze still blocks money going out after this is turned off, until they unfreeze."],
-  ["walletSendFromShared", "A shared account can be the source of a send. Off: shared accounts are for orders only."],
-  ["walletContactNicknames", "Saved contacts can have a nickname."],
-  ["walletIncludeFrozenInTotal", "The home total includes the customer's own frozen accounts."],
-  ["walletRequestsEnabled", "Customers can request money."],
-  ["walletRequestContactsOnly", "Requests can only go to saved contacts."],
-  ["walletRequestAllowCancel", "The requester can cancel an open request."],
-  ["walletRequestDeclinesVisible", "The requester can see that a request was declined."],
-  ["walletRequestNotify", "Highlight incoming requests in the wallet. There is no separate push service."],
-  ["purposeAccountsEnabled", "Enable Peebee Purpose Accounts (Peebee-only monitored spend accounts with category rules and itemized non-medical receipts)."],
-  ["careFamilyApproversControlDestination", "Family Care Account approvers decide whether approved withdrawals may go to Peebee Wallet, Mobile Money, or a Purpose Account. Off: beneficiaries choose freely."],
-  ["clearanceRequestsEnabled", "Enable Send for Clearance across Lists, Buy, Eat, Ride, Spaces, Learn, and Care so users can send lists, orders, or medical fees to another Peebee user to pay."],
+  ["providerWalletTransfersEnabled", "Provider owners may move work-wallet funds to their personal wallet"],
+  ["walletFreezeEnabled", "Customers can freeze an account"],
+  ["walletSendFromShared", "Allow sends from shared accounts"],
+  ["walletContactNicknames", "Saved contacts can have nicknames"],
+  ["walletIncludeFrozenInTotal", "Include frozen accounts in home total"],
+  ["walletRequestsEnabled", "Customers can request money"],
+  ["walletRequestContactsOnly", "Requests only to saved contacts"],
+  ["walletRequestAllowCancel", "Requester can cancel open requests"],
+  ["walletRequestDeclinesVisible", "Show declined request status"],
+  ["walletRequestNotify", "Highlight incoming requests in wallet"],
+  ["purposeAccountsEnabled", "Enable Peebee Purpose Accounts"],
+  ["careFamilyApproversControlDestination", "Family Care approvers control withdrawal destination"],
+  ["clearanceRequestsEnabled", "Enable Send for Clearance across apps"],
 ] as const;
+
+const SECTIONS = [
+  { id: "limits", label: "Limits" },
+  { id: "controls", label: "Top-up & Controls" },
+  { id: "transfers", label: "Transfers & Rules" },
+  { id: "alerts", label: "Alerts" },
+];
 
 export default function CustomerWalletSettingsPage() {
   const { user } = useAuth();
   const canManagePayments = hasPermission(user?.adminRole ?? null, "payments.manage");
+  const [activeSection, setActiveSection] = useState("limits");
   const [walletUnverifiedCap, setWalletUnverifiedCap] = useState("");
   const [walletVerifiedCap, setWalletVerifiedCap] = useState("");
   const [walletMaxTopup, setWalletMaxTopup] = useState("");
@@ -67,29 +78,43 @@ export default function CustomerWalletSettingsPage() {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    if (!canManagePayments) { setSettingsReady(false); setLoading(false); return; }
+    if (!canManagePayments) {
+      setSettingsReady(false);
+      setLoading(false);
+      return;
+    }
     let current = true;
     setLoading(true);
     setSettingsReady(false);
     setError(null);
-    api.getSettings().then(({ settings }) => {
+    api
+      .getSettings()
+      .then(({ settings }) => {
         if (!current) return;
         setSettingsReady(true);
-      setWalletUnverifiedCap(String(settings.walletUnverifiedCap));
-      setWalletVerifiedCap(String(settings.walletVerifiedCap));
-      setWalletMaxTopup(String(settings.walletMaxTopup));
-      const next: Record<string, string> = {};
-      for (const [key] of FIELDS) next[key] = String(settings[key] ?? "");
-      setText(next);
-      const on: Record<string, boolean> = {};
-      for (const [key] of SWITCHES) on[key] = Boolean(settings[key]);
-      for (const [key] of ALERTS) {
-        on[`${key}Sent`] = Boolean(settings[`${key}Sent` as keyof typeof settings]);
-        on[`${key}Received`] = Boolean(settings[`${key}Received` as keyof typeof settings]);
-      }
-      setFlags(on);
-    }).catch((err) => { if (current) setError(errorMessage(err)); }).finally(() => { if (current) setLoading(false); });
-    return () => { current = false; };
+        setWalletUnverifiedCap(String(settings.walletUnverifiedCap));
+        setWalletVerifiedCap(String(settings.walletVerifiedCap));
+        setWalletMaxTopup(String(settings.walletMaxTopup));
+        const next: Record<string, string> = {};
+        for (const [key] of FIELDS) next[key] = String(settings[key] ?? "");
+        setText(next);
+        const on: Record<string, boolean> = {};
+        for (const [key] of SWITCHES) on[key] = Boolean(settings[key]);
+        for (const [key] of ALERTS) {
+          on[`${key}Sent`] = Boolean(settings[`${key}Sent` as keyof typeof settings]);
+          on[`${key}Received`] = Boolean(settings[`${key}Received` as keyof typeof settings]);
+        }
+        setFlags(on);
+      })
+      .catch((err) => {
+        if (current) setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => {
+      current = false;
+    };
   }, [canManagePayments, loadAttempt]);
 
   async function onSubmit(e: React.FormEvent) {
@@ -99,55 +124,20 @@ export default function CustomerWalletSettingsPage() {
     setError(null);
     setSaved(false);
     try {
-      const res = await api.adminUpdateSettings({
+      const payload: Record<string, unknown> = {
         walletUnverifiedCap: Number(walletUnverifiedCap),
         walletVerifiedCap: Number(walletVerifiedCap),
         walletMaxTopup: Number(walletMaxTopup),
-        walletMaxAccounts: Number(text.walletMaxAccounts),
-        walletSuggestedNames: text.walletSuggestedNames,
-        walletTransferPerHour: Number(text.walletTransferPerHour),
-        walletLookupPerHour: Number(text.walletLookupPerHour),
-        walletShareInvitePerHour: Number(text.walletShareInvitePerHour),
-        walletContactsMax: Number(text.walletContactsMax),
-        walletRequestExpiryHours: Number(text.walletRequestExpiryHours),
-        walletRequestMaxOpen: Number(text.walletRequestMaxOpen),
-        walletRequestLaterHours: Number(text.walletRequestLaterHours),
-        walletRequestPerHour: Number(text.walletRequestPerHour),
-        walletIdempotencyHours: Number(text.walletIdempotencyHours),
-        purposeAccountMaxPerUser: Number(text.purposeAccountMaxPerUser),
-        purposeAccountDefaultMonthlyLimitUgx: Number(text.purposeAccountDefaultMonthlyLimitUgx),
-        purposeAccountMaxMonthlyLimitUgx: Number(text.purposeAccountMaxMonthlyLimitUgx),
-        clearanceRequestExpiryHours: Number(text.clearanceRequestExpiryHours),
-        clearanceRequestMaxAmountUgx: Number(text.clearanceRequestMaxAmountUgx),
-        clearanceAllowedModes: text.clearanceAllowedModes,
-        careFamilyAllowedWithdrawalModes: text.careFamilyAllowedWithdrawalModes,
-        walletFreezeEnabled: !!flags.walletFreezeEnabled,
-        providerWalletTransfersEnabled: !!flags.providerWalletTransfersEnabled,
-        walletSendFromShared: !!flags.walletSendFromShared,
-        walletContactNicknames: !!flags.walletContactNicknames,
-        walletIncludeFrozenInTotal: !!flags.walletIncludeFrozenInTotal,
-        walletRequestsEnabled: !!flags.walletRequestsEnabled,
-        walletRequestContactsOnly: !!flags.walletRequestContactsOnly,
-        walletRequestAllowCancel: !!flags.walletRequestAllowCancel,
-        walletRequestDeclinesVisible: !!flags.walletRequestDeclinesVisible,
-        walletRequestNotify: !!flags.walletRequestNotify,
-        purposeAccountsEnabled: !!flags.purposeAccountsEnabled,
-        careFamilyApproversControlDestination: !!flags.careFamilyApproversControlDestination,
-        clearanceRequestsEnabled: !!flags.clearanceRequestsEnabled,
-        walletAlertEmailSent: !!flags.walletAlertEmailSent,
-        walletAlertEmailReceived: !!flags.walletAlertEmailReceived,
-        walletAlertSmsSent: !!flags.walletAlertSmsSent,
-        walletAlertSmsReceived: !!flags.walletAlertSmsReceived,
-        walletAlertChatSent: !!flags.walletAlertChatSent,
-        walletAlertChatReceived: !!flags.walletAlertChatReceived,
-        walletAlertNotificationsSent: !!flags.walletAlertNotificationsSent,
-        walletAlertNotificationsReceived: !!flags.walletAlertNotificationsReceived,
-        walletAlertPushSent: !!flags.walletAlertPushSent,
-        walletAlertPushReceived: !!flags.walletAlertPushReceived,
-      });
-      setWalletUnverifiedCap(String(res.settings.walletUnverifiedCap));
-      setWalletVerifiedCap(String(res.settings.walletVerifiedCap));
-      setWalletMaxTopup(String(res.settings.walletMaxTopup));
+      };
+      for (const [key, , kind] of FIELDS) {
+        payload[key] = kind === "number" ? Number(text[key]) : text[key];
+      }
+      for (const [key] of SWITCHES) payload[key] = Boolean(flags[key]);
+      for (const [key] of ALERTS) {
+        payload[`${key}Sent`] = Boolean(flags[`${key}Sent`]);
+        payload[`${key}Received`] = Boolean(flags[`${key}Received`]);
+      }
+      await api.adminUpdateSettings(payload as never);
       setSaved(true);
     } catch (err) {
       setError(errorMessage(err));
@@ -156,79 +146,160 @@ export default function CustomerWalletSettingsPage() {
     }
   }
 
-  if (!loading && !canManagePayments) {
-    return (
-      <SettingsPageShell title="Customer wallet limits" loading={false}>
-        <p className="text-sm text-ink-500">You don&apos;t have permission to manage this.</p>
-      </SettingsPageShell>
-    );
-  }
-
-  if (!loading && !settingsReady) {
-    return <SettingsPageShell title="Customer wallet limits" loading={false}>
-      <div className="home-card space-y-3">
-        <p role="alert" className="text-sm text-ink">Current settings couldn’t be loaded. No changes can be made until they load.</p>
-        <button type="button" className="admin-btn-gold px-4 py-2" onClick={() => { setLoading(true); setLoadAttempt(count => count + 1); }}>Try again</button>
-      </div>
-    </SettingsPageShell>;
+  function jumpTo(id: string) {
+    setActiveSection(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   return (
-    <SettingsPageShell title="Customer wallet limits" loading={loading}>
-      <form onSubmit={onSubmit} className="space-y-5">
-        <section className="home-card space-y-3">
-          <p className="text-xs text-ink-500">
-            Closed-loop store credit. Customers top up and spend it on orders. Cash-out stays on the wallet credit page.
-            Named accounts, freeze, contacts and requests are controlled here.
-          </p>
-          <div className="grid grid-cols-2 gap-3">
-            <Field id="walletUnverified" label="Unverified cap (UGX)" value={walletUnverifiedCap} onChange={setWalletUnverifiedCap} />
-            <Field id="walletVerified" label="Verified cap (UGX)" value={walletVerifiedCap} onChange={setWalletVerifiedCap} />
-            <div className="col-span-2"><Field id="walletMaxTopup" label="Max amount per top-up (UGX)" value={walletMaxTopup} onChange={setWalletMaxTopup} /></div>
-            {FIELDS.map(([key, label, kind]) => (
-              <div key={key} className={kind === "text" ? "col-span-2" : ""}>
-                <Field id={key} label={label} value={text[key] ?? ""} numeric={kind === "number"} onChange={(value) => setText((cur) => ({ ...cur, [key]: value }))} />
+    <SettingsPageShell eyebrow="Finance & Pricing" title="Customer wallet" loading={loading}>
+      {!canManagePayments ? (
+        <p className="text-sm text-ink-500">You don&apos;t have permission to manage wallet settings.</p>
+      ) : (
+        <div className="flex items-start gap-5">
+          <SectionNav items={SECTIONS} activeId={activeSection} onSelect={jumpTo} />
+
+          <form onSubmit={onSubmit} className="min-w-0 flex-1 space-y-5">
+            {/* Limits */}
+            <SectionCard id="limits" icon={Gauge} title="Limits">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-ink-500">Max balance (verified)</label>
+                  <div className="field-box flex items-center gap-2 rounded-xl border border-[var(--border-faint)] px-3.5 py-2.5">
+                    <span className="text-xs font-semibold text-ink-500">UGX</span>
+                    <input
+                      type="number"
+                      value={walletVerifiedCap}
+                      onChange={(e) => {
+                        setWalletVerifiedCap(e.target.value);
+                        setSaved(false);
+                      }}
+                      className="w-full text-sm font-bold text-ink outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-ink-500">Max single top-up</label>
+                  <div className="field-box flex items-center gap-2 rounded-xl border border-[var(--border-faint)] px-3.5 py-2.5">
+                    <span className="text-xs font-semibold text-ink-500">UGX</span>
+                    <input
+                      type="number"
+                      value={walletMaxTopup}
+                      onChange={(e) => {
+                        setWalletMaxTopup(e.target.value);
+                        setSaved(false);
+                      }}
+                      className="w-full text-sm font-bold text-ink outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-ink-500">Unverified max balance</label>
+                  <div className="field-box flex items-center gap-2 rounded-xl border border-[var(--border-faint)] px-3.5 py-2.5">
+                    <span className="text-xs font-semibold text-ink-500">UGX</span>
+                    <input
+                      type="number"
+                      value={walletUnverifiedCap}
+                      onChange={(e) => {
+                        setWalletUnverifiedCap(e.target.value);
+                        setSaved(false);
+                      }}
+                      className="w-full text-sm font-bold text-ink outline-none"
+                    />
+                  </div>
+                </div>
               </div>
-            ))}
-          </div>
-        </section>
-        <section className="home-card space-y-3">
-          {SWITCHES.map(([key, label]) => (
-            <label key={key} className="flex items-start gap-3 text-sm">
-              <input type="checkbox" className="mt-1" checked={!!flags[key]} onChange={(e) => setFlags((cur) => ({ ...cur, [key]: e.target.checked }))} />
-              <span>{label}</span>
-            </label>
-          ))}
-          <p className="text-xs text-ink-500">Apply migration 0161_wallet_accounts.sql by hand before freeze, contacts, requests or the duplicate-send key can be stored. Until then those actions say they are not available yet, and existing top-ups and sends keep working.</p>
-        </section>
-        <section className="home-card space-y-3">
-          <h2 className="text-sm font-bold text-ink">Money alerts</h2>
-          <p className="text-xs text-ink-500">After money moves between two people, Peebee can tell the sender and the person who received it. SMS stays off until you turn it on, because each text is charged. A failed alert never stops the transfer.</p>
-          <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 gap-y-2 text-sm">
-            <span />
-            <span className="text-xs font-semibold text-ink-500">Money sent</span>
-            <span className="text-xs font-semibold text-ink-500">Money received</span>
-            {ALERTS.map(([key, label]) => (
-              <div key={key} className="contents">
-                <span>{label}</span>
-                <input type="checkbox" aria-label={`${label} when money is sent`} checked={!!flags[`${key}Sent`]} onChange={(e) => setFlags((cur) => ({ ...cur, [`${key}Sent`]: e.target.checked }))} />
-                <input type="checkbox" aria-label={`${label} when money is received`} checked={!!flags[`${key}Received`]} onChange={(e) => setFlags((cur) => ({ ...cur, [`${key}Received`]: e.target.checked }))} />
+            </SectionCard>
+
+            {/* Top-up & Controls */}
+            <SectionCard id="controls" icon={PlusCircle} title="Controls & features" noPadding>
+              <div className="divide-y divide-[var(--border-faint)]">
+                {SWITCHES.map(([key, label]) => (
+                  <label key={key} className="px-5 py-3.5">
+                    <Switch
+                      checked={Boolean(flags[key])}
+                      onChange={(e) => {
+                        setFlags({ ...flags, [key]: e.target.checked });
+                        setSaved(false);
+                      }}
+                    />
+                    <span className="text-sm font-semibold text-ink">{label}</span>
+                  </label>
+                ))}
               </div>
-            ))}
-          </div>
-          <p className="text-xs text-ink-500">Apply migration 0166_wallet_alerts.sql by hand so the notifications list and the once-only send record can be stored. Until then the transfer still completes, and email, SMS, chat and push still try.</p>
-        </section>
-        <SettingsSaveBar busy={busy} error={error} saved={saved} />
-      </form>
+            </SectionCard>
+
+            {/* Transfers & Rules */}
+            <SectionCard id="transfers" icon={ArrowUpRight} title="Transfers & rules">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {FIELDS.map(([key, label, kind]) => (
+                  <div key={key} className="space-y-1.5">
+                    <label className="text-xs font-medium text-ink-500">{label}</label>
+                    <input
+                      type={kind}
+                      value={text[key] ?? ""}
+                      onChange={(e) => {
+                        setText({ ...text, [key]: e.target.value });
+                        setSaved(false);
+                      }}
+                      className="w-full px-3.5 py-2.5 text-sm font-semibold text-ink"
+                    />
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+
+            {/* Alerts */}
+            <SectionCard id="alerts" icon={Bell} title="Transfer alerts" noPadding>
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Channel</th>
+                    <th className="text-right">Sent</th>
+                    <th className="text-right">Received</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ALERTS.map(([key, label]) => (
+                    <tr key={key}>
+                      <td className="font-semibold text-ink">{label}</td>
+                      <td className="text-right">
+                        <Switch
+                          checked={Boolean(flags[`${key}Sent`])}
+                          onChange={(e) => {
+                            setFlags({ ...flags, [`${key}Sent`]: e.target.checked });
+                            setSaved(false);
+                          }}
+                          aria-label={`${label} sent alerts`}
+                        />
+                      </td>
+                      <td className="text-right">
+                        <Switch
+                          checked={Boolean(flags[`${key}Received`])}
+                          onChange={(e) => {
+                            setFlags({ ...flags, [`${key}Received`]: e.target.checked });
+                            setSaved(false);
+                          }}
+                          aria-label={`${label} received alerts`}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </SectionCard>
+
+            <SettingsSaveBar
+              busy={busy}
+              error={error}
+              saved={saved}
+              onDiscard={() => setLoadAttempt((n) => n + 1)}
+            />
+          </form>
+        </div>
+      )}
     </SettingsPageShell>
-  );
-}
-
-function Field({ id, label, value, onChange, numeric = true }: { id: string; label: string; value: string; onChange: (value: string) => void; numeric?: boolean }) {
-  return (
-    <div className="space-y-1">
-      <label className="text-xs font-semibold text-ink-500" htmlFor={id}>{label}</label>
-      <input id={id} value={value} onChange={(e) => onChange(numeric ? e.target.value.replace(/[^\d]/g, "") : e.target.value)} className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold" />
-    </div>
   );
 }

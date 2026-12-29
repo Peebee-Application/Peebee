@@ -1,12 +1,19 @@
 "use client";
 
-import { ADMIN_ROLE_LABELS, hasPermission } from "@peebee/shared";
-import { ClipboardList, LogOut, ShieldCheck, Users } from "lucide-react";
-import Link from "next/link";
+import { ADMIN_ROLE_LABELS } from "@peebee/shared";
+import { LogOut, MonitorSmartphone, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ChangePasswordPanel } from "../../components/ChangePasswordPanel";
+import { PageHeader } from "../../components/SettingsPageShell";
+import {
+  AvatarBadge,
+  SectionCard,
+  StatusPill,
+} from "../../components/ui/AdminKit";
+import { Switch } from "../../components/ui/Switch";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
+import { useResolvedTheme, useThemeMode } from "../../lib/theme";
 
 type AccessRequest = Awaited<ReturnType<typeof api.adminFinancialAccessRequests>>["requests"][number];
 
@@ -25,7 +32,9 @@ function FinancialAccessRequests() {
     }
   }
 
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    void refresh();
+  }, []);
 
   async function review(request: AccessRequest, approve: boolean) {
     setBusy(true);
@@ -33,7 +42,7 @@ function FinancialAccessRequests() {
     try {
       const { link } = await api.adminReviewFinancialAccessRequest(request.id, approve);
       if (link) setInvite({ email: request.email, link });
-      setRequests(previous => previous?.filter(item => item.id !== request.id) ?? []);
+      setRequests((prev) => prev?.filter((item) => item.id !== request.id) ?? []);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -41,95 +50,190 @@ function FinancialAccessRequests() {
     }
   }
 
+  if (requests && requests.length === 0 && !invite && !error) return null;
+
   return (
-    <section className="home-card space-y-3" aria-labelledby="financial-access-requests">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="financial-access-requests" className="font-bold text-ink">Financials guest access requests</h2>
-        <button type="button" onClick={() => void refresh()} disabled={busy} className="text-sm font-semibold text-ink underline">Refresh</button>
+    <SectionCard
+      title="Financials guest access requests"
+      count={requests?.length}
+      right={
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          disabled={busy}
+          className="text-xs font-bold text-[#9a7a16] hover:underline"
+        >
+          Refresh
+        </button>
+      }
+    >
+      <div className="space-y-3">
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        {!requests && !error && <p className="text-sm text-ink-500">Loading requests…</p>}
+        {invite && (
+          <div className="space-y-2 rounded-xl bg-[#f5f3ec] p-3.5 dark:bg-white/[0.04]">
+            <label className="block text-xs font-bold text-ink" htmlFor="financial-approved-link">
+              Invitation link for {invite.email}
+            </label>
+            <input
+              id="financial-approved-link"
+              readOnly
+              value={invite.link}
+              onFocus={(e) => e.currentTarget.select()}
+              className="w-full px-3 py-2 text-xs"
+            />
+            <p className="text-xs text-ink-500">Share this link with the guest. Expires in 7 days.</p>
+          </div>
+        )}
+        <ul className="divide-y divide-[var(--border-faint)]">
+          {requests?.map((request) => (
+            <li key={request.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div>
+                <p className="text-sm font-bold text-ink">{request.email}</p>
+                <p className="text-xs text-ink-500">
+                  {new Date(request.createdAt * 1000).toLocaleString()}
+                </p>
+                {request.note && <p className="mt-1 text-xs text-ink-500">{request.note}</p>}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void review(request, false)}
+                  className="admin-btn-secondary h-9 px-3.5 text-xs"
+                >
+                  Dismiss
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void review(request, true)}
+                  className="admin-btn-gold h-9 px-3.5 text-xs"
+                >
+                  Approve
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
       </div>
-      {error && <p role="status" className="text-sm text-ink">{error}</p>}
-      {requests?.length === 0 && <p className="text-sm text-ink-500">No pending requests.</p>}
-      {!requests && !error && <p role="status" className="text-sm text-ink-500">Loading requests…</p>}
-      {invite && (
-        <div className="space-y-2">
-          <label className="block text-sm font-semibold text-ink" htmlFor="financial-approved-link">Invitation link for {invite.email}</label>
-          <input id="financial-approved-link" readOnly value={invite.link} onFocus={event => event.currentTarget.select()}
-            className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2" />
-          <p className="text-sm text-ink-500">Share this link with the guest. It expires in seven days.</p>
-        </div>
-      )}
-      <ul className="space-y-3">
-        {requests?.map(request => (
-          <li key={request.id} className="space-y-2 border-t border-[var(--border-faint)] pt-3">
-            <p className="break-words font-semibold text-ink">{request.email}</p>
-            <p className="text-xs text-ink-500">{new Date(request.createdAt * 1000).toLocaleString()}</p>
-            {request.note && <p className="whitespace-pre-wrap break-words text-sm text-ink-500">{request.note}</p>}
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={() => void review(request, true)}
-                className="min-h-10 rounded-full bg-gold px-4 text-sm font-bold text-ink-gold disabled:opacity-60">Approve and create link</button>
-              <button type="button" disabled={busy} onClick={() => void review(request, false)}
-                className="min-h-10 rounded-full border border-[var(--border-faint)] px-4 text-sm font-semibold text-ink disabled:opacity-60">Dismiss</button>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
+    </SectionCard>
   );
 }
 
 export default function AccountPage() {
   const { user, logout } = useAuth();
+  const resolvedTheme = useResolvedTheme();
+  const { setMode } = useThemeMode();
   const isSuperAdmin = user?.adminRole === "super_admin";
-  const canViewActivityLog = hasPermission(user?.adminRole ?? null, "activity_log.view");
+
+  const [soundAlerts, setSoundAlerts] = useState(true);
+  const [desktopNotifs, setDesktopNotifs] = useState(true);
+
+  useEffect(() => {
+    try {
+      const s = localStorage.getItem("peebee-admin-sound");
+      const d = localStorage.getItem("peebee-admin-notifs");
+      if (s !== null) setSoundAlerts(s === "true");
+      if (d !== null) setDesktopNotifs(d === "true");
+    } catch {}
+  }, []);
+
+  function toggleSound(v: boolean) {
+    setSoundAlerts(v);
+    try {
+      localStorage.setItem("peebee-admin-sound", String(v));
+    } catch {}
+  }
+
+  function toggleDesktopNotifs(v: boolean) {
+    setDesktopNotifs(v);
+    try {
+      localStorage.setItem("peebee-admin-notifs", String(v));
+    } catch {}
+  }
 
   return (
-    <div className="space-y-5 px-4 pb-6 pt-4">
-      <h1 className="text-xl font-bold text-ink">Account</h1>
+    <div className="space-y-5 px-4 pb-10 pt-4 lg:px-8 lg:pt-6">
+      <PageHeader
+        eyebrow="Workspace"
+        title="My account"
+        actions={
+          <button
+            type="button"
+            onClick={logout}
+            className="admin-btn-secondary h-10 px-4 text-xs font-bold"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden />
+            Sign out
+          </button>
+        }
+      />
 
-      <section className="home-card flex items-center gap-3">
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ink/10 text-ink">
-          <ShieldCheck className="h-6 w-6" strokeWidth={1.75} aria-hidden />
-        </span>
-        <span>
-          <span className="block text-[15px] font-bold text-ink">{user?.name ?? "—"}</span>
-          <span className="block text-sm text-ink-500">{user?.phone ?? user?.email}</span>
-        </span>
-        <span className="ml-auto shrink-0 rounded-full bg-ink/10 px-2.5 py-0.5 text-xs font-semibold text-ink">
-          {user?.adminRole ? ADMIN_ROLE_LABELS[user.adminRole] : "Admin"}
-        </span>
-      </section>
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        {/* Left Column: Profile Card + Preferences */}
+        <div className="space-y-5 lg:col-span-4">
+          <section className="admin-card flex flex-col items-center px-6 py-7 text-center">
+            <AvatarBadge name={user?.name ?? "Admin"} size="lg" dark />
+            <h2 className="mt-4 text-lg font-extrabold text-ink">{user?.name ?? "Admin"}</h2>
+            <p className="mt-0.5 text-xs text-ink-500">{user?.phone ?? user?.email ?? "—"}</p>
+            <StatusPill tone="dark" className="mt-3">
+              {user?.adminRole ? ADMIN_ROLE_LABELS[user.adminRole] : "Admin"}
+            </StatusPill>
+          </section>
 
-      {isSuperAdmin && (
-        <Link
-          href="/staff"
-          className="home-card flex items-center gap-3 !rounded-2xl !py-3 text-sm font-semibold text-ink"
-        >
-          <Users className="h-5 w-5 text-gold" strokeWidth={1.75} aria-hidden />
-          Staff accounts
-        </Link>
-      )}
+          <SectionCard icon={SlidersHorizontal} title="Preferences" noPadding>
+            <div className="divide-y divide-[var(--border-faint)]">
+              <label className="px-5 py-4">
+                <Switch
+                  checked={resolvedTheme === "dark"}
+                  onChange={(e) => setMode(e.target.checked ? "dark" : "light")}
+                />
+                <span className="text-sm font-bold text-ink">Dark mode</span>
+              </label>
+              <label className="px-5 py-4">
+                <Switch checked={soundAlerts} onChange={(e) => toggleSound(e.target.checked)} />
+                <span className="text-sm font-bold text-ink">Sound alerts</span>
+              </label>
+              <label className="px-5 py-4">
+                <Switch
+                  checked={desktopNotifs}
+                  onChange={(e) => toggleDesktopNotifs(e.target.checked)}
+                />
+                <span className="text-sm font-bold text-ink">Desktop notifications</span>
+              </label>
+            </div>
+          </SectionCard>
+        </div>
 
-      {canViewActivityLog && (
-        <Link
-          href="/activity"
-          className="home-card flex items-center gap-3 !rounded-2xl !py-3 text-sm font-semibold text-ink"
-        >
-          <ClipboardList className="h-5 w-5 text-gold" strokeWidth={1.75} aria-hidden />
-          Activity log
-        </Link>
-      )}
+        {/* Right Column: Change Password + Sessions + Access Requests */}
+        <div className="space-y-5 lg:col-span-8">
+          <ChangePasswordPanel />
 
-      {isSuperAdmin && <FinancialAccessRequests />}
+          <SectionCard icon={MonitorSmartphone} title="Sessions" count={1} noPadding>
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Device</th>
+                  <th>Status</th>
+                  <th className="text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="font-semibold text-ink">Current browser session</td>
+                  <td className="text-ink-500">Active now</td>
+                  <td className="text-right">
+                    <StatusPill tone="green">This device</StatusPill>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </SectionCard>
 
-      <ChangePasswordPanel />
-
-      <button
-        onClick={logout}
-        className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-[var(--border-faint)] px-4 text-sm font-bold text-ink"
-      >
-        <LogOut className="h-4 w-4" strokeWidth={2} aria-hidden />
-        Log out
-      </button>
+          {isSuperAdmin && <FinancialAccessRequests />}
+        </div>
+      </div>
     </div>
   );
 }

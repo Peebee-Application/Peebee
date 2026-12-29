@@ -2,10 +2,17 @@
 
 import { DateTimePicker } from "@peebee/shared/date-time-picker";
 import { hasPermission, OFFER_KINDS, OFFER_KIND_INFO, OFFER_SERVICES, OFFER_SERVICE_LABEL, type Offer, type OfferKind } from "@peebee/shared";
-import { useCallback, useEffect, useState } from "react";
+import { Plus, Ticket, TrendingUp, UsersRound, Wallet } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card, Field, Grid, NumberField, Notice, Pill, SelectField, TextField, Toggle, WindowsEditor, ZonesEditor, inputClass, ugx, useOffersConfig } from "../../components/offers/fields";
 import { SettingsPageShell, SettingsSaveBar } from "../../components/SettingsPageShell";
 import { toast } from "../../components/shell/Toaster";
+import {
+  KpiCard,
+  SegmentedControl,
+  ToolbarSearch,
+} from "../../components/ui/AdminKit";
+import { Switch } from "../../components/ui/Switch";
 import { adminRequest, requestErrorMessage } from "../../lib/admin-request";
 import { useAuth } from "../../lib/auth-context";
 
@@ -35,9 +42,8 @@ const KIND_DEFAULTS: Partial<Record<OfferKind, Partial<OfferForm>>> = {
 };
 
 function summary(o: Offer): string {
-  if (o.kind === "free_ride") return o.maxDiscount > 0 ? `Free, up to ${ugx(o.maxDiscount)}` : "Free ride";
-  const v = o.discountType === "percent" ? `${o.value}%` : ugx(o.value);
-  return `${v} ${o.kind === "cashback" ? "cashback" : "off"}${o.maxDiscount > 0 && o.discountType === "percent" ? ` (max ${ugx(o.maxDiscount)})` : ""}`;
+  if (o.kind === "free_ride") return o.maxDiscount > 0 ? `Up to ${ugx(o.maxDiscount)}` : "Free";
+  return o.discountType === "percent" ? `${o.value}%` : ugx(o.value);
 }
 
 export default function OffersPage() {
@@ -48,6 +54,8 @@ export default function OffersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<OfferForm | null>(null);
+  const [search, setSearch] = useState("");
+  const [statusTab, setStatusTab] = useState<"active" | "draft" | "paused">("active");
 
   const [version, setVersion] = useState(0);
   const load = useCallback(async () => { setVersion((v) => v + 1); }, []);
@@ -70,12 +78,56 @@ export default function OffersPage() {
     }
   }
 
+  const metrics = useMemo(() => {
+    const live = offers.filter((o) => o.status === "active").length;
+    const redeemed = offers.reduce((s, o) => s + o.redemptions, 0);
+    const spent = offers.reduce((s, o) => s + o.budgetSpent, 0);
+    return { live, redeemed, spent, total: offers.length };
+  }, [offers]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return offers.filter((o) => {
+      if (o.status !== statusTab) return false;
+      if (q && !`${o.code ?? ""} ${o.name} ${OFFER_KIND_INFO[o.kind].label}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [offers, search, statusTab]);
+
   if (!loading && !can) {
     return <SettingsPageShell title="Customer offers" loading={false}><p className="text-sm text-ink-500">You don&apos;t have permission to manage this.</p></SettingsPageShell>;
   }
 
   return (
-    <SettingsPageShell title="Customer offers" description="Promo codes, automatic discounts, ride packs and cashback for rides and deliveries. Riders are looked after through the discount wallet." loading={loading}>
+    <SettingsPageShell
+      eyebrow="Growth & Offers"
+      title="Customer offers"
+      loading={loading}
+      actions={
+        !editing ? (
+          <>
+            <button
+              type="button"
+              onClick={() => document.getElementById("offer-calculator")?.scrollIntoView({ behavior: "smooth" })}
+              className="admin-btn-secondary h-10 px-4 text-xs font-bold"
+            >
+              <Ticket className="h-3.5 w-3.5" aria-hidden />
+              Try a code
+            </button>
+            <button
+              type="button"
+              className="admin-btn-gold h-10 px-4 text-xs font-extrabold"
+              onClick={() => setEditing({ ...BLANK })}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+              New offer
+            </button>
+          </>
+        ) : undefined
+      }
+    >
       {!available && <Notice tone="warn">Offers need migration 0147 applied to the database. Until then nothing here takes effect. See MIGRATIONS_TO_APPLY.md.</Notice>}
       {error && <Notice tone="warn">{error}</Notice>}
 
@@ -86,52 +138,112 @@ export default function OffersPage() {
           onSaved={async () => { setEditing(null); await load(); }}
         />
       ) : (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-ink-500">{offers.length} offer{offers.length === 1 ? "" : "s"} · {offers.filter((o) => o.status === "active").length} live</p>
-            <button type="button" className="admin-btn-gold min-h-11 px-5 text-sm font-bold" onClick={() => setEditing({ ...BLANK })}>New offer</button>
+        <div className="space-y-5">
+          {/* 4 KPI Cards matching offers.png */}
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <KpiCard icon={Ticket} label="Live offers" value={metrics.live} />
+            <KpiCard icon={UsersRound} label="Redeemed · 30d" value={metrics.redeemed.toLocaleString()} />
+            <KpiCard icon={Wallet} label="Discount given" value={ugx(metrics.spent)} />
+            <KpiCard icon={TrendingUp} label="Total offers" value={metrics.total} />
           </div>
 
-          {offers.length === 0 && (
-            <Card title="No offers yet" hint="Start from a ready-made one — every offer type below can be switched on, edited or paused at any time.">
-              <div className="flex flex-wrap gap-2">
-                {OFFER_KINDS.map((k) => (
-                  <button key={k} type="button" onClick={() => setEditing({ ...BLANK, ...KIND_DEFAULTS[k], kind: k, name: OFFER_KIND_INFO[k].label })} className="rounded-full bg-surface-muted px-3 py-2 text-xs font-bold text-ink">
-                    {OFFER_KIND_INFO[k].label}
-                  </button>
-                ))}
+          {/* Toolbar */}
+          <div className="admin-toolbar">
+            <ToolbarSearch value={search} onChange={setSearch} placeholder="Search codes" />
+            <SegmentedControl
+              label="Offer status"
+              value={statusTab}
+              onChange={setStatusTab}
+              options={[
+                { id: "active", label: "Live" },
+                { id: "draft", label: "Drafts" },
+                { id: "paused", label: "Paused" },
+              ]}
+            />
+            <span className="ml-auto text-xs font-medium text-ink-500 tabular-nums">
+              {filtered.length} offer{filtered.length === 1 ? "" : "s"}
+            </span>
+          </div>
+
+          {/* Offers Table */}
+          <div className="admin-table-card overflow-x-auto">
+            {filtered.length === 0 ? (
+              <div className="space-y-3 p-8 text-center">
+                <p className="text-sm text-ink-500">No offers in this status.</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {OFFER_KINDS.slice(0, 6).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setEditing({ ...BLANK, ...KIND_DEFAULTS[k], kind: k, name: OFFER_KIND_INFO[k].label })}
+                      className="admin-btn-secondary h-8 px-3 text-xs"
+                    >
+                      + {OFFER_KIND_INFO[k].label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </Card>
-          )}
-
-          <div className="space-y-3">
-            {offers.map((o) => (
-              <section key={o.id} className="home-card space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="truncate text-[15px] font-bold text-ink">{o.name}</h3>
-                    <p className="text-xs text-ink-500">{OFFER_KIND_INFO[o.kind].label} · {summary(o)}{o.code ? ` · code ${o.code}` : ""}</p>
-                  </div>
-                  <Pill>{o.status}</Pill>
-                </div>
-                <p className="text-xs text-ink-500">
-                  Used {o.redemptions}{o.usageLimitTotal > 0 ? ` of ${o.usageLimitTotal}` : ""} times · {ugx(o.budgetSpent)}{o.budgetTotal > 0 ? ` of ${ugx(o.budgetTotal)}` : ""} spent
-                  {o.services.length > 0 ? ` · ${o.services.map((s) => OFFER_SERVICE_LABEL[s]).join(", ")}` : " · all services"}
-                  {o.funder === "rider" ? " · rider-funded" : ""}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" className="rounded-full bg-surface-muted px-3 py-2 text-xs font-bold text-ink" onClick={() => setEditing({ ...o })}>Edit</button>
-                  {o.status !== "active" && <button type="button" className="rounded-full bg-gold px-3 py-2 text-xs font-bold text-ink" onClick={() => setStatus(o, "active")}>Make live</button>}
-                  {o.status === "active" && <button type="button" className="rounded-full bg-surface-muted px-3 py-2 text-xs font-bold text-ink" onClick={() => setStatus(o, "paused")}>Pause</button>}
-                  <button type="button" className="rounded-full bg-surface-muted px-3 py-2 text-xs font-bold text-ink" onClick={() => setEditing({ ...o, id: undefined, name: `${o.name} (copy)`, code: null, status: "draft" })}>Duplicate</button>
-                </div>
-              </section>
-            ))}
+            ) : (
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Type</th>
+                    <th>Module</th>
+                    <th className="text-right">Uses</th>
+                    <th>Ends</th>
+                    <th className="text-right">Value</th>
+                    <th className="text-right">On</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((o) => (
+                    <tr
+                      key={o.id}
+                      onClick={() => setEditing({ ...o })}
+                      className="cursor-pointer"
+                    >
+                      <td className="font-mono text-xs font-extrabold text-ink">
+                        {o.code ?? o.name}
+                      </td>
+                      <td className="text-ink-500">{OFFER_KIND_INFO[o.kind].label}</td>
+                      <td className="text-ink-500">
+                        {o.services.length > 0
+                          ? o.services.map((s) => OFFER_SERVICE_LABEL[s]).join(", ")
+                          : "All"}
+                      </td>
+                      <td className="text-right font-bold text-ink tabular-nums">
+                        {o.redemptions}
+                        {o.usageLimitTotal > 0 ? ` / ${o.usageLimitTotal}` : ""}
+                      </td>
+                      <td className="text-xs text-ink-500">
+                        {o.endsAt ? o.endsAt.slice(0, 10) : "—"}
+                      </td>
+                      <td className="text-right font-bold text-ink tabular-nums">{summary(o)}</td>
+                      <td
+                        className="text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Switch
+                          checked={o.status === "active"}
+                          onChange={(e) =>
+                            void setStatus(o, e.target.checked ? "active" : "paused")
+                          }
+                          aria-label={`Toggle ${o.name}`}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
 
-          <Calculator />
+          <div id="offer-calculator">
+            <Calculator />
+          </div>
           <GeneralSettings />
-        </>
+        </div>
       )}
     </SettingsPageShell>
   );

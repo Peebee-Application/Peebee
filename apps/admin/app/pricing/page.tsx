@@ -5,9 +5,17 @@ import { FARE_SERVICES, FARE_SERVICE_LABEL, MULTIPLIER_INFO, hasPermission, time
 import { useEffect, useMemo, useState } from "react";
 import { Card, Field, Grid, NumberField, Notice, SelectField, TextField, Toggle, WindowsEditor, ZonesEditor, ugx } from "../../components/offers/fields";
 import { SettingsPageShell, SettingsSaveBar } from "../../components/SettingsPageShell";
+import { SectionNav, SegmentedControl } from "../../components/ui/AdminKit";
 import { adminRequest, requestErrorMessage } from "../../lib/admin-request";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
+
+const PRICING_SECTIONS = [
+  { id: "service-fares", label: "Service fares" },
+  { id: "distance-bands", label: "Distance bands" },
+  { id: "multipliers", label: "Rush hour & fuel" },
+  { id: "fees-rounding", label: "Minimum & fees" },
+];
 
 type Rates = {
   boda: { ratePerKm: number; minimumFare: number };
@@ -37,6 +45,7 @@ export default function PricingPage() {
   const [rounding, setRounding] = useState<Rounding | null>(null);
   const [timeFees, setTimeFees] = useState<TimeFees | null>(null);
   const [service, setService] = useState<FareService>("car_convenient");
+  const [activeSection, setActiveSection] = useState("service-fares");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -76,8 +85,8 @@ export default function PricingPage() {
     }
   }
 
-  if (data && !can) return <SettingsPageShell title="Pricing" loading={false}><p className="text-sm text-ink-500">You don&apos;t have permission to manage this.</p></SettingsPageShell>;
-  if (!pricing || !rates || !timeFees || !rounding) return <SettingsPageShell title="Pricing" loading>{error ? <Notice tone="warn">{error}</Notice> : null}</SettingsPageShell>;
+  if (data && !can) return <SettingsPageShell title="Pricing & fares" loading={false}><p className="text-sm text-ink-500">You don&apos;t have permission to manage this.</p></SettingsPageShell>;
+  if (!pricing || !rates || !timeFees || !rounding) return <SettingsPageShell title="Pricing & fares" loading>{error ? <Notice tone="warn">{error}</Notice> : null}</SettingsPageShell>;
 
   const setProfile = (patch: Partial<PricingConfig["profiles"][FareService]>) => setPricing({ ...pricing, profiles: { ...pricing.profiles, [service]: { ...pricing.profiles[service], ...patch } } });
   const profile = pricing.profiles[service];
@@ -99,28 +108,38 @@ export default function PricingPage() {
     );
   };
 
-  return (
-    <SettingsPageShell title="Pricing" description="How much a ride or delivery costs: the price per km and minimum for each service, how the rate falls on long trips, multipliers for fuel, rush hour and weather, and fees. Everything here applies to new bookings straight away; past orders keep their price." loading={false}>
-      <form onSubmit={save} className="space-y-4">
-        <Card title="Service" hint="Each service has its own price and rules.">
-          <div className="filter-bar flex flex-wrap gap-2">
-            {FARE_SERVICES.map((s) => (
-              <button key={s} type="button" aria-pressed={service === s} onClick={() => setService(s)} className={`rounded-full px-4 py-2 text-sm font-bold ${service === s ? "bg-gold text-ink" : "bg-surface-muted text-ink-500"}`}>{FARE_SERVICE_LABEL[s]}</button>
-            ))}
-          </div>
-          {rateFields()}
-        </Card>
+  function jumpTo(id: string) {
+    setActiveSection(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
-        {service !== "shopping" && (
-          <>
-            <Card title="Distance" hint="Long trips can cost less per km. Each km is charged at the rate of the band it falls in, so a longer trip never costs less than a shorter one.">
-              <div className="space-y-3">
-                {(profile.bands.length ? profile.bands : [{ fromKm: 0, ratePercent: 100 }]).map((b, i) => (
-                  <Grid key={i}>
-                    <NumberField label={i === 0 ? "From km" : "Beyond km"} value={b.fromKm} onChange={(v) => setProfile({ bands: (profile.bands.length ? profile.bands : [b]).map((x, j) => (j === i ? { ...x, fromKm: i === 0 ? 0 : v } : x)) })} />
-                    <NumberField label="Rate as a share of the price per km" suffix="%" value={b.ratePercent} onChange={(v) => setProfile({ bands: (profile.bands.length ? profile.bands : [b]).map((x, j) => (j === i ? { ...x, ratePercent: v } : x)) })} min={1} max={500} />
-                  </Grid>
-                ))}
+  return (
+    <SettingsPageShell eyebrow="Finance & Pricing" title="Pricing & fares" loading={false}>
+      <div className="flex items-start gap-5">
+        <SectionNav items={PRICING_SECTIONS} activeId={activeSection} onSelect={jumpTo} />
+        <form onSubmit={save} className="min-w-0 flex-1 space-y-5">
+          <div id="service-fares">
+            <Card title="Service fares" hint="Each service has its own price and rules.">
+              <SegmentedControl
+                label="Service"
+                value={service}
+                onChange={setService}
+                options={FARE_SERVICES.map((s) => ({ id: s, label: FARE_SERVICE_LABEL[s] }))}
+              />
+              {rateFields()}
+            </Card>
+          </div>
+
+          {service !== "shopping" && (
+            <div id="distance-bands">
+              <Card title="Distance bands" hint="Long trips can cost less per km. Each km is charged at the rate of the band it falls in, so a longer trip never costs less than a shorter one.">
+                <div className="space-y-3">
+                  {(profile.bands.length ? profile.bands : [{ fromKm: 0, ratePercent: 100 }]).map((b, i) => (
+                    <Grid key={i}>
+                      <NumberField label={i === 0 ? "From km" : "Beyond km"} value={b.fromKm} onChange={(v) => setProfile({ bands: (profile.bands.length ? profile.bands : [b]).map((x, j) => (j === i ? { ...x, fromKm: i === 0 ? 0 : v } : x)) })} />
+                      <NumberField label="Rate as a share of the price per km" suffix="%" value={b.ratePercent} onChange={(v) => setProfile({ bands: (profile.bands.length ? profile.bands : [b]).map((x, j) => (j === i ? { ...x, ratePercent: v } : x)) })} min={1} max={500} />
+                    </Grid>
+                  ))}
                 <div className="flex gap-4">
                   <button type="button" className="text-sm font-semibold text-gold" onClick={() => setProfile({ bands: [...(profile.bands.length ? profile.bands : [{ fromKm: 0, ratePercent: 100 }]), { fromKm: (profile.bands.at(-1)?.fromKm ?? 0) + 20, ratePercent: Math.max(10, (profile.bands.at(-1)?.ratePercent ?? 100) - 10) }] })}>+ Add a band</button>
                   {profile.bands.length > 1 && <button type="button" className="text-sm font-semibold text-red-600" onClick={() => setProfile({ bands: profile.bands.slice(0, -1) })}>Remove the last band</button>}
@@ -135,9 +154,10 @@ export default function PricingPage() {
                 <NumberField label="Road factor" value={profile.distanceFactor} onChange={(v) => setProfile({ distanceFactor: v })} min={0.5} max={3} step={0.05} hint="Straight-line distance × this = the distance charged. 1 = as measured." />
               </Grid>
             </Card>
-          </>
-        )}
+            </div>
+          )}
 
+        <div id="multipliers">
         <Card title="Multipliers" hint="Percentages added on top of the distance charge. Switch on only the ones you want.">
           <Grid>
             <SelectField label="When several apply" value={m.combine} onChange={(v) => setPricing({ ...pricing, multipliers: { ...m, combine: v } })} options={[{ value: "add", label: "Add them together (recommended)" }, { value: "multiply", label: "Multiply one after another" }]} />
@@ -246,75 +266,80 @@ export default function PricingPage() {
           )}
         </Card>
 
-        <Card title="Fees" hint="Charged on top of the fare.">
-          <Toggle label="Booking fee" hint="A flat fee on every booking — all of it is Peebee's." checked={pricing.fees.bookingFee.enabled} onChange={(v) => setFees({ bookingFee: { ...pricing.fees.bookingFee, enabled: v } })} />
-          {pricing.fees.bookingFee.enabled && <NumberField label="Amount" suffix="UGX" value={pricing.fees.bookingFee.amount} onChange={(v) => setFees({ bookingFee: { ...pricing.fees.bookingFee, amount: v } })} />}
-          <Toggle label="Scheduled ride fee" hint="For a ride booked for later." checked={pricing.fees.scheduledFee.enabled} onChange={(v) => setFees({ scheduledFee: { ...pricing.fees.scheduledFee, enabled: v } })} />
-          {pricing.fees.scheduledFee.enabled && <NumberField label="Amount" suffix="UGX" value={pricing.fees.scheduledFee.amount} onChange={(v) => setFees({ scheduledFee: { ...pricing.fees.scheduledFee, amount: v } })} />}
-          <NumberField label="Each extra stop (boda rides)" suffix="UGX" value={rates.stopFee} onChange={(v) => setRates({ ...rates, stopFee: v })} />
-          <NumberField label="Return trip discount" suffix="%" value={pricing.fees.returnTripDiscountPercent} onChange={(v) => setFees({ returnTripDiscountPercent: v })} max={100} hint="Off the whole fare when the customer books there and back." />
-          <Toggle label="Area fees" hint="A flat fee when the trip starts or ends in an area, such as the airport or a toll road." checked={pricing.fees.zoneFees.enabled} onChange={(v) => setFees({ zoneFees: { ...pricing.fees.zoneFees, enabled: v } })} />
-          {pricing.fees.zoneFees.enabled && (
-            <div className="space-y-3">
-              <ZonesEditor value={pricing.fees.zoneFees.zones} onChange={(zones) => setFees({ zoneFees: { ...pricing.fees.zoneFees, zones: zones.map((z, i) => (pricing.fees.zoneFees.zones[i] ? { ...pricing.fees.zoneFees.zones[i], ...z } : { ...z, amount: 5000, match: "either" as const })) } })} />
-              {pricing.fees.zoneFees.zones.map((z, i) => (
-                <Grid key={i}>
-                  <NumberField label={`${z.label || `Area ${i + 1}`}: fee`} suffix="UGX" value={z.amount} onChange={(v) => setFees({ zoneFees: { ...pricing.fees.zoneFees, zones: pricing.fees.zoneFees.zones.map((x, j) => (j === i ? { ...x, amount: v } : x)) } })} />
-                  <SelectField label="Applies when" value={z.match} onChange={(v) => setFees({ zoneFees: { ...pricing.fees.zoneFees, zones: pricing.fees.zoneFees.zones.map((x, j) => (j === i ? { ...x, match: v } : x)) } })} options={[{ value: "either", label: "Pickup or drop-off is inside" }, { value: "pickup", label: "Pickup is inside" }, { value: "dropoff", label: "Drop-off is inside" }]} />
-                </Grid>
-              ))}
-            </div>
-          )}
-        </Card>
+          </div>
 
-        <Card title="Waiting and cancellation" hint="Charged to the customer from their wallet. The rider keeps what a waiting or cancellation fee collects. Enter 0 for no charge (free).">
-          <Toggle label="Waiting fee" checked={timeFees.waitingEnabled} onChange={(v) => setTimeFees({ ...timeFees, waitingEnabled: v })} />
-          {timeFees.waitingEnabled && (
-            <Grid cols={3}>
-              <NumberField label="Free waiting" suffix="minutes" value={timeFees.freeWaitingMinutes} onChange={(v) => setTimeFees({ ...timeFees, freeWaitingMinutes: v })} />
-              <SelectField label="Then a fee of" value={timeFees.waitingType} onChange={(v) => setTimeFees({ ...timeFees, waitingType: v })} options={[{ value: "flat", label: "A fixed amount" }, { value: "percent", label: "A percent of the fare" }]} />
-              <NumberField label="Amount" suffix={timeFees.waitingType === "flat" ? "UGX" : "%"} value={timeFees.waitingValue} onChange={(v) => setTimeFees({ ...timeFees, waitingValue: v })} hint="0 = free" />
-            </Grid>
-          )}
-          <Toggle label="Cancellation fee" hint="When a customer cancels after the rider has set off." checked={timeFees.cancellationEnabled} onChange={(v) => setTimeFees({ ...timeFees, cancellationEnabled: v })} />
-          {timeFees.cancellationEnabled && (
-            <Grid>
-              <SelectField label="Fee is" value={timeFees.cancellationType} onChange={(v) => setTimeFees({ ...timeFees, cancellationType: v })} options={[{ value: "flat", label: "A fixed amount" }, { value: "percent", label: "A percent of the fare" }]} />
-              <NumberField label="Amount" suffix={timeFees.cancellationType === "flat" ? "UGX" : "%"} value={timeFees.cancellationValue} onChange={(v) => setTimeFees({ ...timeFees, cancellationValue: v })} hint="0 = free" />
-            </Grid>
-          )}
-          {(() => {
-            const sample = timeFeePolicy(timeFees, 10_000);
-            return (
-              <p className="text-xs text-ink-500">
-                Computed on a UGX 10,000 ride: waiting{" "}
-                <strong className="text-ink">{!timeFees.waitingEnabled ? "Disabled" : sample.waitingFee === 0 ? "UGX 0 (free)" : ugx(sample.waitingFee)}</strong>
-                {" · "}cancellation{" "}
-                <strong className="text-ink">{!timeFees.cancellationEnabled ? "Disabled" : sample.cancellationFee === 0 ? "UGX 0 (free)" : ugx(sample.cancellationFee)}</strong>.
-              </p>
-            );
-          })()}
-        </Card>
+          <div id="fees-rounding" className="space-y-4">
+          <Card title="Fees" hint="Charged on top of the fare.">
+            <Toggle label="Booking fee" hint="A flat fee on every booking — all of it is Peebee's." checked={pricing.fees.bookingFee.enabled} onChange={(v) => setFees({ bookingFee: { ...pricing.fees.bookingFee, enabled: v } })} />
+            {pricing.fees.bookingFee.enabled && <NumberField label="Amount" suffix="UGX" value={pricing.fees.bookingFee.amount} onChange={(v) => setFees({ bookingFee: { ...pricing.fees.bookingFee, amount: v } })} />}
+            <Toggle label="Scheduled ride fee" hint="For a ride booked for later." checked={pricing.fees.scheduledFee.enabled} onChange={(v) => setFees({ scheduledFee: { ...pricing.fees.scheduledFee, enabled: v } })} />
+            {pricing.fees.scheduledFee.enabled && <NumberField label="Amount" suffix="UGX" value={pricing.fees.scheduledFee.amount} onChange={(v) => setFees({ scheduledFee: { ...pricing.fees.scheduledFee, amount: v } })} />}
+            <NumberField label="Each extra stop (boda rides)" suffix="UGX" value={rates.stopFee} onChange={(v) => setRates({ ...rates, stopFee: v })} />
+            <NumberField label="Return trip discount" suffix="%" value={pricing.fees.returnTripDiscountPercent} onChange={(v) => setFees({ returnTripDiscountPercent: v })} max={100} hint="Off the whole fare when the customer books there and back." />
+            <Toggle label="Area fees" hint="A flat fee when the trip starts or ends in an area, such as the airport or a toll road." checked={pricing.fees.zoneFees.enabled} onChange={(v) => setFees({ zoneFees: { ...pricing.fees.zoneFees, enabled: v } })} />
+            {pricing.fees.zoneFees.enabled && (
+              <div className="space-y-3">
+                <ZonesEditor value={pricing.fees.zoneFees.zones} onChange={(zones) => setFees({ zoneFees: { ...pricing.fees.zoneFees, zones: zones.map((z, i) => (pricing.fees.zoneFees.zones[i] ? { ...pricing.fees.zoneFees.zones[i], ...z } : { ...z, amount: 5000, match: "either" as const })) } })} />
+                {pricing.fees.zoneFees.zones.map((z, i) => (
+                  <Grid key={i}>
+                    <NumberField label={`${z.label || `Area ${i + 1}`}: fee`} suffix="UGX" value={z.amount} onChange={(v) => setFees({ zoneFees: { ...pricing.fees.zoneFees, zones: pricing.fees.zoneFees.zones.map((x, j) => (j === i ? { ...x, amount: v } : x)) } })} />
+                    <SelectField label="Applies when" value={z.match} onChange={(v) => setFees({ zoneFees: { ...pricing.fees.zoneFees, zones: pricing.fees.zoneFees.zones.map((x, j) => (j === i ? { ...x, match: v } : x)) } })} options={[{ value: "either", label: "Pickup or drop-off is inside" }, { value: "pickup", label: "Pickup is inside" }, { value: "dropoff", label: "Drop-off is inside" }]} />
+                  </Grid>
+                ))}
+              </div>
+            )}
+          </Card>
 
-        <Card title="Rounding" hint="Every price, fee, discount and rider earning is rounded so nobody sees odd amounts like 23,600. Change the rule here; it applies to new quotes and bookings straight away.">
-          <Toggle label="Round amounts" hint="Off means exact shillings." checked={rounding.enabled} onChange={(v) => setRounding({ ...rounding, enabled: v })} />
-          {rounding.enabled && (
-            <>
-              <Grid>
-                <SelectField label="Amounts are whole" value={String(rounding.step)} onChange={(v) => setRounding({ ...rounding, step: Number(v) as 500 | 1000, roundUpAfter: Math.min(rounding.roundUpAfter, Number(v) - 1) })} options={[{ value: "500", label: "UGX 500s" }, { value: "1000", label: "UGX 1,000s" }]} />
-                <NumberField label="Round up when more than" suffix="UGX" value={rounding.roundUpAfter} onChange={(v) => setRounding({ ...rounding, roundUpAfter: Math.min(v, rounding.step - 1) })} max={rounding.step - 1} hint={`into each ${rounding.step.toLocaleString("en-UG")}. Lower rounds up sooner. ${rounding.step / 2} would be plain nearest.`} />
+          <Card title="Waiting and cancellation" hint="Charged to the customer from their wallet. The rider keeps what a waiting or cancellation fee collects. Enter 0 for no charge (free).">
+            <Toggle label="Waiting fee" checked={timeFees.waitingEnabled} onChange={(v) => setTimeFees({ ...timeFees, waitingEnabled: v })} />
+            {timeFees.waitingEnabled && (
+              <Grid cols={3}>
+                <NumberField label="Free waiting" suffix="minutes" value={timeFees.freeWaitingMinutes} onChange={(v) => setTimeFees({ ...timeFees, freeWaitingMinutes: v })} />
+                <SelectField label="Then a fee of" value={timeFees.waitingType} onChange={(v) => setTimeFees({ ...timeFees, waitingType: v })} options={[{ value: "flat", label: "A fixed amount" }, { value: "percent", label: "A percent of the fare" }]} />
+                <NumberField label="Amount" suffix={timeFees.waitingType === "flat" ? "UGX" : "%"} value={timeFees.waitingValue} onChange={(v) => setTimeFees({ ...timeFees, waitingValue: v })} hint="0 = free" />
               </Grid>
-              <ul className="space-y-1 text-sm text-ink-500">
-                {[23_600, 64_300, 29_700, 31_100, 18_200].map((n) => <li key={n} className="flex justify-between"><span>{ugx(n)}</span><span className="font-semibold text-ink">becomes {ugx(roundWith(rounding, n))}</span></li>)}
-              </ul>
-              <p className="text-xs text-ink-500">Fares and fees follow this rule. Commissions, discounts, cashback and bonuses are rounded to the nearest whole step so a 12% cut doesn&apos;t quietly become 15%.</p>
-            </>
-          )}
-        </Card>
+            )}
+            <Toggle label="Cancellation fee" hint="When a customer cancels after the rider has set off." checked={timeFees.cancellationEnabled} onChange={(v) => setTimeFees({ ...timeFees, cancellationEnabled: v })} />
+            {timeFees.cancellationEnabled && (
+              <Grid>
+                <SelectField label="Fee is" value={timeFees.cancellationType} onChange={(v) => setTimeFees({ ...timeFees, cancellationType: v })} options={[{ value: "flat", label: "A fixed amount" }, { value: "percent", label: "A percent of the fare" }]} />
+                <NumberField label="Amount" suffix={timeFees.cancellationType === "flat" ? "UGX" : "%"} value={timeFees.cancellationValue} onChange={(v) => setTimeFees({ ...timeFees, cancellationValue: v })} hint="0 = free" />
+              </Grid>
+            )}
+            {(() => {
+              const sample = timeFeePolicy(timeFees, 10_000);
+              return (
+                <p className="text-xs text-ink-500">
+                  Computed on a UGX 10,000 ride: waiting{" "}
+                  <strong className="text-ink">{!timeFees.waitingEnabled ? "Disabled" : sample.waitingFee === 0 ? "UGX 0 (free)" : ugx(sample.waitingFee)}</strong>
+                  {" · "}cancellation{" "}
+                  <strong className="text-ink">{!timeFees.cancellationEnabled ? "Disabled" : sample.cancellationFee === 0 ? "UGX 0 (free)" : ugx(sample.cancellationFee)}</strong>.
+                </p>
+              );
+            })()}
+          </Card>
 
-        <Calculator pricing={pricing} rates={rates} rounding={rounding} initial={service} />
-        <SettingsSaveBar busy={busy} error={error} saved={saved} />
-      </form>
+          <Card title="Rounding" hint="Every price, fee, discount and rider earning is rounded so nobody sees odd amounts like 23,600. Change the rule here; it applies to new quotes and bookings straight away.">
+            <Toggle label="Round amounts" hint="Off means exact shillings." checked={rounding.enabled} onChange={(v) => setRounding({ ...rounding, enabled: v })} />
+            {rounding.enabled && (
+              <>
+                <Grid>
+                  <SelectField label="Amounts are whole" value={String(rounding.step)} onChange={(v) => setRounding({ ...rounding, step: Number(v) as 500 | 1000, roundUpAfter: Math.min(rounding.roundUpAfter, Number(v) - 1) })} options={[{ value: "500", label: "UGX 500s" }, { value: "1000", label: "UGX 1,000s" }]} />
+                  <NumberField label="Round up when more than" suffix="UGX" value={rounding.roundUpAfter} onChange={(v) => setRounding({ ...rounding, roundUpAfter: Math.min(v, rounding.step - 1) })} max={rounding.step - 1} hint={`into each ${rounding.step.toLocaleString("en-UG")}. Lower rounds up sooner. ${rounding.step / 2} would be plain nearest.`} />
+                </Grid>
+                <ul className="space-y-1 text-sm text-ink-500">
+                  {[23_600, 64_300, 29_700, 31_100, 18_200].map((n) => <li key={n} className="flex justify-between"><span>{ugx(n)}</span><span className="font-semibold text-ink">becomes {ugx(roundWith(rounding, n))}</span></li>)}
+                </ul>
+                <p className="text-xs text-ink-500">Fares and fees follow this rule. Commissions, discounts, cashback and bonuses are rounded to the nearest whole step so a 12% cut doesn&apos;t quietly become 15%.</p>
+              </>
+            )}
+          </Card>
+          </div>
+
+          <Calculator pricing={pricing} rates={rates} rounding={rounding} initial={service} />
+          <SettingsSaveBar busy={busy} error={error} saved={saved} />
+        </form>
+      </div>
     </SettingsPageShell>
   );
 }

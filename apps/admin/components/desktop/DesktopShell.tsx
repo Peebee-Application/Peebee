@@ -4,11 +4,13 @@ import { ADMIN_ROLE_LABELS } from "@peebee/shared";
 import {
   Bell,
   ChevronRight,
+  FlaskConical,
   Headset,
   Layers,
   LayoutDashboard,
   LayoutGrid,
   Moon,
+  PanelLeft,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -45,6 +47,7 @@ export type DesktopShellState = {
   toggleDrawer: () => void;
   platformMode: string | null;
   activeServicesCount: number | null;
+  simulatedPayments: boolean;
 };
 
 /** Shared state for the independent desktop shell (active rail zone, drawer collapse, live platform status). */
@@ -57,6 +60,7 @@ export function useDesktopShellState(): DesktopShellState {
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [platformMode, setPlatformMode] = useState<string | null>(null);
   const [activeServicesCount, setActiveServicesCount] = useState<number | null>(null);
+  const [simulatedPayments, setSimulatedPayments] = useState(false);
 
   // Sync rail zone when navigating to a route in another zone.
   useEffect(() => {
@@ -87,6 +91,9 @@ export function useDesktopShellState(): DesktopShellState {
       .then(({ settings }) => {
         setPlatformMode(settings.platformEnvironment ?? "live");
         setActiveServicesCount(Object.values(settings.services ?? {}).filter(Boolean).length);
+        setSimulatedPayments(
+          Boolean(settings.paymentsDemoMode) || settings.platformEnvironment === "sandbox"
+        );
       })
       .catch(() => {});
   }, []);
@@ -98,6 +105,7 @@ export function useDesktopShellState(): DesktopShellState {
     toggleDrawer,
     platformMode,
     activeServicesCount,
+    simulatedPayments,
   };
 }
 
@@ -299,104 +307,62 @@ export function DesktopContextDrawer({
       className="desktop-sidebar-col hidden w-[264px] shrink-0 flex-col overflow-hidden lg:flex"
     >
       {/* Drawer Header */}
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-[var(--border-faint)] px-4">
+      <div className="flex h-16 shrink-0 items-center justify-between px-4">
         <div className="min-w-0">
-          <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-gold">
+          <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#b58f1d] dark:text-gold-400">
             {zoneMeta.eyebrow}
           </p>
-          <h2 className="truncate text-base font-extrabold tracking-tight text-ink">
+          <h2 className="truncate text-[17px] font-extrabold tracking-tight text-ink">
             {zoneMeta.label}
           </h2>
         </div>
-        <span className="rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-2.5 py-0.5 text-[11px] font-bold text-ink-500">
+        <span className="rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-2.5 py-0.5 text-[11px] font-semibold text-ink-500">
           {isOverview
             ? `${groups[0]?.items.length ?? 0} views`
             : isSettings
-              ? `${groups[0]?.items.length ?? 0} settings`
+              ? `${groups[0]?.items.length ?? 0} pages`
               : `${groups.length} ${isModules ? "modules" : "areas"}`}
         </span>
       </div>
 
       {/* Pill Quick Filter Trigger */}
-      <div className="px-3.5 pb-1.5 pt-3.5">
+      <div className="px-3.5 pb-2 pt-0.5">
         <button
           type="button"
           onClick={onSearch}
-          className="flex h-10 w-full items-center gap-2 rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3.5 text-xs font-medium text-ink-500 transition hover:border-gold/55"
+          className="flex h-10 w-full items-center gap-2 rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3.5 text-xs font-medium text-ink-500 shadow-[0_1px_2px_rgba(10,10,10,0.03)] transition hover:border-gold/55"
         >
-          <Search className="h-3.5 w-3.5 shrink-0 text-gold" aria-hidden />
-          <span className="flex-1 truncate text-left">Jump to any page…</span>
-          <kbd className="admin-kbd !rounded-full !py-0.5 !text-[10px]">⌘K</kbd>
+          <Search className="h-3.5 w-3.5 shrink-0 text-[#b58f1d] dark:text-gold-400" aria-hidden />
+          <span className="flex-1 truncate text-left">Jump to any page</span>
+          <kbd className="admin-kbd !rounded-md !py-0.5 !text-[10px]">⌘K</kbd>
         </button>
       </div>
 
-      {/* Scrollable Accordion Navigation */}
-      <nav className="desktop-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 py-2">
+      {/* Scrollable Navigation */}
+      <nav className="desktop-scroll min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-2">
         {isOverview || isSettings ? (
-          <>
-            <ul className="space-y-1">
-              {(groups[0]?.items ?? []).map((item) => {
-                const Icon = item.icon;
-                const on = isActive(pathname, item.href);
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      aria-current={on ? "page" : undefined}
-                      className={`admin-nav-link !h-11 !rounded-2xl ${on ? "is-active" : ""}`}
-                    >
-                      <span className="pb-icon-chip h-7 w-7 shrink-0">
-                        <Icon className="h-3.5 w-3.5" strokeWidth={on ? 2.2 : 1.9} aria-hidden />
-                      </span>
-                      <span className="truncate">{item.label}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-
-            {isOverview && (
-              /* Quick Zone Shortcuts inside Overview */
-              <div className="mt-4 space-y-1.5 rounded-[20px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3.5">
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-ink-500">
-                  Switch Workspace
-                </p>
-                <button
-                  type="button"
-                  onClick={() => state.setActiveZone("functional")}
-                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-bold text-ink transition hover:bg-[var(--admin-hover)]"
-                >
-                  <span className="flex items-center gap-2">
-                    <Layers className="h-3.5 w-3.5 text-gold" aria-hidden />
-                    Functional Core
-                  </span>
-                  <ChevronRight className="h-3.5 w-3.5 text-ink-500" aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => state.setActiveZone("modules")}
-                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-bold text-ink transition hover:bg-[var(--admin-hover)]"
-                >
-                  <span className="flex items-center gap-2">
-                    <LayoutGrid className="h-3.5 w-3.5 text-gold" aria-hidden />
-                    Product Modules
-                  </span>
-                  <ChevronRight className="h-3.5 w-3.5 text-ink-500" aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => state.setActiveZone("settings")}
-                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-bold text-ink transition hover:bg-[var(--admin-hover)]"
-                >
-                  <span className="flex items-center gap-2">
-                    <Settings className="h-3.5 w-3.5 text-gold" aria-hidden />
-                    Settings
-                  </span>
-                  <ChevronRight className="h-3.5 w-3.5 text-ink-500" aria-hidden />
-                </button>
-              </div>
-            )}
-          </>
+          <ul className="space-y-0.5">
+            {(groups[0]?.items ?? []).map((item) => {
+              const Icon = item.icon;
+              const on = isActive(pathname, item.href);
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    aria-current={on ? "page" : undefined}
+                    className={`admin-nav-link !h-10 !rounded-xl ${on ? "is-active" : ""}`}
+                  >
+                    <Icon
+                      className="h-4 w-4 shrink-0 opacity-75"
+                      strokeWidth={on ? 2.1 : 1.8}
+                      aria-hidden
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         ) : (
           groups.map((g) => {
             const GroupIcon = g.icon;
@@ -407,27 +373,25 @@ export function DesktopContextDrawer({
             return (
               <div
                 key={g.id}
-                className={`rounded-[20px] border transition-colors ${
-                  hasActiveChild
-                    ? "border-gold/45 bg-[rgb(var(--surface-card))] shadow-sm"
-                    : isOpen
-                      ? "border-[var(--border-faint)] bg-[rgb(var(--surface-card))]"
-                      : "border-transparent"
+                className={`rounded-2xl transition-colors ${
+                  isOpen
+                    ? "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-1 shadow-[0_2px_10px_rgba(10,10,10,0.04)]"
+                    : "border border-transparent"
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => setOpenGroupId(isOpen ? null : g.id)}
                   aria-expanded={isOpen}
-                  className="flex w-full items-center justify-between gap-2 rounded-[20px] px-2.5 py-2.5 text-left transition hover:bg-[var(--admin-hover)]"
+                  className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition hover:bg-[var(--admin-hover)]"
                 >
                   <span className="flex min-w-0 items-center gap-2.5">
-                    <span className="pb-icon-chip h-7 w-7 shrink-0 !rounded-[10px]">
-                      <GroupIcon className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                    <span className="pb-icon-chip h-7 w-7 shrink-0 !rounded-lg">
+                      <GroupIcon className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden />
                     </span>
                     <span
-                      className={`truncate text-[12.5px] font-bold ${
-                        hasActiveChild ? "text-ink" : "text-ink/85"
+                      className={`truncate text-[13px] ${
+                        hasActiveChild || isOpen ? "font-bold text-ink" : "font-semibold text-ink/85"
                       }`}
                     >
                       {g.label}
@@ -440,9 +404,6 @@ export function DesktopContextDrawer({
                         {support.waiting}
                       </span>
                     )}
-                    {isModules && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" title="Module" aria-hidden />
-                    )}
                     <ChevronRight
                       className={`h-3.5 w-3.5 text-ink-500 transition-transform duration-150 ${
                         isOpen ? "rotate-90" : ""
@@ -453,7 +414,7 @@ export function DesktopContextDrawer({
                 </button>
 
                 {isOpen && (
-                  <ul className="space-y-0.5 px-1.5 pb-2 pt-0.5">
+                  <ul className="mt-0.5 space-y-0.5 px-1 pb-1">
                     {g.items.map((item) => {
                       const Icon = item.icon;
                       const on = isActive(pathname, item.href);
@@ -465,8 +426,8 @@ export function DesktopContextDrawer({
                             className={`admin-nav-link !h-9 !text-[13px] ${on ? "is-active" : ""}`}
                           >
                             <Icon
-                              className="h-4 w-4 shrink-0"
-                              strokeWidth={on ? 2.2 : 1.8}
+                              className="h-4 w-4 shrink-0 opacity-75"
+                              strokeWidth={on ? 2.1 : 1.75}
                               aria-hidden
                             />
                             <span className="truncate">{item.label}</span>
@@ -491,11 +452,11 @@ export function DesktopContextDrawer({
       </nav>
 
       {/* Pinned Drawer Footer: Live Environment + Active Services */}
-      <div className="shrink-0 border-t border-[var(--border-faint)] p-3.5">
-        <div className="flex items-center justify-between gap-2 rounded-[20px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3.5 py-2.5">
+      <div className="shrink-0 p-3">
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3.5 py-2.5 shadow-[0_1px_4px_rgba(10,10,10,0.03)]">
           <div className="flex min-w-0 items-center gap-2.5">
             <span
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
                 state.platformMode === "sandbox" ? "bg-amber-500/15" : "bg-emerald-500/15"
               }`}
               aria-hidden
@@ -511,8 +472,8 @@ export function DesktopContextDrawer({
                 {state.platformMode === null
                   ? "Checking…"
                   : state.platformMode === "live"
-                    ? "Live Mode"
-                    : "Sandbox Mode"}
+                    ? "Live mode"
+                    : "Sandbox mode"}
               </p>
               <p className="truncate text-[11px] text-ink-500">
                 {state.activeServicesCount !== null
@@ -523,7 +484,7 @@ export function DesktopContextDrawer({
           </div>
           <Link
             href="/settings/services"
-            className="shrink-0 rounded-full bg-gold/15 px-2.5 py-1 text-[11px] font-extrabold text-gold transition hover:opacity-85"
+            className="shrink-0 rounded-lg bg-[#f6f0d8] px-2.5 py-1 text-[11px] font-bold text-[#9a7a16] transition hover:opacity-85 dark:bg-gold/15 dark:text-gold-400"
           >
             Manage
           </Link>
@@ -544,34 +505,38 @@ export function DesktopTopBar({
   onSearch: () => void;
 }) {
   const support = useSupportAlerts();
-  const resolvedTheme = useResolvedTheme();
-  const { setMode } = useThemeMode();
 
   return (
     <header className="hidden h-16 shrink-0 items-center justify-between gap-4 border-b border-[var(--border-faint)] px-6 lg:flex">
       {/* Left: Retract/Expand sidebar button + Breadcrumbs */}
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
         <button
           type="button"
           onClick={state.toggleDrawer}
           aria-label={state.drawerOpen ? "Retract navigation sidebar" : "Expand navigation sidebar"}
           title={state.drawerOpen ? "Retract navigation sidebar" : "Expand navigation sidebar"}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 transition hover:border-gold/50 hover:text-ink"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-500 transition hover:bg-black/[0.04] hover:text-ink dark:hover:bg-white/[0.06]"
         >
-          {state.drawerOpen ? (
-            <PanelLeftClose className="h-4 w-4" aria-hidden />
-          ) : (
-            <PanelLeftOpen className="h-4 w-4 text-gold" aria-hidden />
-          )}
+          <PanelLeft className="h-4 w-4" strokeWidth={1.9} aria-hidden />
         </button>
         <Breadcrumbs inline />
       </div>
 
-      {/* Right: Live status pill, Support queue, Activity, Theme toggle, Quick Search */}
+      {/* Right: Simulated payments pill, LIVE badge, Support, Bell with alert badge, gold Search ⌘K */}
       <div className="flex shrink-0 items-center gap-2">
+        {state.simulatedPayments && (
+          <Link
+            href="/settings/payments"
+            className="flex items-center gap-1.5 rounded-full bg-[#fdf3df] px-3 py-1.5 text-xs font-semibold text-[#9a6b16] transition hover:opacity-90 dark:bg-amber-500/15 dark:text-amber-300"
+          >
+            <FlaskConical className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+            <span>Simulated payments</span>
+          </Link>
+        )}
+
         <Link
           href="/settings/platform"
-          className="flex items-center gap-1.5 rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-ink transition hover:border-gold/50"
+          className="flex items-center gap-1.5 rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-ink shadow-[0_1px_2px_rgba(10,10,10,0.03)] transition hover:border-gold/50"
         >
           <span
             className={`h-2 w-2 rounded-full ${
@@ -579,59 +544,39 @@ export function DesktopTopBar({
             }`}
             aria-hidden
           />
-          <span>{state.platformMode === "sandbox" ? "Sandbox" : "Live"}</span>
+          <span>{state.platformMode === "sandbox" ? "SANDBOX" : "LIVE"}</span>
         </Link>
 
-        {support.enabled && (
-          <Link
-            href="/support-chat"
-            className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition ${
-              support.waiting > 0
-                ? "border-red-500/30 bg-red-500/10 text-red-600 hover:bg-red-500/15 dark:text-red-400"
-                : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 hover:text-ink"
-            }`}
-          >
-            <Headset className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
-            <span>{support.waiting > 0 ? `${support.waiting} waiting` : "Support"}</span>
-          </Link>
-        )}
+        <Link
+          href="/support-chat"
+          className="flex items-center gap-1.5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3.5 py-2 text-xs font-bold text-ink shadow-[0_1px_2px_rgba(10,10,10,0.03)] transition hover:border-gold/50"
+        >
+          <Headset className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+          <span>Support</span>
+        </Link>
 
         <Link
           href="/activity"
           aria-label="Activity log"
           title="Activity log"
-          className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 transition hover:border-gold/50 hover:text-ink"
+          className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink shadow-[0_1px_2px_rgba(10,10,10,0.03)] transition hover:border-gold/50"
         >
           <Bell className="h-4 w-4" strokeWidth={1.9} aria-hidden />
+          {support.waiting > 0 && (
+            <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-black leading-none text-white">
+              {support.waiting > 9 ? "9+" : support.waiting}
+            </span>
+          )}
         </Link>
 
         <button
           type="button"
-          onClick={() => setMode(resolvedTheme === "dark" ? "light" : "dark")}
-          aria-label={resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-          title={resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-          className="flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 text-xs font-bold text-ink transition hover:border-gold/50"
-        >
-          {resolvedTheme === "dark" ? (
-            <>
-              <Sun className="h-3.5 w-3.5 text-gold" strokeWidth={2} aria-hidden />
-              <span>Dark</span>
-            </>
-          ) : (
-            <>
-              <Moon className="h-3.5 w-3.5 text-ink-500" strokeWidth={2} aria-hidden />
-              <span>Light</span>
-            </>
-          )}
-        </button>
-
-        <button
-          type="button"
           onClick={onSearch}
-          className="admin-btn-gold flex h-9 items-center gap-1.5 !rounded-full px-3.5 text-xs font-extrabold"
+          className="admin-btn-gold h-9 px-3.5 text-xs font-extrabold"
         >
           <Search className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden />
-          <span>⌘K</span>
+          <span>Search</span>
+          <kbd className="rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-bold">⌘K</kbd>
         </button>
       </div>
     </header>

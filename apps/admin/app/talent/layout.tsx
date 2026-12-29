@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { PageHeader } from "../../components/SettingsPageShell";
 import { useTalentPermissions } from "../../components/talent/ui";
 import { useAuth } from "../../lib/auth-context";
 
@@ -23,21 +24,34 @@ export default function TalentLayout({ children }: { children: React.ReactNode }
   if (!ready) return null;
   if (!canView) {
     return (
-      <div className="px-4 pt-6">
-        <h1 className="text-xl font-bold text-ink">Peebee Hire</h1>
+      <div className="px-6 py-8">
+        <h1 className="admin-title">Peebee Hire</h1>
         <p className="mt-2 text-sm text-ink-500">You don&apos;t have permission to view this.</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4 px-4 pb-8 pt-4">
-      <h1 className="text-xl font-bold text-ink">Peebee Hire</h1>
-      <nav aria-label="Jobs sections" className="flex gap-1.5 overflow-x-auto">
+    <div className="space-y-5 px-4 pb-10 pt-4 lg:px-8 lg:pt-6">
+      <PageHeader eyebrow="Peebee Hire" title="Peebee Hire" />
+      <nav
+        aria-label="Jobs sections"
+        className="filter-bar inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl bg-[rgb(var(--surface-muted))] p-1"
+      >
         {TABS.map((t) => {
           const active = t.href === "/talent" ? pathname === "/talent" : pathname.startsWith(t.href);
           return (
-            <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined} className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-bold ${active ? "border-gold bg-gold/15 text-ink" : "border-[var(--border-faint)] text-ink-500"}`}>
+            <Link
+              key={t.href}
+              href={t.href}
+              aria-current={active ? "page" : undefined}
+              data-active={active || undefined}
+              className={`shrink-0 rounded-lg px-3.5 py-1.5 text-xs transition ${
+                active
+                  ? "bg-[rgb(var(--surface-card))] font-bold text-ink shadow-sm"
+                  : "font-semibold text-ink-500 hover:text-ink"
+              }`}
+            >
               {t.label}
             </Link>
           );

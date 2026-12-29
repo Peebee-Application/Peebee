@@ -1,17 +1,32 @@
 "use client";
 
 import { hasPermission, type PlatformEnvironment } from "@peebee/shared";
-import { FlaskConical } from "lucide-react";
-import Link from "next/link";
+import { Activity, GitBranch, Power } from "lucide-react";
 import { useEffect, useState } from "react";
 import { SettingsPageShell } from "../../../components/SettingsPageShell";
+import {
+  SectionCard,
+  SegmentedControl,
+  StatusPill,
+} from "../../../components/ui/AdminKit";
 import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
+
+const MODE_COMPARISON = [
+  { area: "Payments", live: "Real money", sandbox: "Simulated" },
+  { area: "SMS & email", live: "Sent", sandbox: "Logged only" },
+  { area: "Riders", live: "Real riders", sandbox: "Test riders" },
+  { area: "Orders", live: "Kept", sandbox: "Separate dataset" },
+];
 
 export default function PlatformStateSettingsPage() {
   const { user } = useAuth();
   const canManagePayments = hasPermission(user?.adminRole ?? null, "payments.manage");
   const [platformEnvironment, setPlatformEnvironment] = useState<PlatformEnvironment>("live");
+  const [servicesOn, setServicesOn] = useState<number>(0);
+  const [servicesTotal, setServicesTotal] = useState<number>(0);
+  const [confirming, setConfirming] = useState<PlatformEnvironment | null>(null);
+  const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,52 +35,20 @@ export default function PlatformStateSettingsPage() {
       .getSettings()
       .then(({ settings }) => {
         setPlatformEnvironment(settings.platformEnvironment);
+        const vals = Object.values(settings.services ?? {});
+        setServicesTotal(vals.length);
+        setServicesOn(vals.filter(Boolean).length);
       })
       .catch((err) => setError(errorMessage(err)))
       .finally(() => setLoading(false));
   }, []);
-
-  if (!loading && !canManagePayments) {
-    return (
-      <SettingsPageShell title="Platform state" loading={false}>
-        <p className="text-sm text-ink-500">You don&apos;t have permission to manage this.</p>
-      </SettingsPageShell>
-    );
-  }
-
-  return (
-    <SettingsPageShell title="Platform state" loading={loading}>
-      {error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      <PlatformEnvironmentToggle current={platformEnvironment} onChanged={setPlatformEnvironment} />
-      <p className="text-xs text-ink-500">Practice mode (who may practise, and the shared practice world) now lives under <Link href="/practice" className="font-bold text-ink underline">Practice</Link>.</p>
-    </SettingsPageShell>
-  );
-}
-
-/**
- * The whole-platform live/sandbox switch — deliberately its own component
- * with its own immediate save and an explicit confirmation step, since
- * this is the single most consequential toggle in the app: every customer
- * and rider sees a different dataset the instant it flips. See
- * api.adminSetPlatformEnvironment.
- */
-function PlatformEnvironmentToggle({
-  current,
-  onChanged,
-}: {
-  current: PlatformEnvironment;
-  onChanged: (env: PlatformEnvironment) => void;
-}) {
-  const [confirming, setConfirming] = useState<PlatformEnvironment | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function confirmSwitch(target: PlatformEnvironment) {
     setBusy(true);
     setError(null);
     try {
       const res = await api.adminSetPlatformEnvironment(target);
-      onChanged(res.platformEnvironment);
+      setPlatformEnvironment(res.platformEnvironment);
       setConfirming(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -74,72 +57,129 @@ function PlatformEnvironmentToggle({
     }
   }
 
-  const isSandbox = current === "sandbox";
+  if (!loading && !canManagePayments) {
+    return (
+      <SettingsPageShell eyebrow="System & Infrastructure" title="Platform state" loading={false}>
+        <p className="text-sm text-ink-500">You don&apos;t have permission to manage this.</p>
+      </SettingsPageShell>
+    );
+  }
+
+  const isSandbox = platformEnvironment === "sandbox";
 
   return (
-    <section
-      className={`home-card space-y-3 border-2 ${isSandbox ? "border-gold bg-gold/5" : "border-[var(--border-faint)]"}`}
-    >
-      <div className="flex items-center gap-2">
-        <span
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${isSandbox ? "bg-gold/20 text-gold" : "bg-gold/15 text-gold"}`}
-        >
-          <FlaskConical className="h-4.5 w-4.5" strokeWidth={1.75} aria-hidden />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-1.5">
+    <SettingsPageShell eyebrow="System & Infrastructure" title="Platform state" loading={loading}>
+      {error && (
+        <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+          {error}
+        </p>
+      )}
+
+      {/* Top Row: Platform is Live/Sandbox (8 cols) + Services on X / Y (4 cols) matching live-sandbox.png */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="admin-card flex flex-wrap items-center justify-between gap-4 px-6 py-6 lg:col-span-8">
+          <div className="flex items-center gap-4">
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${isSandbox ? "bg-gold text-ink-gold" : "bg-green/15 text-green"}`}
+              className={`pb-icon-chip h-12 w-12 !rounded-2xl ${
+                isSandbox ? "" : "pb-icon-chip--green"
+              }`}
             >
-              {isSandbox ? "SANDBOX — demo data" : "LIVE — real orders & money"}
+              <Activity className="h-5 w-5" strokeWidth={2} aria-hidden />
             </span>
+            <div>
+              <p className="text-xs font-medium text-ink-500">Platform is</p>
+              <p className="text-2xl font-extrabold tracking-tight text-ink">
+                {isSandbox ? "Sandbox" : "Live"}
+              </p>
+            </div>
+          </div>
+
+          <SegmentedControl
+            label="Platform mode"
+            value={platformEnvironment}
+            onChange={(next) => {
+              if (next !== platformEnvironment) setConfirming(next);
+            }}
+            options={[
+              { id: "live", label: "Live" },
+              { id: "sandbox", label: "Sandbox" },
+            ]}
+          />
+        </div>
+
+        <div className="admin-card flex flex-col justify-between p-6 lg:col-span-4">
+          <span className="pb-icon-chip h-9 w-9">
+            <Power className="h-[18px] w-[18px]" strokeWidth={1.9} aria-hidden />
           </span>
-        </span>
+          <div className="mt-4">
+            <p className="text-xs font-medium text-ink-500">Services on</p>
+            <p className="mt-0.5 text-2xl font-extrabold text-ink tabular-nums">
+              {servicesOn} / {servicesTotal || 7}
+            </p>
+          </div>
+        </div>
       </div>
-      <p className="text-xs text-ink-500">
-        Switches what every customer, rider, and this dashboard sees — orders, lists, and wallet balances are fully
-        separate between the two. Nothing is deleted when you switch; you&apos;re just changing which dataset is
-        active. Sandbox activity can never send or receive real money, even if live payment credentials are
-        configured.
-      </p>
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      {confirming ? (
-        <div className="space-y-2 rounded-xl border border-gold/40 bg-gold/10 p-3">
-          <p className="text-sm font-semibold text-ink">
-            Switch the whole platform to {confirming === "sandbox" ? "SANDBOX" : "LIVE"}?
-          </p>
-          <p className="text-xs text-ink-500">
-            Every customer and rider using the app right now will immediately start seeing{" "}
-            {confirming === "sandbox" ? "demo" : "real"} data instead.
-          </p>
-          <div className="flex gap-2">
+
+      {/* Explicit Confirmation Card when switching */}
+      {confirming && (
+        <div className="admin-card flex flex-wrap items-center justify-between gap-4 border-2 border-gold bg-[#fbf6e6] px-6 py-4 dark:bg-gold/10">
+          <div>
+            <p className="text-sm font-extrabold text-ink">
+              Switch the whole platform to {confirming === "sandbox" ? "Sandbox" : "Live"}?
+            </p>
+            <p className="mt-0.5 text-xs text-ink-500">
+              Every customer and rider immediately switches to{" "}
+              {confirming === "sandbox" ? "simulated demo" : "real live"} data. Nothing is deleted.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => confirmSwitch(confirming)}
               disabled={busy}
-              className="min-h-9 flex-1 rounded-full bg-gold px-4 text-xs font-bold text-ink-gold disabled:opacity-60"
-            >
-              {busy ? "Switching…" : `Yes, switch to ${confirming}`}
-            </button>
-            <button
-              type="button"
               onClick={() => setConfirming(null)}
-              disabled={busy}
-              className="min-h-9 flex-1 rounded-full border border-[var(--border-faint)] px-4 text-xs font-bold text-ink disabled:opacity-60"
+              className="admin-btn-secondary h-9 px-4 text-xs font-bold"
             >
               Cancel
             </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => confirmSwitch(confirming)}
+              className="admin-btn-gold h-9 px-4 text-xs font-extrabold"
+            >
+              {busy ? "Switching…" : `Yes, switch to ${confirming}`}
+            </button>
           </div>
         </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setConfirming(isSandbox ? "live" : "sandbox")}
-          className="min-h-9 w-full rounded-full border border-gold px-4 text-xs font-bold text-gold"
-        >
-          Switch to {isSandbox ? "Live" : "Sandbox"}
-        </button>
       )}
-    </section>
+
+      {/* What each mode does Table matching live-sandbox.png */}
+      <SectionCard icon={GitBranch} title="What each mode does" noPadding>
+        <div className="overflow-x-auto">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Area</th>
+                <th>Live</th>
+                <th>Sandbox</th>
+              </tr>
+            </thead>
+            <tbody>
+              {MODE_COMPARISON.map((row) => (
+                <tr key={row.area}>
+                  <td className="font-semibold text-ink">{row.area}</td>
+                  <td>
+                    <StatusPill tone="green">{row.live}</StatusPill>
+                  </td>
+                  <td>
+                    <StatusPill tone="amber">{row.sandbox}</StatusPill>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </SectionCard>
+    </SettingsPageShell>
   );
 }

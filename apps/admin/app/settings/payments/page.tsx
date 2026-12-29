@@ -9,18 +9,31 @@ import {
   type PaymentProviderIdentity,
   type PaymentProviderInfo,
 } from "@peebee/shared";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, CreditCard, FlaskConical, KeyRound, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
+import {
+  SectionCard,
+  SectionNav,
+  SlideOverDrawer,
+  StatusPill,
+} from "../../../components/ui/AdminKit";
 import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 
 const ALL_PROVIDERS: PaymentProviderIdentity[] = ["yo", "flutterwave", "mtn", "airtel"];
+const PAYMENT_SECTIONS = [
+  { id: "aggregators", label: "Aggregators" },
+  { id: "demo-mode", label: "Demo mode" },
+  { id: "checkout-screen", label: "Checkout screen" },
+];
 
 export default function PaymentsSettingsPage() {
   const { user } = useAuth();
   const canManagePayments = hasPermission(user?.adminRole ?? null, "payments.manage");
+  const [activeSection, setActiveSection] = useState("aggregators");
+  const [keysProvider, setKeysProvider] = useState<PaymentProviderIdentity | null>(null);
   const [activeProviders, setActiveProviders] = useState<PaymentProviderIdentity[]>(["yo"]);
   const [paymentsDemoMode, setPaymentsDemoMode] = useState(false);
   const [directMobileMoney, setDirectMobileMoney] = useState(true);
@@ -123,156 +136,129 @@ export default function PaymentsSettingsPage() {
     </SettingsPageShell>;
   }
 
+  const drawerInfo = keysProvider ? providerInfo.find((p) => p.key === keysProvider) ?? null : null;
+
+  function jumpTo(id: string) {
+    setActiveSection(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   return (
-    <SettingsPageShell title="Payments" loading={loading}>
-      <form onSubmit={onSubmit} className="space-y-5">
-        {platformEnvironment === "sandbox" && (
-          <section className="rounded-xl border border-gold/50 bg-gold/10 p-3">
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-gold" strokeWidth={2} aria-hidden />
-              <div className="min-w-0 space-y-1.5">
-                <p className="text-sm font-semibold text-ink">Live payments are blocked by Sandbox platform state</p>
-                <p className="text-xs text-ink-500">
-                  Turning Demo mode off is not enough while the whole platform is in Sandbox. Every payment will
-                  still use a simulator and no real Flutterwave checkout will open.
-                </p>
-                <Link href="/settings/platform" className="inline-block text-xs font-bold text-gold underline">
-                  Review Platform state
-                </Link>
-              </div>
-            </div>
-          </section>
-        )}
-        {platformEnvironment === "live" &&
-          providerInfo.some((p) => p.testMode && activeProviders.includes(p.key)) && (
-            <section className="rounded-xl border border-gold/50 bg-gold/10 p-3">
+    <SettingsPageShell
+      eyebrow="Finance & Pricing"
+      title="Payments"
+      loading={loading}
+      actions={
+        <StatusPill tone={paymentsDemoMode ? "amber" : "green"}>
+          {paymentsDemoMode ? "Demo mode on" : "Demo mode off"}
+        </StatusPill>
+      }
+    >
+      <div className="flex items-start gap-5">
+        <SectionNav items={PAYMENT_SECTIONS} activeId={activeSection} onSelect={jumpTo} />
+
+        <form onSubmit={onSubmit} className="min-w-0 flex-1 space-y-5">
+          {platformEnvironment === "sandbox" && (
+            <section className="rounded-2xl border border-gold/40 bg-[#fdf3df] p-4 dark:bg-amber-500/10">
               <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-gold" strokeWidth={2} aria-hidden />
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#9a6b16]" strokeWidth={2} aria-hidden />
                 <div className="min-w-0 space-y-1">
-                  <p className="text-sm font-semibold text-ink">Test keys are active on a live platform</p>
+                  <p className="text-sm font-bold text-ink">Live payments are blocked by Sandbox platform state</p>
                   <p className="text-xs text-ink-500">
-                    {providerInfo
-                      .filter((p) => p.testMode && activeProviders.includes(p.key))
-                      .map((p) => p.displayName)
-                      .join(", ")}{" "}
-                    is using test keys. No real money moves and customers never get a real phone prompt, so their
-                    payments will sit on &quot;Waiting for payment&quot;. Save the provider&apos;s live keys, or turn
-                    it off.
+                    Turning Demo mode off is not enough while the whole platform is in Sandbox.
                   </p>
+                  <Link href="/settings/platform" className="inline-block text-xs font-bold text-[#9a7a16] underline">
+                    Review Platform state
+                  </Link>
                 </div>
               </div>
             </section>
           )}
-        <section className="home-card space-y-3">
-          <p className="text-xs text-ink-500">
-            Turn on one or both aggregators. With both on, the first is used until it has no working API keys,
-            then the second takes over automatically — a switch never happens mid-payment.
-          </p>
 
-          <label
-            className={`flex items-start gap-2.5 rounded-xl border p-3 ${
-              paymentsDemoMode ? "border-gold/40 bg-gold/5" : "border-[var(--border-faint)]"
-            }`}
+          {/* Aggregators Card matching payments.png */}
+          <SectionCard
+            id="aggregators"
+            icon={CreditCard}
+            title="Aggregators"
+            noPadding
+            right={<span className="text-xs font-medium text-ink-500">First on, first used</span>}
           >
-            <Switch
-              checked={paymentsDemoMode}
-              onChange={(e) => setPaymentsDemoMode(e.target.checked)}
-            />
-            <span>
-              <span className="flex flex-wrap items-center gap-1.5">
-                <span className="text-sm font-semibold text-ink">Demo mode</span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                    paymentsDemoMode ? "bg-gold/15 text-gold" : "bg-[rgb(var(--surface-muted))] text-ink-500"
-                  }`}
-                >
-                  {paymentsDemoMode
-                    ? "On — payments simulated"
-                    : platformEnvironment === "sandbox"
-                      ? "Off — Sandbox still simulates"
-                      : "Off — live"}
-                </span>
-              </span>
-              <span className="mt-0.5 block text-xs text-ink-500">
-                Every payment runs through the simulator instead of a real aggregator, even if API credentials are
-                saved below and an aggregator is turned on. Use this to test the app, do a demo, or pull the whole
-                platform back to sandbox instantly without touching or deleting any saved credentials.
-              </span>
-            </span>
-          </label>
-
-          <div className="space-y-2">
-            {ALL_PROVIDERS.map((provider) => {
-              const info = providerInfo.find((p) => p.key === provider);
-              const isActive = activeProviders.includes(provider);
-              const isPrimary = isActive && activeProviders[0] === provider;
-              return (
-                <div key={provider} className="rounded-xl border border-[var(--border-faint)] p-3">
-                  <label className="flex items-start gap-2.5">
-                    <input
-                      type="checkbox"
-                      checked={isActive}
-                      onChange={() => toggleProvider(provider)}
-                      className="pb-check"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-semibold text-ink">{info?.displayName ?? provider}</span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                            info?.configured ? "bg-green/15 text-green" : "bg-[rgb(var(--surface-muted))] text-ink-500"
-                          }`}
-                        >
-                          {info?.configured ? "API keys set" : "No API keys yet"}
-                        </span>
-                        {info?.configured && info.testMode && (
-                          <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[11px] font-semibold text-gold">
-                            Test keys
-                          </span>
-                        )}
-                        {isPrimary && (
-                          <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[11px] font-semibold text-gold">
-                            Primary
-                          </span>
-                        )}
+            <div className="divide-y divide-[var(--border-faint)]">
+              {ALL_PROVIDERS.map((provider) => {
+                const info = providerInfo.find((p) => p.key === provider);
+                const isActive = activeProviders.includes(provider);
+                const isPrimary = isActive && activeProviders[0] === provider;
+                return (
+                  <div
+                    key={provider}
+                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="text-sm font-bold text-ink">
+                        {info?.displayName ?? provider}
                       </span>
-                      {!info?.configured && (
-                        <span className="mt-0.5 block text-xs text-ink-500">
-                          Turning this on won&apos;t take effect until its secret keys are added.
-                        </span>
-                      )}
+                      {isPrimary && <StatusPill tone="gold">Primary</StatusPill>}
+                      {!info?.configured && <StatusPill tone="amber">No keys</StatusPill>}
+                      {info?.configured && info.testMode && <StatusPill tone="amber">Test keys</StatusPill>}
                       {isActive && !isPrimary && (
                         <button
                           type="button"
                           onClick={() => makePrimary(provider)}
-                          className="mt-1 text-xs font-semibold text-gold"
+                          className="text-xs font-bold text-[#9a7a16] hover:underline"
                         >
                           Make primary
                         </button>
                       )}
-                    </span>
-                  </label>
-                  {info && info.credentialFields.length > 0 && (
-                    <CredentialFieldsForm
-                      provider={provider}
-                      displayName={info.displayName}
-                      fields={info.credentialFields}
-                      onSaved={refreshIntegrations}
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-        <Fold head={<div>
-            <h2 className="text-sm font-semibold text-ink">Flutterwave checkout</h2>
-            <p className="mt-0.5 text-xs text-ink-500">
-              How customers pay through Flutterwave. Each switch picks between Peebee&apos;s own in-app screen and
-              Flutterwave&apos;s hosted payment page. Switching off is instant and safe: payments simply go to the
-              hosted page instead.
-            </p>
-          </div>}>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {info && info.credentialFields.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setKeysProvider(provider)}
+                          className="admin-btn-secondary h-9 px-3.5 text-xs font-bold"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" aria-hidden />
+                          Set keys
+                        </button>
+                      )}
+                      <Switch
+                        checked={isActive}
+                        onChange={() => toggleProvider(provider)}
+                        aria-label={`Toggle ${info?.displayName ?? provider}`}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </SectionCard>
+
+          {/* Demo Mode Card */}
+          <SectionCard id="demo-mode" icon={FlaskConical} title="Demo mode" noPadding>
+            <label className="px-5 py-4">
+              <Switch
+                checked={paymentsDemoMode}
+                onChange={(e) => setPaymentsDemoMode(e.target.checked)}
+              />
+              <span>
+                <span className="block text-sm font-bold text-ink">Simulate every payment</span>
+                <span className="mt-0.5 block text-xs text-ink-500">
+                  Saved keys stay untouched
+                </span>
+              </span>
+            </label>
+          </SectionCard>
+
+          <div id="checkout-screen">
+          <Fold head={<div className="flex items-center gap-2">
+              <Smartphone className="h-4 w-4 text-[#b58f1d]" aria-hidden />
+              <div>
+                <h2 className="text-sm font-extrabold text-ink">Checkout screen</h2>
+                <p className="mt-0.5 text-xs text-ink-500">
+                  Choose between Peebee&apos;s in-app screen and Flutterwave&apos;s hosted payment page.
+                </p>
+              </div>
+            </div>}>
           <label
             className={`flex items-start gap-2.5 rounded-xl border p-3 ${directMobileMoney ? "border-gold/40 bg-gold/5" : "border-[var(--border-faint)]"}`}
           >
@@ -364,9 +350,35 @@ export default function PaymentsSettingsPage() {
               </span>
             </span>
           </label>
-        </Fold>
-        <SettingsSaveBar busy={busy} error={error} saved={saved} />
-      </form>
+            </Fold>
+          </div>
+          <SettingsSaveBar
+            busy={busy}
+            error={error}
+            saved={saved}
+            onDiscard={() => setLoadAttempt((c) => c + 1)}
+          />
+        </form>
+      </div>
+
+      <SlideOverDrawer
+        open={Boolean(drawerInfo)}
+        onClose={() => setKeysProvider(null)}
+        eyebrow="Aggregator keys"
+        title={drawerInfo?.displayName ?? ""}
+      >
+        {drawerInfo && keysProvider && (
+          <CredentialFieldsForm
+            provider={keysProvider}
+            displayName={drawerInfo.displayName}
+            fields={drawerInfo.credentialFields}
+            onSaved={async () => {
+              await refreshIntegrations();
+              setKeysProvider(null);
+            }}
+          />
+        )}
+      </SlideOverDrawer>
     </SettingsPageShell>
   );
 }

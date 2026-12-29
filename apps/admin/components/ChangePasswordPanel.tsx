@@ -49,74 +49,82 @@ export function ChangePasswordPanel({ onDone }: { onDone?: () => void } = {}) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="home-card space-y-3">
-      <div className="flex items-center gap-2">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold/15 text-gold">
-          <KeyRound className="h-4.5 w-4.5" strokeWidth={1.75} aria-hidden />
-        </span>
-        <h2 className="text-sm font-semibold text-ink">Change password</h2>
+    <form onSubmit={onSubmit} className="admin-card overflow-hidden">
+      <div className="flex items-center gap-2.5 border-b border-[var(--border-faint)] px-5 py-4">
+        <KeyRound className="h-4 w-4 text-[#b58f1d] dark:text-gold-400" strokeWidth={2} aria-hidden />
+        <h2 className="text-[15px] font-extrabold text-ink">Change password</h2>
       </div>
 
-      <div className="space-y-1">
-        <label className="text-xs font-semibold text-ink-500" htmlFor="currentPassword">
-          Current password
-        </label>
-        <PasswordInput
-          id="currentPassword"
-          placeholder="Current password"
-          required
-          autoComplete="current-password"
-          value={currentPassword}
-          onChange={(e) => setCurrentPassword(e.target.value)}
-          className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold"
-        />
+      <div className="space-y-4 p-5">
+        <div className="max-w-sm space-y-1.5">
+          <label className="text-xs font-medium text-ink-500" htmlFor="currentPassword">
+            Current password
+          </label>
+          <PasswordInput
+            id="currentPassword"
+            placeholder="••••••••••••"
+            required
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            className="w-full rounded-xl border border-[var(--border-faint)] px-3.5 py-2.5 text-sm outline-none focus:border-gold"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-ink-500" htmlFor="newPassword">
+              New password
+            </label>
+            <PasswordInput
+              id="newPassword"
+              placeholder="••••••••••••"
+              required
+              minLength={6}
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-faint)] px-3.5 py-2.5 text-sm outline-none focus:border-gold"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-ink-500" htmlFor="confirmPassword">
+              Confirm new password
+            </label>
+            <PasswordInput
+              id="confirmPassword"
+              placeholder="••••••••••••"
+              required
+              minLength={6}
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-faint)] px-3.5 py-2.5 text-sm outline-none focus:border-gold"
+            />
+          </div>
+        </div>
+
+        {error && (
+          <p className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/40 dark:text-red-300">
+            {error}
+          </p>
+        )}
+        {saved && <p className="text-xs font-semibold text-green">Password updated.</p>}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <p className="text-xs text-ink-500">
+            Any other device you&apos;re signed in on will be signed out.
+          </p>
+          <button
+            type="submit"
+            disabled={busy}
+            className="admin-btn-gold h-10 px-5 text-xs font-bold"
+          >
+            {busy ? "Updating…" : "Update password"}
+          </button>
+        </div>
       </div>
-
-      <div className="space-y-1">
-        <label className="text-xs font-semibold text-ink-500" htmlFor="newPassword">
-          New password
-        </label>
-        <PasswordInput
-          id="newPassword"
-          placeholder="New password"
-          required
-          minLength={6}
-          autoComplete="new-password"
-          value={newPassword}
-          onChange={(e) => setNewPassword(e.target.value)}
-          className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold"
-        />
-      </div>
-
-      <div className="space-y-1">
-        <label className="text-xs font-semibold text-ink-500" htmlFor="confirmPassword">
-          Confirm new password
-        </label>
-        <PasswordInput
-          id="confirmPassword"
-          placeholder="Confirm new password"
-          required
-          minLength={6}
-          autoComplete="new-password"
-          value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
-          className="w-full rounded-xl border border-[var(--border-faint)] px-3 py-2.5 text-[15px] outline-none focus:border-gold"
-        />
-      </div>
-
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
-      {saved && <p className="text-sm font-medium text-green">Password changed.</p>}
-
-      <button
-        type="submit"
-        disabled={busy}
-        className="min-h-11 w-full rounded-full bg-gold px-4 text-sm font-bold text-ink-gold disabled:opacity-60"
-      >
-        {busy ? "Saving…" : "Update password"}
-      </button>
-      <p className="text-xs text-ink-500">
-        Any other device you&apos;re signed in on will be signed out — this one stays signed in.
-      </p>
     </form>
   );
 }

@@ -19,14 +19,6 @@ import { Toaster } from "./shell/Toaster";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isAuthPage = pathname === "/login" || pathname === "/set-password";
-  // Wide desktop views use the full workspace canvas; settings and forms stay in a readable column.
-  const wide =
-    pathname === "/" ||
-    pathname.startsWith("/orders") ||
-    pathname.startsWith("/people") ||
-    pathname.startsWith("/income") ||
-    pathname.startsWith("/settings/stream-imports") ||
-    pathname.startsWith("/settings") && pathname === "/settings";
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -102,11 +94,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <DesktopTopBar state={desktop} onSearch={openSearch} />
 
               <div className="desktop-scroll min-h-0 flex-1 lg:overflow-y-auto">
-                <main
-                  className={`admin-main mx-auto min-h-dvh max-w-lg customer-nav-content-clearance pb-[calc(88px+env(safe-area-inset-bottom))] lg:min-h-0 lg:pb-12 lg:pt-2 ${
-                    wide ? "lg:max-w-[1440px]" : "lg:max-w-[1100px]"
-                  }`}
-                >
+                <main className="admin-main mx-auto min-h-dvh max-w-lg customer-nav-content-clearance pb-[calc(88px+env(safe-area-inset-bottom))] lg:min-h-0 lg:max-w-[1440px] lg:pb-10 lg:pt-0">
                   {children}
                 </main>
               </div>

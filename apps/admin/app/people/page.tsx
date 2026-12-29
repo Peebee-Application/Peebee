@@ -455,44 +455,82 @@ function ReviewEntry() {
 export default function UsersPage() {
   const [tab, setTab] = useState<Tab>("riders");
   const [dateRange, setDateRange] = useState<DateRange>("all");
-  // Segments (who is on Peebee, by kind) first; the directory (browse and open people) is one tap away.
   const [view, setView] = useState<"segments" | "directory">("segments");
-  useEffect(()=>{const saved=new URLSearchParams(window.location.search).get("tab");if(saved==="riders"||saved==="customers"||saved==="restaurants"||saved==="merchants"){setTab(saved);setView("directory");}},[]);
+  useEffect(() => {
+    const saved = new URLSearchParams(window.location.search).get("tab");
+    if (saved === "riders" || saved === "customers" || saved === "restaurants" || saved === "merchants") {
+      setTab(saved);
+      setView("directory");
+    }
+  }, []);
 
   return (
-    <div className="space-y-5 px-4 pb-6 pt-4 lg:px-8 lg:pt-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="flex-1 text-2xl font-extrabold text-ink">Users</h1>
-        <div className="w-full lg:w-80"><TabBar label="View" active={view} onChange={setView} tabs={[{ id: "segments", label: "Segments", icon: UsersIcon }, { id: "directory", label: "Directory", icon: Search }]} /></div>
+    <div className="space-y-5 px-4 pb-10 pt-4 lg:px-8 lg:pt-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="admin-eyebrow hidden lg:block">People &amp; Access</p>
+          <h1 className="admin-title">Users</h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            role="tablist"
+            aria-label="View"
+            className="filter-bar inline-flex items-center gap-0.5 rounded-xl bg-[rgb(var(--surface-muted))] p-1"
+          >
+            {(["segments", "directory"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={view === v}
+                data-active={view === v || undefined}
+                onClick={() => setView(v)}
+                className={`rounded-lg px-3.5 py-1.5 text-xs capitalize transition ${
+                  view === v
+                    ? "bg-[rgb(var(--surface-card))] font-bold text-ink shadow-sm"
+                    : "font-semibold text-ink-500 hover:text-ink"
+                }`}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+          <Link href="/people/types" className="admin-btn-gold h-9 px-4 text-xs font-extrabold">
+            <UsersIcon className="h-3.5 w-3.5" aria-hidden />
+            Approvals
+          </Link>
+        </div>
       </div>
 
       {view === "segments" ? (
-        <>
-          <ReviewEntry />
-          <Segments />
-        </>
+        <Segments />
       ) : (
         <>
           <SummaryStrip />
 
-          {(tab === "riders" || tab === "customers") && <DateRangeTabs value={dateRange} onChange={setDateRange} />}
-
-          <div className="filter-bar flex rounded-full bg-[rgb(var(--surface-muted))] p-1 lg:max-w-xl">
-            {(["riders", "customers", "restaurants", "merchants"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTab(t)}
-                className={`min-w-0 flex-1 rounded-full px-1 py-2 text-xs font-semibold capitalize transition-colors sm:text-sm ${
-                  tab === t ? "bg-gold text-ink-gold shadow-sm" : "text-ink-500"
-                }`}
-               data-active={tab === t}>
-                {t === "restaurants" ? "Food" : t}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="filter-bar inline-flex rounded-xl bg-[rgb(var(--surface-muted))] p-1">
+              {(["riders", "customers", "restaurants", "merchants"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTab(t)}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition ${
+                    tab === t
+                      ? "bg-[rgb(var(--surface-card))] font-bold text-ink shadow-sm"
+                      : "text-ink-500 hover:text-ink"
+                  }`}
+                  data-active={tab === t}
+                >
+                  {t === "restaurants" ? "Food" : t}
+                </button>
+              ))}
+            </div>
+            {(tab === "riders" || tab === "customers") && (
+              <DateRangeTabs value={dateRange} onChange={setDateRange} />
+            )}
           </div>
 
-          {/* One column on a phone; cards flow into columns on a desktop. */}
           <div className="[&_ul]:lg:grid [&_ul]:lg:grid-cols-2 [&_ul]:lg:gap-4 [&_ul]:lg:space-y-0 [&_ul]:2xl:grid-cols-3">
             {tab === "riders" ? (
               <RidersTab dateRange={dateRange} />

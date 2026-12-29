@@ -2,18 +2,31 @@
 
 import { DatePicker } from "@peebee/shared/date-time-picker";
 import { DEFAULT_MODULE_NOTICE, MODULES, syncedFlag, getModule, MODULE_CLUSTERS, MODULE_NOTICE_MESSAGE_MAX, MODULE_NOTICE_REASONS, MODULE_OFFLINE_DISPLAYS, type ModuleOfflineDisplay, childrenOf, cleanModuleNotice, resolveModuleAvailability, WEBSITE_SECTIONS, type ModuleDef, type ModuleFlags, type ModuleNotice, type ModuleNotices, type ModuleWorld } from "@peebee/shared";
-import { ChevronDown } from "lucide-react";
+import { Building2, Car, ChevronDown, Flame, GraduationCap, Megaphone, Package, Pill, Shirt, ShoppingBag, UserCheck, UtensilsCrossed, Wrench } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
+import { SegmentedControl } from "../../../components/ui/AdminKit";
 import { Select } from "../../../components/ui/Select";
 import { Switch } from "../../../components/ui/Switch";
 import { api, errorMessage } from "../../../lib/api";
 
-const WORLDS: Array<{ id: ModuleWorld; label: string; blurb: string }> = [
-  { id: "live", label: "Live", blurb: "What real people get. Off stops new orders; work in progress finishes." },
-  { id: "practice", label: "Practice", blurb: "The practice world. Try a module here before switching Live on." },
-];
+const CLUSTER_ICONS: Record<string, LucideIcon> = {
+  ride: Car,
+  deliver: Package,
+  buy: ShoppingBag,
+  eat: UtensilsCrossed,
+  gas: Flame,
+  pharmacy: Pill,
+  laundry: Shirt,
+  work: Wrench,
+  hire: UserCheck,
+  talent: UserCheck,
+  learn: GraduationCap,
+  clarion: Megaphone,
+  spaces: Building2,
+};
 
 export default function ServicesPage() {
   const [saved, setSaved] = useState<ModuleFlags | null>(null);
@@ -58,7 +71,6 @@ export default function ServicesPage() {
 
   function toggle(key: string, w: ModuleWorld, on: boolean) {
     setDone(false);
-    // Kept the same: a switch in either world sets both (Channels has no Practice, so it only has Live).
     const both = sync && getModule(key)?.practice.coverage !== "none";
     setFlags((f) => (f ? { ...f, [key]: both ? { live: on, practice: on } : { ...f[key]!, [w]: on } } : f));
   }
@@ -66,8 +78,16 @@ export default function ServicesPage() {
   function setKeepSame(on: boolean) {
     setDone(false);
     setSync(on);
-    // Switching it on makes the worlds agree at once: off in one is off in the other.
     if (on) setFlags((f) => (f ? Object.fromEntries(MODULES.map((m) => [m.key, syncedFlag(m, f[m.key]!, true)])) : f));
+  }
+
+  function discard() {
+    if (!saved) return;
+    setSync(savedSync);
+    setDisplay(savedDisplay);
+    setFlags(structuredClone(saved));
+    setNotices(structuredClone(savedNotices));
+    setDone(false);
   }
 
   async function onSubmit(e: React.FormEvent) {
@@ -81,57 +101,90 @@ export default function ServicesPage() {
     finally { setBusy(false); }
   }
 
-  // Kept the same: one list, shown as Live (Practice is identical, except Channels which has no Practice).
   const shown: ModuleWorld = sync ? "live" : world;
-  const current = WORLDS.find((w) => w.id === shown)!;
 
   return (
-    <SettingsPageShell title="Services" description="Switch a whole service, or one thing inside it, on or off." loading={loading}>
+    <SettingsPageShell
+      eyebrow="System & Infrastructure"
+      title="Services"
+      loading={loading}
+      actions={
+        !sync ? (
+          <SegmentedControl
+            label="World"
+            value={world}
+            onChange={setWorld}
+            options={[
+              { id: "live", label: "Live" },
+              { id: "practice", label: "Practice" },
+            ]}
+          />
+        ) : undefined
+      }
+    >
       {flags && available && (
         <form onSubmit={onSubmit} className="space-y-5">
-          <div className="home-card flex items-start gap-3">
-            <Switch aria-label="Keep Live and Practice the same" checked={sync} onChange={(e) => setKeepSame(e.target.checked)} className="mt-0.5 shrink-0" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-ink">Keep Live and Practice the same</p>
-              <p className="text-xs text-ink-500">
-                {sync ? "One list controls Live and Practice together." : "Live and Practice have their own switches."}
-              </p>
+          {/* Top 2 Control Cards matching services-switch.png */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <label className="admin-card px-5 py-4">
+              <Switch
+                aria-label="Keep Live and Practice the same"
+                checked={sync}
+                onChange={(e) => setKeepSame(e.target.checked)}
+              />
+              <span className="text-sm font-bold text-ink">Keep Live and Practice the same</span>
+            </label>
+
+            <div className="admin-card flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+              <span className="text-sm font-bold text-ink">When a module is off</span>
+              <SegmentedControl
+                label="When a module is off"
+                value={display}
+                onChange={(d) => {
+                  setDisplay(d);
+                  setDone(false);
+                }}
+                options={MODULE_OFFLINE_DISPLAYS.map((d) => ({ id: d.id, label: d.label }))}
+              />
             </div>
           </div>
-          <div className="home-card space-y-3">
-            <div>
-              <p className="text-sm font-bold text-ink">When a module is off</p>
-            </div>
-            <div role="radiogroup" aria-label="When a module is off" className="grid grid-cols-2 gap-1 rounded-full bg-[rgb(var(--surface-muted))] p-1 sm:inline-grid sm:min-w-[22rem]">
-              {MODULE_OFFLINE_DISPLAYS.map((d) => (
-                <button key={d.id} type="button" role="radio" aria-checked={display === d.id} onClick={() => { setDisplay(d.id); setDone(false); }}
-                  className={`min-h-10 rounded-full px-4 text-sm font-bold transition ${display === d.id ? "bg-[rgb(var(--surface-card))] text-ink shadow-sm" : "text-ink-500"}`}>
-                  {d.label}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-ink-500">{MODULE_OFFLINE_DISPLAYS.find((d) => d.id === display)?.hint}</p>
-          </div>
-          {!sync && <div role="tablist" aria-label="World" className="filter-bar grid grid-cols-2 gap-1 rounded-full bg-[rgb(var(--surface-muted))] p-1 sm:inline-grid sm:min-w-[22rem]">
-            {WORLDS.map((w) => (
-              <button key={w.id} type="button" role="tab" aria-selected={world === w.id} onClick={() => setWorld(w.id)}
-                className={`min-h-10 rounded-full px-4 text-sm font-bold transition ${world === w.id ? "bg-[rgb(var(--surface-card))] text-ink shadow-sm" : "text-ink-500"}`}>
-                {w.label}
-              </button>
-            ))}
-          </div>}
-          {!sync && <p className="max-w-2xl text-sm text-ink-500">{current.blurb}</p>}
+
           {!sync && world === "practice" && (
-            <p className="text-xs text-ink-500">Practice as a whole, and what each module&rsquo;s practice world contains, is managed in <Link href="/practice" className="font-bold text-ink underline">Practice</Link>.</p>
+            <p className="text-xs text-ink-500">
+              Practice world data is managed on{" "}
+              <Link href="/practice" className="font-bold text-ink underline">
+                Practice world
+              </Link>
+              .
+            </p>
           )}
 
-          {MODULE_CLUSTERS.map((cluster) => (
-            <ClusterCard key={cluster.id} cluster={cluster} world={shown} flags={flags} available={available} onToggle={toggle} notices={notices} onNotice={setNotice} />
-          ))}
-          <SettingsSaveBar busy={busy} error={error} saved={done} />
+          {/* 3-Column Module Toggle Cards Grid matching services-switch.png */}
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+            {MODULE_CLUSTERS.map((cluster) => (
+              <ClusterCard
+                key={cluster.id}
+                cluster={cluster}
+                world={shown}
+                flags={flags}
+                available={available}
+                onToggle={toggle}
+                notices={notices}
+                onNotice={setNotice}
+              />
+            ))}
+          </div>
+
+          <SettingsSaveBar
+            busy={busy}
+            error={error}
+            saved={done}
+            changeCount={dirty}
+            onDiscard={dirty > 0 ? discard : undefined}
+          />
         </form>
       )}
-      {!flags && error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {!flags && error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
     </SettingsPageShell>
   );
 }
@@ -140,7 +193,6 @@ type Available = ReturnType<typeof resolveModuleAvailability>;
 type Toggle = (key: string, world: ModuleWorld, on: boolean) => void;
 type NoticeProps = { notices: ModuleNotices; onNotice: (key: string, notice: ModuleNotice | null) => void };
 
-/** A cluster (Ride, Buy, Learn...): its own switch in the header, and everything inside it listed below. */
 function ClusterCard({ cluster, world, flags, available, onToggle, notices, onNotice }: {
   cluster: (typeof MODULE_CLUSTERS)[number]; world: ModuleWorld; flags: ModuleFlags; available: Available; onToggle: Toggle;
 } & NoticeProps) {
@@ -151,31 +203,68 @@ function ClusterCard({ cluster, world, flags, available, onToggle, notices, onNo
   const on = inside.filter((m) => available[m.key]![world]).length;
   const rootOn = root ? flags[root.key]![world] : true;
   const liveOnly = root?.practice.coverage === "none";
+  const Icon = CLUSTER_ICONS[cluster.id] ?? Package;
+
   return (
-    <section className="home-card space-y-3">
-      <header className="flex items-start gap-3">
+    <section className="admin-card flex flex-col justify-between p-4">
+      <div className="flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => inside.length > 0 && setOpen((o) => !o)}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        >
+          <span className="pb-icon-chip h-10 w-10 shrink-0">
+            <Icon className="h-[18px] w-[18px]" strokeWidth={1.9} aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-extrabold text-ink">{cluster.label}</p>
+            <p className="truncate text-xs text-ink-500">
+              {world === "practice" && liveOnly
+                ? "Live only"
+                : !rootOn
+                  ? `0 of ${Math.max(1, inside.length)} on`
+                  : inside.length > 0
+                    ? `${on} of ${inside.length} on`
+                    : "1 of 1 on"}
+            </p>
+          </div>
+          {inside.length > 0 && (
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-ink-500 transition-transform ${open ? "rotate-180" : ""}`}
+              aria-hidden
+            />
+          )}
+        </button>
+
         {root && !(world === "practice" && liveOnly) ? (
-          <Switch aria-label={`${cluster.label} in ${world}`} checked={rootOn} onChange={(e) => onToggle(root.key, world, e.target.checked)} className="mt-1 shrink-0" />
+          <Switch
+            aria-label={`${cluster.label} in ${world}`}
+            checked={rootOn}
+            onChange={(e) => onToggle(root.key, world, e.target.checked)}
+          />
         ) : null}
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-extrabold text-ink">
-            {cluster.label}{" "}
-            <span className="text-sm font-normal text-ink-500">
-              {world === "practice" && liveOnly ? "Not part of Practice" : !rootOn ? "Off — everything inside is offline" : `${on} of ${inside.length} on`}
-            </span>
-          </h2>
-          {open && <p className="text-sm text-ink-500">{cluster.description}</p>}
+      </div>
+
+      {root && !rootOn && !(world === "practice" && liveOnly) && (
+        <div className="mt-3 border-t border-[var(--border-faint)] pt-3">
+          <NoticeEditor def={root} notice={notices[root.key]} onChange={(n) => onNotice(root.key, n)} />
         </div>
-        {inside.length > 0 && (
-          <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} what is inside ${cluster.label}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-500">
-            <ChevronDown className={`h-6 w-6 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
-          </button>
-        )}
-      </header>
-      {root && !rootOn && !(world === "practice" && liveOnly) && <NoticeEditor def={root} notice={notices[root.key]} onChange={(n) => onNotice(root.key, n)} />}
+      )}
       {open && rootOn && !(world === "practice" && liveOnly) && root && topLevel.length > 0 && (
-        <ul className="space-y-1 border-t border-[var(--border-faint)] pt-2">
-          {topLevel.map((c) => <ModuleRow key={c.key} def={c} depth={0} world={world} flags={flags} available={available} onToggle={onToggle} notices={notices} onNotice={onNotice} />)}
+        <ul className="mt-3 space-y-1 border-t border-[var(--border-faint)] pt-2">
+          {topLevel.map((c) => (
+            <ModuleRow
+              key={c.key}
+              def={c}
+              depth={0}
+              world={world}
+              flags={flags}
+              available={available}
+              onToggle={onToggle}
+              notices={notices}
+              onNotice={onNotice}
+            />
+          ))}
         </ul>
       )}
     </section>

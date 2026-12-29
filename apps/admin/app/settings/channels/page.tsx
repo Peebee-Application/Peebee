@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { AttachmentRulesPanel } from "../../../components/channels/AttachmentRulesPanel";
 import { Field, Pill, SectionHead, SwitchRow, CARD } from "../../../components/channels/ui";
 import { SettingsPageShell, SettingsSaveBar } from "../../../components/SettingsPageShell";
+import { KpiCard, ModuleTogglePill } from "../../../components/ui/AdminKit";
 import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 
@@ -115,7 +116,20 @@ export default function ChannelsSettingsPage() {
   const masterOn = config?.enabled === true;
 
   return (
-    <SettingsPageShell title="Channels" description="Creator channels, the shared Spotlight, memberships and rewards. Every option here can be switched at will." loading={loading}>
+    <SettingsPageShell
+      eyebrow="Channels & Media"
+      title="Channels"
+      loading={loading}
+      actions={
+        config ? (
+          <ModuleTogglePill
+            checked={masterOn}
+            disabled={!canManage}
+            onChange={(on) => setConfig((c) => (c ? setAt(c, "enabled", on) : c))}
+          />
+        ) : undefined
+      }
+    >
       {config && (
         <>
           {overview && !overview.migrationApplied && (
@@ -125,25 +139,20 @@ export default function ChannelsSettingsPage() {
             </div>
           )}
           {stats && (
-            <section className={CARD}>
-              <SectionHead icon={<ClipboardCheck className="h-5 w-5" />} title="At a glance" hint="What needs attention" />
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {([
-                  ["Channels", stats.channels, "/settings/channels/review?tab=channels"],
-                  ["Posts to review", stats.postsInReview, "/settings/channels/review?tab=posts"],
-                  ["Post reports", stats.openPostReports ?? "View", "/settings/channels/review?tab=reports"],
-                  ["Verifications waiting", stats.kycPending, "/settings/channels/review?tab=kyc"],
-                  ["Payouts pending", stats.withdrawalsPending, "/settings/channels/review?tab=payouts"],
-                  ["Owed to creators", `UGX ${stats.creatorBalancesUgx.toLocaleString()}`, "/settings/channels/review?tab=payouts"],
-                ] as const).map(([label, value, href]) => (
-                  <Link key={label} href={href} className="rounded-2xl bg-[rgb(var(--surface-muted))] p-3 transition active:opacity-70">
-                    <p className="text-lg font-extrabold text-ink">{value}</p>
-                    <p className="text-xs text-ink-500">{label}</p>
-                  </Link>
-                ))}
-              </div>
-              <Link href="/settings/channels/review" className="inline-block text-sm font-bold text-gold">Open the review queues →</Link>
-            </section>
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <Link href="/settings/channels/review?tab=channels" className="block transition hover:opacity-95">
+                <KpiCard icon={Clapperboard} label="Channels" value={stats.channels} />
+              </Link>
+              <Link href="/settings/channels/review?tab=posts" className="block transition hover:opacity-95">
+                <KpiCard icon={ClipboardCheck} label="Posts to review" value={stats.postsInReview} />
+              </Link>
+              <Link href="/settings/channels/review?tab=kyc" className="block transition hover:opacity-95">
+                <KpiCard icon={CheckCircle2} label="Verifications waiting" value={stats.kycPending} />
+              </Link>
+              <Link href="/settings/channels/review?tab=payouts" className="block transition hover:opacity-95">
+                <KpiCard icon={AlertCircle} label="Creator payouts" value={`UGX ${stats.creatorBalancesUgx.toLocaleString()}`} />
+              </Link>
+            </div>
           )}
 
           <form onSubmit={save} className="space-y-6 pb-12">
@@ -155,9 +164,6 @@ export default function ChannelsSettingsPage() {
               {CHANNELS_FIELDS.filter((f) => f.section === "master").map((f) => (
                 <FieldControl key={f.path} field={f} value={getAt(config, f.path)} disabled={!canManage} onChange={(v) => setConfig((c) => (c ? setAt(c, f.path, v) : c))} />
               ))}
-              <p className="text-xs text-ink-500">
-                Money, verification and rewards each have their own master switch below and start <strong>off</strong>. Turn them on only when the business holds the licences they need.
-              </p>
               <div className="flex flex-wrap gap-2 text-xs">
                 <Pill tone={config.monetization.enabled ? "green" : "grey"}>Memberships &amp; tips {config.monetization.enabled ? "on" : "off"}</Pill>
                 <Pill tone={config.kyc.withdrawalsEnabled ? "green" : "grey"}>Withdrawals {config.kyc.withdrawalsEnabled ? "on" : "off"}</Pill>
