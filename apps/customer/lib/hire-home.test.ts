@@ -97,3 +97,16 @@ test("Kampala hire dates stay literal and an unknown distance cannot meet a maxi
   assert.equal(dayKey(new Date("2030-12-30T21:01:00Z")), "2030-12-31");
   assert.deepEqual(applyFilters([worker({ distanceKm: null })], { ...NO_FILTERS, maxKm: 5 }), []);
 });
+
+import { hirePaymentStatus, hireMilestoneAction, hireMilestoneDue } from "../components/jobs/hire-payment-status";
+
+test("Hire labels distinguish recorded progress, direct approval and escrow release", () => {
+  assert.match(hirePaymentStatus("direct", "settled", "UGX 0"), /not proof/);
+  assert.match(hirePaymentStatus("escrow", "cancelled", "UGX 0"), /does not confirm payment/);
+  assert.match(hirePaymentStatus("escrow", "active", "UGX 100"), /UGX 100 recorded in escrow/);
+  assert.equal(hireMilestoneAction("direct", "submitted", "UGX 100"), "Approve submitted step");
+  assert.equal(hireMilestoneAction("direct", "pending", "UGX 100"), "Record step approval");
+  assert.equal(hireMilestoneAction("escrow", "submitted", "UGX 100"), "Approve and release UGX 100");
+  assert.equal(hireMilestoneDue("direct"), "scheduled automatic approval");
+  assert.equal(hireMilestoneDue("escrow"), "scheduled automatic release");
+});

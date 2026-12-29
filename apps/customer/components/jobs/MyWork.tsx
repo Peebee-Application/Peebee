@@ -38,8 +38,9 @@ export function MyWork() {
     <JobsPage eyebrow="Peebee Hire" title="My work" backHref="/services/hire" backLabel="Back to Hire">
       {earnings ? (
         <section className="grid grid-cols-2 gap-3" aria-label="Earnings">
-          <div className={cardClass}><span className="block text-[11px] font-bold uppercase text-ink-500">Earned</span><strong className="text-lg text-gold">{formatUgx(earnings.worker.paidUgx)}</strong></div>
-          <div className={cardClass}><span className="block text-[11px] font-bold uppercase text-ink-500">Still to come</span><strong className="text-lg">{formatUgx(earnings.worker.upcomingUgx)}</strong></div>
+          <div className={cardClass}><span className="block text-[11px] font-bold uppercase text-ink-500">Recorded net pay</span><strong className="text-lg text-gold">{formatUgx(earnings.worker.paidUgx)}</strong></div>
+          <div className={cardClass}><span className="block text-[11px] font-bold uppercase text-ink-500">Scheduled net pay</span><strong className="text-lg">{formatUgx(earnings.worker.upcomingUgx)}</strong></div>
+          <p className="col-span-2 text-xs text-ink-500">Recorded net pay includes contract approvals for direct payments; it is not a confirmed Wallet receipt. Scheduled net pay excludes released steps and is not guaranteed.</p>
         </section>
       ) : null}
       {earnings && earnings.owedUgx > 0 ? (
@@ -86,7 +87,7 @@ export function MyWork() {
           <h2 className="text-xs font-bold uppercase tracking-wider text-ink-500">Finished</h2>
           {done.map((c) => (
             <Link key={c.id} href={`/services/hire/contracts/${c.id}`} className={`${cardClass} flex items-center justify-between gap-3`}>
-              <span className="min-w-0"><strong className="block truncate text-sm">{c.title}</strong><span className="block truncate text-xs text-ink-500">{c.otherParty.name} · {formatUgx(c.paidToWorkerUgx)} paid</span></span>
+              <span className="min-w-0"><strong className="block truncate text-sm">{c.title}</strong><span className="block truncate text-xs text-ink-500">{c.otherParty.name} · {formatUgx(c.paidToWorkerUgx)} recorded net pay</span></span>
               <Badge status={c.status} />
             </Link>
           ))}

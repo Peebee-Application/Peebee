@@ -495,11 +495,13 @@ test("talent: project with milestones — pay step by step, fees split exactly",
 
   const detail = await call(`/contracts/${contractId}`, { token: worker });
   const [m1, m2, m3] = detail.json.milestones;
+  assert.equal((await call("/earnings", { token: worker })).json.worker.upcomingUgx, m1.payoutUgx + m2.payoutUgx + m3.payoutUgx, "scheduled net pay counts only unpaid milestone net amounts");
   assert.equal((await call(`/contracts/${contractId}/release`, { token: emp, body: {} })).status, 400, "several steps: say which");
   assert.equal((await call(`/contracts/${contractId}/milestones/${m1.id}/submit`, { token: worker, body: {} })).status, 200);
   assert.equal((await call(`/contracts/${contractId}/milestones/${m1.id}/release`, { token: emp, body: {} })).json.settled, false);
   const afterFirst = await workEarnings("w1");
   assert.equal(afterFirst, m1.payoutUgx);
+  assert.equal((await call("/earnings", { token: worker })).json.worker.upcomingUgx, m2.payoutUgx + m3.payoutUgx, "released milestone and all worker fees excluded");
   assert.equal((await call(`/contracts/${contractId}/milestones/${m1.id}/release`, { token: emp, body: {} })).status, 400, "already released");
   await call(`/contracts/${contractId}/milestones/${m2.id}/release`, { token: emp, body: {} });
   const last = await call(`/contracts/${contractId}/milestones/${m3.id}/release`, { token: emp, body: {} });
@@ -509,6 +511,7 @@ test("talent: project with milestones — pay step by step, fees split exactly",
   assert.equal(ct.held_ugx, 0, "nothing left held");
   assert.equal(await totalMoney() + ct.commission_ugx, before);
   assert.equal(await workEarnings("w1"), 500001 - ct.worker_fee_ugx);
+  assert.equal((await call("/earnings", { token: worker })).json.worker.upcomingUgx, 0);
 });
 
 test("talent: direct pay — Peebee's fee is collected, or owed and enforced", async () => {
