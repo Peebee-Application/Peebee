@@ -682,5 +682,38 @@ export function careMethods(request: RequestFn) {
     careVaultAccessLogs() {
       return request<{ logs: Array<{ id: string; actor_name: string; action: string; created_at: string }> }>("/v1/care/vault/access-logs");
     },
+    careVaultOpenSharedPass(passCode: string, sandbox = true) {
+      return request<{
+        grant_id: string;
+        expires_at: string;
+        documents: Array<{ id: string; document_type: string; title: string; issuer_name: string; created_at: string }>;
+      }>(`/v1/care/vault/shared/${enc(passCode)}${qs({ sandbox: sandbox ? 1 : undefined })}`);
+    },
+    careClinicalCreateEncounter(input: {
+      patient_user_id: string;
+      practitioner_id: string;
+      facility_id: string;
+      encounter_type?: "in_person" | "remote_video" | "remote_audio" | "remote_chat";
+      chief_complaint?: string;
+      is_synthetic_sandbox?: boolean;
+    }) {
+      return post<{ id: string; status: string }>("/v1/care/clinical/encounters", input);
+    },
+    careClinicalSignNotes(encounterId: string, input: { clinical_notes_encrypted: string; status?: "in_progress" | "completed" | "referred"; is_synthetic_sandbox?: boolean }) {
+      return post<{ id: string; status: string; signed: boolean }>(`/v1/care/clinical/encounters/${enc(encounterId)}/notes`, input);
+    },
+    careClinicalCreatePrescription(input: {
+      encounter_id: string;
+      patient_user_id: string;
+      practitioner_id: string;
+      prescriber_reg_number: string;
+      facility_id: string;
+      medications: Array<Record<string, unknown>>;
+      instructions?: string;
+      valid_until: string;
+      is_synthetic_sandbox?: boolean;
+    }) {
+      return post<{ id: string; rx_ref: string; discreet_sms_code: string }>("/v1/care/clinical/prescriptions", input);
+    },
   };
 }

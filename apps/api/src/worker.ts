@@ -21,6 +21,7 @@ import { sweepScheduledDepartures } from "./taxipress/scheduled.js";
 import { sweepRentalRequests } from "./car/selfdrive.js";
 import { sweepWork } from "./work/scheduled.js";
 import { sweepTalent } from "./talent/scheduled.js";
+import { sweepCareRemindersAndWaitlist } from "./care/reminders-cron.js";
 import { sweepChannels } from "./channels/scheduled.js";
 import { sweepClarionCircleMeetings } from "./clarion-circles/scheduler.js";
 import { sweepSaccoRepaymentReminders } from "./clarion-circles/optional-features.js";
@@ -121,6 +122,7 @@ function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
     { name: "Taxipress scheduled departure sweep", lane: "rotating", run: () => runOrBackoff("Taxipress scheduled departure sweep failed:", () => sweepScheduledDepartures(), (result) => { const row = result as { cancelled?: number; missed?: number }; if (row.cancelled || row.missed) console.log("Taxipress scheduled departure sweep:", JSON.stringify(result)); }) },
     { name: "Peebee Work sweep", lane: "rotating", run: () => runOrBackoff("Peebee Work sweep failed:", () => sweepWork(), (result) => console.log("Peebee Work sweep:", JSON.stringify(result))) },
     { name: "Peebee Hire sweep", lane: "rotating", run: () => runOrBackoff("Peebee Hire sweep failed:", () => sweepTalent(), (result) => console.log("Peebee Hire sweep:", JSON.stringify(result))) },
+    { name: "Peebee Care reminders & waitlist sweep", lane: "rotating", run: () => runOrBackoff("Peebee Care sweep failed:", () => sweepCareRemindersAndWaitlist(), (result) => { const r = result as { reminders24h: number; reminders2h: number; waitlistExpired: number }; if (r.reminders24h || r.reminders2h || r.waitlistExpired) console.log("Peebee Care sweep:", JSON.stringify(r)); }) },
     { name: "Channels sweep", lane: "rotating", run: () => runOrBackoff("Channels sweep failed:", () => sweepChannels(), (result) => console.log("Channels sweep:", JSON.stringify(result))) },
     { name: "Clarion opted-in birthday reminders", lane: "rotating", run: () => runOrBackoff("Clarion birthday reminders failed:", () => sweepBirthdayReminders()) },
     { name: "Clarion Circle meetings sweep", lane: "every", run: () => runOrBackoff("Clarion Circle meetings sweep failed:", () => sweepClarionCircleMeetings(), (result) => { const r = result as { autoStarted: number; remindersDispatched: number; remindersFailed: number }; if (r.autoStarted > 0 || r.remindersDispatched > 0 || r.remindersFailed > 0) console.log("Clarion Circle meetings sweep:", JSON.stringify(result)); }) },
