@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acceptsTier, tierFare } from "./tiers.js";
+import { DEFAULT_PRICING_CONFIG } from "@peebee/shared";
+import { acceptsTier, tierFare, tierFareDetail } from "./tiers.js";
 
 const pricing = { ratePerKm: 2_000, minimumFare: 8_000, comfortPremiumPercent: 30, xlPremiumPercent: 50, xlMinSeats: 6 } as never;
 
@@ -22,3 +23,26 @@ test("comfort and large fares add their configured premiums", () => {
   assert.equal(tierFare(5, "convenient", pricing, "large"), 15_000);
   assert.equal(tierFare(5, "comfort", pricing, "large"), 19_500);
 });
+
+test("CAR-DA02: configured maximumFare ceiling caps Comfort and Large/XL fares after premiums", () => {
+  const engine = {
+    ...DEFAULT_PRICING_CONFIG,
+    profiles: {
+      ...DEFAULT_PRICING_CONFIG.profiles,
+      car_comfort: { ...DEFAULT_PRICING_CONFIG.profiles.car_comfort, maximumFare: 10_000 },
+      car_xl: { ...DEFAULT_PRICING_CONFIG.profiles.car_xl, maximumFare: 12_000 },
+    },
+  };
+  const cappedPricing = { ratePerKm: 2_000, minimumFare: 8_000, comfortPremiumPercent: 20, xlPremiumPercent: 50, xlMinSeats: 6, engine } as never;
+
+  const comfort = tierFareDetail(10, "comfort", cappedPricing, "normal");
+  assert.equal(comfort.fare, 10_000);
+  assert.equal(comfort.maximumApplied, true);
+  assert.equal(comfort.roundedFrom, null);
+
+  const largeComfort = tierFareDetail(10, "comfort", cappedPricing, "large");
+  assert.equal(largeComfort.fare, 12_000);
+  assert.equal(largeComfort.maximumApplied, true);
+  assert.equal(largeComfort.roundedFrom, null);
+});
+
