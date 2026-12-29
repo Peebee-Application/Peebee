@@ -235,6 +235,90 @@ export interface CareAdminIncident {
   created_at: string;
 }
 
+export type CareLocale = "en" | "lg" | "nyn" | "xog" | "sw";
+export type CareServiceCategory = "laboratory" | "imaging" | "dental" | "optical" | "vaccination" | "consultation";
+export type CareServiceAvailability = "available" | "reagents_out" | "equipment_maintenance" | "unavailable";
+
+export interface CareDisplaySnapshot {
+  facility_id: string;
+  facility_name: string;
+  room_label: string;
+  date: string;
+  timezone: string;
+  max_delay_minutes: number;
+  now_serving: Array<{ ticket_number: string; status: string }>;
+  waiting: Array<{ ticket_number: string; is_priority: boolean }>;
+}
+
+export interface CareDisplayToken {
+  id: string;
+  facility_id: string;
+  token: string;
+  room_label: string;
+  is_active: number;
+  created_at: string;
+}
+
+export interface CareWaitlistEntry {
+  id: string;
+  practitioner_id: string;
+  practitioner_name?: string;
+  facility_id: string;
+  facility_name?: string;
+  preferred_date: string;
+  status: "waiting" | "offered" | "claimed" | "expired" | "cancelled";
+  offered_slot_start: string | null;
+  offered_slot_end: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface CareFacilityService {
+  id: string;
+  facility_id: string;
+  facility_name?: string;
+  facility_type?: string;
+  district?: string;
+  area?: string;
+  category: CareServiceCategory;
+  service_name: string;
+  price_ugx: number;
+  is_estimate: number;
+  prep_instructions: string;
+  turnaround_text: string;
+  availability_status: CareServiceAvailability;
+}
+
+export interface CareReminderSchedule {
+  id: string;
+  schedule_type: "unepi_immunization" | "antenatal" | "routine_followup";
+  title: string;
+  due_date: string;
+  preferred_language: CareLocale;
+  status: "scheduled" | "sent" | "completed" | "dismissed";
+}
+
+export interface CareFamilyWallet {
+  id: string;
+  sponsor_user_id: string;
+  beneficiary_label: string;
+  balance_ugx: number;
+  monthly_limit_ugx: number;
+  currency: string;
+  status: string;
+}
+
+export interface CareFamilyWalletLedgerEntry {
+  id: string;
+  wallet_id: string;
+  entry_type: "topup" | "facility_settlement" | "refund";
+  amount_ugx: number;
+  facility_id: string | null;
+  facility_name: string;
+  receipt_ref: string;
+  created_at: string;
+}
+
 type RequestFn = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 const enc = encodeURIComponent;
@@ -459,6 +543,92 @@ export function careMethods(request: RequestFn) {
     },
     careAdminResolveIncident(id: string, input: { status: "investigating" | "resolved" | "closed"; resolution_notes: string }) {
       return post<{ id: string; status: string }>(`/v1/care/admin/incidents/${enc(id)}/status`, input);
+    },
+
+    // ---- Wave 1 Expansions ----
+    careDisplayQueue(facilityId: string, token: string, date?: string) {
+      return request<CareDisplaySnapshot>(`/v1/care/display/${enc(facilityId)}${qs({ token, date })}`);
+    },
+    carePartnerCreateDisplayToken(input: { facility_id: string; room_label?: string }) {
+      return post<{ id: string; facility_id: string; room_label: string; token: string }>("/v1/care/partner/display-tokens", input);
+    },
+    carePartnerDisplayTokens(facilityId: string) {
+      return request<{ tokens: CareDisplayToken[] }>(`/v1/care/partner/display-tokens/${enc(facilityId)}`);
+    },
+    carePartnerRevokeDisplayToken(id: string) {
+      return post<{ id: string; revoked: boolean }>(`/v1/care/partner/display-tokens/${enc(id)}/revoke`);
+    },
+    careWaitlist() {
+      return request<{ waitlist: CareWaitlistEntry[] }>("/v1/care/waitlist");
+    },
+    careJoinWaitlist(input: {
+      practitioner_id: string;
+      facility_id: string;
+      affiliation_id: string;
+      preferred_date: string;
+      dependant_id?: string;
+      preferred_language?: CareLocale;
+    }) {
+      return post<{ id: string; status: string }>("/v1/care/waitlist", input);
+    },
+    careClaimWaitlist(id: string) {
+      return post<{ appointment_id: string; booking_ref: string; status: CareAppointmentStatus }>(`/v1/care/waitlist/${enc(id)}/claim`);
+    },
+    careDirectoryServices(params: { category?: string; district?: string; q?: string; max_price_ugx?: number } = {}) {
+      return request<{ services: CareFacilityService[] }>(`/v1/care/directory/services${qs(params)}`);
+    },
+    carePartnerFacilityServices(facilityId: string) {
+      return request<{ services: CareFacilityService[] }>(`/v1/care/partner/facilities/${enc(facilityId)}/services`);
+    },
+    carePartnerAddService(facilityId: string, input: {
+      category: CareServiceCategory;
+      service_name: string;
+      price_ugx: number;
+      is_estimate?: boolean;
+      prep_instructions?: string;
+      turnaround_text?: string;
+    }) {
+      return post<{ id: string; availability_status: CareServiceAvailability }>(
+        `/v1/care/partner/facilities/${enc(facilityId)}/services`,
+        input,
+      );
+    },
+    carePartnerUpdateServiceAvailability(id: string, availability_status: CareServiceAvailability) {
+      return request<{ id: string; availability_status: CareServiceAvailability }>(
+        `/v1/care/partner/services/${enc(id)}/availability`,
+        { method: "PATCH", body: JSON.stringify({ availability_status }) },
+      );
+    },
+    careReminders() {
+      return request<{ reminders: CareReminderSchedule[] }>("/v1/care/reminders");
+    },
+    careCreateReminder(input: {
+      schedule_type: "unepi_immunization" | "antenatal" | "routine_followup";
+      dependant_id?: string;
+      birth_date?: string;
+      title?: string;
+      due_date?: string;
+      preferred_language?: CareLocale;
+    }) {
+      return post<{ created_count: number; ids: string[] }>("/v1/care/reminders", input);
+    },
+    careUpdateReminderStatus(id: string, status: "completed" | "dismissed") {
+      return post<{ id: string; status: string }>(`/v1/care/reminders/${enc(id)}/status`, { status });
+    },
+    careFamilyWallets() {
+      return request<{ wallets: CareFamilyWallet[]; ledger: CareFamilyWalletLedgerEntry[] }>("/v1/care/family-wallets");
+    },
+    careCreateFamilyWallet(input: { beneficiary_label: string; monthly_limit_ugx?: number; dependant_id?: string }) {
+      return post<{ id: string; balance_ugx: number; status: string }>("/v1/care/family-wallets", input);
+    },
+    careTopUpFamilyWallet(id: string, amount_ugx: number) {
+      return post<{ id: string; receipt_ref: string; balance_ugx: number }>(`/v1/care/family-wallets/${enc(id)}/topup`, { amount_ugx });
+    },
+    careSettleFamilyWallet(id: string, input: { facility_id: string; amount_ugx: number }) {
+      return post<{ id: string; receipt_ref: string; facility_name: string; remaining_balance_ugx: number }>(
+        `/v1/care/family-wallets/${enc(id)}/settle`,
+        input,
+      );
     },
   };
 }
