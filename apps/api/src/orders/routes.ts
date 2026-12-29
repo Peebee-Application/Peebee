@@ -2925,6 +2925,7 @@ orderRoutes.post("/orders/:id/fee-proposals/:proposalId/decision", async (c) => 
   const user = c.get("user");
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) return c.json({ error: "not_found" }, 404);
   try {
     assertCustomer(order, user.sub);
   } catch (e) {
@@ -3031,6 +3032,8 @@ orderRoutes.get("/rides/quote", async (c) => {
     stopFee: settings.stopFee,
     stops: stops.length,
     distanceKm: Math.round(quote.distanceKm * 10) / 10,
+    distanceBasis: "straight_line",
+    maximumApplied: quote.breakdown.maximumApplied,
     maxStops,
     offers: available.offers
       ? { ...fareBand(quote.total, settings), ttlMinutes: settings.offerTtlMinutes, maxRaises: settings.maxRaises }
@@ -3054,6 +3057,7 @@ orderRoutes.post("/orders/:id/fare-offer", requireRole("customer"), async (c) =>
   if (!(await rideExtrasAvailable()).offers) return featureUnavailable(c);
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) return c.json({ error: "not_found" }, 404);
   if (order.customer_id !== user.sub) return c.json({ error: "forbidden" }, 403);
   if (order.fare_offer == null || order.fare_offer_quote == null) return c.json({ error: "no_offer", message: "This ride wasn't booked with your own fare." }, 409);
   if (order.stage !== "Create" || order.rider_id) return c.json({ error: "invalid_stage", message: "A rider has already taken this ride." }, 409);
@@ -3104,6 +3108,7 @@ orderRoutes.get("/orders/:id/fare-counters", requireRole("customer"), async (c) 
   const user = c.get("user");
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) return c.json({ error: "not_found" }, 404);
   if (order.customer_id !== user.sub) return c.json({ error: "forbidden" }, 403);
   if (order.fare_offer == null) return c.json({ fareOffer: null, counters: [] });
   const settings = await getRideExtrasSettings();
@@ -3124,6 +3129,7 @@ orderRoutes.post("/orders/:id/fare-counters", requireRole("rider"), async (c) =>
   if (!(await rideExtrasAvailable()).offers) return featureUnavailable(c);
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) return c.json({ error: "not_found" }, 404);
   if (order.fare_offer == null || order.fare_offer_quote == null) return c.json({ error: "no_offer", message: "This ride is at a fixed fare." }, 409);
   if (order.stage !== "Create" || order.rider_id) return c.json({ error: "already_claimed", message: "This job has already been taken" }, 409);
   if (await isCarOrder(id)) return c.json({ error: "car_order" }, 403);
@@ -3193,7 +3199,22 @@ async function decideFareCounter(c: Context, id: string, order: Row, counter: Ro
   }
   if (order.stage !== "Create" || order.rider_id) return c.json({ error: "already_claimed", message: "A rider has already taken this ride." }, 409);
   const riderId = String(counter.rider_id);
-  const riderRow = await db.execute({ sql: "SELECT name FROM users WHERE id = ?", args: [riderId] });
+  const [riderRow, eligibilityRes] = await Promise.all([
+    db.execute({ sql: "SELECT name FROM users WHERE id = ?", args: [riderId] }),
+    db.execute({
+      sql: "SELECT verified, is_online, subscription_status, subscription_paid_through FROM riders WHERE user_id = ?",
+      args: [riderId],
+    }),
+  ]);
+  const riderEligibility = eligibilityRes.rows[0] as Row | undefined;
+  const subRequired = (await getMonetizationSettings()).subscriptionEnabled;
+  if (!riderEligibility?.verified || !riderEligibility?.is_online || (subRequired && !isSubscriptionCurrent(riderEligibility))) {
+    await db.execute({
+      sql: "UPDATE fee_proposals SET status = 'rejected', closed_reason = 'expired', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
+      args: [counter.id as string],
+    });
+    return c.json({ error: "rider_unavailable", message: "That rider is no longer eligible or online. Pick another counter." }, 409);
+  }
   const assigned = await assignRider(id, order, riderId, String(riderRow.rows[0]?.name ?? "rider"), false);
   if (!assigned) {
     await db.execute({
@@ -3227,6 +3248,7 @@ orderRoutes.get("/orders/:id/stops", async (c) => {
   const user = c.get("user");
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) return c.json({ error: "not_found" }, 404);
   if (order.customer_id !== user.sub && order.rider_id !== user.sub && user.role !== "admin") return c.json({ error: "forbidden" }, 403);
   return c.json({ stops: await loadStops(id) });
 });
@@ -3239,6 +3261,7 @@ async function progressStop(c: Context, action: "arrived" | "continue") {
   const user = c.get("user");
   const order = await getOrder(id);
   if (!order) return c.json({ error: "not_found" }, 404);
+  if (user.role !== "admin" && order.environment !== (await getPlatformEnvironment())) return c.json({ error: "not_found" }, 404);
   try {
     assertRider(order, user.sub);
   } catch (e) {

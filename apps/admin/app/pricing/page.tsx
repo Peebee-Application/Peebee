@@ -1,7 +1,7 @@
 "use client";
 
 import { DateTimePicker } from "@peebee/shared/date-time-picker";
-import { FARE_SERVICES, FARE_SERVICE_LABEL, MULTIPLIER_INFO, hasPermission, type FareBreakdown, type FareService, type PricingConfig } from "@peebee/shared";
+import { FARE_SERVICES, FARE_SERVICE_LABEL, MULTIPLIER_INFO, hasPermission, timeFeePolicy, type FareBreakdown, type FareService, type PricingConfig } from "@peebee/shared";
 import { useEffect, useMemo, useState } from "react";
 import { Card, Field, Grid, NumberField, Notice, SelectField, TextField, Toggle, WindowsEditor, ZonesEditor, ugx } from "../../components/offers/fields";
 import { SettingsPageShell, SettingsSaveBar } from "../../components/SettingsPageShell";
@@ -129,7 +129,7 @@ export default function PricingPage() {
               </div>
               <Grid>
                 <NumberField label="Base fare" suffix="UGX" value={profile.baseFare} onChange={(v) => setProfile({ baseFare: v })} hint="Charged on every trip before distance. 0 = none." />
-                <NumberField label="Highest fare" suffix="UGX" value={profile.maximumFare} onChange={(v) => setProfile({ maximumFare: v })} hint="0 = no ceiling" />
+                <NumberField label="Highest fare" suffix="UGX" value={profile.maximumFare} onChange={(v) => setProfile({ maximumFare: v })} hint="Total fare ceiling including stop fees. 0 = no ceiling." />
                 <NumberField label="Charge per minute of travel" suffix="UGX" value={profile.perMinute} onChange={(v) => setProfile({ perMinute: v })} hint="0 = distance only" />
                 <NumberField label="Expected speed" suffix="km/h" value={profile.expectedSpeedKmh} onChange={(v) => setProfile({ expectedSpeedKmh: v })} min={5} max={200} hint="Used to estimate travel time." />
                 <NumberField label="Road factor" value={profile.distanceFactor} onChange={(v) => setProfile({ distanceFactor: v })} min={0.5} max={3} step={0.05} hint="Straight-line distance × this = the distance charged. 1 = as measured." />
@@ -267,22 +267,33 @@ export default function PricingPage() {
           )}
         </Card>
 
-        <Card title="Waiting and cancellation" hint="Charged to the customer from their wallet. The rider keeps what a waiting or cancellation fee collects.">
+        <Card title="Waiting and cancellation" hint="Charged to the customer from their wallet. The rider keeps what a waiting or cancellation fee collects. Enter 0 for no charge (free).">
           <Toggle label="Waiting fee" checked={timeFees.waitingEnabled} onChange={(v) => setTimeFees({ ...timeFees, waitingEnabled: v })} />
           {timeFees.waitingEnabled && (
             <Grid cols={3}>
               <NumberField label="Free waiting" suffix="minutes" value={timeFees.freeWaitingMinutes} onChange={(v) => setTimeFees({ ...timeFees, freeWaitingMinutes: v })} />
               <SelectField label="Then a fee of" value={timeFees.waitingType} onChange={(v) => setTimeFees({ ...timeFees, waitingType: v })} options={[{ value: "flat", label: "A fixed amount" }, { value: "percent", label: "A percent of the fare" }]} />
-              <NumberField label="Amount" suffix={timeFees.waitingType === "flat" ? "UGX" : "%"} value={timeFees.waitingValue} onChange={(v) => setTimeFees({ ...timeFees, waitingValue: v })} />
+              <NumberField label="Amount" suffix={timeFees.waitingType === "flat" ? "UGX" : "%"} value={timeFees.waitingValue} onChange={(v) => setTimeFees({ ...timeFees, waitingValue: v })} hint="0 = free" />
             </Grid>
           )}
           <Toggle label="Cancellation fee" hint="When a customer cancels after the rider has set off." checked={timeFees.cancellationEnabled} onChange={(v) => setTimeFees({ ...timeFees, cancellationEnabled: v })} />
           {timeFees.cancellationEnabled && (
             <Grid>
               <SelectField label="Fee is" value={timeFees.cancellationType} onChange={(v) => setTimeFees({ ...timeFees, cancellationType: v })} options={[{ value: "flat", label: "A fixed amount" }, { value: "percent", label: "A percent of the fare" }]} />
-              <NumberField label="Amount" suffix={timeFees.cancellationType === "flat" ? "UGX" : "%"} value={timeFees.cancellationValue} onChange={(v) => setTimeFees({ ...timeFees, cancellationValue: v })} />
+              <NumberField label="Amount" suffix={timeFees.cancellationType === "flat" ? "UGX" : "%"} value={timeFees.cancellationValue} onChange={(v) => setTimeFees({ ...timeFees, cancellationValue: v })} hint="0 = free" />
             </Grid>
           )}
+          {(() => {
+            const sample = timeFeePolicy(timeFees, 10_000);
+            return (
+              <p className="text-xs text-ink-500">
+                Computed on a UGX 10,000 ride: waiting{" "}
+                <strong className="text-ink">{!timeFees.waitingEnabled ? "Disabled" : sample.waitingFee === 0 ? "UGX 0 (free)" : ugx(sample.waitingFee)}</strong>
+                {" · "}cancellation{" "}
+                <strong className="text-ink">{!timeFees.cancellationEnabled ? "Disabled" : sample.cancellationFee === 0 ? "UGX 0 (free)" : ugx(sample.cancellationFee)}</strong>.
+              </p>
+            );
+          })()}
         </Card>
 
         <Card title="Rounding" hint="Every price, fee, discount and rider earning is rounded so nobody sees odd amounts like 23,600. Change the rule here; it applies to new quotes and bookings straight away.">
