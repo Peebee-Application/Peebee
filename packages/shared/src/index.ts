@@ -47,6 +47,7 @@ export * from "./clarion-petitions.js";
 export * from "./clarion-petitions-client.js";
 export * from "./clarion-practice-catalogue.js";
 export * from "./purpose-accounts-client.js";
+export * from "./clearance-client.js";
 export type { UgandaDistrict } from "./uganda-locations.js";
 export {
   detectMobileMoneyNetwork,

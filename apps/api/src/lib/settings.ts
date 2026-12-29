@@ -342,6 +342,14 @@ const DEFAULTS = {
   purpose_account_default_monthly_limit_ugx: "500000",
   /** Maximum monthly spending cap (UGX) allowed on any Purpose Account. */
   purpose_account_max_monthly_limit_ugx: "20000000",
+  /** Master switch for Universal Send for Clearance / Sponsored Pay across Peebee modes. */
+  clearance_requests_enabled: "1",
+  /** Default expiry window (hours) for an unpaid clearance request. */
+  clearance_request_expiry_hours: "72",
+  /** Maximum single clearance request amount (UGX). */
+  clearance_request_max_amount_ugx: "20000000",
+  /** Comma-separated Peebee modes enabled for Send for Clearance. */
+  clearance_allowed_modes: "list,buy,eat,ride,spaces,learn,care_prescription,care_lab_test,care_appointment",
   /** Money-moved alerts. SMS defaults off because each message is charged. */
   wallet_alert_email_sent: "1",
   wallet_alert_email_received: "1",
@@ -1915,6 +1923,7 @@ export async function getWalletAccountSettings() {
     declinesVisible, laterHours, notify, requestPerHour, idempotencyHours,
     careFamilyApproversControlDestination, purposeAccountsEnabled, purposeAccountMaxPerUser,
     purposeAccountDefaultMonthlyLimitUgx, purposeAccountMaxMonthlyLimitUgx,
+    clearanceEnabled, clearanceExpiryHours, clearanceMaxAmountUgx, clearanceAllowedModes,
   ] = await Promise.all([
     getSetting("wallet_max_accounts"),
     getSetting("wallet_suggested_names"),
@@ -1942,6 +1951,10 @@ export async function getWalletAccountSettings() {
     getSetting("purpose_account_max_per_user"),
     getSetting("purpose_account_default_monthly_limit_ugx"),
     getSetting("purpose_account_max_monthly_limit_ugx"),
+    getSetting("clearance_requests_enabled"),
+    getSetting("clearance_request_expiry_hours"),
+    getSetting("clearance_request_max_amount_ugx"),
+    getSetting("clearance_allowed_modes"),
   ]);
   const names = suggested.split(",").map((n) => n.trim()).filter(Boolean).slice(0, 20);
   return {
@@ -1971,6 +1984,29 @@ export async function getWalletAccountSettings() {
     purposeAccountMaxPerUser: clampInt(purposeAccountMaxPerUser, DEFAULTS.purpose_account_max_per_user, 1, 50),
     purposeAccountDefaultMonthlyLimitUgx: clampInt(purposeAccountDefaultMonthlyLimitUgx, DEFAULTS.purpose_account_default_monthly_limit_ugx, 10_000, 50_000_000),
     purposeAccountMaxMonthlyLimitUgx: clampInt(purposeAccountMaxMonthlyLimitUgx, DEFAULTS.purpose_account_max_monthly_limit_ugx, 50_000, 100_000_000),
+    clearanceRequestsEnabled: clearanceEnabled !== "0",
+    clearanceRequestExpiryHours: clampInt(clearanceExpiryHours, DEFAULTS.clearance_request_expiry_hours, 1, 24 * 30),
+    clearanceRequestMaxAmountUgx: clampInt(clearanceMaxAmountUgx, DEFAULTS.clearance_request_max_amount_ugx, 10_000, 100_000_000),
+    clearanceAllowedModes: clearanceAllowedModes || DEFAULTS.clearance_allowed_modes,
+  };
+}
+
+export async function getClearanceRequestSettings() {
+  const [enabled, expiryHours, maxAmountUgx, allowedModesRaw] = await Promise.all([
+    getSetting("clearance_requests_enabled"),
+    getSetting("clearance_request_expiry_hours"),
+    getSetting("clearance_request_max_amount_ugx"),
+    getSetting("clearance_allowed_modes"),
+  ]);
+  const allowedModes = allowedModesRaw
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+  return {
+    enabled: enabled !== "0",
+    expiryHours: clampInt(expiryHours, DEFAULTS.clearance_request_expiry_hours, 1, 24 * 30),
+    maxAmountUgx: clampInt(maxAmountUgx, DEFAULTS.clearance_request_max_amount_ugx, 10_000, 100_000_000),
+    allowedModes: allowedModes.length ? allowedModes : DEFAULTS.clearance_allowed_modes.split(","),
   };
 }
 

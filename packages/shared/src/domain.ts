@@ -956,6 +956,11 @@ export type DeliverySettings = {
   purposeAccountMaxPerUser?: number;
   purposeAccountDefaultMonthlyLimitUgx?: number;
   purposeAccountMaxMonthlyLimitUgx?: number;
+  /** Master switch for Universal Send for Clearance / Sponsored Pay across Peebee modes. */
+  clearanceRequestsEnabled?: boolean;
+  clearanceRequestExpiryHours?: number;
+  clearanceRequestMaxAmountUgx?: number;
+  clearanceAllowedModes?: string;
   /** Money-moved alerts. SMS defaults off. */
   walletAlertEmailSent: boolean;
   walletAlertEmailReceived: boolean;
