@@ -17,6 +17,7 @@ import { personalWalletIsActive } from "../wallet/personal-wallet.js";
 import {
   ageYearsOnDate,
   buildVehicleCalendarConflictSql,
+  cheaperPeriodAlternative,
   normalizeRentalInterval,
   parseCalendarDate,
   validateDecodableInspectionImage,
@@ -827,7 +828,7 @@ async function checkLiveEligibility(
       }
       if (kyc.permit_expiry) {
         const verifiedExp = parseCalendarDate(String(kyc.permit_expiry));
-        if (!verifiedExp || verifiedExp.endOfDayUtc.getTime() < endsAt.getTime()) {
+        if (!verifiedExp || verifiedExp.endOfDayKampala.getTime() < endsAt.getTime()) {
           return { ok: false, error: "licence_expires", message: "The renter's verified driving permit expires before the rental ends." };
         }
       }
@@ -837,7 +838,7 @@ async function checkLiveEligibility(
   }
 
   const parsedExp = parseCalendarDate(String(rental.licence_expiry ?? ""));
-  if (!parsedExp || parsedExp.endOfDayUtc.getTime() < endsAt.getTime()) {
+  if (!parsedExp || parsedExp.endOfDayKampala.getTime() < endsAt.getTime()) {
     return { ok: false, error: "licence_expires", message: "The renter's driving licence does not remain valid through the end of the rental." };
   }
   return { ok: true };
@@ -1073,7 +1074,7 @@ selfDriveRoutes.post("/car/rentals/renter-profile", requireRole("customer"), asy
   }
   if (permitExpiry) {
     const parsedPermitExp = parseCalendarDate(permitExpiry);
-    if (!parsedPermitExp || parsedPermitExp.endOfDayUtc.getTime() < Date.now()) {
+    if (!parsedPermitExp || parsedPermitExp.endOfDayKampala.getTime() < Date.now()) {
       return c.json({ error: "invalid_licence_expiry", message: "Your driving permit expiry date must be valid and in the future." }, 400);
     }
   }
@@ -1838,6 +1839,14 @@ selfDriveRoutes.post("/car/rentals/quote", requireRole("customer"), async (c) =>
     overtimeGraceHours: selfDrive.overtimeGraceHours,
     termsVersion,
     minRenterAge: selfDrive.minRenterAge ?? 23,
+    calendarTimeZone: "Africa/Kampala",
+    cheaperAlternative: cheaperPeriodAlternative({
+      periodType: parsed.data.periodType,
+      hours: norm.value.hours,
+      dailyPrice: Number(listing.daily_price),
+      currentRent: rent,
+      allowedPeriods: selfDrive.allowedPeriods,
+    }),
   });
 });
 
@@ -1963,7 +1972,7 @@ selfDriveRoutes.post("/car/rentals", requireRole("customer"), async (c) => {
       }
       if (renterProfile.permit_expiry) {
         const vExp = parseCalendarDate(String(renterProfile.permit_expiry));
-        if (!vExp || vExp.endOfDayUtc.getTime() < end.getTime()) {
+        if (!vExp || vExp.endOfDayKampala.getTime() < end.getTime()) {
           return c.json({ error: "licence_expires", message: "Your verified driving permit expires before the rental ends." }, 400);
         }
       }
@@ -1973,7 +1982,7 @@ selfDriveRoutes.post("/car/rentals", requireRole("customer"), async (c) => {
   // The licence expiry must be a real calendar date and cover the whole rental.
   const parsedExpiry = parseCalendarDate(d.licenceExpiry);
   if (!parsedExpiry) return c.json({ error: "invalid_licence_expiry", message: "Enter a valid licence expiry date." }, 400);
-  if (parsedExpiry.endOfDayUtc.getTime() < end.getTime()) return c.json({ error: "licence_expires", message: "Your licence expires before the rental ends." }, 400);
+  if (parsedExpiry.endOfDayKampala.getTime() < end.getTime()) return c.json({ error: "licence_expires", message: "Your licence expires before the rental ends." }, 400);
 
   const [hasPeriods, hasEnvironment, hasListingIns, hasListingVer, hasVehIns, hasVehInsVer] = await Promise.all([
     hasColumn("rental_listings", "hourly_enabled"),
