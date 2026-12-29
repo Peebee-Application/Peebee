@@ -25,7 +25,7 @@
   },
   "lexus-es-300h": {
     "title": "Lexus ES 300h front view (April 11, 2025).jpg",
-    "author": "茅野ふたば",
+    "author": "\u8305\u91ce\u3075\u305f\u3070",
     "source": "https://commons.wikimedia.org/wiki/File:Lexus_ES_300h_front_view_(April_11,_2025).jpg",
     "license": "CC BY-SA 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
@@ -48,7 +48,7 @@
     "changes": "Resized and converted to WebP for display. Illustrative Practice photo, not of the fictional vehicle/driver."
   },
   "mercedes-benz-gle-coupe": {
-    "title": "Mercedes-Benz GLE Coupé (C167) (48820508557).jpg",
+    "title": "Mercedes-Benz GLE Coup\u00e9 (C167) (48820508557).jpg",
     "author": "Rutger van der Maar from Leiden, The Netherlands",
     "source": "https://commons.wikimedia.org/wiki/File:Mercedes-Benz_GLE_Coup%C3%A9_(C167)_(48820508557).jpg",
     "license": "CC BY 2.0",
@@ -88,7 +88,7 @@
     "changes": "Resized and converted to WebP for display. Illustrative Practice photo, not of the fictional vehicle/driver."
   },
   "porsche-panamera-2013": {
-    "title": "Porsche Panamera Diesel (970, Facelift) – Frontansicht, 11. August 2013, Essen.jpg",
+    "title": "Porsche Panamera Diesel (970, Facelift) \u2013 Frontansicht, 11. August 2013, Essen.jpg",
     "author": "M 93",
     "source": "https://commons.wikimedia.org/wiki/File:Porsche_Panamera_Diesel_(970,_Facelift)_%E2%80%93_Frontansicht,_11._August_2013,_Essen.jpg",
     "license": "CC BY-SA 3.0 de",
@@ -177,7 +177,7 @@
   },
   "toyota-hiace-high-roof-15": {
     "title": "Toyota Hiace H200 509.JPG",
-    "author": "天然ガス",
+    "author": "\u5929\u7136\u30ac\u30b9",
     "source": "https://commons.wikimedia.org/wiki/File:Toyota_Hiace_H200_509.JPG",
     "license": "CC BY-SA 3.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
@@ -238,5 +238,25 @@
     "license": "CC BY 2.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
     "changes": "Resized and converted to WebP for display. Illustrative Practice photo, not of the fictional vehicle/driver."
+  },
+  "suzuki-alto": {
+    "author": "Tokumeigakarinoaoshima",
+    "source": "https://commons.wikimedia.org/wiki/File:Suzuki_Alto_Van_VP_(HA36V)_front.jpg",
+    "license": "CC0"
+  },
+  "toyota-passo": {
+    "author": "TTTNIS",
+    "source": "https://commons.wikimedia.org/wiki/File:2018-2023_Toyota_Passo_Moda.jpg",
+    "license": "CC0"
+  },
+  "toyota-vitz": {
+    "author": "Mr.choppers",
+    "source": "https://commons.wikimedia.org/wiki/File:Toyota_Vitz_1.0F_L-Package_in_Gray_Metallic,_rear_right.jpg",
+    "license": "CC BY-SA 4.0"
+  },
+  "nissan-note": {
+    "author": "K\u0101rlis Dambr\u0101ns",
+    "source": "https://commons.wikimedia.org/wiki/File:Nissan_Note_2014_(E12).jpg",
+    "license": "CC BY 2.0"
   }
 }

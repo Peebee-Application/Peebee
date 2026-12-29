@@ -28,10 +28,22 @@ const PERIODS: Array<{ id: PeriodType; label: string }> = [
 const isSuv = (v: RentalVehicle) => /suv|4wd|4x4/i.test(`${v.bodyType ?? ""} ${v.category}`);
 const isVan = (v: RentalVehicle) => /van|mpv|bus/i.test(`${v.bodyType ?? ""} ${v.category}`) || (v.seats ?? 0) >= 7;
 const matches = (v: RentalVehicle, f: Filter) => f === "all" || (f === "vip" ? !!v.isVip : f === "suv" ? isSuv(v) : f === "vans" ? isVan(v) : !v.isVip && !isSuv(v) && !isVan(v));
+const MODEL_PHOTOS: Record<string, string> = {
+  "suzuki-alto": "/vehicles/practice/suzuki-alto.webp",
+  "toyota-passo": "/vehicles/practice/toyota-passo.webp",
+  "toyota-vitz": "/vehicles/practice/toyota-vitz.webp",
+  "nissan-note": "/vehicles/practice/nissan-note.webp",
+};
 const photo = (v: RentalVehicle) => {
   if (v.image && (v.image.startsWith("http") || v.image.startsWith("/") || v.image.startsWith("data:"))) return v.image;
   const first = v.photos?.[0];
   if (first && (first.startsWith("http") || first.startsWith("/") || first.startsWith("data:"))) return first;
+  if (v.modelCatalogId && MODEL_PHOTOS[v.modelCatalogId]) return MODEL_PHOTOS[v.modelCatalogId];
+  const nm = v.name.toLowerCase();
+  if (nm.includes("alto")) return MODEL_PHOTOS["suzuki-alto"];
+  if (nm.includes("passo")) return MODEL_PHOTOS["toyota-passo"];
+  if (nm.includes("vitz") || nm.includes("yaris")) return MODEL_PHOTOS["toyota-vitz"];
+  if (/\bnote\b/.test(nm)) return MODEL_PHOTOS["nissan-note"];
   return null;
 };
 const carSub = (v: RentalVehicle) => [v.bodyType ?? v.category, v.seats ? `${v.seats} seats` : null, v.features?.find((f) => /manual|automatic/i.test(f)) ?? null].filter(Boolean).join(" · ");
