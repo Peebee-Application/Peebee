@@ -193,6 +193,10 @@ test("Peebee Care Wave 1: Zero-PII Queue Display, Smart Waitlist Recovery, Diagn
     assert.equal(wCreate.status, 201);
     const { id: walletId } = (await wCreate.json()) as { id: string };
 
+    // Activate and fund sponsor Peebee wallet so real-money Care Account contribution succeeds
+    await client.execute({ sql: "INSERT OR IGNORE INTO personal_wallets (user_id, activated_by) VALUES ('u_sponsor', 'u_sponsor')", args: [] });
+    await client.execute({ sql: "UPDATE users SET wallet_balance = 200000 WHERE id = 'u_sponsor'", args: [] });
+
     const wTopup = await app.request(`/v1/care/family-wallets/${walletId}/topup`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${sponsorToken}` },

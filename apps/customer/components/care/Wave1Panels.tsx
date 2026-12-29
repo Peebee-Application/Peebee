@@ -11,6 +11,7 @@ import type {
   CareWaitlistEntry,
 } from "@peebee/shared";
 import { api, errorMessage } from "../../lib/api";
+import { FamilyCareAccountsPanel } from "./FamilyCareAccountsPanel";
 
 export const CARE_LOCALE_COPY: Record<
   CareLocale,
@@ -282,47 +283,13 @@ export function CareWaitlistRemindersWalletPanel({ locale }: { locale: CareLocal
         )}
       </div>
 
-      <div className="rounded-2xl bg-[var(--surface-1,#fff)] p-4 shadow-sm space-y-3">
-        <h2 className="text-base font-semibold">Family & Diaspora Care Wallets</h2>
-        <p className="text-xs text-[var(--ink-muted,#666)]">Fund a loved one’s verified clinic visits. Sponsors receive financial-only receipts—never private medical details.</p>
-        <form onSubmit={handleCreateWallet} className="flex flex-wrap items-center gap-2">
-          <div className="field-box flex-1 rounded-xl px-3 py-2">
-            <input type="text" required placeholder="Beneficiary label (e.g. Mum — Kampala)" value={walletLabel} onChange={(e) => setWalletLabel(e.target.value)} className="w-full text-sm outline-none" />
-          </div>
-          <button type="submit" className="rounded-xl bg-[var(--ink,#18181b)] px-4 py-2 text-xs font-medium text-white">
-            Create Care Wallet
-          </button>
-        </form>
-        {wallets.map((w) => (
-          <div key={w.id} className="rounded-xl border p-3 text-xs flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="font-semibold">{w.beneficiary_label}</p>
-              <p>Balance: UGX {Number(w.balance_ugx).toLocaleString()} · Limit: UGX {Number(w.monthly_limit_ugx).toLocaleString()}/mo</p>
-            </div>
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await api.careTopUpFamilyWallet(w.id, 50000);
-                setNotice(`Topped up UGX 50,000 (${res.receipt_ref}).`);
-                await load();
-              }}
-              className="rounded-lg border px-3 py-1 text-xs font-medium"
-            >
-              +UGX 50,000
-            </button>
-          </div>
-        ))}
-        {ledger.length > 0 && (
-          <div className="space-y-1 pt-2">
-            <p className="text-xs font-semibold">Financial-Only Receipts</p>
-            {ledger.slice(0, 5).map((l) => (
-              <div key={l.id} className="text-xs text-[var(--ink-muted,#555)]">
-                {l.receipt_ref} · {l.facility_name} · UGX {Number(l.amount_ugx).toLocaleString()} ({l.entry_type})
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <FamilyCareAccountsPanel
+        accounts={wallets}
+        ledger={ledger}
+        onRefresh={load}
+        onNotice={(msg) => setNotice(msg)}
+        onError={(msg) => setError(msg || null)}
+      />
     </section>
   );
 }
