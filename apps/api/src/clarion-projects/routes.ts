@@ -88,9 +88,13 @@ const project=(c:Context)=>access(c.req.param("projectId")!,actor(c),env(c));
 function publicSummary(p:Project){return {id:p.id,title:p.title,objective:p.public_summary,template:p.template,audience:p.audience,status:p.status,target_date:p.target_date,community_monitor:!!p.community_monitor,source_reference:p.community_monitor?p.source_reference:null};}
 function personalSummary(a:Access){const p=a.p;return {...publicSummary(p),objective:p.objective,finance_mode:p.finance_mode,role:a.role,invited:a.invited,group_owned:!!p.group_id,complexity:p.complexity};}
 async function batchChange(statements:DbStatement[]){try{await executeBatch(statements);}catch{throw conflict("The record changed. Refresh and try again.");}}
+export function kampalaProjectDate(nowMs: number): string {
+  return new Date(nowMs + 3 * 3_600_000).toISOString().slice(0, 10);
+}
 async function computeForecast(p:Project,milestones:Record<string,unknown>[],tasks:Record<string,unknown>[],sandbox:boolean){
-  const today=new Date().toISOString().slice(0,10);
-  const soon=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
+  const nowMs=Date.now();
+  const today=kampalaProjectDate(nowMs);
+  const soon=kampalaProjectDate(nowMs+3*86400000);
   const totalMilestones=milestones.length;
   const completedMilestones=milestones.filter(m=>m.status==="done").length;
   const blockedMilestones=milestones.filter(m=>m.status==="blocked").length;
@@ -109,7 +113,7 @@ async function computeForecast(p:Project,milestones:Record<string,unknown>[],tas
     const row=await get<{reported:number}>("SELECT COALESCE(SUM(amount_ugx),0) reported FROM clarion_project_expenses WHERE project_id=?",[p.id]);
     spentUgx=Number(row?.reported??0);
   }
-  return {completedMilestones,totalMilestones,remainingMilestones:totalMilestones-completedMilestones,overdueMilestones,blockedMilestones,dueSoonMilestones,completedTasks,totalTasks,overdueTasks,targetDate:p.target_date,daysToTarget,scheduleHealth,budgetCapUgx,committedUgx,spentUgx,remainingBudgetUgx};
+  return {calendarTimeZone:"Africa/Kampala",completedMilestones,totalMilestones,remainingMilestones:totalMilestones-completedMilestones,overdueMilestones,blockedMilestones,dueSoonMilestones,completedTasks,totalTasks,overdueTasks,targetDate:p.target_date,daysToTarget,scheduleHealth,budgetCapUgx,committedUgx,spentUgx,remainingBudgetUgx};
 }
 function csvCell(value:unknown){const raw=String(value??"").replace(/\r?\n/g," ");const safe=/^[=+\-@\t\r]/.test(raw)?"'"+raw:raw;return /[",]/.test(safe)?`"${safe.replaceAll('"','""')}"`:safe;}
 clarionProjectsRoutes.get(base,protectedPlanningRoute(async c=>{
