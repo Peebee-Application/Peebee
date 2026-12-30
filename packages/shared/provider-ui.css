@@ -391,7 +391,7 @@ a.pv-card:hover, button.pv-card:hover, .pv-card--interactive:hover { box-shadow:
    pv-row-then-cols (full-width first child, then two columns). Children with .pv-span-all stretch across. ---- */
 .pv-cols-2, .pv-cols-main-side, .pv-cols-3, .pv-row-then-cols { display: grid; gap: 16px; align-items: start; min-width: 0; }
 .pv-cols-2 > *, .pv-cols-main-side > *, .pv-cols-3 > *, .pv-row-then-cols > * { min-width: 0; }
-.pv-col { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.pv-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
 @media (min-width: 768px) { .pv-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1100px) {
   .pv-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }

@@ -11,12 +11,15 @@ import {
 import {
   ArrowRight,
   Award,
+  BookOpen,
   CheckCircle2,
   Circle,
   Compass,
   Download,
   Eye,
+  Layers,
   MessageSquare,
+  PlayCircle,
   Plus,
   Radio,
   School as SchoolIcon,
@@ -45,14 +48,7 @@ import {
   PageHeader,
   SectionTitle,
   SkeletonCards,
-  Stat,
-  Stats,
 } from "@peebee/shared/provider-ui";
-
-function greeting() {
-  const hour = new Date().getHours();
-  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-}
 
 export default function HomePage() {
   return providerHosted ? <HostedHome /> : <StandaloneHome />;
@@ -126,7 +122,6 @@ function HostedHome() {
   const streamSchools = (schools ?? []).filter(
     (s) => s.streams.includes(activeStream) && (!q || s.name.toLowerCase().includes(q)),
   );
-  const firstName = user?.name.split(" ")[0] ?? "there";
   const first = schools?.[0];
   const steps = [
     { done: totals.schools > 0, label: "Create your school", hint: "Name it and choose who you teach", href: "/schools?new=1" },
@@ -146,15 +141,15 @@ function HostedHome() {
   return (
     <div className="pz-page">
       <PageHeader
-        kicker={greeting() + ", " + firstName}
-        title="Learn"
+        kicker="Learn"
+        title="My courses"
         actions={
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => router.push("/create?studio=1")} className="pv-button pv-button--primary">
-              <Sparkles className="h-5 w-5" aria-hidden /> AI Course Studio
+            <button type="button" onClick={() => router.push("/create?studio=1")} className="pv-button">
+              <Sparkles className="h-4 w-4" aria-hidden /> AI Course Studio
             </button>
-            <ButtonLink href="/classroom" variant="secondary">
-              <Radio className="h-5 w-5" aria-hidden /> Host a live class
+            <ButtonLink href="/create" variant="primary">
+              <Plus className="h-4 w-4" aria-hidden /> Create course
             </ButtonLink>
           </div>
         }
@@ -172,33 +167,71 @@ function HostedHome() {
         </InfoBox>
       )}
 
-      <div className="pv-cols-main-side">
-        <div className="pv-col">
-          <Card className="pv-card--stack">
-            <div className="flex items-start gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/15 text-gold" aria-hidden>
-                <Sparkles className="h-5 w-5" />
-              </span>
-              <div className="min-w-0 flex-1 space-y-1">
-                <h2 className="text-xl font-bold text-ink">Create a course with AI</h2>
-                <p className="text-ink-500">Write what you want to study and AI creates the entire course.</p>
-              </div>
-            </div>
-            <div className="pv-actions">
-              <button type="button" onClick={() => router.push("/create?studio=1")} className="pv-button pv-button--primary">
-                <Sparkles className="h-5 w-5" aria-hidden /> Start creating
-              </button>
-            </div>
-          </Card>
+      <div className="pv-kpis pv-kpis--4" aria-label="Studio at a glance">
+        <div className="pv-kpi pv-kpi--hero">
+          <span className="pv-well"><BookOpen size={20} aria-hidden /></span>
+          <span className="pv-kpi-label">Courses</span>
+          <strong className="pv-kpi-value">{schools === null ? "–" : totals.courses + createdCourses.length}</strong>
+          <span className="pv-kpi-sub">{schools === null ? "Loading…" : `${totals.published} published · ${createdCourses.length} AI courses`}</span>
+        </div>
+        <div className="pv-kpi">
+          <span className="pv-well pv-well--gold"><SchoolIcon size={20} aria-hidden /></span>
+          <span className="pv-kpi-label">Schools</span>
+          <strong className="pv-kpi-value">{schools === null ? "–" : totals.schools}</strong>
+          <span className="pv-kpi-sub">Active educator workspaces</span>
+        </div>
+        <div className="pv-kpi">
+          <span className="pv-well pv-well--green"><Layers size={20} aria-hidden /></span>
+          <span className="pv-kpi-label">Classes</span>
+          <strong className="pv-kpi-value">{schools === null ? "–" : totals.classes}</strong>
+          <span className="pv-kpi-sub pv-kpi-sub--up">Across {schools === null ? "0" : totals.schools} {totals.schools === 1 ? "school" : "schools"}</span>
+        </div>
+        <div className="pv-kpi">
+          <span className="pv-well pv-well--blue"><PlayCircle size={20} aria-hidden /></span>
+          <span className="pv-kpi-label">Lessons</span>
+          <strong className="pv-kpi-value">{schools === null ? "–" : totals.lessons}</strong>
+          <span className="pv-kpi-sub">{schools === null ? "" : `${totals.published}/${totals.courses} courses live`}</span>
+        </div>
+      </div>
+
+      {(createdCourses.length > 0 || enrolledCourses.length > 0) && (
+        <section className="pv-card pv-card--pad overflow-hidden" aria-label="Courses library">
           <MyCoursesLibrary
             createdCourses={createdCourses}
             enrolledCourses={enrolledCourses}
             currentUserId={user?.id}
             onRefresh={load}
-            layout="carousel"
-            maxItems={5}
+            layout="grid"
+            maxItems={6}
             seeAllHref="/my-courses"
           />
+        </section>
+      )}
+
+      {createdCourses.length === 0 && enrolledCourses.length === 0 && (
+        <Card className="pv-card--stack">
+          <div className="flex items-start gap-3">
+            <span className="pv-well" aria-hidden>
+              <Sparkles className="h-5 w-5" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <h2 className="text-xl font-bold text-ink">Create a course with AI</h2>
+              <p className="text-ink-500">Write what you want to teach and AI creates the entire course.</p>
+            </div>
+          </div>
+          <div className="pv-actions">
+            <button type="button" onClick={() => router.push("/create?studio=1")} className="pv-button pv-button--primary">
+              <Sparkles className="h-4 w-4" aria-hidden /> Start creating
+            </button>
+            <ButtonLink href="/classroom">
+              <Radio className="h-4 w-4" aria-hidden /> Host a live class
+            </ButtonLink>
+          </div>
+        </Card>
+      )}
+
+      <div className="pv-cols-main-side">
+        <div className="pv-col">
           {schools !== null && next && (
             <Card className="pv-card--stack">
               <p className="pv-kicker">Next step · {doneCount}/{steps.length}</p>
@@ -208,11 +241,11 @@ function HostedHome() {
                 <ButtonLink href={next.href} variant="primary">
                   {totals.schools === 0 ? (
                     <>
-                      <Plus className="h-5 w-5" aria-hidden /> Create your school
+                      <Plus className="h-4 w-4" aria-hidden /> Create your school
                     </>
                   ) : (
                     <>
-                      {next.label} <ArrowRight className="h-5 w-5" aria-hidden />
+                      {next.label} <ArrowRight className="h-4 w-4" aria-hidden />
                     </>
                   )}
                 </ButtonLink>
@@ -239,7 +272,7 @@ function HostedHome() {
               action={
                 totals.schools === 0 || !q ? (
                   <ButtonLink href="/schools?new=1" variant="primary">
-                    <Plus className="h-5 w-5" aria-hidden /> Create a school
+                    <Plus className="h-4 w-4" aria-hidden /> Create a school
                   </ButtonLink>
                 ) : undefined
               }
@@ -273,13 +306,6 @@ function HostedHome() {
         </div>
 
         <div className="pv-col">
-          <SectionTitle title="Studio at a glance" />
-          <Stats>
-            <Stat label="Schools" value={schools === null ? "–" : totals.schools} />
-            <Stat label="Classes" value={schools === null ? "–" : totals.classes} />
-            <Stat label="Live courses" value={schools === null ? "–" : totals.published + "/" + totals.courses} />
-            <Stat label="Lessons" value={schools === null ? "–" : totals.lessons} />
-          </Stats>
           {schools !== null && next && (
             <>
               <SectionTitle title="Get your first course live" />
