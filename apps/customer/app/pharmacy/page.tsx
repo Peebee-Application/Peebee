@@ -183,7 +183,7 @@ export default function PharmacyPage() {
         <h1 id="pharmacy-title" tabIndex={-1} className="outline-none">Pharmacy &amp; Health</h1>
       </div>
 
-      <button type="button" onClick={() => openRx(null)} className="buyx-rxh" aria-label="Send your prescription">
+      <button type="button" onClick={() => openRx(null)} className="buyx-rxh" aria-label="Have a prescription? Send your slip">
         <span className="buyx-rxh__th"><img src="/practice-buy/redesign/prescription-slip.webp" alt="" /></span>
         <span className="buyx-rxh__bd">
           <span>
