@@ -1,250 +1,148 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { Clock, Flame, Percent, Star, type LucideIcon } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { BuyFilterSheet, activeFilterCount, type BuyFilterValue } from "../../components/buy/BuyFilterSheet";
+import { BuyProductCard } from "../../components/buy/BuyProductCard";
+import { BuySearchBar } from "../../components/buy/BuySearchBar";
+import { BuyCategoryIcons, BuyHeroRow, BuyNearList, BuySection, BuyThreeCards, BuyTitleRow, BuyTrust, useMultiCartGuard } from "../../components/buy/BuyVertical";
+import { fetchHardwareHome, fetchHardwareSearch, type HardwareHome, type HardwareProduct } from "../../lib/buy-redesign";
+import { useCustomerLocation } from "../../lib/location";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://api.peebee.online";
-
-type HardwareCard = {
-  key: string;
-  slug: string;
-  enabled: boolean;
-  label: string;
-  imageUrl: string;
+const PHOTO: Record<string, string> = {
+  building: "/practice-buy/redesign/hw-building.webp",
+  tools: "/practice-buy/redesign/hw-tools.webp",
+  garden: "/practice-buy/redesign/hw-garden.webp",
 };
+const SOURCE_ICON: Record<string, LucideIcon> = { bestsellers: Flame, on_sale: Percent, featured: Star, recently_bought: Clock };
+const SORT_PARAM: Record<string, string> = { "Lowest price": "price_asc", Newest: "newest" };
 
-type HardwareCategory = {
-  id: string;
-  slug: string;
-  label: string;
-  imageUrl: string | null;
-};
-
-type HardwareProduct = {
-  id: string;
-  title: string;
-  price: number;
-  compare_at_price?: number | null;
-  image_url?: string | null;
-  storeName?: string;
-  sizeClass?: string | null;
-  requiresVehicle?: string | null;
-};
-
-type HardwareStore = {
-  id: string;
-  name: string;
-  slug: string;
-  address?: string | null;
-  distanceKm?: number | null;
-  openNow?: boolean;
-  minOrderAmount?: number;
-  deliveryTypeLabels?: string[];
-};
+/** The default card art is a line icon; the redesigned cards want photos. */
+const cardImage = (key: string, url: string) => (!url || url.startsWith("/practice-buy/hardware/") ? PHOTO[key] ?? url : url);
 
 export default function HardwarePage() {
-  const [cards, setCards] = useState<HardwareCard[]>([]);
-  const [categories, setCategories] = useState<HardwareCategory[]>([]);
-  const [hero, setHero] = useState<{ title: string; source: string; items: HardwareProduct[] } | null>(null);
-  const [deals, setDeals] = useState<HardwareProduct[]>([]);
-  const [stores, setStores] = useState<HardwareStore[]>([]);
+  return <Suspense fallback={null}><HardwareHomeScreen /></Suspense>;
+}
+
+function HardwareHomeScreen() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const { lat, lng } = useCustomerLocation();
+  const [home, setHome] = useState<HardwareHome | null>(null);
+  const [error, setError] = useState(false);
   const [query, setQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<string>("");
-  const [searchResults, setSearchResults] = useState<HardwareProduct[] | null>(null);
-  const [error, setError] = useState("");
+  const category = params.get("cat") ?? "";
+  const [filters, setFilters] = useState<BuyFilterValue>({});
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [results, setResults] = useState<HardwareProduct[] | null>(null);
+  const guard = useMultiCartGuard();
 
   useEffect(() => {
-    void (async () => {
-      try {
-        const res = await fetch(`${API_BASE}/v1/hardware/home`);
-        if (!res.ok) {
-          setError("Hardware is temporarily unavailable.");
-          return;
-        }
-        const data = await res.json();
-        setCards((data.cards || []).filter((c: HardwareCard) => c.enabled));
-        setCategories(data.categories || []);
-        setHero(data.hero || null);
-        setDeals(data.deals || []);
-        setStores(data.stores || []);
-      } catch {
-        setError("Could not load Hardware.");
-      }
-    })();
-  }, []);
+    const ctrl = new AbortController();
+    fetchHardwareHome({ lat, lng }, ctrl.signal)
+      .then((h) => { setHome(h); setError(false); })
+      .catch((e: unknown) => { if ((e as { name?: string }).name !== "AbortError") setError(true); });
+    return () => ctrl.abort();
+  }, [lat, lng]);
 
-  async function runSearch(nextQuery: string, nextCategory: string) {
-    const trimmed = nextQuery.trim();
-    if (!trimmed && !nextCategory) {
-      setSearchResults(null);
-      return;
-    }
-    const params = new URLSearchParams();
-    if (trimmed) params.set("q", trimmed);
-    if (nextCategory) params.set("category", nextCategory);
-    const res = await fetch(`${API_BASE}/v1/hardware/search?${params.toString()}`);
-    if (res.ok) {
-      const data = await res.json();
-      setSearchResults(data.items || []);
-    }
+  const searching = query.trim().length > 0 || category !== "" || activeFilterCount(filters) > 0;
+  const sort = SORT_PARAM[filters.sort?.[0] ?? ""];
+  useEffect(() => {
+    if (!searching) return;
+    const ctrl = new AbortController();
+    const id = window.setTimeout(() => {
+      fetchHardwareSearch({ q: query, category, sort }, ctrl.signal).then((r) => setResults(r.items ?? [])).catch(() => setResults([]));
+    }, 220);
+    return () => { window.clearTimeout(id); ctrl.abort(); };
+  }, [searching, query, category, sort]);
+
+  const categories = home?.categories ?? [];
+  const tabs = useMemo(() => [{ id: "", label: "All" }, ...categories.map((c) => ({ id: c.slug, label: c.label }))], [categories]);
+  const setCategory = (slug: string) => router.replace(slug ? `/hardware?cat=${encodeURIComponent(slug)}` : "/hardware", { scroll: false });
+
+  const card = (p: HardwareProduct, size: "compact" | "featured" = "compact", tag?: string | null) => (
+    <div key={p.id} role="listitem" className={size === "featured" ? "buyx-rowcard buyx-rowcard--big" : "buyx-rowcard"}>
+      <BuyProductCard
+        product={{ ...p, store_name: p.storeName ?? p.store_name ?? null }}
+        size={size}
+        tag={tag}
+        fallbackCategory="hardware"
+        href={p.href}
+        onAdd={() => guard.add({ productId: p.id, storeId: p.store_id ?? "", storeName: p.storeName ?? p.store_name, title: p.title, price: Number(p.price) || 0, compareAtPrice: p.compare_at_price ?? undefined, imageUrl: p.image_url ?? undefined, category: "hardware" })}
+      />
+    </div>
+  );
+
+  const hero = home?.hero;
+  const HeroIcon = SOURCE_ICON[hero?.source ?? "featured"] ?? Star;
+  const cards = (home?.cards ?? []).filter((c) => c.enabled).map((c) => ({ key: c.key, label: c.label, image: cardImage(c.key, c.imageUrl), href: `/hardware?cat=${encodeURIComponent(c.slug)}` }));
+
+  if (home && home.enabled === false) {
+    return (
+      <div className="buyx-page customer-nav-content-clearance mx-auto max-w-lg">
+        <BuyTitleRow title="Hardware" id="hardware-title" />
+        <p className="buyx-empty" style={{ marginTop: 16 }}>Hardware isn&rsquo;t open in your area yet.</p>
+      </div>
+    );
   }
 
   return (
-    <main className="mx-auto max-w-lg space-y-5 px-4 pb-28 pt-4">
-      <h1 className="page-title">Hardware</h1>
+    <div className="buyx-page customer-nav-content-clearance mx-auto max-w-lg" data-testid="hardware-home">
+      <BuyTitleRow title="Hardware" id="hardware-title" />
+      <BuyThreeCards cards={cards} />
+      <BuySearchBar
+        tabs={tabs}
+        activeId={category}
+        onSelect={setCategory}
+        query={query}
+        onQueryChange={setQuery}
+        ariaLabel="Hardware categories"
+        onFilterClick={() => setFilterOpen(true)}
+        filterCount={activeFilterCount(filters)}
+      />
 
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && !home && <p className="buyx-empty" role="alert" style={{ marginTop: 16 }}>Couldn&rsquo;t load Hardware. Pull to refresh or try again soon.</p>}
+      {!home && !error && <div className="buyx-skel" style={{ marginTop: 20 }} aria-hidden="true"><i /><i /></div>}
 
-      {cards.length > 0 && (
-        <section className="grid grid-cols-3 gap-2.5">
-          {cards.map((card) => (
-            <button
-              key={card.key}
-              type="button"
-              onClick={() => {
-                setSelectedCategory(card.slug);
-                void runSearch(query, card.slug);
-              }}
-              className="overflow-hidden rounded-2xl border border-black/10 bg-surface-raised text-left"
-            >
-              <img src={card.imageUrl} alt={card.label} className="h-20 w-full object-cover" />
-              <div className="px-2 py-1.5 text-xs font-semibold text-ink">{card.label}</div>
-            </button>
-          ))}
-        </section>
+      {searching ? (
+        <BuySection title={results == null ? "Searching…" : `${results.length} result${results.length === 1 ? "" : "s"}`} label="Hardware results">
+          {results && results.length === 0 ? <p className="buyx-empty">Nothing matches yet. Try another word or category.</p> : (
+            <div className="buyx-grid" role="list">{(results ?? []).map((p) => card(p))}</div>
+          )}
+        </BuySection>
+      ) : home && (
+        <>
+          {hero && hero.items.length > 0 && (
+            <BuyHeroRow title={hero.title} icon={HeroIcon}>
+              {hero.items.slice(0, 6).map((p, i) => card(p, "featured", hero.source === "bestsellers" ? `#${i + 1}` : null))}
+            </BuyHeroRow>
+          )}
+          {categories.length > 0 && (
+            <BuySection title="Categories">
+              <BuyCategoryIcons items={categories.map((c) => ({ key: c.slug, label: c.label.replace(/ & aggregates| materials/i, ""), image: c.imageUrl }))} activeKey={category} onPick={setCategory} />
+            </BuySection>
+          )}
+          {home.deals.length > 0 && (
+            <BuySection title="Deals today">
+              <div className="buyx-row" role="list">{home.deals.slice(0, 8).map((p) => card(p))}</div>
+            </BuySection>
+          )}
+          {home.stores.length > 0 ? (
+            <BuySection title="Hardware stores near you">
+              <BuyNearList stores={home.stores.slice(0, 4).map((s) => ({
+                id: s.id, name: s.name, image: s.banner_url ?? s.logo_url ?? null, open: s.openNow, distanceKm: s.distanceKm,
+                line: [...(s.deliveryTypeLabels ?? []).slice(0, 2).map((l, i) => (i === 0 ? `${l} delivery` : l)), "Pickup"].join(" · "),
+              }))} />
+            </BuySection>
+          ) : (
+            <p className="buyx-empty" style={{ marginTop: 24 }}>No approved hardware stores near you yet.</p>
+          )}
+        </>
       )}
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void runSearch(query, selectedCategory);
-        }}
-        className="field-box flex items-center gap-2 rounded-xl px-3 py-2"
-      >
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search cement, tools, paint..."
-          className="w-full text-sm outline-none"
-        />
-        <button type="submit" className="text-xs font-semibold text-ink">
-          Search
-        </button>
-      </form>
-
-      {categories.length > 0 && (
-        <div className="filter-bar flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Hardware categories">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!selectedCategory}
-            onClick={() => {
-              setSelectedCategory("");
-              void runSearch(query, "");
-            }}
-          >
-            All
-          </button>
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              role="tab"
-              aria-selected={selectedCategory === cat.slug}
-              onClick={() => {
-                setSelectedCategory(cat.slug);
-                void runSearch(query, cat.slug);
-              }}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {searchResults && (
-        <section className="space-y-2">
-          <h2 className="text-base font-bold text-ink">Results ({searchResults.length})</h2>
-          <div className="grid grid-cols-2 gap-3">
-            {searchResults.map((p) => (
-              <div key={p.id} className="rounded-2xl border border-black/10 p-2.5">
-                {p.image_url && <img src={p.image_url} alt={p.title} className="h-24 w-full rounded-xl object-cover" />}
-                <div className="mt-2 text-sm font-semibold text-ink">{p.title}</div>
-                <div className="text-xs opacity-70">{p.storeName}</div>
-                <div className="mt-1 text-sm font-bold text-ink">UGX {Number(p.price).toLocaleString()}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {!searchResults && hero && hero.items.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-base font-bold text-ink">{hero.title}</h2>
-          <div className="grid grid-cols-2 gap-3">
-            {hero.items.slice(0, 4).map((p) => (
-              <div key={p.id} className="rounded-2xl border border-black/10 p-2.5">
-                {p.image_url && <img src={p.image_url} alt={p.title} className="h-24 w-full rounded-xl object-cover" />}
-                <div className="mt-2 text-sm font-semibold text-ink">{p.title}</div>
-                <div className="mt-1 text-sm font-bold text-ink">UGX {Number(p.price).toLocaleString()}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {!searchResults && deals.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-base font-bold text-ink">Deals</h2>
-          <div className="grid grid-cols-2 gap-3">
-            {deals.slice(0, 6).map((p) => (
-              <div key={p.id} className="rounded-2xl border border-black/10 p-2.5">
-                {p.image_url && <img src={p.image_url} alt={p.title} className="h-24 w-full rounded-xl object-cover" />}
-                <div className="mt-2 text-sm font-semibold text-ink">{p.title}</div>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-sm font-bold text-ink">UGX {Number(p.price).toLocaleString()}</span>
-                  {p.compare_at_price && (
-                    <span className="text-xs line-through opacity-60">UGX {Number(p.compare_at_price).toLocaleString()}</span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section className="space-y-2">
-        <h2 className="text-base font-bold text-ink">Hardware stores near you</h2>
-        {stores.length === 0 ? (
-          <p className="text-sm opacity-70">No approved hardware stores yet.</p>
-        ) : (
-          <div className="space-y-2.5">
-            {stores.map((s) => (
-              <Link
-                key={s.id}
-                href={`/store/${s.slug}`}
-                className="block rounded-2xl border border-black/10 p-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-ink">{s.name}</span>
-                  <span className="text-xs font-medium opacity-75">{s.openNow ? "Open" : "Closed"}</span>
-                </div>
-                <div className="mt-0.5 text-xs opacity-70">
-                  {s.address || "Kampala"}
-                  {s.distanceKm != null ? ` · ${s.distanceKm} km` : ""}
-                  {s.minOrderAmount ? ` · Min UGX ${s.minOrderAmount.toLocaleString()}` : ""}
-                </div>
-                {s.deliveryTypeLabels && s.deliveryTypeLabels.length > 0 && (
-                  <div className="mt-1 text-xs font-medium text-ink opacity-85">
-                    {s.deliveryTypeLabels.join(" · ")}
-                  </div>
-                )}
-              </Link>
-            ))}
-          </div>
-        )}
-      </section>
-    </main>
+      <BuyTrust />
+      <BuyFilterSheet open={filterOpen} onClose={() => setFilterOpen(false)} value={filters} onChange={setFilters} resultCount={searching && results ? results.length : undefined} />
+      {guard.sheet}
+    </div>
   );
 }

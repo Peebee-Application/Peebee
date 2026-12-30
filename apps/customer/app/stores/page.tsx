@@ -1,33 +1,22 @@
 "use client";
 
-import { MarketFeaturedProducts } from "../../components/marketplace/MarketFeaturedProducts";
-import {
-  Building2,
-  MapPin,
-  RefreshCw,
-  ShoppingBag,
-  ShoppingBasket,
-  Store,
-  Truck,
-} from "lucide-react";
+import { Building2, ChevronDown, RefreshCw, ShoppingBag, Store, Truck } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BottomDrawer } from "../../components/BottomDrawer";
+import { BuySearchBar } from "../../components/buy/BuySearchBar";
+import { BuyFilterSheet, activeFilterCount, radiusKmFromFilter, type BuyFilterValue } from "../../components/buy/BuyFilterSheet";
+import { BuyProductCard } from "../../components/buy/BuyProductCard";
+import { BuySection, BuyTrust } from "../../components/buy/BuyVertical";
 import { api, errorMessage } from "../../lib/api";
 import { retailDirectoryStatus } from "../../lib/retail-directory";
 import { LiveStreamChannel, LiveStreamViewer, PinnedProduct } from "../../components/LiveStreamViewer";
 import { CartDrawer } from "../../components/CartDrawer";
 import { ShoppingExtras } from "../../components/shopping/ShoppingExtras";
 import { useCustomerLocation, formatDistanceKm, haversineKm } from "../../lib/location";
-import { addToCart as addMarketplaceCartItem } from "../../lib/cart";
-import { FilterSearchBar } from "../../components/FilterSearchBar";
-import { useStickyExpand } from "../../components/buy/motion";
-import {
-  MarketProductCard,
-  type MarketVariant,
-  defaultVariant,
-  PromoBanner,
-} from "../../components/marketplace/MarketplaceUI";
-import { CollectionHero, LiveRail, useCollectionTitleFocus } from "../../components/shopping/collection";
+import { addToCart as addMarketplaceCartItem, useCart } from "../../lib/cart";
+import { type MarketVariant, defaultVariant } from "../../components/marketplace/MarketplaceUI";
+import { useCollectionTitleFocus } from "../../components/shopping/collection";
 
 type DepartmentKey = "all" | "fashion" | "beauty" | "electronics" | "home_kitchen";
 
@@ -104,6 +93,15 @@ const DEPARTMENT_LABEL: Record<string, string> = {
 };
 
 const PAGE_SIZE = 24;
+
+/** The four department tiles on Stores. */
+const STORE_KINDS: Array<{ id: DepartmentKey; label: string; image: string }> = [
+  { id: "fashion", label: "Fashion", image: "/practice-buy/redesign/st-fashion.webp" },
+  { id: "electronics", label: "Tech", image: "/practice-buy/redesign/st-tech.webp" },
+  { id: "beauty", label: "Beauty", image: "/practice-buy/redesign/st-beauty.webp" },
+  { id: "home_kitchen", label: "Home", image: "/practice-buy/redesign/st-home.webp" },
+];
+const MALL_PHOTOS = ["/practice-buy/redesign/st-mall1.webp", "/practice-buy/redesign/st-mall2.webp", "/practice-buy/redesign/st-mall3.webp"];
 const ugx = (val: number) => `UGX ${Math.round(Number(val)).toLocaleString("en-UG")}`;
 const truthy = (v: unknown) => v === true || v === 1 || v === "1";
 
@@ -363,269 +361,184 @@ export default function StoresPage() {
     [featuredProducts, q],
   );
 
-  const filterBarRef = useRef<HTMLDivElement>(null);
-  useStickyExpand(filterBarRef, 70);
   useCollectionTitleFocus("stores-title");
-
-  const heroSlides = [
-    ...liveChannels.slice(0, 2).map((c) => ({
-      id: `live-${c.id}`,
-      title: c.live_channel_title || `Live from ${c.name}`,
-      subtitle: c.name,
-      imageUrl: c.banner_url || c.logo_url,
-      cta: "Watch",
-      onCta: () => handleOpenLive(c),
-    })),
-    ...filteredStores.filter((s) => s.banner_url || s.logo_url).slice(0, 4).map((s) => ({
-      id: s.id,
-      title: s.name,
-      subtitle: s.mall_name ? `${s.mall_name} · Independent merchant` : DEPARTMENT_LABEL[s.department || "general"],
-      imageUrl: s.banner_url || s.logo_url,
-      href: `/store/${s.id}`,
-    })),
-  ];
-
-  const activeDeptMeta = RETAIL_DEPARTMENTS.find((d) => d.id === selectedDepartment) ?? RETAIL_DEPARTMENTS[0]!;
+  const [mallSheet, setMallSheet] = useState(false);
+  const [filters, setFilters] = useState<BuyFilterValue>({});
+  const [filterOpen, setFilterOpen] = useState(false);
+  const inCart = useCart();
+  const qty = (id: string) => inCart.items.filter((i) => i.productId === id).reduce((n, i) => n + i.quantity, 0);
+  const radius = radiusKmFromFilter(filters);
+  const nearStores = filteredStores.filter((st) => radius == null || st.distance_km == null || st.distance_km <= radius);
+  const featuredStores = nearStores.filter((st) => st.banner_url || st.logo_url).slice(0, 6);
+  const deptCount = (id: DepartmentKey) => stores.filter((st) => st.department === id).length;
+  const selectedMall = malls.find((m) => m.id === selectedMallId) ?? null;
 
   return (
-    <div className="shop-page mx-auto max-w-xl space-y-5 px-4 pb-28 pt-5">
-      <div className="flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 id="stores-title" tabIndex={-1} className="page-title outline-none">Retail Stores</h1>
-          <p className="mt-0.5 text-xs text-ink-500">{activeDeptMeta.summary}</p>
-        </div>
-        <Link
-          href="/shoplist"
-          className="flex shrink-0 items-center gap-1.5 rounded-full bg-[rgb(var(--surface-muted))] px-3.5 py-2 text-xs font-semibold text-ink transition hover:text-gold"
-        >
-          <span>Saved</span>
-          <ShoppingBag className="h-3.5 w-3.5 text-gold" />
-        </Link>
+    <div className="buyx-page customer-nav-content-clearance mx-auto max-w-lg">
+      <div className="buyx-title">
+        <h1 id="stores-title" tabIndex={-1} className="outline-none">Stores</h1>
+        {malls.length > 0 && (
+          <button type="button" className="buyx-mallp" onClick={() => setMallSheet(true)} aria-haspopup="dialog">
+            <Building2 size={16} strokeWidth={2.4} aria-hidden />{selectedMall ? selectedMall.name : "All malls"}<ChevronDown size={16} strokeWidth={2.4} aria-hidden />
+          </button>
+        )}
       </div>
+
+      <div className="buyx-kinds" role="group" aria-label="Departments">
+        {STORE_KINDS.map((k) => (
+          <button key={k.id} type="button" aria-pressed={selectedDepartment === k.id} className={`buyx-kd${selectedDepartment === k.id ? " is-on" : ""}`} onClick={() => setSelectedDepartment(selectedDepartment === k.id ? "all" : k.id)}>
+            <img src={k.image} alt="" />
+            <span className="buyx-kd__gr" aria-hidden />
+            {deptCount(k.id) > 0 && <span className="buyx-kd__n"><Store size={12} strokeWidth={2.6} aria-hidden />{deptCount(k.id)}</span>}
+            <b>{k.label}</b>
+          </button>
+        ))}
+      </div>
+
+      <BuySearchBar
+        tabs={RETAIL_DEPARTMENTS.map((d) => ({ id: d.id, label: d.label }))}
+        activeId={selectedDepartment}
+        onSelect={(id) => setSelectedDepartment(id as DepartmentKey)}
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
+        ariaLabel="Retail departments"
+        onFilterClick={() => setFilterOpen(true)}
+        filterCount={activeFilterCount(filters)}
+      />
       <ShoppingExtras />
 
-      {/* Department-first navigation bar */}
-      <div ref={filterBarRef} className="buy-collection__bar" data-sticky-top-bar="">
-        <FilterSearchBar
-          tabs={RETAIL_DEPARTMENTS.map((d) => ({ id: d.id, label: d.label }))}
-          activeId={selectedDepartment}
-          onSelect={(id) => setSelectedDepartment(id as DepartmentKey)}
-          query={searchQuery}
-          onQueryChange={setSearchQuery}
-          placeholder="Search stores, malls, departments…"
-          ariaLabel="Retail departments"
-          searchAriaLabel="Search retail stores"
-        />
-      </div>
-
-      {/* Optional verified physical mall grouping filter (grouping only — tenants are independent merchants) */}
-      {malls.length > 0 && (
-        <section className="space-y-2" aria-label="Verified malls">
-          <div className="flex items-center justify-between text-xs">
-            <span className="inline-flex items-center gap-1.5 font-bold text-ink">
-              <Building2 className="h-3.5 w-3.5 text-gold" aria-hidden />
-              Verified malls &amp; plazas
-            </span>
-            <span className="text-[11px] text-ink-500">Location grouping · independent merchants</span>
-          </div>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => setSelectedMallId(null)}
-              className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                selectedMallId === null
-                  ? "border-gold bg-gold/15 text-ink"
-                  : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500"
-              }`}
-            >
-              All locations
-            </button>
-            {malls.map((mall) => (
-              <button
-                key={mall.id}
-                type="button"
-                onClick={() => setSelectedMallId(selectedMallId === mall.id ? null : mall.id)}
-                className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                  selectedMallId === mall.id
-                    ? "border-gold bg-gold/15 text-ink"
-                    : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500"
-                }`}
-              >
-                {mall.name} ({mall.storeCount})
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {isDemoCatalog && (
-        <div className="rounded-[20px] border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800">
-          Sandbox preview catalogue shown — switch to live verified stores once merchants are active in this area.
+      {error && (
+        <div role="alert" className="buyx-empty" style={{ marginTop: 16 }}>
+          <p>{error}</p>
+          <button type="button" className="buyx-link" style={{ marginTop: 8 }} onClick={() => void loadData()}><RefreshCw className="mr-1 inline h-4 w-4" aria-hidden />Retry</button>
         </div>
       )}
 
-      <PromoBanner
-        eyebrow={isDemoCatalog ? "Preview catalogue" : "Verified local merchants"}
-        title="Browse participating stores by department"
-        body="See the delivery fee for your address before you order. Per-store minimums apply to each store's catalogue subtotal before discounts."
-        icon={<ShoppingBasket className="h-8 w-8" aria-hidden />}
-      />
-
-      <CollectionHero slides={heroSlides} label="Featured stores" />
-      <LiveRail shops={liveChannels} onOpen={handleOpenLive} />
-
-      {/* PRIMARY: Department-First Participating Stores Directory */}
-      <section className="space-y-3" aria-label="Participating retail stores">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold tracking-tight text-ink">
-            {selectedDepartment === "all" ? "Nearby Participating Stores" : `${activeDeptMeta.label} Directory`}
-          </h2>
-          <span className="text-xs font-medium text-ink-500">
-            {directoryStatus.count}
-          </span>
-        </div>
-
-        {loading ? (
-          <div className="space-y-3">
-            {[1, 2, 3].map((n) => (
-              <div
-                key={n}
-                className="h-24 animate-pulse rounded-[24px] bg-[rgb(var(--surface-muted))]"
-              />
-            ))}
-          </div>
-        ) : error ? (
-          <div
-            role="alert"
-            className="rounded-[24px] border border-red-500/25 bg-red-500/10 p-6 text-center space-y-3"
-          >
-            <p className="text-sm font-semibold text-red-700">{error}</p>
-            <button
-              type="button"
-              onClick={() => void loadData()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-gold px-5 py-2 text-xs font-bold text-ink-gold"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-              Retry
-            </button>
-          </div>
-        ) : filteredStores.length === 0 ? (
-          <div className="rounded-[24px] bg-[rgb(var(--surface-muted))] p-8 text-center text-sm text-ink-500 space-y-2">
-            <Store className="mx-auto h-7 w-7 text-ink-500/60" aria-hidden />
-            <p className="font-semibold text-ink">{directoryStatus.emptyTitle}</p>
-            <p className="text-xs">{directoryStatus.emptyHelp}</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {filteredStores.map((s) => {
-              const open = s.open_now != null ? s.open_now : truthy(s.is_open ?? 1);
-              const fulfilment = [
-                truthy(s.delivery_enabled ?? 1) ? "Delivery" : null,
-                truthy(s.pickup_enabled) ? "Pickup" : null,
-              ].filter(Boolean).join(" · ") || "Check store";
-              const deptLabel = DEPARTMENT_LABEL[s.department || "general"] ?? "Retail Store";
+      {featuredStores.length > 0 && (
+        <BuySection title="Featured stores">
+          <div className="buyx-row" role="list">
+            {featuredStores.map((st) => {
+              const open = st.open_now ?? truthy(st.is_open ?? 1);
               return (
-                <Link
-                  key={s.id}
-                  href={`/store/${s.id}`}
-                  className="flex items-center gap-3.5 rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3.5 shadow-[var(--shadow-card)] transition hover:shadow-[var(--shadow-card-hover)] active:scale-[0.98]"
-                >
-                  <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-[18px] bg-[rgb(var(--surface-muted))]">
-                    {s.logo_url ? (
-                      <img
-                        src={s.logo_url}
-                        alt={s.name}
-                        className="h-full w-full object-cover"
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
-                          const fb = e.currentTarget.nextElementSibling as HTMLElement | null;
-                          if (fb) fb.style.display = "flex";
-                        }}
-                      />
-                    ) : null}
-                    <div
-                      style={{ display: s.logo_url ? "none" : "flex" }}
-                      className="h-full w-full items-center justify-center bg-gold/20 font-bold text-gold text-lg"
-                    >
-                      {s.name.slice(0, 2).toUpperCase()}
-                    </div>
-                    {s.is_live ? (
-                      <span className="absolute bottom-1 inset-x-1 rounded-full bg-red-600 text-center text-[7px] font-black uppercase text-white animate-pulse">
-                        LIVE
-                      </span>
-                    ) : null}
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-bold text-sm text-ink truncate">{s.name}</h3>
-                      <span className="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-gold/15 text-gold border border-gold/25">
-                        {s.distance_km != null ? formatDistanceKm(s.distance_km) : "Distance unavailable"}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] font-semibold text-ink-500 truncate">
-                      <span className={open ? "text-emerald-700" : "text-red-600"}>{open ? "Open" : "Closed"}</span>
-                      {` · ${deptLabel}`}
-                      {s.mall_name ? ` · ${s.mall_name}` : ""}
-                    </p>
-                    <p className="mt-0.5 text-xs text-ink-500 line-clamp-1">
-                      {s.address ? `${s.address.split(",")[0]} · ` : ""}
-                      {s.description || (isDemoCatalog ? "Preview merchant" : "Independent verified Peebee merchant")}
-                    </p>
-                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-ink-500">
-                      <span className="flex items-center gap-1 text-gold">
-                        <Truck className="h-3 w-3" aria-hidden /> {fulfilment}
-                      </span>
-                      <span>{formatEffectiveMinimum(s.min_order_amount)}</span>
-                      {s.inventory_mode === "confirm_availability" && (
-                        <span className="text-[10px] text-amber-700">Merchant confirms stock</span>
-                      )}
-                    </div>
-                  </div>
+                <Link key={st.id} href={`/store/${st.id}`} className="buyx-fs" role="listitem">
+                  <span className="buyx-fs__cv block">
+                    <img src={st.banner_url || st.logo_url || ""} alt="" loading="lazy" />
+                    <span className="buyx-fs__gr" aria-hidden />
+                    <span className={`buyx-os${open ? "" : " is-closed"}`}><i />{open ? "Open" : "Closed"}</span>
+                    <span className="buyx-fs__lg">{st.logo_url ? <img src={st.logo_url} alt="" /> : <Store className="h-6 w-6" aria-hidden />}</span>
+                  </span>
+                  <span className="buyx-fs__bd block">
+                    <span className="buyx-fs__nm block">{st.name}</span>
+                    <span className="buyx-fs__mt">{[st.distance_km != null ? formatDistanceKm(st.distance_km) : null, st.mall_name].filter(Boolean).join(" · ") || DEPARTMENT_LABEL[st.department || "general"]}</span>
+                    <span className="buyx-fs__tags">
+                      <span>{DEPARTMENT_LABEL[st.department || "general"]?.split(" & ")[0]}</span>
+                      {truthy(st.delivery_enabled ?? 1) ? <span className="is-gold"><Truck size={13} strokeWidth={2.4} aria-hidden />Delivery</span> : truthy(st.pickup_enabled) ? <span className="is-gold"><ShoppingBag size={13} strokeWidth={2.4} aria-hidden />Pickup</span> : null}
+                    </span>
+                  </span>
                 </Link>
               );
             })}
-
           </div>
-        )}
-        {!loading && !error && directoryStatus.canLoadMore && (
-          <div className="pt-2 text-center space-y-2">
-            {moreError && <p role="alert" className="text-xs font-semibold text-red-700">{moreError}</p>}
-            <button
-              type="button"
-              onClick={() => void handleLoadMore()}
-              disabled={loadingMore}
-              className="rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-6 py-2.5 text-xs font-bold text-ink shadow-[var(--shadow-card)] disabled:opacity-50"
-            >
-              {loadingMore ? "Loading more stores…" : moreError ? "Retry loading more stores" : "Load more stores"}
-            </button>
-          </div>
-        )}
-      </section>
-
-      {/* SECONDARY: Optional Featured Items Discovery from Visible Stores */}
-      {!loading && !error && filteredProducts.length > 0 && (
-        <section className="space-y-3 pt-2" aria-label="Featured items from nearby stores">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold tracking-tight text-ink">Featured items from these stores</h2>
-            <span className="text-xs font-medium text-ink-500">{filteredProducts.length} items</span>
-          </div>
-          <MarketFeaturedProducts products={filteredProducts} onAdd={handleAddToCart} />
-          <div className="market-product-grid grid grid-cols-2">
-            {filteredProducts.map((p) => (
-              <MarketProductCard
-                photoStyle
-                key={p.id}
-                product={p}
-                fallbackCategory={undefined}
-                onAdd={(v) => handleAddToCart(p, v)}
-              />
-            ))}
-          </div>
-        </section>
+        </BuySection>
       )}
 
-      {/* Slide-in Shopping Cart Drawer */}
+      {liveChannels.length > 0 && (
+        <BuySection title="Live now">
+          <div className="buyx-row" role="list">
+            {liveChannels.map((c) => (
+              <button key={c.id} type="button" role="listitem" className="buyx-live" onClick={() => handleOpenLive(c)} aria-label={`${c.name}, live now`}>
+                <span className="buyx-live__av is-live">
+                  {c.logo_url ? <img src={c.logo_url} alt="" /> : <span className="buyx-live__fb"><Store className="h-6 w-6" aria-hidden /></span>}
+                  <span className="buyx-live__tag"><i />LIVE</span>
+                </span>
+                <span className="buyx-live__nm">{c.name.split(" ")[0]}</span>
+              </button>
+            ))}
+          </div>
+        </BuySection>
+      )}
+
+      {filteredProducts.length > 0 && (
+        <BuySection title="New arrivals">
+          <div className="buyx-grid" role="list">
+            {filteredProducts.slice(0, 6).map((item) => (
+              <div key={item.id} role="listitem">
+                <BuyProductCard
+                  product={{ ...item, store_name: item.store_name ?? null }}
+                  inCart={qty(item.id)}
+                  fallbackCategory="stores"
+                  onAdd={(v) => handleAddToCart(item, v)}
+                />
+              </div>
+            ))}
+          </div>
+        </BuySection>
+      )}
+
+      {malls.length > 0 && (
+        <BuySection title="Malls">
+          <div className="buyx-row" role="list">
+            {malls.map((m, i) => (
+              <button key={m.id} type="button" role="listitem" className={`buyx-ml${selectedMallId === m.id ? " is-on" : ""}`} onClick={() => setSelectedMallId(selectedMallId === m.id ? null : m.id)} aria-pressed={selectedMallId === m.id}>
+                <img src={MALL_PHOTOS[i % MALL_PHOTOS.length]} alt="" loading="lazy" />
+                <span className="buyx-ml__gr" aria-hidden />
+                <span className="buyx-ml__ct"><Store size={13} strokeWidth={2.6} aria-hidden />{m.storeCount}</span>
+                <span className="buyx-ml__tx"><b>{m.name}</b><small>{[m.area, m.city].filter(Boolean).join(", ")}</small></span>
+              </button>
+            ))}
+          </div>
+        </BuySection>
+      )}
+
+      <BuySection title="Stores near you" count={loading ? undefined : directoryStatus.count}>
+        {loading ? (
+          <div className="buyx-skel" aria-hidden="true"><i /><i /></div>
+        ) : nearStores.length === 0 && !error ? (
+          <div className="buyx-empty">
+            <p className="font-semibold text-ink">{stores.length === 0 ? "No verified stores nearby in this department yet." : directoryStatus.emptyTitle}</p>
+          </div>
+        ) : (
+          <div className="buyx-sl">
+            {nearStores.map((st) => {
+              const open = st.open_now ?? truthy(st.is_open ?? 1);
+              return (
+                <Link key={st.id} href={`/store/${st.id}`} className="buyx-sr">
+                  <span className="buyx-sr__th">{st.logo_url || st.banner_url ? <img src={(st.banner_url || st.logo_url)!} alt="" loading="lazy" /> : <Store className="h-6 w-6" aria-hidden />}</span>
+                  <span className="buyx-sr__b">
+                    <span className="buyx-sr__t block">{st.name}</span>
+                    <span className="buyx-sr__m block"><b className={open ? "buyx-open" : "buyx-closed"}>{open ? "Open" : "Closed"}</b> · {DEPARTMENT_LABEL[st.department || "general"]}</span>
+                    <span className="buyx-sr__m block">{[truthy(st.delivery_enabled ?? 1) ? "Delivery" : null, truthy(st.pickup_enabled) ? "Pickup" : null].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="buyx-sr__r">
+                    <small>{st.min_order_amount ? "Min" : ""}</small>
+                    <b>{st.min_order_amount ? ugx(st.min_order_amount) : formatEffectiveMinimum(st.min_order_amount)}</b>
+                    {st.distance_km != null && <span className="buyx-sr__km">{formatDistanceKm(st.distance_km)}</span>}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+        {moreError && <p role="alert" className="buyx-trust">{moreError}</p>}
+        {!loading && !error && directoryStatus.canLoadMore && (
+          <div className="buyx-more"><button type="button" onClick={() => void handleLoadMore()} disabled={loadingMore}>{loadingMore ? "Loading…" : "Show more stores"}</button></div>
+        )}
+      </BuySection>
+
+      <BuyTrust />
+
+      <BottomDrawer isOpen={mallSheet} onClose={() => setMallSheet(false)} title="Malls">
+        <p className="mb-3 text-xs font-semibold text-ink-500">Location grouping · independent merchants</p>
+        <div className="buyx-fsheet__chips">
+          <button type="button" className={`buyx-chip${selectedMallId === null ? " is-on" : ""}`} aria-pressed={selectedMallId === null} onClick={() => { setSelectedMallId(null); setMallSheet(false); }}>All malls</button>
+          {malls.map((m) => (
+            <button key={m.id} type="button" className={`buyx-chip${selectedMallId === m.id ? " is-on" : ""}`} aria-pressed={selectedMallId === m.id} onClick={() => { setSelectedMallId(m.id); setMallSheet(false); }}>{m.name}</button>
+          ))}
+        </div>
+      </BottomDrawer>
+      <BuyFilterSheet open={filterOpen} onClose={() => setFilterOpen(false)} value={filters} onChange={setFilters} resultCount={nearStores.length} />
+
+      {/* Shopping Cart Drawer */}
       <CartDrawer
         isOpen={cartDrawerOpen}
         onClose={() => setCartDrawerOpen(false)}

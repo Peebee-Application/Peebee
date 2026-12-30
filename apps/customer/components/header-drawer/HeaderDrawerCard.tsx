@@ -7,7 +7,7 @@ import { drawerFont } from "./drawer-font";
 import { NotificationsExpanded, ProfileExpanded, SettingsExpanded, WalletExpanded } from "./expanded";
 import "./header-drawer.css";
 import "./account-redesign.css";
-import { NotificationsPreview, ProfilePreview, SettingsPreview, WalletPreview } from "./previews";
+import { NotificationsAccordion, NotificationsPreview, ProfilePreview, SettingsPreview, WalletPreview } from "./previews";
 
 const TABS: { id: HeaderDrawerSection; label: string; Icon: LucideIcon }[] = [
   { id: "profile", label: "Profile", Icon: User },
@@ -77,6 +77,7 @@ export function HeaderDrawerCard({
       <div className="acct-botfade" aria-hidden />
       {preview ? (
         <div className="customer-drawer-preview" role="tabpanel">
+          <NotificationsAccordion active={open} onNavigate={() => drawer.close()} />
           {section === "profile" && <ProfilePreview onOpen={() => drawer.openSection("profile")} />}
           {section === "wallet" && <WalletPreview onOpen={() => drawer.openSection("wallet")} />}
           {section === "notifications" && (
@@ -94,6 +95,7 @@ export function HeaderDrawerCard({
         </div>
       ) : (
         <div className="customer-drawer-body" role="tabpanel">
+          <NotificationsAccordion active={open} onNavigate={() => drawer.close()} />
           {section === "profile" && <ProfileExpanded />}
           {section === "wallet" && <WalletExpanded />}
           {section === "notifications" && <NotificationsExpanded />}

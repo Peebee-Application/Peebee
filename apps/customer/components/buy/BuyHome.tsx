@@ -3,44 +3,42 @@ import { customerScrollTop } from "../../lib/customer-scroll";
 
 import { DEFAULT_PRODUCT_VARIATIONS, resolveProductVariations, type OrderRow, type ProductOption, type ProductVariationSettings } from "@peebee/shared";
 import {
-  ArrowLeftRight, Camera, Check, ChevronRight, Flame, Loader2, Mic, Play, Plus, ShieldCheck, Store,
+  ArrowLeftRight, Camera, ChevronRight, Flame, Heart, Play, ShieldCheck, Store,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, getStoredToken } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import {
-  BUY_DEALS_HREF, BUY_NEARBY_HREF, BUY_SPOTLIGHT_PULL_MAX, buyCategoryNames, buyFeaturedSpots,
+  BUY_DEALS_HREF, BUY_NEARBY_HREF, BUY_SPOTLIGHT_PULL_MAX, BUY_SPOTLIGHT_PULL_THRESHOLD, buyCategoryNames, buyFeaturedSpots,
   buyHeroSlidesFromCatalog, cleanVoiceSearchQuery, extractImageFilenameQuery, filterAndSortBuyProducts,
   shoppingStageLabel, spotlightPullDecision,
 } from "../../lib/buy-home";
 import { addToCart, useCart, useEarlierCarts, type CartItem } from "../../lib/cart";
 import { CartDrawer } from "../CartDrawer";
-import { useCartPushReveal } from "../cart-push/CartPushReveal";
-import { FilterSearchBar } from "../FilterSearchBar";
 import { VoiceSearchWave } from "../VoiceSearchWave";
-import { Crossfade, PushLink, SnapDots, useBuyHomeChrome, useFadeImages, useHeroAutoplay, useSnapTrack, useStickyExpand } from "./motion";
+import { Crossfade, PushLink, useBuyHomeChrome, useFadeImages } from "./motion";
 import { formatDistanceKm, haversineKm, useCustomerLocation } from "../../lib/location";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { productPricing, type MarketVariant } from "../../lib/product-pricing";
-import { addFeaturedBuyOffer } from "../../lib/spotlight-cart";
 import { useVoiceNoteMaxSeconds } from "../../lib/useVoiceNoteMaxSeconds";
 import { ShoppingExtras } from "../shopping/ShoppingExtras";
-import { GroceryServiceCards } from "../groceries/GroceryServiceCards";
-import { ProductFlipCard } from "./ProductFlipCard";
-import { FeaturedProductSlider } from "../marketplace/FeaturedProductSlider";
-import { MarketProductCard } from "../marketplace/MarketplaceUI";
-import { ProductCardTitle } from "../marketplace/ProductCardTitle";
+import { FeaturedTabsPanel } from "../marketplace/FeaturedTabsPanel";
+import { BuyHero, type BuyHeroSlide } from "./BuyHero";
+import { BuySearchBar } from "./BuySearchBar";
+import { BuyFilterSheet, activeFilterCount, radiusKmFromFilter, type BuyFilterValue } from "./BuyFilterSheet";
+import { BuyProductCard } from "./BuyProductCard";
+import { BUY_BESTSELLER_LABEL, buildFeaturedTabs, fetchBuyBestsellers, fullBestsellerBlocks, type BuyBestsellerGroup } from "../../lib/buy-redesign";
 
 type MStore = {
   id: string; name: string; slug?: string; category?: string; logo_url?: string | null; banner_url?: string | null;
   lat?: number | null; lng?: number | null; distance_km?: number | null; is_open?: number | boolean; is_live?: number | boolean;
-  live_channel_title?: string | null; live_viewer_count?: number; min_order_amount?: number | null; delivery_enabled?: number | boolean; pickup_enabled?: number | boolean;
+  sub_category?: string | null; live_channel_title?: string | null; live_viewer_count?: number; min_order_amount?: number | null; delivery_enabled?: number | boolean; pickup_enabled?: number | boolean;
 };
 type MProduct = {
   description?: string | null;
-  id: string; store_id: string; store_name?: string; store_slug?: string; store_category?: string; title: string; price: number;
+  id: string; store_id: string; store_name?: string; store_slug?: string; store_category?: string; store_sub_category?: string | null; title: string; price: number;
   compare_at_price?: number | null; image_url?: string | null; inventory_quantity?: number | null; variants?: MarketVariant[] | null;
   options?: ProductOption[] | null;
   category_name?: string | null; badge?: string | null;
@@ -116,7 +114,8 @@ async function compressSearchImage(file: File): Promise<Blob> {
 
 /** Pull down from the top of Buy home to open Spotlight. Released early, it springs back.
  * The Spotlight button on this page is the non-gesture path. */
-function useSpotlightPull(blocked: boolean) {
+/** Pull the page down from the top to open Stream (optionally a filtered feed). */
+export function useSpotlightPull(blocked: boolean, href = "/spotlight") {
   const rootRef = useRef<HTMLDivElement>(null);
   const statusRef = useRef<HTMLParagraphElement>(null);
   const router = useRouter();
@@ -144,6 +143,9 @@ function useSpotlightPull(blocked: boolean) {
     const paint = (px: number) => {
       pulled = px;
       el.style.setProperty("--buy-pull", `${px}px`);
+      el.style.setProperty("--buy-pull-p", String(Math.min(1, px / BUY_SPOTLIGHT_PULL_THRESHOLD)));
+      const video = el.querySelector<HTMLVideoElement>(".buyx-pull__vp");
+      if (video) { if (px > 0 && video.paused && !reduce.matches) void video.play().catch(() => undefined); else if (px === 0 && !video.paused) video.pause(); }
       const ready = spotlightPullDecision(px) === "commit";
       el.toggleAttribute("data-pull-ready", ready);
       say(ready ? "Release to open Stream" : "");
@@ -190,7 +192,7 @@ function useSpotlightPull(blocked: boolean) {
         el.classList.remove("is-pulling");
         paint(reduce.matches ? 0 : BUY_SPOTLIGHT_PULL_MAX);
         say("");
-        router.push("/spotlight");
+        router.push(href);
         return;
       }
       springBack();
@@ -209,7 +211,7 @@ function useSpotlightPull(blocked: boolean) {
       el.style.removeProperty("--buy-pull");
       el.removeAttribute("data-pull-ready");
     };
-  }, [router, blocked]);
+  }, [router, blocked, href]);
 
   return { rootRef, statusRef };
 }
@@ -220,7 +222,6 @@ export function BuyHome() {
   const { user } = useAuth();
   const maxVoiceSeconds = useVoiceNoteMaxSeconds();
   const cart = useCart();
-  const cartPush = useCartPushReveal();
   const { carts: earlier } = useEarlierCarts();
 
   // ---- data -------------------------------------------------------------
@@ -232,6 +233,15 @@ export function BuyHome() {
   const [productLoadKey, setProductLoadKey] = useState("");
   const [variationSettings, setVariationSettings] = useState<ProductVariationSettings>(DEFAULT_PRODUCT_VARIATIONS);
   const [category, setCategory] = useState("All");
+  const [filters, setFilters] = useState<BuyFilterValue>({});
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [bestsellers, setBestsellers] = useState<BuyBestsellerGroup[]>([]);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetchBuyBestsellers(4, ctrl.signal).then((groups) => setBestsellers(fullBestsellerBlocks(groups))).catch(() => undefined);
+    return () => ctrl.abort();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -267,7 +277,7 @@ export function BuyHome() {
         const lists = await Promise.all(
           all.slice(0, 12).map((st) =>
             api.getMarketplaceStoreProducts(st.id)
-              .then((r) => (r.products ?? []).map((p: MProduct) => ({ ...p, store_id: st.id, store_name: st.name, store_slug: st.slug, store_category: st.category, price: Number(p.price) || 0 })))
+              .then((r) => (r.products ?? []).map((p: MProduct) => ({ ...p, store_id: st.id, store_name: st.name, store_slug: st.slug, store_category: st.category, store_sub_category: st.sub_category ?? null, price: Number(p.price) || 0 })))
               .catch(() => [] as MProduct[]),
           ),
         );
@@ -300,7 +310,6 @@ export function BuyHome() {
   const { rootRef, statusRef } = useSpotlightPull(bagOpen);
   useBuyHomeChrome();
   useFadeImages(rootRef);
-  useStickyExpand(searchBarRef, 70);
 
   const clearImagePreview = useCallback(() => {
     if (imagePreviewRef.current) {
@@ -743,80 +752,65 @@ export function BuyHome() {
   const nothingLoaded = loaded && productsLoaded && !stores.length && !spots.length;
   const dealTitle = deals.some((d) => d.pr.discount > 0) ? "Deals today" : "Popular deals";
   const previewSpots = spots.slice(0, 3);
-  const featuredInset = (
-    <FeaturedProductSlider
-      items={deals}
-      itemKey={({ p }) => p.id}
-      renderItem={({ p, pr }) => <DealCard p={p} pr={pr} settings={variationSettings} featured />}
-    />
+  const inCartQty = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const it of cart.items) map.set(it.productId, (map.get(it.productId) ?? 0) + it.quantity);
+    return map;
+  }, [cart.items]);
+  const featuredTabs = useMemo(() => buildFeaturedTabs(products), [products]);
+  const heroSlides = useMemo<BuyHeroSlide[]>(() => slides.map((sp) => ({
+    id: sp.id,
+    image: spotImg(sp),
+    eyebrow: sp.store_name,
+    title: sp.product?.title || sp.title?.trim() || sp.store_name,
+    price: sp.product?.price ?? null,
+    compareAt: sp.product?.compare_at_price ?? null,
+    href: sp.product?.id ? `/product/${sp.product.id}` : `/store/${sp.store_id}`,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  })), [slides, products, stores]);
+  const liveCount = rings.filter((r) => r.live).length;
+  const storeDistance = useMemo(() => new Map(stores.map((st) => [st.id, st])), [stores]);
+  const shownResults = useMemo(() => applyBuyFilters(filteredProducts, filters, storeDistance), [filteredProducts, filters, storeDistance]);
+  const card = (p: MProduct, size: "compact" | "featured" = "compact") => (
+    <DealCard key={p.id} p={p} settings={variationSettings} size={size} inCart={inCartQty.get(p.id) ?? 0} />
   );
-
 
   return (
     <div ref={rootRef} className="buy-home customer-nav-content-clearance mx-auto max-w-lg">
       <p ref={statusRef} className="sr-only" role="status" />
       <h1 className="page-title sr-only">Buy</h1>
-      <div className="buy-pull" aria-hidden="true">
-        <div className="buy-pull__card">
-          <p className="buy-pull__top"><Flame className="h-4 w-4" aria-hidden />Stream</p>
-          <p className="buy-pull__label"><span className="is-rest">Pull down to open the feed</span><span className="is-ready">Release to open Stream</span></p>
-          {previewSpots.length > 0 && (
-            <div className="buy-pull__clips">
-              {previewSpots.map((sp) => {
-                const img = spotImg(sp);
-                return <span key={sp.id} className="buy-pull__clip">{img ? <img src={img} alt="" /> : <Store className="h-5 w-5" aria-hidden />}</span>;
-              })}
-            </div>
-          )}
-        </div>
-      </div>
+      <StreamPullCard liveCount={liveCount} />
+      <div className="buyx-phint" aria-hidden="true"><i /></div>
 
       {!loaded && <div className="buy-skel" aria-hidden="true"><i /><i /></div>}
-      {slides.length > 0 ? (
-        <HeroCarousel key={slides.map((s) => s.id).join("|")} slides={slides} imageFor={spotImg} onAdd={async (sp) => {
-          if (!sp.product) return;
-          const line = await addFeaturedBuyOffer({ ...sp, product: sp.product }, (id) => api.getMarketplaceProduct(id));
-          if (line) cartPush.reveal(`${line.productId}:${line.variantId || "default"}`);
-          else router.push(`/product/${encodeURIComponent(sp.product.id)}`);
-        }} />
+      {heroSlides.length > 0 ? (
+        <BuyHero key={heroSlides.map((s) => s.id).join("|")} slides={heroSlides} />
       ) : loaded ? (
         <section className="buy-hero buy-hero--empty" aria-label="Featured from nearby shops">
           <Store className="h-6 w-6 buy-gold" aria-hidden />
           <p>Nothing featured right now</p>
-          <span>Nearby shops will show here when they have something on offer.</span>
         </section>
       ) : null}
 
-      <GroceryServiceCards />
-
-      <section
-        ref={searchBarRef}
-        className="buy-composer is-sticky"
-        data-sticky-top-bar=""
-        aria-label="Categories and product search"
-      >
-        <FilterSearchBar
+      <section ref={searchBarRef} aria-label="Categories and product search">
+        <BuySearchBar
           tabs={catNames.map((name) => ({ id: name, label: name }))}
           activeId={activeCategory}
           onSelect={setCategory}
           query={query}
           onQueryChange={handleQueryChange}
           inputId="buy-search"
-          placeholder="Search products or shops…"
           ariaLabel="Categories"
-          searchAriaLabel="Search products"
           open={searchOpen}
           onOpenChange={setSearchOpen}
           keepOpenWhen={voiceState !== "idle" || !!imagePreviewUrl || !!searchHint}
           containerRef={searchBarRef}
           onImagePaste={(file) => void handleImageSearch(file)}
-          leadingPreview={
-            imagePreviewUrl ? (
-              <span className="filter-search-thumb">
-                <img src={imagePreviewUrl} alt="Searched product" />
-              </span>
-            ) : undefined
-          }
+          onFilterClick={() => setFilterOpen(true)}
+          filterCount={activeFilterCount(filters)}
+          onMicClick={() => { if (voiceState === "listening") stopVoiceSearch(); else void startVoiceSearch(); }}
+          micActive={voiceState !== "idle"}
+          leadingPreview={imagePreviewUrl ? <span className="filter-search-thumb"><img src={imagePreviewUrl} alt="Searched product" /></span> : undefined}
           activeOverlay={
             voiceState !== "idle" ? (
               <VoiceSearchWave
@@ -831,24 +825,9 @@ export function BuyHome() {
             ) : undefined
           }
           trailingActions={
-            <>
-              <button
-                type="button"
-                className="filter-search-action"
-                aria-label="Search by image"
-                onClick={() => { setSearchOpen(true); fileRef.current?.click(); }}
-              >
-                <Camera className="h-[19px] w-[19px]" aria-hidden />
-              </button>
-              <button
-                type="button"
-                className="filter-search-action"
-                aria-label="Search by voice"
-                onClick={() => void startVoiceSearch()}
-              >
-                <Mic className="h-[19px] w-[19px]" aria-hidden />
-              </button>
-            </>
+            <button type="button" className="filter-search-action" aria-label="Search by image" onClick={() => { setSearchOpen(true); fileRef.current?.click(); }}>
+              <Camera className="h-[19px] w-[19px]" aria-hidden />
+            </button>
           }
         />
         <input
@@ -861,75 +840,50 @@ export function BuyHome() {
             e.target.value = "";
           }}
         />
-        {searchHint && (
-          <p className="buy-search-hint" role="status">{searchHint}</p>
-        )}
+        {searchHint && <p className="buyx-sb-hint" role="status">{searchHint}</p>}
       </section>
 
       {isSearching ? (
-        <section aria-label="Search results">
-          <div className="buy-section">
-            <h2>
-              {!productsLoaded
-                ? "Searching…"
-                : `${filteredProducts.length} result${filteredProducts.length === 1 ? "" : "s"}`}
-            </h2>
-            <button type="button" className="buy-section__action" onClick={clearSearch}>Clear</button>
+        <section aria-label="Search results" className="buyx-sec">
+          <div className="buyx-sh">
+            <h2>{!productsLoaded ? "Searching…" : `${shownResults.length} result${shownResults.length === 1 ? "" : "s"}`}</h2>
+            <button type="button" className="buyx-link" onClick={clearSearch}>Clear</button>
           </div>
           {!productsLoaded && stores.length > 0 ? (
-            <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>
-          ) : filteredProducts.length === 0 ? (
-            <div className="buy-note">
+            <div className="buyx-skel" aria-hidden="true"><i /><i /></div>
+          ) : shownResults.length === 0 ? (
+            <div className="buyx-empty">
               <p>No products matching &ldquo;{trimmedQuery}&rdquo;{isCategoryFiltered ? ` in ${activeCategory}` : ""}.</p>
               {allCategoryMatches.length > 0 && (
-                <button
-                  type="button"
-                  className="buy-note__btn"
-                  onClick={() => setCategory("All")}
-                >
-                  Search all categories ({allCategoryMatches.length})
-                </button>
+                <button type="button" className="buyx-link" onClick={() => setCategory("All")}>Search all categories ({allCategoryMatches.length})</button>
               )}
             </div>
           ) : (
             <Crossfade id={`${activeCategory}:${trimmedQuery.toLowerCase()}`}>
-              {featuredInset}
-              <div className="buy-deals">
-                {filteredProducts.map(({ p, pr }) => (
-                  <DealCard key={p.id} p={p} pr={pr} settings={variationSettings} />
-                ))}
-              </div>
+              <div className="buyx-grid">{shownResults.map(({ p }) => card(p))}</div>
             </Crossfade>
           )}
         </section>
       ) : (
         <>
           {isCategoryFiltered && (
-            <section aria-label={`${activeCategory} products`}>
-              <div className="buy-section">
+            <section aria-label={`${activeCategory} products`} className="buyx-sec">
+              <div className="buyx-sh">
                 <h2>{activeCategory}</h2>
-                <button type="button" className="buy-section__action" onClick={() => setCategory("All")}>
-                  All items
-                </button>
+                <button type="button" className="buyx-link" onClick={() => setCategory("All")}>All items</button>
               </div>
               {!productsLoaded && stores.length > 0 ? (
-                <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>
-              ) : filteredProducts.length === 0 ? (
-                <p className="buy-note">Nothing in {activeCategory} from nearby shops right now.</p>
+                <div className="buyx-skel" aria-hidden="true"><i /><i /></div>
+              ) : shownResults.length === 0 ? (
+                <p className="buyx-empty">Nothing in {activeCategory} from nearby shops right now.</p>
               ) : (
                 <Crossfade id={activeCategory}>
-                  {featuredInset}
-                  <div className="buy-deals">
-                    {filteredProducts.map(({ p, pr }) => (
-                      <DealCard key={p.id} p={p} pr={pr} settings={variationSettings} />
-                    ))}
-                  </div>
+                  <div className="buyx-grid">{shownResults.map(({ p }) => card(p))}</div>
                 </Crossfade>
               )}
             </section>
           )}
 
-          <Link href="/spotlight" className="buy-quick"><Flame className="h-[22px] w-[22px]" aria-hidden />Stream</Link>
           <ShoppingExtras />
 
           {active && (
@@ -944,253 +898,228 @@ export function BuyHome() {
           )}
 
           {rings.length > 0 && (
-            <>
+            <section className="buyx-sec" aria-label="Live now">
               <SectionHead title="Live now" />
-              <div className="buy-scroll" role="list">
+              <div className="buyx-row" role="list">
                 {rings.map((r) => (
-                  <PushLink key={r.id} href={r.href} role="listitem" className="buy-ring" aria-label={`${r.name}${r.live ? ", live now" : ""}`}>
-                    <span className={`buy-ring__o ${r.live ? "is-live" : ""}`}>
-                      {r.logo ? <img src={r.logo} alt="" /> : <Store className="h-6 w-6" aria-hidden />}
-                      {r.live && <span className="buy-live buy-ring__tag">LIVE{r.viewers ? ` ${r.viewers}` : ""}</span>}
+                  <PushLink key={r.id} href={r.href} role="listitem" className="buyx-live" aria-label={`${r.name}${r.live ? ", live now" : ""}`}>
+                    <span className={`buyx-live__av${r.live ? " is-live" : ""}`}>
+                      {r.logo ? <img src={r.logo} alt="" /> : <span className="buyx-live__fb"><Store className="h-6 w-6" aria-hidden /></span>}
+                      {r.live && <span className="buyx-live__tag"><i />LIVE</span>}
                     </span>
-                    <span className="buy-ring__name">{r.name.split(" ")[0]}</span>
+                    <span className="buyx-live__nm">{r.name.split(" ")[0]}</span>
                   </PushLink>
                 ))}
               </div>
-            </>
+            </section>
           )}
 
           {!isCategoryFiltered && deals.length > 0 && (
-            <>
+            <section className="buyx-sec" aria-label={dealTitle}>
               <SectionHead title={dealTitle} href={BUY_DEALS_HREF} />
-              <Crossfade id={activeCategory}>
-                {featuredInset}
-                <div className="buy-deals">
-                  {deals.map(({ p, pr }) => <DealCard key={p.id} p={p} pr={pr} settings={variationSettings} />)}
-                </div>
-              </Crossfade>
-            </>
+              {featuredTabs.length > 0 && (
+                <FeaturedTabsPanel
+                  tabs={featuredTabs}
+                  itemKey={(p) => p.id}
+                  renderItem={(p) => <DealCard p={p} settings={variationSettings} size="featured" addLabel="Add" inCart={inCartQty.get(p.id) ?? 0} />}
+                />
+              )}
+              <div className="buyx-grid buyx-deals">{deals.map(({ p }) => card(p))}</div>
+            </section>
           )}
-          {!isCategoryFiltered && loaded && !productsLoaded && stores.length > 0 && <div className="buy-skel buy-skel--row" aria-hidden="true"><i /><i /></div>}
+          {!isCategoryFiltered && loaded && !productsLoaded && stores.length > 0 && <div className="buyx-skel" aria-hidden="true"><i /><i /></div>}
 
           {stores.length > 0 && (
-            <>
+            <section className="buyx-sec" aria-label="Open near you">
               <SectionHead title="Open near you" href={BUY_NEARBY_HREF} />
-              <div className="buy-near-list">
+              <div className="buyx-near">
                 {stores.slice(0, 3).map((s) => {
                   const banner = s.banner_url?.startsWith("/") ? s.banner_url : products.find((p) => p.store_id === s.id && p.image_url?.startsWith("/"))?.image_url ?? s.banner_url;
                   const open = truthy(s.is_open ?? 1);
-                  const service = [truthy(s.delivery_enabled ?? 1) ? "Delivery" : null, truthy(s.pickup_enabled) ? "Pickup" : null, "Escrow"].filter(Boolean).join(" · ");
+                  const service = [truthy(s.delivery_enabled ?? 1) ? "Delivery" : null, truthy(s.pickup_enabled) ? "Pickup" : null].filter(Boolean).join(" · ");
                   return (
-                    <PushLink key={s.id} href={`/store/${s.id}`} className="buy-card buy-near">
-                      <span className="buy-near__img">{banner ? <img src={banner} alt="" loading="lazy" /> : <Store className="h-6 w-6" aria-hidden />}</span>
-                      <span className="buy-near__body">
-                        <b>{s.name}</b>
-                        <span className="buy-near__meta">
-                          <span className={open ? "is-open" : "is-closed"}>{open ? "Open" : "Closed"}</span>
+                    <PushLink key={s.id} href={`/store/${s.id}`} className="buyx-nc">
+                      <span className="buyx-nc__img">{banner ? <img src={banner} alt="" loading="lazy" /> : <Store className="h-6 w-6" aria-hidden />}</span>
+                      <span className="buyx-nc__b">
+                        <b className="buyx-nc__t">{s.name}</b>
+                        <span className="buyx-nc__m">
+                          <span className={open ? "buyx-open" : "buyx-closed"}>{open ? "Open" : "Closed"}</span>
                           {s.distance_km != null && <span> · {formatDistanceKm(s.distance_km)}</span>}
-                          {s.min_order_amount ? <span className="buy-near__min"> · Min {ugx(s.min_order_amount)}</span> : null}
                         </span>
-                        <span className="buy-near__sub">{service}</span>
+                        <span className="buyx-nc__m">{service}{s.min_order_amount ? <span> · Min {ugx(s.min_order_amount)}</span> : null}</span>
                       </span>
                     </PushLink>
                   );
                 })}
               </div>
-            </>
+            </section>
+          )}
+
+          {bestsellers.length > 0 && (
+            <BestsellersBlock groups={bestsellers} settings={variationSettings} inCart={inCartQty} />
           )}
 
           {buyAgain.length > 0 && (
-            <>
+            <section className="buyx-sec" aria-label="Buy again">
               <SectionHead title="Buy again" href="/cart" />
-              <div className="buy-scroll" role="list">
+              <div className="buyx-row" role="list">
                 {buyAgain.map((it) => (
-                  <div key={it.id} role="listitem" className="buy-again">
-                    <MarketProductCard
-                      photoStyle
-                      product={{
-                        id: it.productId,
-                        title: it.title,
-                        price: it.price,
-                        compare_at_price: it.compareAtPrice,
-                        image_url: it.imageUrl,
-                      }}
+                  <div key={it.id} role="listitem" className="buyx-rowcard">
+                    <BuyProductCard
+                      product={{ id: it.productId, title: it.title, price: it.price, compare_at_price: it.compareAtPrice, image_url: it.imageUrl, store_name: it.storeName }}
+                      inCart={inCartQty.get(it.productId) ?? 0}
                       onAdd={() => addToCart({ ...it, quantity: 1 })}
                     />
                   </div>
                 ))}
               </div>
-            </>
+            </section>
           )}
 
           {reels.length > 0 && (
-            <>
-              <SectionHead title="Reels, replays & picks" />
-              <div className="buy-scroll" role="list">
-                {reels.map((r) => (
-                  <PushLink key={r.id} href={r.product?.id ? `/product/${r.product.id}` : `/store/${r.store_id}`} reelFor={r.product?.id} chrome={r.product?.id ? "reel" : "none"} role="listitem" className="buy-reel" aria-label={`${r.title} from ${r.store_name}`}>
-                    {spotImg(r) && <img src={spotImg(r)!} alt="" loading="lazy" />}
-                    {r.type === "video" ? <span className="buy-reel__play"><Play className="h-3 w-3 fill-current" aria-hidden /></span> : r.product != null && <span className="buy-reel__price">{ugx(r.product.price)}</span>}
-                    <span className="buy-reel__t"><b>{r.product?.title || r.title}</b><small>{r.store_name}</small></span>
-                  </PushLink>
-                ))}
+            <section className="buyx-sec" aria-label="Reels, replays and picks">
+              <SectionHead title="Reels, replays & picks" href="/spotlight" />
+              <div className="buyx-row" role="list">
+                {reels.map((r) => {
+                  const img = spotImg(r);
+                  const store = stores.find((x) => x.id === r.store_id);
+                  return (
+                    <PushLink key={r.id} href={r.product?.id ? `/product/${r.product.id}` : `/store/${r.store_id}`} reelFor={r.product?.id} chrome={r.product?.id ? "reel" : "none"} role="listitem" className="buyx-reel" aria-label={`${r.title} from ${r.store_name}`}>
+                      {img && <img src={img} alt="" loading="lazy" />}
+                      <span className="buyx-reel__sh" aria-hidden />
+                      <span className={`buyx-reel__k${r.type === "live" ? " is-live" : r.type === "video" ? "" : " is-pick"}`}>{r.type === "live" ? "LIVE" : r.type === "video" ? "REPLAY" : "PICK"}</span>
+                      {r.likes_count ? <span className="buyx-reel__vw"><Heart className="h-3 w-3" aria-hidden />{r.likes_count}</span> : null}
+                      {(r.type === "video" || r.type === "live") && <span className="buyx-reel__pl" aria-hidden><Play className="h-5 w-5 fill-current" /></span>}
+                      <span className="buyx-reel__ft">
+                        <b>{r.product?.title || r.title}</b>
+                        <small>{localImg(store?.logo_url, r.store_logo) && <img src={localImg(store?.logo_url, r.store_logo)!} alt="" />}{r.store_name}{r.product ? ` · ${ugx(r.product.price)}` : ""}</small>
+                      </span>
+                    </PushLink>
+                  );
+                })}
               </div>
-            </>
+            </section>
           )}
 
           {nothingLoaded && (
             <section className="buy-card buy-empty">
               <Store className="mx-auto h-6 w-6 buy-gold" aria-hidden />
               <p className="mt-2 text-[15px] font-bold">Shops will show here soon</p>
-              <p className="mt-1 text-[13px] font-semibold text-ink-500">Check back in a moment for nearby products and shops.</p>
             </section>
           )}
         </>
       )}
 
-      <p className="buy-trustline"><ShieldCheck className="mr-1 inline h-3.5 w-3.5" aria-hidden />Shops are paid only after you receive your order</p>
+      <p className="buyx-trust"><ShieldCheck className="h-3.5 w-3.5" aria-hidden />Shops are paid only after you receive your order</p>
 
+      <BuyFilterSheet open={filterOpen} onClose={() => setFilterOpen(false)} value={filters} onChange={setFilters} resultCount={isSearching || isCategoryFiltered ? shownResults.length : undefined} />
       <CartDrawer isOpen={bagOpen} onClose={() => setBagOpen(false)} />
       {!loaded && <p className="sr-only" role="status">Loading shops</p>}
     </div>
   );
 }
 
-function HeroCarousel({ slides, imageFor, onAdd }: { slides: Spot[]; imageFor: (sp: Spot) => string | null; onAdd: (sp: Spot) => Promise<unknown> }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const loop = slides.length > 1;
-  const { index, moving, go } = useSnapTrack(ref, slides.length, { loop });
-  const [paused, setPaused] = useState(false);
-  const progress = useHeroAutoplay(loop, index % slides.length, moving, paused, go, slides.length);
-  function onKey(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    e.preventDefault();
-    const shown = index % slides.length;
-    go(e.key === "ArrowRight" ? shown + 1 : shown - 1);
-  }
-  function slide(sp: Spot, i: number, clone = false) {
-    const copy = heroText(sp);
-    const img = imageFor(sp);
-    const product = sp.product;
-    const shopHref = product?.id ? `/product/${product.id}` : `/store/${sp.store_id}`;
-    return (
-      <article key={clone ? `${sp.id}-loop` : sp.id} data-product-source={clone ? undefined : sp.product?.id || undefined} className="buy-hero__slide" aria-hidden={clone || undefined} aria-label={copy.title}>
-        <div className="buy-hero__copy">
-          <p className="buy-hero__title">{copy.title}</p>
-          {copy.sub && <p className="buy-hero__sub">{copy.sub}</p>}
-          {product && product.price > 0 && <p className="buy-hero__price"><sup>UGX</sup> {product.price.toLocaleString("en-UG")}</p>}
-          <div className="buy-hero__actions">
-            <PushLink href={shopHref} className="buy-shop" tabIndex={clone ? -1 : undefined}>Shop now</PushLink>
-            {product?.id && <AddButton label={`Add ${product.title}`} tabIndex={clone ? -1 : undefined} onAdd={() => onAdd(sp)} />}
-          </div>
-        </div>
-        <div className="buy-hero__media">
-          <PushLink href={shopHref} className="buy-hero__photo" tabIndex={-1} aria-label={`View ${sp.product?.title || sp.store_name}`}>
-            {img && <img src={img} alt="" loading={i === 0 && !clone ? "eager" : "lazy"} />}
-          </PushLink>
-        </div>
-      </article>
-    );
-  }
-
+/** Stream, pinned above the hero and revealed by pulling the page down. */
+export function StreamPullCard({ liveCount, label = "Stream" }: { liveCount: number; label?: string }) {
   return (
-    <section
-      className="buy-hero"
-      aria-roledescription="carousel"
-      aria-label="Featured from nearby shops"
-      onFocusCapture={() => setPaused(true)}
-      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false); }}
-      onPointerEnter={() => setPaused(true)}
-      onPointerLeave={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
-      onPointerDown={() => setPaused(true)}
-      onPointerUp={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
-      onPointerCancel={(event) => setPaused(event.currentTarget.contains(document.activeElement))}
-    >
-      <div ref={ref} className="buy-hero__track" onKeyDown={onKey} tabIndex={0}>
-        {slides.map((sp, i) => slide(sp, i))}
-        {loop && slide(slides[0]!, 0, true)}
+    <div className="buyx-pull" aria-hidden="true">
+      <div className="buyx-pull__card">
+        <video className="buyx-pull__vp" src="/practice-buy/redesign/stream.webm" poster="/practice-buy/redesign/stream-poster.webp" muted loop playsInline preload="none" />
+        <span className="buyx-pull__ov" />
+        <span className="buyx-pull__l">
+          <span className="buyx-pull__si">
+            <svg className="buyx-pull__ring" viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" /></svg>
+            <Flame className="h-6 w-6" aria-hidden />
+          </span>
+          <span>
+            <h3>{label}</h3>
+            <span className="buyx-pull__lv"><i />{liveCount > 0 ? `${liveCount} shop${liveCount === 1 ? "" : "s"} live now` : "Reels and replays"}</span>
+          </span>
+        </span>
+        <span className="buyx-pull__np"><Play className="h-3 w-3 fill-current" />Now playing</span>
+        <span className="buyx-pull__rel">Release to open</span>
       </div>
-      <SnapDots count={slides.length} index={index} moving={moving} progress={progress} labels={slides.map((sp) => `Show ${sp.store_name}`)} onPick={go} />
-    </section>
+    </div>
   );
-}
-
-function heroText(sp: Spot): { title: string; sub: string } {
-  return { title: sp.product?.title || sp.title?.trim() || sp.store_name, sub: sp.store_name };
 }
 
 function SectionHead({ title, href }: { title: string; href?: string }) {
   return (
-    <div className="buy-section">
+    <div className="buyx-sh">
       <h2>{title}</h2>
       {href && <PushLink href={href}>See all<ChevronRight className="h-4 w-4" aria-hidden /></PushLink>}
     </div>
   );
 }
 
-/** One product card on the Buy home. Products with card options flip 180deg in 3D to reveal them on the back face. */
-function DealCard({ p, pr, settings, featured = false }: { p: MProduct; pr: ReturnType<typeof productPricing>; settings: ProductVariationSettings; featured?: boolean }) {
-  const [picked, setPicked] = useState<{ price: number; compareAt: number | null } | null>(null);
-  const tag = pr.discount > 0 ? "DEAL" : p.badge?.trim() || null;
-  const price = picked ? picked.price : pr.price;
-  const compareAt = picked ? (picked.compareAt != null && picked.compareAt > picked.price ? picked.compareAt : null) : pr.compareAt;
+/** Buy home card: the shared Buy product card, adding to the cart. */
+function DealCard({ p, settings, size = "compact", addLabel, inCart = 0 }: { p: MProduct; settings: ProductVariationSettings; size?: "compact" | "featured"; addLabel?: string; inCart?: number }) {
   return (
-    <ProductFlipCard
-      product={{ id: p.id, price: p.price, variants: p.variants as never, options: p.options, inventory_quantity: p.inventory_quantity }}
-      title={p.title}
+    <BuyProductCard
+      product={p}
+      size={size}
+      addLabel={addLabel}
+      inCart={inCart}
       settings={settings}
-      featured={featured}
-      onPrice={(next, was) => setPicked(next == null ? null : { price: next, compareAt: was })}
+      fallbackCategory={p.store_category}
       onAdd={(v) => addToCart({ productId: p.id, storeId: p.store_id, storeName: p.store_name, storeSlug: p.store_slug, title: p.title, variantId: v?.id, variantTitle: v?.title, price: v ? Number(v.price) : p.price, compareAtPrice: (v ? v.compare_at_price : p.compare_at_price) ?? undefined, imageUrl: (v?.image_url || p.image_url) ?? undefined, category: p.store_category })}
-      renderFront={({ busy, done, onTrigger }) => (
-        <article data-product-source={p.id} className={`buy-card buy-product buy-product--photo market-product-card--photo${featured ? " is-featured" : ""}`}>
-          <PushLink href={`/product/${p.id}`} className="buy-thumb" aria-label={`View ${p.title}`}>
-            {p.image_url && (
-              <>
-                <img src={p.image_url} alt="" loading="lazy" />
-                <img src={p.image_url} alt="" aria-hidden="true" loading="lazy" decoding="async" className="market-product-card__blurred-photo" />
-              </>
-            )}
-            {tag && <span className="buy-deal">{tag}</span>}
-          </PushLink>
-          <div className="buy-product__row">
-            <PushLink href={`/product/${p.id}`} className="market-product-card__copy">
-              <ProductCardTitle title={p.title} as="p" />
-              {featured && p.description && <p className="market-product-card__description">{p.description}</p>}
-              <p className="market-product-card__photo-price">
-                <span className="market-product-card__amount">
-                  <span className="market-product-card__currency">{!picked && pr.from ? "From UGX" : "UGX"}</span>
-                  {price.toLocaleString("en-UG")}
-                </span>
-                {compareAt != null && <s>{compareAt.toLocaleString("en-UG")}</s>}
-              </p>
-              {p.inventory_quantity != null && p.inventory_quantity > 0 && p.inventory_quantity <= 10 && <p className="sr-only">Only {p.inventory_quantity} left</p>}
-            </PushLink>
-            <button
-              type="button"
-              aria-label={done ? `${p.title} added to cart` : `Add ${p.title}`}
-              disabled={busy}
-              className={`buy-add market-product-card__photo-add${done ? " is-added" : ""}`}
-              onClick={onTrigger}
-            >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : done ? <Check className="h-5 w-5" aria-hidden /> : <><Plus className="h-5 w-5" strokeWidth={2.6} aria-hidden />{featured && <span>add</span>}</>}
-            </button>
-          </div>
-        </article>
-      )}
     />
   );
 }
 
-function AddButton({ label, onAdd, small, className = "", tabIndex }: { label: string; onAdd: () => unknown; small?: boolean; className?: string; tabIndex?: number }) {
-  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
-  return (
-    <button
-      type="button" aria-label={label} disabled={state === "busy"} tabIndex={tabIndex}
-      onClick={async (e) => { e.preventDefault(); e.stopPropagation(); setState("busy"); try { await onAdd(); setState("done"); window.setTimeout(() => setState("idle"), 1200); } catch { setState("idle"); } }}
-      className={`buy-add ${small ? "is-small" : ""} ${state === "done" ? "is-done" : ""} ${className}`}
-    >
-      {state === "busy" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-5 w-5" strokeWidth={2.6} aria-hidden />}
-    </button>
+/** Bestsellers: a 2x2 block of one product type that slides out as one unit and is replaced by the next type. */
+function BestsellersBlock({ groups, settings, inCart }: { groups: BuyBestsellerGroup[]; settings: ProductVariationSettings; inCart: Map<string, number> }) {
+  const [state, setState] = useState({ index: 0, leaving: -1 });
+  const [paused, setPaused] = useState(false);
+  const count = groups.length;
+  useEffect(() => {
+    if (count < 2 || paused) return;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      setState((cur) => ({ index: (cur.index + 1) % count, leaving: cur.index }));
+    }, 6500);
+    return () => window.clearInterval(id);
+  }, [count, paused]);
+  const group = groups[state.index % count]!;
+  const leaving = state.leaving >= 0 && state.leaving !== state.index ? groups[state.leaving] : undefined;
+  const block = (g: BuyBestsellerGroup, cls: string) => (
+    <div key={`${g.type}:${cls}`} className={`buyx-best__block ${cls}`} aria-hidden={cls === "is-leaving" || undefined} onAnimationEnd={cls === "is-entering" ? () => setState((cur) => ({ ...cur, leaving: -1 })) : undefined}>
+      {g.items.slice(0, 4).map((p) => (
+        <DealCard key={p.id} p={{ ...p, store_id: p.store_id ?? "", store_name: p.store_name ?? undefined, price: Number(p.price) || 0 }} settings={settings} inCart={inCart.get(p.id) ?? 0} />
+      ))}
+    </div>
   );
+  return (
+    <section className="buyx-sec" aria-label="Bestsellers" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)} onFocusCapture={() => setPaused(true)} onBlurCapture={() => setPaused(false)}>
+      <div className="buyx-sh">
+        <h2>Bestsellers<span className="buyx-best__type"><Flame className="h-3.5 w-3.5" aria-hidden />{BUY_BESTSELLER_LABEL[group.type]}</span></h2>
+        {count > 1 && <span className="buyx-dots" style={{ marginTop: 0 }} aria-hidden>{groups.map((g, i) => <i key={g.type} className={i === state.index ? "is-on" : ""} />)}</span>}
+      </div>
+      <div className="buyx-best__wrap">
+        {leaving && block(leaving, "is-leaving")}
+        {block(group, leaving ? "is-entering" : "")}
+      </div>
+    </section>
+  );
+}
+
+type FilterRow = { p: MProduct; pr: ReturnType<typeof productPricing> };
+/** Applies the Buy filter sheet (sort, distance, price, fulfilment) to product rows. */
+function applyBuyFilters(rows: FilterRow[], filters: BuyFilterValue, stores: Map<string, MStore>): FilterRow[] {
+  const radius = radiusKmFromFilter(filters);
+  const price = filters.price?.[0];
+  const ways = filters.fulfilment ?? [];
+  const bands: Record<string, [number, number]> = { "Under 10k": [0, 10_000], "10k – 50k": [10_000, 50_000], "50k – 200k": [50_000, 200_000], "200k +": [200_000, Infinity] };
+  let out = rows.filter(({ p, pr }) => {
+    const st = stores.get(p.store_id);
+    if (radius != null && st?.distance_km != null && st.distance_km > radius) return false;
+    if (price && bands[price]) { const [lo, hi] = bands[price]!; if (pr.price < lo || pr.price >= hi) return false; }
+    if (ways.includes("Delivery") && st && !truthy(st.delivery_enabled ?? 1)) return false;
+    if (ways.includes("Pickup") && st && !truthy(st.pickup_enabled)) return false;
+    return true;
+  });
+  const sort = filters.sort?.[0];
+  if (sort === "Lowest price") out = [...out].sort((a, b) => a.pr.price - b.pr.price);
+  else if (sort === "Nearest") out = [...out].sort((a, b) => (stores.get(a.p.store_id)?.distance_km ?? 1e9) - (stores.get(b.p.store_id)?.distance_km ?? 1e9));
+  return out;
 }

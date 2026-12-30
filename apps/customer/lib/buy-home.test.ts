@@ -154,7 +154,7 @@ test("groceries landing avoids delivery promises and invented minimums", () => {
   const page = readFileSync(new URL("../app/groceries/page.tsx", import.meta.url), "utf8");
   const directory = readFileSync(new URL("../components/groceries/GroceryDirectoryPage.tsx", import.meta.url), "utf8");
   const buy = readFileSync(new URL("../components/buy/BuyHome.tsx", import.meta.url), "utf8");
-  assert.match(page, /GroceryServiceCards/);
+  assert.match(page, /BuyThreeCards/);
   assert.doesNotMatch(page + directory, /Free delivery over|20-30 mins|See the delivery fee for your address before you order/);
   assert.match(directory, /item\.orderingEnabled/);
   assert.doesNotMatch(buy, /min_order_amount \?\? 5000/);
