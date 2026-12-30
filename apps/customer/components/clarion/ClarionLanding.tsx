@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { ClarionLink as Link } from "../../lib/clarion-web-surface";
-import { ArrowRight, Cake, Check, ChevronDown, FolderHeart, MapPin, Megaphone, PiggyBank, ScrollText, UsersRound, X } from "lucide-react";
+import { ArrowRight, Briefcase, Cake, Check, ChevronDown, FolderHeart, MapPin, Megaphone, PiggyBank, ScrollText, UsersRound, X } from "lucide-react";
 import { useId, useRef, type ReactNode } from "react";
 import type { ClarionSection } from "../../lib/clarion-nav";
 import "./clarion-landing.css";
@@ -16,6 +16,7 @@ const modules = [
   { label: "Petitions", detail: "Support community change", icon: ScrollText, path: "/clarion/petitions", live: "practice" },
   { label: "Circles", detail: "Private savings circles", icon: PiggyBank, path: "/clarion/circles", live: "practice" },
   { label: "Celebrations", detail: "Birthdays & weddings", icon: Cake, path: "/clarion/celebrations", live: "practice" },
+  { label: "Enterprise Tools", detail: "Cashbook, passbook & USSD PIN", icon: Briefcase, path: "/clarion/enterprise", live: "publish" },
 ] as const;
 
 export function ClarionLanding({ practice, canPublish = false, onStart }: { practice: boolean; canPublish?: boolean; onStart?: (type: Start) => void }) {
