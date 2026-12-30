@@ -5,8 +5,8 @@ import { drawerRooms, pickRoom, searchDrawer } from "./drawer-rooms";
 const labels = { ride: "Ride", shopping: "Buy", food: "Eat", learn: "Learn", hive: "Work" };
 const all = drawerRooms({ labels, spaces: { enabled: true, label: "Spaces" }, isEnabled: () => true });
 
-test("rooms follow the old drawer order with Ride first", () => {
-  assert.deepEqual(all.map(r => r.id), ["ride", "buy", "eat", "learn", "work", "clarion", "studio", "spaces"]);
+test("rooms follow the drawer order with Ride first and Care after Spaces", () => {
+  assert.deepEqual(all.map(r => r.id), ["ride", "buy", "eat", "learn", "work", "clarion", "studio", "spaces", "care"]);
 });
 
 test("switched-off modules and sections drop out", () => {

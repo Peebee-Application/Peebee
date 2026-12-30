@@ -383,8 +383,13 @@ export async function settleCarBooking(order: Row, pool: number, actorId: string
     args: [vehicleId, ownerId, driverId, effectiveShares.owner, effectiveShares.driver, effectiveShares.platform, pool, ownerAmount, driverAmount, parts.platform, orderId],
   };
   const rentStmt: DbStatement[] = parts.rentCollected > 0 && assignment
-    ? [{ sql: `UPDATE vehicle_assignments SET ${rentCol} = COALESCE(${rentCol}, 0) + ? WHERE id = ?${reservation ? ` AND COALESCE(${rentCol}, 0) = ?` : ""}`,
-        args: [parts.rentCollected, String(assignment.assignment_id), ...(reservation ? [rentPaid] : [])] }, ...(reservation ? [requireChangedRow] : [])]
+    ? [
+        {
+          sql: `UPDATE vehicle_assignments SET ${rentCol} = COALESCE(${rentCol}, 0) + ? WHERE id = ? AND COALESCE(${rentCol}, 0) = ?`,
+          args: [parts.rentCollected, String(assignment.assignment_id), rentPaid],
+        },
+        requireChangedRow,
+      ]
     : [];
   const eventStmt: DbStatement = {
     sql: "INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Settle', ?, ?)",

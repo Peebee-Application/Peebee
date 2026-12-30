@@ -4,9 +4,9 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 
 /** The header drawer has three heights: the bar, the first drop (~2/3), and a full section. */
 export type HeaderDrawerMode = "closed" | "menu" | "section";
-export type HeaderDrawerSection = "profile" | "wallet" | "notifications" | "settings";
+export type HeaderDrawerSection = "profile" | "wallet" | "notifications" | "orders" | "settings";
 
-export const DRAWER_SECTIONS: HeaderDrawerSection[] = ["profile", "wallet", "notifications", "settings"];
+export const DRAWER_SECTIONS: HeaderDrawerSection[] = ["profile", "wallet", "notifications", "orders", "settings"];
 
 type HeaderDrawerContextValue = {
   mode: HeaderDrawerMode;

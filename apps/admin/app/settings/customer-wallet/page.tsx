@@ -172,10 +172,10 @@ export default function CustomerWalletSettingsPage() {
           </button>
         </div>
       ) : (
-        <div className="flex items-start gap-5">
+        <div className="flex flex-col items-stretch gap-4 md:flex-row md:items-start md:gap-5">
           <SectionNav items={SECTIONS} activeId={activeSection} onSelect={jumpTo} />
 
-          <form onSubmit={onSubmit} className="min-w-0 flex-1 space-y-5">
+          <form onSubmit={onSubmit} className="min-w-0 flex-1 space-y-5 pb-20 md:pb-0">
             {/* Limits */}
             <SectionCard id="limits" icon={Gauge} title="Limits">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

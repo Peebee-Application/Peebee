@@ -36,7 +36,7 @@ test("RET-DA02 & RET-DA05: /cart surfaces server quote refusal messages and per-
 
 test("Groceries separate directory design is preserved intact", () => {
   const groceriesPage = readFileSync(join(appDir, "groceries/page.tsx"), "utf8");
-  assert.match(groceriesPage, /GroceryServiceCards/);
+  assert.match(groceriesPage, /BuyThreeCards/);
   assert.match(groceriesPage, /groceries-hub/);
 });
 

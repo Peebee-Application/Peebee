@@ -86,6 +86,29 @@ const examples: Record<ProviderType, Task[]> = {
       "Rehearsal in progress",
     ],
   ],
+  care: [
+    [
+      "Bookings",
+      "Appointment #PB-CARE-104",
+      "Mengo Medical Clinic · 10:30 EAT · Patient awaiting confirmation.",
+      "Confirm slot",
+      "Confirmed — discreet reference sent",
+    ],
+    [
+      "Queue",
+      "Ticket A04",
+      "Checked in at reception · Estimated wait 12 min.",
+      "Call patient",
+      "Called to consulting room 2",
+    ],
+    [
+      "Licence",
+      "UMDPC-UG-4821",
+      "Verified clinician & separately verified consulting room.",
+      "Check credential status",
+      "Verified in practice only",
+    ],
+  ],
 };
 
 // No API, live account, device permissions or persistent storage in this workspace.

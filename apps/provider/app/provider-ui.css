@@ -79,24 +79,12 @@
 /* Studio: provider-scoped colours for shared screens (17–25) and its tab bar (keeps Customer /studio untouched) */
 .pv-studio .creator-provider-content a.bg-red-600 { background: rgb(var(--color-ink)); color: rgb(var(--cream)); box-shadow: var(--shadow-card); }
 .pv-studio .creator-provider-content a.bg-red-600 svg { color: rgb(var(--color-gold)); }
-.pv-studio .cs-card { border-radius: var(--radius-card); border-color: var(--border-faint); box-shadow: var(--shadow-card); }
 .pv-studio .cs-hero { background: var(--pv-hero, #121212); border: 1px solid #000; border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 :root[data-theme="dark"] .pv-studio .cs-hero { border-color: rgba(201, 162, 39, 0.35); background: radial-gradient(120% 120% at 100% 0%, rgba(201, 162, 39, 0.14), transparent 55%), #050505; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .pv-studio .cs-hero { border-color: rgba(201, 162, 39, 0.35); background: radial-gradient(120% 120% at 100% 0%, rgba(201, 162, 39, 0.14), transparent 55%), #050505; }
 }
-.pv-studio :is(.cs-num, .cs-h-ico) { background: var(--pv-gold-soft); color: rgb(var(--color-gold-ink)); border-radius: 12px; }
-.pv-studio .cs-bal-ico { background: #2A2408; color: rgb(var(--color-gold-400)); border-radius: 14px; }
-.pv-studio .cs-btn { border-radius: 12px; font-weight: 650; }
-.pv-studio .cs-btn--gold { background: rgb(var(--color-gold)); color: #0A0A0A; }
-.pv-studio .cs-btn--danger { background: var(--pv-red-bg); color: var(--pv-red); }
-.pv-studio .cs-pill { border-radius: 12px; background: var(--pv-gold-soft); color: rgb(var(--color-gold-ink)); font-weight: 600; }
-.pv-studio .cs-pill--blue { background: var(--pv-blue-bg); color: var(--pv-blue); }
-.pv-studio .cs-pill--red { background: var(--pv-red-bg); color: var(--pv-red); }
-.pv-studio .cs-opt { border-radius: 14px; }
-.pv-studio .cs-opt.is-on { border-color: rgb(var(--color-gold)); background: var(--pv-gold-tint); }
-.pv-studio .cs-track { background: rgb(var(--color-cream-100)); border-radius: 14px; }
-.pv-studio .cs-chip { border-radius: 10px; }
+.pv-studio .cs-track { background: rgb(var(--color-cream-100)); }
 .pv-studio .cs-chip.is-on { background: rgb(var(--surface-card)); color: rgb(var(--color-ink)); box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
 :root[data-theme="dark"] .pv-studio .cs-track { background: rgb(var(--color-cream-100)); }
 :root[data-theme="dark"] .pv-studio .cs-chip.is-on { background: rgb(var(--surface-muted)); color: rgb(var(--color-ink)); }

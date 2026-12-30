@@ -28,6 +28,7 @@ import {
   Plus,
   LayoutDashboard,
   HandHeart,
+  Hammer,
   GraduationCap,
   Heart,
   HardHat,
@@ -45,6 +46,7 @@ import {
   ShoppingBag,
   ShoppingBasket,
   Sparkles,
+  Stethoscope,
   Store,
   UtensilsCrossed,
   Truck,
@@ -77,6 +79,7 @@ import { webClarionHref } from "../lib/clarion-web-surface";
 import { isCustomerUiPractice } from "../lib/practice/mode";
 import { CLARION_NAV_ITEMS, clarionNavItemForPath } from "../lib/clarion-nav";
 import { CARE_NAV_ITEMS, careNavItemForPath, isCarePath } from "../lib/care-nav";
+import { STUDIO_TABS, studioSection } from "../lib/studio-nav";
 import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
 import { useOrderNavContext } from "../lib/order-nav-context";
 import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
@@ -98,6 +101,7 @@ const originalMenu = (menu: HomeMenuSettings): MenuItem[] => [
   { id: "learn", label: menu.clusters.learn.label, icon: BookOpen, group: "learn", module: "learn" },
   { id: "hive", label: menu.clusters.hive.label, module: "hive", icon: BriefcaseBusiness, group: "hive" },
   ...(menu.navigation.spacesEnabled ? [{ id: "spaces", label: menu.navigation.spacesLabel, icon: Building2, group: "spaces" as const }] : []),
+  { id: "care", label: "Care", icon: Stethoscope, group: "care" as const, module: "care" },
 ];
 
 const HIVE_ITEM: Record<HiveShortcutId, { icon: LucideIcon; href: string }> = {
@@ -132,8 +136,7 @@ const staticSubmenuItems: Record<"shopping" | "food", MenuItem[]> = {
     { id: "markets", label: "Groceries", icon: ShoppingBasket, href: "/groceries", module: "buy.shopping" },
     { id: "stores", label: "Stores", icon: Store, href: "/stores", module: "buy.marketplace" },
     { id: "pharmacy", label: "Pharma", icon: Pill, href: "/pharmacy", module: "buy.pharmacy" },
-    // Past orders. /orders itself is the shopping lists, so those stay under List.
-    { id: "orders", label: "Orders", icon: Receipt, href: "/orders/history" },
+    { id: "hardware", label: "Hardware", icon: Hammer, href: "/hardware", module: "buy.hardware" },
   ],
   food: [
     { id: "restaurant", label: "Restaurants", icon: UtensilsCrossed, href: "/restaurants" },
@@ -180,7 +183,7 @@ function groupForPath(pathname: string): MenuGroup {
   // Parcel is part of Ride now (Send is no longer its own button).
   if (pathname === "/deliver" || pathname.startsWith("/deliver/")) return "ride";
   if (pathname === "/spotlight" || pathname.startsWith("/spotlight/")) return "spotlight";
-  if (["/shopping", "/shoplist", "/groceries", "/stores", "/store", "/pharmacy"].some((path) => pathname === path || pathname.startsWith(`${path}/`)) || pathname.startsWith("/orders")) return "shopping";
+  if (["/shopping", "/shoplist", "/groceries", "/stores", "/store", "/pharmacy", "/hardware"].some((path) => pathname === path || pathname.startsWith(`${path}/`)) || pathname.startsWith("/orders")) return "shopping";
   if (pathname === "/learn" || pathname.startsWith("/learn/")) return "learn";
   if (["/services", "/service"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return "hive";
   return "original";
@@ -189,7 +192,7 @@ function groupForPath(pathname: string): MenuGroup {
 function itemForPath(pathname: string): string | null {
     if (groupForPath(pathname) === "clarion") return clarionNavItemForPath(pathname);
     if (groupForPath(pathname) === "care") return careNavItemForPath(pathname);
-    if (groupForPath(pathname) === "studio") return "studio";
+    if (groupForPath(pathname) === "studio") return studioSection(pathname).tab || null;
     if (pathname.startsWith("/spaces/")) return pathname.split("/")[2] ?? null;
     else if (pathname === "/restaurants" || pathname.startsWith("/restaurants/")) return "restaurant";
     else if (pathname === "/kitchens" || pathname.startsWith("/kitchens/")) return "kitchen";
@@ -209,6 +212,7 @@ function itemForPath(pathname: string): string | null {
     else if (pathname === "/groceries" || pathname.startsWith("/groceries/")) return "markets";
     else if (pathname === "/stores" || pathname.startsWith("/store/")) return "stores";
     else if (pathname === "/pharmacy" || pathname.startsWith("/pharmacy/")) return "pharmacy";
+    else if (pathname === "/hardware" || pathname.startsWith("/hardware/")) return "hardware";
     else if (pathname === "/spotlight") return null;
     else if (pathname === "/services/laundry" || pathname.startsWith("/services/laundry/")) return "laundry";
     else if (pathname === "/services/clean" || pathname.startsWith("/services/clean/")) return "clean";
@@ -293,9 +297,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
         href: clarionWeb ? webClarionHref(item.href, isCustomerUiPractice()) : item.href,
       }))
     : menuGroup === "care" ? CARE_NAV_ITEMS.map((item) => ({ id: item.id, label: item.label, icon: item.icon, href: item.href }))
-    // Studio sections live in its page tabs and each Studio screen registers "Create a post" here;
-    // a screen without that action (the composer) keeps the module strip with Studio selected.
-    : menuGroup === "studio" ? originalMenu(homeMenu)
+    : menuGroup === "studio" ? STUDIO_TABS.map((item) => ({ id: item.id, label: item.label, icon: item.icon, href: item.href }))
     : menuGroup === "spotlight" ? spotlightItems(homeMenu)
     : menuGroup === "spaces" ? (homeMenu.navigation.spacesEnabled ? spaceItems : [])
     : menuGroup === "wallet" ? []
@@ -483,7 +485,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
               </div>
             )
               : rightMode === "cart" ? <NavAction action={{ tone: "cart", label: "Cart", sublabel: `${cartCount} item${cartCount === 1 ? "" : "s"}`, detail: `UGX ${cartTotal.toLocaleString()}`, count: cartCount, onClick: () => setCartOpen(true) }} />
-              : <div key="nav-links" className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": Math.max(1, menuItems.length) } as CSSProperties}>
+              : <div key="nav-links" className="customer-nav-menu-track customer-nav-swap" data-nav-group={menuGroup} style={{ "--nav-count": Math.max(1, menuItems.length) } as CSSProperties}>
                 <ul ref={menuRef} key={menuGroup} className="customer-nav-items" aria-label={menuGroup === "original" ? "Main menu" : `${menuGroup === "spotlight" ? "Stream" : menuGroup === "hive" ? "Work" : menuGroup === "clarion" ? "Clarion" : menuGroup === "care" ? "Care" : menuGroup === "studio" ? "Studio" : menuGroup} menu`}>
                   {menuItems.map((item) => {
                     const Icon = item.icon;

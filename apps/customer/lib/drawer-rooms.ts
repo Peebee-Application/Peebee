@@ -2,7 +2,7 @@ import { CLARION_NAV_ITEMS } from "./clarion-nav";
 import { STUDIO_TABS } from "./studio-nav";
 
 /** The Two Rooms drawer: a rail of modules, and the chosen module's room beside it. */
-export type DrawerRoomId = "ride" | "buy" | "eat" | "learn" | "work" | "clarion" | "studio" | "spaces";
+export type DrawerRoomId = "ride" | "buy" | "eat" | "learn" | "work" | "clarion" | "studio" | "spaces" | "care";
 export type DrawerIcon =
   | "bike" | "car" | "taxi" | "crown" | "users" | "key" | "truck" | "ambulance"
   | "bag" | "basket" | "pill" | "store" | "deals" | "package"
@@ -12,6 +12,7 @@ export type DrawerIcon =
   | "megaphone" | "folder" | "group" | "scroll" | "piggy" | "cake"
   | "studio" | "video" | "coins" | "user" | "pen"
   | "building" | "bed" | "wallet" | "plus" | "bank"
+  | "stethoscope" | "calendar" | "flask" | "folderLock" | "heartHand"
   | "home" | "bell" | "settings" | "help" | "account" | "pin";
 
 export type DrawerLink = { id: string; label: string; href: string; icon: DrawerIcon; module?: string; keywords?: string };
@@ -28,7 +29,7 @@ const clarionWords: Record<string, string> = {
   campaigns: "fundraise donate cause", projects: "community project", groups: "community members chat",
   petitions: "petition sign signature", dsla: "savings circle sacco", celebrations: "wedding birthday party",
 };
-const studioIcons: Record<string, DrawerIcon> = { posts: "video", broadcast: "tv", money: "coins", members: "users", profile: "user" };
+const studioIcons: Record<string, DrawerIcon> = { post: "pen", broadcast: "tv", live: "radio", channel: "studio", members: "users", content: "video", money: "coins" };
 
 /** Every room the drawer can show, in rail order, with modules Admin switched off left out. */
 export function drawerRooms({ labels, spaces, isEnabled }: DrawerRoomOptions): DrawerRoom[] {
@@ -49,6 +50,7 @@ export function drawerRooms({ labels, spaces, isEnabled }: DrawerRoomOptions): D
       { id: "groceries", label: "Groceries", href: "/groceries", icon: "basket", module: "buy.shopping", keywords: "supermarket market food" },
       { id: "pharmacy", label: "Pharmacy", href: "/pharmacy", icon: "pill", module: "buy.pharmacy", keywords: "medicine drugs chemist" },
       { id: "stores", label: "Stores", href: "/stores", icon: "store", module: "buy.marketplace", keywords: "marketplace shops" },
+      { id: "hardware", label: "Hardware", href: "/hardware", icon: "wrench", module: "buy.hardware", keywords: "building tools cement paint garden plumbing electrical" },
       { id: "deals", label: "Deals", href: "/shopping/deals", icon: "deals", module: "buy", keywords: "offers discount sale" },
       { id: "send", label: "Send", href: "/deliver", icon: "package", module: "deliver", keywords: "parcel package courier deliver" },
     ] },
@@ -77,13 +79,22 @@ export function drawerRooms({ labels, spaces, isEnabled }: DrawerRoomOptions): D
       id: item.id, label: item.label, href: item.href, icon: clarionIcons[item.id] ?? "megaphone", keywords: clarionWords[item.id],
     })) },
     { id: "studio", label: "Studio", href: "/studio", icon: "studio", keywords: "studio creator channel", links: [
-      ...STUDIO_TABS.filter(tab => tab.id !== "home").map(tab => ({ id: tab.id, label: tab.label, href: tab.href, icon: studioIcons[tab.id] ?? "video" })),
-      { id: "new", label: "New post", href: "/studio/new", icon: "pen", keywords: "create post upload" },
+      ...STUDIO_TABS.map(tab => ({ id: tab.id, label: tab.label, href: tab.href, icon: studioIcons[tab.id] ?? "video" })),
+      { id: "money", label: "Money", href: "/studio/money", icon: "coins", keywords: "earnings withdraw wallet payouts" },
     ] },
     ...(spaces.enabled ? [{ id: "spaces" as const, label: spaces.label, href: "/spaces", icon: "building" as const, keywords: "spaces venue place", links: [
       { id: "all", label: "All spaces", href: "/spaces", icon: "building" as const, keywords: "venue hall office" },
       { id: "stay", label: "Stay", href: "/spaces/stay", icon: "bed" as const, keywords: "room hotel lodge accommodation overnight" },
     ] }] : []),
+    { id: "care", label: "Care", href: "/care", icon: "stethoscope", module: "care", keywords: "care doctor nurse clinic hospital appointment health medical checkup", links: [
+      { id: "doctors", label: "Doctors", href: "/care/doctors", icon: "stethoscope", module: "care.appointments", keywords: "doctor specialist physician clinician" },
+      { id: "visits", label: "Visits", href: "/care/visits", icon: "calendar", module: "care.appointments", keywords: "appointment booking queue check in" },
+      { id: "tests", label: "Tests", href: "/care/tests", icon: "flask", module: "care.diagnostics", keywords: "lab scan imaging xray dental optical" },
+      { id: "records", label: "Records", href: "/care/records", icon: "folderLock", module: "care.vault", keywords: "health vault medical history share" },
+      { id: "refills", label: "Refills", href: "/care/refills", icon: "pill", module: "care.refills", keywords: "prescription medicine repeat chronic" },
+      { id: "nurse", label: "Nurse", href: "/care/nurse", icon: "heartHand", module: "care.home_nursing", keywords: "home nurse midwife postnatal wound care" },
+      { id: "fund", label: "Fund", href: "/care/fund", icon: "coins", module: "care.family_wallets", keywords: "family care wallet diaspora medical fund" },
+    ] },
   ];
   return rooms.filter(room => !room.module || isEnabled(room.module)).map(room => ({ ...room, links: room.links.filter(on) }));
 }

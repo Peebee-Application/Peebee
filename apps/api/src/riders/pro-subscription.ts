@@ -172,7 +172,11 @@ export async function renewProSubscriptions(): Promise<{ attempted: number; rene
           args: [periodEnd, riderId],
         });
         renewed += 1;
-      } else {
+      } else if (status === "failed") {
+        await db.execute({
+          sql: "UPDATE rider_pro_subscription_payments SET status = 'failed', updated_at = datetime('now') WHERE id = ?",
+          args: [paymentId],
+        });
         await db.execute({
           sql: "UPDATE riders SET pro_status = 'past_due', updated_at = datetime('now') WHERE user_id = ?",
           args: [riderId],

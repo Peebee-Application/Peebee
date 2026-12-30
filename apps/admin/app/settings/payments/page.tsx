@@ -154,10 +154,10 @@ export default function PaymentsSettingsPage() {
         </StatusPill>
       }
     >
-      <div className="flex items-start gap-5">
+      <div className="flex flex-col items-stretch gap-4 md:flex-row md:items-start md:gap-5">
         <SectionNav items={PAYMENT_SECTIONS} activeId={activeSection} onSelect={jumpTo} />
 
-        <form onSubmit={onSubmit} className="min-w-0 flex-1 space-y-5">
+        <form onSubmit={onSubmit} className="min-w-0 flex-1 space-y-5 pb-20 md:pb-0">
           {platformEnvironment === "sandbox" && (
             <section className="rounded-2xl border border-gold/40 bg-[#fdf3df] p-4 dark:bg-amber-500/10">
               <div className="flex items-start gap-2.5">

@@ -120,7 +120,8 @@ export async function confirmBoarding(driverId: string, rawCode: string): Promis
   let platformFees = 0;
   let commissionTaken: number;
   if (method === "app") {
-    // What escrow actually collected, less the fees locked in when the passenger paid (the same release the order settle uses).
+    // What escrow actually collected, less only non-commission checkout fees locked in when the passenger paid.
+    // Taxipress applies its own commission snapshot below — never double-charge delivery_commission on top.
     const collected = Number(((await db.execute({
       sql: "SELECT COALESCE(SUM(amount), 0) AS collected FROM payments WHERE order_id = ? AND type = 'collection' AND status = 'successful'",
       args: [orderId],
@@ -132,7 +133,7 @@ export async function confirmBoarding(driverId: string, rawCode: string): Promis
           serviceFee: Number(feesRow.service_fee) || 0,
           processingFeeCustomer: Number(feesRow.processing_fee_customer) || 0,
           processingFeeRider: Number(feesRow.processing_fee_rider) || 0,
-          deliveryCommission: Number(feesRow.delivery_commission) || 0,
+          deliveryCommission: 0,
           totalSurcharge: (Number(feesRow.service_fee) || 0) + (Number(feesRow.processing_fee_customer) || 0),
         })
       : collected;
@@ -140,10 +141,11 @@ export async function confirmBoarding(driverId: string, rawCode: string): Promis
     commissionTaken = Math.min(commission.amount, payout);
     driverAmount = payout - commissionTaken;
   } else {
-    // The passenger confirmed the booking on the order and hands the driver the cash.
+    // The passenger confirmed the booking on the order and hands the driver physical cash.
+    // No external payment gateway runs for cash seats, so charge only the service fee (if any) and Taxipress commission.
     if (order.stage === "Match") throw new TaxipressError(409, "not_confirmed", "Ask the passenger to confirm the booking in the app first.");
-    const fees = computeCheckoutFees(await getMonetizationSettings(), { baseAmount: fare, deliveryFee: Number(order.delivery_fee ?? 0), orderType: "parcel", payingWithWallet: false });
-    platformFees = Math.min(fare, fees.totalSurcharge + fees.deliveryCommission + fees.processingFeeRider);
+    const fees = computeCheckoutFees(await getMonetizationSettings(), { baseAmount: fare, deliveryFee: Number(order.delivery_fee ?? 0), orderType: "parcel", payingWithWallet: true });
+    platformFees = Math.min(fare, fees.serviceFee);
     commissionTaken = Math.min(commission.amount, fare - platformFees);
     takenFromDriver = commissionTaken + platformFees;
     driverAmount = fare - takenFromDriver;

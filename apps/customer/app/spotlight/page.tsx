@@ -47,6 +47,7 @@ export default function SpotlightPage() {
   const { totalQuantity: cartItemCount, total: cartTotal } = useCart();
   const [cartOpen, setCartOpen] = useState(false);
   const [carouselIndices, setCarouselIndices] = useState<Record<string, number>>({});
+  const onlyCategory = useSyncExternalStore(() => () => undefined, () => new URLSearchParams(window.location.search).get("category"), () => null);
 
   useEffect(() => {
     let current = true;
@@ -77,8 +78,9 @@ export default function SpotlightPage() {
   const failed = !!(feed?.postsFailed || feed?.storesFailed);
   const offline = (failed || feed?.pageFailed) && typeof navigator !== "undefined" && !navigator.onLine;
   const liveStores = new Set(posts.filter((p) => p.liveStatus === "live" && p.publisher?.type === "store").map((p) => p.publisher!.id));
-  const storeItems = items.filter((i) => !liveStores.has(i.store_id));
-  const entries: FeedEntry[] = showsStores ? interleave(posts, storeItems) : posts.map((post) => ({ kind: "post" as const, post }));
+  const storeItems = items.filter((i) => !liveStores.has(i.store_id) && (!onlyCategory || (i as { store_category?: string }).store_category === onlyCategory));
+  // Opened from a Buy section's pull-down (e.g. Groceries): only that section's shop posts.
+  const entries: FeedEntry[] = onlyCategory ? storeItems.map((item) => ({ kind: "store" as const, item })) : showsStores ? interleave(posts, storeItems) : posts.map((post) => ({ kind: "post" as const, post }));
 
   const topControls = (
     <div className="flex items-center justify-end gap-3 px-4">

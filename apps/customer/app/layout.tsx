@@ -24,6 +24,7 @@ import "./customer-chrome.css";
 import "./two-rooms-drawer.css";
 import "./cart-reveal.css";
 import "./buy-refresh.css";
+import "./buy-redesign.css";
 import "./product-page.css";
 import "./practice-theme.css";
 import "@peebee/shared/rides-flow.css";

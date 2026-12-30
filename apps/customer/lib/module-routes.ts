@@ -22,6 +22,7 @@ export const MODULE_ROUTES: ModuleRouteRule[] = [
   { prefix: "/stores", module: "buy.marketplace", title: "Stores" },
   { prefix: "/store", module: "buy.marketplace", title: "Stores" },
   { prefix: "/pharmacy", module: "buy.pharmacy", title: "Pharmacy" },
+  { prefix: "/hardware", module: "buy.hardware", title: "Hardware" },
   { prefix: "/restaurants", module: "buy.food", title: "Restaurants" },
   { prefix: "/kitchens", module: "buy.food", title: "Kitchens" },
   { prefix: "/streetfood", module: "buy.food", title: "Streetfood" },
@@ -34,4 +35,5 @@ export const MODULE_ROUTES: ModuleRouteRule[] = [
   { prefix: "/services/laundry", module: "hive.work", title: "Laundry" },
   { prefix: "/services/fix", module: "hive.work", title: "Fix" },
   { prefix: "/services/hire", module: "hive.hire", title: "Peebee Hire" },
+  { prefix: "/care", module: "care", title: "Care" },
 ];

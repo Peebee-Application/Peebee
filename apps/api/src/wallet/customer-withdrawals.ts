@@ -40,7 +40,7 @@ export async function withdrawalAllowance(userId: string, env: PlatformEnvironme
   const w = cfg.withdrawal;
   const cash = Number(((await db.execute({ sql: `SELECT ${colFor(env)} AS b FROM users WHERE id = ?`, args: [userId] })).rows[0] as Row | undefined)?.b ?? 0);
   const lockWindow = `-${Math.max(0, w.lockDays)} days`;
-  const [lockedTopupRes, lockedTransferRes, todayRes] = await Promise.all([
+  const [lockedTopupRes, lockedTransferRes, lockedExternalRefundRes, todayRes] = await Promise.all([
     db.execute({
       sql: `SELECT COALESCE(SUM(COALESCE(cash_credited, amount)), 0) AS s FROM wallet_topups
             WHERE user_id = ? AND status = 'successful' AND environment = ? AND created_at > datetime('now', ?)`,
@@ -55,12 +55,21 @@ export async function withdrawalAllowance(userId: string, env: PlatformEnvironme
               AND created_at > datetime('now', ?)`,
       args: [userId, env, userId, lockWindow],
     }).catch(() => ({ rows: [{ s: 0 }] as Row[] })),
+    // External card/mobile-money order collections refunded to wallet within lockDays
+    // must stay locked just like fresh top-ups.
+    db.execute({
+      sql: `SELECT COALESCE(SUM(wl.amount), 0) AS s FROM wallet_ledger wl
+            WHERE wl.user_id = ? AND wl.type = 'refund' AND wl.amount > 0 AND wl.environment = ?
+              AND wl.order_id IS NOT NULL AND wl.created_at > datetime('now', ?)
+              AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = wl.order_id AND p.type = 'collection' AND p.status = 'successful' AND p.provider != 'wallet')`,
+      args: [userId, env, lockWindow],
+    }).catch(() => ({ rows: [{ s: 0 }] as Row[] })),
     db.execute({
       sql: `SELECT COALESCE(SUM(amount), 0) AS s FROM customer_withdrawals WHERE user_id = ? AND environment = ? AND status IN ('review', 'pending', 'successful') AND created_at >= datetime('now', 'start of day')`,
       args: [userId, env],
     }),
   ]);
-  const lockedSum = Number((lockedTopupRes.rows[0] as Row).s) + Number((lockedTransferRes.rows[0] as Row).s);
+  const lockedSum = Number((lockedTopupRes.rows[0] as Row).s) + Number((lockedTransferRes.rows[0] as Row).s) + Number((lockedExternalRefundRes.rows[0] as Row).s);
   const locked = Math.min(Math.max(0, cash), lockedSum);
   const withdrawnToday = Number((todayRes.rows[0] as Row).s);
   return { cash, locked, withdrawnToday, allowed: withdrawableCash(cfg, { cashBalance: Math.max(0, cash), lockedCash: locked, withdrawnToday }), enabled: cfg.enabled && w.enabled, lockDays: w.lockDays };

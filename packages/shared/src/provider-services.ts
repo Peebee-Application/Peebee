@@ -1,4 +1,4 @@
-import { Bike, Building2, CarFront, Clapperboard, Fuel, GraduationCap, Pill, ShoppingBag, Utensils, type LucideIcon } from "lucide-react";
+import { Bike, Building2, CarFront, Clapperboard, Fuel, GraduationCap, Pill, ShoppingBag, Stethoscope, Utensils, type LucideIcon } from "lucide-react";
 import { PROVIDER_TYPES, type ProviderAccount, type ProviderDirectory, type ProviderType } from "./provider-workspaces.js";
 
 export type ServiceMeta = { key: ProviderType; label: string; blurb: string; icon: LucideIcon; addLabel: string };
@@ -12,11 +12,12 @@ export const SERVICE_META: Record<ProviderType, ServiceMeta> = {
   car: { key: "car", label: "Car", blurb: "Vehicles & drivers", icon: CarFront, addLabel: "Add an owner or driver role" },
   rider: { key: "rider", label: "Rider", blurb: "Rides & deliveries", icon: Bike, addLabel: "Set up a rider profile" },
   pharmacy: { key: "pharmacy", label: "Pharmacy", blurb: "Medicines & care", icon: Pill, addLabel: "Register a pharmacy" },
+  care: { key: "care", label: "Care", blurb: "Doctors, nurses, clinics & hospitals", icon: Stethoscope, addLabel: "Register a clinician or facility" },
   gas: { key: "gas", label: "Fuel", blurb: "Fuel stations", icon: Fuel, addLabel: "Connect a station" },
   studio: { key: "studio", label: "Studio", blurb: "Channels, content & creator earnings", icon: Clapperboard, addLabel: "Set up a channel" },
 };
 
-export const SERVICE_ORDER: ProviderType[] = ["merchant", "food", "work", "learn", "car", "rider", "pharmacy", "gas", "studio"];
+export const SERVICE_ORDER: ProviderType[] = ["merchant", "food", "work", "learn", "car", "rider", "pharmacy", "care", "gas", "studio"];
 
 export function isProviderType(value: string | null | undefined): value is ProviderType {
   return !!value && PROVIDER_TYPES.some(type => type.key === value);

@@ -1,17 +1,18 @@
 "use client";
 
-import { Bell, Settings, User, Wallet, type LucideIcon } from "lucide-react";
+import Link from "next/link";
+import { Receipt, Settings, User, Wallet, type LucideIcon } from "lucide-react";
 import { useHeaderDrawer, type HeaderDrawerSection } from "../../lib/header-drawer";
 import { drawerFont } from "./drawer-font";
 import { NotificationsExpanded, ProfileExpanded, SettingsExpanded, WalletExpanded } from "./expanded";
 import "./header-drawer.css";
 import "./account-redesign.css";
-import { NotificationsPreview, ProfilePreview, SettingsPreview, WalletPreview } from "./previews";
+import { NotificationsAccordion, NotificationsPreview, ProfilePreview, SettingsPreview, WalletPreview } from "./previews";
 
 const TABS: { id: HeaderDrawerSection; label: string; Icon: LucideIcon }[] = [
   { id: "profile", label: "Profile", Icon: User },
   { id: "wallet", label: "Wallet", Icon: Wallet },
-  { id: "notifications", label: "Notifications", Icon: Bell },
+  { id: "orders", label: "Orders", Icon: Receipt },
   { id: "settings", label: "Settings", Icon: Settings },
 ];
 
@@ -76,18 +77,36 @@ export function HeaderDrawerCard({
       <div className="acct-botfade" aria-hidden />
       {preview ? (
         <div className="customer-drawer-preview" role="tabpanel">
+          <NotificationsAccordion active={open} onNavigate={() => drawer.close()} />
           {section === "profile" && <ProfilePreview onOpen={() => drawer.openSection("profile")} />}
           {section === "wallet" && <WalletPreview onOpen={() => drawer.openSection("wallet")} />}
           {section === "notifications" && (
             <NotificationsPreview onOpen={() => drawer.openSection("notifications")} />
           )}
+          {section === "orders" && (
+            <div className="space-y-3 p-4">
+              <p className="text-sm font-medium text-ink">View your past and active orders across Buy, Food, and Rides.</p>
+              <Link href="/orders/history" onClick={() => drawer.close()} className="inline-flex rounded-full bg-ink px-4 py-2 text-sm font-semibold text-cream">
+                Open orders
+              </Link>
+            </div>
+          )}
           {section === "settings" && <SettingsPreview onOpen={() => drawer.openSection("settings")} />}
         </div>
       ) : (
         <div className="customer-drawer-body" role="tabpanel">
+          <NotificationsAccordion active={open} onNavigate={() => drawer.close()} />
           {section === "profile" && <ProfileExpanded />}
           {section === "wallet" && <WalletExpanded />}
           {section === "notifications" && <NotificationsExpanded />}
+          {section === "orders" && (
+            <div className="space-y-3 p-4">
+              <p className="text-sm font-medium text-ink">View your past and active orders across Buy, Food, and Rides.</p>
+              <Link href="/orders/history" onClick={() => drawer.close()} className="inline-flex rounded-full bg-ink px-4 py-2 text-sm font-semibold text-cream">
+                Open orders
+              </Link>
+            </div>
+          )}
           {section === "settings" && <SettingsExpanded />}
         </div>
       )}

@@ -1,29 +1,38 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, Headset, Menu, Search } from "lucide-react";
-import { BrandLogo } from "./BrandLogo";
-import { ThemeToggle } from "./ThemeToggle";
-import { useResolvedTheme } from "../lib/theme";
+import { usePathname } from "next/navigation";
+import { Bell, Menu, Search } from "lucide-react";
+import { ZONE_META, locate } from "../lib/admin-nav";
 import { useSupportAlerts } from "./SupportAlerts";
 
 export function BrandHeader({ onMenuClick, onSearch }: { onMenuClick?: () => void; onSearch?: () => void }) {
-  const activeTheme = useResolvedTheme();
-  const isDarkMode = activeTheme === "dark";
+  const pathname = usePathname();
+  const hit = locate(pathname);
   const support = useSupportAlerts();
 
+  const pageTitle = hit
+    ? (hit.child?.label ?? hit.item.label)
+    : pathname === "/"
+      ? "Command Center"
+      : "Admin";
+
+  const zoneLabel = hit ? ZONE_META[hit.group.zone].label : "Overview";
+  const subLabel =
+    hit && hit.group.zone !== "overview" && hit.group.label !== zoneLabel
+      ? `${zoneLabel} · ${hit.group.label}`
+      : zoneLabel;
+
   return (
-    <header className="customer-header sticky top-0 z-40 transition-colors">
-      <div className="mx-auto flex h-16 max-w-lg items-center justify-between gap-2 px-3 lg:max-w-none lg:px-6">
-        <div className="flex items-center gap-2">
+    <header className="sticky top-0 z-40 rounded-b-[20px] bg-[#0a0a0a] px-3 pb-3 pt-2.5 text-white shadow-[0_6px_20px_rgba(0,0,0,0.18)] md:hidden">
+      <div className="mx-auto flex max-w-lg items-center justify-between gap-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           {onMenuClick && (
             <button
               type="button"
               onClick={onMenuClick}
               aria-label="Open menu"
-              className={`-ml-1 flex lg:hidden h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:opacity-60 ${
-                isDarkMode ? "text-black hover:bg-black/10" : "text-white hover:bg-white/10"
-              }`}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white transition active:scale-95 active:bg-white/15"
             >
               <Menu className="h-5 w-5" strokeWidth={2} aria-hidden />
             </button>
@@ -31,60 +40,50 @@ export function BrandHeader({ onMenuClick, onSearch }: { onMenuClick?: () => voi
           <Link
             href="/"
             aria-label="Peebee Admin Home"
-            className="flex shrink-0 items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold rounded-xl"
+            className="flex shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
           >
-            <BrandLogo variant={isDarkMode ? "dark" : "light"} />
-            <sup
-              aria-hidden="true"
-              className={`pt-1 text-[10px] font-black uppercase tracking-widest ${
-                isDarkMode ? "text-black" : "text-gold"
-              }`}
-            >
-              Admin
-            </sup>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/brand/peebee-logo-dark.svg?v=logo-6"
+              alt="Peebee"
+              width={32}
+              height={32}
+              className="h-8 w-8 object-contain"
+            />
           </Link>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[15px] font-extrabold leading-tight tracking-tight text-white">
+              {pageTitle}
+            </p>
+            <p className="truncate text-[11px] font-semibold leading-tight text-gold-400">
+              {subLabel}
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-2">
           {onSearch && (
             <button
               type="button"
               onClick={onSearch}
               aria-label="Search admin"
-              className={`flex h-8 w-8 items-center justify-center rounded-full transition active:opacity-60 lg:hidden ${
-                isDarkMode ? "text-black hover:bg-black/10" : "text-white hover:bg-white/10"
-              }`}
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white transition active:scale-95 active:bg-white/15"
             >
-              <Search className="h-4.5 w-4.5" strokeWidth={2} aria-hidden />
+              <Search className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden />
             </button>
-          )}
-          {support.enabled && (
-            <Link
-              href="/support-chat"
-              aria-label={support.waiting > 0 ? `Support chat: ${support.waiting} waiting for a person` : "Support chat"}
-              className={`relative flex h-8 w-8 items-center justify-center rounded-full transition active:opacity-60 ${
-                isDarkMode ? "text-black hover:bg-black/10" : "text-white hover:bg-white/10"
-              }`}
-            >
-              <Headset className="h-4.5 w-4.5" strokeWidth={2} aria-hidden />
-              {support.waiting > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-black leading-none text-white">
-                  {support.waiting > 9 ? "9+" : support.waiting}
-                </span>
-              )}
-            </Link>
           )}
           <Link
             href="/activity"
             aria-label="Activity notifications"
-            className={`relative flex h-8 w-8 items-center justify-center rounded-full transition active:opacity-60 ${
-              isDarkMode ? "text-black hover:bg-black/10" : "text-white hover:bg-white/10"
-            }`}
+            className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white transition active:scale-95 active:bg-white/15"
           >
-            <Bell className="h-4.5 w-4.5" strokeWidth={2} />
-            <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-current" />
+            <Bell className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden />
+            {support.waiting > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-black leading-none text-white ring-2 ring-[#0a0a0a]">
+                {support.waiting > 9 ? "9+" : support.waiting}
+              </span>
+            )}
           </Link>
-          <ThemeToggle />
         </div>
       </div>
     </header>

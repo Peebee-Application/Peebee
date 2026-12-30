@@ -118,15 +118,19 @@ test("Studio: Back inside the Studio goes up to Studio home, then to the module 
   assert.deepEqual(back("/studio", visit("/", "/studio")), ["/", []]);
 });
 
-test("Studio tabs keep the approved order, with no Causes tab and no Create tab", () => {
-  assert.deepEqual(STUDIO_TABS.map((t) => t.label), ["Home", "Posts", "Broadcasts", "Money", "Members", "Profile"]);
+test("Studio tabs keep the approved order", () => {
+  assert.deepEqual(STUDIO_TABS.map((t) => t.label), ["Post", "Broadcast", "Go Live", "Channel", "Members", "Content"]);
 });
 
 test("Studio paths pick their tab and header title", () => {
-  assert.deepEqual(studioSection("/studio"), { tab: "home", title: "Studio" });
-  assert.deepEqual(studioSection("/studio/"), { tab: "home", title: "Studio" });
-  assert.deepEqual(studioSection("/studio/posts"), { tab: "posts", title: "Posts" });
-  assert.deepEqual(studioSection("/studio/broadcast/"), { tab: "broadcast", title: "Broadcasts" });
-  assert.deepEqual(studioSection("/studio/withdraw"), { tab: "money", title: "Withdraw" });
-  assert.deepEqual(studioSection("/studio/new"), { tab: "", title: "Create a post" });
+  assert.deepEqual(studioSection("/studio"), { tab: "", title: "Stream Studio" });
+  assert.deepEqual(studioSection("/studio/"), { tab: "", title: "Stream Studio" });
+  assert.deepEqual(studioSection("/studio/posts"), { tab: "content", title: "Content" });
+  assert.deepEqual(studioSection("/studio/broadcast/"), { tab: "broadcast", title: "Broadcast" });
+  assert.deepEqual(studioSection("/studio/profile"), { tab: "channel", title: "Channel" });
+  assert.deepEqual(studioSection("/studio/members"), { tab: "members", title: "Members" });
+  assert.deepEqual(studioSection("/studio/money"), { tab: "", title: "Money" });
+  assert.deepEqual(studioSection("/studio/withdraw"), { tab: "", title: "Withdraw" });
+  assert.deepEqual(studioSection("/studio/new"), { tab: "post", title: "Post" });
+  assert.deepEqual(studioSection("/live"), { tab: "live", title: "Go Live" });
 });
