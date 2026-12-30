@@ -2585,6 +2585,8 @@ orderRoutes.post("/orders/:id/fund", async (c) => {
               processing_fee_rider = excluded.processing_fee_rider, delivery_commission = excluded.delivery_commission`,
       args: [id, fees.serviceFee, fees.processingFeeCustomer, fees.processingFeeRider, fees.deliveryCommission],
     });
+  } else {
+    await db.execute({ sql: "DELETE FROM order_fees WHERE order_id = ?", args: [id] });
   }
 
   if (parsed.data.useWallet) {

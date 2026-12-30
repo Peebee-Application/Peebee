@@ -48,9 +48,18 @@ function addCadence(fromIso: string, cadence: SubscriptionCadence): string {
 }
 
 /** What a successful charge right now buys the rider — a lifetime
- * sentinel for "once", or one cadence period from now for "recurring". */
-export function nextPaidThrough(settings: Pick<MonetizationSettings, "subscriptionMode" | "subscriptionCadence">): string {
-  return settings.subscriptionMode === "once" ? LIFETIME_SENTINEL : addCadence(toSqliteTimestamp(new Date()), settings.subscriptionCadence);
+ * sentinel for "once", or one cadence period from MAX(now, existingPaidThrough) for "recurring". */
+export function nextPaidThrough(
+  settings: Pick<MonetizationSettings, "subscriptionMode" | "subscriptionCadence">,
+  existingPaidThrough?: string | null,
+): string {
+  if (settings.subscriptionMode === "once") return LIFETIME_SENTINEL;
+  const nowMs = Date.now();
+  const existingMs = existingPaidThrough && existingPaidThrough !== LIFETIME_SENTINEL
+    ? new Date(normalizeSqliteTimestamp(existingPaidThrough)).getTime()
+    : 0;
+  const anchor = existingMs > nowMs ? toSqliteTimestamp(new Date(existingMs)) : toSqliteTimestamp(new Date(nowMs));
+  return addCadence(anchor, settings.subscriptionCadence);
 }
 
 export function isSubscriptionCurrent(rider: {
@@ -178,7 +187,11 @@ export async function renewSubscriptions(): Promise<{ attempted: number; renewed
           args: [nextPaidThrough(settings), riderId],
         });
         renewed += 1;
-      } else {
+      } else if (status === "failed") {
+        await db.execute({
+          sql: "UPDATE rider_subscription_payments SET status = 'failed', updated_at = datetime('now') WHERE id = ?",
+          args: [paymentId],
+        });
         await db.execute({
           sql: "UPDATE riders SET subscription_status = 'past_due', updated_at = datetime('now') WHERE user_id = ?",
           args: [riderId],

@@ -81,13 +81,13 @@ function chargeStatements(order: Row, token: string, kind: "cancellation" | "wai
       args: [id, kind, amount, note, String(order.id), token],
     },
     {
-      sql: `UPDATE users SET ${column} = ${column} - ? WHERE id = ? AND EXISTS (SELECT 1 FROM order_time_fees WHERE id = ?)`,
-      args: [amount, String(order.customer_id), id],
+      sql: `UPDATE users SET ${column} = ${column} - ? WHERE id = ? AND ${column} >= ? AND EXISTS (SELECT 1 FROM order_time_fees WHERE id = ?)`,
+      args: [amount, String(order.customer_id), amount, id],
     },
     {
       sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, order_id, note, actor_id, environment)
             SELECT ?, id, 'adjustment', ?, ${column}, ?, ?, ?, ? FROM users
-            WHERE id = ? AND EXISTS (SELECT 1 FROM order_time_fees WHERE id = ?)`,
+            WHERE id = ? AND changes() = 1 AND EXISTS (SELECT 1 FROM order_time_fees WHERE id = ?)`,
       args: [newId("wl"), -amount, String(order.id), note, actorId, String(order.environment), String(order.customer_id), id],
     },
   ];

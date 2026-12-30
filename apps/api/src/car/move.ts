@@ -1414,7 +1414,26 @@ moveAdminRoutes.post("/admin/car/move/claims/:id/finance-approve", requirePermis
 
   const amount = parsed.data.payoutAmount ?? Number(claim.approved_payout_amount ?? 0);
   const customerId = String(claim.customer_id);
+  const orderId = String(claim.order_id);
   const balCol = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
+
+  const [collectedRes, refundedRes] = await Promise.all([
+    db.execute({ sql: "SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE order_id = ? AND type = 'collection' AND status = 'successful'", args: [orderId] }),
+    db.execute({ sql: "SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE order_id = ? AND type = 'refund' AND status = 'successful'", args: [orderId] }),
+  ]);
+  const collected = Number((collectedRes.rows[0] as Row | undefined)?.total ?? 0);
+  const alreadyRefunded = Number((refundedRes.rows[0] as Row | undefined)?.total ?? 0);
+  const remainingEscrow = Math.max(0, collected - alreadyRefunded);
+  if (amount > 0 && collected > 0 && amount > remainingEscrow) {
+    return c.json({
+      error: "payout_exceeds_escrow",
+      remaining_escrow: remainingEscrow,
+      message: `Claim payout cannot exceed remaining collected order escrow (UGX ${remainingEscrow.toLocaleString("en-UG")}).`,
+    }, 409);
+  }
+
+  const hasTravelCharge = amount > 0 && (await hasTable("travel_charges"))
+    && (await db.execute({ sql: "SELECT 1 FROM travel_charges WHERE order_id = ?", args: [orderId] })).rows.length > 0;
 
   await executeBatch([
     {
@@ -1429,19 +1448,26 @@ moveAdminRoutes.post("/admin/car/move/claims/:id/finance-approve", requirePermis
     requireChangedRow,
     ...(amount > 0 ? [
       {
-        sql: `UPDATE users SET ${balCol} = ${balCol} + ?, updated_at = datetime('now') WHERE id = ?`,
-        args: [amount, customerId],
+        sql: `INSERT INTO payments (id, order_id, type, provider, provider_ref, amount, currency, status)
+              VALUES (?, ?, 'refund', 'wallet', ?, ?, 'UGX', 'successful')`,
+        args: [newId("pay"), orderId, `move-claim:${claimId}`, amount],
       },
-      requireChangedRow,
-      {
-        sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, order_id, note, actor_id, environment)
-              SELECT ?, id, 'refund', ?, ${balCol}, ?, ?, ?, ? FROM users WHERE id = ?`,
-        args: [newId("wl"), customerId, amount, String(claim.order_id), `Move claim compensation (${claimId})`, financeAdmin.sub, environment, customerId],
-      },
+      ...(!hasTravelCharge ? [
+        {
+          sql: `UPDATE users SET ${balCol} = ${balCol} + ?, updated_at = datetime('now') WHERE id = ?`,
+          args: [amount, customerId],
+        },
+        requireChangedRow,
+        {
+          sql: `INSERT INTO wallet_ledger (id, user_id, type, amount, balance_after, order_id, note, actor_id, environment)
+                SELECT ?, id, 'refund', ?, ${balCol}, ?, ?, ?, ? FROM users WHERE id = ?`,
+          args: [newId("wl"), customerId, amount, orderId, `Move claim compensation (${claimId})`, financeAdmin.sub, environment, customerId],
+        },
+      ] : []),
     ] : []),
   ]);
 
-  await logMoveEvent(String(claim.order_id), environment, "claim_resolved", financeAdmin.sub, "admin", `Finance approved Move claim payout of UGX ${amount.toLocaleString("en-UG")}`, { claimId, amount });
+  await logMoveEvent(orderId, environment, "claim_resolved", financeAdmin.sub, "admin", `Finance approved Move claim payout of UGX ${amount.toLocaleString("en-UG")}`, { claimId, amount });
   await logActivity({ actor: financeAdmin, action: "move.claim.finance_approve", entityType: "move_claim", entityId: claimId, summary: `Finance approved Move claim payout UGX ${amount.toLocaleString("en-UG")}`, after: { amount, note: parsed.data.note }, ip: clientIp(c) });
   return c.json({ ok: true, status: "resolved", payoutAmount: amount });
 });

@@ -471,10 +471,11 @@ export async function cancelCarpoolPassengerBooking(opts: {
     args: [opts.orderId],
   })).rows.length > 0;
 
+  const isNoShow = !!opts.reason?.toLowerCase().includes("no-show");
   const note = opts.reason?.trim()
     ? `RideShare seat cancelled by ${opts.actorRole}: ${opts.reason.trim()}`
     : `RideShare seat cancelled by ${opts.actorRole} — payment returned to passenger wallet`;
-  const cancelRes = await cancelCustomerOrder(order, opts.actorId, 0, { eventNote: note, waiveFee: true });
+  const cancelRes = await cancelCustomerOrder(order, opts.actorId, 0, { eventNote: note, waiveFee: !isNoShow });
   if (cancelRes.error) {
     return { ok: false, status: 409, error: "cannot_cancel", message: cancelRes.error };
   }

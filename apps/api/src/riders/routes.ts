@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
-import { db } from "../db/client.js";
+import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { getRiderChargeNumber } from "./momo-number.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { personalWalletIsActive } from "../wallet/personal-wallet.js";
@@ -723,24 +723,27 @@ riderRoutes.post("/riders/me/wallet/withdraw", requireAuth, requireRole("rider")
     );
   }
 
-  // Debit FIRST, conditional on the balance still being exactly what we just
-  // read, and treat the row count as the lock. Two withdrawals racing each
-  // other both see the same balance on the read above, but only one of them
-  // can win this update — the loser is turned away having moved no money.
-  // Doing it the other way round (disburse, then debit) lets both requests
-  // pay out against the same balance, since Workers serves them concurrently.
-  const debit = await db.execute({
-    sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} - ?, updated_at = datetime('now') WHERE user_id = ? AND ${balanceColumn} = ?`,
-    args: [withdrawable, user.sub, balance],
-  });
-  if (debit.rowsAffected === 0) {
+  // Debit FIRST and persist the pending wallet_withdrawals row atomically in one
+  // batch before calling the external disbursement provider so a crash or DB
+  // error can never burn the rider's balance with zero withdrawal record.
+  const withdrawalId = newId("wd");
+  try {
+    await executeBatch([
+      {
+        sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} - ?, updated_at = datetime('now') WHERE user_id = ? AND ${balanceColumn} = ?`,
+        args: [withdrawable, user.sub, balance],
+      },
+      requireChangedRow,
+      {
+        sql: `INSERT INTO wallet_withdrawals (id, rider_id, amount, provider, provider_ref, msisdn, network, status, environment)
+              VALUES (?, ?, ?, 'pending', NULL, ?, NULL, 'pending', ?)`,
+        args: [withdrawalId, user.sub, withdrawable, msisdn, environment],
+      },
+    ]);
+  } catch {
     return c.json({ error: "balance_changed", message: "Your balance just changed — reopen the wallet and try again" }, 409);
   }
 
-  const withdrawalId = newId("wd");
-  let providerRef: string;
-  let network: MobileMoneyNetwork | null;
-  let provider: string;
   try {
     const initiated = await initiateDisbursement({
       referenceId: withdrawalId,
@@ -748,27 +751,30 @@ riderRoutes.post("/riders/me/wallet/withdraw", requireAuth, requireRole("rider")
       amount: withdrawable,
       forceMock: environment === "sandbox",
     });
-    providerRef = initiated.providerRef;
-    network = initiated.network;
-    provider = initiated.provider;
-  } catch (err) {
-    // The debit already went through, so hand the money back before failing.
     await db.execute({
-      sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} + ?, updated_at = datetime('now') WHERE user_id = ?`,
-      args: [withdrawable, user.sub],
+      sql: `UPDATE wallet_withdrawals SET provider = ?, provider_ref = ?, network = ?, updated_at = datetime('now')
+            WHERE id = ? AND status = 'pending'`,
+      args: [initiated.provider, initiated.providerRef, initiated.network, withdrawalId],
     });
+  } catch (err) {
+    // The debit already went through, so atomically mark failed and refund.
+    await executeBatch([
+      {
+        sql: "UPDATE wallet_withdrawals SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
+        args: [withdrawalId],
+      },
+      requireChangedRow,
+      {
+        sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} + ?, updated_at = datetime('now') WHERE user_id = ?`,
+        args: [withdrawable, user.sub],
+      },
+    ]).catch(() => {});
     if (err instanceof UnsupportedNetworkError) {
       return c.json({ error: "unsupported_network", message: err.message }, 400);
     }
     console.error("Withdrawal request failed:", err);
     return c.json({ error: "withdrawal_request_failed", message: "Couldn't reach mobile money. Please try again." }, 502);
   }
-
-  await db.execute({
-    sql: `INSERT INTO wallet_withdrawals (id, rider_id, amount, provider, provider_ref, msisdn, network, status, environment)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
-    args: [withdrawalId, user.sub, withdrawable, provider, providerRef, msisdn, network, environment],
-  });
 
   return c.json({ withdrawalId, amount: withdrawable, status: "pending" }, 201);
 });
@@ -800,22 +806,20 @@ riderRoutes.get("/riders/me/wallet/withdrawals/:id/refresh", requireAuth, requir
         args: [id],
       });
     } else if (status === "failed") {
-      // Refund into whichever balance this specific withdrawal was debited
-      // from (its own stored environment), not whatever's currently
-      // active — the toggle could have flipped since it was requested.
-      // Atomically claim pending -> failed so concurrent refreshes never
-      // credit the rider wallet more than once.
+      // Atomically claim pending -> failed and refund into the withdrawal's own
+      // stored environment so a failure between queries can never burn funds.
       const balanceColumn = withdrawal.environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
-      const flipped = await db.execute({
-        sql: "UPDATE wallet_withdrawals SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
-        args: [id],
-      });
-      if (flipped.rowsAffected === 1) {
-        await db.execute({
+      await executeBatch([
+        {
+          sql: "UPDATE wallet_withdrawals SET status = 'failed', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
+          args: [id],
+        },
+        requireChangedRow,
+        {
           sql: `UPDATE riders SET ${balanceColumn} = ${balanceColumn} + ?, updated_at = datetime('now') WHERE user_id = ?`,
           args: [withdrawal.amount as number, user.sub],
-        });
-      }
+        },
+      ]).catch(() => {});
     }
     const updated = await db.execute({ sql: "SELECT * FROM wallet_withdrawals WHERE id = ?", args: [id] });
     return c.json({ withdrawal: updated.rows[0] });
@@ -842,7 +846,7 @@ riderRoutes.post("/riders/me/close-account", requireAuth, requireRole("rider"), 
   const balanceColumn = environment === "sandbox" ? "wallet_balance_sandbox" : "wallet_balance";
 
   const activeOrder = await db.execute({
-    sql: "SELECT 1 FROM orders WHERE rider_id = ? AND stage != 'Settle' AND environment = ? LIMIT 1",
+    sql: "SELECT 1 FROM orders WHERE rider_id = ? AND stage NOT IN ('Settle', 'Cancelled') AND environment = ? LIMIT 1",
     args: [user.sub, environment],
   });
   if (activeOrder.rows.length > 0) {
@@ -862,6 +866,12 @@ riderRoutes.post("/riders/me/close-account", requireAuth, requireRole("rider"), 
   const rider = riderRes.rows[0] as Row | undefined;
   if (!rider) return c.json({ error: "not_a_rider" }, 404);
   const balance = (rider.wallet_balance as number) ?? 0;
+  if (balance < 0) {
+    return c.json(
+      { error: "outstanding_balance", balance, message: "Settle your negative work-wallet balance before closing your account." },
+      409,
+    );
+  }
   const savedPrimary = savedNumbersRes.rows[0] as Row | undefined;
   const msisdn = (rider.momo_msisdn as string | null) ?? (savedPrimary?.phone as string | undefined) ?? null;
 
