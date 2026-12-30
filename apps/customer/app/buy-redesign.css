@@ -384,12 +384,6 @@
 .buyx-notif__item time { flex: none; font-size: 11px; font-weight: 700; color: var(--bx-ink2); }
 .buyx-notif__all { display: flex; justify-content: center; min-height: 44px; align-items: center; border-top: 1px solid var(--border-faint); font-size: 13px; font-weight: 800; color: var(--bx-goldt); }
 
-/* ---------- Buy cluster nav: List, Groceries, Stores, Pharma and Hardware all fit (Hardware not behind the edge) ---------- */
-.customer-nav-menu-track[data-nav-group="shopping"] .customer-nav-items > li { flex-basis: calc(100% / min(var(--nav-count), max(5, var(--nav-slots)))); }
-.customer-nav-menu-track[data-nav-group="shopping"] .customer-nav-item { gap: 4px; padding-inline: 1px; }
-.customer-nav-menu-track[data-nav-group="shopping"] .customer-nav-item svg { width: 24px; height: 24px; }
-.customer-nav-menu-track[data-nav-group="shopping"] .customer-nav-item > span { font-size: 10px; letter-spacing: -.01em; }
-
 /* Notifications card inside the account drawer uses the drawer's own card tokens. */
 .customer-drawer .buyx-notif { --bx-card: var(--d-card, #fff); --bx-ink: var(--d-ink, #0a0a0a); --bx-ink2: var(--d-muted, #5c6670); --border-faint: var(--d-line, rgba(10,10,10,.08)); box-shadow: inset 0 0 0 1px var(--d-line, rgba(10,10,10,.08)); }
 html[data-theme="dark"] .customer-drawer .buyx-notif { --bx-goldt: #E0B93D; }
