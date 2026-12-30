@@ -170,11 +170,40 @@ export async function handleUssdHop(
   const userId = String(userRow.id);
 
   const cred = await first("SELECT * FROM clarion_ussd_credentials WHERE user_id = ?", [userId]);
-  if (!cred) {
+  if (cfg.ussdPinRequired && !cred) {
     return reply(getUssdCopy("en").noPinSet, true);
   }
-  let locale = String(cred.preferred_locale || "en");
+  let locale = String(cred?.preferred_locale || "en");
   let t = getUssdCopy(locale);
+
+  const openAfterAuth = async (existingId: string | null) => {
+    const groups = await rows(
+      `SELECT g.id, g.name FROM clarion_group_members gm
+       JOIN clarion_groups g ON g.id = gm.group_id
+       WHERE gm.user_id = ? AND gm.status = 'active'
+       ORDER BY g.name ASC LIMIT 5`,
+      [userId],
+    );
+    const id = existingId ?? newId("ussd");
+    const expiresAt = now + cfg.ussdSessionTtlSeconds;
+    const isMulti = groups.length > 1;
+    const draftObj: SessionDraft = isMulti ? { pendingGroups: groups.map((g) => ({ id: String(g.id), name: String(g.name) })) } : {};
+    const nodeName = isMulti ? "group_pick" : "main";
+    const groupId = isMulti ? null : groups[0] ? String(groups[0].id) : null;
+    if (!existingId) {
+      await db.execute({
+        sql: `INSERT INTO clarion_ussd_sessions(
+                id, provider_session_id, gateway_dialect, environment, phone_hash, user_id,
+                pin_verified, selected_group_id, current_node, draft_json, next_seq, closed, expires_at
+              ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 1, 0, ?)`,
+        args: [id, parsed.namespacedSessionId, dialect, options.environment, phoneHash, userId, groupId, nodeName, JSON.stringify(draftObj), expiresAt],
+      });
+    }
+    const msg = isMulti
+      ? `${t.pickGroup}\n${draftObj.pendingGroups!.map((g, i) => `${i + 1}. ${g.name.slice(0, 22)}`).join("\n")}`
+      : await buildMainMenu(userId, options.environment, groups[0] ? String(groups[0].name) : "", locale);
+    return reply(msg, false, id);
+  };
 
   // Load or initialize session (namespaced per carrier to prevent ID collisions)
   let session = await first(
@@ -182,6 +211,13 @@ export async function handleUssdHop(
     [dialect, parsed.namespacedSessionId],
   );
   if (session && parsed.isNewRequest && parsed.isInitialHop) {
+    if (!cfg.ussdPinRequired) {
+      await db.execute({
+        sql: `UPDATE clarion_ussd_sessions SET current_node = 'main', pin_verified = 1, draft_json = '{}', next_seq = 1, closed = 0, expires_at = ?, updated_at = datetime('now') WHERE id = ?`,
+        args: [now + cfg.ussdSessionTtlSeconds, String(session.id)],
+      });
+      return openAfterAuth(String(session.id));
+    }
     await db.execute({
       sql: `UPDATE clarion_ussd_sessions
             SET current_node = 'pin_entry', pin_verified = 0, draft_json = '{}', next_seq = 1,
@@ -192,6 +228,9 @@ export async function handleUssdHop(
     return reply(t.enterPin, false, String(session.id));
   }
   if (!session) {
+    if (!cfg.ussdPinRequired) {
+      return openAfterAuth(null);
+    }
     const id = newId("ussd");
     const expiresAt = now + cfg.ussdSessionTtlSeconds;
     await db.execute({
@@ -229,7 +268,7 @@ export async function handleUssdHop(
   }
 
   let nextNode = node;
-  let pinVerified = Number(session.pin_verified) === 1;
+  let pinVerified = !cfg.ussdPinRequired || Number(session.pin_verified) === 1;
   let selectedGroupId = session.selected_group_id ? String(session.selected_group_id) : null;
   let outMsg = "";
   let outEnd = false;
@@ -253,8 +292,9 @@ export async function handleUssdHop(
     return reply(msg, end, sessionId);
   };
 
-  // Step 1: Mandatory PIN verification
+  // Step 1: PIN verification (when Admin has clarion_ussd_pin_required ON)
   if (!pinVerified) {
+    if (!cred) return commit(getUssdCopy("en").noPinSet, true);
     redactLog = true;
     const lockedUntil = cred.locked_until ? Number(cred.locked_until) : 0;
     if (lockedUntil > now) {

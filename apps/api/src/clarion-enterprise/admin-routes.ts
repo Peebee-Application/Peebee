@@ -50,8 +50,13 @@ const patchSchema = z.object({
   ussdMaxScreenChars: z.number().int().min(120).max(182).optional(),
   ussdPinMaxAttempts: z.number().int().min(3).max(10).optional(),
   ussdPinLockoutMinutes: z.number().int().min(5).max(1440).optional(),
+  ussdPinRequired: z.boolean().optional(),
   ussdLocales: z.array(z.enum(["en", "lg", "nyn", "luo", "teo", "lgg"])).min(1).max(6).optional(),
   ussdSmsReceiptsEnabled: z.boolean().optional(),
+  smsInboundEnabled: z.boolean().optional(),
+  smsPinRequired: z.boolean().optional(),
+  smsFallbackOrder: z.array(z.enum(["africas_talking", "twilio", "mtn_sms", "httpsms"])).min(1).max(4).optional(),
+  smsKeywords: z.record(z.string(), z.array(z.string().min(1).max(20))).optional(),
 }).strict();
 
 clarionEnterpriseAdminRoutes.get("/admin/clarion/enterprise/config", ...adminGate, async (c) => {
@@ -113,8 +118,13 @@ clarionEnterpriseAdminRoutes.put("/admin/clarion/enterprise/config", ...adminGat
   if (input.ussdMaxScreenChars !== undefined) updates.push(["clarion_ussd_max_screen_chars", String(input.ussdMaxScreenChars)]);
   if (input.ussdPinMaxAttempts !== undefined) updates.push(["clarion_ussd_pin_max_attempts", String(input.ussdPinMaxAttempts)]);
   if (input.ussdPinLockoutMinutes !== undefined) updates.push(["clarion_ussd_pin_lockout_minutes", String(input.ussdPinLockoutMinutes)]);
+  if (input.ussdPinRequired !== undefined) updates.push(["clarion_ussd_pin_required", input.ussdPinRequired ? "1" : "0"]);
   if (input.ussdLocales !== undefined) updates.push(["clarion_ussd_locales_json", JSON.stringify(input.ussdLocales)]);
   if (input.ussdSmsReceiptsEnabled !== undefined) updates.push(["clarion_ussd_sms_receipts_enabled", input.ussdSmsReceiptsEnabled ? "1" : "0"]);
+  if (input.smsInboundEnabled !== undefined) updates.push(["clarion_sms_inbound_enabled", input.smsInboundEnabled ? "1" : "0"]);
+  if (input.smsPinRequired !== undefined) updates.push(["clarion_sms_pin_required", input.smsPinRequired ? "1" : "0"]);
+  if (input.smsFallbackOrder !== undefined) updates.push(["clarion_sms_fallback_order_json", JSON.stringify(input.smsFallbackOrder)]);
+  if (input.smsKeywords !== undefined) updates.push(["clarion_sms_keywords_json", JSON.stringify(input.smsKeywords)]);
 
   for (const [k, v] of updates) {
     await setSetting(k, v);
