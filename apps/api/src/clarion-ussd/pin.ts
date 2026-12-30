@@ -26,10 +26,37 @@ export function verifyUssdPin(pin: string, pinHash: string, pinSalt: string): bo
   }
 }
 
-export function normalizeE164(phone: string): string {
+/**
+ * Normalizes MSISDN values from MTN Uganda, Airtel Uganda, and Africa's Talking
+ * into E.164 format.
+ * Examples (defaultCountryCode = "256"):
+ * - "0772123456"    -> "+256772123456"
+ * - "772123456"     -> "+256772123456"
+ * - "256772123456"  -> "+256772123456"
+ * - "+256772123456" -> "+256772123456"
+ * - "+254712345678" -> "+254712345678" (already international, preserved)
+ */
+export function normalizeE164(phone: string, defaultCountryCode = "256"): string {
   const trimmed = phone.trim().replace(/[^\d+]/g, "");
   if (!trimmed) return "";
-  return trimmed.startsWith("+") ? trimmed : `+${trimmed}`;
+  if (trimmed.startsWith("+")) return trimmed;
+
+  const digits = trimmed.replace(/\D/g, "");
+  const cc = defaultCountryCode.replace(/\D/g, "") || "256";
+
+  if (digits.startsWith("00") && digits.length > 4) {
+    return `+${digits.slice(2)}`;
+  }
+  if (digits.startsWith(cc) && digits.length >= cc.length + 8) {
+    return `+${digits}`;
+  }
+  if (digits.startsWith("0") && digits.length === 10) {
+    return `+${cc}${digits.slice(1)}`;
+  }
+  if (digits.length === 9 && digits.startsWith("7")) {
+    return `+${cc}${digits}`;
+  }
+  return `+${digits}`;
 }
 
 export function hashPhoneForSession(phone: string): string {
