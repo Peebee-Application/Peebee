@@ -45,9 +45,10 @@ function Tile({ href, icon: Icon, label }: { href: string; icon: LucideIcon; lab
 
 function Earned({ label, amount }: { label: string; amount: number }) {
   return (
-    <section className="home-card !bg-black-700 text-white dark:!bg-black">
-      <p className="text-base text-white/70">{label}</p>
-      <p className="text-4xl font-black tabular-nums">{ugx(amount)}</p>
+    <section className="pv-kpi pv-kpi--hero">
+      <span className="pv-well"><CarFront size={20} aria-hidden /></span>
+      <span className="pv-kpi-label">{label}</span>
+      <strong className="pv-kpi-value" style={{ fontSize: "clamp(26px, 4vw, 34px)" }}>{ugx(amount)}</strong>
     </section>
   );
 }

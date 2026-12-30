@@ -63,6 +63,20 @@ function PharmacyDashboard({ pharmacy, pharmacist }: {
           <h1 className="pv-title">{pharmacy?.name || "Dispensing console"}</h1>
           <p className="pv-muted">{pharmacist?.role === "owner" ? "Owner" : "Manager"} · {pharmacy?.ndaLicenseNumber}</p>
         </header>
+        <div className="pv-kpis" aria-label="Pharmacy summary">
+          <div className="pv-kpi pv-kpi--hero">
+            <span className="pv-well"><FileText size={20} aria-hidden /></span>
+            <span className="pv-kpi-label">To review</span>
+            <strong className="pv-kpi-value">{rxState === "loaded" ? availableRx.length : "–"}</strong>
+            <span className="pv-kpi-sub">Incoming prescriptions</span>
+          </div>
+          <div className="pv-kpi">
+            <span className="pv-well pv-well--green"><ShieldCheck size={20} aria-hidden /></span>
+            <span className="pv-kpi-label">Licence</span>
+            <strong className="pv-kpi-value" style={{ fontSize: "18px" }}>{pharmacy?.ndaLicenseNumber || "—"}</strong>
+            <span className="pv-kpi-sub pv-kpi-sub--up">Active registration</span>
+          </div>
+        </div>
         <ListRows>
           <ListRow href="/prescriptions" icon={<FileText />} title="Prescriptions" subtitle="Review incoming requests" trailing={<Badge tone="gold">{rxState === "loaded" ? availableRx.length : "—"}</Badge>} />
           <ListRow href="/inventory" icon={<Pill />} title="Medicines" subtitle="Live inventory not connected" />

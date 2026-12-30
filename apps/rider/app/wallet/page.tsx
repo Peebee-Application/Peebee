@@ -185,17 +185,21 @@ export default function WalletPage() {
         </Link>
       </header>
 
-      <section className="home-card space-y-1 text-center" aria-label={t("wallet_balance")}>
-        <WalletIcon className="mx-auto h-8 w-8 text-gold" aria-hidden />
-        <p className={`text-4xl font-extrabold tabular-nums ${wallet && wallet.balance < 0 ? "text-red-600" : "text-ink"}`}>
+      <section className="pv-kpi pv-kpi--hero" aria-label={t("wallet_balance")}>
+        <div className="flex items-center justify-between gap-3">
+          <span className="pv-well"><WalletIcon size={20} aria-hidden /></span>
+          <span className="pv-chip pv-chip--gold">Rider wallet</span>
+        </div>
+        <span className="pv-kpi-label">{t("wallet_balance")}</span>
+        <strong className="pv-kpi-value" style={{ fontSize: "clamp(26px, 4vw, 34px)" }}>
           {wallet ? formatUgx(wallet.balance) : "—"}
-        </p>
-        <p className="text-sm text-ink-500">{t("wallet_balance_note")}</p>
-        {wallet && wallet.balance < 0 && <p className="text-sm text-ink-500">{t("wallet_balance_negative_note")}</p>}
+        </strong>
+        <span className="pv-kpi-sub">{t("wallet_balance_note")}</span>
+        {wallet && wallet.balance < 0 && <span className="pv-kpi-sub">{t("wallet_balance_negative_note")}</span>}
         {reserve.enabled && (
-          <p className="text-sm text-ink-500">
+          <span className="pv-kpi-sub">
             {t("wallet_reserve_note", { reserve: formatUgx(reserveAmount), available: formatUgx(maxWithdrawable) })}
-          </p>
+          </span>
         )}
       </section>
 
