@@ -447,6 +447,14 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: "clarion circles cash contribution statement review ledger",
         visible: (r) => hasPermission(r, "channels.view") || hasPermission(r, "settings.manage"),
       },
+      {
+        href: "/settings/clarion/enterprise",
+        label: "Enterprise & USSD",
+        icon: Users,
+        hint: "Enterprise Group workspace, external loan passbooks, daily cashbook, PIN toggles, USSD simulator and SMS fallback",
+        keywords: "clarion enterprise group workspace passbook cashbook ussd mtn airtel africas talking sms fallback pin",
+        visible: (r) => hasPermission(r, "channels.view") || hasPermission(r, "settings.manage"),
+      },
     ],
   },
   {
