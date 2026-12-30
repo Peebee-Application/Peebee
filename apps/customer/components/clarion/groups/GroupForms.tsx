@@ -44,7 +44,7 @@ export function CreateGroupFlow({ policy, busy, onCancel, submit }: { policy: Po
   const last = titles.length - 1, valid = name.trim().length >= 2 && !uploading;
   const details = (): GroupDetails => ({ name: name.trim(), description: description.trim(), cover: cover.trim() || null, admission, publishRole, memberListVisible: policy.allowMemberListVisible && listVisible });
   const next = () => { if (!valid) return; if (step < last) setStep(step + 1); else submit(details(), tiers.filter(t => t.enabled)); };
-  useRegisterNavPrimaryAction({ label: step === last ? "Create group" : "Next", icon: step === last ? Check : ChevronRight, disabled: !valid || busy, busy: busy && step === last, onClick: next, ...(step === 4 ? { companion: { label: "Skip", onClick: () => { setTiers(ts => ts.map(t => ({ ...t, enabled: false }))); setStep(last); } } } : {}) }, 5);
+  useRegisterNavPrimaryAction({ label: step === last ? "Create group" : "Next", actionsLabel: "Group creation actions", icon: step === last ? Check : ChevronRight, disabled: !valid || busy, busy: busy && step === last, onClick: next, ...(step === 4 ? { companion: { label: "Skip", onClick: () => { setTiers(ts => ts.map(t => ({ ...t, enabled: false }))); setStep(last); } } } : {}) }, 5);
   useRegisterNavBack(true, () => step > 0 ? setStep(step - 1) : onCancel(), 5);
   const enabled = tiers.filter(t => t.enabled);
   return <section className="gx gx-create" aria-label="Create group" data-groups-screen={"create-" + (step + 1)}>
@@ -91,6 +91,7 @@ export function PostComposer({ owner, allowComments, tiersAllowed, busy, submit,
   const [options, setOptions] = useState(["", ""]), [quantity, setQuantity] = useState(editing?.offer_quantity ?? 10);
   const [pickupDate, setPickupDate] = useState<string>(editing?.pickup_date ?? "");
   const [pickupTime, setPickupTime] = useState<"morning" | "afternoon" | "evening" | null>(editing?.pickup_time ?? null);
+  const [pickupLocation, setPickupLocation] = useState<string>(editing?.pickup_location ?? "");
   const [dateSheet, setDateSheet] = useState(false);
   const kinds = KINDS.filter(k => k.value !== "offer" || owner);
   const cleanOptions = options.map(v => v.trim()).filter(Boolean);
@@ -98,10 +99,10 @@ export function PostComposer({ owner, allowComments, tiersAllowed, busy, submit,
   const publish = () => {
     if (!valid) return;
     if (editing) {
-      submit({ title: title.trim(), body: text.trim(), thumbnail: thumbnail || null, ...(editing.kind === "offer" ? { quantity, pickupDate: pickupDate || null, pickupTime: pickupTime || null } : {}) });
+      submit({ title: title.trim(), body: text.trim(), thumbnail: thumbnail || null, ...(editing.kind === "offer" ? { quantity, pickupDate: pickupDate || null, pickupTime: pickupTime || null, pickupLocation: pickupLocation.trim() || null } : {}) });
       return;
     }
-    submit({ kind, title: title.trim(), body: text.trim(), thumbnail: thumbnail || null, visibilityTier: tiersAllowed ? visibility : "free", commentTier: allowComments ? (tiersAllowed ? commentTier : commentTier === "off" ? "off" : "free") : "off", ...(kind === "poll" ? { options: cleanOptions } : {}), ...(kind === "offer" ? { quantity, ...(pickupDate ? { pickupDate } : {}), ...(pickupTime ? { pickupTime } : {}) } : {}) });
+    submit({ kind, title: title.trim(), body: text.trim(), thumbnail: thumbnail || null, visibilityTier: tiersAllowed ? visibility : "free", commentTier: allowComments ? (tiersAllowed ? commentTier : commentTier === "off" ? "off" : "free") : "off", ...(kind === "poll" ? { options: cleanOptions } : {}), ...(kind === "offer" ? { quantity, ...(pickupDate ? { pickupDate } : {}), ...(pickupTime ? { pickupTime } : {}), ...(pickupLocation.trim() ? { pickupLocation: pickupLocation.trim() } : {}) } : {}) });
   };
   useRegisterNavPrimaryAction({ label: editing ? "Save" : "Publish", icon: editing ? Check : Send, disabled: !valid || busy, busy, onClick: publish }, 5);
   const seeOptions = [{ value: "free" as Tier, label: "All", icon: Users }, ...(tiersAllowed ? [{ value: "standard" as Tier, label: "Standard and VIP", icon: Star }, { value: "vip" as Tier, label: "VIP only", icon: Crown }] : [])];
@@ -117,6 +118,7 @@ export function PostComposer({ owner, allowComments, tiersAllowed, busy, submit,
       <PbStepper label="Quantity" value={quantity} min={1} max={10000} onChange={setQuantity} unit="items" />
       <button type="button" className="gx-card gx-card--button" onClick={() => setDateSheet(true)}><span className="pb-ico pb-ico--grey"><Calendar size={20} aria-hidden /></span><span className="gx-sp gx-t">{pickupDate || "Pick-up date (optional)"}</span>{pickupDate && <span className="gx-s">Change</span>}<ChevronRight size={20} aria-hidden /></button>
       <PbTimeTiles label="Pick-up time" value={pickupTime} onChange={v => setPickupTime(v as "morning" | "afternoon" | "evening")} />
+      <label className="gx-sec"><span className="pb-label">Pick-up location (private to reserved members)</span><input className="gx-field" placeholder="e.g. Gate B desk, ask for Grace" value={pickupLocation} maxLength={300} onChange={e => setPickupLocation(e.target.value)} /></label>
     </div>}
     <GroupPhotoPicker value={thumbnail} onChange={setThumbnail} onUploading={setUploading} label="Add photo" />
     {!editing && (tiersAllowed || allowComments) && <div className="gx-tiles">

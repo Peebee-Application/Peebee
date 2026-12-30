@@ -1,5 +1,5 @@
 "use client";
-import { Users } from "lucide-react";
+import { Users, X } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { BottomDrawer } from "../../BottomDrawer";
 import { GroupImage } from "../GroupPhotoPicker";
@@ -29,6 +29,7 @@ export function Sheet({ open, title, onClose, children }: { open: boolean; title
   return <BottomDrawer isOpen={open} onClose={onClose} title={title} className="gx-sheet">{children}</BottomDrawer>;
 }
 
-export function Status({ notice, error }: { notice?: string; error?: string }) {
-  return <>{notice && <p role="status" className="gx-status">{notice}</p>}{error && <p role="alert" className="gx-status">{error}</p>}</>;
+export function Status({ notice, error, onDismiss }: { notice?: string; error?: string; onDismiss?: () => void }) {
+  const dismiss = onDismiss ? <button type="button" className="gx-status-dismiss" aria-label="Dismiss message" onClick={onDismiss}><X size={16} aria-hidden /></button> : null;
+  return <>{notice && <div role="status" className="gx-status"><span>{notice}</span>{dismiss}</div>}{error && <div role="alert" className="gx-status"><span>{error}</span>{dismiss}</div>}</>;
 }

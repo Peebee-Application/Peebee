@@ -14,8 +14,8 @@ export function stateLabel(g: GroupSummary) {
   return g.my_status === "active" ? "Member" : g.my_status === "pending" ? (g.admission === "private" ? "Invitation" : "Waiting for approval") : g.my_status === "removed" ? "Unavailable" : g.admission === "approval" ? "Ask to join" : "Free to join";
 }
 
-export function GroupsHome({ groups, loading, search, setSearch, filter, setFilter, onOpen, onCreate, onReceipts, invites = [], notifications = [], unreadCount = 0, onAcceptInvite, onDeclineInvite, onOpenAlerts, onOpenNotification }: {
-  groups: GroupSummary[]; loading: boolean; search: string; setSearch: (q: string) => void; filter: GroupFilter; setFilter: (f: GroupFilter) => void; onOpen: (g: GroupSummary) => void; onCreate?: () => void; onReceipts: () => void;
+export function GroupsHome({ groups, myGroups, loading, loadingMore, hasMore, onLoadMore, search, setSearch, filter, setFilter, onOpen, onCreate, onReceipts, invites = [], notifications = [], unreadCount = 0, onAcceptInvite, onDeclineInvite, onOpenAlerts, onOpenNotification }: {
+  groups: GroupSummary[]; myGroups?: GroupSummary[]; loading: boolean; loadingMore?: boolean; hasMore?: boolean; onLoadMore?: () => void; search: string; setSearch: (q: string) => void; filter: GroupFilter; setFilter: (f: GroupFilter) => void; onOpen: (g: GroupSummary) => void; onCreate?: () => void; onReceipts: () => void;
   invites?: GroupInvite[]; notifications?: GroupNotification[]; unreadCount?: number;
   onAcceptInvite?: (groupId: string) => void; onDeclineInvite?: (groupId: string) => void; onOpenAlerts?: () => void; onOpenNotification?: (n: GroupNotification) => void;
 }) {
@@ -23,8 +23,9 @@ export function GroupsHome({ groups, loading, search, setSearch, filter, setFilt
   const q = search.trim().toLowerCase();
   const matches = (g: GroupSummary) => (!q || (g.name + " " + g.description).toLowerCase().includes(q)) && (filter === "all" || g.admission === filter);
   const shown = groups.filter(matches);
-  const mine = shown.filter(g => g.my_status === "active");
-  const pending = groups.filter(g => g.my_status === "pending" && !invites.some(i => i.group_id === g.id));
+  const mineSource = myGroups ?? groups;
+  const mine = mineSource.filter(g => g.my_status === "active" && matches(g));
+  const pending = mineSource.filter(g => g.my_status === "pending" && !invites.some(i => i.group_id === g.id));
   const discover = shown.filter(g => !g.my_status);
   const alertCount = unreadCount + invites.length + pending.length;
   useRegisterClarionHeader({
@@ -37,7 +38,7 @@ export function GroupsHome({ groups, loading, search, setSearch, filter, setFilt
     createAction: onCreate ? { label: "Create group", onClick: onCreate } : null,
     notifications: { count: alertCount, label: "Invitations and requests", onClick: () => { setSheet("alerts"); onOpenAlerts?.(); } },
   });
-  useRegisterNavPrimaryAction(sheet === "filter" ? { label: "Show " + shown.length, icon: ChevronRight, onClick: () => setSheet(null), companion: { label: "Clear", onClick: () => { setFilter("all"); setSearch(""); } } } : sheet === "alerts" ? { label: "Done", icon: ChevronRight, onClick: () => setSheet(null) } : null, 4);
+  useRegisterNavPrimaryAction(sheet === "filter" ? { label: "Show " + (mine.length + discover.length), actionsLabel: "Group filter actions", icon: ChevronRight, onClick: () => setSheet(null), companion: { label: "Clear", onClick: () => { setFilter("all"); setSearch(""); } } } : sheet === "alerts" ? { label: "Done", icon: ChevronRight, onClick: () => setSheet(null) } : null, 4);
   useRegisterNavBack(!!sheet, () => setSheet(null), 4);
   return <section className="gx gx-home" aria-label="Groups" data-groups-screen="home">
     {loading ? <div role="status" aria-label="Loading groups" className="gx-sec"><div className="gx-skel" style={{ height: 24, width: 140 }} /><div className="gx-bleed">{[0, 1, 2].map(i => <div key={i} className="gx-skel" style={{ flex: "none", width: 136, height: 132 }} />)}</div><div className="gx-skel" style={{ height: 240 }} /><div className="gx-skel" style={{ height: 240 }} /></div> : <>
@@ -47,8 +48,10 @@ export function GroupsHome({ groups, loading, search, setSearch, filter, setFilt
         <div className="gx-discover gx-sec">{discover.map(g => <button key={g.id} type="button" className="gx-gcard" aria-label={g.name} onClick={() => onOpen(g)}>
           <div className="im"><Thumb cover={g.cover} name={g.name} /><span className="gx-pill gx-pill--glass">{g.admission === "private" ? <LockKeyhole size={14} aria-hidden /> : g.admission === "approval" ? <UserCheck size={14} aria-hidden /> : <DoorOpen size={14} aria-hidden />}{admissionLabels[g.admission]}</span></div>
           <div className="bd"><div className="gx-sp"><h3>{g.name}</h3>{g.description && <p>{g.description}</p>}</div><ChevronRight size={22} aria-hidden /></div>
-        </button>)}</div></section>}
-      {!shown.length && <div className="gx-empty"><span className="pb-ico"><Users size={32} aria-hidden /></span><h2>{q || filter !== "all" ? "No groups found" : "No groups yet"}</h2>{(q || filter !== "all") && <button type="button" className="pb-btn" onClick={() => { setSearch(""); setFilter("all"); }}>Clear search</button>}</div>}
+        </button>)}</div>
+        {hasMore && onLoadMore && <button type="button" className="pb-btn" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? "Loading…" : "Load more groups"}</button>}
+      </section>}
+      {!mine.length && !discover.length && <div className="gx-empty"><span className="pb-ico"><Users size={32} aria-hidden /></span><h2>{q || filter !== "all" ? "No groups found" : "No groups yet"}</h2>{(q || filter !== "all") && <button type="button" className="pb-btn" onClick={() => { setSearch(""); setFilter("all"); }}>Clear search</button>}</div>}
     </>}
     <Sheet open={sheet === "filter"} title="Filter groups" onClose={() => setSheet(null)}>
       <p className="pb-label">Who can join</p>
