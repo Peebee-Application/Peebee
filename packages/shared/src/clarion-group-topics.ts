@@ -4,6 +4,12 @@
 export const GROUP_TOPIC_TITLE_MAX = 32;
 export const GROUP_TOPIC_MESSAGE_MAX = 1000;
 export const GROUP_TOPIC_PAGE_SIZE = 50;
+/** Voice messages: recorded in the app (or attached with +), stored in R2 and played back to members only. */
+export const GROUP_TOPIC_VOICE_MAX_BYTES = 3 * 1024 * 1024;
+export const GROUP_TOPIC_VOICE_MAX_MS = 3 * 60 * 1000;
+export const GROUP_TOPIC_VOICE_MIME = ["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/aac", "audio/x-m4a"] as const;
+/** Stored as the body of a voice message, so previews and older app builds show something sensible. */
+export const GROUP_TOPIC_VOICE_BODY = "Voice message";
 
 export const GROUP_TOPIC_POSTING = ["everyone", "leaders"] as const;
 export type GroupTopicPosting = (typeof GROUP_TOPIC_POSTING)[number];
@@ -53,7 +59,7 @@ export type GroupTopic = {
 };
 
 /** Never carries phone numbers: author is the display name only. */
-export type GroupTopicMessage = { id: string; topicId: string; userId: string; authorName: string | null; body: string; createdAt: string };
+export type GroupTopicMessage = { id: string; topicId: string; userId: string; authorName: string | null; body: string; createdAt: string; kind?: "text" | "voice"; durationMs?: number | null };
 
 export type GroupTopicsResponse = { topics: GroupTopic[]; canManage: boolean; maxTopics: number };
 export type GroupTopicMessagesResponse = { topic: GroupTopic; messages: GroupTopicMessage[]; hasMore: boolean; canManage: boolean };

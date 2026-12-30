@@ -2,6 +2,7 @@ import type { Context, Handler, Hono } from "hono";
 import { z } from "zod";
 import {
   GROUP_TOPIC_COLOURS, GROUP_TOPIC_ICONS, GROUP_TOPIC_MESSAGE_MAX, GROUP_TOPIC_PAGE_SIZE, GROUP_TOPIC_POSTING, GROUP_TOPIC_TITLE_MAX,
+  GROUP_TOPIC_VOICE_BODY, GROUP_TOPIC_VOICE_MAX_BYTES, GROUP_TOPIC_VOICE_MAX_MS, GROUP_TOPIC_VOICE_MIME,
   groupGeneralTopicId, normaliseGroupTopicTitle,
   type GroupTopic, type GroupTopicColour, type GroupTopicIcon, type GroupTopicMessage, type GroupTopicPosting,
 } from "@peebee/shared";
@@ -11,6 +12,8 @@ import { db, executeBatch } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
+import { baseMimeType, extensionForMime } from "../lib/mime.js";
+import { getR2Bucket, uploadResponseHeaders } from "../storage/r2.js";
 
 /**
  * Telegram-style topics inside a Clarion Group chat.
@@ -55,6 +58,11 @@ const leadersOnly = () => new ChannelsError("leaders_only", "Only group leaders 
 export async function groupTopicsReady(): Promise<boolean> {
   return (await hasTable("clarion_group_topics")) && (await hasTable("clarion_group_topic_state")) && (await hasColumn("clarion_group_messages", "topic_id"));
 }
+/** Voice messages need the media columns from the same migration. */
+async function voiceReady(): Promise<boolean> {
+  return hasColumn("clarion_group_messages", "media_key");
+}
+const VOICE_MIME: ReadonlySet<string> = new Set(GROUP_TOPIC_VOICE_MIME);
 async function requireTopics() {
   if (!(await groupTopicsReady())) throw new ChannelsError("topics_unavailable", "Topics are not available yet.", 503);
 }
@@ -227,14 +235,16 @@ export function registerGroupTopicRoutes(app: Hono, deps: GroupTopicDeps) {
     const limit = Math.min(GROUP_TOPIC_PAGE_SIZE, Math.max(1, Number(c.req.query("limit") ?? GROUP_TOPIC_PAGE_SIZE) || GROUP_TOPIC_PAGE_SIZE));
     const cursor = before ? (await db.execute({ sql: "SELECT created_at,id FROM clarion_group_messages WHERE id=? AND group_id=?", args: [before, g.id] })).rows[0] : undefined;
     if (before && !cursor) return c.json({ error: "invalid_cursor" }, 400);
+    const voice = await voiceReady();
     const rows = (await db.execute({
-      sql: `SELECT x.id,x.user_id,x.body,x.created_at,u.name AS author_name FROM clarion_group_messages x JOIN users u ON u.id=x.user_id
+      sql: `SELECT x.id,x.user_id,x.body,x.created_at,u.name AS author_name${voice ? ",x.kind,x.media_duration_ms" : ""} FROM clarion_group_messages x JOIN users u ON u.id=x.user_id
         JOIN clarion_group_topics t ON t.id=? WHERE ${IN_TOPIC} ${cursor ? "AND (x.created_at<? OR (x.created_at=? AND x.id<?))" : ""}
         ORDER BY x.created_at DESC,x.id DESC LIMIT ?`,
       args: [t.id, ...(cursor ? [String(cursor.created_at), String(cursor.created_at), String(cursor.id)] : []), limit + 1],
     })).rows;
     const page = rows.slice(0, limit).reverse();
-    const messages: GroupTopicMessage[] = page.map(r => ({ id: String(r.id), topicId: t.id, userId: String(r.user_id), authorName: r.author_name == null ? null : String(r.author_name), body: String(r.body), createdAt: String(r.created_at) }));
+    const messages: GroupTopicMessage[] = page.map(r => ({ id: String(r.id), topicId: t.id, userId: String(r.user_id), authorName: r.author_name == null ? null : String(r.author_name), body: String(r.body), createdAt: String(r.created_at),
+      kind: voice && r.kind === "voice" ? "voice" as const : "text" as const, durationMs: voice && r.media_duration_ms != null ? Number(r.media_duration_ms) : null }));
     const lead = isGroupLeader(m.role);
     const [topic] = await loadTopics(g.id, actor, await joinedAt(g.id, actor), lead, t.id);
     if (!topic) throw unavailable();
@@ -272,6 +282,71 @@ export function registerGroupTopicRoutes(app: Hono, deps: GroupTopicDeps) {
     ]);
     const created = (await db.execute({ sql: "SELECT created_at FROM clarion_group_messages WHERE id=?", args: [messageId] })).rows[0];
     return c.json({ id: messageId, createdAt: String(created?.created_at ?? "") }, 201);
+  }));
+
+  // Post a voice message (multipart: audio, durationMs, requestId). Same posting rules and rate limit as text.
+  app.post("/clarion/groups/:groupId/topics/:topicId/voice", requireAuth, guarded(async c => {
+    const actor = c.get("user").sub, groupId = c.req.param("groupId")!, topicId = c.req.param("topicId")!;
+    const { g, m } = await active(groupId, actor);
+    await requireTopics();
+    if (!(await voiceReady())) return c.json({ error: "voice_unavailable", message: "Voice messages are not available yet." }, 503);
+    const t = await topicRow(g.id, topicId);
+    const lead = isGroupLeader(m.role);
+    if (!lead && t.isClosed) return c.json({ error: "topic_closed", message: "This topic is closed." }, 403);
+    if (!lead && t.posting === "leaders") return c.json({ error: "leaders_only", message: "Only leaders post here." }, 403);
+    const form = await c.req.formData().catch(() => null);
+    const file = form?.get("audio");
+    if (!file || typeof file === "string") return c.json({ error: "missing_audio", message: "Record a voice message first." }, 400);
+    const audio = file as File;
+    const mime = baseMimeType(audio.type || "");
+    if (!VOICE_MIME.has(mime)) return c.json({ error: "unsupported_file_type", message: "That audio format isn't supported." }, 400);
+    if (!audio.size || audio.size > GROUP_TOPIC_VOICE_MAX_BYTES) return c.json({ error: "file_too_large", message: "That voice message is too long." }, 400);
+    const durationMs = Math.round(Number(form?.get("durationMs") ?? 0));
+    if (!Number.isFinite(durationMs) || durationMs < 0 || durationMs > GROUP_TOPIC_VOICE_MAX_MS + 2000) return c.json({ error: "invalid_duration" }, 400);
+    const requestId = form?.get("requestId");
+    if (requestId != null && (typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{12,64}$/.test(requestId))) return c.json({ error: "invalid_request" }, 400);
+    const allowed = await consume(`clarion-group-chat:${actor}`, (await limits()).chatPerMinute, 60);
+    if (!allowed.allowed) return tooManyRequests(c, allowed, "Too many chat messages. Try again shortly.");
+    const digest = typeof requestId === "string" ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`group:${g.id}:topic:${t.id}:actor:${actor}:voice:${requestId}`)))).map(x => x.toString(16).padStart(2, "0")).join("") : null;
+    const messageId = digest ? `gmsg_${digest}` : newId("gmsg");
+    const replay = (await db.execute({ sql: "SELECT created_at,topic_id,kind FROM clarion_group_messages WHERE id=? AND group_id=? AND user_id=?", args: [messageId, g.id, actor] })).rows[0];
+    if (replay) {
+      if (replay.topic_id === t.id && replay.kind === "voice") return c.json({ id: messageId, createdAt: String(replay.created_at), replay: true });
+      throw unavailable();
+    }
+    const key = `clarion-groups/${g.id}/voice/${messageId}.${extensionForMime(mime, "webm")}`;
+    try {
+      await getR2Bucket().put(key, await audio.arrayBuffer(), { httpMetadata: { contentType: mime } });
+    } catch (err) {
+      console.error("Group voice upload failed:", err);
+      return c.json({ error: "upload_failed", message: "Couldn't send that voice message. Please try again." }, 502);
+    }
+    const r = await db.execute({
+      sql: `INSERT INTO clarion_group_messages(id,group_id,user_id,body,topic_id,created_at,kind,media_key,media_mime,media_duration_ms) SELECT ?,g.id,m.user_id,?,t.id,${NOW_MS},'voice',?,?,? FROM clarion_group_topics t JOIN clarion_groups g ON g.id=t.group_id JOIN clarion_group_members m ON m.group_id=g.id WHERE t.id=? AND t.group_id=? AND t.status='active' AND g.status='active' AND m.user_id=? AND m.status='active' ON CONFLICT(id) DO NOTHING`,
+      args: [messageId, GROUP_TOPIC_VOICE_BODY, key, mime, durationMs, t.id, g.id, actor],
+    });
+    if (!r.rowsAffected) { await getR2Bucket().delete(key).catch(() => undefined); throw unavailable(); }
+    await executeBatch([
+      { sql: "UPDATE clarion_group_topics SET last_message_at=(SELECT created_at FROM clarion_group_messages WHERE id=?) WHERE id=?", args: [messageId, t.id] },
+      { sql: "INSERT INTO clarion_group_topic_state(topic_id,user_id,group_id,last_read_message_id,last_read_at) SELECT ?,?,?,id,created_at FROM clarion_group_messages WHERE id=? ON CONFLICT(topic_id,user_id) DO UPDATE SET last_read_message_id=excluded.last_read_message_id,last_read_at=excluded.last_read_at,updated_at=CURRENT_TIMESTAMP", args: [t.id, actor, g.id, messageId] },
+    ]);
+    const created = (await db.execute({ sql: "SELECT created_at FROM clarion_group_messages WHERE id=?", args: [messageId] })).rows[0];
+    return c.json({ id: messageId, createdAt: String(created?.created_at ?? "") }, 201);
+  }));
+
+  // Play a voice message: active members of the group only, and only while the message is visible.
+  app.get("/clarion/groups/:groupId/topics/:topicId/messages/:messageId/voice", requireAuth, guarded(async c => {
+    const actor = c.get("user").sub, groupId = c.req.param("groupId")!, topicId = c.req.param("topicId")!, messageId = c.req.param("messageId")!;
+    const { g } = await active(groupId, actor);
+    await requireTopics();
+    if (!(await voiceReady())) return c.json({ error: "voice_unavailable" }, 503);
+    const t = await topicRow(g.id, topicId);
+    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(messageId)) return c.json({ error: "not_found" }, 404);
+    const row = (await db.execute({ sql: "SELECT media_key,media_mime FROM clarion_group_messages WHERE id=? AND group_id=? AND topic_id=? AND kind='voice' AND status='visible'", args: [messageId, g.id, t.id] })).rows[0];
+    if (!row?.media_key) return c.json({ error: "not_found" }, 404);
+    const object = await getR2Bucket().get(String(row.media_key));
+    if (!object) return c.json({ error: "not_found" }, 404);
+    return new Response(object.body, { headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType ?? (row.media_mime ? String(row.media_mime) : undefined), "audio/webm"), "Cache-Control": "private, max-age=86400" } });
   }));
 
   // Mark a topic read up to a message. Never moves the read position backwards.

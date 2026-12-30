@@ -10,6 +10,7 @@ import { resetSchemaCache } from "../lib/schema.js";
 import { invalidateSettingsCache } from "../lib/settings.js";
 import { saveChannelsConfig } from "../channels/settings.js";
 import { clarionGroupsRoutes } from "./routes.js";
+import { setR2Binding, type R2Bucket } from "../storage/r2.js";
 
 const TOPICS_MIGRATION = "0381_clarion_group_topics.sql";
 
@@ -144,6 +145,39 @@ test("Group topics: migration backfill, leader controls, posting rules, unread, 
     assert.equal((await call(path + "/topics/" + market + "/delete", "POST", "owner")).status, 200);
     assert.ok(!(await topics("free1")).some(t => t.id === market));
     assert.equal((await call(path + "/topics/" + market + "/messages", "GET", "free1")).status, 404);
+
+    // Voice messages: stored in R2, member-only playback, same posting rules as text.
+    const objects = new Map<string, { bytes: Uint8Array<ArrayBuffer>; type?: string }>();
+    setR2Binding({
+      async put(key: string, value: ArrayBuffer, options?: { httpMetadata?: { contentType?: string } }) { objects.set(key, { bytes: new Uint8Array(value), type: options?.httpMetadata?.contentType }); },
+      async get(key: string) { const o = objects.get(key); return o ? { body: new Response(o.bytes).body!, httpMetadata: { contentType: o.type } } : null; },
+      async delete(key: string) { objects.delete(key); },
+    } as unknown as R2Bucket);
+    const voice = (user: string, topicId: string, opts: { type?: string; size?: number; requestId?: string } = {}) => {
+      const form = new FormData();
+      form.append("audio", new Blob([new Uint8Array(opts.size ?? 64).fill(7)], { type: opts.type ?? "audio/webm" }), "voice.webm");
+      form.append("durationMs", "4200");
+      if (opts.requestId) form.append("requestId", opts.requestId);
+      return app.request("/v1" + path + "/topics/" + topicId + "/voice", { method: "POST", headers: { Authorization: `Bearer ${tokens[user]}` }, body: form });
+    };
+    assert.equal((await voice("free1", notices)).status, 403, "leaders-only topics refuse member voice too");
+    assert.equal((await voice("free1", generalId, { type: "text/html" })).status, 400);
+    assert.equal((await voice("free1", generalId, { size: 4 * 1024 * 1024 })).status, 400);
+    assert.equal((await voice("other", generalId)).status, 404);
+    const sent = await voice("free1", generalId, { requestId: "voice_req_1234567" });
+    assert.equal(sent.status, 201);
+    const voiceId = (await sent.json()).id as string;
+    assert.equal((await voice("free1", generalId, { requestId: "voice_req_1234567" })).status, 200, "voice retries land once");
+    assert.equal(objects.size, 1);
+    const thread = await json(await call(path + "/topics/" + generalId + "/messages", "GET", "free2"));
+    const vm = thread.messages.find((m: { id: string }) => m.id === voiceId);
+    assert.equal(vm.kind, "voice"); assert.equal(vm.durationMs, 4200); assert.equal(vm.body, "Voice message");
+    assert.ok(!JSON.stringify(thread).includes("clarion-groups/"), "storage keys never leave the API");
+    const audio = await call(path + "/topics/" + generalId + "/messages/" + voiceId + "/voice", "GET", "free2");
+    assert.equal(audio.status, 200); assert.equal(audio.headers.get("content-type"), "audio/webm"); assert.equal((await audio.arrayBuffer()).byteLength, 64);
+    assert.equal((await call(path + "/topics/" + generalId + "/messages/" + voiceId + "/voice", "GET", "other")).status, 404);
+    assert.equal((await call(path + "/topics/" + notices + "/messages/" + voiceId + "/voice", "GET", "free2")).status, 404, "voice belongs to its topic");
+    setR2Binding(undefined);
 
     // Leaving the group ends access.
     assert.equal((await call(path + "/leave", "POST", "free2")).status, 200);

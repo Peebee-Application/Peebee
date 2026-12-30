@@ -1369,6 +1369,22 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       if (!res.ok) throw new Error(`API ${res.status}: failed to load photo`);
       return res.blob();
     },
+    /** Posts a voice message in a Clarion Group chat topic (multipart; the audio is stored in R2). */
+    async clarionGroupTopicVoice(groupId: string, topicId: string, audio: Blob, durationMs: number, requestId?: string) {
+      const form = new FormData();
+      const ext = audio.type.includes("ogg") ? "ogg" : audio.type.includes("mp4") || audio.type.includes("m4a") || audio.type.includes("aac") ? "m4a" : audio.type.includes("mpeg") ? "mp3" : audio.type.includes("wav") ? "wav" : "webm";
+      form.append("audio", audio, "voice." + ext);
+      form.append("durationMs", String(Math.max(0, Math.round(durationMs))));
+      if (requestId) form.append("requestId", requestId);
+      const res = await f(`${root}/v1/clarion/groups/${encodeURIComponent(groupId)}/topics/${encodeURIComponent(topicId)}/voice`, { method: "POST", headers: authHeaders(), body: form });
+      return json<{ id: string; createdAt: string; replay?: boolean }>(res);
+    },
+    /** Fetches a Group chat voice message as a Blob (members only). */
+    async clarionGroupTopicVoiceBlob(groupId: string, topicId: string, messageId: string): Promise<Blob> {
+      const res = await f(`${root}/v1/clarion/groups/${encodeURIComponent(groupId)}/topics/${encodeURIComponent(topicId)}/messages/${encodeURIComponent(messageId)}/voice`, { headers: authHeaders() });
+      if (!res.ok) throw new Error(`API ${res.status}: failed to load voice message`);
+      return res.blob();
+    },
     /** Fetches the order's voice note as a Blob (not JSON — raw fetch, mirrors adminRiderIdDocumentBlob). */
     async orderVoiceNoteBlob(orderId: string): Promise<Blob> {
       const res = await f(`${root}/v1/orders/${orderId}/voice-note`, { headers: authHeaders() });

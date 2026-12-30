@@ -42,6 +42,13 @@ CREATE INDEX IF NOT EXISTS idx_clarion_group_topic_state_user ON clarion_group_t
 
 ALTER TABLE clarion_group_messages ADD COLUMN topic_id TEXT REFERENCES clarion_group_topics(id);
 
+-- Voice messages: the audio lives in R2 (binding RIDER_DOCS, key clarion-groups/<group>/voice/<message>.<ext>);
+-- body holds "Voice message" so previews and older app builds still read sensibly.
+ALTER TABLE clarion_group_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text';
+ALTER TABLE clarion_group_messages ADD COLUMN media_key TEXT;
+ALTER TABLE clarion_group_messages ADD COLUMN media_mime TEXT;
+ALTER TABLE clarion_group_messages ADD COLUMN media_duration_ms INTEGER;
+
 -- Backfill: a General topic for every existing group (deterministic id, see groupGeneralTopicId()).
 INSERT OR IGNORE INTO clarion_group_topics(id, group_id, title, icon, colour, is_general, is_pinned, posting, is_closed, status, sort_order, created_by, last_message_at)
 SELECT 'gtopic_general_' || g.id, g.id, 'General', 'chat', 'gold', 1, 1, 'everyone', 0, 'active', 0, g.owner_id,
