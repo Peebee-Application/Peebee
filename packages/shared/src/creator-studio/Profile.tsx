@@ -1,13 +1,14 @@
 "use client";
 
 import type { VideoProviderOption } from "../index.js";
-import { BadgeCheck, Camera, Check, ImageIcon, ImagePlus, Plus, Trash2, Video } from "lucide-react";
+import { BadgeCheck, Camera, Check, CheckCircle2, Globe, ImagePlus, KeyRound, Plus, ShieldCheck, Tag, Trash2, Video } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { OpenChannel } from "./OpenChannel.js";
-import { CsArea, CsField, CsLoading, CsNotice } from "./kit.js";
+import { CsArea, CsField, CsLoading, CsNotice, CsSheet } from "./kit.js";
 import { useMyChannel } from "./useMyChannel.js";
 import { useStudio, useStudioNavAction } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
+import { compactNumber } from "./format.js";
 
 const PICTURE_TYPES = "image/jpeg,image/png,image/webp";
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
@@ -15,55 +16,89 @@ const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) 
 function VideoAccounts() {
   const { api } = useStudio();
   const [providers, setProviders] = useState<VideoProviderOption[] | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [selected, setSelected] = useState<VideoProviderOption | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const load = () => { api.videoProviders().then((r) => setProviders(r.providers.filter((p) => p.byo.allowed && p.byo.needsAccount))).catch(() => setProviders([])); };
   useEffect(load, []);
   if (!providers || providers.length === 0) return null;
   return (
-    <section className="cs-card">
-      <h2 className="cs-h"><span className="cs-h-ico"><Video aria-hidden /></span>Your video accounts</h2>
-      <p className="cs-muted">Connect Cloudinary, Mux, Bunny or Cloudflare to upload there or bring videos into Peebee.</p>
+    <div className="space-y-2.5">
+      <span className="cs-label mb-0">Video accounts</span>
       {providers.map((p) => (
         <div key={p.key} className="cs-acct">
-          <div className="cs-acct-top">
-            <div><b>{p.displayName}</b><small>{p.byo.connected ? "Connected" : "Not connected"}</small></div>
-            {p.byo.connected && <button type="button" aria-label={`Disconnect ${p.displayName}`} onClick={async () => { if (window.confirm(`Disconnect ${p.displayName}? Videos already added keep working.`)) { await api.disconnectVideoAccount(p.key).catch(() => undefined); load(); } }} className="cs-ico cs-ico--danger"><Trash2 aria-hidden /></button>}
-            <button type="button" onClick={() => { setOpen(open === p.key ? null : p.key); setValues({}); setMsg(null); }} className="cs-btn cs-btn--sm">{open === p.key ? "Close" : p.byo.connected ? "Update keys" : "Connect"}</button>
+          <span className={`cs-acct-ico${p.byo.connected ? " cs-acct-ico--ok" : ""}`} aria-hidden><Video /></span>
+          <div>
+            <b>{p.displayName}</b>
+            <small>{p.byo.connected ? "Connected" : "Not connected"}</small>
           </div>
-          {open === p.key && (
-            <form className="space-y-3" onSubmit={async (e) => {
+          {p.byo.connected && (
+            <button type="button" aria-label={`Disconnect ${p.displayName}`} onClick={async () => { if (window.confirm(`Disconnect ${p.displayName}? Videos already added keep working.`)) { await api.disconnectVideoAccount(p.key).catch(() => undefined); load(); } }} className="cs-ico cs-ico--danger">
+              <Trash2 aria-hidden />
+            </button>
+          )}
+          <button type="button" onClick={() => { setSelected(p); setValues({}); setMsg(null); }} className={p.byo.connected ? "cs-btn cs-btn--outline cs-btn--sm" : "cs-btn cs-btn--gold cs-btn--sm"}>
+            {p.byo.connected ? "Update" : "Connect"}
+          </button>
+        </div>
+      ))}
+
+      <CsSheet
+        open={!!selected}
+        onClose={() => setSelected(null)}
+        title={selected?.displayName ?? "Video account"}
+        icon={<Video />}
+        footer={
+          <button type="button" disabled={busy} onClick={() => formRef.current?.requestSubmit()} className="cs-btn cs-btn--gold cs-full">
+            <ShieldCheck aria-hidden />{busy ? "Checking…" : "Save and check"}
+          </button>
+        }
+      >
+        {selected && (
+          <form
+            ref={formRef}
+            className="space-y-3"
+            onSubmit={async (e) => {
               e.preventDefault();
               setBusy(true);
               setMsg(null);
               try {
-                await api.connectVideoAccount(p.key, Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim())));
+                await api.connectVideoAccount(selected.key, Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim())));
                 setMsg({ ok: true, text: "Connected. The keys work." });
-                setOpen(null);
                 load();
               } catch (err) {
                 setMsg({ ok: false, text: errorMessage(err) });
               } finally {
                 setBusy(false);
               }
-            }}>
-              <p className="cs-muted">Keys are checked with {p.displayName}, then stored encrypted.</p>
-              {p.byo.fields.map((f) => (
-                <CsField key={f.key} id={`va-${p.key}-${f.key}`} label={`${f.label}${f.set ? " (saved)" : ""}`} type={f.secret ? "password" : "text"} autoComplete="off" value={values[f.key] ?? ""} onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))} placeholder={f.set ? "Leave blank to keep" : f.placeholder} hint={f.helpText} required={f.required && !f.set} />
-              ))}
-              <button type="submit" disabled={busy} className="cs-btn cs-btn--gold cs-full">{busy ? "Checking…" : "Save and check"}</button>
-            </form>
-          )}
-        </div>
-      ))}
-      {msg && <CsNotice tone={msg.ok ? "ok" : "error"}>{msg.text}</CsNotice>}
-    </section>
+            }}
+          >
+            {selected.byo.fields.map((f) => (
+              <CsField
+                key={f.key}
+                id={`va-${selected.key}-${f.key}`}
+                label={`${f.label}${f.set ? " (saved)" : ""}`}
+                prefix={f.secret ? <KeyRound /> : undefined}
+                type={f.secret ? "password" : "text"}
+                autoComplete="off"
+                value={values[f.key] ?? ""}
+                onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))}
+                placeholder={f.set ? "Leave blank to keep" : f.placeholder}
+                hint={f.helpText}
+                required={f.required && !f.set}
+              />
+            ))}
+            {msg && <CsNotice tone={msg.ok ? "ok" : "error"} icon={msg.ok ? <CheckCircle2 /> : undefined}>{msg.text}</CsNotice>}
+          </form>
+        )}
+      </CsSheet>
+    </div>
   );
 }
 
-/** Channel profile: a charcoal banner and picture card, then the details form. "Save changes" is the bottom-nav action. */
+/** Channel profile (Screens 44–45): banner + overlapping avatar, clean fields, link rows, and video account sheet. */
 export default function ProfilePage() {
   const { api, uploadPicture } = useStudio();
   const { channel, config, loading, reload } = useMyChannel();
@@ -121,10 +156,10 @@ export default function ProfilePage() {
   return (
     <div className="cs">
       <h1 className="page-title">Profile</h1>
-      <section className="cs-hero cs-prof" aria-label="Banner and picture">
+      <section className="cs-card cs-prof-light" aria-label="Banner and picture">
         <label className={bannerUrl ? "cs-prof-banner has-img" : "cs-prof-banner"}>
           {bannerUrl && /* eslint-disable-next-line @next/next/no-img-element */ <img src={bannerUrl} alt="" />}
-          <span className="inline-flex items-center gap-2"><ImagePlus aria-hidden />{bannerUrl ? "Change banner" : "Add a banner"}</span>
+          <span><ImagePlus aria-hidden />{bannerUrl ? "Change banner" : "Add banner"}</span>
           <input type="file" accept={PICTURE_TYPES} className="sr-only-cs" onChange={(e) => void pick("banner", e.target.files?.[0])} />
         </label>
         <div className="cs-prof-id">
@@ -135,29 +170,29 @@ export default function ProfilePage() {
           </label>
           <div className="cs-prof-copy">
             <b>{displayName || channel.displayName}{channel.verified && <BadgeCheck aria-label="Verified" />}</b>
-            <small>{`@${handle || channel.handle}`}</small>
+            <small>{compactNumber(channel.followerCount)} followers</small>
           </div>
         </div>
-        <label className="cs-prof-btn"><ImageIcon aria-hidden />Change picture<input type="file" accept={PICTURE_TYPES} className="sr-only-cs" onChange={(e) => void pick("avatar", e.target.files?.[0])} /></label>
       </section>
 
-      <form ref={formRef} onSubmit={save} className="cs-card cs-prof-form">
+      <form ref={formRef} onSubmit={save} className="space-y-3">
         <CsField id="pf-name" label="Channel name" value={displayName} onChange={setDisplayName} maxLength={60} required />
-        <CsField id="pf-handle" label="Handle" prefix="@" value={handle} onChange={(v) => setHandle(v.toLowerCase().replace(/[^a-z0-9._]/g, ""))} maxLength={config?.handle?.max ?? 30} hint={`peebee.online/c/${handle}`} />
+        <CsField id="pf-handle" label="Handle" prefix="@" value={handle} onChange={(v) => setHandle(v.toLowerCase().replace(/[^a-z0-9._]/g, ""))} maxLength={config?.handle?.max ?? 30} />
         <CsArea id="pf-bio" label="About" value={bio} onChange={setBio} rows={2} maxLength={config?.maxBioChars ?? 300} />
-        <CsField id="pf-cat" label="Category (optional)" value={category} onChange={setCategory} maxLength={40} placeholder="Cooking, music, farming…" />
+        <CsField id="pf-cat" label="Category" prefix={<Tag />} value={category} onChange={setCategory} maxLength={40} placeholder="Cooking, music, farming…" />
         {maxLinks > 0 && (
-          <div className="cs-field">
-            <span className="cs-label">Links</span>
-            <div className="space-y-2">
-              {links.map((l, i) => (
-                <div key={i} className="cs-link">
-                  <span className="cs-box"><input id={`pf-l${i}`} aria-label="Link address (https)" value={l.url} onChange={(e) => setLinks((p) => p.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} placeholder="https://…" /></span>
-                  <button type="button" aria-label="Remove link" onClick={() => setLinks((p) => p.filter((_, j) => j !== i))} className="cs-ico cs-ico--danger"><Trash2 aria-hidden /></button>
-                </div>
-              ))}
-              {links.length < maxLinks && <button type="button" onClick={() => setLinks((p) => [...p, { label: "", url: "" }])} className="cs-btn cs-full"><Plus aria-hidden />Add a link</button>}
-            </div>
+          <div className="space-y-2">
+            <span className="cs-label mb-0">Links</span>
+            {links.map((l, i) => (
+              <div key={i} className="cs-link">
+                <span className="cs-link-ico" aria-hidden><Globe /></span>
+                <input id={`pf-l${i}`} aria-label="Link address (https)" value={l.url} onChange={(e) => setLinks((p) => p.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} placeholder="https://…" />
+                <button type="button" aria-label="Remove link" onClick={() => setLinks((p) => p.filter((_, j) => j !== i))} className="cs-ico cs-ico--danger"><Trash2 aria-hidden /></button>
+              </div>
+            ))}
+            {links.length < maxLinks && (
+              <button type="button" onClick={() => setLinks((p) => [...p, { label: "", url: "" }])} className="cs-btn cs-btn--outline cs-full"><Plus aria-hidden />Add a link</button>
+            )}
           </div>
         )}
         {msg && <CsNotice tone={msg.ok ? "ok" : "error"}>{msg.text}</CsNotice>}

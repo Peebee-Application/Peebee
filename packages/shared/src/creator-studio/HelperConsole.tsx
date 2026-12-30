@@ -1,22 +1,23 @@
 "use client";
 
-import { Eye, Radio } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useStudio, StudioLink } from "./runtime.js";
+import { ArrowRightToLine, Radio, Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useStudio } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
 import { LiveCommentInput, LiveCommentList } from "./LiveChat.js";
 import { useLiveFeed } from "./useLiveFeed.js";
 
 type Stream = { id: string; title: string | null; mine: boolean };
 
-/** The second device: watch the numbers, read the comments, hide or pin them, reply as the host. No camera needed. */
+/** Helper device (Screens 28 & 29): 6-box code entry, stream list, and light-themed chat moderation console. */
 export function HelperConsole() {
-  const { api, provider } = useStudio();
+  const { api } = useStudio();
   const [streams, setStreams] = useState<Stream[] | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const boxRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   const apply = (list: Stream[]) => {
     setStreams(list);
@@ -32,6 +33,7 @@ export function HelperConsole() {
 
   async function join(e: React.FormEvent) {
     e.preventDefault();
+    if (code.length !== 6) return;
     setBusy(true);
     setError(null);
     try {
@@ -45,34 +47,94 @@ export function HelperConsole() {
     }
   }
 
+  function setDigit(idx: number, raw: string) {
+    const clean = raw.replace(/\D/g, "");
+    if (!clean) {
+      const arr = code.padEnd(6, " ").split("");
+      arr[idx] = " ";
+      setCode(arr.join("").trimEnd());
+      return;
+    }
+    const chars = code.padEnd(6, " ").split("");
+    let pos = idx;
+    for (const ch of clean) {
+      if (pos >= 6) break;
+      chars[pos] = ch;
+      pos++;
+    }
+    const next = chars.join("").replace(/ /g, "").slice(0, 6);
+    setCode(next);
+    if (pos < 6) boxRefs.current[pos]?.focus();
+  }
+
   if (activeId) return <Console streamId={activeId} onLeave={() => { setActiveId(null); void load(); }} />;
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-5 px-6 py-10">
-      <div className="space-y-1 text-center">
-        <Radio className="mx-auto h-9 w-9 text-gold" aria-hidden />
-        <h1 className="text-xl font-extrabold text-ink">Helper device</h1>
-        <p className="text-sm text-ink-500">Run a live stream from this phone while the camera is on another.</p>
-      </div>
-      {streams === null && <p className="text-center text-sm text-ink-500" aria-busy>Looking for your live stream…</p>}
-      {streams && streams.length > 1 && (
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-5 bg-[rgb(var(--color-cream))] px-5 py-6 text-ink">
+      <h1 className="page-title">Helper device</h1>
+
+      {streams !== null && streams.length === 0 && (
+        <p className="cs-post-banner flex items-center gap-2 rounded-2xl px-4 py-3 text-sm">
+          <Radio className="h-4 w-4 shrink-0" aria-hidden />None of your streams is live
+        </p>
+      )}
+
+      <form onSubmit={join} className="space-y-4">
         <div className="space-y-2">
-          <p className="text-xs font-bold text-ink-500">Choose a stream</p>
-          {streams.map((s) => <button key={s.id} type="button" onClick={() => setActiveId(s.id)} className="w-full rounded-2xl bg-[rgb(var(--surface-card))] px-4 py-3 text-left text-sm font-bold text-ink shadow-sm">{s.title || "Live stream"}{s.mine ? "" : " (helping)"}</button>)}
+          <label htmlFor="hc-0" className="cs-label">Code from the host</label>
+          <div className="cs-code-boxes">
+            {[0, 1, 2].map((i) => (
+              <input
+                key={i}
+                id={`hc-${i}`}
+                ref={(el) => { boxRefs.current[i] = el; }}
+                inputMode="numeric"
+                maxLength={6}
+                value={code[i] ?? ""}
+                onChange={(e) => setDigit(i, e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Backspace" && !code[i] && i > 0) boxRefs.current[i - 1]?.focus(); }}
+                className="cs-code-box"
+                aria-label={`Code digit ${i + 1}`}
+              />
+            ))}
+            <span aria-hidden />
+            {[3, 4, 5].map((i) => (
+              <input
+                key={i}
+                id={`hc-${i}`}
+                ref={(el) => { boxRefs.current[i] = el; }}
+                inputMode="numeric"
+                maxLength={6}
+                value={code[i] ?? ""}
+                onChange={(e) => setDigit(i, e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Backspace" && !code[i] && i > 0) boxRefs.current[i - 1]?.focus(); }}
+                className="cs-code-box"
+                aria-label={`Code digit ${i + 1}`}
+              />
+            ))}
+          </div>
+        </div>
+        {error && <p role="alert" className="cs-notice cs-notice--error">{error}</p>}
+        <button type="submit" disabled={busy || code.length !== 6} className="cs-btn cs-btn--gold cs-full">
+          <ArrowRightToLine aria-hidden />{busy ? "Joining…" : "Join as helper"}
+        </button>
+      </form>
+
+      {streams && streams.length > 0 && (
+        <div className="space-y-2.5">
+          <h2 className="cs-sec"><Radio aria-hidden />Your streams</h2>
+          {streams.map((s) => (
+            <button key={s.id} type="button" onClick={() => setActiveId(s.id)} className="cs-action-row w-full text-left">
+              <span className="cs-action-row-ico" aria-hidden><Radio /></span>
+              <span className="cs-action-row-copy">
+                <b>{s.title || "Live stream"}</b>
+                <small>{s.mine ? "Host" : "Helping"}</small>
+              </span>
+              <span className="cs-pill cs-pill--live">Live</span>
+            </button>
+          ))}
         </div>
       )}
-      {streams && streams.length === 0 && <p className="rounded-2xl bg-gold/10 px-4 py-3 text-center text-sm text-ink">None of your streams is live right now. If you are helping someone else, enter their code.</p>}
-      <form onSubmit={join} className="space-y-3">
-        <label htmlFor="helper-code" className="block text-xs font-bold text-ink-500">
-          Code from the host
-          <span className="field-box mt-1 flex items-center rounded-2xl border border-[var(--border-faint)] px-4">
-            <input id="helper-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="6 digits" className="h-12 w-full text-center text-xl font-bold tracking-[0.3em] text-ink outline-none" />
-          </span>
-        </label>
-        {error && <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p>}
-        <button type="submit" disabled={busy || code.length !== 6} className="min-h-12 w-full rounded-full bg-gold px-6 text-sm font-bold text-ink-gold disabled:opacity-50">Join as helper</button>
-      </form>
-      <StudioLink href="/spotlight" className="text-center text-xs font-semibold text-ink-500">{provider ? "Back to Studio" : "Back to Spotlight"}</StudioLink>
     </div>
   );
 }
@@ -82,30 +144,45 @@ function Console({ streamId, onLeave }: { streamId: string; onLeave: () => void 
   const feed = useLiveFeed(api, streamId);
   const s = feed.state;
   return (
-    <div className="relative flex h-dvh w-full flex-col bg-neutral-950 text-white">
-      <div className="flex items-center justify-between gap-2 px-4 py-3" style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-extrabold">{s?.title || "Live stream"}</p>
-          <p className="text-[11px] text-white/60">{s ? (s.status === "live" ? (s.role === "host" ? "You are the host" : "Helping") : "Ended") : "Connecting…"}</p>
+    <div className="relative flex h-dvh w-full flex-col bg-[rgb(var(--color-cream))] text-ink">
+      <div className="space-y-2 px-5 pb-3" style={{ paddingTop: "max(1rem, env(safe-area-inset-top))" }}>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={s?.status === "live" ? "cs-pill cs-pill--live" : "cs-pill cs-pill--muted"}>
+            <Radio aria-hidden />{s?.status === "live" ? "LIVE" : s?.status === "ended" ? "Ended" : "Connecting…"}
+          </span>
+          {s && <span className="cs-pill">{s.role === "host" ? "Host" : "Helping"}</span>}
         </div>
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold"><Eye className="h-3.5 w-3.5" aria-hidden />{(s?.viewers ?? 0).toLocaleString()}</span>
-          <span className="text-[11px] text-white/60">most {(s?.peakViewers ?? 0).toLocaleString()}</span>
-        </div>
+        <h1 className="page-title !text-[22px]">{s?.title || "Live stream"}</h1>
       </div>
-      <div className="flex-1 overflow-y-auto px-4 pb-3">
+
+      <div className="flex-1 overflow-y-auto px-5 pb-3">
         {s?.status === "ended" ? (
-          <div className="space-y-3 pt-10 text-center"><p className="text-lg font-bold">This stream has ended.</p><button type="button" onClick={onLeave} className="rounded-full bg-gold px-6 py-3 text-sm font-bold text-ink-gold">Done</button></div>
+          <div className="cs-empty-card mt-6">
+            <span className="cs-empty-ico" aria-hidden><Radio /></span>
+            <b>This stream has ended</b>
+            <button type="button" onClick={onLeave} className="cs-btn cs-btn--gold cs-btn--sm">Done</button>
+          </div>
         ) : (
           <LiveCommentList api={api} comments={feed.comments} pinned={s?.pinned ?? null} canModerate streamId={streamId} max={40} className="[&>div:last-child]:max-h-none"
             onChanged={(id, change) => feed.patch((prev) => prev.map((c) => (c.id === id ? { ...c, hidden: change === "hide" ? true : c.hidden, pinned: change === "pin" } : c)))} />
         )}
-        {s && s.status === "live" && feed.comments.length === 0 && <p className="pt-8 text-center text-sm text-white/60">No comments yet. They will appear here.</p>}
+        {s && s.status === "live" && feed.comments.length === 0 && (
+          <p className="py-10 text-center text-sm text-ink-500">No comments yet. They will appear here.</p>
+        )}
       </div>
+
       {s?.status === "live" && (
-        <div className="space-y-2 px-4 pt-2" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
-          <p className="text-[11px] text-white/60">Tap a comment to hide or pin it.</p>
-          <LiveCommentInput api={api} streamId={streamId} maxChars={s.maxCommentChars} placeholder="Reply as the host…" onSent={feed.refresh} />
+        <div className="space-y-3 border-t border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-5 pt-3" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
+          <div className="cs-wstats">
+            <div className="cs-wstat"><small>Watching</small><b>{(s.viewers ?? 0).toLocaleString()}</b></div>
+            <div className="cs-wstat"><small>Comments</small><b>{feed.comments.length.toLocaleString()}</b></div>
+          </div>
+          <div className="flex items-center gap-2 rounded-full bg-[#0a1b30] p-1.5 pl-4 text-white">
+            <div className="min-w-0 flex-1">
+              <LiveCommentInput api={api} streamId={streamId} maxChars={s.maxCommentChars} placeholder="Reply as the host" onSent={feed.refresh} />
+            </div>
+            <Send className="sr-only" aria-hidden />
+          </div>
         </div>
       )}
     </div>

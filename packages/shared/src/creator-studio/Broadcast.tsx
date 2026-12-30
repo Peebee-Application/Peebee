@@ -1,15 +1,17 @@
 "use client";
 
 import type { MyAiring, PublisherView } from "../index.js";
-import { ArrowDown, ArrowUp, CalendarClock, CalendarPlus, Clock, ExternalLink, MessagesSquare, Minus, Plus, Radio, Trash2, Tv, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, CalendarPlus, Clapperboard, Clock, ExternalLink, MessagesSquare, Minus, Plus, Radio, Trash2, Tv, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { countdownText, KIND_LABEL, whenText, airingContentLabel } from "./airing-format.js";
-import { CsField, CsLoading, CsNotice } from "./kit.js";
+import { CsField, CsLoading, CsNotice, CsSegmented } from "./kit.js";
 import { useMyChannel } from "./useMyChannel.js";
 import { useStudio, useStudioNavAction, StudioLink } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
+import { Select } from "@peebee/shared/select";
 
 type Video = { id: string; title: string | null; durationSeconds: number | null; posterUrl: string | null; createdAt: string };
+type Tab = "schedule" | "list";
 
 const mmss = (total: number) => {
   const h = Math.floor(total / 3600);
@@ -17,11 +19,9 @@ const mmss = (total: number) => {
   const s = Math.round(total % 60);
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 };
-/** A date for a datetime-local field, in the phone's own time. */
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const videoName = (v: Video) => v.title?.trim() || `Video from ${new Date(v.createdAt.replace(" ", "T") + "Z").toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
 
-/** A video's poster, or a gold placeholder when it has none or it fails to load. */
 function Poster({ url }: { url: string | null }) {
   const [failed, setFailed] = useState(false);
   if (!url || failed) return <span className="cs-vid-ph"><Radio aria-hidden /></span>;
@@ -29,14 +29,11 @@ function Poster({ url }: { url: string | null }) {
   return <img src={url} alt="" onError={() => setFailed(true)} />;
 }
 
-/**
- * A broadcast: pick videos you have already uploaded, put them in order, choose when it goes on air. Everyone who
- * tunes in watches the same moment, with live chat, like a TV channel. Below are your upcoming and past airings.
- * "Schedule broadcast" is the bottom-nav action.
- */
+/** Broadcasts (Screens 30–32): Schedule / Your broadcasts segmented switch, clean single-column form & airing cards. */
 export default function BroadcastPage() {
   const { api } = useStudio();
   const { config, identities, loading } = useMyChannel();
+  const [tab, setTab] = useState<Tab>("schedule");
   const [videos, setVideos] = useState<Video[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [title, setTitle] = useState("");
@@ -63,23 +60,23 @@ export default function BroadcastPage() {
   const maxLoops = Math.max(1, live?.maxLoops ?? 1);
   const repeat = Math.min(loops, maxLoops);
 
-  const loadAirings = useCallback(() => { api.myAirings().then((r) => setAirings(r.airings)).catch(() => setAirings([])); }, []);
+  const loadAirings = useCallback(() => { api.myAirings().then((r) => setAirings(r.airings)).catch(() => setAirings([])); }, [api]);
   useEffect(() => {
     if (!live?.broadcastsEnabled && !live?.premieresEnabled) return;
     api.myReadyVideos().then((r) => setVideos(r.assets)).catch((e) => { setVideos([]); setError(errorMessage(e)); });
     loadAirings();
-  }, [live?.broadcastsEnabled, live?.premieresEnabled, loadAirings]);
+  }, [api, live?.broadcastsEnabled, live?.premieresEnabled, loadAirings]);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  useEffect(() => { if (!loading && !live?.broadcastsEnabled) setTab("list"); }, [loading, live?.broadcastsEnabled]);
 
-  const inNav = useStudioNavAction(!loading && live?.broadcastsEnabled ? { label: busy ? "Scheduling…" : "Schedule broadcast", icon: CalendarPlus, busy, disabled: busy, onClick: () => ctaRef.current() } : null);
+  const inNav = useStudioNavAction(!loading && live?.broadcastsEnabled ? { label: busy ? "Scheduling…" : "Schedule broadcast", icon: CalendarPlus, busy, disabled: busy, onClick: () => { if (tab !== "schedule") setTab("schedule"); else ctaRef.current(); } } : null);
 
   if (loading) return <CsLoading />;
   if (!live?.broadcastsEnabled && !live?.premieresEnabled) {
     return (
-      <div className="space-y-3 px-4 py-12 text-center">
-        <Radio className="mx-auto h-10 w-10 text-gold" aria-hidden />
-        <h1 className="text-lg font-bold text-ink">Broadcasts are coming soon</h1>
-        <p className="text-sm text-ink-500">They are not open yet. Check back shortly.</p>
+      <div className="cs-empty-card">
+        <span className="cs-empty-ico" aria-hidden><Tv /></span>
+        <b>Broadcasts are coming soon</b>
       </div>
     );
   }
@@ -102,6 +99,7 @@ export default function BroadcastPage() {
       setTitle("");
       setLoops(1);
       loadAirings();
+      setTab("list");
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -125,130 +123,164 @@ export default function BroadcastPage() {
     setError(null);
     try { await api.rescheduleAiring(editing.id, new Date(editing.at).toISOString()); setEditing(null); loadAirings(); } catch (err) { setError(errorMessage(err)); }
   }
-  const upcoming = (airings ?? []).filter((a) => a.status === "scheduled").length;
+
+  const unpicked = (videos ?? []).filter((v) => !picked.includes(v.id));
 
   return (
     <div className="cs">
       <h1 className="page-title">Broadcast</h1>
 
       {live.broadcastsEnabled && (
-        <>
-          <section className="cs-card">
-            <h2 className="cs-h"><span className="cs-num">1</span>Name your broadcast</h2>
-            <CsField id="bc-title" label="Name" value={title} onChange={setTitle} maxLength={140} placeholder="Sunday Cooking Hour" />
-            {usable.length > 1 && (
-              <div className="cs-opts" role="group" aria-label="Broadcast as">
-                {usable.map((i) => { const key = `${i.type}:${i.id}`; const on = !!identity && key === `${identity.type}:${identity.id}`; return <button key={key} type="button" aria-pressed={on} onClick={() => setIdentityKey(key)} className={on ? "cs-opt is-on" : "cs-opt"}>{i.name}</button>; })}
-              </div>
-            )}
-          </section>
+        <CsSegmented<Tab>
+          ariaLabel="Broadcast views"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { id: "schedule", label: "Schedule" },
+            { id: "list", label: "Your broadcasts" },
+          ]}
+        />
+      )}
 
-          <section className="cs-card">
-            <h2 className="cs-h"><span className="cs-num">2</span>Choose the videos<span className="cs-right">Up to {maxItems}</span></h2>
+      {error && <CsNotice tone="error">{error}</CsNotice>}
+      {done && <CsNotice tone="ok">{done}</CsNotice>}
+
+      {tab === "schedule" && live.broadcastsEnabled && (
+        <div className="space-y-4">
+          <CsField id="bc-title" label="Name" value={title} onChange={setTitle} maxLength={140} placeholder="Sunday Cooking Hour" />
+
+          {usable.length > 1 && identity && (
+            <label className="cs-field">
+              <span className="cs-label">Broadcast as</span>
+              <span className="cs-box field-box">
+                <span className="cs-pre" aria-hidden><Clapperboard /></span>
+                <Select sizing="stretch" value={`${identity.type}:${identity.id}`} onValueChange={setIdentityKey} className="h-12 w-full text-sm font-bold text-ink outline-none">
+                  {usable.map((i) => <option key={`${i.type}:${i.id}`} value={`${i.type}:${i.id}`}>{i.name}</option>)}
+                </Select>
+              </span>
+            </label>
+          )}
+
+          {maxLoops > 1 && (
+            <div className="space-y-2">
+              <span className="cs-label mb-0">Plays</span>
+              <div className="cs-step">
+                <button type="button" aria-label="Fewer times" disabled={repeat <= 1} onClick={() => setLoops(repeat - 1)} className="cs-step-btn"><Minus aria-hidden /></button>
+                <b aria-live="polite">{repeat === 1 ? "1 time" : `${repeat} times`}</b>
+                <button type="button" aria-label="More times" disabled={repeat >= maxLoops} onClick={() => setLoops(repeat + 1)} className="cs-step-btn"><Plus aria-hidden /></button>
+              </div>
+              {total > 0 && repeat > 1 && <p className="cs-muted">Scheduled content: {mmss(total * repeat)} across {repeat} plays.</p>}
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            <span className="cs-label mb-0">When</span>
+            <div className="cs-opts" role="group" aria-label="When">
+              <button type="button" aria-pressed={when === "soon"} onClick={() => setWhen("soon")} className={when === "soon" ? "cs-opt cs-opt--stack is-on" : "cs-opt cs-opt--stack"}>
+                <span className="cs-opt-ico" aria-hidden><Clock /></span>
+                <span>{live.minLeadMinutes ? `In ${live.minLeadMinutes} min` : "Right away"}</span>
+              </button>
+              <button type="button" aria-pressed={when === "pick"} onClick={() => setWhen("pick")} className={when === "pick" ? "cs-opt cs-opt--stack is-on" : "cs-opt cs-opt--stack"}>
+                <span className="cs-opt-ico" aria-hidden><CalendarClock /></span>
+                <span>Pick a time</span>
+              </button>
+            </div>
+            {when === "pick" && <CsField id="bc-at" label="On air at" type="datetime-local" value={at} onChange={setAt} min={localInput(new Date())} hint={`Up to ${live.maxLeadDays ?? 30} days ahead.`} />}
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="cs-label mb-0">Videos · {picked.length} picked</span>
+              <span className="text-xs font-semibold text-ink-500">Up to {maxItems}</span>
+            </div>
             {videos === null && <p className="cs-muted" aria-busy>Loading your videos…</p>}
-            {videos?.length === 0 && <p className="cs-empty">No ready videos yet. <StudioLink href="/studio/new">Upload one</StudioLink></p>}
-            {videos && videos.length > 0 && (
+            {videos?.length === 0 && <div className="cs-empty-card"><span className="cs-empty-ico" aria-hidden><Tv /></span><b>No ready videos yet</b><StudioLink href="/studio/new" className="cs-btn cs-btn--gold cs-btn--sm">Upload one</StudioLink></div>}
+            {picked.length > 0 && (
               <ul className="cs-vids">
-                {videos.map((v) => {
-                  const on = picked.includes(v.id);
+                {picked.map((id, i) => {
+                  const v = byId.get(id);
                   return (
-                    <li key={v.id}>
-                      <button type="button" aria-pressed={on} onClick={() => toggle(v.id)} className={on ? "cs-vid is-on" : "cs-vid"}>
-                        <Poster url={v.posterUrl} />
-                        <span className="cs-vid-copy"><b>{videoName(v)}</b><small>{mmss(v.durationSeconds ?? 0)}</small></span>
-                        <span className="cs-vid-pick">{on ? picked.indexOf(v.id) + 1 : <Plus aria-hidden />}</span>
+                    <li key={id} className="cs-vid is-on">
+                      <span className="cs-vid-badge">{i + 1}</span>
+                      <Poster url={v?.posterUrl ?? null} />
+                      <button type="button" onClick={() => toggle(id)} className="cs-vid-copy text-left">
+                        <b>{v ? videoName(v) : id}</b>
+                        <small>{mmss(v?.durationSeconds ?? 0)}</small>
                       </button>
+                      <div className="cs-vid-move">
+                        <button type="button" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)} className="cs-ico"><ArrowUp aria-hidden /></button>
+                        <button type="button" aria-label="Move down" disabled={i === picked.length - 1} onClick={() => move(i, 1)} className="cs-ico"><ArrowDown aria-hidden /></button>
+                        <button type="button" aria-label="Remove" onClick={() => toggle(id)} className="cs-ico cs-ico--danger"><Trash2 aria-hidden /></button>
+                      </div>
                     </li>
                   );
                 })}
               </ul>
             )}
-            {picked.length > 0 && (
-              <div className="cs-order">
-                <p className="cs-label">Playing order · {mmss(total)} in all</p>
-                <ul>
-                  {picked.map((id, i) => (
-                    <li key={id} className="cs-ord">
-                      <span className="cs-ord-n">{i + 1}</span>
-                      <b>{byId.get(id) ? videoName(byId.get(id)!) : id}</b>
-                      <button type="button" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)} className="cs-ico"><ArrowUp aria-hidden /></button>
-                      <button type="button" aria-label="Move down" disabled={i === picked.length - 1} onClick={() => move(i, 1)} className="cs-ico"><ArrowDown aria-hidden /></button>
-                      <button type="button" aria-label="Remove" onClick={() => toggle(id)} className="cs-ico cs-ico--danger"><Trash2 aria-hidden /></button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+            {unpicked.length > 0 && (
+              <ul className="cs-vids">
+                {unpicked.map((v) => (
+                  <li key={v.id}>
+                    <button type="button" aria-pressed="false" onClick={() => toggle(v.id)} className="cs-vid">
+                      <Poster url={v.posterUrl} />
+                      <span className="cs-vid-copy"><b>{videoName(v)}</b><small>{mmss(v.durationSeconds ?? 0)}</small></span>
+                      <span className="cs-ico" aria-hidden><Plus /></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
-          </section>
+          </div>
 
-          {maxLoops > 1 && (
-            <section className="cs-card">
-              <h2 className="cs-h"><span className="cs-num">3</span>Repeat it?<span className="cs-right">Up to {maxLoops} times</span></h2>
-              <div className="cs-step">
-                <button type="button" aria-label="Fewer times" disabled={repeat <= 1} onClick={() => setLoops(repeat - 1)} className="cs-step-btn"><Minus aria-hidden /></button>
-                <b aria-live="polite">{repeat === 1 ? "Plays once" : `Plays ${repeat} times`}</b>
-                <button type="button" aria-label="More times" disabled={repeat >= maxLoops} onClick={() => setLoops(repeat + 1)} className="cs-step-btn"><Plus aria-hidden /></button>
-              </div>
-              {total > 0 && repeat > 1 && <p className="cs-muted">Scheduled content: {mmss(total * repeat)} across {repeat} plays. Actual playback may differ.</p>}
-            </section>
-          )}
-
-          <section className="cs-card">
-            <h2 className="cs-h"><span className="cs-num">{maxLoops > 1 ? 4 : 3}</span>When does it go on air?</h2>
-            <div className="cs-opts" role="group" aria-label="When">
-              <button type="button" aria-pressed={when === "soon"} onClick={() => setWhen("soon")} className={when === "soon" ? "cs-opt is-on" : "cs-opt"}><Clock aria-hidden />{live.minLeadMinutes ? `In ${live.minLeadMinutes} minutes` : "Right away"}</button>
-              <button type="button" aria-pressed={when === "pick"} onClick={() => setWhen("pick")} className={when === "pick" ? "cs-opt is-on" : "cs-opt"}><CalendarClock aria-hidden />Pick a time</button>
-            </div>
-            {when === "pick" && <CsField id="bc-at" label="On air at" type="datetime-local" value={at} onChange={setAt} min={localInput(new Date())} hint={`Up to ${live.maxLeadDays ?? 30} days ahead.`} />}
-          </section>
-
-          {error && <CsNotice tone="error">{error}</CsNotice>}
-          {done && <CsNotice tone="ok">{done}</CsNotice>}
           {!inNav && <button type="button" disabled={!canSend} onClick={() => void schedule()} className="cs-btn cs-btn--gold cs-full"><CalendarPlus aria-hidden />{busy ? "Scheduling…" : "Schedule broadcast"}</button>}
-        </>
+        </div>
       )}
-      {!live.broadcastsEnabled && error && <CsNotice tone="error">{error}</CsNotice>}
 
-      <h2 className="cs-sec"><Tv aria-hidden />Your broadcasts and premieres{upcoming > 0 && <span className="cs-count">{upcoming} scheduled</span>}</h2>
-      <section className="cs-card cs-airs">
-        {airings === null && <p className="cs-muted" aria-busy>Loading…</p>}
-        {airings?.length === 0 && <p className="cs-muted">Nothing scheduled yet.</p>}
-        {airings && airings.length > 0 && (
-          <ul>
-            {airings.map((a) => {
-              const left = new Date(a.startsAt).getTime() - now;
-              return (
-                <li key={a.id} className="cs-air">
-                  <div className="cs-air-top">
-                    <div className="cs-air-copy">
-                      <b>{a.title}</b>
-                      <small>{KIND_LABEL[a.kind]} · {whenText(a.startsAt)}</small>
-                      {airingContentLabel(a)&&<small>{airingContentLabel(a)} (planned, not actual viewing)</small>}
-                      <small>{a.status === "scheduled" ? `Starts in ${countdownText(left)} · ${a.reminders} reminder${a.reminders === 1 ? "" : "s"}` : a.status === "on_air" ? "On air now" : `Ended · most watching ${a.peakViewers}`}</small>
+      {tab === "list" && (
+        <div className="cs-airs">
+          {airings === null && <p className="cs-empty" aria-busy>Loading…</p>}
+          {airings?.length === 0 && (
+            <div className="cs-empty-card">
+              <span className="cs-empty-ico" aria-hidden><Tv /></span>
+              <b>Nothing scheduled yet</b>
+            </div>
+          )}
+          {airings?.map((a) => {
+            const left = new Date(a.startsAt).getTime() - now;
+            return (
+              <article key={a.id} className="cs-air">
+                <div className="cs-air-top">
+                  <span className="cs-vid-ph"><Tv aria-hidden /></span>
+                  <div className="cs-air-copy">
+                    <b>{a.title}</b>
+                    <small>{KIND_LABEL[a.kind]} · {whenText(a.startsAt)}</small>
+                    {airingContentLabel(a) && <small>{airingContentLabel(a)}</small>}
+                    <small>{a.status === "scheduled" ? `Starts in ${countdownText(left)} · ${a.reminders} reminder${a.reminders === 1 ? "" : "s"}` : a.status === "on_air" ? "On air now" : `Most watching ${a.peakViewers}`}</small>
+                  </div>
+                  <span className={a.status === "on_air" ? "cs-pill cs-pill--live" : a.status === "scheduled" ? "cs-pill" : "cs-pill cs-pill--muted"}>
+                    {a.status === "scheduled" ? "Scheduled" : a.status === "on_air" ? "On air" : "Ended"}
+                  </span>
+                </div>
+                {editing?.id === a.id && (
+                  <div className="space-y-2.5 pt-1">
+                    <CsField id={`bc-edit-${a.id}`} label="New time" type="datetime-local" value={editing.at} onChange={(v) => setEditing({ id: a.id, at: v })} min={localInput(new Date())} />
+                    <div className="cs-pair">
+                      <button type="button" onClick={() => setEditing(null)} className="cs-btn cs-btn--outline cs-btn--sm">Cancel</button>
+                      <button type="button" onClick={() => void saveTime()} disabled={!editing.at} className="cs-btn cs-btn--gold cs-btn--sm">Save</button>
                     </div>
-                    <span className={a.status === "on_air" ? "cs-pill cs-pill--live" : a.status === "scheduled" ? "cs-pill" : "cs-pill cs-pill--muted"}>{a.status === "scheduled" ? "Scheduled" : a.status === "on_air" ? "On air" : "Ended"}</span>
                   </div>
-                  {editing?.id === a.id && (
-                    <>
-                      <CsField id={`bc-edit-${a.id}`} label="New time" type="datetime-local" value={editing.at} onChange={(v) => setEditing({ id: a.id, at: v })} min={localInput(new Date())} />
-                      <div className="cs-pair">
-                        <button type="button" onClick={() => setEditing(null)} className="cs-btn cs-btn--sm">Cancel</button>
-                        <button type="button" onClick={() => void saveTime()} disabled={!editing.at} className="cs-btn cs-btn--sm cs-btn--gold">Save</button>
-                      </div>
-                    </>
-                  )}
-                  <div className="cs-air-acts">
-                    <StudioLink href={`/post/${a.postId}`} className="cs-btn cs-btn--sm"><ExternalLink aria-hidden />Open</StudioLink>
-                    {a.status === "on_air" && <StudioLink href="/live/helper" className="cs-btn cs-btn--sm cs-btn--gold"><MessagesSquare aria-hidden />Chat</StudioLink>}
-                    {a.status === "scheduled" && editing?.id !== a.id && <button type="button" onClick={() => setEditing({ id: a.id, at: localInput(new Date(a.startsAt)) })} className="cs-btn cs-btn--sm"><Clock aria-hidden />Change time</button>}
-                    {a.status === "scheduled" && <button type="button" onClick={() => void cancel(a.id)} className="cs-btn cs-btn--sm cs-btn--danger"><X aria-hidden />{a.kind === "premiere" ? "Skip premiere" : "Cancel"}</button>}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                )}
+                <div className="cs-air-acts">
+                  <StudioLink href={`/post/${a.postId}`} className="cs-btn cs-btn--outline cs-btn--sm"><ExternalLink aria-hidden />Open</StudioLink>
+                  {a.status === "on_air" && <StudioLink href="/live/helper" className="cs-btn cs-btn--outline cs-btn--sm"><MessagesSquare aria-hidden />Chat</StudioLink>}
+                  {a.status === "scheduled" && editing?.id !== a.id && <button type="button" onClick={() => setEditing({ id: a.id, at: localInput(new Date(a.startsAt)) })} className="cs-btn cs-btn--outline cs-btn--sm"><Clock aria-hidden />Change time</button>}
+                  {a.status === "scheduled" && <button type="button" onClick={() => void cancel(a.id)} className="cs-btn cs-btn--outline cs-btn--sm"><X aria-hidden />{a.kind === "premiere" ? "Skip" : "Cancel"}</button>}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
