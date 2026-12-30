@@ -85,6 +85,7 @@ import { useOrderNavContext } from "../lib/order-nav-context";
 import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
 import { NavAction } from "./NavAction";
 import { markInAppBack, resetInAppNavigation, useNavBack, useNavPrimaryAction, type NavPrimaryAction } from "../lib/nav-primary-action";
+import { useNavSlot } from "../lib/nav-slot";
 import { goUpFromModule, writeModuleTrail } from "../lib/nav-up";
 
 type MenuGroup = "original" | "ride" | "shopping" | "food" | "hive" | "learn" | "spotlight" | "spaces" | "clarion" | "care" | "studio" | "wallet";
@@ -253,6 +254,8 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
     : registeredAction;
   // A cart/checkout or a flow step is open: Home becomes a one-step Back.
   const navBack = useNavBack();
+  // A screen-owned right side (a Group's own menu, or the chat composer) replaces the module links.
+  const navSlot = useNavSlot();
   const [cartOpen, setCartOpen] = useState(false);
   const spotlightFilter = useSpotlightFilter();
 
@@ -420,6 +423,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
                 <button type="button" className="min-h-11 min-w-0 rounded-2xl bg-gold px-1.5 text-center text-xs font-extrabold leading-tight text-ink-gold disabled:opacity-50 sm:text-sm" disabled={primaryAction.disabled || primaryAction.busy} onClick={primaryAction.onClick}>{primaryAction.label}</button>
               </div>
             ) : <NavAction action={primaryAction} />
+            : navSlot != null ? <div key="nav-slot" className="customer-nav-slot customer-nav-swap">{navSlot}</div>
             : onWallet ? (
               <div className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": WALLET_TABS.length } as CSSProperties}>
                 <ul

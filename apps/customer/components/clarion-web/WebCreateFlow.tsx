@@ -78,7 +78,7 @@ export function WebCreateFlow({ selected }: { selected?: CreateKind }) {
   return <section className="cw-create">
     <Link className="cw-choice-back" href={"/clarion-web/create" + (practice ? "?practice=ui" : "")}>Choose another type</Link>
     <h1 className="page-title">Create a {choice.label.toLowerCase()}</h1>
-    {practice !== true ? <div className="cw-empty"><h2>Try this in Practice</h2><p>Live {choice.label.toLowerCase()} creation isn’t connected yet. The walkthrough won’t publish or send anything.</p><a className="cw-button" href={"/clarion-web/create?type=" + selected + "&practice=ui"}>Open Practice</a></div> : <>
+    {practice !== true ? <div className="cw-empty"><h2>Coming soon</h2><p>Creating a {choice.label.toLowerCase()} on the web isn’t available yet. Use the Peebee app.</p></div> : <>
       <ol className="cw-steps" aria-label="Creation steps">{["Basics","Details","Preview"].map((label, index) => <li key={label} aria-current={stage === index ? "step" : undefined}><span>{index+1}</span>{label}</li>)}</ol>
       <div className="cw-detail-columns cw-editor-grid"><div className="cw-story"><section>
         {stage < 2 ? <form className="cw-editor" onSubmit={event => {event.preventDefault();if ((stage === 0 && (!title.trim() || !basics.trim())) || (stage === 1 && !details.trim())) {setError("Add the requested details before continuing.");return;}setError("");setStage(s => s+1);}}>

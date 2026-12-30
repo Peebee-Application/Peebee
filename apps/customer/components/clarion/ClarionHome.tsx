@@ -27,7 +27,6 @@ import { ClarionProjectsLive } from "./ClarionProjectsLive";
 import { ClarionGroupsLive } from "./ClarionGroupsLive";
 import { ClarionPetitionsHub } from "../clarion-petitions/ClarionPetitionsHub";
 import { ClarionSingleViewContext } from "./clarion-single-view";
-import { ClarionLivePracticeDiscovery } from "./ClarionLivePracticeDiscovery";
 import { consumeLiveScrollRestore, restoreContentScrollTop } from "../../lib/practice/clarion-session";
 
 type Projects = { status: "loading" | "unavailable" } | { status: "ready"; causes: CauseView[] };
@@ -180,7 +179,6 @@ export function ClarionHome({ initialOpen }: { initialOpen?: string } = {}) {
         <>{introduction}{practice === null ? null : celebrations ? (
           <div className="space-y-6">
             <ClarionCelebrationsLive query={query} />
-            {!singleView && <ClarionLivePracticeDiscovery module="celebrations" compact />}
           </div>
         ) : <ClarionLive section={section} onHome={onHome} query={query} onQueryChange={setQuery} projectFilter={projectFilter} onProjectsSandboxChange={setProjectsHasFundraising} />}</>
       )}
@@ -224,13 +222,13 @@ function ClarionLive({ section, onHome, query, onQueryChange, projectFilter, onP
   const petitionsTab = !onHome && section === "petitions";
   useRegisterNavPrimaryAction(null);
 
-  if (campaignsTab) return <div className="space-y-6"><ClarionLiveCampaigns query={query} /><ClarionLivePracticeDiscovery module="campaigns" compact /></div>;
+  if (campaignsTab) return <div className="space-y-6"><ClarionLiveCampaigns query={query} /></div>;
   if (circlesTab) return <div className="space-y-6"><ClarionCirclesLive query={query} /></div>;
-  if (!onHome && section === "groups") return <div className="space-y-6"><ClarionGroupsLive query={query} onQueryChange={onQueryChange} /><ClarionLivePracticeDiscovery module="groups" compact /></div>;
+  if (!onHome && section === "groups") return <div className="space-y-6"><ClarionGroupsLive query={query} onQueryChange={onQueryChange} /></div>;
   if (petitionsTab) return <ClarionPetitionsHub environment="live" query={query} />;
   if (!onHome && section !== "projects") {
     const { icon: Icon } = CLARION_SECTIONS.find(item => item.id === section)!;
-    return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Icon size={24} aria-hidden /></span>This section is available in Practice only.</p>;
+    return <p className="clr-empty clr-empty--card"><span className="ph-icon-chip"><Icon size={24} aria-hidden /></span>Coming soon.</p>;
   }
   const q = query.trim().toLowerCase();
   const causes = projects.status === "ready" ? projects.causes.filter(cause =>
@@ -247,7 +245,6 @@ function ClarionLive({ section, onHome, query, onQueryChange, projectFilter, onP
       {projects.status === "unavailable" && <p className="clr-empty"><span role="status">Projects couldn’t load.</span> <button type="button" className="underline" onClick={retry}>Try again</button></p>}
       {projects.status === "ready" && (causes.length ? <ul className="clr-rail">{causes.map(cause => <li key={cause.id}><ProjectCard item={causeCard(cause)} href={`/give/${cause.slug}?kind=project`} /></li>)}</ul> : <p className="clr-empty">No public projects to show right now.</p>)}
     </section>
-    <ClarionLivePracticeDiscovery />
   </div>;
   return <div className="space-y-6">
     <ClarionProjectsLive query={query} filter={projectFilter} onSandboxChange={onProjectsSandboxChange} fallback={
@@ -260,7 +257,6 @@ function ClarionLive({ section, onHome, query, onQueryChange, projectFilter, onP
           : <p className="clr-empty">No projects right now</p>)}
       </section>
     } />
-    <ClarionLivePracticeDiscovery module="projects" compact />
   </div>;
 }
 

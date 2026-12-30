@@ -185,6 +185,7 @@ export function CareApplication({ refresh }: { refresh: () => void }) {
   }
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load the Care registration status once when the screen opens
     void loadWorkspace();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

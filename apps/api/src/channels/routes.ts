@@ -1,7 +1,7 @@
 import { patchSchema } from "../lib/patch-schema.js";
 import { Hono } from "hono";
 import { z } from "zod";
-import { filterEnabledPracticeDiscovery, type ChannelsConfig } from "@peebee/shared";
+import { type ChannelsConfig } from "@peebee/shared";
 import { requireAuth } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { consume } from "../lib/ratelimit.js";
@@ -85,10 +85,7 @@ export function publicConfig(cfg: ChannelsConfig) {
     },
     rewards: { enabled: cfg.rewards.enabled, minCashoutPoints: cfg.rewards.minCashoutPoints },
     attachments: attachmentRules(cfg),
-    practiceDiscovery: {
-      enabled: cfg.practiceDiscovery.enabled,
-      disabledExamples: [...cfg.practiceDiscovery.disabledExamples],
-    },
+    practiceDiscovery: { enabled: false, disabledExamples: [] as string[] },
   };
 }
 
@@ -97,25 +94,11 @@ channelsRoutes.get("/channels/config", async (c) => {
   return c.json(publicConfig(await getChannelsConfig()));
 });
 
-const VALID_PRACTICE_MODULES = new Set(["celebrations", "campaigns", "projects", "petitions", "groups", "circles"]);
-
-channelsRoutes.get("/public/clarion/practice-discovery", async (c) => {
+// Practice examples are never shown on live Clarion; they stay inside ?practice=ui. The route stays so older app
+// builds get an empty, disabled collection instead of an error.
+channelsRoutes.get("/public/clarion/practice-discovery", (c) => {
   c.header("Cache-Control", "public, max-age=30");
-  const cfg = await getChannelsConfig();
-  const rawModule = c.req.query("module")?.trim().toLowerCase();
-  const moduleFilter = rawModule && VALID_PRACTICE_MODULES.has(rawModule)
-    ? (rawModule as "celebrations" | "campaigns" | "projects" | "petitions" | "groups" | "circles")
-    : undefined;
-  const examples = filterEnabledPracticeDiscovery(
-    { enabled: cfg.practiceDiscovery.enabled, disabledIds: cfg.practiceDiscovery.disabledExamples },
-    moduleFilter,
-  );
-  return c.json({
-    enabled: cfg.practiceDiscovery.enabled,
-    isDemo: true as const,
-    classification: "practice_example" as const,
-    examples,
-  });
+  return c.json({ enabled: false, isDemo: true as const, classification: "practice_example" as const, examples: [] as never[] });
 });
 
 // ------------------------------------------------------------------ my channel

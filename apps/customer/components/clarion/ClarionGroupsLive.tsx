@@ -1,15 +1,17 @@
 "use client";
-import { BellRing, Check, ChevronRight, Copy, Flag, EyeOff, LogOut, Pencil, Plus, Send, Share2, Trash2, UserMinus, UserPlus, Users, Vote } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { BellRing, Check, ChevronRight, Copy, Crown, Flag, EyeOff, LogOut, MessageCircle, Newspaper, Pencil, PiggyBank, Plus, Send, Settings, Share2, Trash2, UserMinus, UserPlus, Users, Vote, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
+import { useRegisterNavSlot } from "../../lib/nav-slot";
+import type { TopicsCta } from "./groups/GroupTopics";
 import { PbChoiceCard, PbConfirm, PbProgress, PbRadioGroup, PbSideDrawer } from "../ui/PeebeeControls";
 import { GroupImage } from "./GroupPhotoPicker";
 import { GroupMembershipScreen, GroupReceiptsScreen, GroupTiersScreen } from "./ClarionGroupBilling";
 import { useClarionSingleView } from "./clarion-single-view";
 import { Avatar, Sheet, Status, Thumb } from "./groups/GroupBits";
 import { GroupsHome, stateLabel, type GroupFilter } from "./groups/GroupsHome";
-import { GroupRoom, type RoomView } from "./groups/GroupRoom";
+import { GroupRoom, type GroupTier, type RoomView } from "./groups/GroupRoom";
 import { CreateGroupFlow, GroupSettingsScreen, PostComposer, type GroupDetails, type TierDraft } from "./groups/GroupForms";
 import { InviteScreen, ManageDashboard, MemberSheetBody, MembersScreen, type MemberTab } from "./groups/GroupAdmin";
 import { ReportsScreen } from "./groups/GroupAdmin";
@@ -32,6 +34,8 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   const [preview, setPreview] = useState<GroupSummary | null>(null), [selected, setSelected] = useState(""), [detail, setDetail] = useState<Detail | null>(null), [view, setView] = useState<RoomView>("chat");
   const [stack, setStack] = useState<Pushed[]>([]), [done, setDone] = useState<DoneKind>("joined");
   const [sheet, setSheet] = useState<SheetName>(null), [modal, setModal] = useState<"leave" | "remove" | "decline" | "archive" | "deletePost" | null>(null);
+  const [topicsOn, setTopicsOn] = useState(false), [topicsCta, setTopicsCta] = useState<TopicsCta>(null), [threadOpen, setThreadOpen] = useState(false);
+  const [tier, setTier] = useState<GroupTier | null>(null);
   const [message, setMessage] = useState(""), [focusedPost, setFocusedPost] = useState<Post | null>(null), [editingPost, setEditingPost] = useState<Post | null>(null), [vote, setVote] = useState<number | null>(null);
   const [invites, setInvites] = useState<GroupInvite[]>([]), [notifications, setNotifications] = useState<GroupNotification[]>([]), [unreadCount, setUnreadCount] = useState(0);
   const [commentsFor, setCommentsFor] = useState(""), [comments, setComments] = useState<Content[]>([]), [canComment, setCanComment] = useState(false), [comment, setComment] = useState(""), [drawer, setDrawer] = useState(false);
@@ -80,6 +84,25 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   }, [search, filter, loading, load]);
   useEffect(() => { if (!selected) return; const timer = setInterval(() => { if (document.visibilityState === "visible" && !busy) void refresh(selected).catch(() => undefined); }, 8000); return () => clearInterval(timer); }, [selected, refresh, busy]);
 
+  // Groups Pro tier and the Group's own Circle (migration 0380); a group without it is a standard group.
+  useEffect(() => {
+    if (!selected) return;
+    let live = true;
+    api.clarionGroups<GroupTier>("/" + encodeURIComponent(selected) + "/tier").then(t => { if (live) setTier(t); }, () => { if (live) setTier(null); });
+    return () => { live = false; setTier(null); };
+  }, [selected]);
+  async function startCircle() {
+    await run(async () => {
+      await api.clarionGroups(groupPath() + "/owned-circle", "POST", {});
+      setTier(await api.clarionGroups<GroupTier>(groupPath() + "/tier")); setNotice("Circle started.");
+    });
+  }
+  async function goPro() {
+    await run(async () => {
+      await api.clarionGroups(groupPath() + "/tier", "PUT" as "POST", { groupTier: "pro" });
+      setTier(await api.clarionGroups<GroupTier>(groupPath() + "/tier")); setNotice("This group is now Pro.");
+    });
+  }
   function closeRoom() { current.current = ""; loadVersion.current++; setSelected(""); setPreview(null); setDetail(null); setComments([]); setSheet(null); setStack([]); setMessage(""); messageAttempt.current = null; void load().catch(() => undefined); }
   useClarionSingleView(screen !== "home");
   async function run(action: () => Promise<void>) { setBusy(true); setError(""); setNotice(""); try { await action(); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); } }
@@ -174,12 +197,34 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   else if (sheet === "report") navAction = { label: "Send report", icon: Send, disabled: busy || reason.trim().length < 3, busy, onClick: () => void run(async () => { await api.clarionGroups(groupPath() + "/report", "POST", { ...reportTarget, scope, reason: reason.trim() }); setSheet(null); setReason(""); setNotice(scope === "group" ? "Sent to group admins." : "Sent to Peebee."); }) };
   else if (sheet === "actions") navAction = null;
   else if (screen === "preview" && preview) navAction = preview.my_status === "removed" ? null : preview.my_status === "pending" && preview.admission !== "private" ? { label: "Withdraw request", icon: UserMinus, disabled: busy, onClick: () => void run(async () => { await api.clarionGroups(groupPath(preview.id) + "/leave", "POST"); setPreview(null); await load(); setNotice("Request withdrawn."); }) } : { label: preview.admission === "private" ? "Accept invitation" : preview.admission === "approval" ? "Request to join" : "Join group", icon: Users, disabled: busy, onClick: () => setSheet("join") };
-  else if (screen === "room" && detail) navAction = view === "chat" ? { label: "Send", icon: Send, disabled: !message.trim() || busy, onClick: () => sendMessage() } : view === "posts" ? (canPublish ? { label: "New post", icon: Plus, onClick: () => push("compose") } : null) : owner && detail.group.admission === "private" && detail.policy.profilesReady ? { label: "Invite", icon: UserPlus, onClick: openInvite } : detail.group.admission !== "private" ? { label: "Share", icon: Share2, onClick: () => setSheet("share") } : null;
+  else if (screen === "room" && detail) navAction = null;
   else if (screen === "manage") navAction = { label: "New post", icon: Plus, onClick: () => push("compose"), companion: { label: "View", onClick: () => setStack([]) } };
   else if (screen === "members" && owner && detail?.group.admission === "private" && detail.policy.profilesReady) navAction = { label: "Invite", icon: UserPlus, onClick: openInvite };
   else if (screen === "invite") navAction = { label: contactIds.length ? "Invite " + contactIds.length : "Invite", icon: UserPlus, disabled: busy || !contactIds.length, busy, onClick: inviteSelected };
   else if (screen === "done") navAction = done === "requested" ? { label: "Done", icon: Check, onClick: () => { setStack([]); setPreview(null); } } : { label: "Open group", icon: ChevronRight, onClick: () => setStack([]) };
   useRegisterNavPrimaryAction(navAction, 3);
+
+  // The Group's own bottom menu: Chat, Posts, Members, Circles, then Pro (Pro groups) or Manage. The view's main
+  // action (new topic, new post, invite…) leads the row, so every CTA stays in the bottom bar.
+  const isPro = tier?.groupTier === "pro";
+  const roomCta: TopicsCta = !detail ? null
+    : view === "chat" ? (topicsOn ? topicsCta : message.trim() ? { label: "Send", disabled: busy, onClick: () => void sendMessage() } : null)
+    : view === "posts" ? (canPublish ? { label: "Post", onClick: () => push("compose") } : null)
+    : view === "members" ? (owner && detail.group.admission === "private" && detail.policy.profilesReady ? { label: "Invite", onClick: openInvite } : detail.group.admission !== "private" ? { label: "Share", onClick: () => setSheet("share") } : null)
+    : view === "circles" ? (owner && tier?.schemaReady && !tier.ownedCircle && detail.group.admission !== "open" ? { label: "Start", disabled: busy, onClick: () => void startCircle() } : null)
+    : owner ? { label: "Edit", onClick: openManage } : null;
+  const menuItems: { id: RoomView; label: string; icon: LucideIcon }[] = [
+    { id: "chat", label: "Chat", icon: MessageCircle }, { id: "posts", label: "Posts", icon: Newspaper }, { id: "members", label: "Members", icon: Users },
+    { id: "circles", label: "Circles", icon: PiggyBank }, { id: "more", label: isPro ? "Pro" : "Manage", icon: isPro ? Crown : Settings },
+  ];
+  const ctaIcon: Record<string, LucideIcon> = { Topic: Plus, Post: Plus, Send, Invite: UserPlus, Share: Share2, Start: PiggyBank, Edit: Pencil };
+  const groupMenu = screen === "room" && detail && !threadOpen ? <div className="customer-nav-menu-track" style={{ "--nav-count": menuItems.length + (roomCta ? 1 : 0) } as CSSProperties}>
+    <ul className="customer-nav-items customer-nav-items--group" role="tablist" aria-label="Group menu">
+      {roomCta && <li><button type="button" className="customer-nav-item is-cta" disabled={roomCta.disabled} onClick={roomCta.onClick}>{(() => { const Icon = ctaIcon[roomCta.label] ?? Plus; return <Icon aria-hidden />; })()}<span>{roomCta.label}</span></button></li>}
+      {menuItems.map(({ id, label, icon: Icon }) => <li key={id}><button type="button" role="tab" aria-selected={view === id} aria-current={view === id ? "page" : undefined} className={"customer-nav-item" + (view === id ? " is-active" : "")} onClick={() => setView(id)}><Icon strokeWidth={view === id ? 2.4 : 1.8} aria-hidden /><span>{label}</span></button></li>)}
+    </ul>
+  </div> : null;
+  useRegisterNavSlot(groupMenu, 1);
 
   const focusedOptions = focusedPost ? pollOptions(focusedPost) : [];
   const handlers = {
@@ -205,7 +250,7 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   else if (screen === "create") body = <CreateGroupFlow policy={policy} busy={busy} onCancel={pop} submit={create} />;
   else if (screen === "receipts") body = <GroupReceiptsScreen />;
   else if (!detail) body = selected ? <div role="status" aria-label="Loading group" className="gx gx-sec"><div className="gx-skel" style={{ height: 64 }} /><div className="gx-skel" style={{ height: 56 }} /><div className="gx-skel" style={{ height: 120 }} /><div className="gx-skel" style={{ height: 120 }} /></div> : null;
-  else if (screen === "room") body = <GroupRoom detail={detail} view={view} setView={setView} message={message} setMessage={setMessage} busy={busy} moderator={moderator} owner={!!owner} h={handlers} />;
+  else if (screen === "room") body = <GroupRoom detail={detail} view={view} setView={setView} message={message} setMessage={setMessage} busy={busy} moderator={moderator} owner={!!owner} h={handlers} suspended={!!sheet || drawer || modal !== null} onTopicsMode={setTopicsOn} onTopicsCta={setTopicsCta} onThread={setThreadOpen} tier={tier} goPro={() => void goPro()} />;
   else if (screen === "compose" && canPublish) body = <PostComposer owner={!!owner} allowComments={detail.policy.allowComments} tiersAllowed={!!detail.paidTiersReady || !!detail.complimentaryTiersAllowed} busy={busy} submit={publish} editing={editingPost} />;
   else if (screen === "manage" && owner) body = <ManageDashboard detail={detail} reports={reports.length} open={to => to === "requests" ? openMembers("requests") : to === "members" ? openMembers("all") : to === "reports" ? handlers.openReports() : push(to)} />;
   else if (screen === "members") body = <MembersScreen detail={detail} tab={memberTab} setTab={setMemberTab} search={memberSearch} setSearch={setMemberSearch} busy={busy} approve={m => void action("/members/" + encodeURIComponent(m.user_id), { action: "approve" })} decline={m => { setSelectedMember(m); setModal("decline"); }} manage={m => { setSelectedMember(m); setSheet("member"); }} />;

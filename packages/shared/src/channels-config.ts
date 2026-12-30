@@ -24,7 +24,7 @@ export function clarionWebsiteUrl(raw: unknown): string {
 export type ChannelsConfig = {
   projects: { guestResourcesEnabled:boolean; guestOffersPerHour:number; guestMaxQuantity:number; livePlanningEnabled: boolean; sandboxEnabled: boolean; sandboxWalletEnabled:boolean; sandboxProviderEnabled:boolean; supplierConfirmMinutes:number };
   celebrations: { enabled: boolean; giftsEnabled:boolean; birthdayRemindersEnabled:boolean; birthdayRemindersPush:boolean; birthdayReminderHour:number; passSeconds: number; venueAfterRsvp: boolean };
-  groups: { enabled: boolean; paidEnabled:boolean; refundsEnabled:boolean; allowComplimentaryTiers:boolean; maxTierPriceUgx:number; minTierPeriodDays:number; maxTierPeriodDays:number; chatPerMinute:number; reportsPerHour:number; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
+  groups: { enabled: boolean; paidEnabled:boolean; refundsEnabled:boolean; allowComplimentaryTiers:boolean; maxTierPriceUgx:number; minTierPeriodDays:number; maxTierPeriodDays:number; chatPerMinute:number; reportsPerHour:number; maxTopics:number; maxOfferQuantity: number; allowedAdmissions: string[]; allowedPublishRoles: string[]; allowMemberListVisible: boolean; allowComments: boolean };
   practiceDiscovery: { enabled: boolean; disabledExamples: string[] };
   website: ClarionWebsiteLinks;
   enabled: boolean;
@@ -281,6 +281,7 @@ export const CHANNELS_FIELDS: ChannelsField[] = [
   N("causes","groups.maxTierPeriodDays","Maximum Group tier period","Maximum prepaid membership term.",90,1,365,"days"),
   N("causes", "groups.chatPerMinute","Group chat rate limit","Messages allowed per member per minute.",30,1,120,"messages"),
   N("causes","groups.reportsPerHour","Group reports rate limit","Reports allowed per member per hour.",20,1,100,"reports"),
+  N("causes","groups.maxTopics","Group chat topics","Most chat topics a group can have, General included.",25,1,100,"topics"),
   N("causes", "groups.maxOfferQuantity", "Largest Group offer", "Maximum number of items in a pinned free offer.", 100, 1, 10000, "items"),
   { section: "causes", path: "groups.allowedAdmissions", label: "Group admission modes", hint: "Which modes a Group owner may choose.", kind: "multi", default: ["open", "approval", "private"], options: [{ value: "open", label: "Open" }, { value: "approval", label: "Approval" }, { value: "private", label: "Private" }] },
   { section: "causes", path: "groups.allowedPublishRoles", label: "Group publishing rules", hint: "Which minimum roles an owner may choose.", kind: "multi", default: ["owner", "moderator", "publisher", "member"], options: [{ value: "owner", label: "Owner" }, { value: "moderator", label: "Moderator" }, { value: "publisher", label: "Publisher" }, { value: "member", label: "Member" }] },

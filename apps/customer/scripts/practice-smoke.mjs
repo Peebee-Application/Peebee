@@ -596,7 +596,7 @@ try {
   await navAction("Join free").click();
   await page.getByText("You are in!", { exact: true }).waitFor();
   await navAction("Open group").click();
-  await page.getByRole("group", { name: "Group channels", exact: true }).waitFor();
+  await page.getByRole("tablist", { name: "Group menu", exact: true }).waitFor();
   await navBack().click();
   await page.getByRole("button", { name: /Entebbe Skills Circle/ }).click();
   await navAction("Request to join").click();
@@ -682,9 +682,9 @@ try {
   assert.equal(new URL(page.url()).searchParams.get("practice"), "ui");
   // Causes is gone from the Studio: no Causes tab, and old /studio/causes links land on Clarion.
   await open("/studio");
-  await page.getByRole("tab", { name: "Members", exact: true }).waitFor();
-  assert.equal(await page.getByRole("tab", { name: "Causes", exact: true }).count(), 0, "Studio must not show a Causes tab");
-  assert.deepEqual(await page.locator(".sth .filter-search-tab").allInnerTexts().then((t) => t.map((s) => s.trim())), ["Home", "Posts", "Broadcasts", "Money", "Members", "Profile"]);
+  // The Studio is now one dashboard (Create / Manage) without a tab bar; Causes must not appear anywhere in it.
+  await page.getByText("Stream Studio", { exact: true }).first().waitFor();
+  assert.equal(await page.getByText(/\bCauses\b/).count(), 0, "Studio must not show Causes");
   await page.goto(origin + "/studio/causes?practice=ui");
   await page.waitForURL((url) => url.pathname === "/clarion", { timeout: 30000 });
   await active().waitFor({ timeout: 60000 });
@@ -867,12 +867,12 @@ try {
   await page.getByRole("button", { name: "Open search groups", exact: true }).click();
   await page.getByRole("searchbox", { name: "Search groups", exact: true }).fill("Growers");
   await page.locator(".gx-mini").filter({ hasText: "Entebbe Community Growers" }).click();
-  const groupChannels = page.getByRole("group", { name: "Group channels", exact: true });
-  assert.equal(await groupChannels.getByRole("button", { name: "Chat", exact: true }).getAttribute("aria-pressed"), "true");
+  const groupChannels = page.getByRole("tablist", { name: "Group menu", exact: true });
+  assert.equal(await groupChannels.getByRole("tab", { name: "Chat", exact: true }).getAttribute("aria-selected"), "true");
   await page.getByLabel("Message the group").fill("Can I collect seeds after ten?");
   await dock.getByRole("button", { name: "Send", exact: true }).click();
   await page.getByText("Can I collect seeds after ten?").waitFor();
-  await groupChannels.getByRole("button", { name: /^Posts/ }).click();
+  await groupChannels.getByRole("tab", { name: "Posts", exact: true }).click();
   await page.getByRole("button", { name: "Reserve one", exact: true }).first().click();
   await page.getByRole("dialog", { name: "30 seed packs · Saturday" }).waitFor();
   await dock.getByRole("button", { name: "Reserve one", exact: true }).click();
@@ -881,7 +881,7 @@ try {
   await options.getByRole("button").first().click();
   await dock.getByRole("button", { name: "Vote", exact: true }).click();
   await page.getByText("Vote recorded.", { exact: true }).first().waitFor();
-  await dock.getByRole("button", { name: "New post", exact: true }).click();
+  await dock.getByRole("button", { name: "Post", exact: true }).click();
   await page.getByRole("button", { name: "Notice", exact: true }).click();
   await page.getByLabel("Title", { exact: true }).fill("Seed swap update");
   await page.getByLabel("Text", { exact: true }).fill("Bring spare labels.");

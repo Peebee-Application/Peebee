@@ -20,7 +20,6 @@ import { CircleMeetingLive } from "./CircleMeetingLive";
 import { CircleCashStatement } from "./CircleCashRecords";
 import { CircleOptionalFeatures } from "./CircleOptionalFeatures";
 import { useClarionSingleView } from "./clarion-single-view";
-import { ClarionLivePracticeDiscovery } from "./ClarionLivePracticeDiscovery";
 import { CcAvatar, CcConfirm, CcSheet, scrollToTop } from "./circles/controls";
 import { cadenceLabel, CreateCircleWizard, PrefsBody, readPrefs, ScheduleMeetingScreen, writePrefs, type CirclePrefs, type NewCircle, type ScheduleInput } from "./circles/flows";
 import {
@@ -476,6 +475,5 @@ export function ClarionCirclesLive({ query }: { query: string }) {
       <SectionTitle title="Former circles" />
       <List label="Former circles" rows={former.map((c) => ({ id: c.id, left: <span className="cc-ico sm" aria-hidden><Download size={20} /></span>, title: c.name, sub: "Statement", onClick: () => { setFormerSelected(c.id); setFinancePanel("summary"); } }))} />
     </>}
-    <ClarionLivePracticeDiscovery module="circles" compact />
   </>);
 }

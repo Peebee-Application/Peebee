@@ -1454,6 +1454,12 @@ select:is(:focus, :focus-visible) {
 .customer-nav-item.is-active { background: rgb(var(--color-gold-400)); transform: scaleY(1.09); }
 .customer-nav-item.is-active svg { stroke-width: 2.7; transform: scale(1.13); }
 .customer-nav-item:disabled { opacity: .42; cursor: not-allowed; }
+/* Screen-owned right side (see lib/nav-slot.ts): a Group's own menu or the chat composer. */
+.customer-nav-slot { display: flex; flex: 1; min-width: 0; }
+/* A Group's menu: always four visible items with 7px between them; more scroll sideways. */
+.customer-nav-items--group { gap: 7px; padding: 0 4px; }
+.customer-nav-items--group > li { flex: 0 0 calc((100% - 21px) / 4); }
+.customer-nav-item .customer-nav-badge { position: absolute; top: 4px; right: calc(50% - 22px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: rgb(var(--color-black-900)); color: rgb(var(--color-gold)); font-size: 10px; font-weight: 900; line-height: 18px; text-align: center; }
 .customer-nav-action, .customer-nav-confirm { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; height: 100%; border-radius: 20px; background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); overflow: hidden; }
 .customer-nav-action { justify-content: space-between; gap: 12px; padding: 0 16px 0 20px; text-align: left; }
 .customer-nav-action-main { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1; }

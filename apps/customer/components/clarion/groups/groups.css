@@ -175,3 +175,80 @@ textarea.gx-field { min-height: 112px; line-height: 1.4; resize: vertical; }
 .gx-host { display: flex; align-items: center; gap: 8px; color: var(--pb-mute); font-size: 14px; }
 .gx-status-wrap { position: sticky; bottom: 104px; z-index: 5; margin-top: 8px; }
 :root[data-theme="dark"] .gx .filter-bar, :root[data-theme="dark"] .gx-sheet .filter-bar { background: rgb(255 255 255 / .06); --filter-selected-surface: 48 48 48; }
+
+/* Chat topics (Telegram-style). List rows use the 1:4 layout: icon tile, then the content column holding the badge. */
+.gx-topics { display: flex; flex-direction: column; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.gx-topic { display: grid; grid-template-columns: minmax(48px, 1fr) 4fr; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: 22px; background: var(--pb-card); border: 1px solid var(--pb-line); box-shadow: var(--shadow-card); color: var(--pb-ink); text-align: left; cursor: pointer; font: inherit; }
+.gx-topic > .gx-tico { justify-self: start; }
+.gx-tbody { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gx-trow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.gx-trow svg { color: var(--pb-mute); }
+.gx-ttl, .gx-tprev { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gx-ttime { flex: none; font-size: 13px; }
+.gx-tico { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 18px; border: 0; background: var(--pb-on); color: var(--pb-goldtx); }
+.gx-tico--green { background: rgb(31 138 91 / 0.13); color: #1f8a5b; }
+.gx-tico--red { background: rgb(220 38 38 / 0.1); color: #dc2626; }
+.gx-tico--grey { background: var(--pb-soft); color: var(--pb-mute); }
+.gx-unread { display: inline-grid; place-items: center; flex: none; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; background: var(--pb-gold); color: #1c1606; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.gx-unread--sm { min-width: 20px; height: 20px; padding: 0 6px; font-size: 11px; }
+.gx-unread.is-muted { background: var(--pb-soft); color: var(--pb-mute); }
+.gx-tstrip { gap: 8px; align-items: center; }
+.gx-tstrip .filter-bar { gap: 8px; }
+.gx-tstrip .filter-bar > button { min-height: 44px; }
+.gx-ib--sm { width: 44px; height: 44px; border-radius: 15px; }
+.gx-earlier { align-self: center; }
+.gx-mtime { display: block; margin-top: 4px; font-size: 11px; font-weight: 650; color: var(--pb-mute); text-align: right; }
+.gx-ticons { display: flex; flex-wrap: wrap; gap: 8px; }
+.gx-ticons > button { width: 48px; height: 48px; border-radius: 16px; cursor: pointer; }
+.gx-ticons > button[aria-checked="true"] { outline: 2px solid var(--pb-gold); outline-offset: 2px; }
+.gx-tswatch { border: 0; }
+.gx-quick--start { justify-content: flex-start; }
+
+/* Group header: only the group. Name cuts short with …, Pro badge sits at its end. */
+.gx-hd--group .gx-thumb { width: 52px; height: 52px; border-radius: 16px; }
+.gx-hd-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gx-hd-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gx-hd-name h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; }
+.gx-pro { display: inline-flex; flex: none; align-items: center; gap: 3px; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--pb-gold); color: #1c1606; font-size: 11px; font-weight: 900; }
+
+/* Topic thread: warm, faintly golden light background (not dark mode). */
+.gx-warm { margin-inline: -12px; padding: 12px; border-radius: 24px; background: linear-gradient(180deg, rgb(201 162 39 / 0.10), rgb(201 162 39 / 0.05)); }
+:root[data-theme="dark"] .gx-warm { background: linear-gradient(180deg, rgb(224 185 61 / 0.08), rgb(224 185 61 / 0.04)); }
+.gx-warm .gx-msg .bb { box-shadow: 0 1px 0 rgb(28 22 6 / 0.05); }
+
+/* 1:4 cards: image tile, then the content column holding the badge. */
+.gx-c14 { display: grid; grid-template-columns: minmax(44px, 1fr) 4fr auto; align-items: center; gap: 12px; text-decoration: none; color: inherit; }
+.gx-c14 > .gx-sp { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.gx-mlist { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.gx-mrow { display: grid; grid-template-columns: minmax(44px, 1fr) 4fr; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 18px; background: var(--pb-card); border: 1px solid var(--pb-line); }
+.gx-mrow > .gx-sp { display: flex; flex-direction: column; min-width: 0; }
+
+/* Voice message in a thread. */
+.gx-voice { display: flex; align-items: center; gap: 8px; min-width: 190px; }
+.gx-voice-play { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 999px; border: 0; background: var(--pb-gold); color: #1c1606; cursor: pointer; }
+.gx-voice-wave { display: flex; align-items: center; gap: 2px; flex: 1; height: 24px; }
+.gx-voice-wave i, .gx-cmp-wave i { display: block; flex: 1; min-width: 2px; max-width: 4px; border-radius: 2px; background: currentColor; opacity: .35; }
+.gx-voice-wave i.on, .gx-cmp-wave i.on { opacity: 1; }
+.gx-voice-time { flex: none; font-size: 12px; font-weight: 750; opacity: .75; }
+
+/* The Group menu's leading action (new topic, post, invite…). */
+.customer-nav-item.is-cta { background: rgb(var(--color-black-900)); color: rgb(var(--color-gold)); }
+
+/* Floating composer in the bottom bar: one field, bare + and mic inside, waveform while recording. */
+.gx-cmp { display: flex; flex: 1; min-width: 0; }
+.gx-cmp-field { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 0 8px; border-radius: 20px; background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
+.gx-cmp-field--locked { justify-content: center; gap: 8px; font-size: 13px; font-weight: 850; opacity: .85; }
+.gx-cmp-input { flex: 1; min-width: 0; height: 44px; border: 0; background: transparent; color: inherit; font-size: 15px; font-weight: 650; outline: none; }
+.gx-cmp-input::placeholder { color: rgb(var(--color-ink-gold) / .62); }
+.gx-cmp-ic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
+.gx-cmp-ic:disabled { opacity: .45; cursor: default; }
+.gx-cmp-ic.gx-cmp-send { background: rgb(var(--color-black-900)); color: rgb(var(--color-gold)); }
+.gx-cmp-acts { display: flex; flex: none; align-items: center; gap: 8px; }
+.gx-cmp-rec { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: 13px; font-weight: 850; font-variant-numeric: tabular-nums; }
+.gx-cmp-dot { width: 10px; height: 10px; border-radius: 999px; background: #dc2626; animation: gx-cmp-blink 1s ease-in-out infinite; }
+@keyframes gx-cmp-blink { 50% { opacity: .35; } }
+.gx-cmp-wave { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; height: 40px; overflow: hidden; }
+.gx-cmp-field.is-recording .gx-cmp-wave i { opacity: .9; transition: height 60ms linear; }
+.gx-cmp-wave--clip { justify-content: flex-start; }
+.gx-cmp-time { flex: none; font-size: 12px; font-weight: 850; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .gx-cmp-dot { animation: none; } .gx-cmp-field.is-recording .gx-cmp-wave i { transition: none; } }

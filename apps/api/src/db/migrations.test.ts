@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 // existed (both applied long ago); no new number may be reused, because the order between two files with the same
 // number is only the alphabetical accident of their names.
 // 0371 is shared by 0371_taxipress_commission_snapshot.sql (already applied via #1118) and 0371_clearance_requests.sql (#1148), which touch unrelated tables.
-const KNOWN_SHARED = new Set(["0012", "0013", "0042", "0043", "0090", "0107", "0132", "0293", "0346", "0371"]);
+// 0374 is shared by 0374_buy_hardware_vertical.sql and 0374_financial_audit_fixes.sql, which landed together on main and touch unrelated tables.
+const KNOWN_SHARED = new Set(["0012", "0013", "0042", "0043", "0090", "0107", "0132", "0293", "0346", "0371", "0374"]);
 
 test("migration numbers are not reused, and the Tier 3 hardening migrations are in order", () => {
   const dir = join(dirname(fileURLToPath(import.meta.url)), "migrations");

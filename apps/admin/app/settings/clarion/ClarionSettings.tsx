@@ -2,9 +2,6 @@
 
 import {
   CHANNELS_FIELDS,
-  CLARION_PRACTICE_CATALOGUE,
-  CLARION_PRACTICE_MODULE_LABELS,
-  type ClarionPracticeModule,
   hasPermission,
   channelsFieldArea,
   channelsSettingsPatch,
@@ -13,7 +10,7 @@ import {
   type ChannelsConfig,
   type ChannelsField,
 } from "@peebee/shared";
-import { AlertCircle, CheckCircle2, ClipboardCheck, FlaskConical, Megaphone } from "lucide-react";
+import { AlertCircle, CheckCircle2, ClipboardCheck, Megaphone } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ProjectInstitutionReview } from "../../../components/channels/ProjectInstitutionReview";
@@ -278,63 +275,6 @@ export default function ClarionSettings({ area }: { area: ClarionArea }) {
               ))}
             </section>
 
-            {area === "calls" && (
-            <section id="practice-discovery" className={CARD}>
-              <SectionHead
-                icon={<FlaskConical className="h-5 w-5" />}
-                title="Live Practice discovery"
-                hint="Control the Explore Clarion in Practice collection and individual examples on live discovery. Turning examples on or off never alters live modules or live records."
-              />
-              <SwitchRow
-                title="Show Practice examples on live Clarion"
-                hint="Displays clearly labelled Practice Example cards on live Clarion Home and module discovery pages."
-                on={config.practiceDiscovery.enabled}
-                disabled={!canManage || saving}
-                onChange={(enabled) =>
-                  setConfig((c) => (c ? { ...c, practiceDiscovery: { ...c.practiceDiscovery, enabled } } : c))
-                }
-              />
-              {(["celebrations", "campaigns", "projects", "petitions", "groups", "circles"] as ClarionPracticeModule[]).map((mod) => {
-                const items = CLARION_PRACTICE_CATALOGUE.filter((item) => item.module === mod);
-                const disabledSet = new Set(config.practiceDiscovery.disabledExamples);
-                return (
-                  <div key={mod} className="space-y-2 border-t border-[var(--border-faint)] pt-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-ink-500">
-                        {CLARION_PRACTICE_MODULE_LABELS[mod]} ({items.filter((i) => !disabledSet.has(i.id)).length}/{items.length} shown)
-                      </h3>
-                    </div>
-                    <div className="space-y-2">
-                      {items.map((item) => {
-                        const isShown = !disabledSet.has(item.id);
-                        return (
-                          <SwitchRow
-                            key={item.id}
-                            title={`${item.liveTitle} · ${item.subtypeLabel}`}
-                            hint={`${item.visibilityBadge} · ${item.metricLabel}`}
-                            on={isShown}
-                            disabled={!canManage || saving || !config.practiceDiscovery.enabled}
-                            onChange={(checked) =>
-                              setConfig((c) => {
-                                if (!c) return c;
-                                const next = new Set(c.practiceDiscovery.disabledExamples);
-                                if (checked) next.delete(item.id);
-                                else next.add(item.id);
-                                return {
-                                  ...c,
-                                  practiceDiscovery: { ...c.practiceDiscovery, disabledExamples: [...next] },
-                                };
-                              })
-                            }
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </section>
-            )}
 
             {area === "calls" && <section className={CARD}>
               <SectionHead icon={<Megaphone className="h-5 w-5" />} title="Stream attachments" hint="Choose which Clarion items creators can attach to streams and videos." />
