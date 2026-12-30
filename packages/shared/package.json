@@ -110,6 +110,7 @@
     "./creator-studio/HelperConsole": "./src/creator-studio/HelperConsole.tsx",
     "./creator-studio/Home": "./src/creator-studio/Home.tsx",
     "./creator-studio/image-compress": "./src/creator-studio/image-compress.ts",
+    "./creator-studio/kit": "./src/creator-studio/kit.tsx",
     "./creator-studio/LiveChat": "./src/creator-studio/LiveChat.tsx",
     "./creator-studio/LiveHost": "./src/creator-studio/LiveHost.tsx",
     "./creator-studio/Members": "./src/creator-studio/Members.tsx",

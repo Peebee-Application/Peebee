@@ -1,17 +1,18 @@
 "use client";
 
-import { BadgeCheck, ChevronRight, Clapperboard, HandCoins, Paperclip, Plus, Radio, Tv, Video } from "lucide-react";
+import { BadgeCheck, CheckCircle2, ChevronRight, Clapperboard, Clock, HandCoins, Paperclip, Plus, Radio, RefreshCw, Share2, Tv, Video, WifiOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Avatar } from "@peebee/shared/creator-studio/display";
 import { compactNumber, ugx } from "@peebee/shared/creator-studio/format";
+import { CsNotice } from "@peebee/shared/creator-studio/kit";
 import { OpenChannel } from "@peebee/shared/creator-studio/OpenChannel";
 import { StudioLink, useStudio } from "@peebee/shared/creator-studio/runtime";
-import { Notice } from "@peebee/shared/creator-studio/ui";
 import { useMyChannel } from "@peebee/shared/creator-studio/useMyChannel";
+import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { BottomDrawer } from "../BottomDrawer";
 
-/** Customer Studio home (Concept A, Clarion layout). The provider app keeps the shared home. */
+/** Customer Studio home (Screens 02, 03, 04, 05, 47). */
 export default function StudioHome() {
   const { api } = useStudio();
   const router = useRouter();
@@ -20,6 +21,7 @@ export default function StudioHome() {
   const [inReview, setInReview] = useState(0);
   const [upcoming, setUpcoming] = useState(0);
   const [attachOpen, setAttachOpen] = useState(false);
+  const [shared, setShared] = useState(false);
   const live = !!config?.live?.enabled;
   const broadcasts = !!(config?.live?.broadcastsEnabled || config?.live?.premieresEnabled);
   const paid = !!(config?.monetization?.enabled || config?.rewards?.enabled);
@@ -33,9 +35,48 @@ export default function StudioHome() {
     return () => { active = false; };
   }, [api, channel, config, paid, broadcasts]);
 
-  if (loading) return <div className="p-8 text-center text-sm text-ink-500" aria-busy="true">Loading…</div>;
-  if (error && !config) return <Notice tone="error">{error}</Notice>;
+  // Screen 04: Retry button in bottom nav when Studio fails to load.
+  useRegisterNavPrimaryAction(error && !config ? { tone: "gold", label: "Try again", icon: RefreshCw, onClick: () => reload() } : null);
+
+  if (loading) {
+    return (
+      <div className="sth-skel" aria-busy="true" aria-label="Loading Studio">
+        <div className="sth-skel-hero">
+          <div className="sth-skel-top">
+            <span className="sth-skel-av" />
+            <div className="sth-skel-lines"><span className="sth-skel-line" /><span className="sth-skel-line sth-skel-line--sm" /></div>
+          </div>
+          <div className="sth-skel-stats"><span /><span /><span /></div>
+        </div>
+        <span className="sth-skel-bar" />
+        <span className="sth-skel-head" />
+        <div className="sth-skel-grid"><span /><span /><span /><span /></div>
+      </div>
+    );
+  }
+  if (error && !config) {
+    return (
+      <div className="sth-home">
+        <CsNotice tone="error" icon={<WifiOff />}>{error}</CsNotice>
+        <div className="cs-empty-card">
+          <span className="cs-empty-ico" aria-hidden><Clapperboard /></span>
+          <b>Channels are coming soon</b>
+          <button type="button" onClick={() => reload()} className="cs-btn cs-btn--gold"><RefreshCw aria-hidden />Try again</button>
+        </div>
+      </div>
+    );
+  }
   if (!channel) return config ? <OpenChannel config={config} onOpened={reload} /> : null;
+
+  async function shareChannel() {
+    const url = `${window.location.origin}/c/${channel!.handle}`;
+    try {
+      if (navigator.share) await navigator.share({ title: channel!.displayName, url });
+      else await navigator.clipboard.writeText(url);
+      setShared(true);
+      setTimeout(() => setShared(false), 1800);
+    } catch { /* user cancelled share */ }
+  }
 
   const tiles: Array<{ id: string; label: string; icon: ReactNode; href?: string; onClick?: () => void; badge?: number; tone?: "live" }> = [
     { id: "post", label: "Create a post", icon: <Plus aria-hidden />, href: "/studio/new" },
@@ -46,6 +87,14 @@ export default function StudioHome() {
 
   return (
     <div className="sth-home">
+      {channel.postCount === 0 && (
+        <div className="sth-open-banner" role="status">
+          <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden />
+          <span>Your channel is open</span>
+          <button type="button" onClick={() => void shareChannel()} className="sth-open-share"><Share2 aria-hidden />{shared ? "Copied" : "Share"}</button>
+        </div>
+      )}
+
       <section className="sth-profile" aria-label="Your channel">
         <div className="sth-id">
           <span className="sth-av"><Avatar name={channel.displayName} url={channel.avatarUrl} size={52} /></span>
@@ -71,8 +120,12 @@ export default function StudioHome() {
         </StudioLink>
       )}
 
-      {channel.status === "suspended" && <Notice tone="error">Channel suspended</Notice>}
-      {inReview > 0 && <StudioLink href="/studio/posts" className="block"><Notice tone="info">{inReview} in review</Notice></StudioLink>}
+      {channel.status === "suspended" && <CsNotice tone="error">Channel suspended</CsNotice>}
+      {inReview > 0 && (
+        <StudioLink href="/studio/posts" className="sth-review-pill">
+          <Clock aria-hidden /><span>{inReview} in review</span>
+        </StudioLink>
+      )}
 
       <section aria-labelledby="studio-create">
         <h2 id="studio-create" className="sth-sec"><Clapperboard aria-hidden />Create</h2>
@@ -92,8 +145,16 @@ export default function StudioHome() {
       <BottomDrawer isOpen={attachOpen} onClose={() => setAttachOpen(false)} title="Attach to stream">
         <div className="sth-sheet">
           <div className="sth-pair">
-            <button type="button" className="sth-choice" onClick={() => { setAttachOpen(false); router.push("/studio/new?type=video&attach=1"); }}><Video aria-hidden />Video</button>
-            {live && <button type="button" className="sth-choice sth-choice--primary" onClick={() => { setAttachOpen(false); router.push("/live"); }}><Radio aria-hidden />Live stream</button>}
+            <button type="button" className="sth-choice" onClick={() => { setAttachOpen(false); router.push("/studio/new?type=video&attach=1"); }}>
+              <span className="sth-choice-ico" aria-hidden><Video /></span>
+              <span>Video</span>
+            </button>
+            {live && (
+              <button type="button" className="sth-choice sth-choice--primary" onClick={() => { setAttachOpen(false); router.push("/live"); }}>
+                <span className="sth-choice-ico sth-choice-ico--live" aria-hidden><Radio /></span>
+                <span>Live stream</span>
+              </button>
+            )}
           </div>
         </div>
       </BottomDrawer>

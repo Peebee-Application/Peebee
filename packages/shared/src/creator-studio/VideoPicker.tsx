@@ -1,19 +1,17 @@
 "use client";
 
 import type { VideoAssetView, VideoProviderOption } from "../index.js";
-import { CheckCircle2, Film, Link2, Upload } from "lucide-react";
+import { CheckCircle2, Film, Hash, Link2, Plug, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useStudio } from "./runtime.js";
+import { StudioLink, useStudio } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
-import { Button, Chip, Notice, TextField } from "./ui.js";
+import { CsField, CsNotice, CsSegmented } from "./kit.js";
 import { isVideoPreparing, videoPreparationDetail, watchVideoPreparation } from "./video-preparation.js";
 
 type Mode = "upload" | "bring";
 
 /**
- * Adds a video to a post: upload it (to Peebee's provider, or to the creator's own account), or bring
- * one that already exists in their account or at a link. Peebee only ever takes the video: ads and
- * earnings from the provider never come with it.
+ * Adds a video to a post (Screens 06 & 07): upload it or bring one from your account/link.
  */
 export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPlayback: boolean; asset: VideoAssetView | null; onAsset: (a: VideoAssetView | null) => void }) {
   const { api, uploadToProvider } = useStudio();
@@ -32,7 +30,6 @@ export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPl
 
   useEffect(() => { api.videoProviders().then((r) => { setProviders(r.providers); setMaxSeconds(r.maxDurationSeconds); }).catch((e) => setError(errorMessage(e))); }, []);
 
-  // Read the selected asset once at a time, and discard responses from an old selection.
   const assetId = asset?.id;
   const preparing = asset ? isVideoPreparing(asset.status) : false;
   useEffect(() => {
@@ -47,6 +44,7 @@ export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPl
   const mine = (providers ?? []).filter((p) => p.byo.allowed && p.byo.connected && p.supportsDirectUpload && (!protectedPlayback || p.supportsProtectedPlayback));
   const bringable = (providers ?? []).filter((p) => p.byo.allowed && (p.key === "link" || p.byo.connected));
   const byoEnabled = (providers ?? []).some((p) => p.byo.allowed);
+  const disconnected = (providers ?? []).filter((p) => p.byo.allowed && !p.byo.connected && p.key !== "link");
 
   useEffect(() => {
     if (!providers) return;
@@ -63,7 +61,6 @@ export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPl
       const source = choice === "platform" ? "platform" : "byo";
       const { asset: created, upload } = await api.startVideoUpload({ source, provider: source === "byo" ? (choice as never) : undefined, title: file.name.replace(/\.[^.]+$/, ""), protectedPlayback });
       onAsset(created);
-      // The demo provider has nowhere to send a file, so skip the transfer.
       if (created.provider !== "mock") await uploadToProvider(file, upload, setProgress);
       setProgress(null);
       onAsset({ ...created, status: "processing" });
@@ -93,57 +90,92 @@ export function VideoPicker({ protectedPlayback, asset, onAsset }: { protectedPl
 
   if (asset) {
     const notLocked = protectedPlayback && asset.visibility !== "protected";
+    const pct = progress !== null ? Math.round(Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0)) * 100) : null;
     return (
-      <div className="space-y-3 rounded-2xl bg-[rgb(var(--surface-muted))] p-4">
-        <div className="flex items-center gap-3">
-          {asset.status === "ready" ? <CheckCircle2 className="h-6 w-6 shrink-0 text-green" aria-hidden /> : (asset.status === "failed" || asset.status === "deleted") ? <Film className="h-6 w-6 shrink-0 text-red-600" aria-hidden /> : <div className="h-6 w-6 shrink-0 animate-spin rounded-full border-2 border-gold border-t-transparent" aria-hidden />}
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-bold text-ink">{asset.title || "Your video"}</p>
-            <p className="text-xs text-ink-500" role="status">{videoPreparationDetail(asset, progress, checkUnavailable)}</p>
+      <div className="space-y-2.5">
+        <div className="cs-audio-row">
+          <span className="cs-h-ico" aria-hidden>
+            {asset.status === "ready" ? <CheckCircle2 className="text-[rgb(var(--color-green))]" /> : (asset.status === "failed" || asset.status === "deleted") ? <Film className="text-red-600" /> : <div className="h-5 w-5 animate-spin rounded-full border-2 border-gold border-t-transparent" />}
+          </span>
+          <div>
+            <b>{asset.title || "Your video"}</b>
+            <small role="status">{videoPreparationDetail(asset, progress, checkUnavailable)}</small>
           </div>
-          <button type="button" disabled={busy} onClick={() => { stopCheck.current?.(); setCheckUnavailable(false); onAsset(null); }} className="text-xs font-bold text-ink-500">Change</button>
+          <button type="button" disabled={busy} onClick={() => { stopCheck.current?.(); setCheckUnavailable(false); onAsset(null); }} className="cs-btn cs-btn--outline cs-btn--sm">Change</button>
         </div>
-        {progress !== null && <div className="h-2 overflow-hidden rounded-full bg-[rgb(var(--surface-card))]"><div className="h-full bg-gold transition-all" style={{ width: `${Math.round(Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0)) * 100)}%` }} /></div>}
-        {notLocked && <Notice tone="error">This video was added as public, so it cannot be locked. Change it and upload again with locking on.</Notice>}
+        {pct !== null && (
+          <div className="space-y-1">
+            <div className="flex justify-between text-xs font-bold text-ink"><span>Uploading {pct}%</span></div>
+            <div className="h-2 overflow-hidden rounded-full bg-[rgb(var(--surface-muted))]"><div className="h-full bg-gold transition-all" style={{ width: `${pct}%` }} /></div>
+          </div>
+        )}
+        {notLocked && <CsNotice tone="error">This video was added as public, so it cannot be locked. Change it and upload again with locking on.</CsNotice>}
       </div>
     );
   }
 
   if (providers && !platformOk && mine.length === 0 && !byoEnabled) {
-    return <Notice tone="info">Video uploads are not available yet.</Notice>;
+    return <CsNotice tone="info">Video uploads are not available yet.</CsNotice>;
   }
 
   return (
     <div className="space-y-3">
-      <div className="filter-bar flex gap-2" role="tablist" aria-label="Add a video">
-        <Chip active={mode === "upload"} onClick={() => setMode("upload")}><Upload className="mr-1.5 inline h-4 w-4" aria-hidden />Upload</Chip>
-        {byoEnabled && <Chip active={mode === "bring"} onClick={() => setMode("bring")}><Link2 className="mr-1.5 inline h-4 w-4" aria-hidden />Bring a video</Chip>}
-      </div>
+      <CsSegmented<Mode>
+        ariaLabel="Add a video"
+        value={mode}
+        onChange={setMode}
+        options={[
+          { id: "upload", label: "Upload", icon: <Upload aria-hidden /> },
+          ...(byoEnabled ? [{ id: "bring" as const, label: "Bring a video", icon: <Link2 aria-hidden /> }] : []),
+        ]}
+      />
       {mode === "upload" && (
         <div className="space-y-3">
           {(platformOk ? 1 : 0) + mine.length > 1 && (
-            <div className="flex flex-wrap gap-2">
-              {platformOk && <Chip active={choice === "platform"} onClick={() => setChoice("platform")}>Peebee</Chip>}
-              {mine.map((p) => <Chip key={p.key} active={choice === p.key} onClick={() => setChoice(p.key)}>My {p.displayName}</Chip>)}
+            <div className="cs-pills-row">
+              {platformOk && <button type="button" onClick={() => setChoice("platform")} className={choice === "platform" ? "cs-pill-tab is-on" : "cs-pill-tab"}>Peebee</button>}
+              {mine.map((p) => <button key={p.key} type="button" onClick={() => setChoice(p.key)} className={choice === p.key ? "cs-pill-tab is-on" : "cs-pill-tab"}>My {p.displayName}</button>)}
             </div>
           )}
-          {!platformOk && mine.length > 0 && choice === "platform" && <p className="text-xs text-ink-500">Choose where to upload.</p>}
-          <input ref={fileRef} type="file" accept="video/*" className="sr-only" aria-label="Choose a video file" onChange={(e) => { const f = e.target.files?.[0]; if (f) void onFile(f); e.target.value = ""; }} />
-          <Button onClick={() => fileRef.current?.click()} disabled={busy || (!platformOk && mine.length === 0)} className="w-full">{busy ? "Starting…" : "Choose a video"}</Button>
-          <p className="text-xs text-ink-500">Up to {Math.floor(maxSeconds / 60)} minutes. {protectedPlayback ? "This video will be locked: only people allowed to watch can play it." : ""}</p>
-          {!platformOk && mine.length === 0 && <Notice tone="info">{protectedPlayback ? "No provider that can lock videos is set up yet." : "No video provider is set up yet."}</Notice>}
+          <input ref={fileRef} type="file" accept="video/*" className="sr-only-cs" aria-label="Choose a video file" onChange={(e) => { const f = e.target.files?.[0]; if (f) void onFile(f); e.target.value = ""; }} />
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={busy || (!platformOk && mine.length === 0)} className="cs-btn cs-btn--gold cs-full">
+            <Upload aria-hidden />{busy ? "Starting…" : "Choose a video"}
+          </button>
+          <p className="cs-muted">Up to {Math.floor(maxSeconds / 60)} minutes. {protectedPlayback ? "Locked so only allowed viewers can play it." : ""}</p>
+          {!platformOk && mine.length === 0 && <CsNotice tone="info">{protectedPlayback ? "No provider that can lock videos is set up yet." : "No video provider is set up yet."}</CsNotice>}
         </div>
       )}
       {mode === "bring" && (
         <div className="space-y-3">
-          <p className="text-xs text-ink-500">Bring a video you already have: paste its ID from your Cloudinary, Mux, Bunny or Cloudflare account, or the address of a video file. Only the video comes across. Peebee shows its own ads and the earnings are shared with you here.</p>
-          <div className="flex flex-wrap gap-2">{bringable.map((p) => <Chip key={p.key} active={bringProvider === p.key} onClick={() => setBringProvider(p.key)}>{p.displayName}</Chip>)}</div>
-          <TextField id="vp-ref" label={bringProvider === "link" ? "Video address (https)" : "Video ID or public ID"} value={reference} onChange={setReference} placeholder={bringProvider === "link" ? "https://…/video.mp4" : ""} />
-          <Button onClick={bring} disabled={busy || !reference.trim()} className="w-full">{busy ? "Checking…" : "Add this video"}</Button>
-          {(providers ?? []).some((p) => p.byo.allowed && !p.byo.connected && p.key !== "link") && <p className="text-xs text-ink-500">To bring from another account, connect it first in Profile.</p>}
+          <div className="cs-pills-row" role="tablist" aria-label="Where is it now?">
+            {bringable.map((p) => (
+              <button key={p.key} type="button" role="tab" aria-selected={bringProvider === p.key} onClick={() => setBringProvider(p.key)} className={bringProvider === p.key ? "cs-pill-tab is-on" : "cs-pill-tab"}>
+                {p.displayName}
+              </button>
+            ))}
+          </div>
+          <CsField
+            id="vp-ref"
+            label={bringProvider === "link" ? "Video address (https)" : "Video ID"}
+            prefix={bringProvider === "link" ? <Link2 /> : <Hash />}
+            value={reference}
+            onChange={setReference}
+            placeholder={bringProvider === "link" ? "https://…/video.mp4" : "Paste video ID"}
+          />
+          <div className="cs-pair">
+            <button type="button" onClick={() => setMode("upload")} className="cs-btn cs-btn--outline">Cancel</button>
+            <button type="button" onClick={() => void bring()} disabled={busy || !reference.trim()} className="cs-btn cs-btn--gold">{busy ? "Checking…" : "Add video"}</button>
+          </div>
+          {disconnected.length > 0 && (
+            <div className="cs-notice">
+              <span className="cs-notice-ico" aria-hidden><Plug /></span>
+              <span className="flex-1 text-xs">Connect {disconnected.map((p) => p.displayName).join(" or ")} first</span>
+              <StudioLink href="/studio/profile" className="cs-btn cs-btn--outline cs-btn--sm">Profile</StudioLink>
+            </div>
+          )}
         </div>
       )}
-      {error && <Notice tone="error">{error}</Notice>}
+      {error && <CsNotice tone="error">{error}</CsNotice>}
     </div>
   );
 }

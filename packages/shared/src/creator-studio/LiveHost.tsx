@@ -1,9 +1,10 @@
 "use client";
 
 import type { AttachedItem, LiveHostView, PublisherView } from "../index.js";
-import { Eye, Loader2, Mic, MicOff, Paperclip, Radio, SwitchCamera, UsersRound, X } from "lucide-react";
+import { CheckCircle2, Clapperboard, Eye, Hourglass, Loader2, Mic, MicOff, Paperclip, Pencil, Play, Radio, Square, SwitchCamera, UsersRound, UtensilsCrossed, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CsConfirm } from "./kit.js";
 import { useMyChannel } from "./useMyChannel.js";
 import { useStudio, StudioLink } from "./runtime.js";
 import { friendlyErrorMessage as errorMessage } from "../api-client.js";
@@ -216,43 +217,44 @@ export function LiveHost() {
   if (loading) return <Shell><p className="m-auto text-sm text-white/70">Loading…</p></Shell>;
   if (!config?.enabled || !config.live?.enabled) {
     return (
-      <Shell>
-        <div className="m-auto max-w-xs space-y-3 px-6 text-center">
-          <Radio className="mx-auto h-10 w-10 text-gold" aria-hidden />
-          <h1 className="text-lg font-bold">Going live is coming soon</h1>
-          <p className="text-sm text-white/70">It is not open yet. Check back shortly.</p>
-          <StudioLink href="/spotlight" className="inline-block rounded-full bg-gold px-6 py-3 text-sm font-bold text-ink-gold">{provider ? "Back to Studio" : "Back to Spotlight"}</StudioLink>
+      <div className="cs-ended">
+        <div className="cs-empty-card w-full max-w-sm">
+          <span className="cs-empty-ico" aria-hidden><Hourglass /></span>
+          <b>Going live is coming soon</b>
+          <StudioLink href="/spotlight" className="cs-btn cs-btn--gold cs-btn--sm">{provider ? "Back to Studio" : "Back to Spotlight"}</StudioLink>
         </div>
-      </Shell>
+      </div>
     );
   }
   if (!usable.length) {
     return (
-      <Shell>
-        <div className="m-auto max-w-xs space-y-3 px-6 text-center">
-          <h1 className="text-lg font-bold">You cannot go live yet</h1>
-          <p className="text-sm text-white/70">Open a channel first, then come back here.</p>
-          <StudioLink href="/studio" className="inline-block rounded-full bg-gold px-6 py-3 text-sm font-bold text-ink-gold">Open a channel</StudioLink>
+      <div className="cs-ended">
+        <div className="cs-empty-card w-full max-w-sm">
+          <span className="cs-live-ico h-14 w-14 rounded-2xl" aria-hidden><Radio className="h-7 w-7" /></span>
+          <b>Open a channel first</b>
+          <StudioLink href="/studio" className="cs-btn cs-btn--gold cs-btn--sm"><Clapperboard aria-hidden />Open a channel</StudioLink>
         </div>
-      </Shell>
+      </div>
     );
   }
 
-  // ------------------------------------------------------------------ the end screen
+  // ------------------------------------------------------------------ the end screen (Screen 26)
   if (phase === "ended") {
     return (
-      <Shell>
-        <div className="m-auto w-full max-w-sm space-y-5 px-6 text-center">
+      <div className="cs-ended">
+        <span className="cs-ended-ico" aria-hidden><CheckCircle2 /></span>
+        <div className="space-y-1">
           <h1 className="text-2xl font-extrabold">Your live has ended</h1>
-          <div className="grid grid-cols-3 gap-2">
-            <Tile label="Time" value={clock(summary?.seconds ?? 0)} />
-            <Tile label="Most watching" value={String(summary?.peakViewers ?? 0)} />
-            <Tile label="Comments" value={String(summary?.comments ?? 0)} />
-          </div>
-          {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-          <button type="button" onClick={() => router.push(exitHref)} className="min-h-12 w-full rounded-full bg-gold px-6 text-sm font-bold text-ink-gold">Done</button>
+          {title.trim() && <p className="text-sm text-ink-500">{title.trim()}</p>}
         </div>
-      </Shell>
+        <div className="cs-ended-grid">
+          <div className="cs-ended-stat"><small>Time</small><b>{clock(summary?.seconds ?? 0)}</b></div>
+          <div className="cs-ended-stat"><small>Most watching</small><b>{String(summary?.peakViewers ?? 0)}</b></div>
+          <div className="cs-ended-stat cs-ended-stat--full"><small>Comments</small><b>{String(summary?.comments ?? 0)}</b></div>
+        </div>
+        {error && <p role="alert" className="text-sm font-semibold text-red-600">{error}</p>}
+        <button type="button" onClick={() => router.push(exitHref)} className="cs-btn cs-btn--gold w-full max-w-sm">Done</button>
+      </div>
     );
   }
 
@@ -275,9 +277,9 @@ export function LiveHost() {
           <button type="button" onClick={() => router.back()} aria-label="Close" className="flex h-10 w-10 items-center justify-center rounded-full bg-black/40 backdrop-blur-md"><X className="h-5 w-5" aria-hidden /></button>
         )}
         {live_ ? (
-          <button type="button" onClick={() => setConfirmEnd(true)} className="rounded-full bg-white/90 px-4 py-2 text-xs font-extrabold text-red-700">End</button>
+          <button type="button" onClick={() => setConfirmEnd(true)} className="rounded-full bg-red-600 px-4 py-2 text-xs font-extrabold text-white">End</button>
         ) : (
-          <span className="text-xs font-semibold text-white/80">Go live</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-md"><Radio className="h-3.5 w-3.5" aria-hidden />Go live</span>
         )}
       </div>
 
@@ -302,57 +304,91 @@ export function LiveHost() {
                 <LiveCommentList api={api} comments={feed.comments} pinned={feed.state?.pinned ?? null} canModerate streamId={live.id} max={6} className="pr-14"
                   onChanged={(id, change) => feed.patch((prev) => prev.map((c) => (c.id === id ? { ...c, hidden: change === "hide" ? true : c.hidden, pinned: change === "pin" } : c)))}
                 />
-                <LiveCommentInput api={api} streamId={live.id} maxChars={feed.state?.maxCommentChars ?? 200} placeholder="Reply to your viewers…" onSent={feed.refresh} />
+                <LiveCommentInput api={api} streamId={live.id} maxChars={feed.state?.maxCommentChars ?? 200} placeholder="Reply to viewers" onSent={feed.refresh} />
               </>
             )}
           </>
         ) : (
           <>
-            {leftover && (
-              <div className="space-y-2 rounded-3xl bg-black/60 p-4 backdrop-blur-md">
-                <p className="text-sm font-bold">You have a stream still open{leftover.title ? `: “${leftover.title}”` : ""}.</p>
-                <div className="flex gap-2">
-                  <button type="button" disabled={busy} onClick={() => void reconnectLeftover()} className="min-h-11 flex-1 rounded-full bg-gold px-4 text-sm font-bold text-ink-gold disabled:opacity-50">Carry on</button>
-                  <button type="button" disabled={busy} onClick={() => void discardLeftover()} className="min-h-11 flex-1 rounded-full bg-white/90 px-4 text-sm font-bold text-ink disabled:opacity-50">End it</button>
-                </div>
-              </div>
-            )}
             {(cam.error || error) && <p role="alert" className="rounded-2xl bg-red-600/90 px-4 py-3 text-sm font-semibold">{cam.error ?? error}</p>}
-            {usable.length > 1 && (
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Go live as">
-                {usable.map((i) => {
-                  const key = `${i.type}:${i.id}`;
-                  const on = identity && key === `${identity.type}:${identity.id}`;
-                  return <button key={key} type="button" aria-pressed={!!on} onClick={() => setIdentityKey(key)} className={`rounded-full px-4 py-2 text-xs font-bold ${on ? "bg-gold text-ink-gold" : "bg-black/50 text-white"}`}>{KIND_LABEL[i.type] ?? i.type}: {i.name}</button>;
-                })}
+            <div className="space-y-3 rounded-[26px] bg-black/55 p-4 backdrop-blur-md">
+              {usable.length > 1 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-white/85">Go live as</p>
+                  <div className="grid grid-cols-2 gap-2.5" role="group" aria-label="Go live as">
+                    {usable.map((i) => {
+                      const key = `${i.type}:${i.id}`;
+                      const on = !!(identity && key === `${identity.type}:${identity.id}`);
+                      const Icon = i.type === "restaurant" ? UtensilsCrossed : Clapperboard;
+                      return (
+                        <button key={key} type="button" aria-pressed={on} onClick={() => setIdentityKey(key)}
+                          className={`flex flex-col items-center justify-center gap-2 rounded-2xl border-[1.5px] px-3 py-3 text-xs font-extrabold transition ${on ? "border-gold bg-gold/15 text-white" : "border-white/15 bg-white/5 text-white/85"}`}>
+                          <span className="grid h-9 w-9 place-items-center rounded-xl bg-gold/20 text-gold-400" aria-hidden><Icon className="h-5 w-5" /></span>
+                          <span className="truncate">{KIND_LABEL[i.type] ?? i.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              <div className="flex items-center gap-2.5 rounded-2xl bg-white/10 px-3.5 text-white">
+                <Pencil className="h-4 w-4 shrink-0 text-white/60" aria-hidden />
+                <input id="live-title" aria-label="What are you going live about?" value={title} maxLength={140} onChange={(e) => setTitle(e.target.value)} placeholder="What's happening?" className="h-11 w-full bg-transparent text-sm font-semibold text-white outline-none placeholder:text-white/55" />
               </div>
-            )}
-            <span className="field-box flex items-center rounded-2xl border border-[var(--border-faint)] px-4">
-              <input id="live-title" aria-label="What are you going live about?" value={title} maxLength={140} onChange={(e) => setTitle(e.target.value)} placeholder="What's happening? e.g. Fresh tomatoes at the market" className="h-12 w-full text-base text-ink outline-none" />
-            </span>
+            </div>
             {cam.error
               ? <button type="button" onClick={() => void cam.start()} className="min-h-14 w-full rounded-full bg-gold px-6 text-base font-extrabold text-ink-gold">Try the camera again</button>
-              : <button type="button" disabled={busy || phase === "connecting" || !cam.stream} onClick={() => void goLive()} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-red-600 px-6 text-base font-extrabold text-white transition active:scale-[0.98] disabled:opacity-60">
+              : <button type="button" disabled={busy || phase === "connecting" || !cam.stream} onClick={() => void goLive()} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-gold px-6 text-base font-extrabold text-ink-gold transition active:scale-[0.98] disabled:opacity-60">
                 {phase === "connecting" ? <><Loader2 className="h-5 w-5 animate-spin" aria-hidden />Connecting…</> : <><Radio className="h-5 w-5" aria-hidden />Go live</>}
               </button>}
-            <p className="text-center text-[11px] text-white/70">Your followers see you in the Spotlight. You can end any time.</p>
           </>
         )}
       </div>
 
-      {/* confirm end */}
-      {confirmEnd && (
-        <div className="absolute inset-0 z-30 flex items-end bg-black/60 p-4" role="dialog" aria-modal aria-label="End the live stream">
-          <div className="w-full space-y-3 rounded-[28px] bg-[rgb(var(--surface-card))] p-5 text-ink">
-            <h2 className="text-lg font-extrabold">End your live?</h2>
-            <p className="text-sm text-ink-500">Everyone watching will see that it ended.</p>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => setConfirmEnd(false)} className="min-h-12 flex-1 rounded-full bg-[rgb(var(--surface-muted))] px-4 text-sm font-bold">Keep going</button>
-              <button type="button" disabled={busy} onClick={() => void finish()} className="min-h-12 flex-1 rounded-full bg-red-600 px-4 text-sm font-bold text-white disabled:opacity-50">End live</button>
+      {/* Screen 22: Stream still open sheet */}
+      {!live_ && leftover && (
+        <div className="cs-overlay" role="dialog" aria-modal="true" aria-label="Stream still open">
+          <button type="button" className="cs-overlay-bg" aria-label="Close" onClick={() => setLeftover(null)} />
+          <div className="cs-sheet">
+            <div className="cs-sheet-handle" aria-hidden><span /></div>
+            <div className="cs-sheet-head">
+              <h2>Stream still open</h2>
+              <button type="button" onClick={() => setLeftover(null)} aria-label="Close" className="cs-sheet-x"><X aria-hidden /></button>
+            </div>
+            <div className="cs-sheet-body">
+              <div className="cs-action-row">
+                <span className="cs-live-ico" aria-hidden><Radio /></span>
+                <div className="cs-action-row-copy">
+                  <b>{leftover.title || "Live stream"}</b>
+                  <small>Waiting to reconnect</small>
+                </div>
+              </div>
+              <button type="button" disabled={busy} onClick={() => void discardLeftover()} className="cs-btn cs-btn--danger-outline cs-full">
+                <Square className="h-4 w-4" aria-hidden />End it
+              </button>
+            </div>
+            <div className="cs-sheet-foot">
+              <button type="button" disabled={busy} onClick={() => void reconnectLeftover()} className="cs-btn cs-btn--gold cs-full">
+                <Play className="h-4 w-4" aria-hidden />Carry on
+              </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Screen 25: End confirm dialog */}
+      <CsConfirm
+        open={confirmEnd}
+        onClose={() => setConfirmEnd(false)}
+        icon={<Radio />}
+        tone="danger"
+        title="End your live?"
+        body="Everyone watching sees it ended."
+        cancelLabel="Keep going"
+        confirmLabel="End live"
+        busy={busy}
+        onConfirm={() => void finish()}
+      />
 
       <AttachPicker open={attachOpen} onClose={() => setAttachOpen(false)} value={attached} max={config.attachments?.maxStreamAttachments} onAttach={attachItems} />
       {live && <HelperSheet open={helperOpen} onClose={() => setHelperOpen(false)} streamId={live.id} />}
@@ -366,8 +402,4 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 function RoundButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return <button type="button" aria-label={label} onClick={onClick} className="flex h-11 w-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition active:scale-95">{children}</button>;
-}
-
-function Tile({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-2xl bg-white/10 p-3"><p className="text-xl font-extrabold tabular-nums">{value}</p><p className="text-[11px] text-white/70">{label}</p></div>;
 }
