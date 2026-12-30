@@ -40,6 +40,7 @@ import { cleanSections, parseSections } from "./sections.js";
 import { soldOutLicenseProducts } from "./digital-sales.js";
 import { proofIsValid } from "../lib/phone-proof.js";
 import { isActiveMerchantMember } from "../merchants/self-transaction.js";
+import { assessStoredCartVehicleRequirement, findMatchingVehicleCategories } from "../hardware/delivery.js";
 
 export const marketplaceRoutes = new Hono();
 // Team roles are checked before any merchant route (including the digital and learning ones mounted below) runs.
@@ -4357,6 +4358,22 @@ marketplaceRoutes.post("/marketplace/checkout", requireAuth, async (c) => {
     const { error, message, productId, storeId, shortfallUgx, minOrderUgx, subtotalUgx } = retail;
     return c.json({ error, message, productId, storeId, shortfallUgx, minOrderUgx, subtotalUgx }, retail.status);
   }
+  const vehicleReq = await assessStoredCartVehicleRequirement(
+    pricing.items.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+  );
+  if (vehicleReq.isBulkyOrRestricted) {
+    const matchedVehicles = await findMatchingVehicleCategories(vehicleReq);
+    if (matchedVehicles.length === 0) {
+      return c.json(
+        {
+          error: "no_matching_vehicle",
+          message: `No ${vehicleReq.requiredVehicleLabel.toLowerCase()} is currently available for this bulky order.`,
+          requirement: vehicleReq,
+        },
+        409,
+      );
+    }
+  }
   const bag = await planMarketplaceDelivery(pricing.items, d, environment);
   const stops = bag.stops;
   const ownsStore = await Promise.all(stops.map(async (stop) => {
@@ -4673,6 +4690,23 @@ marketplaceRoutes.post("/marketplace/checkout/quote", requireAuth, async (c) => 
     const { error, message, productId, storeId, shortfallUgx, minOrderUgx, subtotalUgx } = retail;
     return c.json({ error, message, productId, storeId, shortfallUgx, minOrderUgx, subtotalUgx }, retail.status);
   }
+  const vehicleReq = await assessStoredCartVehicleRequirement(
+    pricing.items.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+  );
+  let matchingVehicles: Awaited<ReturnType<typeof findMatchingVehicleCategories>> | undefined;
+  if (vehicleReq.isBulkyOrRestricted) {
+    matchingVehicles = await findMatchingVehicleCategories(vehicleReq);
+    if (matchingVehicles.length === 0) {
+      return c.json(
+        {
+          error: "no_matching_vehicle",
+          message: `No ${vehicleReq.requiredVehicleLabel.toLowerCase()} is currently available for this bulky order.`,
+          requirement: vehicleReq,
+        },
+        409,
+      );
+    }
+  }
   const bag = await planMarketplaceDelivery(pricing.items, parsed.data, await getPlatformEnvironment());
   const { stops, trip } = bag;
   const relayed = bag.relay;
@@ -4696,6 +4730,7 @@ marketplaceRoutes.post("/marketplace/checkout/quote", requireAuth, async (c) => 
     loyaltyCashbackUgx: promoEval.loyaltyCashbackUgx,
     deliveryFee,
     total: itemsTotal + deliveryFee,
+    ...(vehicleReq.isBulkyOrRestricted ? { vehicleRequirement: vehicleReq, matchingVehicleCategories: matchingVehicles } : {}),
     /** Which way this quote delivers; the customer can switch when a relay is offered. */
     deliveryMode: bag.mode,
     /** The delivery fee each way, so both choices show their price. */

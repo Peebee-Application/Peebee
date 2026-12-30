@@ -28,6 +28,7 @@ import {
   Plus,
   LayoutDashboard,
   HandHeart,
+  Hammer,
   GraduationCap,
   Heart,
   HardHat,
@@ -134,8 +135,7 @@ const staticSubmenuItems: Record<"shopping" | "food", MenuItem[]> = {
     { id: "markets", label: "Groceries", icon: ShoppingBasket, href: "/groceries", module: "buy.shopping" },
     { id: "stores", label: "Stores", icon: Store, href: "/stores", module: "buy.marketplace" },
     { id: "pharmacy", label: "Pharma", icon: Pill, href: "/pharmacy", module: "buy.pharmacy" },
-    // Past orders. /orders itself is the shopping lists, so those stay under List.
-    { id: "orders", label: "Orders", icon: Receipt, href: "/orders/history" },
+    { id: "hardware", label: "Hardware", icon: Hammer, href: "/hardware", module: "buy.hardware" },
   ],
   food: [
     { id: "restaurant", label: "Restaurants", icon: UtensilsCrossed, href: "/restaurants" },

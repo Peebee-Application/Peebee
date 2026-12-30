@@ -36,6 +36,7 @@ const MODULE_PREFIXES: Array<[prefix: string, id: string, home: string]> = [
   ["/store", "buy", "/shopping"],
   ["/product", "buy", "/shopping"],
   ["/cart", "buy", "/shopping"],
+  ["/hardware", "buy", "/shopping"],
   ["/orders", "buy", "/shopping"],
   // Pharmacy (its own module, reached from Buy or Home)
   ["/pharmacy", "pharmacy", "/pharmacy"],

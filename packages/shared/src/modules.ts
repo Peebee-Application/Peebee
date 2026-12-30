@@ -91,6 +91,7 @@ export const MODULES: readonly ModuleDef[] = [
   m("buy.marketplace", "buy", "Marketplace", "Pro stores, products and ads.", { coverage: "full", has: ["stores", "products", "spotlight", "carts"] }, { parent: "buy", liveKey: "marketplace_enabled", defaultOn: true }),
   m("buy.marketplace.live", "buy", "Live selling", "Stores sell on a live stream.", { coverage: "full", has: ["live sessions", "live chat", "live orders"] }, { parent: "buy.marketplace", liveKey: "marketplace_live_enabled", defaultOn: true }),
   m("buy.pharmacy", "buy", "Pharmacy", "Prescriptions and medicine orders.", { coverage: "full", has: ["pharmacies", "prescriptions", "quotes"] }, { parent: "buy", liveKey: "pharmacy_enabled", defaultOn: true }),
+  m("buy.hardware", "buy", "Hardware", "Building materials, tools, garden, plumbing, electrical and paint.", { coverage: "full", has: ["hardware stores", "categories", "bulky delivery"] }, { parent: "buy", liveKey: "hardware_enabled", defaultOn: true }),
   m("buy.gas", "buy", "Fuel (Gas)", "Riders buy fuel vouchers redeemed at stations.", { coverage: "full", has: ["stations", "attendants", "vouchers", "dispenses"] }, { parent: "buy", liveKey: "service_gas_enabled", defaultOn: true }),
   m("buy.guest", "buy", "Guest checkout", "Order without an account through a shared link.", { coverage: "full", has: ["guest orders", "tracking codes", "status that moves on"] }, { parent: "buy", liveKey: "guest_checkout_enabled", defaultOn: true }),
 

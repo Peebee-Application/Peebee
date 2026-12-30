@@ -50,6 +50,7 @@ export function drawerRooms({ labels, spaces, isEnabled }: DrawerRoomOptions): D
       { id: "groceries", label: "Groceries", href: "/groceries", icon: "basket", module: "buy.shopping", keywords: "supermarket market food" },
       { id: "pharmacy", label: "Pharmacy", href: "/pharmacy", icon: "pill", module: "buy.pharmacy", keywords: "medicine drugs chemist" },
       { id: "stores", label: "Stores", href: "/stores", icon: "store", module: "buy.marketplace", keywords: "marketplace shops" },
+      { id: "hardware", label: "Hardware", href: "/hardware", icon: "wrench", module: "buy.hardware", keywords: "building tools cement paint garden plumbing electrical" },
       { id: "deals", label: "Deals", href: "/shopping/deals", icon: "deals", module: "buy", keywords: "offers discount sale" },
       { id: "send", label: "Send", href: "/deliver", icon: "package", module: "deliver", keywords: "parcel package courier deliver" },
     ] },

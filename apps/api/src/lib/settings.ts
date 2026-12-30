@@ -662,6 +662,23 @@ const DEFAULTS = {
   pharmacy_enabled: "1",
   pharmacy_max_image_mb: "6",
   pharmacy_submissions_per_hour: "10",
+  /** Buy Hardware vertical & shared Buy hero / bestsellers settings */
+  hardware_enabled: "1",
+  hardware_card_building_enabled: "1",
+  hardware_card_building_label: "Building",
+  hardware_card_building_image: "/practice-buy/hardware/building.svg",
+  hardware_card_tools_enabled: "1",
+  hardware_card_tools_label: "Tools",
+  hardware_card_tools_image: "/practice-buy/hardware/tools.svg",
+  hardware_card_garden_enabled: "1",
+  hardware_card_garden_label: "Garden",
+  hardware_card_garden_image: "/practice-buy/hardware/garden.svg",
+  hardware_directory_radius_km: "25",
+  buy_hero_source_groceries: "featured",
+  buy_hero_source_hardware: "featured",
+  buy_hero_source_home: "bestsellers",
+  buy_bestsellers_window_days: "30",
+  buy_bestsellers_type_order: "groceries,shops,hardware",
   /** Guest checkout on shared product links, and how guests are told about their delivery */
   guest_checkout_enabled: "1",
   /** Signed-out browsing of the customer app. Off: visitors are sent to sign in. */

@@ -1,5 +1,6 @@
 import { PRACTICE_ENTEBBE } from "@peebee/shared/practice-entebbe";
 import { type DbStatement } from "../db/client.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
 import { runSeed } from "./batch.js";
 import { PRACTICE_CUSTOMERS } from "./personas.js";
 
@@ -129,6 +130,102 @@ export async function seedBuyExtras(): Promise<void> {
   s.push({ sql: "INSERT OR IGNORE INTO store_ad_campaigns (id, store_id, product_id, platform, headline, budget_amount, status, target_audience, clicks_count) VALUES ('prac_ad_1', 'pe_lakeside_mart', 'pe_lm_1', 'whatsapp', 'Fresh groceries to your door in Entebbe', 30000, 'active', 'Entebbe households', 87)", args: [] });
   s.push({ sql: "INSERT OR IGNORE INTO store_ad_campaigns (id, store_id, product_id, platform, headline, budget_amount, status, target_audience, clicks_count) VALUES ('prac_ad_2', 'pe_phones_hub', 'pe_ph_1', 'meta', 'Power banks that last all day', 50000, 'completed', 'Phone owners', 240)", args: [] });
   s.push({ sql: "INSERT OR IGNORE INTO store_subscriptions (id, store_id, merchant_id, tier, amount_paid, billing_cycle, status, expires_at) VALUES ('prac_sub_1', 'pe_lakeside_mart', 'prac_m_pe_lakeside_mart', 'pro_live', 90000, 'monthly', 'active', datetime('now', '+20 days'))", args: [] });
+
+  // ---- Hardware (Buy vertical, guarded until migration 0374 lands) -----------------------------
+  if ((await hasTable("hardware_profiles")) && (await hasColumn("stores", "vertical"))) {
+    const hwStores = [
+      {
+        id: "prac_hw_kampala_mart",
+        merchantId: "prac_m_hw_kampala",
+        name: "Kampala Hardware Mart",
+        slug: "kampala-hardware-mart",
+        address: "Nasser Road & Sixth Street, Kampala",
+        lat: 0.3136,
+        lng: 32.5811,
+        vehicles: ["boda", "car", "pickup", "truck"],
+        cats: ["building-materials", "cement-aggregates", "tools", "paint"],
+        bulky: 1,
+        yard: "Sixth Street Industrial Yard, Kampala",
+      },
+      {
+        id: "prac_hw_roofings",
+        merchantId: "prac_m_hw_roofings",
+        name: "Roofings Depot Namanve",
+        slug: "roofings-depot-namanve",
+        address: "Namanve Industrial Park, Wakiso",
+        lat: 0.3519,
+        lng: 32.6908,
+        vehicles: ["pickup", "truck"],
+        cats: ["building-materials", "cement-aggregates"],
+        bulky: 1,
+        yard: "Namanve Main Loading Bay",
+      },
+      {
+        id: "prac_hw_ntinda",
+        merchantId: "prac_m_hw_ntinda",
+        name: "Ntinda Hardware",
+        slug: "ntinda-hardware",
+        address: "Ntinda Trading Centre, Kampala",
+        lat: 0.3526,
+        lng: 32.6152,
+        vehicles: ["boda", "car", "pickup"],
+        cats: ["tools", "plumbing", "electrical", "paint"],
+        bulky: 1,
+        yard: "Ntinda Annex Yard",
+      },
+      {
+        id: "prac_hw_kalerwe",
+        merchantId: "prac_m_hw_kalerwe",
+        name: "Kalerwe Tools",
+        slug: "kalerwe-tools",
+        address: "Gayaza Road, Kalerwe, Kampala",
+        lat: 0.3512,
+        lng: 32.5742,
+        vehicles: ["boda", "car"],
+        cats: ["tools", "garden", "electrical"],
+        bulky: 0,
+        yard: null,
+      },
+    ];
+    for (const hs of hwStores) {
+      s.push({
+        sql: `INSERT OR IGNORE INTO merchants (id, legal_name, display_name, status) VALUES (?, ?, ?, 'active')`,
+        args: [hs.merchantId, `${hs.name} Ltd`, hs.name],
+      });
+      s.push({
+        sql: `INSERT OR IGNORE INTO stores
+                (id, merchant_id, name, slug, category, vertical, sub_category, description, logo_url, banner_url, address, lat, lng, is_open, delivery_enabled, pickup_enabled, min_order_amount, status, environment)
+              VALUES (?, ?, ?, ?, 'stores', 'hardware', 'Hardware', ?, '/practice-buy/hardware/building.svg', '/practice-buy/hardware/building.svg', ?, ?, ?, 1, 1, 1, 15000, 'active', 'sandbox')`,
+        args: [hs.id, hs.merchantId, hs.name, hs.slug, `${hs.name} — practice hardware supplier`, hs.address, hs.lat, hs.lng],
+      });
+      s.push({
+        sql: `INSERT OR IGNORE INTO hardware_profiles
+                (store_id, delivery_vehicle_types_json, subcategories_json, bulky_handling, yard_address, approval_status, approved_by, approved_at)
+              VALUES (?, ?, ?, ?, ?, 'approved', 'practice', datetime('now'))`,
+        args: [hs.id, JSON.stringify(hs.vehicles), JSON.stringify(hs.cats), hs.bulky, hs.yard],
+      });
+    }
+
+    const hwProducts: Array<[string, string, string, number, number | null, string, string, string, number, string, string]> = [
+      ["prac_hwp_1", "prac_hw_kampala_mart", "Tororo Cement 50 kg", 33000, 35500, "Cement & aggregates", "hw_cat_sb_cement", "/practice-buy/hardware/cement.svg", 50, "bulky", "pickup"],
+      ["prac_hwp_2", "prac_hw_kampala_mart", "Hima Cement 50 kg", 34000, null, "Cement & aggregates", "hw_cat_sb_cement", "/practice-buy/hardware/cement.svg", 50, "bulky", "pickup"],
+      ["prac_hwp_3", "prac_hw_roofings", "Iron Sheets Gauge 30", 38000, 42000, "Building materials", "hw_cat_sb_building", "/practice-buy/hardware/building.svg", 8, "oversize", "truck"],
+      ["prac_hwp_4", "prac_hw_roofings", "Y12 Rebar 12 m", 42000, null, "Building materials", "hw_cat_sb_building", "/practice-buy/hardware/building.svg", 11, "oversize", "truck"],
+      ["prac_hwp_5", "prac_hw_kampala_mart", "Steel Wheelbarrow", 185000, 205000, "Tools", "hw_cat_sb_tools", "/practice-buy/hardware/tools.svg", 18, "bulky", "pickup"],
+      ["prac_hwp_6", "prac_hw_kalerwe", "Panga and Jembe Set", 28000, 32000, "Garden", "hw_cat_sb_garden", "/practice-buy/hardware/garden.svg", 3.5, "medium", "boda"],
+      ["prac_hwp_7", "prac_hw_ntinda", "Emulsion Paint 20 L", 145000, 160000, "Paint", "hw_cat_sb_paint", "/practice-buy/hardware/paint.svg", 24, "medium", "car"],
+      ["prac_hwp_8", "prac_hw_kalerwe", "Extension Socket (4-way)", 25000, null, "Electrical", "hw_cat_sb_electrical", "/practice-buy/hardware/electrical.svg", 0.8, "small", "boda"],
+      ["prac_hwp_9", "prac_hw_ntinda", "Heavy Duty Padlock", 18000, 22000, "Tools", "hw_cat_sb_tools", "/practice-buy/hardware/tools.svg", 0.5, "small", "boda"],
+    ];
+    for (const [id, storeId, title, price, compareAt, catName, vertCatId, img, weightKg, sizeClass, reqVeh] of hwProducts) {
+      s.push({
+        sql: `INSERT OR IGNORE INTO store_products
+                (id, store_id, title, slug, price, compare_at_price, category_name, vertical_category_id, image_url, weight_kg, size_class, requires_vehicle, badge, inventory_quantity, status)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 100, 'active')`,
+        args: [id, storeId, title, id, price, compareAt, catName, vertCatId, img, weightKg, sizeClass, reqVeh, compareAt ? "Deal" : null],
+      });
+    }
+  }
 
   await runSeed(s);
 }
