@@ -11,12 +11,12 @@ const require=createRequire(new URL("../../api/node_modules/tsx/package.json",im
 const {build}=require("esbuild");
 const root=fileURLToPath(new URL("..",import.meta.url));
 const mocks={
- "../../lib/api":`export const errorMessage=e=>String(e);export const getStoredToken=()=>"synthetic"; const request=async(path,method="GET",body)=>{const res=await fetch("http://fixture-api.invalid/v1"+path,{method,headers:{"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});if(!res.ok)throw Error(await res.text());return res.json();}; export const api={clarionGroups:(path="",method,body)=>request("/clarion/groups"+path,method,body),clarionProjects:path=>request("/clarion/projects"+path),getWalletContacts:async()=>({contacts:[]})};`,
+ "../../lib/api":`export const errorMessage=e=>String(e);export const getStoredToken=()=>"synthetic"; const request=async(path,method="GET",body)=>{const res=await fetch("http://fixture-api.invalid/v1"+path,{method,headers:{"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});if(!res.ok)throw Error(await res.text());return res.json();}; export const api={clarionGroups:(path="",method,body)=>request("/clarion/groups"+path,method,body),clarionProjects:path=>request("/clarion/projects"+path),getWalletContacts:async()=>({contacts:[]}),clarionGroupTopicVoice:async()=>({id:"v1"}),clarionGroupTopicVoiceBlob:async()=>new Blob([])};`,
  "../../lib/clarion-web-surface":`import React from "react";export function ClarionLink(props){return React.createElement("a",props);}`,
  "../../lib/practice/mode":`export const isCustomerUiPractice=()=>false;`,
- "@peebee/shared":`export class ApiError extends Error{}`,
+ "@peebee/shared":`export class ApiError extends Error{}; export * from "../../packages/shared/src/clarion-group-topics.ts";`,
 };
-const {outputFiles}=await build({stdin:{contents:`import React,{useState} from "react";import {createRoot} from "react-dom/client";import {ClarionGroupsLive} from "./components/clarion/ClarionGroupsLive";import {useNavPrimaryAction,useNavBack} from "./lib/nav-primary-action";import {ClarionSingleViewContext} from "./components/clarion/clarion-single-view";import {ClarionHeaderProvider} from "./components/clarion/clarion-header-context";function Host(){const action=useNavPrimaryAction(),back=useNavBack(),[single,setSingle]=useState(false),[query,setQuery]=useState(""),[header,setHeader]=useState(null);return <ClarionSingleViewContext.Provider value={setSingle}><div className="clr"><ClarionHeaderProvider onConfig={setHeader}>{!single&&<><h1 className="page-title">Groups</h1>{header&&<><div role="tablist" aria-label="Groups filters">{header.tabs?.map(t=><button key={t.id} role="tab" aria-selected={header.activeTab===t.id} onClick={()=>header.onSelectTab?.(t.id)}>{t.label}</button>)}</div><input type="search" aria-label="Search groups" placeholder="Search groups" value={query} onChange={e=>setQuery(e.target.value)}/>{header.onOpenFilter&&<button onClick={header.onOpenFilter}>{header.filterAriaLabel}</button>}{header.createAction&&<button onClick={header.createAction.onClick}>{header.createAction.label}</button>}</>}</>}<ClarionGroupsLive query={query} onQueryChange={setQuery}/></ClarionHeaderProvider></div><nav aria-label="Primary navigation" className="customer-nav" style={{position:"fixed",bottom:0,left:0,right:0,display:"flex",gap:8,padding:8}}>{back&&<button onClick={back}>Back</button>}{action&&<button disabled={action.disabled} onClick={action.onClick}>{action.label}</button>}</nav></ClarionSingleViewContext.Provider>}createRoot(document.getElementById("root")).render(<Host/>);`,loader:"tsx",resolveDir:root},bundle:true,write:false,platform:"browser",jsx:"automatic",loader:{".css":"empty"},define:{"process.env.NEXT_PUBLIC_API_URL":JSON.stringify("http://fixture-api.invalid")},plugins:[{name:"groups-fixture",setup(b){b.onResolve({filter:/.*/},args=>mocks[args.path]?{path:args.path,namespace:"fixture"}:undefined);b.onLoad({filter:/.*/,namespace:"fixture"},args=>({contents:mocks[args.path],resolveDir:root}));}}]});
+const {outputFiles}=await build({stdin:{contents:`import React,{useState} from "react";import {createRoot} from "react-dom/client";import {ClarionGroupsLive} from "./components/clarion/ClarionGroupsLive";import {useNavPrimaryAction,useNavBack} from "./lib/nav-primary-action";import {useNavSlot} from "./lib/nav-slot";import {ClarionSingleViewContext} from "./components/clarion/clarion-single-view";import {ClarionHeaderProvider} from "./components/clarion/clarion-header-context";function Host(){const action=useNavPrimaryAction(),back=useNavBack(),slot=useNavSlot(),[single,setSingle]=useState(false),[query,setQuery]=useState(""),[header,setHeader]=useState(null);return <ClarionSingleViewContext.Provider value={setSingle}><div className="clr"><ClarionHeaderProvider onConfig={setHeader}>{!single&&<><h1 className="page-title">Groups</h1>{header&&<><div role="tablist" aria-label="Groups filters">{header.tabs?.map(t=><button key={t.id} role="tab" aria-selected={header.activeTab===t.id} onClick={()=>header.onSelectTab?.(t.id)}>{t.label}</button>)}</div><input type="search" aria-label="Search groups" placeholder="Search groups" value={query} onChange={e=>setQuery(e.target.value)}/>{header.onOpenFilter&&<button onClick={header.onOpenFilter}>{header.filterAriaLabel}</button>}{header.createAction&&<button onClick={header.createAction.onClick}>{header.createAction.label}</button>}</>}</>}<ClarionGroupsLive query={query} onQueryChange={setQuery}/></ClarionHeaderProvider></div><nav aria-label="Primary navigation" className="customer-nav" style={{position:"fixed",bottom:0,left:0,right:0,display:"flex",gap:8,padding:8}}>{back&&<button onClick={back}>Back</button>}{action?<button disabled={action.disabled} onClick={action.onClick}>{action.label}</button>:slot}</nav></ClarionSingleViewContext.Provider>}createRoot(document.getElementById("root")).render(<Host/>);`,loader:"tsx",resolveDir:root},bundle:true,write:false,platform:"browser",jsx:"automatic",loader:{".css":"empty"},define:{"process.env.NEXT_PUBLIC_API_URL":JSON.stringify("http://fixture-api.invalid")},plugins:[{name:"groups-fixture",setup(b){b.onResolve({filter:/.*/},args=>mocks[args.path]?{path:args.path,namespace:"fixture"}:undefined);b.onLoad({filter:/.*/,namespace:"fixture"},args=>({contents:mocks[args.path],resolveDir:root}));}}]});
 const css=readdirSync(join(root,".next/static"),{recursive:true}).filter(p=>p.endsWith(".css")).map(p=>readFileSync(join(root,".next/static",p),"utf8")).join("\n");
 
 const origin=process.env.GROUPS_URL??"http://localhost:3110";
@@ -27,6 +27,7 @@ const policy={allowedAdmissions:["open","approval","private"],allowedPublishRole
 const groups=[{id:"garden",name:"Entebbe Community Growers",description:"Share local growing tips and seedlings.",cover:"/clarion/garden.webp",admission:"open",my_status:"active",my_role:"owner"},{id:"skills",name:"Entebbe Skills Circle",description:"Learn practical skills with the community.",cover:"/clarion/skills.webp",admission:"approval",my_status:null,my_role:null}];
 const messages=[{id:"m1",user_id:"u2",author_name:"Grace",body:"Are the seed packs the same mix?",created_at:"2026-12-23T12:00:00Z"}];
 const posts=[{id:"p1",kind:"poll",title:"What should we grow next?",body:"Choose a crop",thumbnail:null,author_name:"Grace",visibility_tier:"free",options_json:JSON.stringify(["Tomatoes","Onions"]),offer_quantity:null,offer_reserved:0,my_vote:null,my_reservation:null,comment_tier:"free",canComment:true,poll_results:[]},{id:"p2",kind:"offer",title:"Seed packs",body:"Collect Saturday at the garden",thumbnail:"/clarion/update-garden.webp",author_name:"Grace",visibility_tier:"free",options_json:null,offer_quantity:30,offer_reserved:12,my_vote:null,my_reservation:null,comment_tier:"free",canComment:true,poll_results:[]}];
+const topic=()=>({id:"gtopic_general_garden",groupId:"garden",title:"General",icon:"chat",colour:"gold",isGeneral:true,isPinned:true,posting:"everyone",isClosed:false,sortOrder:0,createdAt:"2026-12-23T12:00:00Z",updatedAt:"2026-12-23T12:00:00Z",lastMessageAt:messages[messages.length-1].created_at,unread:0,muted:false,canPost:true,lastMessage:{id:messages[messages.length-1].id,authorName:messages[messages.length-1].author_name,body:messages[messages.length-1].body,createdAt:messages[messages.length-1].created_at,mine:false}});
 const members=[{user_id:"u1",member_name:"Test member",role:"owner",tier:"free",status:"active"},{user_id:"u2",member_name:"Grace",role:"member",tier:"free",status:"active"}];
 const requests=[];let rejectCreate=true;const photoPath="/v1/clarion/groups/media/live/u1/fixture.png";const fixtureImage=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGPUqnVlIAUwkaR6VMOohiGlAQAFCgEMJKBG3QAAAABJRU5ErkJggg==","base64");
 const headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"authorization,content-type"};
@@ -53,6 +54,11 @@ await ctx.route("**/*",async route=>{
  if(match){
    const g=groups.find(x=>x.id===match[1]);const part=match[2];if(!g)return route.fulfill(json({error:"not_found"},404));
    if(!part)return route.fulfill(json({billingAvailable:false,paidTiersReady:false,complimentaryTiersAllowed:false,group:{...g,publishRole:"member",memberListVisible:true},me:{user_id:"u1",role:"owner",tier:"free"},messages,posts,members,policy}));
+   if(part==="/topics")return route.fulfill(json({topics:[topic()],canManage:true,maxTopics:25}));
+   if(part==="/topics/gtopic_general_garden/messages"){if(method==="POST"){const data=route.request().postDataJSON();requests.push({path,data});messages.push({id:"m"+(messages.length+1),user_id:"u1",author_name:"Test member",body:data.body,created_at:new Date().toISOString()});return route.fulfill(json({id:"m"+messages.length},201));}
+     return route.fulfill(json({topic:topic(),messages:messages.map(m=>({id:m.id,topicId:"gtopic_general_garden",userId:m.user_id,authorName:m.author_name,body:m.body,createdAt:m.created_at,kind:"text"})),hasMore:false,canManage:true}));}
+   if(part.startsWith("/topics/"))return route.fulfill(json({ok:true}));
+   if(part==="/tier")return route.fulfill(json({schemaReady:true,groupTier:"standard",billingStatus:"free",ownedCircle:null}));
    if(part==="/messages"){const data=route.request().postDataJSON();requests.push({path,data});messages.push({id:"m2",user_id:"u1",author_name:"Test member",body:data.body,created_at:new Date().toISOString()});return route.fulfill(json({}));}
    if(part==="/posts/p1/vote"){const data=route.request().postDataJSON();posts[0].my_vote=data.option;requests.push({path,data});return route.fulfill(json({recorded:true}));}
    if(part==="/posts/p2/reserve"){posts[1].my_reservation="reserved";posts[1].offer_reserved++;return route.fulfill(json({result:"reserved"}));}
@@ -79,12 +85,22 @@ try{
  await nav("Done");
  await page.getByRole("tablist",{name:"Groups filters"}).getByRole("tab",{name:"All",exact:true}).click();
  await page.locator(".gx-mini").filter({hasText:"Entebbe Community Growers"}).click();
- const channels=page.getByRole("group",{name:"Group channels"});
- await channels.getByRole("button",{name:"Chat",exact:true}).waitFor();
- await page.getByRole("textbox",{name:"Message the group"}).fill("Hello group!");
- await nav("Send");
- await page.getByText("Hello group!",{exact:true}).waitFor();
- await channels.getByRole("button",{name:/Posts/}).click();
+ // The group has its own bottom menu; Chat opens on the topic list.
+ const channels=navBar.getByRole("tablist",{name:"Group menu"});
+ await channels.getByRole("tab",{name:"Chat",exact:true}).waitFor();
+ assert.equal(await page.getByRole("heading",{name:"Entebbe Community Growers"}).count(),1,"header shows only the group");
+ assert.equal(await navBar.getByRole("button",{name:"Topic",exact:true}).count(),1,"leaders add topics from the bottom bar");
+ await page.locator(".gx-topic").filter({hasText:"General"}).click();
+ await page.getByRole("tablist",{name:"Topics"}).waitFor();
+ assert.equal(await navBar.getByRole("tablist",{name:"Group menu"}).count(),0,"the composer replaces the menu in a thread");
+ await navBar.getByRole("button",{name:"Record voice message",exact:true}).waitFor();
+ await navBar.getByRole("textbox",{name:"Message General"}).fill("Hello group!");
+ assert.equal(await navBar.getByRole("button",{name:"Record voice message",exact:true}).count(),0,"typing swaps the mic for Send");
+ await navBar.getByRole("button",{name:"Send",exact:true}).click();
+ await page.getByText("Hello group!",{exact:true}).first().waitFor();
+ await page.screenshot({path:"/tmp/groups-ui-topic-thread.png",fullPage:true});
+ await nav("Back");
+ await channels.getByRole("tab",{name:"Posts",exact:true}).click();
  await page.getByRole("group",{name:"Poll options"}).getByRole("button",{name:/Tomatoes/}).click();
  await page.getByRole("dialog",{name:"What should we grow next?"}).waitFor();
  await nav("Vote");
@@ -93,8 +109,8 @@ try{
  await page.getByRole("dialog",{name:"Seed packs"}).waitFor();
  await nav("Reserve one");
  await page.getByText("One item reserved.",{exact:true}).first().waitFor();
- await channels.getByRole("button",{name:"Info",exact:true}).click();
- await page.getByRole("button",{name:/See all/}).click();
+ await channels.getByRole("tab",{name:"Members",exact:true}).click();
+ await page.getByRole("button",{name:/All members/}).click();
  await page.getByRole("textbox",{name:"Search members"}).fill("Grace");
  await page.getByText("Grace",{exact:true}).last().waitFor();
  await page.getByRole("button",{name:"Manage member",exact:true}).click();
@@ -104,7 +120,7 @@ try{
  await nav("Back");
  await page.emulateMedia({colorScheme:"dark"});
  await page.evaluate(()=>document.documentElement.setAttribute("data-theme","dark"));
- await channels.getByRole("button",{name:"Chat",exact:true}).click();
+ await channels.getByRole("tab",{name:"Chat",exact:true}).click();
  await page.screenshot({path:"/tmp/groups-ui-chat-dark.png",fullPage:true});
  await nav("Back");
  await page.getByRole("button",{name:"Create group",exact:true}).click();

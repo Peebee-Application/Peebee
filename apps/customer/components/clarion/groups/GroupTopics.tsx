@@ -1,12 +1,14 @@
 "use client";
-import { ArrowDown, ArrowUp, BellOff, BookOpen, CalendarDays, Check, Ellipsis, LifeBuoy, Lock, Megaphone, MessageCircle, PiggyBank, Pin, Plus, Send, Sprout, Star, Store, Trash2, Wrench, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, BellOff, Pause, Play, BookOpen, CalendarDays, Check, Ellipsis, LifeBuoy, Lock, Megaphone, MessageCircle, PiggyBank, Pin, Plus, Send, Sprout, Star, Store, Trash2, Wrench, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   GROUP_TOPIC_COLOURS, GROUP_TOPIC_ICONS, GROUP_TOPIC_MESSAGE_MAX, GROUP_TOPIC_PRESETS, GROUP_TOPIC_TITLE_MAX,
   type GroupTopic, type GroupTopicColour, type GroupTopicIcon, type GroupTopicMessage, type GroupTopicMessagesResponse, type GroupTopicPosting, type GroupTopicsResponse,
 } from "@peebee/shared";
 import { api, errorMessage } from "../../../lib/api";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../../lib/nav-primary-action";
+import { useRegisterNavSlot } from "../../../lib/nav-slot";
+import { GroupComposer } from "./GroupComposer";
 import { PbConfirm, PbRadioGroup, PbToggleRow } from "../../ui/PeebeeControls";
 import { Avatar, Sheet, Status } from "./GroupBits";
 import { timeAgo, type Target } from "./model";
@@ -32,14 +34,20 @@ export function TopicIcon({ topic, size = 24 }: { topic: Pick<GroupTopic, "icon"
   return <span className={"gx-tico gx-tico--" + topic.colour} aria-hidden><Icon size={size} /></span>;
 }
 
-export function GroupTopicsChat({ groupId, meId, suspended, fallback, listExtras, canReport, openActions, onModeChange }: {
+export type TopicsCta = { label: string; disabled?: boolean; onClick: () => void } | null;
+
+export function GroupTopicsChat({ groupId, meId, suspended, fallback, listExtras, canReport, openActions, onModeChange, onCta, onThread }: {
   groupId: string; meId: string; suspended: boolean; fallback: ReactNode; listExtras?: ReactNode; canReport: boolean;
   openActions: (t: Target) => void; onModeChange: (on: boolean) => void;
+  /** The list's leader action ("Topic"), shown as the first item of the Group's bottom menu. */
+  onCta?: (cta: TopicsCta) => void;
+  /** A topic thread is open (the composer then owns the bottom bar). */
+  onThread?: (open: boolean) => void;
 }) {
   const [mode, setMode] = useState<Mode>("loading");
   const [topics, setTopics] = useState<GroupTopic[]>([]), [canManage, setCanManage] = useState(false), [maxTopics, setMaxTopics] = useState(25);
   const [openId, setOpenId] = useState<string | null>(null), [messages, setMessages] = useState<GroupTopicMessage[]>([]), [hasMore, setHasMore] = useState(false);
-  const [text, setText] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [sheet, setSheet] = useState<"new" | "topic" | null>(null), [draft, setDraft] = useState<Draft>(blankDraft), [confirmDelete, setConfirmDelete] = useState(false);
   const attempt = useRef<{ text: string; key: string } | null>(null), openRef = useRef<string | null>(null), readRef = useRef<Record<string, string>>({});
   const endRef = useRef<HTMLDivElement | null>(null), olderLoaded = useRef(false);
@@ -100,10 +108,10 @@ export function GroupTopicsChat({ groupId, meId, suspended, fallback, listExtras
 
   async function run(action: () => Promise<void>) { setBusy(true); setError(""); setNotice(""); try { await action(); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); } }
   function open(topicId: string) {
-    openRef.current = topicId; olderLoaded.current = false; setOpenId(topicId); setMessages([]); setHasMore(false); setText(""); attempt.current = null; setError(""); setNotice("");
+    openRef.current = topicId; olderLoaded.current = false; setOpenId(topicId); setMessages([]); setHasMore(false); attempt.current = null; setError(""); setNotice("");
     void run(() => loadThread(topicId));
   }
-  function closeThread() { openRef.current = null; setOpenId(null); setMessages([]); setText(""); void loadTopics().catch(() => undefined); }
+  function closeThread() { openRef.current = null; setOpenId(null); setMessages([]); void loadTopics().catch(() => undefined); }
   async function loadOlder() {
     const topicId = openRef.current, first = messages[0];
     if (!topicId || !first) return;
@@ -114,12 +122,21 @@ export function GroupTopicsChat({ groupId, meId, suspended, fallback, listExtras
       setMessages(old => [...r.messages.filter(m => !old.some(o => o.id === m.id)), ...old]); setHasMore(r.hasMore);
     });
   }
-  async function send() {
-    const topicId = openRef.current, body = text.trim();
-    if (!topicId || !body || busy) return;
+  async function send(raw: string): Promise<boolean> {
+    const topicId = openRef.current, body = raw.trim();
+    if (!topicId || !body) return false;
     if (!attempt.current || attempt.current.text !== body) attempt.current = { text: body, key: crypto.randomUUID().replace(/-/g, "") };
     const requestId = attempt.current.key;
-    await run(async () => { await api.clarionGroups(base + "/" + encodeURIComponent(topicId) + "/messages", "POST", { body, requestId }); setText(""); attempt.current = null; await loadThread(topicId); });
+    setError("");
+    try { await api.clarionGroups(base + "/" + encodeURIComponent(topicId) + "/messages", "POST", { body, requestId }); attempt.current = null; await loadThread(topicId); return true; }
+    catch (e) { setError(errorMessage(e)); return false; }
+  }
+  async function sendVoice(audio: Blob, durationMs: number): Promise<boolean> {
+    const topicId = openRef.current;
+    if (!topicId) return false;
+    setError("");
+    try { await api.clarionGroupTopicVoice(groupId, topicId, audio, durationMs, crypto.randomUUID().replace(/-/g, "")); await loadThread(topicId); return true; }
+    catch (e) { setError(errorMessage(e)); return false; }
   }
   function openNew() { setDraft(blankDraft); setSheet("new"); }
   function openSettings() {
@@ -170,10 +187,17 @@ export function GroupTopicsChat({ groupId, meId, suspended, fallback, listExtras
   if (mode === "on" && !suspended) {
     if (sheet === "new") navAction = { label: "Create", icon: Plus, disabled: busy || !draft.title.trim(), busy, onClick: create };
     else if (sheet === "topic") navAction = canManage ? { label: "Save", icon: Check, disabled: busy || !draft.title.trim(), busy, onClick: save } : { label: "Done", icon: Check, onClick: () => setSheet(null) };
-    else if (openTopic) navAction = openTopic.canPost ? { label: "Send", icon: Send, disabled: busy || !text.trim(), busy, onClick: send } : null;
-    else if (canManage) navAction = { label: "New topic", icon: Plus, disabled: busy || topics.length >= maxTopics, onClick: openNew };
   }
   useRegisterNavPrimaryAction(navAction, 4);
+  // In a thread the floating composer replaces the Group menu in the bottom bar.
+  const composer = mode === "on" && openTopic && !sheet ? <GroupComposer key={openTopic.id} placeholder={"Message " + openTopic.title}
+    locked={suspended ? "Paused" : openTopic.canPost ? null : openTopic.isClosed ? "Closed" : "Leaders only"} onSendText={send} onSendVoice={sendVoice} /> : null;
+  useRegisterNavSlot(composer, 2);
+  // The list's leader action goes into the Group menu.
+  const ctaOn = mode === "on" && !suspended && !openId && !sheet && canManage, ctaDisabled = busy || topics.length >= maxTopics;
+  useEffect(() => { onCta?.(ctaOn ? { label: "Topic", disabled: ctaDisabled, onClick: openNew } : null); }, [ctaOn, ctaDisabled]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onCta?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onThread?.(mode === "on" && !!openId); return () => onThread?.(false); }, [mode, openId]); // eslint-disable-line react-hooks/exhaustive-deps
   useRegisterNavBack(mode === "on" && !suspended && (!!sheet || !!openId), () => { if (confirmDelete) setConfirmDelete(false); else if (sheet) setSheet(null); else closeThread(); }, 4);
 
   if (mode === "off") return <>{fallback}</>;
@@ -216,7 +240,7 @@ export function GroupTopicsChat({ groupId, meId, suspended, fallback, listExtras
     {sheets}
   </section>;
 
-  return <section className="gx-sec gx-thread" aria-label={openTopic.title} data-groups-screen="topic-thread">
+  return <section className="gx-sec gx-thread gx-warm" aria-label={openTopic.title} data-groups-screen="topic-thread">
     <div className="gx-row gx-tstrip">
       <div className="filter-bar gx-sp" role="tablist" aria-label="Topics">
         {topics.map(t => { const Icon = topicIcons[t.icon] ?? MessageCircle; return <button key={t.id} type="button" role="tab" aria-selected={t.id === openTopic.id} onClick={() => t.id !== openTopic.id && open(t.id)}><Icon size={16} aria-hidden />{t.title}{t.id !== openTopic.id && t.unread > 0 && <span className={"gx-unread gx-unread--sm" + (t.muted ? " is-muted" : "")}>{t.unread >= 99 ? "99+" : t.unread}</span>}</button>; })}
@@ -226,12 +250,8 @@ export function GroupTopicsChat({ groupId, meId, suspended, fallback, listExtras
     {status}
     {hasMore && <button type="button" className="pb-btn gx-earlier" disabled={busy} onClick={() => void loadOlder()}>Earlier</button>}
     {!messages.length && !busy ? <div className="gx-empty"><TopicIcon topic={openTopic} size={32} /><h2>No messages yet</h2></div>
-      : <ul className="gx-chat" aria-live="polite">{messages.map(m => { const mine = m.userId === meId; return <li key={m.id} className={"gx-msg" + (mine ? " me" : "")}>{!mine && <Avatar name={m.authorName} size="sm" />}<div className="bb">{!mine && <b>{m.authorName ?? "Member"}</b>}{m.body}<time className="gx-mtime" dateTime={m.createdAt}>{timeAgo(m.createdAt)}</time></div>{!mine && canReport && <button type="button" className="more" aria-label="Message options" onClick={() => openActions({ kind: "message", targetId: m.id })}><Ellipsis size={20} aria-hidden /></button>}</li>; })}</ul>}
+      : <ul className="gx-chat" aria-live="polite">{messages.map(m => { const mine = m.userId === meId; return <li key={m.id} className={"gx-msg" + (mine ? " me" : "")}>{!mine && <Avatar name={m.authorName} size="sm" />}<div className="bb">{!mine && <b>{m.authorName ?? "Member"}</b>}{m.kind === "voice" ? <VoiceBubble groupId={groupId} topicId={m.topicId} messageId={m.id} durationMs={m.durationMs ?? 0} /> : m.body}<time className="gx-mtime" dateTime={m.createdAt}>{timeAgo(m.createdAt)}</time></div>{!mine && canReport && <button type="button" className="more" aria-label="Message options" onClick={() => openActions({ kind: "message", targetId: m.id })}><Ellipsis size={20} aria-hidden /></button>}</li>; })}</ul>}
     <div ref={endRef} />
-    {openTopic.canPost ? <form className="gx-composer" onSubmit={e => { e.preventDefault(); void send(); }}>
-      <label htmlFor="topic-message" className="sr-only">{"Message " + openTopic.title}</label>
-      <textarea id="topic-message" rows={1} placeholder="Message" value={text} maxLength={GROUP_TOPIC_MESSAGE_MAX} onChange={e => setText(e.target.value)} />
-    </form> : <p className="gx-hint-row" role="note">{openTopic.isClosed ? <><Lock size={18} aria-hidden />Closed</> : <><Megaphone size={18} aria-hidden />Leaders only</>}</p>}
     {sheets}
   </section>;
 }
@@ -251,4 +271,32 @@ export function TopicRow({ topic: t, onOpen }: { topic: GroupTopic; onOpen: () =
         {t.unread > 0 && <span className={"gx-unread" + (t.muted ? " is-muted" : "")}>{unread}</span>}</span>
     </span>
   </button>;
+}
+
+/** A voice message in the thread: tap to load (members only) and play, with a simple progress waveform. */
+function VoiceBubble({ groupId, topicId, messageId, durationMs }: { groupId: string; topicId: string; messageId: string; durationMs: number }) {
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "paused" | "error">("idle"), [progress, setProgress] = useState(0);
+  const audio = useRef<HTMLAudioElement | null>(null), url = useRef<string | null>(null);
+  useEffect(() => () => { audio.current?.pause(); if (url.current) URL.revokeObjectURL(url.current); }, []);
+  const bars = useMemo(() => Array.from({ length: 24 }, (_, i) => 0.25 + 0.75 * Math.abs(Math.sin((i + 1) * 1.7 + messageId.length))), [messageId]);
+  async function toggle() {
+    if (state === "playing") { audio.current?.pause(); setState("paused"); return; }
+    try {
+      if (!audio.current) {
+        setState("loading");
+        const blob = await api.clarionGroupTopicVoiceBlob(groupId, topicId, messageId);
+        url.current = URL.createObjectURL(blob);
+        const a = new Audio(url.current); audio.current = a;
+        a.ontimeupdate = () => setProgress(a.duration && Number.isFinite(a.duration) ? a.currentTime / a.duration : durationMs ? a.currentTime * 1000 / durationMs : 0);
+        a.onended = () => { setState("paused"); setProgress(0); };
+      }
+      await audio.current.play(); setState("playing");
+    } catch { setState("error"); }
+  }
+  const s = Math.round(durationMs / 1000);
+  return <span className="gx-voice">
+    <button type="button" className="gx-voice-play" aria-label={state === "playing" ? "Pause voice message" : "Play voice message"} disabled={state === "loading"} onClick={() => void toggle()}>{state === "playing" ? <Pause size={18} aria-hidden /> : <Play size={18} aria-hidden />}</button>
+    <span className="gx-voice-wave" aria-hidden>{bars.map((b, i) => <i key={i} className={i / bars.length < progress ? "on" : undefined} style={{ height: Math.round(4 + b * 18) + "px" }} />)}</span>
+    <span className="gx-voice-time">{state === "error" ? "Can't play" : Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")}</span>
+  </span>;
 }
