@@ -49,11 +49,17 @@ interface EnterpriseConfigState {
   ussdMaxScreenChars: number;
   ussdPinMaxAttempts: number;
   ussdPinLockoutMinutes: number;
+  ussdPinRequired: boolean;
   ussdLocales: string[];
   ussdSmsReceiptsEnabled: boolean;
   ussdSecretPresent: boolean;
   smsProvider: string;
   smsCredentialsPresent: boolean;
+  smsInboundSchemaReady: boolean;
+  smsInboundEnabled: boolean;
+  smsPinRequired: boolean;
+  smsFallbackOrder: string[];
+  smsInboundSecretPresent: boolean;
 }
 
 export default function ClarionEnterpriseAdminPage() {
@@ -145,6 +151,7 @@ export default function ClarionEnterpriseAdminPage() {
               <Pill tone={cfg.schema.externalPassbooks ? "green" : "gold"}>{`0376 External Passbooks: ${cfg.schema.externalPassbooks ? "Ready" : "Pending"}`}</Pill>
               <Pill tone={cfg.schema.dailyCashbook ? "green" : "gold"}>{`0377 Daily Cashbook: ${cfg.schema.dailyCashbook ? "Ready" : "Pending"}`}</Pill>
               <Pill tone={cfg.schema.ussd ? "green" : "gold"}>{`0378 USSD & Confirmations: ${cfg.schema.ussd ? "Ready" : "Pending"}`}</Pill>
+              <Pill tone={cfg.smsInboundSchemaReady ? "green" : "gold"}>{`0379 SMS Fallback Log: ${cfg.smsInboundSchemaReady ? "Ready" : "Pending"}`}</Pill>
               <Pill tone={cfg.ussdSecretPresent ? "green" : "grey"}>{`USSD Secret: ${cfg.ussdSecretPresent ? "Set" : "Missing"}`}</Pill>
               <Pill tone={cfg.smsCredentialsPresent ? "green" : "grey"}>{`SMS (${cfg.smsProvider}): ${cfg.smsCredentialsPresent ? "Configured" : "Not configured"}`}</Pill>
             </div>
@@ -242,11 +249,32 @@ export default function ClarionEnterpriseAdminPage() {
                 onChange={(v) => void save({ ussdLiveEnabled: v })}
               />
               <SwitchRow
+                title="Require PIN on USSD"
+                hint="Recommended ON for shared rural phones. When OFF, verified phone numbers skip PIN entry."
+                on={cfg.ussdPinRequired}
+                disabled={busy}
+                onChange={(v) => void save({ ussdPinRequired: v })}
+              />
+              <SwitchRow
                 title="USSD SMS Receipts"
                 hint="Sends privacy-safe reference SMS confirmations after USSD writes."
                 on={cfg.ussdSmsReceiptsEnabled}
                 disabled={busy}
                 onChange={(v) => void save({ ussdSmsReceiptsEnabled: v })}
+              />
+              <SwitchRow
+                title="Two-Way Inbound SMS Fallback"
+                hint="Accepts keyword SMS commands (BAL, SALE, SPEND, HOME, SAVE, REPAY, CONFIRM, DISPUTE, HELP) at /v1/clarion/sms/inbound."
+                on={cfg.smsInboundEnabled}
+                disabled={busy}
+                onChange={(v) => void save({ smsInboundEnabled: v })}
+              />
+              <SwitchRow
+                title="Require PIN on Inbound SMS"
+                hint="Recommended ON to guard against SMS spoofing and shared phones. PINs are redacted before logging."
+                on={cfg.smsPinRequired}
+                disabled={busy}
+                onChange={(v) => void save({ smsPinRequired: v })}
               />
             </div>
 

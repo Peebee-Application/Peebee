@@ -8,6 +8,7 @@ import { getEnterpriseConfig } from "../clarion-enterprise/config.js";
 import { parseUssdXml, type UssdCarrier } from "./adapter.js";
 import { hashUssdPin, isValidUssdPin } from "./pin.js";
 import { handleUssdHop } from "./state-machine.js";
+import { handleInboundSms } from "./sms-fallback.js";
 
 export const clarionUssdRoutes = new Hono();
 
@@ -74,6 +75,22 @@ clarionUssdRoutes.get("/clarion/ussd/callback/mtn", (c) => handleCarrierWebhook(
 // - Airtel Uganda Direct: Freeflow: FC / FB + charge: N / amount: 0 headers, POST or GET
 clarionUssdRoutes.post("/clarion/ussd/callback/airtel", (c) => handleCarrierWebhook(c, "airtel_ug"));
 clarionUssdRoutes.get("/clarion/ussd/callback/airtel", (c) => handleCarrierWebhook(c, "airtel_ug"));
+
+// Two-way inbound SMS fallback webhook (secret-verified, default OFF)
+clarionUssdRoutes.post("/clarion/sms/inbound", async (c) => {
+  const cfg = await getEnterpriseConfig();
+  if (!cfg.smsInboundEnabled) {
+    return c.json({ ok: false, error: "sms_inbound_disabled", message: "Inbound SMS fallback is disabled." }, 503);
+  }
+  const expectedSecret = process.env.CLARION_SMS_INBOUND_SECRET || process.env.CLARION_USSD_CALLBACK_SECRET;
+  const provided = c.req.header("x-clarion-sms-secret") ?? c.req.header("x-clarion-ussd-secret");
+  if (!expectedSecret || !provided || provided !== expectedSecret) {
+    return c.json({ ok: false, error: "unauthorized", message: "Unauthorized SMS webhook request." }, 403);
+  }
+  const raw = await extractCarrierPayload(c);
+  const result = await handleInboundSms(raw, { environment: cfg.environment, cfg });
+  return c.json({ ok: result.status === "processed" || result.status === "duplicate", ...result });
+});
 
 // Admin Sandbox interactive keypad simulator (hits real state machine in sandbox)
 clarionUssdRoutes.post(

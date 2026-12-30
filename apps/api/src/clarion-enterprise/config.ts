@@ -56,6 +56,13 @@ export interface EnterpriseConfig {
   ussdSecretPresent: boolean;
   smsProvider: "simulator" | "africas_talking" | "twilio";
   smsCredentialsPresent: boolean;
+  smsInboundSchemaReady: boolean;
+  smsInboundEnabled: boolean;
+  ussdPinRequired: boolean;
+  smsPinRequired: boolean;
+  smsFallbackOrder: Array<"africas_talking" | "twilio" | "mtn_sms" | "httpsms">;
+  smsKeywords: Record<string, string[]>;
+  smsInboundSecretPresent: boolean;
 }
 
 const DEFAULT_QUOTAS: QuotaTargets = {
@@ -161,8 +168,13 @@ export async function getEnterpriseConfig(): Promise<EnterpriseConfig> {
     maxCharsRaw,
     pinMaxAttemptsRaw,
     pinLockoutRaw,
+    ussdPinRequiredRaw,
     localesRaw,
     smsReceiptsRaw,
+    smsInboundEnabledRaw,
+    smsPinRequiredRaw,
+    smsFallbackOrderRaw,
+    smsKeywordsRaw,
   ] = await Promise.all([
     getSetting("clarion_enterprise_groups_sandbox_enabled"),
     getSetting("clarion_enterprise_groups_live_enabled"),
@@ -183,9 +195,42 @@ export async function getEnterpriseConfig(): Promise<EnterpriseConfig> {
     getSetting("clarion_ussd_max_screen_chars"),
     getSetting("clarion_ussd_pin_max_attempts"),
     getSetting("clarion_ussd_pin_lockout_minutes"),
+    getSetting("clarion_ussd_pin_required"),
     getSetting("clarion_ussd_locales_json"),
     getSetting("clarion_ussd_sms_receipts_enabled"),
+    getSetting("clarion_sms_inbound_enabled"),
+    getSetting("clarion_sms_pin_required"),
+    getSetting("clarion_sms_fallback_order_json"),
+    getSetting("clarion_sms_keywords_json"),
   ]);
+
+  const smsInboundSchemaReady = await hasTable("clarion_sms_inbound_log");
+  const defaultOrder: Array<"africas_talking" | "twilio" | "mtn_sms" | "httpsms"> = [
+    "africas_talking",
+    "twilio",
+    "mtn_sms",
+    "httpsms",
+  ];
+  const parsedOrder = safeJson<unknown>(smsFallbackOrderRaw, defaultOrder);
+  const validProviders = new Set(defaultOrder);
+  const smsFallbackOrder = Array.isArray(parsedOrder)
+    ? parsedOrder.filter((p): p is "africas_talking" | "twilio" | "mtn_sms" | "httpsms" =>
+        typeof p === "string" && validProviders.has(p as never),
+      )
+    : defaultOrder;
+
+  const defaultKeywords: Record<string, string[]> = {
+    bal: ["BAL", "BALANCE", "PASSBOOK"],
+    sale: ["SALE", "SOLD", "INCOME", "NTUNZE"],
+    spend: ["SPEND", "EXP", "BUY"],
+    home: ["HOME", "FAMILY", "AWAKA"],
+    confirm: ["CONFIRM", "OK", "YES", "KAKASA"],
+    dispute: ["DISPUTE", "NO", "WAKANYA"],
+    save: ["SAVE", "TEREKA"],
+    repay: ["REPAY", "PAY", "SASULA"],
+    help: ["HELP", "INFO", "MENU"],
+  };
+  const smsKeywords = safeJson<Record<string, string[]>>(smsKeywordsRaw, defaultKeywords);
 
   const groupSizeMin = clampInt(groupSizeMinRaw, 10, 2, 500);
   const groupSizeMax = Math.max(groupSizeMin, clampInt(groupSizeMaxRaw, 30, 2, 500));
@@ -237,11 +282,18 @@ export async function getEnterpriseConfig(): Promise<EnterpriseConfig> {
     ussdMaxScreenChars: clampInt(maxCharsRaw, 160, 120, 182),
     ussdPinMaxAttempts: clampInt(pinMaxAttemptsRaw, 5, 3, 10),
     ussdPinLockoutMinutes: clampInt(pinLockoutRaw, 30, 5, 1440),
+    ussdPinRequired: ussdPinRequiredRaw !== "0",
     ussdLocales: ussdLocales.length ? ussdLocales : ["en"],
     ussdSmsReceiptsEnabled: smsReceiptsRaw === "1",
     ussdSecretPresent: Boolean(process.env.CLARION_USSD_CALLBACK_SECRET),
     smsProvider,
     smsCredentialsPresent,
+    smsInboundSchemaReady,
+    smsInboundEnabled: smsInboundEnabledRaw === "1",
+    smsPinRequired: smsPinRequiredRaw !== "0",
+    smsFallbackOrder: smsFallbackOrder.length ? smsFallbackOrder : defaultOrder,
+    smsKeywords,
+    smsInboundSecretPresent: Boolean(process.env.CLARION_SMS_INBOUND_SECRET || process.env.CLARION_USSD_CALLBACK_SECRET),
   };
 }
 
