@@ -26,6 +26,7 @@ import { PageHeader } from "../../components/SettingsPageShell";
 import {
   AvatarBadge,
   KpiCard,
+  SlideOverDrawer,
   StatusPill,
   ToolbarSearch,
   type PillTone,
@@ -274,8 +275,56 @@ export default function OrdersPage() {
             </p>
           )}
 
-          {/* Orders Table Card */}
-          <div className="admin-table-card overflow-x-auto">
+          {/* Mobile Stacked Order Cards (< md) */}
+          <div className="space-y-2.5 md:hidden">
+            {filtered.length === 0 ? (
+              <div className="admin-card py-12 text-center text-sm text-ink-500">
+                No orders match.
+              </div>
+            ) : (
+              filtered.map((order) => {
+                const isSelected = order.id === selectedId;
+                return (
+                  <button
+                    key={order.id}
+                    type="button"
+                    onClick={() => setSelectedId(isSelected ? null : order.id)}
+                    className={`admin-card block w-full p-4 text-left transition active:scale-[0.99] ${
+                      isSelected ? "ring-2 ring-gold" : ""
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <AvatarBadge name={order.customer_name ?? orderTitle(order)} />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-ink">
+                            {order.customer_name ?? orderTitle(order)}
+                          </p>
+                          <p className="truncate text-xs text-ink-500">
+                            {order.destination_area ?? order.pickup_area ?? "—"}
+                          </p>
+                        </div>
+                      </div>
+                      <p className="shrink-0 text-sm font-extrabold text-ink tabular-nums">
+                        {formatUgx(order.final_total ?? order.estimated_total)}
+                      </p>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-faint)] pt-2.5">
+                      <span className="font-mono text-[11px] font-semibold uppercase text-ink-500">
+                        {order.id.slice(0, 8).toUpperCase()} · {order.type}
+                      </span>
+                      <StatusPill tone={stageTone(order.stage)}>
+                        {stageLabel(order.stage, order.type)}
+                      </StatusPill>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Tablet & Desktop Orders Table Card (>= md) */}
+          <div className="admin-table-card hidden overflow-x-auto md:block">
             {filtered.length === 0 ? (
               <p className="py-12 text-center text-sm text-ink-500">No orders match.</p>
             ) : (
@@ -343,9 +392,9 @@ export default function OrdersPage() {
           </div>
         </div>
 
-        {/* Right Split Preview Drawer (matches orders.png) */}
+        {/* Desktop Inline Right Split Preview Drawer (>= xl) */}
         {selectedOrder && (
-          <aside className="admin-card sticky top-6 flex flex-col overflow-hidden p-5">
+          <aside className="admin-card sticky top-6 hidden flex-col overflow-hidden p-5 xl:flex">
             <div className="flex items-start justify-between gap-2 border-b border-[var(--border-faint)] pb-4">
               <div className="min-w-0">
                 <p className="admin-eyebrow">
@@ -463,6 +512,122 @@ export default function OrdersPage() {
             </div>
           </aside>
         )}
+      </div>
+
+      {/* Mobile bottom-sheet / Tablet slide-over preview drawer (< xl) */}
+      <div className="xl:hidden">
+        <SlideOverDrawer
+          open={Boolean(selectedOrder)}
+          onClose={() => setSelectedId(null)}
+          eyebrow={
+            selectedOrder
+              ? `${selectedOrder.id.slice(0, 8).toUpperCase()} · ${selectedOrder.type}`
+              : undefined
+          }
+          title={selectedOrder ? (selectedOrder.customer_name ?? orderTitle(selectedOrder)) : ""}
+          footer={
+            selectedOrder ? (
+              <>
+                <Link
+                  href="/support-chat"
+                  className="admin-btn-secondary h-11 flex-1 text-xs font-bold"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+                  Message
+                </Link>
+                <Link
+                  href={`/orders/${selectedOrder.id}`}
+                  className="admin-btn-gold h-11 flex-1 text-xs font-extrabold"
+                >
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                  Open order
+                </Link>
+              </>
+            ) : undefined
+          }
+        >
+          {selectedOrder && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap gap-1.5">
+                <StatusPill tone={stageTone(selectedOrder.stage)}>
+                  {stageLabel(selectedOrder.stage, selectedOrder.type)}
+                </StatusPill>
+                <StatusPill tone="muted">Escrow</StatusPill>
+              </div>
+
+              <div className="space-y-2.5">
+                <p className="text-[10.5px] font-bold uppercase tracking-wider text-ink-500">
+                  Route
+                </p>
+                <div className="space-y-3 pl-1">
+                  <div className="flex items-start gap-2.5">
+                    <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-gold" aria-hidden />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-ink">Pickup</p>
+                      <p className="truncate text-xs text-ink-500">
+                        {selectedOrder.pickup_area ?? "Pickup location"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full border-2 border-gold bg-[rgb(var(--surface-card))]"
+                      aria-hidden
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-ink">Drop-off</p>
+                      <p className="truncate text-xs text-ink-500">
+                        {selectedOrder.destination_area ?? "Destination"}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 border-t border-[var(--border-faint)] pt-4">
+                <p className="text-[10.5px] font-bold uppercase tracking-wider text-ink-500">
+                  People
+                </p>
+                <div className="flex items-center justify-between py-1 text-xs">
+                  <span className="text-ink-500">Customer</span>
+                  <span className="font-bold text-ink">
+                    {selectedOrder.customer_name ?? "—"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-1 text-xs">
+                  <span className="text-ink-500">Rider</span>
+                  <span className="font-bold text-ink">
+                    {selectedOrder.rider_name ?? "Unassigned"}
+                  </span>
+                </div>
+              </div>
+
+              {detail && detail.items.length > 0 && (
+                <div className="space-y-2 border-t border-[var(--border-faint)] pt-4">
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-ink-500">
+                    Items
+                  </p>
+                  <ul className="space-y-1.5 text-xs">
+                    {detail.items.map((it) => (
+                      <li key={it.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate text-ink-500">
+                          {it.quantity} × {it.name}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between border-t border-[var(--border-faint)] pt-3 text-sm font-extrabold text-ink">
+                <span>Total</span>
+                <span className="tabular-nums">
+                  {formatUgx(selectedOrder.final_total ?? selectedOrder.estimated_total)}
+                </span>
+              </div>
+            </div>
+          )}
+        </SlideOverDrawer>
       </div>
     </div>
   );

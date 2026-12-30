@@ -123,9 +123,9 @@ export default function ServicesPage() {
       }
     >
       {flags && available && (
-        <form onSubmit={onSubmit} className="space-y-5">
+        <form onSubmit={onSubmit} className="space-y-5 pb-20 md:pb-0">
           {/* Top 2 Control Cards matching services-switch.png */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <label className="admin-card px-5 py-4">
               <Switch
                 aria-label="Keep Live and Practice the same"
@@ -159,8 +159,8 @@ export default function ServicesPage() {
             </p>
           )}
 
-          {/* 3-Column Module Toggle Cards Grid matching services-switch.png */}
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+          {/* 3-Column Module Toggle Cards Grid matching services-switch.png & tablet mockup */}
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3">
             {MODULE_CLUSTERS.map((cluster) => (
               <ClusterCard
                 key={cluster.id}

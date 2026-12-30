@@ -1,86 +1,101 @@
 "use client";
 
-import { hasPermission } from "@peebee/shared";
-import { ClipboardList, LayoutGrid, Package, Settings2, Users } from "lucide-react";
+import { Layers, LayoutDashboard, LayoutGrid, Settings, User } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { LucideIcon } from "lucide-react";
-import { useAuth } from "../lib/auth-context";
+import { locate, type NavZone } from "../lib/admin-nav";
+import { useSupportAlerts } from "./SupportAlerts";
 
-type Tab = { href: string; label: string; icon: LucideIcon };
+type Tab = {
+  id: NavZone | "account";
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  badge?: number;
+};
 
 export function BottomNav({ onSettingsClick }: { onSettingsClick?: () => void }) {
   const pathname = usePathname();
-  const { user } = useAuth();
-  const role = user?.adminRole ?? null;
+  const support = useSupportAlerts();
+  const hit = locate(pathname);
+  const activeZone: NavZone | "account" =
+    pathname.startsWith("/account")
+      ? "account"
+      : hit?.group.zone ?? "overview";
 
   const tabs: Tab[] = [
-    { href: "/", label: "Overview", icon: LayoutGrid },
-    ...(hasPermission(role, "customers.view") || hasPermission(role, "riders.view")
-      ? [{ href: "/people", label: "Users", icon: Users }]
-      : []),
-    { href: "/orders", label: "Orders", icon: Package },
-    ...(hasPermission(role, "activity_log.view")
-      ? [{ href: "/activity", label: "Activity", icon: ClipboardList }]
-      : []),
-    { href: "/settings", label: "Settings", icon: Settings2 },
+    { id: "overview", href: "/", label: "Home", icon: LayoutDashboard },
+    { id: "functional", href: "/orders", label: "Core", icon: Layers, badge: support.waiting },
+    { id: "modules", href: "/settings/services", label: "Modules", icon: LayoutGrid },
+    { id: "settings", href: "/settings", label: "Settings", icon: Settings },
+    { id: "account", href: "/account", label: "Account", icon: User },
   ];
 
   return (
     <nav
       aria-label="Bottom Navigation"
-      className="customer-nav fixed inset-x-0 bottom-3 z-40 lg:hidden px-3 pointer-events-none pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-faint)] bg-[rgb(var(--surface-card))] pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_18px_rgba(0,0,0,0.06)] md:hidden"
     >
-      <div className="mx-auto flex max-w-lg items-center justify-center">
-        <ul className="customer-nav-capsule pointer-events-auto flex w-full items-stretch justify-around rounded-[24px] p-1.5 gap-1">
-          {tabs.map((tab) => {
-            const active = tab.href === "/" ? pathname === "/" : pathname.startsWith(tab.href);
-            const Icon = tab.icon;
-            const isSettingsTab = tab.href === "/settings";
+      <ul className="mx-auto flex h-[64px] max-w-lg items-center justify-around px-1">
+        {tabs.map((tab) => {
+          const active = activeZone === tab.id;
+          const Icon = tab.icon;
+          const isDrawerTab = tab.id === "settings" && Boolean(onSettingsClick) && false;
 
-            return (
-              <li key={tab.href} className="flex-1">
-                {isSettingsTab && onSettingsClick ? (
-                  <button
-                    type="button"
-                    onClick={onSettingsClick}
-                    aria-current={active ? "page" : undefined}
-                    className={`customer-nav-item relative flex w-full h-16 flex-col items-center justify-center gap-1 rounded-[18px] px-1 py-1 text-xs font-bold transition-all duration-200 active:scale-95 ${
-                      active ? "is-active" : ""
-                    }`}
+          const inner = (
+            <>
+              <span
+                className={`relative flex h-8 w-12 items-center justify-center rounded-full transition-colors ${
+                  active
+                    ? "bg-[#f5f0df] text-[#9a7a16] dark:bg-gold/20 dark:text-gold-400"
+                    : "text-ink-500"
+                }`}
+              >
+                <Icon className="h-[19px] w-[19px]" strokeWidth={active ? 2.2 : 1.75} aria-hidden />
+                {tab.badge != null && tab.badge > 0 && (
+                  <span
+                    className="absolute -top-1 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-black leading-none text-white"
+                    aria-label={`${tab.badge} waiting`}
                   >
-                    <Icon className="h-6 w-6" strokeWidth={active ? 2.4 : 1.8} aria-hidden />
-                    <span className="leading-none truncate max-w-[64px]">{tab.label}</span>
-                    {active && (
-                      <span
-                        className="customer-nav-indicator absolute bottom-1.5 h-1 w-3.5 rounded-full"
-                        aria-hidden
-                      />
-                    )}
-                  </button>
-                ) : (
-                  <Link
-                    href={tab.href}
-                    aria-current={active ? "page" : undefined}
-                    className={`customer-nav-item relative flex h-16 flex-col items-center justify-center gap-1 rounded-[18px] px-1 py-1 text-xs font-bold transition-all duration-200 active:scale-95 ${
-                      active ? "is-active" : ""
-                    }`}
-                  >
-                    <Icon className="h-6 w-6" strokeWidth={active ? 2.4 : 1.8} aria-hidden />
-                    <span className="leading-none truncate max-w-[64px]">{tab.label}</span>
-                    {active && (
-                      <span
-                        className="customer-nav-indicator absolute bottom-1.5 h-1 w-3.5 rounded-full"
-                        aria-hidden
-                      />
-                    )}
-                  </Link>
+                    {tab.badge > 9 ? "9+" : tab.badge}
+                  </span>
                 )}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+              </span>
+              <span
+                className={`text-[11px] leading-none ${
+                  active ? "font-bold text-ink dark:text-gold-400" : "font-medium text-ink-500"
+                }`}
+              >
+                {tab.label}
+              </span>
+            </>
+          );
+
+          return (
+            <li key={tab.id} className="flex-1">
+              {isDrawerTab ? (
+                <button
+                  type="button"
+                  onClick={onSettingsClick}
+                  aria-current={active ? "page" : undefined}
+                  className="flex w-full flex-col items-center justify-center gap-1 py-1.5 transition active:scale-95"
+                >
+                  {inner}
+                </button>
+              ) : (
+                <Link
+                  href={tab.href}
+                  aria-current={active ? "page" : undefined}
+                  className="flex w-full flex-col items-center justify-center gap-1 py-1.5 transition active:scale-95"
+                >
+                  {inner}
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </nav>
   );
 }

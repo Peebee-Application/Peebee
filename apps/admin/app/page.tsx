@@ -293,9 +293,25 @@ export default function OverviewPage() {
   const firstName = (user?.name ?? "Admin").split(/\s+/)[0];
 
   return (
-    <div className="space-y-5 px-4 pb-8 pt-4 lg:px-8 lg:pt-6">
-      {/* ======================== MOBILE OVERVIEW (< 1024px) ======================== */}
-      <div className="space-y-4 lg:hidden">
+    <div className="space-y-5 px-4 pb-24 pt-4 md:px-6 md:pb-8 md:pt-5 lg:px-8 lg:pt-6">
+      {/* ======================== MOBILE COMMAND CENTER (< 768px) ======================== */}
+      <div className="space-y-5 md:hidden">
+        <header className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="admin-eyebrow">{formattedTodayEyebrow()}</p>
+            <h1 className="admin-title">
+              {greetingPrefix()}, {firstName}
+            </h1>
+          </div>
+          <Link
+            href="/people/types"
+            aria-label="All user types"
+            className="admin-btn-secondary flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl p-0"
+          >
+            <UsersRound className="h-[18px] w-[18px]" strokeWidth={1.9} aria-hidden />
+          </Link>
+        </header>
+
         {simulated && (
           <section
             role="alert"
@@ -308,57 +324,122 @@ export default function OverviewPage() {
           </section>
         )}
 
-        <h1 className="admin-title">Overview</h1>
+        {/* Horizontal scrollable KPI row peeking the next card */}
+        <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1">
+          <Link href="/income" className="w-[72%] shrink-0 snap-start">
+            <HeroKpiCard
+              icon={Wallet}
+              label="Income · 30 days"
+              value={allIncome ? formatUgx(allIncome.total) : "…"}
+              sub={`GMV ${formatUgx(stats.settledGmv)}`}
+              badge={allIncome ? `${allIncome.counted}/${allIncome.streams}` : undefined}
+            />
+          </Link>
+          <Link href="/orders" className="w-[62%] shrink-0 snap-start">
+            <KpiCard
+              icon={Package}
+              label="Active orders"
+              value={activeOrders}
+              sub={`${stats.paymentsByStatus.successful ?? 0} paid · ${stats.paymentsByStatus.pending ?? 0} pending`}
+              subTone="gold"
+            />
+          </Link>
+          <Link href="/people" className="w-[62%] shrink-0 snap-start">
+            <KpiCard
+              icon={Bike}
+              iconTone="green"
+              label="Riders online"
+              value={stats.onlineRiders}
+              sub={`of ${stats.verifiedRiders} verified`}
+            />
+          </Link>
+          <Link href="/people/types" className="w-[62%] shrink-0 snap-start">
+            <KpiCard
+              icon={UsersRound}
+              label="Customers"
+              value={stats.totalCustomers.toLocaleString()}
+              sub={`${stats.totalRestaurants} restaurants live`}
+              subTone="green"
+            />
+          </Link>
+        </div>
 
+        {/* Live orders stacked white cards */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center gap-2">
+              <Package className="h-4 w-4 text-[#b58f1d] dark:text-gold-400" strokeWidth={2} aria-hidden />
+              <h2 className="text-[15px] font-extrabold text-ink">Live orders</h2>
+              <span className="rounded-full bg-[rgb(var(--surface-muted))] px-2 py-0.5 text-[11px] font-bold text-ink-500 tabular-nums">
+                {activeOrders}
+              </span>
+            </div>
+            <Link href="/orders" className="text-xs font-bold text-[#9a7a16] dark:text-gold-400">
+              View all
+            </Link>
+          </div>
+          {liveOrders.length === 0 ? (
+            <div className="admin-card px-4 py-8 text-center text-sm text-ink-500">
+              No orders recorded yet.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {liveOrders.map((order) => (
+                <Link
+                  key={order.id}
+                  href={`/orders/${order.id}`}
+                  className="admin-card block p-4 transition active:scale-[0.99]"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <AvatarBadge name={order.customer_name ?? order.rider_name ?? "Order"} />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-ink">
+                          {order.customer_name ?? orderTitle(order)}
+                        </p>
+                        <p className="truncate text-xs text-ink-500">
+                          {order.destination_area ?? order.pickup_area ?? order.type}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="shrink-0 text-sm font-extrabold text-ink tabular-nums">
+                      {formatUgx(order.final_total ?? order.estimated_total)}
+                    </p>
+                  </div>
+                  <div className="mt-3 flex items-center gap-2.5 border-t border-[var(--border-faint)] pt-2.5">
+                    <span className="font-mono text-[11px] font-semibold uppercase text-ink-500">
+                      Order {order.id.slice(0, 8).toUpperCase()}
+                    </span>
+                    <StatusPill tone={stageTone(order.stage)}>
+                      {stageLabel(order.stage, order.type)}
+                    </StatusPill>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Secondary tabbed breakdown on mobile */}
         <TabBar
           label="Overview"
           active={tab}
           onChange={setTab}
           tabs={[
-            { id: "today", label: "People", icon: Activity },
-            { id: "money", label: "Money", icon: Wallet },
+            { id: "today", label: "Modules", icon: Activity },
+            { id: "money", label: "Payments", icon: Wallet },
             { id: "system", label: "System", icon: CheckCircle2, count: failedPayments.length },
           ]}
         />
 
-        {tab === "today" && (
-          <>
-            <section className="grid grid-cols-2 gap-3">
-              <StatCard label="Active orders" value={activeOrders} />
-              <StatCard label="Riders online" value={stats.onlineRiders} />
-              <StatCard label="Customers" value={stats.totalCustomers} />
-              <StatCard label="Riders" value={stats.totalRiders} />
-              <StatCard label="Verified riders" value={stats.verifiedRiders} />
-              <StatCard label="Restaurants" value={stats.totalRestaurants} />
-            </section>
-            <Link href="/people/types" className="admin-card flex min-h-14 items-center gap-3 p-4">
-              <span className="pb-icon-chip h-9 w-9 shrink-0">
-                <UsersRound className="h-4 w-4" aria-hidden />
-              </span>
-              <span className="min-w-0 flex-1 text-sm font-bold text-ink">All user types</span>
-              <ChevronRight className="h-4 w-4 text-ink-500" aria-hidden />
-            </Link>
-            <OrdersByModule />
-          </>
-        )}
+        {tab === "today" && <OrdersByModule />}
 
         {tab === "money" && (
-          <>
-            <Link href="/income" className="block">
-              <HeroKpiCard
-                icon={Wallet}
-                label="Income · 30 days"
-                value={allIncome ? formatUgx(allIncome.total) : "…"}
-                sub={`GMV ${formatUgx(stats.settledGmv)}`}
-                badge={allIncome ? `${allIncome.counted}/${allIncome.streams}` : undefined}
-              />
-            </Link>
-            <section className="grid grid-cols-3 gap-3">
-              <StatCard label="Paid" value={stats.paymentsByStatus.successful ?? 0} />
-              <StatCard label="Pending" value={stats.paymentsByStatus.pending ?? 0} />
-              <StatCard label="Failed" value={stats.paymentsByStatus.failed ?? 0} />
-            </section>
-          </>
+          <section className="grid grid-cols-3 gap-3">
+            <StatCard label="Paid" value={stats.paymentsByStatus.successful ?? 0} />
+            <StatCard label="Pending" value={stats.paymentsByStatus.pending ?? 0} />
+            <StatCard label="Failed" value={stats.paymentsByStatus.failed ?? 0} />
+          </section>
         )}
 
         {tab === "system" && (
@@ -393,10 +474,18 @@ export default function OverviewPage() {
             </div>
           </SectionCard>
         )}
+
+        {/* Sticky bottom CTA bar above BottomNav */}
+        <div className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 border-t border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-4 py-2.5 shadow-[0_-4px_16px_rgba(0,0,0,0.05)]">
+          <Link href="/orders" className="admin-btn-gold h-12 w-full text-sm font-extrabold">
+            <Package className="h-4 w-4" strokeWidth={2} aria-hidden />
+            Live orders
+          </Link>
+        </div>
       </div>
 
-      {/* ======================== DESKTOP COMMAND CENTER (>= 1024px) ======================== */}
-      <div className="hidden space-y-5 lg:block">
+      {/* ======================== TABLET & DESKTOP COMMAND CENTER (>= 768px) ======================== */}
+      <div className="hidden space-y-5 md:block">
         {/* Greeting Header */}
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -423,8 +512,8 @@ export default function OverviewPage() {
           </div>
         </header>
 
-        {/* 4 Equal-Width KPI Cards: Obsidian Hero + 3 Crisp White Cards */}
-        <div className="grid grid-cols-4 gap-4">
+        {/* 4 KPI Cards: 2x2 on tablet (md), 4-across on desktop (lg) */}
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Link href="/income" className="block transition hover:opacity-95">
             <HeroKpiCard
               icon={Wallet}
@@ -470,9 +559,9 @@ export default function OverviewPage() {
           </Link>
         </div>
 
-        {/* 2-Column Split: Live orders + Product modules (8 cols) | Payments + Activity (4 cols) */}
+        {/* 2-Column Split on desktop (8/4), stacked on tablet (12/12) */}
         <div className="grid grid-cols-12 items-start gap-5">
-          <div className="col-span-8 space-y-5">
+          <div className="col-span-12 space-y-5 lg:col-span-8">
             {/* Live Orders Table */}
             <SectionCard
               icon={Package}
@@ -584,7 +673,7 @@ export default function OverviewPage() {
           </div>
 
           {/* Right Column: Payments + Activity */}
-          <div className="col-span-4 space-y-5">
+          <div className="col-span-12 space-y-5 lg:col-span-4">
             <SectionCard
               icon={CreditCard}
               title="Payments"

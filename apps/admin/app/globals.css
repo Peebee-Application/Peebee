@@ -262,11 +262,11 @@ select {
   box-shadow: var(--shadow-card);
 }
 
-/* Shell */
-@media (min-width: 1024px) {
+/* Shell (tablet >= 768px & desktop >= 1024px) */
+@media (min-width: 768px) {
   .admin-main.customer-nav-content-clearance { padding-bottom: 48px; }
 
-  /* Independent enclosed-black Desktop App frame — ALWAYS black all round */
+  /* Independent enclosed-black app frame — ALWAYS black all round */
   .desktop-frame {
     background: #070707;
   }

@@ -62,13 +62,20 @@ export function useDesktopShellState(): DesktopShellState {
   const [activeServicesCount, setActiveServicesCount] = useState<number | null>(null);
   const [simulatedPayments, setSimulatedPayments] = useState(false);
 
-  // Sync rail zone when navigating to a route in another zone.
+  // Sync rail zone when navigating to a route in another zone; auto-close overlay drawer on tablet.
   useEffect(() => {
     setActiveZone(routeZone);
-  }, [routeZone]);
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setDrawerOpen(false);
+    }
+  }, [routeZone, pathname]);
 
-  // Persist desktop drawer collapsed preference.
+  // Persist desktop drawer collapsed preference; tablet defaults to closed overlay.
   useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setDrawerOpen(false);
+      return;
+    }
     try {
       const saved = localStorage.getItem("peebee-admin-desktop-drawer");
       if (saved === "closed") setDrawerOpen(false);
@@ -149,7 +156,7 @@ export function DesktopRail({
   return (
     <aside
       aria-label="Primary workspace rail"
-      className="desktop-rail hidden w-[70px] shrink-0 select-none flex-col items-center justify-between py-2.5 lg:flex"
+      className="desktop-rail hidden w-[70px] shrink-0 select-none flex-col items-center justify-between py-2.5 md:flex"
     >
       {/* Top: Always-dark Peebee Logo + Primary Domain Switchers */}
       <div className="flex flex-col items-center gap-2">
@@ -302,10 +309,16 @@ export function DesktopContextDrawer({
   const isModules = state.activeZone === "modules";
 
   return (
-    <aside
-      aria-label={`${zoneMeta.label} navigation`}
-      className="desktop-sidebar-col hidden w-[264px] shrink-0 flex-col overflow-hidden lg:flex"
-    >
+    <>
+      <div
+        className="fixed inset-0 z-20 hidden bg-black/25 backdrop-blur-[1px] md:block lg:hidden"
+        onClick={state.toggleDrawer}
+        aria-hidden
+      />
+      <aside
+        aria-label={`${zoneMeta.label} navigation`}
+        className="desktop-sidebar-col hidden w-[264px] shrink-0 flex-col overflow-hidden md:absolute md:inset-y-0 md:left-0 md:z-30 md:flex md:shadow-2xl lg:static lg:z-auto lg:shadow-none"
+      >
       {/* Drawer Header */}
       <div className="flex h-16 shrink-0 items-center justify-between px-4">
         <div className="min-w-0">
@@ -490,7 +503,8 @@ export function DesktopContextDrawer({
           </Link>
         </div>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }
 
@@ -507,7 +521,7 @@ export function DesktopTopBar({
   const support = useSupportAlerts();
 
   return (
-    <header className="hidden h-16 shrink-0 items-center justify-between gap-4 border-b border-[var(--border-faint)] px-6 lg:flex">
+    <header className="hidden h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-faint)] px-4 md:flex lg:gap-4 lg:px-6">
       {/* Left: Retract/Expand sidebar button + Breadcrumbs */}
       <div className="flex min-w-0 items-center gap-2.5">
         <button
@@ -522,12 +536,12 @@ export function DesktopTopBar({
         <Breadcrumbs inline />
       </div>
 
-      {/* Right: Simulated payments pill, LIVE badge, Support, Bell with alert badge, gold Search ⌘K */}
+      {/* Right: Simulated payments pill (lg+), LIVE badge, Support (lg+), Bell with alert badge, gold Search */}
       <div className="flex shrink-0 items-center gap-2">
         {state.simulatedPayments && (
           <Link
             href="/settings/payments"
-            className="flex items-center gap-1.5 rounded-full bg-[#fdf3df] px-3 py-1.5 text-xs font-semibold text-[#9a6b16] transition hover:opacity-90 dark:bg-amber-500/15 dark:text-amber-300"
+            className="hidden items-center gap-1.5 rounded-full bg-[#fdf3df] px-3 py-1.5 text-xs font-semibold text-[#9a6b16] transition hover:opacity-90 lg:flex dark:bg-amber-500/15 dark:text-amber-300"
           >
             <FlaskConical className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
             <span>Simulated payments</span>
@@ -549,7 +563,7 @@ export function DesktopTopBar({
 
         <Link
           href="/support-chat"
-          className="flex items-center gap-1.5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3.5 py-2 text-xs font-bold text-ink shadow-[0_1px_2px_rgba(10,10,10,0.03)] transition hover:border-gold/50"
+          className="hidden items-center gap-1.5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3.5 py-2 text-xs font-bold text-ink shadow-[0_1px_2px_rgba(10,10,10,0.03)] transition hover:border-gold/50 lg:flex"
         >
           <Headset className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
           <span>Support</span>
@@ -572,11 +586,12 @@ export function DesktopTopBar({
         <button
           type="button"
           onClick={onSearch}
-          className="admin-btn-gold h-9 px-3.5 text-xs font-extrabold"
+          aria-label="Search"
+          className="admin-btn-gold h-9 w-9 px-0 text-xs font-extrabold lg:w-auto lg:px-3.5"
         >
           <Search className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden />
-          <span>Search</span>
-          <kbd className="rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-bold">⌘K</kbd>
+          <span className="hidden lg:inline">Search</span>
+          <kbd className="hidden rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-bold lg:inline">⌘K</kbd>
         </button>
       </div>
     </header>
