@@ -8,6 +8,7 @@ import { ApiError, api, TOKEN_KEY } from "../../lib/api";
 import { ProviderShell } from "../components/ProviderShell";
 import { SERVICE_META, SERVICE_ORDER, accountsFor, membershipLabel, statusChip, workspaceHref } from "../components/services";
 import { SkeletonRows, StatusChip } from "../components/ui";
+import { CareApplication } from "./CareApplication";
 import { PharmacyApplication } from "./PharmacyApplication";
 import { PracticeWorkspace } from "./PracticeWorkspace";
 import { SETUP } from "./services";
@@ -105,10 +106,11 @@ export default function OnboardingPage() {
             </ol>
             {!verified && <p className="pv-note">Verify your email or phone to continue with this registration.</p>}
             {verified && service === "pharmacy" && <PharmacyApplication directory={directory} refresh={()=>setAttempt(n=>n+1)}/>}
-            {service !== "pharmacy" && <button type="button" className="pv-text-button" onClick={()=>setAttempt(n=>n+1)}>Refresh approval status</button>}
+            {verified && service === "care" && <CareApplication refresh={()=>setAttempt(n=>n+1)}/>}
+            {service !== "pharmacy" && service !== "care" && <button type="button" className="pv-text-button" onClick={()=>setAttempt(n=>n+1)}>Refresh approval status</button>}
             {verified && setup.secondary && <a className="pv-link" href={setup.secondary.href}>{setup.secondary.label}</a>}
             {refreshed && <small role="status" className="pv-muted">Status checked at {refreshed}</small>}
-            {!accounts.length && service !== "pharmacy" && <p className="pv-note">{directory.discovery[definition.key]==="upgrade_pending" ? "Status lookup is being upgraded. Check again later." : "No linked account yet. Your status will appear here after registration."}</p>}
+            {!accounts.length && service !== "pharmacy" && service !== "care" && <p className="pv-note">{directory.discovery[definition.key]==="upgrade_pending" ? "Status lookup is being upgraded. Check again later." : "No linked account yet. Your status will appear here after registration."}</p>}
             {accounts.length > 0 && <div className="pv-existing">
               <h3 className="pv-label">Application status</h3>
               <div className="pv-rows">{accounts.map(account => <a key={account.id + ":" + account.membership} className="pv-row" href={service==="pharmacy" && account.status!=="approved" ? "#pharmacy-store" : workspaceHref(definition.key, account)+"&setup=1"}>

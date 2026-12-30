@@ -9,7 +9,7 @@ import { ProviderInstall } from './ProviderInstall.js';
 import { endServerPractice, discardPracticeSession } from './practice-server.js';
 import { PRACTICE_MODE_STORAGE_KEY } from './practice.js';
 
-const storageNames: Record<ProviderType, string> = {merchant:'merchant', food:'restaurant', rider:'rider', car:'partner', work:'work', learn:'learn', gas:'gas', pharmacy:'pharmacy', studio:'studio'};
+const storageNames: Record<ProviderType, string> = {merchant:'merchant', food:'restaurant', rider:'rider', car:'partner', work:'work', learn:'learn', gas:'gas', pharmacy:'pharmacy', care:'partner', studio:'studio'};
 const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:10000';
 const identity = createApiClient({baseUrl, getToken: () => typeof window === 'undefined' ? null : localStorage.getItem(PROVIDER_TOKEN_KEY)});
 

@@ -526,6 +526,7 @@ export function careMethods(request: RequestFn) {
       specialties?: string[];
       languages?: string[];
       practitioner_type?: CarePractitionerType;
+      profession?: "doctor" | "nurse" | "midwife" | "clinical_officer" | "specialist";
     }) {
       return post<{ id: string; verification_status: CareVerificationStatus }>("/v1/care/partner/practitioners", input);
     },

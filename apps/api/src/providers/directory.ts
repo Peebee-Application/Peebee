@@ -35,6 +35,15 @@ const adapters: { type: ProviderType; tables: string[]; sql: string; environment
       JOIN merchants m ON m.id = mm.merchant_id JOIN stores s ON s.merchant_id = m.id
       JOIN pharmacy_approvals pa ON pa.store_id = s.id
       WHERE mm.user_id = ? AND mm.status = 'active' AND mm.role IN ('owner', 'manager') AND m.environment = ?` },
+  { type: "care", tables: ["care_facilities", "care_facility_staff", "care_practitioners"],
+    sql: `SELECT f.id, f.name, f.verification_status AS status, f.facility_type AS membership
+      FROM care_facilities f
+      WHERE f.owner_user_id = ? OR EXISTS (
+        SELECT 1 FROM care_facility_staff s WHERE s.facility_id = f.id AND s.user_id = ? AND s.status = 'active'
+      )
+      UNION ALL
+      SELECT p.id, p.full_name AS name, p.verification_status AS status, p.practitioner_type AS membership
+      FROM care_practitioners p WHERE p.user_id = ?` },
 ];
 
 /** Read-only projection. Domain endpoints remain responsible for every permission and approval. */
@@ -47,6 +56,7 @@ export async function providerDirectory(userId: string, environment: "live" | "s
       continue;
     }
     const args = adapter.type === "work" ? [userId, environment, userId, userId]
+      : adapter.type === "care" ? [userId, userId, userId]
       : adapter.type === "car" ? [userId, userId]
       : adapter.environment ? [userId, environment] : [userId];
     const result = await db.execute({ sql: adapter.sql, args });

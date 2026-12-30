@@ -45,6 +45,7 @@ import {
   ShoppingBag,
   ShoppingBasket,
   Sparkles,
+  Stethoscope,
   Store,
   UtensilsCrossed,
   Truck,
@@ -98,6 +99,7 @@ const originalMenu = (menu: HomeMenuSettings): MenuItem[] => [
   { id: "learn", label: menu.clusters.learn.label, icon: BookOpen, group: "learn", module: "learn" },
   { id: "hive", label: menu.clusters.hive.label, module: "hive", icon: BriefcaseBusiness, group: "hive" },
   ...(menu.navigation.spacesEnabled ? [{ id: "spaces", label: menu.navigation.spacesLabel, icon: Building2, group: "spaces" as const }] : []),
+  { id: "care", label: "Care", icon: Stethoscope, group: "care" as const, module: "care" },
 ];
 
 const HIVE_ITEM: Record<HiveShortcutId, { icon: LucideIcon; href: string }> = {

@@ -2,7 +2,7 @@ import { CLARION_NAV_ITEMS } from "./clarion-nav";
 import { STUDIO_TABS } from "./studio-nav";
 
 /** The Two Rooms drawer: a rail of modules, and the chosen module's room beside it. */
-export type DrawerRoomId = "ride" | "buy" | "eat" | "learn" | "work" | "clarion" | "studio" | "spaces";
+export type DrawerRoomId = "ride" | "buy" | "eat" | "learn" | "work" | "clarion" | "studio" | "spaces" | "care";
 export type DrawerIcon =
   | "bike" | "car" | "taxi" | "crown" | "users" | "key" | "truck" | "ambulance"
   | "bag" | "basket" | "pill" | "store" | "deals" | "package"
@@ -12,6 +12,7 @@ export type DrawerIcon =
   | "megaphone" | "folder" | "group" | "scroll" | "piggy" | "cake"
   | "studio" | "video" | "coins" | "user" | "pen"
   | "building" | "bed" | "wallet" | "plus" | "bank"
+  | "stethoscope" | "calendar" | "flask" | "folderLock" | "heartHand"
   | "home" | "bell" | "settings" | "help" | "account" | "pin";
 
 export type DrawerLink = { id: string; label: string; href: string; icon: DrawerIcon; module?: string; keywords?: string };
@@ -84,6 +85,15 @@ export function drawerRooms({ labels, spaces, isEnabled }: DrawerRoomOptions): D
       { id: "all", label: "All spaces", href: "/spaces", icon: "building" as const, keywords: "venue hall office" },
       { id: "stay", label: "Stay", href: "/spaces/stay", icon: "bed" as const, keywords: "room hotel lodge accommodation overnight" },
     ] }] : []),
+    { id: "care", label: "Care", href: "/care", icon: "stethoscope", module: "care", keywords: "care doctor nurse clinic hospital appointment health medical checkup", links: [
+      { id: "doctors", label: "Doctors", href: "/care/doctors", icon: "stethoscope", module: "care.appointments", keywords: "doctor specialist physician clinician" },
+      { id: "visits", label: "Visits", href: "/care/visits", icon: "calendar", module: "care.appointments", keywords: "appointment booking queue check in" },
+      { id: "tests", label: "Tests", href: "/care/tests", icon: "flask", module: "care.diagnostics", keywords: "lab scan imaging xray dental optical" },
+      { id: "records", label: "Records", href: "/care/records", icon: "folderLock", module: "care.vault", keywords: "health vault medical history share" },
+      { id: "refills", label: "Refills", href: "/care/refills", icon: "pill", module: "care.refills", keywords: "prescription medicine repeat chronic" },
+      { id: "nurse", label: "Nurse", href: "/care/nurse", icon: "heartHand", module: "care.home_nursing", keywords: "home nurse midwife postnatal wound care" },
+      { id: "fund", label: "Fund", href: "/care/fund", icon: "coins", module: "care.family_wallets", keywords: "family care wallet diaspora medical fund" },
+    ] },
   ];
   return rooms.filter(room => !room.module || isEnabled(room.module)).map(room => ({ ...room, links: room.links.filter(on) }));
 }
