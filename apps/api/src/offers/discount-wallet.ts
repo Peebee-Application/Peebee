@@ -10,6 +10,7 @@ import { db } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
 import type { PlatformEnvironment } from "../lib/settings.js";
+import { creditProviderWorkWallet } from "../wallet/provider-work-wallet.js";
 import { creditWallet } from "../wallet/service.js";
 import { getDiscountWalletConfig } from "./config.js";
 
@@ -99,6 +100,18 @@ export async function payOutToActiveWallet(input: { holder: WalletHolder; id: st
   try {
     if (input.holder === "rider") {
       await db.execute({ sql: `UPDATE riders SET ${activeCol(input.env)} = ${activeCol(input.env)} + ?, updated_at = datetime('now') WHERE user_id = ?`, args: [amount, input.id] });
+    } else if (await hasTable("provider_wallets")) {
+      await creditProviderWorkWallet({
+        providerType: "car",
+        providerId: input.id,
+        amount,
+        environment: input.env,
+        kind: "adjustment",
+        referenceType: "discount_wallet_payout",
+        idempotencyKey: `discount-wallet-payout:${input.id}:${input.env}:${Date.now()}`,
+        note: input.note ?? "Discount wallet payout",
+        legacyUserId: input.id,
+      });
     } else {
       await creditWallet(input.id, amount, { type: "adjustment", environment: input.env, note: input.note ?? "Discount wallet payout" });
     }

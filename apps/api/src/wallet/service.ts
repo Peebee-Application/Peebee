@@ -453,11 +453,21 @@ export async function payFromWalletWithCredit(input: {
   });
   if (!paid) return null;
   const paymentId = newId("pay");
-  await db.execute({
-    sql: `INSERT INTO payments (id, order_id, type, provider, provider_ref, amount, currency, status)
-          VALUES (?, ?, 'collection', 'wallet', NULL, ?, 'UGX', 'successful')`,
-    args: [paymentId, input.orderId, input.amount],
-  });
+  try {
+    await db.execute({
+      sql: `INSERT INTO payments (id, order_id, type, provider, provider_ref, amount, currency, status)
+            VALUES (?, ?, 'collection', 'wallet', NULL, ?, 'UGX', 'successful')`,
+      args: [paymentId, input.orderId, input.amount],
+    });
+  } catch (err) {
+    if (paid.credit > 0) {
+      await restoreCreditForOrder({ userId: input.userId, amount: paid.credit, env: input.environment, orderId: input.orderId, note: "Payment record failed — credit restored" }).catch(() => {});
+    }
+    if (paid.cash > 0) {
+      await creditWallet(input.userId, paid.cash, { type: "refund", environment: input.environment, orderId: input.orderId, note: "Payment record failed — cash restored" }).catch(() => {});
+    }
+    throw err;
+  }
   return paymentId;
 }
 
@@ -484,7 +494,7 @@ export async function payBundleFromWallet(input: {
     throw new Error("Invalid bundle payment amounts");
   }
   const total = input.parts.reduce((sum, part) => sum + part.amount, 0);
-  if (input.atomic) {
+  if (input.atomic !== false) {
     const hasFrozenCol = input.walletId
       ? await hasColumn("wallets", "frozen_at")
       : await hasColumn("users", "primary_wallet_frozen_at");

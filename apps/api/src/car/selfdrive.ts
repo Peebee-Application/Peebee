@@ -2419,8 +2419,16 @@ selfDriveRoutes.get("/car/rentals/:id/extensions/quote", requireRole("customer")
 });
 
 function extensionCharge(rental: Row, currentEnd: Date, requestedEnd: Date): number {
-  const extraHours = Math.max(1, Math.round((requestedEnd.getTime() - currentEnd.getTime()) / 3_600_000));
-  return extraHours * (Number(rental.hourly_price) || rentalHourlyPrice(Number(rental.daily_price)));
+  const diffMs = Math.max(0, requestedEnd.getTime() - currentEnd.getTime());
+  const extraHours = Math.max(1, Math.ceil(diffMs / 3_600_000));
+  const dailyPrice = Math.max(0, Number(rental.daily_price) || 0);
+  const hourlyPrice = Number(rental.hourly_price) || rentalHourlyPrice(dailyPrice);
+  const fullDays = Math.floor(extraHours / 24);
+  const remHours = extraHours % 24;
+  if (dailyPrice > 0) {
+    return fullDays * dailyPrice + Math.min(dailyPrice, remHours * hourlyPrice);
+  }
+  return extraHours * hourlyPrice;
 }
 
 /** Request an authorized rental extension (checks live eligibility, mandatory quote/terms consent, unified calendar). */

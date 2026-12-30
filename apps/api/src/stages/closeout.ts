@@ -86,6 +86,9 @@ async function getPlan(cycleId:string):Promise<Plan>{
     // Scheduled fines are unpaid assessments, not pot credits. Their
     // relationship to a specific loan must be intact to exclude them.
     if(type==="fine"&&related&&!related.startsWith("rslaadj_")&&value>0&&loans.some(l=>l[0]===related&&l[1]===member)){accruedFines+=value;continue;}
+    // Upheld fine-dispute refunds record a negative fine entry referencing the
+    // original fine transaction id; offset accruedFines instead of deadlocking closeout.
+    if(type==="fine"&&related&&!related.startsWith("rslaadj_")&&value<0&&entries.some(([origId,origMember,origType,origValue])=>origId===related&&origMember===member&&origType==="fine"&&origValue>0)){accruedFines+=value;continue;}
     journalMismatch=true;
   }
   if(journalMismatch||expected.size)blockers.push("Historical journal references do not match the confirmed financial records. Reconcile them before sharing out.");
