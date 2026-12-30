@@ -213,7 +213,7 @@ export function ProviderZoneShell({ service, context, items, homeHref = "/", nav
         <div ref={pane} id="main" className="customer-content-pane customer-nav-content-clearance" onScroll={syncEdges}>
           <div className="customer-chrome-content pv-zone-content">
             {/* Desktop: the header is hidden, so the context and the availability toggle sit at the top of the content. */}
-            <div className="pv-deskbar"><span className="pv-deskbar-context"><strong>{meta.label}</strong>{context && context !== meta.label ? ` · ${context.replace(new RegExp(`^${meta.label} · `), "")}` : ""}</span>{toggle}</div>
+            <div className="pv-deskbar"><span className="pv-deskbar-context"><span className="pv-deskbar-pill">{meta.label}</span>{context && context !== meta.label ? <><strong>{context.replace(new RegExp(`^${meta.label} · `), "")}</strong></> : null}</span>{toggle}</div>
             {control.error && <InfoBox tone="error" className="pv-availability-note" action={<Button size="sm" onClick={control.clearError}>Dismiss</Button>}>{control.error}</InfoBox>}
             {availability && availability.online === false && <InfoBox tone="note" className="pv-availability-note" title="You are offline"
               action={availability.lockedReason ? undefined : <Button size="sm" variant="primary" disabled={control.busy} onClick={() => void control.toggle(true)}>Go online</Button>}>

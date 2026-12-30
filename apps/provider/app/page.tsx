@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronDown, ChevronRight, CircleHelp, FileText, LogOut, Plus, Settings, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Clock, FileText, LayoutGrid, LogOut, Plus, Settings, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { PROVIDER_TYPES, type ProviderDirectory, type ProviderType } from "@peebee/shared/provider-workspaces";
 import { AccountLogin } from "@peebee/shared/account-login";
 import { PasskeyLogin } from "./components/PasskeyLogin";
@@ -147,11 +147,27 @@ export default function ProviderHome() {
     finally { setBusy(false); }
   };
 
-  if (ready && !token) return <AccountLogin title="Your work, connected."
-    description="One account for every service you provide on Peebee."
-    login={async (identifier, password) => acceptSession(await api.providerLogin(identifier, password))}
-    register={async input => acceptSession(await api.register({...input, role: "customer"}))}
-    renderGoogle={onNotice => <><PasskeyLogin accept={acceptSession} /><AccountGoogleButton signIn={googleSignIn} variant="pill" onNotice={onNotice} /></>} />;
+  if (ready && !token) return <div className="pv-auth">
+    <aside className="pv-auth-art" aria-label="Peebee Provider">
+      <div className="pv-auth-brand">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/peebee-logo-dark.svg?v=logo-6" width={42} height={42} alt="" />
+        <span>Peebee Provider</span>
+      </div>
+      <h2>Your work, <em>connected.</em></h2>
+      <p>One account for every service you provide on Peebee.</p>
+      <div className="pv-auth-cloud" aria-hidden="true">
+        {SERVICE_ORDER.map(key => { const meta = SERVICE_META[key]; const Icon = meta.icon; return <span key={key}><Icon size={15} />{meta.label}</span>; })}
+      </div>
+    </aside>
+    <div className="pv-auth-form">
+      <AccountLogin title="Welcome back"
+        description="Sign in with your Peebee account."
+        login={async (identifier, password) => acceptSession(await api.providerLogin(identifier, password))}
+        register={async input => acceptSession(await api.register({...input, role: "customer"}))}
+        renderGoogle={onNotice => <><PasskeyLogin accept={acceptSession} /><AccountGoogleButton signIn={googleSignIn} variant="pill" onNotice={onNotice} /></>} />
+    </div>
+  </div>;
 
   const loaded = !!directory && !!user;
   const selected = loaded ? view.service : null;
@@ -181,17 +197,52 @@ export default function ProviderHome() {
         </section>
       : view.tab === "account" && !selected ? <AccountView user={user!} directory={directory!} busy={busy} onRefresh={() => token && void load(token)} onUserUpdated={setUser} onSignOut={() => void signOut()} onOpen={openService} />
       : <>
-        {/* Desktop: the greeting across the top, then Your workspaces beside All services. */}
+        {/* Desktop: greeting + action row and KPI summary across the top, then Your workspaces beside All services. */}
         <div className={`pv-stack pv-row-then-cols${selected ? " pv-behind-detail" : ""}`}>
-          <section className="pv-greeting" aria-labelledby="pv-greeting-title">
-            <h1 id="pv-greeting-title" className="pv-title">{greeting()}, {user!.name.split(" ")[0]}</h1>
-            <p className="pv-summary">{allLinked.length
-              ? <><StatusDot tone={approvedCount ? "approved" : "pending"} />{allLinked.length} linked {allLinked.length === 1 ? "workspace" : "workspaces"}<span aria-hidden> · </span>{approvedCount ? `${approvedCount} approved` : "Awaiting approval"}</>
-              : <>Choose a service below to get started.</>}</p>
-          </section>
+          <div className="pv-stack">
+            <div className="pv-home-head">
+              <section className="pv-greeting" aria-labelledby="pv-greeting-title">
+                <p className="pv-date-eyebrow">{new Date().toLocaleDateString("en-UG", { weekday: "long", day: "numeric", month: "long" })}</p>
+                <h1 id="pv-greeting-title" className="pv-title">{greeting()}, {user!.name.split(" ")[0]}</h1>
+                <p className="pv-summary">{allLinked.length
+                  ? <><StatusDot tone={approvedCount ? "approved" : "pending"} />{allLinked.length} linked {allLinked.length === 1 ? "workspace" : "workspaces"}<span aria-hidden> · </span>{approvedCount ? `${approvedCount} approved` : "Awaiting approval"}</>
+                  : <>Choose a service below to get started.</>}</p>
+              </section>
+              <div className="pv-home-acts">
+                <button type="button" className="pv-button" onClick={() => navigate({ service: null, tab: "account" })}>Account</button>
+                <Link href="/onboarding" className="pv-button pv-button--primary"><Plus size={16} aria-hidden />Become a provider</Link>
+              </div>
+            </div>
+            {allLinked.length > 0 && <div className="pv-kpis pv-kpis--4" aria-label="Workspace summary">
+              <div className="pv-kpi pv-kpi--hero">
+                <span className="pv-well"><BriefcaseBusiness size={20} aria-hidden /></span>
+                <span className="pv-kpi-label">Linked workspaces</span>
+                <strong className="pv-kpi-value">{allLinked.length}</strong>
+                <span className="pv-kpi-sub">Across {linkedTypes.length} {linkedTypes.length === 1 ? "service" : "services"}</span>
+              </div>
+              <div className="pv-kpi">
+                <span className="pv-well pv-well--green"><CheckCircle2 size={20} aria-hidden /></span>
+                <span className="pv-kpi-label">Approved</span>
+                <strong className="pv-kpi-value">{approvedCount}</strong>
+                <span className="pv-kpi-sub pv-kpi-sub--up">Ready to work</span>
+              </div>
+              <div className="pv-kpi">
+                <span className="pv-well pv-well--gold"><Clock size={20} aria-hidden /></span>
+                <span className="pv-kpi-label">Pending review</span>
+                <strong className="pv-kpi-value">{allLinked.filter(account => statusChip(account.status).tone === "pending").length}</strong>
+                <span className="pv-kpi-sub pv-kpi-sub--gold">Awaiting approval</span>
+              </div>
+              <div className="pv-kpi">
+                <span className="pv-well pv-well--blue"><LayoutGrid size={20} aria-hidden /></span>
+                <span className="pv-kpi-label">Available services</span>
+                <strong className="pv-kpi-value">{SERVICE_ORDER.filter(key => directory!.enabled[key]).length}</strong>
+                <span className="pv-kpi-sub">Of {SERVICE_ORDER.length} Peebee services</span>
+              </div>
+            </div>}
+          </div>
           {!directory!.providerEnabled && <p className="pv-alert pv-span-all">The Provider app is awaiting activation by Peebee Admin.</p>}
           {linkedTypes.length > 0 && <section aria-labelledby="pv-yours">
-            <div className="pv-section-head"><h2 id="pv-yours" className="pv-label">Your workspaces</h2></div>
+            <div className="pv-section-head"><h2 id="pv-yours" className="pv-label">Your workspaces</h2><span className="pv-count">{allLinked.length}</span></div>
             <div className="pv-card pv-rows">{allLinked.slice().sort((a, b) => SERVICE_ORDER.indexOf(a.type) - SERVICE_ORDER.indexOf(b.type)).map(account => {
               const meta = SERVICE_META[account.type]; const Icon = meta.icon; const chip = statusChip(account.status);
               return <button type="button" key={`${account.type}:${account.id}:${account.membership}`} className="pv-row" onClick={event => openWorkspace(account.type, account, event.currentTarget)}>
