@@ -100,6 +100,20 @@ export const MODULE_PROBES: Record<string, string> = {
   money: `SELECT COUNT(*) FROM wallet_topups WHERE ${like("user_id", "prac_")}`,
   "money.pro": `SELECT COUNT(*) FROM riders WHERE ${like("user_id", "prac_")} AND pro_status = 'active'`,
   "money.luganda_audio": `SELECT COUNT(*) FROM orders WHERE list_audio_key IS NOT NULL AND ${demoCustomer}`,
+
+  "buy.hardware": `SELECT COUNT(*) FROM stores WHERE vertical = 'hardware' AND ${like("merchant_id", "prac_")}`,
+
+  care: `SELECT COUNT(*) FROM care_facilities WHERE ${like("id", "prac_")}`,
+  "care.appointments": `SELECT (SELECT COUNT(*) FROM care_appointments WHERE ${like("id", "prac_")}) + (SELECT COUNT(*) FROM care_practitioners WHERE ${like("id", "prac_")})`,
+  "care.diagnostics": `SELECT COUNT(*) FROM care_facility_services WHERE ${like("id", "prac_")}`,
+  "care.waitlist": `SELECT (SELECT COUNT(*) FROM care_waitlist WHERE ${like("id", "prac_")}) + (SELECT COUNT(*) FROM care_reminder_schedules WHERE ${like("id", "prac_")})`,
+  "care.family_wallets": `SELECT COUNT(*) FROM care_family_wallets WHERE ${like("id", "prac_")}`,
+  "care.vault": `SELECT COUNT(*) FROM care_vault_documents WHERE ${like("id", "prac_")}`,
+  "care.home_nursing": `SELECT COUNT(*) FROM care_home_visits WHERE ${like("id", "prac_")}`,
+  "care.refills": `SELECT COUNT(*) FROM care_refill_plans WHERE ${like("id", "prac_")}`,
+  "care.clinical": `SELECT COUNT(*) FROM care_clinical_encounters WHERE ${like("id", "prac_")}`,
+  "care.prescriptions": `SELECT COUNT(*) FROM care_prescriptions WHERE ${like("id", "prac_")}`,
+  "care.insurance": `SELECT COUNT(*) FROM care_insurance_policies WHERE ${like("id", "prac_")}`,
 };
 
 /** How many demo rows each module has right now. Run inside runInPractice. */

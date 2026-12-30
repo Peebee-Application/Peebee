@@ -345,5 +345,119 @@ export async function seedCare(): Promise<void> {
     );
   }
 
+  // 7. Later Care modules (waitlist, health vault, home nursing, clinical encounters, prescriptions, refills,
+  //    insurance). Each is guarded until its migration lands. Rows use `prac_` ids, belong to the demo customer
+  //    `prac_cust_amina`, and carry `is_synthetic_sandbox = 1` where the table has that flag.
+  if (await hasTable("care_waitlist")) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO care_waitlist (id, patient_user_id, practitioner_id, facility_id, affiliation_id, preferred_date, preferred_language, status)
+            VALUES ('prac_care_wl_1', 'prac_cust_amina', 'prac_care_doc_david', 'prac_care_fac_nakasero', 'prac_care_aff_3', ?, 'en', 'waiting')`,
+      args: [tomorrow],
+    });
+  }
+
+  if (await hasTable("care_vault_documents")) {
+    statements.push(
+      {
+        sql: `INSERT OR IGNORE INTO care_vault_documents (id, patient_user_id, dependant_id, document_type, title, issuer_name, storage_key, mime_type, issued_date, is_synthetic_sandbox)
+              VALUES ('prac_care_vault_1', 'prac_cust_amina', 'prac_care_dep_kato', 'vaccination_card', 'Baby Kato UNEPI vaccination card', 'Kololo Family Clinic', 'practice/care/kato-vaccination-card.pdf', 'application/pdf', ?, 1)`,
+        args: [today],
+      },
+      {
+        sql: `INSERT OR IGNORE INTO care_vault_documents (id, patient_user_id, document_type, title, issuer_name, storage_key, mime_type, issued_date, is_synthetic_sandbox)
+              VALUES ('prac_care_vault_2', 'prac_cust_amina', 'lab_result', 'Full Lipid Profile', 'Nakasero Specialist Hospital', 'practice/care/lipid-profile.pdf', 'application/pdf', ?, 1)`,
+        args: [today],
+      },
+    );
+  }
+
+  if (await hasTable("care_share_grants")) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO care_share_grants (id, pass_code, patient_user_id, practitioner_id, scopes_json, expires_at, status, is_synthetic_sandbox)
+            VALUES ('prac_care_share_1', 'PRAC-PASS-0001', 'prac_cust_amina', 'prac_care_doc_david', '["lab_result"]', datetime('now', '+2 hours'), 'active', 1)`,
+      args: [],
+    });
+  }
+
+  if (await hasTable("care_home_visits")) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO care_home_visits (id, visit_ref, patient_user_id, dependant_id, clinician_user_id, clinician_council, clinician_license_number, supervising_facility_id,
+              service_scope, scheduled_date, scheduled_time, address_text, status, is_synthetic_sandbox)
+            VALUES ('prac_care_hv_1', 'HV-PRAC-0001', 'prac_cust_amina', 'prac_care_dep_kato', 'prac_care_u_grace', 'UNMC', 'UNMC-PRAC-4421', 'prac_care_fac_kololo',
+              'postnatal_check', ?, '10:00', 'Plot 12 Kitoro Road, Entebbe', 'scheduled', 1)`,
+      args: [tomorrow],
+    });
+  }
+
+  if (await hasTable("care_clinical_consents")) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO care_clinical_consents (id, patient_user_id, practitioner_id, facility_id, scope, status)
+            VALUES ('prac_care_consent_1', 'prac_cust_amina', 'prac_care_doc_david', 'prac_care_fac_nakasero', 'intake', 'active')`,
+      args: [],
+    });
+  }
+
+  if (await hasTable("care_clinical_encounters")) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO care_clinical_encounters (id, appointment_id, patient_user_id, dependant_id, practitioner_id, facility_id, encounter_type, status,
+              chief_complaint, symptoms_json, clinician_signed_at, is_synthetic_sandbox)
+            VALUES ('prac_care_enc_1', 'prac_care_appt_1', 'prac_cust_amina', 'prac_care_dep_kato', 'prac_care_doc_sarah', 'prac_care_fac_kololo', 'in_person', 'completed',
+              'Routine child wellness check', '["mild cough"]', datetime('now'), 1)`,
+      args: [],
+    });
+  }
+
+  if ((await hasTable("care_prescriptions")) && (await hasTable("care_clinical_encounters"))) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO care_prescriptions (id, rx_ref, encounter_id, patient_user_id, practitioner_id, prescriber_reg_number, facility_id, medications_json,
+              instructions, valid_until, status, discreet_sms_code, is_synthetic_sandbox)
+            VALUES ('prac_care_rx_1', 'RX-PRAC-0001', 'prac_care_enc_1', 'prac_cust_amina', 'prac_care_doc_sarah', 'UMDPC-DOC-PRAC-101', 'prac_care_fac_kololo',
+              '[{"name":"Amoxicillin 250mg syrup","qty":1},{"name":"Paracetamol syrup","qty":1}]', 'Give as directed after meals.', ?, 'active', 'PRACRX', 1)`,
+      args: [tomorrow],
+    });
+  }
+
+  if ((await hasTable("care_pharmacy_fulfillments")) && (await hasTable("care_prescriptions"))) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO care_pharmacy_fulfillments (id, prescription_id, pharmacy_store_id, pharmacist_user_id, nda_license_number, status, supplied_items_json)
+            VALUES ('prac_care_ful_1', 'prac_care_rx_1', 'pe_lakeview_pharmacy', 'prac_m_pe_lakeview_pharmacy', 'NDA/PH/ENT/0412', 'fulfilled', '[{"name":"Amoxicillin 250mg syrup","qty":1}]')`,
+      args: [],
+    });
+  }
+
+  if ((await hasTable("care_refill_plans")) && (await hasTable("care_prescriptions"))) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO care_refill_plans (id, plan_ref, prescription_id, patient_user_id, practitioner_id, pharmacy_store_id, nda_license_number,
+              interval_days, total_authorized_refills, remaining_refills, next_refill_date, status, is_synthetic_sandbox)
+            VALUES ('prac_care_refill_1', 'RF-PRAC-0001', 'prac_care_rx_1', 'prac_cust_amina', 'prac_care_doc_david', 'pe_lakeview_pharmacy', 'NDA/PH/ENT/0412',
+              30, 6, 5, ?, 'active', 1)`,
+      args: [tomorrow],
+    });
+  }
+
+  if (await hasTable("care_insurers")) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO care_insurers (id, name, ira_license_number, status)
+            VALUES ('prac_care_ins_1', 'Practice Health Assurance', 'IRA-PRAC-001', 'active')`,
+      args: [],
+    });
+  }
+
+  if ((await hasTable("care_insurance_policies")) && (await hasTable("care_insurers"))) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO care_insurance_policies (id, insurer_id, employer_name, policy_number, beneficiary_user_id, copay_percent, valid_from, valid_until, status)
+            VALUES ('prac_care_pol_1', 'prac_care_ins_1', 'Practice Demo Ltd', 'POL-PRAC-0001', 'prac_cust_amina', 20, '2026-01-01', '2027-12-31', 'active')`,
+      args: [],
+    });
+  }
+
+  if ((await hasTable("care_insurance_claims")) && (await hasTable("care_insurance_policies")) && (await hasTable("care_clinical_encounters"))) {
+    statements.push({
+      sql: `INSERT OR IGNORE INTO care_insurance_claims (id, claim_ref, policy_id, insurer_id, encounter_id, facility_id, total_amount_ugx, insurer_covered_ugx, patient_copay_ugx, status, is_synthetic_sandbox)
+            VALUES ('prac_care_claim_1', 'CLM-PRAC-0001', 'prac_care_pol_1', 'prac_care_ins_1', 'prac_care_enc_1', 'prac_care_fac_kololo', 50000, 40000, 10000, 'approved', 1)`,
+      args: [],
+    });
+  }
+
   await runSeed(statements);
 }
