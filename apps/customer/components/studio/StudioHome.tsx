@@ -1,9 +1,8 @@
 "use client";
 
-import { BadgeCheck, CheckCircle2, ChevronRight, Clapperboard, Clock, HandCoins, Paperclip, Plus, Radio, RefreshCw, Share2, Tv, Video, WifiOff } from "lucide-react";
+import { CheckCircle2, ChevronRight, Clapperboard, Clock, HandCoins, Library, Paperclip, Plus, Radio, RefreshCw, Share2, Tv, Users, Video, WifiOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { Avatar } from "@peebee/shared/creator-studio/display";
 import { compactNumber, ugx } from "@peebee/shared/creator-studio/format";
 import { CsNotice } from "@peebee/shared/creator-studio/kit";
 import { OpenChannel } from "@peebee/shared/creator-studio/OpenChannel";
@@ -12,7 +11,7 @@ import { useMyChannel } from "@peebee/shared/creator-studio/useMyChannel";
 import { useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { BottomDrawer } from "../BottomDrawer";
 
-/** Customer Studio home (Screens 02, 03, 04, 05, 47). */
+/** Generic Stream Studio Home landing page: quick stats, earnings, Create tiles, and Manage links. */
 export default function StudioHome() {
   const { api } = useStudio();
   const router = useRouter();
@@ -35,19 +34,11 @@ export default function StudioHome() {
     return () => { active = false; };
   }, [api, channel, config, paid, broadcasts]);
 
-  // Screen 04: Retry button in bottom nav when Studio fails to load.
   useRegisterNavPrimaryAction(error && !config ? { tone: "gold", label: "Try again", icon: RefreshCw, onClick: () => reload() } : null);
 
   if (loading) {
     return (
-      <div className="sth-skel" aria-busy="true" aria-label="Loading Studio">
-        <div className="sth-skel-hero">
-          <div className="sth-skel-top">
-            <span className="sth-skel-av" />
-            <div className="sth-skel-lines"><span className="sth-skel-line" /><span className="sth-skel-line sth-skel-line--sm" /></div>
-          </div>
-          <div className="sth-skel-stats"><span /><span /><span /></div>
-        </div>
+      <div className="sth-skel" aria-busy="true" aria-label="Loading Stream Studio">
         <span className="sth-skel-bar" />
         <span className="sth-skel-head" />
         <div className="sth-skel-grid"><span /><span /><span /><span /></div>
@@ -60,7 +51,7 @@ export default function StudioHome() {
         <CsNotice tone="error" icon={<WifiOff />}>{error}</CsNotice>
         <div className="cs-empty-card">
           <span className="cs-empty-ico" aria-hidden><Clapperboard /></span>
-          <b>Channels are coming soon</b>
+          <b>Stream Studio is unavailable right now</b>
           <button type="button" onClick={() => reload()} className="cs-btn cs-btn--gold"><RefreshCw aria-hidden />Try again</button>
         </div>
       </div>
@@ -78,10 +69,10 @@ export default function StudioHome() {
     } catch { /* user cancelled share */ }
   }
 
-  const tiles: Array<{ id: string; label: string; icon: ReactNode; href?: string; onClick?: () => void; badge?: number; tone?: "live" }> = [
-    { id: "post", label: "Create a post", icon: <Plus aria-hidden />, href: "/studio/new" },
-    ...(live ? [{ id: "live", label: "Go live", icon: <Radio aria-hidden />, href: "/live", tone: "live" as const }] : []),
-    ...(broadcasts ? [{ id: "broadcasts", label: "Broadcasts", icon: <Tv aria-hidden />, href: "/studio/broadcast", badge: upcoming }] : []),
+  const createTiles: Array<{ id: string; label: string; icon: ReactNode; href?: string; onClick?: () => void; badge?: number; tone?: "live" }> = [
+    { id: "post", label: "Post", icon: <Plus aria-hidden />, href: "/studio/new" },
+    ...(live ? [{ id: "live", label: "Go Live", icon: <Radio aria-hidden />, href: "/live", tone: "live" as const }] : []),
+    ...(broadcasts ? [{ id: "broadcasts", label: "Broadcast", icon: <Tv aria-hidden />, href: "/studio/broadcast", badge: upcoming }] : []),
     { id: "attach", label: "Attach to stream", icon: <Paperclip aria-hidden />, onClick: () => setAttachOpen(true) },
   ];
 
@@ -95,21 +86,11 @@ export default function StudioHome() {
         </div>
       )}
 
-      <section className="sth-profile" aria-label="Your channel">
-        <div className="sth-id">
-          <span className="sth-av"><Avatar name={channel.displayName} url={channel.avatarUrl} size={52} /></span>
-          <div className="sth-id-copy">
-            <p className="sth-name">{channel.displayName}{channel.verified && <BadgeCheck aria-label="Verified" />}</p>
-            <p className="sth-handle">@{channel.handle}</p>
-          </div>
-          <StudioLink href={`/c/${channel.handle}`} className="sth-view">View</StudioLink>
-        </div>
-        <dl className="sth-stats">
-          <div><dt>Followers</dt><dd>{compactNumber(channel.followerCount)}</dd></div>
-          <div><dt>Posts</dt><dd>{compactNumber(channel.postCount)}</dd></div>
-          <div><dt>Members</dt><dd>{earnings ? compactNumber(earnings.members) : "–"}</dd></div>
-        </dl>
-      </section>
+      <dl className="grid grid-cols-3 gap-2.5" aria-label="Studio overview">
+        <div className="cs-wstat text-center"><dt className="text-xs font-semibold text-ink-500">Followers</dt><dd className="mt-1 text-xl font-extrabold text-ink tabular-nums">{compactNumber(channel.followerCount)}</dd></div>
+        <div className="cs-wstat text-center"><dt className="text-xs font-semibold text-ink-500">Content</dt><dd className="mt-1 text-xl font-extrabold text-ink tabular-nums">{compactNumber(channel.postCount)}</dd></div>
+        <div className="cs-wstat text-center"><dt className="text-xs font-semibold text-ink-500">Members</dt><dd className="mt-1 text-xl font-extrabold text-ink tabular-nums">{earnings ? compactNumber(earnings.members) : "–"}</dd></div>
+      </dl>
 
       {earnings && paid && (
         <StudioLink href="/studio/money" className="sth-earn" aria-label={`Earnings ${ugx(earnings.availableUgx)}`}>
@@ -128,9 +109,9 @@ export default function StudioHome() {
       )}
 
       <section aria-labelledby="studio-create">
-        <h2 id="studio-create" className="sth-sec"><Clapperboard aria-hidden />Create</h2>
+        <h2 id="studio-create" className="sth-sec"><Radio aria-hidden />Create</h2>
         <ul className="sth-grid">
-          {tiles.map((tile) => {
+          {createTiles.map((tile) => {
             const body = <>
               <span className="sth-tile-ico">{tile.icon}</span>
               <span className="sth-tile-label">{tile.label}</span>
@@ -140,6 +121,27 @@ export default function StudioHome() {
             return <li key={tile.id}>{tile.href ? <StudioLink href={tile.href} className={cls}>{body}</StudioLink> : <button type="button" className={cls} onClick={tile.onClick} aria-haspopup="dialog">{body}</button>}</li>;
           })}
         </ul>
+      </section>
+
+      <section aria-labelledby="studio-manage">
+        <h2 id="studio-manage" className="sth-sec"><Clapperboard aria-hidden />Manage</h2>
+        <div className="grid gap-2.5">
+          <StudioLink href="/studio/profile" className="sth-result">
+            <span className="sth-result-ico" aria-hidden><Clapperboard /></span>
+            <span className="sth-result-copy"><b>Channel</b><small>Branding, details & video accounts</small></span>
+            <span className="sth-result-chev" aria-hidden><ChevronRight /></span>
+          </StudioLink>
+          <StudioLink href="/studio/members" className="sth-result">
+            <span className="sth-result-ico" aria-hidden><Users /></span>
+            <span className="sth-result-copy"><b>Members</b><small>Subscribers & membership tiers</small></span>
+            <span className="sth-result-chev" aria-hidden><ChevronRight /></span>
+          </StudioLink>
+          <StudioLink href="/studio/posts" className="sth-result">
+            <span className="sth-result-ico" aria-hidden><Library /></span>
+            <span className="sth-result-copy"><b>Content</b><small>Library, drafts, scheduled & archive</small></span>
+            <span className="sth-result-chev" aria-hidden><ChevronRight /></span>
+          </StudioLink>
+        </div>
       </section>
 
       <BottomDrawer isOpen={attachOpen} onClose={() => setAttachOpen(false)} title="Attach to stream">

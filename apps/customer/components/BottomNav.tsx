@@ -192,7 +192,7 @@ function groupForPath(pathname: string): MenuGroup {
 function itemForPath(pathname: string): string | null {
     if (groupForPath(pathname) === "clarion") return clarionNavItemForPath(pathname);
     if (groupForPath(pathname) === "care") return careNavItemForPath(pathname);
-    if (groupForPath(pathname) === "studio") return studioSection(pathname).tab || "home";
+    if (groupForPath(pathname) === "studio") return studioSection(pathname).tab || null;
     if (pathname.startsWith("/spaces/")) return pathname.split("/")[2] ?? null;
     else if (pathname === "/restaurants" || pathname.startsWith("/restaurants/")) return "restaurant";
     else if (pathname === "/kitchens" || pathname.startsWith("/kitchens/")) return "kitchen";

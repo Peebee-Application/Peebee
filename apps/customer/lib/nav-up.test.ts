@@ -119,12 +119,12 @@ test("Studio: Back inside the Studio goes up to Studio home, then to the module 
 });
 
 test("Studio tabs keep the approved order", () => {
-  assert.deepEqual(STUDIO_TABS.map((t) => t.label), ["Home", "Post", "Broadcast", "Go Live", "Channel", "Members", "Content"]);
+  assert.deepEqual(STUDIO_TABS.map((t) => t.label), ["Post", "Broadcast", "Go Live", "Channel", "Members", "Content"]);
 });
 
 test("Studio paths pick their tab and header title", () => {
-  assert.deepEqual(studioSection("/studio"), { tab: "home", title: "Studio" });
-  assert.deepEqual(studioSection("/studio/"), { tab: "home", title: "Studio" });
+  assert.deepEqual(studioSection("/studio"), { tab: "", title: "Stream Studio" });
+  assert.deepEqual(studioSection("/studio/"), { tab: "", title: "Stream Studio" });
   assert.deepEqual(studioSection("/studio/posts"), { tab: "content", title: "Content" });
   assert.deepEqual(studioSection("/studio/broadcast/"), { tab: "broadcast", title: "Broadcast" });
   assert.deepEqual(studioSection("/studio/profile"), { tab: "channel", title: "Channel" });

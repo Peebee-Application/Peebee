@@ -79,7 +79,7 @@ export function drawerRooms({ labels, spaces, isEnabled }: DrawerRoomOptions): D
       id: item.id, label: item.label, href: item.href, icon: clarionIcons[item.id] ?? "megaphone", keywords: clarionWords[item.id],
     })) },
     { id: "studio", label: "Studio", href: "/studio", icon: "studio", keywords: "studio creator channel", links: [
-      ...STUDIO_TABS.filter(tab => tab.id !== "home").map(tab => ({ id: tab.id, label: tab.label, href: tab.href, icon: studioIcons[tab.id] ?? "video" })),
+      ...STUDIO_TABS.map(tab => ({ id: tab.id, label: tab.label, href: tab.href, icon: studioIcons[tab.id] ?? "video" })),
       { id: "money", label: "Money", href: "/studio/money", icon: "coins", keywords: "earnings withdraw wallet payouts" },
     ] },
     ...(spaces.enabled ? [{ id: "spaces" as const, label: spaces.label, href: "/spaces", icon: "building" as const, keywords: "spaces venue place", links: [
