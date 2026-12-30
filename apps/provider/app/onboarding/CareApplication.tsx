@@ -167,7 +167,6 @@ export function CareApplication({ refresh }: { refresh: () => void }) {
   const [linkFeeUgx, setLinkFeeUgx] = useState("50000");
 
   async function loadWorkspace() {
-    setLoading(true);
     setError("");
     try {
       const ws = await api.carePartnerWorkspace();
@@ -185,8 +184,28 @@ export function CareApplication({ refresh }: { refresh: () => void }) {
   }
 
   useEffect(() => {
-    void loadWorkspace();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let active = true;
+    api
+      .carePartnerWorkspace()
+      .then((ws) => {
+        if (!active) return;
+        setFacilities(ws.facilities ?? []);
+        setPractitioner(ws.practitioner ?? null);
+        setAffiliations(ws.affiliations ?? []);
+        if (ws.facilities?.length) {
+          setLinkFacilityId((prev) => prev || ws.facilities[0].id);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Could not load your Care registration status.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   function selectRole(next: CareRole) {
