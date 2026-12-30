@@ -305,7 +305,6 @@ export function BuyHome() {
   const voiceCleanupRef = useRef<(() => void) | null>(null);
   const imagePreviewRef = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const searchBarRef = useRef<HTMLElement>(null);
   const [bagOpen, setBagOpen] = useState(false);
   const { rootRef, statusRef } = useSpotlightPull(bagOpen);
   useBuyHomeChrome();
@@ -792,56 +791,53 @@ export function BuyHome() {
         </section>
       ) : null}
 
-      <section ref={searchBarRef} aria-label="Categories and product search">
-        <BuySearchBar
-          tabs={catNames.map((name) => ({ id: name, label: name }))}
-          activeId={activeCategory}
-          onSelect={setCategory}
-          query={query}
-          onQueryChange={handleQueryChange}
-          inputId="buy-search"
-          ariaLabel="Categories"
-          open={searchOpen}
-          onOpenChange={setSearchOpen}
-          keepOpenWhen={voiceState !== "idle" || !!imagePreviewUrl || !!searchHint}
-          containerRef={searchBarRef}
-          onImagePaste={(file) => void handleImageSearch(file)}
-          onFilterClick={() => setFilterOpen(true)}
-          filterCount={activeFilterCount(filters)}
-          onMicClick={() => { if (voiceState === "listening") stopVoiceSearch(); else void startVoiceSearch(); }}
-          micActive={voiceState !== "idle"}
-          leadingPreview={imagePreviewUrl ? <span className="filter-search-thumb"><img src={imagePreviewUrl} alt="Searched product" /></span> : undefined}
-          activeOverlay={
-            voiceState !== "idle" ? (
-              <VoiceSearchWave
-                mode={voiceState}
-                analyser={voiceAnalyser}
-                seconds={voiceSeconds}
-                interimText={interimText}
-                statusText={voiceStatus ?? undefined}
-                onStop={stopVoiceSearch}
-                onCancel={cancelVoiceSearch}
-              />
-            ) : undefined
-          }
-          trailingActions={
-            <button type="button" className="filter-search-action" aria-label="Search by image" onClick={() => { setSearchOpen(true); fileRef.current?.click(); }}>
-              <Camera className="h-[19px] w-[19px]" aria-hidden />
-            </button>
-          }
-        />
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            void handleImageSearch(e.target.files?.[0]);
-            e.target.value = "";
-          }}
-        />
-        {searchHint && <p className="buyx-sb-hint" role="status">{searchHint}</p>}
-      </section>
+      <BuySearchBar
+        tabs={catNames.map((name) => ({ id: name, label: name }))}
+        activeId={activeCategory}
+        onSelect={setCategory}
+        query={query}
+        onQueryChange={handleQueryChange}
+        inputId="buy-search"
+        ariaLabel="Categories"
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        keepOpenWhen={voiceState !== "idle" || !!imagePreviewUrl || !!searchHint}
+        onImagePaste={(file) => void handleImageSearch(file)}
+        onFilterClick={() => setFilterOpen(true)}
+        filterCount={activeFilterCount(filters)}
+        onMicClick={() => { if (voiceState === "listening") stopVoiceSearch(); else void startVoiceSearch(); }}
+        micActive={voiceState !== "idle"}
+        leadingPreview={imagePreviewUrl ? <span className="filter-search-thumb"><img src={imagePreviewUrl} alt="Searched product" /></span> : undefined}
+        activeOverlay={
+          voiceState !== "idle" ? (
+            <VoiceSearchWave
+              mode={voiceState}
+              analyser={voiceAnalyser}
+              seconds={voiceSeconds}
+              interimText={interimText}
+              statusText={voiceStatus ?? undefined}
+              onStop={stopVoiceSearch}
+              onCancel={cancelVoiceSearch}
+            />
+          ) : undefined
+        }
+        trailingActions={
+          <button type="button" className="filter-search-action" aria-label="Search by image" onClick={() => { setSearchOpen(true); fileRef.current?.click(); }}>
+            <Camera className="h-[19px] w-[19px]" aria-hidden />
+          </button>
+        }
+      />
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          void handleImageSearch(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      {searchHint && <p className="buyx-sb-hint" role="status">{searchHint}</p>}
 
       {isSearching ? (
         <section aria-label="Search results" className="buyx-sec">
