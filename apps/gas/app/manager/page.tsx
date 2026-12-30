@@ -562,12 +562,12 @@ export default function StationManagerPage() {
             ))}
           </div>
 
-          <section className="home-card !bg-black-700 text-white dark:!bg-black">
-            <p className="text-sm text-white/80">{salesPeriod === "today" ? "Today · Kampala time" : salesPeriod === "week" ? "Rolling 7 days" : salesPeriod === "month" ? "Rolling 30 days" : "All recorded sales"}</p>
-            <p className="text-4xl font-black tabular-nums text-green-400">{ugx(salesSummary?.totalRevenueUgx ?? 0)}</p>
-            <p className="mt-1 text-lg text-white/70">
+          <section className="pv-kpi pv-kpi--hero">
+            <span className="pv-kpi-label">{salesPeriod === "today" ? "Today · Kampala time" : salesPeriod === "week" ? "Rolling 7 days" : salesPeriod === "month" ? "Rolling 30 days" : "All recorded sales"}</span>
+            <strong className="pv-kpi-value" style={{ fontSize: "clamp(26px, 4vw, 34px)" }}>{ugx(salesSummary?.totalRevenueUgx ?? 0)}</strong>
+            <span className="pv-kpi-sub">
               {(salesSummary?.totalLitres ?? 0).toFixed(1)} L · {salesSummary?.totalTransactions ?? 0} refuels
-            </p>
+            </span>
           </section>
 
           <div className="grid grid-cols-2 gap-3">
@@ -644,10 +644,10 @@ export default function StationManagerPage() {
 
       {activeTab === "withdrawals" && (
         <div className="space-y-4">
-          <div className="home-card space-y-4 !bg-black-700 text-white dark:!bg-black">
+          <div className="pv-kpi pv-kpi--hero space-y-3">
             <div>
-              <span className="text-base font-semibold text-white/70">Available</span>
-              <h2 className="mt-1 text-4xl font-black tabular-nums text-white">{ugx(salesSummary?.availableBalanceUgx ?? 0)}</h2>
+              <span className="pv-kpi-label">Available</span>
+              <strong className="pv-kpi-value block mt-1" style={{ fontSize: "clamp(26px, 4vw, 34px)" }}>{ugx(salesSummary?.availableBalanceUgx ?? 0)}</strong>
             </div>
             <button
               type="button"
@@ -656,9 +656,9 @@ export default function StationManagerPage() {
                 setWithdrawAmount(String(salesSummary?.availableBalanceUgx ?? 50000));
               }}
               disabled={(salesSummary?.availableBalanceUgx ?? 0) < 5000}
-              className="flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl bg-gold text-xl font-bold text-ink-gold shadow-[var(--shadow-glow-gold)] transition active:scale-[0.98] disabled:opacity-50"
+              className="pv-button pv-button--primary pv-button--block"
             >
-              <ArrowDownToLine className="h-6 w-6" aria-hidden />
+              <ArrowDownToLine className="h-5 w-5" aria-hidden />
               <span>Withdraw</span>
             </button>
           </div>

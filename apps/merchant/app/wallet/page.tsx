@@ -90,11 +90,14 @@ export default function WalletPage() {
   return <div className="mx-page mx-page--split">
     <header><h1>Wallet</h1></header>
     <div className="mx-col mx-side">
-    <section className="rounded-[24px] border border-white/10 bg-black-900 p-5 text-center text-white dark:bg-black-900" aria-label="Balance">
-      <WalletCards className="mx-auto h-8 w-8 text-gold" aria-hidden />
-      <p className="mt-1 text-4xl font-black tabular-nums">{ugx(balance?.available ?? 0)}</p>
-      <p className="mt-1 text-base text-white/70">Available</p>
-      <p className="mt-2 text-base text-white/70">Held {ugx(balance?.held ?? 0)} · Settling {ugx(balance?.settling ?? 0)}</p>
+    <section className="pv-kpi pv-kpi--hero" aria-label="Balance">
+      <div className="flex items-center justify-between gap-3">
+        <span className="pv-well"><WalletCards size={20} aria-hidden /></span>
+        <span className="pv-chip pv-chip--gold">Business wallet</span>
+      </div>
+      <span className="pv-kpi-label">Available balance</span>
+      <strong className="pv-kpi-value" style={{ fontSize: "clamp(26px, 4vw, 34px)" }}>{ugx(balance?.available ?? 0)}</strong>
+      <span className="pv-kpi-sub">Held {ugx(balance?.held ?? 0)} · Settling {ugx(balance?.settling ?? 0)}</span>
     </section>
     {error && <p role="alert" className="flex gap-2 rounded-xl bg-red-50 p-3 text-base text-red-700 dark:bg-red-950/40 dark:text-red-300"><AlertTriangle className="h-5 w-5 shrink-0" />{error}</p>}
     {canMoveToPersonal && ((!personalWalletActive && personalWalletActivationAvailable) || (personalWalletActive && providerTransfersEnabled)) && <section className="home-card space-y-3">

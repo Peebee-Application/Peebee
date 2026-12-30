@@ -174,41 +174,31 @@ export default function EarningsPage() {
       ) : earnings ? (
         <div className="space-y-5">
           {/* 4 KPI cards */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              {
-                label: "Available balance",
-                value: `${earnings.wallet.currency} ${earnings.wallet.availableBalance.toLocaleString("en-UG")}`,
-                icon: Banknote,
-                tone: "text-green",
-              },
-              {
-                label: "Total earned",
-                value: `${earnings.wallet.currency} ${earnings.wallet.totalEarned.toLocaleString("en-UG")}`,
-                icon: TrendingUp,
-                tone: "text-gold",
-              },
-              {
-                label: "Enrollments",
-                value: String(earnings.stats.totalEnrollments),
-                icon: Users,
-                tone: "text-ink",
-              },
-              {
-                label: "Completion rate",
-                value: `${earnings.stats.completionRatePct}%`,
-                icon: BookOpen,
-                tone: "text-ink",
-              },
-            ].map((kpi) => (
-              <div key={kpi.label} className={`${cardCls} space-y-1 p-4`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-ink-500">{kpi.label}</span>
-                  <kpi.icon className={`h-4 w-4 ${kpi.tone}`} aria-hidden />
-                </div>
-                <p className="text-lg font-black text-ink sm:text-xl">{kpi.value}</p>
-              </div>
-            ))}
+          <div className="pv-kpis pv-kpis--4">
+            <div className="pv-kpi pv-kpi--hero">
+              <span className="pv-well"><Banknote size={20} aria-hidden /></span>
+              <span className="pv-kpi-label">Available balance</span>
+              <strong className="pv-kpi-value">{earnings.wallet.currency} {earnings.wallet.availableBalance.toLocaleString("en-UG")}</strong>
+              <span className="pv-kpi-sub">Pending: {earnings.wallet.currency} {earnings.wallet.pendingBalance.toLocaleString("en-UG")}</span>
+            </div>
+            <div className="pv-kpi">
+              <span className="pv-well pv-well--gold"><TrendingUp size={20} aria-hidden /></span>
+              <span className="pv-kpi-label">Total earned</span>
+              <strong className="pv-kpi-value">{earnings.wallet.currency} {earnings.wallet.totalEarned.toLocaleString("en-UG")}</strong>
+              <span className="pv-kpi-sub pv-kpi-sub--gold">Lifetime creator earnings</span>
+            </div>
+            <div className="pv-kpi">
+              <span className="pv-well pv-well--green"><Users size={20} aria-hidden /></span>
+              <span className="pv-kpi-label">Enrollments</span>
+              <strong className="pv-kpi-value">{earnings.stats.totalEnrollments}</strong>
+              <span className="pv-kpi-sub pv-kpi-sub--up">Across your courses</span>
+            </div>
+            <div className="pv-kpi">
+              <span className="pv-well pv-well--blue"><BookOpen size={20} aria-hidden /></span>
+              <span className="pv-kpi-label">Completion rate</span>
+              <strong className="pv-kpi-value">{earnings.stats.completionRatePct}%</strong>
+              <span className="pv-kpi-sub">Average learner progress</span>
+            </div>
           </div>
 
           {/* Payout Request */}

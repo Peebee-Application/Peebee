@@ -69,21 +69,21 @@ export default function ShiftPage() {
         </div>
       )}
 
-      <section className="home-card space-y-3 !bg-black-700 text-white dark:!bg-black">
-        <p className="text-sm text-white/80">Outlet today · Kampala time</p>
-        <p className="text-4xl font-black tabular-nums">{ugx(shiftSummary?.total_ugx ?? 0)}</p>
-        <p className="text-lg text-white/80">
+      <section className="pv-kpi pv-kpi--hero space-y-2">
+        <span className="pv-kpi-label">Outlet today · Kampala time</span>
+        <strong className="pv-kpi-value" style={{ fontSize: "clamp(26px, 4vw, 34px)" }}>{ugx(shiftSummary?.total_ugx ?? 0)}</strong>
+        <span className="pv-kpi-sub">
           {(shiftSummary?.total_litres ?? 0).toFixed(1)} L · {shiftSummary?.total_dispenses ?? 0} refuels
-        </p>
+        </span>
         <button
           type="button"
           onClick={() => void changeDuty()}
           disabled={!attendant || updatingDuty || role !== "attendant"}
-          className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-gold text-lg font-bold text-ink-gold active:scale-95"
+          className="pv-button pv-button--primary pv-button--block mt-2"
         >
           {attendant?.on_duty ? "Go off duty" : "Go on duty"}
         </button>
-        <p className="text-sm text-white/80">Off duty stops new fuel sales. Completed receipts stay available.</p>
+        <span className="pv-kpi-sub">Off duty stops new fuel sales. Completed receipts stay available.</span>
       </section>
 
       <section className="home-card space-y-2">

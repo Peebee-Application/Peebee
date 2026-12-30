@@ -71,12 +71,27 @@ export default function EarningsPage() {
         <>
           <div className="pz-side pz-col">{wallet}{move}</div>
           <div className="pz-col">
-            <div className="pv-stats">
-              <div className="pv-stat pv-stat--wide pv-stat--ink"><span>Paid · {data.paidJobs} {data.paidJobs === 1 ? "job" : "jobs"}</span><strong className="text-green-400">{ugx(data.paidUgx)}</strong></div>
-              <div className="pv-stat"><span>Coming up (estimated)</span><strong>{ugx(data.upcomingUgx)}</strong></div>
-              <div className="pv-stat"><span>Booked or waiting</span><strong>{data.upcomingJobs} {data.upcomingJobs === 1 ? "job" : "jobs"}</strong></div>
-              <div className="pv-stat"><span>Jobs completed</span><strong>{data.jobsCompleted}</strong></div>
-              <div className="pv-stat"><span>Average paid job</span><strong className="text-green">{data.paidJobs ? ugx(data.paidUgx / data.paidJobs) : "—"}</strong></div>
+            <div className="pv-kpis pv-kpis--4">
+              <div className="pv-kpi pv-kpi--hero">
+                <span className="pv-kpi-label">Paid · {data.paidJobs} {data.paidJobs === 1 ? "job" : "jobs"}</span>
+                <strong className="pv-kpi-value">{ugx(data.paidUgx)}</strong>
+                <span className="pv-kpi-sub">Confirmed by customers</span>
+              </div>
+              <div className="pv-kpi">
+                <span className="pv-kpi-label">Coming up (estimated)</span>
+                <strong className="pv-kpi-value">{ugx(data.upcomingUgx)}</strong>
+                <span className="pv-kpi-sub pv-kpi-sub--gold">{data.upcomingJobs} {data.upcomingJobs === 1 ? "job" : "jobs"} booked</span>
+              </div>
+              <div className="pv-kpi">
+                <span className="pv-kpi-label">Jobs completed</span>
+                <strong className="pv-kpi-value">{data.jobsCompleted}</strong>
+                <span className="pv-kpi-sub pv-kpi-sub--up">Total finished</span>
+              </div>
+              <div className="pv-kpi">
+                <span className="pv-kpi-label">Average paid job</span>
+                <strong className="pv-kpi-value">{data.paidJobs ? ugx(data.paidUgx / data.paidJobs) : "—"}</strong>
+                <span className="pv-kpi-sub">Per confirmed job</span>
+              </div>
             </div>
             <p className="text-base text-ink-500">Paid earnings reflect jobs the customer confirmed.</p>
           </div>

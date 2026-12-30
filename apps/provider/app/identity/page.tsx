@@ -100,19 +100,22 @@ export default function Identity() {
                 <p>Identity checks are currently off. You can continue using your account.</p>
               ) : (
                 <>
-                  <strong>
-                    {s.review
-                      ? "Waiting for review"
-                      : s.pending
-                        ? "Check in progress"
-                        : s.verified
-                          ? "Identity confirmed"
-                          : s.latest === "declined"
-                            ? "Check declined"
-                            : s.reason
-                              ? "A new check is needed"
-                              : "Ready to verify"}
-                  </strong>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="pv-label">Check status</span>
+                    <span className={`pv-chip ${s.verified ? "pv-chip--approved" : s.latest === "declined" ? "pv-chip--rejected" : s.review || s.pending ? "pv-chip--pending" : "pv-chip--gold"}`}>
+                      {s.review
+                        ? "Waiting for review"
+                        : s.pending
+                          ? "Check in progress"
+                          : s.verified
+                            ? "Identity confirmed"
+                            : s.latest === "declined"
+                              ? "Check declined"
+                              : s.reason
+                                ? "A new check is needed"
+                                : "Ready to verify"}
+                    </span>
+                  </div>
                   {s.pending ? (
                     <>
                       {!s.review &&

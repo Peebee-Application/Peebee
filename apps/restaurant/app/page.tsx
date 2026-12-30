@@ -373,7 +373,7 @@ function OrdersInbox() {
         <div className="pv-stat"><span>{view === "active" ? "Active" : "Shown"}</span><strong>{view === "active" ? (feed?.counts.active ?? orders.length) : orders.length}</strong></div>
         <div className="pv-stat"><span>Waiting</span><strong>{awaitingCount}</strong></div>
         <div className="pv-stat"><span>With rider</span><strong>{withRider}</strong></div>
-        <div className="pv-stat pv-stat--wide pv-stat--ink"><span>Item subtotal for orders shown</span><strong>{money(value)}</strong></div>
+        <div className="pv-kpi pv-kpi--hero pv-stat--wide"><span className="pv-kpi-label">Item subtotal for orders shown</span><strong className="pv-kpi-value">{money(value)}</strong></div>
       </div>
       {selected ? (
         <OrderCard order={selected} history={view === "history"} detail onUpdated={() => void load(undefined, true)} />

@@ -97,9 +97,30 @@ export default function MerchantOrdersPage() {
   return (
     <div className="pv-main pv-stack" data-testid="merchant-grocery-orders">
       <header className="pv-greeting">
-        <p className="pv-label">Online Grocery &amp; Store Fulfillment</p>
+        <p className="pv-date-eyebrow">Merchant Fulfillment</p>
         <h1 className="pv-title">Incoming Orders</h1>
       </header>
+
+      <div className="pv-kpis pv-kpis--3" aria-label="Order summary">
+        <div className="pv-kpi pv-kpi--hero">
+          <span className="pv-well"><Package size={20} aria-hidden /></span>
+          <span className="pv-kpi-label">Incoming orders</span>
+          <strong className="pv-kpi-value">{orders.length}</strong>
+          <span className="pv-kpi-sub">Active fulfillment queue</span>
+        </div>
+        <div className="pv-kpi">
+          <span className="pv-well pv-well--gold"><ShieldCheck size={20} aria-hidden /></span>
+          <span className="pv-kpi-label">Pending review</span>
+          <strong className="pv-kpi-value">{orders.filter((o) => o.merchant_order_status === "pending").length}</strong>
+          <span className="pv-kpi-sub pv-kpi-sub--gold">Awaiting acceptance</span>
+        </div>
+        <div className="pv-kpi">
+          <span className="pv-well pv-well--green"><Check size={20} aria-hidden /></span>
+          <span className="pv-kpi-label">Order value</span>
+          <strong className="pv-kpi-value">UGX {orders.reduce((sum, o) => sum + Number(o.estimated_total || 0), 0).toLocaleString()}</strong>
+          <span className="pv-kpi-sub pv-kpi-sub--up">Estimated total</span>
+        </div>
+      </div>
 
       {error && <p role="alert" className="pv-alert">{error}</p>}
 
