@@ -130,86 +130,127 @@ export function BuySearchBar({
     const track = trackRef.current;
     const on = track?.querySelector<HTMLElement>("[aria-selected='true']");
     if (!track || !on) return;
-    const left = on.offsetLeft - 58;
-    if (left < track.scrollLeft || on.offsetLeft + on.offsetWidth > track.scrollLeft + track.clientWidth) track.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
+    const left = on.offsetLeft - 12;
+    if (left < track.scrollLeft || on.offsetLeft + on.offsetWidth > track.scrollLeft + track.clientWidth - 60) {
+      track.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
+    }
   }, [activeId]);
 
   return (
-    <div ref={dockRef} className={`buyx-sb-dock ${className}`.trim()} data-sticky-top-bar="" data-buy-no-pull="">
-      <div ref={rootRef} className={`buyx-sb${expanded ? " is-open" : ""}`}>
-        {!expanded && tabs.length > 0 && (
-          <>
-            <div ref={trackRef} role="tablist" aria-label={ariaLabel} className="buyx-sb__track">
-              {tabs.map((tab) => (
-                <button key={tab.id || "__all"} type="button" role="tab" aria-selected={tab.id === activeId} onClick={() => onSelect(tab.id)} className={`buyx-sb__pill${tab.id === activeId ? " is-on" : ""}`}>
+    <div ref={dockRef} className={`filter-search-dock buyx-sb-dock ${className}`.trim()} data-sticky-top-bar="" data-buy-no-pull="">
+      <div ref={rootRef} className={`filter-search buyx-sb${expanded ? " is-open" : ""}`}>
+        {tabs.length > 0 && (
+          <div ref={trackRef} role="tablist" aria-label={ariaLabel} className="filter-search-tabs">
+            {tabs.map((tab) => {
+              const active = tab.id === activeId;
+              return (
+                <button
+                  key={tab.id || "__all"}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onSelect(tab.id)}
+                  className={`filter-search-tab${active ? " is-on" : ""}`}
+                >
                   {tab.label}
                 </button>
-              ))}
-            </div>
-            <span className="buyx-sb__fade is-left" aria-hidden />
-            <span className="buyx-sb__fade is-right" aria-hidden />
-          </>
-        )}
-        <button
-          type="button"
-          className="buyx-sb__search"
-          aria-label={expanded ? "Search" : "Open search"}
-          aria-expanded={expanded}
-          onClick={() => (expanded ? inputRef.current?.focus() : setOpen(true))}
-        >
-          <Search size={20} strokeWidth={2.4} aria-hidden />
-        </button>
-        {expanded && (
-          <div className="buyx-sb__field">
-            {activeOverlay ?? (
-              <>
-                {leadingPreview}
-                <input
-                  ref={inputRef}
-                  id={inputId}
-                  type="search"
-                  value={query}
-                  placeholder={placeholder}
-                  aria-label={placeholder}
-                  onChange={(e) => onQueryChange(e.target.value)}
-                  onPaste={(e) => {
-                    if (!onImagePaste) return;
-                    for (const item of Array.from(e.clipboardData?.items ?? [])) {
-                      if (item.type.startsWith("image/")) { const f = item.getAsFile(); if (f) { e.preventDefault(); onImagePaste(f); return; } }
-                    }
-                  }}
-                  onKeyDown={(e) => { if (e.key === "Escape") { onQueryChange(""); setOpen(false); } }}
-                  className="buyx-sb__input"
-                />
-                {query.length > 0 && (
-                  <button type="button" className="buyx-sb__btn" aria-label="Clear search" onClick={() => { onQueryChange(""); inputRef.current?.focus(); }}>
-                    <X size={17} aria-hidden />
-                  </button>
-                )}
-                {trailingActions}
-              </>
-            )}
+              );
+            })}
           </div>
         )}
-        <div className="buyx-sb__end">
-          {!expanded && onFilterClick && (
+
+        <div className={`filter-search-drawer${expanded ? " field-box" : ""}`}>
+          {expanded && activeOverlay ? (
+            activeOverlay
+          ) : (
             <>
-              <button type="button" className="buyx-sb__btn" aria-label={filterCount > 0 ? `Filters, ${filterCount} active` : "Filters"} onClick={onFilterClick}>
-                <SlidersHorizontal size={20} strokeWidth={2.3} aria-hidden />
-                {filterCount > 0 && <span className="buyx-sb__badge">{filterCount}</span>}
+              <button
+                type="button"
+                className="filter-search-trigger"
+                aria-label={expanded ? "Search" : filterCount > 0 ? `Open search (${filterCount} active filter${filterCount === 1 ? "" : "s"})` : "Open search"}
+                aria-expanded={expanded}
+                onClick={() => (expanded ? inputRef.current?.focus() : setOpen(true))}
+              >
+                <Search size={21} strokeWidth={2.2} aria-hidden />
+                {!expanded && filterCount > 0 && <span className="filter-search-badge">{filterCount}</span>}
               </button>
-              <i className="buyx-sb__div" aria-hidden />
+
+              {expanded && (
+                <>
+                  {leadingPreview}
+                  <input
+                    ref={inputRef}
+                    id={inputId}
+                    type="search"
+                    value={query}
+                    placeholder={placeholder}
+                    aria-label={placeholder}
+                    onChange={(e) => onQueryChange(e.target.value)}
+                    onPaste={(e) => {
+                      if (!onImagePaste) return;
+                      for (const item of Array.from(e.clipboardData?.items ?? [])) {
+                        if (item.type.startsWith("image/")) {
+                          const f = item.getAsFile();
+                          if (f) {
+                            e.preventDefault();
+                            onImagePaste(f);
+                            return;
+                          }
+                        }
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        onQueryChange("");
+                        setOpen(false);
+                      }
+                    }}
+                    className="filter-search-input"
+                  />
+                  {query.length > 0 && (
+                    <button
+                      type="button"
+                      className="filter-search-clear"
+                      aria-label="Clear search"
+                      onClick={() => {
+                        onQueryChange("");
+                        inputRef.current?.focus();
+                      }}
+                    >
+                      <X size={17} aria-hidden />
+                    </button>
+                  )}
+                  {trailingActions}
+                  {onFilterClick && (
+                    <button
+                      type="button"
+                      className="filter-search-action filter-search-filter-trigger"
+                      aria-label={filterCount > 0 ? `Filters, ${filterCount} active` : "Filters"}
+                      onClick={onFilterClick}
+                    >
+                      <SlidersHorizontal size={19} strokeWidth={2.2} aria-hidden />
+                      {filterCount > 0 && <span className="filter-search-badge">{filterCount}</span>}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`filter-search-action${micOn ? " is-live" : ""}`}
+                    aria-label={micOn ? "Stop voice search" : "Search by voice"}
+                    aria-pressed={micOn}
+                    onClick={() => {
+                      if (onMicClick) onMicClick();
+                      else {
+                        setOpen(true);
+                        speech.toggle();
+                      }
+                    }}
+                  >
+                    <Mic size={19} strokeWidth={2.2} aria-hidden />
+                  </button>
+                </>
+              )}
             </>
           )}
-          <button
-            type="button"
-            className={`buyx-sb__btn buyx-sb__mic${micOn ? " is-live" : ""}`}
-            aria-label={micOn ? "Stop voice search" : "Search by voice"}
-            aria-pressed={micOn}
-            onClick={() => { if (onMicClick) onMicClick(); else { setOpen(true); speech.toggle(); } }}
-          >
-            <Mic size={20} strokeWidth={2.3} aria-hidden />
-          </button>
         </div>
       </div>
     </div>
