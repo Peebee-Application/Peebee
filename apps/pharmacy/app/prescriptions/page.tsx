@@ -184,8 +184,32 @@ function PrescriptionsWorkbench({ pharmacyId }: { pharmacyId: string }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><FileText className="h-7 w-7 text-gold" aria-hidden /> Prescriptions</h1>
-        <button type="button" onClick={() => void load()} aria-label="Refresh" className="flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border-faint)] text-ink"><RefreshCw className="h-6 w-6" aria-hidden /></button>
+        <div>
+          <p className="pv-date-eyebrow">Pharmacy</p>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-ink"><FileText className="h-6 w-6 text-gold" aria-hidden /> Prescriptions</h1>
+        </div>
+        <button type="button" onClick={() => void load()} aria-label="Refresh" className="pv-icon-button"><RefreshCw className="h-5 w-5" aria-hidden /></button>
+      </div>
+
+      <div className="pv-kpis pv-kpis--3" aria-label="Prescription summary">
+        <div className="pv-kpi pv-kpi--hero">
+          <span className="pv-well"><Clock size={20} aria-hidden /></span>
+          <span className="pv-kpi-label">Awaiting review</span>
+          <strong className="pv-kpi-value">{cases.filter((c) => c.status === "pending_review").length}</strong>
+          <span className="pv-kpi-sub">Needs pharmacist quote</span>
+        </div>
+        <div className="pv-kpi">
+          <span className="pv-well pv-well--blue"><FileCheck size={20} aria-hidden /></span>
+          <span className="pv-kpi-label">Quote sent</span>
+          <strong className="pv-kpi-value">{cases.filter((c) => c.status === "priced_ready").length}</strong>
+          <span className="pv-kpi-sub">Waiting on patient</span>
+        </div>
+        <div className="pv-kpi">
+          <span className="pv-well pv-well--green"><CheckCircle2 size={20} aria-hidden /></span>
+          <span className="pv-kpi-label">Finished</span>
+          <strong className="pv-kpi-value">{cases.filter((c) => !["pending_review", "priced_ready"].includes(c.status)).length}</strong>
+          <span className="pv-kpi-sub pv-kpi-sub--up">Dispensed / closed</span>
+        </div>
       </div>
 
       {notice && (

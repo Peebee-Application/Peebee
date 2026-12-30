@@ -40,9 +40,37 @@ export default function JobsPage() {
   return (
     <div className={providerHosted ? "pz-page pz-master" : "space-y-4"}>
       {providerHosted ? (
-        <header className="pz-head"><div><p className="pz-kicker">Your work</p><h1 className="pz-title">Jobs</h1></div></header>
+        <header className="pz-head"><div><p className="pv-date-eyebrow">Your work</p><h1 className="pz-title">Jobs</h1></div></header>
       ) : (
         <h1 className="flex items-center gap-2 text-2xl font-black text-ink"><Briefcase className="h-7 w-7 text-gold" aria-hidden /> Jobs</h1>
+      )}
+      {jobs && (
+        <div className={`pv-kpis pv-kpis--4${providerHosted ? " pz-full" : ""}`} aria-label="Jobs summary">
+          <div className="pv-kpi pv-kpi--hero">
+            <span className="pv-well"><Briefcase size={20} aria-hidden /></span>
+            <span className="pv-kpi-label">Total jobs</span>
+            <strong className="pv-kpi-value">{jobs.length}</strong>
+            <span className="pv-kpi-sub">All requests</span>
+          </div>
+          <div className="pv-kpi">
+            <span className="pv-well pv-well--gold"><Clock size={20} aria-hidden /></span>
+            <span className="pv-kpi-label">Active</span>
+            <strong className="pv-kpi-value">{count("active")}</strong>
+            <span className="pv-kpi-sub pv-kpi-sub--gold">In progress</span>
+          </div>
+          <div className="pv-kpi">
+            <span className="pv-well pv-well--green"><MapPin size={20} aria-hidden /></span>
+            <span className="pv-kpi-label">Completed</span>
+            <strong className="pv-kpi-value">{count("done")}</strong>
+            <span className="pv-kpi-sub pv-kpi-sub--up">Finished jobs</span>
+          </div>
+          <div className="pv-kpi">
+            <span className="pv-well pv-well--muted"><Briefcase size={20} aria-hidden /></span>
+            <span className="pv-kpi-label">Closed</span>
+            <strong className="pv-kpi-value">{count("closed")}</strong>
+            <span className="pv-kpi-sub">Cancelled / expired</span>
+          </div>
+        </div>
       )}
       <div className={providerHosted ? "pz-col" : "space-y-4"}>
         <FilterSearchBar

@@ -376,38 +376,59 @@ export default function MenuPage() {
   return (
     <div className="pz-page">
       <header className="pz-head">
-        <h1 className="pz-title min-w-0 flex-1 truncate">Menu</h1>
-        <button
-          type="button"
-          disabled={!menu}
-          onClick={() =>
-            openEditor(
-              null,
-              selectedSection === "all" || selectedSection === "none" || selectedSection === "signature"
-                ? null
-                : selectedSection,
-            )
-          }
-          className="flex min-h-14 shrink-0 items-center gap-2 rounded-full bg-gold px-5 text-lg font-bold text-ink-gold disabled:opacity-50"
-        >
-          <Plus size={24} />
-          Add dish
-        </button>
-      </header>
-      {menu && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-base">
-          <p className="text-ink-500">
-            {items.length} dish{items.length === 1 ? "" : "es"} ·{" "}
-            {items.filter((item) => item.available).length} available
-          </p>
+        <div className="min-w-0 flex-1">
+          <p className="pv-date-eyebrow">Food &amp; Kitchen</p>
+          <h1 className="pz-title truncate">Menu</h1>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {menu && (
+            <button
+              type="button"
+              onClick={() => setManaging(true)}
+              className="pv-button"
+            >
+              <Settings2 size={16} aria-hidden />
+              Sections
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setManaging(true)}
-            className="flex min-h-12 items-center gap-2 text-base font-bold text-gold"
+            disabled={!menu}
+            onClick={() =>
+              openEditor(
+                null,
+                selectedSection === "all" || selectedSection === "none" || selectedSection === "signature"
+                  ? null
+                  : selectedSection,
+              )
+            }
+            className="pv-button pv-button--primary"
           >
-            <Settings2 size={20} />
-            Sections
+            <Plus size={16} aria-hidden />
+            Add dish
           </button>
+        </div>
+      </header>
+      {menu && (
+        <div className="pv-kpis pv-kpis--3" aria-label="Menu summary">
+          <div className="pv-kpi pv-kpi--hero">
+            <span className="pv-well"><UtensilsCrossed size={20} aria-hidden /></span>
+            <span className="pv-kpi-label">Total dishes</span>
+            <strong className="pv-kpi-value">{items.length}</strong>
+            <span className="pv-kpi-sub">{items.filter((item) => item.available).length} available now</span>
+          </div>
+          <div className="pv-kpi">
+            <span className="pv-well pv-well--green"><Star size={20} aria-hidden /></span>
+            <span className="pv-kpi-label">Available</span>
+            <strong className="pv-kpi-value">{items.filter((item) => item.available).length}</strong>
+            <span className="pv-kpi-sub pv-kpi-sub--up">Live on customer app</span>
+          </div>
+          <div className="pv-kpi">
+            <span className="pv-well pv-well--gold"><FolderOpen size={20} aria-hidden /></span>
+            <span className="pv-kpi-label">Sections</span>
+            <strong className="pv-kpi-value">{menu.categories.length}</strong>
+            <span className="pv-kpi-sub">Menu categories</span>
+          </div>
         </div>
       )}
       {notice && (
