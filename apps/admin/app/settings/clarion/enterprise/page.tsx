@@ -4,7 +4,24 @@ import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, PhoneCall, RefreshCw, ShieldCheck } from "lucide-react";
 import { CARD, Field, Pill, SectionHead, SwitchRow } from "../../../../components/channels/ui";
 import { SettingsPageShell } from "../../../../components/SettingsPageShell";
-import { api, errorMessage } from "../../../../lib/api";
+import { getStoredToken, errorMessage } from "../../../../lib/api";
+
+const API_BASE = `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1`;
+
+async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers ?? {}),
+    },
+  });
+  const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+  if (!res.ok) throw new Error(data.message ?? data.error ?? `Request failed (${res.status})`);
+  return data as T;
+}
 
 interface EnterpriseConfigState {
   environment: "live" | "sandbox";
@@ -54,7 +71,7 @@ export default function ClarionEnterpriseAdminPage() {
   async function load() {
     setBusy(true);
     try {
-      const data = await api<EnterpriseConfigState>("/admin/clarion/enterprise/config");
+      const data = await adminFetch<EnterpriseConfigState>("/admin/clarion/enterprise/config");
       setCfg(data);
     } catch (e) {
       setStatus({ ok: false, msg: errorMessage(e) });
@@ -72,7 +89,7 @@ export default function ClarionEnterpriseAdminPage() {
     setBusy(true);
     setStatus(null);
     try {
-      const next = await api<EnterpriseConfigState>("/admin/clarion/enterprise/config", {
+      const next = await adminFetch<EnterpriseConfigState>("/admin/clarion/enterprise/config", {
         method: "PUT",
         body: JSON.stringify(patch),
       });
@@ -89,7 +106,7 @@ export default function ClarionEnterpriseAdminPage() {
     setSimBusy(true);
     try {
       setSimLog((prev) => [...prev, { dir: "in", text: simText || "(dial)" }]);
-      const res = await api<{ dialect: string; end: boolean; message: string }>("/admin/clarion/ussd/simulate", {
+      const res = await adminFetch<{ dialect: string; end: boolean; message: string }>("/admin/clarion/ussd/simulate", {
         method: "POST",
         body: JSON.stringify({ sessionId: simSession, phoneNumber: simPhone, text: simText }),
       });
