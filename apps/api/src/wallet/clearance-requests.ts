@@ -22,7 +22,7 @@ import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { hasTable } from "../lib/schema.js";
 import { getClearanceRequestSettings, getPlatformEnvironment } from "../lib/settings.js";
-import { debitWallet, resolveCustomerByIdentifier } from "./service.js";
+import { primaryWalletMovementStatements, resolveCustomerByIdentifier } from "./service.js";
 import { initiateCollection, paymentProviderErrorResponse, paymentProviderHttpStatus } from "../payments/service.js";
 import type { PurposeAccountCategory } from "./purpose-accounts.js";
 
@@ -257,6 +257,41 @@ clearanceRequestRoutes.post("/clearance-requests", async (c) => {
     return c.json({ error: "self_request", message: "You cannot send a clearance request to yourself." }, 400);
   }
 
+  if (data.order_id && (await hasTable("orders"))) {
+    const ordRes = await db.execute({
+      sql: `SELECT customer_id, stage, COALESCE(final_total, estimated_total, 0) AS total FROM orders WHERE id = ?`,
+      args: [data.order_id],
+    });
+    const ord = ordRes.rows[0] as Record<string, unknown> | undefined;
+    if (!ord) return c.json({ error: "order_not_found", message: "Linked order not found." }, 404);
+    if (String(ord.customer_id) !== requesterId) {
+      return c.json({ error: "forbidden", message: "You can only request clearance for your own order." }, 403);
+    }
+    if (!["Create", "Fund"].includes(String(ord.stage))) {
+      return c.json({ error: "order_not_payable", message: "This order is no longer awaiting payment." }, 409);
+    }
+    const expectedTotal = Math.round(Number(ord.total ?? 0));
+    if (expectedTotal > 0 && data.amount_ugx !== expectedTotal) {
+      return c.json({
+        error: "amount_mismatch",
+        expected_amount_ugx: expectedTotal,
+        message: "Clearance amount must match the linked order total.",
+      }, 400);
+    }
+  }
+
+  if (data.list_id && (await hasTable("lists"))) {
+    const listRes = await db.execute({
+      sql: `SELECT customer_id FROM lists WHERE id = ?`,
+      args: [data.list_id],
+    });
+    const listRow = listRes.rows[0] as Record<string, unknown> | undefined;
+    if (!listRow) return c.json({ error: "list_not_found", message: "Linked list not found." }, 404);
+    if (String(listRow.customer_id) !== requesterId) {
+      return c.json({ error: "forbidden", message: "You can only request clearance for your own shopping list." }, 403);
+    }
+  }
+
   // Hydrate items from an existing Peebee shopping list if `list_id` was supplied without explicit items
   let items = data.items.map((it) => ({
     name: it.name,
@@ -266,12 +301,12 @@ clearanceRequestRoutes.post("/clearance-requests", async (c) => {
   }));
   if (data.list_id && items.length === 0 && (await hasTable("list_items"))) {
     const liRes = await db.execute({
-      sql: `SELECT name, quantity, unit_cost FROM list_items WHERE list_id = ? ORDER BY position ASC, rowid ASC`,
+      sql: `SELECT name, quantity, unit_price FROM list_items WHERE list_id = ? ORDER BY rowid ASC`,
       args: [data.list_id],
     });
     items = liRes.rows.map((row) => {
       const qty = Number(row.quantity ?? 1) || 1;
-      const unit = Number(row.unit_cost ?? 0) || 0;
+      const unit = Number(row.unit_price ?? 0) || 0;
       return { name: String(row.name ?? "Item"), quantity: qty, unit_price_ugx: unit, line_total_ugx: Math.round(qty * unit) };
     });
   }
@@ -368,24 +403,52 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
   const items = parseItems(reqRow.items_json);
   const medicalPrivate = Number(reqRow.is_medical_private ?? 0) === 1 || isCareMode(mode);
 
-  // 1. Collect / debit funds from the payer's chosen source
-  let paidSourceId: string | null = null;
-
-  if (payment_source === "sandbox") {
-    if (env !== "sandbox") {
-      return c.json({ error: "real_funding_required", message: "In live mode, pay via Wallet, Purpose Account, Care Account, or Mobile Money." }, 400);
+  // 1. Mobile money collections are asynchronous — never mark paid or dispatch before confirmation.
+  if (payment_source === "mtn_momo" || payment_source === "airtel_money") {
+    if (!phone_number) return c.json({ error: "phone_required", message: "Enter your MTN MoMo or Airtel Money number." }, 400);
+    try {
+      const col = await initiateCollection({
+        referenceId: receiptRef,
+        msisdn: phone_number,
+        amount: amountUgx,
+        narrative: `Peebee Clearance: ${String(reqRow.title)}`,
+        method: "mobile_money",
+        forceMock: env === "sandbox",
+      });
+      return c.json({
+        pending: true,
+        payment_ref: col.providerRef || receiptRef,
+        ...(col.redirectUrl ? { redirect_url: col.redirectUrl } : {}),
+        message: "Complete mobile money approval to finish clearing this request. Order dispatch starts once confirmed.",
+      }, 202);
+    } catch (err) {
+      return c.json(paymentProviderErrorResponse(err, "Mobile Money payment failed."), paymentProviderHttpStatus(err));
     }
-  } else if (payment_source === "wallet") {
-    const remaining = await debitWallet(payerId, amountUgx, {
-      type: "order_payment",
+  }
+
+  if (payment_source === "sandbox" && env !== "sandbox") {
+    return c.json({ error: "real_funding_required", message: "In live mode, pay via Wallet, Purpose Account, Care Account, or Mobile Money." }, 400);
+  }
+
+  // 2. Build atomic debit statements for the chosen internal source
+  let paidSourceId: string | null = null;
+  const debitStmts: Array<{ sql: string; args?: unknown[] }> = [];
+
+  if (payment_source === "wallet") {
+    const stmts = await primaryWalletMovementStatements({
+      userId: payerId,
+      amount: amountUgx,
       environment: env,
+      type: "order_payment",
+      orderId: reqRow.order_id ? String(reqRow.order_id) : undefined,
       note: `Cleared Peebee ${mode}: ${String(reqRow.title)}`,
       actorId: payerId,
       idempotencyKey: receiptRef,
     });
-    if (remaining === null) {
-      return c.json({ error: "insufficient_wallet_balance", message: "Your Peebee Wallet balance is too low." }, 402);
+    if (!stmts) {
+      return c.json({ error: "personal_wallet_inactive", message: "Activate your Peebee Wallet first." }, 409);
     }
+    debitStmts.push(...stmts);
   } else if (payment_source === "purpose_account") {
     if (!purpose_account_id) return c.json({ error: "purpose_account_required", message: "Select a Purpose Account." }, 400);
     if (!(await hasTable("purpose_accounts"))) return c.json({ error: "migration_pending" }, 503);
@@ -393,6 +456,9 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
     const pRes = await db.execute({ sql: `SELECT * FROM purpose_accounts WHERE id = ? AND status = 'active'`, args: [purpose_account_id] });
     const pAcc = pRes.rows[0];
     if (!pAcc) return c.json({ error: "purpose_account_not_found", message: "Active Purpose Account not found." }, 404);
+    if ((pAcc.environment === "sandbox" || pAcc.environment === "live") && pAcc.environment !== env) {
+      return c.json({ error: "purpose_account_not_found", message: "Active Purpose Account not found in this environment." }, 404);
+    }
     if (String(pAcc.owner_user_id) !== payerId) {
       const mRes = await db.execute({
         sql: `SELECT can_spend, role FROM purpose_account_members WHERE account_id = ? AND user_id = ? AND status = 'active'`,
@@ -420,11 +486,15 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
     }
 
     const txId = newId("patx");
-    const stmts: Array<{ sql: string; args?: unknown[] }> = [
+    debitStmts.push(
       {
         sql: `UPDATE purpose_accounts SET balance_ugx = balance_ugx - ?, updated_at = datetime('now')
-              WHERE id = ? AND balance_ugx >= ?`,
-        args: [amountUgx, purpose_account_id, amountUgx],
+              WHERE id = ? AND status = 'active' AND balance_ugx >= ?
+                AND (SELECT COALESCE(SUM(amount_ugx), 0)
+                     FROM purpose_account_transactions
+                     WHERE account_id = ? AND tx_type = 'spend'
+                       AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')) + ? <= monthly_limit_ugx`,
+        args: [amountUgx, purpose_account_id, amountUgx, purpose_account_id, amountUgx],
       },
       requireChangedRow,
       {
@@ -444,21 +514,16 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
           medicalPrivate ? null : `Cleared request: ${String(reqRow.title)}`,
         ],
       },
-    ];
+    );
     if (!medicalPrivate && items.length > 0) {
       for (const it of items) {
-        stmts.push({
+        debitStmts.push({
           sql: `INSERT INTO purpose_account_receipt_items
                 (id, transaction_id, account_id, item_name, item_category, quantity, unit_price_ugx, line_total_ugx)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           args: [newId("pait"), txId, purpose_account_id, it.name, category, it.quantity, it.unit_price_ugx, it.line_total_ugx],
         });
       }
-    }
-    try {
-      await executeBatch(stmts);
-    } catch {
-      return c.json({ error: "insufficient_balance", message: "Purpose Account balance is too low." }, 402);
     }
     paidSourceId = purpose_account_id;
   } else if (payment_source === "family_care_account") {
@@ -467,81 +532,84 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
     }
     if (!family_care_account_id) return c.json({ error: "family_care_account_required", message: "Select a Family Care Account." }, 400);
     const faRes = await db.execute({
-      sql: `SELECT id, sponsor_user_id, balance_ugx, monthly_limit_ugx FROM care_family_wallets WHERE id = ? AND status = 'active'`,
+      sql: `SELECT id, sponsor_user_id, beneficiary_user_id, balance_ugx, monthly_limit_ugx FROM care_family_wallets WHERE id = ? AND status = 'active'`,
       args: [family_care_account_id],
     });
     const fa = faRes.rows[0];
     if (!fa) return c.json({ error: "family_care_account_not_found" }, 404);
+
+    let authorized = String(fa.sponsor_user_id) === payerId;
+    if (!authorized && (await hasTable("care_family_account_members"))) {
+      const mRes = await db.execute({
+        sql: `SELECT role, can_spend FROM care_family_account_members
+              WHERE account_id = ? AND user_id = ? AND status = 'active'`,
+        args: [family_care_account_id, payerId],
+      });
+      const mem = mRes.rows[0];
+      if (mem && (String(mem.role) === "manager" || Number(mem.can_spend) === 1)) {
+        authorized = true;
+      }
+    }
+    if (!authorized) {
+      return c.json({ error: "forbidden", message: "You are not authorized to pay from this Family Care Account." }, 403);
+    }
+
     const spentRes = await db.execute({
       sql: `SELECT COALESCE(SUM(amount_ugx), 0) AS total FROM care_family_wallet_ledger
-            WHERE wallet_id = ? AND entry_type = 'payment' AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')`,
+            WHERE wallet_id = ? AND entry_type = 'facility_settlement' AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')`,
       args: [family_care_account_id],
     });
     if (Number(spentRes.rows[0]?.total ?? 0) + amountUgx > Number(fa.monthly_limit_ugx ?? 500_000)) {
       return c.json({ error: "monthly_limit_exceeded", message: "Family Care Account monthly limit exceeded." }, 409);
     }
-    try {
-      await executeBatch([
-        {
-          sql: `UPDATE care_family_wallets SET balance_ugx = balance_ugx - ?, updated_at = datetime('now')
-                WHERE id = ? AND balance_ugx >= ?`,
-          args: [amountUgx, family_care_account_id, amountUgx],
-        },
-        requireChangedRow,
-        {
-          sql: `INSERT INTO care_family_wallet_ledger (id, wallet_id, entry_type, amount_ugx, facility_name, receipt_ref)
-                VALUES (?, ?, 'payment', ?, ?, ?)`,
-          args: [
-            newId("care"),
-            family_care_account_id,
-            amountUgx,
-            reqRow.merchant_or_facility_name ? String(reqRow.merchant_or_facility_name) : "Verified Care Facility",
-            receiptRef,
-          ],
-        },
-      ]);
-    } catch {
-      return c.json({ error: "insufficient_balance", message: "Family Care Account balance is too low." }, 402);
-    }
+    debitStmts.push(
+      {
+        sql: `UPDATE care_family_wallets SET balance_ugx = balance_ugx - ?, updated_at = datetime('now')
+              WHERE id = ? AND status = 'active' AND balance_ugx >= ?
+                AND (SELECT COALESCE(SUM(amount_ugx), 0)
+                     FROM care_family_wallet_ledger
+                     WHERE wallet_id = ? AND entry_type = 'facility_settlement'
+                       AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')) + ? <= monthly_limit_ugx`,
+        args: [amountUgx, family_care_account_id, amountUgx, family_care_account_id, amountUgx],
+      },
+      requireChangedRow,
+      {
+        sql: `INSERT INTO care_family_wallet_ledger (id, wallet_id, entry_type, amount_ugx, facility_name, receipt_ref)
+              VALUES (?, ?, 'facility_settlement', ?, ?, ?)`,
+        args: [
+          newId("care"),
+          family_care_account_id,
+          amountUgx,
+          reqRow.merchant_or_facility_name ? String(reqRow.merchant_or_facility_name) : "Verified Care Facility",
+          receiptRef,
+        ],
+      },
+    );
     paidSourceId = family_care_account_id;
-  } else {
-    if (!phone_number) return c.json({ error: "phone_required", message: "Enter your MTN MoMo or Airtel Money number." }, 400);
-    try {
-      const col = await initiateCollection({
-        referenceId: receiptRef,
-        msisdn: phone_number,
-        amount: amountUgx,
-        narrative: `Peebee Clearance: ${String(reqRow.title)}`,
-        method: "mobile_money",
-        forceMock: env === "sandbox",
-      });
-      if (col.redirectUrl) {
-        return c.json({
-          pending: true,
-          payment_ref: col.providerRef || receiptRef,
-          redirect_url: col.redirectUrl,
-          message: "Authorize the payment to finish clearing this request.",
-        }, 202);
-      }
-      paidSourceId = col.providerRef ?? receiptRef;
-    } catch (err) {
-      return c.json(paymentProviderErrorResponse(err, "Mobile Money payment failed."), paymentProviderHttpStatus(err));
-    }
   }
 
-  // 2. Advance linked Peebee Order OR create a paid rider-dispatchable Order from a Peebee List!
+  // 3. Prepare linked/new Peebee Order dispatch & escrow collection statements inside the same atomic batch
   let dispatchedOrderId: string | null = reqRow.order_id ? String(reqRow.order_id) : null;
   let orderDispatched = false;
+  const orderStmts: Array<{ sql: string; args?: unknown[] }> = [];
+  const hasPaymentsTable = await hasTable("payments");
 
   if (dispatchedOrderId && (await hasTable("orders"))) {
-    const upd = await db.execute({
+    orderStmts.push({
       sql: `UPDATE orders
             SET stage = CASE WHEN rider_id IS NULL THEN 'Match' ELSE 'Shop' END,
                 updated_at = datetime('now')
             WHERE id = ? AND stage IN ('Create', 'Fund')`,
       args: [dispatchedOrderId],
     });
-    if ((upd.rowsAffected ?? 0) > 0) orderDispatched = true;
+    if (hasPaymentsTable) {
+      orderStmts.push({
+        sql: `INSERT INTO payments (id, order_id, type, provider, provider_ref, amount, currency, status)
+              VALUES (?, ?, 'collection', ?, ?, ?, 'UGX', 'successful')`,
+        args: [newId("pay"), dispatchedOrderId, payment_source === "wallet" ? "wallet" : payment_source, receiptRef, amountUgx],
+      });
+    }
+    orderDispatched = true;
   } else if (reqRow.list_id && (await hasTable("orders"))) {
     const listId = String(reqRow.list_id);
     const existing = await db.execute({
@@ -550,15 +618,22 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
     });
     if (existing.rows[0]) {
       dispatchedOrderId = String(existing.rows[0].id);
-      await db.execute({
+      orderStmts.push({
         sql: `UPDATE orders SET stage = CASE WHEN rider_id IS NULL THEN 'Match' ELSE 'Shop' END, updated_at = datetime('now')
               WHERE id = ? AND stage IN ('Create', 'Fund')`,
         args: [dispatchedOrderId],
       });
+      if (hasPaymentsTable) {
+        orderStmts.push({
+          sql: `INSERT INTO payments (id, order_id, type, provider, provider_ref, amount, currency, status)
+                VALUES (?, ?, 'collection', ?, ?, ?, 'UGX', 'successful')`,
+          args: [newId("pay"), dispatchedOrderId, payment_source === "wallet" ? "wallet" : payment_source, receiptRef, amountUgx],
+        });
+      }
       orderDispatched = true;
     } else {
       dispatchedOrderId = newId("ord");
-      await db.execute({
+      orderStmts.push({
         sql: `INSERT INTO orders (
                 id, list_id, customer_id, stage, type, payment_rail, estimated_total, delivery_fee,
                 destination_address, environment, is_ride
@@ -574,18 +649,41 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
           mode === "ride" ? 1 : 0,
         ],
       });
+      if (hasPaymentsTable) {
+        orderStmts.push({
+          sql: `INSERT INTO payments (id, order_id, type, provider, provider_ref, amount, currency, status)
+                VALUES (?, ?, 'collection', ?, ?, ?, 'UGX', 'successful')`,
+          args: [newId("pay"), dispatchedOrderId, payment_source === "wallet" ? "wallet" : payment_source, receiptRef, amountUgx],
+        });
+      }
       orderDispatched = true;
     }
   }
 
-  // 3. Mark clearance request as PAID
-  await db.execute({
-    sql: `UPDATE clearance_requests
-          SET status = 'paid', paid_source = ?, paid_source_id = ?, receipt_ref = ?,
-              order_id = COALESCE(?, order_id), paid_at = datetime('now'), updated_at = datetime('now')
-          WHERE id = ? AND status = 'pending'`,
-    args: [payment_source, paidSourceId, receiptRef, dispatchedOrderId, id],
-  });
+  // 4. Atomically claim clearance_requests pending -> paid, debit source, dispatch order & record escrow collection
+  try {
+    await executeBatch([
+      {
+        sql: `UPDATE clearance_requests
+              SET status = 'paid', paid_source = ?, paid_source_id = ?, receipt_ref = ?,
+                  order_id = COALESCE(?, order_id), paid_at = datetime('now'), updated_at = datetime('now')
+              WHERE id = ? AND payer_user_id = ? AND status = 'pending'`,
+        args: [payment_source, paidSourceId, receiptRef, dispatchedOrderId, id, payerId],
+      },
+      requireChangedRow,
+      ...debitStmts,
+      ...orderStmts,
+    ]);
+  } catch {
+    const fresh = await db.execute({ sql: `SELECT status FROM clearance_requests WHERE id = ?`, args: [id] });
+    if (String(fresh.rows[0]?.status ?? "") !== "pending") {
+      return c.json({ error: "not_pending", message: "This clearance request has already been processed." }, 409);
+    }
+    return c.json({
+      error: "insufficient_balance",
+      message: "Insufficient balance or monthly limit reached for the selected payment source.",
+    }, 402);
+  }
 
   await notifyUser(
     requesterId,

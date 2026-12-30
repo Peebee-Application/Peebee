@@ -182,6 +182,20 @@ vipAdjustmentRoutes.post("/admin/car/vip-adjustments/:adjustmentId/review", requ
             AND NOT EXISTS (SELECT 1 FROM travel_charges WHERE order_id = ?)`,
       args: [`vip-refund:${adjustmentId}`, id, amount, id, amount, id, id, id, environment, recipient, id, environment, id],
     }, requireChangedRow, ...movements, {
+      sql: `UPDATE order_fees
+            SET service_fee = CAST(ROUND(service_fee * MAX(0, COALESCE((SELECT final_total FROM orders WHERE id = ?), (SELECT estimated_total FROM orders WHERE id = ?)) - ?) / MAX(1, COALESCE((SELECT final_total FROM orders WHERE id = ?), (SELECT estimated_total FROM orders WHERE id = ?)))) AS INTEGER),
+                processing_fee_customer = CAST(ROUND(processing_fee_customer * MAX(0, COALESCE((SELECT final_total FROM orders WHERE id = ?), (SELECT estimated_total FROM orders WHERE id = ?)) - ?) / MAX(1, COALESCE((SELECT final_total FROM orders WHERE id = ?), (SELECT estimated_total FROM orders WHERE id = ?)))) AS INTEGER),
+                processing_fee_rider = CAST(ROUND(processing_fee_rider * MAX(0, COALESCE((SELECT final_total FROM orders WHERE id = ?), (SELECT estimated_total FROM orders WHERE id = ?)) - ?) / MAX(1, COALESCE((SELECT final_total FROM orders WHERE id = ?), (SELECT estimated_total FROM orders WHERE id = ?)))) AS INTEGER),
+                delivery_commission = CAST(ROUND(delivery_commission * MAX(0, COALESCE((SELECT final_total FROM orders WHERE id = ?), (SELECT estimated_total FROM orders WHERE id = ?)) - ?) / MAX(1, COALESCE((SELECT final_total FROM orders WHERE id = ?), (SELECT estimated_total FROM orders WHERE id = ?)))) AS INTEGER)
+            WHERE order_id = ?`,
+      args: [
+        id, id, amount, id, id,
+        id, id, amount, id, id,
+        id, id, amount, id, id,
+        id, id, amount, id, id,
+        id,
+      ],
+    }, {
       sql: "UPDATE orders SET final_total = MAX(0, COALESCE(final_total, estimated_total) - ?) WHERE id = ?",
       args: [amount, id],
     });

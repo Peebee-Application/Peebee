@@ -17,9 +17,9 @@ import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
 import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { newId } from "../lib/ids.js";
-import { hasTable } from "../lib/schema.js";
-import { getPlatformEnvironment, getPurposeAccountSettings } from "../lib/settings.js";
-import { creditWallet, debitWallet, resolveCustomerByIdentifier } from "./service.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
+import { getPlatformEnvironment, getPurposeAccountSettings, type PlatformEnvironment } from "../lib/settings.js";
+import { getTotalCustomerWalletBalance, getWalletCap, primaryWalletMovementStatements, resolveCustomerByIdentifier } from "./service.js";
 import { initiateCollection, paymentProviderErrorResponse, paymentProviderHttpStatus } from "../payments/service.js";
 
 export const PURPOSE_ACCOUNT_CATEGORIES = [
@@ -80,6 +80,7 @@ type PurposeAccess = {
   balanceUgx: number;
   monthlyLimitUgx: number;
   status: string;
+  environment?: PlatformEnvironment;
   sourceFamilyAccountId: string | null;
   role: "owner" | "manager" | "funder" | "spender";
   canFund: boolean;
@@ -88,13 +89,16 @@ type PurposeAccess = {
   canManage: boolean;
 };
 
-async function getPurposeAccess(accountId: string, userId: string): Promise<PurposeAccess | null> {
+async function getPurposeAccess(accountId: string, userId: string, env?: PlatformEnvironment): Promise<PurposeAccess | null> {
   const accRes = await db.execute({
     sql: `SELECT * FROM purpose_accounts WHERE id = ?`,
     args: [accountId],
   });
   const acc = accRes.rows[0];
   if (!acc) return null;
+  const accountEnv: PlatformEnvironment | undefined =
+    acc.environment === "sandbox" || acc.environment === "live" ? acc.environment : undefined;
+  if (env && accountEnv && accountEnv !== env) return null;
 
   const base = {
     accountId: String(acc.id),
@@ -108,6 +112,7 @@ async function getPurposeAccess(accountId: string, userId: string): Promise<Purp
     balanceUgx: Number(acc.balance_ugx ?? 0),
     monthlyLimitUgx: Number(acc.monthly_limit_ugx ?? 500_000),
     status: String(acc.status ?? "active"),
+    environment: accountEnv,
     sourceFamilyAccountId: acc.source_family_account_id ? String(acc.source_family_account_id) : null,
   };
 
@@ -222,20 +227,37 @@ export async function creditPurposeAccountFromCareRelease(input: {
       accountId = newId("pacc");
       created = true;
       const settings = await getPurposeAccountSettings();
+      const env = await getPlatformEnvironment();
+      const hasEnvCol = await hasColumn("purpose_accounts", "environment");
       const primaryOwner = input.managerUserIds[0] || input.beneficiaryUserId;
       await db.execute({
-        sql: `INSERT INTO purpose_accounts (
-                id, owner_user_id, name, purpose_note, restriction_mode, allowed_categories_json,
-                balance_ugx, monthly_limit_ugx, status, source_family_account_id
-              ) VALUES (?, ?, ?, ?, 'monitor_only', '[]', 0, ?, 'active', ?)`,
-        args: [
-          accountId,
-          primaryOwner,
-          accountName,
-          `Monitored Peebee-only spend account funded from ${input.sourceAccountLabel}`,
-          Math.max(settings.defaultMonthlyLimitUgx, input.amountUgx),
-          input.sourceFamilyAccountId,
-        ],
+        sql: hasEnvCol
+          ? `INSERT INTO purpose_accounts (
+               id, owner_user_id, name, purpose_note, restriction_mode, allowed_categories_json,
+               balance_ugx, monthly_limit_ugx, status, source_family_account_id, environment
+             ) VALUES (?, ?, ?, ?, 'monitor_only', '[]', 0, ?, 'active', ?, ?)`
+          : `INSERT INTO purpose_accounts (
+               id, owner_user_id, name, purpose_note, restriction_mode, allowed_categories_json,
+               balance_ugx, monthly_limit_ugx, status, source_family_account_id
+             ) VALUES (?, ?, ?, ?, 'monitor_only', '[]', 0, ?, 'active', ?)`,
+        args: hasEnvCol
+          ? [
+              accountId,
+              primaryOwner,
+              accountName,
+              `Monitored Peebee-only spend account funded from ${input.sourceAccountLabel}`,
+              Math.max(settings.defaultMonthlyLimitUgx, input.amountUgx),
+              input.sourceFamilyAccountId,
+              env,
+            ]
+          : [
+              accountId,
+              primaryOwner,
+              accountName,
+              `Monitored Peebee-only spend account funded from ${input.sourceAccountLabel}`,
+              Math.max(settings.defaultMonthlyLimitUgx, input.amountUgx),
+              input.sourceFamilyAccountId,
+            ],
       });
 
       // Attach beneficiary as spender
@@ -301,13 +323,16 @@ purposeAccountRoutes.get("/wallet/purpose-accounts", async (c) => {
     return c.json({ enabled: true, available: false, accounts: [], categories: PURPOSE_ACCOUNT_CATEGORIES });
   }
 
+  const env = await getPlatformEnvironment();
+  const hasEnvCol = await hasColumn("purpose_accounts", "environment");
   const accRes = await db.execute({
     sql: `SELECT DISTINCT pa.*
           FROM purpose_accounts pa
           LEFT JOIN purpose_account_members m ON m.account_id = pa.id AND m.user_id = ? AND m.status = 'active'
           WHERE (pa.owner_user_id = ? OR m.user_id IS NOT NULL) AND pa.status != 'closed'
+            ${hasEnvCol ? "AND pa.environment = ?" : ""}
           ORDER BY pa.created_at DESC`,
-    args: [userId, userId],
+    args: hasEnvCol ? [userId, userId, env] : [userId, userId],
   });
 
   const accounts = await Promise.all(
@@ -478,12 +503,21 @@ purposeAccountRoutes.post("/wallet/purpose-accounts", async (c) => {
   const limit = monthly_limit_ugx ?? settings.defaultMonthlyLimitUgx;
   const uniqueCats = Array.from(new Set(allowed_categories));
 
+  const env = await getPlatformEnvironment();
+  const hasEnvCol = await hasColumn("purpose_accounts", "environment");
   await db.execute({
-    sql: `INSERT INTO purpose_accounts (
-            id, owner_user_id, name, purpose_note, restriction_mode, allowed_categories_json,
-            balance_ugx, monthly_limit_ugx, status
-          ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'active')`,
-    args: [id, userId, name, purpose_note ?? null, restriction_mode, JSON.stringify(uniqueCats), limit],
+    sql: hasEnvCol
+      ? `INSERT INTO purpose_accounts (
+           id, owner_user_id, name, purpose_note, restriction_mode, allowed_categories_json,
+           balance_ugx, monthly_limit_ugx, status, environment
+         ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'active', ?)`
+      : `INSERT INTO purpose_accounts (
+           id, owner_user_id, name, purpose_note, restriction_mode, allowed_categories_json,
+           balance_ugx, monthly_limit_ugx, status
+         ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'active')`,
+    args: hasEnvCol
+      ? [id, userId, name, purpose_note ?? null, restriction_mode, JSON.stringify(uniqueCats), limit, env]
+      : [id, userId, name, purpose_note ?? null, restriction_mode, JSON.stringify(uniqueCats), limit],
   });
 
   if (spenderUserId) {
@@ -619,8 +653,9 @@ purposeAccountRoutes.post("/wallet/purpose-accounts/:id/fund", async (c) => {
   if (!userId) return c.json({ error: "unauthorized" }, 401);
   if (!(await hasPurposeTables())) return c.json({ error: "migration_pending" }, 503);
 
+  const env = await getPlatformEnvironment();
   const id = c.req.param("id");
-  const access = await getPurposeAccess(id, userId);
+  const access = await getPurposeAccess(id, userId, env);
   if (!access || !access.canFund) return c.json({ error: "forbidden", message: "You do not have permission to fund this Purpose Account." }, 403);
   if (access.status !== "active") return c.json({ error: "account_not_active", message: "This Purpose Account is frozen or closed." }, 409);
 
@@ -633,66 +668,83 @@ purposeAccountRoutes.post("/wallet/purpose-accounts/:id/fund", async (c) => {
   if (!body.success) return c.json({ error: "invalid_payload", issues: body.error.issues }, 400);
 
   const { amount_ugx, funding_source, phone_number, note } = body.data;
-  const env = await getPlatformEnvironment();
   const receiptRef = makeRef("PFND");
 
   if (funding_source === "sandbox") {
     if (env !== "sandbox") {
       return c.json({ error: "real_funding_required", message: "In live mode, fund using your Peebee Wallet or Mobile Money." }, 400);
     }
-  } else if (funding_source === "wallet") {
-    const remaining = await debitWallet(userId, amount_ugx, {
-      type: "transfer_out",
-      environment: env,
-      note: `Purpose Account funding: ${access.name}`,
-    });
-    if (remaining === null) {
-      return c.json({ error: "insufficient_wallet_balance", message: "Your Peebee Wallet balance is too low for this transfer." }, 402);
-    }
-  } else {
-    if (!phone_number) {
-      return c.json({ error: "phone_required", message: "Enter your MTN MoMo or Airtel Money number." }, 400);
-    }
-    try {
-      const col = await initiateCollection({
-        referenceId: receiptRef,
-        msisdn: phone_number,
-        amount: amount_ugx,
-        narrative: `Fund Peebee Purpose Account: ${access.name}`,
-        method: "mobile_money",
-        forceMock: env === "sandbox",
-      });
-      if (col.redirectUrl) {
-        return c.json({
-          pending: true,
-          payment_ref: col.providerRef || receiptRef,
-          redirect_url: col.redirectUrl,
-          message: "Complete payment authorization to finish funding this Purpose Account.",
-        }, 202);
-      }
-    } catch (err) {
-      return c.json(paymentProviderErrorResponse(err, "Mobile Money collection failed."), paymentProviderHttpStatus(err));
-    }
+    await executeBatch([
+      {
+        sql: `UPDATE purpose_accounts SET balance_ugx = balance_ugx + ?, updated_at = datetime('now') WHERE id = ? AND status = 'active'`,
+        args: [amount_ugx, id],
+      },
+      requireChangedRow,
+      {
+        sql: `INSERT INTO purpose_account_transactions
+              (id, account_id, actor_user_id, tx_type, amount_ugx, receipt_ref, note)
+              VALUES (?, ?, ?, 'fund', ?, ?, ?)`,
+        args: [newId("patx"), id, userId, amount_ugx, receiptRef, note ?? "Funded via sandbox"],
+      },
+    ]);
+    return c.json({ ok: true, receipt_ref: receiptRef, balance_ugx: access.balanceUgx + amount_ugx });
   }
 
-  await executeBatch([
-    {
-      sql: `UPDATE purpose_accounts SET balance_ugx = balance_ugx + ?, updated_at = datetime('now') WHERE id = ?`,
-      args: [amount_ugx, id],
-    },
-    {
-      sql: `INSERT INTO purpose_account_transactions
-            (id, account_id, actor_user_id, tx_type, amount_ugx, receipt_ref, note)
-            VALUES (?, ?, ?, 'fund', ?, ?, ?)`,
-      args: [newId("patx"), id, userId, amount_ugx, receiptRef, note ?? `Funded via ${funding_source}`],
-    },
-  ]);
+  if (funding_source === "wallet") {
+    const debitStmts = await primaryWalletMovementStatements({
+      userId,
+      amount: amount_ugx,
+      environment: env,
+      type: "order_payment",
+      note: `Purpose Account funding: ${access.name}`,
+      idempotencyKey: receiptRef,
+    });
+    if (!debitStmts) {
+      return c.json({ error: "personal_wallet_inactive", message: "Activate your Peebee Wallet before funding a Purpose Account." }, 409);
+    }
+    try {
+      await executeBatch([
+        ...debitStmts,
+        {
+          sql: `UPDATE purpose_accounts SET balance_ugx = balance_ugx + ?, updated_at = datetime('now') WHERE id = ? AND status = 'active'`,
+          args: [amount_ugx, id],
+        },
+        requireChangedRow,
+        {
+          sql: `INSERT INTO purpose_account_transactions
+                (id, account_id, actor_user_id, tx_type, amount_ugx, receipt_ref, note)
+                VALUES (?, ?, ?, 'fund', ?, ?, ?)`,
+          args: [newId("patx"), id, userId, amount_ugx, receiptRef, note ?? "Funded via wallet"],
+        },
+      ]);
+    } catch {
+      return c.json({ error: "insufficient_wallet_balance", message: "Your Peebee Wallet balance is too low for this transfer." }, 402);
+    }
+    return c.json({ ok: true, receipt_ref: receiptRef, balance_ugx: access.balanceUgx + amount_ugx });
+  }
 
-  return c.json({
-    ok: true,
-    receipt_ref: receiptRef,
-    balance_ugx: access.balanceUgx + amount_ugx,
-  });
+  if (!phone_number) {
+    return c.json({ error: "phone_required", message: "Enter your MTN MoMo or Airtel Money number." }, 400);
+  }
+  try {
+    const col = await initiateCollection({
+      referenceId: receiptRef,
+      msisdn: phone_number,
+      amount: amount_ugx,
+      narrative: `Fund Peebee Purpose Account: ${access.name}`,
+      method: "mobile_money",
+      forceMock: env === "sandbox",
+    });
+    // Never credit a Purpose Account before the mobile money provider confirms payment.
+    return c.json({
+      pending: true,
+      payment_ref: col.providerRef || receiptRef,
+      ...(col.redirectUrl ? { redirect_url: col.redirectUrl } : {}),
+      message: "Complete mobile money approval to finish funding this Purpose Account. Balance updates once confirmed.",
+    }, 202);
+  } catch (err) {
+    return c.json(paymentProviderErrorResponse(err, "Mobile Money collection failed."), paymentProviderHttpStatus(err));
+  }
 });
 
 /**
@@ -705,8 +757,9 @@ purposeAccountRoutes.post("/wallet/purpose-accounts/:id/spend", async (c) => {
   if (!userId) return c.json({ error: "unauthorized" }, 401);
   if (!(await hasPurposeTables())) return c.json({ error: "migration_pending" }, 503);
 
+  const env = await getPlatformEnvironment();
   const id = c.req.param("id");
-  const access = await getPurposeAccess(id, userId);
+  const access = await getPurposeAccess(id, userId, env);
   if (!access || !access.canSpend) {
     return c.json({ error: "forbidden", message: "You are not authorized to spend from this Purpose Account." }, 403);
   }
@@ -733,6 +786,17 @@ purposeAccountRoutes.post("/wallet/purpose-accounts/:id/spend", async (c) => {
   if (!body.success) return c.json({ error: "invalid_payload", issues: body.error.issues }, 400);
 
   const { amount_ugx, category, merchant_name, order_id, note, items } = body.data;
+  if (items.length > 0) {
+    const itemsTotal = items.reduce((sum, it) => sum + it.line_total_ugx, 0);
+    if (itemsTotal !== amount_ugx) {
+      return c.json({
+        error: "items_total_mismatch",
+        items_total_ugx: itemsTotal,
+        amount_ugx,
+        message: "Itemized receipt totals must match the spend amount.",
+      }, 400);
+    }
+  }
 
   // Enforce category lock on the order category AND any item-level category
   if (access.restrictionMode === "category_locked") {
@@ -778,8 +842,12 @@ purposeAccountRoutes.post("/wallet/purpose-accounts/:id/spend", async (c) => {
   const stmts: Array<{ sql: string; args?: unknown[] }> = [
     {
       sql: `UPDATE purpose_accounts SET balance_ugx = balance_ugx - ?, updated_at = datetime('now')
-            WHERE id = ? AND balance_ugx >= ?`,
-      args: [amount_ugx, id, amount_ugx],
+            WHERE id = ? AND status = 'active' AND balance_ugx >= ?
+              AND (SELECT COALESCE(SUM(amount_ugx), 0)
+                   FROM purpose_account_transactions
+                   WHERE account_id = ? AND tx_type = 'spend'
+                     AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')) + ? <= monthly_limit_ugx`,
+      args: [amount_ugx, id, amount_ugx, id, amount_ugx],
     },
     requireChangedRow,
     {
@@ -859,8 +927,9 @@ purposeAccountRoutes.post("/wallet/purpose-accounts/:id/return-to-funder", async
   if (!userId) return c.json({ error: "unauthorized" }, 401);
   if (!(await hasPurposeTables())) return c.json({ error: "migration_pending" }, 503);
 
+  const env = await getPlatformEnvironment();
   const id = c.req.param("id");
-  const access = await getPurposeAccess(id, userId);
+  const access = await getPurposeAccess(id, userId, env);
   if (!access || !access.canManage) {
     return c.json({ error: "forbidden", message: "Only the account owner or manager can return unused funds." }, 403);
   }
@@ -876,8 +945,37 @@ purposeAccountRoutes.post("/wallet/purpose-accounts/:id/return-to-funder", async
     return c.json({ error: "insufficient_balance", message: "Purpose Account balance is too low." }, 402);
   }
 
-  const env = await getPlatformEnvironment();
+  if (env === "live" && !access.environment) {
+    const sandboxFunded = await db.execute({
+      sql: `SELECT 1 FROM purpose_account_transactions WHERE account_id = ? AND tx_type = 'fund' AND note = 'Funded via sandbox' LIMIT 1`,
+      args: [id],
+    });
+    if (sandboxFunded.rows.length > 0) {
+      return c.json({ error: "sandbox_funds_cannot_return_live", message: "Funds added in sandbox mode cannot be returned to a live wallet." }, 403);
+    }
+  }
+
+  const [{ cap }, totalOwnerBalance] = await Promise.all([
+    getWalletCap(access.ownerUserId),
+    getTotalCustomerWalletBalance(access.ownerUserId, env),
+  ]);
+  if (totalOwnerBalance + amount_ugx > cap) {
+    return c.json({ error: "recipient_cap_exceeded", message: "Returning that amount would exceed the funder's wallet balance limit." }, 409);
+  }
+
   const receiptRef = makeRef("PRET");
+  const creditStmts = await primaryWalletMovementStatements({
+    userId: access.ownerUserId,
+    amount: amount_ugx,
+    environment: env,
+    type: "refund",
+    note: `Returned from Purpose Account: ${access.name}`,
+    actorId: userId,
+    idempotencyKey: receiptRef,
+  });
+  if (!creditStmts) {
+    return c.json({ error: "wallet_unavailable" }, 409);
+  }
 
   try {
     await executeBatch([
@@ -893,16 +991,11 @@ purposeAccountRoutes.post("/wallet/purpose-accounts/:id/return-to-funder", async
               VALUES (?, ?, ?, 'return_to_funder', ?, ?, ?)`,
         args: [newId("patx"), id, userId, amount_ugx, receiptRef, note ?? "Returned unused funds to funder Peebee Wallet"],
       },
+      ...creditStmts,
     ]);
   } catch {
     return c.json({ error: "insufficient_balance" }, 402);
   }
-
-  await creditWallet(access.ownerUserId, amount_ugx, {
-    type: "transfer_in",
-    environment: env,
-    note: `Returned from Purpose Account: ${access.name}`,
-  });
 
   return c.json({
     ok: true,

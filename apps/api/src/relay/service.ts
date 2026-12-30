@@ -1880,7 +1880,18 @@ export async function approveIncidentCompensation(input: {
   }
   const order = await orderRow(String(existing.order_id));
   if (!order) throw new RelayError(404, "not_found", "Order not found.");
+  const orderId = String(order.id);
   const env = order.environment === "sandbox" ? "sandbox" : "live";
+  const [collectedRes, refundedRes] = await Promise.all([
+    db.execute({ sql: "SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE order_id = ? AND type = 'collection' AND status = 'successful'", args: [orderId] }),
+    db.execute({ sql: "SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE order_id = ? AND type = 'refund' AND status = 'successful'", args: [orderId] }),
+  ]);
+  const collected = Number((collectedRes.rows[0] as Row | undefined)?.total ?? 0);
+  const alreadyRefunded = Number((refundedRes.rows[0] as Row | undefined)?.total ?? 0);
+  const remainingEscrow = Math.max(0, collected - alreadyRefunded);
+  if (input.amount > 0 && collected > 0 && input.amount > remainingEscrow) {
+    throw new RelayError(409, "compensation_exceeds_escrow", `Compensation cannot exceed remaining collected escrow (UGX ${remainingEscrow.toLocaleString("en-UG")}).`);
+  }
   const claimed = await db.execute({
     sql: `UPDATE parcel_incidents SET compensation_amount = ?, compensation_approved_by = ?, compensation_approved_at = datetime('now'),
           resolution_note = COALESCE(resolution_note || ' | ', '') || ?, status = 'resolved', updated_at = datetime('now')
@@ -1889,15 +1900,22 @@ export async function approveIncidentCompensation(input: {
   });
   if (!claimed.rowsAffected) throw new RelayError(409, "already_compensated", "Compensation has already been approved for this incident.");
   if (input.amount > 0 && order.customer_id) {
+    // Record the refund payment row first so sponsored travel_charges trigger
+    // `travel_payment_refund` returns funds to the issuer instead of silently dropping.
+    await db.execute({
+      sql: `INSERT INTO payments (id, order_id, type, provider, provider_ref, amount, currency, status)
+            VALUES (?, ?, 'refund', 'wallet', ?, ?, 'UGX', 'successful')`,
+      args: [newId("pay"), orderId, `parcel-incident:${input.incidentId}`, input.amount],
+    });
     const { refundToWallet } = await import("../wallet/service.js");
     await refundToWallet(String(order.customer_id), input.amount, {
-      orderId: String(order.id),
+      orderId,
       environment: env,
       note: `Parcel incident compensation (${input.incidentId}): ${input.note}`,
       actorId: input.financeActorId,
     });
   }
-  await logOrderEvent(String(order.id), `Finance approved compensation of UGX ${input.amount.toLocaleString("en-UG")} for incident ${input.incidentId}`, input.financeActorId);
+  await logOrderEvent(orderId, `Finance approved compensation of UGX ${input.amount.toLocaleString("en-UG")} for incident ${input.incidentId}`, input.financeActorId);
   return (await db.execute({ sql: "SELECT * FROM parcel_incidents WHERE id = ?", args: [input.incidentId] })).rows[0] as Row;
 }
 
