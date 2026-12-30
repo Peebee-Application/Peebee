@@ -92,7 +92,8 @@ clarionEnterpriseAdminRoutes.put("/admin/clarion/enterprise/config", ...adminGat
     return c.json({ error: "invalid_range", message: "groupSizeMin must be less than or equal to groupSizeMax." }, 400);
   }
 
-  const updates: Array<[string, string]> = [];
+  type SettingKey = Parameters<typeof setSetting>[0];
+  const updates: Array<[SettingKey, string]> = [];
   if (input.enterpriseGroupsSandboxEnabled !== undefined) updates.push(["clarion_enterprise_groups_sandbox_enabled", input.enterpriseGroupsSandboxEnabled ? "1" : "0"]);
   if (input.enterpriseGroupsLiveEnabled !== undefined) updates.push(["clarion_enterprise_groups_live_enabled", input.enterpriseGroupsLiveEnabled ? "1" : "0"]);
   if (input.groupSizeMin !== undefined) updates.push(["clarion_enterprise_group_size_min", String(input.groupSizeMin)]);

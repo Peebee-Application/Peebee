@@ -181,7 +181,7 @@ clarionPassbookRoutes.get("/clarion/passbooks/:id", requireAuth, async (c) => {
   if (!cfg.schema.externalPassbooks || !cfg.externalPassbookEnabled) {
     return c.json({ error: "feature_disabled", message: "External Loan Passbook is disabled." }, 503);
   }
-  const detail = await computePassbookDetail(c.req.param("id"));
+  const detail = await computePassbookDetail(c.req.param("id")!);
   if (!detail || detail.environment !== cfg.environment) {
     return c.json({ error: "not_found", message: "Passbook not found." }, 404);
   }
@@ -213,7 +213,7 @@ clarionPassbookRoutes.post("/clarion/passbooks/:id/entries", requireAuth, async 
   if (!cfg.schema.externalPassbooks || !cfg.externalPassbookEnabled) {
     return c.json({ error: "feature_disabled", message: "External Loan Passbook is disabled." }, 503);
   }
-  const passbookId = c.req.param("id");
+  const passbookId = c.req.param("id")!;
   const pb = await first("SELECT * FROM clarion_external_loan_passbooks WHERE id = ? AND environment = ?", [passbookId, cfg.environment]);
   if (!pb) return c.json({ error: "not_found", message: "Passbook not found." }, 404);
 
@@ -266,8 +266,8 @@ clarionPassbookRoutes.post("/clarion/passbooks/:id/entries/:entryId/attest", req
   if (!cfg.schema.externalPassbooks || !cfg.externalPassbookEnabled) {
     return c.json({ error: "feature_disabled", message: "External Loan Passbook is disabled." }, 503);
   }
-  const passbookId = c.req.param("id");
-  const entryId = c.req.param("entryId");
+  const passbookId = c.req.param("id")!;
+  const entryId = c.req.param("entryId")!;
   const userId = c.get("user").sub as string;
   const pb = await first("SELECT * FROM clarion_external_loan_passbooks WHERE id = ? AND environment = ?", [passbookId, cfg.environment]);
   if (!pb) return c.json({ error: "not_found", message: "Passbook not found." }, 404);

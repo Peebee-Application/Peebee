@@ -36,7 +36,7 @@ async function requireActiveGroupMember(groupId: string, userId: string) {
 }
 
 clarionEnterpriseGroupRoutes.get("/clarion/groups/:groupId/enterprise", requireAuth, async (c) => {
-  const groupId = c.req.param("groupId");
+  const groupId = c.req.param("groupId")!;
   const userId = c.get("user").sub as string;
   const member = await requireActiveGroupMember(groupId, userId);
   if (!member) return c.json({ error: "forbidden", message: "Active group membership required." }, 403);
@@ -191,7 +191,7 @@ const profileSchema = z.object({
 }).strict();
 
 clarionEnterpriseGroupRoutes.put("/clarion/groups/:groupId/enterprise/profile", requireAuth, async (c) => {
-  const groupId = c.req.param("groupId");
+  const groupId = c.req.param("groupId")!;
   const userId = c.get("user").sub as string;
   const member = await requireActiveGroupMember(groupId, userId);
   if (!member || (member.role !== "owner" && member.role !== "moderator")) {
@@ -247,7 +247,7 @@ const inclusionSchema = z.object({
 }).strict();
 
 clarionEnterpriseGroupRoutes.put("/clarion/groups/:groupId/enterprise/my-inclusion", requireAuth, async (c) => {
-  const groupId = c.req.param("groupId");
+  const groupId = c.req.param("groupId")!;
   const userId = c.get("user").sub as string;
   const member = await requireActiveGroupMember(groupId, userId);
   if (!member) return c.json({ error: "forbidden", message: "Active group membership required." }, 403);
@@ -276,8 +276,8 @@ clarionEnterpriseGroupRoutes.put("/clarion/groups/:groupId/enterprise/my-inclusi
 });
 
 clarionEnterpriseGroupRoutes.post("/clarion/groups/:groupId/enterprise/members/:targetUserId/attest-local-id", requireAuth, async (c) => {
-  const groupId = c.req.param("groupId");
-  const targetUserId = c.req.param("targetUserId");
+  const groupId = c.req.param("groupId")!;
+  const targetUserId = c.req.param("targetUserId")!;
   const actorId = c.get("user").sub as string;
   const member = await requireActiveGroupMember(groupId, actorId);
   if (!member || (member.role !== "owner" && member.role !== "moderator")) {
@@ -313,7 +313,7 @@ clarionEnterpriseGroupRoutes.post("/clarion/groups/:groupId/enterprise/members/:
 
 // Dual-handshake Group <-> Circle link enforcing matching environment isolation
 clarionEnterpriseGroupRoutes.post("/clarion/groups/:groupId/enterprise/circle-links", requireAuth, async (c) => {
-  const groupId = c.req.param("groupId");
+  const groupId = c.req.param("groupId")!;
   const userId = c.get("user").sub as string;
   const member = await requireActiveGroupMember(groupId, userId);
   if (!member || member.role !== "owner") {
@@ -349,8 +349,8 @@ clarionEnterpriseGroupRoutes.post("/clarion/groups/:groupId/enterprise/circle-li
 });
 
 clarionEnterpriseGroupRoutes.post("/clarion/groups/:groupId/enterprise/circle-links/:linkId/confirm", requireAuth, async (c) => {
-  const groupId = c.req.param("groupId");
-  const linkId = c.req.param("linkId");
+  const groupId = c.req.param("groupId")!;
+  const linkId = c.req.param("linkId")!;
   const userId = c.get("user").sub as string;
   const link = await first(
     "SELECT id, circle_id, environment, status FROM clarion_group_circle_links WHERE id = ? AND group_id = ?",

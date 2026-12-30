@@ -113,8 +113,8 @@ clarionUssdRoutes.post("/clarion/circles/:circleId/cash/:entryId/member-confirm"
   if (!(await hasTable("clarion_circle_cash_member_confirmations"))) {
     return c.json({ error: "migration_pending", message: "Apply migration 0378 first." }, 503);
   }
-  const circleId = c.req.param("circleId");
-  const entryId = c.req.param("entryId");
+  const circleId = c.req.param("circleId")!;
+  const entryId = c.req.param("entryId")!;
   const userId = c.get("user").sub as string;
   const entry = await first(
     "SELECT id, member_id, submitted_by FROM clarion_circle_cash_entries WHERE id = ? AND circle_id = ?",

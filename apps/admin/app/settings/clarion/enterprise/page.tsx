@@ -108,6 +108,7 @@ export default function ClarionEnterpriseAdminPage() {
     <SettingsPageShell
       title="Enterprise Groups & USSD"
       description="Neutral community enterprise group readiness, non-custodial external loan passbooks, daily cashbook, and PIN-protected USSD gateway controls."
+      loading={!cfg && busy}
     >
       {status && (
         <div className="mb-4 flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
@@ -121,19 +122,19 @@ export default function ClarionEnterpriseAdminPage() {
       ) : (
         <div className="space-y-6">
           <section className={CARD}>
-            <SectionHead title="Manual D1 Schema Readiness" icon={ShieldCheck} />
+            <SectionHead title="Manual D1 Schema Readiness" icon={<ShieldCheck className="h-4 w-4" />} />
             <div className="mt-3 flex flex-wrap gap-2">
-              <Pill label={`0375 Enterprise Groups: ${cfg.schema.enterpriseGroups ? "Ready" : "Pending"}`} />
-              <Pill label={`0376 External Passbooks: ${cfg.schema.externalPassbooks ? "Ready" : "Pending"}`} />
-              <Pill label={`0377 Daily Cashbook: ${cfg.schema.dailyCashbook ? "Ready" : "Pending"}`} />
-              <Pill label={`0378 USSD & Confirmations: ${cfg.schema.ussd ? "Ready" : "Pending"}`} />
-              <Pill label={`USSD Secret: ${cfg.ussdSecretPresent ? "Set" : "Missing"}`} />
-              <Pill label={`SMS (${cfg.smsProvider}): ${cfg.smsCredentialsPresent ? "Configured" : "Not configured"}`} />
+              <Pill tone={cfg.schema.enterpriseGroups ? "green" : "gold"}>{`0375 Enterprise Groups: ${cfg.schema.enterpriseGroups ? "Ready" : "Pending"}`}</Pill>
+              <Pill tone={cfg.schema.externalPassbooks ? "green" : "gold"}>{`0376 External Passbooks: ${cfg.schema.externalPassbooks ? "Ready" : "Pending"}`}</Pill>
+              <Pill tone={cfg.schema.dailyCashbook ? "green" : "gold"}>{`0377 Daily Cashbook: ${cfg.schema.dailyCashbook ? "Ready" : "Pending"}`}</Pill>
+              <Pill tone={cfg.schema.ussd ? "green" : "gold"}>{`0378 USSD & Confirmations: ${cfg.schema.ussd ? "Ready" : "Pending"}`}</Pill>
+              <Pill tone={cfg.ussdSecretPresent ? "green" : "grey"}>{`USSD Secret: ${cfg.ussdSecretPresent ? "Set" : "Missing"}`}</Pill>
+              <Pill tone={cfg.smsCredentialsPresent ? "green" : "grey"}>{`SMS (${cfg.smsProvider}): ${cfg.smsCredentialsPresent ? "Configured" : "Not configured"}`}</Pill>
             </div>
           </section>
 
           <section className={CARD}>
-            <SectionHead title="Feature Switches (Default OFF)" />
+            <SectionHead title="Feature Switches (Default OFF)" icon={<ShieldCheck className="h-4 w-4" />} />
             <div className="mt-3 space-y-2">
               <SwitchRow
                 title="Enterprise Group Workspace (Sandbox)"
@@ -174,7 +175,7 @@ export default function ClarionEnterpriseAdminPage() {
           </section>
 
           <section className={CARD}>
-            <SectionHead title="Group Readiness Bounds" />
+            <SectionHead title="Group Readiness Bounds" icon={<ShieldCheck className="h-4 w-4" />} />
             <div className="mt-3 grid gap-4 md:grid-cols-3">
               <Field id="size-min" label="Target min members">
                 <input
@@ -207,7 +208,7 @@ export default function ClarionEnterpriseAdminPage() {
           </section>
 
           <section className={CARD}>
-            <SectionHead title="USSD Gateway & Security" icon={PhoneCall} />
+            <SectionHead title="USSD Gateway & Security" icon={<PhoneCall className="h-4 w-4" />} />
             <div className="mt-3 space-y-2">
               <SwitchRow
                 title="USSD Sandbox Mode"
@@ -293,7 +294,7 @@ export default function ClarionEnterpriseAdminPage() {
           </section>
 
           <section className={CARD}>
-            <SectionHead title="Sandbox USSD Keypad Simulator" />
+            <SectionHead title="Sandbox USSD Keypad Simulator" icon={<PhoneCall className="h-4 w-4" />} />
             <p className="mt-1 text-xs opacity-75">
               Exercises the real server state machine in Sandbox mode (never touches live data or real telecoms).
             </p>
