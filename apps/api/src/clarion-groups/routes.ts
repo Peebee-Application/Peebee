@@ -17,6 +17,7 @@ import { requirePermission } from "../admin/permissions.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { getPlatformEnvironment } from "../lib/settings.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
+import { NOW_MS, ensureGeneralTopic, groupTopicsReady, registerGroupTopicRoutes } from "./topics.js";
 
 export const clarionGroupsRoutes = new Hono();
 type Group = { id: string; owner_id: string; name: string; description: string; admission: "open" | "approval" | "private"; publish_role: Role; member_list_visible: number; status: string };
@@ -393,7 +394,12 @@ clarionGroupsRoutes.post("/clarion/groups/:groupId/messages", requireAuth, guard
   if(!allowed.allowed)return tooManyRequests(c,allowed,"Too many chat messages. Try again shortly.");
   const digest=parsed.data.requestId?Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(`group:${groupId}:actor:${actor}:request:${parsed.data.requestId}`)))).map(x=>x.toString(16).padStart(2,"0")).join(""):null;
   const messageId=digest?`gmsg_${digest}`:newId("gmsg");
-  const r=await db.execute({sql:"INSERT INTO clarion_group_messages(id,group_id,user_id,body) SELECT ?,g.id,m.user_id,? FROM clarion_groups g JOIN clarion_group_members m ON m.group_id=g.id WHERE g.id=? AND g.status='active' AND m.user_id=? AND m.status='active' ON CONFLICT(id) DO NOTHING",args:[messageId,parsed.data.body,groupId,actor]});
+  // Once topics exist (migration 0381), the old single-chat endpoint posts into the group's General topic.
+  const generalTopic=await groupTopicsReady()?await ensureGeneralTopic(groupId,(await group(groupId)).owner_id):null;
+  const r=generalTopic
+    ?await db.execute({sql:`INSERT INTO clarion_group_messages(id,group_id,user_id,body,topic_id,created_at) SELECT ?,g.id,m.user_id,?,?,${NOW_MS} FROM clarion_groups g JOIN clarion_group_members m ON m.group_id=g.id WHERE g.id=? AND g.status='active' AND m.user_id=? AND m.status='active' ON CONFLICT(id) DO NOTHING`,args:[messageId,parsed.data.body,generalTopic,groupId,actor]})
+    :await db.execute({sql:"INSERT INTO clarion_group_messages(id,group_id,user_id,body) SELECT ?,g.id,m.user_id,? FROM clarion_groups g JOIN clarion_group_members m ON m.group_id=g.id WHERE g.id=? AND g.status='active' AND m.user_id=? AND m.status='active' ON CONFLICT(id) DO NOTHING",args:[messageId,parsed.data.body,groupId,actor]});
+  if(r.rowsAffected&&generalTopic)await db.execute({sql:"UPDATE clarion_group_topics SET last_message_at=(SELECT created_at FROM clarion_group_messages WHERE id=?) WHERE id=?",args:[messageId,generalTopic]});
   if(!r.rowsAffected){const old=(await db.execute({sql:"SELECT body FROM clarion_group_messages WHERE id=? AND group_id=? AND user_id=?",args:[messageId,groupId,actor]})).rows[0];if(old?.body===parsed.data.body){await active(groupId,actor);return c.json({id:messageId,replay:true});}throw denied();}
   return c.json({ id: messageId }, 201);
 }));
@@ -769,3 +775,11 @@ clarionGroupsRoutes.post("/clarion/groups/:groupId/reports/:reportId/escalate", 
   ]);
   return c.json({ ok: true });
 }));
+
+// Telegram-style chat topics (needs migration 0381; answers 503 topics_unavailable until applied).
+registerGroupTopicRoutes(clarionGroupsRoutes, {
+  active,
+  guarded,
+  audit,
+  limits: async () => { const cfg = await ready(); return { chatPerMinute: cfg.chatPerMinute, maxTopics: cfg.maxTopics ?? 25 }; },
+});

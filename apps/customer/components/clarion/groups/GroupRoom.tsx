@@ -5,6 +5,7 @@ import { PbProgress, PbSegmented } from "../../ui/PeebeeControls";
 import { RelatedDeliveryProjects } from "../RelatedDeliveryProjects";
 import { GroupImage } from "../GroupPhotoPicker";
 import { Avatar, MemberStack, Thumb } from "./GroupBits";
+import { GroupTopicsChat } from "./GroupTopics";
 import { admissionLabels, kindLabels, offerLeft, pollOptions, roleLabels, tierLabels, type Detail, type Post, type Target } from "./model";
 
 export type RoomView = "chat" | "posts" | "info";
@@ -14,7 +15,7 @@ type Handlers = {
   leave: () => void; refresh: () => void; releaseHeld: (postId: string) => void; quickMessage: (text: string) => void;
 };
 
-export function GroupRoom({ detail, view, setView, message, setMessage, busy, moderator, owner, h }: { detail: Detail; view: RoomView; setView: (v: RoomView) => void; message: string; setMessage: (m: string) => void; busy: boolean; moderator: boolean; owner: boolean; h: Handlers }) {
+export function GroupRoom({ detail, view, setView, message, setMessage, busy, moderator, owner, h, suspended = false, onTopicsMode }: { detail: Detail; view: RoomView; setView: (v: RoomView) => void; message: string; setMessage: (m: string) => void; busy: boolean; moderator: boolean; owner: boolean; h: Handlers; suspended?: boolean; onTopicsMode?: (on: boolean) => void }) {
   const { group, me } = detail;
   const activeMembers = detail.members.filter(m => m.status === "active");
   const offers = detail.posts.filter(p => p.kind === "offer");
@@ -28,12 +29,14 @@ export function GroupRoom({ detail, view, setView, message, setMessage, busy, mo
     </header>
     <PbSegmented label="Group channels" value={view} onChange={setView} options={[{ value: "chat", label: "Chat" }, { value: "posts", label: "Posts", count: detail.posts.length }, { value: "info", label: "Info" }]} />
     {view !== "info" && detail.heldReservations?.map(pid => <div key={pid} className="gx-pend"><Gift size={22} aria-hidden /><span className="gx-sp gx-t">Held item</span><button type="button" className="pb-btn" disabled={busy} onClick={() => h.releaseHeld(pid)}>Cancel reservation</button></div>)}
-    {view === "chat" && <section className="gx-sec" aria-label="Group chat">
+    {view === "chat" && <GroupTopicsChat key={group.id} groupId={group.id} meId={me.user_id} suspended={suspended} canReport={canAct} openActions={h.openActions} onModeChange={on => onTopicsMode?.(on)}
+      listExtras={offers.length ? <>{offers.map(p => <button key={p.id} type="button" className="gx-pin" aria-label={"Pinned offer: " + p.title} onClick={() => h.openOffer(p)}><span className="pb-ico"><Pin size={22} aria-hidden /></span><span className="gx-sp"><span className="gx-t">{p.title}</span><br /><span className="gx-s">{p.my_reservation === "reserved" ? "Reserved for you" : offerLeft(p) + " left"}</span></span><ChevronRight size={22} aria-hidden /></button>)}</> : null}
+      fallback={<section className="gx-sec" aria-label="Group chat">
       {offers.map(p => <button key={p.id} type="button" className="gx-pin" aria-label={"Pinned offer: " + p.title} onClick={() => h.openOffer(p)}><span className="pb-ico"><Pin size={22} aria-hidden /></span><span className="gx-sp"><span className="gx-t">{p.title}</span><br /><span className="gx-s">{p.my_reservation === "reserved" ? "Reserved for you" : offerLeft(p) + " left"}</span></span><ChevronRight size={22} aria-hidden /></button>)}
       {!detail.messages.length ? <div className="gx-empty"><span className="pb-ico"><MessageCircle size={32} aria-hidden /></span><h2>Say hello</h2><div className="gx-quick">{["Hello all!", "When do we meet?", "Welcome!"].map(t => <button key={t} type="button" className="pb-chip" onClick={() => h.quickMessage(t)}>{t}</button>)}</div></div>
         : <ul className="gx-chat" aria-live="polite">{[...detail.messages].reverse().map(m => { const mine = m.user_id === me.user_id; return <li key={m.id} className={"gx-msg" + (mine ? " me" : "")}>{!mine && <Avatar name={m.author_name} size="sm" />}<div className="bb">{!mine && <b>{m.author_name ?? "Member"}</b>}{m.body}</div>{!mine && more({ kind: "message", targetId: m.id }, "Message options")}</li>; })}</ul>}
       <form className="gx-composer" onSubmit={e => e.preventDefault()}><label htmlFor="group-message" className="sr-only">Message the group</label><textarea id="group-message" rows={1} placeholder="Message" value={message} maxLength={1000} onChange={e => setMessage(e.target.value)} /></form>
-    </section>}
+    </section>} />}
     {view === "posts" && <section className="gx-sec" aria-label="Posts and polls">
       {!detail.posts.length && <div className="gx-empty"><span className="pb-ico"><Newspaper size={32} aria-hidden /></span><h2>No posts yet</h2></div>}
       {detail.posts.map(p => <PostCard key={p.id} p={p} busy={busy} h={h} canShare={group.admission !== "private"} menu={more({ kind: "post", targetId: p.id }, "Post options")} />)}
