@@ -57,6 +57,12 @@ const patchSchema = z.object({
   smsPinRequired: z.boolean().optional(),
   smsFallbackOrder: z.array(z.enum(["africas_talking", "twilio", "mtn_sms", "httpsms"])).min(1).max(4).optional(),
   smsKeywords: z.record(z.string(), z.array(z.string().min(1).max(20))).optional(),
+  groupsProEnabled: z.boolean().optional(),
+  groupsProPaymentsEnabled: z.boolean().optional(),
+  groupsProMonthlyFeeUgx: z.number().int().min(0).max(10_000_000).optional(),
+  groupsProAnnualFeeUgx: z.number().int().min(0).max(100_000_000).optional(),
+  groupsProTrialDays: z.number().int().min(0).max(365).optional(),
+  groupOwnedCirclesEnabled: z.boolean().optional(),
 }).strict();
 
 clarionEnterpriseAdminRoutes.get("/admin/clarion/enterprise/config", ...adminGate, async (c) => {
@@ -125,6 +131,12 @@ clarionEnterpriseAdminRoutes.put("/admin/clarion/enterprise/config", ...adminGat
   if (input.smsPinRequired !== undefined) updates.push(["clarion_sms_pin_required", input.smsPinRequired ? "1" : "0"]);
   if (input.smsFallbackOrder !== undefined) updates.push(["clarion_sms_fallback_order_json", JSON.stringify(input.smsFallbackOrder)]);
   if (input.smsKeywords !== undefined) updates.push(["clarion_sms_keywords_json", JSON.stringify(input.smsKeywords)]);
+  if (input.groupsProEnabled !== undefined) updates.push(["clarion_groups_pro_enabled", input.groupsProEnabled ? "1" : "0"]);
+  if (input.groupsProPaymentsEnabled !== undefined) updates.push(["clarion_groups_pro_payments_enabled", input.groupsProPaymentsEnabled ? "1" : "0"]);
+  if (input.groupsProMonthlyFeeUgx !== undefined) updates.push(["clarion_groups_pro_monthly_fee_ugx", String(input.groupsProMonthlyFeeUgx)]);
+  if (input.groupsProAnnualFeeUgx !== undefined) updates.push(["clarion_groups_pro_annual_fee_ugx", String(input.groupsProAnnualFeeUgx)]);
+  if (input.groupsProTrialDays !== undefined) updates.push(["clarion_groups_pro_trial_days", String(input.groupsProTrialDays)]);
+  if (input.groupOwnedCirclesEnabled !== undefined) updates.push(["clarion_group_owned_circles_enabled", input.groupOwnedCirclesEnabled ? "1" : "0"]);
 
   for (const [k, v] of updates) {
     await setSetting(k, v);

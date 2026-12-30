@@ -120,6 +120,7 @@ import { clarionEnterpriseAdminRoutes } from "./clarion-enterprise/admin-routes.
 import { clarionEnterpriseGroupRoutes } from "./clarion-enterprise/group-routes.js";
 import { clarionPassbookRoutes } from "./clarion-enterprise/passbook-routes.js";
 import { clarionCashbookRoutes } from "./clarion-enterprise/cashbook-routes.js";
+import { clarionGroupsProRoutes } from "./clarion-enterprise/groups-pro-routes.js";
 import { clarionUssdRoutes } from "./clarion-ussd/routes.js";
 import { mediaRoutes } from "./channels/media.js";
 import { channelsAdminRoutes } from "./channels/admin-routes.js";
@@ -456,6 +457,7 @@ app.route("/v1", clarionEnterpriseAdminRoutes);
 app.route("/v1", clarionEnterpriseGroupRoutes);
 app.route("/v1", clarionPassbookRoutes);
 app.route("/v1", clarionCashbookRoutes);
+app.route("/v1", clarionGroupsProRoutes);
 app.route("/v1", clarionUssdRoutes);
 app.route("/v1", channelsAdminRoutes);
 app.route("/v1/services-platform", servicesPlatformRoutes);
