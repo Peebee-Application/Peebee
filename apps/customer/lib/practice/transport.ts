@@ -8,6 +8,7 @@ import { createClarionEngagementSimulation } from "./clarion-engagement";
 import { createSpacesSimulation } from "./spaces";
 import { createClarionGroupsSimulation } from "./clarion-groups";
 import { createCareSimulation } from "./care";
+import { createBuySimulation, decoratePracticeBuyResponse } from "./buy";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 let adapter: typeof fetch | undefined;
@@ -22,6 +23,7 @@ function buildTransport(): typeof fetch {
   const spaces = createSpacesSimulation();
   const clarionGroups = createClarionGroupsSimulation();
   const care = createCareSimulation();
+  const buy = createBuySimulation();
   return async (input, init) => {
     const request = input instanceof Request ? input : null;
     const url = new URL(request?.url ?? String(input), window.location.origin);
@@ -40,7 +42,8 @@ function buildTransport(): typeof fetch {
     const clarionResponse = spacesResponse ? null : clarion(url, method, body);
     const channelResponse = spacesResponse || clarionResponse ? null : channels(url, method, body);
     const educationResponse = spacesResponse ? null : education(url, method, body);
-    const extraResponse = spacesResponse ? null : await extras(url, method, body);
+    const buyResponse = spacesResponse ? null : buy(url, method);
+    const extraResponse = spacesResponse || buyResponse ? null : await extras(url, method, body);
     if (url.pathname.startsWith("/v1/auth/") && url.pathname !== "/v1/auth/me") {
       const current = JSON.parse(window.localStorage.getItem("peebee_customer_user") ?? JSON.stringify(user));
       if (method === "POST" && /\/(login|register|google)$/.test(url.pathname)) response = json({ token: "practice-ui-token", user: { ...current, name: body.name ?? current.name } });
@@ -57,6 +60,8 @@ function buildTransport(): typeof fetch {
       response = spacesResponse;
     } else if (clarionResponse) {
       response = clarionResponse;
+    } else if (buyResponse) {
+      response = buyResponse;
     } else if (extraResponse) {
       response = extraResponse;
     } else if (educationResponse) {
@@ -77,7 +82,7 @@ function buildTransport(): typeof fetch {
     } else if (url.origin !== window.location.origin && !url.pathname.startsWith("/v1/")) {
       response = json({ error: "practice_external_service", message: "External services are simulated in practice." }, 503);
     } else {
-      response = await isolated(url.href, { ...init, method, ...(method !== "GET" && method !== "HEAD" ? { body: JSON.stringify(body) } : {}) });
+      response = await decoratePracticeBuyResponse(url, await isolated(url.href, { ...init, method, ...(method !== "GET" && method !== "HEAD" ? { body: JSON.stringify(body) } : {}) }));
     }
     record.status = response.status;
     return response;

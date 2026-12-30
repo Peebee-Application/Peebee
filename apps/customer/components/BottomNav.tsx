@@ -182,7 +182,7 @@ function groupForPath(pathname: string): MenuGroup {
   // Parcel is part of Ride now (Send is no longer its own button).
   if (pathname === "/deliver" || pathname.startsWith("/deliver/")) return "ride";
   if (pathname === "/spotlight" || pathname.startsWith("/spotlight/")) return "spotlight";
-  if (["/shopping", "/shoplist", "/groceries", "/stores", "/store", "/pharmacy"].some((path) => pathname === path || pathname.startsWith(`${path}/`)) || pathname.startsWith("/orders")) return "shopping";
+  if (["/shopping", "/shoplist", "/groceries", "/stores", "/store", "/pharmacy", "/hardware"].some((path) => pathname === path || pathname.startsWith(`${path}/`)) || pathname.startsWith("/orders")) return "shopping";
   if (pathname === "/learn" || pathname.startsWith("/learn/")) return "learn";
   if (["/services", "/service"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return "hive";
   return "original";
@@ -211,6 +211,7 @@ function itemForPath(pathname: string): string | null {
     else if (pathname === "/groceries" || pathname.startsWith("/groceries/")) return "markets";
     else if (pathname === "/stores" || pathname.startsWith("/store/")) return "stores";
     else if (pathname === "/pharmacy" || pathname.startsWith("/pharmacy/")) return "pharmacy";
+    else if (pathname === "/hardware" || pathname.startsWith("/hardware/")) return "hardware";
     else if (pathname === "/spotlight") return null;
     else if (pathname === "/services/laundry" || pathname.startsWith("/services/laundry/")) return "laundry";
     else if (pathname === "/services/clean" || pathname.startsWith("/services/clean/")) return "clean";
@@ -485,7 +486,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
               </div>
             )
               : rightMode === "cart" ? <NavAction action={{ tone: "cart", label: "Cart", sublabel: `${cartCount} item${cartCount === 1 ? "" : "s"}`, detail: `UGX ${cartTotal.toLocaleString()}`, count: cartCount, onClick: () => setCartOpen(true) }} />
-              : <div key="nav-links" className="customer-nav-menu-track customer-nav-swap" style={{ "--nav-count": Math.max(1, menuItems.length) } as CSSProperties}>
+              : <div key="nav-links" className="customer-nav-menu-track customer-nav-swap" data-nav-group={menuGroup} style={{ "--nav-count": Math.max(1, menuItems.length) } as CSSProperties}>
                 <ul ref={menuRef} key={menuGroup} className="customer-nav-items" aria-label={menuGroup === "original" ? "Main menu" : `${menuGroup === "spotlight" ? "Stream" : menuGroup === "hive" ? "Work" : menuGroup === "clarion" ? "Clarion" : menuGroup === "care" ? "Care" : menuGroup === "studio" ? "Studio" : menuGroup} menu`}>
                   {menuItems.map((item) => {
                     const Icon = item.icon;

@@ -1,7 +1,7 @@
 "use client";
 
 import type { SavedLocation, WalletLedgerEntry } from "@peebee/shared";
-import { ArrowUpRight, Bell, HelpCircle, Pencil, MapPin } from "lucide-react";
+import { ArrowUpRight, Bell, ChevronDown, HelpCircle, Pencil, MapPin } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
@@ -192,6 +192,42 @@ export function SettingsPreview({ onOpen }: { onOpen: () => void }) {
         <span className="max-w-[45%] truncate text-xs text-ink-500">Ask the assistant or the team</span>
       </button>
       <OpenButton label="Open Settings" onClick={onOpen} />
+    </div>
+  );
+}
+
+/** Notifications as an expandable card at the top of the right drawer. */
+export function NotificationsAccordion({ active, onNavigate }: { active: boolean; onNavigate: () => void }) {
+  const [items, setItems] = useState<Activity[] | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    loadActivity().then((next) => { if (live) setItems(next); }).catch(() => { if (live) setItems([]); });
+    return () => { live = false; };
+  }, [active]);
+  const count = items?.length ?? 0;
+  const first = items?.[0];
+  return (
+    <div className={`buyx-notif${open ? " is-open" : ""}`}>
+      <button type="button" className="buyx-notif__head" aria-expanded={open} aria-controls="drawer-notif-list" onClick={() => setOpen((v) => !v)}>
+        <span className="buyx-notif__ic"><Bell size={18} strokeWidth={2.2} aria-hidden />{count > 0 && <span className="buyx-notif__n">{count > 99 ? "99+" : count}</span>}</span>
+        <span className="buyx-notif__t">
+          <b>Notifications</b>
+          <small>{items == null ? "Checking…" : first ? first.title : "You're all caught up"}</small>
+        </span>
+        <ChevronDown className="buyx-notif__chev" size={18} strokeWidth={2.4} aria-hidden />
+      </button>
+      <div className="buyx-notif__list" id="drawer-notif-list">
+        <div>
+          {(items ?? []).slice(0, 4).map((item) => (
+            <Link key={item.id} href={item.href} onClick={onNavigate} className="buyx-notif__item is-unread" tabIndex={open ? 0 : -1}>
+              <span className="min-w-0 flex-1"><b>{item.title}</b><p>{item.detail}</p></span>
+            </Link>
+          ))}
+          <Link href="/notifications" onClick={onNavigate} className="buyx-notif__all" tabIndex={open ? 0 : -1}>See all</Link>
+        </div>
+      </div>
     </div>
   );
 }

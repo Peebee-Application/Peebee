@@ -1,14 +1,13 @@
 "use client";
 
 import type { PharmacyPrescription } from "@peebee/shared";
-import { ChevronRight, FileText, HeartPulse, MapPin, Pill, Plus, ShieldCheck } from "lucide-react";
+import { ArrowRight, ChevronRight, HeartPulse, Pill, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { FilterSearchBar } from "../../components/FilterSearchBar";
-import { useStickyExpand } from "../../components/buy/motion";
-import { FeaturedProductSlider } from "../../components/marketplace/FeaturedProductSlider";
-import { ProductCardTitle } from "../../components/marketplace/ProductCardTitle";
-import { ProductImage } from "../../components/ProductImage";
+import { useEffect, useMemo, useState } from "react";
+import { BuySearchBar } from "../../components/buy/BuySearchBar";
+import { BuyFilterSheet, activeFilterCount, radiusKmFromFilter, type BuyFilterValue } from "../../components/buy/BuyFilterSheet";
+import { PharmacyFlipCard } from "../../components/pharmacy/PharmacyFlipCard";
+import type { PharmacyWho } from "../../lib/buy-redesign";
 import { RxSheet } from "../../components/pharmacy/RxSheet";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
@@ -44,6 +43,8 @@ interface Medicine {
   dosage_form?: string;
   pack_size?: string;
   active_ingredient?: string;
+  not_suitable_for?: unknown;
+  suitable_for?: unknown;
 }
 
 /** Preferred order for the category chips; only categories that have stock are shown. */
@@ -82,7 +83,8 @@ export default function PharmacyPage() {
   const [showAllRx, setShowAllRx] = useState(false);
   const [rxOpen, setRxOpen] = useState(false);
   const [rxFor, setRxFor] = useState<Medicine | null>(null);
-  const [popped, setPopped] = useState<string | null>(null);
+  const [filters, setFilters] = useState<BuyFilterValue>({});
+  const [filterOpen, setFilterOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -127,14 +129,17 @@ export default function PharmacyPage() {
     const q = query.trim().toLowerCase();
     return medicines.filter((m) => {
       if (category !== "All" && m.category_name !== category) return false;
+      const radius = radiusKmFromFilter(filters);
+      const store = stores.find((s) => s.id === m.store_id);
+      if (radius != null && store?.distance_km != null && store.distance_km > radius) return false;
       if (!q) return true;
       return [m.title, m.description, m.active_ingredient, m.category_name].some((v) => v?.toLowerCase().includes(q));
     });
-  }, [medicines, category, query]);
+  }, [medicines, category, query, filters, stores]);
 
   const quantityOf = (m: Medicine) => cartItems.find((i) => i.productId === m.id && !i.variantId)?.quantity ?? 0;
 
-  function add(m: Medicine) {
+  function add(m: Medicine, who?: PharmacyWho) {
     addToCart({
       productId: m.id,
       storeId: m.store_id,
@@ -145,56 +150,14 @@ export default function PharmacyPage() {
       imageUrl: m.image_url ?? undefined,
       category: m.category_name ?? "Pharmacy",
       quantity: 1,
+      ...(who ? { variantTitle: `For: ${who}` } : {}),
     });
-    setPopped(m.id);
-    window.setTimeout(() => setPopped((id) => (id === m.id ? null : id)), 300);
     cartPush.reveal(`${m.id}:default`);
   }
 
   function openRx(m: Medicine | null) {
     setRxFor(m);
     setRxOpen(true);
-  }
-
-  function renderMedicine(m: Medicine, featured = false) {
-    const quantity = quantityOf(m);
-    const price = Number(m.price);
-    const previousPrice = Number(m.compare_at_price);
-    const details = [m.active_ingredient, m.dosage_form, m.pack_size].filter(Boolean).join(" · ");
-    return (
-      <article className={`market-product-card--photo${featured ? " is-featured" : ""}${m.rx_required ? " market-product-card--rx" : ""}`}>
-        <div className="market-product-card__photo">
-          <ProductImage src={m.image_url} alt="" className="h-full w-full object-cover" blurBase />
-        </div>
-        {m.rx_required && <span className="market-product-card__badge">Rx</span>}
-        <div className="market-product-card__copy">
-          <ProductCardTitle title={m.title} />
-          {featured && details && <p className="market-product-card__description">{details}</p>}
-          <p className="market-product-card__photo-price">
-            <span className="market-product-card__amount">
-              <span className="market-product-card__currency">UGX</span>
-              {Math.round(price).toLocaleString("en-UG")}
-            </span>
-            {previousPrice > price && <s>{Math.round(previousPrice).toLocaleString("en-UG")}</s>}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => m.rx_required ? openRx(m) : add(m)}
-          aria-label={m.rx_required ? `${m.title} needs a prescription. Send yours` : quantity > 0 ? `Add another ${m.title}, ${quantity} in bag` : `Add ${m.title} to bag`}
-          className={`market-product-card__photo-add${popped === m.id ? " is-added" : ""}`}
-        >
-          {m.rx_required ? (
-            <span className="text-xs">Send Rx</span>
-          ) : (
-            <>
-              {quantity > 0 ? <span className="tabular-nums">{quantity}</span> : <Plus className="h-[18px] w-[18px]" aria-hidden />}
-              {featured && <span>add</span>}
-            </>
-          )}
-        </button>
-      </article>
-    );
   }
 
   async function cancelRx(id: string) {
@@ -212,40 +175,38 @@ export default function PharmacyPage() {
   }
 
   const rxShown = showAllRx ? prescriptions : prescriptions.slice(0, 2);
-  const filterBarRef = useRef<HTMLDivElement>(null);
-  useStickyExpand(filterBarRef, 70);
   useEffect(() => { document.getElementById("pharmacy-title")?.focus(); }, []);
 
   return (
-    <div className="rx-page mx-auto max-w-lg space-y-7 px-5 pb-8 pt-6">
-      {/* Title */}
-      <header>
-        <h1 id="pharmacy-title" tabIndex={-1} className="page-title outline-none">Pharmacy &amp; Health</h1>
-      </header>
-
-      <div ref={filterBarRef} className="buy-collection__bar !mt-4" data-sticky-top-bar="">
-        <FilterSearchBar
-          tabs={categories.map((c) => ({ id: c, label: c }))}
-          activeId={category}
-          onSelect={setCategory}
-          query={query}
-          onQueryChange={setQuery}
-          placeholder="Search medicines…"
-          ariaLabel="Categories"
-          searchAriaLabel="Search medicines"
-        />
+    <div className="rx-page buyx-page customer-nav-content-clearance mx-auto max-w-lg">
+      <div className="buyx-title">
+        <h1 id="pharmacy-title" tabIndex={-1} className="outline-none">Pharmacy &amp; Health</h1>
       </div>
 
-      {/* Doctor's slip */}
-      <button type="button" onClick={() => openRx(null)} className="rx-hero flex w-full items-center gap-4 rounded-[26px] p-4 text-left">
-        <span className="rx-hero-icon flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"><FileText className="h-[22px] w-[22px]" strokeWidth={2} aria-hidden /></span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[16px] font-extrabold leading-tight text-ink">Have a prescription?</span>
-          <span className="mt-1 block text-[13px] leading-snug text-ink-500">Send a photo of your doctor&apos;s slip. A licensed pharmacist prices it for you.</span>
+      <button type="button" onClick={() => openRx(null)} className="buyx-rxh" aria-label="Have a prescription? Send your slip">
+        <span className="buyx-rxh__th"><img src="/practice-buy/redesign/prescription-slip.webp" alt="" /></span>
+        <span className="buyx-rxh__bd">
+          <span>
+            <span className="buyx-rxh__ey"><ShieldCheck size={14} strokeWidth={2.4} aria-hidden />Licensed pharmacists</span>
+            <h2>Prescription</h2>
+          </span>
+          <span className="buyx-rxh__act"><span>Send your slip</span><span className="buyx-rxh__go"><ArrowRight size={20} strokeWidth={2.6} aria-hidden /></span></span>
         </span>
-        <span className="rx-hero-go flex h-9 w-9 shrink-0 items-center justify-center rounded-full"><ChevronRight className="h-5 w-5" aria-hidden /></span>
       </button>
 
+      <BuySearchBar
+        tabs={categories.map((c) => ({ id: c, label: c }))}
+        activeId={category}
+        onSelect={setCategory}
+        query={query}
+        onQueryChange={setQuery}
+        placeholder="Search medicines, brands and pharmacies"
+        ariaLabel="Categories"
+        onFilterClick={() => setFilterOpen(true)}
+        filterCount={activeFilterCount(filters)}
+      />
+
+      <div className="buyx-pad">
       {/* Your prescriptions (real, from the pharmacy service) */}
       {(prescriptions.length > 0 || rxReadError) && (
         <section className="space-y-2.5" aria-labelledby="rx-mine">
@@ -297,28 +258,45 @@ export default function PharmacyPage() {
         </section>
       )}
 
-      {/* Everyday health */}
-      <section className="space-y-3.5" aria-labelledby="rx-everyday">
-        <div className="flex items-baseline justify-between">
-          <h2 id="rx-everyday" className="text-[20px] font-extrabold tracking-tight text-ink">Everyday health</h2>
-          {!loading && <span className="text-xs text-ink-500">{visible.length} item{visible.length === 1 ? "" : "s"}</span>}
-        </div>
+      </div>
 
+      {/* Everyday health: small quick picks, then the unified cards */}
+      <section className="buyx-sec" aria-labelledby="rx-everyday">
+        <div className="buyx-sh">
+          <h2 id="rx-everyday">Everyday health</h2>
+          {!loading && <span className="buyx-cnt">{visible.length} item{visible.length === 1 ? "" : "s"}</span>}
+        </div>
         {loading ? (
-          <div className="market-product-grid grid grid-cols-2">
-            {[0, 1, 2, 3].map((i) => <div key={i} className="rx-card h-64 animate-pulse rounded-[22px]" />)}
-          </div>
+          <div className="buyx-skel" aria-hidden="true"><i /><i /></div>
         ) : visible.length === 0 ? (
-          <div className="rx-row flex flex-col items-center rounded-3xl px-6 py-10 text-center">
-            <HeartPulse className="h-8 w-8 text-gold" strokeWidth={1.7} aria-hidden />
-            <p className="mt-3 text-sm font-bold text-ink">Nothing matches that</p>
-            <p className="mt-1 text-xs text-ink-500">Try another name or ingredient, or send your prescription instead.</p>
+          <div className="buyx-empty">
+            <HeartPulse className="mx-auto h-7 w-7 text-gold" strokeWidth={1.7} aria-hidden />
+            <p className="mt-2">Nothing matches that</p>
           </div>
         ) : (
           <>
-            <FeaturedProductSlider items={visible.slice(0, 4)} itemKey={(m) => m.id} renderItem={(m) => renderMedicine(m, true)} />
-            <ul className="market-product-grid grid grid-cols-2">
-              {visible.map((m) => <li key={m.id} className="min-w-0">{renderMedicine(m)}</li>)}
+            <div className="buyx-row" role="list">
+              {visible.filter((m) => !m.rx_required).slice(0, 6).map((m) => (
+                <Link key={m.id} href={`/product/${m.id}`} className="buyx-mini" role="listitem">
+                  {m.image_url ? <img src={m.image_url} alt="" loading="lazy" /> : <span className="buyx-lp__fb"><Pill className="h-5 w-5" aria-hidden /></span>}
+                  <span className="min-w-0">
+                    <span className="buyx-mini__n">{m.title}</span>
+                    <span className="buyx-mini__p block">UGX <b>{Math.round(Number(m.price)).toLocaleString("en-UG")}</b></span>
+                  </span>
+                </Link>
+              ))}
+            </div>
+            <ul className="buyx-grid" style={{ marginTop: 16 }}>
+              {visible.map((m) => (
+                <li key={m.id} className="min-w-0">
+                  <PharmacyFlipCard
+                    product={{ ...m, price: Number(m.price) }}
+                    inCart={quantityOf(m)}
+                    onAdd={(who) => add(m, who)}
+                    onNeedsRx={() => openRx(m)}
+                  />
+                </li>
+              ))}
             </ul>
           </>
         )}
@@ -326,39 +304,27 @@ export default function PharmacyPage() {
 
       {/* Verified pharmacies */}
       {stores.length > 0 && (
-        <section className="space-y-3" aria-labelledby="rx-stores">
-          <div className="flex items-baseline justify-between">
-            <h2 id="rx-stores" className="text-[20px] font-extrabold tracking-tight text-ink">Licensed pharmacies</h2>
-            <span className="text-xs text-ink-500">{stores.length} near you</span>
+        <section className="buyx-sec" aria-labelledby="rx-stores">
+          <div className="buyx-sh">
+            <h2 id="rx-stores">Licensed pharmacies</h2>
+            <span className="buyx-cnt">{stores.length} near you</span>
           </div>
-          <ul className="space-y-2.5">
+          <div className="buyx-near">
             {stores.map((s) => (
-              <li key={s.id}>
-                <Link href={`/store/${s.slug || s.id}`} className="rx-row flex items-center gap-3.5 rounded-[22px] p-3">
-                  <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-2xl bg-[rgb(var(--surface-muted))]">
-                    {s.logo_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={s.logo_url} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <span className="flex h-full w-full items-center justify-center text-ink-500"><Pill className="h-5 w-5" aria-hidden /></span>
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="truncate text-sm font-bold text-ink">{s.name}</span>
-                      {s.is_nda_verified && <ShieldCheck className="h-4 w-4 shrink-0 text-gold" aria-label="NDA verified" />}
-                    </span>
-                    <span className="mt-0.5 block truncate text-xs text-ink-500">
-                      {[s.distance_km != null ? `${formatDistanceKm(s.distance_km)} away` : null, s.supervising_pharmacist].filter(Boolean).join(" · ") || s.address || s.description}
-                    </span>
-                  </span>
-                  <ChevronRight className="h-5 w-5 shrink-0 text-ink-500/50" aria-hidden />
-                </Link>
-              </li>
+              <Link key={s.id} href={`/store/${s.slug || s.id}`} className="buyx-lp">
+                {s.logo_url ? <img src={s.logo_url} alt="" /> : <span className="buyx-lp__fb"><Pill className="h-5 w-5" aria-hidden /></span>}
+                <span className="buyx-lp__b">
+                  <span className="buyx-lp__t"><span className="truncate">{s.name}</span>{s.is_nda_verified && <ShieldCheck size={15} strokeWidth={2.4} aria-label="NDA verified" />}</span>
+                  <span className="buyx-lp__m block">{[s.distance_km != null ? `${formatDistanceKm(s.distance_km)} away` : null, s.supervising_pharmacist].filter(Boolean).join(" · ") || s.address || s.description}</span>
+                </span>
+                <ChevronRight className="h-5 w-5 shrink-0 text-ink-500/60" aria-hidden />
+              </Link>
             ))}
-          </ul>
+          </div>
         </section>
       )}
+
+      <BuyFilterSheet open={filterOpen} onClose={() => setFilterOpen(false)} value={filters} onChange={setFilters} resultCount={visible.length} />
 
       <RxSheet
         open={rxOpen}
