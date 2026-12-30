@@ -266,6 +266,12 @@ const DEFAULTS = {
   clarion_ussd_sms_receipts_enabled: "0",
   clarion_sms_inbound_enabled: "0",
   clarion_sms_pin_required: "1",
+  clarion_groups_pro_enabled: "0",
+  clarion_groups_pro_payments_enabled: "0",
+  clarion_groups_pro_monthly_fee_ugx: "25000",
+  clarion_groups_pro_annual_fee_ugx: "240000",
+  clarion_groups_pro_trial_days: "30",
+  clarion_group_owned_circles_enabled: "1",
   clarion_sms_fallback_order_json: JSON.stringify(["africas_talking", "twilio", "mtn_sms", "httpsms"]),
   clarion_sms_keywords_json: JSON.stringify({
     bal: ["BAL", "BALANCE", "PASSBOOK"],

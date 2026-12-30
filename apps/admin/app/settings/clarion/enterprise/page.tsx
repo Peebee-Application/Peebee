@@ -60,6 +60,13 @@ interface EnterpriseConfigState {
   smsPinRequired: boolean;
   smsFallbackOrder: string[];
   smsInboundSecretPresent: boolean;
+  groupsProSchemaReady: boolean;
+  groupsProEnabled: boolean;
+  groupsProPaymentsEnabled: boolean;
+  groupsProMonthlyFeeUgx: number;
+  groupsProAnnualFeeUgx: number;
+  groupsProTrialDays: number;
+  groupOwnedCirclesEnabled: boolean;
 }
 
 export default function ClarionEnterpriseAdminPage() {
@@ -152,8 +159,65 @@ export default function ClarionEnterpriseAdminPage() {
               <Pill tone={cfg.schema.dailyCashbook ? "green" : "gold"}>{`0377 Daily Cashbook: ${cfg.schema.dailyCashbook ? "Ready" : "Pending"}`}</Pill>
               <Pill tone={cfg.schema.ussd ? "green" : "gold"}>{`0378 USSD & Confirmations: ${cfg.schema.ussd ? "Ready" : "Pending"}`}</Pill>
               <Pill tone={cfg.smsInboundSchemaReady ? "green" : "gold"}>{`0379 SMS Fallback Log: ${cfg.smsInboundSchemaReady ? "Ready" : "Pending"}`}</Pill>
+              <Pill tone={cfg.groupsProSchemaReady ? "green" : "gold"}>{`0380 Groups Pro & Circles: ${cfg.groupsProSchemaReady ? "Ready" : "Pending"}`}</Pill>
               <Pill tone={cfg.ussdSecretPresent ? "green" : "grey"}>{`USSD Secret: ${cfg.ussdSecretPresent ? "Set" : "Missing"}`}</Pill>
               <Pill tone={cfg.smsCredentialsPresent ? "green" : "grey"}>{`SMS (${cfg.smsProvider}): ${cfg.smsCredentialsPresent ? "Configured" : "Not configured"}`}</Pill>
+            </div>
+          </section>
+
+          <section className={CARD}>
+            <SectionHead title="Groups Pro & Built-in Circles" icon={<ShieldCheck className="h-4 w-4" />} />
+            <div className="mt-3 space-y-2">
+              <SwitchRow
+                title="Enable Groups Pro"
+                hint="Allows users to choose Groups Pro when creating a Group or upgrade an existing Group."
+                on={cfg.groupsProEnabled}
+                disabled={busy}
+                onChange={(v) => void save({ groupsProEnabled: v })}
+              />
+              <SwitchRow
+                title="Enable Groups Pro Payments"
+                hint="By default ALL payments are OFF. When OFF, Groups Pro activates free with no charge."
+                on={cfg.groupsProPaymentsEnabled}
+                disabled={busy}
+                onChange={(v) => void save({ groupsProPaymentsEnabled: v })}
+              />
+              <SwitchRow
+                title="Allow Group-Owned Circles"
+                hint="Lets Approval or Private Groups start a built-in Savings Circle (no second invitation list; members accept rules once)."
+                on={cfg.groupOwnedCirclesEnabled}
+                disabled={busy}
+                onChange={(v) => void save({ groupOwnedCirclesEnabled: v })}
+              />
+            </div>
+            <div className="mt-4 grid gap-4 md:grid-cols-3">
+              <Field id="pro-monthly" label="Monthly fee (UGX)">
+                <input
+                  id="pro-monthly"
+                  type="number"
+                  value={cfg.groupsProMonthlyFeeUgx}
+                  onChange={(e) => setCfg({ ...cfg, groupsProMonthlyFeeUgx: Number(e.target.value) })}
+                  onBlur={() => void save({ groupsProMonthlyFeeUgx: cfg.groupsProMonthlyFeeUgx })}
+                />
+              </Field>
+              <Field id="pro-annual" label="Annual fee (UGX)">
+                <input
+                  id="pro-annual"
+                  type="number"
+                  value={cfg.groupsProAnnualFeeUgx}
+                  onChange={(e) => setCfg({ ...cfg, groupsProAnnualFeeUgx: Number(e.target.value) })}
+                  onBlur={() => void save({ groupsProAnnualFeeUgx: cfg.groupsProAnnualFeeUgx })}
+                />
+              </Field>
+              <Field id="pro-trial" label="Free trial (days)">
+                <input
+                  id="pro-trial"
+                  type="number"
+                  value={cfg.groupsProTrialDays}
+                  onChange={(e) => setCfg({ ...cfg, groupsProTrialDays: Number(e.target.value) })}
+                  onBlur={() => void save({ groupsProTrialDays: cfg.groupsProTrialDays })}
+                />
+              </Field>
             </div>
           </section>
 

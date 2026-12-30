@@ -63,6 +63,13 @@ export interface EnterpriseConfig {
   smsFallbackOrder: Array<"africas_talking" | "twilio" | "mtn_sms" | "httpsms">;
   smsKeywords: Record<string, string[]>;
   smsInboundSecretPresent: boolean;
+  groupsProSchemaReady: boolean;
+  groupsProEnabled: boolean;
+  groupsProPaymentsEnabled: boolean;
+  groupsProMonthlyFeeUgx: number;
+  groupsProAnnualFeeUgx: number;
+  groupsProTrialDays: number;
+  groupOwnedCirclesEnabled: boolean;
 }
 
 const DEFAULT_QUOTAS: QuotaTargets = {
@@ -175,6 +182,12 @@ export async function getEnterpriseConfig(): Promise<EnterpriseConfig> {
     smsPinRequiredRaw,
     smsFallbackOrderRaw,
     smsKeywordsRaw,
+    groupsProEnabledRaw,
+    groupsProPaymentsEnabledRaw,
+    groupsProMonthlyFeeRaw,
+    groupsProAnnualFeeRaw,
+    groupsProTrialDaysRaw,
+    groupOwnedCirclesEnabledRaw,
   ] = await Promise.all([
     getSetting("clarion_enterprise_groups_sandbox_enabled"),
     getSetting("clarion_enterprise_groups_live_enabled"),
@@ -202,9 +215,20 @@ export async function getEnterpriseConfig(): Promise<EnterpriseConfig> {
     getSetting("clarion_sms_pin_required"),
     getSetting("clarion_sms_fallback_order_json"),
     getSetting("clarion_sms_keywords_json"),
+    getSetting("clarion_groups_pro_enabled"),
+    getSetting("clarion_groups_pro_payments_enabled"),
+    getSetting("clarion_groups_pro_monthly_fee_ugx"),
+    getSetting("clarion_groups_pro_annual_fee_ugx"),
+    getSetting("clarion_groups_pro_trial_days"),
+    getSetting("clarion_group_owned_circles_enabled"),
   ]);
 
   const smsInboundSchemaReady = await hasTable("clarion_sms_inbound_log");
+  const groupsProSchemaReady = await tablesExist([
+    "clarion_group_tiers",
+    "clarion_group_owned_circles",
+    "clarion_group_pro_rule_acceptances",
+  ]);
   const defaultOrder: Array<"africas_talking" | "twilio" | "mtn_sms" | "httpsms"> = [
     "africas_talking",
     "twilio",
@@ -294,6 +318,13 @@ export async function getEnterpriseConfig(): Promise<EnterpriseConfig> {
     smsFallbackOrder: smsFallbackOrder.length ? smsFallbackOrder : defaultOrder,
     smsKeywords,
     smsInboundSecretPresent: Boolean(process.env.CLARION_SMS_INBOUND_SECRET || process.env.CLARION_USSD_CALLBACK_SECRET),
+    groupsProSchemaReady,
+    groupsProEnabled: groupsProEnabledRaw === "1",
+    groupsProPaymentsEnabled: groupsProPaymentsEnabledRaw === "1",
+    groupsProMonthlyFeeUgx: clampInt(groupsProMonthlyFeeRaw, 25000, 0, 10_000_000),
+    groupsProAnnualFeeUgx: clampInt(groupsProAnnualFeeRaw, 240000, 0, 100_000_000),
+    groupsProTrialDays: clampInt(groupsProTrialDaysRaw, 30, 0, 365),
+    groupOwnedCirclesEnabled: groupOwnedCirclesEnabledRaw !== "0",
   };
 }
 

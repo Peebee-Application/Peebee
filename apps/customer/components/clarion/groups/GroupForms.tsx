@@ -12,7 +12,7 @@ const COVERS = ["/clarion/garden.webp", "/clarion/skills.webp", "/clarion/book-c
 const ADMISSION_CARDS: { value: Admission; title: string; icon: typeof DoorOpen }[] = [{ value: "open", title: "Anyone", icon: DoorOpen }, { value: "approval", title: "I approve", icon: UserCheck }, { value: "private", title: "Invite only", icon: LockKeyhole }];
 const PUBLISH_CARDS: { value: Role; title: string; icon: typeof User }[] = [{ value: "owner", title: "Only me", icon: User }, { value: "moderator", title: "Moderators", icon: Shield }, { value: "publisher", title: "Publishers", icon: Megaphone }, { value: "member", title: "Everyone", icon: Users }];
 export type TierDraft = { tier: "standard" | "vip"; enabled: boolean; priceUgx: number; periodDays: number };
-export type GroupDetails = { name: string; description: string; cover: string | null; admission: Admission; publishRole: Role; memberListVisible: boolean };
+export type GroupDetails = { name: string; description: string; cover: string | null; admission: Admission; publishRole: Role; memberListVisible: boolean; groupTier?: "standard" | "pro" };
 
 function Steps({ n, at }: { n: number; at: number }) { return <div className="gx-steps" style={{ ["--n" as string]: n }} aria-label={"Step " + (at + 1) + " of " + n}>{Array.from({ length: n }, (_, i) => <i key={i} data-on={i <= at || undefined} />)}</div>; }
 
@@ -36,13 +36,14 @@ export function CreateGroupFlow({ policy, busy, onCancel, submit }: { policy: Po
   const admissions = ADMISSION_CARDS.filter(a => policy.allowedAdmissions.includes(a.value));
   const publishers = PUBLISH_CARDS.filter(p => policy.allowedPublishRoles.includes(p.value));
   const [step, setStep] = useState(0), [name, setName] = useState(""), [description, setDescription] = useState(""), [cover, setCover] = useState(""), [uploading, setUploading] = useState(false);
+  const [groupTier, setGroupTier] = useState<"standard" | "pro">("standard");
   const [admission, setAdmission] = useState<Admission>(admissions.find(a => a.value === "approval")?.value ?? admissions[0]?.value ?? "open");
   const [publishRole, setPublishRole] = useState<Role>(publishers.find(p => p.value === "publisher")?.value ?? publishers[0]?.value ?? "owner");
   const [listVisible, setListVisible] = useState(policy.allowMemberListVisible);
   const [tiers, setTiers] = useState<TierDraft[]>([{ tier: "standard", enabled: false, priceUgx: 10000, periodDays: 30 }, { tier: "vip", enabled: false, priceUgx: 25000, periodDays: 30 }]);
   const titles = ["Name your group", "Photo and about", "Who can join?", "Who can post?", "Paid tiers", "Preview"];
   const last = titles.length - 1, valid = name.trim().length >= 2 && !uploading;
-  const details = (): GroupDetails => ({ name: name.trim(), description: description.trim(), cover: cover.trim() || null, admission, publishRole, memberListVisible: policy.allowMemberListVisible && listVisible });
+  const details = (): GroupDetails => ({ name: name.trim(), description: description.trim(), cover: cover.trim() || null, admission, publishRole, memberListVisible: policy.allowMemberListVisible && listVisible, groupTier });
   const next = () => { if (!valid) return; if (step < last) setStep(step + 1); else submit(details(), tiers.filter(t => t.enabled)); };
   useRegisterNavPrimaryAction({ label: step === last ? "Create group" : "Next", icon: step === last ? Check : ChevronRight, disabled: !valid || busy, busy: busy && step === last, onClick: next, ...(step === 4 ? { companion: { label: "Skip", onClick: () => { setTiers(ts => ts.map(t => ({ ...t, enabled: false }))); setStep(last); } } } : {}) }, 5);
   useRegisterNavBack(true, () => step > 0 ? setStep(step - 1) : onCancel(), 5);
@@ -50,7 +51,16 @@ export function CreateGroupFlow({ policy, busy, onCancel, submit }: { policy: Po
   return <section className="gx gx-create" aria-label="Create group" data-groups-screen={"create-" + (step + 1)}>
     <Steps n={titles.length} at={step} />
     <h1 className="page-title">{titles[step]}</h1>
-    {step === 0 && <label className="gx-sec"><span className="pb-label">Group name</span><input className="gx-field" value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder="Name your group" autoFocus /></label>}
+    {step === 0 && <>
+      <label className="gx-sec"><span className="pb-label">Group name</span><input className="gx-field" value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder="Name your group" autoFocus /></label>
+      <div className="gx-sec">
+        <span className="pb-label">Group type</span>
+        <div className="pb-list">
+          <PbChoiceCard icon={Users} title="Groups" sub="Community chat, posts, polls & optional built-in Circle" selected={groupTier === "standard"} onSelect={() => setGroupTier("standard")} />
+          <PbChoiceCard icon={Crown} title="Groups Pro" sub="Readiness checklist, passbook, cashbook & USSD/SMS" selected={groupTier === "pro"} onSelect={() => setGroupTier("pro")} />
+        </div>
+      </div>
+    </>}
     {step === 1 && <>
       {policy.profilesReady && <><GroupPhotoPicker value={cover} onChange={setCover} onUploading={setUploading} label="Upload cover photo" />{!cover.startsWith("/v1/") && !cover.startsWith("blob:") && <CoverChoices cover={cover} setCover={setCover} disabled={uploading} />}</>}
       <label className="gx-sec"><span className="pb-label">About</span><textarea className="gx-field" value={description} onChange={e => setDescription(e.target.value)} maxLength={400} placeholder="What is this group about?" /></label>
@@ -61,7 +71,7 @@ export function CreateGroupFlow({ policy, busy, onCancel, submit }: { policy: Po
     {step === 4 && <>{tiers.map((t, i) => <TierEditor key={t.tier} t={t} label={t.tier === "vip" ? "VIP" : "Standard"} icon={t.tier === "vip" ? Crown : Star} set={nt => setTiers(ts => ts.map((x, j) => j === i ? nt : x))} />)}</>}
     {step === 5 && <>
       <div className="gx-gcard" aria-label="Group preview"><div className="im"><Thumb cover={cover || null} name={name} /><span className="gx-pill gx-pill--glass">{admissionLabels[admission]}</span></div><div className="bd"><div className="gx-sp"><h3>{name.trim()}</h3>{description.trim() && <p>{description.trim()}</p>}</div></div></div>
-      <div className="gx-card gx-kv"><div><span className="k">Join</span><span className="v">{ADMISSION_CARDS.find(a => a.value === admission)?.title}</span></div><div><span className="k">Posts</span><span className="v">{PUBLISH_CARDS.find(p => p.value === publishRole)?.title}</span></div><div><span className="k">Member list</span><span className="v">{policy.allowMemberListVisible && listVisible ? "Shown" : "Hidden"}</span></div><div><span className="k">Paid tiers</span><span className="v">{enabled.length ? enabled.map(t => (t.tier === "vip" ? "VIP " : "Standard ") + ugx(t.priceUgx)).join(" · ") : "Free only"}</span></div></div>
+      <div className="gx-card gx-kv"><div><span className="k">Type</span><span className="v">{groupTier === "pro" ? "Groups Pro" : "Groups"}</span></div><div><span className="k">Join</span><span className="v">{ADMISSION_CARDS.find(a => a.value === admission)?.title}</span></div><div><span className="k">Posts</span><span className="v">{PUBLISH_CARDS.find(p => p.value === publishRole)?.title}</span></div><div><span className="k">Member list</span><span className="v">{policy.allowMemberListVisible && listVisible ? "Shown" : "Hidden"}</span></div><div><span className="k">Paid tiers</span><span className="v">{enabled.length ? enabled.map(t => (t.tier === "vip" ? "VIP " : "Standard ") + ugx(t.priceUgx)).join(" · ") : "Free only"}</span></div></div>
     </>}
   </section>;
 }

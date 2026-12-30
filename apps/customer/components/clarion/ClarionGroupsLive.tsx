@@ -88,8 +88,16 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
 
   async function create(details: GroupDetails, tiers: TierDraft[]) {
     await run(async () => {
-      const r = await api.clarionGroups<{ id: string }>("", "POST", details);
+      const { groupTier, ...payload } = details;
+      const r = await api.clarionGroups<{ id: string }>("", "POST", payload);
       await load(); await openRoom(r.id);
+      if (groupTier === "pro") {
+        try {
+          await api.clarionGroups(groupPath(r.id) + "/tier", "PUT" as "POST", { groupTier: "pro" });
+        } catch {
+          setNotice("Group created. Activate Groups Pro once enabled in Admin.");
+        }
+      }
       if (tiers.length) { try { const billing = await api.clarionGroups<{ ready: boolean; owner: boolean }>(groupPath(r.id) + "/billing"); if (!billing.ready || !billing.owner) throw Error(); for (const t of tiers) await api.clarionGroups(groupPath(r.id) + "/billing/plan", "POST", { tier: t.tier, enabled: true, priceUgx: t.priceUgx, periodDays: t.periodDays, benefits: "" }); } catch { setNotice("Set paid tiers later in Manage."); } }
       setDone("created"); setStack(["done"]);
     });
