@@ -12,10 +12,10 @@ const practicePath = (path: string, start = false) => path + "?practice=ui" + (s
 const modules = [
   { label: "Campaigns", detail: "Rally people around a goal", icon: Megaphone, path: "/clarion/campaigns", start: "campaigns" as const, live: "publish" },
   { label: "Projects", detail: "Supplies, skills or time", icon: FolderHeart, path: "/clarion/projects", start: "projects" as const, live: "publish" },
-  { label: "Groups", detail: "Work together locally", icon: UsersRound, path: "/clarion/groups", live: "practice" },
-  { label: "Petitions", detail: "Support community change", icon: ScrollText, path: "/clarion/petitions", live: "practice" },
-  { label: "Circles", detail: "Private savings circles", icon: PiggyBank, path: "/clarion/circles", live: "practice" },
-  { label: "Celebrations", detail: "Birthdays & weddings", icon: Cake, path: "/clarion/celebrations", live: "practice" },
+  { label: "Groups", detail: "Work together locally", icon: UsersRound, path: "/clarion/groups", live: "live" },
+  { label: "Petitions", detail: "Support community change", icon: ScrollText, path: "/clarion/petitions", live: "live" },
+  { label: "Circles", detail: "Private savings circles", icon: PiggyBank, path: "/clarion/circles", live: "live" },
+  { label: "Celebrations", detail: "Birthdays & weddings", icon: Cake, path: "/clarion/celebrations", live: "live" },
   { label: "Enterprise Tools", detail: "Cashbook, passbook & USSD PIN", icon: Briefcase, path: "/clarion/enterprise", live: "publish" },
 ] as const;
 
@@ -48,7 +48,7 @@ export function ClarionLanding({ practice, canPublish = false, onStart }: { prac
       <div className="clarion-module-grid">
         {modules.map(item => {
           const Icon = item.icon;
-          const inPractice = practice || item.live === "practice";
+          const inPractice = practice;
           return (
             <Link key={item.label} className="clarion-module-tile" href={inPractice ? practicePath(item.path) : item.path}>
               <span className="ph-icon-chip"><Icon size={24} strokeWidth={2} aria-hidden /></span>

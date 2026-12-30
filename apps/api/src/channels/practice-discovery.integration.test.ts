@@ -93,24 +93,21 @@ test("Admin can independently disable live Practice discovery or individual exam
   );
 });
 
-test("HTTP /public/clarion/practice-discovery enforces server-side classification, admin toggles, and live isolation", async () => {
+test("HTTP /public/clarion/practice-discovery never serves Practice examples on live, and live causes stay isolated", async () => {
   const { setup } = await import("./test-harness.js");
   const t = await setup();
   const admin = await t.mkUser("admin-pd", "admin");
   const customer = await t.mkUser("viewer-pd");
 
-  const initial = await t.call("/public/clarion/practice-discovery");
-  assert.equal(initial.status, 200);
-  assert.equal(initial.json.enabled, true);
-  assert.equal(initial.json.isDemo, true);
-  assert.equal(initial.json.classification, "practice_example");
-  assert.ok(initial.json.examples.length >= 25);
-
-  // Module filter works server-side.
-  const celebs = await t.call("/public/clarion/practice-discovery?module=celebrations");
-  assert.equal(celebs.status, 200);
-  assert.ok(celebs.json.examples.every((e: { module: string; isDemo: boolean }) => e.module === "celebrations" && e.isDemo === true));
-  assert.equal(celebs.json.examples.length, 18);
+  for (const path of ["/public/clarion/practice-discovery", "/public/clarion/practice-discovery?module=celebrations", "/public/clarion/practice-discovery?module=groups"]) {
+    const res = await t.call(path);
+    assert.equal(res.status, 200);
+    assert.equal(res.json.enabled, false);
+    assert.deepEqual(res.json.examples, []);
+  }
+  const cfg = await t.call("/channels/config");
+  assert.equal(cfg.json.practiceDiscovery.enabled, false);
+  assert.deepEqual(cfg.json.practiceDiscovery.disabledExamples, []);
 
   // Live public causes remain completely isolated (503 while disabled by default; 0 causes even when enabled).
   const liveCausesOff = await t.call("/public/causes");
@@ -120,34 +117,11 @@ test("HTTP /public/clarion/practice-discovery enforces server-side classificatio
   assert.equal(liveCausesOn.status, 200);
   assert.deepEqual(liveCausesOn.json.causes, []);
 
-  // Customer cannot change practiceDiscovery config.
-  const forbidden = await t.call("/admin/channels/config", {
-    method: "PUT",
-    token: customer,
-    body: { practiceDiscovery: { enabled: false, disabledExamples: [] } },
-  });
+  // Customers still cannot change Admin config, and an old Admin switch value no longer brings examples back.
+  const forbidden = await t.call("/admin/channels/config", { method: "PUT", token: customer, body: { practiceDiscovery: { enabled: true, disabledExamples: [] } } });
   assert.equal(forbidden.status, 403);
-
-  // Admin can disable an individual example and it is logged & immediately hidden.
-  const updated = await t.call("/admin/channels/config", {
-    method: "PUT",
-    token: admin,
-    body: { practiceDiscovery: { enabled: true, disabledExamples: ["birthday-private", "family-medical-private"] } },
-  });
-  assert.equal(updated.status, 200);
-  const afterOne = await t.call("/public/clarion/practice-discovery");
-  assert.equal(afterOne.json.examples.some((e: { id: string }) => e.id === "birthday-private"), false);
-  assert.equal(afterOne.json.examples.some((e: { id: string }) => e.id === "family-medical-private"), false);
-  assert.equal(afterOne.json.examples.some((e: { id: string }) => e.id === "birthday-public"), true);
-
-  // Admin can turn off the entire live Practice discovery collection.
-  const turnedOff = await t.call("/admin/channels/config", {
-    method: "PUT",
-    token: admin,
-    body: { practiceDiscovery: { enabled: false, disabledExamples: [] } },
-  });
-  assert.equal(turnedOff.status, 200);
-  const afterOff = await t.call("/public/clarion/practice-discovery");
-  assert.equal(afterOff.json.enabled, false);
-  assert.deepEqual(afterOff.json.examples, []);
+  await t.call("/admin/channels/config", { method: "PUT", token: admin, body: { practiceDiscovery: { enabled: true, disabledExamples: [] } } });
+  const still = await t.call("/public/clarion/practice-discovery");
+  assert.equal(still.json.enabled, false);
+  assert.deepEqual(still.json.examples, []);
 });

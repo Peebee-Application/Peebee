@@ -87,19 +87,10 @@ try {
     await page.getByRole("switch",{name:"Private Clarion circles",exact:true}).waitFor();
     assert.equal(await page.getByRole("switch",{name:"Clarion Projects live planning",exact:true}).count(),0);
     assert.equal(await page.locator("input:invalid,select:invalid").count(),0,"Campaigns defaults must be valid in browser");
-    const discovery=page.locator("#practice-discovery");
-    const master=discovery.getByRole("switch",{name:"Show Practice examples on live Clarion",exact:true});
-    await master.waitFor();
-    assert.equal(await master.getAttribute("aria-checked"),"true");
-    const example=discovery.getByRole("switch").nth(1);
-    await example.click();
-    assert.equal(await example.getAttribute("aria-checked"),"false");
-    await master.click();
-    assert.equal(await example.isDisabled(),true);
+    // Practice examples never show on live Clarion, so Admin has no switch for them.
+    assert.equal(await page.locator("#practice-discovery").count(),0);
     await page.getByRole("button",{name:"Save changes",exact:true}).click();
     await page.getByText("Clarion settings saved.",{exact:true}).first().waitFor();
-    assert.equal(config.practiceDiscovery.enabled,false);
-    assert.equal(config.practiceDiscovery.disabledExamples.length,1);
     assert.equal(config.projects.guestResourcesEnabled,true);
     assert.equal(config.projects.guestOffersPerHour,11);
     assert.equal(config.projects.guestMaxQuantity,17);
@@ -108,12 +99,7 @@ try {
     await stale.getByRole("button",{name:"Save changes",exact:true}).click();
     await stale.getByText("Channels settings saved.",{exact:true}).first().waitFor();
     await stale.waitForFunction(()=>!document.querySelector("[type=submit]:disabled"));
-    assert.equal(config.practiceDiscovery.enabled,false);
-    assert.equal(config.practiceDiscovery.disabledExamples.length,1);
     assert.equal("practiceDiscovery" in writes[3],false);
-    await page.reload();
-    await master.waitFor();
-    assert.equal(await master.getAttribute("aria-checked"),"false");
     await go(page,"/settings/clarion/circles","Clarion · Circles");
     await page.getByRole("heading",{name:"SACCO financial operations"}).waitFor();
     await page.getByRole("button",{name:"Enable controlled sandbox finance",exact:true}).waitFor();

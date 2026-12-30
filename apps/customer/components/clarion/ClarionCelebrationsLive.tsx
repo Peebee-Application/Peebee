@@ -10,7 +10,6 @@ import { ClarionWebSurface } from "../../lib/clarion-web-surface";
 import { useRegisterNavBack, useRegisterNavPrimaryAction, type NavPrimaryAction } from "../../lib/nav-primary-action";
 import { useRegisterClarionHeader } from "./clarion-header-context";
 import { OCCASION_LIST } from "./celebrations/types";
-import { openCustomerPractice } from "../../lib/practice/mode";
 import { ClarionBirthdayReminders } from "./ClarionBirthdayReminders";
 import { useClarionSingleView } from "./clarion-single-view";
 import { scrollToTop } from "./circles/controls";
@@ -575,7 +574,6 @@ export function ClarionCelebrationsLive({ query = "" }: { query?: string } = {})
                   : "Create a private celebration to invite loved ones, collect wishes, and manage check-in."
               }
               onCreate={() => setCreating(true)}
-              onTryPractice={() => openCustomerPractice("/clarion/celebrations")}
             />
           }
         />

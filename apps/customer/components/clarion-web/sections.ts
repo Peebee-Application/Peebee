@@ -4,7 +4,7 @@ export const sections = [
   { id: "celebrations", title: "Celebrations", description: "Celebrate people with wishes, invitations and optional gifts." },
   { id: "petitions", title: "Petitions", description: "Add your voice to a cause you believe in." },
   { id: "groups", title: "Groups", description: "Find people who share your interests and goals." },
-  { id: "circles", title: "Circles", description: "Explore private, invitation-based Circles in Practice." },
+  { id: "circles", title: "Circles", description: "Save together in private, invitation-based Circles." },
 ] as const;
 
 export type WebSection = (typeof sections)[number]["id"];
