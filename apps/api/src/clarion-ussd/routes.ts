@@ -1,10 +1,11 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { db } from "../db/client.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { requirePermission } from "../admin/permissions.js";
 import { hasTable } from "../lib/schema.js";
 import { getEnterpriseConfig } from "../clarion-enterprise/config.js";
+import { parseUssdXml, type UssdCarrier } from "./adapter.js";
 import { hashUssdPin, isValidUssdPin } from "./pin.js";
 import { handleUssdHop } from "./state-machine.js";
 
@@ -14,23 +15,65 @@ type Row = Record<string, unknown>;
 const first = async (sql: string, args: unknown[] = []) =>
   ((await db.execute({ sql, args: args as never[] })).rows as Row[])[0];
 
-// Public telecom / aggregator webhook (secret-authenticated, default OFF)
-clarionUssdRoutes.post("/clarion/ussd/callback", async (c) => {
+const CARRIER_SECRET_ENV: Record<UssdCarrier, string | undefined> = {
+  generic: undefined,
+  africas_talking: "CLARION_USSD_AT_SECRET",
+  mtn_ug: "CLARION_USSD_MTN_SECRET",
+  airtel_ug: "CLARION_USSD_AIRTEL_SECRET",
+};
+
+async function extractCarrierPayload(c: Context): Promise<Record<string, unknown>> {
+  if (c.req.method === "GET") {
+    return Object.fromEntries(new URL(c.req.url).searchParams.entries());
+  }
+  const ct = (c.req.header("content-type") ?? "").toLowerCase();
+  if (ct.includes("xml")) {
+    const xml = await c.req.text().catch(() => "");
+    return parseUssdXml(xml);
+  }
+  if (ct.includes("application/json")) {
+    return (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  }
+  const form = await c.req.parseBody().catch(() => null);
+  if (form && Object.keys(form).length > 0) return form as Record<string, unknown>;
+  // Fallback: merge query params if body is empty
+  return Object.fromEntries(new URL(c.req.url).searchParams.entries());
+}
+
+async function handleCarrierWebhook(c: Context, carrier: UssdCarrier): Promise<Response> {
   const cfg = await getEnterpriseConfig();
   const isLive = cfg.environment === "live";
   const enabled = isLive ? cfg.ussdLiveEnabled : cfg.ussdSandboxEnabled;
   if (!enabled || !cfg.schema.ussd) {
     return c.text("END Clarion USSD service is not enabled.", 503);
   }
-  const expectedSecret = process.env.CLARION_USSD_CALLBACK_SECRET;
+
+  const secretKey = CARRIER_SECRET_ENV[carrier];
+  const expectedSecret =
+    (secretKey ? process.env[secretKey] : undefined) ||
+    process.env.CLARION_USSD_CALLBACK_SECRET;
   const provided = c.req.header("x-clarion-ussd-secret");
   if (!expectedSecret || !provided || provided !== expectedSecret) {
     return c.text("END Unauthorized USSD gateway request.", 403);
   }
-  const raw = await c.req.parseBody().catch(async () => (await c.req.json().catch(() => ({}))) as Record<string, unknown>);
-  const result = await handleUssdHop(raw, { environment: cfg.environment, cfg });
+
+  const raw = await extractCarrierPayload(c);
+  const result = await handleUssdHop(raw, { environment: cfg.environment, cfg, carrier });
   return result.response;
-});
+}
+
+// Generic backwards-compatible webhook (uses Admin-configured clarion_ussd_dialect)
+clarionUssdRoutes.post("/clarion/ussd/callback", (c) => handleCarrierWebhook(c, "generic"));
+
+// Simultaneous multi-carrier webhooks (zero D1 migration needed):
+// - Africa's Talking: CON / END prefix
+clarionUssdRoutes.post("/clarion/ussd/callback/africas-talking", (c) => handleCarrierWebhook(c, "africas_talking"));
+// - MTN Uganda Direct: Freeflow: FC / FB headers, POST (form/JSON/Comviva XML) or GET
+clarionUssdRoutes.post("/clarion/ussd/callback/mtn", (c) => handleCarrierWebhook(c, "mtn_ug"));
+clarionUssdRoutes.get("/clarion/ussd/callback/mtn", (c) => handleCarrierWebhook(c, "mtn_ug"));
+// - Airtel Uganda Direct: Freeflow: FC / FB + charge: N / amount: 0 headers, POST or GET
+clarionUssdRoutes.post("/clarion/ussd/callback/airtel", (c) => handleCarrierWebhook(c, "airtel_ug"));
+clarionUssdRoutes.get("/clarion/ussd/callback/airtel", (c) => handleCarrierWebhook(c, "airtel_ug"));
 
 // Admin Sandbox interactive keypad simulator (hits real state machine in sandbox)
 clarionUssdRoutes.post(
@@ -47,12 +90,18 @@ clarionUssdRoutes.post(
       sessionId: z.string().min(2).max(120),
       phoneNumber: z.string().min(6).max(24),
       text: z.string().max(200).default(""),
+      carrier: z.enum(["generic", "africas_talking", "mtn_ug", "airtel_ug"]).optional(),
     }).safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid_input", message: "Invalid simulator input." }, 400);
 
-    const res = await handleUssdHop(parsed.data, { environment: "sandbox", cfg });
+    const res = await handleUssdHop(parsed.data, {
+      environment: "sandbox",
+      cfg,
+      carrier: parsed.data.carrier ?? "generic",
+    });
     return c.json({
       dialect: cfg.ussdDialect,
+      carrier: parsed.data.carrier ?? "generic",
       end: res.end,
       message: res.message,
       sessionId: res.sessionId ?? null,

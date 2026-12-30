@@ -5,7 +5,7 @@ import { sendSms } from "../lib/sms-gateway.js";
 import { getEnterpriseConfig, type EnterpriseConfig } from "../clarion-enterprise/config.js";
 import { computePassbookDetail } from "../clarion-enterprise/passbook-routes.js";
 import { summarizeCashbook } from "../clarion-enterprise/cashbook-routes.js";
-import { parseUssdPayload, formatUssdResponse } from "./adapter.js";
+import { parseUssdPayload, formatUssdResponse, carrierDialect, type UssdCarrier } from "./adapter.js";
 import { hashPhoneForSession, normalizeE164, verifyUssdPin } from "./pin.js";
 import { getUssdCopy, LOCALE_LABELS } from "./locales.js";
 
@@ -121,25 +121,35 @@ async function buildMainMenu(userId: string, env: "live" | "sandbox", groupName:
 
 export async function handleUssdHop(
   rawPayload: Record<string, unknown>,
-  options: { environment: "live" | "sandbox"; cfg?: EnterpriseConfig },
+  options: { environment: "live" | "sandbox"; cfg?: EnterpriseConfig; carrier?: UssdCarrier },
 ): Promise<{ message: string; end: boolean; response: Response; sessionId?: string }> {
   const cfg = options.cfg ?? (await getEnterpriseConfig());
-  const parsed = parseUssdPayload(rawPayload, cfg.ussdShortcode);
-  const dialect = cfg.ussdDialect;
+  const carrier: UssdCarrier = options.carrier ?? "generic";
+  const parsed = parseUssdPayload(rawPayload, cfg.ussdShortcode, carrier);
+  const dialect = carrierDialect(carrier, cfg.ussdDialect);
   const maxChars = cfg.ussdMaxScreenChars;
 
   const reply = (message: string, end: boolean, sessionId?: string) => ({
     message,
     end,
     sessionId,
-    response: formatUssdResponse(message, end, dialect, maxChars),
+    response: formatUssdResponse(message, end, dialect, maxChars, carrier),
   });
 
   if (!cfg.schema.ussd) {
     return reply("USSD service migration is pending.", true);
   }
-  if (!parsed.providerSessionId || !parsed.phoneNumber) {
+  if (!parsed.namespacedSessionId || !parsed.phoneNumber) {
     return reply("Invalid USSD request.", true);
+  }
+
+  // Handle carrier-initiated abort/hangup signals cleanly without debiting or erroring
+  if (parsed.isAbort) {
+    await db.execute({
+      sql: "UPDATE clarion_ussd_sessions SET closed = 1, updated_at = datetime('now') WHERE gateway_dialect = ? AND provider_session_id = ?",
+      args: [dialect, parsed.namespacedSessionId],
+    });
+    return reply(getUssdCopy("en").exitMsg, true);
   }
 
   const normalizedPhone = normalizeE164(parsed.phoneNumber);
@@ -166,11 +176,21 @@ export async function handleUssdHop(
   let locale = String(cred.preferred_locale || "en");
   let t = getUssdCopy(locale);
 
-  // Load or initialize session
+  // Load or initialize session (namespaced per carrier to prevent ID collisions)
   let session = await first(
     "SELECT * FROM clarion_ussd_sessions WHERE gateway_dialect = ? AND provider_session_id = ?",
-    [dialect, parsed.providerSessionId],
+    [dialect, parsed.namespacedSessionId],
   );
+  if (session && parsed.isNewRequest && parsed.isInitialHop) {
+    await db.execute({
+      sql: `UPDATE clarion_ussd_sessions
+            SET current_node = 'pin_entry', pin_verified = 0, draft_json = '{}', next_seq = 1,
+                closed = 0, expires_at = ?, updated_at = datetime('now')
+            WHERE id = ?`,
+      args: [now + cfg.ussdSessionTtlSeconds, String(session.id)],
+    });
+    return reply(t.enterPin, false, String(session.id));
+  }
   if (!session) {
     const id = newId("ussd");
     const expiresAt = now + cfg.ussdSessionTtlSeconds;
@@ -179,7 +199,7 @@ export async function handleUssdHop(
               id, provider_session_id, gateway_dialect, environment, phone_hash, user_id,
               pin_verified, current_node, draft_json, next_seq, closed, expires_at
             ) VALUES (?, ?, ?, ?, ?, ?, 0, 'pin_entry', '{}', 1, 0, ?)`,
-      args: [id, parsed.providerSessionId, dialect, options.environment, phoneHash, userId, expiresAt],
+      args: [id, parsed.namespacedSessionId, dialect, options.environment, phoneHash, userId, expiresAt],
     });
     return reply(t.enterPin, false, id);
   }
