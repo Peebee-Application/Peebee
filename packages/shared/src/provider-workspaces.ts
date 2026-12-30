@@ -8,6 +8,7 @@ export const PROVIDER_TYPES = [
   { key: "learn", name: "Learning provider", description: "Teach, publish courses or manage a school.", module: "learn", origin: "https://learn.peebee.online" },
   { key: "gas", name: "Fuel station", description: "Manage station operations and fuel dispensing.", module: "buy.gas", origin: "https://gas.peebee.online" },
   { key: "pharmacy", name: "Pharmacy", description: "Manage prescriptions and pharmacy services.", module: "buy.pharmacy", origin: "https://pharmacy.peebee.online" },
+  { key: "care", name: "Peebee Care", description: "Doctors, nurses, clinics and hospitals — appointments, queues and verified practice.", module: "care", origin: "https://partner.peebee.online/care" },
   { key: "studio", name: "Creator Studio", description: "Open a channel, publish content and manage creator earnings.", module: "channels", origin: "https://app.peebee.online/studio" },
 ] as const;
 

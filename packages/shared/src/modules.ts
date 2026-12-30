@@ -14,7 +14,7 @@ import { sanitizeChannelsConfig } from "./channels-config.js";
 
 export type ModuleWorld = "live" | "practice";
 
-export type ModuleClusterId = "ride" | "deliver" | "buy" | "learn" | "hive" | "spaces" | "channels" | "money";
+export type ModuleClusterId = "ride" | "deliver" | "buy" | "learn" | "hive" | "spaces" | "care" | "channels" | "money";
 
 export type ModuleClusterDef = { id: ModuleClusterId; label: string; description: string };
 
@@ -44,6 +44,7 @@ export const MODULE_CLUSTERS: readonly ModuleClusterDef[] = [
   { id: "learn", label: "Learn", description: "Schools, courses, live classes and certificates." },
   { id: "hive", label: "Hive", description: "Home services and the Peebee Hire marketplace." },
   { id: "spaces", label: "Spaces", description: "Homes, offices, storage and Stay short-term lodging." },
+  { id: "care", label: "Care", description: "Doctors, nurses, clinics, hospitals, appointments, queues, diagnostics and health records." },
   { id: "channels", label: "Channels & Clarion", description: "Creator channels, Clarion calls/causes, live streams, and rewards." },
   { id: "money", label: "Money", description: "Paid memberships and reading aloud." },
 ];
@@ -160,6 +161,19 @@ export const MODULES: readonly ModuleDef[] = [
   // Spaces & Stay (synced with spaces_config.enabled and stay_config.catalogueEnabled).
   m("spaces", "spaces", "Spaces", "Homes, offices, storage and Stay lodging. Off hides all of Spaces.", { coverage: "none", has: [], missing: ["Spaces is managed live"] }, { defaultOn: false }),
   m("spaces.stay", "spaces", "Stay", "Short-term lodging catalogue and host listings inside Spaces.", { coverage: "none", has: [], missing: ["Stay is managed live"] }, { parent: "spaces", defaultOn: false }),
+
+  // Care (independent healthcare access cluster; clinical sub-modules remain additionally gated by Care feature flags in Live)
+  m("care", "care", "Peebee Care", "Verified doctors, nurses, clinics, hospitals, appointments and queues. Off hides all of Care.", { coverage: "full", has: ["verified doctors", "clinics & hospitals", "appointments", "live queues", "diagnostics", "health vault", "home nursing", "refills"] }, { defaultOn: true }),
+  m("care.appointments", "care", "Doctors & appointments", "Doctor directory, verified facilities, bookings, dependants and digital queues.", { coverage: "full", has: ["practitioners", "facilities", "appointments", "queues"] }, { parent: "care", defaultOn: true }),
+  m("care.diagnostics", "care", "Labs, imaging & dental", "Diagnostic labs, scans, dental and optical services.", { coverage: "full", has: ["diagnostic services"] }, { parent: "care", defaultOn: true }),
+  m("care.waitlist", "care", "Waitlist & reminders", "Smart cancellation slot recovery and discreet appointment reminders.", { coverage: "full", has: ["waitlist", "reminders"] }, { parent: "care", defaultOn: true }),
+  m("care.family_wallets", "care", "Family care fund", "Earmarked healthcare funds for family and diaspora contributors.", { coverage: "full", has: ["care wallets"] }, { parent: "care", defaultOn: true }),
+  m("care.vault", "care", "Health vault & records", "Consent-based patient health records and time-limited share passes.", { coverage: "full", has: ["vault records", "share passes"] }, { parent: "care", defaultOn: true }),
+  m("care.home_nursing", "care", "Home nursing visits", "Licensed nurses and midwives for home-based care visits.", { coverage: "full", has: ["nursing visits"] }, { parent: "care", defaultOn: true }),
+  m("care.refills", "care", "Chronic refill plans", "Scheduled prescription refills with clinician review cycles.", { coverage: "full", has: ["refill plans"] }, { parent: "care", defaultOn: true }),
+  m("care.clinical", "care", "Clinical intake & consultations", "Consent-based intake, encounters and remote consultations (also gated in Admin → Care).", { coverage: "full", has: ["encounters", "remote consultations"] }, { parent: "care", defaultOn: true }),
+  m("care.prescriptions", "care", "Digital prescriptions", "Clinician-signed prescriptions and licensed pharmacy fulfillment.", { coverage: "full", has: ["prescriptions", "dispensing"] }, { parent: "care", defaultOn: true }),
+  m("care.insurance", "care", "Insurance & employer care", "Policy verification, eligibility, co-pays and claims.", { coverage: "full", has: ["policies", "claims"] }, { parent: "care", defaultOn: true }),
 
   // Channels. Live only: Practice does not simulate channels, so these have no Practice switch.
   c("channels", "Channels", "Creator channels, posts and everything below. Off hides all of it; store and other module posts in the Spotlight stay.", "enabled"),

@@ -1,10 +1,10 @@
 "use client";
 
 import {
-  Ambulance, BadgePercent, Bell, Bike, BookOpen, BedDouble, BriefcaseBusiness, Building2, Cake, Car, CarTaxiFront, ChefHat, ChevronRight,
-  CircleHelp, CirclePlus, CircleUserRound, Clapperboard, Coffee, CookingPot, Croissant, Crown, CupSoda, FolderHeart, GraduationCap, HandCoins,
-  Handshake, House, KeyRound, Landmark, ListVideo, MapPin, Megaphone, Package, PiggyBank, Pill, Radio, School, ScrollText, Search, Settings,
-  Shirt, ShoppingBag, ShoppingBasket, Soup, Sparkles, SquarePen, Store, Truck, Tv, UserRound, UserSearch, Users, UsersRound,
+  Ambulance, BadgePercent, Bell, Bike, BookOpen, BedDouble, BriefcaseBusiness, Building2, Cake, CalendarDays, Car, CarTaxiFront, ChefHat, ChevronRight,
+  CircleHelp, CirclePlus, CircleUserRound, Clapperboard, Coffee, CookingPot, Croissant, Crown, CupSoda, FlaskConical, FolderHeart, FolderLock, GraduationCap, HandCoins,
+  HandHeart, Handshake, House, KeyRound, Landmark, ListVideo, MapPin, Megaphone, Package, PiggyBank, Pill, Radio, School, ScrollText, Search, Settings,
+  Shirt, ShoppingBag, ShoppingBasket, Soup, Sparkles, SquarePen, Stethoscope, Store, Truck, Tv, UserRound, UserSearch, Users, UsersRound,
   UtensilsCrossed, Wallet, Wrench, X, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -25,6 +25,7 @@ const ICONS: Record<DrawerIcon, LucideIcon> = {
   megaphone: Megaphone, folder: FolderHeart, group: UsersRound, scroll: ScrollText, piggy: PiggyBank, cake: Cake,
   studio: Clapperboard, video: ListVideo, coins: HandCoins, user: UserRound, pen: SquarePen,
   building: Building2, bed: BedDouble, wallet: Wallet, plus: CirclePlus, bank: Landmark,
+  stethoscope: Stethoscope, calendar: CalendarDays, flask: FlaskConical, folderLock: FolderLock, heartHand: HandHeart,
   home: House, bell: Bell, settings: Settings, help: CircleHelp, account: CircleUserRound, pin: MapPin,
 };
 

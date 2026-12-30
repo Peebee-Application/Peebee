@@ -2,7 +2,7 @@
 
 import { DatePicker } from "@peebee/shared/date-time-picker";
 import { DEFAULT_MODULE_NOTICE, MODULES, syncedFlag, getModule, MODULE_CLUSTERS, MODULE_NOTICE_MESSAGE_MAX, MODULE_NOTICE_REASONS, MODULE_OFFLINE_DISPLAYS, type ModuleOfflineDisplay, childrenOf, cleanModuleNotice, resolveModuleAvailability, WEBSITE_SECTIONS, type ModuleDef, type ModuleFlags, type ModuleNotice, type ModuleNotices, type ModuleWorld } from "@peebee/shared";
-import { Building2, Car, ChevronDown, Flame, GraduationCap, Megaphone, Package, Pill, Shirt, ShoppingBag, UserCheck, UtensilsCrossed, Wrench } from "lucide-react";
+import { Building2, Car, ChevronDown, Flame, GraduationCap, Megaphone, Package, Pill, Shirt, ShoppingBag, Stethoscope, UserCheck, UtensilsCrossed, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -26,6 +26,7 @@ const CLUSTER_ICONS: Record<string, LucideIcon> = {
   learn: GraduationCap,
   clarion: Megaphone,
   spaces: Building2,
+  care: Stethoscope,
 };
 
 export default function ServicesPage() {
