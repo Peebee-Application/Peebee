@@ -29,7 +29,7 @@ const clarionWords: Record<string, string> = {
   campaigns: "fundraise donate cause", projects: "community project", groups: "community members chat",
   petitions: "petition sign signature", dsla: "savings circle sacco", celebrations: "wedding birthday party",
 };
-const studioIcons: Record<string, DrawerIcon> = { posts: "video", broadcast: "tv", money: "coins", members: "users", profile: "user" };
+const studioIcons: Record<string, DrawerIcon> = { post: "pen", broadcast: "tv", live: "radio", channel: "studio", members: "users", content: "video", money: "coins" };
 
 /** Every room the drawer can show, in rail order, with modules Admin switched off left out. */
 export function drawerRooms({ labels, spaces, isEnabled }: DrawerRoomOptions): DrawerRoom[] {
@@ -80,7 +80,7 @@ export function drawerRooms({ labels, spaces, isEnabled }: DrawerRoomOptions): D
     })) },
     { id: "studio", label: "Studio", href: "/studio", icon: "studio", keywords: "studio creator channel", links: [
       ...STUDIO_TABS.filter(tab => tab.id !== "home").map(tab => ({ id: tab.id, label: tab.label, href: tab.href, icon: studioIcons[tab.id] ?? "video" })),
-      { id: "new", label: "New post", href: "/studio/new", icon: "pen", keywords: "create post upload" },
+      { id: "money", label: "Money", href: "/studio/money", icon: "coins", keywords: "earnings withdraw wallet payouts" },
     ] },
     ...(spaces.enabled ? [{ id: "spaces" as const, label: spaces.label, href: "/spaces", icon: "building" as const, keywords: "spaces venue place", links: [
       { id: "all", label: "All spaces", href: "/spaces", icon: "building" as const, keywords: "venue hall office" },

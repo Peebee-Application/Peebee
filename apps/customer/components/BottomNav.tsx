@@ -79,6 +79,7 @@ import { webClarionHref } from "../lib/clarion-web-surface";
 import { isCustomerUiPractice } from "../lib/practice/mode";
 import { CLARION_NAV_ITEMS, clarionNavItemForPath } from "../lib/clarion-nav";
 import { CARE_NAV_ITEMS, careNavItemForPath, isCarePath } from "../lib/care-nav";
+import { STUDIO_TABS, studioSection } from "../lib/studio-nav";
 import { SPACE_PAGES, selectedMenuScroll } from "../lib/nav-layout";
 import { useOrderNavContext } from "../lib/order-nav-context";
 import { useFoodVenueNavType } from "../lib/food-venue-nav-context";
@@ -191,7 +192,7 @@ function groupForPath(pathname: string): MenuGroup {
 function itemForPath(pathname: string): string | null {
     if (groupForPath(pathname) === "clarion") return clarionNavItemForPath(pathname);
     if (groupForPath(pathname) === "care") return careNavItemForPath(pathname);
-    if (groupForPath(pathname) === "studio") return "studio";
+    if (groupForPath(pathname) === "studio") return studioSection(pathname).tab || "home";
     if (pathname.startsWith("/spaces/")) return pathname.split("/")[2] ?? null;
     else if (pathname === "/restaurants" || pathname.startsWith("/restaurants/")) return "restaurant";
     else if (pathname === "/kitchens" || pathname.startsWith("/kitchens/")) return "kitchen";
@@ -296,9 +297,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
         href: clarionWeb ? webClarionHref(item.href, isCustomerUiPractice()) : item.href,
       }))
     : menuGroup === "care" ? CARE_NAV_ITEMS.map((item) => ({ id: item.id, label: item.label, icon: item.icon, href: item.href }))
-    // Studio sections live in its page tabs and each Studio screen registers "Create a post" here;
-    // a screen without that action (the composer) keeps the module strip with Studio selected.
-    : menuGroup === "studio" ? originalMenu(homeMenu)
+    : menuGroup === "studio" ? STUDIO_TABS.map((item) => ({ id: item.id, label: item.label, icon: item.icon, href: item.href }))
     : menuGroup === "spotlight" ? spotlightItems(homeMenu)
     : menuGroup === "spaces" ? (homeMenu.navigation.spacesEnabled ? spaceItems : [])
     : menuGroup === "wallet" ? []
