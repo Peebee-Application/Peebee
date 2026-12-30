@@ -115,9 +115,9 @@ export default function PricingPage() {
 
   return (
     <SettingsPageShell eyebrow="Finance & Pricing" title="Pricing & fares" loading={false}>
-      <div className="flex items-start gap-5">
+      <div className="flex flex-col items-stretch gap-4 md:flex-row md:items-start md:gap-5">
         <SectionNav items={PRICING_SECTIONS} activeId={activeSection} onSelect={jumpTo} />
-        <form onSubmit={save} className="min-w-0 flex-1 space-y-5">
+        <form onSubmit={save} className="min-w-0 flex-1 space-y-5 pb-20 md:pb-0">
           <div id="service-fares">
             <Card title="Service fares" hint="Each service has its own price and rules.">
               <SegmentedControl

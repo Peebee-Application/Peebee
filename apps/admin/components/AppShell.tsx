@@ -59,12 +59,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <AuthGate>
       <SupportAlertsProvider>
-        {/* Mobile-only top header (< 1024px) */}
-        <div className="lg:hidden">
+        {/* Mobile-only top header (< 768px) */}
+        <div className="md:hidden">
           <BrandHeader onMenuClick={() => setMobileDrawerOpen(true)} onSearch={openSearch} />
         </div>
 
-        {/* Mobile-only full-screen menu drawer (< 1024px) */}
+        {/* Mobile-only full-screen menu drawer (< 768px) */}
         <SettingsDrawer
           open={mobileDrawerOpen}
           onClose={() => setMobileDrawerOpen(false)}
@@ -75,26 +75,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
 
         {/*
-          Desktop: Independent enclosed-black application frame (>= 1024px).
+          Tablet & Desktop: Independent enclosed-black application frame (>= 768px).
           The outer bezel and far-left rail are ALWAYS black; the secondary drawer
-          and main content workspace sit inside as crisp rounded floating panels.
-          Mobile (< 1024px): Normal vertical flow with mobile chrome.
+          (inline on desktop, overlay on tablet) and main content workspace sit inside as crisp rounded floating panels.
+          Mobile (< 768px): Normal vertical flow with mobile chrome.
         */}
-        <div className="desktop-frame lg:fixed lg:inset-0 lg:flex lg:gap-2.5 lg:overflow-hidden lg:p-2.5">
+        <div className="desktop-frame md:fixed md:inset-0 md:flex md:gap-2.5 md:overflow-hidden md:p-2.5">
           {/* Far-left ALWAYS-BLACK primary icon rail with Peebee logo */}
           <DesktopRail state={desktop} onSearch={openSearch} />
 
           {/* Single unified rounded inner canvas encased by the black border — columns flow together with clean hairline dividers */}
-          <div className="desktop-panel flex min-w-0 flex-1 lg:flex-row lg:overflow-hidden">
-            {/* Column 1: Retractable secondary context sidebar (Functional / Modules / Overview) */}
+          <div className="desktop-panel relative flex min-w-0 flex-1 md:flex-row md:overflow-hidden">
+            {/* Column 1: Retractable secondary context sidebar (overlay on tablet, inline on desktop) */}
             <DesktopContextDrawer state={desktop} onSearch={openSearch} />
 
             {/* Column 2: Main content workspace */}
-            <div className="flex min-w-0 flex-1 flex-col lg:overflow-hidden">
+            <div className="flex min-w-0 flex-1 flex-col md:overflow-hidden">
               <DesktopTopBar state={desktop} onSearch={openSearch} />
 
-              <div className="desktop-scroll min-h-0 flex-1 lg:overflow-y-auto">
-                <main className="admin-main mx-auto min-h-dvh max-w-lg customer-nav-content-clearance pb-[calc(88px+env(safe-area-inset-bottom))] lg:min-h-0 lg:max-w-[1440px] lg:pb-10 lg:pt-0">
+              <div className="desktop-scroll min-h-0 flex-1 md:overflow-y-auto">
+                <main className="admin-main mx-auto min-h-dvh max-w-lg customer-nav-content-clearance pb-[calc(88px+env(safe-area-inset-bottom))] md:min-h-0 md:max-w-[1440px] md:pb-10 md:pt-0">
                   {children}
                 </main>
               </div>
@@ -102,7 +102,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* Mobile-only floating bottom navigation (< 1024px) */}
+        {/* Mobile-only fixed white bottom navigation (< 768px) */}
         <BottomNav onSettingsClick={() => setMobileDrawerOpen(true)} />
         <Toaster />
       </SupportAlertsProvider>

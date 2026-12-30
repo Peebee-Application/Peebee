@@ -247,7 +247,7 @@ export function ToolbarSearch({
   );
 }
 
-/** Left sticky section navigation card (used on Pricing, Payments, Customer wallet). */
+/** Section navigation: horizontal pill buttons on mobile (< md), sticky left card on tablet/desktop (>= md). */
 export function SectionNav({
   items,
   activeId,
@@ -258,37 +258,62 @@ export function SectionNav({
   onSelect: (id: string) => void;
 }) {
   return (
-    <nav
-      aria-label="Page sections"
-      className="admin-card hidden w-48 shrink-0 self-start p-2 lg:sticky lg:top-6 lg:block"
-    >
-      <ul className="space-y-0.5">
+    <>
+      <nav
+        aria-label="Page sections"
+        className="flex gap-2 overflow-x-auto pb-1 md:hidden"
+      >
         {items.map((item) => {
           const active = item.id === activeId;
           return (
-            <li key={item.id}>
-              <button
-                type="button"
-                onClick={() => onSelect(item.id)}
-                className={`relative flex w-full items-center rounded-xl px-3 py-2 text-left text-[13px] transition ${
-                  active
-                    ? "bg-[#f5f0df] font-bold text-ink dark:bg-gold/15 dark:text-gold-400"
-                    : "font-medium text-ink-500 hover:bg-black/[0.03] hover:text-ink"
-                }`}
-              >
-                {active && (
-                  <span
-                    className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-gold"
-                    aria-hidden
-                  />
-                )}
-                {item.label}
-              </button>
-            </li>
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelect(item.id)}
+              aria-pressed={active}
+              className={`shrink-0 rounded-full px-4 py-2 text-[13px] font-bold transition whitespace-nowrap ${
+                active
+                  ? "bg-[#111111] text-white dark:bg-gold dark:text-ink-gold"
+                  : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 hover:text-ink"
+              }`}
+            >
+              {item.label}
+            </button>
           );
         })}
-      </ul>
-    </nav>
+      </nav>
+      <nav
+        aria-label="Page sections"
+        className="admin-card hidden w-44 shrink-0 self-start p-2 md:sticky md:top-6 md:block lg:w-48"
+      >
+        <ul className="space-y-0.5">
+          {items.map((item) => {
+            const active = item.id === activeId;
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(item.id)}
+                  className={`relative flex w-full items-center rounded-xl px-3 py-2 text-left text-[13px] transition ${
+                    active
+                      ? "bg-[#f5f0df] font-bold text-ink dark:bg-gold/15 dark:text-gold-400"
+                      : "font-medium text-ink-500 hover:bg-black/[0.03] hover:text-ink"
+                  }`}
+                >
+                  {active && (
+                    <span
+                      className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-gold"
+                      aria-hidden
+                    />
+                  )}
+                  {item.label}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </>
   );
 }
 
@@ -355,7 +380,7 @@ export function ModuleTogglePill({
   );
 }
 
-/** Right-hand slide-over modal drawer (used for Aggregator keys in Payments, etc.). */
+/** Responsive drawer: bottom sheet with drag handle on mobile (< md), right-hand slide-over on tablet/desktop (>= md). */
 export function SlideOverDrawer({
   open,
   onClose,
@@ -373,15 +398,18 @@ export function SlideOverDrawer({
 }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 backdrop-blur-[2px] md:items-stretch md:justify-end">
       <div className="fixed inset-0" onClick={onClose} aria-hidden />
       <aside
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative z-10 m-3 flex w-full max-w-[420px] flex-col overflow-hidden rounded-[22px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] shadow-2xl"
+        className="relative z-10 flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] shadow-2xl md:m-3 md:max-h-none md:max-w-[420px] md:rounded-[22px]"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-faint)] px-6 py-5">
+        <div className="flex justify-center pt-2.5 md:hidden" aria-hidden>
+          <span className="h-1 w-10 rounded-full bg-black/15 dark:bg-white/20" />
+        </div>
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-faint)] px-5 py-4 md:px-6 md:py-5">
           <div>
             {eyebrow && <p className="admin-eyebrow">{eyebrow}</p>}
             <h2 className="text-xl font-extrabold text-ink">{title}</h2>
@@ -395,9 +423,9 @@ export function SlideOverDrawer({
             <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
-        <div className="desktop-scroll flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="desktop-scroll flex-1 overflow-y-auto px-5 py-4 md:px-6 md:py-5">{children}</div>
         {footer && (
-          <div className="flex items-center gap-3 border-t border-[var(--border-faint)] px-6 py-4">
+          <div className="flex items-center gap-3 border-t border-[var(--border-faint)] px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:px-6 md:pb-4">
             {footer}
           </div>
         )}
