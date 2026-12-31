@@ -43,6 +43,7 @@ import {
   type SavedBillAccount,
 } from "../../lib/bills-mock";
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
+import { isCustomerUiPractice } from "../../lib/practice/mode";
 
 function IconBadge({ biller, size = 40 }: { biller: Biller; size?: number }) {
   const Icon = biller.icon;
@@ -140,23 +141,31 @@ export function BillsPanel() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>("All");
   const [historyFilter, setHistoryFilter] = useState<string>("All");
-  const [savedAccounts, setSavedAccounts] = useState<SavedBillAccount[]>(INITIAL_SAVED_ACCOUNTS);
-  const [history, setHistory] = useState<BillPaymentRecord[]>(INITIAL_BILL_HISTORY);
-  const [walletBalance, setWalletBalance] = useState<number>(MOCK_WALLET_BALANCE);
+  const [savedAccounts, setSavedAccounts] = useState<SavedBillAccount[]>([]);
+  const [history, setHistory] = useState<BillPaymentRecord[]>([]);
+  const [walletBalance, setWalletBalance] = useState<number>(0);
   const [detail, setDetail] = useState<BillPaymentRecord | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
   const [sharedNote, setSharedNote] = useState(false);
   const [activeReceipt, setActiveReceipt] = useState<BillPaymentRecord | null>(null);
 
+  useEffect(() => {
+    if (isCustomerUiPractice()) {
+      setSavedAccounts(INITIAL_SAVED_ACCOUNTS);
+      setHistory(INITIAL_BILL_HISTORY);
+      setWalletBalance(MOCK_WALLET_BALANCE);
+    }
+  }, []);
+
   const startBillerId = initialBillerParam && BILLERS.some((b) => b.id === initialBillerParam) ? initialBillerParam : "uedcl";
   const [form, setForm] = useState<BillFormState>(() => {
     const b = billerById(startBillerId);
-    const shouldPrefill = validInitialScreen !== "home";
+    const shouldPrefill = validInitialScreen !== "home" && isCustomerUiPractice();
     return {
       billerId: b.id,
       mode: (params.get("mode") as BillMode) === "b" ? "b" : "a",
       account: shouldPrefill ? b.ref : "",
-      verified: validInitialScreen === "review" || validInitialScreen === "processing" || validInitialScreen === "receipt",
+      verified: shouldPrefill && (validInitialScreen === "review" || validInitialScreen === "processing" || validInitialScreen === "receipt"),
       save: false,
       nickname: "",
     };
@@ -997,14 +1006,16 @@ export function BillsPanel() {
         )}
       </section>
 
-      <section className="mt-7">
-        <SectionHead title="Recent payments" action="See all" onAction={() => setScreen("history")} />
-        <div className="b-card b-divider overflow-hidden">
-          {recentPreview.map((p) => (
-            <PaymentRow key={p.id} p={p} compact onClick={() => setScreen("history")} />
-          ))}
-        </div>
-      </section>
+      {recentPreview.length > 0 && (
+        <section className="mt-7">
+          <SectionHead title="Recent payments" action="See all" onAction={() => setScreen("history")} />
+          <div className="b-card b-divider overflow-hidden">
+            {recentPreview.map((p) => (
+              <PaymentRow key={p.id} p={p} compact onClick={() => setScreen("history")} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
