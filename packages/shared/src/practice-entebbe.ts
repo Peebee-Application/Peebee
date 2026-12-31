@@ -126,7 +126,7 @@ export const PRACTICE_ENTEBBE_PRODUCTS: Record<string, DemoProduct[]> = {
 };
 
 /** The few Kampala shops kept so a delivery can run the long way (relay). Everything else is in Entebbe. */
-const KAMPALA_KEPT = ["store_demo_fresh_mart", "store_demo_tech_pulse", "store_demo_vine_pharmacy"];
+const KAMPALA_KEPT = ["store_demo_fresh_mart", "store_demo_golden_crust", "store_demo_tech_pulse", "store_demo_vine_pharmacy"];
 
 export const PRACTICE_STORES: DemoStore[] = [
   ...PRACTICE_ENTEBBE_STORES,

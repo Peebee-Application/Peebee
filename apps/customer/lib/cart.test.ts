@@ -186,3 +186,16 @@ test("Buy featured offers leave the bag unchanged on ambiguity, stale price, or 
   assert.equal(await addFeaturedBuyOffer(sneakerSpot, async () => { throw Error("offline"); }), null);
   assert.deepEqual(loadCart(), []);
 });
+
+test("bags are isolated between practice mode and live mode", () => {
+  store.clear();
+  store.set("peebee_customer_user", JSON.stringify({ id: "user_1" }));
+  addToCart(line("live_item"));
+  store.set("peebee_practice_mode", "1");
+  assert.deepEqual(loadCart(), []);
+  addToCart(line("practice_item"));
+  assert.deepEqual(loadCart().map((i) => i.productId), ["practice_item"]);
+  store.delete("peebee_practice_mode");
+  assert.deepEqual(loadCart().map((i) => i.productId), ["live_item"]);
+});
+
