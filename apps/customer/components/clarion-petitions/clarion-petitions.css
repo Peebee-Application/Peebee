@@ -377,7 +377,7 @@
 .cp-pet-step-track{display:flex;gap:6px}
 .cp-pet-step-track span{height:5px;flex:1;border-radius:999px;background:rgb(var(--surface-muted))}
 .cp-pet-step-track [data-active=true]{background:var(--cp-gold)}
-.cp-pet-wizard{min-height:calc(65dvh);gap:18px}
+.cp-pet-wizard{gap:18px}
 .cp-pet-wizard h3{font-size:1.4rem;font-weight:800}
 .cp-pet-label input:not([type=checkbox]):not([type=radio]),.cp-pet-label textarea,.cp-pet-label select{border-radius:16px!important;min-height:48px;padding:12px 14px!important;background:rgb(var(--surface-input))!important;max-width:100%;width:100%}
 .cp-pet-label textarea{min-height:104px}

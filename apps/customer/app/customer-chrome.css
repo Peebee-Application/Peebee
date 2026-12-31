@@ -253,21 +253,44 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
   .lp-body,
   .cl-home,
   .hp,
+  .hr-home,
+  .bills-root,
+  .cp-page,
+  .clr-proj-page,
+  .clr-group-page,
   .pb-24,
   .pb-28,
   .pb-32,
   .pb-36,
   .pb-40
 ) {
-  padding-bottom: 24px;
+  padding-bottom: 16px;
+}
+.customer-content-pane.customer-nav-content-clearance .customer-chrome-content :is(
+  .buy-home,
+  .buyx-page,
+  .rx-page
+).customer-nav-content-clearance,
+.customer-content-pane.customer-nav-content-clearance .customer-chrome-content > .customer-nav-content-clearance,
+.customer-content-pane.customer-nav-content-clearance .customer-chrome-content > * > .customer-nav-content-clearance {
+  padding-bottom: 0;
 }
 .customer-content-pane.customer-nav-content-clearance .pb-\[var\(--customer-nav-content-gap\,calc\(87px\+env\(safe-area-inset-bottom\)\)\)\] {
-  padding-bottom: 24px;
+  padding-bottom: 16px;
 }
-.customer-content-pane :is(.min-h-screen, .min-h-dvh, .min-h-svh, .min-h-lvh) {
-  min-height: 0;
-}
-.customer-content-pane :is(.wallet-root.w-canvas) {
+.customer-content-pane :is(
+  .min-h-screen,
+  .min-h-dvh,
+  .min-h-svh,
+  .min-h-lvh,
+  .wallet-root.w-canvas,
+  .bills-root,
+  .cp-pet-wizard,
+  .care,
+  .eh,
+  .clr,
+  .sth
+) {
   min-height: 0;
 }
 
