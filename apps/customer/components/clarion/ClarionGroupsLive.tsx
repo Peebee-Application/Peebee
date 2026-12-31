@@ -99,7 +99,7 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   }
   async function goPro() {
     await run(async () => {
-      await api.clarionGroups(groupPath() + "/tier", "PUT" as "POST", { groupTier: "pro" });
+      await api.clarionGroups(groupPath() + "/tier", "PUT", { groupTier: "pro" });
       setTier(await api.clarionGroups<GroupTier>(groupPath() + "/tier")); setNotice("This group is now Pro.");
     });
   }
@@ -116,7 +116,7 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
       await load(); await openRoom(r.id);
       if (groupTier === "pro") {
         try {
-          await api.clarionGroups(groupPath(r.id) + "/tier", "PUT" as "POST", { groupTier: "pro" });
+          await api.clarionGroups(groupPath(r.id) + "/tier", "PUT", { groupTier: "pro" });
         } catch {
           setNotice("Group created. Activate Groups Pro once enabled in Admin.");
         }
@@ -135,7 +135,7 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   async function publish(body: unknown) {
     await run(async () => {
       if (editingPost) {
-        await api.clarionGroups(groupPath() + "/posts/" + encodeURIComponent(editingPost.id), "PATCH" as "POST", body);
+        await api.clarionGroups(groupPath() + "/posts/" + encodeURIComponent(editingPost.id), "PATCH", body);
         setEditingPost(null); setStack(a => a.filter(x => x !== "compose")); await refresh(selected); setView("posts"); setNotice("Saved.");
       } else {
         await api.clarionGroups(groupPath() + "/posts", "POST", body);
@@ -147,14 +147,14 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
     const nextLiked = !p.liked_by_me;
     const nextCount = Math.max(0, (p.like_count ?? 0) + (nextLiked ? 1 : -1));
     setDetail(d => d ? { ...d, posts: d.posts.map(x => x.id === p.id ? { ...x, liked_by_me: nextLiked, like_count: nextCount } : x) } : d);
-    try { await api.clarionGroups(groupPath() + "/posts/" + encodeURIComponent(p.id) + "/like", (nextLiked ? "POST" : "DELETE") as "POST"); }
+    try { await api.clarionGroups(groupPath() + "/posts/" + encodeURIComponent(p.id) + "/like", nextLiked ? "POST" : "DELETE"); }
     catch { void refresh(selected); }
   }
   async function acceptInvite(groupId: string) { await run(async () => { await api.clarionGroups("/invites/accept", "POST", { groupId }); await load(); await openRoom(groupId); setNotice("Joined."); }); }
   async function declineInvite(groupId: string) { await run(async () => { await api.clarionGroups("/invites/decline", "POST", { groupId }); await loadAlerts(); setNotice("Declined."); }); }
   function markAlertsRead() { if (unreadCount > 0) void api.clarionGroups("/notifications/read", "POST", {}).then(() => { setUnreadCount(0); setNotifications(n => n.map(x => ({ ...x, read_at: x.read_at ?? new Date().toISOString() }))); }).catch(() => undefined); }
   async function archiveGroup() { await run(async () => { await api.clarionGroups(groupPath() + "/archive", "POST"); setModal(null); closeRoom(); setNotice("Group archived."); }); }
-  async function deletePost(postId: string) { await run(async () => { await api.clarionGroups(groupPath() + "/posts/" + encodeURIComponent(postId), "DELETE" as "POST"); setModal(null); setSheet(null); await refresh(selected); setNotice("Deleted."); }); }
+  async function deletePost(postId: string) { await run(async () => { await api.clarionGroups(groupPath() + "/posts/" + encodeURIComponent(postId), "DELETE"); setModal(null); setSheet(null); await refresh(selected); setNotice("Deleted."); }); }
   async function escalateReport(r: Report) { await run(async () => { await api.clarionGroups(groupPath() + "/reports/" + encodeURIComponent(r.id) + "/escalate", "POST"); await loadReports(); setNotice("Escalated to Peebee."); }); }
   async function action(path: string, body?: unknown) {
     await run(async () => {

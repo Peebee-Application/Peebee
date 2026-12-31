@@ -340,9 +340,9 @@ export function channelsMethods(request: Request) {
     },
 
     // --- Private Clarion Groups (authenticated, shared API error/retry handling)
-    clarionGroups<T>(path = "", method: "GET" | "POST" = "GET", body?: unknown) {
+    clarionGroups<T>(path = "", method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" = "GET", body?: unknown) {
       const url = "/v1/clarion/groups" + path;
-      return method === "GET" ? request<T>(url) : send<T>("POST", url, body);
+      return method === "GET" ? request<T>(url) : send<T>(method, url, body);
     },
 
     payClarionGroupMembership(input:{amount:number;idempotencyKey:string;groupMembership:{groupId:string;tier:"standard"|"vip";periodDays:number}}) {
