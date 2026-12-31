@@ -2,10 +2,11 @@
 
 import { Select } from "@peebee/shared/select";
 
-import type { CardInput, CustomerWalletSummary, OrderDetail, PaymentNextAction, PaymentOptions, WalletShareReceived } from "@peebee/shared";
+import type { CardInput, ClearanceMode, CustomerWalletSummary, OrderDetail, PaymentNextAction, PaymentOptions, WalletShareReceived } from "@peebee/shared";
 import { detectMobileMoneyNetwork, isStayCheckoutId, mobileMoneyNetworkLabel, safeHttpsUrl } from "@peebee/shared";
 import { CHECKOUT_METHODS, CheckoutMethodCards, type CheckoutMethod } from "../../../../components/CheckoutMethodCards";
 import Link from "next/link";
+import { AskSomeoneToPay } from "../../../../components/checkout/AskSomeoneToPay";
 import { PaymentScreen } from "../../../../components/checkout/PaymentScreen";
 import { SpacePayment } from "../../../../components/checkout/SpacePayment";
 import { StayPaymentReview } from "../../../../components/checkout/StayPaymentReview";
@@ -282,6 +283,36 @@ function OrderPaymentPage({ id }: { id: string }) {
         <p className="rounded-xl bg-gold/10 p-3 text-sm leading-6 text-ink">{detail.order.is_ride ? "Pay now. Your money is held safely, and the first rider to take your ride heads to you. If nobody does, you are refunded." : "Pay now. We\u2019ll assign your riders and matatu for same-day delivery."}</p>
       )}
       <CheckoutMethodCards methods={methods} method={method} onChange={setMethod} disabled={busy || pending} cashBlocked={cashBlocked} />
+      {!pending && detail && quote && quote.baseAmount >= 500 && ["Create", "Match", "Fund"].includes(detail.order.stage) && (
+        <AskSomeoneToPay
+          mode={
+            (detail.order.is_ride
+              ? "ride"
+              : detail.order.restaurant_id
+                ? "eat"
+                : detail.order.store_id || detail.order.type === "shopping"
+                  ? "buy"
+                  : "list") as ClearanceMode
+          }
+          title={detail.order.restaurant_name || detail.order.store_name || (isRide ? "Peebee Ride" : "Peebee Order")}
+          amountUgx={Math.round(quote.baseAmount)}
+          orderId={id}
+          listId={detail.order.list_id || undefined}
+          merchantOrFacilityName={detail.order.restaurant_name || detail.order.store_name || undefined}
+          deliveryAddress={detail.order.destination_address || detail.order.destination_area || undefined}
+          items={(detail.items ?? []).map((it) => {
+            const qty = Number(it.quantity ?? 1) || 1;
+            const unit = Number(it.unit_price ?? 0) || 0;
+            return {
+              name: it.name,
+              quantity: qty,
+              unit_price_ugx: Math.round(unit),
+              line_total_ugx: Math.round(qty * unit),
+            };
+          })}
+          disabled={busy || !online}
+        />
+      )}
       {cashBlocked && <p id="cash-blocked" className="-mt-2 text-sm text-ink-500">{cashBlocked}</p>}
       {quote?.offer && (quote.offer.discount > 0 || quote.offer.cashback > 0) && (
         <p className="rounded-xl bg-gold/10 p-3 text-sm leading-6 text-ink">

@@ -1,24 +1,37 @@
 "use client";
 
-import { BadgeDollarSign, BookOpen, BellRing, ChevronRight, MessageCircle, Truck, Wallet } from "lucide-react";
+import { BadgeDollarSign, BookOpen, BellRing, ChevronRight, MessageCircle, Send, Truck, Wallet } from "lucide-react";
+import { CLEARANCE_MODE_LABELS } from "@peebee/shared";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { NotificationSettings } from "../../components/NotificationSettings";
 import { api } from "../../lib/api";
+import { formatUgx } from "../../lib/order-display";
 import { loadOrderFeed } from "../../lib/order-feed";
 
-type Activity = { id: string; href: string; title: string; detail: string; kind: "fee" | "message" | "order" | "wallet" | "learn" };
+type Activity = { id: string; href: string; title: string; detail: string; kind: "fee" | "message" | "order" | "wallet" | "learn" | "pay_request" };
 
-const ICON = { fee: BadgeDollarSign, message: MessageCircle, order: Truck, wallet: Wallet, learn: BookOpen } as const;
+const ICON = { fee: BadgeDollarSign, message: MessageCircle, order: Truck, wallet: Wallet, learn: BookOpen, pay_request: Send } as const;
 
 /** No separate notification inbox exists on the server; this gathers the
- * things that need you from live data: a rider's fee proposal, unread
- * messages and orders still in progress. */
+ * things that need you from live data: incoming pay-for-me requests,
+ * a rider's fee proposal, unread messages and orders still in progress. */
 async function loadActivity(): Promise<Activity[]> {
-  const [active, threads, restaurantThreads, feed, walletAlerts, learn] = await Promise.allSettled([
-    api.getActiveOrder(), api.getChatThreads(), api.getMyRestaurantChatThreads(), loadOrderFeed(), api.getWalletAlerts(), api.learnStudioGenerationNotifications(),
+  const [active, threads, restaurantThreads, feed, walletAlerts, learn, clearances] = await Promise.allSettled([
+    api.getActiveOrder(), api.getChatThreads(), api.getMyRestaurantChatThreads(), loadOrderFeed(), api.getWalletAlerts(), api.learnStudioGenerationNotifications(), api.listClearanceRequests(),
   ]);
   const items: Activity[] = [];
+  if (clearances.status === "fulfilled" && clearances.value.enabled !== false) {
+    for (const req of clearances.value.incoming.filter((r) => r.status === "pending")) {
+      items.push({
+        id: `payreq-${req.id}`,
+        kind: "pay_request",
+        href: `/orders/pay-for/${req.id}`,
+        title: `${req.requester_name ?? "A Peebee user"} asked you to pay`,
+        detail: `${formatUgx(req.amount_ugx)} · ${req.title} · ${CLEARANCE_MODE_LABELS[req.mode] ?? req.mode}`,
+      });
+    }
+  }
   if (active.status === "fulfilled" && active.value.pendingFeeProposal && active.value.activeOrder) {
     items.push({ id: "fee", kind: "fee", href: `/orders/${active.value.activeOrder.id}`, title: "Your rider proposed a new fee", detail: "Review and approve or decline" });
   }

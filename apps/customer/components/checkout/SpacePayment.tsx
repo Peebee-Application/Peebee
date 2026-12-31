@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CHECKOUT_METHODS, CheckoutMethodCards, type CheckoutMethod } from "../CheckoutMethodCards";
 import { api, errorMessage } from "../../lib/api";
 import { formatUgx } from "../../lib/order-display";
+import { AskSomeoneToPay } from "./AskSomeoneToPay";
 import { PaymentScreen } from "./PaymentScreen";
 import "../spaces/spaces.css";
 
@@ -162,6 +163,17 @@ export function SpacePayment({ id, children }: { id: string; children?: ReactNod
             >
               {busy ? "Confirming payment…" : `Pay ${formatUgx(quote.amount)}`}
             </button>
+          )}
+          {quote.amount >= 500 && (
+            <AskSomeoneToPay
+              mode="spaces"
+              title={quote.title}
+              amountUgx={Math.round(quote.amount)}
+              entityType="space_booking"
+              entityId={id}
+              merchantOrFacilityName={quote.title}
+              disabled={busy}
+            />
           )}
         </div>
       )}

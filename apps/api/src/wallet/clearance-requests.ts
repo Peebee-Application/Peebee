@@ -20,10 +20,12 @@ import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
 import { db, executeBatch, requireChangedRow } from "../db/client.js";
 import { newId } from "../lib/ids.js";
-import { hasTable } from "../lib/schema.js";
+import { hasColumn, hasTable } from "../lib/schema.js";
+import { hasPeebeeRole } from "../auth/roles.js";
 import { getClearanceRequestSettings, getPlatformEnvironment } from "../lib/settings.js";
 import { primaryWalletMovementStatements, resolveCustomerByIdentifier } from "./service.js";
 import { initiateCollection, paymentProviderErrorResponse, paymentProviderHttpStatus } from "../payments/service.js";
+import { activateMerchantAllocationsForFundedOrder } from "../merchants/service.js";
 import type { PurposeAccountCategory } from "./purpose-accounts.js";
 
 export const CLEARANCE_MODES = [
@@ -117,6 +119,72 @@ async function notifyUser(userId: string, title: string, body: string) {
   }
 }
 
+async function resolvePayerByIdentifier(identifier: string): Promise<{ id: string; name: string } | null> {
+  const value = identifier.trim();
+  if (!value) return null;
+  // First try exact phone/email lookup via the existing wallet resolver.
+  const viaWallet = await resolveCustomerByIdentifier(value);
+  if (viaWallet) return viaWallet;
+  // Also allow @username lookup (or plain username) for active customer accounts,
+  // even before they activate a wallet (they can pay with Mobile Money).
+  const hasUsername = await hasColumn("users", "username");
+  if (hasUsername) {
+    const normalized = value.replace(/^@+/, "").trim().toLowerCase();
+    if (/^[a-z0-9_]{2,64}$/.test(normalized)) {
+      const res = await db.execute({
+        sql: `SELECT id, name FROM users WHERE status = 'active' AND lower(username) = ? LIMIT 1`,
+        args: [normalized],
+      });
+      const row = res.rows[0];
+      if (row && typeof row.id === "string" && typeof row.name === "string" && (await hasPeebeeRole(row.id, "customer"))) {
+        return { id: row.id, name: row.name };
+      }
+    }
+  }
+  // Finally allow exact phone/email match for active customers even if their personal wallet isn't active yet.
+  const direct = await db.execute({
+    sql: `SELECT id, name FROM users WHERE status = 'active' AND (phone = ? OR lower(email) = lower(?)) LIMIT 1`,
+    args: [value, value],
+  });
+  const directRow = direct.rows[0];
+  if (directRow && typeof directRow.id === "string" && typeof directRow.name === "string" && (await hasPeebeeRole(directRow.id, "customer"))) {
+    return { id: directRow.id, name: directRow.name };
+  }
+  return null;
+}
+
+function mapClearanceRow(r: Record<string, unknown>, viewerIsPayer: boolean) {
+  const medicalPrivate = Number(r.is_medical_private ?? 0) === 1;
+  const hideItems = viewerIsPayer && medicalPrivate;
+  return {
+    id: String(r.id),
+    requester_user_id: String(r.requester_user_id),
+    requester_name: r.requester_name ? String(r.requester_name) : null,
+    payer_user_id: String(r.payer_user_id),
+    payer_name: r.payer_name ? String(r.payer_name) : null,
+    mode: String(r.mode) as ClearanceMode,
+    title: String(r.title),
+    note: hideItems ? "Medical details kept private." : (r.note ? String(r.note) : null),
+    amount_ugx: Number(r.amount_ugx ?? 0),
+    currency: String(r.currency ?? "UGX"),
+    list_id: r.list_id ? String(r.list_id) : null,
+    order_id: r.order_id ? String(r.order_id) : null,
+    entity_type: r.entity_type ? String(r.entity_type) : null,
+    entity_id: r.entity_id ? String(r.entity_id) : null,
+    merchant_or_facility_name: r.merchant_or_facility_name ? String(r.merchant_or_facility_name) : null,
+    delivery_address: r.delivery_address ? String(r.delivery_address) : null,
+    items: hideItems ? [] : parseItems(r.items_json),
+    is_medical_private: medicalPrivate,
+    status: String(r.status),
+    paid_source: r.paid_source ? String(r.paid_source) : null,
+    receipt_ref: r.receipt_ref ? String(r.receipt_ref) : null,
+    decline_reason: r.decline_reason ? String(r.decline_reason) : null,
+    expires_at: String(r.expires_at),
+    paid_at: r.paid_at ? String(r.paid_at) : null,
+    created_at: String(r.created_at),
+  };
+}
+
 export const clearanceRequestRoutes = new Hono();
 clearanceRequestRoutes.use("/clearance-requests", requireAuth);
 clearanceRequestRoutes.use("/clearance-requests/*", requireAuth);
@@ -166,38 +234,6 @@ clearanceRequestRoutes.get("/clearance-requests", async (c) => {
     }),
   ]);
 
-  const mapRow = (r: Record<string, unknown>, viewerIsPayer: boolean) => {
-    const medicalPrivate = Number(r.is_medical_private ?? 0) === 1;
-    const hideItems = viewerIsPayer && medicalPrivate;
-    return {
-      id: String(r.id),
-      requester_user_id: String(r.requester_user_id),
-      requester_name: r.requester_name ? String(r.requester_name) : null,
-      payer_user_id: String(r.payer_user_id),
-      payer_name: r.payer_name ? String(r.payer_name) : null,
-      mode: String(r.mode) as ClearanceMode,
-      title: String(r.title),
-      note: hideItems ? "Medical details kept private." : (r.note ? String(r.note) : null),
-      amount_ugx: Number(r.amount_ugx ?? 0),
-      currency: String(r.currency ?? "UGX"),
-      list_id: r.list_id ? String(r.list_id) : null,
-      order_id: r.order_id ? String(r.order_id) : null,
-      entity_type: r.entity_type ? String(r.entity_type) : null,
-      entity_id: r.entity_id ? String(r.entity_id) : null,
-      merchant_or_facility_name: r.merchant_or_facility_name ? String(r.merchant_or_facility_name) : null,
-      delivery_address: r.delivery_address ? String(r.delivery_address) : null,
-      items: hideItems ? [] : parseItems(r.items_json),
-      is_medical_private: medicalPrivate,
-      status: String(r.status),
-      paid_source: r.paid_source ? String(r.paid_source) : null,
-      receipt_ref: r.receipt_ref ? String(r.receipt_ref) : null,
-      decline_reason: r.decline_reason ? String(r.decline_reason) : null,
-      expires_at: String(r.expires_at),
-      paid_at: r.paid_at ? String(r.paid_at) : null,
-      created_at: String(r.created_at),
-    };
-  };
-
   return c.json({
     enabled: true,
     available: true,
@@ -206,8 +242,44 @@ clearanceRequestRoutes.get("/clearance-requests", async (c) => {
       expiry_hours: settings.expiryHours,
       max_amount_ugx: settings.maxAmountUgx,
     },
-    incoming: inRes.rows.map((r) => mapRow(r as Record<string, unknown>, true)),
-    outgoing: outRes.rows.map((r) => mapRow(r as Record<string, unknown>, false)),
+    incoming: inRes.rows.map((r) => mapClearanceRow(r as Record<string, unknown>, true)),
+    outgoing: outRes.rows.map((r) => mapClearanceRow(r as Record<string, unknown>, false)),
+  });
+});
+
+/**
+ * GET /v1/clearance-requests/:id
+ * Fetch a single clearance / pay-for-me request for the requester or designated payer.
+ */
+clearanceRequestRoutes.get("/clearance-requests/:id", async (c) => {
+  const userId = getUserId(c);
+  if (!userId) return c.json({ error: "unauthorized" }, 401);
+  if (!(await hasTable("clearance_requests"))) return c.json({ error: "migration_pending" }, 503);
+
+  const id = c.req.param("id");
+  await db.execute({
+    sql: `UPDATE clearance_requests SET status = 'expired', updated_at = datetime('now')
+          WHERE id = ? AND status = 'pending' AND expires_at <= datetime('now')
+            AND (payer_user_id = ? OR requester_user_id = ?)`,
+    args: [id, userId, userId],
+  });
+
+  const res = await db.execute({
+    sql: `SELECT cr.*, req.name AS requester_name, pay.name AS payer_name
+          FROM clearance_requests cr
+          LEFT JOIN users req ON req.id = cr.requester_user_id
+          LEFT JOIN users pay ON pay.id = cr.payer_user_id
+          WHERE cr.id = ? AND (cr.payer_user_id = ? OR cr.requester_user_id = ?)
+          LIMIT 1`,
+    args: [id, userId, userId],
+  });
+  const row = res.rows[0] as Record<string, unknown> | undefined;
+  if (!row) return c.json({ error: "not_found", message: "Request not found." }, 404);
+
+  const viewerIsPayer = String(row.payer_user_id) === userId;
+  return c.json({
+    request: mapClearanceRow(row, viewerIsPayer),
+    viewer_role: viewerIsPayer ? "payer" : "requester",
   });
 });
 
@@ -249,12 +321,12 @@ clearanceRequestRoutes.post("/clearance-requests", async (c) => {
     return c.json({ error: "mode_not_allowed", message: `Send for Clearance is currently turned off for "${data.mode}".` }, 403);
   }
 
-  const payer = await resolveCustomerByIdentifier(data.payer_identifier);
+  const payer = await resolvePayerByIdentifier(data.payer_identifier);
   if (!payer) {
-    return c.json({ error: "payer_not_found", message: "No Peebee account holder found with that phone number or email." }, 404);
+    return c.json({ error: "payer_not_found", message: "No Peebee account holder found with that username, phone number, or email." }, 404);
   }
   if (payer.id === requesterId) {
-    return c.json({ error: "self_request", message: "You cannot send a clearance request to yourself." }, 400);
+    return c.json({ error: "self_request", message: "You cannot send a payment request to yourself." }, 400);
   }
 
   if (data.order_id && (await hasTable("orders"))) {
@@ -265,17 +337,28 @@ clearanceRequestRoutes.post("/clearance-requests", async (c) => {
     const ord = ordRes.rows[0] as Record<string, unknown> | undefined;
     if (!ord) return c.json({ error: "order_not_found", message: "Linked order not found." }, 404);
     if (String(ord.customer_id) !== requesterId) {
-      return c.json({ error: "forbidden", message: "You can only request clearance for your own order." }, 403);
+      return c.json({ error: "forbidden", message: "You can only request payment for your own order." }, 403);
     }
-    if (!["Create", "Fund"].includes(String(ord.stage))) {
+    if (!["Create", "Match", "Fund"].includes(String(ord.stage))) {
       return c.json({ error: "order_not_payable", message: "This order is no longer awaiting payment." }, 409);
+    }
+    const existingPending = await db.execute({
+      sql: `SELECT id, payer_user_id FROM clearance_requests WHERE order_id = ? AND status = 'pending' AND expires_at > datetime('now') LIMIT 1`,
+      args: [data.order_id],
+    });
+    if (existingPending.rows[0]) {
+      return c.json({
+        error: "already_requested",
+        existing_id: String(existingPending.rows[0].id),
+        message: "This order has already been sent for payment. Cancel the existing request before sending again.",
+      }, 409);
     }
     const expectedTotal = Math.round(Number(ord.total ?? 0));
     if (expectedTotal > 0 && data.amount_ugx !== expectedTotal) {
       return c.json({
         error: "amount_mismatch",
         expected_amount_ugx: expectedTotal,
-        message: "Clearance amount must match the linked order total.",
+        message: "Request amount must match the linked order total.",
       }, 400);
     }
   }
@@ -594,12 +677,22 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
   const orderStmts: Array<{ sql: string; args?: unknown[] }> = [];
   const hasPaymentsTable = await hasTable("payments");
 
+  let movedOrderToShop = false;
   if (dispatchedOrderId && (await hasTable("orders"))) {
+    const ordStageRes = await db.execute({
+      sql: `SELECT rider_id, stage, is_ride FROM orders WHERE id = ? LIMIT 1`,
+      args: [dispatchedOrderId],
+    });
+    const ordRow = ordStageRes.rows[0] as Record<string, unknown> | undefined;
+    if (ordRow && ["Create", "Match", "Fund"].includes(String(ordRow.stage))) {
+      movedOrderToShop = ordRow.rider_id != null && String(ordRow.rider_id) !== "";
+    }
     orderStmts.push({
       sql: `UPDATE orders
-            SET stage = CASE WHEN rider_id IS NULL THEN 'Match' ELSE 'Shop' END,
+            SET payment_rail = 'escrow',
+                stage = CASE WHEN rider_id IS NULL THEN 'Match' ELSE 'Shop' END,
                 updated_at = datetime('now')
-            WHERE id = ? AND stage IN ('Create', 'Fund')`,
+            WHERE id = ? AND stage IN ('Create', 'Match', 'Fund')`,
       args: [dispatchedOrderId],
     });
     if (hasPaymentsTable) {
@@ -609,18 +702,33 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
         args: [newId("pay"), dispatchedOrderId, payment_source === "wallet" ? "wallet" : payment_source, receiptRef, amountUgx],
       });
     }
+    if (await hasTable("order_events")) {
+      orderStmts.push({
+        sql: `INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Fund', ?, ?)`,
+        args: [
+          newId("evt"),
+          dispatchedOrderId,
+          movedOrderToShop ? "Paid by another Peebee user — order started" : "Paid by another Peebee user — held until a rider is assigned",
+          payerId,
+        ],
+      });
+    }
     orderDispatched = true;
   } else if (reqRow.list_id && (await hasTable("orders"))) {
     const listId = String(reqRow.list_id);
     const existing = await db.execute({
-      sql: `SELECT id, stage FROM orders WHERE list_id = ? AND stage NOT IN ('Cancelled', 'Settle') ORDER BY created_at DESC LIMIT 1`,
+      sql: `SELECT id, stage, rider_id FROM orders WHERE list_id = ? AND stage NOT IN ('Cancelled', 'Settle') ORDER BY created_at DESC LIMIT 1`,
       args: [listId],
     });
     if (existing.rows[0]) {
       dispatchedOrderId = String(existing.rows[0].id);
+      movedOrderToShop = existing.rows[0].rider_id != null && String(existing.rows[0].rider_id) !== "";
       orderStmts.push({
-        sql: `UPDATE orders SET stage = CASE WHEN rider_id IS NULL THEN 'Match' ELSE 'Shop' END, updated_at = datetime('now')
-              WHERE id = ? AND stage IN ('Create', 'Fund')`,
+        sql: `UPDATE orders
+              SET payment_rail = 'escrow',
+                  stage = CASE WHEN rider_id IS NULL THEN 'Match' ELSE 'Shop' END,
+                  updated_at = datetime('now')
+              WHERE id = ? AND stage IN ('Create', 'Match', 'Fund')`,
         args: [dispatchedOrderId],
       });
       if (hasPaymentsTable) {
@@ -628,6 +736,17 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
           sql: `INSERT INTO payments (id, order_id, type, provider, provider_ref, amount, currency, status)
                 VALUES (?, ?, 'collection', ?, ?, ?, 'UGX', 'successful')`,
           args: [newId("pay"), dispatchedOrderId, payment_source === "wallet" ? "wallet" : payment_source, receiptRef, amountUgx],
+        });
+      }
+      if (await hasTable("order_events")) {
+        orderStmts.push({
+          sql: `INSERT INTO order_events (id, order_id, stage, note, actor_id) VALUES (?, ?, 'Fund', ?, ?)`,
+          args: [
+            newId("evt"),
+            dispatchedOrderId,
+            movedOrderToShop ? "Paid by another Peebee user — order started" : "Paid by another Peebee user — held until a rider is assigned",
+            payerId,
+          ],
         });
       }
       orderDispatched = true;
@@ -642,7 +761,7 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
           dispatchedOrderId,
           listId,
           requesterId,
-          mode === "ride" ? "ride" : mode === "eat" ? "food" : "shopping",
+          mode === "ride" ? "parcel" : "shopping",
           amountUgx,
           reqRow.delivery_address ? String(reqRow.delivery_address) : "Requester delivery address",
           env,
@@ -683,6 +802,14 @@ clearanceRequestRoutes.post("/clearance-requests/:id/pay", async (c) => {
       error: "insufficient_balance",
       message: "Insufficient balance or monthly limit reached for the selected payment source.",
     }, 402);
+  }
+
+  if (movedOrderToShop && dispatchedOrderId) {
+    try {
+      await activateMerchantAllocationsForFundedOrder(dispatchedOrderId);
+    } catch {
+      // non-fatal if merchant allocations table isn't populated for this order type
+    }
   }
 
   await notifyUser(

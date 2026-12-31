@@ -74,6 +74,12 @@ export function clearanceRequestMethods(request: RequestFn) {
         outgoing: ClearanceRequest[];
       }>("/v1/clearance-requests");
     },
+    getClearanceRequest(id: string) {
+      return request<{
+        request: ClearanceRequest;
+        viewer_role: "payer" | "requester";
+      }>(`/v1/clearance-requests/${enc(id)}`);
+    },
     createClearanceRequest(input: {
       payer_identifier: string;
       mode: ClearanceMode;
