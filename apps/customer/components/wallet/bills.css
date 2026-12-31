@@ -15,8 +15,7 @@
   --b-shadow-sheet: 0 -8px 32px rgb(10 10 10 / 0.18);
   --b-scrim: rgb(10 10 10 / 0.44);
   color: var(--b-ink);
-  min-height: calc(100dvh - 4rem);
-  padding-bottom: 112px;
+  padding-bottom: 24px;
 }
 
 @media (prefers-color-scheme: dark) {

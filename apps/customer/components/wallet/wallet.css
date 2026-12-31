@@ -47,7 +47,6 @@
 }
 
 .wallet-root.w-canvas {
-  min-height: calc(100dvh - 4rem);
   background: transparent;
   color: rgb(var(--color-ink));
   padding-bottom: 12px;
