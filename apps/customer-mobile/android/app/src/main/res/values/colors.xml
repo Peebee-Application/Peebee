@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Established dark outer shell (customer-chrome-base: rgb(20, 20, 20)). -->
+    <color name="peebee_shell">#141414</color>
+</resources>
