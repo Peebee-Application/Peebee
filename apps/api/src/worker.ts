@@ -36,6 +36,7 @@ import { sweepLearnNarrationJobs } from "./learn-studio/narration.js";
 import { sweepDurableLearnGeneration } from "./learn-studio/durable-generation.js";
 import {sweepExpiredOriginalUploads} from "./learn-studio/original-resumable.js";
 import {sweepPlayPassVerification} from "./learn-studio/play-pass.js";
+import {sweepPlayCourseVerification} from "./learn-studio/play-courses.js";
 import { expireStaleVouchers } from "./gas/vouchers.js";
 import {closeExpired as closeExpiredTravelVouchers} from './travel-credit/service.js';
 import { applyRounding } from "./costing/config.js";
@@ -106,6 +107,7 @@ function heartbeatJobs(worldOn: boolean, sandboxOn: boolean): SweepJob[] {
     { name: "Learning job recovery", lane: "rotating", run: () => runOrBackoff("Learning job recovery failed", () => sweepLearningJobs()) },
     { name: "Peebee Course Studio scheduled jobs", lane: "rotating", run: () => runOrBackoff("Peebee Course Studio scheduled jobs failed:", () => sweepPeebeeCourseStudioJobs(), (result) => { const row = result as { ran: number }; if (row.ran > 0) console.log("Peebee Course Studio scheduled jobs:", JSON.stringify(result)); }) },
     { name:"Learn Play pass re-verification",lane:"rotating",run:()=>runOrBackoff("Learn Play verification deferred",()=>sweepPlayPassVerification()) },
+    { name:"Learn Play course re-verification",lane:"rotating",run:()=>runOrBackoff("Learn Play course verification deferred",()=>sweepPlayCourseVerification()) },
     { name: "Expired original media upload cleanup", lane: "rotating", run: () => runOrBackoff("Expired original upload cleanup failed", () => sweepExpiredOriginalUploads()) },
     { name: "Learn narration recovery sweep", lane: "rotating", run: () => runOrBackoff("Learn narration recovery sweep failed:", () => sweepLearnNarrationJobs(), (result) => { const row = result as { resumed: number }; if (row.resumed > 0) console.log("Learn narration recovery sweep:", JSON.stringify(result)); }) },
     { name: "Food hours sweep", lane: "rotating", run: () => runOrBackoff("Food hours sweep failed:", () => sweepFoodHours()) },

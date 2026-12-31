@@ -29,6 +29,7 @@ import { professionalStudioRoutes } from "./professional-routes.js";
 import { learnCommunityRoutes } from "./community-routes.js";
 import { studyRoutes } from "./study-routes.js";
 import { activeDeepPass, getDeepPassSettings, deepPassRoutes } from "./deep-pass.js";
+import { playCourseRoutes } from "./play-courses.js";
 import { visibleStudyLessons,studyRevision,lessonProgressPct } from "./study-plan.js";
 import {stageDraftSchema} from "./stage-draft-schema.js";
 import {
@@ -2335,4 +2336,5 @@ learnStudioRoutes.route("/studio", professionalStudioRoutes);
 learnStudioRoutes.route("/", learnCommunityRoutes);
 authed.route("/",studyRoutes);
 authed.route("/",deepPassRoutes);
+authed.route("/",playCourseRoutes);
 learnStudioRoutes.route("/", authed);

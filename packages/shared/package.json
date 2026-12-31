@@ -67,6 +67,7 @@
     "./learning-messages": "./src/LearningMessages.tsx",
     "./ai-providers": "./src/ai/providers.ts",
     "./learn-studio-client": "./src/learn-studio-client.ts",
+    "./learn-play-course-checkout": "./src/LearnPlayCourseCheckout.tsx",
     "./data-refresh": "./src/DataRefresh.tsx",
     "./colour-scenes.css": "./colour-scenes.css",
     "./business-theme": "./src/BusinessTheme.tsx",

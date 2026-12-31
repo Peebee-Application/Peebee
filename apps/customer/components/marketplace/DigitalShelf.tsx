@@ -3,6 +3,7 @@
 import { Download, GraduationCap, Key, Lock } from "lucide-react";
 import { useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+import { isPlayAndroidApp } from "../../lib/native-play";
 import { softCard, ugx } from "./MarketplaceUI";
 
 type DigitalItem = {
@@ -26,6 +27,7 @@ export function DigitalShelf({ items }: { items: DigitalItem[] }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const playAndroid = isPlayAndroidApp();
 
   if (items.length === 0) return null;
 
@@ -48,7 +50,11 @@ export function DigitalShelf({ items }: { items: DigitalItem[] }) {
   return (
     <section id="digital" className="mt-6 scroll-mt-4" aria-labelledby="digital-heading">
       <h2 id="digital-heading" className="mb-2 px-0.5 text-sm font-black text-ink">Downloads, keys &amp; courses</h2>
-      <p className="mb-3 px-0.5 text-[11px] text-ink-500">Pay from your Peebee wallet and get it straight away. Nothing is delivered by a rider.</p>
+      <p className="mb-3 px-0.5 text-[11px] text-ink-500">
+        {playAndroid
+          ? "Digital items you already own appear in your account. Nothing is delivered by a rider."
+          : "Pay from your Peebee wallet and get it straight away. Nothing is delivered by a rider."}
+      </p>
       {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</p>}
       <div className="space-y-3">
         {items.map((item) => {
@@ -68,17 +74,21 @@ export function DigitalShelf({ items }: { items: DigitalItem[] }) {
                 {item.description && <p className="mt-0.5 line-clamp-2 text-xs text-ink-500">{item.description}</p>}
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <p className="text-sm font-black text-ink">
-                    {price > 0 ? ugx(price) : "Free"}
-                    {item.compare_at_price_ugx && item.compare_at_price_ugx > price ? <span className="ml-1.5 text-[10px] font-medium text-ink-500 line-through">{ugx(item.compare_at_price_ugx)}</span> : null}
+                    {playAndroid && price > 0 ? "Digital item" : price > 0 ? ugx(price) : "Free"}
+                    {!playAndroid && item.compare_at_price_ugx && item.compare_at_price_ugx > price ? <span className="ml-1.5 text-[10px] font-medium text-ink-500 line-through">{ugx(item.compare_at_price_ugx)}</span> : null}
                   </p>
-                  <button
-                    type="button"
-                    disabled={busy !== null || item.sold_out}
-                    onClick={() => void buy(item)}
-                    className="min-h-10 rounded-full bg-gold px-5 text-xs font-black text-ink-gold disabled:opacity-50"
-                  >
-                    {item.sold_out ? "Sold out" : busy === item.id ? "Buying…" : price > 0 ? "Buy now" : "Get it"}
-                  </button>
+                  {playAndroid && price > 0 ? (
+                    <span className="text-[11px] font-semibold text-ink-500">Not sold in app</span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy !== null || item.sold_out}
+                      onClick={() => void buy(item)}
+                      className="min-h-10 rounded-full bg-gold px-5 text-xs font-black text-ink-gold disabled:opacity-50"
+                    >
+                      {item.sold_out ? "Sold out" : busy === item.id ? "Buying…" : price > 0 ? "Buy now" : "Get it"}
+                    </button>
+                  )}
                 </div>
               </div>
             </article>

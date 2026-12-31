@@ -3,6 +3,7 @@
 import type { CohortInfo, CourseOffers, CourseReview, LearnerCourse, LearnerLesson } from "@peebee/shared";
 import { ApiError } from "@peebee/shared";
 import { LearnThumb } from "@peebee/shared/learn-thumb";
+import { LearnPlayCourseCheckout } from "@peebee/shared/learn-play-course-checkout";
 import { Award, CheckCircle2, ChevronRight, GraduationCap, Lock, MessageCircle, Play, Sparkles, Star } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -12,6 +13,7 @@ import { KIND_ICON, KIND_LABEL, metaLine } from "../../../../components/learn/ki
 import { api, errorMessage } from "../../../../lib/api";
 import { useAuth } from "../../../../lib/auth-context";
 import { useChatDrawer } from "../../../../lib/chat-drawer";
+import { isPlayAndroidApp } from "../../../../lib/native-play";
 
 const ugx = (n: number) => (n > 0 ? `UGX ${n.toLocaleString("en-UG")}` : "Free");
 
@@ -320,7 +322,7 @@ export default function LearnCoursePage() {
                 </fieldset>
               )}
 
-              {preview.priceUgx > 0 && (
+              {preview.priceUgx > 0 && !isPlayAndroidApp() && (
                 <div className="space-y-1.5">
                   <div className="field-box ln-field !min-h-[50px]">
                     <input
@@ -346,7 +348,7 @@ export default function LearnCoursePage() {
                 </div>
               )}
 
-              {enrolError && (
+              {enrolError && !isPlayAndroidApp() && (
                 <p role="alert" className="text-xs text-red-600 dark:text-red-400">
                   {enrolError}{" "}
                   {needsFunds && (
@@ -357,9 +359,20 @@ export default function LearnCoursePage() {
                 </p>
               )}
 
-              <button type="button" onClick={enrol} disabled={busy} className="ph-primary disabled:opacity-50">
-                {busy ? "Enrolling…" : preview.priceUgx > 0 ? `Enrol for ${ugx(quote?.valid ? quote.finalUgx : preview.priceUgx)}` : "Enrol for free"}
-              </button>
+              {preview.priceUgx > 0 && isPlayAndroidApp() ? (
+                <LearnPlayCourseCheckout
+                  courseId={id}
+                  api={api}
+                  onEnrolled={() => {
+                    setLoaded(false);
+                    void load();
+                  }}
+                />
+              ) : (
+                <button type="button" onClick={enrol} disabled={busy} className="ph-primary disabled:opacity-50">
+                  {busy ? "Enrolling…" : preview.priceUgx > 0 ? `Enrol for ${ugx(quote?.valid ? quote.finalUgx : preview.priceUgx)}` : "Enrol for free"}
+                </button>
+              )}
 
               {preview.schoolId && (
                 <button type="button" onClick={() => openThread({ type: "school", id: preview.schoolId! })} className="ph-secondary !min-h-[48px] !text-base">
@@ -369,7 +382,7 @@ export default function LearnCoursePage() {
             </div>
           </section>
 
-          {(offers.bundles.length > 0 || offers.plans.length > 0) && (
+          {!isPlayAndroidApp() && (offers.bundles.length > 0 || offers.plans.length > 0) && (
             <section className="ln-section">
               <h2 className="ln-section-title">Better value</h2>
               <ul className="ph-list-rows">
