@@ -97,7 +97,7 @@
 }
 .pb-back,
 .pb-query,
-.pb-list,
+.pb-results .pb-list,
 .pb-examples button {
   background: rgb(var(--surface-card));
   border: 1px solid var(--border-faint);
@@ -220,10 +220,10 @@
   grid-column: 1/-1;
   align-self: end;
 }
-.pb-list {
+.pb-results .pb-list {
   overflow: hidden;
 }
-.pb-list:empty {
+.pb-results .pb-list:empty {
   display: none;
 }
 .pb-row {
