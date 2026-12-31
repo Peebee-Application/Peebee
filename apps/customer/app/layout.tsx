@@ -28,6 +28,8 @@ import "./buy-redesign.css";
 import "./product-page.css";
 import "./practice-theme.css";
 import "@peebee/shared/rides-flow.css";
+import "@peebee/shared/ui-toolkit.css";
+import { UiToolkitProvider } from "@peebee/shared/ui-toolkit-provider";
 import { AppShell } from "../components/AppShell";
 import { CallOverlay } from "../components/CallOverlay";
 import { InstallPrompt } from "../components/InstallPrompt";
@@ -106,15 +108,17 @@ export default function RootLayout({
           {PRACTICE_BOOTSTRAP + THEME_INIT_SCRIPT}
         </Script>
         <ServiceWorkerRegister />
-        <AuthProvider>
-          <LanguageProvider>
-            <CallsProvider>
-              <RootCartPush><AppShell><DataRefresh>{children}</DataRefresh></AppShell></RootCartPush>
-              <PushNotifications />
-              <CallOverlay />
-            </CallsProvider>
-          </LanguageProvider>
-        </AuthProvider>
+        <UiToolkitProvider apiBaseUrl={process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}>
+          <AuthProvider>
+            <LanguageProvider>
+              <CallsProvider>
+                <RootCartPush><AppShell><DataRefresh>{children}</DataRefresh></AppShell></RootCartPush>
+                <PushNotifications />
+                <CallOverlay />
+              </CallsProvider>
+            </LanguageProvider>
+          </AuthProvider>
+        </UiToolkitProvider>
         <InstallPrompt />
       </body>
     </html>

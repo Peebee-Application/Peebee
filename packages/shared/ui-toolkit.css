@@ -1,0 +1,214 @@
+/*
+ * Peebee UI Toolkit — Global runtime overrides driven by Admin Control Center.
+ * Loaded after globals.css / component stylesheets so standards apply uniformly
+ * across Home, Billers, Lists, Buttons, Tabs, Icons, and Surfaces.
+ *
+ * Defaults match Peebee's approved Home screen (Roboto, bold dark icons in
+ * circular gold-tint chips, ivory page background, white 24px cards).
+ */
+
+/* Global primary font stack */
+html[data-ui-toolkit="on"],
+html[data-ui-toolkit="on"] body {
+  font-family: var(--ui-font-primary);
+}
+
+/* Heading hierarchy (H1–H5) & body text */
+html[data-ui-toolkit="on"] h1,
+html[data-ui-toolkit="on"] .page-title,
+html[data-ui-toolkit="on"] .ph-greeting h1 {
+  font-family: var(--ui-font-heading);
+  font-size: var(--ui-h1-size);
+  font-weight: var(--ui-h1-weight);
+  line-height: var(--ui-h1-lh);
+  letter-spacing: var(--ui-h1-ls);
+  text-transform: var(--ui-h1-tt);
+}
+
+html[data-ui-toolkit="on"] h2,
+html[data-ui-toolkit="on"] .ph-section-heading h2,
+html[data-ui-toolkit="on"] .ph-section-title {
+  font-family: var(--ui-font-heading);
+  font-size: var(--ui-h2-size);
+  font-weight: var(--ui-h2-weight);
+  line-height: var(--ui-h2-lh);
+  letter-spacing: var(--ui-h2-ls);
+  text-transform: var(--ui-h2-tt);
+}
+
+html[data-ui-toolkit="on"] h3 {
+  font-family: var(--ui-font-heading);
+  font-size: var(--ui-h3-size);
+  font-weight: var(--ui-h3-weight);
+  line-height: var(--ui-h3-lh);
+  letter-spacing: var(--ui-h3-ls);
+  text-transform: var(--ui-h3-tt);
+}
+
+html[data-ui-toolkit="on"] h4 {
+  font-family: var(--ui-font-heading);
+  font-size: var(--ui-h4-size);
+  font-weight: var(--ui-h4-weight);
+  line-height: var(--ui-h4-lh);
+  letter-spacing: var(--ui-h4-ls);
+}
+
+html[data-ui-toolkit="on"] h5 {
+  font-family: var(--ui-font-heading);
+  font-size: var(--ui-h5-size);
+  font-weight: var(--ui-h5-weight);
+  line-height: var(--ui-h5-lh);
+  letter-spacing: var(--ui-h5-ls);
+}
+
+html[data-ui-toolkit="on"] p {
+  font-size: var(--ui-p-size);
+  font-weight: var(--ui-p-weight);
+  line-height: var(--ui-p-lh);
+  letter-spacing: var(--ui-p-ls);
+}
+
+/* Unified Lucide icon styling across ALL pages (fixes Billers vs Home mismatch) */
+html[data-ui-toolkit="on"] svg.lucide {
+  stroke-width: var(--ui-icon-stroke);
+  stroke-linecap: var(--ui-icon-linecap);
+  stroke-linejoin: var(--ui-icon-linejoin);
+}
+
+/* Standardize circular / squircle icon chips (Home .ph-icon-chip, etc.) */
+html[data-ui-toolkit="on"] .ph-icon-chip,
+html[data-ui-toolkit="on"] .ui-icon-badge {
+  width: var(--ui-icon-badge-size);
+  height: var(--ui-icon-badge-size);
+  min-width: var(--ui-icon-badge-size);
+  flex: 0 0 var(--ui-icon-badge-size);
+  border-radius: var(--ui-icon-badge-radius);
+  background: var(--ui-icon-badge-bg);
+  color: var(--ui-icon-color);
+  border: var(--ui-icon-badge-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html[data-ui-toolkit="on"] .ph-icon-chip svg.lucide,
+html[data-ui-toolkit="on"] .ui-icon-badge svg.lucide {
+  width: var(--ui-icon-tile-size);
+  height: var(--ui-icon-tile-size);
+  color: currentColor;
+  stroke: currentColor;
+}
+
+/* Home service tiles & similar grid tiles */
+html[data-ui-toolkit="on"] .ph-service-grid a {
+  font-size: var(--ui-label-tile-size);
+  font-weight: var(--ui-label-tile-weight);
+  border-radius: var(--radius-card);
+  border-width: var(--ui-border-w);
+  box-shadow: var(--shadow-card);
+}
+
+/* Buttons */
+html[data-ui-toolkit="on"] .ph-primary,
+html[data-ui-toolkit="on"] .btn-primary,
+html[data-ui-toolkit="on"] .ui-btn-primary {
+  border-radius: var(--ui-btn-radius);
+  min-height: var(--ui-btn-min-h);
+  padding-inline: var(--ui-btn-px);
+  font-size: var(--ui-label-btn-size);
+  font-weight: var(--ui-label-btn-weight);
+  background: var(--ui-btn-primary-bg);
+  color: var(--ui-btn-primary-text);
+  box-shadow: var(--ui-btn-shadow);
+}
+
+html[data-ui-toolkit="on"] .ph-secondary,
+html[data-ui-toolkit="on"] .btn-secondary,
+html[data-ui-toolkit="on"] .ui-btn-secondary {
+  border-radius: var(--ui-btn-radius);
+  min-height: var(--ui-btn-min-h);
+  padding-inline: var(--ui-btn-px);
+  font-size: var(--ui-label-btn-size);
+  font-weight: var(--ui-label-btn-weight);
+  background: var(--ui-btn-secondary-bg);
+  color: var(--ui-btn-secondary-text);
+  border: var(--ui-btn-border-w) solid var(--border-faint);
+}
+
+/* Shared filter bars / tabs */
+html[data-ui-toolkit="on"] .filter-bar {
+  background: var(--ui-tab-track-bg);
+  border-radius: var(--ui-tab-radius);
+  padding: var(--ui-tab-pad);
+}
+
+html[data-ui-toolkit="on"] .filter-bar > [aria-selected],
+html[data-ui-toolkit="on"] .filter-bar > [aria-pressed],
+html[data-ui-toolkit="on"] .filter-bar > [aria-checked],
+html[data-ui-toolkit="on"] .filter-bar > [data-active] {
+  border-radius: var(--ui-tab-item-radius);
+  font-size: var(--ui-label-tab-size);
+  font-weight: var(--ui-label-tab-weight);
+  color: var(--ui-tab-inactive-text);
+}
+
+html[data-ui-toolkit="on"] .filter-bar > [aria-selected="true"],
+html[data-ui-toolkit="on"] .filter-bar > [aria-pressed="true"],
+html[data-ui-toolkit="on"] .filter-bar > [aria-checked="true"],
+html[data-ui-toolkit="on"] .filter-bar > [data-active="true"] {
+  background: var(--ui-tab-active-bg);
+  color: var(--ui-tab-active-text);
+  box-shadow: var(--ui-tab-active-shadow);
+}
+
+/* Lists */
+html[data-ui-toolkit="on"] .ph-list-rows {
+  border-radius: var(--ui-list-radius);
+  border-width: var(--ui-border-w);
+  box-shadow: var(--shadow-card);
+}
+
+html[data-ui-toolkit="on"] .ph-list-rows li + li {
+  border-top: var(--ui-list-divider);
+}
+
+html[data-ui-toolkit="on"] .ph-list-rows :is(a, button) {
+  min-height: var(--ui-list-row-min-h);
+  padding: var(--ui-list-row-py) var(--ui-list-row-px);
+  gap: var(--ui-list-gap);
+}
+
+html[data-ui-toolkit="on"] .ph-list-rows strong {
+  font-size: var(--ui-label-list-title-size);
+  font-weight: var(--ui-label-list-title-weight);
+}
+
+html[data-ui-toolkit="on"] .ph-list-rows small {
+  font-size: var(--ui-label-list-meta-size);
+  font-weight: var(--ui-label-list-meta-weight);
+}
+
+/* Cards */
+html[data-ui-toolkit="on"] .card {
+  border-radius: var(--radius-card);
+  border-width: var(--ui-border-w);
+  box-shadow: var(--shadow-card);
+}
+
+/* Icon library font helpers */
+.ui-icon-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  font-style: normal;
+  flex-shrink: 0;
+}
+.material-symbols-rounded.ui-icon-glyph {
+  font-family: 'Material Symbols Rounded';
+  font-weight: normal;
+  font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+}
+.material-symbols-rounded.ui-icon-glyph--filled {
+  font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+}

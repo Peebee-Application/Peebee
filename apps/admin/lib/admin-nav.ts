@@ -201,6 +201,7 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: Home,
     description: "Home screen layout, guest access, loading, and audio",
     items: [
+      { href: "/settings/ui-toolkit", label: "UI Toolkit (fonts & icons)", icon: Sliders, hint: "Fonts, icons, buttons, tabs, lists, borders, shadows & live preview", keywords: "fonts upload typography h1 h2 icons lucide font awesome tabler phosphor material buttons tabs borders shadows colours theme design system", visible: can("settings.manage") },
       { href: "/settings/home-menu", label: "Home menu", icon: Home, hint: "Names and Hive shortcuts", visible: can("settings.manage") },
       { href: "/settings/home-templates", label: "Home templates & cities", icon: Home, hint: "City maps, coverage, designs and timing", keywords: "cities city radius map coordinates coverage artwork skyline random rotation sticky notes diary ticket", visible: can("settings.manage") },
       { href: "/settings/guest", label: "Guest access", icon: UserRound, hint: "Browsing, shared links and alerts" },
