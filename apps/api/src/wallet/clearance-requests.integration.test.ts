@@ -155,3 +155,103 @@ test("Universal Send for Clearance: Peebee List -> paid rider order, Care Lab Te
     client.close();
   }
 });
+
+test("Checkout Send-to-Pay: @username lookup, Match-stage order -> Shop, GET /:id auth, and duplicate guard", async () => {
+  const client = await freshDatabase();
+  try {
+    await setRawSetting("platform_environment", "sandbox");
+
+    const app = new Hono();
+    app.route("/v1", clearanceRequestRoutes);
+
+    const senderToken = await addUser(client, "u_sender");
+    const payerToken = await addUser(client, "u_payer");
+    const strangerToken = await addUser(client, "u_stranger");
+    await addUser(client, "u_rider");
+
+    await client.execute({ sql: `UPDATE users SET name = 'Sender', phone = '+256772000001' WHERE id = 'u_sender'`, args: [] });
+    await client.execute({ sql: `UPDATE users SET name = 'Payer', phone = '+256772000002', username = 'generous_payer' WHERE id = 'u_payer'`, args: [] });
+    await client.execute({ sql: `UPDATE users SET name = 'Stranger', phone = '+256772000003' WHERE id = 'u_stranger'`, args: [] });
+    await creditWallet("u_payer", 200_000, { type: "topup", environment: "sandbox", note: "Seed payer" });
+
+    // Seed a food order already matched with a rider at checkout stage 'Match'
+    await client.execute({
+      sql: `INSERT INTO lists (id, customer_id, title, status, environment) VALUES ('list_match_1', 'u_sender', 'Market Lunch Order', 'draft', 'sandbox')`,
+      args: [],
+    });
+    await client.execute({
+      sql: `INSERT INTO orders (id, list_id, customer_id, rider_id, stage, type, payment_rail, estimated_total, delivery_fee, destination_address, environment, is_ride)
+            VALUES ('ord_match_1', 'list_match_1', 'u_sender', 'u_rider', 'Match', 'shopping', 'escrow', 45000, 5000, 'Plot 10 Kololo', 'sandbox', 0)`,
+      args: [],
+    });
+
+    // Send using @username
+    const createRes = await app.request("/v1/clearance-requests", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${senderToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        payer_identifier: "@generous_payer",
+        mode: "eat",
+        title: "Market Lunch Order",
+        amount_ugx: 45_000,
+        order_id: "ord_match_1",
+        delivery_address: "Plot 10 Kololo",
+        items: [{ name: "Rolex Combo", quantity: 2, unit_price_ugx: 20_000, line_total_ugx: 40_000 }],
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as { id: string; payer_user_id: string };
+    assert.equal(created.payer_user_id, "u_payer");
+
+    // Duplicate send for the same pending order is rejected
+    const dupRes = await app.request("/v1/clearance-requests", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${senderToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        payer_identifier: "@generous_payer",
+        mode: "eat",
+        title: "Market Lunch Order",
+        amount_ugx: 45_000,
+        order_id: "ord_match_1",
+      }),
+    });
+    assert.equal(dupRes.status, 409);
+
+    // Stranger cannot view the request
+    const strangerGet = await app.request(`/v1/clearance-requests/${created.id}`, {
+      headers: { Authorization: `Bearer ${strangerToken}` },
+    });
+    assert.equal(strangerGet.status, 404);
+
+    // Payer opens the request from inbox
+    const payerGet = await app.request(`/v1/clearance-requests/${created.id}`, {
+      headers: { Authorization: `Bearer ${payerToken}` },
+    });
+    assert.equal(payerGet.status, 200);
+    const payerBody = (await payerGet.json()) as { viewer_role: string; request: { amount_ugx: number; order_id: string } };
+    assert.equal(payerBody.viewer_role, "payer");
+    assert.equal(payerBody.request.amount_ugx, 45_000);
+    assert.equal(payerBody.request.order_id, "ord_match_1");
+
+    // Payer pays via wallet -> order advances from 'Match' to 'Shop' with escrow payment & event!
+    const payRes = await app.request(`/v1/clearance-requests/${created.id}/pay`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${payerToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ payment_source: "wallet" }),
+    });
+    assert.equal(payRes.status, 200);
+
+    const ordAfter = await client.execute({ sql: `SELECT stage, payment_rail FROM orders WHERE id = 'ord_match_1'`, args: [] });
+    assert.equal(String(ordAfter.rows[0]?.stage), "Shop");
+    assert.equal(String(ordAfter.rows[0]?.payment_rail), "escrow");
+
+    const payRow = await client.execute({ sql: `SELECT status, amount FROM payments WHERE order_id = 'ord_match_1'`, args: [] });
+    assert.equal(String(payRow.rows[0]?.status), "successful");
+    assert.equal(Number(payRow.rows[0]?.amount), 45_000);
+
+    const evtRow = await client.execute({ sql: `SELECT stage, actor_id FROM order_events WHERE order_id = 'ord_match_1' AND stage = 'Fund'`, args: [] });
+    assert.equal(String(evtRow.rows[0]?.actor_id), "u_payer");
+  } finally {
+    client.close();
+  }
+});
