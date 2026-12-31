@@ -68,10 +68,76 @@ patch("tailwind.config.ts", "../../packages/shared/", "../../../packages/shared/
   );
 }
 
+// 1b. Keep the mobile app lean by serving large demo/practice media from our
+//     existing Cloudflare-backed host (clarion.peebee.online serves the exact
+//     same public/ assets without colliding with Capacitor's local
+//     app.peebee.online origin). Set BUNDLE_LOCAL_MEDIA=1 to keep them offline.
+const bundleLocalMedia = process.env.BUNDLE_LOCAL_MEDIA === "1";
+const mediaCdnOrigin = (process.env.PEEBEE_MEDIA_CDN_URL ?? "https://clarion.peebee.online").replace(/\/+$/, "");
+
+// Directories that never collide with Next.js app routes — safe to rewrite
+// even when referenced as a prefix (e.g. "/practice-people/" + slug + ".webp").
+const nonRouteMediaDirs = [
+  "products",
+  "practice-buy",
+  "demo-video",
+  "vehicles/practice",
+  "demo-food",
+  "images/ride-types",
+  "home-screensaver",
+  "practice-people",
+  "eat-venues",
+  "spaces-demo",
+  "learn-art",
+];
+// Directories that share a name with app routes (/clarion, /stores) — only
+// rewrite when the same literal ends with a media file extension.
+const routeSharedMediaDirs = ["clarion", "stores"];
+const mediaExtPattern = "(?:webp|jpg|jpeg|png|avif|gif|svg|mp4|webm)";
+
+if (!bundleLocalMedia) {
+  const nonRouteRe = new RegExp(`(['"\`(])/(${nonRouteMediaDirs.join("|")})/`, "g");
+  const routeSharedRe = new RegExp(
+    `(['"\`(])/(${routeSharedMediaDirs.join("|")})/([^'"\`()\\s]+\\.${mediaExtPattern})(?=[?#'"\`)])`,
+    "gi",
+  );
+  const codeExts = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".css"]);
+  let rewrittenFiles = 0;
+
+  function rewriteMediaUrls(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        rewriteMediaUrls(full);
+        continue;
+      }
+      if (!codeExts.has(path.extname(entry.name))) continue;
+      const original = fs.readFileSync(full, "utf8");
+      const updated = original
+        .replace(nonRouteRe, `$1${mediaCdnOrigin}/$2/`)
+        .replace(routeSharedRe, `$1${mediaCdnOrigin}/$2/$3`);
+      if (updated !== original) {
+        fs.writeFileSync(full, updated);
+        rewrittenFiles += 1;
+      }
+    }
+  }
+
+  for (const sub of ["app", "components", "lib"]) {
+    const dir = path.join(stage, sub);
+    if (fs.existsSync(dir)) rewriteMediaUrls(dir);
+  }
+
+  for (const mediaDir of [...nonRouteMediaDirs, ...routeSharedMediaDirs, "demo-video-src"]) {
+    fs.rmSync(path.join(stage, "public", mediaDir), { recursive: true, force: true });
+  }
+  console.log(`Remote media enabled (${mediaCdnOrigin}); rewrote ${rewrittenFiles} staged files.`);
+}
+
 // 2. Server-only routes and web-crawler metadata files cannot exist in a static
 //    export. Clarion’s standalone website keeps its request-time previews on
 //    the web; the installed app continues to use its own Clarion and Give routes.
-//    The demo clips become plain files at the same URL (step 6).
+//    The demo clips become plain files at the same URL (step 6) when bundled.
 for (const serverOnly of ["app/clarion-web", "app/demo-video", "app/robots.ts", "app/sitemap.ts"]) {
   fs.rmSync(path.join(stage, serverOnly), { recursive: true, force: true });
 }
@@ -139,10 +205,12 @@ fs.renameSync(path.join(stage, "www"), www);
   }
 }
 
-// 6. The web app serves the demo clips through a range-aware route; in the
-//    bundle they are ordinary files at the same URL. The service worker and
-//    PWA install files are web-only.
-fs.cpSync(path.join(source, "public/demo-video-src"), path.join(www, "demo-video"), { recursive: true });
+// 6. When bundling media locally, copy demo clips into www/demo-video at the
+//    same URL the web route serves. The service worker and PWA install files
+//    are web-only.
+if (bundleLocalMedia) {
+  fs.cpSync(path.join(source, "public/demo-video-src"), path.join(www, "demo-video"), { recursive: true });
+}
 fs.rmSync(path.join(www, "demo-video-src"), { recursive: true, force: true });
 for (const f of ["sw.js", "manifest.json", "offline.html"]) fs.rmSync(path.join(www, f), { force: true });
 console.log("\nMobile bundle ready in apps/customer-mobile/www");
