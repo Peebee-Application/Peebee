@@ -67,6 +67,17 @@
   min-height: 0;
 }
 
+.bills-root .b-field input:-webkit-autofill,
+.bills-root .b-field input:-webkit-autofill:hover,
+.bills-root .b-field input:-webkit-autofill:focus,
+.bills-root .b-field input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px var(--b-input) inset !important;
+  box-shadow: 0 0 0 1000px var(--b-input) inset !important;
+  -webkit-text-fill-color: var(--b-ink) !important;
+  caret-color: var(--b-ink);
+  transition: background-color 9999s ease-out 0s;
+}
+
 .bills-root .b-badge {
   display: inline-flex;
   align-items: center;

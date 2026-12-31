@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { api, errorMessage } from "../../lib/api";
 import {
   BILLERS,
   BILL_CATEGORIES,
@@ -45,11 +46,11 @@ import {
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 
-function IconBadge({ biller, size = 44 }: { biller: Biller; size?: number }) {
+function IconBadge({ biller, size = 40 }: { biller: Biller; size?: number }) {
   const Icon = biller.icon;
   return (
-    <span className="b-badge ui-icon-badge" style={{ width: size, height: size }}>
-      <Icon size={Math.round(size * 0.54)} />
+    <span className="b-badge" style={{ width: size, height: size }}>
+      <Icon size={Math.round(size * 0.5)} strokeWidth={1.75} />
     </span>
   );
 }
@@ -127,6 +128,26 @@ function PaymentRow({ p, onClick, compact }: { p: BillPaymentRecord; onClick?: (
   );
 }
 
+function mapApiStatus(status: string): BillStatus {
+  if (status === "paid") return "Paid";
+  if (status === "failed") return "Failed";
+  return "Pending";
+}
+
+function formatApiDate(raw: string): string {
+  const iso = raw.includes("T") ? raw : `${raw.replace(" ", "T")}Z`;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleString("en-UG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+type VerifiedInfo = {
+  customerName: string;
+  customerRef: string;
+  accountType: "prepaid" | "postpaid" | "airtime" | "data" | "active";
+  amountDue?: number;
+};
+
 export function BillsPanel() {
   const params = useSearchParams();
   const initialScreenParam = params.get("screen") as BillScreen | null;
@@ -136,6 +157,7 @@ export function BillsPanel() {
       ? initialScreenParam
       : "home";
 
+  const [practice, setPractice] = useState(false);
   const [screen, setScreen] = useState<BillScreen>(validInitialScreen);
   const [returnTo, setReturnTo] = useState<BillScreen>("form");
   const [search, setSearch] = useState("");
@@ -144,18 +166,87 @@ export function BillsPanel() {
   const [savedAccounts, setSavedAccounts] = useState<SavedBillAccount[]>([]);
   const [history, setHistory] = useState<BillPaymentRecord[]>([]);
   const [walletBalance, setWalletBalance] = useState<number>(0);
+  const [fee, setFee] = useState<number>(BILL_FEE);
+  const [billsEnabled, setBillsEnabled] = useState<boolean>(true);
+  const [billsDemoMode, setBillsDemoMode] = useState<boolean>(false);
   const [detail, setDetail] = useState<BillPaymentRecord | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
   const [sharedNote, setSharedNote] = useState(false);
   const [activeReceipt, setActiveReceipt] = useState<BillPaymentRecord | null>(null);
+  const [verifiedInfo, setVerifiedInfo] = useState<VerifiedInfo | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [loadingLive, setLoadingLive] = useState(false);
+
+  const loadLiveData = useCallback(async () => {
+    setLoadingLive(true);
+    try {
+      const [catalogRes, savedRes, historyRes, walletRes] = await Promise.all([
+        api.billsCatalog().catch(() => null),
+        api.billsSaved().catch(() => null),
+        api.billsHistory().catch(() => null),
+        api.getWallet().catch(() => null),
+      ]);
+      if (catalogRes) {
+        setFee(catalogRes.convenienceFeeFlat);
+        setBillsEnabled(catalogRes.enabled);
+        setBillsDemoMode(catalogRes.demoMode);
+      }
+      if (savedRes) {
+        setSavedAccounts(
+          savedRes.accounts.map((a) => ({
+            id: a.id,
+            biller: a.billerCode,
+            nick: a.nickname,
+            account: a.customerRef,
+            last4: a.last4,
+            mode: a.mode,
+          })),
+        );
+      }
+      if (historyRes) {
+        setHistory(
+          historyRes.payments.map((p) => ({
+            id: p.id,
+            biller: p.billerCode,
+            title: p.customerName || p.billerName,
+            account: p.customerRef,
+            ref: `••••${p.last4}`,
+            date: formatApiDate(p.createdAt),
+            amount: p.totalCharged,
+            status: mapApiStatus(p.status),
+            mode: p.mode,
+            method: p.paymentMethod,
+            reference: p.receiptRef,
+            token: p.tokenValue ?? undefined,
+            units: p.tokenUnits ?? undefined,
+          })),
+        );
+      }
+      if (walletRes && typeof walletRes.balance === "number") {
+        setWalletBalance(walletRes.balance);
+      }
+    } finally {
+      setLoadingLive(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (isCustomerUiPractice()) {
+    const isPrac = isCustomerUiPractice();
+    setPractice(isPrac);
+    if (isPrac) {
       setSavedAccounts(INITIAL_SAVED_ACCOUNTS);
       setHistory(INITIAL_BILL_HISTORY);
       setWalletBalance(MOCK_WALLET_BALANCE);
+      setFee(BILL_FEE);
+      setBillsEnabled(true);
+      setBillsDemoMode(true);
+    } else {
+      void loadLiveData();
     }
-  }, []);
+  }, [loadLiveData]);
 
   const startBillerId = initialBillerParam && BILLERS.some((b) => b.id === initialBillerParam) ? initialBillerParam : "uedcl";
   const [form, setForm] = useState<BillFormState>(() => {
@@ -180,87 +271,185 @@ export function BillsPanel() {
   const isAirtimeData = biller.cat === "Airtime & Data";
   const dataMode = isAirtimeData && form.mode === "b";
   const postpaid = biller.id === "uedcl" && form.mode === "b";
-  const showDue = !!biller.due && (!biller.modes || postpaid || biller.id !== "uedcl");
-  const prepaidBadge = !!biller.token && !postpaid;
-  const canVerify = form.account.replace(/\s/g, "").length >= 6;
-  const total = pay.amount + BILL_FEE;
+  const displayDue = verifiedInfo?.amountDue;
+  const showDue = displayDue !== undefined && displayDue > 0;
+  const prepaidBadge = verifiedInfo?.accountType === "prepaid" || (!verifiedInfo && !!biller.token && !postpaid);
+  const canVerify = form.account.replace(/\s/g, "").length >= 6 && !verifying;
+  const total = pay.amount + fee;
   const insufficient = pay.method === "wallet" && total > walletBalance;
   const selectedBundle = dataMode && form.bundle !== undefined ? biller.bundles?.[form.bundle] : undefined;
 
   const openBiller = useCallback((id: string, mode: BillMode = "a", prefillAccount = "") => {
     setForm({ billerId: id, mode, account: prefillAccount, verified: false, save: false, nickname: "" });
+    setVerifiedInfo(null);
+    setVerifyError(null);
+    setPayError(null);
     setReturnTo("form");
     setDetail(null);
     setScreen("form");
   }, []);
 
   const repeatPay = useCallback((s: SavedBillAccount) => {
+    const b = billerById(s.biller);
     setForm({ billerId: s.biller, mode: s.mode ?? "a", account: s.account, verified: true, save: false, nickname: s.nick });
+    setVerifiedInfo({
+      customerName: practice ? b.customer : s.nick,
+      customerRef: s.account,
+      accountType: b.token ? "prepaid" : "active",
+    });
+    setPayError(null);
     setPay((prev) => ({ ...prev, amount: 50000 }));
     setReturnTo("home");
     setDetail(null);
     setScreen("review");
-  }, []);
+  }, [practice]);
+
+  const handleVerify = useCallback(async () => {
+    if (!canVerify) return;
+    setVerifyError(null);
+    if (practice) {
+      setVerifiedInfo({
+        customerName: biller.customer,
+        customerRef: form.account,
+        accountType: biller.token && !postpaid ? "prepaid" : postpaid ? "postpaid" : isAirtimeData ? (dataMode ? "data" : "airtime") : "active",
+        amountDue: biller.due && (!biller.modes || postpaid || biller.id !== "uedcl") ? biller.due : undefined,
+      });
+      setForm((prev) => ({ ...prev, verified: true }));
+      return;
+    }
+    setVerifying(true);
+    try {
+      const res = await api.billsValidate({
+        billerCode: biller.id,
+        customerRef: form.account.trim(),
+        mode: form.mode,
+      });
+      if (!res.valid) {
+        setVerifyError(res.message || "Could not verify this account number.");
+        return;
+      }
+      setVerifiedInfo({
+        customerName: res.customerName,
+        customerRef: res.customerRef,
+        accountType: res.accountType,
+        amountDue: res.amountDue,
+      });
+      setForm((prev) => ({ ...prev, verified: true }));
+    } catch (err) {
+      setVerifyError(errorMessage(err));
+    } finally {
+      setVerifying(false);
+    }
+  }, [biller, canVerify, dataMode, form.account, form.mode, isAirtimeData, postpaid, practice]);
 
   const toReview = useCallback(() => {
-    const b = billerById(form.billerId);
-    const isPostpaid = b.id === "uedcl" && form.mode === "b";
     let nextAmount = 50000;
-    if (b.cat === "Airtime & Data" && form.mode === "b" && form.bundle !== undefined && b.bundles?.[form.bundle]) {
-      nextAmount = b.bundles[form.bundle]!.price;
-    } else if (b.due && (isPostpaid || !b.modes || b.id !== "uedcl")) {
-      nextAmount = b.due;
+    if (dataMode && form.bundle !== undefined && biller.bundles?.[form.bundle]) {
+      nextAmount = biller.bundles[form.bundle]!.price;
+    } else if (verifiedInfo?.amountDue) {
+      nextAmount = verifiedInfo.amountDue;
     }
+    setPayError(null);
     setPay((prev) => ({ ...prev, amount: nextAmount }));
     setReturnTo("form");
     setScreen("review");
-  }, [form]);
+  }, [biller.bundles, dataMode, form.bundle, verifiedInfo]);
 
-  const finishPayment = useCallback(() => {
-    const b = billerById(form.billerId);
-    const isPostpaid = b.id === "uedcl" && form.mode === "b";
-    const hasToken = !!b.token && !isPostpaid;
-    const reference = makeBillReference();
-    const record: BillPaymentRecord = {
-      id: `h-${Date.now()}`,
-      biller: b.id,
-      title: form.nickname.trim() || b.name,
-      account: form.account || b.ref,
-      ref: `••••${makeLast4(form.account || b.ref)}`,
-      date: "Just now",
-      amount: pay.amount + BILL_FEE,
-      status: "Paid",
-      mode: form.mode,
-      method: pay.method,
-      reference,
-      token: hasToken ? MOCK_TOKEN : undefined,
-      units: hasToken ? (b.cat === "Solar" ? "14 days" : "78.4 kWh") : undefined,
-    };
-    setHistory((prev) => [record, ...prev]);
-    if (pay.method === "wallet") setWalletBalance((prev) => Math.max(0, prev - (pay.amount + BILL_FEE)));
-    if (form.save) {
-      const nick = form.nickname.trim() || b.short;
-      const accountVal = form.account || b.ref;
-      setSavedAccounts((prev) => [
-        { id: `s-${Date.now()}`, biller: b.id, nick, account: accountVal, last4: makeLast4(accountVal), mode: form.mode },
-        ...prev.filter((item) => !(item.biller === b.id && item.account === accountVal)),
-      ]);
+  const handlePaySubmit = useCallback(async () => {
+    if (submitting || pay.amount <= 0 || insufficient) return;
+    setPayError(null);
+
+    if (practice) {
+      setScreen("processing");
+      return;
     }
-    setActiveReceipt(record);
-    setScreen("receipt");
-  }, [form, pay]);
 
+    setSubmitting(true);
+    setScreen("processing");
+    try {
+      const idempotencyKey =
+        globalThis.crypto?.randomUUID?.() ?? `bill-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const res = await api.billsPay({
+        billerCode: biller.id,
+        customerRef: form.account.trim(),
+        customerName: verifiedInfo?.customerName,
+        mode: form.mode,
+        amount: pay.amount,
+        paymentMethod: pay.method,
+        idempotencyKey,
+        saveAccount: form.save,
+        nickname: form.nickname.trim() || undefined,
+      });
+      const p = res.payment;
+      const record: BillPaymentRecord = {
+        id: p.id,
+        biller: p.billerCode,
+        title: form.nickname.trim() || p.customerName || p.billerName,
+        account: p.customerRef,
+        ref: `••••${p.last4}`,
+        date: formatApiDate(p.createdAt),
+        amount: p.totalCharged,
+        status: mapApiStatus(p.status),
+        mode: p.mode,
+        method: p.paymentMethod,
+        reference: p.receiptRef,
+        token: p.tokenValue ?? undefined,
+        units: p.tokenUnits ?? undefined,
+      };
+      setActiveReceipt(record);
+      setScreen("receipt");
+      void loadLiveData();
+    } catch (err) {
+      setPayError(errorMessage(err));
+      setScreen("review");
+    } finally {
+      setSubmitting(false);
+    }
+  }, [biller.id, form.account, form.mode, form.nickname, form.save, insufficient, loadLiveData, pay.amount, pay.method, practice, submitting, verifiedInfo?.customerName]);
+
+  // Practice-mode auto-advance from Processing to Receipt
   useEffect(() => {
-    if (screen !== "processing") return;
-    const timer = setTimeout(finishPayment, 2800);
+    if (!practice || screen !== "processing") return;
+    const timer = setTimeout(() => {
+      const b = billerById(form.billerId);
+      const isPostpaid = b.id === "uedcl" && form.mode === "b";
+      const hasToken = !!b.token && !isPostpaid;
+      const record: BillPaymentRecord = {
+        id: `h-${Date.now()}`,
+        biller: b.id,
+        title: form.nickname.trim() || b.name,
+        account: form.account || b.ref,
+        ref: `••••${makeLast4(form.account || b.ref)}`,
+        date: "Just now",
+        amount: pay.amount + fee,
+        status: "Paid",
+        mode: form.mode,
+        method: pay.method,
+        reference: makeBillReference(),
+        token: hasToken ? MOCK_TOKEN : undefined,
+        units: hasToken ? (b.cat === "Solar" ? "14 days" : "78.4 kWh") : undefined,
+      };
+      setHistory((prev) => [record, ...prev]);
+      if (pay.method === "wallet") setWalletBalance((prev) => Math.max(0, prev - (pay.amount + fee)));
+      if (form.save) {
+        const nick = form.nickname.trim() || b.short;
+        const accountVal = form.account || b.ref;
+        setSavedAccounts((prev) => [
+          { id: `s-${Date.now()}`, biller: b.id, nick, account: accountVal, last4: makeLast4(accountVal), mode: form.mode },
+          ...prev.filter((item) => !(item.biller === b.id && item.account === accountVal)),
+        ]);
+      }
+      setActiveReceipt(record);
+      setScreen("receipt");
+    }, 2400);
     return () => clearTimeout(timer);
-  }, [screen, finishPayment]);
+  }, [fee, form, pay, practice, screen]);
 
   const handleCopyToken = useCallback(async (token: string) => {
     try {
       await navigator.clipboard.writeText(token.replace(/ /g, ""));
     } catch {
-      // Clipboard may be unavailable in restricted contexts.
+      // Clipboard may be unavailable.
     }
     setCopiedToken(true);
     setTimeout(() => setCopiedToken(false), 2000);
@@ -275,7 +464,7 @@ export function BillsPanel() {
       if (navigator.share) await navigator.share({ title: "Peebee Bill Receipt", text });
       else await navigator.clipboard.writeText(text);
     } catch {
-      // Share cancelled or unavailable.
+      // Share cancelled.
     }
     setSharedNote(true);
     setTimeout(() => setSharedNote(false), 2000);
@@ -290,21 +479,21 @@ export function BillsPanel() {
       save: false,
       nickname: record.title,
     });
-    setPay({ amount: Math.max(0, record.amount - BILL_FEE), method: record.method ?? "wallet" });
+    setPay({ amount: Math.max(0, record.amount - fee), method: record.method ?? "wallet" });
     setActiveReceipt(record);
     setDetail(null);
     setScreen("receipt");
-  }, []);
+  }, [fee]);
 
-  // Reworked CTAs -> standard Peebee Bottom Navigation dock!
   const navAction = useMemo(() => {
     if (screen === "form") {
       if (!form.verified) {
         return {
-          label: "Verify",
+          label: verifying ? "Verifying…" : "Verify",
           icon: BadgeCheck,
           disabled: !canVerify,
-          onClick: () => setForm((prev) => ({ ...prev, verified: true })),
+          busy: verifying,
+          onClick: handleVerify,
         };
       }
       return {
@@ -320,24 +509,19 @@ export function BillsPanel() {
         confirmation: true,
         confirmationLabel: `Slide to pay ${ugx(total)}`,
         detail: ugx(total),
-        disabled: pay.amount <= 0 || insufficient,
-        onClick: () => setScreen("processing"),
+        disabled: pay.amount <= 0 || insufficient || submitting,
+        busy: submitting,
+        onClick: handlePaySubmit,
       };
     }
     if (screen === "processing") {
-      return {
-        label: "Back to Bills",
-        onClick: () => setScreen("home"),
-      };
+      return { label: "Back to Bills", onClick: () => setScreen("home") };
     }
     if (screen === "receipt") {
       return {
         label: sharedNote ? "Shared" : "Share receipt",
         icon: Share2,
-        companion: {
-          label: "Pay another",
-          onClick: () => setScreen("home"),
-        },
+        companion: { label: "Pay another", onClick: () => setScreen("home") },
         onClick: handleShareReceipt,
       };
     }
@@ -346,10 +530,7 @@ export function BillsPanel() {
       return {
         label: needsRetry ? "Retry" : "View receipt",
         icon: needsRetry ? RotateCw : ReceiptText,
-        companion: {
-          label: "Close",
-          onClick: () => setDetail(null),
-        },
+        companion: { label: "Close", onClick: () => setDetail(null) },
         onClick: () => {
           if (needsRetry) openBiller(detail.biller, detail.mode ?? "a", detail.account);
           else openReceiptFromHistory(detail);
@@ -363,7 +544,9 @@ export function BillsPanel() {
     detail,
     form.bundle,
     form.verified,
+    handlePaySubmit,
     handleShareReceipt,
+    handleVerify,
     insufficient,
     openBiller,
     openReceiptFromHistory,
@@ -371,8 +554,10 @@ export function BillsPanel() {
     screen,
     selectedBundle,
     sharedNote,
+    submitting,
     toReview,
     total,
+    verifying,
   ]);
 
   useRegisterNavPrimaryAction(navAction, 2);
@@ -393,7 +578,6 @@ export function BillsPanel() {
     screen === "history" && detail ? 3 : 2,
   );
 
-  // Filtered lists for Home
   const query = search.trim().toLowerCase();
   const filteredBillers = useMemo(
     () =>
@@ -420,7 +604,9 @@ export function BillsPanel() {
     const failed = history.find((p) => p.status === "Failed");
     const pending = history.find((p) => p.status === "Pending");
     const first = history[0];
-    return [first, pending, failed].filter((p, idx, arr): p is BillPaymentRecord => !!p && arr.findIndex((x) => x?.id === p.id) === idx).slice(0, 3);
+    return [first, pending, failed]
+      .filter((p, idx, arr): p is BillPaymentRecord => !!p && arr.findIndex((x) => x?.id === p.id) === idx)
+      .slice(0, 3);
   }, [history]);
 
   const filteredHistory = useMemo(
@@ -443,7 +629,11 @@ export function BillsPanel() {
                     key={label}
                     type="button"
                     aria-pressed={form.mode === modeVal}
-                    onClick={() => setForm((prev) => ({ ...prev, mode: modeVal, verified: false, bundle: undefined }))}
+                    onClick={() => {
+                      setForm((prev) => ({ ...prev, mode: modeVal, verified: false, bundle: undefined }));
+                      setVerifiedInfo(null);
+                      setVerifyError(null);
+                    }}
                   >
                     {label}
                   </button>
@@ -461,7 +651,11 @@ export function BillsPanel() {
             <input
               id="bill-account-input"
               value={form.account}
-              onChange={(e) => setForm((prev) => ({ ...prev, account: e.target.value, verified: false }))}
+              onChange={(e) => {
+                setForm((prev) => ({ ...prev, account: e.target.value, verified: false }));
+                setVerifiedInfo(null);
+                setVerifyError(null);
+              }}
               placeholder={biller.placeholder}
               inputMode="numeric"
               className="min-w-0 flex-1 text-[16px] text-[var(--b-ink)] placeholder:text-[var(--b-ink-500)] tabular-nums"
@@ -470,22 +664,35 @@ export function BillsPanel() {
               <button
                 type="button"
                 aria-label="Clear number"
-                onClick={() => setForm((prev) => ({ ...prev, account: "", verified: false }))}
+                onClick={() => {
+                  setForm((prev) => ({ ...prev, account: "", verified: false }));
+                  setVerifiedInfo(null);
+                  setVerifyError(null);
+                }}
                 className="shrink-0 text-[var(--b-ink-500)]"
               >
                 <X size={18} />
               </button>
             )}
           </div>
+          {verifyError && (
+            <p role="alert" className="mt-2 text-[13px] font-medium text-[var(--b-ink)]">
+              {verifyError}
+            </p>
+          )}
         </div>
 
-        {form.verified && (
+        {form.verified && verifiedInfo && (
           <section className="mt-6">
             <div className="b-card p-5">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-[13px] leading-4 text-[var(--b-ink-500)]">Registered name</div>
-                  <div className="mt-1 truncate text-[18px] font-bold leading-6 text-[var(--b-ink)]">{biller.customer}</div>
+                  <div className="text-[13px] leading-4 text-[var(--b-ink-500)]">
+                    Registered name{billsDemoMode && !practice ? " (Demo)" : ""}
+                  </div>
+                  <div className="mt-1 truncate text-[18px] font-bold leading-6 text-[var(--b-ink)]">
+                    {verifiedInfo.customerName}
+                  </div>
                 </div>
                 <span className="b-status-paid inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium">
                   <Check size={13} strokeWidth={2.5} />
@@ -494,9 +701,11 @@ export function BillsPanel() {
               </div>
               <div className="mt-4 grid grid-cols-2 gap-3 border-t pt-4" style={{ borderColor: "var(--b-line)" }}>
                 <div className="min-w-0">
-                  <div className="text-[13px] leading-4 text-[var(--b-ink-500)]">{isAirtimeData ? "Phone number" : biller.field}</div>
+                  <div className="text-[13px] leading-4 text-[var(--b-ink-500)]">
+                    {isAirtimeData ? "Phone number" : biller.field}
+                  </div>
                   <div className="mt-1 text-[15px] font-medium leading-5 text-[var(--b-ink)] tabular-nums">
-                    {form.account || biller.ref}
+                    {verifiedInfo.customerRef}
                   </div>
                 </div>
                 <div className="min-w-0 text-right">
@@ -504,7 +713,7 @@ export function BillsPanel() {
                     <>
                       <div className="text-[13px] leading-4 text-[var(--b-ink-500)]">Amount due</div>
                       <div className="mt-1 text-[15px] font-medium leading-5 text-[var(--b-ink)] tabular-nums">
-                        {ugx(biller.due!)}
+                        {ugx(displayDue!)}
                       </div>
                     </>
                   ) : (
@@ -580,13 +789,15 @@ export function BillsPanel() {
         <div className="b-card mt-5 flex items-center gap-3 p-4">
           <IconBadge biller={biller} size={44} />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[15px] font-medium leading-5 text-[var(--b-ink)]">{biller.customer}</div>
+            <div className="truncate text-[15px] font-medium leading-5 text-[var(--b-ink)]">
+              {verifiedInfo?.customerName ?? biller.name}
+            </div>
             <div className="mt-0.5 truncate text-[13px] leading-4 text-[var(--b-ink-500)]">
               {biller.name}
               {biller.modes ? ` · ${biller.modes[form.mode === "a" ? 0 : 1]}` : ""}
             </div>
             <div className="mt-0.5 truncate text-[13px] leading-4 text-[var(--b-ink-500)] tabular-nums">
-              {form.account || biller.ref}
+              {verifiedInfo?.customerRef ?? form.account}
             </div>
           </div>
           <span className="b-status-paid inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full">
@@ -657,6 +868,11 @@ export function BillsPanel() {
             })}
           </div>
           {insufficient && <p className="mt-2 text-[13px] text-[var(--b-ink)]">Wallet balance is too low for this total.</p>}
+          {payError && (
+            <p role="alert" className="mt-2 text-[13px] font-medium text-[var(--b-ink)]">
+              {payError}
+            </p>
+          )}
         </section>
 
         <section className="mt-6">
@@ -667,7 +883,7 @@ export function BillsPanel() {
             </div>
             <div className="flex h-10 items-center justify-between text-[14px]">
               <span className="text-[var(--b-ink-500)]">Convenience fee</span>
-              <span className="text-[var(--b-ink)] tabular-nums">{ugx(BILL_FEE)}</span>
+              <span className="text-[var(--b-ink)] tabular-nums">{ugx(fee)}</span>
             </div>
             <div className="flex h-11 items-center justify-between border-t text-[15px]" style={{ borderColor: "var(--b-line)" }}>
               <span className="font-bold text-[var(--b-ink)]">Total</span>
@@ -708,7 +924,7 @@ export function BillsPanel() {
                 <Check size={15} strokeWidth={2.75} />
               </span>
               <span className="flex h-7 flex-1 items-center justify-between gap-3">
-                <span className="text-[15px] font-medium text-[var(--b-ink)]">Payment collected</span>
+                <span className="text-[15px] font-medium text-[var(--b-ink)]">Payment submitted</span>
                 <span className="text-[13px] font-medium text-[var(--b-ink)]">Done</span>
               </span>
             </li>
@@ -741,16 +957,15 @@ export function BillsPanel() {
     const rec = activeReceipt;
     const recBiller = billerById(rec?.biller ?? form.billerId);
     const recMode = rec?.mode ?? form.mode;
-    const recPostpaid = recBiller.id === "uedcl" && recMode === "b";
-    const tokenValue = rec?.token ?? (recBiller.token && !recPostpaid ? MOCK_TOKEN : undefined);
-    const tokenUnits = rec?.units ?? (recBiller.cat === "Solar" ? "14 days" : "78.4 kWh");
+    const tokenValue = rec?.token;
+    const tokenUnits = rec?.units;
     const recTotal = rec?.amount ?? total;
     const rows: [string, string][] = [
       ["Biller", `${recBiller.name}${recBiller.modes ? ` · ${recBiller.modes[recMode === "a" ? 0 : 1]}` : ""}`],
-      ["Registered name", recBiller.customer],
-      [recBiller.cat === "Airtime & Data" ? "Phone number" : recBiller.field, rec?.account ?? (form.account || recBiller.ref)],
+      ["Registered name", rec?.title ?? verifiedInfo?.customerName ?? recBiller.name],
+      [recBiller.cat === "Airtime & Data" ? "Phone number" : recBiller.field, rec?.account ?? form.account],
       ["Date & time", rec?.date ?? "Just now"],
-      ["Reference", rec?.reference ?? "PB-BIL-7K2M9Q"],
+      ["Reference", rec?.reference ?? "—"],
       ["Paid with", methodLabel(rec?.method ?? pay.method)],
     ];
 
@@ -767,14 +982,16 @@ export function BillsPanel() {
           </span>
           <div className="mt-4 text-[14px] text-[var(--b-ink-500)]">Amount paid</div>
           <div className="mt-1 text-[32px] font-bold leading-10 text-[var(--b-ink)] tabular-nums">{ugx(recTotal)}</div>
-          <span className="b-status-paid mt-2 inline-flex h-6 items-center rounded-full px-2.5 text-[12px] font-medium">Paid</span>
+          <span className="b-status-paid mt-2 inline-flex h-6 items-center rounded-full px-2.5 text-[12px] font-medium">
+            {rec?.status ?? "Paid"}
+          </span>
         </div>
 
         {tokenValue && (
           <div className="b-token-card mt-6">
             <div className="flex items-center justify-between text-[13px] opacity-75">
               <span>{recBiller.cat === "Solar" ? "Solar token" : "Yaka token"}</span>
-              <span className="tabular-nums">{tokenUnits}</span>
+              {tokenUnits && <span className="tabular-nums">{tokenUnits}</span>}
             </div>
             <div className="mt-3 whitespace-nowrap text-center font-mono text-[22px] font-medium leading-8 tabular-nums">
               {tokenValue}
@@ -883,8 +1100,8 @@ export function BillsPanel() {
 
                     <div className="b-divider mt-4 px-1">
                       {[
-                        ["Amount", ugx(Math.max(0, detail.amount - BILL_FEE))],
-                        ["Convenience fee", ugx(BILL_FEE)],
+                        ["Amount", ugx(Math.max(0, detail.amount - fee))],
+                        ["Convenience fee", ugx(fee)],
                         ["Total", ugx(detail.amount)],
                         ["Date & time", detail.date],
                         ["Reference", detail.reference],
@@ -912,6 +1129,18 @@ export function BillsPanel() {
   return (
     <div className="bills-root mx-auto max-w-md px-5 pt-6">
       <h1 className="page-title">Bills</h1>
+
+      {!practice && billsDemoMode && (
+        <div className="mt-4 rounded-2xl px-4 py-3 text-[13px] leading-5 text-[var(--b-ink)]" style={{ background: "var(--b-gold-tint)" }}>
+          Demo mode is enabled in Admin — bill lookups and receipts are simulated until a live bill aggregator is connected.
+        </div>
+      )}
+
+      {!practice && !billsEnabled && !billsDemoMode && !loadingLive && (
+        <div className="mt-4 rounded-2xl px-4 py-3 text-[13px] leading-5 text-[var(--b-ink-500)]" style={{ background: "var(--b-muted)" }}>
+          Bill payments are currently paused by Admin.
+        </div>
+      )}
 
       <label className="field-box b-field mt-5 flex h-[52px] items-center gap-3 px-4">
         <Search size={20} strokeWidth={1.75} className="shrink-0 text-[var(--b-ink-500)]" />
