@@ -2,11 +2,15 @@ package online.peebee.customer;
 
 import android.annotation.SuppressLint;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
@@ -17,6 +21,8 @@ import android.webkit.WebViewClient;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
@@ -31,6 +37,8 @@ import org.json.JSONObject;
 public class MainActivity extends BridgeActivity {
     private static final String GOOGLE_WEB_CLIENT_ID =
         "800078968934-7va1llsnhh3rdegsk6k65sq59iligtsg.apps.googleusercontent.com";
+    // Established dark outer shell (--customer-chrome-base: rgb(20, 20, 20)).
+    private static final int SHELL_COLOR = Color.parseColor("#141414");
 
     private WebView popupWebView;
     private GoogleSignInClient googleSignInClient;
@@ -42,6 +50,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PeebeePhoneBookPlugin.class);
         registerPlugin(PeebeeLearnBillingPlugin.class);
         super.onCreate(savedInstanceState);
+        applyDarkShellSystemBars();
 
         GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestEmail()
@@ -77,6 +86,7 @@ public class MainActivity extends BridgeActivity {
         );
 
         WebView mainWebView = getBridge().getWebView();
+        mainWebView.setBackgroundColor(SHELL_COLOR);
         WebSettings settings = mainWebView.getSettings();
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
@@ -215,6 +225,52 @@ public class MainActivity extends BridgeActivity {
                 closePopupWebView();
             }
         });
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyDarkShellSystemBars();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyDarkShellSystemBars();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyDarkShellSystemBars() {
+        Window window = getWindow();
+        if (window == null) return;
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.clearFlags(
+            WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION
+        );
+
+        View decorView = window.getDecorView();
+        decorView.setBackgroundColor(SHELL_COLOR);
+        View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            contentView.setBackgroundColor(SHELL_COLOR);
+        }
+
+        window.setStatusBarColor(SHELL_COLOR);
+        window.setNavigationBarColor(SHELL_COLOR);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+
+        WindowInsetsControllerCompat controller =
+            WindowCompat.getInsetsController(window, decorView);
+        controller.setAppearanceLightStatusBars(false);
+        controller.setAppearanceLightNavigationBars(false);
     }
 
     @Override

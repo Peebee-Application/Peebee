@@ -58,6 +58,13 @@ const THEME_INIT_SCRIPT = `
       theme = mode;
     }
     document.documentElement.setAttribute("data-theme", theme);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.setAttribute("name", "theme-color");
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute("content", "#141414");
   } catch (e) {}
 })();
 `;
@@ -92,7 +99,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  themeColor: "#141414",
   viewportFit: "cover",
 };
 

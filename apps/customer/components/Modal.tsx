@@ -87,19 +87,11 @@ export function Modal({
     const unregisterServiceSheet = withMap ? registerServiceSheet() : null;
     document.body.style.overflow = "hidden";
 
-    // Android draws its status bar as opaque OS chrome, colored from this
-    // meta tag — it's never covered by page content, so without this the
-    // bar stays the app's normal navy while everything below it dims,
-    // leaving a bright, uncovered-looking seam right at the top of the
-    // screen. Swap it to match the dim overlay while the modal is open.
-    const meta = document.querySelector('meta[name="theme-color"]');
-    const previousThemeColor = meta?.getAttribute("content") ?? null;
-    meta?.setAttribute("content", "#0a0a0a");
-
+    // Keep Android's status bar matched to the dark outer shell (#141414)
+    // across all modes, including when a modal overlay is open.
     return () => {
       unregisterServiceSheet?.();
       document.body.style.overflow = "";
-      if (meta && previousThemeColor !== null) meta.setAttribute("content", previousThemeColor);
     };
   }, [withMap]);
 
