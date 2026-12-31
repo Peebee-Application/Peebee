@@ -18,6 +18,7 @@
 
 :root {
   color-scheme: light;
+  --font-page-title: var(--font-admin-sans);
   /* Palette — stored as "R G B" triples (no commas, no rgb() wrapper) so
      Tailwind's rgb(var(--x) / <alpha-value>) pattern in tailwind.config.ts
      can apply opacity modifiers (bg-gold/10 etc.) to a themeable value. */
