@@ -4,7 +4,9 @@ import {
   buildUiToolkitCss,
   DEFAULT_UI_TOOLKIT,
   hexToRgbTriple,
+  resolveEffectiveUiToolkit,
   resolveUiToolkit,
+  resolveUiToolkitBundle,
 } from "./ui-toolkit.js";
 
 describe("ui-toolkit", () => {
@@ -64,5 +66,37 @@ describe("ui-toolkit", () => {
     assert.match(css, /--ui-h1-size: 30px;/);
     assert.match(css, /--ui-icon-stroke: 2;/);
     assert.match(css, /--color-cream: 250 248 239;/);
+  });
+
+  it("resolves unified, unlinked provider, and individual provider overrides", () => {
+    const bundle = resolveUiToolkitBundle({
+      unifyProviderWithCustomer: true,
+      customer: { icons: { library: "tabler" } },
+      provider: { icons: { library: "fontawesome" } },
+      providerApps: {
+        rider: { customEnabled: true, config: { icons: { library: "material" } } },
+        merchant: { customEnabled: false, config: { icons: { library: "phosphor" } } },
+      },
+    });
+
+    assert.equal(resolveEffectiveUiToolkit(bundle, "customer").icons.library, "tabler");
+    // Unified: provider & merchant inherit customer
+    assert.equal(resolveEffectiveUiToolkit(bundle, "provider").icons.library, "tabler");
+    assert.equal(resolveEffectiveUiToolkit(bundle, "provider:merchant").icons.library, "tabler");
+    // Rider has its own custom override enabled
+    assert.equal(resolveEffectiveUiToolkit(bundle, "provider:rider").icons.library, "material");
+
+    // Unlink provider from customer
+    bundle.unifyProviderWithCustomer = false;
+    assert.equal(resolveEffectiveUiToolkit(bundle, "provider").icons.library, "fontawesome");
+    assert.equal(resolveEffectiveUiToolkit(bundle, "provider:merchant").icons.library, "fontawesome");
+    assert.equal(resolveEffectiveUiToolkit(bundle, "provider:rider").icons.library, "material");
+  });
+
+  it("upgrades legacy single-config values into a unified bundle", () => {
+    const upgraded = resolveUiToolkitBundle({ icons: { library: "phosphor" } });
+    assert.equal(upgraded.unifyProviderWithCustomer, true);
+    assert.equal(upgraded.customer.icons.library, "phosphor");
+    assert.equal(resolveEffectiveUiToolkit(upgraded, "provider").icons.library, "phosphor");
   });
 });

@@ -10,10 +10,11 @@ import {
   type IconLibraryId,
   type UiCustomFont,
   type UiToolkitConfig,
+  type UiToolkitScope,
 } from "./ui-toolkit.js";
 
 const STYLE_TAG_ID = "peebee-ui-toolkit-style";
-const CACHE_KEY = "peebee-ui-toolkit-cache-v1";
+const cacheKeyFor = (scope: UiToolkitScope) => `peebee-ui-toolkit-cache-v2:${scope}`;
 
 function ensureIconStylesheet(lib: IconLibraryId): void {
   if (typeof document === "undefined") return;
@@ -59,9 +60,11 @@ function applyToolkitToDocument(config: UiToolkitConfig, customFonts: UiCustomFo
 
 export function UiToolkitProvider({
   apiBaseUrl,
+  scope = "customer",
   children,
 }: {
   apiBaseUrl: string;
+  scope?: UiToolkitScope;
   children: ReactNode;
 }) {
   const [config, setConfig] = useState<UiToolkitConfig>(DEFAULT_UI_TOOLKIT);
@@ -70,9 +73,10 @@ export function UiToolkitProvider({
 
   useEffect(() => {
     let alive = true;
+    const cacheKey = cacheKeyFor(scope);
     // Fast paint from last cached toolkit config (avoids FOUC)
     try {
-      const raw = localStorage.getItem(CACHE_KEY);
+      const raw = localStorage.getItem(cacheKey);
       if (raw) {
         const parsed = JSON.parse(raw) as { config?: unknown; customFonts?: UiCustomFont[] };
         const cfg = resolveUiToolkit(parsed.config);
@@ -88,7 +92,7 @@ export function UiToolkitProvider({
     }
 
     const base = (apiBaseUrl || "").replace(/\/+$/, "");
-    fetch(`${base}/v1/ui-toolkit`, { credentials: "omit" })
+    fetch(`${base}/v1/ui-toolkit?scope=${encodeURIComponent(scope)}`, { credentials: "omit" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { config?: unknown; customFonts?: UiCustomFont[] } | null) => {
         if (!alive || !data) return;
@@ -98,7 +102,7 @@ export function UiToolkitProvider({
         setCustomFonts(fonts);
         applyToolkitToDocument(cfg, fonts);
         try {
-          localStorage.setItem(CACHE_KEY, JSON.stringify({ config: cfg, customFonts: fonts }));
+          localStorage.setItem(cacheKey, JSON.stringify({ config: cfg, customFonts: fonts }));
         } catch {
           /* ignore storage quota errors */
         }
@@ -113,7 +117,7 @@ export function UiToolkitProvider({
     return () => {
       alive = false;
     };
-  }, [apiBaseUrl]);
+  }, [apiBaseUrl, scope]);
 
   return (
     <UiToolkitContext.Provider value={{ config, customFonts, loading }}>

@@ -821,3 +821,129 @@ ${fontFaces}
 }
 `.trim();
 }
+
+/* -------------------------------------------------------------------------- */
+/* Multi-App Scopes: Customer App + Provider App + Individual Provider Apps   */
+/* -------------------------------------------------------------------------- */
+
+export const PROVIDER_APP_KEYS = [
+  "merchant",
+  "food",
+  "rider",
+  "car",
+  "work",
+  "learn",
+  "gas",
+  "pharmacy",
+  "care",
+  "studio",
+] as const;
+
+export type ProviderAppKey = (typeof PROVIDER_APP_KEYS)[number];
+
+export const PROVIDER_APP_LABELS: Record<ProviderAppKey, string> = {
+  merchant: "Merchant",
+  food: "Food / Restaurant",
+  rider: "Boda Rider",
+  car: "Car Provider",
+  work: "Work Provider",
+  learn: "Learning Provider",
+  gas: "Fuel Station",
+  pharmacy: "Pharmacy",
+  care: "Peebee Care",
+  studio: "Creator Studio",
+};
+
+export type UiToolkitScope = "customer" | "provider" | `provider:${ProviderAppKey}`;
+
+export type ProviderAppUiOverride = {
+  customEnabled: boolean;
+  config: UiToolkitConfig;
+};
+
+export type UiToolkitBundle = {
+  /** When true, the Provider App inherits the exact Customer App look. */
+  unifyProviderWithCustomer: boolean;
+  /** Base Customer App design (defaults to Peebee Home). */
+  customer: UiToolkitConfig;
+  /** Provider App base design (used when unifyProviderWithCustomer is false). */
+  provider: UiToolkitConfig;
+  /** Per-individual-provider-app overrides (only active when customEnabled is true). */
+  providerApps: Partial<Record<ProviderAppKey, ProviderAppUiOverride>>;
+};
+
+export const DEFAULT_UI_TOOLKIT_BUNDLE: UiToolkitBundle = {
+  unifyProviderWithCustomer: true,
+  customer: DEFAULT_UI_TOOLKIT,
+  provider: DEFAULT_UI_TOOLKIT,
+  providerApps: {},
+};
+
+/** Validates and normalizes a raw bundle (also seamlessly upgrades legacy single-config values). */
+export function resolveUiToolkitBundle(raw: unknown): UiToolkitBundle {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, any>;
+  // Legacy single-config migration: if it has `typography`/`icons` directly without `customer`.
+  if (!r.customer && (r.typography || r.icons || r.surfaces)) {
+    const migrated = resolveUiToolkit(r);
+    return {
+      unifyProviderWithCustomer: true,
+      customer: migrated,
+      provider: structuredClone(migrated),
+      providerApps: {},
+    };
+  }
+
+  const customer = resolveUiToolkit(r.customer);
+  const provider = resolveUiToolkit(r.provider ?? r.customer);
+  const unifyProviderWithCustomer =
+    typeof r.unifyProviderWithCustomer === "boolean"
+      ? r.unifyProviderWithCustomer
+      : true;
+
+  const providerApps: Partial<Record<ProviderAppKey, ProviderAppUiOverride>> = {};
+  if (r.providerApps && typeof r.providerApps === "object") {
+    for (const key of PROVIDER_APP_KEYS) {
+      const entry = (r.providerApps as Record<string, any>)[key];
+      if (!entry || typeof entry !== "object") continue;
+      providerApps[key] = {
+        customEnabled: Boolean(entry.customEnabled),
+        config: resolveUiToolkit(entry.config ?? provider),
+      };
+    }
+  }
+
+  return {
+    unifyProviderWithCustomer,
+    customer,
+    provider,
+    providerApps,
+  };
+}
+
+export function isValidUiToolkitScope(scope: unknown): scope is UiToolkitScope {
+  if (scope === "customer" || scope === "provider") return true;
+  if (typeof scope === "string" && scope.startsWith("provider:")) {
+    const key = scope.slice("provider:".length);
+    return (PROVIDER_APP_KEYS as readonly string[]).includes(key);
+  }
+  return false;
+}
+
+/**
+ * Resolves the effective UiToolkitConfig for a given app scope:
+ * - "customer" -> bundle.customer
+ * - "provider" -> unified ? bundle.customer : bundle.provider
+ * - "provider:<key>" -> if customEnabled, that app's config; else effective "provider"
+ */
+export function resolveEffectiveUiToolkit(
+  bundle: UiToolkitBundle,
+  scope: UiToolkitScope = "customer",
+): UiToolkitConfig {
+  if (scope === "customer") return bundle.customer;
+  const baseProvider = bundle.unifyProviderWithCustomer ? bundle.customer : bundle.provider;
+  if (scope === "provider") return baseProvider;
+  const key = scope.slice("provider:".length) as ProviderAppKey;
+  const override = bundle.providerApps?.[key];
+  if (override?.customEnabled) return override.config;
+  return baseProvider;
+}

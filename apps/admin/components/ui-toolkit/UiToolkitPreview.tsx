@@ -20,9 +20,11 @@ type PreviewTab = "home" | "billers" | "kit";
 export function UiToolkitPreview({
   config,
   customFonts,
+  scopeLabel,
 }: {
   config: UiToolkitConfig;
   customFonts: UiCustomFont[];
+  scopeLabel?: string;
 }) {
   const [screen, setScreen] = useState<PreviewTab>("home");
   const [dark, setDark] = useState(false);
@@ -255,7 +257,9 @@ export function UiToolkitPreview({
               P
             </div>
             <div className="leading-tight">
-              <div className="text-[15px] font-extrabold tracking-tight">Peebee</div>
+              <div className="text-[15px] font-extrabold tracking-tight">
+                {scopeLabel ? `Peebee · ${scopeLabel}` : "Peebee"}
+              </div>
               <div className="flex items-center gap-1 text-[11px] text-white/75">
                 <UiIcon slot="location" size={11} color={pal.gold} overrideConfig={config} />
                 <span>Kitaasa, Entebbe City</span>

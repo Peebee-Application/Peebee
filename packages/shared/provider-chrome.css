@@ -1,4 +1,5 @@
 @import "./provider-ui.css";
+@import "./ui-toolkit.css";
 /* Peebee Provider chrome, shared by the Provider root app and every provider zone (Merchant first).
    1) The customer app's header, side drawer and floating bottom navigation (copied from apps/customer
       customer-chrome.css, header-wordmark.css and the .customer-nav-* / .customer-header rules). Keep in step with it.

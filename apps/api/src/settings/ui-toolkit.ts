@@ -1,9 +1,16 @@
 import { Hono } from "hono";
 import {
   DEFAULT_UI_TOOLKIT,
+  DEFAULT_UI_TOOLKIT_BUNDLE,
+  isValidUiToolkitScope,
+  resolveEffectiveUiToolkit,
   resolveUiToolkit,
+  resolveUiToolkitBundle,
+  type ProviderAppKey,
   type UiCustomFont,
+  type UiToolkitBundle,
   type UiToolkitConfig,
+  type UiToolkitScope,
 } from "@peebee/shared";
 import { logActivity } from "../admin/activity.js";
 import { requirePermission } from "../admin/permissions.js";
@@ -23,16 +30,22 @@ const ALLOWED_FONT_FORMATS: Record<string, { ext: UiCustomFont["format"]; conten
   otf: { ext: "otf", contentType: "font/otf" },
 };
 
-/** Safe read of UI toolkit config; never throws, always falls back to Home defaults. */
-export async function getUiToolkitConfig(): Promise<UiToolkitConfig> {
+/** Safe read of full multi-app UI toolkit bundle; auto-upgrades legacy single-config values. */
+export async function getUiToolkitBundle(): Promise<UiToolkitBundle> {
   try {
     const raw = await getSetting(CONFIG_KEY);
-    if (!raw) return structuredClone(DEFAULT_UI_TOOLKIT);
+    if (!raw) return structuredClone(DEFAULT_UI_TOOLKIT_BUNDLE);
     const parsed = JSON.parse(raw);
-    return resolveUiToolkit(parsed);
+    return resolveUiToolkitBundle(parsed);
   } catch {
-    return structuredClone(DEFAULT_UI_TOOLKIT);
+    return structuredClone(DEFAULT_UI_TOOLKIT_BUNDLE);
   }
+}
+
+/** Backwards-compatible helper returning the resolved Customer App config. */
+export async function getUiToolkitConfig(scope: UiToolkitScope = "customer"): Promise<UiToolkitConfig> {
+  const bundle = await getUiToolkitBundle();
+  return resolveEffectiveUiToolkit(bundle, scope);
 }
 
 /** Safe read of uploaded custom fonts metadata. */
@@ -60,14 +73,17 @@ function r2KeyForFont(font: Pick<UiCustomFont, "id" | "format">): string {
 
 export const uiToolkitRoutes = new Hono();
 
-/** Public: apps load this before/on mount to apply Admin-controlled typography, icons & surfaces. */
+/** Public: apps load this on mount with ?scope=customer|provider|provider:<key>. */
 uiToolkitRoutes.get("/ui-toolkit", async (c) => {
-  const [config, customFonts] = await Promise.all([
-    getUiToolkitConfig(),
+  const rawScope = c.req.query("scope");
+  const scope: UiToolkitScope = isValidUiToolkitScope(rawScope) ? rawScope : "customer";
+  const [bundle, customFonts] = await Promise.all([
+    getUiToolkitBundle(),
     getUiCustomFonts(),
   ]);
+  const config = resolveEffectiveUiToolkit(bundle, scope);
   c.header("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
-  return c.json({ config, customFonts });
+  return c.json({ scope, config, bundle, customFonts });
 });
 
 /** Public: serves an admin-uploaded native font file directly from R2 with immutable caching. */
@@ -95,7 +111,7 @@ uiToolkitRoutes.get("/ui-fonts/:id", async (c) => {
   });
 });
 
-/** Admin: save the full UI Toolkit config (validated & clamped via resolveUiToolkit). */
+/** Admin: save either the full multi-app bundle or a single config (legacy). */
 uiToolkitRoutes.put(
   "/admin/ui-toolkit",
   requireAuth,
@@ -106,43 +122,72 @@ uiToolkitRoutes.put(
     if (!body || typeof body !== "object") {
       return c.json({ error: "invalid_body" }, 400);
     }
-    const before = await getUiToolkitConfig();
-    const rawConfig = (body as { config?: unknown }).config ?? body;
-    const next = resolveUiToolkit({
-      ...(rawConfig as Record<string, unknown>),
-      version: (before.version || 1) + 1,
-    });
+    const before = await getUiToolkitBundle();
+    const payload = body as { bundle?: unknown; config?: unknown };
+    let next: UiToolkitBundle;
+    if (payload.bundle && typeof payload.bundle === "object") {
+      next = resolveUiToolkitBundle(payload.bundle);
+    } else {
+      const customerCfg = resolveUiToolkit(payload.config ?? body);
+      next = {
+        ...before,
+        customer: customerCfg,
+      };
+    }
+    next.customer.version = (before.customer.version || 1) + 1;
+    next.provider.version = (before.provider.version || 1) + 1;
 
     await setSetting(CONFIG_KEY, JSON.stringify(next));
     invalidateSettingsCache();
+
+    const customOverrides = Object.entries(next.providerApps)
+      .filter(([, v]) => v?.customEnabled)
+      .map(([k]) => k);
 
     await logActivity({
       actor: c.get("user"),
       action: "ui_toolkit.update",
       entityType: "settings",
       entityId: CONFIG_KEY,
-      summary: `Updated UI toolkit (font: ${next.fonts.primaryFamily}, icons: ${next.icons.library}, enabled: ${next.enabled})`,
+      summary: `Updated UI toolkit (unified=${next.unifyProviderWithCustomer}, customer font=${next.customer.fonts.primaryFamily}, custom providers=[${customOverrides.join(", ")}])`,
       before,
       after: next,
       ip: clientIp(c),
     });
 
-    return c.json({ config: next });
+    return c.json({ config: next.customer, bundle: next });
   },
 );
 
-/** Admin: reset UI Toolkit back to Peebee Home defaults. */
+/** Admin: reset a single scope (customer, provider, provider:<key>) or the entire bundle to Home defaults. */
 uiToolkitRoutes.post(
   "/admin/ui-toolkit/reset",
   requireAuth,
   requireRole("admin"),
   requirePermission("settings.manage"),
   async (c) => {
-    const before = await getUiToolkitConfig();
-    const next: UiToolkitConfig = {
+    const body = (await c.req.json().catch(() => ({}))) as { scope?: string };
+    const before = await getUiToolkitBundle();
+    const next: UiToolkitBundle = structuredClone(before);
+    const homeDef = () => ({
       ...structuredClone(DEFAULT_UI_TOOLKIT),
-      version: (before.version || 1) + 1,
-    };
+      version: (before.customer.version || 1) + 1,
+    });
+
+    if (body.scope === "provider") {
+      next.provider = homeDef();
+    } else if (body.scope && isValidUiToolkitScope(body.scope) && body.scope.startsWith("provider:")) {
+      const key = body.scope.slice("provider:".length) as ProviderAppKey;
+      next.providerApps[key] = { customEnabled: false, config: homeDef() };
+    } else if (body.scope === "customer") {
+      next.customer = homeDef();
+    } else {
+      next.unifyProviderWithCustomer = true;
+      next.customer = homeDef();
+      next.provider = homeDef();
+      next.providerApps = {};
+    }
+
     await setSetting(CONFIG_KEY, JSON.stringify(next));
     invalidateSettingsCache();
 
@@ -151,13 +196,13 @@ uiToolkitRoutes.post(
       action: "ui_toolkit.reset",
       entityType: "settings",
       entityId: CONFIG_KEY,
-      summary: "Reset UI toolkit to Peebee Home defaults",
+      summary: `Reset UI toolkit scope "${body.scope ?? "all"}" to Peebee Home defaults`,
       before,
       after: next,
       ip: clientIp(c),
     });
 
-    return c.json({ config: next });
+    return c.json({ config: next.customer, bundle: next });
   },
 );
 
