@@ -179,7 +179,7 @@ export default function AdminCarePage() {
   return (
     <div className="space-y-5 px-4 pb-10 pt-4 lg:px-8 lg:pt-6">
       <PageHeader
-        eyebrow="People & Access"
+        eyebrow="Modules"
         title="Peebee Care"
         actions={
           <SegmentedControl
