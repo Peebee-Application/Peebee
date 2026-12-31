@@ -11,6 +11,7 @@ import { PublicFrame } from "../../../components/channels/PublicFrame";
 import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 import { compactNumber, ugx } from "../../../lib/channels";
+import { isPlayAndroidApp } from "../../../lib/native-play";
 import { rememberReturnTo } from "../../../lib/return-to";
 import { CauseCard } from "../../../components/channels/CauseCard";
 import { ShareButton } from "../../../components/ShareButton";
@@ -163,14 +164,22 @@ export function ChannelPageClient({ handle }: { handle: string }) {
           )}
           {tab === "join" && data.tiers.map((t) => {
             const mine = data.membership?.tierId === t.id;
+            const playAndroid = isPlayAndroidApp();
             return (
               <div key={t.id} className="space-y-2 rounded-3xl bg-[rgb(var(--surface-card))] p-5 shadow-sm">
-                <div className="flex items-baseline justify-between gap-3"><h2 className="text-base font-bold text-ink">{t.name}</h2><p className="text-sm font-bold text-gold">{ugx(t.priceUgx)}<span className="text-xs font-medium text-ink-500"> / {t.periodDays === 30 ? "month" : `${t.periodDays} days`}</span></p></div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 className="text-base font-bold text-ink">{t.name}</h2>
+                  {!playAndroid && <p className="text-sm font-bold text-gold">{ugx(t.priceUgx)}<span className="text-xs font-medium text-ink-500"> / {t.periodDays === 30 ? "month" : `${t.periodDays} days`}</span></p>}
+                </div>
                 {t.description && <p className="text-sm text-ink-500">{t.description}</p>}
                 {t.perks.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm text-ink">{t.perks.map((x) => <li key={x}>{x}</li>)}</ul>}
-                <button type="button" disabled={mine || !!data.membership || c.isOwner || busy !== null} onClick={() => join(t.id)} className="min-h-11 w-full rounded-full bg-gold text-sm font-bold text-ink-gold disabled:opacity-50">
-                  {mine ? "You are a member" : c.isOwner ? "This is your tier" : busy === t.id ? "Joining…" : `Join for ${ugx(t.priceUgx)}`}
-                </button>
+                {playAndroid && !mine ? (
+                  <p className="text-xs font-semibold text-ink-500">Already a member? Sign in with your account to access member posts.</p>
+                ) : (
+                  <button type="button" disabled={mine || !!data.membership || c.isOwner || busy !== null} onClick={() => join(t.id)} className="min-h-11 w-full rounded-full bg-gold text-sm font-bold text-ink-gold disabled:opacity-50">
+                    {mine ? "You are a member" : c.isOwner ? "This is your tier" : busy === t.id ? "Joining…" : `Join for ${ugx(t.priceUgx)}`}
+                  </button>
+                )}
               </div>
             );
           })}

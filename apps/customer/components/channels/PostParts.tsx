@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth-context";
 import { compactNumber, shareLink, timeAgo, ugx } from "../../lib/channels";
+import { isPlayAndroidApp } from "../../lib/native-play";
 import { BottomDrawer } from "../BottomDrawer";
 
 import { Avatar } from "@peebee/shared/creator-studio/display";
@@ -113,13 +114,15 @@ export function LockPanel({ post, onUnlocked, dark = false }: { post: PostView; 
     <div className={`flex flex-col items-center gap-3 rounded-3xl p-5 text-center ${dark ? "bg-black/55 backdrop-blur-md" : "bg-[rgb(var(--surface-muted))]"}`} data-no-drag>
       <span className="flex h-12 w-12 items-center justify-center rounded-full bg-gold/20 text-gold"><Lock className="h-5 w-5" aria-hidden /></span>
       <p className={`text-base font-bold ${tone}`}>
-        {lock.access === "members" ? "For members only" : `Unlock for ${ugx(lock.priceUgx)}`}
+        {lock.access === "members" ? "For members only" : isPlayAndroidApp() ? "Locked post" : `Unlock for ${ugx(lock.priceUgx)}`}
       </p>
       {!user ? (
         <>
           <p className={`text-sm ${sub}`}>Sign in to watch this.</p>
           <Link href="/login" className="rounded-full bg-gold px-6 py-3 text-sm font-bold text-ink-gold">Sign in</Link>
         </>
+      ) : isPlayAndroidApp() ? (
+        <p className={`text-sm ${sub}`}>Already unlocked or a member? Make sure you&apos;re signed in to the account that owns access.</p>
       ) : (
         <>
           {lock.access === "pay_per_view" && (
@@ -147,7 +150,7 @@ export function PostActions({ post, config, onLike, onComments, onTip, onReport,
   liked: boolean; likeCount: number; commentCount: number; dark?: boolean; vertical?: boolean;
 }) {
   const [note, setNote] = useState<string | null>(null);
-  const canTip = !!config?.monetization?.enabled && (config.monetization.tips || config.monetization.gifts) && post.publisher?.type === "channel" && !post.isMine;
+  const canTip = !isPlayAndroidApp() && !!config?.monetization?.enabled && (config.monetization.tips || config.monetization.gifts) && post.publisher?.type === "channel" && !post.isMine;
   async function share() {
     const path = post.publisher?.type === "channel" && post.publisher.handle ? `/post/${post.id}` : `/post/${post.id}`;
     const r = await shareLink(post.caption.slice(0, 60) || "A post on Peebee", path);

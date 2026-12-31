@@ -90,7 +90,8 @@ playPassRoutes.post("/deep-pass/play-verify",async c=>{
  if(row?.status==="revoked"||row?.status==="expired")reject(409,"play_pass_inactive","This Play receipt is no longer active.");
  const product=row?storedProduct(row):configuredProduct!;
  const binding=row?String(row.account_binding):await playAccountBinding(user.sub);
- const result=await publisher().verify(token,product,binding);
+ const allowTestPurchases=await getBoolSetting("learn_play_allow_test_purchases",false);
+ const result=await publisher().verify(token,product,binding,{allowTestPurchases});
  if(result.state==="pending")return c.json({state:"pending",message:"Google Play has not completed this payment. Access is not granted yet."},202);
  if(result.state==="canceled"){if(row)await markRevoked(row);reject(409,"play_purchase_canceled","This Play purchase was canceled or refunded.");}
  if(result.state==="invalid")reject(409,"invalid_play_receipt","Google Play did not return a matching, eligible paid purchase.");
@@ -120,7 +121,7 @@ playPassRoutes.post("/deep-pass/play-verify",async c=>{
      WHERE id=? AND status='pending_consumption' AND (consume_lock_until IS NULL OR consume_lock_until<=datetime('now'))`,args:[String(row!.id)]});
    if(lock.rowsAffected!==1)return c.json({state:"pending",message:"A receipt confirmation is already running. Retry the same receipt shortly."},202);
    if(!proof.consumed)await publisher().consume(token,product);
-   const latest=await publisher().verify(token,product,binding);
+   const latest=await publisher().verify(token,product,binding,{allowTestPurchases});
    if(latest.state==="canceled"){await markRevoked(row!);reject(409,"play_purchase_canceled","Google Play canceled this purchase.");}
    if(latest.state!=="purchased"||!latest.receipt.consumed||!latest.receipt.acknowledged){
      return c.json({state:"pending",message:"Receipt reserved. Google Play acknowledgement is not verified yet. Retry the same receipt; do not repurchase."},202);
