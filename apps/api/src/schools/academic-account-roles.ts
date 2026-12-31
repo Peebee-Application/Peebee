@@ -48,14 +48,15 @@ routes.post("/schools/:schoolId/academic-accounts",requireAuth,async c=>{
  return w.rowsAffected===1?c.json({ok:true,id:mid},201):conflict(c);
 });
 routes.get("/academic/me",requireAuth,async c=>{
- if(!await ready())return c.json({ready:false,roles:[],sessions:[]});const actor=c.get('user').sub;
+ const env=await getSchoolEnvironment();if(!env||!await ready())return c.json({ready:false,roles:[],sessions:[]});const actor=c.get('user').sub;
  const roles=await db.execute({sql:`SELECT m.*,1 AS eligible FROM school_academic_account_roles m WHERE m.account_id=? AND m.status!='revoked' AND ${appointmentEligible(await continuityReady())} LIMIT 500`,args:[actor]});
  // Students see only sessions from their own current membership AND frozen admission snapshot, never peers or teacher roster.
  const sessions=await db.execute({sql:`SELECT DISTINCT x.id,x.school_id,x.class_id,x.stage,x.session_ref,x.kind,x.starts_at,x.ends_at,x.status,m.role,
  CASE WHEN m.role='student' THEN (SELECT json_extract(j.value,'$.attendance') FROM json_each(x.roster_json) j WHERE json_extract(j.value,'$.admissionId')=m.admission_id LIMIT 1) ELSE NULL END AS attendance
  FROM school_academic_account_roles m JOIN school_academic_sessions x ON x.school_id=m.school_id AND x.environment=m.environment
  WHERE m.account_id=? AND m.status='verified' AND ${academicAccountCurrentSQL} AND x.status='scheduled' AND ((m.role='teacher' AND x.class_id=m.class_id) OR (m.role='student' AND EXISTS(SELECT 1 FROM json_each(x.roster_json) j JOIN school_academic_cohort_members n ON n.admission_id=m.admission_id AND n.school_id=m.school_id AND n.environment=m.environment AND n.class_id=x.class_id AND n.status='active' AND n.cohort_id=json_extract(j.value,'$.cohortId') WHERE json_extract(j.value,'$.admissionId')=m.admission_id))) ORDER BY x.starts_at LIMIT 500`,args:[actor]});
- return c.json({ready:true,roles:roles.rows.map(shape),sessions:sessions.rows.map(x=>({id:String(x.id),schoolId:String(x.school_id),classId:String(x.class_id),stage:String(x.stage),sessionRef:String(x.session_ref),kind:String(x.kind),startsAt:String(x.starts_at),endsAt:String(x.ends_at),role:String(x.role),attendance:x.attendance?String(x.attendance):null}))});
+ if(await getSchoolEnvironment()!==env)return c.json({ready:false,roles:[],sessions:[]});
+ return c.json({ready:true,environment:env,roles:roles.rows.map(shape),sessions:sessions.rows.map(x=>({id:String(x.id),schoolId:String(x.school_id),classId:String(x.class_id),stage:String(x.stage),sessionRef:String(x.session_ref),kind:String(x.kind),startsAt:String(x.starts_at),endsAt:String(x.ends_at),role:String(x.role),attendance:x.attendance?String(x.attendance):null}))});
 });
 routes.post("/academic/me/:roleId/accept",requireAuth,async c=>{
  if(!await ready())return unavailable(c);const actor=c.get('user').sub,mid=c.req.param('roleId')??'';const p=z.object({revision:rev}).strict().safeParse(await c.req.json().catch(()=>null));if(!p.success)return invalid(c);
