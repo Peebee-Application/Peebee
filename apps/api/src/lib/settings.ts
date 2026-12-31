@@ -3,7 +3,7 @@ import type { MatchingMode } from "@peebee/shared";
 import { DEFAULT_STAY_SETTINGS, DEFAULT_CLIENT_READ_TIMEOUT_SECONDS, MODULES, channelModuleOn, getModule, type ModuleDef } from "@peebee/shared";
 import { DEFAULT_MONEY_FLOW_CONFIG, DEFAULT_PRICING_CONFIG, DEFAULT_ROUNDING_RULE, mergeDefaults, type PricingConfig } from "@peebee/shared";
 import { DEFAULT_CREDIT_CONFIG, DEFAULT_DISCOUNT_WALLET_CONFIG, DEFAULT_INCENTIVE_CONFIG, DEFAULT_OFFERS_CONFIG } from "@peebee/shared";
-import { DEFAULT_HOME_MENU, DEFAULT_HOME_TEMPLATES, DEFAULT_RIDE_TRACKING_SETTINGS, DEFAULT_SHOPPING_UNIT_SETTINGS, DEFAULT_TIME_FEES, type JobExpirySettings, type TimeFeeSettings } from "@peebee/shared";
+import { DEFAULT_HOME_MENU, DEFAULT_HOME_TEMPLATES, DEFAULT_RIDE_TRACKING_SETTINGS, DEFAULT_SHOPPING_UNIT_SETTINGS, DEFAULT_TIME_FEES, DEFAULT_UI_TOOLKIT, type JobExpirySettings, type TimeFeeSettings } from "@peebee/shared";
 import { db } from "../db/client.js";
 import { inPractice } from "../db/practice-context.js";
 
@@ -73,6 +73,10 @@ const DEFAULTS = {
   }),
   /** The customer app's main menu names, the Hive shortcuts and the Hire banner. */
   home_menu_config: JSON.stringify(DEFAULT_HOME_MENU),
+  /** Global UI toolkit overrides (fonts, headings, labels, icons, buttons, tabs, lists, surfaces). */
+  ui_toolkit_config: JSON.stringify(DEFAULT_UI_TOOLKIT),
+  /** Uploaded custom native font metadata stored in R2 under ui-fonts/. */
+  ui_custom_fonts: "[]",
   spaces_config: JSON.stringify(spacesDefaults),
   stay_config: JSON.stringify(DEFAULT_STAY_SETTINGS),
   home_templates_config: JSON.stringify(DEFAULT_HOME_TEMPLATES),
