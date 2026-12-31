@@ -37,6 +37,47 @@ export function CustomerChrome({ children, navigation, hasNav }: { children: Rea
   function syncEdges(element: HTMLElement | null) {
     const host = shell.current;
     if (!host || !element) return;
+    // Measure the lowest visible content inside .customer-chrome-content relative
+    // to the unscrolled sheet. If everything already fits above the floating nav,
+    // lock vertical scrolling so empty bottom padding can never push content behind the header.
+    const inner = content.current;
+    if (inner && element.scrollTop <= 1) {
+      const paneRect = element.getBoundingClientRect();
+      const nav = hasNav ? document.getElementById("customer-primary-navigation") : null;
+      const navRect = nav ? nav.getBoundingClientRect() : null;
+      const visibleFloor = navRect && navRect.height > 0 ? navRect.top : paneRect.bottom;
+      let contentBottom = paneRect.top;
+      const walker = document.createTreeWalker(inner, NodeFilter.SHOW_ELEMENT);
+      let node: Node | null;
+      while ((node = walker.nextNode())) {
+        const el = node as HTMLElement;
+        const tag = el.tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT") continue;
+        const cs = getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) continue;
+        if (cs.position === "fixed" || cs.position === "sticky") continue;
+        const isVisual = tag === "IMG" || tag === "SVG" || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || tag === "A" || tag === "CANVAS" || tag === "VIDEO" || tag === "HR";
+        let hasDirectText = false;
+        if (!isVisual) {
+          for (let i = 0; i < el.childNodes.length; i += 1) {
+            const child = el.childNodes[i];
+            if (child.nodeType === 3 && child.textContent && child.textContent.trim().length > 0) {
+              hasDirectText = true;
+              break;
+            }
+          }
+        }
+        if (!isVisual && !hasDirectText) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (r.bottom > contentBottom) contentBottom = r.bottom;
+      }
+      const hasContent = contentBottom > paneRect.top;
+      const fits = hasContent && contentBottom + element.scrollTop <= visibleFloor;
+      element.dataset.fits = fits ? "true" : "false";
+    } else if (element.scrollTop > 1) {
+      element.dataset.fits = "false";
+    }
     const stickyBar = element.querySelector<HTMLElement>("[data-sticky-top-bar], .buy-composer.is-sticky, .buy-collection__bar");
     const top = Boolean(
       stickyBar &&

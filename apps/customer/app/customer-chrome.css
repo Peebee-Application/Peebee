@@ -248,6 +248,10 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
    The scrolling sheet (.customer-content-pane) already reserves the nav clearance at its bottom,
    so page wrappers inside it must not add that clearance a second time, and must not size
    themselves to the full viewport (the sheet is the viewport minus the header). */
+.customer-chrome .customer-content-pane[data-fits="true"] {
+  overflow-y: hidden;
+  padding-bottom: 0;
+}
 .customer-content-pane.customer-nav-content-clearance :is(
   .ln-page,
   .lp-body,
@@ -258,6 +262,10 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
   .cp-page,
   .clr-proj-page,
   .clr-group-page,
+  .care,
+  .eh,
+  .clr,
+  .sth,
   .pb-24,
   .pb-28,
   .pb-32,
