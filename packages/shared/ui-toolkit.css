@@ -68,11 +68,25 @@ html[data-ui-toolkit="on"] p {
   letter-spacing: var(--ui-p-ls);
 }
 
-/* Unified Lucide icon styling across ALL pages (fixes Billers vs Home mismatch) */
-html[data-ui-toolkit="on"] svg.lucide {
+/* Unified Lucide icon styling across ALL pages (overrides inline strokeWidth props) */
+html[data-ui-toolkit="on"] svg.lucide,
+html[data-ui-toolkit="on"] svg.lucide :is(path, circle, rect, line, polyline, polygon) {
   stroke-width: var(--ui-icon-stroke);
   stroke-linecap: var(--ui-icon-linecap);
   stroke-linejoin: var(--ui-icon-linejoin);
+}
+
+/* Form labels & chips */
+html[data-ui-toolkit="on"] label {
+  font-family: var(--ui-font-primary);
+}
+html[data-ui-toolkit="on"] .ui-chip {
+  font-size: var(--ui-label-chip-size);
+  font-weight: var(--ui-label-chip-weight);
+}
+html[data-ui-toolkit="on"] .ui-input-label {
+  font-size: var(--ui-label-input-size);
+  font-weight: var(--ui-label-input-weight);
 }
 
 /* Standardize circular / squircle icon chips (Home .ph-icon-chip, etc.) */

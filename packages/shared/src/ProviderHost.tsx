@@ -8,6 +8,7 @@ import { providerHosted, PROVIDER_TOKEN_KEY, PROVIDER_WORKSPACE_KEY, prepareProv
 import { ProviderInstall } from './ProviderInstall.js';
 import { endServerPractice, discardPracticeSession } from './practice-server.js';
 import { PRACTICE_MODE_STORAGE_KEY } from './practice.js';
+import { UiToolkitProvider } from './UiToolkitProvider.js';
 
 const storageNames: Record<ProviderType, string> = {merchant:'merchant', food:'restaurant', rider:'rider', car:'partner', work:'work', learn:'learn', gas:'gas', pharmacy:'pharmacy', care:'partner', studio:'studio'};
 const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:10000';
@@ -176,11 +177,12 @@ export function ProviderZone({service, children, force = false}: {service: Provi
     window.addEventListener('storage', sessionChanged);
     return () => { active = false; window.removeEventListener('storage', sessionChanged); };
   }, [service, retry, hosted]);
-  if (!hosted) return <>{children}</>;
+  const uiScope = `provider:${service}` as const;
+  if (!hosted) return <UiToolkitProvider apiBaseUrl={baseUrl} scope={uiScope}>{children}</UiToolkitProvider>;
   // While the zone checks the session and scopes the workspace, show nothing: navigation goes straight to the target page.
   // The full screen appears only when the person has to act (a profile to add, or an error to retry).
-  if (!ready && !error && !needsProfile) return <div className="provider-host" aria-busy="true" />;
-  if (!ready) return <div className="provider-host"><ProviderHeader service={service}/><main className="provider-bridge">
+  if (!ready && !error && !needsProfile) return <UiToolkitProvider apiBaseUrl={baseUrl} scope={uiScope}><div className="provider-host" aria-busy="true" /></UiToolkitProvider>;
+  if (!ready) return <UiToolkitProvider apiBaseUrl={baseUrl} scope={uiScope}><div className="provider-host"><ProviderHeader service={service}/><main className="provider-bridge">
     <h1>{needsProfile ? 'Add a provider profile' : error ? 'We couldn’t open this service' : 'Opening your workspace…'}</h1>
     {error && <p role="alert">{error}</p>}
     {needsProfile && <><p>This adds a {service === 'rider' ? 'rider' : 'business'} profile to your existing identity. You must complete this service’s own documents and approval before working.</p>
@@ -195,6 +197,6 @@ export function ProviderZone({service, children, force = false}: {service: Provi
     {error && !needsProfile && <button onClick={() => { setError(''); setRetry(value => value + 1); }}>Try again</button>}
     {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
     <p><a href="/">Choose another service</a></p>
-  </main></div>;
-  return <WorkspaceAccount.Provider value={{ account, directory: directoryState, user: identityUser }}><div className="provider-host provider-workspace">{!force && <ProviderInstall />}{children}</div></WorkspaceAccount.Provider>;
+  </main></div></UiToolkitProvider>;
+  return <UiToolkitProvider apiBaseUrl={baseUrl} scope={uiScope}><WorkspaceAccount.Provider value={{ account, directory: directoryState, user: identityUser }}><div className="provider-host provider-workspace">{!force && <ProviderInstall />}{children}</div></WorkspaceAccount.Provider></UiToolkitProvider>;
 }

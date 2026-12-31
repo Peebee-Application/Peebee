@@ -4,7 +4,9 @@ import {
   buildUiToolkitCss,
   DEFAULT_UI_TOOLKIT,
   hexToRgbTriple,
+  resolveEffectiveUiToolkit,
   resolveUiToolkit,
+  resolveUiToolkitBundle,
 } from "./ui-toolkit.js";
 
 describe("ui-toolkit", () => {
@@ -64,5 +66,49 @@ describe("ui-toolkit", () => {
     assert.match(css, /--ui-h1-size: 30px;/);
     assert.match(css, /--ui-icon-stroke: 2;/);
     assert.match(css, /--color-cream: 250 248 239;/);
+  });
+
+  it("resolves unified, unlinked provider, and individual provider overrides", () => {
+    const bundle = resolveUiToolkitBundle({
+      unifyProviderWithCustomer: true,
+      customer: { icons: { library: "phosphor", phosphorWeight: "duotone" } },
+      provider: { icons: { library: "lucide" } },
+      providerApps: {
+        rider: {
+          customEnabled: true,
+          config: {
+            icons: {
+              library: "phosphor",
+              phosphorWeight: "fill",
+              overrides: { ride: { customIconId: "icon_abc123", phosphorWeight: "bold" } },
+            },
+          },
+        },
+        merchant: { customEnabled: false, config: { icons: { library: "lucide" } } },
+      },
+    });
+
+    assert.equal(resolveEffectiveUiToolkit(bundle, "customer").icons.library, "phosphor");
+    assert.equal(resolveEffectiveUiToolkit(bundle, "customer").icons.phosphorWeight, "duotone");
+    // Unified: provider & merchant inherit customer
+    assert.equal(resolveEffectiveUiToolkit(bundle, "provider").icons.library, "phosphor");
+    assert.equal(resolveEffectiveUiToolkit(bundle, "provider:merchant").icons.library, "phosphor");
+    // Rider has its own custom override enabled
+    const rider = resolveEffectiveUiToolkit(bundle, "provider:rider");
+    assert.equal(rider.icons.phosphorWeight, "fill");
+    assert.equal(rider.icons.overrides.ride?.customIconId, "icon_abc123");
+
+    // Unlink provider from customer
+    bundle.unifyProviderWithCustomer = false;
+    assert.equal(resolveEffectiveUiToolkit(bundle, "provider").icons.library, "lucide");
+    assert.equal(resolveEffectiveUiToolkit(bundle, "provider:merchant").icons.library, "lucide");
+    assert.equal(resolveEffectiveUiToolkit(bundle, "provider:rider").icons.library, "phosphor");
+  });
+
+  it("falls back removed CDN libraries safely to lucide and upgrades legacy single configs", () => {
+    const upgraded = resolveUiToolkitBundle({ icons: { library: "fontawesome" } });
+    assert.equal(upgraded.unifyProviderWithCustomer, true);
+    assert.equal(upgraded.customer.icons.library, "lucide");
+    assert.equal(resolveEffectiveUiToolkit(upgraded, "provider").icons.library, "lucide");
   });
 });

@@ -1,18 +1,25 @@
 "use client";
 
 import {
-  DEFAULT_UI_TOOLKIT,
-  resolveUiToolkit,
+  DEFAULT_UI_TOOLKIT_BUNDLE,
+  PROVIDER_APP_KEYS,
+  PROVIDER_APP_LABELS,
+  resolveEffectiveUiToolkit,
+  resolveUiToolkitBundle,
   type ButtonShadowMode,
   type LabelQuickToken,
+  type ProviderAppKey,
   type ShadowPreset,
   type TextTransformMode,
   type ThemePalette,
   type TypeToken,
   type UiCustomFont,
+  type UiCustomIcon,
+  type UiToolkitBundle,
   type UiToolkitConfig,
+  type UiToolkitScope,
 } from "@peebee/shared";
-import { RotateCcw, Save } from "lucide-react";
+import { Link2, RotateCcw, Save, Unlink2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PageHeader } from "../../../components/SettingsPageShell";
 import { FontManagerPanel } from "../../../components/ui-toolkit/FontManagerPanel";
@@ -23,6 +30,7 @@ import { getStoredToken } from "../../../lib/api";
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000").replace(/\/+$/, "");
 
 type EditorTab = "fonts" | "typography" | "icons" | "buttons" | "surfaces" | "colours";
+type TopSection = "customer" | "provider";
 
 const HEADING_KEYS: Array<{ key: "h1" | "h2" | "h3" | "h4" | "h5" | "p"; label: string; hint: string }> = [
   { key: "h1", label: "H1 — Page Title", hint: "Main screen headers (.page-title)" },
@@ -56,8 +64,11 @@ const PALETTE_KEYS: Array<{ key: keyof ThemePalette; label: string }> = [
 ];
 
 export default function UiToolkitPage() {
-  const [config, setConfig] = useState<UiToolkitConfig>(DEFAULT_UI_TOOLKIT);
+  const [bundle, setBundle] = useState<UiToolkitBundle>(DEFAULT_UI_TOOLKIT_BUNDLE);
   const [customFonts, setCustomFonts] = useState<UiCustomFont[]>([]);
+  const [customIcons, setCustomIcons] = useState<UiCustomIcon[]>([]);
+  const [section, setSection] = useState<TopSection>("customer");
+  const [selectedProviderApp, setSelectedProviderApp] = useState<ProviderAppKey | "all">("all");
   const [tab, setTab] = useState<EditorTab>("fonts");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -69,11 +80,21 @@ export default function UiToolkitPage() {
     let alive = true;
     fetch(`${API_BASE}/v1/ui-toolkit`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { config?: unknown; customFonts?: UiCustomFont[] } | null) => {
-        if (!alive || !data) return;
-        setConfig(resolveUiToolkit(data.config));
-        setCustomFonts(Array.isArray(data.customFonts) ? data.customFonts : []);
-      })
+      .then(
+        (
+          data: {
+            bundle?: unknown;
+            config?: unknown;
+            customFonts?: UiCustomFont[];
+            customIcons?: UiCustomIcon[];
+          } | null,
+        ) => {
+          if (!alive || !data) return;
+          setBundle(resolveUiToolkitBundle(data.bundle ?? data.config));
+          setCustomFonts(Array.isArray(data.customFonts) ? data.customFonts : []);
+          setCustomIcons(Array.isArray(data.customIcons) ? data.customIcons : []);
+        },
+      )
       .catch(() => {
         if (alive) setFeedback({ kind: "err", text: "Could not load saved UI toolkit settings — showing Home defaults." });
       })
@@ -85,10 +106,86 @@ export default function UiToolkitPage() {
     };
   }, []);
 
-  function updateConfig(next: UiToolkitConfig) {
-    setConfig(next);
+  const activeScope: UiToolkitScope =
+    section === "customer"
+      ? "customer"
+      : selectedProviderApp === "all"
+        ? "provider"
+        : `provider:${selectedProviderApp}`;
+
+  const config = resolveEffectiveUiToolkit(bundle, activeScope);
+
+  const isIndividualProvider = section === "provider" && selectedProviderApp !== "all";
+  const providerOverrideEntry = isIndividualProvider
+    ? bundle.providerApps[selectedProviderApp]
+    : undefined;
+  const isInheriting =
+    (section === "provider" && selectedProviderApp === "all" && bundle.unifyProviderWithCustomer) ||
+    (isIndividualProvider && !providerOverrideEntry?.customEnabled);
+
+  const scopeLabel =
+    section === "customer"
+      ? "Customer"
+      : selectedProviderApp === "all"
+        ? "Provider"
+        : PROVIDER_APP_LABELS[selectedProviderApp];
+
+  function updateConfig(nextCfg: UiToolkitConfig) {
     setDirty(true);
     setFeedback(null);
+    setBundle((prev) => {
+      if (section === "customer") {
+        return { ...prev, customer: nextCfg };
+      }
+      if (selectedProviderApp === "all") {
+        // Editing base Provider unlocks custom Provider look automatically if still unified
+        return {
+          ...prev,
+          unifyProviderWithCustomer: false,
+          provider: nextCfg,
+        };
+      }
+      return {
+        ...prev,
+        providerApps: {
+          ...prev.providerApps,
+          [selectedProviderApp]: {
+            customEnabled: true,
+            config: nextCfg,
+          },
+        },
+      };
+    });
+  }
+
+  function toggleUnify(unify: boolean) {
+    setDirty(true);
+    setFeedback(null);
+    setBundle((prev) => ({
+      ...prev,
+      unifyProviderWithCustomer: unify,
+      // Seed provider from customer the first time unification is switched off
+      provider: !unify ? prev.provider ?? structuredClone(prev.customer) : prev.provider,
+    }));
+  }
+
+  function toggleProviderAppCustom(key: ProviderAppKey, enabled: boolean) {
+    setDirty(true);
+    setFeedback(null);
+    setBundle((prev) => {
+      const base = prev.unifyProviderWithCustomer ? prev.customer : prev.provider;
+      const existing = prev.providerApps[key];
+      return {
+        ...prev,
+        providerApps: {
+          ...prev.providerApps,
+          [key]: {
+            customEnabled: enabled,
+            config: existing?.config ?? structuredClone(base),
+          },
+        },
+      };
+    });
   }
 
   function updateType(key: "h1" | "h2" | "h3" | "h4" | "h5" | "p", patch: Partial<TypeToken>) {
@@ -125,13 +222,16 @@ export default function UiToolkitPage() {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ config }),
+        body: JSON.stringify({ bundle }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not save changes");
-      setConfig(resolveUiToolkit(data.config));
+      setBundle(resolveUiToolkitBundle(data.bundle ?? data.config));
       setDirty(false);
-      setFeedback({ kind: "ok", text: "Published! The entire app will use these styles on next load." });
+      setFeedback({
+        kind: "ok",
+        text: `Published! ${scopeLabel} App (and any apps inheriting from it) will use these styles on next load.`,
+      });
     } catch (e) {
       setFeedback({ kind: "err", text: e instanceof Error ? e.message : "Save failed" });
     } finally {
@@ -146,13 +246,17 @@ export default function UiToolkitPage() {
       const token = getStoredToken();
       const res = await fetch(`${API_BASE}/v1/admin/ui-toolkit/reset`, {
         method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ scope: activeScope }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Reset failed");
-      setConfig(resolveUiToolkit(data.config));
+      setBundle(resolveUiToolkitBundle(data.bundle ?? data.config));
       setDirty(false);
-      setFeedback({ kind: "ok", text: "Reset to Peebee Home defaults." });
+      setFeedback({ kind: "ok", text: `Reset ${scopeLabel} App to Peebee Home defaults.` });
     } catch (e) {
       setFeedback({ kind: "err", text: e instanceof Error ? e.message : "Reset failed" });
     } finally {
@@ -183,7 +287,7 @@ export default function UiToolkitPage() {
             className="admin-btn-secondary inline-flex h-10 items-center gap-1.5 px-4 text-xs font-bold"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            {resetting ? "Resetting…" : "Reset to Home"}
+            {resetting ? "Resetting…" : `Reset ${scopeLabel}`}
           </button>
 
           <button
@@ -196,6 +300,112 @@ export default function UiToolkitPage() {
             {saving ? "Publishing…" : dirty ? "Save & Publish *" : "Save & Publish"}
           </button>
         </div>
+      </div>
+
+      {/* App Scope Selector: Customer App vs Provider App + Unify Switch */}
+      <div className="admin-card space-y-4 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="filter-bar !p-1" role="tablist" aria-label="App section">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === "customer"}
+              onClick={() => setSection("customer")}
+              className="whitespace-nowrap px-4 py-2 text-xs font-bold"
+            >
+              Customer App
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === "provider"}
+              onClick={() => setSection("provider")}
+              className="whitespace-nowrap px-4 py-2 text-xs font-bold"
+            >
+              Provider App
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => toggleUnify(!bundle.unifyProviderWithCustomer)}
+            className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold transition ${
+              bundle.unifyProviderWithCustomer
+                ? "border-gold bg-gold/15 text-ink"
+                : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500"
+            }`}
+          >
+            {bundle.unifyProviderWithCustomer ? (
+              <>
+                <Link2 className="h-3.5 w-3.5 text-gold" />
+                Unified: Customer &amp; Provider share one look
+              </>
+            ) : (
+              <>
+                <Unlink2 className="h-3.5 w-3.5" />
+                Separate looks: Custom Provider style enabled
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Individual Provider App Switcher */}
+        {section === "provider" && (
+          <div className="space-y-2.5 border-t border-[var(--border-faint)] pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-ink-500">
+                Choose Provider App (Hub) or override an individual provider app:
+              </span>
+              {isIndividualProvider && (
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-ink">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(providerOverrideEntry?.customEnabled)}
+                    onChange={(e) => toggleProviderAppCustom(selectedProviderApp, e.target.checked)}
+                    className="h-4 w-4 accent-[#C9A227]"
+                  />
+                  Use custom look for {PROVIDER_APP_LABELS[selectedProviderApp]}
+                </label>
+              )}
+            </div>
+
+            <div className="filter-bar !p-1" role="tablist" aria-label="Individual provider apps">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selectedProviderApp === "all"}
+                onClick={() => setSelectedProviderApp("all")}
+                className="whitespace-nowrap px-3 py-1.5 text-[11px] font-bold"
+              >
+                All Providers (Base)
+              </button>
+              {PROVIDER_APP_KEYS.map((key) => {
+                const hasCustom = Boolean(bundle.providerApps[key]?.customEnabled);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedProviderApp === key}
+                    onClick={() => setSelectedProviderApp(key)}
+                    className="whitespace-nowrap px-3 py-1.5 text-[11px] font-bold"
+                  >
+                    {PROVIDER_APP_LABELS[key]}
+                    {hasCustom ? " •" : ""}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {isInheriting && (
+          <div className="rounded-xl bg-gold/10 px-3.5 py-2 text-xs font-medium text-ink">
+            {isIndividualProvider
+              ? `${scopeLabel} currently inherits from the ${bundle.unifyProviderWithCustomer ? "Customer App (unified)" : "Provider App (base)"}. Editing any control below will automatically turn on a custom look for ${scopeLabel}.`
+              : "Provider App is currently unified with the Customer App. Editing any control below will unlink them so Provider App gets its own custom look."}
+          </div>
+        )}
       </div>
 
       {feedback && (
@@ -254,7 +464,7 @@ export default function UiToolkitPage() {
                 <div>
                   <h3 className="text-sm font-extrabold text-ink">Headings (H1–H5) &amp; Body (P)</h3>
                   <p className="text-xs text-ink-500">
-                    Overrides heading sizes, weights, line heights, tracking, and capitalization app-wide. Defaults match Peebee Home.
+                    Overrides heading sizes, weights, line heights, tracking, and capitalization. Editing <strong>{scopeLabel}</strong>.
                   </p>
                 </div>
                 <div className="space-y-3">
@@ -390,7 +600,14 @@ export default function UiToolkitPage() {
             </div>
           )}
 
-          {tab === "icons" && <IconManagerPanel config={config} onChange={updateConfig} />}
+          {tab === "icons" && (
+            <IconManagerPanel
+              config={config}
+              customIcons={customIcons}
+              onChange={updateConfig}
+              onCustomIconsChange={setCustomIcons}
+            />
+          )}
 
           {tab === "buttons" && (
             <div className="space-y-5">
@@ -754,7 +971,7 @@ export default function UiToolkitPage() {
                   <div>
                     <h3 className="text-sm font-extrabold capitalize text-ink">{mode} Mode Palette &amp; Shades</h3>
                     <p className="text-xs text-ink-500">
-                      Overrides the app&apos;s {mode} theme CSS tokens globally.
+                      Overrides the {scopeLabel} App&apos;s {mode} theme CSS tokens globally.
                     </p>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -803,7 +1020,12 @@ export default function UiToolkitPage() {
         {/* Sticky live mobile preview pane */}
         <div className="xl:sticky xl:top-6 xl:self-start">
           <div className="admin-card p-4">
-            <UiToolkitPreview config={config} customFonts={customFonts} />
+            <UiToolkitPreview
+              config={config}
+              customFonts={customFonts}
+              customIcons={customIcons}
+              scopeLabel={scopeLabel}
+            />
           </div>
         </div>
       </div>
