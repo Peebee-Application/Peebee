@@ -236,9 +236,10 @@ textarea.gx-field { min-height: 112px; line-height: 1.4; resize: vertical; }
 
 /* Floating composer in the bottom bar: one field, bare + and mic inside, waveform while recording. */
 .gx-cmp { display: flex; flex: 1; min-width: 0; }
-.gx-cmp-field { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 0 8px; border-radius: 20px; background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
+.gx-cmp-field, .gx-cmp-field.field-box { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 0 8px; border-radius: 20px; background: rgb(var(--color-gold)); background-color: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
 .gx-cmp-field--locked { justify-content: center; gap: 8px; font-size: 13px; font-weight: 850; opacity: .85; }
-.gx-cmp-input { flex: 1; min-width: 0; height: 44px; border: 0; background: transparent; color: inherit; font-size: 15px; font-weight: 650; outline: none; }
+.gx-cmp-input, .gx-cmp-field.field-box .gx-cmp-input { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; border-radius: 0; background: transparent; background-color: transparent; color: inherit; font-size: 15px; font-weight: 650; outline: none; box-shadow: none; }
+.gx-cmp-field.field-box .gx-cmp-input:is(:focus, :focus-visible) { border-color: transparent; outline: none; box-shadow: none; }
 .gx-cmp-input::placeholder { color: rgb(var(--color-ink-gold) / .62); }
 .gx-cmp-ic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
 .gx-cmp-ic:disabled { opacity: .45; cursor: default; }
