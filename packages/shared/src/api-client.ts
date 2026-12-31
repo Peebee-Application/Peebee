@@ -4353,6 +4353,192 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
         body: JSON.stringify(input),
       });
     },
+    // Bill payments (customer + admin)
+    async billsCatalog() {
+      return request<{
+        enabled: boolean;
+        demoMode: boolean;
+        convenienceFeeFlat: number;
+        minAmount: number;
+        maxAmount: number;
+        dailyUserLimit: number;
+        categories: Array<{ id: string; label: string; routingUnit: string }>;
+        billers: Array<{
+          id: string;
+          name: string;
+          short: string;
+          category: string;
+          categoryLabel: string;
+          routingUnit: string;
+          field: string;
+          placeholder: string;
+          modes?: [string, string];
+          token?: boolean;
+          bundles?: Array<{ name: string; detail: string; price: number }>;
+        }>;
+      }>("/v1/bills/catalog");
+    },
+    async billsValidate(input: { billerCode: string; customerRef: string; mode?: "a" | "b" }) {
+      return request<{
+        valid: boolean;
+        customerName: string;
+        customerRef: string;
+        accountType: "prepaid" | "postpaid" | "airtime" | "data" | "active";
+        amountDue?: number;
+        message?: string;
+      }>("/v1/bills/validate", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    async billsPay(input: {
+      billerCode: string;
+      customerRef: string;
+      customerName?: string;
+      mode?: "a" | "b";
+      amount: number;
+      paymentMethod: "wallet" | "momo" | "card";
+      idempotencyKey: string;
+      saveAccount?: boolean;
+      nickname?: string;
+    }) {
+      return request<{
+        idempotent: boolean;
+        payment: {
+          id: string;
+          category: string;
+          billerCode: string;
+          billerName: string;
+          mode: "a" | "b";
+          customerRef: string;
+          customerName: string | null;
+          last4: string;
+          amount: number;
+          convenienceFee: number;
+          totalCharged: number;
+          currency: string;
+          paymentMethod: "wallet" | "momo" | "card";
+          billProvider: string;
+          billProfileId: string | null;
+          status: "processing" | "paid" | "pending" | "failed" | "unknown";
+          statusMessage: string | null;
+          tokenValue: string | null;
+          tokenUnits: string | null;
+          receiptRef: string;
+          createdAt: string;
+          updatedAt: string;
+        };
+      }>("/v1/bills/pay", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    async billsHistory(status?: string) {
+      const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+      return request<{
+        schemaReady: boolean;
+        payments: Array<{
+          id: string;
+          category: string;
+          billerCode: string;
+          billerName: string;
+          mode: "a" | "b";
+          customerRef: string;
+          customerName: string | null;
+          last4: string;
+          amount: number;
+          convenienceFee: number;
+          totalCharged: number;
+          currency: string;
+          paymentMethod: "wallet" | "momo" | "card";
+          billProvider: string;
+          billProfileId: string | null;
+          status: "processing" | "paid" | "pending" | "failed" | "unknown";
+          statusMessage: string | null;
+          tokenValue: string | null;
+          tokenUnits: string | null;
+          receiptRef: string;
+          createdAt: string;
+          updatedAt: string;
+        }>;
+      }>(`/v1/bills/history${qs}`);
+    },
+    async billsSaved() {
+      return request<{
+        schemaReady: boolean;
+        accounts: Array<{
+          id: string;
+          billerCode: string;
+          mode: "a" | "b";
+          customerRef: string;
+          nickname: string;
+          last4: string;
+          updatedAt: string;
+        }>;
+      }>("/v1/bills/saved");
+    },
+    async billsDeleteSaved(id: string) {
+      return request<{ ok: true }>(`/v1/bills/saved/${encodeURIComponent(id)}`, { method: "DELETE" });
+    },
+    async adminBillsSettings() {
+      return request<{
+        settings: {
+          enabled: boolean;
+          demoMode: boolean;
+          convenienceFeeFlat: number;
+          minAmount: number;
+          maxAmount: number;
+          dailyUserLimit: number;
+          enabledCategories: Array<"utilities" | "airtime" | "pay_tv" | "internet" | "solar" | "school" | "gov">;
+        };
+      }>("/v1/admin/bills/settings");
+    },
+    async adminUpdateBillsSettings(input: {
+      enabled?: boolean;
+      demoMode?: boolean;
+      convenienceFeeFlat?: number;
+      minAmount?: number;
+      maxAmount?: number;
+      dailyUserLimit?: number;
+      enabledCategories?: Array<"utilities" | "airtime" | "pay_tv" | "internet" | "solar" | "school" | "gov">;
+    }) {
+      return request<{
+        settings: {
+          enabled: boolean;
+          demoMode: boolean;
+          convenienceFeeFlat: number;
+          minAmount: number;
+          maxAmount: number;
+          dailyUserLimit: number;
+          enabledCategories: Array<"utilities" | "airtime" | "pay_tv" | "internet" | "solar" | "school" | "gov">;
+        };
+      }>("/v1/admin/bills/settings", {
+        method: "PUT",
+        body: JSON.stringify(input),
+      });
+    },
+    async adminBillsTransactions(status?: string) {
+      const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+      return request<{
+        schemaReady: boolean;
+        transactions: Array<{
+          id: string;
+          category: string;
+          billerCode: string;
+          billerName: string;
+          customerRef: string;
+          customerName: string | null;
+          amount: number;
+          convenienceFee: number;
+          totalCharged: number;
+          paymentMethod: "wallet" | "momo" | "card";
+          billProvider: string;
+          status: "processing" | "paid" | "pending" | "failed" | "unknown";
+          receiptRef: string;
+          createdAt: string;
+        }>;
+      }>(`/v1/admin/bills/transactions${qs}`);
+    },
     async adminMerchantCustody() {
       return request<{ approvals: MerchantCustodyApproval[] }>("/v1/admin/merchant-custody");
     },

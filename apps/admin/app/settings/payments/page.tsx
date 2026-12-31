@@ -23,6 +23,7 @@ import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 
 import { ProfilesAndRoutingSection } from "../../../components/payments/ProfilesAndRoutingSection";
+import { BillsSettingsSection } from "../../../components/payments/BillsSettingsSection";
 
 const ALL_PROVIDERS: PaymentProviderIdentity[] = [
   "pesapal",
@@ -38,6 +39,7 @@ const PAYMENT_SECTIONS = [
   { id: "aggregators", label: "Aggregators" },
   { id: "key-profiles", label: "Key profiles" },
   { id: "routing", label: "Module & unit routing" },
+  { id: "bills", label: "Bill payments" },
   { id: "demo-mode", label: "Demo mode" },
   { id: "checkout-screen", label: "Checkout screen" },
 ];
@@ -249,6 +251,8 @@ export default function PaymentsSettingsPage() {
           </SectionCard>
 
           <ProfilesAndRoutingSection />
+
+          <BillsSettingsSection />
 
           {/* Demo Mode Card */}
           <SectionCard id="demo-mode" icon={FlaskConical} title="Demo mode" noPadding>
