@@ -5,11 +5,10 @@ import {
   badgeRadiusCss,
   buildCustomFontFacesCss,
   buttonShadowCss,
-  ICON_LIBRARIES,
   iconColorCss,
   shadowCssForPreset,
-  type IconLibraryId,
   type UiCustomFont,
+  type UiCustomIcon,
   type UiToolkitConfig,
 } from "@peebee/shared";
 import { UiIcon } from "@peebee/shared/ui-icons";
@@ -20,34 +19,16 @@ type PreviewTab = "home" | "billers" | "kit";
 export function UiToolkitPreview({
   config,
   customFonts,
+  customIcons = [],
   scopeLabel,
 }: {
   config: UiToolkitConfig;
   customFonts: UiCustomFont[];
+  customIcons?: UiCustomIcon[];
   scopeLabel?: string;
 }) {
   const [screen, setScreen] = useState<PreviewTab>("home");
   const [dark, setDark] = useState(false);
-
-  // Dynamically load selected external icon library CSS inside Admin for live preview.
-  useEffect(() => {
-    const libs = new Set<IconLibraryId>([config.icons.library]);
-    for (const ov of Object.values(config.icons.overrides ?? {})) {
-      if (ov.library) libs.add(ov.library);
-    }
-    libs.forEach((lib) => {
-      const url = ICON_LIBRARIES[lib]?.stylesheetUrl;
-      if (!url) return;
-      const id = `peebee-preview-icon-lib-${lib}`;
-      if (document.getElementById(id)) return;
-      const link = document.createElement("link");
-      link.id = id;
-      link.rel = "stylesheet";
-      link.href = url;
-      link.crossOrigin = "anonymous";
-      document.head.appendChild(link);
-    });
-  }, [config.icons.library, config.icons.overrides]);
 
   // Inject uploaded custom @font-face rules so previews show native uploaded fonts instantly.
   useEffect(() => {
@@ -252,7 +233,7 @@ export function UiToolkitPreview({
           style={{ background: "#1A1A1A", fontFamily: primaryFont }}
         >
           <div className="flex items-center gap-2.5">
-            <UiIcon slot="menu" size={20} color="#FFFFFF" overrideConfig={config} />
+            <UiIcon slot="menu" size={20} color="#FFFFFF" overrideConfig={config} overrideCustomIcons={customIcons} />
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-xs font-black text-black">
               P
             </div>
@@ -261,14 +242,14 @@ export function UiToolkitPreview({
                 {scopeLabel ? `Peebee · ${scopeLabel}` : "Peebee"}
               </div>
               <div className="flex items-center gap-1 text-[11px] text-white/75">
-                <UiIcon slot="location" size={11} color={pal.gold} overrideConfig={config} />
+                <UiIcon slot="location" size={11} color={pal.gold} overrideConfig={config} overrideCustomIcons={customIcons} />
                 <span>Kitaasa, Entebbe City</span>
               </div>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <UiIcon slot="bell" size={18} color="#FFFFFF" overrideConfig={config} />
-            <UiIcon slot="chat" size={18} color="#FFFFFF" overrideConfig={config} />
+            <UiIcon slot="bell" size={18} color="#FFFFFF" overrideConfig={config} overrideCustomIcons={customIcons} />
+            <UiIcon slot="chat" size={18} color="#FFFFFF" overrideConfig={config} overrideCustomIcons={customIcons} />
           </div>
         </div>
 
@@ -308,7 +289,7 @@ export function UiToolkitPreview({
                         slot={tile.slot}
                         size={config.icons.sizes.tile}
                         color={resolvedIconColor}
-                        overrideConfig={config}
+                        overrideConfig={config} overrideCustomIcons={customIcons}
                       />
                     </span>
                     <span
@@ -353,7 +334,7 @@ export function UiToolkitPreview({
                       }}
                     >
                       <span style={badgeStyle}>
-                        <UiIcon slot="buy" size={config.icons.sizes.list} color={resolvedIconColor} overrideConfig={config} />
+                        <UiIcon slot="buy" size={config.icons.sizes.list} color={resolvedIconColor} overrideConfig={config} overrideCustomIcons={customIcons} />
                       </span>
                       <div className="min-w-0 flex-1">
                         <div
@@ -376,7 +357,7 @@ export function UiToolkitPreview({
                         </div>
                       </div>
                       {config.lists.showChevrons && (
-                        <UiIcon slot="chevronRight" size={18} color={pal.inkMuted} overrideConfig={config} />
+                        <UiIcon slot="chevronRight" size={18} color={pal.inkMuted} overrideConfig={config} overrideCustomIcons={customIcons} />
                       )}
                     </div>
                   ))}
@@ -405,7 +386,7 @@ export function UiToolkitPreview({
                         slot={b.slot}
                         size={config.icons.sizes.tile}
                         color={resolvedIconColor}
-                        overrideConfig={config}
+                        overrideConfig={config} overrideCustomIcons={customIcons}
                       />
                     </span>
                     <div>
@@ -541,7 +522,7 @@ export function UiToolkitPreview({
         >
           <div className="flex items-center gap-1 px-2 text-white">
             <div className="flex flex-col items-center gap-0.5">
-              <UiIcon slot="stream" size={config.icons.sizes.nav - 4} color="#FFFFFF" overrideConfig={config} />
+              <UiIcon slot="stream" size={config.icons.sizes.nav - 4} color="#FFFFFF" overrideConfig={config} overrideCustomIcons={customIcons} />
               <span className="text-[10px] font-semibold">Stream</span>
             </div>
           </div>
@@ -564,7 +545,7 @@ export function UiToolkitPreview({
                 ]
             ).map((item) => (
               <div key={item.label} className="flex flex-col items-center gap-0.5 px-1.5">
-                <UiIcon slot={item.slot} size={config.icons.sizes.nav - 4} color="#0A0A0A" overrideConfig={config} />
+                <UiIcon slot={item.slot} size={config.icons.sizes.nav - 4} color="#0A0A0A" overrideConfig={config} overrideCustomIcons={customIcons} />
                 <span className="text-[10px] font-bold">{item.label}</span>
               </div>
             ))}

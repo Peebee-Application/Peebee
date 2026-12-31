@@ -6,13 +6,38 @@
  * (`apps/customer/app/personalized-home.css` & `globals.css`).
  */
 
-export type IconLibraryId =
-  | "lucide"
-  | "fontawesome"
-  | "tabler"
-  | "phosphor"
-  | "heroicons"
-  | "material";
+export type IconLibraryId = "lucide" | "phosphor";
+
+export type PhosphorIconWeight =
+  | "thin"
+  | "light"
+  | "regular"
+  | "bold"
+  | "fill"
+  | "duotone";
+
+export const PHOSPHOR_ICON_WEIGHTS: ReadonlyArray<{
+  id: PhosphorIconWeight;
+  label: string;
+  description: string;
+}> = [
+  { id: "thin", label: "Thin", description: "Ultra-delicate hairline strokes" },
+  { id: "light", label: "Light", description: "Clean airy outline weight" },
+  { id: "regular", label: "Regular", description: "Balanced default weight" },
+  { id: "bold", label: "Bold", description: "Strong Home-style presence" },
+  { id: "fill", label: "Fill", description: "Solid filled silhouette" },
+  { id: "duotone", label: "Duotone", description: "Outline with soft tinted fill" },
+];
+
+export type UiCustomIcon = {
+  id: string;
+  label: string;
+  fileName: string;
+  format: "svg" | "png" | "webp";
+  url: string;
+  sizeBytes: number;
+  uploadedAt: string;
+};
 
 export type IconShapeStyle = "rounded" | "sharp" | "filled";
 export type IconColorMode = "ink" | "gold" | "muted";
@@ -57,6 +82,8 @@ export type UiCustomFont = {
 export type IconOverride = {
   library?: IconLibraryId;
   name?: string;
+  phosphorWeight?: PhosphorIconWeight;
+  customIconId?: string;
   strokeWidth?: number;
   color?: string;
   sizePx?: number;
@@ -102,6 +129,7 @@ export type UiToolkitConfig = {
   };
   icons: {
     library: IconLibraryId;
+    phosphorWeight: PhosphorIconWeight;
     strokeWidth: number;
     shape: IconShapeStyle;
     colorMode: IconColorMode;
@@ -173,36 +201,12 @@ export const ICON_LIBRARIES: Record<
   lucide: {
     id: "lucide",
     label: "Lucide (Default)",
-    description: "Built-in native vector icons used across Peebee Home. Zero extra network weight.",
-  },
-  fontawesome: {
-    id: "fontawesome",
-    label: "Font Awesome 6",
-    description: "Classic crisp solid & outline web icon font widely recognized by users.",
-    stylesheetUrl: "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css",
-  },
-  tabler: {
-    id: "tabler",
-    label: "Tabler Icons",
-    description: "Consistent geometric outline icons with generous stroke clarity.",
-    stylesheetUrl: "https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css",
+    description: "Built-in native vector icons used across Peebee Home. Zero extra network weight, works offline.",
   },
   phosphor: {
     id: "phosphor",
     label: "Phosphor Icons",
-    description: "Flexible friendly family with rounded geometry and bold/fill weight variants.",
-    stylesheetUrl: "https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css",
-  },
-  material: {
-    id: "material",
-    label: "Material Symbols",
-    description: "Google's modern rounded symbol font designed to pair with Roboto.",
-    stylesheetUrl: "https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400..700,0..1,0&display=swap",
-  },
-  heroicons: {
-    id: "heroicons",
-    label: "Heroicons Style",
-    description: "Clean Tailwind-style geometry mapped onto Peebee's icon engine (stroke tuned).",
+    description: "Built-in native React icons with Thin, Light, Regular, Bold, Fill & Duotone weights. Works offline.",
   },
 };
 
@@ -220,45 +224,42 @@ export type UiIconSlotDef = {
   label: string;
   group: "Home" | "Bottom Nav" | "Billers" | "Actions";
   lucide: string;
-  fa: string;
-  tabler: string;
   phosphor: string;
-  material: string;
 };
 
 export const UI_ICON_SLOTS: UiIconSlotDef[] = [
   // Home
-  { slot: "ride", label: "Ride", group: "Home", lucide: "Route", fa: "fa-solid fa-route", tabler: "ti ti-route", phosphor: "ph ph-path", material: "route" },
-  { slot: "buy", label: "Buy", group: "Home", lucide: "ShoppingBag", fa: "fa-solid fa-bag-shopping", tabler: "ti ti-shopping-bag", phosphor: "ph ph-shopping-bag", material: "shopping_bag" },
-  { slot: "eat", label: "Eat", group: "Home", lucide: "UtensilsCrossed", fa: "fa-solid fa-utensils", tabler: "ti ti-tools-kitchen-2", phosphor: "ph ph-fork-knife", material: "restaurant" },
-  { slot: "learn", label: "Learn", group: "Home", lucide: "BookOpen", fa: "fa-solid fa-book-open", tabler: "ti ti-book", phosphor: "ph ph-book-open", material: "menu_book" },
-  { slot: "work", label: "Work", group: "Home", lucide: "Briefcase", fa: "fa-solid fa-briefcase", tabler: "ti ti-briefcase", phosphor: "ph ph-briefcase", material: "work" },
-  { slot: "spaces", label: "Spaces", group: "Home", lucide: "Building2", fa: "fa-solid fa-building", tabler: "ti ti-building", phosphor: "ph ph-buildings", material: "apartment" },
+  { slot: "ride", label: "Ride", group: "Home", lucide: "Route", phosphor: "Path" },
+  { slot: "buy", label: "Buy", group: "Home", lucide: "ShoppingBag", phosphor: "ShoppingBag" },
+  { slot: "eat", label: "Eat", group: "Home", lucide: "UtensilsCrossed", phosphor: "ForkKnife" },
+  { slot: "learn", label: "Learn", group: "Home", lucide: "BookOpen", phosphor: "BookOpen" },
+  { slot: "work", label: "Work", group: "Home", lucide: "Briefcase", phosphor: "Briefcase" },
+  { slot: "spaces", label: "Spaces", group: "Home", lucide: "Building2", phosphor: "Buildings" },
   // Bottom Nav
-  { slot: "stream", label: "Stream", group: "Bottom Nav", lucide: "Flame", fa: "fa-solid fa-fire", tabler: "ti ti-flame", phosphor: "ph ph-flame", material: "local_fire_department" },
-  { slot: "clarion", label: "Clarion", group: "Bottom Nav", lucide: "Megaphone", fa: "fa-solid fa-bullhorn", tabler: "ti ti-speakerphone", phosphor: "ph ph-megaphone", material: "campaign" },
-  { slot: "bills", label: "Bills", group: "Bottom Nav", lucide: "Receipt", fa: "fa-solid fa-receipt", tabler: "ti ti-receipt", phosphor: "ph ph-receipt", material: "receipt_long" },
-  { slot: "give", label: "Give", group: "Bottom Nav", lucide: "HandHeart", fa: "fa-solid fa-hand-holding-heart", tabler: "ti ti-heart-handshake", phosphor: "ph ph-hand-heart", material: "volunteer_activism" },
-  { slot: "accounts", label: "Accounts", group: "Bottom Nav", lucide: "Wallet", fa: "fa-solid fa-wallet", tabler: "ti ti-wallet", phosphor: "ph ph-wallet", material: "account_balance_wallet" },
-  { slot: "transactions", label: "Transactions", group: "Bottom Nav", lucide: "FileText", fa: "fa-solid fa-file-invoice-dollar", tabler: "ti ti-file-dollar", phosphor: "ph ph-file-text", material: "receipt" },
+  { slot: "stream", label: "Stream", group: "Bottom Nav", lucide: "Flame", phosphor: "Flame" },
+  { slot: "clarion", label: "Clarion", group: "Bottom Nav", lucide: "Megaphone", phosphor: "Megaphone" },
+  { slot: "bills", label: "Bills", group: "Bottom Nav", lucide: "Receipt", phosphor: "Receipt" },
+  { slot: "give", label: "Give", group: "Bottom Nav", lucide: "HandHeart", phosphor: "HandHeart" },
+  { slot: "accounts", label: "Accounts", group: "Bottom Nav", lucide: "Wallet", phosphor: "Wallet" },
+  { slot: "transactions", label: "Transactions", group: "Bottom Nav", lucide: "FileText", phosphor: "FileText" },
   // Billers
-  { slot: "power", label: "Electricity", group: "Billers", lucide: "Zap", fa: "fa-solid fa-bolt", tabler: "ti ti-bolt", phosphor: "ph ph-lightning", material: "bolt" },
-  { slot: "water", label: "Water", group: "Billers", lucide: "Droplets", fa: "fa-solid fa-droplet", tabler: "ti ti-droplet", phosphor: "ph ph-drop", material: "water_drop" },
-  { slot: "phone", label: "Airtime & Data", group: "Billers", lucide: "Smartphone", fa: "fa-solid fa-mobile-screen", tabler: "ti ti-device-mobile", phosphor: "ph ph-device-mobile", material: "smartphone" },
-  { slot: "tv", label: "Pay TV", group: "Billers", lucide: "Tv", fa: "fa-solid fa-tv", tabler: "ti ti-device-tv", phosphor: "ph ph-television", material: "tv" },
+  { slot: "power", label: "Electricity", group: "Billers", lucide: "Zap", phosphor: "Lightning" },
+  { slot: "water", label: "Water", group: "Billers", lucide: "Droplets", phosphor: "Drop" },
+  { slot: "phone", label: "Airtime & Data", group: "Billers", lucide: "Smartphone", phosphor: "DeviceMobile" },
+  { slot: "tv", label: "Pay TV", group: "Billers", lucide: "Tv", phosphor: "Television" },
   // Actions
-  { slot: "home", label: "Home", group: "Actions", lucide: "Home", fa: "fa-solid fa-house", tabler: "ti ti-home", phosphor: "ph ph-house", material: "home" },
-  { slot: "search", label: "Search", group: "Actions", lucide: "Search", fa: "fa-solid fa-magnifying-glass", tabler: "ti ti-search", phosphor: "ph ph-magnifying-glass", material: "search" },
-  { slot: "chat", label: "Chat", group: "Actions", lucide: "MessageSquare", fa: "fa-solid fa-comments", tabler: "ti ti-message", phosphor: "ph ph-chat-circle", material: "chat" },
-  { slot: "bell", label: "Notifications", group: "Actions", lucide: "Bell", fa: "fa-solid fa-bell", tabler: "ti ti-bell", phosphor: "ph ph-bell", material: "notifications" },
-  { slot: "menu", label: "Menu", group: "Actions", lucide: "Menu", fa: "fa-solid fa-bars", tabler: "ti ti-menu-2", phosphor: "ph ph-list", material: "menu" },
-  { slot: "chevronRight", label: "Chevron", group: "Actions", lucide: "ChevronRight", fa: "fa-solid fa-chevron-right", tabler: "ti ti-chevron-right", phosphor: "ph ph-caret-right", material: "chevron_right" },
-  { slot: "location", label: "Location", group: "Actions", lucide: "MapPin", fa: "fa-solid fa-location-dot", tabler: "ti ti-map-pin", phosphor: "ph ph-map-pin", material: "location_on" },
-  { slot: "settings", label: "Settings", group: "Actions", lucide: "Settings", fa: "fa-solid fa-gear", tabler: "ti ti-settings", phosphor: "ph ph-gear", material: "settings" },
-  { slot: "user", label: "Profile", group: "Actions", lucide: "User", fa: "fa-solid fa-user", tabler: "ti ti-user", phosphor: "ph ph-user", material: "person" },
-  { slot: "star", label: "Favorite", group: "Actions", lucide: "Star", fa: "fa-solid fa-star", tabler: "ti ti-star", phosphor: "ph ph-star", material: "star" },
-  { slot: "check", label: "Verified / Check", group: "Actions", lucide: "Check", fa: "fa-solid fa-check", tabler: "ti ti-check", phosphor: "ph ph-check", material: "check" },
-  { slot: "plus", label: "Add", group: "Actions", lucide: "Plus", fa: "fa-solid fa-plus", tabler: "ti ti-plus", phosphor: "ph ph-plus", material: "add" },
+  { slot: "home", label: "Home", group: "Actions", lucide: "Home", phosphor: "House" },
+  { slot: "search", label: "Search", group: "Actions", lucide: "Search", phosphor: "MagnifyingGlass" },
+  { slot: "chat", label: "Chat", group: "Actions", lucide: "MessageSquare", phosphor: "ChatCircle" },
+  { slot: "bell", label: "Notifications", group: "Actions", lucide: "Bell", phosphor: "Bell" },
+  { slot: "menu", label: "Menu", group: "Actions", lucide: "Menu", phosphor: "List" },
+  { slot: "chevronRight", label: "Chevron", group: "Actions", lucide: "ChevronRight", phosphor: "CaretRight" },
+  { slot: "location", label: "Location", group: "Actions", lucide: "MapPin", phosphor: "MapPin" },
+  { slot: "settings", label: "Settings", group: "Actions", lucide: "Settings", phosphor: "Gear" },
+  { slot: "user", label: "Profile", group: "Actions", lucide: "User", phosphor: "User" },
+  { slot: "star", label: "Favorite", group: "Actions", lucide: "Star", phosphor: "Star" },
+  { slot: "check", label: "Verified / Check", group: "Actions", lucide: "Check", phosphor: "Check" },
+  { slot: "plus", label: "Add", group: "Actions", lucide: "Plus", phosphor: "Plus" },
 ];
 
 /** Exact default values extracted from Peebee's main Home screen. */
@@ -290,6 +291,7 @@ export const DEFAULT_UI_TOOLKIT: UiToolkitConfig = {
   },
   icons: {
     library: "lucide",
+    phosphorWeight: "bold",
     strokeWidth: 2,
     shape: "rounded",
     colorMode: "ink",
@@ -431,6 +433,7 @@ export function resolveUiToolkit(raw: unknown): UiToolkitConfig {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, any>;
   const d = DEFAULT_UI_TOOLKIT;
   const libs = Object.keys(ICON_LIBRARIES) as IconLibraryId[];
+  const pWeights: PhosphorIconWeight[] = ["thin", "light", "regular", "bold", "fill", "duotone"];
   const shapes: IconShapeStyle[] = ["rounded", "sharp", "filled"];
   const colorModes: IconColorMode[] = ["ink", "gold", "muted"];
   const badgeShapes: IconBadgeShape[] = ["circle", "squircle", "square", "none"];
@@ -445,6 +448,10 @@ export function resolveUiToolkit(raw: unknown): UiToolkitConfig {
       const ov = v as Record<string, any>;
       const entry: IconOverride = {};
       if (libs.includes(ov.library)) entry.library = ov.library;
+      if (pWeights.includes(ov.phosphorWeight)) entry.phosphorWeight = ov.phosphorWeight;
+      if (typeof ov.customIconId === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(ov.customIconId.trim())) {
+        entry.customIconId = ov.customIconId.trim();
+      }
       if (typeof ov.name === "string" && /^[a-zA-Z0-9 _-]{1,64}$/.test(ov.name.trim())) entry.name = ov.name.trim();
       if (ov.strokeWidth !== undefined) entry.strokeWidth = clamp(ov.strokeWidth, 1, 3.5, d.icons.strokeWidth);
       if (typeof ov.color === "string" && /^#[0-9a-fA-F]{6}$/.test(ov.color.trim())) entry.color = ov.color.trim().toUpperCase();
@@ -481,6 +488,7 @@ export function resolveUiToolkit(raw: unknown): UiToolkitConfig {
     },
     icons: {
       library: libs.includes(r.icons?.library) ? r.icons.library : d.icons.library,
+      phosphorWeight: pWeights.includes(r.icons?.phosphorWeight) ? r.icons.phosphorWeight : d.icons.phosphorWeight,
       strokeWidth: clamp(r.icons?.strokeWidth, 1, 3.25, d.icons.strokeWidth),
       shape: shapes.includes(r.icons?.shape) ? r.icons.shape : d.icons.shape,
       colorMode: colorModes.includes(r.icons?.colorMode) ? r.icons.colorMode : d.icons.colorMode,

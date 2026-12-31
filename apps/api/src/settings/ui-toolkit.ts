@@ -8,6 +8,7 @@ import {
   resolveUiToolkitBundle,
   type ProviderAppKey,
   type UiCustomFont,
+  type UiCustomIcon,
   type UiToolkitBundle,
   type UiToolkitConfig,
   type UiToolkitScope,
@@ -21,13 +22,21 @@ import { getR2Bucket, r2IsReady } from "../storage/r2.js";
 
 const CONFIG_KEY = "ui_toolkit_config";
 const FONTS_KEY = "ui_custom_fonts";
+const ICONS_KEY = "ui_custom_icons";
 const FONT_MAX_BYTES = 3 * 1024 * 1024; // 3 MB per font file
+const ICON_MAX_BYTES = 512 * 1024; // 512 KB per custom icon file
 
 const ALLOWED_FONT_FORMATS: Record<string, { ext: UiCustomFont["format"]; contentType: string }> = {
   woff2: { ext: "woff2", contentType: "font/woff2" },
   woff: { ext: "woff", contentType: "font/woff" },
   ttf: { ext: "ttf", contentType: "font/ttf" },
   otf: { ext: "otf", contentType: "font/otf" },
+};
+
+const ALLOWED_ICON_FORMATS: Record<string, { ext: UiCustomIcon["format"]; contentType: string }> = {
+  svg: { ext: "svg", contentType: "image/svg+xml" },
+  png: { ext: "png", contentType: "image/png" },
+  webp: { ext: "webp", contentType: "image/webp" },
 };
 
 /** Safe read of full multi-app UI toolkit bundle; auto-upgrades legacy single-config values. */
@@ -67,8 +76,31 @@ export async function getUiCustomFonts(): Promise<UiCustomFont[]> {
   }
 }
 
+/** Safe read of uploaded custom icons metadata. */
+export async function getUiCustomIcons(): Promise<UiCustomIcon[]> {
+  try {
+    const raw = await getSetting(ICONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (ic): ic is UiCustomIcon =>
+        Boolean(ic) &&
+        typeof ic.id === "string" &&
+        typeof ic.label === "string" &&
+        typeof ic.url === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
 function r2KeyForFont(font: Pick<UiCustomFont, "id" | "format">): string {
   return `ui-fonts/${font.id}.${font.format}`;
+}
+
+function r2KeyForIcon(icon: Pick<UiCustomIcon, "id" | "format">): string {
+  return `ui-icons/${icon.id}.${icon.format}`;
 }
 
 export const uiToolkitRoutes = new Hono();
@@ -77,13 +109,14 @@ export const uiToolkitRoutes = new Hono();
 uiToolkitRoutes.get("/ui-toolkit", async (c) => {
   const rawScope = c.req.query("scope");
   const scope: UiToolkitScope = isValidUiToolkitScope(rawScope) ? rawScope : "customer";
-  const [bundle, customFonts] = await Promise.all([
+  const [bundle, customFonts, customIcons] = await Promise.all([
     getUiToolkitBundle(),
     getUiCustomFonts(),
+    getUiCustomIcons(),
   ]);
   const config = resolveEffectiveUiToolkit(bundle, scope);
   c.header("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
-  return c.json({ scope, config, bundle, customFonts });
+  return c.json({ scope, config, bundle, customFonts, customIcons });
 });
 
 /** Public: serves an admin-uploaded native font file directly from R2 with immutable caching. */
@@ -107,6 +140,33 @@ uiToolkitRoutes.get("/ui-fonts/:id", async (c) => {
       "Cache-Control": "public, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
       "Access-Control-Allow-Origin": "*",
+    },
+  });
+});
+
+/** Public: serves an admin-uploaded custom icon (.svg / .png / .webp) from R2 with immutable caching. */
+uiToolkitRoutes.get("/ui-icons/:id", async (c) => {
+  const id = (c.req.param("id") || "").replace(/[^a-zA-Z0-9_-]/g, "");
+  if (!id) return c.json({ error: "not_found" }, 404);
+  if (!r2IsReady()) return c.json({ error: "storage_unavailable" }, 503);
+
+  const icons = await getUiCustomIcons();
+  const icon = icons.find((ic) => ic.id === id);
+  if (!icon) return c.json({ error: "not_found" }, 404);
+
+  const obj = await getR2Bucket().get(r2KeyForIcon(icon));
+  if (!obj) return c.json({ error: "not_found" }, 404);
+
+  const meta = ALLOWED_ICON_FORMATS[icon.format];
+  return new Response(obj.body, {
+    status: 200,
+    headers: {
+      "Content-Type": obj.httpMetadata?.contentType ?? meta?.contentType ?? "application/octet-stream",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      "Access-Control-Allow-Origin": "*",
+      // Uploaded SVGs are rendered as <img>, never as executable top-level documents.
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
     },
   });
 });
@@ -149,7 +209,7 @@ uiToolkitRoutes.put(
       action: "ui_toolkit.update",
       entityType: "settings",
       entityId: CONFIG_KEY,
-      summary: `Updated UI toolkit (unified=${next.unifyProviderWithCustomer}, customer font=${next.customer.fonts.primaryFamily}, custom providers=[${customOverrides.join(", ")}])`,
+      summary: `Updated UI toolkit (unified=${next.unifyProviderWithCustomer}, icons=${next.customer.icons.library}/${next.customer.icons.phosphorWeight}, custom providers=[${customOverrides.join(", ")}])`,
       before,
       after: next,
       ip: clientIp(c),
@@ -312,5 +372,109 @@ uiToolkitRoutes.delete(
     });
 
     return c.json({ ok: true, customFonts: nextFonts });
+  },
+);
+
+/** Admin: upload a custom icon file (.svg, .png, .webp, max 512 KB) to R2. */
+uiToolkitRoutes.post(
+  "/admin/ui-icons",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("settings.manage"),
+  async (c) => {
+    if (!r2IsReady()) {
+      return c.json({ error: "storage_unavailable", message: "Icon file storage is not connected in this environment." }, 503);
+    }
+    const form = await c.req.formData().catch(() => null);
+    if (!form) return c.json({ error: "invalid_form" }, 400);
+
+    const file = form.get("file");
+    if (!file || !(file instanceof File)) {
+      return c.json({ error: "missing_file", message: "Please select an .svg, .png, or .webp icon file." }, 400);
+    }
+    if (file.size <= 0 || file.size > ICON_MAX_BYTES) {
+      return c.json({ error: "invalid_size", message: "Icon file must be under 512 KB." }, 400);
+    }
+
+    const fileName = file.name || "icon.svg";
+    const extMatch = fileName.toLowerCase().match(/\.([a-z0-9]+)$/);
+    const ext = extMatch?.[1] ?? "";
+    const meta = ALLOWED_ICON_FORMATS[ext];
+    if (!meta) {
+      return c.json({ error: "invalid_format", message: "Allowed formats: .svg, .png, .webp" }, 400);
+    }
+
+    const rawLabel = String(form.get("label") ?? "").trim();
+    const fallbackLabel = fileName.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9 _-]/g, " ").trim() || "Custom Icon";
+    const label = rawLabel.replace(/['"\\;{}<>]/g, "").trim().slice(0, 60) || fallbackLabel;
+
+    const id = `icon_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
+    const buf = await file.arrayBuffer();
+    const origin = new URL(c.req.url).origin;
+
+    const entry: UiCustomIcon = {
+      id,
+      label,
+      fileName: fileName.slice(0, 120),
+      format: meta.ext,
+      url: `${origin}/v1/ui-icons/${id}`,
+      sizeBytes: file.size,
+      uploadedAt: new Date().toISOString(),
+    };
+
+    await getR2Bucket().put(r2KeyForIcon(entry), buf, {
+      httpMetadata: { contentType: meta.contentType },
+    });
+
+    const icons = await getUiCustomIcons();
+    const nextIcons = [entry, ...icons];
+    await setSetting(ICONS_KEY, JSON.stringify(nextIcons));
+    invalidateSettingsCache();
+
+    await logActivity({
+      actor: c.get("user"),
+      action: "ui_icons.upload",
+      entityType: "settings",
+      entityId: entry.id,
+      summary: `Uploaded custom icon "${entry.label}" (${entry.fileName}, ${Math.round(entry.sizeBytes / 1024)} KB)`,
+      after: entry,
+      ip: clientIp(c),
+    });
+
+    return c.json({ icon: entry, customIcons: nextIcons }, 201);
+  },
+);
+
+/** Admin: delete an uploaded custom icon file. */
+uiToolkitRoutes.delete(
+  "/admin/ui-icons/:id",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("settings.manage"),
+  async (c) => {
+    const id = (c.req.param("id") || "").replace(/[^a-zA-Z0-9_-]/g, "");
+    const icons = await getUiCustomIcons();
+    const target = icons.find((ic) => ic.id === id);
+    if (!target) return c.json({ error: "not_found" }, 404);
+
+    if (r2IsReady()) {
+      await getR2Bucket().delete(r2KeyForIcon(target)).catch(() => undefined);
+    }
+
+    const nextIcons = icons.filter((ic) => ic.id !== id);
+    await setSetting(ICONS_KEY, JSON.stringify(nextIcons));
+    invalidateSettingsCache();
+
+    await logActivity({
+      actor: c.get("user"),
+      action: "ui_icons.delete",
+      entityType: "settings",
+      entityId: target.id,
+      summary: `Deleted custom icon "${target.label}" (${target.fileName})`,
+      before: target,
+      ip: clientIp(c),
+    });
+
+    return c.json({ ok: true, customIcons: nextIcons });
   },
 );

@@ -77,6 +77,8 @@ const DEFAULTS = {
   ui_toolkit_config: JSON.stringify(DEFAULT_UI_TOOLKIT),
   /** Uploaded custom native font metadata stored in R2 under ui-fonts/. */
   ui_custom_fonts: "[]",
+  /** Uploaded custom icon metadata stored in R2 under ui-icons/. */
+  ui_custom_icons: "[]",
   spaces_config: JSON.stringify(spacesDefaults),
   stay_config: JSON.stringify(DEFAULT_STAY_SETTINGS),
   home_templates_config: JSON.stringify(DEFAULT_HOME_TEMPLATES),

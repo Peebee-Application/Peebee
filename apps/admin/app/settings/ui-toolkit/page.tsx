@@ -14,6 +14,7 @@ import {
   type ThemePalette,
   type TypeToken,
   type UiCustomFont,
+  type UiCustomIcon,
   type UiToolkitBundle,
   type UiToolkitConfig,
   type UiToolkitScope,
@@ -65,6 +66,7 @@ const PALETTE_KEYS: Array<{ key: keyof ThemePalette; label: string }> = [
 export default function UiToolkitPage() {
   const [bundle, setBundle] = useState<UiToolkitBundle>(DEFAULT_UI_TOOLKIT_BUNDLE);
   const [customFonts, setCustomFonts] = useState<UiCustomFont[]>([]);
+  const [customIcons, setCustomIcons] = useState<UiCustomIcon[]>([]);
   const [section, setSection] = useState<TopSection>("customer");
   const [selectedProviderApp, setSelectedProviderApp] = useState<ProviderAppKey | "all">("all");
   const [tab, setTab] = useState<EditorTab>("fonts");
@@ -78,11 +80,21 @@ export default function UiToolkitPage() {
     let alive = true;
     fetch(`${API_BASE}/v1/ui-toolkit`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { bundle?: unknown; config?: unknown; customFonts?: UiCustomFont[] } | null) => {
-        if (!alive || !data) return;
-        setBundle(resolveUiToolkitBundle(data.bundle ?? data.config));
-        setCustomFonts(Array.isArray(data.customFonts) ? data.customFonts : []);
-      })
+      .then(
+        (
+          data: {
+            bundle?: unknown;
+            config?: unknown;
+            customFonts?: UiCustomFont[];
+            customIcons?: UiCustomIcon[];
+          } | null,
+        ) => {
+          if (!alive || !data) return;
+          setBundle(resolveUiToolkitBundle(data.bundle ?? data.config));
+          setCustomFonts(Array.isArray(data.customFonts) ? data.customFonts : []);
+          setCustomIcons(Array.isArray(data.customIcons) ? data.customIcons : []);
+        },
+      )
       .catch(() => {
         if (alive) setFeedback({ kind: "err", text: "Could not load saved UI toolkit settings — showing Home defaults." });
       })
@@ -588,7 +600,14 @@ export default function UiToolkitPage() {
             </div>
           )}
 
-          {tab === "icons" && <IconManagerPanel config={config} onChange={updateConfig} />}
+          {tab === "icons" && (
+            <IconManagerPanel
+              config={config}
+              customIcons={customIcons}
+              onChange={updateConfig}
+              onCustomIconsChange={setCustomIcons}
+            />
+          )}
 
           {tab === "buttons" && (
             <div className="space-y-5">
@@ -1001,7 +1020,12 @@ export default function UiToolkitPage() {
         {/* Sticky live mobile preview pane */}
         <div className="xl:sticky xl:top-6 xl:self-start">
           <div className="admin-card p-4">
-            <UiToolkitPreview config={config} customFonts={customFonts} scopeLabel={scopeLabel} />
+            <UiToolkitPreview
+              config={config}
+              customFonts={customFonts}
+              customIcons={customIcons}
+              scopeLabel={scopeLabel}
+            />
           </div>
         </div>
       </div>

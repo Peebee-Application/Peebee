@@ -2,27 +2,42 @@
 
 import {
   ICON_LIBRARIES,
+  PHOSPHOR_ICON_WEIGHTS,
   UI_ICON_SLOTS,
   type IconBadgeBgMode,
   type IconBadgeShape,
   type IconColorMode,
   type IconLibraryId,
   type IconShapeStyle,
+  type PhosphorIconWeight,
+  type UiCustomIcon,
   type UiToolkitConfig,
 } from "@peebee/shared";
 import { UiIcon } from "@peebee/shared/ui-icons";
-import { Check, RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { Check, RotateCcw, Trash2, Upload } from "lucide-react";
+import { useRef, useState } from "react";
+import { getStoredToken } from "../../lib/api";
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000").replace(/\/+$/, "");
 
 export function IconManagerPanel({
   config,
+  customIcons,
   onChange,
+  onCustomIconsChange,
 }: {
   config: UiToolkitConfig;
+  customIcons: UiCustomIcon[];
   onChange: (next: UiToolkitConfig) => void;
+  onCustomIconsChange: (icons: UiCustomIcon[]) => void;
 }) {
   const [groupFilter, setGroupFilter] = useState<"All" | "Home" | "Bottom Nav" | "Billers" | "Actions">("All");
   const [editingSlot, setEditingSlot] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [uploadLabel, setUploadLabel] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadErr, setUploadErr] = useState<string | null>(null);
+  const [uploadMsg, setUploadMsg] = useState<string | null>(null);
 
   const libs = Object.values(ICON_LIBRARIES);
   const filteredSlots =
@@ -37,7 +52,18 @@ export function IconManagerPanel({
   const setSize = (key: keyof UiToolkitConfig["icons"]["sizes"], value: number) =>
     onChange({ ...config, icons: { ...config.icons, sizes: { ...config.icons.sizes, [key]: value } } });
 
-  const setOverride = (slot: string, patch: { library?: IconLibraryId; name?: string; strokeWidth?: number; color?: string; sizePx?: number } | null) => {
+  const setOverride = (
+    slot: string,
+    patch: {
+      library?: IconLibraryId;
+      phosphorWeight?: PhosphorIconWeight;
+      customIconId?: string;
+      name?: string;
+      strokeWidth?: number;
+      color?: string;
+      sizePx?: number;
+    } | null,
+  ) => {
     const nextOverrides = { ...config.icons.overrides };
     if (patch === null) {
       delete nextOverrides[slot];
@@ -47,14 +73,61 @@ export function IconManagerPanel({
     setIcon({ overrides: nextOverrides });
   };
 
+  async function handleIconUpload(file: File | undefined) {
+    if (!file) return;
+    setUploadErr(null);
+    setUploadMsg(null);
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      if (uploadLabel.trim()) form.append("label", uploadLabel.trim());
+
+      const token = getStoredToken();
+      const res = await fetch(`${API_BASE}/v1/admin/ui-icons`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        body: form,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || data.error || "Upload failed");
+      onCustomIconsChange(data.customIcons ?? []);
+      setUploadMsg(`Uploaded "${data.icon?.label}". Click any icon slot below to assign it.`);
+      setUploadLabel("");
+      if (fileRef.current) fileRef.current.value = "";
+    } catch (e) {
+      setUploadErr(e instanceof Error ? e.message : "Could not upload icon");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleIconDelete(icon: UiCustomIcon) {
+    setUploadErr(null);
+    setUploadMsg(null);
+    try {
+      const token = getStoredToken();
+      const res = await fetch(`${API_BASE}/v1/admin/ui-icons/${encodeURIComponent(icon.id)}`, {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Delete failed");
+      onCustomIconsChange(data.customIcons ?? []);
+      setUploadMsg(`Deleted "${icon.label}".`);
+    } catch (e) {
+      setUploadErr(e instanceof Error ? e.message : "Could not delete icon");
+    }
+  }
+
   return (
     <div className="space-y-5">
-      {/* Library Switcher */}
+      {/* Library Switcher: Lucide vs Phosphor (both built-in, zero CDN, offline-safe) */}
       <div className="admin-card space-y-3 p-5">
         <div>
           <h3 className="text-sm font-extrabold text-ink">App Icon Library</h3>
           <p className="text-xs text-ink-500">
-            Switch the entire app between Lucide, Font Awesome 6, Tabler, Phosphor, Material Symbols, or Heroicons-style icons.
+            Both Lucide and Phosphor are bundled natively — instant rendering, no external CDN, full offline PWA support.
           </p>
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -82,12 +155,134 @@ export function IconManagerPanel({
         </div>
       </div>
 
+      {/* Phosphor 6-Weight Picker */}
+      <div className="admin-card space-y-3 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-extrabold text-ink">Phosphor Icon Weight</h3>
+            <p className="text-xs text-ink-500">
+              Applies whenever Phosphor is active (globally or on an individual icon override).
+            </p>
+          </div>
+          {config.icons.library !== "phosphor" && (
+            <button
+              type="button"
+              onClick={() => setIcon({ library: "phosphor" })}
+              className="rounded-full bg-gold/15 px-3 py-1 text-[11px] font-bold text-ink hover:bg-gold/25"
+            >
+              Switch app to Phosphor
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          {PHOSPHOR_ICON_WEIGHTS.map((w) => {
+            const active = config.icons.phosphorWeight === w.id;
+            return (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => setIcon({ library: "phosphor", phosphorWeight: w.id })}
+                className={`flex flex-col items-center gap-1.5 rounded-2xl border p-3 text-center transition ${
+                  active
+                    ? "border-gold bg-gold/10"
+                    : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))] hover:bg-[rgb(var(--surface-muted))]/50"
+                }`}
+              >
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gold/15 text-ink">
+                  <UiIcon
+                    slot="ride"
+                    size={22}
+                    weight={w.id}
+                    overrideConfig={{ ...config, icons: { ...config.icons, library: "phosphor", phosphorWeight: w.id, overrides: {} } }}
+                  />
+                </span>
+                <span className="text-xs font-bold text-ink">{w.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Upload Custom Icon */}
+      <div className="admin-card space-y-4 p-5">
+        <div>
+          <h3 className="text-sm font-extrabold text-ink">Upload Custom Icon</h3>
+          <p className="text-xs text-ink-500">
+            Upload your own brand icons (`.svg`, `.png`, or `.webp`, max 512 KB). Stored natively in Peebee&apos;s storage with immutable caching, then assignable to any icon slot below.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-[200px] flex-1 space-y-1">
+            <span className="text-[11px] font-bold text-ink-500">Icon Label</span>
+            <input
+              type="text"
+              placeholder="e.g. Boda Express"
+              value={uploadLabel}
+              onChange={(e) => setUploadLabel(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-faint)] text-sm"
+            />
+          </label>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".svg,.png,.webp,image/svg+xml,image/png,image/webp"
+            onChange={(e) => handleIconUpload(e.target.files?.[0])}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => fileRef.current?.click()}
+            className="admin-btn-dark inline-flex h-10 items-center gap-2 px-4 text-xs font-bold"
+          >
+            <Upload className="h-4 w-4" />
+            {uploading ? "Uploading…" : "Upload icon file"}
+          </button>
+        </div>
+
+        {uploadErr && <p className="text-xs font-semibold text-red-600">{uploadErr}</p>}
+        {uploadMsg && <p className="text-xs font-semibold text-green">{uploadMsg}</p>}
+
+        {customIcons.length > 0 && (
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {customIcons.map((ic) => (
+              <div
+                key={ic.id}
+                className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--border-faint)] p-2.5"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[rgb(var(--surface-muted))] p-1.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={ic.url} alt={ic.label} className="h-6 w-6 object-contain" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold text-ink">{ic.label}</div>
+                    <div className="truncate text-[10px] text-ink-500">
+                      {ic.format.toUpperCase()} · {Math.max(1, Math.round(ic.sizeBytes / 1024))} KB
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleIconDelete(ic)}
+                  aria-label={`Delete ${ic.label}`}
+                  className="rounded-full p-1.5 text-ink-500 hover:bg-red-50 hover:text-red-600"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Global Icon Style & Sizes */}
       <div className="admin-card space-y-4 p-5">
-        <h3 className="text-sm font-extrabold text-ink">Global Icon Shape, Weight & Colour</h3>
+        <h3 className="text-sm font-extrabold text-ink">Global Icon Shape, Stroke &amp; Colour</h3>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <label className="space-y-1.5">
-            <span className="text-xs font-bold text-ink">Shape Style</span>
+            <span className="text-xs font-bold text-ink">Shape Style (Lucide)</span>
             <select
               value={config.icons.shape}
               onChange={(e) => setIcon({ shape: e.target.value as IconShapeStyle })}
@@ -114,7 +309,7 @@ export function IconManagerPanel({
 
           <label className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-ink">Stroke Weight</span>
+              <span className="text-xs font-bold text-ink">Stroke Weight (Lucide)</span>
               <span className="text-xs font-semibold tabular-nums text-ink-500">{config.icons.strokeWidth}px</span>
             </div>
             <input
@@ -269,7 +464,7 @@ export function IconManagerPanel({
           <div>
             <h3 className="text-sm font-extrabold text-ink">Customize Individual Icons</h3>
             <p className="text-xs text-ink-500">
-              Click any icon below to override its library, glyph class/name, stroke weight, or colour.
+              Click any icon below to switch its library, Phosphor weight, assign an uploaded icon, or override colour.
             </p>
           </div>
           <div className="filter-bar !p-1" role="tablist">
@@ -306,12 +501,21 @@ export function IconManagerPanel({
                 }`}
               >
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gold/15 text-ink">
-                  <UiIcon slot={slotDef.slot} size={18} overrideConfig={config} />
+                  <UiIcon
+                    slot={slotDef.slot}
+                    size={18}
+                    overrideConfig={config}
+                    overrideCustomIcons={customIcons}
+                  />
                 </span>
                 <div className="min-w-0">
                   <div className="truncate text-xs font-bold text-ink">{slotDef.label}</div>
                   <div className="truncate text-[10px] text-ink-500">
-                    {ov ? `${ov.library ?? "custom"}` : slotDef.group}
+                    {ov?.customIconId
+                      ? "uploaded"
+                      : ov
+                        ? ov.phosphorWeight ?? ov.library ?? "custom"
+                        : slotDef.group}
                   </div>
                 </div>
               </button>
@@ -322,11 +526,17 @@ export function IconManagerPanel({
         {editingSlot && (() => {
           const def = UI_ICON_SLOTS.find((s) => s.slot === editingSlot);
           const ov = config.icons.overrides?.[editingSlot] ?? {};
+          const effLib = ov.library ?? config.icons.library;
           return (
             <div className="space-y-3 rounded-2xl border border-gold/40 bg-gold/5 p-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <UiIcon slot={editingSlot} size={20} overrideConfig={config} />
+                  <UiIcon
+                    slot={editingSlot}
+                    size={20}
+                    overrideConfig={config}
+                    overrideCustomIcons={customIcons}
+                  />
                   <span className="text-sm font-extrabold text-ink">Override: {def?.label ?? editingSlot}</span>
                 </div>
                 <button
@@ -340,7 +550,7 @@ export function IconManagerPanel({
                   <RotateCcw className="h-3 w-3" /> Reset icon
                 </button>
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="space-y-1">
                   <span className="text-[11px] font-bold text-ink-500">Library</span>
                   <select
@@ -348,6 +558,7 @@ export function IconManagerPanel({
                     onChange={(e) =>
                       setOverride(editingSlot, {
                         library: e.target.value ? (e.target.value as IconLibraryId) : undefined,
+                        customIconId: undefined,
                       })
                     }
                     className="w-full rounded-xl border border-[var(--border-faint)] px-2.5 py-1.5 text-xs"
@@ -361,25 +572,47 @@ export function IconManagerPanel({
                   </select>
                 </label>
 
+                {effLib === "phosphor" && (
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-bold text-ink-500">Phosphor Weight</span>
+                    <select
+                      value={ov.phosphorWeight ?? ""}
+                      onChange={(e) =>
+                        setOverride(editingSlot, {
+                          phosphorWeight: e.target.value ? (e.target.value as PhosphorIconWeight) : undefined,
+                          customIconId: undefined,
+                        })
+                      }
+                      className="w-full rounded-xl border border-[var(--border-faint)] px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">Global ({config.icons.phosphorWeight})</option>
+                      {PHOSPHOR_ICON_WEIGHTS.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
                 <label className="space-y-1">
-                  <span className="text-[11px] font-bold text-ink-500">Custom icon class / name</span>
-                  <input
-                    type="text"
-                    placeholder={
-                      (ov.library ?? config.icons.library) === "fontawesome"
-                        ? def?.fa
-                        : (ov.library ?? config.icons.library) === "tabler"
-                          ? def?.tabler
-                          : (ov.library ?? config.icons.library) === "phosphor"
-                            ? def?.phosphor
-                            : (ov.library ?? config.icons.library) === "material"
-                              ? def?.material
-                              : def?.lucide
+                  <span className="text-[11px] font-bold text-ink-500">Uploaded Icon</span>
+                  <select
+                    value={ov.customIconId ?? ""}
+                    onChange={(e) =>
+                      setOverride(editingSlot, {
+                        customIconId: e.target.value || undefined,
+                      })
                     }
-                    value={ov.name ?? ""}
-                    onChange={(e) => setOverride(editingSlot, { name: e.target.value || undefined })}
-                    className="w-full rounded-xl border border-[var(--border-faint)] text-xs"
-                  />
+                    className="w-full rounded-xl border border-[var(--border-faint)] px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">None (use library icon)</option>
+                    {customIcons.map((ic) => (
+                      <option key={ic.id} value={ic.id}>
+                        {ic.label} ({ic.format.toUpperCase()})
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
                 <label className="space-y-1">
