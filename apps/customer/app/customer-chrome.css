@@ -249,7 +249,7 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
    so page wrappers inside it must not add that clearance a second time, and must not size
    themselves to the full viewport (the sheet is the viewport minus the header). */
 .customer-chrome .customer-content-pane[data-fits="true"] {
-  overflow-y: hidden;
+  overflow-y: clip;
   padding-bottom: 0;
 }
 .customer-content-pane.customer-nav-content-clearance :is(
