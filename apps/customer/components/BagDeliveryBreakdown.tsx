@@ -139,7 +139,10 @@ export function BagDeliveryBreakdown({
       "Choose location"
     )
   ) : bag.failed ? (
-    <span>Couldn’t calculate delivery. <button type="button" onClick={bag.retry} className="font-bold text-gold">Retry delivery quote</button></span>
+    <span className="flex flex-col items-start gap-1">
+      <span>{bag.failedMessage || "Couldn’t calculate delivery."}</span>
+      <button type="button" onClick={bag.retry} className="font-bold text-gold">Retry delivery quote</button>
+    </span>
   ) : fee == null ? (
     "Calculating…"
   ) : (
@@ -178,9 +181,9 @@ export function BagDeliveryBreakdown({
           )}
           {/* The chosen way already shows its price above, so a relay needs no second total. */}
           {(!showRelay || fee == null) && (
-            <div className={`flex justify-between ${showRelay ? "font-semibold text-ink" : "text-ink-500"}`}>
-              <span>{showRelay ? "Delivery total" : "Delivery"}</span>
-              <span>{status}</span>
+            <div className={bag.failed ? "space-y-1 text-ink-500" : `flex justify-between gap-3 ${showRelay ? "font-semibold text-ink" : "text-ink-500"}`}>
+              <span className="shrink-0">{showRelay ? "Delivery total" : "Delivery"}</span>
+              <span className={bag.failed ? "block text-ink" : "text-right"}>{status}</span>
             </div>
           )}
         </>

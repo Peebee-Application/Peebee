@@ -164,10 +164,25 @@ function cleanItems(value: unknown): CartItem[] {
   return Array.isArray(value) ? value.filter(isCartItem).map((it) => ({ ...it, selected: it.selected !== false })) : [];
 }
 
-/** The signed-in customer's id from the stored session, or "guest". Read on every call, so signing in/out switches carts. */
+const PRACTICE_MODE_KEY = "peebee_practice_mode";
+
+function isCartPracticeMode(): boolean {
+  if (typeof window !== "undefined") {
+    const win = window as { __peebeePracticeSession?: { role?: string } };
+    if (win.__peebeePracticeSession?.role === "customer") return true;
+  }
+  try {
+    return storage()?.getItem(PRACTICE_MODE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** The signed-in customer's id from the stored session, or "guest". Read on every call, so signing in/out and switching practice mode switch carts. */
 export function cartOwnerId(): string {
   const user = readJson(USER_KEY) as { id?: unknown } | null;
-  return user && typeof user.id === "string" && user.id ? user.id : "guest";
+  const id = user && typeof user.id === "string" && user.id ? user.id : "guest";
+  return isCartPracticeMode() ? `practice:${id}` : id;
 }
 
 function readCartRaw(owner: string): StoredCart {

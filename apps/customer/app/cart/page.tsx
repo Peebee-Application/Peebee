@@ -399,7 +399,7 @@ function CartCheckout() {
                               {item.title}
                             </Link>
                             <p className="text-[11px] text-ink-500 line-clamp-1 mt-0.5">
-                              {item.variantTitle || item.storeName}
+                              {[item.storeName, item.variantTitle].filter(Boolean).join(" · ")}
                             </p>
                           </div>
                           <RoundCheck
