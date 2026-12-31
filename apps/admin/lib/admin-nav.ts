@@ -155,7 +155,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings/provider-identity", label: "Provider identity", icon: Fingerprint, hint: "ID, live selfie, passkeys and provider review", keywords: "kyc verification selfie passkey identity review", visible: can("settings.manage") },
       { href: "/staff", label: "Staff accounts", icon: ShieldCheck, hint: "Team access and roles", visible: superOnly },
       { href: "/onboarding", label: "Sales onboarding", icon: Store, hint: "Agents and activation policy", visible: superOnly },
-      { href: "/care", label: "Peebee Care", icon: Stethoscope, hint: "Healthcare verification & feature gates", visible: can("care.view") },
     ],
   },
   {
@@ -472,6 +471,23 @@ export const NAV_GROUPS: NavGroup[] = [
         hint: "Listing verification, booking rules, support threads and Stay settings",
         keywords: "spaces stay rentals accommodation property verification booking host",
         visible: can("settings.manage"),
+      },
+    ],
+  },
+  {
+    id: "mod-care",
+    zone: "modules",
+    label: "Peebee Care",
+    icon: Stethoscope,
+    description: "Doctor, nurse, clinic & hospital verification, clinical feature gates, policies, plans and incidents",
+    items: [
+      {
+        href: "/care",
+        label: "Peebee Care",
+        icon: Stethoscope,
+        hint: "Practitioner & facility verification, feature gates, booking policies, plans and incidents",
+        keywords: "care doctors nurses clinics hospitals appointments queues clinical vault prescriptions pharmacy insurance verification",
+        visible: can("care.view"),
       },
     ],
   },
