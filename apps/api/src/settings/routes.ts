@@ -114,6 +114,18 @@ import {
   saveMapsCredentials,
 } from "../maps/credentials.js";
 import { clearCredential, credentialLengthError, PROVIDER_CREDENTIAL_FIELDS, saveCredentials } from "../payments/credentials.js";
+import {
+  clearProfileCredential,
+  createPaymentProfile,
+  createPaymentRoutingRule,
+  deletePaymentProfile,
+  deletePaymentRoutingRule,
+  getPaymentRoutingOverview,
+  resolvePaymentRouting,
+  saveProfileCredentials,
+  updatePaymentProfile,
+  updatePaymentRoutingRule,
+} from "../payments/profiles.js";
 import { paymentsIntegrationStatus } from "../payments/service.js";
 import { getShoppingUnitSettings, shoppingUnitSettingsSchema } from "./shopping-units.js";
 import { getHomeMenuSettings, homeMenuSchema } from "./home-menu.js";
@@ -914,7 +926,7 @@ const updateSchema = z.object({
   oneActiveRideEnabled: z.boolean().optional(),
   riderCloseUnpaidMinutes: z.number().int().min(0).max(120).optional(),
   ridePayFirstEnabled: z.boolean().optional(),
-  paymentsActiveProviders: z.array(z.enum(["yo", "flutterwave", "mtn", "airtel"])).min(1).max(4).optional(),
+  paymentsActiveProviders: z.array(z.enum(["pesapal", "rukapay", "payway", "interswitch", "flutterwave", "mtn", "airtel", "yo"])).min(1).max(8).optional(),
   paymentsDemoMode: z.boolean().optional(),
   paymentsFlutterwaveDirectMobileMoney: z.boolean().optional(),
   paymentsFlutterwaveDirectCard: z.boolean().optional(),
@@ -1504,7 +1516,7 @@ settingsRoutes.put(
   },
 );
 
-const providerParam = z.enum(["yo", "flutterwave", "mtn", "airtel"]);
+const providerParam = z.enum(["pesapal", "rukapay", "payway", "interswitch", "flutterwave", "mtn", "airtel", "yo"]);
 
 const saveCredentialsSchema = z.object({
   fields: z.record(z.string(), z.string().max(2000)),
@@ -1586,6 +1598,271 @@ settingsRoutes.delete(
     });
 
     return c.json({ ok: true });
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Payment key profiles & scoped module/unit routing.
+// Lets the same aggregator hold different API keys per module (e.g., Eat,
+// Buy) or per individual unit (e.g., Restaurants, Boda).
+// ---------------------------------------------------------------------------
+
+const createProfileSchema = z.object({
+  provider: providerParam,
+  label: z.string().trim().min(1).max(80),
+  environment: z.enum(["live", "sandbox"]).optional(),
+  isDefault: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+  notes: z.string().max(400).optional(),
+});
+
+const updateProfileSchema = z.object({
+  label: z.string().trim().min(1).max(80).optional(),
+  environment: z.enum(["live", "sandbox"]).optional(),
+  isDefault: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+  notes: z.string().max(400).nullable().optional(),
+});
+
+const createRoutingRuleSchema = z.object({
+  scopeType: z.enum(["global", "module", "unit"]),
+  scopeKey: z.string().trim().min(1).max(80),
+  profileId: z.string().trim().min(1).max(80),
+  priority: z.number().int().min(1).max(9999).optional(),
+  enabled: z.boolean().optional(),
+});
+
+const updateRoutingRuleSchema = z.object({
+  profileId: z.string().trim().min(1).max(80).optional(),
+  priority: z.number().int().min(1).max(9999).optional(),
+  enabled: z.boolean().optional(),
+});
+
+const previewRoutingSchema = z.object({
+  module: z.string().trim().max(80).optional(),
+  unit: z.string().trim().max(80).optional(),
+});
+
+settingsRoutes.get(
+  "/admin/payments/profiles",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("payments.manage"),
+  async (c) => {
+    return c.json(await getPaymentRoutingOverview());
+  },
+);
+
+settingsRoutes.post(
+  "/admin/payments/profiles",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("settings.manage"),
+  requirePermission("payments.manage"),
+  async (c) => {
+    const user = c.get("user");
+    const parsed = createProfileSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+    const profile = await createPaymentProfile({
+      provider: parsed.data.provider as PaymentProviderIdentity,
+      label: parsed.data.label,
+      environment: parsed.data.environment,
+      isDefault: parsed.data.isDefault,
+      enabled: parsed.data.enabled,
+      notes: parsed.data.notes,
+    });
+    await logActivity({
+      actor: user,
+      action: "payments.profile.create",
+      entityType: "payment_profile",
+      entityId: profile.id,
+      summary: `Created ${profile.provider} key profile "${profile.label}"`,
+      ip: clientIp(c),
+    });
+    return c.json({ profile }, 201);
+  },
+);
+
+settingsRoutes.patch(
+  "/admin/payments/profiles/:id",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("settings.manage"),
+  requirePermission("payments.manage"),
+  async (c) => {
+    const user = c.get("user");
+    const id = c.req.param("id") ?? "";
+    const parsed = updateProfileSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+    const profile = await updatePaymentProfile(id, parsed.data);
+    if (!profile) return c.json({ error: "not_found" }, 404);
+    await logActivity({
+      actor: user,
+      action: "payments.profile.update",
+      entityType: "payment_profile",
+      entityId: profile.id,
+      summary: `Updated ${profile.provider} key profile "${profile.label}"`,
+      ip: clientIp(c),
+    });
+    return c.json({ profile });
+  },
+);
+
+settingsRoutes.delete(
+  "/admin/payments/profiles/:id",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("settings.manage"),
+  requirePermission("payments.manage"),
+  async (c) => {
+    const user = c.get("user");
+    const id = c.req.param("id") ?? "";
+    const ok = await deletePaymentProfile(id);
+    if (!ok) return c.json({ error: "not_found" }, 404);
+    await logActivity({
+      actor: user,
+      action: "payments.profile.delete",
+      entityType: "payment_profile",
+      entityId: id,
+      summary: `Deleted payment key profile ${id}`,
+      ip: clientIp(c),
+    });
+    return c.json({ ok: true });
+  },
+);
+
+settingsRoutes.put(
+  "/admin/payments/profiles/:id/credentials",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("settings.manage"),
+  requirePermission("payments.manage"),
+  async (c) => {
+    const user = c.get("user");
+    const id = c.req.param("id") ?? "";
+    const bodyParsed = saveCredentialsSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!bodyParsed.success) return c.json({ error: "invalid_body", issues: bodyParsed.error.issues }, 400);
+    const result = await saveProfileCredentials(id, bodyParsed.data.fields);
+    if (result.notFound) return c.json({ error: "not_found" }, 404);
+    if (result.error) return c.json({ error: "invalid_credential", message: result.error }, 400);
+    if (result.changed.length > 0) {
+      await logActivity({
+        actor: user,
+        action: "payments.profile.credentials.update",
+        entityType: "payment_profile",
+        entityId: id,
+        summary: `Updated profile ${id} credentials: ${result.changed.join(", ")}`,
+        ip: clientIp(c),
+      });
+    }
+    return c.json({ changed: result.changed });
+  },
+);
+
+settingsRoutes.delete(
+  "/admin/payments/profiles/:id/credentials/:field",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("settings.manage"),
+  requirePermission("payments.manage"),
+  async (c) => {
+    const user = c.get("user");
+    const id = c.req.param("id") ?? "";
+    const field = c.req.param("field") ?? "";
+    await clearProfileCredential(id, field);
+    await logActivity({
+      actor: user,
+      action: "payments.profile.credentials.clear",
+      entityType: "payment_profile",
+      entityId: id,
+      summary: `Cleared profile ${id} credential field: ${field}`,
+      ip: clientIp(c),
+    });
+    return c.json({ ok: true });
+  },
+);
+
+settingsRoutes.post(
+  "/admin/payments/routing",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("settings.manage"),
+  requirePermission("payments.manage"),
+  async (c) => {
+    const user = c.get("user");
+    const parsed = createRoutingRuleSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+    const rule = await createPaymentRoutingRule(parsed.data);
+    if (!rule) return c.json({ error: "profile_not_found" }, 404);
+    await logActivity({
+      actor: user,
+      action: "payments.routing.create",
+      entityType: "payment_routing_rule",
+      entityId: rule.id,
+      summary: `Routed ${rule.scopeType}:${rule.scopeKey} → ${rule.profileLabel} (${rule.provider}, p${rule.priority})`,
+      ip: clientIp(c),
+    });
+    return c.json({ rule }, 201);
+  },
+);
+
+settingsRoutes.patch(
+  "/admin/payments/routing/:id",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("settings.manage"),
+  requirePermission("payments.manage"),
+  async (c) => {
+    const user = c.get("user");
+    const id = c.req.param("id") ?? "";
+    const parsed = updateRoutingRuleSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+    const rule = await updatePaymentRoutingRule(id, parsed.data);
+    if (!rule) return c.json({ error: "not_found" }, 404);
+    await logActivity({
+      actor: user,
+      action: "payments.routing.update",
+      entityType: "payment_routing_rule",
+      entityId: rule.id,
+      summary: `Updated routing rule ${rule.scopeType}:${rule.scopeKey} → ${rule.profileLabel} (p${rule.priority})`,
+      ip: clientIp(c),
+    });
+    return c.json({ rule });
+  },
+);
+
+settingsRoutes.delete(
+  "/admin/payments/routing/:id",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("settings.manage"),
+  requirePermission("payments.manage"),
+  async (c) => {
+    const user = c.get("user");
+    const id = c.req.param("id") ?? "";
+    const ok = await deletePaymentRoutingRule(id);
+    if (!ok) return c.json({ error: "not_found" }, 404);
+    await logActivity({
+      actor: user,
+      action: "payments.routing.delete",
+      entityType: "payment_routing_rule",
+      entityId: id,
+      summary: `Deleted payment routing rule ${id}`,
+      ip: clientIp(c),
+    });
+    return c.json({ ok: true });
+  },
+);
+
+settingsRoutes.post(
+  "/admin/payments/routing/preview",
+  requireAuth,
+  requireRole("admin"),
+  requirePermission("payments.manage"),
+  async (c) => {
+    const parsed = previewRoutingSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+    return c.json(await resolvePaymentRouting(parsed.data));
   },
 );
 

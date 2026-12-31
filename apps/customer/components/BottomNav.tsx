@@ -273,7 +273,8 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
 
 
   const onWallet = menuGroup === "wallet";
-  const walletTab = useSyncExternalStore(subscribeWalletTab, getWalletTab, () => "central" as WalletTab);
+  const storedWalletTab = useSyncExternalStore(subscribeWalletTab, getWalletTab, () => "central" as WalletTab);
+  const walletTab: WalletTab = pathname === "/wallet/bills" || pathname.startsWith("/wallet/bills/") ? "bills" : storedWalletTab;
   // Flow-owned Back handles registered steps. Other Back taps return one
   // browser-history entry, with Home as the fallback when there is no history.
   // Screens that don't own a step Back go up the module hierarchy: a screen
@@ -441,8 +442,8 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
                       : null;
                     if (!next) return;
                     event.preventDefault();
-                    if (next === "give") {
-                      router.push("/give");
+                    if (next === "bills" || next === "give") {
+                      router.push(walletTabHref(next));
                       return;
                     }
                     setWalletTab(next);
@@ -454,6 +455,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
                     ["central", t("wallet_central"), LayoutDashboard],
                     ["topup", t("wallet_top_up"), Plus],
                     ["send", t("send"), Send],
+                    ["bills", "Bills", Receipt],
                     ["give", t("wallet_give_tab"), HandHeart],
                     ["accounts", t("wallet_accounts"), Wallet],
                     ["transactions", t("wallet_transactions"), ReceiptText],
@@ -470,8 +472,8 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
                           aria-current={active ? "page" : undefined}
                           tabIndex={active ? 0 : -1}
                           onClick={() => {
-                            if (id === "give") {
-                              router.push("/give");
+                            if (id === "bills" || id === "give") {
+                              router.push(walletTabHref(id));
                               return;
                             }
                             setWalletTab(id);

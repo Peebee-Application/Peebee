@@ -1,0 +1,179 @@
+/* Bill payments inside Wallets. Scoped under .bills-root so globals stay clean. */
+.bills-root {
+  --b-canvas: rgb(var(--color-cream));
+  --b-card: rgb(var(--surface-card));
+  --b-muted: rgb(var(--surface-muted));
+  --b-input: rgb(var(--surface-input));
+  --b-ink: rgb(var(--color-ink));
+  --b-ink-500: rgb(var(--color-ink-500));
+  --b-gold: rgb(var(--color-gold));
+  --b-gold-hover: rgb(var(--color-gold-400));
+  --b-gold-tint: rgb(var(--color-gold) / 0.14);
+  --b-line: rgb(var(--color-ink) / 0.08);
+  --b-shadow-soft: 0 2px 10px -2px rgb(10 10 10 / 0.06), 0 1px 2px rgb(10 10 10 / 0.04);
+  --b-shadow-tab: 0 1px 4px rgb(10 10 10 / 0.1);
+  --b-shadow-sheet: 0 -8px 32px rgb(10 10 10 / 0.18);
+  --b-scrim: rgb(10 10 10 / 0.44);
+  color: var(--b-ink);
+  min-height: calc(100dvh - 4rem);
+  padding-bottom: 112px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .bills-root:where(:root:not([data-theme="light"]) *) {
+    --b-gold-tint: rgb(var(--color-gold) / 0.18);
+    --b-line: rgb(255 255 255 / 0.1);
+    --b-shadow-soft: 0 4px 16px -4px rgb(0 0 0 / 0.42);
+    --b-shadow-tab: 0 1px 4px rgb(0 0 0 / 0.45);
+    --b-shadow-sheet: 0 -10px 36px rgb(0 0 0 / 0.6);
+    --b-scrim: rgb(0 0 0 / 0.62);
+  }
+}
+
+.bills-root:where(:root[data-theme="dark"] *) {
+  --b-gold-tint: rgb(var(--color-gold) / 0.18);
+  --b-line: rgb(255 255 255 / 0.1);
+  --b-shadow-soft: 0 4px 16px -4px rgb(0 0 0 / 0.42);
+  --b-shadow-tab: 0 1px 4px rgb(0 0 0 / 0.45);
+  --b-shadow-sheet: 0 -10px 36px rgb(0 0 0 / 0.6);
+  --b-scrim: rgb(0 0 0 / 0.62);
+}
+
+.bills-root .b-card {
+  border-radius: 20px;
+  background: var(--b-card);
+  border: 1px solid var(--b-line);
+  box-shadow: var(--b-shadow-soft);
+}
+
+.bills-root .b-field {
+  background: var(--b-input);
+  border: 1px solid var(--b-line);
+  border-radius: 16px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.bills-root .b-field:focus-within {
+  border-color: var(--b-gold);
+  box-shadow: 0 0 0 3px rgb(var(--color-gold) / 0.16);
+}
+
+.bills-root .b-field input {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  padding: 0;
+  min-height: 0;
+}
+
+.bills-root .b-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--b-muted);
+  color: var(--b-gold);
+  flex-shrink: 0;
+}
+
+.bills-root .b-status-paid {
+  background: var(--b-gold-tint);
+  color: var(--b-ink);
+}
+
+.bills-root .b-status-pending {
+  background: var(--b-muted);
+  color: var(--b-ink-500);
+}
+
+.bills-root .b-status-failed {
+  background: var(--b-ink);
+  color: var(--b-canvas);
+}
+
+.bills-root .b-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  border-radius: 999px;
+  background: var(--b-muted);
+  padding: 4px;
+}
+
+.bills-root .b-segmented button {
+  height: 40px;
+  border-radius: 999px;
+  font-size: 14px;
+  color: var(--b-ink-500);
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.bills-root .b-segmented button[aria-pressed="true"] {
+  background: var(--b-card);
+  color: var(--b-ink);
+  font-weight: 600;
+  box-shadow: var(--b-shadow-tab);
+}
+
+.bills-root .b-choice {
+  border-radius: 20px;
+  border: 1px solid var(--b-line);
+  background: var(--b-card);
+  box-shadow: var(--b-shadow-soft);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.bills-root .b-choice[aria-pressed="true"] {
+  border-color: var(--b-gold);
+  background: var(--b-gold-tint);
+}
+
+.bills-root .b-quick {
+  height: 40px;
+  border-radius: 999px;
+  background: var(--b-muted);
+  color: var(--b-ink-500);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.bills-root .b-quick[aria-pressed="true"] {
+  background: var(--b-card);
+  color: var(--b-ink);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--b-gold), var(--b-shadow-tab);
+}
+
+.bills-root .b-token-card {
+  border-radius: 20px;
+  background: #0a0a0a;
+  color: #f5f5f5;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  padding: 20px;
+}
+
+.bills-root .b-divider > * + * {
+  border-top: 1px solid var(--b-line);
+}
+
+.bills-root .b-sheet-scrim {
+  background: var(--b-scrim);
+}
+
+.bills-root .b-sheet {
+  background: var(--b-card);
+  box-shadow: var(--b-shadow-sheet);
+  border-radius: 24px 24px 0 0;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+.bills-root .no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.bills-root .no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

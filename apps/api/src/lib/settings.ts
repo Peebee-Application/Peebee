@@ -358,6 +358,15 @@ const DEFAULTS = {
   wallet_max_topup: "1000000",
   /** How many accounts one customer may hold, counting Main. */
   wallet_max_accounts: "5",
+  /** Bill payments feature defaults (all admin-controlled). Kept off with
+   * demo mode on until migration 0383 and live biller adapters are ready. */
+  bills_enabled: "0",
+  bills_demo_mode: "1",
+  bills_convenience_fee_flat: "500",
+  bills_min_amount: "500",
+  bills_max_amount: "5000000",
+  bills_daily_user_limit: "10000000",
+  bills_enabled_categories: '["utilities","airtime","pay_tv","internet","solar","school","gov"]',
   /** Comma-separated names offered when someone creates an account. */
   wallet_suggested_names: "Home,Office,Travel,Family Expenses,Personal Savings,Groceries,Emergency Fund",
   /** Peer transfers per customer per hour. */
@@ -1857,8 +1866,25 @@ export async function setMatchingModesEnabled(modes: MatchingMode[]): Promise<vo
   await setSetting("matching_modes_enabled", JSON.stringify(valid.length > 0 ? valid : ["first_to_claim"]));
 }
 
-export type PaymentProviderIdentity = "yo" | "flutterwave" | "mtn" | "airtel";
-const ALL_PROVIDER_IDENTITIES: PaymentProviderIdentity[] = ["yo", "flutterwave", "mtn", "airtel"];
+export type PaymentProviderIdentity =
+  | "pesapal"
+  | "rukapay"
+  | "payway"
+  | "interswitch"
+  | "flutterwave"
+  | "mtn"
+  | "airtel"
+  | "yo";
+export const ALL_PROVIDER_IDENTITIES: PaymentProviderIdentity[] = [
+  "pesapal",
+  "rukapay",
+  "payway",
+  "interswitch",
+  "flutterwave",
+  "mtn",
+  "airtel",
+  "yo",
+];
 
 /** Priority-ordered list of admin-enabled providers — first is primary, a
  * second is the fallback. Falls back to just "yo" (today's only provider)

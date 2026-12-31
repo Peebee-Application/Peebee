@@ -22,9 +22,22 @@ import {
 import { api, errorMessage } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 
-const ALL_PROVIDERS: PaymentProviderIdentity[] = ["yo", "flutterwave", "mtn", "airtel"];
+import { ProfilesAndRoutingSection } from "../../../components/payments/ProfilesAndRoutingSection";
+
+const ALL_PROVIDERS: PaymentProviderIdentity[] = [
+  "pesapal",
+  "rukapay",
+  "payway",
+  "interswitch",
+  "flutterwave",
+  "mtn",
+  "airtel",
+  "yo",
+];
 const PAYMENT_SECTIONS = [
   { id: "aggregators", label: "Aggregators" },
+  { id: "key-profiles", label: "Key profiles" },
+  { id: "routing", label: "Module & unit routing" },
   { id: "demo-mode", label: "Demo mode" },
   { id: "checkout-screen", label: "Checkout screen" },
 ];
@@ -198,6 +211,8 @@ export default function PaymentsSettingsPage() {
                         {info?.displayName ?? provider}
                       </span>
                       {isPrimary && <StatusPill tone="gold">Primary</StatusPill>}
+                      {info?.supportsBills && <StatusPill tone="muted">Bills</StatusPill>}
+                      {info?.supportsDisbursement && <StatusPill tone="muted">Payouts</StatusPill>}
                       {!info?.configured && <StatusPill tone="amber">No keys</StatusPill>}
                       {info?.configured && info.testMode && <StatusPill tone="amber">Test keys</StatusPill>}
                       {isActive && !isPrimary && (
@@ -232,6 +247,8 @@ export default function PaymentsSettingsPage() {
               })}
             </div>
           </SectionCard>
+
+          <ProfilesAndRoutingSection />
 
           {/* Demo Mode Card */}
           <SectionCard id="demo-mode" icon={FlaskConical} title="Demo mode" noPadding>

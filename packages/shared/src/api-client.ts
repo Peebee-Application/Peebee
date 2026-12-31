@@ -185,6 +185,11 @@ import type {
   OrderType,
   Payment,
   PaymentProviderIdentity,
+  PaymentProfileInfo,
+  PaymentRoutingOverview,
+  PaymentRoutingResolution,
+  PaymentRoutingRule,
+  PaymentScopeType,
   PlatformEnvironment,
   Restaurant,
   AdminRestaurant,
@@ -4277,6 +4282,76 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
      * its env-var fallback (if any). */
     async adminClearPaymentCredential(provider: PaymentProviderIdentity, field: string) {
       return request<{ ok: true }>(`/v1/admin/payments/credentials/${provider}/${field}`, { method: "DELETE" });
+    },
+    async adminPaymentProfiles() {
+      return request<PaymentRoutingOverview>("/v1/admin/payments/profiles");
+    },
+    async adminCreatePaymentProfile(input: {
+      provider: PaymentProviderIdentity;
+      label: string;
+      environment?: "live" | "sandbox";
+      isDefault?: boolean;
+      enabled?: boolean;
+      notes?: string;
+    }) {
+      return request<{ profile: PaymentProfileInfo }>("/v1/admin/payments/profiles", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    async adminUpdatePaymentProfile(
+      id: string,
+      input: { label?: string; environment?: "live" | "sandbox"; isDefault?: boolean; enabled?: boolean; notes?: string | null },
+    ) {
+      return request<{ profile: PaymentProfileInfo }>(`/v1/admin/payments/profiles/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      });
+    },
+    async adminDeletePaymentProfile(id: string) {
+      return request<{ ok: true }>(`/v1/admin/payments/profiles/${encodeURIComponent(id)}`, { method: "DELETE" });
+    },
+    async adminSavePaymentProfileCredentials(id: string, fields: Record<string, string>) {
+      return request<{ changed: string[] }>(`/v1/admin/payments/profiles/${encodeURIComponent(id)}/credentials`, {
+        method: "PUT",
+        body: JSON.stringify({ fields }),
+      });
+    },
+    async adminClearPaymentProfileCredential(id: string, field: string) {
+      return request<{ ok: true }>(
+        `/v1/admin/payments/profiles/${encodeURIComponent(id)}/credentials/${encodeURIComponent(field)}`,
+        { method: "DELETE" },
+      );
+    },
+    async adminCreatePaymentRoutingRule(input: {
+      scopeType: PaymentScopeType;
+      scopeKey: string;
+      profileId: string;
+      priority?: number;
+      enabled?: boolean;
+    }) {
+      return request<{ rule: PaymentRoutingRule }>("/v1/admin/payments/routing", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    async adminUpdatePaymentRoutingRule(
+      id: string,
+      input: { profileId?: string; priority?: number; enabled?: boolean },
+    ) {
+      return request<{ rule: PaymentRoutingRule }>(`/v1/admin/payments/routing/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      });
+    },
+    async adminDeletePaymentRoutingRule(id: string) {
+      return request<{ ok: true }>(`/v1/admin/payments/routing/${encodeURIComponent(id)}`, { method: "DELETE" });
+    },
+    async adminPreviewPaymentRouting(input: { module?: string; unit?: string }) {
+      return request<PaymentRoutingResolution>("/v1/admin/payments/routing/preview", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
     },
     async adminMerchantCustody() {
       return request<{ approvals: MerchantCustodyApproval[] }>("/v1/admin/merchant-custody");

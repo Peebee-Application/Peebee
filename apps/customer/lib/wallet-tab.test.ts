@@ -13,5 +13,6 @@ test("wallet tab hrefs", () => {
   assert.equal(walletTabHref("central"), "/wallet");
   assert.equal(walletTabHref("home"), "/wallet");
   assert.equal(walletTabHref("accounts"), "/wallet?tab=accounts");
+  assert.equal(walletTabHref("bills"), "/wallet/bills");
   assert.equal(walletTabHref("give"), "/give");
 });

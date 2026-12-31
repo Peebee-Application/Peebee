@@ -36,10 +36,29 @@ import { mockMtnAdapter } from "./mtn/mock.js";
 import { airtelAdapter } from "./airtel/wire.js";
 import { mockAirtelAdapter } from "./airtel/mock.js";
 
+import { ALL_PROVIDER_IDENTITIES } from "../lib/settings.js";
+import { PROVIDER_CAPABILITIES } from "./credentials.js";
+import { pesapalAdapter } from "./pesapal/wire.js";
+import { mockPesapalAdapter } from "./pesapal/mock.js";
+import { rukapayAdapter } from "./rukapay/wire.js";
+import { mockRukapayAdapter } from "./rukapay/mock.js";
+import { paywayAdapter } from "./payway/wire.js";
+import { mockPaywayAdapter } from "./payway/mock.js";
+import { interswitchAdapter } from "./interswitch/wire.js";
+import { mockInterswitchAdapter } from "./interswitch/mock.js";
+
 /** Every provider identity this app knows how to talk to, real and mock.
  * The DB only ever stores one of these strings in payments.provider /
  * wallet_topups.provider / wallet_withdrawals.provider. */
 export type PaymentsProvider =
+  | "pesapal"
+  | "pesapal_mock"
+  | "rukapay"
+  | "rukapay_mock"
+  | "payway"
+  | "payway_mock"
+  | "interswitch"
+  | "interswitch_mock"
   | "yo"
   | "yo_mock"
   | "flutterwave"
@@ -50,6 +69,14 @@ export type PaymentsProvider =
   | "airtel_mock";
 
 const ADAPTERS: Record<PaymentsProvider, PaymentGatewayAdapter> = {
+  pesapal: pesapalAdapter,
+  pesapal_mock: mockPesapalAdapter,
+  rukapay: rukapayAdapter,
+  rukapay_mock: mockRukapayAdapter,
+  payway: paywayAdapter,
+  payway_mock: mockPaywayAdapter,
+  interswitch: interswitchAdapter,
+  interswitch_mock: mockInterswitchAdapter,
   yo: yoAdapter,
   yo_mock: mockYoAdapter,
   flutterwave: flutterwaveAdapter,
@@ -142,16 +169,21 @@ export async function paymentsIntegrationStatus() {
     capabilityStatus("disbursement"),
   ]);
   const providers = await Promise.all(
-    (["yo", "flutterwave", "mtn", "airtel"] as PaymentProviderIdentity[]).map(async (identity) => ({
-      key: identity,
-      displayName: ADAPTERS[identity].displayName,
-      configured: await ADAPTERS[identity].isConfigured(),
-      supportsDisbursement: ADAPTERS[identity].supportsDisbursement,
-      active: active.includes(identity),
-      priority: active.indexOf(identity),
-      testMode: (await ADAPTERS[identity].isConfigured()) && (await providerUsesTestCredentials(identity)),
-      credentialFields: await credentialFieldStatus(identity),
-    })),
+    ALL_PROVIDER_IDENTITIES.map(async (identity) => {
+      const caps = PROVIDER_CAPABILITIES[identity] ?? [];
+      return {
+        key: identity,
+        displayName: ADAPTERS[identity].displayName,
+        configured: await ADAPTERS[identity].isConfigured(),
+        supportsDisbursement: ADAPTERS[identity].supportsDisbursement,
+        supportsBills: caps.includes("bills"),
+        capabilities: caps,
+        active: active.includes(identity),
+        priority: active.indexOf(identity),
+        testMode: (await ADAPTERS[identity].isConfigured()) && (await providerUsesTestCredentials(identity)),
+        credentialFields: await credentialFieldStatus(identity),
+      };
+    }),
   );
   return {
     activeProviders: active,
