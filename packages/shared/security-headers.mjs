@@ -101,7 +101,7 @@ export function buildSecurityHeaders({ apiUrl = "", dev = false, adPixels = fals
     `style-src 'self' 'unsafe-inline' ${GOOGLE_SIGNIN} ${MAPBOX[0]} https://fonts.googleapis.com`,
     // The API's own origin serves the Learn thumbnails and uploaded cover pictures.
     `img-src 'self' data: blob: https://images.unsplash.com https://*.unsplash.com ${OSM_TILES} https://*.openstreetmap.org ${GOOGLE_AVATARS} ${TILE_PROVIDERS.join(" ")} ${MAPBOX[0]} ${GOOGLE_MAPS_DATA.join(" ")} ${VIDEO_PROVIDERS.join(" ")} https: ${api}${pixelImg}`.trim(),
-    "font-src 'self' data: https://fonts.gstatic.com",
+    `font-src 'self' data: https://fonts.gstatic.com https://api.peebee.online ${api}`.trim(),
     `media-src 'self' blob: https: ${api}`.trim(),
     `connect-src ${connect.join(" ")}${pixelConnect}`,
     `frame-src ${GOOGLE_SIGNIN}${videoPreview ? " https://www.youtube-nocookie.com https://www.tiktok.com https://platform.twitter.com https://www.instagram.com https://www.facebook.com" : ""}${jitsiSpace}`,

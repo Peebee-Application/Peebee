@@ -78,7 +78,7 @@ export default function UiToolkitPage() {
 
   useEffect(() => {
     let alive = true;
-    fetch(`${API_BASE}/v1/ui-toolkit`)
+    fetch(`${API_BASE}/v1/ui-toolkit?t=${Date.now()}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then(
         (
@@ -246,9 +246,10 @@ export default function UiToolkitPage() {
       if (!res.ok) throw new Error(data.error || "Could not save changes");
       setBundle(resolveUiToolkitBundle(data.bundle ?? data.config));
       setDirty(false);
+      window.dispatchEvent(new CustomEvent("peebee-ui-toolkit-updated"));
       setFeedback({
         kind: "ok",
-        text: `Published! ${scopeLabel} App (and any apps inheriting from it) will use these styles on next load.`,
+        text: `Published! ${scopeLabel} App (and any apps inheriting from it) updated live.`,
       });
     } catch (e) {
       setFeedback({ kind: "err", text: e instanceof Error ? e.message : "Save failed" });
@@ -274,6 +275,7 @@ export default function UiToolkitPage() {
       if (!res.ok) throw new Error(data.error || "Reset failed");
       setBundle(resolveUiToolkitBundle(data.bundle ?? data.config));
       setDirty(false);
+      window.dispatchEvent(new CustomEvent("peebee-ui-toolkit-updated"));
       setFeedback({ kind: "ok", text: `Reset ${scopeLabel} App to Peebee Home defaults.` });
     } catch (e) {
       setFeedback({ kind: "err", text: e instanceof Error ? e.message : "Reset failed" });

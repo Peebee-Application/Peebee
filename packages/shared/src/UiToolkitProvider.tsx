@@ -74,43 +74,53 @@ export function UiToolkitProvider({
     }
 
     const base = (apiBaseUrl || "").replace(/\/+$/, "");
-    fetch(`${base}/v1/ui-toolkit?scope=${encodeURIComponent(scope)}`, { credentials: "omit" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            config?: unknown;
-            customFonts?: UiCustomFont[];
-            customIcons?: UiCustomIcon[];
-          } | null,
-        ) => {
-          if (!alive || !data) return;
-          const cfg = resolveUiToolkit(data.config);
-          const fonts = Array.isArray(data.customFonts) ? data.customFonts : [];
-          const icons = Array.isArray(data.customIcons) ? data.customIcons : [];
-          setConfig(cfg);
-          setCustomFonts(fonts);
-          setCustomIcons(icons);
-          applyToolkitToDocument(cfg, fonts);
-          try {
-            localStorage.setItem(
-              cacheKey,
-              JSON.stringify({ config: cfg, customFonts: fonts, customIcons: icons }),
-            );
-          } catch {
-            /* ignore storage quota errors */
-          }
-        },
-      )
-      .catch(() => {
-        /* keep default or cached look */
+    const loadFromServer = () => {
+      fetch(`${base}/v1/ui-toolkit?scope=${encodeURIComponent(scope)}&t=${Date.now()}`, {
+        credentials: "omit",
+        cache: "no-store",
       })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
+        .then((res) => (res.ok ? res.json() : null))
+        .then(
+          (
+            data: {
+              config?: unknown;
+              customFonts?: UiCustomFont[];
+              customIcons?: UiCustomIcon[];
+            } | null,
+          ) => {
+            if (!alive || !data) return;
+            const cfg = resolveUiToolkit(data.config);
+            const fonts = Array.isArray(data.customFonts) ? data.customFonts : [];
+            const icons = Array.isArray(data.customIcons) ? data.customIcons : [];
+            setConfig(cfg);
+            setCustomFonts(fonts);
+            setCustomIcons(icons);
+            applyToolkitToDocument(cfg, fonts);
+            try {
+              localStorage.setItem(
+                cacheKey,
+                JSON.stringify({ config: cfg, customFonts: fonts, customIcons: icons }),
+              );
+            } catch {
+              /* ignore storage quota errors */
+            }
+          },
+        )
+        .catch(() => {
+          /* keep default or cached look */
+        })
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+    };
+
+    loadFromServer();
+    const onUpdated = () => loadFromServer();
+    window.addEventListener("peebee-ui-toolkit-updated", onUpdated);
 
     return () => {
       alive = false;
+      window.removeEventListener("peebee-ui-toolkit-updated", onUpdated);
     };
   }, [apiBaseUrl, scope]);
 
