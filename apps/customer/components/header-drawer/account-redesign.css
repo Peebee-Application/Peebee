@@ -459,7 +459,7 @@ html[data-theme="dark"] .customer-drawer .a-toggle.is-on { background: #d4a52a; 
   position: fixed;
   inset: 0;
   z-index: 90;
-  font-family: var(--customer-drawer-font, "Roboto"), "Roboto", sans-serif;
+  font-family: var(--ui-font-primary);
   color: var(--d-ink);
 }
 html[data-theme="dark"] .acct-sheet-root {

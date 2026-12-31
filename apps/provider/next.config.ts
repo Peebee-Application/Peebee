@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { applyUiToolkitIconAlias } from "../../packages/shared/lucide-alias.mjs";
 import { securityHeaderRules } from "../../packages/shared/security-headers.mjs";
 
 const nextConfig: NextConfig = {
@@ -16,9 +17,9 @@ const nextConfig: NextConfig = {
     } : header);
     return [...rules, {source:"/identity",headers}];
   },
-  webpack(config) {
+  webpack(config, { webpack }) {
     config.resolve.extensionAlias = { ...(config.resolve.extensionAlias ?? {}), ".js": [".ts", ".tsx", ".js"] };
-    return config;
+    return applyUiToolkitIconAlias(config, webpack);
   },
 };
 

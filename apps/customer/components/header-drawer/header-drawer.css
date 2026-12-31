@@ -12,7 +12,7 @@
   --d-ico-bg: rgba(212, 165, 42, 0.16);
   --d-ico-fg: #7a5d06;
   --d-link: #7a5d06;
-  font-family: var(--customer-drawer-font, "Roboto"), "Roboto", sans-serif;
+  font-family: var(--ui-font-primary);
   font-feature-settings: "kern" 1;
 }
 
@@ -42,7 +42,7 @@ html[data-theme="dark"] .customer-drawer {
 
 .d-title {
   margin: 2px 0 2px;
-  font-family: var(--font-page-title), sans-serif;
+  font-family: var(--ui-font-primary);
   font-size: 30px;
   font-weight: 750;
   letter-spacing: -0.025em;

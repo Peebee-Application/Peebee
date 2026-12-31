@@ -418,7 +418,7 @@ select {
 .attention-progress::-moz-progress-bar { background: rgb(var(--color-gold)); border-radius: 999px; }
 
 /* Job content only: the shared brand header and default navigation stay intact. */
-.job-screen { display: flex; flex-direction: column; gap: 32px; padding: 32px 20px 24px; font-family: var(--font-rider-job), Roboto, sans-serif; }
+.job-screen { display: flex; flex-direction: column; gap: 32px; padding: 32px 20px 24px; font-family: var(--ui-font-primary); }
 .job-heading h1 { font-size: 30px; font-weight: 800; line-height: 1.18; overflow-wrap: anywhere; }
 .job-heading p { margin-top: 10px; font-size: 17px; color: rgb(var(--color-ink-500)); }
 .job-glass { border: 1px solid var(--border-faint-on-dark); border-radius: 28px; background: linear-gradient(135deg, rgb(255 255 255 / .045), transparent 65%), rgb(var(--color-black-700)); color: white; box-shadow: inset 0 1px 0 rgb(255 255 255 / .04), 0 8px 24px rgb(var(--color-black) / .08); backdrop-filter: blur(12px); }
@@ -441,7 +441,7 @@ select {
 .job-fare { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 24px; }
 .job-fare span { font-size: 17px; color: rgb(255 255 255 / .7); }
 .job-fare strong { font-size: 23px; font-weight: 750; font-variant-numeric: tabular-nums; margin-left: auto; }
-.job-primary, .job-action-content > button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 62px; border-radius: 18px; padding: 12px 16px; background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); font-family: var(--font-rider-job), Roboto, sans-serif; font-size: 18px; font-weight: 750; line-height: 1.2; text-align: center; box-shadow: none; }
+.job-primary, .job-action-content > button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 62px; border-radius: 18px; padding: 12px 16px; background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); font-family: var(--ui-font-primary); font-size: 18px; font-weight: 750; line-height: 1.2; text-align: center; box-shadow: none; }
 .job-primary svg { width: 26px; height: 26px; flex-shrink: 0; }
 .job-primary:disabled, .job-secondary:disabled, .job-action-content > button:disabled { opacity: .5; cursor: not-allowed; }
 .job-status { display: flex; flex-direction: column; align-items: center; gap: 24px; padding-block: 24px; }

@@ -566,7 +566,7 @@
 /* Four equal chips across the row. Labels stay 15px in Roboto so they are easy to read; the calendar icon
    is dropped so "Pick date" sits fully inside the last chip, clear of its rounded ends, even on a 360px phone. */
 .rr-route-days{gap:6px}
-.rr-route-days .rfx-chip{padding:0 3px;font-size:15px;font-family:Roboto,ui-sans-serif,system-ui,sans-serif}
+.rr-route-days .rfx-chip{padding:0 3px;font-size:15px;font-family: var(--ui-font-primary)}
 .rr-route-days .rfx-chip svg{display:none}
 /* Route title stays on one line beside the drivers pill. */
 .rfx .rr-title{flex-wrap:nowrap;white-space:nowrap;font-size:24px}

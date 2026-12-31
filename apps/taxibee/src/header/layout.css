@@ -7,7 +7,7 @@
 }
 
 .taxibee-roboto, #taxibee-header-slot .customer-header {
-  font-family: "Taxibee Roboto", Roboto, sans-serif;
+  font-family: var(--ui-font-primary);
 }
 #taxibee-header-slot {
   display: contents;

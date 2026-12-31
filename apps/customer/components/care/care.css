@@ -2,7 +2,7 @@
    black & gold, Roboto, 8px grid, 20px margins, the cream page with the gold blob. */
 .care{--care-pad:20px;position:relative;display:flex;flex-direction:column;gap:16px;padding:18px var(--care-pad) 40px;min-height:100%;color:var(--cc-ink);background-image:radial-gradient(75% 38% at 92% 4%,rgb(var(--color-gold)/.22),transparent 72%);background-repeat:no-repeat}
 :root[data-theme="dark"] .care{background-image:radial-gradient(75% 38% at 92% 4%,rgb(var(--color-gold)/.14),transparent 72%)}
-.care,.care *{font-family:var(--font-page-title),Roboto,ui-sans-serif,sans-serif;box-sizing:border-box}
+.care,.care *{font-family: var(--ui-font-primary);box-sizing:border-box}
 .care svg{flex:none}
 .care button{font:inherit;color:inherit;cursor:pointer}
 .care :is(button,a):focus-visible{outline:3px solid var(--cc-gold);outline-offset:2px}

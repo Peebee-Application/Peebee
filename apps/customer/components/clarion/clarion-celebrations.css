@@ -87,7 +87,7 @@
    evenly spaced calendar/choice controls and equal-size quick links. */
 .celebration-live > .celebration-live-hero{background-image:linear-gradient(90deg,rgb(12 10 9/.94),rgb(12 10 9/.70) 56%,rgb(12 10 9/.25)),url('/clarion/practice-wedding-cover.webp');background-size:cover;background-position:center 40%;justify-content:flex-end;min-height:220px}
 .celebration-hero-copy>svg{width:30px;height:30px;margin-bottom:12px;stroke-width:1.65}
-.celebration-hero-copy h2,.celebration-detail-head h1,.celebration-detail-head h2{font-family:var(--font-page-title),sans-serif;letter-spacing:-.025em;text-wrap:balance}
+.celebration-hero-copy h2,.celebration-detail-head h1,.celebration-detail-head h2{font-family: var(--ui-font-primary);letter-spacing:-.025em;text-wrap:balance}
 .celebration-hero-copy h2{font-size:clamp(1.65rem,5vw,2.2rem)}
 .celebration-detail-head p{align-items:flex-start;font-size:.9rem;line-height:1.5}
 .celebration-detail-head p>svg{width:18px;height:18px;stroke-width:1.8;margin-top:2px}

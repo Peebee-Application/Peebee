@@ -1,6 +1,6 @@
 /* All ten everyday objects share typography, live text and tap targets.
    AppShell's header/navigation are deliberately outside this scope. */
-.dh { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.dh { font-family: var(--ui-font-primary); }
 .dh h1,.dh h2,.dh a,.dh button { font-family: inherit; }
 .dh-greeting h1 { font-size: clamp(1.5rem, 6.5vw, 2rem); }
 .dh-controls { display:flex; align-items:center; justify-content:space-between; gap:12px; }

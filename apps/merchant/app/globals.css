@@ -44,7 +44,7 @@
 }
 
 html { font-size: 17px; }
-body { background: rgb(var(--cream)); color: rgb(var(--ink)); line-height: 1.55; font-family: var(--font-page-title), Roboto, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+body { background: rgb(var(--cream)); color: rgb(var(--ink)); line-height: 1.55; font-family: var(--ui-font-primary); -webkit-font-smoothing: antialiased; }
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea { background-color: rgb(var(--surface-input)); }
 .field-box { background-color: rgb(var(--surface-input)); }
 .field-box :is(input, select, textarea):not([type="checkbox"], [type="radio"]) { background-color: transparent; }

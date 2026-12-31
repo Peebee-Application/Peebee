@@ -3,6 +3,8 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
 import "./globals.css";
+import "@peebee/shared/ui-toolkit.css";
+import { UiToolkitProvider } from "@peebee/shared/ui-toolkit-provider";
 
 const adminFont = localFont({
   src: "../lib/fonts/roboto/Roboto.ttf",
@@ -68,9 +70,11 @@ export default function RootLayout({
         </Script>
         <ServiceWorkerRegister />
         <OfflineBanner />
-        <AuthProvider>
-          <AppShell><DataRefresh>{children}</DataRefresh></AppShell>
-        </AuthProvider>
+        <UiToolkitProvider apiBaseUrl={process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"} scope="admin">
+          <AuthProvider>
+            <AppShell><DataRefresh>{children}</DataRefresh></AppShell>
+          </AuthProvider>
+        </UiToolkitProvider>
         <InstallPrompt />
       </body>
     </html>

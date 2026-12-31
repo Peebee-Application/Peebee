@@ -30,7 +30,7 @@ import { getStoredToken } from "../../../lib/api";
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000").replace(/\/+$/, "");
 
 type EditorTab = "fonts" | "typography" | "icons" | "buttons" | "surfaces" | "colours";
-type TopSection = "customer" | "provider";
+type TopSection = "customer" | "provider" | "admin";
 
 const HEADING_KEYS: Array<{ key: "h1" | "h2" | "h3" | "h4" | "h5" | "p"; label: string; hint: string }> = [
   { key: "h1", label: "H1 — Page Title", hint: "Main screen headers (.page-title)" },
@@ -109,9 +109,11 @@ export default function UiToolkitPage() {
   const activeScope: UiToolkitScope =
     section === "customer"
       ? "customer"
-      : selectedProviderApp === "all"
-        ? "provider"
-        : `provider:${selectedProviderApp}`;
+      : section === "admin"
+        ? "admin"
+        : selectedProviderApp === "all"
+          ? "provider"
+          : `provider:${selectedProviderApp}`;
 
   const config = resolveEffectiveUiToolkit(bundle, activeScope);
 
@@ -120,15 +122,18 @@ export default function UiToolkitPage() {
     ? bundle.providerApps[selectedProviderApp]
     : undefined;
   const isInheriting =
+    (section === "admin" && bundle.unifyAdminWithCustomer) ||
     (section === "provider" && selectedProviderApp === "all" && bundle.unifyProviderWithCustomer) ||
     (isIndividualProvider && !providerOverrideEntry?.customEnabled);
 
   const scopeLabel =
     section === "customer"
       ? "Customer"
-      : selectedProviderApp === "all"
-        ? "Provider"
-        : PROVIDER_APP_LABELS[selectedProviderApp];
+      : section === "admin"
+        ? "Admin"
+        : selectedProviderApp === "all"
+          ? "Provider"
+          : PROVIDER_APP_LABELS[selectedProviderApp];
 
   function updateConfig(nextCfg: UiToolkitConfig) {
     setDirty(true);
@@ -136,6 +141,9 @@ export default function UiToolkitPage() {
     setBundle((prev) => {
       if (section === "customer") {
         return { ...prev, customer: nextCfg };
+      }
+      if (section === "admin") {
+        return { ...prev, unifyAdminWithCustomer: false, admin: nextCfg };
       }
       if (selectedProviderApp === "all") {
         // Editing base Provider unlocks custom Provider look automatically if still unified
@@ -166,6 +174,16 @@ export default function UiToolkitPage() {
       unifyProviderWithCustomer: unify,
       // Seed provider from customer the first time unification is switched off
       provider: !unify ? prev.provider ?? structuredClone(prev.customer) : prev.provider,
+    }));
+  }
+
+  function toggleUnifyAdmin(unify: boolean) {
+    setDirty(true);
+    setFeedback(null);
+    setBundle((prev) => ({
+      ...prev,
+      unifyAdminWithCustomer: unify,
+      admin: !unify ? prev.admin ?? structuredClone(prev.customer) : prev.admin,
     }));
   }
 
@@ -324,29 +342,62 @@ export default function UiToolkitPage() {
             >
               Provider App
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === "admin"}
+              onClick={() => setSection("admin")}
+              className="whitespace-nowrap px-4 py-2 text-xs font-bold"
+            >
+              Admin App
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => toggleUnify(!bundle.unifyProviderWithCustomer)}
-            className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold transition ${
-              bundle.unifyProviderWithCustomer
-                ? "border-gold bg-gold/15 text-ink"
-                : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500"
-            }`}
-          >
-            {bundle.unifyProviderWithCustomer ? (
-              <>
-                <Link2 className="h-3.5 w-3.5 text-gold" />
-                Unified: Customer &amp; Provider share one look
-              </>
-            ) : (
-              <>
-                <Unlink2 className="h-3.5 w-3.5" />
-                Separate looks: Custom Provider style enabled
-              </>
-            )}
-          </button>
+          {section === "admin" ? (
+            <button
+              type="button"
+              onClick={() => toggleUnifyAdmin(!bundle.unifyAdminWithCustomer)}
+              className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold transition ${
+                bundle.unifyAdminWithCustomer
+                  ? "border-gold bg-gold/15 text-ink"
+                  : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500"
+              }`}
+            >
+              {bundle.unifyAdminWithCustomer ? (
+                <>
+                  <Link2 className="h-3.5 w-3.5 text-gold" />
+                  Unified: Admin &amp; Customer share one look
+                </>
+              ) : (
+                <>
+                  <Unlink2 className="h-3.5 w-3.5" />
+                  Separate look: Custom Admin style enabled
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => toggleUnify(!bundle.unifyProviderWithCustomer)}
+              className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold transition ${
+                bundle.unifyProviderWithCustomer
+                  ? "border-gold bg-gold/15 text-ink"
+                  : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500"
+              }`}
+            >
+              {bundle.unifyProviderWithCustomer ? (
+                <>
+                  <Link2 className="h-3.5 w-3.5 text-gold" />
+                  Unified: Customer &amp; Provider share one look
+                </>
+              ) : (
+                <>
+                  <Unlink2 className="h-3.5 w-3.5" />
+                  Separate looks: Custom Provider style enabled
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Individual Provider App Switcher */}

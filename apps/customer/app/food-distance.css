@@ -1,6 +1,6 @@
 /* Eat home "Within N km" sheet (components/food/DeliveryDistanceSheet.tsx). Home's finish: the store-details sheet surface,
    22px heading, soft surface cards, gold pill. Existing tokens only; the blue "you are here" dot is the map convention. */
-.fd-root{position:fixed;inset:0;z-index:60;font-family:var(--font-page-title),Roboto,system-ui,sans-serif;color:rgb(var(--color-ink))}
+.fd-root{position:fixed;inset:0;z-index:60;font-family: var(--ui-font-primary);color:rgb(var(--color-ink))}
 .fd-dim{position:absolute;inset:0;background:rgba(10,10,10,.38);animation:fd-fade 220ms ease both}
 .fd-sheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:28rem;max-height:calc(100dvh - 72px);display:flex;flex-direction:column;overflow:hidden;isolation:isolate;
   padding:0 16px calc(22px + env(safe-area-inset-bottom));border-radius:32px 32px 0 0;

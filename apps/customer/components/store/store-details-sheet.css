@@ -1,6 +1,6 @@
 /* Store details sheet (/store/[id] avatar). Home's finish: .ph-preferences sheet, .ph-list-rows cards,
    .ph-primary gold pill, .ph-icon-chip, Roboto page-title font. Existing tokens only. */
-.ss-root { position: fixed; inset: 0; z-index: 39; font-family: var(--font-page-title), Roboto, system-ui, sans-serif; color: rgb(var(--color-ink)); }
+.ss-root { position: fixed; inset: 0; z-index: 39; font-family: var(--ui-font-primary); color: rgb(var(--color-ink)); }
 .ss-dim { position: absolute; inset: 0; background: rgba(10, 10, 10, .34); animation: ss-fade 220ms ease both; }
 .ss-sheet {
   position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 28rem;
