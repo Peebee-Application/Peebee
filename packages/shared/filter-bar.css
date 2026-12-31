@@ -72,6 +72,8 @@
   background: rgb(var(--color-cream-100, 241 238 228));
   border: 1px solid var(--border-faint, rgba(10, 10, 10, 0.08));
   overflow: hidden;
+  isolation: isolate;
+  clip-path: inset(0 round 20px);
   display: flex;
   align-items: center;
   padding: 5px;
@@ -82,6 +84,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  border-radius: 15px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
@@ -125,6 +128,7 @@
   top: 4px;
   right: 4px;
   bottom: 4px;
+  z-index: 2;
   width: 51px;
   border-radius: 16px;
   background: rgb(var(--surface-input, 255 255 255));
@@ -168,6 +172,7 @@
   padding-right: 8px;
   z-index: 2;
   border: 0;
+  border-radius: 19px 0 0 19px;
   background: linear-gradient(90deg, rgb(var(--color-cream-100, 241 238 228) / 0.72) 60%, rgb(var(--color-cream-100, 241 238 228) / 0) 100%);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
