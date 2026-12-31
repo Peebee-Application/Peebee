@@ -111,7 +111,7 @@
 
 body {
   @apply antialiased text-ink;
-  font-family: var(--font-admin-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--ui-font-primary);
   background-color: rgb(var(--color-cream));
 }
 

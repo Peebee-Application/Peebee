@@ -401,8 +401,8 @@ html:has(.customer-chrome) .customer-chrome .customer-header {
 }
 
 /* ---- Provider pv-* chrome pieces (moved from apps/provider/app/provider-ui.css) ---- */
-.provider-host, .pv-shell { font-family: var(--font-page-title), Roboto, system-ui, sans-serif; }
-.pv-shell { min-height: 100dvh; background: rgb(var(--cream)); color: rgb(var(--ink)); font-family: var(--font-page-title), Roboto, system-ui, sans-serif; }
+.provider-host, .pv-shell { font-family: var(--ui-font-primary); }
+.pv-shell { min-height: 100dvh; background: rgb(var(--cream)); color: rgb(var(--ink)); font-family: var(--ui-font-primary); }
 .pv-skip { position: absolute; left: -999px; top: 8px; z-index: 100; padding: 10px 16px; border-radius: 999px; background: rgb(var(--surface-card)); }
 .pv-skip:focus { left: 12px; }
 .pv-flip { transform: scaleX(-1); }

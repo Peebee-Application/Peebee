@@ -45,11 +45,11 @@ import {
 import { useRegisterNavBack, useRegisterNavPrimaryAction } from "../../lib/nav-primary-action";
 import { isCustomerUiPractice } from "../../lib/practice/mode";
 
-function IconBadge({ biller, size = 40 }: { biller: Biller; size?: number }) {
+function IconBadge({ biller, size = 44 }: { biller: Biller; size?: number }) {
   const Icon = biller.icon;
   return (
-    <span className="b-badge" style={{ width: size, height: size }}>
-      <Icon size={Math.round(size * 0.5)} strokeWidth={1.75} />
+    <span className="b-badge ui-icon-badge" style={{ width: size, height: size }}>
+      <Icon size={Math.round(size * 0.54)} />
     </span>
   );
 }

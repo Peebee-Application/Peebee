@@ -1,6 +1,6 @@
 /* Product page (/product/[id]). Home's finish: hero gallery with scrims, glass buttons and dots, a curved cream
    sheet, 24px cards, gold primary with glow. Existing tokens only; dark mode follows :root[data-theme="dark"]. */
-.pdp { --pdp-w: 28rem; position: relative; max-width: var(--pdp-w); margin: 0 auto; min-height: 100vh; padding-bottom: calc(150px + env(safe-area-inset-bottom)); color: rgb(var(--color-ink)); font-family: var(--font-page-title, inherit); }
+.pdp { --pdp-w: 28rem; position: relative; max-width: var(--pdp-w); margin: 0 auto; min-height: 100vh; padding-bottom: calc(150px + env(safe-area-inset-bottom)); color: rgb(var(--color-ink)); font-family: var(--ui-font-primary); }
 .pdp button { font: inherit; color: inherit; }
 
 /* gallery */

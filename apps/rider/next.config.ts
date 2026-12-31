@@ -1,5 +1,6 @@
 import { withProviderZone } from "../../packages/shared/provider-zone.mjs";
 import type { NextConfig } from "next";
+import { applyUiToolkitIconAlias } from "../../packages/shared/lucide-alias.mjs";
 // Plain .mjs shared by all three apps — see that file for what the policy
 // does and doesn't cover.
 import { securityHeaderRules } from "../../packages/shared/security-headers.mjs";
@@ -16,7 +17,7 @@ const nextConfig: NextConfig = {
       dev: process.env.NODE_ENV === "development",
     });
   },
-  webpack(config) {
+  webpack(config, { webpack }) {
     // @peebee/shared uses explicit ".js" extensions on relative imports (required by
     // its NodeNext consumer, apps/api) even though the files are ".ts" — teach
     // webpack to resolve those the way Node's ESM loader does.
@@ -24,7 +25,7 @@ const nextConfig: NextConfig = {
       ...(config.resolve.extensionAlias ?? {}),
       ".js": [".ts", ".tsx", ".js"],
     };
-    return config;
+    return applyUiToolkitIconAlias(config, webpack);
   },
 };
 

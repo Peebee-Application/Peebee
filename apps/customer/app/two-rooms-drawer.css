@@ -32,7 +32,7 @@
   grid-template-columns: 96px minmax(0, 1fr);
   color: var(--trd-ink);
   background: var(--trd-bg);
-  font-family: var(--font-page-title), Roboto, system-ui, sans-serif;
+  font-family: var(--ui-font-primary);
 }
 :root[data-theme="dark"] .trd {
   --trd-card: var(--trd-tile);

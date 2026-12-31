@@ -141,7 +141,7 @@
 /* Settings (/settings): the customer app's Settings look — grouped cards and select-card choices
    (apps/customer/app/globals.css .home-card / .select-card), drawn with Provider's pv tokens. */
 .pv-settings { display: grid; gap: 20px; align-content: start; padding-top: 24px; }
-.pv-settings .page-title { font-family: var(--font-page-title), Roboto, sans-serif; font-weight: 750; letter-spacing: -.025em; }
+.pv-settings .page-title { font-family: var(--ui-font-primary); font-weight: 750; letter-spacing: -.025em; }
 .pv-set-card { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--border-faint); border-radius: var(--radius-card); background: rgb(var(--surface-card)); box-shadow: var(--shadow-card); }
 .pv-set-heading { margin: 0; font-size: 14px; font-weight: 650; color: rgb(var(--ink)); }
 .pv-set-grid { display: grid; gap: 8px; }

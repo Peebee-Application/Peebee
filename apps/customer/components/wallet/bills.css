@@ -71,9 +71,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
-  background: var(--b-muted);
-  color: var(--b-gold);
+  border-radius: var(--ui-icon-badge-radius, 9999px);
+  background: var(--ui-icon-badge-bg, rgb(var(--color-gold) / 0.14));
+  color: var(--ui-icon-color, rgb(var(--color-ink)));
+  border: var(--ui-icon-badge-border, none);
   flex-shrink: 0;
 }
 

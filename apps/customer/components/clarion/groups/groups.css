@@ -1,5 +1,5 @@
 /* Clarion Groups — approved black and gold redesign (light: white, dark: charcoal). */
-.gx, .gx-sheet, .pb-side.gx-side, .gx-modal-root .pb-modal { font-family: var(--font-page-title), Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+.gx, .gx-sheet, .pb-side.gx-side, .gx-modal-root .pb-modal { font-family: var(--ui-font-primary); -webkit-font-smoothing: antialiased; }
 :root[data-theme="dark"] .gx, :root[data-theme="dark"] .gx-sheet, :root[data-theme="dark"] .pb-side.gx-side, :root[data-theme="dark"] .pb-modal-layer:has(.gx-modal) {
   --pb-card: #1f1f1f; --pb-sheet: #1b1b1b; --pb-ink: #f2f2f2; --pb-mute: #a8a8a8; --pb-line: rgb(255 255 255 / 0.09); --pb-soft: rgb(255 255 255 / 0.06);
 }

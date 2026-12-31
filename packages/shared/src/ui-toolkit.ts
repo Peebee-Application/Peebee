@@ -862,7 +862,7 @@ export const PROVIDER_APP_LABELS: Record<ProviderAppKey, string> = {
   studio: "Creator Studio",
 };
 
-export type UiToolkitScope = "customer" | "provider" | `provider:${ProviderAppKey}`;
+export type UiToolkitScope = "customer" | "provider" | "admin" | `provider:${ProviderAppKey}`;
 
 export type ProviderAppUiOverride = {
   customEnabled: boolean;
@@ -872,18 +872,24 @@ export type ProviderAppUiOverride = {
 export type UiToolkitBundle = {
   /** When true, the Provider App inherits the exact Customer App look. */
   unifyProviderWithCustomer: boolean;
+  /** When true, the Admin App inherits the exact Customer App look. */
+  unifyAdminWithCustomer: boolean;
   /** Base Customer App design (defaults to Peebee Home). */
   customer: UiToolkitConfig;
   /** Provider App base design (used when unifyProviderWithCustomer is false). */
   provider: UiToolkitConfig;
+  /** Admin App design (used when unifyAdminWithCustomer is false). */
+  admin: UiToolkitConfig;
   /** Per-individual-provider-app overrides (only active when customEnabled is true). */
   providerApps: Partial<Record<ProviderAppKey, ProviderAppUiOverride>>;
 };
 
 export const DEFAULT_UI_TOOLKIT_BUNDLE: UiToolkitBundle = {
   unifyProviderWithCustomer: true,
+  unifyAdminWithCustomer: true,
   customer: DEFAULT_UI_TOOLKIT,
   provider: DEFAULT_UI_TOOLKIT,
+  admin: DEFAULT_UI_TOOLKIT,
   providerApps: {},
 };
 
@@ -895,17 +901,24 @@ export function resolveUiToolkitBundle(raw: unknown): UiToolkitBundle {
     const migrated = resolveUiToolkit(r);
     return {
       unifyProviderWithCustomer: true,
+      unifyAdminWithCustomer: true,
       customer: migrated,
       provider: structuredClone(migrated),
+      admin: structuredClone(migrated),
       providerApps: {},
     };
   }
 
   const customer = resolveUiToolkit(r.customer);
   const provider = resolveUiToolkit(r.provider ?? r.customer);
+  const admin = resolveUiToolkit(r.admin ?? r.customer);
   const unifyProviderWithCustomer =
     typeof r.unifyProviderWithCustomer === "boolean"
       ? r.unifyProviderWithCustomer
+      : true;
+  const unifyAdminWithCustomer =
+    typeof r.unifyAdminWithCustomer === "boolean"
+      ? r.unifyAdminWithCustomer
       : true;
 
   const providerApps: Partial<Record<ProviderAppKey, ProviderAppUiOverride>> = {};
@@ -922,14 +935,16 @@ export function resolveUiToolkitBundle(raw: unknown): UiToolkitBundle {
 
   return {
     unifyProviderWithCustomer,
+    unifyAdminWithCustomer,
     customer,
     provider,
+    admin,
     providerApps,
   };
 }
 
 export function isValidUiToolkitScope(scope: unknown): scope is UiToolkitScope {
-  if (scope === "customer" || scope === "provider") return true;
+  if (scope === "customer" || scope === "provider" || scope === "admin") return true;
   if (typeof scope === "string" && scope.startsWith("provider:")) {
     const key = scope.slice("provider:".length);
     return (PROVIDER_APP_KEYS as readonly string[]).includes(key);
@@ -940,6 +955,7 @@ export function isValidUiToolkitScope(scope: unknown): scope is UiToolkitScope {
 /**
  * Resolves the effective UiToolkitConfig for a given app scope:
  * - "customer" -> bundle.customer
+ * - "admin" -> unified ? bundle.customer : bundle.admin
  * - "provider" -> unified ? bundle.customer : bundle.provider
  * - "provider:<key>" -> if customEnabled, that app's config; else effective "provider"
  */
@@ -948,6 +964,7 @@ export function resolveEffectiveUiToolkit(
   scope: UiToolkitScope = "customer",
 ): UiToolkitConfig {
   if (scope === "customer") return bundle.customer;
+  if (scope === "admin") return bundle.unifyAdminWithCustomer ? bundle.customer : bundle.admin;
   const baseProvider = bundle.unifyProviderWithCustomer ? bundle.customer : bundle.provider;
   if (scope === "provider") return baseProvider;
   const key = scope.slice("provider:".length) as ProviderAppKey;

@@ -79,7 +79,7 @@
 }
 
 /* ---------- Type (Roboto) ---------- */
-.pv-title, .pz-title { margin: 0; font-family: var(--font-page-title), Roboto, sans-serif; font-size: 30px; font-weight: 750; line-height: 1.15; letter-spacing: -.025em; color: rgb(var(--color-ink)); overflow-wrap: anywhere; }
+.pv-title, .pz-title { margin: 0; font-family: var(--ui-font-primary); font-size: 30px; font-weight: 750; line-height: 1.15; letter-spacing: -.025em; color: rgb(var(--color-ink)); overflow-wrap: anywhere; }
 @media (max-width: 374px) { .pv-title, .pz-title { font-size: 28px; } }
 .pv-kicker, .pz-kicker { margin: 0 0 2px; color: rgb(var(--color-ink-500)); font-size: 14px; font-weight: 600; }
 .pv-h2, .pv-section-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; color: rgb(var(--color-ink)); }

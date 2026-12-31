@@ -115,7 +115,7 @@ body {
   background-color: rgb(var(--color-cream));
   color: rgb(var(--color-ink));
   line-height: 1.5;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Google Sans", Inter, sans-serif;
+  font-family: var(--ui-font-primary);
   min-height: 100dvh;
 }
 

@@ -169,7 +169,7 @@
 }
 .pb-heading h2,
 .pb-empty h2 {
-  font-family: var(--font-page-title, inherit);
+  font-family: var(--ui-font-primary);
   font-size: 1.32rem;
   font-weight: 750;
   line-height: 1.2;

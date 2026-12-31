@@ -28,7 +28,7 @@ html {
 body {
   background: rgb(var(--color-cream));
   color: rgb(var(--color-ink));
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Google Sans", Inter, sans-serif;
+  font-family: var(--ui-font-primary);
   min-height: 100vh;
   /* A TV browser can leave less room than a full 1080p screen, so a page that is taller than the window scrolls (focus moves it) rather than being cut off. */
   overflow-x: hidden;

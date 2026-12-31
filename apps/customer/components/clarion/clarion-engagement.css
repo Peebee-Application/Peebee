@@ -33,7 +33,7 @@
   background: var(--dish-rv-bg); color: rgb(var(--dish-rv-ink));
   box-shadow: 0 -18px 50px rgb(0 0 0 / .28);
   overflow: hidden;
-  font-family: var(--font-page-title), Roboto, sans-serif;
+  font-family: var(--ui-font-primary);
   animation: clr-eng-up .32s cubic-bezier(.2, .9, .25, 1);
 }
 :root[data-theme="dark"] .clr-eng-sheet {

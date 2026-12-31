@@ -225,7 +225,7 @@
 }
 
 .cp-pet-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--ui-font-mono);
   font-size: 13px;
   font-weight: 700;
   padding: 2px 6px;
@@ -403,7 +403,7 @@
 /* ── Redesign (Dec 2026): shared controls, nav-driven actions, no native inputs ── */
 .cp-pet-wrap.cc,.cp-pet-ccsheet,.cp-pet-drawer-layer{--cp-gold:var(--cc-gold);--cp-ink:var(--cc-ink);--cp-card:var(--cc-card);--cp-muted:var(--cc-soft,rgb(var(--surface-muted)));--cp-faint:var(--cc-mute)}
 .cp-pet-wrap.cc{gap:16px;padding-bottom:24px}
-.cp-pet-wrap.cc h2{font-family:var(--font-page-title),Roboto,sans-serif}
+.cp-pet-wrap.cc h2{font-family: var(--ui-font-primary)}
 .cp-pet-step-title{margin:0}
 .cp-pet-sub{margin:-8px 0 0;color:var(--cp-faint);font-weight:600}
 .cp-pet-wizard.cc,.cp-pet-wizard .cp-pet-wizard{background:none;padding:0}

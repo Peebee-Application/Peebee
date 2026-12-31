@@ -19,7 +19,7 @@
 
 /* Canonical customer app page title: title-only, uniform font, size, weight, and left alignment. */
 .page-title {
-  font-family: var(--font-page-title), sans-serif;
+  font-family: var(--ui-font-primary);
   font-size: 30px;
   font-weight: 750;
   line-height: 1.15;
@@ -2594,7 +2594,7 @@ html[data-theme="dark"] .customer-drawer {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--ui-font-mono);
   font-size: 15px;
   font-weight: 900;
   line-height: 1;

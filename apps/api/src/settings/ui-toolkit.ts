@@ -236,6 +236,8 @@ uiToolkitRoutes.post(
 
     if (body.scope === "provider") {
       next.provider = homeDef();
+    } else if (body.scope === "admin") {
+      next.admin = homeDef();
     } else if (body.scope && isValidUiToolkitScope(body.scope) && body.scope.startsWith("provider:")) {
       const key = body.scope.slice("provider:".length) as ProviderAppKey;
       next.providerApps[key] = { customEnabled: false, config: homeDef() };
@@ -243,8 +245,10 @@ uiToolkitRoutes.post(
       next.customer = homeDef();
     } else {
       next.unifyProviderWithCustomer = true;
+      next.unifyAdminWithCustomer = true;
       next.customer = homeDef();
       next.provider = homeDef();
+      next.admin = homeDef();
       next.providerApps = {};
     }
 

@@ -14,7 +14,7 @@
   --table-heading-text: rgb(var(--color-cream));
   --table-footer-fill: color-mix(in srgb, var(--gold) 13%, rgb(var(--surface-card)));
   --table-total-text: color-mix(in srgb, var(--gold) 52%, var(--ink));
-  font-family: "Instrument Sans", system-ui, sans-serif;
+  font-family: var(--ui-font-primary);
   background: rgb(var(--color-cream-100));
   color: var(--ink);
 }

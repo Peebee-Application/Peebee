@@ -2,7 +2,7 @@
 
 :root{--cc-ink:rgb(var(--color-ink));--cc-gold:rgb(var(--color-gold));--cc-goldtx:#9A7A12;--cc-card:rgb(var(--surface-card));--cc-mute:rgb(var(--color-ink-500));--cc-line:rgb(16 38 65/.1);--cc-soft:rgb(16 38 65/.05);--cc-char:#3B3F46;--cc-on:rgb(201 162 39/.13);--cc-red:#D93A3F;--cc-green:#1F8A5B}
 :root[data-theme=dark]{--cc-gold:rgb(224 185 61);--cc-goldtx:#E0B93D;--cc-line:rgb(255 255 255/.1);--cc-soft:rgb(255 255 255/.06);--cc-char:#30343B;--cc-on:rgb(224 185 61/.14);--cc-red:#FF6B6E;--cc-green:#4CC38A}
-.cc-root,.cc-root *,.cc,.cc *{font-family:var(--font-page-title),Roboto,ui-sans-serif,sans-serif;box-sizing:border-box;-webkit-font-smoothing:antialiased}
+.cc-root,.cc-root *,.cc,.cc *{font-family: var(--ui-font-primary);box-sizing:border-box;-webkit-font-smoothing:antialiased}
 .cc{display:flex;flex-direction:column;gap:16px;color:var(--cc-ink)}
 .cc svg{flex:none}
 .cc-gap8{display:flex;flex-direction:column;gap:8px}
