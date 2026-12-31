@@ -30,9 +30,177 @@ export type CredentialFieldDef = {
   exactLength?: number;
 };
 
+import type { PaymentCapability } from "@peebee/shared";
+
+export const PROVIDER_CAPABILITIES: Record<PaymentProviderIdentity, PaymentCapability[]> = {
+  pesapal: ["collection"],
+  rukapay: ["collection", "disbursement", "bills"],
+  payway: ["collection", "disbursement", "bills"],
+  interswitch: ["collection", "disbursement", "bills"],
+  flutterwave: ["collection", "bills"],
+  mtn: ["collection", "disbursement"],
+  airtel: ["collection"],
+  yo: ["collection", "disbursement"],
+};
+
 /** What each aggregator's real API actually needs — see wire.ts in each
  * provider's own folder for how these get used. */
 export const PROVIDER_CREDENTIAL_FIELDS: Record<PaymentProviderIdentity, CredentialFieldDef[]> = {
+  pesapal: [
+    {
+      key: "consumerKey",
+      label: "Consumer key",
+      secret: false,
+      required: true,
+      envVar: "PESAPAL_CONSUMER_KEY",
+      helpText: "From your Pesapal v3 merchant dashboard.",
+    },
+    {
+      key: "consumerSecret",
+      label: "Consumer secret",
+      secret: true,
+      required: true,
+      envVar: "PESAPAL_CONSUMER_SECRET",
+    },
+    {
+      key: "ipnId",
+      label: "IPN ID",
+      secret: false,
+      required: false,
+      envVar: "PESAPAL_IPN_ID",
+      helpText: "Registered Instant Payment Notification URL ID from Pesapal v3.",
+    },
+    {
+      key: "targetEnv",
+      label: "Environment",
+      secret: false,
+      required: false,
+      placeholder: "sandbox",
+      envVar: "PESAPAL_TARGET_ENV",
+      helpText: '"sandbox" or "production" — defaults to sandbox if left blank.',
+    },
+  ],
+  rukapay: [
+    {
+      key: "apiKey",
+      label: "API key",
+      secret: false,
+      required: true,
+      envVar: "RUKAPAY_API_KEY",
+      helpText: "From your RukaPay developer dashboard.",
+    },
+    {
+      key: "secretKey",
+      label: "Secret key",
+      secret: true,
+      required: true,
+      envVar: "RUKAPAY_SECRET_KEY",
+    },
+    {
+      key: "merchantId",
+      label: "Merchant ID",
+      secret: false,
+      required: false,
+      envVar: "RUKAPAY_MERCHANT_ID",
+    },
+    {
+      key: "webhookSecret",
+      label: "Webhook secret",
+      secret: true,
+      required: false,
+      envVar: "RUKAPAY_WEBHOOK_SECRET",
+    },
+    {
+      key: "targetEnv",
+      label: "Environment",
+      secret: false,
+      required: false,
+      placeholder: "sandbox",
+      envVar: "RUKAPAY_TARGET_ENV",
+      helpText: '"sandbox" or "production" — defaults to sandbox if left blank.',
+    },
+  ],
+  payway: [
+    {
+      key: "clientId",
+      label: "Client ID",
+      secret: false,
+      required: true,
+      envVar: "PAYWAY_CLIENT_ID",
+      helpText: "From your PayWay Uganda integration profile.",
+    },
+    {
+      key: "username",
+      label: "API username",
+      secret: false,
+      required: true,
+      envVar: "PAYWAY_USERNAME",
+    },
+    {
+      key: "password",
+      label: "API password",
+      secret: true,
+      required: true,
+      envVar: "PAYWAY_PASSWORD",
+    },
+    {
+      key: "webhookSecret",
+      label: "Webhook secret",
+      secret: true,
+      required: false,
+      envVar: "PAYWAY_WEBHOOK_SECRET",
+    },
+    {
+      key: "targetEnv",
+      label: "Environment",
+      secret: false,
+      required: false,
+      placeholder: "sandbox",
+      envVar: "PAYWAY_TARGET_ENV",
+      helpText: '"sandbox" or "production" — defaults to sandbox if left blank.',
+    },
+  ],
+  interswitch: [
+    {
+      key: "clientId",
+      label: "Client ID",
+      secret: false,
+      required: true,
+      envVar: "INTERSWITCH_CLIENT_ID",
+      helpText: "From your Interswitch / Quickteller Developer Console.",
+    },
+    {
+      key: "clientSecret",
+      label: "Client secret",
+      secret: true,
+      required: true,
+      envVar: "INTERSWITCH_CLIENT_SECRET",
+    },
+    {
+      key: "terminalId",
+      label: "Terminal ID",
+      secret: false,
+      required: false,
+      envVar: "INTERSWITCH_TERMINAL_ID",
+      helpText: "Required for Quickteller bill payment requests.",
+    },
+    {
+      key: "webhookSecret",
+      label: "Webhook secret",
+      secret: true,
+      required: false,
+      envVar: "INTERSWITCH_WEBHOOK_SECRET",
+    },
+    {
+      key: "targetEnv",
+      label: "Environment",
+      secret: false,
+      required: false,
+      placeholder: "sandbox",
+      envVar: "INTERSWITCH_TARGET_ENV",
+      helpText: '"sandbox" or "production" — defaults to sandbox if left blank.',
+    },
+  ],
   yo: [
     {
       key: "apiUsername",

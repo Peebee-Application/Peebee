@@ -2519,7 +2519,70 @@ export type WalletUsageReport = {
  * "flutterwave" go through those aggregators; "mtn" and "airtel" talk
  * directly to each telco's own API instead (see
  * apps/api/src/payments/{mtn,airtel}/wire.ts). */
-export type PaymentProviderIdentity = "yo" | "flutterwave" | "mtn" | "airtel";
+export const PAYMENT_PROVIDER_IDENTITIES = [
+  "pesapal",
+  "rukapay",
+  "payway",
+  "interswitch",
+  "flutterwave",
+  "mtn",
+  "airtel",
+  "yo",
+] as const;
+
+export type PaymentProviderIdentity = (typeof PAYMENT_PROVIDER_IDENTITIES)[number];
+
+export type PaymentCapability = "collection" | "disbursement" | "bills";
+
+export type PaymentScopeType = "global" | "module" | "unit";
+
+export type PaymentScopeDef = {
+  key: string;
+  label: string;
+  module?: string;
+};
+
+/** Top-level Peebee modules that can be routed to a dedicated aggregator key profile. */
+export const PAYMENT_MODULES: readonly PaymentScopeDef[] = [
+  { key: "eat", label: "Eat" },
+  { key: "buy", label: "Buy" },
+  { key: "ride", label: "Move / Ride" },
+  { key: "wallet", label: "Wallet" },
+  { key: "bills", label: "Bills" },
+  { key: "work", label: "Work" },
+  { key: "learn", label: "Learn" },
+  { key: "care", label: "Care" },
+  { key: "spaces", label: "Spaces" },
+] as const;
+
+/** Individual units inside modules that can override their parent module's key profile. */
+export const PAYMENT_UNITS: readonly PaymentScopeDef[] = [
+  { key: "eat.restaurants", label: "Restaurants", module: "eat" },
+  { key: "eat.cafes", label: "Cafes", module: "eat" },
+  { key: "eat.bakeries", label: "Bakeries", module: "eat" },
+  { key: "eat.kitchens", label: "Kitchens", module: "eat" },
+  { key: "eat.juices", label: "Juices", module: "eat" },
+  { key: "eat.streetfood", label: "Street Food", module: "eat" },
+  { key: "buy.groceries", label: "Groceries", module: "buy" },
+  { key: "buy.pharmacy", label: "Pharmacy", module: "buy" },
+  { key: "buy.hardware", label: "Hardware", module: "buy" },
+  { key: "buy.stores", label: "Stores", module: "buy" },
+  { key: "buy.gas", label: "Gas", module: "buy" },
+  { key: "ride.boda", label: "Boda", module: "ride" },
+  { key: "ride.car", label: "Car", module: "ride" },
+  { key: "ride.carpool", label: "Carpool", module: "ride" },
+  { key: "ride.deliver", label: "Delivery", module: "ride" },
+  { key: "bills.utilities", label: "Utilities (UEDCL / NWSC)", module: "bills" },
+  { key: "bills.airtime", label: "Airtime & Data", module: "bills" },
+  { key: "bills.pay_tv", label: "Pay TV", module: "bills" },
+  { key: "bills.internet", label: "Internet / Fiber", module: "bills" },
+  { key: "bills.solar", label: "Solar PAYG", module: "bills" },
+  { key: "bills.school", label: "SchoolPay", module: "bills" },
+  { key: "bills.gov", label: "Gov (URA / KCCA / NSSF)", module: "bills" },
+  { key: "wallet.topup", label: "Wallet Top-up", module: "wallet" },
+  { key: "wallet.withdrawal", label: "Wallet Withdrawal", module: "wallet" },
+  { key: "wallet.transfers", label: "Wallet Transfers", module: "wallet" },
+] as const;
 
 /** One credential field's admin-facing status — never the value itself,
  * just enough to render a form and show what's already set. */
@@ -2538,6 +2601,8 @@ export type PaymentProviderInfo = {
   displayName: string;
   configured: boolean;
   supportsDisbursement: boolean;
+  supportsBills?: boolean;
+  capabilities?: PaymentCapability[];
   active: boolean;
   /** Position in the admin's priority order, or -1 if not active. */
   priority: number;
@@ -2547,6 +2612,55 @@ export type PaymentProviderInfo = {
    * requirements — see apps/api/src/payments/credentials.ts) and whether
    * each is currently set, DB-stored or env-var fallback alike. */
   credentialFields: PaymentCredentialFieldStatus[];
+};
+
+export type PaymentProfileInfo = {
+  id: string;
+  provider: PaymentProviderIdentity;
+  providerDisplayName: string;
+  label: string;
+  environment: "live" | "sandbox";
+  isDefault: boolean;
+  enabled: boolean;
+  notes?: string | null;
+  configured: boolean;
+  testMode: boolean;
+  supportsDisbursement: boolean;
+  supportsBills: boolean;
+  credentialFields: PaymentCredentialFieldStatus[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PaymentRoutingRule = {
+  id: string;
+  scopeType: PaymentScopeType;
+  scopeKey: string;
+  profileId: string;
+  profileLabel: string;
+  provider: PaymentProviderIdentity;
+  priority: number;
+  enabled: boolean;
+  updatedAt: string;
+};
+
+export type PaymentRoutingResolution = {
+  matchedScopeType: PaymentScopeType | "legacy_default" | "none";
+  matchedScopeKey: string | null;
+  profileId: string | null;
+  profileLabel: string | null;
+  provider: PaymentProviderIdentity | null;
+  configured: boolean;
+  testMode: boolean;
+  reason: string;
+};
+
+export type PaymentRoutingOverview = {
+  schemaReady: boolean;
+  profiles: PaymentProfileInfo[];
+  rules: PaymentRoutingRule[];
+  modules: PaymentScopeDef[];
+  units: PaymentScopeDef[];
 };
 
 export type CreateListBody = {

@@ -1,7 +1,7 @@
 "use client";
 
 /** Wallet gold-track tabs, in display order. `home` in a URL still means Central. */
-export const WALLET_TABS = ["central", "topup", "send", "give", "accounts", "transactions", "recipients"] as const;
+export const WALLET_TABS = ["central", "topup", "send", "bills", "give", "accounts", "transactions", "recipients"] as const;
 export type WalletTab = (typeof WALLET_TABS)[number];
 
 const listeners = new Set<() => void>();
@@ -36,6 +36,7 @@ export function setWalletTab(next: WalletTab | "home") {
 
 export function walletTabHref(next: WalletTab | "home"): string {
   const resolved = parseWalletTab(next);
+  if (resolved === "bills") return "/wallet/bills";
   if (resolved === "give") return "/give";
   return resolved === "central" ? "/wallet" : `/wallet?tab=${resolved}`;
 }

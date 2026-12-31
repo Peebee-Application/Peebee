@@ -87,6 +87,7 @@ import { walletAccountRoutes } from "./wallet/accounts-routes.js";
 import { purposeAccountRoutes } from "./wallet/purpose-accounts.js";
 import { clearanceRequestRoutes } from "./wallet/clearance-requests.js";
 import { walletRoutes } from "./wallet/routes.js";
+import { billRoutes } from "./bills/routes.js";
 import { providerTransferRoutes } from "./wallet/provider-transfers.js";
 import { walletsRoutes } from "./wallet/wallets.js";
 
@@ -546,6 +547,7 @@ app.route("/v1", settingsRoutes);
 app.route("/v1", homeRoutes);
 app.route("/v1", speechRoutes);
 app.route("/v1", walletRoutes);
+app.route("/v1", billRoutes);
 app.route("/v1", providerTransferRoutes);
 app.route("/v1", walletAccountRoutes);
 app.route("/v1", purposeAccountRoutes);
