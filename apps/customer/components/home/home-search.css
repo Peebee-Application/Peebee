@@ -132,7 +132,7 @@
   box-shadow: 0 0 0 3px rgb(var(--color-gold) / 0.14);
 }
 .pb-query svg,
-.pb-row svg {
+.pb-results .pb-row svg {
   flex: none;
 }
 .pb-query input {
@@ -151,10 +151,10 @@
 }
 .pb-query input::placeholder,
 .pb-heading span,
-.pb-row small,
+.pb-results .pb-row small,
 .pb-empty p,
 .pb-examples button > svg,
-.pb-row > svg {
+.pb-results .pb-row > svg {
   color: rgb(var(--color-ink-500));
   opacity: 1;
 }
@@ -226,7 +226,7 @@
 .pb-results .pb-list:empty {
   display: none;
 }
-.pb-row {
+.pb-results .pb-row {
   display: grid;
   width: 100%;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -238,10 +238,10 @@
   font-size: 1rem;
   overflow-wrap: anywhere;
 }
-.pb-row + .pb-row {
+.pb-results .pb-row + .pb-row {
   border-top: 1px solid var(--border-faint);
 }
-.pb-row small {
+.pb-results .pb-row small {
   display: block;
   font-size: 0.89rem;
   line-height: 1.4;
