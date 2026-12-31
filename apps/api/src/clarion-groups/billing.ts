@@ -100,6 +100,7 @@ export async function payGroupMembership(input:{payerId:string;amount:number;req
  const {cap}=await getWalletCap(receiver.id),id=newId("gmem");
  const userBalance=env==="sandbox"?"wallet_balance_sandbox":"wallet_balance",namedBalance=env==="sandbox"?"balance_sandbox":"balance";
  const refunded=await refundsSchemaReady()?" AND NOT EXISTS(SELECT 1 FROM clarion_group_refunds r WHERE r.membership_id=x.id AND r.status='refunded')":"";
+ const conflictFilter=input.access.tier==="vip"?" AND x.tier='vip'":"";
  const moved=await transferWallet({fromUserId:input.payerId,toUserId:receiver.id,amount:input.amount,environment:env,note:"Clarion Group membership",idempotencyKey:"group-membership:"+id,beforeTransfer:[
    {sql:`INSERT INTO clarion_group_paid_memberships(id,group_id,payer_id,beneficiary_id,tier,environment,price_ugx,period_days,request_key,starts_at,current_period_end)
          SELECT ?,g.id,m.user_id,g.owner_id,t.tier,?,t.price_ugx,t.period_days,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||t.period_days||' days')
@@ -108,7 +109,7 @@ export async function payGroupMembership(input:{payerId:string;amount:number;req
          WHERE g.id=? AND g.owner_id=? AND g.status='active' AND m.user_id=? AND m.status='active' AND t.tier=? AND t.enabled=1 AND t.price_ugx=? AND t.period_days=?
           AND COALESCE(p.environment,'live')=? AND target.status='active' AND sender.status='active' AND EXISTS(SELECT 1 FROM personal_wallets WHERE user_id=target.id) AND EXISTS(SELECT 1 FROM personal_wallets WHERE user_id=sender.id)
           AND target.${userBalance}+COALESCE((SELECT SUM(${namedBalance}) FROM wallets WHERE owner_id=target.id),0)+?<=?
-          AND NOT EXISTS(SELECT 1 FROM clarion_group_paid_memberships x WHERE x.group_id=g.id AND x.payer_id=m.user_id AND x.environment=? AND datetime(x.current_period_end)>datetime('now')${refunded})
+          AND NOT EXISTS(SELECT 1 FROM clarion_group_paid_memberships x WHERE x.group_id=g.id AND x.payer_id=m.user_id AND x.environment=? AND datetime(x.current_period_end)>datetime('now')${conflictFilter}${refunded})
          ON CONFLICT(payer_id,environment,request_key) DO NOTHING`,
       args:[id,env,input.requestKey,input.access.groupId,receiver.id,input.payerId,input.access.tier,input.amount,Number(plan.period_days),env,input.amount,cap,env]},requireChangedRow,
  ]});

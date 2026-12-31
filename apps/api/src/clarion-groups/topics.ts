@@ -1,4 +1,5 @@
 import type { Context, Handler, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import {
   GROUP_TOPIC_COLOURS, GROUP_TOPIC_ICONS, GROUP_TOPIC_MESSAGE_MAX, GROUP_TOPIC_PAGE_SIZE, GROUP_TOPIC_POSTING, GROUP_TOPIC_TITLE_MAX,
@@ -285,7 +286,27 @@ export function registerGroupTopicRoutes(app: Hono, deps: GroupTopicDeps) {
   }));
 
   // Post a voice message (multipart: audio, durationMs, requestId). Same posting rules and rate limit as text.
-  app.post("/clarion/groups/:groupId/topics/:topicId/voice", requireAuth, guarded(async c => {
+  const matchesVoiceSignature = (bytes: Uint8Array, mime: string): boolean => {
+    if (bytes.length < 12) return false;
+    const isWebm = bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+    const isOgg = bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53;
+    const isWav = bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45;
+    const isMp4 = bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70;
+    const isId3 = bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
+    const isMp3Frame = bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
+    if (mime === "audio/webm") return isWebm;
+    if (mime === "audio/ogg") return isOgg;
+    if (mime === "audio/wav" || mime === "audio/x-wav") return isWav;
+    if (mime === "audio/mp4" || mime === "audio/m4a" || mime === "audio/x-m4a") return isMp4;
+    if (mime === "audio/mpeg") return isId3 || isMp3Frame;
+    if (mime === "audio/aac") return isMp4 || isMp3Frame;
+    return isWebm || isOgg || isWav || isMp4 || isId3 || isMp3Frame;
+  };
+  app.post(
+    "/clarion/groups/:groupId/topics/:topicId/voice",
+    requireAuth,
+    bodyLimit({ maxSize: GROUP_TOPIC_VOICE_MAX_BYTES + 256 * 1024, onError: c => c.json({ error: "file_too_large", message: "That voice message is too large." }, 413) }),
+    guarded(async c => {
     const actor = c.get("user").sub, groupId = c.req.param("groupId")!, topicId = c.req.param("topicId")!;
     const { g, m } = await active(groupId, actor);
     await requireTopics();
@@ -305,6 +326,8 @@ export function registerGroupTopicRoutes(app: Hono, deps: GroupTopicDeps) {
     if (!Number.isFinite(durationMs) || durationMs < 0 || durationMs > GROUP_TOPIC_VOICE_MAX_MS + 2000) return c.json({ error: "invalid_duration" }, 400);
     const requestId = form?.get("requestId");
     if (requestId != null && (typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{12,64}$/.test(requestId))) return c.json({ error: "invalid_request" }, 400);
+    const buf = await audio.arrayBuffer();
+    if (!matchesVoiceSignature(new Uint8Array(buf), mime)) return c.json({ error: "unsupported_file_type", message: "That audio file couldn't be verified." }, 400);
     const allowed = await consume(`clarion-group-chat:${actor}`, (await limits()).chatPerMinute, 60);
     if (!allowed.allowed) return tooManyRequests(c, allowed, "Too many chat messages. Try again shortly.");
     const digest = typeof requestId === "string" ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`group:${g.id}:topic:${t.id}:actor:${actor}:voice:${requestId}`)))).map(x => x.toString(16).padStart(2, "0")).join("") : null;
@@ -316,7 +339,7 @@ export function registerGroupTopicRoutes(app: Hono, deps: GroupTopicDeps) {
     }
     const key = `clarion-groups/${g.id}/voice/${messageId}.${extensionForMime(mime, "webm")}`;
     try {
-      await getR2Bucket().put(key, await audio.arrayBuffer(), { httpMetadata: { contentType: mime } });
+      await getR2Bucket().put(key, buf, { httpMetadata: { contentType: mime } });
     } catch (err) {
       console.error("Group voice upload failed:", err);
       return c.json({ error: "upload_failed", message: "Couldn't send that voice message. Please try again." }, 502);
@@ -346,7 +369,7 @@ export function registerGroupTopicRoutes(app: Hono, deps: GroupTopicDeps) {
     if (!row?.media_key) return c.json({ error: "not_found" }, 404);
     const object = await getR2Bucket().get(String(row.media_key));
     if (!object) return c.json({ error: "not_found" }, 404);
-    return new Response(object.body, { headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType ?? (row.media_mime ? String(row.media_mime) : undefined), "audio/webm"), "Cache-Control": "private, max-age=86400" } });
+    return new Response(object.body, { headers: { ...uploadResponseHeaders(object.httpMetadata?.contentType ?? (row.media_mime ? String(row.media_mime) : undefined), "audio/webm"), "Cache-Control": "private, no-store" } });
   }));
 
   // Mark a topic read up to a message. Never moves the read position backwards.

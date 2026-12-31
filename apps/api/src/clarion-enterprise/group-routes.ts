@@ -2,8 +2,11 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { db } from "../db/client.js";
+import { inPractice } from "../db/practice-context.js";
 import { requireAuth } from "../auth/middleware.js";
 import { hasTable } from "../lib/schema.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
+import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { newId } from "../lib/ids.js";
 import { getEnterpriseConfig, isEnterpriseGroupsEnabled } from "./config.js";
 
@@ -14,6 +17,11 @@ const rows = async (sql: string, args: unknown[] = []) =>
   (await db.execute({ sql, args: args as never[] })).rows as Row[];
 const first = async (sql: string, args: unknown[] = []) => (await rows(sql, args))[0];
 
+clarionEnterpriseGroupRoutes.use("/clarion/groups/:groupId/enterprise*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "private, no-store");
+});
+
 function hashHousehold(groupId: string, rawLabel: string): string {
   return createHash("sha256")
     .update(`${groupId}:${rawLabel.trim().toLowerCase()}`)
@@ -21,18 +29,26 @@ function hashHousehold(groupId: string, rawLabel: string): string {
     .slice(0, 32);
 }
 
-async function groupEnvironment(groupId: string): Promise<"live" | "sandbox"> {
-  if (!(await hasTable("clarion_group_profiles"))) return "live";
-  const row = await first("SELECT environment FROM clarion_group_profiles WHERE group_id = ?", [groupId]);
-  return row?.environment === "sandbox" ? "sandbox" : "live";
-}
+async function requireActiveGroupMember(groupId: string, userId: string): Promise<{ role: string; environment: "live" | "sandbox" } | null> {
+  if (inPractice()) return null;
+  const env = await getPlatformEnvironment();
+  const hasProfiles = await hasTable("clarion_group_profiles");
+  if (env === "sandbox" && !hasProfiles) return null;
 
-async function requireActiveGroupMember(groupId: string, userId: string) {
   const m = await first(
-    "SELECT role, status FROM clarion_group_members WHERE group_id = ? AND user_id = ? AND status = 'active'",
-    [groupId, userId],
+    hasProfiles
+      ? `SELECT m.role, COALESCE(p.environment, 'live') AS env
+         FROM clarion_groups g
+         JOIN clarion_group_members m ON m.group_id = g.id AND m.user_id = ?
+         LEFT JOIN clarion_group_profiles p ON p.group_id = g.id
+         WHERE g.id = ? AND g.status = 'active' AND m.status = 'active' AND COALESCE(p.environment, 'live') = ?`
+      : `SELECT m.role, 'live' AS env
+         FROM clarion_groups g
+         JOIN clarion_group_members m ON m.group_id = g.id AND m.user_id = ?
+         WHERE g.id = ? AND g.status = 'active' AND m.status = 'active'`,
+    hasProfiles ? [userId, groupId, env] : [userId, groupId],
   );
-  return m ? { role: String(m.role) } : null;
+  return m ? { role: String(m.role), environment: m.env === "sandbox" ? "sandbox" : "live" } : null;
 }
 
 clarionEnterpriseGroupRoutes.get("/clarion/groups/:groupId/enterprise", requireAuth, async (c) => {
@@ -41,7 +57,7 @@ clarionEnterpriseGroupRoutes.get("/clarion/groups/:groupId/enterprise", requireA
   const member = await requireActiveGroupMember(groupId, userId);
   if (!member) return c.json({ error: "forbidden", message: "Active group membership required." }, 403);
 
-  const env = await groupEnvironment(groupId);
+  const env = member.environment;
   const cfg = await getEnterpriseConfig();
   if (!isEnterpriseGroupsEnabled(cfg, env)) {
     return c.json({ enabled: false, environment: env, schemaReady: cfg.schema.enterpriseGroups });
@@ -61,7 +77,10 @@ clarionEnterpriseGroupRoutes.get("/clarion/groups/:groupId/enterprise", requireA
   const activeMembers = Number(memberCountRow?.n ?? 0);
 
   const tagRows = await rows(
-    "SELECT user_id, cohort_tags_json, household_code_hash, local_id_attested FROM clarion_group_member_inclusion_tags WHERE group_id = ?",
+    `SELECT t.user_id, t.cohort_tags_json, t.household_code_hash, t.local_id_attested
+     FROM clarion_group_member_inclusion_tags t
+     JOIN clarion_group_members m ON m.group_id = t.group_id AND m.user_id = t.user_id AND m.status = 'active'
+     WHERE t.group_id = ?`,
     [groupId],
   );
 
@@ -197,7 +216,7 @@ clarionEnterpriseGroupRoutes.put("/clarion/groups/:groupId/enterprise/profile", 
   if (!member || (member.role !== "owner" && member.role !== "moderator")) {
     return c.json({ error: "forbidden", message: "Group owner or moderator role required." }, 403);
   }
-  const env = await groupEnvironment(groupId);
+  const env = member.environment;
   const cfg = await getEnterpriseConfig();
   if (!isEnterpriseGroupsEnabled(cfg, env)) {
     return c.json({ error: "feature_disabled", message: "Enterprise Group workspace is disabled." }, 503);
@@ -251,7 +270,7 @@ clarionEnterpriseGroupRoutes.put("/clarion/groups/:groupId/enterprise/my-inclusi
   const userId = c.get("user").sub as string;
   const member = await requireActiveGroupMember(groupId, userId);
   if (!member) return c.json({ error: "forbidden", message: "Active group membership required." }, 403);
-  const env = await groupEnvironment(groupId);
+  const env = member.environment;
   const cfg = await getEnterpriseConfig();
   if (!isEnterpriseGroupsEnabled(cfg, env)) {
     return c.json({ error: "feature_disabled", message: "Enterprise Group workspace is disabled." }, 503);
@@ -260,16 +279,23 @@ clarionEnterpriseGroupRoutes.put("/clarion/groups/:groupId/enterprise/my-inclusi
   if (!parsed.success) return c.json({ error: "invalid_input", message: "Invalid inclusion tags." }, 400);
 
   const uniqueTags = [...new Set(parsed.data.cohortTags)];
+  const hhProvided = parsed.data.householdLabel !== undefined;
   const hhHash = parsed.data.householdLabel ? hashHousehold(groupId, parsed.data.householdLabel) : null;
 
   await db.execute({
-    sql: `INSERT INTO clarion_group_member_inclusion_tags(group_id, user_id, cohort_tags_json, household_code_hash, consented_at, updated_at)
-          VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
-          ON CONFLICT(group_id, user_id) DO UPDATE SET
-            cohort_tags_json = excluded.cohort_tags_json,
-            household_code_hash = COALESCE(excluded.household_code_hash, household_code_hash),
-            updated_at = datetime('now')`,
-    args: [groupId, userId, JSON.stringify(uniqueTags), hhHash],
+    sql: hhProvided
+      ? `INSERT INTO clarion_group_member_inclusion_tags(group_id, user_id, cohort_tags_json, household_code_hash, consented_at, updated_at)
+         VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
+         ON CONFLICT(group_id, user_id) DO UPDATE SET
+           cohort_tags_json = excluded.cohort_tags_json,
+           household_code_hash = excluded.household_code_hash,
+           updated_at = datetime('now')`
+      : `INSERT INTO clarion_group_member_inclusion_tags(group_id, user_id, cohort_tags_json, household_code_hash, consented_at, updated_at)
+         VALUES (?, ?, ?, NULL, datetime('now'), datetime('now'))
+         ON CONFLICT(group_id, user_id) DO UPDATE SET
+           cohort_tags_json = excluded.cohort_tags_json,
+           updated_at = datetime('now')`,
+    args: hhProvided ? [groupId, userId, JSON.stringify(uniqueTags), hhHash] : [groupId, userId, JSON.stringify(uniqueTags)],
   });
 
   return c.json({ ok: true, cohortTags: uniqueTags });
@@ -286,7 +312,7 @@ clarionEnterpriseGroupRoutes.post("/clarion/groups/:groupId/enterprise/members/:
   if (targetUserId === actorId) {
     return c.json({ error: "self_attestation_blocked", message: "Another group officer must record local verification." }, 409);
   }
-  const env = await groupEnvironment(groupId);
+  const env = member.environment;
   const cfg = await getEnterpriseConfig();
   if (!isEnterpriseGroupsEnabled(cfg, env)) {
     return c.json({ error: "feature_disabled", message: "Enterprise Group workspace is disabled." }, 503);
@@ -319,13 +345,23 @@ clarionEnterpriseGroupRoutes.post("/clarion/groups/:groupId/enterprise/circle-li
   if (!member || member.role !== "owner") {
     return c.json({ error: "forbidden", message: "Only the Group owner can propose a Circle link." }, 403);
   }
-  const env = await groupEnvironment(groupId);
+  const env = member.environment;
   const cfg = await getEnterpriseConfig();
   if (!isEnterpriseGroupsEnabled(cfg, env)) {
     return c.json({ error: "feature_disabled", message: "Enterprise Group workspace is disabled." }, 503);
   }
+  const limit = await consume(`clarion-circle-link:${userId}`, 10, 3600);
+  if (!limit.allowed) return tooManyRequests(c, limit, "Too many Circle link requests. Try again shortly.");
   const parsed = z.object({ circleId: z.string().min(1) }).safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_input", message: "circleId required." }, 400);
+
+  const circle = await first(
+    "SELECT status FROM clarion_circles WHERE id = ?",
+    [parsed.data.circleId],
+  );
+  if (!circle || circle.status !== "active") {
+    return c.json({ error: "not_found", message: "Active Circle not found." }, 404);
+  }
 
   const circleProfile = await first(
     "SELECT environment FROM clarion_circle_profiles WHERE circle_id = ?",
@@ -336,6 +372,14 @@ clarionEnterpriseGroupRoutes.post("/clarion/groups/:groupId/enterprise/circle-li
       error: "environment_mismatch",
       message: "Circle must be explicitly assigned to the same environment (live/sandbox) before linking.",
     }, 409);
+  }
+
+  const existing = await first(
+    "SELECT id, status FROM clarion_group_circle_links WHERE group_id = ? AND circle_id = ? AND status IN ('pending','active')",
+    [groupId, parsed.data.circleId],
+  );
+  if (existing) {
+    return c.json({ error: "link_exists", message: "A link to this Circle already exists.", id: String(existing.id), status: String(existing.status) }, 409);
   }
 
   const id = newId("gcl");
@@ -352,9 +396,15 @@ clarionEnterpriseGroupRoutes.post("/clarion/groups/:groupId/enterprise/circle-li
   const groupId = c.req.param("groupId")!;
   const linkId = c.req.param("linkId")!;
   const userId = c.get("user").sub as string;
+  if (inPractice()) return c.json({ error: "unavailable", message: "Unavailable in practice mode." }, 404);
+  const env = await getPlatformEnvironment();
   const link = await first(
-    "SELECT id, circle_id, environment, status FROM clarion_group_circle_links WHERE id = ? AND group_id = ?",
-    [linkId, groupId],
+    `SELECT l.id, l.circle_id, l.environment, l.status
+     FROM clarion_group_circle_links l
+     JOIN clarion_groups g ON g.id = l.group_id
+     JOIN clarion_circles c ON c.id = l.circle_id
+     WHERE l.id = ? AND l.group_id = ? AND l.environment = ? AND g.status = 'active' AND c.status = 'active'`,
+    [linkId, groupId, env],
   );
   if (!link) return c.json({ error: "not_found", message: "Link proposal not found." }, 404);
   if (link.status !== "pending") return c.json({ error: "invalid_state", message: "Link is not pending." }, 409);

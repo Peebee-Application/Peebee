@@ -276,3 +276,179 @@ test("Groups: admission, roles, chat, posts, votes, stock and prepaid membership
     setR2Binding(undefined); setD1Binding(undefined); client.close();
   }
 });
+
+test("Groups audit regressions: preview, archive, leaders-only chat, private invites, upgrades, refund window, owner VIP, escalation, voice hardening", async () => {
+  process.env.JWT_SECRET = "synthetic-groups-audit-secret";
+  const client = createClient({ url: "file::memory:" });
+  const folder = new URL("../db/migrations/", import.meta.url);
+  for (const file of readdirSync(folder).filter(f => f.endsWith(".sql")).sort()) {
+    for (const sql of splitSqlStatements(readFileSync(new URL(file, folder), "utf8"))) await client.execute(sql);
+  }
+  setD1Binding({
+    prepare(sql: string) {
+      return {
+        bind(...args: unknown[]) {
+          return {
+            sql, args,
+            async all() {
+              const r = await client.execute({ sql, args: args as InArgs });
+              return { results: r.rows, success: true, meta: { changes: r.rowsAffected, last_row_id: 0 } };
+            },
+          };
+        },
+      };
+    },
+    async batch(statements: { sql: string; args: InArgs }[]) {
+      const rows = await client.batch(statements, "write");
+      return rows.map(r => ({ results: r.rows, success: true, meta: { changes: r.rowsAffected, last_row_id: 0 } }));
+    },
+  } as unknown as D1Database);
+  resetSchemaCache(); invalidateSettingsCache();
+  const r2 = new Map<string, { data: ArrayBuffer; type?: string }>();
+  setR2Binding({
+    async put(key, value, options) { r2.set(key, { data: value as ArrayBuffer, type: options?.httpMetadata?.contentType }); },
+    async get(key) { const v = r2.get(key); return v ? { body: new Response(v.data).body!, httpMetadata: { contentType: v.type } } : null; },
+    async head(key) { const v = r2.get(key); return v ? { size: v.data.byteLength } : null; },
+    async delete(key) { r2.delete(key); },
+  });
+
+  try {
+    await client.execute(`
+      INSERT INTO users(id,phone,name,password_hash,role,wallet_balance,wallet_balance_sandbox) VALUES
+        ('owner','+256700020001','Owner','h','customer',0,0),
+        ('mod','+256700020002','Mod','h','customer',200000,200000),
+        ('member','+256700020003','Member','h','customer',200000,200000),
+        ('stranger','+256700020004','Stranger','h','customer',200000,200000)
+    `);
+    for (const uid of ["owner", "mod", "member", "stranger"]) {
+      await client.execute({ sql: "INSERT INTO personal_wallets(user_id) VALUES(?)", args: [uid] });
+    }
+    const tokens: Record<string, string> = {};
+    for (const u of ["owner", "mod", "member", "stranger"]) tokens[u] = await signToken({ sub: u, role: "customer" });
+    const app = new Hono().route("/v1", clarionGroupsRoutes).route("/v1", walletRoutes);
+    const call = (path: string, method = "GET", user?: string, body?: unknown) => app.request("/v1" + path, {
+      method, headers: { ...(user ? { Authorization: `Bearer ${tokens[user]}` } : {}), "Content-Type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+    await setPlatformEnvironment("live");
+    await saveChannelsConfig({
+      groups: {
+        enabled: true, paidEnabled: true, refundsEnabled: true, refundWindowDays: 30,
+        allowedAdmissions: ["open", "approval", "private"],
+        allowedPublishRoles: ["owner", "moderator", "publisher", "member"],
+        allowComments: true, allowComplimentaryTiers: true,
+        maxTierPriceUgx: 500000, minTierPeriodDays: 30, maxTierPeriodDays: 365,
+      },
+    });
+
+    const gRes = await call("/clarion/groups", "POST", "owner", { name: "Audit Regressions", admission: "approval" });
+    assert.equal(gRes.status, 201);
+    const { id: gid } = (await gRes.json()) as { id: string };
+
+    // F-04: GET /preview succeeds with enabled paid plans (no 500)
+    assert.equal((await call(`/clarion/groups/${gid}/billing/plan`, "POST", "owner", { tier: "standard", enabled: true, priceUgx: 10000, periodDays: 30, benefits: "Std" })).status, 200);
+    assert.equal((await call(`/clarion/groups/${gid}/billing/plan`, "POST", "owner", { tier: "vip", enabled: true, priceUgx: 30000, periodDays: 30, benefits: "VIP" })).status, 200);
+    const previewRes = await call(`/clarion/groups/${gid}/preview`);
+    assert.equal(previewRes.status, 200);
+    const preview = ((await previewRes.json()) as { preview: { paidTiers: { tier: string }[] } }).preview;
+    assert.equal(preview.paidTiers.length, 2);
+
+    // F-06: Legacy /messages blocked for members when General topic is leaders-only
+    await call(`/clarion/groups/${gid}/join`, "POST", "member");
+    await call(`/clarion/groups/${gid}/members/member`, "POST", "owner", { action: "approve" });
+    const topics = ((await (await call(`/clarion/groups/${gid}/topics`, "GET", "owner")).json()) as { topics: { id: string; isGeneral: boolean }[] }).topics;
+    const generalId = topics.find(t => t.isGeneral)!.id;
+    assert.equal((await call(`/clarion/groups/${gid}/topics/${generalId}`, "POST", "owner", { posting: "leaders" })).status, 200);
+    assert.equal((await call(`/clarion/groups/${gid}/messages`, "POST", "member", { body: "Should be blocked" })).status, 403);
+    assert.equal((await call(`/clarion/groups/${gid}/messages`, "POST", "owner", { body: "Leader ok" })).status, 201);
+
+    // F-10: Standard -> VIP upgrade allowed; refund request outside refundWindowDays rejected
+    const stdPay = await call("/wallet/transfer", "POST", "member", {
+      amount: 10000, idempotencyKey: "gmem_reg_std_000001", groupMembership: { groupId: gid, tier: "standard", periodDays: 30 },
+    });
+    assert.equal(stdPay.status, 201);
+    const { membershipId: stdId } = (await stdPay.json()) as { membershipId: string };
+    // Duplicate standard still blocked
+    assert.equal((await call("/wallet/transfer", "POST", "member", {
+      amount: 10000, idempotencyKey: "gmem_reg_std_000002", groupMembership: { groupId: gid, tier: "standard", periodDays: 30 },
+    })).status, 409);
+    // Upgrade standard -> vip succeeds
+    const vipPay = await call("/wallet/transfer", "POST", "member", {
+      amount: 30000, idempotencyKey: "gmem_reg_vip_000003", groupMembership: { groupId: gid, tier: "vip", periodDays: 30 },
+    });
+    assert.equal(vipPay.status, 201);
+
+    // F-03: Archive blocked (409, not 500) while active paid membership exists
+    assert.equal((await call(`/clarion/groups/${gid}/archive`, "POST", "owner")).status, 409);
+    // Backdate both passes past expiry + refund window
+    await client.execute({ sql: "UPDATE clarion_group_paid_memberships SET starts_at=datetime('now','-60 days'), current_period_end=datetime('now','-30 days') WHERE group_id=?", args: [gid] });
+    const oldRefund = await call(`/clarion/groups/refunds/${stdId}/request`, "POST", "member", { reason: "Too late to refund this pass" });
+    assert.equal(oldRefund.status, 409);
+    assert.equal(((await oldRefund.json()) as { error: string }).error, "refund_window_expired");
+    // Now archive succeeds (200)
+    const archGroup = await call("/clarion/groups", "POST", "owner", { name: "Archive Me", admission: "open" });
+    const { id: archId } = (await archGroup.json()) as { id: string };
+    assert.equal((await call(`/clarion/groups/${archId}/archive`, "POST", "owner")).status, 200);
+
+    // F-07: Moderator cannot invite strangers to private group via POST /invites; owner invite creates pending member row
+    const privId = ((await (await call("/clarion/groups", "POST", "owner", { name: "Priv Audit", admission: "private" })).json()) as { id: string }).id;
+    await call(`/clarion/groups/${privId}/members/mod`, "POST", "owner", { action: "add_private" });
+    await call(`/clarion/groups/${privId}/join`, "POST", "mod");
+    await call(`/clarion/groups/${privId}/members/mod`, "POST", "owner", { action: "set_role", role: "moderator" });
+    assert.equal((await call(`/clarion/groups/${privId}/invites`, "POST", "mod", { userIds: ["stranger"] })).status, 404);
+    assert.equal((await call(`/clarion/groups/${privId}/invites`, "POST", "owner", { userIds: ["stranger"] })).status, 200);
+    const pendingRow = (await client.execute({ sql: "SELECT status FROM clarion_group_members WHERE group_id=? AND user_id='stranger'", args: [privId] })).rows[0];
+    assert.equal(pendingRow.status, "pending");
+    assert.equal((await call("/clarion/groups/invites/accept", "POST", "stranger", { groupId: privId })).status, 200);
+
+    // F-11: Owner can vote and comment on own VIP poll
+    const vipPollId = ((await (await call(`/clarion/groups/${gid}/posts`, "POST", "owner", {
+      kind: "poll", title: "Owner VIP Poll", body: "Vote", visibilityTier: "vip", commentTier: "vip", options: ["Yes", "No"],
+    })).json()) as { id: string }).id;
+    assert.equal((await call(`/clarion/groups/${gid}/posts/${vipPollId}/vote`, "POST", "owner", { option: 0 })).status, 200);
+    assert.equal((await call(`/clarion/groups/${gid}/posts/${vipPollId}/comments`, "POST", "owner", { body: "Owner reply" })).status, 201);
+
+    // F-12: Escalating group report when platform report already exists succeeds cleanly (no 500)
+    const msgId = ((await (await call(`/clarion/groups/${gid}/messages`, "POST", "owner", { body: "Escalation test" })).json()) as { id: string }).id;
+    await call(`/clarion/groups/${gid}/report`, "POST", "owner", { kind: "message", targetId: msgId, scope: "group", reason: "Group report" });
+    await call(`/clarion/groups/${gid}/report`, "POST", "owner", { kind: "message", targetId: msgId, scope: "platform", reason: "Platform report" });
+    const reps = ((await (await call(`/clarion/groups/${gid}/reports`, "GET", "owner")).json()) as { reports: { id: string }[] }).reports;
+    const esc = await call(`/clarion/groups/${gid}/reports/${reps[0].id}/escalate`, "POST", "owner");
+    assert.equal(esc.status, 200);
+
+    // F-14: Fake audio MIME rejected, valid OGG accepted with private no-store playback
+    const fakeFd = new FormData();
+    fakeFd.set("audio", new File([new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])], "fake.ogg", { type: "audio/ogg" }));
+    fakeFd.set("durationMs", "1000");
+    assert.equal((await app.request(`/v1/clarion/groups/${gid}/topics/${generalId}/voice`, {
+      method: "POST", headers: { Authorization: `Bearer ${tokens.owner}` }, body: fakeFd,
+    })).status, 400);
+
+    const oggFd = new FormData();
+    oggFd.set("audio", new File([new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])], "ok.ogg", { type: "audio/ogg" }));
+    oggFd.set("durationMs", "1000");
+    const voiceUp = await app.request(`/v1/clarion/groups/${gid}/topics/${generalId}/voice`, {
+      method: "POST", headers: { Authorization: `Bearer ${tokens.owner}` }, body: oggFd,
+    });
+    assert.equal(voiceUp.status, 201);
+    const { id: voiceMsgId } = (await voiceUp.json()) as { id: string };
+    const voiceGet = await app.request(`/v1/clarion/groups/${gid}/topics/${generalId}/messages/${voiceMsgId}/voice`, {
+      method: "GET", headers: { Authorization: `Bearer ${tokens.owner}` },
+    });
+    assert.equal(voiceGet.status, 200);
+    assert.equal(voiceGet.headers.get("Cache-Control"), "private, no-store");
+
+    // F-15: Deleting offer post resets offer_reserved to 0
+    const offerId = ((await (await call(`/clarion/groups/${gid}/posts`, "POST", "owner", {
+      kind: "offer", title: "Delete Offer", body: "Limited", quantity: 5,
+    })).json()) as { id: string }).id;
+    assert.equal((await call(`/clarion/groups/${gid}/posts/${offerId}/reserve`, "POST", "member")).status, 200);
+    assert.equal((await call(`/clarion/groups/${gid}/posts/${offerId}`, "DELETE", "owner")).status, 200);
+    const offerRow = (await client.execute({ sql: "SELECT offer_reserved, status FROM clarion_group_posts WHERE id=?", args: [offerId] })).rows[0];
+    assert.equal(offerRow.status, "hidden");
+    assert.equal(Number(offerRow.offer_reserved), 0);
+  } finally {
+    setR2Binding(undefined); setD1Binding(undefined); client.close();
+  }
+});

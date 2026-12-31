@@ -36,6 +36,7 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   const [sheet, setSheet] = useState<SheetName>(null), [modal, setModal] = useState<"leave" | "remove" | "decline" | "archive" | "deletePost" | null>(null);
   const [topicsOn, setTopicsOn] = useState(false), [topicsCta, setTopicsCta] = useState<TopicsCta>(null), [threadOpen, setThreadOpen] = useState(false);
   const [tier, setTier] = useState<GroupTier | null>(null);
+  const [groupsProEnabled, setGroupsProEnabled] = useState(false);
   const [message, setMessage] = useState(""), [focusedPost, setFocusedPost] = useState<Post | null>(null), [editingPost, setEditingPost] = useState<Post | null>(null), [vote, setVote] = useState<number | null>(null);
   const [invites, setInvites] = useState<GroupInvite[]>([]), [notifications, setNotifications] = useState<GroupNotification[]>([]), [unreadCount, setUnreadCount] = useState(0);
   const [commentsFor, setCommentsFor] = useState(""), [comments, setComments] = useState<Content[]>([]), [canComment, setCanComment] = useState(false), [comment, setComment] = useState(""), [drawer, setDrawer] = useState(false);
@@ -71,6 +72,7 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   }, []);
   useEffect(() => {
     let active = true; const open = new URLSearchParams(window.location.search).get("open");
+    void api.clarionGroups<{ groupsProEnabled?: boolean }>("-pro/pricing").then(p => { if (active) setGroupsProEnabled(!!p.groupsProEnabled); }).catch(() => { if (active) setGroupsProEnabled(false); });
     void api.clarionGroups<{ groups: GroupSummary[]; policy: Policy }>().then(async r => {
       if (!active) return; setGroups(r.groups); setPolicy(r.policy ?? initialPolicy);
       void loadAlerts();
@@ -95,6 +97,14 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
     await run(async () => {
       await api.clarionGroups(groupPath() + "/owned-circle", "POST", {});
       setTier(await api.clarionGroups<GroupTier>(groupPath() + "/tier")); setNotice("Circle started.");
+    });
+  }
+  async function acceptCircleRules() {
+    await run(async () => {
+      const res = await api.clarionGroups<{ circleId: string }>(groupPath() + "/owned-circle/accept-rules", "POST", {});
+      setTier(await api.clarionGroups<GroupTier>(groupPath() + "/tier"));
+      setNotice("Rules accepted.");
+      window.location.href = "/clarion/circles?open=" + encodeURIComponent(res.circleId);
     });
   }
   async function goPro() {
@@ -168,7 +178,11 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   function openInvite() { setContactSearch(""); setContactIds([]); push("invite"); void run(async () => setContacts((await api.getWalletContacts()).contacts)); }
   async function inviteSelected() {
     if (!contactIds.length || busy || !moderator) return;
-    await run(async () => { await api.clarionGroups(groupPath() + "/invites", "POST", { userIds: contactIds }); await refresh(selected); pop(); setNotice(contactIds.length + " invited."); });
+    await run(async () => {
+      const res = await api.clarionGroups<{ invited?: string[] }>(groupPath() + "/invites", "POST", { userIds: contactIds });
+      const count = res.invited?.length ?? 0;
+      await refresh(selected); pop(); setNotice(count + " invited.");
+    });
   }
   async function loadReports() { setReports((await api.clarionGroups<{ reports: Report[] }>(groupPath() + "/reports")).reports); }
   function openManage() { push("manage"); if (detail && roleRank[detail.me.role] >= 3 && detail.policy.reportsReady) void loadReports().catch(() => undefined); }
@@ -238,7 +252,7 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
   if (screen === "home") body = <GroupsHome groups={groups.filter(g => g.my_status !== "removed")} loading={loading} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} onOpen={showGroup} onCreate={() => push("create")} onReceipts={() => push("receipts")} invites={invites} notifications={notifications} unreadCount={unreadCount} onAcceptInvite={acceptInvite} onDeclineInvite={declineInvite} onOpenAlerts={markAlertsRead} onOpenNotification={n => { const g = groups.find(x => x.id === n.group_id); if (g) showGroup(g); }} />;
   else if (screen === "preview" && preview) body = <article className="gx gx-preview" aria-labelledby="group-preview-title" data-groups-screen="preview">
     <div className="gx-cover"><Thumb cover={preview.cover} name={preview.name} /><div className="tl"><span /><span className="gx-pill gx-pill--glass">{admissionLabels[preview.admission]}</span></div></div>
-    <h1 id="group-preview-title" className="gx-title">{preview.name}</h1>
+    <h1 id="group-preview-title" className="page-title">{preview.name}</h1>
     {preview.description && <p className="gx-lead">{preview.description}</p>}
     {preview.my_status === "pending" ? <div className="gx-pend"><BellRing size={24} aria-hidden /><span className="gx-sp gx-t">{stateLabel(preview)}</span></div> : <div className="gx-card gx-row"><span className="pb-ico"><Users size={22} aria-hidden /></span><span className="gx-sp"><span className="gx-t">{stateLabel(preview)}</span></span><span className="gx-pill">Free</span></div>}
     {preview.admission !== "private" && <button type="button" className="pb-btn" onClick={share}><Share2 size={20} aria-hidden />Share</button>}
@@ -247,10 +261,10 @@ export function ClarionGroupsLive({ query = "", onQueryChange }: { query?: strin
     <div className="gx-center"><span className="gx-medal">{done === "requested" ? <Send size={48} aria-hidden /> : <Check size={52} strokeWidth={3} aria-hidden />}</span><h2 role="status">{done === "created" ? "Your group is ready" : done === "joined" ? "You are in!" : "Request sent"}</h2><p className="gx-s">{detail?.group.name ?? preview?.name}</p></div>
     {done === "created" && detail && <div className="gx-gcard"><div className="im"><Thumb cover={detail.group.cover} name={detail.group.name} /><span className="gx-pill gx-pill--glass">{admissionLabels[detail.group.admission]}</span></div><div className="bd"><div className="gx-sp"><h3>{detail.group.name}</h3></div></div></div>}
   </section>;
-  else if (screen === "create") body = <CreateGroupFlow policy={policy} busy={busy} onCancel={pop} submit={create} />;
+  else if (screen === "create") body = <CreateGroupFlow policy={policy} busy={busy} onCancel={pop} submit={create} groupsProEnabled={groupsProEnabled} />;
   else if (screen === "receipts") body = <GroupReceiptsScreen />;
   else if (!detail) body = selected ? <div role="status" aria-label="Loading group" className="gx gx-sec"><div className="gx-skel" style={{ height: 64 }} /><div className="gx-skel" style={{ height: 56 }} /><div className="gx-skel" style={{ height: 120 }} /><div className="gx-skel" style={{ height: 120 }} /></div> : null;
-  else if (screen === "room") body = <GroupRoom detail={detail} view={view} setView={setView} message={message} setMessage={setMessage} busy={busy} moderator={moderator} owner={!!owner} h={handlers} suspended={!!sheet || drawer || modal !== null} onTopicsMode={setTopicsOn} onTopicsCta={setTopicsCta} onThread={setThreadOpen} tier={tier} goPro={() => void goPro()} />;
+  else if (screen === "room") body = <GroupRoom detail={detail} view={view} setView={setView} message={message} setMessage={setMessage} busy={busy} moderator={moderator} owner={!!owner} h={handlers} suspended={!!sheet || drawer || modal !== null} onTopicsMode={setTopicsOn} onTopicsCta={setTopicsCta} onThread={setThreadOpen} tier={tier} goPro={() => void goPro()} acceptCircleRules={() => void acceptCircleRules()} />;
   else if (screen === "compose" && canPublish) body = <PostComposer owner={!!owner} allowComments={detail.policy.allowComments} tiersAllowed={!!detail.paidTiersReady || !!detail.complimentaryTiersAllowed} busy={busy} submit={publish} editing={editingPost} />;
   else if (screen === "manage" && owner) body = <ManageDashboard detail={detail} reports={reports.length} open={to => to === "requests" ? openMembers("requests") : to === "members" ? openMembers("all") : to === "reports" ? handlers.openReports() : push(to)} />;
   else if (screen === "members") body = <MembersScreen detail={detail} tab={memberTab} setTab={setMemberTab} search={memberSearch} setSearch={setMemberSearch} busy={busy} approve={m => void action("/members/" + encodeURIComponent(m.user_id), { action: "approve" })} decline={m => { setSelectedMember(m); setModal("decline"); }} manage={m => { setSelectedMember(m); setSheet("member"); }} />;

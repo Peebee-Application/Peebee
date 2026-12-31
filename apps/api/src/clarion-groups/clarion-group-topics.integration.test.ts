@@ -155,14 +155,16 @@ test("Group topics: migration backfill, leader controls, posting rules, unread, 
     } as unknown as R2Bucket);
     const voice = (user: string, topicId: string, opts: { type?: string; size?: number; requestId?: string } = {}) => {
       const form = new FormData();
-      form.append("audio", new Blob([new Uint8Array(opts.size ?? 64).fill(7)], { type: opts.type ?? "audio/webm" }), "voice.webm");
+      const bytes = new Uint8Array(opts.size ?? 64).fill(7);
+      if ((opts.type ?? "audio/webm") === "audio/webm" && bytes.length >= 4) { bytes[0] = 0x1a; bytes[1] = 0x45; bytes[2] = 0xdf; bytes[3] = 0xa3; }
+      form.append("audio", new Blob([bytes], { type: opts.type ?? "audio/webm" }), "voice.webm");
       form.append("durationMs", "4200");
       if (opts.requestId) form.append("requestId", opts.requestId);
       return app.request("/v1" + path + "/topics/" + topicId + "/voice", { method: "POST", headers: { Authorization: `Bearer ${tokens[user]}` }, body: form });
     };
     assert.equal((await voice("free1", notices)).status, 403, "leaders-only topics refuse member voice too");
     assert.equal((await voice("free1", generalId, { type: "text/html" })).status, 400);
-    assert.equal((await voice("free1", generalId, { size: 4 * 1024 * 1024 })).status, 400);
+    assert.equal((await voice("free1", generalId, { size: 4 * 1024 * 1024 })).status, 413);
     assert.equal((await voice("other", generalId)).status, 404);
     const sent = await voice("free1", generalId, { requestId: "voice_req_1234567" });
     assert.equal(sent.status, 201);

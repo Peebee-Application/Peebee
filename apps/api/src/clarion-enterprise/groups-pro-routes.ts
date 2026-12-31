@@ -1,10 +1,12 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { db, executeBatch } from "../db/client.js";
+import { inPractice } from "../db/practice-context.js";
 import { requireAuth } from "../auth/middleware.js";
 import { hasTable } from "../lib/schema.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
 import { newId } from "../lib/ids.js";
-import { getEnterpriseConfig } from "./config.js";
+import { getEnterpriseConfig, type EnterpriseConfig } from "./config.js";
 
 export const clarionGroupsProRoutes = new Hono();
 
@@ -13,22 +15,78 @@ const rows = async (sql: string, args: unknown[] = []) =>
   (await db.execute({ sql, args: args as never[] })).rows as Row[];
 const first = async (sql: string, args: unknown[] = []) => (await rows(sql, args))[0];
 
-async function groupEnv(groupId: string): Promise<"live" | "sandbox"> {
-  if (!(await hasTable("clarion_group_profiles"))) return "live";
-  const r = await first("SELECT environment FROM clarion_group_profiles WHERE group_id = ?", [groupId]);
-  return r?.environment === "sandbox" ? "sandbox" : "live";
+clarionGroupsProRoutes.use("/clarion/groups-pro/*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "private, no-store");
+});
+clarionGroupsProRoutes.use("/clarion/groups/:groupId/tier", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "private, no-store");
+});
+clarionGroupsProRoutes.use("/clarion/groups/:groupId/owned-circle*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "private, no-store");
+});
+
+interface ActiveGroupContext {
+  role: string;
+  name: string;
+  admission: "open" | "approval" | "private";
+  environment: "live" | "sandbox";
 }
 
-async function activeMember(groupId: string, userId: string) {
-  const m = await first(
-    "SELECT role, status FROM clarion_group_members WHERE group_id = ? AND user_id = ? AND status = 'active'",
-    [groupId, userId],
+async function requireActiveGroup(groupId: string, userId: string): Promise<ActiveGroupContext | null> {
+  if (inPractice()) return null;
+  const env = await getPlatformEnvironment();
+  const hasProfiles = await hasTable("clarion_group_profiles");
+  if (env === "sandbox" && !hasProfiles) return null;
+
+  const row = await first(
+    hasProfiles
+      ? `SELECT g.name, g.admission, m.role, COALESCE(p.environment, 'live') AS env
+         FROM clarion_groups g
+         JOIN clarion_group_members m ON m.group_id = g.id AND m.user_id = ?
+         LEFT JOIN clarion_group_profiles p ON p.group_id = g.id
+         WHERE g.id = ? AND g.status = 'active' AND m.status = 'active' AND COALESCE(p.environment, 'live') = ?`
+      : `SELECT g.name, g.admission, m.role, 'live' AS env
+         FROM clarion_groups g
+         JOIN clarion_group_members m ON m.group_id = g.id AND m.user_id = ?
+         WHERE g.id = ? AND g.status = 'active' AND m.status = 'active'`,
+    hasProfiles ? [userId, groupId, env] : [userId, groupId],
   );
-  return m ? { role: String(m.role) } : null;
+  if (!row) return null;
+  return {
+    role: String(row.role),
+    name: String(row.name),
+    admission: String(row.admission) as ActiveGroupContext["admission"],
+    environment: row.env === "sandbox" ? "sandbox" : "live",
+  };
+}
+
+function isFutureIso(value: unknown): boolean {
+  if (typeof value !== "string" || !value) return false;
+  const ts = Date.parse(value);
+  return Number.isFinite(ts) && ts > Date.now();
+}
+
+export async function hasActiveProTier(groupId: string, cfg?: EnterpriseConfig): Promise<boolean> {
+  const resolvedCfg = cfg ?? (await getEnterpriseConfig());
+  if (!resolvedCfg.groupsProSchemaReady) return false;
+  const tierRow = await first(
+    "SELECT group_tier, billing_status, trial_ends_at, paid_through_at FROM clarion_group_tiers WHERE group_id = ?",
+    [groupId],
+  );
+  if (!tierRow || tierRow.group_tier !== "pro") return false;
+  if (!resolvedCfg.groupsProPaymentsEnabled) return true;
+  const status = String(tierRow.billing_status);
+  if (status === "active") return !tierRow.paid_through_at || isFutureIso(tierRow.paid_through_at);
+  if (status === "trial") return isFutureIso(tierRow.trial_ends_at);
+  return false;
 }
 
 // Public-to-authenticated pricing & payment switch status (all payments default OFF)
 clarionGroupsProRoutes.get("/clarion/groups-pro/pricing", requireAuth, async (c) => {
+  if (inPractice()) return c.json({ error: "unavailable", message: "Unavailable in practice mode." }, 404);
   const cfg = await getEnterpriseConfig();
   return c.json({
     schemaReady: cfg.groupsProSchemaReady,
@@ -52,7 +110,7 @@ clarionGroupsProRoutes.get("/clarion/groups-pro/pricing", requireAuth, async (c)
 clarionGroupsProRoutes.get("/clarion/groups/:groupId/tier", requireAuth, async (c) => {
   const groupId = c.req.param("groupId")!;
   const userId = c.get("user").sub as string;
-  const mem = await activeMember(groupId, userId);
+  const mem = await requireActiveGroup(groupId, userId);
   if (!mem) return c.json({ error: "forbidden", message: "Active group membership required." }, 403);
 
   const cfg = await getEnterpriseConfig();
@@ -62,19 +120,21 @@ clarionGroupsProRoutes.get("/clarion/groups/:groupId/tier", requireAuth, async (
       groupId,
       groupTier: "standard",
       billingStatus: "free",
+      isProActive: false,
       paymentsEnabled: cfg.groupsProPaymentsEnabled,
       ownedCircle: null,
     });
   }
 
   const tierRow = await first("SELECT * FROM clarion_group_tiers WHERE group_id = ?", [groupId]);
+  const isProActive = await hasActiveProTier(groupId, cfg);
   const owned = await first(
     `SELECT oc.circle_id, oc.environment, oc.status, oc.created_at, c.name AS circle_name,
             EXISTS(SELECT 1 FROM clarion_group_pro_rule_acceptances a WHERE a.group_id = oc.group_id AND a.circle_id = oc.circle_id AND a.user_id = ?) AS accepted_rules
      FROM clarion_group_owned_circles oc
      JOIN clarion_circles c ON c.id = oc.circle_id
-     WHERE oc.group_id = ?`,
-    [userId, groupId],
+     WHERE oc.group_id = ? AND oc.environment = ? AND c.status = 'active'`,
+    [userId, groupId, mem.environment],
   );
 
   return c.json({
@@ -83,6 +143,7 @@ clarionGroupsProRoutes.get("/clarion/groups/:groupId/tier", requireAuth, async (
     role: mem.role,
     groupTier: tierRow ? String(tierRow.group_tier) : "standard",
     billingStatus: tierRow ? String(tierRow.billing_status) : "free",
+    isProActive,
     billingCycle: tierRow?.billing_cycle ? String(tierRow.billing_cycle) : null,
     trialEndsAt: tierRow?.trial_ends_at ? String(tierRow.trial_ends_at) : null,
     paidThroughAt: tierRow?.paid_through_at ? String(tierRow.paid_through_at) : null,
@@ -106,7 +167,7 @@ clarionGroupsProRoutes.get("/clarion/groups/:groupId/tier", requireAuth, async (
 clarionGroupsProRoutes.put("/clarion/groups/:groupId/tier", requireAuth, async (c) => {
   const groupId = c.req.param("groupId")!;
   const userId = c.get("user").sub as string;
-  const mem = await activeMember(groupId, userId);
+  const mem = await requireActiveGroup(groupId, userId);
   if (!mem || mem.role !== "owner") {
     return c.json({ error: "forbidden", message: "Only the Group owner can change the Group type." }, 403);
   }
@@ -124,11 +185,45 @@ clarionGroupsProRoutes.put("/clarion/groups/:groupId/tier", requireAuth, async (
     return c.json({ error: "groups_pro_disabled", message: "Groups Pro is currently switched off in Admin." }, 503);
   }
 
+  const existing = await first(
+    "SELECT group_tier, billing_status, billing_cycle, trial_ends_at, paid_through_at FROM clarion_group_tiers WHERE group_id = ?",
+    [groupId],
+  );
+
+  // Never downgrade or overwrite an active paid subscription on a repeated PUT /tier call.
+  if (
+    parsed.data.groupTier === "pro" &&
+    existing?.billing_status === "active" &&
+    (!existing.paid_through_at || isFutureIso(existing.paid_through_at))
+  ) {
+    return c.json({
+      ok: true,
+      groupId,
+      groupTier: "pro",
+      billingStatus: "active",
+      trialEndsAt: existing.trial_ends_at ? String(existing.trial_ends_at) : null,
+      paidThroughAt: existing.paid_through_at ? String(existing.paid_through_at) : null,
+      paymentsEnabled: cfg.groupsProPaymentsEnabled,
+    });
+  }
+
   // Payments default OFF: when OFF, Groups Pro activates free without charging.
   let billingStatus: "free" | "trial" | "active" = "free";
-  let trialEndsAt: string | null = null;
+  let trialEndsAt: string | null = existing?.trial_ends_at ? String(existing.trial_ends_at) : null;
   if (parsed.data.groupTier === "pro" && cfg.groupsProPaymentsEnabled) {
-    if (cfg.groupsProTrialDays > 0) {
+    if (trialEndsAt) {
+      if (isFutureIso(trialEndsAt)) {
+        // Keep the existing trial window instead of extending it on repeat calls.
+        billingStatus = "trial";
+      } else {
+        return c.json({
+          error: "trial_expired",
+          message: "This Group's free trial has ended. Complete Group checkout to continue Groups Pro.",
+          monthlyFeeUgx: cfg.groupsProMonthlyFeeUgx,
+          annualFeeUgx: cfg.groupsProAnnualFeeUgx,
+        }, 402);
+      }
+    } else if (cfg.groupsProTrialDays > 0) {
       billingStatus = "trial";
       trialEndsAt = new Date(Date.now() + cfg.groupsProTrialDays * 86_400_000).toISOString();
     } else {
@@ -148,7 +243,7 @@ clarionGroupsProRoutes.put("/clarion/groups/:groupId/tier", requireAuth, async (
             group_tier = excluded.group_tier,
             billing_status = excluded.billing_status,
             billing_cycle = excluded.billing_cycle,
-            trial_ends_at = excluded.trial_ends_at,
+            trial_ends_at = COALESCE(clarion_group_tiers.trial_ends_at, excluded.trial_ends_at),
             updated_by = excluded.updated_by,
             updated_at = datetime('now')`,
     args: [groupId, parsed.data.groupTier, billingStatus, parsed.data.billingCycle ?? null, trialEndsAt, userId],
@@ -168,7 +263,7 @@ clarionGroupsProRoutes.put("/clarion/groups/:groupId/tier", requireAuth, async (
 clarionGroupsProRoutes.post("/clarion/groups/:groupId/owned-circle", requireAuth, async (c) => {
   const groupId = c.req.param("groupId")!;
   const userId = c.get("user").sub as string;
-  const mem = await activeMember(groupId, userId);
+  const mem = await requireActiveGroup(groupId, userId);
   if (!mem || mem.role !== "owner") {
     return c.json({ error: "forbidden", message: "Only the Group owner can start a Group Circle." }, 403);
   }
@@ -180,11 +275,7 @@ clarionGroupsProRoutes.post("/clarion/groups/:groupId/owned-circle", requireAuth
     return c.json({ error: "feature_disabled", message: "Group-owned Circles are disabled in Admin." }, 503);
   }
 
-  const group = await first("SELECT id, name, admission, status FROM clarion_groups WHERE id = ?", [groupId]);
-  if (!group || group.status !== "active") {
-    return c.json({ error: "not_found", message: "Active Group not found." }, 404);
-  }
-  if (group.admission === "open") {
+  if (mem.admission === "open") {
     return c.json({
       error: "admission_not_eligible",
       message: "Switch this Group to Approval or Private membership before starting a built-in Savings Circle.",
@@ -203,9 +294,9 @@ clarionGroupsProRoutes.post("/clarion/groups/:groupId/owned-circle", requireAuth
   }).safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: "invalid_input", message: "Invalid Circle details." }, 400);
 
-  const env = await groupEnv(groupId);
+  const env = mem.environment;
   const circleId = newId("circ");
-  const circleName = parsed.data.name ?? `${String(group.name)} Savings Circle`;
+  const circleName = parsed.data.name ?? `${mem.name} Savings Circle`;
   const hasCircleProfiles = await hasTable("clarion_circle_profiles");
 
   await executeBatch([
@@ -237,18 +328,46 @@ clarionGroupsProRoutes.post("/clarion/groups/:groupId/owned-circle", requireAuth
 clarionGroupsProRoutes.post("/clarion/groups/:groupId/owned-circle/accept-rules", requireAuth, async (c) => {
   const groupId = c.req.param("groupId")!;
   const userId = c.get("user").sub as string;
-  const mem = await activeMember(groupId, userId);
+  const mem = await requireActiveGroup(groupId, userId);
   if (!mem) return c.json({ error: "forbidden", message: "Active Group membership required." }, 403);
 
   const cfg = await getEnterpriseConfig();
   if (!cfg.groupsProSchemaReady) {
     return c.json({ error: "migration_pending", message: "Apply migration 0380 first." }, 503);
   }
-  const owned = await first("SELECT circle_id, status FROM clarion_group_owned_circles WHERE group_id = ?", [groupId]);
-  if (!owned || owned.status !== "active") {
+  if (!cfg.groupOwnedCirclesEnabled) {
+    return c.json({ error: "feature_disabled", message: "Group-owned Circles are disabled in Admin." }, 503);
+  }
+  if (mem.admission === "open") {
+    return c.json({
+      error: "admission_not_eligible",
+      message: "This Group must use Approval or Private membership for its built-in Savings Circle.",
+    }, 409);
+  }
+
+  const owned = await first(
+    `SELECT oc.circle_id, oc.status, oc.environment, c.status AS circle_status
+     FROM clarion_group_owned_circles oc
+     JOIN clarion_circles c ON c.id = oc.circle_id
+     WHERE oc.group_id = ?`,
+    [groupId],
+  );
+  if (!owned || owned.status !== "active" || owned.circle_status !== "active" || owned.environment !== mem.environment) {
     return c.json({ error: "not_found", message: "This Group does not have an active Savings Circle." }, 404);
   }
   const circleId = String(owned.circle_id);
+
+  // Never allow a member explicitly removed by a Circle admin to reinstate themselves.
+  const existingCircleMember = await first(
+    "SELECT status FROM clarion_circle_members WHERE circle_id = ? AND user_id = ?",
+    [circleId, userId],
+  );
+  if (existingCircleMember?.status === "removed") {
+    return c.json({
+      error: "circle_member_removed",
+      message: "A Circle admin removed you from this Savings Circle.",
+    }, 403);
+  }
 
   await executeBatch([
     {
@@ -258,7 +377,7 @@ clarionGroupsProRoutes.post("/clarion/groups/:groupId/owned-circle/accept-rules"
     {
       sql: `INSERT INTO clarion_circle_members(id, circle_id, user_id, role, status)
             VALUES(?, ?, ?, 'member', 'active')
-            ON CONFLICT(circle_id, user_id) DO UPDATE SET status = 'active'`,
+            ON CONFLICT(circle_id, user_id) DO UPDATE SET status = 'active' WHERE clarion_circle_members.status != 'removed'`,
       args: [newId("cmem"), circleId, userId],
     },
   ]);

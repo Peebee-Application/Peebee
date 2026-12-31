@@ -17,6 +17,15 @@ export async function listRefunds(actor:string|null){
 }
 export async function requestRefund(actor:string,id:string,reason:string){
  const env=await gate();
+ const windowDays=(await getChannelsConfig()).groups.refundWindowDays ?? 30;
+ const existingMembership=(await db.execute({sql:"SELECT id,starts_at FROM clarion_group_paid_memberships WHERE id=? AND payer_id=? AND environment=?",args:[id,actor,env]})).rows[0];
+ if(!existingMembership)throw denied();
+ const startedMs=Date.parse(String(existingMembership.starts_at));
+ if(Number.isFinite(startedMs)&&Date.now()-startedMs>windowDays*86_400_000){
+  const old=(await db.execute({sql:"SELECT r.status FROM clarion_group_refunds r WHERE r.membership_id=?",args:[id]})).rows[0];
+  if(old)return {status:old.status};
+  throw new ChannelsError("refund_window_expired",`Refund requests must be submitted within ${windowDays} days of payment.`,409);
+ }
  const r=await db.execute({sql:"INSERT INTO clarion_group_refunds(membership_id,reason) SELECT id,? FROM clarion_group_paid_memberships WHERE id=? AND payer_id=? AND environment=? ON CONFLICT(membership_id) DO NOTHING",args:[reason,id,actor,env]});
  if(!r.rowsAffected){const old=await db.execute({sql:"SELECT r.status FROM clarion_group_refunds r JOIN clarion_group_paid_memberships m ON m.id=r.membership_id WHERE m.id=? AND m.payer_id=? AND m.environment=?",args:[id,actor,env]});if(!old.rows.length)throw denied();return {status:old.rows[0].status};}
  return {status:"requested"};

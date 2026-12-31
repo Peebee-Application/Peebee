@@ -32,7 +32,7 @@ function TierEditor({ t, set, icon: Icon, label }: { t: TierDraft; set: (t: Tier
   </div>;
 }
 
-export function CreateGroupFlow({ policy, busy, onCancel, submit }: { policy: Policy; busy: boolean; onCancel: () => void; submit: (details: GroupDetails, tiers: TierDraft[]) => void }) {
+export function CreateGroupFlow({ policy, busy, onCancel, submit, groupsProEnabled = false }: { policy: Policy; busy: boolean; onCancel: () => void; submit: (details: GroupDetails, tiers: TierDraft[]) => void; groupsProEnabled?: boolean }) {
   const admissions = ADMISSION_CARDS.filter(a => policy.allowedAdmissions.includes(a.value));
   const publishers = PUBLISH_CARDS.filter(p => policy.allowedPublishRoles.includes(p.value));
   const [step, setStep] = useState(0), [name, setName] = useState(""), [description, setDescription] = useState(""), [cover, setCover] = useState(""), [uploading, setUploading] = useState(false);
@@ -43,7 +43,7 @@ export function CreateGroupFlow({ policy, busy, onCancel, submit }: { policy: Po
   const [tiers, setTiers] = useState<TierDraft[]>([{ tier: "standard", enabled: false, priceUgx: 10000, periodDays: 30 }, { tier: "vip", enabled: false, priceUgx: 25000, periodDays: 30 }]);
   const titles = ["Name your group", "Photo and about", "Who can join?", "Who can post?", "Paid tiers", "Preview"];
   const last = titles.length - 1, valid = name.trim().length >= 2 && !uploading;
-  const details = (): GroupDetails => ({ name: name.trim(), description: description.trim(), cover: cover.trim() || null, admission, publishRole, memberListVisible: policy.allowMemberListVisible && listVisible, groupTier });
+  const details = (): GroupDetails => ({ name: name.trim(), description: description.trim(), cover: cover.trim() || null, admission, publishRole, memberListVisible: policy.allowMemberListVisible && listVisible, groupTier: groupsProEnabled ? groupTier : "standard" });
   const next = () => { if (!valid) return; if (step < last) setStep(step + 1); else submit(details(), tiers.filter(t => t.enabled)); };
   useRegisterNavPrimaryAction({ label: step === last ? "Create group" : "Next", icon: step === last ? Check : ChevronRight, disabled: !valid || busy, busy: busy && step === last, onClick: next, ...(step === 4 ? { companion: { label: "Skip", onClick: () => { setTiers(ts => ts.map(t => ({ ...t, enabled: false }))); setStep(last); } } } : {}) }, 5);
   useRegisterNavBack(true, () => step > 0 ? setStep(step - 1) : onCancel(), 5);
@@ -53,13 +53,13 @@ export function CreateGroupFlow({ policy, busy, onCancel, submit }: { policy: Po
     <h1 className="page-title">{titles[step]}</h1>
     {step === 0 && <>
       <label className="gx-sec"><span className="pb-label">Group name</span><input className="gx-field" value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder="Name your group" autoFocus /></label>
-      <div className="gx-sec">
+      {groupsProEnabled && <div className="gx-sec">
         <span className="pb-label">Group type</span>
         <div className="pb-list">
           <PbChoiceCard icon={Users} title="Groups" sub="Community chat, posts, polls & optional built-in Circle" selected={groupTier === "standard"} onSelect={() => setGroupTier("standard")} />
           <PbChoiceCard icon={Crown} title="Groups Pro" sub="Readiness checklist, passbook, cashbook & USSD/SMS" selected={groupTier === "pro"} onSelect={() => setGroupTier("pro")} />
         </div>
-      </div>
+      </div>}
     </>}
     {step === 1 && <>
       {policy.profilesReady && <><GroupPhotoPicker value={cover} onChange={setCover} onUploading={setUploading} label="Upload cover photo" />{!cover.startsWith("/v1/") && !cover.startsWith("blob:") && <CoverChoices cover={cover} setCover={setCover} disabled={uploading} />}</>}
@@ -104,7 +104,7 @@ export function PostComposer({ owner, allowComments, tiersAllowed, busy, submit,
   const [dateSheet, setDateSheet] = useState(false);
   const kinds = KINDS.filter(k => k.value !== "offer" || owner);
   const cleanOptions = options.map(v => v.trim()).filter(Boolean);
-  const valid = title.trim().length > 0 && text.trim().length > 0 && !uploading && (editing || kind !== "poll" || cleanOptions.length >= 2);
+  const valid = title.trim().length >= 2 && text.trim().length > 0 && !uploading && (editing || kind !== "poll" || cleanOptions.length >= 2);
   const publish = () => {
     if (!valid) return;
     if (editing) {

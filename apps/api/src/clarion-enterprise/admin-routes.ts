@@ -90,6 +90,9 @@ clarionEnterpriseAdminRoutes.put("/admin/clarion/enterprise/config", ...adminGat
   if ((input.ussdSandboxEnabled || input.ussdLiveEnabled) && !schema.ussd) {
     return c.json({ error: "migration_pending", message: "Apply migration 0378 before enabling USSD." }, 503);
   }
+  if ((input.groupsProEnabled || input.groupsProPaymentsEnabled) && !before.groupsProSchemaReady) {
+    return c.json({ error: "migration_pending", message: "Apply migration 0380 before enabling Groups Pro or Groups Pro payments." }, 503);
+  }
   if (input.ussdLiveEnabled && !process.env.CLARION_USSD_CALLBACK_SECRET) {
     return c.json({ error: "ussd_secret_missing", message: "Set CLARION_USSD_CALLBACK_SECRET before enabling Live USSD." }, 409);
   }

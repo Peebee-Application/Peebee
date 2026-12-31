@@ -17,7 +17,7 @@ type Handlers = {
   leave: () => void; refresh: () => void; releaseHeld: (postId: string) => void; quickMessage: (text: string) => void;
 };
 
-export function GroupRoom({ detail, view, message, setMessage, busy, moderator, owner, h, suspended = false, onTopicsMode, onTopicsCta, onThread, tier, goPro }: { detail: Detail; view: RoomView; setView?: (v: RoomView) => void; message: string; setMessage: (m: string) => void; busy: boolean; moderator: boolean; owner: boolean; h: Handlers; suspended?: boolean; onTopicsMode?: (on: boolean) => void; onTopicsCta?: (cta: TopicsCta) => void; onThread?: (open: boolean) => void; tier?: GroupTier | null; goPro?: () => void }) {
+export function GroupRoom({ detail, view, message, setMessage, busy, moderator, owner, h, suspended = false, onTopicsMode, onTopicsCta, onThread, tier, goPro, acceptCircleRules }: { detail: Detail; view: RoomView; setView?: (v: RoomView) => void; message: string; setMessage: (m: string) => void; busy: boolean; moderator: boolean; owner: boolean; h: Handlers; suspended?: boolean; onTopicsMode?: (on: boolean) => void; onTopicsCta?: (cta: TopicsCta) => void; onThread?: (open: boolean) => void; tier?: GroupTier | null; goPro?: () => void; acceptCircleRules?: () => void }) {
   const { group, me } = detail;
   const activeMembers = detail.members.filter(m => m.status === "active");
   const offers = detail.posts.filter(p => p.kind === "offer");
@@ -53,10 +53,14 @@ export function GroupRoom({ detail, view, message, setMessage, busy, moderator, 
       </div>
     </section>}
     {view === "circles" && <section className="gx-sec" aria-label="Circles">
-      {tier?.ownedCircle ? <a className="gx-card gx-card--button gx-c14" href={"/clarion/circles?open=" + encodeURIComponent(tier.ownedCircle.circleId)}>
+      {tier?.ownedCircle ? (tier.ownedCircle.acceptedRules || !acceptCircleRules ? <a className="gx-card gx-card--button gx-c14" href={"/clarion/circles?open=" + encodeURIComponent(tier.ownedCircle.circleId)}>
           <span className="pb-ico"><PiggyBank size={24} aria-hidden /></span>
-          <span className="gx-sp"><span className="gx-t gx-ttl">{tier.ownedCircle.circleName}</span><span className={"gx-pill" + (tier.ownedCircle.acceptedRules ? "" : " gx-pill--gold")}>{tier.ownedCircle.acceptedRules ? "Rules accepted" : "Accept rules"}</span></span>
+          <span className="gx-sp"><span className="gx-t gx-ttl">{tier.ownedCircle.circleName}</span><span className="gx-pill">Rules accepted</span></span>
           <ChevronRight size={20} aria-hidden /></a>
+        : <button type="button" className="gx-card gx-card--button gx-c14" disabled={busy} onClick={acceptCircleRules}>
+          <span className="pb-ico"><PiggyBank size={24} aria-hidden /></span>
+          <span className="gx-sp"><span className="gx-t gx-ttl">{tier.ownedCircle.circleName}</span><span className="gx-pill gx-pill--gold">Accept rules</span></span>
+          <ChevronRight size={20} aria-hidden /></button>)
         : <div className="gx-empty"><span className="pb-ico"><PiggyBank size={32} aria-hidden /></span><h2>No circle yet</h2>
           <p className="gx-s">{!tier?.schemaReady ? "Circles for groups are coming soon." : owner ? group.admission === "open" ? "Switch to Approval or Private to start one." : "Start a savings circle for this group." : "Your leaders can start one."}</p></div>}
     </section>}
