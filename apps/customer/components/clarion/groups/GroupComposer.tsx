@@ -152,7 +152,7 @@ export function GroupComposer({ placeholder, locked, onSendText, onSendVoice }: 
 
   const recording = mode === "recording" || (mode === "starting" && !clip);
   return <div className="gx-cmp" data-mode={mode}>
-    <div className={"gx-cmp-field" + (recording ? " is-recording" : clip ? " is-preview" : "")} role="group" aria-label="Message">
+    <div className={"gx-cmp-field field-box" + (recording ? " is-recording" : clip ? " is-preview" : "")} role="group" aria-label="Message">
       {recording ? <>
         <span className="gx-cmp-rec" aria-live="polite"><span className="gx-cmp-dot" aria-hidden />{clock(elapsed)}</span>
         <span className="gx-cmp-wave" aria-hidden>{bars.map((b, i) => <i key={i} style={{ height: Math.round(6 + b * 30) + "px" }} />)}</span>
