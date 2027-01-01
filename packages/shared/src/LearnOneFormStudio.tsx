@@ -587,7 +587,7 @@ export function LearnOneFormStudio({
                   <li key={les.lessonId} className="flex items-center justify-between gap-2 text-xs">
                     <div className="min-w-0">
                       <p className="font-semibold text-ink truncate">{les.title}</p>
-                      {les.error && <p className="text-ink-500 truncate">{les.error}</p>}
+                      {les.error && <p className="text-ink-500 break-words">{les.error}</p>}
                     </div>
                     <button
                       type="button"
