@@ -7,6 +7,46 @@ import { findCachedMedia, saveMediaAsset, sha256Hex } from "./media-store.js";
 const DEFAULT_PROVIDER_TIMEOUT_MS = 15_000;
 const MAX_CHUNK_CHARS = 3200;
 
+/**
+ * Per-provider input limits. Deepgram Aura (Workers AI and REST) rejects more than 2,000 characters per
+ * request, so a 3,200-character lesson chunk always failed there and English narration had no working
+ * fallback when the primary voice returned nothing.
+ */
+export const TIER_MAX_CHUNK_CHARS: Readonly<Record<string, number>> = {
+  "deepgram-aura-cf": 1900,
+  // The Kokoro server (tts-server, OpenAI-style /v1/audio/speech) accepts at most 1,000 characters.
+  "kokoro-onnx": 900,
+};
+
+/** Kokoro runs on a sleeping container: allow for a cold start and retry once, like the Keep Saying It app. */
+const KOKORO_TIMEOUT_MS = 45_000;
+const KOKORO_RETRY_DELAY_MS = 2_500;
+
+export function kokoroConfig(): { url: string; apiKey: string; model: string } | null {
+  const base = (process.env.KOKORO_TTS_URL || process.env.KOKORO_API_URL || "").trim().replace(/\/+$/, "");
+  if (!base) return null;
+  const url = /\/v1\/audio\/speech$/.test(base) ? base : base + "/v1/audio/speech";
+  return {
+    url,
+    apiKey: (process.env.KOKORO_TTS_KEY || process.env.KOKORO_API_KEY || "").trim(),
+    model: (process.env.KOKORO_MODEL || "kokoro").trim(),
+  };
+}
+
+/** One request to the Kokoro server in its OpenAI-compatible shape (input, voice, lang_code, response_format). */
+export function kokoroRequestBody(text: string, model = "kokoro"): Record<string, unknown> {
+  return { model, input: text, voice: "af_heart", lang_code: "a", response_format: "mp3", speed: 1.0 };
+}
+
+export function maxChunkCharsForTier(tier: string): number {
+  return TIER_MAX_CHUNK_CHARS[tier] ?? MAX_CHUNK_CHARS;
+}
+
+/** Short, credential-free reason for a failed provider call, kept for the lesson's narration error. */
+function providerFailure(reason: string): Error {
+  return new Error(reason.replace(/\s+/g, " ").slice(0, 160));
+}
+
 function pcm16ToWav(pcm: Uint8Array, sampleRate = 24000, channels = 1): Uint8Array {
   const header = new ArrayBuffer(44);
   const view = new DataView(header);
@@ -219,7 +259,7 @@ async function fetchAudioEndpoint(
     signal: combinedSignal,
     body: JSON.stringify(body),
   });
-  if (!res.ok) return null;
+  if (!res.ok) throw providerFailure("HTTP " + res.status);
   const ct = res.headers.get("content-type") || "audio/mpeg";
   if (ct.includes("application/json")) {
     const data = (await res.json()) as { audioBase64?: string; audio_url?: string };
@@ -308,21 +348,26 @@ export class FourTierTTSService implements TTSService {
     timeoutMs: number,
   ): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
     const controller = new AbortController();
+    const kokoroTimeout = Math.max(timeoutMs, KOKORO_TIMEOUT_MS);
     const run = async (): Promise<{ bytes: Uint8Array; mimeType: string } | null> => {
       if (this.testHook) {
         return this.testHook({ tier, text, lang, voiceId, signal: controller.signal });
       }
 
       if (tier === "kokoro-onnx") {
-        const endpoint = process.env.KOKORO_TTS_URL?.trim();
-        if (!endpoint) return null;
-        return fetchAudioEndpoint(
-          endpoint,
-          process.env.KOKORO_TTS_KEY ? { Authorization: `Bearer ${process.env.KOKORO_TTS_KEY}` } : {},
-          { model: "kokoro-82m-int8-onnx", text, lang, voice: "af_heart" },
-          timeoutMs,
-          controller.signal,
-        );
+        const kokoro = kokoroConfig();
+        if (!kokoro) throw providerFailure("not configured (KOKORO_TTS_URL is not set)");
+        const headers: Record<string, string> = kokoro.apiKey ? { Authorization: "Bearer " + kokoro.apiKey } : {};
+        const call = () => fetchAudioEndpoint(kokoro.url, headers, kokoroRequestBody(text, kokoro.model), kokoroTimeout, controller.signal);
+        try {
+          return await call();
+        } catch (err) {
+          // A sleeping container answers 502/503 or drops the connection while it wakes: retry once.
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/HTTP 401|HTTP 403|HTTP 4[0-9][0-9]/.test(msg) && !/HTTP 408|HTTP 429/.test(msg)) throw err;
+          await new Promise((r) => setTimeout(r, KOKORO_RETRY_DELAY_MS));
+          return call();
+        }
       }
 
       if (tier === "kyutai-pocket") {
@@ -353,7 +398,7 @@ export class FourTierTTSService implements TTSService {
 
       if (tier === "mms-tts") {
         const endpoint = process.env.MMS_TTS_URL?.trim();
-        if (!endpoint) return null;
+        if (!endpoint) throw providerFailure("not configured (MMS_TTS_URL is not set)");
         return fetchAudioEndpoint(
           endpoint,
           {},
@@ -365,7 +410,7 @@ export class FourTierTTSService implements TTSService {
 
       if (tier === "elevenlabs") {
         const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
-        if (!apiKey) return null;
+        if (!apiKey) throw providerFailure("not configured (no ElevenLabs key)");
         const elVoice = voiceId?.startsWith("el_")
           ? voiceId.slice(3)
           : process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM";
@@ -380,7 +425,7 @@ export class FourTierTTSService implements TTSService {
 
       if (tier === "gemini-tts") {
         const keys = await getLearnAiKeysDecrypted();
-        if (!keys.gemini) return null;
+        if (!keys.gemini) throw providerFailure("not configured (no Gemini key)");
         const res = await fetch(
           "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
           {
@@ -400,7 +445,7 @@ export class FourTierTTSService implements TTSService {
             }),
           },
         );
-        if (!res.ok) return null;
+        if (!res.ok) throw providerFailure("HTTP " + res.status);
         const data = (await res.json()) as {
           candidates?: Array<{
             content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
@@ -423,11 +468,12 @@ export class FourTierTTSService implements TTSService {
       if (tier === "deepgram-aura-cf") {
         // Deepgram Aura-2-en is verified for English only.
         if (normalizeNarrationLanguage(lang) !== "en") return null;
+        const cfErrors: string[] = [];
         if (isAiConfigured()) {
           const ai = getAiBinding();
           const cfAttempts: Array<{ model: string; args: Record<string, unknown> }> = [
-            { model: "@cf/deepgram/aura-2-en", args: { text, speaker: "asteria" } },
-            { model: "@cf/deepgram/aura-1", args: { text, speaker: "asteria" } },
+            { model: "@cf/deepgram/aura-2-en", args: { text, speaker: "asteria", encoding: "mp3" } },
+            { model: "@cf/deepgram/aura-1", args: { text, speaker: "asteria", encoding: "mp3" } },
             { model: "@cf/myshell-ai/melotts", args: { prompt: text, lang: "en" } },
           ];
           for (const attempt of cfAttempts) {
@@ -439,7 +485,11 @@ export class FourTierTTSService implements TTSService {
               )) as Uint8Array | ArrayBuffer | ReadableStream | { audio?: string };
 
               let bytes: Uint8Array | null = null;
-              if (out instanceof Uint8Array) bytes = out;
+              if (typeof Response !== "undefined" && (out as unknown) instanceof Response) {
+                const raw = out as unknown as Response;
+                if (!raw.ok) throw providerFailure("HTTP " + raw.status);
+                bytes = new Uint8Array(await raw.arrayBuffer());
+              } else if (out instanceof Uint8Array) bytes = out;
               else if (out instanceof ArrayBuffer) bytes = new Uint8Array(out);
               else if (out && typeof out === "object" && "audio" in out && typeof out.audio === "string") {
                 const bin = atob(out.audio);
@@ -451,6 +501,7 @@ export class FourTierTTSService implements TTSService {
                 return { bytes, mimeType: "audio/mpeg" };
               }
             } catch (err) {
+              cfErrors.push(attempt.model.replace("@cf/", "") + " " + (err instanceof Error ? err.message : String(err)).slice(0, 90));
               console.warn(`Learn Studio CF TTS (${attempt.model}) failed, trying next:`, err);
             }
           }
@@ -464,6 +515,8 @@ export class FourTierTTSService implements TTSService {
             controller.signal,
           );
         }
+        if (cfErrors.length) throw providerFailure(cfErrors.join("; "));
+        if (!isAiConfigured()) throw providerFailure("not configured (no Workers AI binding or Deepgram key)");
         return null;
       }
 
@@ -471,7 +524,9 @@ export class FourTierTTSService implements TTSService {
     };
 
     try {
-      return await withDeadline(run(), timeoutMs, tier);
+      // Kokoro may wake from sleep and retry once, so its deadline covers two calls plus the pause.
+      const deadline = tier === "kokoro-onnx" && !this.testHook ? kokoroTimeout * 2 + KOKORO_RETRY_DELAY_MS : timeoutMs;
+      return await withDeadline(run(), deadline, tier);
     } catch (err) {
       controller.abort();
       throw err;
@@ -514,7 +569,6 @@ export class FourTierTTSService implements TTSService {
 
     const plan = this.buildVerifiedServerPlan(langCode, input.voiceId);
     const timeoutMs = Math.max(50, input.timeoutMs ?? this.perProviderTimeoutMs);
-    const chunks = splitNarrationChunks(cleanText, MAX_CHUNK_CHARS);
     const attemptedTiers: string[] = [];
     const errors: string[] = [];
 
@@ -537,6 +591,7 @@ export class FourTierTTSService implements TTSService {
       }
 
       attemptedTiers.push(tier);
+      const chunks = splitNarrationChunks(cleanText, maxChunkCharsForTier(tier));
       try {
         const renderedChunks: Uint8Array[] = [];
         let mimeType = "audio/mpeg";
@@ -641,7 +696,15 @@ export class FourTierTTSService implements TTSService {
       }
 
       try {
-        const audio = await this.runTier(tier, cleanText, normalizedLang, voiceId, this.perProviderTimeoutMs);
+        const parts: { bytes: Uint8Array; mimeType: string }[] = [];
+        for (const chunk of splitNarrationChunks(cleanText, maxChunkCharsForTier(tier))) {
+          const part = await this.runTier(tier, chunk, normalizedLang, voiceId, this.perProviderTimeoutMs);
+          if (!part || part.bytes.byteLength === 0) break;
+          parts.push(part);
+        }
+        const audio = parts.length && parts.length === splitNarrationChunks(cleanText, maxChunkCharsForTier(tier)).length
+          ? { bytes: concatAudioBuffers(parts.map((x) => x.bytes), parts[0].mimeType), mimeType: parts[0].mimeType }
+          : null;
         if (audio && audio.bytes.byteLength > 0) {
           const saved = await saveMediaAsset({
             cacheKey,
