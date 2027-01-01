@@ -168,6 +168,7 @@ function lessonSlideToV2(
     statLabel: slide.statLabel,
     media,
     items,
+    ...(slide.adaptivePayload ? { adaptivePayload: slide.adaptivePayload, templateVersion: slide.templateVersion } : {}),
     decision: slide.decision,
     checklist: slide.checklist,
     chart: slide.chart,

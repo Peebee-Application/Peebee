@@ -534,6 +534,9 @@ export type LessonSlide = {
   sources?: { title: string; org: string; note: string }[];
   chart?: SlideChartData;
   defaultSearchQuery?: string;
+  /** Adaptive template block (template pack): the template's version and its validated payload. */
+  templateVersion?: string;
+  adaptivePayload?: Record<string, unknown>;
 };
 
 export type LessonPoll = {
