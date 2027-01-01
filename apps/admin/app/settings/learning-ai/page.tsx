@@ -240,7 +240,7 @@ export default function LearningAiSettingsPage() {
         },
       });
       applyPayload(res);
-      setKeyDrafts({ gemini: "", groq: "", openai: "", anthropic: "" });
+      setKeyDrafts({ gemini: "", groq: "", openai: "", anthropic: "", elevenlabs: "" });
       setNotice("Learning AI settings saved.");
     } catch (e) {
       setError(requestErrorMessage(e));
