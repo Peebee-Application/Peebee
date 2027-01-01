@@ -204,6 +204,11 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
 
   const timerRef = useRef<number | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
+  // Lesson nav Play/Pause: remember a user pause so resuming continues instead of restarting.
+  const userPausedRef = useRef(false);
+  const pausedSlideIdRef = useRef<string | null>(null);
+  const pausedCueRef = useRef(0);
+  const [narrationProgress, setNarrationProgress] = useState(0);
   const ttsCacheRef = useRef<Map<string, string>>(new Map());
 
   const showToast = useCallback((msg: string) => {
@@ -309,6 +314,48 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     if (next) navigateToSlide(next.stageNumber, next.slideIndex);
   }, [flatIndex, flatSlides, navigateToSlide]);
 
+  // Lessons: slides carry lessonId; slides without one fall back to their stage.
+  const lessonKeyOf = useCallback(
+    (ref: FlatSlideRef) => {
+      const st = course.stages.find((x) => x.stageNumber === ref.stageNumber);
+      const sl = st?.slides[ref.slideIndex];
+      return sl?.lessonId ?? "stage-" + ref.stageNumber;
+    },
+    [course.stages],
+  );
+  const lessonStarts = useMemo(() => {
+    const starts: number[] = [];
+    let last: string | null = null;
+    flatSlides.forEach((ref, i) => {
+      const k = lessonKeyOf(ref);
+      if (k !== last) starts.push(i);
+      last = k;
+    });
+    return starts;
+  }, [flatSlides, lessonKeyOf]);
+  const currentLessonIdx = useMemo(() => {
+    let idx = 0;
+    lessonStarts.forEach((s, i) => {
+      if (s <= flatIndex) idx = i;
+    });
+    return idx;
+  }, [lessonStarts, flatIndex]);
+  const goToFlat = useCallback(
+    (i: number) => {
+      const ref = flatSlides[i];
+      if (ref) navigateToSlide(ref.stageNumber, ref.slideIndex);
+    },
+    [flatSlides, navigateToSlide],
+  );
+  const hasPrevLesson = currentLessonIdx > 0;
+  const hasNextLesson = currentLessonIdx < lessonStarts.length - 1;
+  const goPrevLesson = useCallback(() => {
+    if (currentLessonIdx > 0) goToFlat(lessonStarts[currentLessonIdx - 1]);
+  }, [currentLessonIdx, lessonStarts, goToFlat]);
+  const goNextLesson = useCallback(() => {
+    if (currentLessonIdx < lessonStarts.length - 1) goToFlat(lessonStarts[currentLessonIdx + 1]);
+  }, [currentLessonIdx, lessonStarts, goToFlat]);
+
   const replaySlide = useCallback(() => {
     stopPlaybackMedia();
     setActiveCueIndex(0);
@@ -393,15 +440,21 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   // and NEVER substitutes a browser voice for missing server narration.
   useEffect(() => {
     if (!isPlaying || !currentSlide) {
+      // Paused by the learner: keep the audio position so Play resumes where it stopped.
+      if (!isPlaying && userPausedRef.current) return;
       stopPlaybackMedia();
+      setNarrationProgress(0);
       return;
     }
+    const resuming = userPausedRef.current && pausedSlideIdRef.current === currentSlide.id;
+    userPausedRef.current = false;
 
     const cues = currentSlide.captions;
     const savedAudioUrl = currentSlide.narrationPlayable !== false ? currentSlide.audioUrl : null;
     let cancelled = false;
 
     if (voiceEngine === "silent") {
+      if (resuming) setActiveCueIndex(pausedCueRef.current);
       if (!cues || cues.length === 0) {
         setIsPlaying(false);
         return;
@@ -437,10 +490,12 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       if (!cancelled) setAudioLoading(false);
     };
     const onTimeUpdate = () => {
-      if (cancelled || !cues || cues.length === 0) return;
+      if (cancelled) return;
       const dur = audio.duration;
       if (!Number.isFinite(dur) || dur <= 0) return;
       const ratio = Math.min(0.9999, Math.max(0, audio.currentTime / dur));
+      setNarrationProgress(Math.min(1, Math.max(0, audio.currentTime / dur)));
+      if (!cues || cues.length === 0) return;
       const nextIdx = Math.min(cues.length - 1, Math.floor(ratio * cues.length));
       setActiveCueIndex(nextIdx);
       const nextCue = cues[nextIdx];
@@ -466,6 +521,9 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     void api.learnStudioAudioPlaybackUrl(savedAudioUrl,{courseId:course.id,lessonId:currentSlide.lessonId}).then(url=>{
       if(cancelled)return;
       if(!url)throw new Error("Saved audio is unavailable");
+      if (resuming && audio.getAttribute("src") === url && audio.paused && audio.currentTime > 0) {
+        return audio.play();
+      }
       audio.src=url;
       return audio.play();
     }).catch(()=>{
@@ -478,6 +536,12 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       audio.removeEventListener("timeupdate", onTimeUpdate);
       audio.removeEventListener("ended", onEnded);
       audio.removeEventListener("error", onError);
+      // Effect re-run because the learner pressed Pause: pause in place instead of unloading.
+      if (userPausedRef.current && audioElRef.current) {
+        audioElRef.current.pause();
+        setAudioLoading(false);
+        return;
+      }
       stopPlaybackMedia();
     };
   }, [isPlaying, currentSlide, voiceEngine, stopPlaybackMedia, showToast, silentCueIndex, course.id]);
@@ -593,12 +657,28 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     }
   };
 
+  const toggleNarration = useCallback(() => {
+    if (isPlaying) {
+      userPausedRef.current = true;
+      pausedSlideIdRef.current = currentSlide?.id ?? null;
+      pausedCueRef.current = activeCueIndex;
+      setIsPlaying(false);
+    } else {
+      setIsPlaying(true);
+    }
+  }, [isPlaying, currentSlide, activeCueIndex]);
+
   if (!currentSlide || !currentStage) return null;
 
   const activeCue = currentSlide.captions[activeCueIndex] ?? currentSlide.captions[0] ?? null;
   const activeHighlightIndex = isPlaying || cueManuallyFocused ? (activeCue?.highlightIndex ?? null) : null;
   const isDaylight = conditionMode === "daylight";
   const isLastSlide = flatIndex >= flatSlides.length - 1;
+  const silentCueCount = currentSlide?.captions?.length ?? 0;
+  const shownNarrationProgress =
+    voiceEngine === "silent" && silentCueCount > 0
+      ? Math.min(1, (activeCueIndex + (isPlaying ? 1 : 0)) / silentCueCount)
+      : narrationProgress;
 
   const handleElementClickInStudio = (target: SelectedElementTarget) => {
     if (appMode !== "studio") return;
@@ -1167,61 +1247,82 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         </div>
       )}
 
-      {/* LESSON ROOM BOTTOM NAV: black Exit chevron + gold section (Previous · main action · Next) */}
+      {/* In-page lesson controls: slide steps inside a lesson, the template action (e.g. quiz Check / Submit) and Finish.
+          The bottom nav itself now holds Previous lesson, Play/Pause and Next lesson. */}
+      {(() => {
+        // Slide steps move one slide at a time across the whole course (as the old nav arrows did).
+        const showSteps = flatSlides.length > 1;
+        const showFinish = isLastSlide;
+        const action = roomAction;
+        if (!showSteps && !showFinish && !action) return null;
+        const pill =
+          "inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full px-4 text-[14px] font-extrabold transition active:scale-[0.98] disabled:opacity-40";
+        const soft = isDaylight ? "bg-black/[0.06] text-[#0A0A0A]" : "bg-white/[0.08] text-[#F5F5F5]";
+        return (
+          <div className="shrink-0 px-3 pb-1 flex justify-center z-30" data-testid="lesson-room-steps">
+            <div className="flex w-full max-w-[540px] items-center gap-2">
+              {showSteps && (
+                <button
+                  type="button"
+                  aria-label="Previous"
+                  disabled={flatIndex <= 0}
+                  onClick={goPrev}
+                  className={pill + " " + soft + " w-[48px] px-0"}
+                >
+                  <ChevronLeft className="h-5 w-5" strokeWidth={2.4} />
+                </button>
+              )}
+              {action ? (
+                <button
+                  type="button"
+                  disabled={action.disabled}
+                  onClick={action.onPress}
+                  className={pill + " min-w-0 flex-1 bg-[#C9A227] text-[#0A0A0A]"}
+                >
+                  <span className="truncate">{action.label}</span>
+                </button>
+              ) : showFinish ? (
+                <Link
+                  href={examHref ?? backHref}
+                  className={pill + " min-w-0 flex-1 bg-[#C9A227] text-[#0A0A0A]"}
+                >
+                  <span className="truncate">{examHref ? "Take exam" : "Finish"}</span>
+                </Link>
+              ) : showSteps ? (
+                <span className={"min-w-0 flex-1 text-center text-[13px] font-bold " + (isDaylight ? "text-[#0A0A0A]/70" : "text-[#F5F5F5]/70")}>
+                  {flatIndex + 1} / {flatSlides.length}
+                </span>
+              ) : null}
+              {showSteps && (
+                <button
+                  type="button"
+                  aria-label="Next"
+                  disabled={isLastSlide}
+                  onClick={goNext}
+                  className={pill + " " + soft + " w-[48px] px-0"}
+                >
+                  <ChevronRight className="h-5 w-5" strokeWidth={2.4} />
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* LESSON ROOM BOTTOM NAV: black Exit chevron + darker-gold section (Previous lesson · Play/Pause · Next lesson) */}
       {(() => {
         const hasSavedAudio = Boolean(currentSlide?.narrationPlayable !== false && currentSlide?.audioUrl);
-        const nextRef = flatSlides[flatIndex + 1];
-        const nextIsNewLesson = Boolean(nextRef && nextRef.stageNumber !== currentStage.stageNumber);
-        if (roomAction) {
-          return (
-            <LessonRoomNav
-              exitHref={backHref}
-              onPrev={goPrev}
-              prevDisabled={flatIndex <= 0}
-              onNext={goNext}
-              nextDisabled={isLastSlide}
-              actionLabel={roomAction.label}
-              onAction={roomAction.onPress}
-              actionDisabled={roomAction.disabled}
-            />
-          );
-        }
-        if (hasSavedAudio) {
-          return (
-            <LessonRoomNav
-              exitHref={backHref}
-              onPrev={goPrev}
-              prevDisabled={flatIndex <= 0}
-              onNext={goNext}
-              nextDisabled={isLastSlide}
-              actionLabel={isPlaying ? "Pause" : "Listen"}
-              actionIcon={isPlaying ? <Pause className="w-[22px] h-[22px]" strokeWidth={2.5} /> : <Play className="w-[22px] h-[22px] fill-current" strokeWidth={2.2} />}
-              actionPressed={isPlaying}
-              onAction={() => setIsPlaying((v) => !v)}
-            />
-          );
-        }
-        if (isLastSlide) {
-          return (
-            <LessonRoomNav
-              exitHref={backHref}
-              onPrev={goPrev}
-              prevDisabled={flatIndex <= 0}
-              onNext={goNext}
-              nextDisabled
-              actionLabel={examHref ? "Take exam" : "Finish"}
-              actionHref={examHref ?? backHref}
-            />
-          );
-        }
         return (
           <LessonRoomNav
             exitHref={backHref}
-            onPrev={goPrev}
-            prevDisabled={flatIndex <= 0}
-            onNext={goNext}
-            actionLabel={nextIsNewLesson ? "Next lesson" : "Continue"}
-            onAction={goNext}
+            onPrevLesson={goPrevLesson}
+            prevDisabled={!hasPrevLesson}
+            onNextLesson={goNextLesson}
+            nextDisabled={!hasNextLesson}
+            playing={isPlaying}
+            onTogglePlay={toggleNarration}
+            playDisabled={!hasSavedAudio}
+            progress={shownNarrationProgress}
           />
         );
       })()}
