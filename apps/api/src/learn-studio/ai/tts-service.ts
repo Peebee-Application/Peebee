@@ -14,7 +14,29 @@ const MAX_CHUNK_CHARS = 3200;
  */
 export const TIER_MAX_CHUNK_CHARS: Readonly<Record<string, number>> = {
   "deepgram-aura-cf": 1900,
+  // The Kokoro server (tts-server, OpenAI-style /v1/audio/speech) accepts at most 1,000 characters.
+  "kokoro-onnx": 900,
 };
+
+/** Kokoro runs on a sleeping container: allow for a cold start and retry once, like the Keep Saying It app. */
+const KOKORO_TIMEOUT_MS = 45_000;
+const KOKORO_RETRY_DELAY_MS = 2_500;
+
+export function kokoroConfig(): { url: string; apiKey: string; model: string } | null {
+  const base = (process.env.KOKORO_TTS_URL || process.env.KOKORO_API_URL || "").trim().replace(/\/+$/, "");
+  if (!base) return null;
+  const url = /\/v1\/audio\/speech$/.test(base) ? base : base + "/v1/audio/speech";
+  return {
+    url,
+    apiKey: (process.env.KOKORO_TTS_KEY || process.env.KOKORO_API_KEY || "").trim(),
+    model: (process.env.KOKORO_MODEL || "kokoro").trim(),
+  };
+}
+
+/** One request to the Kokoro server in its OpenAI-compatible shape (input, voice, lang_code, response_format). */
+export function kokoroRequestBody(text: string, model = "kokoro"): Record<string, unknown> {
+  return { model, input: text, voice: "af_heart", lang_code: "a", response_format: "mp3", speed: 1.0 };
+}
 
 export function maxChunkCharsForTier(tier: string): number {
   return TIER_MAX_CHUNK_CHARS[tier] ?? MAX_CHUNK_CHARS;
@@ -326,21 +348,26 @@ export class FourTierTTSService implements TTSService {
     timeoutMs: number,
   ): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
     const controller = new AbortController();
+    const kokoroTimeout = Math.max(timeoutMs, KOKORO_TIMEOUT_MS);
     const run = async (): Promise<{ bytes: Uint8Array; mimeType: string } | null> => {
       if (this.testHook) {
         return this.testHook({ tier, text, lang, voiceId, signal: controller.signal });
       }
 
       if (tier === "kokoro-onnx") {
-        const endpoint = process.env.KOKORO_TTS_URL?.trim();
-        if (!endpoint) throw providerFailure("not configured (KOKORO_TTS_URL is not set)");
-        return fetchAudioEndpoint(
-          endpoint,
-          process.env.KOKORO_TTS_KEY ? { Authorization: `Bearer ${process.env.KOKORO_TTS_KEY}` } : {},
-          { model: "kokoro-82m-int8-onnx", text, lang, voice: "af_heart" },
-          timeoutMs,
-          controller.signal,
-        );
+        const kokoro = kokoroConfig();
+        if (!kokoro) throw providerFailure("not configured (KOKORO_TTS_URL is not set)");
+        const headers: Record<string, string> = kokoro.apiKey ? { Authorization: "Bearer " + kokoro.apiKey } : {};
+        const call = () => fetchAudioEndpoint(kokoro.url, headers, kokoroRequestBody(text, kokoro.model), kokoroTimeout, controller.signal);
+        try {
+          return await call();
+        } catch (err) {
+          // A sleeping container answers 502/503 or drops the connection while it wakes: retry once.
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/HTTP 401|HTTP 403|HTTP 4[0-9][0-9]/.test(msg) && !/HTTP 408|HTTP 429/.test(msg)) throw err;
+          await new Promise((r) => setTimeout(r, KOKORO_RETRY_DELAY_MS));
+          return call();
+        }
       }
 
       if (tier === "kyutai-pocket") {
@@ -445,8 +472,8 @@ export class FourTierTTSService implements TTSService {
         if (isAiConfigured()) {
           const ai = getAiBinding();
           const cfAttempts: Array<{ model: string; args: Record<string, unknown> }> = [
-            { model: "@cf/deepgram/aura-2-en", args: { text, speaker: "asteria" } },
-            { model: "@cf/deepgram/aura-1", args: { text, speaker: "asteria" } },
+            { model: "@cf/deepgram/aura-2-en", args: { text, speaker: "asteria", encoding: "mp3" } },
+            { model: "@cf/deepgram/aura-1", args: { text, speaker: "asteria", encoding: "mp3" } },
             { model: "@cf/myshell-ai/melotts", args: { prompt: text, lang: "en" } },
           ];
           for (const attempt of cfAttempts) {
@@ -458,7 +485,11 @@ export class FourTierTTSService implements TTSService {
               )) as Uint8Array | ArrayBuffer | ReadableStream | { audio?: string };
 
               let bytes: Uint8Array | null = null;
-              if (out instanceof Uint8Array) bytes = out;
+              if (typeof Response !== "undefined" && (out as unknown) instanceof Response) {
+                const raw = out as unknown as Response;
+                if (!raw.ok) throw providerFailure("HTTP " + raw.status);
+                bytes = new Uint8Array(await raw.arrayBuffer());
+              } else if (out instanceof Uint8Array) bytes = out;
               else if (out instanceof ArrayBuffer) bytes = new Uint8Array(out);
               else if (out && typeof out === "object" && "audio" in out && typeof out.audio === "string") {
                 const bin = atob(out.audio);
@@ -493,7 +524,9 @@ export class FourTierTTSService implements TTSService {
     };
 
     try {
-      return await withDeadline(run(), timeoutMs, tier);
+      // Kokoro may wake from sleep and retry once, so its deadline covers two calls plus the pause.
+      const deadline = tier === "kokoro-onnx" && !this.testHook ? kokoroTimeout * 2 + KOKORO_RETRY_DELAY_MS : timeoutMs;
+      return await withDeadline(run(), deadline, tier);
     } catch (err) {
       controller.abort();
       throw err;
