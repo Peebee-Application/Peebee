@@ -355,12 +355,6 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   const goNextLesson = useCallback(() => {
     if (currentLessonIdx < lessonStarts.length - 1) goToFlat(lessonStarts[currentLessonIdx + 1]);
   }, [currentLessonIdx, lessonStarts, goToFlat]);
-  const lessonEnd = currentLessonIdx < lessonStarts.length - 1 ? lessonStarts[currentLessonIdx + 1] : flatSlides.length;
-  const lessonStart = lessonStarts[currentLessonIdx] ?? 0;
-  const hasNextSlideInLesson = flatIndex + 1 < lessonEnd;
-  const hasPrevSlideInLesson = flatIndex - 1 >= lessonStart;
-  const lessonSlideCount = lessonEnd - lessonStart;
-  const slideInLesson = flatIndex - lessonStart + 1;
 
   const replaySlide = useCallback(() => {
     stopPlaybackMedia();
@@ -1256,8 +1250,9 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       {/* In-page lesson controls: slide steps inside a lesson, the template action (e.g. quiz Check / Submit) and Finish.
           The bottom nav itself now holds Previous lesson, Play/Pause and Next lesson. */}
       {(() => {
-        const showSteps = lessonSlideCount > 1;
-        const showFinish = isLastSlide && !hasNextSlideInLesson;
+        // Slide steps move one slide at a time across the whole course (as the old nav arrows did).
+        const showSteps = flatSlides.length > 1;
+        const showFinish = isLastSlide;
         const action = roomAction;
         if (!showSteps && !showFinish && !action) return null;
         const pill =
@@ -1269,8 +1264,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               {showSteps && (
                 <button
                   type="button"
-                  aria-label="Previous slide"
-                  disabled={!hasPrevSlideInLesson}
+                  aria-label="Previous"
+                  disabled={flatIndex <= 0}
                   onClick={goPrev}
                   className={pill + " " + soft + " w-[48px] px-0"}
                 >
@@ -1295,14 +1290,14 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                 </Link>
               ) : showSteps ? (
                 <span className={"min-w-0 flex-1 text-center text-[13px] font-bold " + (isDaylight ? "text-[#0A0A0A]/70" : "text-[#F5F5F5]/70")}>
-                  {slideInLesson} / {lessonSlideCount}
+                  {flatIndex + 1} / {flatSlides.length}
                 </span>
               ) : null}
               {showSteps && (
                 <button
                   type="button"
-                  aria-label="Next slide"
-                  disabled={!hasNextSlideInLesson}
+                  aria-label="Next"
+                  disabled={isLastSlide}
                   onClick={goNext}
                   className={pill + " " + soft + " w-[48px] px-0"}
                 >
