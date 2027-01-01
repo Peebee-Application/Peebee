@@ -18,6 +18,7 @@ import type {
   LessonTemplateDefinition,
   TemplateFamilyId,
 } from "./types.js";
+import { TEMPLATE_REGISTRY_ADDITIONS } from "./generated/registry-additions.js";
 
 export const TEMPLATE_REGISTRY_VERSION = "1.0.0";
 
@@ -55,7 +56,8 @@ const DEFAULT_CAPABILITIES = {
   mediaOptional: true,
 };
 
-export const TEMPLATE_REGISTRY: readonly LessonTemplateDefinition[] = [
+/** The original 40 templates: 8 learning-purpose families x 5. */
+export const BASE_TEMPLATE_REGISTRY: readonly LessonTemplateDefinition[] = [
   // =========================================================================
   // Family A — General / Universal (01–05)
   // =========================================================================
@@ -1303,6 +1305,9 @@ export const TEMPLATE_REGISTRY: readonly LessonTemplateDefinition[] = [
 ];
 
 /** Explicit compatibility map from the 13 legacy template IDs to canonical adaptive IDs. */
+/** Base 40 plus the 8-template pack (41-48), each with its own renderer. */
+export const TEMPLATE_REGISTRY: readonly LessonTemplateDefinition[] = [...BASE_TEMPLATE_REGISTRY, ...TEMPLATE_REGISTRY_ADDITIONS];
+
 export const LEGACY_TEMPLATE_MAP: Record<LegacySlideTemplateId, AdaptiveTemplateId> = {
   hero_cover: "playable_narrated_lesson",
   pointers_grid: "knowledge_cards",
