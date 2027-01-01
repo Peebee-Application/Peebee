@@ -97,15 +97,57 @@ offersRoutes.get("/offers/packs", requireAuth, async (c) => {
 
 // --- referrals (customers and riders) ---------------------------------------------------
 
-function newReferralCode(): string {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  return Array.from(crypto.getRandomValues(new Uint8Array(12)), value => alphabet[value % alphabet.length]).join("");
+const RESERVED_REFERRAL_CODES = new Set([
+  "PEEBEE", "ADMIN", "SUPPORT", "HELP", "DEMO", "TEST", "STAFF", "OFFICIAL", "MOD", "MODERATOR", "SYSTEM", "ROOT",
+]);
+const REFERRAL_CODE_RE = /^[A-Z0-9]{4,12}$/;
+
+function normalizeReferralCode(raw: string): string {
+  return raw.trim().toUpperCase().replace(/\s+/g, "");
 }
+
+function newReferralCode(length = 6): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return Array.from(crypto.getRandomValues(new Uint8Array(length)), value => alphabet[value % alphabet.length]).join("");
+}
+
+export async function getReferralBenefits(cfg?: Awaited<ReturnType<typeof getOffersConfig>>): Promise<string[]> {
+  const config = cfg ?? await getOffersConfig();
+  const benefits: string[] = [];
+  if (config.enabled && (await offersAvailable())) {
+    const now = Date.now();
+    const all = await listOffers({ status: "active" });
+    for (const o of all) {
+      if (o.kind !== "referral") continue;
+      if (o.startsAt && new Date(o.startsAt).getTime() > now) continue;
+      if (o.endsAt && new Date(o.endsAt).getTime() <= now) continue;
+      benefits.push(`${describe(o)} on your first ride`);
+    }
+  }
+  const rewardsActive = !!config.enabled && !!config.referral.rewardsEnabled && config.referral.monthlyBudgetUgx > 0 && config.referral.monthlyReferrerCapUgx > 0;
+  if (rewardsActive && config.referral.signupPoints > 0) {
+    const value = config.referral.signupPoints * config.referral.pointValueUgx;
+    benefits.push(`${config.referral.signupPoints} bonus points (worth ${ugx(value)}) after your first eligible order`);
+  }
+  return benefits;
+}
+
+offersRoutes.get("/offers/referral/preview", async (c) => {
+  const raw = c.req.query("code") ?? "";
+  const code = normalizeReferralCode(raw);
+  if (inPractice() || !REFERRAL_CODE_RE.test(code) || !(await hasTable("customer_offer_profiles"))) {
+    return c.json({ valid: false, code: null, benefits: [] });
+  }
+  const owner = (await db.execute({ sql: "SELECT user_id FROM customer_offer_profiles WHERE referral_code = ?", args: [code] })).rows[0] as Row | undefined;
+  if (!owner) return c.json({ valid: false, code, benefits: [] });
+  const benefits = await getReferralBenefits();
+  return c.json({ valid: true, code, benefits });
+});
 
 offersRoutes.get("/offers/referral", requireAuth, async (c) => {
   const user = c.get("user");
   const cfg = await getOffersConfig();
-  if (inPractice() || !(await hasTable("customer_offer_profiles"))) return c.json({ enabled: false, code: null, rewardsEnabled:false });
+  if (inPractice() || !(await hasTable("customer_offer_profiles"))) return c.json({ enabled: false, code: null, rewardsEnabled:false, benefits: [] });
   let row = (await db.execute({ sql: "SELECT referral_code FROM customer_offer_profiles WHERE user_id = ?", args: [user.sub] })).rows[0] as Row | undefined;
   if (!row?.referral_code) {
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -127,7 +169,39 @@ offersRoutes.get("/offers/referral", requireAuth, async (c) => {
   const pending=await hasTable("invite_reward_holds") ? (await db.execute({sql:"SELECT COALESCE(SUM(h.points),0) n FROM invite_reward_holds h JOIN orders o ON o.id=h.order_id WHERE h.referrer_id=? AND h.environment=? AND h.state='pending' AND o.stage='Settle' AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=o.id AND type='refund' AND status IN ('pending','successful'))",args:[user.sub,await getPlatformEnvironment()]})).rows[0]?.n : 0;
   const earned=await hasTable("invite_reward_holds") ? (await db.execute({sql:"SELECT COALESCE(SUM(points),0) n FROM invite_reward_holds WHERE referrer_id=? AND environment=? AND state='released'",args:[user.sub,await getPlatformEnvironment()]})).rows[0]?.n : 0;
   const signupPoints=await hasTable("invite_reward_holds") ? Number((await db.execute({sql:"SELECT COALESCE(SUM(p.invite_signup_points),0) n FROM customer_offer_profiles p JOIN users u ON u.id=p.user_id WHERE p.referred_by=? AND p.invite_signup_environment=? AND u.status='active' AND datetime(u.created_at)>=datetime('now','-30 days') AND NOT EXISTS(SELECT 1 FROM invite_reward_holds h WHERE h.invitee_id=p.user_id AND h.environment=p.invite_signup_environment)",args:[user.sub,await getPlatformEnvironment()]})).rows[0]?.n??0):0;
-  return c.json({ enabled: true, signupPoints, code: row?.referral_code ?? null, invited: Number((invited.rows[0] as Row).n), rewardsEnabled, pendingPoints:Number(pending??0), earnedPoints:Number(earned??0), pointValueUgx:cfg.referral.pointValueUgx, creditForFriend: rewardsEnabled?cfg.referral.referrerCreditUgx:0 });
+  const benefits = await getReferralBenefits(cfg);
+  return c.json({ enabled: true, signupPoints, code: row?.referral_code ?? null, invited: Number((invited.rows[0] as Row).n), rewardsEnabled, pendingPoints:Number(pending??0), earnedPoints:Number(earned??0), pointValueUgx:cfg.referral.pointValueUgx, creditForFriend: rewardsEnabled?cfg.referral.referrerCreditUgx:0, benefits });
+});
+
+offersRoutes.put("/offers/referral/code", requireAuth, async (c) => {
+  const user = c.get("user");
+  if (inPractice() || !(await hasTable("customer_offer_profiles"))) return c.json({ error: "not_available" }, 409);
+  const parsed = z.object({ code: z.string().trim().min(4).max(16) }).safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: "invalid_code", message: "Use 4 to 12 letters or numbers." }, 400);
+  const next = normalizeReferralCode(parsed.data.code);
+  if (!REFERRAL_CODE_RE.test(next)) {
+    return c.json({ error: "invalid_code", message: "Use 4 to 12 letters or numbers with no spaces." }, 400);
+  }
+  if (RESERVED_REFERRAL_CODES.has(next)) {
+    return c.json({ error: "reserved_code", message: "That code is reserved. Choose another one." }, 409);
+  }
+  const taken = (await db.execute({ sql: "SELECT user_id FROM customer_offer_profiles WHERE referral_code = ?", args: [next] })).rows[0] as Row | undefined;
+  if (taken && String(taken.user_id) !== user.sub) {
+    return c.json({ error: "code_taken", message: "That code is already taken. Try another." }, 409);
+  }
+  try {
+    await db.execute({
+      sql: `INSERT INTO customer_offer_profiles (user_id, referral_code) VALUES (?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET referral_code = excluded.referral_code, updated_at = datetime('now')`,
+      args: [user.sub, next],
+    });
+  } catch (err) {
+    if (String(err).includes("UNIQUE")) {
+      return c.json({ error: "code_taken", message: "That code is already taken. Try another." }, 409);
+    }
+    throw err;
+  }
+  return c.json({ ok: true, code: next });
 });
 
 offersRoutes.post("/offers/referral/apply", requireAuth, async (c) => {

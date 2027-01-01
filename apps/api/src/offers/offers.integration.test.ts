@@ -356,13 +356,29 @@ test("customer endpoints: referral code, applying it, previewing a code and list
   const call = (who: "cust" | "friend", method: string, path: string, body?: unknown) =>
     app.request(`/v1${path}`, { method, headers: { Authorization: `Bearer ${tok[who]}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const code = ((await (await call("friend", "GET", "/offers/referral")).json()) as any).code as string;
-  assert.match(code, /^[A-Z0-9]{12}$/);
+  assert.match(code, /^[A-Z0-9]{6}$/);
   await client.execute("UPDATE users SET phone_verified_at=datetime('now') WHERE id IN ('cust','friend')");
   assert.equal(((await (await call("friend", "GET", "/offers/referral")).json()) as any).code, code, "stable");
+  assert.equal((await call("cust", "PUT", "/offers/referral/code", { code: "ADMIN" })).status, 409, "reserved code rejected");
+  assert.equal((await call("cust", "PUT", "/offers/referral/code", { code: "A!" })).status, 400, "invalid code rejected");
+  assert.equal((await call("cust", "PUT", "/offers/referral/code", { code })).status, 409, "taken code rejected");
+  const custom = await call("friend", "PUT", "/offers/referral/code", { code: "chris" });
+  assert.equal(custom.status, 200);
+  assert.equal(((await custom.json()) as any).code, "CHRIS");
+  const preview = (await (await app.request("/v1/offers/referral/preview?code=chris")).json()) as any;
+  assert.equal(preview.valid, true);
+  assert.equal(preview.code, "CHRIS");
+  const badPreview = (await (await app.request("/v1/offers/referral/preview?code=ZZZZZZ")).json()) as any;
+  assert.equal(badPreview.valid, false);
+  await client.execute({ sql: "INSERT INTO offers (id, name, kind, discount_type, value, status) VALUES ('ref1', 'Invite Bonus', 'referral', 'percent', 15, 'active')", args: [] });
+  const benefitPreview = (await (await app.request("/v1/offers/referral/preview?code=CHRIS")).json()) as any;
+  assert.equal(benefitPreview.valid, true);
+  assert.ok(benefitPreview.benefits.some((b: string) => b.includes("15% off")), "referral benefits returned");
+  await client.execute({ sql: "DELETE FROM offers WHERE id = 'ref1'", args: [] });
   assert.equal((await call("cust", "POST", "/offers/referral/apply", { code: "ZZZZZZ" })).status, 404);
-  assert.equal((await call("friend", "POST", "/offers/referral/apply", { code })).status, 400, "not your own code");
-  assert.equal((await call("cust", "POST", "/offers/referral/apply", { code })).status, 200);
-  assert.equal((await call("cust", "POST", "/offers/referral/apply", { code })).status, 409);
+  assert.equal((await call("friend", "POST", "/offers/referral/apply", { code: "CHRIS" })).status, 400, "not your own code");
+  assert.equal((await call("cust", "POST", "/offers/referral/apply", { code: "CHRIS" })).status, 200);
+  assert.equal((await call("cust", "POST", "/offers/referral/apply", { code: "CHRIS" })).status, 409);
 
   await client.execute({ sql: "INSERT INTO offers (id, name, kind, code, discount_type, value, status) VALUES ('p1', 'Promo', 'promo_code', 'SAVE20', 'percent', 20, 'active')", args: [] });
   await makeOrder(client, "o1", { total: 10000, stage: "Match" });

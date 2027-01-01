@@ -627,8 +627,9 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       name: string;
       password: string;
       role?: "customer" | "rider";
+      inviteCode?: string;
     }) {
-      return request<{ token: string; user: AuthUser; riderStatus?: "pending_verification"; verifyDevCode?: string }>(
+      return request<{ token: string; user: AuthUser; riderStatus?: "pending_verification"; verifyDevCode?: string; inviteApplied?: boolean; inviteBenefits?: string[] }>(
         "/v1/auth/register",
         { method: "POST", body: JSON.stringify(input) },
       );
@@ -1488,7 +1489,13 @@ export function createApiClient({ baseUrl, fetchImpl, getToken, onUnauthorized, 
       }>("/v1/offers/mine");
     },
     async getReferral() {
-      return request<{ enabled: boolean; code: string | null; invited?: number; creditForFriend?: number; rewardsEnabled?:boolean; signupPoints?:number; pendingPoints?:number; earnedPoints?:number; pointValueUgx?:number }>("/v1/offers/referral");
+      return request<{ enabled: boolean; code: string | null; invited?: number; creditForFriend?: number; rewardsEnabled?:boolean; signupPoints?:number; pendingPoints?:number; earnedPoints?:number; pointValueUgx?:number; benefits?: string[] }>("/v1/offers/referral");
+    },
+    async updateReferralCode(code: string) {
+      return request<{ ok: true; code: string }>("/v1/offers/referral/code", { method: "PUT", body: JSON.stringify({ code }) });
+    },
+    async previewReferral(code: string) {
+      return request<{ valid: boolean; code: string | null; benefits: string[] }>(`/v1/offers/referral/preview?code=${encodeURIComponent(code)}`);
     },
     async applyReferral(code: string) {
       return request<{ ok: true }>("/v1/offers/referral/apply", { method: "POST", body: JSON.stringify({ code }) });

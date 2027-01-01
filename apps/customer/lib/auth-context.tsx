@@ -17,7 +17,7 @@ type AuthState = {
   user: AuthUser | null;
   ready: boolean;
   login: (identifier: string, password: string) => Promise<void>;
-  register: (input: { phone?: string; email?: string; name: string; password: string }) => Promise<void>;
+  register: (input: { phone?: string; email?: string; name: string; password: string; inviteCode?: string }) => Promise<void>;
   logout: () => void;
   /** Patches the persisted user in place (e.g. after OTP verification succeeds) without a new token. */
   updateUser: (user: AuthUser) => void;
@@ -93,7 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const register = useCallback(
-    async (input: { phone?: string; email?: string; name: string; password: string }) => {
+    async (input: { phone?: string; email?: string; name: string; password: string; inviteCode?: string }) => {
       const res = await api.register({ ...input, role: "customer" });
       persist(res.token, res.user, true);
     },

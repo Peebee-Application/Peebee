@@ -28,6 +28,9 @@ import { addPeebeeRole, hasPeebeeRole, type PeebeeRole } from "./roles.js";
 import { hasTable } from "../lib/schema.js";
 import { normalizePhone } from "../lib/validation.js";
 import { getHomeTemplatesSettings } from "../settings/home-templates.js";
+import { getOffersConfig } from "../offers/config.js";
+import { getReferralBenefits } from "../offers/routes.js";
+import { getPlatformEnvironment } from "../lib/settings.js";
 
 export const authRoutes = new Hono();
 // OAuth client IDs are public configuration; signing keys and provider secrets are never exposed.
@@ -67,6 +70,7 @@ const registerSchema = z
     name: z.string().min(1).max(80),
     password: z.string().min(6).max(100),
     role: z.enum(["customer", "rider"]).default("customer"),
+    inviteCode: z.string().trim().max(16).optional(),
   })
   .refine((data) => !!data.phone || !!data.email, {
     message: "Provide a phone number or an email address",
@@ -107,7 +111,30 @@ authRoutes.post("/register", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
   }
-  const { phone, email, name, password, role } = parsed.data;
+  const { phone, email, name, password, role, inviteCode } = parsed.data;
+  const normalizedInvite = inviteCode ? inviteCode.trim().toUpperCase().replace(/\s+/g, "") : "";
+  let referrerId: string | null = null;
+  if (normalizedInvite) {
+    if (!/^[A-Z0-9]{4,12}$/.test(normalizedInvite)) {
+      return c.json(
+        { error: "invalid_invite_code", message: "Invite codes use 4 to 12 letters or numbers. Check it or leave it blank." },
+        400,
+      );
+    }
+    if (await hasTable("customer_offer_profiles")) {
+      const owner = (await db.execute({
+        sql: "SELECT user_id FROM customer_offer_profiles WHERE referral_code = ?",
+        args: [normalizedInvite],
+      })).rows[0] as { user_id?: string } | undefined;
+      if (!owner?.user_id) {
+        return c.json(
+          { error: "invalid_invite_code", message: "That invite code wasn't found. Check it or leave it blank." },
+          400,
+        );
+      }
+      referrerId = String(owner.user_id);
+    }
+  }
 
   const ipCheck = await ipLimited(c, "register");
   if (!ipCheck.allowed) {
@@ -150,6 +177,26 @@ authRoutes.post("/register", async (c) => {
     await ensureRiderCode(id);
   }
 
+  let inviteApplied = false;
+  let inviteBenefits: string[] = [];
+  if (referrerId && referrerId !== id && (await hasTable("customer_offer_profiles"))) {
+    try {
+      const cfg = await getOffersConfig();
+      const signupAvailable = await hasTable("invite_reward_holds");
+      const signup = signupAvailable && cfg.enabled && cfg.referral.rewardsEnabled && cfg.referral.monthlyBudgetUgx > 0 && cfg.referral.monthlyReferrerCapUgx > 0 ? cfg.referral.signupPoints : 0;
+      await db.execute({
+        sql: `INSERT INTO customer_offer_profiles (user_id, referred_by${signupAvailable ? ", invite_signup_points, invite_signup_environment" : ""})
+              VALUES (?, ?${signupAvailable ? ", ?, ?" : ""})
+              ON CONFLICT(user_id) DO UPDATE SET referred_by = COALESCE(customer_offer_profiles.referred_by, excluded.referred_by), updated_at = datetime('now')`,
+        args: [id, referrerId, ...(signupAvailable ? [signup, await getPlatformEnvironment()] : [])],
+      });
+      inviteApplied = true;
+      inviteBenefits = await getReferralBenefits(cfg);
+    } catch (err) {
+      console.error("Failed to record invite code on signup:", err);
+    }
+  }
+
   const devCode = await sendInitialOtp(id, phone, email);
 
   const token = await signToken({ sub: id, role, phone });
@@ -161,6 +208,7 @@ authRoutes.post("/register", async (c) => {
       ...(role === "rider"
         ? { riderStatus: "pending_verification" as const }
         : {}),
+      ...(inviteApplied ? { inviteApplied: true, inviteBenefits } : {}),
       ...(devCode ? { verifyDevCode: devCode } : {}),
     },
     201,

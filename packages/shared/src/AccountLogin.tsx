@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail, Phone, Ticket, User } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AuthNoticeView, useAuthKeyboard } from "./AccountAuthUi.js";
@@ -9,11 +9,12 @@ import { classifyAuthError, type AuthNotice } from "./auth-notice.js";
 
 type Mode = "login" | "signup";
 
-export function AccountLogin({ login, register, renderGoogle, browsingEnabled = false, configReady = true,
+export function AccountLogin({ login, register, renderGoogle, previewInviteCode, browsingEnabled = false, configReady = true,
   title = "Your day, delivered.", description = "Rides, food, shopping and parcels in one app." }: {
   login: (identifier: string, password: string) => Promise<void>;
-  register: (input: { email?: string; phone?: string; name: string; password: string }) => Promise<void>;
+  register: (input: { email?: string; phone?: string; name: string; password: string; inviteCode?: string }) => Promise<void>;
   renderGoogle: (onNotice: (notice: AuthNotice | null) => void) => React.ReactNode;
+  previewInviteCode?: (code: string) => Promise<{ valid: boolean; code: string | null; benefits: string[] }>;
   browsingEnabled?: boolean; configReady?: boolean; title?: string; description?: string;
 }) {
   useAuthKeyboard();
@@ -21,10 +22,55 @@ export function AccountLogin({ login, register, renderGoogle, browsingEnabled = 
   const [identifier, setIdentifier] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
+  const [invitePreview, setInvitePreview] = useState<{ code: string; valid: boolean; benefits: string[] } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [slow, setSlow] = useState(false);
   const [notice, setNotice] = useState<AuthNotice | null>(null);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get("ref")?.trim().toUpperCase() ?? "";
+      const modeParam = params.get("mode");
+      let saved = "";
+      try {
+        const item = JSON.parse(sessionStorage.getItem("peebee_invite_pending") ?? "null");
+        if (item && typeof item.code === "string" && Number(item.exp) > Date.now()) {
+          saved = item.code.trim().toUpperCase();
+        }
+      } catch {}
+      const code = /^[A-Z0-9]{4,12}$/.test(fromUrl) ? fromUrl : /^[A-Z0-9]{4,12}$/.test(saved) ? saved : "";
+      if (code) {
+        queueMicrotask(() => {
+          setInviteCode(code);
+          if (fromUrl || modeParam === "signup") setMode("signup");
+        });
+      } else if (modeParam === "signup") {
+        queueMicrotask(() => setMode("signup"));
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "signup" || !previewInviteCode) {
+      queueMicrotask(() => setInvitePreview(null));
+      return;
+    }
+    const clean = inviteCode.trim().toUpperCase().replace(/\s+/g, "");
+    if (clean.length < 4 || !/^[A-Z0-9]{4,12}$/.test(clean)) {
+      queueMicrotask(() => setInvitePreview(null));
+      return;
+    }
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void previewInviteCode(clean)
+        .then((res) => { if (alive) setInvitePreview({ code: clean, valid: res.valid, benefits: res.benefits ?? [] }); })
+        .catch(() => { if (alive) setInvitePreview(null); });
+    }, 300);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [mode, inviteCode, previewInviteCode]);
 
   useEffect(() => {
     if (!busy) return;
@@ -49,10 +95,14 @@ export function AccountLogin({ login, register, renderGoogle, browsingEnabled = 
     try {
       if (mode === "login") {
         await login(identifier.trim(), password);
-      } else if (kind === "email") {
-        await register({ email: identifier.trim(), name: name.trim(), password });
       } else {
-        await register({ phone: identifier.trim(), name: name.trim(), password });
+        const cleanInvite = inviteCode.trim().toUpperCase().replace(/\s+/g, "");
+        if (kind === "email") {
+          await register({ email: identifier.trim(), name: name.trim(), password, ...(cleanInvite ? { inviteCode: cleanInvite } : {}) });
+        } else {
+          await register({ phone: identifier.trim(), name: name.trim(), password, ...(cleanInvite ? { inviteCode: cleanInvite } : {}) });
+        }
+        try { sessionStorage.removeItem("peebee_invite_pending"); } catch {}
       }
     } catch (err) {
       setNotice(classifyAuthError(err));
@@ -226,6 +276,49 @@ export function AccountLogin({ login, register, renderGoogle, browsingEnabled = 
                   )}
                 </button>
               </div>
+
+              {mode === "signup" && (
+                <>
+                  <label
+                    className={`account-blend-field field-box${busy ? " is-locked" : ""}`}
+                    htmlFor="signup-invite-code"
+                  >
+                    <span className="account-icon" aria-hidden="true">
+                      <Ticket className="h-[19px] w-[19px]" strokeWidth={1.9} />
+                    </span>
+                    <input
+                      id="signup-invite-code"
+                      aria-label="Invite code (optional)"
+                      value={inviteCode}
+                      maxLength={12}
+                      onChange={(e) => {
+                        setInviteCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+                        setNotice(null);
+                      }}
+                      placeholder="Invite code (optional)"
+                      type="text"
+                      autoCapitalize="characters"
+                      autoComplete="off"
+                      disabled={busy}
+                      tabIndex={revealed ? undefined : -1}
+                    />
+                  </label>
+                  {invitePreview && invitePreview.code === inviteCode.trim().toUpperCase() && (
+                    invitePreview.valid ? (
+                      <div role="status" className="rounded-xl border border-gold/40 bg-gold/10 px-3 py-2 text-xs text-ink">
+                        <p className="font-semibold">Invite code {invitePreview.code} applied</p>
+                        {invitePreview.benefits.length > 0 && (
+                          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink-500">
+                            {invitePreview.benefits.map((b) => <li key={b}>{b}</li>)}
+                          </ul>
+                        )}
+                      </div>
+                    ) : (
+                      <p role="status" className="px-1 text-xs text-danger">Invite code not found. Check it or leave it blank.</p>
+                    )
+                  )}
+                </>
+              )}
 
               {mode === "login" && (
                 <div className="account-blend-forgot">
