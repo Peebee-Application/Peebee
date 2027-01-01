@@ -10,7 +10,7 @@ import { Switch } from "../../../components/ui/Switch";
 import { adminRequest, requestErrorMessage } from "../../../lib/admin-request";
 
 type ObjectiveKind = "llm" | "image" | "tts" | "stt";
-type KeyKind = "gemini" | "groq" | "openai" | "anthropic";
+type KeyKind = "gemini" | "groq" | "openai" | "anthropic" | "elevenlabs";
 
 type ObjectiveDef = {
   id: string;
@@ -99,6 +99,14 @@ const KEY_LABELS: Array<{
     setupUrl: "https://console.anthropic.com/settings/keys",
     setupLabel: "Get Anthropic API key",
   },
+  {
+    kind: "elevenlabs",
+    name: "Learn ElevenLabs API Key",
+    placeholder: "sk_…",
+    hint: "Used for ElevenLabs voice narration in Peebee Learn.",
+    setupUrl: "https://elevenlabs.io/app/settings/api-keys",
+    setupLabel: "Get ElevenLabs API key",
+  },
 ];
 
 export default function LearningAiSettingsPage() {
@@ -124,6 +132,7 @@ export default function LearningAiSettingsPage() {
     groq: "",
     openai: "",
     anthropic: "",
+    elevenlabs: "",
   });
   const [testingKey, setTestingKey] = useState<KeyKind | null>(null);
   const [testResults, setTestResults] = useState<Partial<Record<KeyKind, { ok: boolean; detail: string }>>>({});

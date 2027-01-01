@@ -409,7 +409,8 @@ export class FourTierTTSService implements TTSService {
       }
 
       if (tier === "elevenlabs") {
-        const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
+        const keys = await getLearnAiKeysDecrypted();
+        const apiKey = (keys.elevenlabs || process.env.ELEVENLABS_API_KEY || "").trim();
         if (!apiKey) throw providerFailure("not configured (no ElevenLabs key)");
         const elVoice = voiceId?.startsWith("el_")
           ? voiceId.slice(3)

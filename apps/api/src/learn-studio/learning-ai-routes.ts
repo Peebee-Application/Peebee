@@ -138,6 +138,7 @@ const putSchema = z.object({
       groq: z.string().max(300).nullable().optional(),
       openai: z.string().max(300).nullable().optional(),
       anthropic: z.string().max(300).nullable().optional(),
+      elevenlabs: z.string().max(300).nullable().optional(),
     })
     .optional(),
   providerStudioSubscription: z
@@ -199,7 +200,7 @@ learningAiAdminRoutes.put("/admin/learning-ai", ...gate, async (c) => {
   }
 
   // Save or clear dedicated encrypted Learn AI keys (only when explicitly included in payload)
-  const keyKinds: LearnAiKeyKind[] = ["gemini", "groq", "openai", "anthropic"];
+  const keyKinds: LearnAiKeyKind[] = ["gemini", "groq", "openai", "anthropic", "elevenlabs"];
   const updatedKeyLabels: string[] = [];
     if (data.keys) {
       for (const kind of keyKinds) {
@@ -249,7 +250,7 @@ learningAiAdminRoutes.put("/admin/learning-ai", ...gate, async (c) => {
 });
 
 const testKeySchema = z.object({
-  kind: z.enum(["gemini", "groq", "openai", "anthropic"]),
+  kind: z.enum(["gemini", "groq", "openai", "anthropic", "elevenlabs"]),
   key: z.string().trim().max(300).optional(),
 });
 
