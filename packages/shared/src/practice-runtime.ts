@@ -1052,6 +1052,8 @@ export function handlePracticeRequest(role: PracticeRole, path: string, method: 
     return jsonResponse(sampleParcelQuote(lat, lng, toLat, toLng));
   }
 
+  // Public look-and-feel settings: practice uses the built-in defaults instead of the live toolkit.
+  if (method === "GET" && path === "/v1/ui-toolkit") return jsonResponse({ scope: query.get("scope") || "customer", config: null, customFonts: [], customIcons: [] });
   if (role === "customer" && path.startsWith("/v1/guest/")) return practiceGuestRequest(path, method, body);
   if (role === "customer" && path.startsWith("/v1/talent/")) return practiceTalentRequest(path, method, body, query);
   if (role === "customer" && path.startsWith("/v1/work/")) return practiceWorkRequest(path, method, body, query);

@@ -4,7 +4,7 @@ import {freshDatabase,addMerchantStore,addAdmin,addUser,app} from "../test-suppo
 import {resetSchemaCache} from "../lib/schema.js";
 import {invalidateSettingsCache} from "../lib/settings.js";
 const json=async(r:Response)=>await r.json() as any;
-const query="?from=2026-01-01T00:00:00Z&until=2027-01-01T00:00:00Z";
+const query="?from=2026-01-01T00:00:00Z&until=2100-01-01T00:00:00Z";
 const entry={requestId:"c8f541f1-738f-4ebc-a61a-993a09e414ca",category:"operating_expense",amountUgx:5000,occurredAt:"2026-11-02T09:00:00Z",description:"Shop rent",reference:"receipt-1"};
 async function setup(){const db=await freshDatabase();const merchant=await addMerchantStore(db,"finance-owner");return{db,merchant};}
 

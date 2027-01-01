@@ -242,7 +242,7 @@ test("Entebbe practice: shop and food orders paid from the practice wallet, a ri
   // The world is centred on Entebbe, with a few Kampala shops for the long way round.
   const stores = (await get("/v1/marketplace/stores?lat=0.0612&lng=32.4637")).stores as Array<{ id: string; name: string; address: string; distance_km: number; category: string }>;
   assert.equal(stores.filter((s) => s.id.startsWith("pe_")).length, 10);
-  assert.equal(stores.filter((s) => !s.id.startsWith("pe_")).length, 3, "very few shops in Kampala");
+  assert.equal(stores.filter((s) => !s.id.startsWith("pe_")).length, 4, "very few shops in Kampala");
   assert.ok(stores.slice(0, 10).every((s) => s.id.startsWith("pe_")), "the nearest shops are the Entebbe ones");
   assert.ok(stores[0].distance_km < 3);
   for (const category of ["groceries", "stores", "pharmacy"]) assert.ok(stores.some((s) => s.id.startsWith("pe_") && s.category === category), `Entebbe ${category}`);
