@@ -868,7 +868,19 @@ learnRoutes.post("/lessons/:id/quiz/start", async (c) => {
   });
 });
 
-const answerValue = z.union([z.number().int().min(-1).max(100), z.array(z.number().int().min(-1).max(100)).max(20), z.boolean(), z.string().max(300), z.null()]);
+const answerValue = z.union([
+  z.number().int().min(-1).max(100),
+  z.array(z.number().int().min(-1).max(100)).max(20),
+  z.boolean(),
+  z.string().max(8000),
+  z.null(),
+  // numerical
+  z.object({ value: z.union([z.string().max(60), z.number().finite()]), unit: z.string().max(40).optional() }).strict(),
+  // spoken / portfolio evidence
+  z.object({ text: z.string().max(8000), consented: z.boolean().optional() }).strict(),
+  // classification, diagram labels, multi-step: id -> answer
+  z.record(z.string().max(60), z.string().max(300)).refine((r) => Object.keys(r).length <= 30, "Too many parts"),
+]);
 
 /** Marks an attempt. The order the learner saw is rebuilt from the token, so nothing about the paper is stored per attempt. */
 learnRoutes.post("/lessons/:id/quiz/submit", async (c) => {
