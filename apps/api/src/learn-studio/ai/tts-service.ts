@@ -525,7 +525,14 @@ export class FourTierTTSService implements TTSService {
 
     try {
       // Kokoro may wake from sleep and retry once, so its deadline covers two calls plus the pause.
-      const deadline = tier === "kokoro-onnx" && !this.testHook ? kokoroTimeout * 2 + KOKORO_RETRY_DELAY_MS : timeoutMs;
+      // Deepgram Workers AI tries three models sequentially (each capped at 10s), so give it room to try all three and report real errors.
+      const cfAttemptTimeout = Math.min(timeoutMs, 10_000);
+      const deadline =
+        tier === "kokoro-onnx" && !this.testHook
+          ? kokoroTimeout * 2 + KOKORO_RETRY_DELAY_MS
+          : tier === "deepgram-aura-cf" && !this.testHook
+            ? Math.max(timeoutMs, cfAttemptTimeout * 3 + 5_000)
+            : timeoutMs;
       return await withDeadline(run(), deadline, tier);
     } catch (err) {
       controller.abort();
