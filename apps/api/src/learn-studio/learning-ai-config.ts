@@ -97,7 +97,7 @@ export const ALL_LEARN_LANGUAGES = [
   "Spanish",
 ] as const;
 
-export type LearnAiKeyKind = "gemini" | "groq" | "openai" | "anthropic";
+export type LearnAiKeyKind = "gemini" | "groq" | "openai" | "anthropic" | "elevenlabs";
 
 export type LearnObjectiveConfig = {
   provider: string;
@@ -283,7 +283,7 @@ export async function setLearnAiKey(kind: LearnAiKeyKind, rawKey: string | null)
 }
 
 export async function getLearnAiKeysMasked(): Promise<LearnAiKeysMasked> {
-  const kinds: LearnAiKeyKind[] = ["gemini", "groq", "openai", "anthropic"];
+  const kinds: LearnAiKeyKind[] = ["gemini", "groq", "openai", "anthropic", "elevenlabs"];
   const result = {} as LearnAiKeysMasked;
   await Promise.all(
     kinds.map(async (kind) => {
@@ -308,7 +308,7 @@ export async function getLearnAiKeysMasked(): Promise<LearnAiKeysMasked> {
 
 /**
  * Returns decrypted Learn-dedicated API keys ONLY (never reads Peebee's general ai_api_keys rotation).
- * Optionally falls back to LEARN_GEMINI_API_KEY / LEARN_GROQ_API_KEY / LEARN_OPENAI_API_KEY / LEARN_ANTHROPIC_API_KEY env vars if explicitly set.
+ * Optionally falls back to LEARN_GEMINI_API_KEY / LEARN_GROQ_API_KEY / LEARN_OPENAI_API_KEY / LEARN_ANTHROPIC_API_KEY / ELEVENLABS_API_KEY env vars if explicitly set.
  */
 export async function getLearnAiKeysDecrypted(): Promise<LearnAiKeysDecrypted> {
   const envMap: Record<LearnAiKeyKind, string | undefined> = {
@@ -316,9 +316,10 @@ export async function getLearnAiKeysDecrypted(): Promise<LearnAiKeysDecrypted> {
     groq: process.env.LEARN_GROQ_API_KEY,
     openai: process.env.LEARN_OPENAI_API_KEY,
     anthropic: process.env.LEARN_ANTHROPIC_API_KEY,
+    elevenlabs: process.env.ELEVENLABS_API_KEY,
   };
-  const kinds: LearnAiKeyKind[] = ["gemini", "groq", "openai", "anthropic"];
-  const result: LearnAiKeysDecrypted = { gemini: null, groq: null, openai: null, anthropic: null };
+  const kinds: LearnAiKeyKind[] = ["gemini", "groq", "openai", "anthropic", "elevenlabs"];
+  const result: LearnAiKeysDecrypted = { gemini: null, groq: null, openai: null, anthropic: null, elevenlabs: null };
 
   await Promise.all(
     kinds.map(async (kind) => {
@@ -379,6 +380,14 @@ export async function testLearnAiKey(
       });
       if (res.ok) return { ok: true, detail: "Anthropic key verified." };
       return { ok: false, detail: `Anthropic returned HTTP ${res.status}.` };
+    }
+    if (kind === "elevenlabs") {
+      const res = await fetch("https://api.elevenlabs.io/v1/user", {
+        headers: { "xi-api-key": key },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) return { ok: true, detail: "ElevenLabs key verified." };
+      return { ok: false, detail: `ElevenLabs returned HTTP ${res.status}.` };
     }
     return { ok: false, detail: "Unsupported provider." };
   } catch (err) {
