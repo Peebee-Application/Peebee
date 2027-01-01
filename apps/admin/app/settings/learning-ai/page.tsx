@@ -2,7 +2,7 @@
 
 import { Select } from "@peebee/shared/select";
 import LearnQualityPanel from "./LearnQualityPanel";
-import { ArrowRight, BookOpen, CheckCircle2, KeyRound, Languages, Loader2, Save, ShieldCheck, Sparkles, Trash2, Zap } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, ExternalLink, KeyRound, Languages, Loader2, Save, ShieldCheck, Sparkles, Trash2, Zap } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { SettingsPageShell } from "../../../components/SettingsPageShell";
@@ -59,30 +59,45 @@ type LearnAiPayload = {
   };
 };
 
-const KEY_LABELS: Array<{ kind: KeyKind; name: string; placeholder: string; hint: string }> = [
+const KEY_LABELS: Array<{
+  kind: KeyKind;
+  name: string;
+  placeholder: string;
+  hint: string;
+  setupUrl: string;
+  setupLabel: string;
+}> = [
   {
     kind: "gemini",
     name: "Learn Gemini API Key",
     placeholder: "AIza…",
-    hint: "Used ONLY by Learning AIs when a stage is set to Gemini 2.5 Flash / Pro. Separate from general Peebee AI rotation.",
+    hint: "Used by Learning AIs when a stage is set to Gemini 2.5 Flash / Pro, and by Gemini TTS narration.",
+    setupUrl: "https://aistudio.google.com/apikey",
+    setupLabel: "Get Gemini API key",
   },
   {
     kind: "groq",
     name: "Learn Groq API Key",
     placeholder: "gsk_…",
     hint: "Used ONLY when a stage is set to Groq Llama 3.3 70B.",
+    setupUrl: "https://console.groq.com/keys",
+    setupLabel: "Get Groq API key",
   },
   {
     kind: "openai",
     name: "Learn OpenAI API Key",
     placeholder: "sk-…",
     hint: "Used ONLY when a stage is set to GPT-4o.",
+    setupUrl: "https://platform.openai.com/api-keys",
+    setupLabel: "Get OpenAI API key",
   },
   {
     kind: "anthropic",
     name: "Learn Anthropic API Key",
     placeholder: "sk-ant-…",
     hint: "Used ONLY when a stage is set to Claude 3.7 Sonnet.",
+    setupUrl: "https://console.anthropic.com/settings/keys",
+    setupLabel: "Get Anthropic API key",
   },
 ];
 
@@ -445,7 +460,18 @@ export default function LearningAiSettingsPage() {
                         {status.configured ? `Saved (${status.hint})` : "Not set"}
                       </span>
                     </div>
-                    <p className="text-[11px] text-ink-500">{item.hint}</p>
+                    <p className="text-[11px] text-ink-500">
+                      {item.hint}{" "}
+                      <a
+                        href={item.setupUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-0.5 font-bold text-gold underline underline-offset-2"
+                      >
+                        {item.setupLabel}
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </p>
                     <input
                       type="password"
                       value={keyDrafts[item.kind]}
