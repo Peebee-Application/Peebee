@@ -5,6 +5,7 @@ const config: Config = {
   content: [
     "../../packages/shared/src/Learning*.tsx",
     "../../packages/shared/src/learn-stage/**/*.{ts,tsx}",
+    "../../packages/shared/src/learn-templates/**/*.{ts,tsx}",
     "../../packages/shared/src/creator-studio/**/*.tsx",
     "../../packages/shared/src/FoodCover.tsx",
     "./app/**/*.{js,ts,jsx,tsx,mdx}",

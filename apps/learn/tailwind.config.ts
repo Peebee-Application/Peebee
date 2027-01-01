@@ -8,6 +8,9 @@ const config: Config = {
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
     // The shared school conversation screen is styled with this app's Tailwind.
     "../../packages/shared/src/SchoolChat.tsx",
+    // The lesson room (shared stage nav) and the adaptive lesson and quiz templates.
+    "../../packages/shared/src/learn-stage/**/*.{ts,tsx}",
+    "../../packages/shared/src/learn-templates/**/*.{ts,tsx}",
   ],
   theme: {
     extend: {

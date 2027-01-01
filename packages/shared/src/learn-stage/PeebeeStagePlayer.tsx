@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { LessonRoomNav } from "./LessonRoomNav.js";
+import { LessonRoomActionProvider, LessonRoomStyles, type LessonRoomAction } from "../learn-templates/lesson-room.js";
 import {
   Award,
   ChevronLeft,
@@ -177,6 +179,21 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   });
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+
+  // Lesson room: a template (e.g. a quiz) can hand its main action to the nav's gold section.
+  const [roomActions, setRoomActions] = useState<Record<string, LessonRoomAction>>({});
+  const setRoomAction = useCallback((owner: string, action: LessonRoomAction | null) => {
+    setRoomActions((prev) => {
+      if (!action) {
+        if (!(owner in prev)) return prev;
+        const next = { ...prev };
+        delete next[owner];
+        return next;
+      }
+      return { ...prev, [owner]: action };
+    });
+  }, []);
+  const roomAction = Object.values(roomActions)[0] ?? null;
   const [activeCueIndex, setActiveCueIndex] = useState<number>(0);
   const [cueManuallyFocused, setCueManuallyFocused] = useState<boolean>(false);
   const [activeHotspotIndex, setActiveHotspotIndex] = useState<number | null>(null);
@@ -617,6 +634,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     >
       {/* Full-Bleed Slide Canvas + Bottom Blur-Fade & Play-Only Captions */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
+        <LessonRoomActionProvider value={setRoomAction}>
         <SlideRenderer
           slide={visualSlide??currentSlide}
           stageNumber={currentStage.stageNumber}
@@ -659,6 +677,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           gradeSummary={gradeSummary}
           attributions={mediaAttributions}
         />
+        </LessonRoomActionProvider>
 
         {/* Bottom Blur-Fade Curtain (Content dissolves behind captions) */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col justify-end">
@@ -674,8 +693,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
             aria-hidden="true"
             className={`absolute inset-0 bg-gradient-to-b ${
               isDaylight
-                ? "from-transparent via-[#F7F3EE]/80 to-[#F7F3EE]"
-                : "from-transparent via-[#0E0E0E]/82 to-[#0E0E0E]"
+                ? "from-transparent via-[#FBF9F4]/80 to-[#FBF9F4]"
+                : "from-transparent via-[#1E1E1E]/82 to-[#1E1E1E]"
             }`}
           />
           <div
@@ -702,10 +721,11 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   return (
     <div
       data-theme={isDaylight ? "light" : "dark"}
-      className={`h-[100dvh] w-full overflow-hidden flex flex-col select-none safe-top transition-colors ${
-        isDaylight ? "bg-[#C9A227] text-[#0A0A0A]" : "bg-[#222222] text-[#F5F5F5]"
+      className={`lr-room h-[100dvh] w-full overflow-hidden flex flex-col select-none safe-top transition-colors ${
+        isDaylight ? "bg-[#EFE8D8] text-[#0A0A0A]" : "bg-[#161616] text-[#F5F5F5]"
       }`}
     >
+      <LessonRoomStyles />
       {/* MINIMAL LEARN HEADER: Golden in Light mode, Grayer in Dark mode */}
       <header className="shrink-0 px-4 pt-2.5 pb-3.5 flex items-center justify-between gap-3 z-30">
         <div className="min-w-0 flex-1">
@@ -729,6 +749,18 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               <span>{saving ? "Saving…" : "Save"}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            aria-label="Lessons"
+            aria-expanded={lessonsOpen}
+            onClick={() => setLessonsOpen((v) => !v)}
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition ${
+              isDaylight ? "hover:bg-black/10 text-[#0A0A0A]" : "hover:bg-white/10 text-[#F5F5F5]"
+            } ${lessonsOpen ? "bg-[#C9A227]/25" : ""}`}
+          >
+            <List className="w-5 h-5" strokeWidth={2.2} />
+          </button>
 
           <button
             type="button"
@@ -964,7 +996,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       {/* ROUNDED-TOP COURSE BODY SPACE RISING UNDER HEADER (SOLID TOP EDGE + AMBIENT GOLDEN BLOB BELOW) */}
       <div
         className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[28px] transition-colors ${
-          isDaylight ? "bg-[#F7F3EE] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
+          isDaylight ? "bg-[#FBF9F4] text-[#0A0A0A]" : "bg-[#1E1E1E] text-[#F5F5F5]"
         }`}
       >
         {/* Soft Ambient Golden Blob positioned away from the solid top edge */}
@@ -1143,106 +1175,64 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         </div>
       )}
 
-      {/* STANDARD PEEBEE BOTTOM NAVIGATION (Equal to Customer/Home BottomNav: 78px height, 26px radius, 62px anchor, 20px gold track) */}
-      <nav
-        aria-label="Course navigation"
-        className="safe-bottom shrink-0 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-1 flex justify-center z-30"
-      >
-        <div className="w-full max-w-[540px] h-[78px] p-[6px] rounded-[26px] bg-[#0A0A0A] shadow-[0_12px_32px_-4px_rgba(10,10,10,0.28),0_4px_12px_rgba(10,10,10,0.14)] flex items-stretch">
-          {/* Left Back Anchor — identical 62px slot to Peebee BottomNav */}
-          <div className="w-[62px] flex-[0_0_62px] pr-[5px]">
-            <Link
-              href={backHref}
-              aria-label="Back to Learn"
-              className="flex w-full h-full flex-col items-center justify-center rounded-[20px] text-white hover:bg-white/10 active:scale-95 transition"
-            >
-              <ChevronLeft className="w-[26px] h-[26px]" strokeWidth={2.4} />
-            </Link>
-          </div>
-
-          {/* Right Gold Menu Track — identical 20px radius & 11px 900-weight Peebee BottomNav items */}
-          <div className="flex-1 min-w-0 rounded-[20px] bg-[#C9A227] overflow-hidden grid grid-cols-4 py-[3px]">
-            <button
-              type="button"
-              disabled={flatIndex <= 0}
-              onClick={goPrev}
-              className="flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] hover:bg-white/15 active:scale-95 transition disabled:opacity-40"
-            >
-              <ChevronLeft className="w-[26px] h-[26px]" strokeWidth={2.5} />
-              <span className="text-[11px] leading-[1.2] font-black">Prev</span>
-            </button>
-
-            {(() => {
-              const hasSavedAudio = Boolean(currentSlide?.narrationPlayable !== false && currentSlide?.audioUrl);
-              const isPreparing =
-                currentSlide?.narrationStatus === "pending" || currentSlide?.narrationStatus === "rendering";
-              const isFailed = currentSlide?.narrationStatus === "failed";
-              const canPlay = voiceEngine === "silent" ? true : hasSavedAudio;
-              const playLabel = isPlaying
-                ? "Pause"
-                : isPreparing
-                  ? "Preparing"
-                  : isFailed
-                    ? "No audio"
-                    : !canPlay
-                      ? "Text only"
-                      : "Play";
-              return (
-                <button
-                  type="button"
-                  disabled={!canPlay}
-                  aria-label={isPlaying ? "Pause narration" : playLabel}
-                  onClick={() => {
-                    if (!canPlay) return;
-                    setIsPlaying((v) => !v);
-                  }}
-                  className={`flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] active:scale-95 transition disabled:opacity-45 ${
-                    isPlaying ? "bg-[#E0B93D]" : "hover:bg-white/15"
-                  }`}
-                >
-                  {isPlaying ? (
-                    <Pause className="w-[26px] h-[26px]" strokeWidth={2.5} />
-                  ) : (
-                    <Play className="w-[26px] h-[26px] fill-current" strokeWidth={2.2} />
-                  )}
-                  <span className="text-[11px] leading-[1.2] font-black">{playLabel}</span>
-                </button>
-              );
-            })()}
-
-            <button
-              type="button"
-              onClick={() => setLessonsOpen((v) => !v)}
-              className={`flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] active:scale-95 transition ${
-                lessonsOpen ? "bg-[#E0B93D]" : "hover:bg-white/15"
-              }`}
-            >
-              <List className="w-[26px] h-[26px]" strokeWidth={2.5} />
-              <span className="text-[11px] leading-[1.2] font-black">Lessons</span>
-            </button>
-
-            {isLastSlide && examHref ? (
-              <Link
-                href={examHref}
-                className="flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] hover:bg-white/15 active:scale-95 transition"
-              >
-                <Award className="w-[26px] h-[26px]" strokeWidth={2.5} />
-                <span className="text-[11px] leading-[1.2] font-black">Exam</span>
-              </Link>
-            ) : (
-              <button
-                type="button"
-                disabled={isLastSlide}
-                onClick={goNext}
-                className="flex w-full h-full flex-col items-center justify-center gap-[5px] px-0.5 py-1 rounded-[18px] text-[#0A0A0A] hover:bg-white/15 active:scale-95 transition disabled:opacity-40"
-              >
-                <ChevronRight className="w-[26px] h-[26px]" strokeWidth={2.5} />
-                <span className="text-[11px] leading-[1.2] font-black">Next</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </nav>
+      {/* LESSON ROOM BOTTOM NAV: black Exit chevron + gold section (Previous · main action · Next) */}
+      {(() => {
+        const hasSavedAudio = Boolean(currentSlide?.narrationPlayable !== false && currentSlide?.audioUrl);
+        const nextRef = flatSlides[flatIndex + 1];
+        const nextIsNewLesson = Boolean(nextRef && nextRef.stageNumber !== currentStage.stageNumber);
+        if (roomAction) {
+          return (
+            <LessonRoomNav
+              exitHref={backHref}
+              onPrev={goPrev}
+              prevDisabled={flatIndex <= 0}
+              onNext={goNext}
+              nextDisabled={isLastSlide}
+              actionLabel={roomAction.label}
+              onAction={roomAction.onPress}
+              actionDisabled={roomAction.disabled}
+            />
+          );
+        }
+        if (hasSavedAudio) {
+          return (
+            <LessonRoomNav
+              exitHref={backHref}
+              onPrev={goPrev}
+              prevDisabled={flatIndex <= 0}
+              onNext={goNext}
+              nextDisabled={isLastSlide}
+              actionLabel={isPlaying ? "Pause" : "Listen"}
+              actionIcon={isPlaying ? <Pause className="w-[22px] h-[22px]" strokeWidth={2.5} /> : <Play className="w-[22px] h-[22px] fill-current" strokeWidth={2.2} />}
+              actionPressed={isPlaying}
+              onAction={() => setIsPlaying((v) => !v)}
+            />
+          );
+        }
+        if (isLastSlide) {
+          return (
+            <LessonRoomNav
+              exitHref={backHref}
+              onPrev={goPrev}
+              prevDisabled={flatIndex <= 0}
+              onNext={goNext}
+              nextDisabled
+              actionLabel={examHref ? "Take exam" : "Finish"}
+              actionHref={examHref ?? backHref}
+            />
+          );
+        }
+        return (
+          <LessonRoomNav
+            exitHref={backHref}
+            onPrev={goPrev}
+            prevDisabled={flatIndex <= 0}
+            onNext={goNext}
+            actionLabel={nextIsNewLesson ? "Next lesson" : "Continue"}
+            onAction={goNext}
+          />
+        );
+      })()}
       </div>
 
       {/* Toast Notification */}
