@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import { ImageSlot, LessonRoomStyles, MediaCard, useInLessonRoom, useLessonRoomAction } from "./lesson-room.js";
 import type {
   DynamicQuizAnswer,
   DynamicQuizData,
@@ -100,7 +101,8 @@ export function evaluateQuestionLocal(
           : typeof answer === "string"
             ? answer
             : "";
-      const parsed = Number(String(raw).trim());
+      const cleaned = String(raw).replace(/ugx|shs?|,|\s|_/gi, "");
+      const parsed = cleaned === "" ? NaN : Number(cleaned);
       const target = q.numericAnswer ?? 0;
       const tol = q.numericTolerance ?? 0.01;
       return {
@@ -407,6 +409,32 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
     emitEvidence("interacted", { questionId });
   };
 
+  // Lesson room: hand the main action to the bottom nav's gold section.
+  const inRoom = useInLessonRoom();
+  const activeAnswered = activeQuestion ? isQuestionAnswered(activeQuestion, answers[activeQuestion.id]) : false;
+  const needsCheck = Boolean(
+    !isFormal && data.showImmediateFeedback && activeQuestion && !checkedPracticeIds[activeQuestion.id],
+  );
+  const isLastQuestion = currentIndex >= questions.length - 1;
+  useLessonRoomAction(
+    "quiz-" + blockId,
+    submitted || !activeQuestion
+      ? null
+      : needsCheck
+        ? {
+            label: "Check answer",
+            disabled: !activeAnswered,
+            onPress: () => setCheckedPracticeIds((prev) => ({ ...prev, [activeQuestion.id]: true })),
+          }
+        : !isLastQuestion
+          ? { label: "Next question", onPress: () => setCurrentIndex((i) => Math.min(questions.length - 1, i + 1)) }
+          : {
+              label: submitting ? "Submitting…" : isFormal ? "Submit" : "Finish quiz",
+              disabled: submitting || answeredCount === 0,
+              onPress: () => void handleFinalSubmit(),
+            },
+  );
+
   const handleRetry = () => {
     if (!data.allowRetry && isFormal) return;
     setAnswers({});
@@ -468,7 +496,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                       : isWrong
                         ? "border-rose-500 bg-rose-500/15 text-rose-600 dark:text-rose-400"
                         : selected
-                          ? "border-[#C9A227] bg-[#C9A227]/12 ring-2 ring-[#C9A227]/35"
+                          ? "border-[#C9A227] bg-[#C9A227]/12"
                           : "border-[var(--border-faint,rgba(10,10,10,0.1))] hover:border-[#C9A227]"
                   }`}
                 >
@@ -507,13 +535,19 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                   onClick={() => setAnswer(q.id, idx)}
                   className={`overflow-hidden rounded-[20px] border p-3 text-left transition ${
                     selected
-                      ? "border-[#C9A227] bg-[#C9A227]/12 ring-2 ring-[#C9A227]/35"
+                      ? "border-[#C9A227] bg-[#C9A227]/12"
                       : "border-[var(--border-faint,rgba(10,10,10,0.1))] hover:border-[#C9A227]"
                   }`}
                 >
-                  {opt.imageUrl && (
-                    <img src={opt.imageUrl} alt={opt.alt} className="mb-2 aspect-[16/10] w-full rounded-xl object-cover" />
-                  )}
+                  <ImageSlot
+                    className="mb-2"
+                    url={opt.imageUrl}
+                    slot={q.images?.[opt.id]}
+                    alt={opt.alt}
+                    source={q.images?.[opt.id]?.source ?? "sourced"}
+                    aspectRatio={q.images?.[opt.id]?.aspectRatio ?? "4:3"}
+                    compact
+                  />
                   <div className="flex items-center gap-2 text-sm font-bold">
                     <span className="rounded-lg bg-[rgb(var(--surface-muted))] px-2 py-0.5 text-xs font-black">
                       {LETTERS[idx] ?? idx + 1}
@@ -556,18 +590,16 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                       : isWrong
                         ? "border-rose-500 bg-rose-500/15 text-rose-600 dark:text-rose-400"
                         : on
-                          ? "border-[#C9A227] bg-[#C9A227]/12 ring-2 ring-[#C9A227]/35"
+                          ? "border-[#C9A227] bg-[#C9A227]/12"
                           : "border-[var(--border-faint,rgba(10,10,10,0.1))] hover:border-[#C9A227]"
                   }`}
                 >
                   <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border text-xs font-black ${
-                      on
-                        ? "border-[#C9A227] bg-[#C9A227] text-[#0A0A0A]"
-                        : "border-[var(--border-faint,rgba(10,10,10,0.22))]"
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+                      on ? "bg-[#C9A227] text-[#0A0A0A]" : "bg-[rgb(var(--surface-muted,242_242_242))]"
                     }`}
                   >
-                    {on ? "✓" : ""}
+                    {LETTERS[idx] ?? idx + 1}
                   </span>
                   <span className="flex-1 leading-snug">{opt}</span>
                 </button>
@@ -592,7 +624,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                   onClick={() => setAnswer(q.id, boolVal)}
                   className={`min-h-[54px] rounded-[18px] border text-base font-extrabold transition ${
                     selected
-                      ? "border-[#C9A227] bg-[#C9A227]/15 ring-2 ring-[#C9A227]/35"
+                      ? "border-[#C9A227] bg-[#C9A227]/15"
                       : "border-[var(--border-faint,rgba(10,10,10,0.1))] hover:border-[#C9A227]"
                   }`}
                 >
@@ -730,7 +762,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                       aria-pressed={active}
                       className={`w-full rounded-[16px] border p-3 text-left text-xs font-bold transition ${
                         active
-                          ? "border-[#C9A227] bg-[#C9A227]/15 ring-2 ring-[#C9A227]/40"
+                          ? "border-[#C9A227] bg-[#C9A227]/15"
                           : matchedRight >= 0
                             ? "border-[#1B7A4E]/45 bg-[#1B7A4E]/10"
                             : "border-[var(--border-faint,rgba(10,10,10,0.1))]"
@@ -902,7 +934,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                     : "border-[var(--border-faint)]"
                 }`}
               >
-                {current.consented ? "✓" : ""}
+                {current.consented ? <span className="block h-2.5 w-2.5 rounded-full bg-[#0A0A0A]" /> : null}
               </span>
               <span>
                 I give explicit consent to share this submission with my authorized educator/examiner under course retention policy.
@@ -924,6 +956,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
       aria-label={data.title}
       className="pb-tpl-shell w-full text-[rgb(var(--color-ink,10_10_10))]"
     >
+      <LessonRoomStyles />
       {/* Header & Policy Summary */}
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
@@ -1036,11 +1069,19 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                 </button>
               </div>
 
-              {activeQuestion.stimulus && (
-                <div className="rounded-2xl bg-[rgb(var(--surface-muted,242_242_242))] px-4 py-3 text-xs leading-relaxed">
+              {activeQuestion.images?.stimulus ? (
+                activeQuestion.stimulus ? (
+                  <MediaCard slot={activeQuestion.images.stimulus}>
+                    <p className="text-sm font-semibold leading-relaxed">{activeQuestion.stimulus}</p>
+                  </MediaCard>
+                ) : (
+                  <ImageSlot slot={activeQuestion.images.stimulus} />
+                )
+              ) : activeQuestion.stimulus ? (
+                <div className="rounded-2xl bg-[rgb(var(--surface-muted,242_242_242))] px-4 py-3 text-sm leading-relaxed">
                   {activeQuestion.stimulus}
                 </div>
-              )}
+              ) : null}
 
               <h3 className="text-base font-extrabold leading-snug sm:text-lg">
                 {activeQuestion.prompt}
@@ -1068,7 +1109,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                     <span />
                   )}
 
-                  {data.showImmediateFeedback && (
+                  {data.showImmediateFeedback && !inRoom && (
                     <button
                       type="button"
                       disabled={!isQuestionAnswered(activeQuestion, answers[activeQuestion.id])}
@@ -1110,7 +1151,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-faint,rgba(10,10,10,0.08))] pt-4">
+              {!inRoom && (<div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-faint,rgba(10,10,10,0.08))] pt-4">
                 <button
                   type="button"
                   disabled={currentIndex === 0}
@@ -1146,7 +1187,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                     </button>
                   )
                 )}
-              </div>
+              </div>)}
             </div>
           )}
         </div>
@@ -1200,7 +1241,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
               })}
             </div>
 
-            {!submitted && (
+            {!submitted && !inRoom && (
               <button
                 type="button"
                 disabled={submitting || answeredCount === 0}
@@ -1212,7 +1253,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
             )}
           </div>
 
-          <div className="rounded-[22px] border border-[var(--border-faint,rgba(10,10,10,0.08))] bg-[rgb(var(--surface-card,255_255_255))] p-4 text-xs leading-relaxed text-[rgb(var(--color-ink-500,92_102_112))] space-y-1.5">
+          {!inRoom && <div className="rounded-[22px] border border-[var(--border-faint,rgba(10,10,10,0.08))] bg-[rgb(var(--surface-card,255_255_255))] p-4 text-xs leading-relaxed text-[rgb(var(--color-ink-500,92_102_112))] space-y-1.5">
             <div className="font-extrabold uppercase tracking-wider text-[rgb(var(--color-ink,10_10_10))]">
               Assessment Policy
             </div>
@@ -1225,7 +1266,7 @@ export const DynamicQuizPlayer: React.FC<DynamicQuizPlayerProps> = ({
                 ? "Timer persists across refresh via deadline timestamp. Official grades require server submission."
                 : "Practice mode provides immediate explanations and retry without affecting official grades."}
             </p>
-          </div>
+          </div>}
         </aside>
       </div>
     </section>

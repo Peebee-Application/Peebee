@@ -1,12 +1,34 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import type { AdaptiveTemplateId, TemplateEvidenceEvent } from "./types.js";
 import { PlayableNarratedLesson } from "./PlayableNarratedLesson.js";
 import { ExplorerMap } from "./ExplorerMap.js";
 import { VariableExplorer } from "./VariableExplorer.js";
 import { BranchingScenario } from "./BranchingScenario.js";
 import { DynamicQuizPlayer } from "./DynamicQuizPlayer.js";
+import { ImageSlot, LessonRoomStyles, TemplateImagesProvider, useAutoFeatureSection, useTemplateImages, type TemplateImageSlotSpec } from "./lesson-room.js";
+import { TEMPLATE_LAYOUT } from "./generated/template-layout.js";
+import {
+  FaqDrawer,
+  LocalGlossary,
+  MoneyCalculator,
+  MythBuster,
+  ReflectionJournal,
+  SafetyProcedure,
+  StoryPanels,
+  TipsAndMistakes,
+} from "./families/ExtendedTemplates.js";
+import {
+  FIXTURE_41_MYTHS,
+  FIXTURE_42_SAFETY,
+  FIXTURE_43_GLOSSARY,
+  FIXTURE_44_FAQ,
+  FIXTURE_45_TIPS,
+  FIXTURE_46_MONEY,
+  FIXTURE_47_JOURNAL,
+  FIXTURE_48_STORY,
+} from "./generated/extended-fixtures.js";
 import {
   COLD_CHAIN_SCENARIO_FIXTURE,
   DYNAMIC_QUIZ_FORMAL_FIXTURE,
@@ -111,13 +133,12 @@ export interface AdaptiveTemplateRendererProps {
  * Renders any of the 40 catalogued adaptive templates using either a provided
  * structured payload or its verified curriculum preview fixture.
  */
-export const AdaptiveTemplateRenderer: React.FC<AdaptiveTemplateRendererProps> = ({
-  templateId,
-  payload,
-  blockId,
-  onEvidence,
-}) => {
-  const id = blockId ?? `block-${templateId}`;
+function renderTemplateBody(
+  templateId: AdaptiveTemplateId,
+  payload: unknown,
+  id: string,
+  onEvidence?: (event: TemplateEvidenceEvent) => void,
+): React.ReactElement | null {
   switch (templateId) {
     // Family A — General
     case "playable_narrated_lesson":
@@ -228,5 +249,67 @@ export const AdaptiveTemplateRenderer: React.FC<AdaptiveTemplateRendererProps> =
       return <PracticalAssessment data={(payload as any) ?? FIXTURE_39_PRACTICAL} blockId={id} onEvidence={onEvidence} />;
     case "portfolio_assessment":
       return <PortfolioAssessment data={(payload as any) ?? FIXTURE_40_PORTFOLIO} blockId={id} onEvidence={onEvidence} />;
+
+    // Template pack (41-48)
+    case "myth_buster":
+      return <MythBuster data={(payload as any) ?? FIXTURE_41_MYTHS} blockId={id} onEvidence={onEvidence} />;
+    case "safety_procedure":
+      return <SafetyProcedure data={(payload as any) ?? FIXTURE_42_SAFETY} blockId={id} onEvidence={onEvidence} />;
+    case "local_glossary":
+      return <LocalGlossary data={(payload as any) ?? FIXTURE_43_GLOSSARY} blockId={id} onEvidence={onEvidence} />;
+    case "faq_drawer":
+      return <FaqDrawer data={(payload as any) ?? FIXTURE_44_FAQ} blockId={id} onEvidence={onEvidence} />;
+    case "tips_and_mistakes":
+      return <TipsAndMistakes data={(payload as any) ?? FIXTURE_45_TIPS} blockId={id} onEvidence={onEvidence} />;
+    case "money_calculator":
+      return <MoneyCalculator data={(payload as any) ?? FIXTURE_46_MONEY} blockId={id} onEvidence={onEvidence} />;
+    case "reflection_journal":
+      return <ReflectionJournal data={(payload as any) ?? FIXTURE_47_JOURNAL} blockId={id} onEvidence={onEvidence} />;
+    case "story_panels":
+      return <StoryPanels data={(payload as any) ?? FIXTURE_48_STORY} blockId={id} onEvidence={onEvidence} />;
   }
+  return null;
+}
+
+/** Templates whose renderer places its own images (no generic image row above them). */
+const SELF_IMAGED = new Set<string>(["playable_narrated_lesson", "explorer_map", "safety_procedure", "story_panels"]);
+
+function TemplateImageRow({ specs }: { specs: TemplateImageSlotSpec[] }) {
+  const { images } = useTemplateImages();
+  if (!specs.length) return null;
+  if (specs.length === 1) {
+    const sp = specs[0];
+    return <ImageSlot slot={images[sp.key] ?? { ...sp, kind: "image" }} className="mb-4" />;
+  }
+  return (
+    <div className="lr-snap mb-4" aria-label="Lesson images">
+      {specs.map((sp) => (
+        <div key={sp.key} className="min-w-0">
+          <ImageSlot slot={images[sp.key] ?? { ...sp, kind: "image" }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Renders any catalogued adaptive template (40 + the 8-template pack) using either a provided
+ * structured payload or its verified preview fixture, inside the lesson room frame:
+ * image slots become real image areas, and templates flagged featureSection get ONE contrasting section.
+ */
+export const AdaptiveTemplateRenderer: React.FC<AdaptiveTemplateRendererProps> = ({ templateId, payload, blockId, onEvidence }) => {
+  const id = blockId ?? ("block-" + templateId);
+  const meta = TEMPLATE_LAYOUT[templateId] ?? { featureSection: false, imageSlots: [] };
+  const ref = useRef<HTMLDivElement | null>(null);
+  useAutoFeatureSection(ref, meta.featureSection, templateId + ":" + id);
+  const body = renderTemplateBody(templateId, payload, id, onEvidence);
+  return (
+    <TemplateImagesProvider payload={payload} specs={meta.imageSlots}>
+      <div ref={ref} className="lr-template" data-template-id={templateId} data-feature-section={meta.featureSection ? "on" : "off"}>
+        <LessonRoomStyles />
+        {!SELF_IMAGED.has(templateId) ? <TemplateImageRow specs={meta.imageSlots} /> : null}
+        {body}
+      </div>
+    </TemplateImagesProvider>
+  );
 };

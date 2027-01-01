@@ -25,7 +25,7 @@ import { getR2Bucket } from "../storage/r2.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { hasColumn, hasTable, tablesExist } from "../lib/schema.js";
 import { getLearnSettings } from "./settings.js";
-import { normaliseQuestion, parseQuiz as readQuiz } from "./quiz-engine.js";
+import { CREATOR_QUESTION_TYPES, normaliseQuestion, parseQuiz as readQuiz } from "./quiz-engine.js";
 import { afterProgress, courseRules, dripDays, proReady } from "./rewards.js";
 import { assignmentOf, assignmentsOfCourse, assignmentsReady, saveAssignment } from "./assignments.js";
 
@@ -167,9 +167,10 @@ const quizSchema = z
   .superRefine((q, ctx) => {
     q.questions.forEach((x, i) => {
       if (!normaliseQuestion(x, i)) ctx.addIssue({ code: "custom", path: ["questions", i], message: `Question ${i + 1} is incomplete, or its right answer isn't set` });
+      else if (!CREATOR_QUESTION_TYPES.includes((x as { type?: string }).type as never) && (x as { type?: string }).type !== undefined) ctx.addIssue({ code: "custom", path: ["questions", i, "type"], message: "This question type isn't available in Studio quizzes" });
     });
   })
-  .transform((q) => readQuiz(q)!)
+  .transform((q) => readQuiz(q)! as StudioQuiz)
   .nullable();
 
 const schoolBody = z.object({

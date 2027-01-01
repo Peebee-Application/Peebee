@@ -397,3 +397,6 @@ export function LearnStageScreen({
     </div>
   );
 }
+export { LessonRoomNav } from "./LessonRoomNav.js";
+export type { LessonRoomNavProps } from "./LessonRoomNav.js";
+export { LessonRoomActionProvider, LessonRoomStyles, ImageSlot, MediaCard, FeatureSection, useLessonRoomAction, type LessonRoomAction } from "../learn-templates/lesson-room.js";

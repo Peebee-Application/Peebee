@@ -165,7 +165,16 @@ export type AdaptiveTemplateId =
   | "diagnostic_check"
   | "exam_simulator"
   | "practical_assessment"
-  | "portfolio_assessment";
+  | "portfolio_assessment"
+  // Template pack (41-48)
+  | "myth_buster"
+  | "safety_procedure"
+  | "local_glossary"
+  | "faq_drawer"
+  | "tips_and_mistakes"
+  | "money_calculator"
+  | "reflection_journal"
+  | "story_panels";
 
 export type LegacySlideTemplateId =
   | "hero_cover"
@@ -409,6 +418,19 @@ export interface DynamicQuizQuestion {
   maxWords?: number;
   rubricCriteria?: string[];
   requiresConsent?: boolean;
+  /** Image slots (e.g. "stimulus", or an imageOptions id): shown as real image areas, placeholders until a URL exists. */
+  images?: Record<string, QuizImageSlot>;
+}
+
+export interface QuizImageSlot {
+  kind: "image";
+  source: "ai_generated" | "sourced";
+  aspectRatio: string;
+  alt: string;
+  prompt?: string;
+  searchQuery?: string;
+  licenceNote?: string;
+  url?: string;
 }
 
 export type DynamicQuizAnswer =

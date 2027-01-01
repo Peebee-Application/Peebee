@@ -19,6 +19,8 @@ import {validateBlockRewrite,type StudioBlockCopy} from "../block-rewrite.js";
 import {reportedTextUsage,type TextUsage,type TextMetric} from "./text-usage.js";
 import { getEffectiveSelectableTemplates } from "../../settings/learn-templates.js";
 import { getSelectableTemplatesForAI, TEMPLATE_REGISTRY } from "@peebee/shared/learn-templates/registry";
+import { enrichLessonsWithTemplates } from "./templates/enrich.js";
+import { selectableLessonTemplateIds, templateGuide } from "./templates/template-writer.js";
 
 const ALL_SLIDE_TEMPLATES = [
   "hero_cover",
@@ -104,6 +106,12 @@ const slideSchema = z.object({
   chart: chartSchema.optional(),
   checklist: checklistSchema.optional(),
   decision: decisionSchema.optional(),
+  /** Template pack block: validated against the template's payload schema before it gets here. */
+  templateVersion: z.string().max(32).optional(),
+  adaptivePayload: z.record(z.string(), z.unknown()).refine((p) => {
+    const serialized = JSON.stringify(p);
+    return serialized.length <= 120_000 && !/<script\b|javascript:/i.test(serialized);
+  }, "Adaptive payload must be bounded JSON without executable scripts").optional(),
 });
 
 const lessonSchema = z.object({
@@ -627,7 +635,7 @@ export class SwappableTextProvider implements TextProvider {
 
     const meta = parsePromptEnvelope(prompt);
     if (this.name === "mock") {
-      return buildFallbackCourse(meta) as T;
+      return (await withExampleTemplateBlocks(buildFallbackCourse(meta), meta)) as T;
     }
 
     const [learnAiCfg, learnKeys, dossier, approvedTemplates] = await Promise.all([
@@ -694,6 +702,14 @@ export class SwappableTextProvider implements TextProvider {
       }
       const syllabus = coerceOutline(extractJsonObject(outlineRes.text), meta);
 
+      // Template pack: lesson templates the AI may pick per lesson (admin settings + guides + schemas).
+      const lessonTemplateIds = selectableLessonTemplateIds(approvedTemplateIds);
+      const usedTemplates = new Map<string, number>();
+      const templateMenu = lessonTemplateIds.length
+        ? "\nFor EACH lesson also add \"adaptiveTemplate\": the one interactive template id that fits it best from this list (vary them across lessons):\n" +
+          lessonTemplateIds.map((id) => "- " + id + ": " + (templateGuide(id)?.useWhen ?? "")).join("\n") + "\n"
+        : "";
+
       // PHASE 2: Parallel Per-Module Lesson & Lecturer Script Authoring
       const authoredModules = await Promise.all(
         syllabus.modules.map(async (mod, mi) => {
@@ -709,7 +725,7 @@ THIS MODULE (${mi + 1} of ${syllabus.modules.length}): "${mod.title}" — ${mod.
 LESSONS TO WRITE IN THIS MODULE:
 ${mod.lessons.map((l, li) => `${li + 1}. "${l.title}" (preferred template: ${l.template})${l.angle ? ` — Angle: ${l.angle}` : ""}`).join("\n")}${mythsNote}${researchBlock}
 
-Write rich, conversational, teacher-like scripts and crisp slides for these exact lessons. Return valid JSON only.`;
+Write rich, conversational, teacher-like scripts and crisp slides for these exact lessons.${templateMenu} Return valid JSON only.`;
 
           const modRes = await this.measured("lesson",
             lessonProvider,
@@ -820,10 +836,29 @@ Write rich, conversational, teacher-like scripts and crisp slides for these exac
             };
           });
 
+          // Template pack: one validated template block + one quiz check per lesson (never fatal).
+          const withTemplates = await enrichLessonsWithTemplates(lessons, {
+            courseTitle: syllabus.title,
+            moduleTitle: mod.title,
+            moduleIndex: mi,
+            learnerBrief: briefBlock,
+            language: lessonLang,
+            approved: approvedTemplateIds,
+            suggestions: rawLessons.slice(0, 3).map((lRaw) => {
+              const v = lRaw && typeof lRaw === "object" ? (lRaw as Record<string, unknown>).adaptiveTemplate : undefined;
+              return typeof v === "string" ? v : undefined;
+            }),
+            used: usedTemplates,
+            call: async (system, user, maxTokens) =>
+              (await this.measured("lesson", lessonProvider, learnKeys, allowFallback, system, user, maxTokens)).text,
+            quizCall: async (system, user, maxTokens) =>
+              (await this.measured("quiz", quizProvider, learnKeys, allowFallback, system, user, maxTokens)).text,
+          }).catch(() => lessons);
+
           return {
             title: mod.title,
             summary: mod.summary,
-            lessons,
+            lessons: withTemplates,
           };
         }),
       );
@@ -952,6 +987,28 @@ Write 2 sharp questions per module in \`moduleQuestions\` (moduleIndex 0..${auth
       throw new Error("Course generation failed. Review the configured Learning AI routes and generation metrics.");
     }
   }
+}
+
+/** Mock/offline provider: adds each lesson's template block and quiz check from the pack's validated examples. */
+export async function withExampleTemplateBlocks(course: GeneratedCoursePayload, meta: { language?: string; audience?: string }): Promise<GeneratedCoursePayload> {
+  const approved = getSelectableTemplatesForAI().map((t) => t.templateId);
+  const used = new Map<string, number>();
+  const modules = await Promise.all(
+    course.modules.map(async (m, mi) => ({
+      ...m,
+      lessons: await enrichLessonsWithTemplates(m.lessons, {
+        courseTitle: course.title,
+        moduleTitle: m.title,
+        moduleIndex: mi,
+        learnerBrief: meta.audience ?? "",
+        language: meta.language ?? "English",
+        approved,
+        used,
+        offline: true,
+      }),
+    })),
+  );
+  return { ...course, modules };
 }
 
 function parsePromptEnvelope(prompt: string): PromptMeta {

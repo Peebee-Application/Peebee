@@ -14,15 +14,18 @@ import {
   getTemplatesByFamily,
   resolveCanonicalTemplateId,
 } from "./index.js";
+import { BASE_TEMPLATE_REGISTRY } from "./registry.js";
 
-test("40-template registry has exact 8 families × 5 templates", () => {
+test("48-template registry: the base 8 families × 5 templates plus the 8-template pack", () => {
   assert.equal(TEMPLATE_FAMILIES.length, 8);
-  assert.equal(TEMPLATE_REGISTRY.length, 40);
+  assert.equal(BASE_TEMPLATE_REGISTRY.length, 40);
+  assert.equal(TEMPLATE_REGISTRY.length, 48);
 
   const ids = new Set<string>();
   const numbers = new Set<string>();
   for (const fam of TEMPLATE_FAMILIES) {
-    const members = getTemplatesByFamily(fam.id);
+    const members = BASE_TEMPLATE_REGISTRY.filter((t) => t.family === fam.id);
+    assert.ok(getTemplatesByFamily(fam.id).length >= 5);
     assert.equal(members.length, 5, `Family ${fam.id} must have exactly 5 templates`);
   }
   for (const tpl of TEMPLATE_REGISTRY) {

@@ -70,7 +70,12 @@
     "overrides": {
       "sharp": "link:./tools/stubs/sharp",
       "source-map-js": "^1.2.2",
-      "ws@>=8.0.0 <8.23.0": "8.23.0",
+      "ws@>=8.0.0 <8.23.4": "8.23.4",
+      "tar@>=8.0.0 <8.2.1": "8.2.4",
+      "minimatch@>=11.0.0 <11.0.25": "11.0.33",
+      "glob@>=14.0.0 <15.0.14": "15.0.20",
+      "js-yaml@>=4.0.0 <4.3.3": "4.3.3",
+      "@isaacs/nonrecursive-glob-match@<1.1.11": "1.1.15",
       "terser@>=5.0.0 <5.51.3": "5.51.3",
       "proxy-addr@<2.0.8": "2.0.8",
       "undici@>=7.0.0 <7.30.1": "7.30.1",
@@ -85,7 +90,7 @@
       "cross-spawn@>=7.0.0 <7.1.1": "7.1.1",
       "semver@>=6.0.0 <6.3.2": "6.3.2",
       "semver@>=7.0.0 <7.8.6": "7.8.6",
-      "@capacitor/cli>tar": "8.1.6",
+      "@capacitor/cli>tar": "8.2.4",
       "@capacitor/cli>plist": "5.0.1",
       "native-run>plist": "5.0.1"
     }

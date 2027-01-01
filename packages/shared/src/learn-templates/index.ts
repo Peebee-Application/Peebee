@@ -14,6 +14,11 @@ export * from "./families/PracticeTemplates.js";
 export * from "./families/ApplyTemplates.js";
 export * from "./families/AssessTemplates.js";
 export * from "./families/catalogue-fixtures.js";
+export * from "./families/ExtendedTemplates.js";
+export * from "./lesson-room.js";
+export * from "./quiz-templates.js";
+export { TEMPLATE_LAYOUT, type TemplateLayoutMeta } from "./generated/template-layout.js";
+export { QUIZ_TEMPLATE_LAYOUT } from "./generated/quiz-layout.js";
 export { AdaptiveTemplateRenderer } from "./AdaptiveTemplateRenderer.js";
 export type { AdaptiveTemplateRendererProps } from "./AdaptiveTemplateRenderer.js";
 export { PlayableNarratedLesson } from "./PlayableNarratedLesson.js";
@@ -28,3 +33,5 @@ export { VoiceDictationField } from "./VoiceDictationField.js";
 export type { VoiceDictationFieldProps } from "./VoiceDictationField.js";
 export { DynamicQuizPlayer, evaluateQuestionLocal } from "./DynamicQuizPlayer.js";
 export type { DynamicQuizPlayerProps } from "./DynamicQuizPlayer.js";
+
+export { buildTemplateDemoCourse, TEMPLATE_DEMO_COURSE_ID } from "./demo-course.js";
