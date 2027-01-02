@@ -115,8 +115,10 @@ export type RelatedPaidCourseItem = {
   category: string;
 };
 
+export type LearnProCtaIcon = "sparkles" | "lock_open" | "trophy" | "rocket";
+export type LearnProCtaConfig = { label: string; icon: LearnProCtaIcon };
 export type DeepLearnPassReceipt = { id:string; source?:"wallet"|"google_play"; amountUgx:number|null; durationDays:number; startsAt:string; expiresAt:string; status:string };
-export type DeepLearnPassStatus = {activePass:DeepLearnPassReceipt|null;generationEnabled:boolean;webCheckoutAvailable:boolean;priceUgx:number;durationDays:number;autoRenews:false};
+export type DeepLearnPassStatus = {activePass:DeepLearnPassReceipt|null;generationEnabled:boolean;webCheckoutAvailable:boolean;priceUgx:number;durationDays:number;autoRenews:false;proCta?:LearnProCtaConfig};
 
 export function learnStudioMethods(request: Request, baseUrl: string) {
   const root = "/v1/learn";

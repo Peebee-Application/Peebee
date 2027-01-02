@@ -5,7 +5,7 @@ import { executeBatch, requireChangedRow } from "../db/client.js";
 import { newId } from "../lib/ids.js";
 import { getOptions } from "../lib/option-settings.js";
 import { hasColumn, hasTable } from "../lib/schema.js";
-import { getPlatformEnvironment } from "../lib/settings.js";
+import { getPlatformEnvironment, getRawSetting } from "../lib/settings.js";
 import { primaryWalletMovementStatements } from "../wallet/service.js";
 import { LearnStudioError, oneRow } from "./service.js";
 
@@ -13,6 +13,19 @@ const keys = ["learn_studio_deep_paid_enabled", "learn_studio_deep_web_checkout_
 const receiptProof = `EXISTS (SELECT 1 FROM wallet_ledger w WHERE w.user_id=p.user_id
   AND w.idempotency_key=p.ledger_key AND w.environment='live' AND w.type='order_payment'
   AND w.amount=-p.amount_ugx AND w.wallet_id IS NULL)`;
+
+const VALID_PRO_CTA_ICONS = new Set(["sparkles", "lock_open", "trophy", "rocket"]);
+export type LearnProCtaIcon = "sparkles" | "lock_open" | "trophy" | "rocket";
+
+export async function getLearnProCtaConfig(): Promise<{ label: string; icon: LearnProCtaIcon }> {
+  const [rawLabel, rawIcon] = await Promise.all([
+    getRawSetting("learn_pro_cta_label").catch(() => null),
+    getRawSetting("learn_pro_cta_icon").catch(() => null),
+  ]);
+  const label = (rawLabel ?? "").trim().slice(0, 28) || "Dive deeper";
+  const icon = (VALID_PRO_CTA_ICONS.has(rawIcon ?? "") ? rawIcon : "sparkles") as LearnProCtaIcon;
+  return { label, icon };
+}
 
 export async function getDeepPassSettings() {
   const o = await getOptions(keys);
@@ -62,13 +75,14 @@ export const deepPassRoutes = new Hono();
 deepPassRoutes.route("/",playPassRoutes);
 deepPassRoutes.get("/deep-pass", async c => {
   const user = c.get("user");
-  const [settings, ready, pass, env] = await Promise.all([getDeepPassSettings(), receiptReady(), activeDeepPass(user.sub), getPlatformEnvironment()]);
+  const [settings, ready, pass, env, proCta] = await Promise.all([getDeepPassSettings(), receiptReady(), activeDeepPass(user.sub), getPlatformEnvironment(), getLearnProCtaConfig()]);
   c.header("Cache-Control", "private, no-store");
   return c.json({
     activePass: env === "live" && !user.practice ? pass : null,
     generationEnabled: env === "live" && !user.practice && settings.enabled && settings.dailyLimit > 0 && settings.globalLimit > 0 && !!pass,
     webCheckoutAvailable: !user.practice && env === "live" && ready && settings.enabled && settings.webEnabled && settings.priceUgx > 0 && settings.dailyLimit > 0 && settings.globalLimit > 0 && webChannel(c.req.header("Origin")),
     priceUgx: settings.priceUgx, durationDays: settings.durationDays, autoRenews: false,
+    proCta,
   });
 });
 deepPassRoutes.post("/deep-pass/purchase", async c => {

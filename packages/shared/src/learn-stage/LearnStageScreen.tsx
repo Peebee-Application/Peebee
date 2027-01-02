@@ -10,8 +10,9 @@ import type {
   LearnStudioCourseDetail,
 } from "../ai/providers.js";
 import { ApiError, friendlyErrorMessage } from "../api-client.js";
-import type { learnStudioMethods } from "../learn-studio-client.js";
+import type { DeepLearnPassStatus, learnStudioMethods } from "../learn-studio-client.js";
 import { PeebeeStagePlayer } from "./PeebeeStagePlayer.js";
+import { CourseEntryScreen } from "./CourseEntryScreen.js";
 import { SharedPublishModal } from "./SharedPublishModal.js";
 import { GoDeeperPanel } from "./GoDeeperPanel.js";
 import { CourseCommunityPanels } from "./CourseCommunityPanels.js";
@@ -57,8 +58,21 @@ export function LearnStageScreen({
   const [retrying, setRetrying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [publishOpen, setPublishOpen] = useState(false);
-  const [communityOpen, setCommunityOpen] = useState(false);
+  const [deepPass, setDeepPass] = useState<DeepLearnPassStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .learnStudioDeepPass()
+      .then((res) => {
+        if (active) setDeepPass(res);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api]);
 
   const load = useCallback(
     async (silent = false) => {
@@ -289,25 +303,84 @@ export function LearnStageScreen({
   }
 
   if (!course.hasAccess) {
+    const goals =
+      course.blueprint?.modules?.slice(0, 3).map((m) => m.title) ??
+      course.modules?.slice(0, 3).map((m) => m.title) ??
+      [];
+    const isPaid = course.monetizationType === "paid" && course.priceAmount > 0;
     return (
-      <div className="min-h-dvh p-6 max-w-xl mx-auto flex items-center">
-        <section className="w-full rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] space-y-4 p-6 shadow-xl">
-          <h1 className="text-2xl font-black text-ink">{course.title}</h1>
-          <p className="text-sm text-ink-500">{course.description}</p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleEnrollFree()}
-              className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-gold px-5 font-extrabold text-ink-gold"
-            >
-              {busy ? "Enrolling…" : "Enroll for free & start"}
-            </button>
-          </div>
-        </section>
-      </div>
+      <CourseEntryScreen
+        title={course.title}
+        coverImageUrl={course.coverImageUrl}
+        coverProvider={course.coverProvider}
+        coverAttribution={
+          course.coverAttribution
+            ? [course.coverAttribution.author, course.coverAttribution.source_name, course.coverAttribution.license].filter(Boolean).join(" · ")
+            : null
+        }
+        category={course.category}
+        depth={course.moduleLength}
+        creatorName={course.authorByline || course.creatorName || course.schoolName || "Peebee Learn"}
+        creatorSubtitle={course.schoolName || "Course creator"}
+        studentsCount={course.enrollCount}
+        likesCount={course.ratingCount > 0 ? course.ratingCount : undefined}
+        lessonsCount={course.lessonCount}
+        learningGoals={goals}
+        backHref={backHref}
+        ctaLabel={
+          isPaid
+            ? `Enroll · ${course.currency || "UGX"} ${course.priceAmount.toLocaleString("en-UG")}`
+            : "Enroll for free & start"
+        }
+        onCtaPress={isPaid ? undefined : () => void handleEnrollFree()}
+        ctaHref={isPaid ? `/learn/c/${encodeURIComponent(course.slug)}` : undefined}
+        ctaBusy={busy}
+      />
     );
   }
+
+  const isFree = course.monetizationType === "free";
+  const createBasePath = backHref.startsWith("/learn") ? "/learn/create" : "/create";
+  const upgradeHref = `${createBasePath}?topic=${encodeURIComponent(course.promptTopic || course.title)}&mode=deep&upsellFrom=${encodeURIComponent(course.id)}`;
+  const reviewContent = (
+    <div className="space-y-4">
+      {(course.originMode ?? "explorer") === "explorer" && (
+        <GoDeeperPanel
+          courseId={course.id}
+          loadRecommendations={api.learnStudioRelatedPaid}
+          apiBase={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1/learn`}
+        />
+      )}
+      <StudyCompanionPanel
+        course={course}
+        api={api}
+        syncWarning={study.syncWarning}
+        onOpenBlock={(p) => {
+          study.select(p);
+        }}
+        onUpdated={() => load(true)}
+      />
+      {(course.originMode !== "explorer" ||
+        course.modules.some((m) => m.lessons.some((l) => l.attachments?.length))) && (
+        <CourseResourcesPanel course={course} api={api} onUpdated={() => load(true)} />
+      )}
+      <CourseCommunityPanels
+        courseId={course.id}
+        practicalTask={course.practicalTask ?? null}
+        hasAccess={course.hasAccess}
+        apiBase={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1/learn`}
+        getAuthHeaders={() => {
+          const token =
+            typeof window !== "undefined"
+              ? localStorage.getItem("peebee_learn_token") || localStorage.getItem("peebee_token")
+              : null;
+          const hdrs: Record<string, string> = {};
+          if (token) hdrs.Authorization = `Bearer ${token}`;
+          return hdrs;
+        }}
+      />
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 z-40">
@@ -328,61 +401,24 @@ export function LearnStageScreen({
         onRetryLessonNarration={course.isOwner ? (lessonId) => handleRetryNarration(lessonId) : undefined}
         formativeScope={course.viewerId&&course.hasAccess&&(!course.isOwner||course.originMode==="explorer")?{viewerId:course.viewerId,courseId:course.id,revision:studyRevision(course)}:null}
         studyTarget={study.target} onStudyPosition={study.save}
+        courseDescription={course.description}
+        courseCategory={course.category}
+        courseDepth={course.moduleLength}
+        isFreeCourse={isFree}
+        proCtaLabel={deepPass?.proCta?.label}
+        proCtaIcon={deepPass?.proCta?.icon}
+        proPriceUgx={deepPass?.priceUgx}
+        proDurationDays={deepPass?.durationDays ?? 30}
+        proAutoRenews={deepPass?.autoRenews ?? false}
+        onUpgradePro={
+          isFree
+            ? () => {
+                if (typeof window !== "undefined") window.location.assign(upgradeHref);
+              }
+            : undefined
+        }
+        reviewContent={reviewContent}
       />
-
-      <button
-        type="button"
-        onClick={() => setCommunityOpen(true)}
-        className="fixed bottom-20 right-4 z-50 rounded-full bg-gold px-4 py-2.5 text-xs font-black text-ink-gold shadow-lg"
-      >
-        {(course.originMode ?? "explorer") === "explorer" ? "Study plan & feedback" : "Study plan, resources & Q&A"}
-      </button>
-
-      {communityOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Course community, feedback, and next steps"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
-        >
-          <div className="max-h-[88dvh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-3xl bg-[rgb(var(--surface-base))] p-4 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-black text-ink">{course.title}</h2>
-              <button
-                type="button"
-                onClick={() => setCommunityOpen(false)}
-                className="rounded-full bg-[rgb(var(--surface-muted))] px-3 py-1 text-xs font-bold text-ink"
-              >
-                Close
-              </button>
-            </div>
-            {(course.originMode ?? "explorer") === "explorer" && (
-              <GoDeeperPanel
-                courseId={course.id}
-                loadRecommendations={api.learnStudioRelatedPaid}
-                apiBase={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1/learn`}
-              />
-            )}
-            <StudyCompanionPanel course={course} api={api} syncWarning={study.syncWarning} onOpenBlock={p=>{study.select(p);setCommunityOpen(false);}} onUpdated={()=>load(true)}/>
-            {(course.originMode!=="explorer" || course.modules.some(m=>m.lessons.some(l=>l.attachments?.length))) && <CourseResourcesPanel course={course} api={api} onUpdated={()=>load(true)}/>}
-            <CourseCommunityPanels
-              courseId={course.id}
-              practicalTask={course.practicalTask ?? null}
-              hasAccess={course.hasAccess}
-              apiBase={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000"}/v1/learn`}
-              getAuthHeaders={() => {
-                const token =
-                  typeof window !== "undefined"
-                    ? localStorage.getItem("peebee_learn_token") || localStorage.getItem("peebee_token")
-                    : null;
-                const hdrs: Record<string, string> = {};
-                if (token) hdrs.Authorization = `Bearer ${token}`;
-                return hdrs;
-              }}
-            />
-          </div>
-        </div>
-      )}
 
       {publishOpen && (
         <SharedPublishModal
@@ -398,5 +434,14 @@ export function LearnStageScreen({
   );
 }
 export { LessonRoomNav } from "./LessonRoomNav.js";
-export type { LessonRoomNavProps } from "./LessonRoomNav.js";
+export type { LessonRoomNavProps, LessonRoomCenterAction, LessonRoomNextOverride, LessonRoomSingleCta } from "./LessonRoomNav.js";
+export { LessonDrawer } from "./LessonDrawer.js";
+export type { LessonDrawerProps, LessonDrawerModule, LessonDrawerSlide } from "./LessonDrawer.js";
+export { ReviewFeedbackSheet } from "./ReviewFeedbackSheet.js";
+export type { ReviewFeedbackSheetProps } from "./ReviewFeedbackSheet.js";
+export { CourseCompleteFree } from "./CourseCompleteFree.js";
+export type { CourseCompleteFreeProps } from "./CourseCompleteFree.js";
+export { CourseEntryScreen } from "./CourseEntryScreen.js";
+export type { CourseEntryScreenProps } from "./CourseEntryScreen.js";
+export { resolveProCtaIcon, DEFAULT_PRO_CTA_ICON, DEFAULT_PRO_CTA_LABEL } from "./proCtaIcon.js";
 export { LessonRoomActionProvider, LessonRoomStyles, ImageSlot, MediaCard, FeatureSection, useLessonRoomAction, type LessonRoomAction } from "../learn-templates/lesson-room.js";
