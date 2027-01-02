@@ -98,13 +98,31 @@ def synthesize(
         return Response(content=wav_bytes, media_type="audio/wav")
 
     try:
+        if fmt == "aac":
+            cmd = [
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-i", "pipe:0",
+                "-ac", "1", "-ar", "24000",
+                "-c:a", "aac", "-b:a", "64k",
+                "-f", "adts", "pipe:1",
+            ]
+            media_type = "audio/aac"
+        else:
+            cmd = [
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-i", "pipe:0",
+                "-ac", "1", "-ar", "24000",
+                "-c:a", "libmp3lame", "-b:a", "64k",
+                "-f", "mp3", "pipe:1",
+            ]
+            media_type = "audio/mpeg"
         proc = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-f", "mp3", "-b:a", "96k", "pipe:1"],
+            cmd,
             input=wav_bytes,
             capture_output=True,
             check=True,
             timeout=20,
         )
-        return Response(content=proc.stdout, media_type="audio/mpeg")
+        return Response(content=proc.stdout, media_type=media_type)
     except Exception:
         return Response(content=wav_bytes, media_type="audio/wav")
