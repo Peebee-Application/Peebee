@@ -1,9 +1,9 @@
 "use client";
 
-import { ApiError, type AppMode, type CourseData, type LearnCourseNarrationReadiness, type LearnStudioCourseDetail } from "@peebee/shared";
+import { ApiError, type AppMode, type CourseData, type DeepLearnPassStatus, type LearnCourseNarrationReadiness, type LearnStudioCourseDetail } from "@peebee/shared";
 import { Loader2 } from "lucide-react";
 import {studyRevision} from "@peebee/shared/learn-study-plan";
-import {CourseResourcesPanel,StudyCompanionPanel,useStudyPosition} from "@peebee/shared/learn-stage";
+import {CourseEntryScreen,CourseResourcesPanel,StudyCompanionPanel,useStudyPosition} from "@peebee/shared/learn-stage";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -45,9 +45,22 @@ function CoursePlayerInner() {
   const [retrying, setRetrying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [publishOpen, setPublishOpen] = useState(false);
-  const [resourcesOpen,setResourcesOpen]=useState(false);
   const [chaptersOpen, setChaptersOpen] = useState(false);
+  const [deepPass, setDeepPass] = useState<DeepLearnPassStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .learnStudioDeepPass()
+      .then((res) => {
+        if (active) setDeepPass(res);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const load = useCallback(
     async (silent = false) => {
@@ -308,40 +321,64 @@ function CoursePlayerInner() {
   }
 
   if (!course.hasAccess) {
+    const goals =
+      course.blueprint?.modules?.slice(0, 3).map((m) => m.title) ??
+      course.modules?.slice(0, 3).map((m) => m.title) ??
+      [];
+    const isPaid = course.monetizationType === "paid" && course.priceAmount > 0;
     return (
-      <div className="min-h-dvh p-6 max-w-xl mx-auto flex items-center">
-        <section className={`${cardCls} w-full space-y-4 p-6`}>
-          <h1 className="text-2xl font-black text-ink">{course.title}</h1>
-          <p className="text-sm text-ink-500">{course.description}</p>
-          <div className="flex flex-wrap gap-2">
-            {course.monetizationType === "paid" && course.priceAmount > 0 ? (
-              <Link
-                href={`/c/${encodeURIComponent(course.slug)}`}
-                className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-gold px-5 font-extrabold text-ink-gold"
-              >
-                Enroll / Purchase for UGX {course.priceAmount.toLocaleString("en-UG")}
-              </Link>
-            ) : (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleEnrollFree()}
-                className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-gold px-5 font-extrabold text-ink-gold"
-              >
-                {busy ? "Enrolling…" : "Enroll for free & start"}
-              </button>
-            )}
-            <Link
-              href={`/preview/${encodeURIComponent(course.id)}?mode=trailer`}
-              className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-[var(--border-faint)] px-5 text-sm font-bold text-ink"
-            >
-              Watch Interactive Trailer
-            </Link>
-          </div>
-        </section>
-      </div>
+      <CourseEntryScreen
+        title={course.title}
+        coverImageUrl={course.coverImageUrl}
+        coverProvider={course.coverProvider}
+        coverAttribution={
+          course.coverAttribution
+            ? [course.coverAttribution.author, course.coverAttribution.source_name, course.coverAttribution.license].filter(Boolean).join(" · ")
+            : null
+        }
+        category={course.category}
+        depth={course.moduleLength}
+        creatorName={course.authorByline || course.creatorName || course.schoolName || "Peebee Learn"}
+        creatorSubtitle={course.schoolName || "Course creator"}
+        studentsCount={course.enrollCount}
+        likesCount={course.ratingCount > 0 ? course.ratingCount : undefined}
+        lessonsCount={course.lessonCount}
+        learningGoals={goals}
+        trailerHref={`/preview/${encodeURIComponent(course.id)}?mode=trailer`}
+        backHref="/"
+        ctaLabel={
+          isPaid
+            ? `Enroll · ${course.currency || "UGX"} ${course.priceAmount.toLocaleString("en-UG")}`
+            : "Enroll for free & start"
+        }
+        ctaHref={isPaid ? `/c/${encodeURIComponent(course.slug)}` : undefined}
+        onCtaPress={isPaid ? undefined : () => void handleEnrollFree()}
+        ctaBusy={busy}
+      />
     );
   }
+
+  const isFree = course.monetizationType === "free";
+  const hasChapters = course.hasAccess && course.modules.some((m) => m.lessons.some((l) => Boolean(l.sourceAssetId)));
+  const upgradeHref = `/create?topic=${encodeURIComponent(course.promptTopic || course.title)}&mode=deep&upsellFrom=${encodeURIComponent(course.id)}`;
+  const reviewContent = (
+    <div className="space-y-4">
+      <StudyCompanionPanel
+        course={course}
+        api={api}
+        syncWarning={study.syncWarning}
+        onOpenBlock={(p) => {
+          setOfflineTarget(null);
+          study.select(p);
+        }}
+        onUpdated={() => load(true)}
+      />
+      {(course.originMode !== "explorer" ||
+        course.modules.some((m) => m.lessons.some((l) => l.attachments?.length))) && (
+        <CourseResourcesPanel course={course} api={api} onUpdated={() => load(true)} />
+      )}
+    </div>
+  );
 
   return (
     <>
@@ -363,17 +400,26 @@ function CoursePlayerInner() {
         onRetryLessonNarration={course.isOwner ? (lessonId) => handleRetryNarration(lessonId) : undefined}
         formativeScope={course.viewerId&&course.hasAccess&&(!course.isOwner||course.originMode==="explorer")?{viewerId:course.viewerId,courseId:course.id,revision:studyRevision(course)}:null}
         studyTarget={offlineTarget??study.target} onStudyPosition={offlineUntil?p=>saveOfflinePosition(courseId,p):study.save}
+        courseDescription={course.description}
+        courseCategory={course.category}
+        courseDepth={course.moduleLength}
+        isFreeCourse={isFree}
+        proCtaLabel={deepPass?.proCta?.label}
+        proCtaIcon={deepPass?.proCta?.icon}
+        proPriceUgx={deepPass?.priceUgx}
+        proDurationDays={deepPass?.durationDays ?? 30}
+        proAutoRenews={deepPass?.autoRenews ?? false}
+        onUpgradePro={
+          isFree
+            ? () => {
+                if (typeof window !== "undefined") window.location.assign(upgradeHref);
+              }
+            : undefined
+        }
+        reviewContent={reviewContent}
+        onOpenChapters={hasChapters ? () => setChaptersOpen(true) : undefined}
       />
 
-      {course.hasAccess && course.modules.some((m) => m.lessons.some((l) => Boolean(l.sourceAssetId))) && (
-        <button
-          type="button"
-          onClick={() => setChaptersOpen(true)}
-          className="fixed bottom-32 right-4 z-50 rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-4 py-2.5 text-xs font-black text-ink shadow-lg"
-        >
-          Video Chapters
-        </button>
-      )}
       {chaptersOpen && (
         <CourseVideoChaptersDialog
           course={course}
@@ -381,13 +427,6 @@ function CoursePlayerInner() {
           onUpdated={() => void load(true)}
         />
       )}
-
-      {course.hasAccess && <button type="button" onClick={()=>setResourcesOpen(true)} className="fixed bottom-20 right-4 z-50 rounded-full bg-gold px-4 py-2.5 text-xs font-black text-ink-gold shadow-lg">Study plan & resources</button>}
-      {resourcesOpen && <div role="dialog" aria-modal="true" aria-label="Lesson resources" className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"><div className="max-h-[88dvh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-3xl bg-[rgb(var(--surface-base))] p-4 shadow-2xl">
-        <button type="button" onClick={()=>setResourcesOpen(false)} className="rounded-full bg-[rgb(var(--surface-muted))] px-3 py-1 text-xs font-bold text-ink">Close</button>
-        <StudyCompanionPanel course={course} api={api} syncWarning={study.syncWarning} onOpenBlock={p=>{setOfflineTarget(null);study.select(p);setResourcesOpen(false);}} onUpdated={()=>load(true)}/>
-        {(course.originMode!=="explorer"||course.modules.some(m=>m.lessons.some(l=>l.attachments?.length)))&&<CourseResourcesPanel course={course} api={api} onUpdated={()=>load(true)}/>}
-      </div></div>}
 
       {publishOpen && (
         <PublishModal

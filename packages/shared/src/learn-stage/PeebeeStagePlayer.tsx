@@ -1,22 +1,21 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { LessonRoomNav } from "./LessonRoomNav.js";
+import { LessonDrawer } from "./LessonDrawer.js";
+import { ReviewFeedbackSheet } from "./ReviewFeedbackSheet.js";
+import { CourseCompleteFree } from "./CourseCompleteFree.js";
+import { DEFAULT_PRO_CTA_ICON, DEFAULT_PRO_CTA_LABEL, resolveProCtaIcon } from "./proCtaIcon.js";
 import { LessonRoomActionProvider, LessonRoomStyles, type LessonRoomAction } from "../learn-templates/lesson-room.js";
 import {
   Award,
-  ChevronLeft,
-  ChevronRight,
+  CheckCircle2,
   Columns2,
   Contrast,
   Edit3,
   Globe,
-  List,
   Monitor,
   MoreVertical,
-  Pause,
-  Play,
   RotateCcw,
   Save,
   Share2,
@@ -90,6 +89,20 @@ export interface PeebeeStagePlayerProps {
   formativeScope?:InteractionScope|null;
   studyTarget?: {lessonId:string;blockId:string}|null;
   onStudyPosition?: (position:{lessonId:string;blockId:string})=>void;
+  /** Optional metadata for the refined LessonDrawer & CourseCompleteFree screens. */
+  courseDescription?: string;
+  courseCategory?: string;
+  courseDepth?: string;
+  estimatedMinutes?: number;
+  isFreeCourse?: boolean;
+  proCtaLabel?: string;
+  proCtaIcon?: string;
+  proPriceUgx?: number;
+  proDurationDays?: number;
+  proAutoRenews?: boolean;
+  onUpgradePro?: () => void;
+  reviewContent?: React.ReactNode;
+  onOpenChapters?: () => void;
 }
 
 export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
@@ -108,6 +121,19 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   onSaveOffline,
   onRetryLessonNarration,
   studyTarget,onStudyPosition,formativeScope,
+  courseDescription,
+  courseCategory,
+  courseDepth,
+  estimatedMinutes,
+  isFreeCourse = false,
+  proCtaLabel = DEFAULT_PRO_CTA_LABEL,
+  proCtaIcon = DEFAULT_PRO_CTA_ICON,
+  proPriceUgx,
+  proDurationDays = 30,
+  proAutoRenews = false,
+  onUpgradePro,
+  reviewContent,
+  onOpenChapters,
 }) => {
 
   const [course, setCourse] = useState<CourseData>(initialCourse);
@@ -167,6 +193,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>("server_tts");
 
   const [lessonsOpen, setLessonsOpen] = useState<boolean>(false);
+  const [reviewOpen, setReviewOpen] = useState<boolean>(false);
+  const [showCompleteScreen, setShowCompleteScreen] = useState<boolean>(false);
   const [toolsOpen, setToolsOpen] = useState<boolean>(false);
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState<boolean>(false);
@@ -768,7 +796,70 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     >
       {/* Full-Bleed Slide Canvas + Bottom Blur-Fade & Play-Only Captions */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
+        {showCompleteScreen && isFreeCourse ? (
+          <div className="h-full overflow-y-auto pb-[140px]">
+            <CourseCompleteFree
+              courseTitle={course.title}
+              completedLessons={course.stages.length}
+              totalLessons={course.stages.length}
+              isDaylight={isDaylight}
+              showProCard={Boolean(onUpgradePro)}
+              priceUgx={proPriceUgx}
+              durationDays={proDurationDays}
+              autoRenews={proAutoRenews}
+              onDismiss={() => {
+                if (typeof window !== "undefined") window.location.assign(backHref);
+              }}
+            />
+          </div>
+        ) : (
         <LessonRoomActionProvider value={setRoomAction}>
+        <div className="flex h-full min-h-0 flex-col">
+          {/* Lesson eyebrow + slide dots + title on the page background (Screen A/F) */}
+          <div className="shrink-0 px-5 pt-4 pb-3 max-w-[540px] w-full mx-auto">
+            <div className="flex items-center justify-between gap-3">
+              <p
+                className={`text-[12px] font-extrabold uppercase tracking-[0.08em] ${
+                  isDaylight ? "text-[#8A6A10]" : "text-[#E0B93D]"
+                }`}
+              >
+                {currentSlide.template?.includes("quiz")
+                  ? "Quick check"
+                  : `Lesson ${currentStage.stageNumber} of ${course.stages.length}`}
+              </p>
+              {currentStage.slides.length > 1 && (
+                <div
+                  className="flex items-center gap-1.5"
+                  aria-label={`Slide ${currentSlideIndex + 1} of ${currentStage.slides.length}`}
+                >
+                  {currentStage.slides.map((sl, i) => {
+                    const active = i === currentSlideIndex;
+                    return (
+                      <span
+                        key={sl.id}
+                        aria-hidden="true"
+                        className={`h-2 rounded-full transition-all ${
+                          active
+                            ? "w-[22px] bg-[#C9A227]"
+                            : isDaylight
+                              ? "w-2 bg-black/15"
+                              : "w-2 bg-white/20"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <h2
+              data-testid="lesson-title"
+              className="mt-1 line-clamp-2 text-[26px] font-extrabold leading-[1.15] tracking-[-0.015em]"
+              title={currentStage.title}
+            >
+              {currentStage.title}
+            </h2>
+          </div>
+          <div className="relative min-h-0 flex-1 overflow-hidden">
         <SlideRenderer
           slide={visualSlide??currentSlide}
           stageNumber={currentStage.stageNumber}
@@ -811,7 +902,10 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           gradeSummary={gradeSummary}
           attributions={mediaAttributions}
         />
+          </div>
+        </div>
         </LessonRoomActionProvider>
+        )}
 
         {/* Bottom Blur-Fade Curtain (Content dissolves behind captions) */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col justify-end">
@@ -856,18 +950,21 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     <div
       data-theme={isDaylight ? "light" : "dark"}
       className={`lr-room h-[100dvh] w-full overflow-hidden flex flex-col select-none safe-top transition-colors ${
-        isDaylight ? "bg-[#EFE8D8] text-[#0A0A0A]" : "bg-[#161616] text-[#F5F5F5]"
+        isDaylight ? "bg-[#EFE8D8] text-[#0A0A0A]" : "bg-[#0E0E0E] text-[#F5F5F5]"
       }`}
     >
       <LessonRoomStyles />
-      {/* MINIMAL LEARN HEADER: Golden in Light mode, Grayer in Dark mode */}
-      <header className="shrink-0 px-4 pt-2.5 pb-3.5 flex items-center justify-between gap-3 z-30">
+      {/* REFINED HEADER: PEEBEE LEARN eyebrow + one-line course title + Share & Kebab */}
+      <header className="shrink-0 px-5 pt-2.5 pb-3.5 flex items-center justify-between gap-2 z-30">
         <div className="min-w-0 flex-1">
-          <p className={`text-[11px] font-semibold truncate ${isDaylight ? "text-[#0A0A0A]/75" : "text-[#BDBDBD]"}`}>
-            {course.title}
+          <p className={`text-[11px] font-extrabold uppercase tracking-[0.12em] ${isDaylight ? "text-[#8A6A10]" : "text-[#E0B93D]"}`}>
+            Peebee Learn
           </p>
-          <h1 className="text-base sm:text-lg font-extrabold truncate leading-tight mt-0.5 tracking-tight">
-            {currentSlide.title || currentStage.title}
+          <h1
+            className="text-[18px] font-extrabold truncate leading-tight mt-0.5 tracking-tight"
+            title={course.title}
+          >
+            {course.title}
           </h1>
         </div>
 
@@ -883,18 +980,6 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               <span>{saving ? "Saving…" : "Save"}</span>
             </button>
           )}
-
-          <button
-            type="button"
-            aria-label="Lessons"
-            aria-expanded={lessonsOpen}
-            onClick={() => setLessonsOpen((v) => !v)}
-            className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition ${
-              isDaylight ? "hover:bg-black/10 text-[#0A0A0A]" : "hover:bg-white/10 text-[#F5F5F5]"
-            } ${lessonsOpen ? "bg-[#C9A227]/25" : ""}`}
-          >
-            <List className="w-5 h-5" strokeWidth={2.2} />
-          </button>
 
           <button
             type="button"
@@ -922,12 +1007,12 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
 
             {moreMenuOpen && (
               <>
-                <div className="fixed inset-0 z-40" onClick={() => setMoreMenuOpen(false)} />
+                <div className="fixed inset-0 z-40 bg-black/[0.18]" onClick={() => setMoreMenuOpen(false)} />
                 <div
-                  className={`absolute right-0 mt-2 w-72 rounded-[24px] border shadow-2xl p-2 z-50 space-y-1 ${
+                  className={`absolute right-0 mt-2 w-[276px] rounded-[22px] border shadow-2xl p-2 z-50 space-y-1 ${
                     isDaylight
                       ? "bg-white border-black/[0.08] text-[#0A0A0A]"
-                      : "bg-[#1C1C1C] border-white/[0.12] text-[#F5F5F5]"
+                      : "bg-[#222222] border-white/[0.12] text-[#F5F5F5]"
                   }`}
                 >
                   {canEdit && (
@@ -1127,10 +1212,10 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         </div>
       </header>
 
-      {/* ROUNDED-TOP COURSE BODY SPACE RISING UNDER HEADER (SOLID TOP EDGE + AMBIENT GOLDEN BLOB BELOW) */}
+      {/* ROUNDED-TOP COURSE BODY SPACE WITH CURVED TOP-ONLY INSET SHADOW */}
       <div
-        className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[28px] transition-colors ${
-          isDaylight ? "bg-[#FBF9F4] text-[#0A0A0A]" : "bg-[#1E1E1E] text-[#F5F5F5]"
+        className={`relative flex-1 min-h-0 flex flex-col overflow-hidden rounded-t-[28px] transition-colors before:pointer-events-none before:absolute before:inset-0 before:z-[3] before:rounded-[inherit] before:shadow-[inset_0_14px_14px_-12px_rgba(0,0,0,0.18)] dark:before:shadow-[inset_0_14px_14px_-12px_rgba(0,0,0,0.6)] ${
+          isDaylight ? "bg-[#FBF9F4] text-[#0A0A0A]" : "bg-[#171717] text-[#F5F5F5]"
         }`}
       >
         {/* Soft Ambient Golden Blob positioned away from the solid top edge */}
@@ -1147,30 +1232,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
           }`}
         />
 
-      {/* MAIN STAGE BODY (Content bleeds cleanly to top rounded edge when scrolling) */}
+      {/* MAIN STAGE BODY */}
       <div className="flex-1 min-h-0 flex relative z-10 overflow-hidden pt-0">
-        {lessonsOpen && (
-          <aside className="hidden lg:block w-64 shrink-0 h-full">
-            <LeftStageRail
-              course={course}
-              currentStageNumber={currentStageNumber}
-              currentSlideIndex={currentSlideIndex}
-              visitedSlideIds={visitedSlideIds}
-              assessments={assessments}
-              gradeSummary={gradeSummary}
-              isTrailerMode={isTrailerMode}
-              onSelectSlide={navigateToSlide}
-              onResetCourseData={() => {
-                setCourse(initialCourse);setUndoStack([]);setRedoStack([]);
-                setAssessments({});
-                setHasUnsavedChanges(false);
-                showToast("Reset stage state.");
-              }}
-              onCloseDrawer={() => setLessonsOpen(false)}
-            />
-          </aside>
-        )}
-
         <main className="flex-1 min-w-0 h-full flex items-center justify-center gap-4 overflow-hidden">
           {viewLayout === "compare" ? (
             <>
@@ -1207,36 +1270,6 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
               }}
             /></div>
           </aside>
-        )}
-
-        {/* Mobile 11-Stages Bottom Sheet */}
-        {lessonsOpen && (
-          <div
-            onClick={() => setLessonsOpen(false)}
-            className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full h-[72dvh] rounded-t-3xl overflow-hidden shadow-2xl flex flex-col"
-            >
-              <LeftStageRail
-                course={course}
-                currentStageNumber={currentStageNumber}
-                currentSlideIndex={currentSlideIndex}
-                visitedSlideIds={visitedSlideIds}
-                assessments={assessments}
-                gradeSummary={gradeSummary}
-                isTrailerMode={isTrailerMode}
-                onSelectSlide={navigateToSlide}
-                onResetCourseData={() => {
-                  setCourse(initialCourse);
-                  setAssessments({});
-                  setHasUnsavedChanges(false);
-                }}
-                onCloseDrawer={() => setLessonsOpen(false)}
-              />
-            </div>
-          </div>
         )}
 
         {/* Mobile Studio Inspector Bottom Sheet */}
@@ -1309,87 +1342,119 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         </div>
       )}
 
-      {/* In-page lesson controls: slide steps inside a lesson, the template action (e.g. quiz Check / Submit) and Finish.
-          The bottom nav itself now holds Previous lesson, Play/Pause and Next lesson. */}
-      {(() => {
-        // Slide steps move one slide at a time across the whole course (as the old nav arrows did).
-        const showSteps = flatSlides.length > 1;
-        const showFinish = isLastSlide;
-        const action = roomAction;
-        if (!showSteps && !showFinish && !action) return null;
-        const pill =
-          "inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full px-4 text-[14px] font-extrabold transition active:scale-[0.98] disabled:opacity-40";
-        const soft = isDaylight ? "bg-black/[0.06] text-[#0A0A0A]" : "bg-white/[0.08] text-[#F5F5F5]";
-        return (
-          <div className="shrink-0 px-3 pb-1 flex justify-center z-30" data-testid="lesson-room-steps">
-            <div className="flex w-full max-w-[540px] items-center gap-2">
-              {showSteps && (
-                <button
-                  type="button"
-                  aria-label="Previous"
-                  disabled={flatIndex <= 0}
-                  onClick={goPrev}
-                  className={pill + " " + soft + " w-[48px] px-0"}
-                >
-                  <ChevronLeft className="h-5 w-5" strokeWidth={2.4} />
-                </button>
-              )}
-              {action ? (
-                <button
-                  type="button"
-                  disabled={action.disabled}
-                  onClick={action.onPress}
-                  className={pill + " min-w-0 flex-1 bg-[#C9A227] text-[#0A0A0A]"}
-                >
-                  <span className="truncate">{action.label}</span>
-                </button>
-              ) : showFinish ? (
-                <Link
-                  href={examHref ?? backHref}
-                  className={pill + " min-w-0 flex-1 bg-[#C9A227] text-[#0A0A0A]"}
-                >
-                  <span className="truncate">{examHref ? "Take exam" : "Finish"}</span>
-                </Link>
-              ) : showSteps ? (
-                <span className={"min-w-0 flex-1 text-center text-[13px] font-bold " + (isDaylight ? "text-[#0A0A0A]/70" : "text-[#F5F5F5]/70")}>
-                  {flatIndex + 1} / {flatSlides.length}
-                </span>
-              ) : null}
-              {showSteps && (
-                <button
-                  type="button"
-                  aria-label="Next"
-                  disabled={isLastSlide}
-                  onClick={goNext}
-                  className={pill + " " + soft + " w-[48px] px-0"}
-                >
-                  <ChevronRight className="h-5 w-5" strokeWidth={2.4} />
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* LESSON ROOM BOTTOM NAV: black Exit chevron + darker-gold section (Previous lesson · Play/Pause · Next lesson) */}
+      {/* REFINED LESSON ROOM BOTTOM NAV: black Exit + Lessons + gold section */}
       {(() => {
         const hasSavedAudio = Boolean(currentSlide?.narrationPlayable !== false && currentSlide?.audioUrl);
         const canSynthesizeFrameAudio = Boolean(!currentSlide?.lessonId && currentSlide?.audioScript?.trim());
+        const ProIcon = resolveProCtaIcon(proCtaIcon);
+        const centerActionProp =
+          showCompleteScreen && isFreeCourse
+            ? {
+                label: proCtaLabel,
+                icon: ProIcon,
+                onPress: () => onUpgradePro?.(),
+                wide: true,
+              }
+            : roomAction
+              ? {
+                  label: roomAction.label,
+                  icon: CheckCircle2,
+                  onPress: roomAction.onPress,
+                  disabled: roomAction.disabled,
+                }
+              : null;
+        const nextOverrideProp =
+          !showCompleteScreen && isLastSlide && !isFreeCourse
+            ? examHref
+              ? { kind: "exam" as const, href: examHref }
+              : { kind: "finish" as const, href: backHref }
+            : !showCompleteScreen && isLastSlide && isFreeCourse
+              ? {
+                  kind: "finish" as const,
+                  onPress: () => setShowCompleteScreen(true),
+                }
+              : null;
         return (
           <LessonRoomNav
             exitHref={backHref}
-            onPrevLesson={goPrevLesson}
-            prevDisabled={!hasPrevLesson}
-            onNextLesson={goNextLesson}
-            nextDisabled={!hasNextLesson}
+            onOpenLessons={() => setLessonsOpen((v) => !v)}
+            lessonsOpen={lessonsOpen}
+            onPrevLesson={() => {
+              if (showCompleteScreen) {
+                setShowCompleteScreen(false);
+                return;
+              }
+              goPrev();
+            }}
+            prevDisabled={!showCompleteScreen && flatIndex <= 0}
+            onNextLesson={() => {
+              if (isLastSlide && isFreeCourse) {
+                setShowCompleteScreen(true);
+                return;
+              }
+              goNext();
+            }}
+            nextDisabled={!isLastSlide ? false : !isFreeCourse && !examHref}
             playing={isPlaying}
             onTogglePlay={toggleNarration}
             playDisabled={!hasSavedAudio && !canSynthesizeFrameAudio}
             progress={shownNarrationProgress}
+            centerAction={centerActionProp}
+            nextOverride={nextOverrideProp}
           />
         );
       })()}
       </div>
+
+      {/* Refined Left Lessons Drawer (Screen C) */}
+      <LessonDrawer
+        open={lessonsOpen}
+        onClose={() => setLessonsOpen(false)}
+        isDaylight={isDaylight}
+        courseTitle={course.title}
+        courseSubtitle={courseDescription}
+        category={courseCategory}
+        depth={courseDepth}
+        estimatedMinutes={estimatedMinutes}
+        doneCount={course.stages.filter((s) => s.slides.some((sl) => Boolean(visitedSlideIds[sl.id]))).length}
+        totalCount={course.stages.length}
+        modules={course.stages.map((st) => ({
+          stageNumber: st.stageNumber,
+          title: st.title,
+          subtitle: `${st.slides.length} ${st.slides.length === 1 ? "slide" : "slides"}`,
+          isLocked: isTrailerMode && st.stageNumber > 4,
+          slides: st.slides.map((sl) => ({ id: sl.id, title: sl.title || st.title })),
+        }))}
+        currentStageNumber={currentStageNumber}
+        currentSlideIndex={currentSlideIndex}
+        onSelectSlide={(stNum, slIdx) => {
+          setShowCompleteScreen(false);
+          navigateToSlide(stNum, slIdx);
+        }}
+        onOpenReview={reviewContent || isFreeCourse ? () => setReviewOpen(true) : undefined}
+        onOpenChapters={onOpenChapters}
+      />
+
+      {/* Review & Feedback Bottom Sheet (Screen E) */}
+      <ReviewFeedbackSheet
+        open={reviewOpen}
+        onClose={() => setReviewOpen(false)}
+        isDaylight={isDaylight}
+        showProCard={Boolean(isFreeCourse && onUpgradePro)}
+        proCtaLabel={proCtaLabel}
+        proCtaIcon={proCtaIcon}
+        onProAction={
+          onUpgradePro
+            ? () => {
+                setReviewOpen(false);
+                setLessonsOpen(false);
+                onUpgradePro();
+              }
+            : undefined
+        }
+      >
+        {reviewContent}
+      </ReviewFeedbackSheet>
 
       {/* Toast Notification */}
       {toastMessage && (

@@ -2,7 +2,7 @@
 
 import { Select } from "@peebee/shared/select";
 import LearnQualityPanel from "./LearnQualityPanel";
-import { ArrowRight, BookOpen, CheckCircle2, ExternalLink, KeyRound, Languages, Loader2, Save, ShieldCheck, Sparkles, Trash2, Zap } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, ExternalLink, KeyRound, Languages, Loader2, LockOpen, Rocket, Save, ShieldCheck, Sparkles, Trash2, Trophy, Zap } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { SettingsPageShell } from "../../../components/SettingsPageShell";
@@ -46,6 +46,10 @@ type LearnAiPayload = {
     required: boolean;
     priceUgx: number;
     durationDays: number;
+  };
+  proUpsellCta?: {
+    label: string;
+    icon: "sparkles" | "lock_open" | "trophy" | "rocket";
   };
   premiumImageProviders?: {
     enabled: boolean;
@@ -134,6 +138,8 @@ export default function LearningAiSettingsPage() {
   const [studioSubRequired, setStudioSubRequired] = useState(false);
   const [studioSubPriceUgx, setStudioSubPriceUgx] = useState(50000);
   const [studioSubDays, setStudioSubDays] = useState(30);
+  const [proCtaLabel, setProCtaLabel] = useState("Dive deeper");
+  const [proCtaIcon, setProCtaIcon] = useState<"sparkles" | "lock_open" | "trophy" | "rocket">("sparkles");
   const [premiumImagesEnabled, setPremiumImagesEnabled] = useState(false);
   const [premiumImageCreditCost, setPremiumImageCreditCost] = useState(1);
 
@@ -159,6 +165,10 @@ export default function LearningAiSettingsPage() {
       setStudioSubRequired(res.providerStudioSubscription.required);
       setStudioSubPriceUgx(res.providerStudioSubscription.priceUgx);
       setStudioSubDays(res.providerStudioSubscription.durationDays);
+    }
+    if (res.proUpsellCta) {
+      setProCtaLabel(res.proUpsellCta.label || "Dive deeper");
+      setProCtaIcon(res.proUpsellCta.icon || "sparkles");
     }
     if (res.premiumImageProviders) {
       setPremiumImagesEnabled(res.premiumImageProviders.enabled);
@@ -247,6 +257,10 @@ export default function LearningAiSettingsPage() {
             required: studioSubRequired,
             priceUgx: studioSubPriceUgx,
             durationDays: studioSubDays,
+          },
+          proUpsellCta: {
+            label: proCtaLabel.trim() || "Dive deeper",
+            icon: proCtaIcon,
           },
           premiumImageProviders: {
             enabled: premiumImagesEnabled,
@@ -755,6 +769,78 @@ export default function LearningAiSettingsPage() {
                 <span>Manage Image Providers</span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
+            </div>
+          </section>
+
+          {/* Peebee Learn Pro Upsell CTA (A/B testing) */}
+          <section className="space-y-4 rounded-3xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-5">
+            <div>
+              <h2 className="text-base font-black text-ink">Peebee Learn Pro Upsell CTA (A/B Test)</h2>
+              <p className="text-xs text-ink-500">
+                Edit the wide bottom-nav button shown on the free course complete screen (Screen H) and compact Pro card to test which label and icon converts best.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {([
+                { label: "Dive deeper", icon: "sparkles" as const },
+                { label: "Unlock Pro", icon: "lock_open" as const },
+                { label: "Master this", icon: "trophy" as const },
+                { label: "Start Pro", icon: "rocket" as const },
+              ]).map((preset) => {
+                const active = proCtaLabel === preset.label && proCtaIcon === preset.icon;
+                const Icon = preset.icon === "sparkles" ? Sparkles : preset.icon === "lock_open" ? LockOpen : preset.icon === "trophy" ? Trophy : Rocket;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setProCtaLabel(preset.label);
+                      setProCtaIcon(preset.icon);
+                    }}
+                    className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3.5 text-xs font-extrabold transition ${
+                      active ? "border-gold bg-[#E0B93D] text-[#0A0A0A]" : "border-[var(--border-faint)] text-ink hover:bg-black/5 dark:hover:bg-white/5"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" aria-hidden />
+                    <span>{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-xs font-bold text-ink">
+                <span>Button label</span>
+                <input
+                  type="text"
+                  maxLength={28}
+                  value={proCtaLabel}
+                  onChange={(e) => setProCtaLabel(e.target.value)}
+                  placeholder="Dive deeper"
+                  className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] px-3 text-sm font-semibold"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-bold text-ink">
+                <span>Icon</span>
+                <select
+                  value={proCtaIcon}
+                  onChange={(e) => setProCtaIcon(e.target.value as "sparkles" | "lock_open" | "trophy" | "rocket")}
+                  className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 text-sm font-semibold text-ink"
+                >
+                  <option value="sparkles">Sparkles</option>
+                  <option value="lock_open">Lock open</option>
+                  <option value="trophy">Trophy</option>
+                  <option value="rocket">Rocket</option>
+                </select>
+              </label>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl bg-[#0A0A0A] p-2">
+              <span className="flex h-12 flex-1 items-center justify-center gap-2.5 rounded-[18px] bg-[#E0B93D] px-4 text-[17px] font-extrabold text-[#0A0A0A]">
+                {proCtaIcon === "sparkles" && <Sparkles className="h-5 w-5" strokeWidth={2.2} aria-hidden />}
+                {proCtaIcon === "lock_open" && <LockOpen className="h-5 w-5" strokeWidth={2.2} aria-hidden />}
+                {proCtaIcon === "trophy" && <Trophy className="h-5 w-5" strokeWidth={2.2} aria-hidden />}
+                {proCtaIcon === "rocket" && <Rocket className="h-5 w-5" strokeWidth={2.2} aria-hidden />}
+                <span className="truncate">{proCtaLabel.trim() || "Dive deeper"}</span>
+              </span>
             </div>
           </section>
         </div>

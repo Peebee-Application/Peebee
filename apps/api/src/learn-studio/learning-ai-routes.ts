@@ -9,6 +9,7 @@ import { isCredentialsEncryptionConfigured } from "../lib/crypto.js";
 import { newId } from "../lib/ids.js";
 import { clientIp } from "../lib/ratelimit.js";
 import { setRawSetting } from "../lib/settings.js";
+import { getLearnProCtaConfig } from "./deep-pass.js";
 import { getBoolSetting, getNumSetting } from "./entitlements.js";
 import { getLearnStudioOptions } from "./ai/config.js";
 import { GLOBAL_LIBRARY_SEEDS } from "./global-catalog-seeds.js";
@@ -44,7 +45,7 @@ export const learningAiAdminRoutes = new Hono();
 const gate = [requireAuth, requireRole("admin"), requirePermission("settings.manage")] as const;
 
 async function buildPayload() {
-  const [config, keys, studioSubRequired, studioSubPriceUgx, studioSubDays, premiumImagesEnabled, premiumImageCreditCost] =
+  const [config, keys, studioSubRequired, studioSubPriceUgx, studioSubDays, premiumImagesEnabled, premiumImageCreditCost, proUpsellCta] =
     await Promise.all([
       getLearnAiConfigForAdmin(),
       getLearnAiKeysMasked(),
@@ -53,12 +54,14 @@ async function buildPayload() {
       getNumSetting("learn_provider_studio_days", 30),
       getBoolSetting("learn_premium_image_providers_enabled", false),
       getNumSetting("learn_premium_image_credit_cost", 1),
+      getLearnProCtaConfig(),
     ]);
   return {
     config,
     configVersion:await learnAiConfigVersion(config),
     keys,
     encryptionConfigured: isCredentialsEncryptionConfigured(),
+    proUpsellCta,
     providerStudioSubscription: {
       required: studioSubRequired,
       priceUgx: studioSubPriceUgx,
@@ -155,6 +158,12 @@ const putSchema = z.object({
       durationDays: z.number().int().min(1).max(365).optional(),
     })
     .optional(),
+  proUpsellCta: z
+    .object({
+      label: z.string().trim().min(1).max(28).optional(),
+      icon: z.enum(["sparkles", "lock_open", "trophy", "rocket"]).optional(),
+    })
+    .optional(),
   premiumImageProviders: z
     .object({
       enabled: z.boolean().optional(),
@@ -235,6 +244,14 @@ learningAiAdminRoutes.put("/admin/learning-ai", ...gate, async (c) => {
     }
     if (typeof data.providerStudioSubscription.durationDays === "number") {
       await setRawSetting("learn_provider_studio_days", String(data.providerStudioSubscription.durationDays));
+    }
+  }
+  if (data.proUpsellCta) {
+    if (typeof data.proUpsellCta.label === "string" && data.proUpsellCta.label.trim().length > 0) {
+      await setRawSetting("learn_pro_cta_label", data.proUpsellCta.label.trim().slice(0, 28));
+    }
+    if (data.proUpsellCta.icon) {
+      await setRawSetting("learn_pro_cta_icon", data.proUpsellCta.icon);
     }
   }
   if (data.premiumImageProviders) {
