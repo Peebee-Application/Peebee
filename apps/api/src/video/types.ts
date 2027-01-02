@@ -107,4 +107,6 @@ export interface VideoAdapter {
   supportsLive?: boolean;
   createLiveInput?(creds: VideoCredentials, input: { title?: string; maxDurationSeconds: number }): Promise<LiveInput>;
   endLiveInput?(creds: VideoCredentials, externalId: string): Promise<void>;
+  /** Optional chapter cover thumbnail URL extracted at a given timestamp in seconds. */
+  thumbnailAt?(creds: VideoCredentials, asset: { externalId: string; posterUrl?: string | null }, seconds: number, opts?: { signed?: boolean }): string | undefined;
 }

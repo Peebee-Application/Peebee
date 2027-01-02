@@ -295,6 +295,12 @@ const DEFAULTS = {
   /** Creator video: which providers are on offer and the limits on uploads. JSON, read through
    * ../video/settings.ts, which clamps every field. Off until an admin turns it on. */
   video_config: "{}",
+  // Peebee Learn Video-to-Course & Dual-Provider Media Architecture
+  active_media_provider: "cloudinary",
+  paid_course_provider_override: "use_active",
+  fallback_provider: "none",
+  allow_youtube_curation: "false",
+  max_video_minutes_per_job: "120",
   /** Ads over videos: the switches, timing, frequency and the creator revenue share. JSON, read
    * through ../ads/settings.ts, which clamps every field. Off until an admin turns it on. */
   ads_config: "{}",

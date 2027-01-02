@@ -119,6 +119,12 @@ export const cloudflareStreamAdapter: VideoAdapter = {
     await providerJson(P, api(creds, `/live_inputs/${encodeURIComponent(externalId)}`), { method: "DELETE", headers: auth(creds), allow404: true });
   },
 
+  thumbnailAt(_creds, asset, seconds, opts) {
+    if (!asset.externalId || opts?.signed) return undefined;
+    const sec = Math.max(0, Math.round(seconds));
+    return `https://videodelivery.net/${encodeURIComponent(asset.externalId)}/thumbnails/thumbnail.jpg?time=${sec}s`;
+  },
+
   async deleteAsset(creds, externalId) {
     need(P, creds, "accountId", "apiToken");
     await providerJson(P, api(creds, `/${encodeURIComponent(externalId)}`), { method: "DELETE", headers: auth(creds), allow404: true });

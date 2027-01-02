@@ -640,6 +640,10 @@ export type LearnStudioLesson = {
   mediaProvider: string | null;
   videoUrl: string | null;
   videoProvider: string | null;
+  sourceAssetId?: string | null;
+  startSeconds?: number | null;
+  endSeconds?: number | null;
+  transcriptSlice?: Array<{ startSeconds: number; endSeconds: number; text: string }>;
   estimatedMinutes: number;
   isCompleted: boolean;
   isFreePreview?: boolean;
