@@ -118,7 +118,7 @@ export function LessonRoomNav({
       className="safe-bottom relative z-30 flex shrink-0 justify-center px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-1"
     >
       <div
-        className="relative flex h-[84px] w-full max-w-[540px] items-stretch gap-[8px] rounded-[26px] bg-[#0A0A0A] p-[6px] shadow-[0_12px_32px_-4px_rgba(10,10,10,0.28),0_4px_12px_rgba(10,10,10,0.14)]"
+        className="relative flex h-[84px] w-full max-w-[540px] items-stretch gap-[8px] rounded-[26px] bg-[#0A0A0A] p-[6px]"
         data-testid="lesson-room-nav"
       >
         {playing && !playDisabled && !centerAction && !singleGoldCta ? (
