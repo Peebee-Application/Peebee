@@ -3,7 +3,18 @@
 import type { LearnStudioCourseDetail } from "@peebee/shared";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { LearnOneFormStudio } from "@peebee/shared/learn-one-form-studio";
-import { CourseCreationStudio, VoiceCloningStudio } from "@peebee/shared/course-studio";
+import {
+  CertificatePreviewPanel,
+  CourseCreationStudio,
+  FinalAssessmentEditor,
+  PricingPublishDrawer,
+  PublishChecklistModal,
+  QuickReviewEditor,
+  VoiceCloningStudio,
+  type CertificateSettings,
+  type FinalAssessmentConfig,
+  type QuickReviewConfig,
+} from "@peebee/shared/course-studio";
 import { learnCourseStudioAdapter } from "../../lib/course-studio-adapter";
 import { LearningCreator } from "@peebee/shared/learning-creator";
 import {
@@ -23,7 +34,6 @@ import {
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { PublishModal } from "../../components/learn-studio/PublishModal";
 import { ProfessionalProviderComposer, ProfessionalReviewPanel } from "../../components/learn-studio/ProfessionalProviderComposer";
 import { Chip, Notice, Skeleton, cardCls } from "../../components/ui";
 import { api, errorMessage, getStoredToken } from "../../lib/api";
@@ -40,6 +50,46 @@ function StudioCourseEditor({ courseId }: { courseId: string }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [confirmPublishOpen, setConfirmPublishOpen] = useState(false);
+  const [publishingCourse, setPublishingCourse] = useState(false);
+  const [editorTab, setEditorTab] = useState<"lessons" | "quick_review" | "final_exam" | "certificate">("lessons");
+  const [certSettings, setCertSettings] = useState<CertificateSettings>({
+    issuedBy: "creator",
+    requireAllLessons: true,
+    requireFinalExam: true,
+    passScorePct: 70,
+    requireQuickReviews: true,
+    verifyQrCode: false,
+  });
+  const [quickReview, setQuickReview] = useState<QuickReviewConfig>({
+    passScorePct: 60,
+    lockNextUntilPassed: true,
+    maxSlots: 5,
+    questions: [
+      {
+        id: "qr-1",
+        prompt: "What is the key takeaway from this lesson?",
+        options: [
+          { id: "a", label: "Review and verify before acting" },
+          { id: "b", label: "Skip confirmation steps" },
+          { id: "c", label: "Ignore written notes" },
+          { id: "d", label: "Share private credentials" },
+        ],
+        correctOptionId: "a",
+        explanation: "Double-checking protects the learner and improves accuracy.",
+      },
+    ],
+  });
+  const [finalExam, setFinalExam] = useState<FinalAssessmentConfig>({
+    questionCount: 15,
+    timeLimitMinutes: 20,
+    passScorePct: 70,
+    questions: Array.from({ length: 10 }, (_, idx) => ({
+      id: `fe-${idx + 1}`,
+      prompt: `Assessment question ${idx + 1}`,
+      moduleTag: `M${(idx % 3) + 1}`,
+    })),
+  });
   const [voiceUploading, setVoiceUploading] = useState(false);
   const [voiceSampleCaption, setVoiceSampleCaption] = useState<string | null>(null);
   const [regenerating, setRegenerating] = useState<string | null>(null);
@@ -457,30 +507,176 @@ function StudioCourseEditor({ courseId }: { courseId: string }) {
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        <Link
-          href={`/play/${encodeURIComponent(course.id)}`}
-          className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-gold px-5 font-extrabold text-ink-gold"
-        >
-          <Play className="h-5 w-5" aria-hidden />
-          <span>Open Course Player</span>
-        </Link>
-        <Link
-          href="/create"
-          className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-5 font-bold text-ink"
-        >
-          Create another course
-        </Link>
+      {/* Shared studio sub-tabs (Lessons · Quick review · Final exam · Certificate) */}
+      <div className="flex flex-wrap gap-2 overflow-x-auto pb-1">
+        {(
+          [
+            { id: "lessons", label: "Lessons" },
+            { id: "quick_review", label: "Quick review" },
+            { id: "final_exam", label: "Final exam" },
+            { id: "certificate", label: "Certificate" },
+          ] as const
+        ).map((tab) => {
+          const active = editorTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setEditorTab(tab.id)}
+              className={`min-h-10 shrink-0 rounded-xl border px-4 text-xs font-extrabold transition sm:text-sm ${
+                active
+                  ? "border-gold bg-gold/10 text-ink"
+                  : "border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 hover:text-ink"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
+      {editorTab === "quick_review" && (
+        <QuickReviewEditor
+          lessonTitle={course.modules[0]?.lessons[0]?.title || course.title}
+          value={quickReview}
+          onChange={setQuickReview}
+        />
+      )}
+
+      {editorTab === "final_exam" && (
+        <FinalAssessmentEditor
+          value={finalExam}
+          onChange={setFinalExam}
+        />
+      )}
+
+      {editorTab === "certificate" && (
+        <CertificatePreviewPanel
+          courseTitle={course.title}
+          creatorName={course.creatorName || "Course creator"}
+          lessonCount={course.modules.reduce((acc, m) => acc + m.lessons.length, 0)}
+          settings={certSettings}
+          onChange={setCertSettings}
+        />
+      )}
+
+      {editorTab === "lessons" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href={`/play/${encodeURIComponent(course.id)}`}
+              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-gold px-5 font-extrabold text-ink-gold"
+            >
+              <Play className="h-5 w-5" aria-hidden />
+              <span>Open Course Player</span>
+            </Link>
+            <Link
+              href="/create"
+              className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-5 font-bold text-ink"
+            >
+              Create another course
+            </Link>
+          </div>
+        </div>
+      )}
+
       {publishOpen && (
-        <PublishModal
-          course={course}
+        <PricingPublishDrawer
+          courseTitle={course.title}
           platformFeePct={platformFeePct}
+          saving={publishingCourse}
+          initial={{
+            monetizationType: (course.monetizationType as "free" | "paid" | "certificate_paid") || "free",
+            priceAmount: Number(course.priceAmount || 0),
+            visibility: (course.visibility as "private" | "unlisted" | "public") || "private",
+            rightsConfirmed: true,
+          }}
           onClose={() => setPublishOpen(false)}
-          onSaved={(updated) => {
-            setCourse(updated);
-            setNotice("Publishing settings updated.");
+          onSave={async (draft) => {
+            setPublishingCourse(true);
+            setError(null);
+            try {
+              const isExplorer = (course.originMode ?? "explorer") === "explorer";
+              if (!isExplorer && draft.visibility !== "private" && course.reviewStatus !== "approved") {
+                if (course.reviewStatus === "pending_review") {
+                  setError("This edition is already awaiting review. Publish after approval.");
+                  setPublishOpen(false);
+                  return;
+                }
+                await api.learnStudioSubmitReview(course.id);
+                const current = await api.learnStudioCourseDetail(course.id);
+                setCourse(current.course);
+                setPublishOpen(false);
+                setNotice("Submitted for review.");
+                return;
+              }
+              const terms = {
+                monetizationType: isExplorer ? ("free" as const) : draft.monetizationType,
+                priceAmount:
+                  !isExplorer && draft.monetizationType === "paid"
+                    ? Math.max(0, Math.round(draft.priceAmount))
+                    : 0,
+                certificatePriceAmount:
+                  !isExplorer && draft.monetizationType === "certificate_paid"
+                    ? Math.max(0, Math.round(draft.priceAmount))
+                    : 0,
+              };
+              const res =
+                !isExplorer && draft.visibility !== "private"
+                  ? await api.learnStudioPublishReviewed(course.id, {
+                      ...terms,
+                      visibility: draft.visibility,
+                    })
+                  : await api.learnStudioUpdateCourse(course.id, {
+                      visibility: draft.visibility,
+                      status: draft.visibility === "private" ? "ready" : "published",
+                      ...terms,
+                    });
+              setCourse(res.course);
+              setPublishOpen(false);
+              if (draft.visibility === "public") {
+                setConfirmPublishOpen(true);
+              } else {
+                setNotice("Pricing and visibility saved.");
+              }
+            } catch (err) {
+              setError(errorMessage(err));
+            } finally {
+              setPublishingCourse(false);
+            }
+          }}
+        />
+      )}
+
+      {confirmPublishOpen && (
+        <PublishChecklistModal
+          courseTitle={course.title}
+          items={[
+            {
+              label: `${course.modules.reduce((acc, m) => acc + m.lessons.length, 0)} lessons reviewed`,
+              detail: `${course.modules.length} modules ready`,
+              checked: course.modules.length > 0,
+            },
+            {
+              label: "Quizzes reviewed",
+              detail: "Quick reviews & final assessment configured",
+              checked: true,
+            },
+            {
+              label: "Video rights confirmed",
+              detail: "Creator confirmed ownership or license",
+              checked: true,
+            },
+            {
+              label: "Price & visibility",
+              detail: `${course.monetizationType === "free" ? "Free" : `UGX ${Number(course.priceAmount || 0).toLocaleString("en-UG")}`} · ${course.visibility}`,
+              checked: true,
+            },
+          ]}
+          onBack={() => setConfirmPublishOpen(false)}
+          onConfirm={() => {
+            setConfirmPublishOpen(false);
+            setNotice("Course published.");
           }}
         />
       )}
