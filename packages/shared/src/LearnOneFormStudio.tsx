@@ -165,17 +165,18 @@ export type LearnGenerationSheetControls = {
 
 const LEARN_SHEET_CSS = `
 @keyframes pbSheetUp { from { transform: translateY(100%); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
-@keyframes pbGenPulse { 0%, 100% { transform: scale(1); opacity: .55; } 50% { transform: scale(1.18); opacity: 0; } }
-@keyframes pbGenTwinkle { 0%, 100% { transform: scale(1) rotate(0deg); } 50% { transform: scale(1.12) rotate(8deg); } }
+@keyframes pbGenHalo { 0% { transform: scale(.75); opacity: .85; } 70% { opacity: .25; } 100% { transform: scale(1.55); opacity: 0; } }
+@keyframes pbGenSparkle { 0%, 100% { transform: scale(1); opacity: 1; filter: drop-shadow(0 0 0 rgb(var(--color-gold) / 0)); } 50% { transform: scale(1.12); opacity: .7; filter: drop-shadow(0 0 7px rgb(var(--color-gold) / .9)); } }
+@keyframes pbGenGlow { 0%, 100% { box-shadow: 0 0 0 0 rgb(var(--color-gold) / 0); background: rgb(var(--color-gold) / .14); } 50% { box-shadow: 0 0 18px 6px rgb(var(--color-gold) / .45); background: rgb(var(--color-gold) / .26); } }
 @keyframes pbGenSlide { 0% { transform: translateX(-100%); } 100% { transform: translateX(320%); } }
 .pb-learn-sheet-overlay { padding: 12px 12px calc(20px + env(safe-area-inset-bottom)); }
 .pb-learn-sheet { animation: pbSheetUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both; max-height: calc(100dvh - 44px - env(safe-area-inset-bottom)); }
 .pb-gen-visual { position: relative; display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; margin: 2px auto 0; }
-.pb-gen-visual::before, .pb-gen-visual::after { content: ""; position: absolute; inset: 0; border-radius: 999px; border: 2px solid rgb(var(--color-gold) / .55); animation: pbGenPulse 2.2s ease-in-out infinite; }
-.pb-gen-visual::after { animation-delay: 1.1s; }
-.pb-gen-visual-core { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 999px; background: rgb(var(--color-gold) / .16); color: rgb(var(--color-gold)); }
-.pb-gen-visual-core svg { animation: pbGenTwinkle 2.2s ease-in-out infinite; }
-.pb-gen-visual.is-still::before, .pb-gen-visual.is-still::after, .pb-gen-visual.is-still .pb-gen-visual-core svg { animation: none; }
+.pb-gen-visual::before, .pb-gen-visual::after { content: ""; position: absolute; inset: 0; border-radius: 999px; border: 2px solid rgb(var(--color-gold) / .8); background: rgb(var(--color-gold) / .12); animation: pbGenHalo 1.6s ease-out infinite; }
+.pb-gen-visual::after { animation-delay: .8s; }
+.pb-gen-visual-core { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 999px; background: rgb(var(--color-gold) / .16); color: rgb(var(--color-gold)); animation: pbGenGlow 1.6s ease-in-out infinite; }
+.pb-gen-visual-core svg { animation: pbGenSparkle 1.6s ease-in-out infinite; }
+.pb-gen-visual.is-still::before, .pb-gen-visual.is-still::after, .pb-gen-visual.is-still .pb-gen-visual-core, .pb-gen-visual.is-still .pb-gen-visual-core svg { animation: none; }
 .pb-gen-visual.is-still::after { display: none; }
 .pb-gen-bar { position: relative; height: 6px; width: 100%; overflow: hidden; border-radius: 999px; background: rgb(var(--surface-muted)); }
 .pb-gen-bar > span { display: block; height: 100%; border-radius: 999px; background: rgb(var(--color-gold)); transition: width 500ms ease; }
@@ -193,18 +194,16 @@ const LEARN_SHEET_CSS = `
 .pb-learn-sheet-black-button { display: flex; align-items: center; justify-content: center; width: 44px; background: transparent; color: rgb(247 243 238); }
 .pb-learn-sheet-black-button svg { width: 26px; height: 26px; }
 .pb-learn-sheet-black-button:disabled { opacity: .42; }
-.pb-learn-sheet-black-button[aria-pressed="true"] { color: rgb(var(--color-gold)); }
 .pb-learn-sheet-gold { display: flex; }
-.pb-learn-sheet-gold > .customer-nav-item { gap: 4px; }
-.pb-learn-sheet-gold > .customer-nav-item > span { font-size: 12px; }
+.pb-learn-sheet-gold > .customer-nav-item { flex-direction: row; gap: 10px; }
+.pb-learn-sheet-gold > .customer-nav-item { justify-content: flex-start; padding: 4px 10px; gap: 10px; }
+.pb-learn-sheet-gold > .customer-nav-item > span { flex: 0 1 auto; font-size: 15px; font-weight: 800; text-align: left; }
+.pb-learn-sheet-gold > .customer-nav-item svg { width: 24px; height: 24px; }
 .pb-learn-sheet .customer-nav-anchor-button:disabled { opacity: .42; }
-.pb-learn-sheet-actions { display: flex; flex: 1; min-width: 0; gap: 7px; padding: 3px; border-radius: 20px; background: rgb(var(--color-gold)); }
-.pb-learn-sheet-actions > button { flex: 1 1 0; min-width: 0; }
-.pb-learn-sheet-actions .customer-nav-item.is-active, .pb-learn-sheet-actions .customer-nav-item.is-active svg { transform: none; }
 @media (min-width: 640px) { .pb-learn-sheet-overlay { align-items: center; padding-bottom: 24px; } }
 @media (prefers-reduced-motion: reduce) {
   .pb-learn-sheet { animation: none; }
-  .pb-gen-visual::before, .pb-gen-visual::after, .pb-gen-visual-core svg { animation: none; }
+  .pb-gen-visual::before, .pb-gen-visual::after, .pb-gen-visual-core, .pb-gen-visual-core svg { animation: none; }
   .pb-gen-visual::after { display: none; }
   .pb-gen-bar > span { transition: none; }
   .pb-gen-bar.is-waiting > span { animation: none; width: 100% !important; opacity: .35; }
@@ -223,8 +222,6 @@ export function LearnOneFormStudio({
   onGeneratingChange,
   onBackground,
   onSheetControls,
-  sheetStopConfirm = false,
-  onSheetStopConfirmChange,
 }: {
   api: LearnStudioApi;
   initialTopic?: string;
@@ -238,9 +235,6 @@ export function LearnOneFormStudio({
   onBackground?: () => void;
   /** Compact sheet only: hands the modal the background/stop actions for its nav-style action bar. */
   onSheetControls?: (controls: LearnGenerationSheetControls | null) => void;
-  /** Compact sheet only: the action bar asked to stop; show the inline confirm. */
-  sheetStopConfirm?: boolean;
-  onSheetStopConfirmChange?: (confirm: boolean) => void;
 }) {
   const [topic, setTopic] = useState(initialTopic);
   const [learnerMode, setLearnerMode] = useState<"quick" | "deep_trial" | "deep_paid">("quick");
@@ -616,10 +610,6 @@ export function LearnOneFormStudio({
     if (compact && onSheetControls) return () => onSheetControls(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compact]);
-  useEffect(() => {
-    if (!generating || !sheetCanStop) onSheetStopConfirmChange?.(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generating, sheetCanStop]);
 
   const toggleVoice = () => {
     if (listening) {
@@ -735,28 +725,6 @@ export function LearnOneFormStudio({
             <p className="text-xs text-ink-500">We&apos;ll notify you when it&apos;s ready. Find it in AI Courses.</p>
           )}
 
-          {sheetStopConfirm && job?.cancelEligible && courseId && (
-            <div role="group" aria-label="Stop creating this course?" className="space-y-2.5 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-3 text-left">
-              <p className="text-sm font-bold text-ink">Stop creating this course?</p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => onSheetStopConfirmChange?.(false)}
-                  className="inline-flex min-h-10 flex-1 items-center justify-center rounded-xl border border-[var(--border-faint)] px-3 text-sm font-bold text-ink"
-                >
-                  Keep creating
-                </button>
-                <button
-                  type="button"
-                  disabled={generationControlBusy}
-                  onClick={() => { onSheetStopConfirmChange?.(false); void handleGenerationControl("cancel"); }}
-                  className="inline-flex min-h-10 flex-1 items-center justify-center rounded-xl bg-gold px-3 text-sm font-extrabold text-ink-gold disabled:opacity-50"
-                >
-                  {generationControlBusy ? "Stopping…" : "Stop"}
-                </button>
-              </div>
-            </div>
-          )}
           {isNeedsAttention && (
             <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
               <p className="text-xs font-bold text-ink">
@@ -1238,7 +1206,6 @@ export function LearnOneFormModal({
   // Generation actions for the nav-style action bar, reported by the compact studio while it generates.
   const controlsRef = useRef<LearnGenerationSheetControls | null>(null);
   const [bar, setBar] = useState<{ canBackground: boolean; canStop: boolean; stopBusy: boolean } | null>(null);
-  const [stopConfirm, setStopConfirm] = useState(false);
   const handleSheetControls = useCallback((controls: LearnGenerationSheetControls | null) => {
     controlsRef.current = controls;
     setBar((prev) => {
@@ -1263,9 +1230,6 @@ export function LearnOneFormModal({
     };
   }, [open, busy, onClose]);
 
-  useEffect(() => {
-    if (!open) setStopConfirm(false);
-  }, [open]);
 
   if (!open) return null;
 
@@ -1309,8 +1273,6 @@ export function LearnOneFormModal({
               onGeneratingChange={setBusy}
               onBackground={() => { setBusy(false); onClose(); }}
               onSheetControls={handleSheetControls}
-              sheetStopConfirm={stopConfirm}
-              onSheetStopConfirmChange={setStopConfirm}
               onCourseReady={(id) => {
                 setBusy(false);
                 onClose();
@@ -1337,9 +1299,8 @@ export function LearnOneFormModal({
                     type="button"
                     className="pb-learn-sheet-black-button"
                     aria-label="Stop generation"
-                    aria-pressed={stopConfirm}
                     disabled={bar.stopBusy}
-                    onClick={() => setStopConfirm((v) => !v)}
+                    onClick={() => controlsRef.current?.stop()}
                   >
                     <X aria-hidden />
                   </button>
