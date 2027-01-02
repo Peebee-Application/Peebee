@@ -1,8 +1,8 @@
 "use client";
 
-import { Archive, ChevronDown, ChevronRight, Image as ImageIcon, Loader2, Lock, Mic, SlidersHorizontal, Sparkles, Square, X } from "lucide-react";
+import { Archive, Check, ChevronDown, ChevronLeft, ChevronRight, Image as ImageIcon, Loader2, Lock, Mic, Minimize2, SlidersHorizontal, Sparkles, Square, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   suggestsArchivalMode,
   type CourseDepth,
@@ -135,6 +135,82 @@ function stageSummary(job: LearnStudioJobStatus | null, elapsedSec: number): str
   }
 }
 
+/** Which of the three visible steps (Plan, Lessons, Quizzes) a job is on, from its real stage. */
+function generationStepIndex(job: LearnStudioJobStatus | null): number {
+  const phase = job?.narration?.phase;
+  if (phase === "preparing_narration" || phase === "ready_to_play" || phase === "needs_attention" || phase === "setup_pending") return 1;
+  switch (job?.stage) {
+    case "slides":
+    case "audio":
+      return 1;
+    case "quizzes":
+    case "exam":
+    case "ready":
+      return 2;
+    default:
+      return 0;
+  }
+}
+
+const GENERATION_STEPS = ["Plan", "Lessons", "Quizzes"] as const;
+
+export type LearnGenerationSheetControls = {
+  /** The course is saved server-side, so it can keep building in the background. */
+  canBackground: boolean;
+  continueInBackground: () => void;
+  canStop: boolean;
+  stopBusy: boolean;
+  stop: () => void;
+};
+
+const LEARN_SHEET_CSS = `
+@keyframes pbSheetUp { from { transform: translateY(100%); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
+@keyframes pbGenPulse { 0%, 100% { transform: scale(1); opacity: .55; } 50% { transform: scale(1.18); opacity: 0; } }
+@keyframes pbGenTwinkle { 0%, 100% { transform: scale(1) rotate(0deg); } 50% { transform: scale(1.12) rotate(8deg); } }
+@keyframes pbGenSlide { 0% { transform: translateX(-100%); } 100% { transform: translateX(320%); } }
+.pb-learn-sheet-overlay { padding: 12px 12px calc(20px + env(safe-area-inset-bottom)); }
+.pb-learn-sheet { animation: pbSheetUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both; max-height: calc(100dvh - 44px - env(safe-area-inset-bottom)); }
+.pb-gen-visual { position: relative; display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; margin: 2px auto 0; }
+.pb-gen-visual::before, .pb-gen-visual::after { content: ""; position: absolute; inset: 0; border-radius: 999px; border: 2px solid rgb(var(--color-gold) / .55); animation: pbGenPulse 2.2s ease-in-out infinite; }
+.pb-gen-visual::after { animation-delay: 1.1s; }
+.pb-gen-visual-core { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 999px; background: rgb(var(--color-gold) / .16); color: rgb(var(--color-gold)); }
+.pb-gen-visual-core svg { animation: pbGenTwinkle 2.2s ease-in-out infinite; }
+.pb-gen-visual.is-still::before, .pb-gen-visual.is-still::after, .pb-gen-visual.is-still .pb-gen-visual-core svg { animation: none; }
+.pb-gen-visual.is-still::after { display: none; }
+.pb-gen-bar { position: relative; height: 6px; width: 100%; overflow: hidden; border-radius: 999px; background: rgb(var(--surface-muted)); }
+.pb-gen-bar > span { display: block; height: 100%; border-radius: 999px; background: rgb(var(--color-gold)); transition: width 500ms ease; }
+.pb-gen-bar.is-waiting > span { width: 32% !important; animation: pbGenSlide 1.6s ease-in-out infinite; }
+.pb-gen-steps { display: flex; align-items: flex-start; justify-content: center; }
+.pb-gen-step { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 64px; font-size: 11px; font-weight: 700; color: rgb(var(--color-ink-500)); }
+.pb-gen-step-dot { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; border: 2px solid var(--border-faint); background: rgb(var(--surface-card)); font-size: 11px; font-weight: 800; }
+.pb-gen-step.is-done .pb-gen-step-dot { border-color: rgb(var(--color-gold)); background: rgb(var(--color-gold)); color: rgb(var(--color-ink-gold)); }
+.pb-gen-step.is-current .pb-gen-step-dot { border-color: rgb(var(--color-gold)); color: rgb(var(--color-ink)); box-shadow: 0 0 0 4px rgb(var(--color-gold) / .18); }
+.pb-gen-step.is-current, .pb-gen-step.is-done { color: rgb(var(--color-ink)); }
+.pb-gen-step-link { flex: 0 1 36px; height: 2px; margin-top: 10px; border-radius: 2px; background: var(--border-faint); }
+.pb-gen-step-link.is-done { background: rgb(var(--color-gold)); }
+.pb-learn-sheet .customer-nav-shell { height: 72px; }
+.pb-learn-sheet-black { display: flex; flex: 0 0 auto; align-items: stretch; gap: 7px; padding: 0 10px 0 2px; }
+.pb-learn-sheet-black-button { display: flex; align-items: center; justify-content: center; width: 44px; background: transparent; color: rgb(247 243 238); }
+.pb-learn-sheet-black-button svg { width: 26px; height: 26px; }
+.pb-learn-sheet-black-button:disabled { opacity: .42; }
+.pb-learn-sheet-black-button[aria-pressed="true"] { color: rgb(var(--color-gold)); }
+.pb-learn-sheet-gold { display: flex; }
+.pb-learn-sheet-gold > .customer-nav-item { gap: 4px; }
+.pb-learn-sheet-gold > .customer-nav-item > span { font-size: 12px; }
+.pb-learn-sheet .customer-nav-anchor-button:disabled { opacity: .42; }
+.pb-learn-sheet-actions { display: flex; flex: 1; min-width: 0; gap: 7px; padding: 3px; border-radius: 20px; background: rgb(var(--color-gold)); }
+.pb-learn-sheet-actions > button { flex: 1 1 0; min-width: 0; }
+.pb-learn-sheet-actions .customer-nav-item.is-active, .pb-learn-sheet-actions .customer-nav-item.is-active svg { transform: none; }
+@media (min-width: 640px) { .pb-learn-sheet-overlay { align-items: center; padding-bottom: 24px; } }
+@media (prefers-reduced-motion: reduce) {
+  .pb-learn-sheet { animation: none; }
+  .pb-gen-visual::before, .pb-gen-visual::after, .pb-gen-visual-core svg { animation: none; }
+  .pb-gen-visual::after { display: none; }
+  .pb-gen-bar > span { transition: none; }
+  .pb-gen-bar.is-waiting > span { animation: none; width: 100% !important; opacity: .35; }
+}
+`;
+
 export function LearnOneFormStudio({
   api,
   initialTopic = "",
@@ -146,6 +222,9 @@ export function LearnOneFormStudio({
   onCourseReady,
   onGeneratingChange,
   onBackground,
+  onSheetControls,
+  sheetStopConfirm = false,
+  onSheetStopConfirmChange,
 }: {
   api: LearnStudioApi;
   initialTopic?: string;
@@ -157,6 +236,11 @@ export function LearnOneFormStudio({
   onCourseReady: (courseId: string) => void;
   onGeneratingChange?: (generating: boolean) => void;
   onBackground?: () => void;
+  /** Compact sheet only: hands the modal the background/stop actions for its nav-style action bar. */
+  onSheetControls?: (controls: LearnGenerationSheetControls | null) => void;
+  /** Compact sheet only: the action bar asked to stop; show the inline confirm. */
+  sheetStopConfirm?: boolean;
+  onSheetStopConfirmChange?: (confirm: boolean) => void;
 }) {
   const [topic, setTopic] = useState(initialTopic);
   const [learnerMode, setLearnerMode] = useState<"quick" | "deep_trial" | "deep_paid">("quick");
@@ -511,6 +595,32 @@ export function LearnOneFormStudio({
     }
   };
 
+  const sheetCanBackground = Boolean(courseId && job && onBackground);
+  const sheetCanStop = Boolean(job?.cancelEligible && courseId);
+  useEffect(() => {
+    if (!compact || !onSheetControls) return;
+    if (!generating) {
+      onSheetControls(null);
+      return;
+    }
+    onSheetControls({
+      canBackground: sheetCanBackground,
+      continueInBackground: () => { clearSavedGeneration(); onBackground?.(); },
+      canStop: sheetCanStop,
+      stopBusy: generationControlBusy,
+      stop: () => void handleGenerationControl("cancel"),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compact, generating, sheetCanBackground, sheetCanStop, generationControlBusy, onSheetControls]);
+  useEffect(() => {
+    if (compact && onSheetControls) return () => onSheetControls(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compact]);
+  useEffect(() => {
+    if (!generating || !sheetCanStop) onSheetStopConfirmChange?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generating, sheetCanStop]);
+
   const toggleVoice = () => {
     if (listening) {
       recognitionRef.current?.stop();
@@ -578,7 +688,124 @@ export function LearnOneFormStudio({
         </div>
       )}
 
-      {generating ? (
+      {generating && compact ? (
+        <section className="space-y-4 pb-1 pt-1 text-center" aria-live="polite">
+          <div className={"pb-gen-visual" + (isNeedsAttention || isSetupPending ? " is-still" : "")} aria-hidden>
+            <span className="pb-gen-visual-core">
+              <Sparkles className="h-6 w-6" strokeWidth={2} />
+            </span>
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-lg font-extrabold text-ink">{narrationStageHeading(job)}</h3>
+            <p className="text-sm text-ink-500">{stageSummary(job, elapsedSec)}</p>
+          </div>
+
+          {!isNeedsAttention && !isSetupPending && (
+            <ol className="pb-gen-steps" aria-label="Course creation steps">
+              {GENERATION_STEPS.map((label, i) => {
+                const current = generationStepIndex(job);
+                const state = i < current ? "is-done" : i === current ? "is-current" : "";
+                return (
+                  <Fragment key={label}>
+                    {i > 0 && <li aria-hidden className={"pb-gen-step-link" + (i <= current ? " is-done" : "")} />}
+                    <li className={"pb-gen-step " + state} aria-current={i === current ? "step" : undefined}>
+                      <span className="pb-gen-step-dot" aria-hidden>
+                        {i < current ? <Check className="h-3 w-3" strokeWidth={3} /> : i + 1}
+                      </span>
+                      <span>{label}</span>
+                    </li>
+                  </Fragment>
+                );
+              })}
+            </ol>
+          )}
+
+          <div
+            className={"pb-gen-bar" + (job ? "" : " is-waiting")}
+            role="progressbar"
+            aria-label="Course creation progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            {...(job ? { "aria-valuenow": Math.min(100, Math.max(0, Math.round(job.progressPct))) } : {})}
+          >
+            <span style={{ width: (job ? Math.min(100, Math.max(0, job.progressPct)) : 12) + "%" }} />
+          </div>
+
+          {courseId && job && onBackground && (
+            <p className="text-xs text-ink-500">We&apos;ll notify you when it&apos;s ready. Find it in AI Courses.</p>
+          )}
+
+          {sheetStopConfirm && job?.cancelEligible && courseId && (
+            <div role="group" aria-label="Stop creating this course?" className="space-y-2.5 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-3 text-left">
+              <p className="text-sm font-bold text-ink">Stop creating this course?</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => onSheetStopConfirmChange?.(false)}
+                  className="inline-flex min-h-10 flex-1 items-center justify-center rounded-xl border border-[var(--border-faint)] px-3 text-sm font-bold text-ink"
+                >
+                  Keep creating
+                </button>
+                <button
+                  type="button"
+                  disabled={generationControlBusy}
+                  onClick={() => { onSheetStopConfirmChange?.(false); void handleGenerationControl("cancel"); }}
+                  className="inline-flex min-h-10 flex-1 items-center justify-center rounded-xl bg-gold px-3 text-sm font-extrabold text-ink-gold disabled:opacity-50"
+                >
+                  {generationControlBusy ? "Stopping…" : "Stop"}
+                </button>
+              </div>
+            </div>
+          )}
+          {isNeedsAttention && (
+            <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-4">
+              <p className="text-xs font-bold text-ink">
+                Lessons needing narration ({failedLessons.length})
+              </p>
+              <ul className="space-y-2">
+                {failedLessons.map((les) => (
+                  <li key={les.lessonId} className="flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-ink truncate">{les.title}</p>
+                      {les.error && <p className="text-ink-500 break-words">{les.error}</p>}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={retryingAudio}
+                      onClick={() => void handleRetryMissingAudio(les.lessonId)}
+                      className="shrink-0 rounded-xl border border-gold bg-gold/15 px-3 py-1.5 font-bold text-ink disabled:opacity-50"
+                    >
+                      Retry lesson
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={retryingAudio}
+                  onClick={() => void handleRetryMissingAudio()}
+                  className="inline-flex min-h-10 items-center rounded-xl bg-gold px-4 text-xs font-extrabold text-ink-gold disabled:opacity-50"
+                >
+                  {retryingAudio ? "Retrying missing audio…" : "Retry missing audio"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearSavedGeneration();
+                    setGenerating(false);
+                    setJob(null);
+                    setCourseId("");
+                  }}
+                  className="inline-flex min-h-10 items-center rounded-xl border border-[var(--border-faint)] px-3.5 text-xs font-bold text-ink"
+                >
+                  Start another course
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : generating ? (
         <section className={compact ? "space-y-4 py-2" : `${cardCls} space-y-4 p-6`} aria-live="polite">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/15 text-gold">
@@ -1008,6 +1235,19 @@ export function LearnOneFormModal({
   title?: string;
 }) {
   const [busy, setBusy] = useState(false);
+  // Generation actions for the nav-style action bar, reported by the compact studio while it generates.
+  const controlsRef = useRef<LearnGenerationSheetControls | null>(null);
+  const [bar, setBar] = useState<{ canBackground: boolean; canStop: boolean; stopBusy: boolean } | null>(null);
+  const [stopConfirm, setStopConfirm] = useState(false);
+  const handleSheetControls = useCallback((controls: LearnGenerationSheetControls | null) => {
+    controlsRef.current = controls;
+    setBar((prev) => {
+      if (!controls) return prev === null ? prev : null;
+      const next = { canBackground: controls.canBackground, canStop: controls.canStop, stopBusy: controls.stopBusy };
+      if (prev && prev.canBackground === next.canBackground && prev.canStop === next.canStop && prev.stopBusy === next.stopBusy) return prev;
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -1023,56 +1263,102 @@ export function LearnOneFormModal({
     };
   }, [open, busy, onClose]);
 
+  useEffect(() => {
+    if (!open) setStopConfirm(false);
+  }, [open]);
+
   if (!open) return null;
+
+  const generating = busy && bar !== null;
+  const continueInBackground = () => controlsRef.current?.continueInBackground();
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="learn-create-modal-title"
-      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-[2px] sm:p-4"
+      className="pb-learn-sheet-overlay fixed inset-0 z-[90] flex items-end justify-center bg-black/55 backdrop-blur-[2px]"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <style>{`
-        @keyframes pbSheetUp {
-          from { transform: translateY(100%); opacity: 0.6; }
-          to { transform: translateY(0); opacity: 1; }
-        }
-      `}</style>
-      <div
-        className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl sm:rounded-[28px]"
-        style={{ animation: "pbSheetUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both" }}
-      >
-        <div className="mx-auto mb-3 h-1.5 w-11 rounded-full bg-[rgb(var(--surface-muted))]" aria-hidden />
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 id="learn-create-modal-title" className="text-lg font-extrabold text-ink">
-            {title}
-          </h2>
-          {!busy && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-[rgb(var(--surface-muted))] text-ink-500 transition hover:text-ink"
-            >
-              <X className="h-5 w-5" aria-hidden />
-            </button>
-          )}
+      <style>{LEARN_SHEET_CSS}</style>
+      <div className="pb-learn-sheet flex w-full max-w-xl flex-col overflow-hidden rounded-[28px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] shadow-2xl">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-3">
+          <div className="mx-auto mb-2 h-1.5 w-11 rounded-full bg-[rgb(var(--surface-muted))]" aria-hidden />
+          <div className="mb-2 flex min-h-10 items-center justify-between gap-2">
+            <h2 id="learn-create-modal-title" className="text-lg font-extrabold text-ink">
+              {title}
+            </h2>
+            {!busy && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="-mr-2 flex h-10 w-10 items-center justify-center text-ink-500 transition hover:text-ink"
+              >
+                <X className="h-5 w-5" aria-hidden />
+              </button>
+            )}
+          </div>
+          <div className={generating ? "pb-3" : "pb-5"}>
+            <LearnOneFormStudio
+              api={api}
+              compact
+              playHref={playHref}
+              onGeneratingChange={setBusy}
+              onBackground={() => { setBusy(false); onClose(); }}
+              onSheetControls={handleSheetControls}
+              sheetStopConfirm={stopConfirm}
+              onSheetStopConfirmChange={setStopConfirm}
+              onCourseReady={(id) => {
+                setBusy(false);
+                onClose();
+                onCourseReady(id);
+              }}
+            />
+          </div>
         </div>
-        <LearnOneFormStudio
-          api={api}
-          compact
-          playHref={playHref}
-          onGeneratingChange={setBusy}
-          onBackground={() => { setBusy(false); onClose(); }}
-          onCourseReady={(id) => {
-            setBusy(false);
-            onClose();
-            onCourseReady(id);
-          }}
-        />
+        {generating && bar && (
+          <div className="shrink-0 px-3 pb-3 pt-2">
+            <div className="customer-nav-shell flex w-full items-stretch" role="group" aria-label="Course creation actions">
+              <div className="pb-learn-sheet-black">
+                <button
+                  type="button"
+                  className="pb-learn-sheet-black-button"
+                  aria-label={bar.canBackground ? "Continue in background" : "Back"}
+                  disabled={!bar.canBackground}
+                  onClick={continueInBackground}
+                >
+                  <ChevronLeft aria-hidden />
+                </button>
+                {bar.canStop && (
+                  <button
+                    type="button"
+                    className="pb-learn-sheet-black-button"
+                    aria-label="Stop generation"
+                    aria-pressed={stopConfirm}
+                    disabled={bar.stopBusy}
+                    onClick={() => setStopConfirm((v) => !v)}
+                  >
+                    <X aria-hidden />
+                  </button>
+                )}
+              </div>
+              <div className="customer-nav-menu-track pb-learn-sheet-gold">
+                <button
+                  type="button"
+                  className="customer-nav-item"
+                  disabled={!bar.canBackground}
+                  onClick={continueInBackground}
+                >
+                  <Minimize2 strokeWidth={2.2} aria-hidden />
+                  <span>Continue in background</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
