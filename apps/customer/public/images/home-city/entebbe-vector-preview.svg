@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2160" height="1160" viewBox="0 0 2160 1160">
+  <rect width="2160" height="580" fill="#f7f2e5"/>
+  <rect y="580" width="2160" height="580" fill="#192030"/>
+  <text x="72" y="52" fill="#33352f" font-family="Arial,sans-serif" font-size="30" letter-spacing="3">LIGHT MODE · BRIGHT LAKE</text>
+  <text x="72" y="632" fill="#f0eee5" font-family="Arial,sans-serif" font-size="30" letter-spacing="3">NIGHT MODE · DEEP BLUE LAKE</text>
+  <image href="entebbe-city-land.svg" x="0" y="40" width="2160" height="540"/>
+  <image href="entebbe-city-land-night.svg" x="0" y="620" width="2160" height="540"/>
+</svg>
