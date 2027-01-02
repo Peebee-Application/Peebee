@@ -726,12 +726,42 @@ export function LearnCoursePlayer({
                 aria-label={lesson.title}
               />
             ) : mediaImgUrl ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
-                src={mediaImgUrl}
-                alt={activeSlide?.visualPrompt || lesson.title}
-                className="max-h-64 w-full rounded-2xl border border-[var(--border-faint)] object-cover"
-              />
+              <figure className="space-y-1.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={mediaImgUrl}
+                  alt={activeSlide?.visualPrompt || lesson.title}
+                  className="max-h-64 w-full rounded-2xl border border-[var(--border-faint)] object-cover"
+                />
+                {(() => {
+                  const attr = lesson.mediaUrl ? lesson.mediaAttribution : course.coverAttribution;
+                  if (!attr) return null;
+                  return (
+                    <figcaption className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 text-[11px] text-ink-500">
+                      <span>
+                        <span className="font-semibold">Source:</span> {attr.title}
+                        {attr.author ? ` — ${attr.author}` : ""}
+                        {attr.date ? ` (${attr.date})` : ""}
+                        {attr.license ? ` · ${attr.license}` : ""}
+                        {attr.source_name ? ` · ${attr.source_name}` : ""}
+                      </span>
+                      {attr.source_url && (
+                        <>
+                          <span aria-hidden>•</span>
+                          <a
+                            href={attr.source_url}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="font-semibold text-gold hover:underline"
+                          >
+                            View Original ↗
+                          </a>
+                        </>
+                      )}
+                    </figcaption>
+                  );
+                })()}
+              </figure>
             ) : null}
 
             {activeSlide && (

@@ -1,0 +1,90 @@
+import {
+  extractVisualQuery,
+  isSafeHttpsUrl,
+  type ImageProviderAdapter,
+  type ImageProviderCallOptions,
+  type ImageProviderPayload,
+} from "./types.js";
+
+/**
+ * Default Historical & Archival Media provider.
+ * Always passes `license_type=commercial` and returns full attribution metadata.
+ */
+export const openverseAdapter: ImageProviderAdapter = {
+  id: "openverse",
+  category: "archival",
+  mode: "archival",
+
+  async searchMedia(query: string, opts: ImageProviderCallOptions): Promise<ImageProviderPayload | null> {
+    const q = extractVisualQuery(query, 5);
+    if (!q) return null;
+    const params = new URLSearchParams({
+      q,
+      page_size: "8",
+      license_type: "commercial",
+    });
+    const headers: Record<string, string> = {
+      "User-Agent": "PeebeeLearnStudio/1.0 (https://peebee.online)",
+      Accept: "application/json",
+    };
+    if (opts.apiKey) {
+      headers.Authorization = `Bearer ${opts.apiKey}`;
+    }
+    const res = await fetch(`https://api.openverse.org/v1/images/?${params.toString()}`, {
+      headers,
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      results?: Array<{
+        id?: string;
+        title?: string;
+        url?: string;
+        thumbnail?: string;
+        creator?: string;
+        license?: string;
+        license_version?: string;
+        license_url?: string;
+        source?: string;
+        foreign_landing_url?: string;
+      }>;
+    };
+    for (const item of data.results ?? []) {
+      const url = item.url || item.thumbnail;
+      if (!url || !isSafeHttpsUrl(url) || opts.excludeUrls?.has(url)) continue;
+      const license = [item.license?.toUpperCase(), item.license_version].filter(Boolean).join(" ") || "CC Commercial";
+      return {
+        remoteUrl: url,
+        providerUsed: "openverse",
+        modelUsed: "openverse-v1",
+        attribution: {
+          title: item.title || q,
+          author: item.creator || "Openverse Contributor",
+          license,
+          license_url: isSafeHttpsUrl(item.license_url) ? item.license_url : null,
+          source_name: item.source ? `Openverse (${item.source})` : "Openverse",
+          source_url: isSafeHttpsUrl(item.foreign_landing_url) ? item.foreign_landing_url : "https://openverse.org",
+        },
+      };
+    }
+    return null;
+  },
+
+  async testConnection(apiKey: string | null) {
+    try {
+      const headers: Record<string, string> = {
+        "User-Agent": "PeebeeLearnStudio/1.0 (https://peebee.online)",
+        Accept: "application/json",
+      };
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+      const res = await fetch(
+        "https://api.openverse.org/v1/images/?q=history&page_size=1&license_type=commercial",
+        { headers, signal: AbortSignal.timeout(8_000) },
+      );
+      if (res.ok) return { ok: true, detail: "Connected to Openverse API (commercial license filter active)." };
+      return { ok: false, detail: `Openverse returned HTTP ${res.status}.` };
+    } catch (err) {
+      return { ok: false, detail: err instanceof Error ? err.message : "Network error." };
+    }
+  },
+};

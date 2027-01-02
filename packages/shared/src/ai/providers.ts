@@ -20,12 +20,56 @@ export interface TextProvider {
 
 export type LearnImageSource = { id: string; url: string; sourceUrl: string; creator: string; license: string; licenseUrl: string; attribution: string; alt: string; width?: number; height?: number };
 
+export type ImageMode = "stock" | "archival" | "ai";
+export type ImageProviderCategory = "stock" | "archival" | "ai_free" | "ai_paid";
+
+export interface MediaAttribution {
+  title: string;
+  author?: string | null;
+  date?: string | null;
+  license?: string | null;
+  license_url?: string | null;
+  source_name: string;
+  source_url?: string | null;
+}
+
+export interface ImageProviderInfo {
+  id: string;
+  label: string;
+  category: ImageProviderCategory;
+  mode: ImageMode;
+  defaultModel: string;
+  models: string[];
+  description: string;
+  keyless: boolean;
+  hotlinkOnly?: boolean;
+  isDefault: boolean;
+  allowed_for_user: boolean;
+  supportsAsync?: boolean;
+  note?: string;
+}
+
+const ARCHIVAL_TOPIC_RE =
+  /\b(history|historical|biography|century|war|treaty|empire|kingdom|colonial|independence|revolution|ancient|medieval|archaeolog|museum|archive|heritage|president|monarch|dynasty|civil\s*rights|civics|constitution|parliament|geography|expedition|spaceflight|apollo|nasa|astronomy|planet|galaxy|art\s*history|renaissance|uganda|africa|buganda|bunyoro|kabaka|rwanda|kenya|egypt|rome|greece|wwii|wwi|world\s*war|newspaper|chronicle|portrait|monument|artifact|fossil)\b/i;
+
+export function suggestsArchivalMode(topic: string): boolean {
+  return ARCHIVAL_TOPIC_RE.test(topic || "");
+}
+
 export interface ImageProvider {
   readonly name?: string;
   generateImage(
     prompt: string,
-    context?: { courseId?: string; label?: string },
-  ): Promise<{ url: string; providerUsed: string; source?: LearnImageSource }>;
+    context?: {
+      courseId?: string;
+      label?: string;
+      mode?: ImageMode;
+      providerId?: string;
+      model?: string;
+      isPaidUser?: boolean;
+      userId?: string;
+    },
+  ): Promise<{ url: string; providerUsed: string; source?: LearnImageSource; attribution?: MediaAttribution | null }>;
 }
 
 export interface VideoProvider {
@@ -638,6 +682,7 @@ export type LearnStudioLesson = {
   transcriptProvider: string | null;
   mediaUrl: string | null;
   mediaProvider: string | null;
+  mediaAttribution?: MediaAttribution | null;
   videoUrl: string | null;
   videoProvider: string | null;
   sourceAssetId?: string | null;
@@ -694,6 +739,7 @@ export type LearnStudioCourseSummary = {
   moduleLength: CourseDepth;
   coverImageUrl: string | null;
   coverProvider: string | null;
+  coverAttribution?: MediaAttribution | null;
   safetyDisclaimer: string;
   status: CourseStatus;
   visibility: CourseVisibility;

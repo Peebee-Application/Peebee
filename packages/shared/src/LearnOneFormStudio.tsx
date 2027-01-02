@@ -1,9 +1,16 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Loader2, Mic, SlidersHorizontal, Square, X } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Image as ImageIcon, Loader2, Lock, Mic, SlidersHorizontal, Sparkles, Square, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { CourseDepth, LearnStudioCourseSummary, LearnStudioJobStatus } from "./ai/providers.js";
+import {
+  suggestsArchivalMode,
+  type CourseDepth,
+  type ImageMode,
+  type ImageProviderInfo,
+  type LearnStudioCourseSummary,
+  type LearnStudioJobStatus,
+} from "./ai/providers.js";
 import {ApiError,friendlyErrorMessage} from "./api-client.js";
 import {LearnPlayPass} from "./LearnPlayPass.js";
 import {LearnVoicePicker} from "./LearnVoicePicker.js";
@@ -182,6 +189,10 @@ export function LearnOneFormStudio({
   const [misconceptions, setMisconceptions] = useState("");
   const [language, setLanguage] = useState<string>("English");
   const [voiceId, setVoiceId] = useState<string>("af_heart");
+  const [imageMode, setImageMode] = useState<ImageMode>("ai");
+  const [imageProviderId, setImageProviderId] = useState<string>("");
+  const [imageProviders, setImageProviders] = useState<ImageProviderInfo[]>([]);
+  const [proPromptMsg, setProPromptMsg] = useState<string | null>(null);
   const [availableLanguages, setAvailableLanguages] = useState<string[]>([...LANGUAGE_OPTIONS]);
   const [showBriefFields, setShowBriefFields] = useState(true);
   const [courseId, setCourseId] = useState<string>("");
@@ -255,6 +266,20 @@ export function LearnOneFormStudio({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [generating]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .learnStudioImageProviders()
+      .then((res) => {
+        if (!active || !Array.isArray(res.providers)) return;
+        setImageProviders(res.providers);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api]);
 
   // Load active course languages configured in Admin -> Learning AIs (English-only unless Admin turns others on)
   useEffect(() => {
@@ -378,6 +403,8 @@ export function LearnOneFormStudio({
           } : {}),
           ...(language !== "Auto" ? { language } : {}),
           voiceId,
+          imageMode,
+          ...(imageProviderId ? { imageProvider: imageProviderId } : {}),
         };
         const fingerprint=await fingerprintGeneration(input);
         const previous=pendingRef.current??readPendingGeneration();
@@ -816,6 +843,107 @@ export function LearnOneFormStudio({
               loadVoices={() => api.learnStudioVoices()}
             />
           )}
+          <div className="space-y-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]/40 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">
+                Course Visuals
+              </span>
+              {suggestsArchivalMode(topic) && imageMode !== "archival" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImageMode("archival");
+                    setImageProviderId("");
+                    setProPromptMsg(null);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full bg-gold/15 px-2.5 py-0.5 text-[10px] font-bold text-ink transition hover:bg-gold/25"
+                >
+                  <Archive className="h-3 w-3 text-gold" aria-hidden />
+                  Recommended: Historical &amp; Archival
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: "stock" as const, label: "Stock Images", icon: ImageIcon },
+                  { id: "archival" as const, label: "Archival", icon: Archive },
+                  { id: "ai" as const, label: "AI Generated", icon: Sparkles },
+                ] as const
+              ).map((m) => {
+                const Icon = m.icon;
+                const active = imageMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setImageMode(m.id);
+                      setImageProviderId("");
+                      setProPromptMsg(null);
+                    }}
+                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl px-2 text-[11px] font-bold transition ${
+                      active
+                        ? "bg-gold text-ink-gold shadow-sm"
+                        : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 hover:text-ink"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <span className="truncate">{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {imageProviders.filter((p) => p.mode === imageMode).length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {imageProviders
+                  .filter((p) => p.mode === imageMode)
+                  .map((p) => {
+                    const selected = imageProviderId === p.id || (!imageProviderId && p.isDefault);
+                    const locked = !p.allowed_for_user;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          if (locked) {
+                            setProPromptMsg(
+                              `${p.label} is a Pro AI image provider. Upgrade to a Pro Pass or Provider Studio plan to unlock it — or continue free with Stock, Archival, and Free AI.`,
+                            );
+                            return;
+                          }
+                          setProPromptMsg(null);
+                          setImageProviderId(p.id);
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                          locked
+                            ? "border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] text-ink-500 opacity-80"
+                            : selected
+                              ? "bg-ink text-[rgb(var(--surface-card))]"
+                              : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink hover:border-gold"
+                        }`}
+                      >
+                        {locked && <Lock className="h-3 w-3 shrink-0" aria-hidden />}
+                        <span>{p.label}</span>
+                        {p.category === "ai_paid" && (
+                          <span className="rounded bg-gold/25 px-1 py-0.5 text-[9px] font-black uppercase text-ink">
+                            Pro
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
+
+            {proPromptMsg && (
+              <p className="rounded-xl border border-gold/40 bg-gold/10 px-3 py-2 text-[11px] font-medium text-ink">
+                {proPromptMsg}
+              </p>
+            )}
+          </div>
           <button
             type="submit"
             disabled={topic.trim().length < 2}

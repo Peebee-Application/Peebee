@@ -5,7 +5,7 @@ import type { CourseDepth, LearnStudioQuestionFeedback } from "@peebee/shared";
 import { requireAuth, resolveOptionalAuth } from "../auth/middleware.js";
 import { db,executeBatch,requireChangedRow,type DbStatement } from "../db/client.js";
 import { newId } from "../lib/ids.js";
-import { hasColumn } from "../lib/schema.js";
+import { hasColumn, hasColumns } from "../lib/schema.js";
 import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { uploadResponseHeaders } from "../storage/r2.js";
 import { createLearnAiSuite } from "./ai/index.js";
@@ -22,6 +22,7 @@ import { resolveAllowedCourseLanguage } from "./learning-ai-config.js";
 import { DEFAULT_KOKORO_VOICE_ID, KOKORO_CURATED_VOICES, findKokoroVoice } from "./kokoro-voices.js";
 import { uploadAudioToActiveCdn } from "./ai/audio-cdn.js";
 import { findCachedMedia } from "./ai/media-store.js";
+import { isPaidImageTierUser } from "./image-provider-routes.js";
 import { hasNarrationSchema, renderCourseNarration, syncCourseNarrationSummary } from "./narration.js";
 import { runCourseGenerationJob,type GenerationJobInput } from "./pipeline.js";
 import { generateSchema } from "./generation-input.js";
@@ -800,6 +801,9 @@ authed.post("/courses/generate", async (c) => {
       category: form.get("category") ? String(form.get("category")) : undefined,
       difficulty: form.get("difficulty") ? String(form.get("difficulty")) : undefined,
       includeImages: form.get("includeImages") !== "false",
+      imageMode: form.get("imageMode") ? (String(form.get("imageMode")) as "stock" | "archival" | "ai") : undefined,
+      imageProvider: form.get("imageProvider") ? String(form.get("imageProvider")) : undefined,
+      imageModel: form.get("imageModel") ? String(form.get("imageModel")) : undefined,
       includeAudio: form.get("includeAudio") !== "false",
       includeVideo: form.get("includeVideo") === "true",
       useVoiceClone: form.get("useVoiceClone") === "true",
@@ -984,6 +988,24 @@ authed.post("/courses/generate", async (c) => {
     throw err;
   }
 
+  const [isPaidUser, hasJobImageCols] = await Promise.all([
+    isPaidImageTierUser(user),
+    hasColumns("learn_generation_jobs", ["image_mode", "image_provider", "image_model"]),
+  ]);
+  if (hasJobImageCols) {
+    await db
+      .execute({
+        sql: "UPDATE learn_generation_jobs SET image_mode = ?, image_provider = ?, image_model = ? WHERE id = ?",
+        args: [
+          parsedInput.imageMode ?? null,
+          parsedInput.imageProvider ?? null,
+          parsedInput.imageModel ?? null,
+          jobId,
+        ],
+      })
+      .catch(() => undefined);
+  }
+
   if (!defer) {
   const runPromise = runCourseGenerationJob({
     jobId,runNonce,
@@ -1006,6 +1028,10 @@ authed.post("/courses/generate", async (c) => {
     category: parsedInput.category,
     difficulty: parsedInput.difficulty,
     includeImages: parsedInput.includeImages,
+    imageMode: parsedInput.imageMode,
+    imageProvider: parsedInput.imageProvider,
+    imageModel: parsedInput.imageModel,
+    isPaidUser,
     includeAudio,
     includeVideo: parsedInput.includeVideo,
     useVoiceClone: parsedInput.useVoiceClone,

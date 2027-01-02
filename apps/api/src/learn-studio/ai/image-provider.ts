@@ -1,8 +1,7 @@
-import type { ImageProvider } from "@peebee/shared";
-import { getAiBinding, isAiConfigured } from "../../ai/binding.js";
+import type { ImageMode, ImageProvider, MediaAttribution } from "@peebee/shared";
+import { executeImageProvider } from "../image-providers/index.js";
 import {searchMetOpenAccess} from "./met-open-access.js";
 import { searchLicensedCommons, safePublicVisualQuery, type LicensedImage } from "./licensed-images.js";
-import { findCachedMedia, saveMediaAsset, sha256Hex } from "./media-store.js";
 
 const STOP_WORDS = new Set([
   "the", "and", "for", "with", "from", "into", "about", "that", "this", "your",
@@ -72,74 +71,43 @@ export class SwappableImageProvider implements ImageProvider {
 
   async generateImage(
     prompt: string,
-    context?: { courseId?: string; label?: string },
-  ): Promise<{ url: string; providerUsed: string; source?: LicensedImage }> {
+    context?: {
+      courseId?: string;
+      label?: string;
+      mode?: ImageMode;
+      providerId?: string;
+      model?: string;
+      isPaidUser?: boolean;
+      userId?: string;
+    },
+  ): Promise<{ url: string; providerUsed: string; source?: LicensedImage; attribution?: MediaAttribution | null }> {
     if (this.override) return this.override(prompt);
     if (this.name === "disabled") {
-      return { url: "", providerUsed: "disabled" };
+      return { url: "", providerUsed: "disabled", attribution: null };
     }
 
-    // Generated illustrations may contain course-specific material; do not reuse
-    // their private bytes or prompt fingerprint across unrelated courses.
-    const cacheKey = await sha256Hex(`img:v3:${context?.courseId ?? "isolated"}:${this.name}:${prompt.trim()}`);
-    const cached = await findCachedMedia(cacheKey);
-    if (cached) {
-      return { url: cached.url, providerUsed: cached.providerUsed };
-    }
+    const mode: ImageMode =
+      context?.mode ?? (this.name === "wikimedia-only" ? "archival" : "ai");
+    const providerId =
+      context?.providerId ??
+      (this.name === "wikimedia-only" ? "wikimedia_commons" : undefined);
 
-    // Tier 1: AI-generated realistic photography / editorial illustration (Cloudflare FLUX / SDXL)
-    if (this.name !== "wikimedia-only") {
-      try {
-        if ((this.name === "cf-flux-schnell" || this.name === "cf-sdxl") && isAiConfigured()) {
-          const ai = getAiBinding();
-          const model =
-            this.name === "cf-sdxl"
-              ? "@cf/stabilityai/stable-diffusion-xl-base-1.0"
-              : "@cf/black-forest-labs/flux-1-schnell";
-          const out = (await Promise.race([
-            ai.run(model, {
-              prompt: `${prompt}. Authentic documentary photograph or crisp editorial illustration, natural lighting, high detail, zero text, zero watermarks.`,
-              num_steps: 4,
-            }),
-            new Promise<never>((_, reject) => {
-              setTimeout(() => reject(new Error(`Image generation timed out (${model})`)), 18_000);
-            }),
-          ])) as
-            | { image?: string }
-            | Uint8Array
-            | ArrayBuffer
-            | ReadableStream;
+    const res = await executeImageProvider(prompt, {
+      mode,
+      providerId,
+      model: context?.model,
+      courseId: context?.courseId,
+      label: context?.label,
+      isPaidUser: context?.isPaidUser,
+      userId: context?.userId,
+    });
 
-          let bytes: Uint8Array | null = null;
-          let mimeType = "image/png";
-
-          if (out instanceof Uint8Array) {
-            bytes = out;
-          } else if (out instanceof ArrayBuffer) {
-            bytes = new Uint8Array(out);
-          } else if (out && typeof out === "object" && "image" in out && typeof out.image === "string") {
-            const bin = atob(out.image);
-            bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
-            mimeType = "image/jpeg";
-          } else if (out && typeof (out as ReadableStream).getReader === "function") {
-            bytes = new Uint8Array(await new Response(out as ReadableStream).arrayBuffer());
-          }
-
-          if (bytes && bytes.byteLength > 0) {
-            const saved = await saveMediaAsset({
-              cacheKey,
-              kind: "image",
-              mimeType,
-              bytes,
-              providerUsed: this.name,
-              courseId: context?.courseId ?? null,
-            });
-            return { url: saved.url, providerUsed: this.name };
-          }
-        }
-      } catch (err) {
-        console.warn(`Learn Studio ImageProvider (${this.name}) failed, falling back to real photo search:`, err);
-      }
+    if (res.url) {
+      return {
+        url: res.url,
+        providerUsed: res.providerUsed,
+        attribution: res.attribution,
+      };
     }
 
     const queries = [prompt, context?.label].filter((q): q is string => Boolean(q && q.trim()));
@@ -150,6 +118,6 @@ export class SwappableImageProvider implements ImageProvider {
 
     const museum=await historicalCollectionFallback(context?.label||prompt,`${context?.label??""} ${prompt}`);
     if(museum)return {url:museum.url,providerUsed:"met-open-access",source:museum};
-    return { url: "", providerUsed: "icon-fallback" };
+    return { url: "", providerUsed: "icon-fallback", attribution: null };
   }
 }

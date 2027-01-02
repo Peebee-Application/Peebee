@@ -2,10 +2,13 @@ import {
   type CourseDepth,
   type CoursePreset,
   type GenerationStage,
+  type ImageMode,
+  type MediaAttribution,
 } from "@peebee/shared";
 import { db, executeBatch, requireChangedRow,type DbStatement } from "../db/client.js";
 import {GENERATION_CANCELLED,GENERATION_RETRY_MESSAGE,generationPayload} from "./generation-lifecycle.js";
 import { newId } from "../lib/ids.js";
+import { hasColumn } from "../lib/schema.js";
 import { createLearnAiSuite } from "./ai/index.js";
 import { findFastTileImage,SwappableImageProvider } from "./ai/image-provider.js";
 import {matchReviewedQuickPack,matchReviewedPhysicsPreview} from "@peebee/shared/reviewed-quick-packs";
@@ -51,6 +54,10 @@ export type GenerationJobInput = {
   category?: string;
   difficulty?: string;
   includeImages: boolean;
+  imageMode?: ImageMode;
+  imageProvider?: string;
+  imageModel?: string;
+  isPaidUser?: boolean;
   includeAudio: boolean;
   includeVideo: boolean;
   useVoiceClone: boolean;
@@ -244,6 +251,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
           transcriptProvider: providers.text,
           mediaUrl: null as string | null,
           mediaProvider: null as string | null,
+          mediaAttribution: null as MediaAttribution | null,
           videoUrl: null as string | null,
           videoProvider: "disabled" as string | null,
           visualPrompt: les.visualPrompt,
@@ -263,16 +271,26 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
     let coverImageUrl: string | null = null;
     let coverProvider: string | null = null;
     let coverSource: import("@peebee/shared").LearnImageSource | undefined;
+    let coverAttribution: MediaAttribution | null = null;
     const mediaTasks: Array<Promise<void>> = [];
 
     if (input.includeImages && ai.config.imageProvider !== "disabled") {
       mediaTasks.push(
         imageProvider
-          .generateImage(parsedCourse.title, { courseId: input.courseId, label: effectiveTopic })
+          .generateImage(parsedCourse.title, {
+            courseId: input.courseId,
+            label: effectiveTopic,
+            mode: input.imageMode,
+            providerId: input.imageProvider,
+            model: input.imageModel,
+            isPaidUser: input.isPaidUser,
+            userId: input.userId,
+          })
           .then((cover) => {
             coverImageUrl = cover.url || null;
             coverProvider = cover.providerUsed;
             coverSource = cover.source;
+            coverAttribution = cover.attribution ?? null;
             providers.image = cover.providerUsed;
           })
           .catch(() => {
@@ -293,10 +311,16 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
               .generateImage(imgPrompt, {
                 courseId: input.courseId,
                 label: `${lesson.title} ${effectiveTopic}`,
+                mode: input.imageMode,
+                providerId: input.imageProvider,
+                model: input.imageModel,
+                isPaidUser: input.isPaidUser,
+                userId: input.userId,
               })
               .then((img) => {
                 lesson.mediaUrl = img.url || null;
                 lesson.mediaProvider = img.providerUsed;
+                lesson.mediaAttribution = img.attribution ?? null;
                 if (img.source) lesson.rawContent.imageSources.push(img.source);
                 if (img.url) providers.image = img.providerUsed;
               })
@@ -602,6 +626,34 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
         ${input.runNonce?"AND json_extract(job_payload_json, '$.runNonce')=?":""}`,
       args:[input.jobId,GENERATION_CANCELLED,...(input.runNonce?[input.runNonce]:[])]},requireChangedRow);
     await executeBatch(statements);
+
+    // Persist attribution metadata when migration 0389 columns are present (non-blocking).
+    const [hasCoverAttr, hasLessonAttr] = await Promise.all([
+      hasColumn("learn_courses", "cover_attribution_json"),
+      hasColumn("learn_lessons", "media_attribution_json"),
+    ]);
+    const attrStatements: DbStatement[] = [];
+    if (hasCoverAttr && coverAttribution) {
+      attrStatements.push({
+        sql: "UPDATE learn_courses SET cover_attribution_json = ? WHERE id = ?",
+        args: [JSON.stringify(coverAttribution), input.courseId],
+      });
+    }
+    if (hasLessonAttr) {
+      for (const mod of preparedModules) {
+        for (const les of mod.lessons) {
+          if (les.mediaAttribution) {
+            attrStatements.push({
+              sql: "UPDATE learn_lessons SET media_attribution_json = ? WHERE id = ?",
+              args: [JSON.stringify(les.mediaAttribution), les.id],
+            });
+          }
+        }
+      }
+    }
+    if (attrStatements.length > 0) {
+      await executeBatch(attrStatements).catch(() => undefined);
+    }
 
     // Phase 2: Canonical Full-Lesson Narration Rendering (same-language verified voices, per-lesson durable saves)
     if (totalNarratedLessons > 0) {

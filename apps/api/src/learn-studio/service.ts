@@ -208,6 +208,9 @@ export function mapCourseSummary(row: Row): LearnStudioCourseSummary {
     moduleLength: (row.module_length as CourseDepth) || "standard",
     coverImageUrl: row.cover_image_url ? String(row.cover_image_url) : null,
     coverProvider: row.cover_provider ? String(row.cover_provider) : null,
+    coverAttribution: row.cover_attribution_json
+      ? safeJsonParse(row.cover_attribution_json, null)
+      : null,
     safetyDisclaimer: String(row.safety_disclaimer || ""),
     status: (row.status as CourseStatus) || "draft",
     visibility: (row.visibility as CourseVisibility) || "private",
@@ -558,6 +561,9 @@ export async function getCourseDetail(
       transcriptProvider: l.transcript_provider ? String(l.transcript_provider) : null,
       mediaUrl: canReadLesson && l.media_url ? String(l.media_url) : null,
       mediaProvider: canReadLesson && l.media_provider ? String(l.media_provider) : null,
+      mediaAttribution: canReadLesson && l.media_attribution_json
+        ? safeJsonParse(l.media_attribution_json, null)
+        : null,
       videoUrl: canReadLesson ? (l.video_url ? String(l.video_url) : null) : null,
       videoProvider: l.video_provider ? String(l.video_provider) : null,
       sourceAssetId: canReadLesson && l.source_asset_id ? String(l.source_asset_id) : null,

@@ -741,26 +741,21 @@ export default function LearningAiSettingsPage() {
               </label>
             </div>
 
-            <div className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border-faint)] p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gold/40 bg-gold/5 p-3.5">
               <div>
-                <p className="text-sm font-bold text-ink">Enable optional premium image providers (OpenAI / Gemini)</p>
+                <p className="text-sm font-bold text-ink">Image, Stock &amp; Historical/Archival Media Engine</p>
                 <p className="text-xs text-ink-500">
-                  {data?.premiumImageProviders?.ready ? "Requires separate premium image credits and explicit creator confirmation." : (data?.premiumImageProviders?.readinessMessage||"Premium image billing is not ready. No credits can be charged.")}
+                  Manage Pixabay, Pexels, Unsplash, Openverse, Wikimedia Commons, Library of Congress, Europeana, Smithsonian, NASA, Met Museum, Cloudflare FLUX.2 Klein 4B, Gemini Nano Banana 3, OpenAI GPT Image 2.6, BFL FLUX 3.1, Recraft, Fal.ai, and Runware.
                 </p>
               </div>
-              <Switch checked={premiumImagesEnabled} onChange={(e) => setPremiumImagesEnabled(e.target.checked)} aria-label="Configure optional premium image providers" disabled={data?.premiumImageProviders?.ready!==true} />
+              <Link
+                href="/settings/learning-ai/image-providers"
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-gold px-4 text-xs font-extrabold text-ink-gold transition active:scale-[0.98]"
+              >
+                <span>Manage Image Providers</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
-            <label className="block max-w-xs space-y-1 text-xs font-bold text-ink">
-              <span>Credits per premium image</span>
-              <input
-                type="number"
-                min={1}
-                max={100}
-                value={premiumImageCreditCost}
-                onChange={(e) => setPremiumImageCreditCost(Number(e.target.value) || 1)}
-                className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] px-3 text-sm"
-              />
-            </label>
           </section>
         </div>
       )}

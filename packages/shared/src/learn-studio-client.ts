@@ -8,6 +8,8 @@ import type {
   CoursePreset,
   CourseStatus,
   CourseVisibility,
+  ImageMode,
+  ImageProviderInfo,
   LearnCourseNarrationReadiness,
   LearnStudioCertificate,
   LearnStudioConfig,
@@ -50,6 +52,9 @@ export type GenerateCourseInput = {
   category?: string;
   difficulty?: string;
   includeImages?: boolean;
+  imageMode?: ImageMode;
+  imageProvider?: string;
+  imageModel?: string;
   includeAudio?: boolean;
   includeVideo?: boolean;
   useVoiceClone?: boolean;
@@ -129,6 +134,13 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
     learnStudioVerifyCoursePlay:(courseId:string,purchaseToken:string)=>request<{state:"pending"|"active";courseId?:string;productId?:string;source?:"google_play";message?:string;autoRenews?:false}>(`${root}/courses/${encodeURIComponent(courseId)}/play-verify`,json({purchaseToken,confirm:true})),
     learnStudioPurchaseDeepPass: (input:{requestKey:string;expectedPriceUgx:number;expectedDurationDays:number;confirm:true}) => request<{receipt:DeepLearnPassReceipt;replay:boolean;autoRenews:false}>(`${root}/deep-pass/purchase`,json(input)),
     learnStudioConfig: () => request<LearnStudioConfig>(`${root}/config`, undefined, true),
+
+    learnStudioImageProviders: () =>
+      request<{
+        providers: ImageProviderInfo[];
+        defaults: { stock: string; archival: string; ai_free: string; ai_paid: string };
+        userTier: "free" | "paid";
+      }>(`${root}/image-providers`),
     learnStudioVoices: async () => {
       const res = await request<{
         defaultVoiceId: string;

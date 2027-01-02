@@ -65,8 +65,8 @@ export const LEARN_LLM_PROVIDERS = [
 ] as const;
 
 export const LEARN_IMAGE_PROVIDERS = [
-  { value: "cf-flux-schnell", label: "FLUX.1 [schnell] (Cloudflare Open Source)", openSource: true },
-  { value: "wikimedia-only", label: "Wikimedia Commons Photos Only (Free / Fast)", openSource: true },
+  { value: "cloudflare_ai", label: "FLUX.2 Klein 4B (Cloudflare Open Source · Default Free AI)", openSource: true },
+  { value: "wikimedia-only", label: "Historical & Archival Only (Openverse / Wikimedia)", openSource: true },
   { value: "disabled", label: "Disabled (Icons & Clean Cards Only)", openSource: true },
 ] as const;
 
