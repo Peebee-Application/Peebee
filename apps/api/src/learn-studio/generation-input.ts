@@ -11,6 +11,7 @@ export const generateSchema = z.object({
   learningGoal: z.string().trim().max(500).optional(),
   misconceptions: z.string().trim().max(500).optional(),
   language: z.string().trim().min(1).max(60).optional(),
+  voiceId: z.string().trim().min(1).max(80).optional(),
   depth: z.enum(["short", "standard", "deep"]).default("standard"),
   preset: z.enum(["mobile_default", "strict_academic"]).default("mobile_default"),
   category: z.string().trim().max(80).optional(),

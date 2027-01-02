@@ -44,6 +44,7 @@ export type GenerateCourseInput = {
   learningGoal?: string;
   misconceptions?: string;
   language?: string;
+  voiceId?: string;
   depth?: CourseDepth;
   preset?: CoursePreset;
   category?: string;
@@ -128,6 +129,29 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
     learnStudioVerifyCoursePlay:(courseId:string,purchaseToken:string)=>request<{state:"pending"|"active";courseId?:string;productId?:string;source?:"google_play";message?:string;autoRenews?:false}>(`${root}/courses/${encodeURIComponent(courseId)}/play-verify`,json({purchaseToken,confirm:true})),
     learnStudioPurchaseDeepPass: (input:{requestKey:string;expectedPriceUgx:number;expectedDurationDays:number;confirm:true}) => request<{receipt:DeepLearnPassReceipt;replay:boolean;autoRenews:false}>(`${root}/deep-pass/purchase`,json(input)),
     learnStudioConfig: () => request<LearnStudioConfig>(`${root}/config`, undefined, true),
+    learnStudioVoices: async () => {
+      const res = await request<{
+        defaultVoiceId: string;
+        voices: Array<{
+          id: string;
+          name: string;
+          accent: "US" | "UK";
+          gender: "Female" | "Male";
+          langCode: "a" | "b";
+          warmComment: string;
+          sampleText: string;
+          sampleUrl: string;
+        }>;
+      }>(`${root}/voices`, undefined, true);
+      const origin = baseUrl.replace(/\/+$/, "");
+      return {
+        ...res,
+        voices: res.voices.map((v) => ({
+          ...v,
+          sampleUrl: /^https?:\/\//i.test(v.sampleUrl) ? v.sampleUrl : `${origin}${v.sampleUrl}`,
+        })),
+      };
+    },
 
     learnStudioGenerateCourse: (input: GenerateCourseInput) => {
       if (input.audioFile) {
@@ -142,6 +166,7 @@ export function learnStudioMethods(request: Request, baseUrl: string) {
         if (input.learningGoal) form.append("learningGoal", input.learningGoal);
         if (input.misconceptions) form.append("misconceptions", input.misconceptions);
         if (input.language) form.append("language", input.language);
+        if (input.voiceId) form.append("voiceId", input.voiceId);
         if (input.depth) form.append("depth", input.depth);
         if (input.category) form.append("category", input.category);
         if (input.difficulty) form.append("difficulty", input.difficulty);

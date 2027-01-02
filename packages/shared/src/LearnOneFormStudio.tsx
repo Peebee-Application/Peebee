@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import type { CourseDepth, LearnStudioCourseSummary, LearnStudioJobStatus } from "./ai/providers.js";
 import {ApiError,friendlyErrorMessage} from "./api-client.js";
 import {LearnPlayPass} from "./LearnPlayPass.js";
+import {LearnVoicePicker} from "./LearnVoicePicker.js";
 import type {GenerateCourseInput,learnStudioMethods} from "./learn-studio-client.js";
 
 const LEARNER_PROFILES = [
@@ -180,6 +181,7 @@ export function LearnOneFormStudio({
   const [learningGoal, setLearningGoal] = useState("");
   const [misconceptions, setMisconceptions] = useState("");
   const [language, setLanguage] = useState<string>("English");
+  const [voiceId, setVoiceId] = useState<string>("af_heart");
   const [availableLanguages, setAvailableLanguages] = useState<string[]>([...LANGUAGE_OPTIONS]);
   const [showBriefFields, setShowBriefFields] = useState(true);
   const [courseId, setCourseId] = useState<string>("");
@@ -375,6 +377,7 @@ export function LearnOneFormStudio({
             ...(misconceptions.trim() ? { misconceptions: misconceptions.trim() } : {}),
           } : {}),
           ...(language !== "Auto" ? { language } : {}),
+          voiceId,
         };
         const fingerprint=await fingerprintGeneration(input);
         const previous=pendingRef.current??readPendingGeneration();
@@ -410,7 +413,7 @@ export function LearnOneFormStudio({
         setError(definitive?friendlyErrorMessage(err):"The course request may already be accepted. Reconnect or retry the same topic; it will not start a second course.");
       }finally{startingRef.current=false;}
     },
-    [api, audienceId, depth, generating, language, learningGoal, misconceptions, learnerMode, priorKnowledge, curriculum, studyTime],
+    [api, audienceId, depth, generating, language, voiceId, learningGoal, misconceptions, learnerMode, priorKnowledge, curriculum, studyTime],
   );
 
   useEffect(() => {
@@ -806,6 +809,13 @@ export function LearnOneFormStudio({
           {learnerMode === "quick" && availableLanguages.length > 1 && <label className="block space-y-1 text-sm font-bold">Language
             <span className="filter-bar flex gap-1.5">{availableLanguages.map(lang => <button key={lang} type="button" aria-pressed={language === lang} onClick={() => setLanguage(lang)} className="rounded-xl px-3 py-2 text-xs">{lang}</button>)}</span>
           </label>}
+          {(!language || language === "Auto" || language.toLowerCase().startsWith("en")) && (
+            <LearnVoicePicker
+              value={voiceId}
+              onChange={setVoiceId}
+              loadVoices={() => api.learnStudioVoices()}
+            />
+          )}
           <button
             type="submit"
             disabled={topic.trim().length < 2}

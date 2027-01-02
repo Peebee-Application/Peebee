@@ -19,6 +19,9 @@ import { isAllowedAudioMime, MAX_STT_AUDIO_BYTES } from "./ai/stt-service.js";
 import { getLearnSettings } from "../education/settings.js";
 import { buildCertificateSvg } from "./certificate-svg.js";
 import { resolveAllowedCourseLanguage } from "./learning-ai-config.js";
+import { DEFAULT_KOKORO_VOICE_ID, KOKORO_CURATED_VOICES, findKokoroVoice } from "./kokoro-voices.js";
+import { uploadAudioToActiveCdn } from "./ai/audio-cdn.js";
+import { findCachedMedia } from "./ai/media-store.js";
 import { hasNarrationSchema, renderCourseNarration, syncCourseNarrationSummary } from "./narration.js";
 import { runCourseGenerationJob,type GenerationJobInput } from "./pipeline.js";
 import { generateSchema } from "./generation-input.js";
@@ -130,9 +133,87 @@ learnStudioRoutes.get("/config", async (c) => {
   });
 });
 
+// Curated narrator voices + permanently cached sample previews (public, CDN-cached).
+learnStudioRoutes.get("/voices", (c) => {
+  c.header("Cache-Control", "public, max-age=300");
+  return c.json({
+    defaultVoiceId: DEFAULT_KOKORO_VOICE_ID,
+    voices: KOKORO_CURATED_VOICES.map((v) => ({
+      ...v,
+      sampleUrl: `/v1/learn/voices/${encodeURIComponent(v.id)}/sample`,
+    })),
+  });
+});
+
+learnStudioRoutes.get("/voices/:voiceId/sample", async (c) => {
+  const voice = findKokoroVoice(c.req.param("voiceId"));
+  const cacheKey = await sha256Hex(`kokoro-voice-sample:v1:${voice.id}:${voice.sampleText}`);
+  const cached = await findCachedMedia(cacheKey).catch(() => null);
+  if (cached) {
+    const media = await readMediaAsset(cached.id).catch(() => null);
+    if (media && media.bytes.byteLength > 0) {
+      const body = new Uint8Array(media.bytes.byteLength);
+      body.set(media.bytes);
+      return new Response(body.buffer, {
+        status: 200,
+        headers: {
+          "Content-Type": media.mimeType || "audio/mpeg",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+  }
+
+  const ai = await createLearnAiSuite();
+  const synth = await ai.tts.synthesizeSpeech(voice.sampleText, "en", voice.id);
+  if (!synth.audioUrl) {
+    return c.json(
+      { error: "voice_sample_unavailable", message: "Voice sample is unavailable right now. Please try again in a moment." },
+      503,
+    );
+  }
+
+  // If synthesizeSpeech returned a stored media URL, read its bytes and store permanently under voice sample key.
+  const match = /\/learn\/media\/([^/?#]+)/i.exec(synth.audioUrl);
+  if (match?.[1]) {
+    const media = await readMediaAsset(decodeURIComponent(match[1])).catch(() => null);
+    if (media && media.bytes.byteLength > 0) {
+      const cdn = await uploadAudioToActiveCdn({
+        bytes: media.bytes,
+        mimeType: media.mimeType || "audio/mpeg",
+        publicId: `sample_${voice.id}`,
+        folder: "voice-samples",
+      });
+      await saveMediaAsset({
+        cacheKey,
+        kind: "audio",
+        mimeType: media.mimeType || "audio/mpeg",
+        bytes: media.bytes,
+        providerUsed: synth.providerUsed || "kokoro-onnx",
+      }).catch(() => undefined);
+      if (cdn?.url) {
+        return c.redirect(cdn.url, 302);
+      }
+      const body = new Uint8Array(media.bytes.byteLength);
+      body.set(media.bytes);
+      return new Response(body.buffer, {
+        status: 200,
+        headers: {
+          "Content-Type": media.mimeType || "audio/mpeg",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+  }
+
+  return c.json({ error: "voice_sample_unavailable", message: "Could not load voice sample." }, 503);
+});
+
 // Gate all database-backed routes on migration 0207 readiness.
 learnStudioRoutes.use("*", async (c, next) => {
-  if (c.req.path.endsWith("/config")) return next();
+  if (c.req.path.endsWith("/config") || c.req.path.endsWith("/voices") || /\/voices\/[^/]+\/sample$/.test(c.req.path)) return next();
   if (!(await learnStudioReady())) {
     return c.json(
       {
@@ -697,6 +778,7 @@ authed.post("/courses/generate", async (c) => {
       learningGoal: form.get("learningGoal") ? String(form.get("learningGoal")) : undefined,
       misconceptions: form.get("misconceptions") ? String(form.get("misconceptions")) : undefined,
       language: form.get("language") ? String(form.get("language")) : undefined,
+      voiceId: form.get("voiceId") ? String(form.get("voiceId")) : undefined,
       depth: form.get("depth") ? String(form.get("depth")) : undefined,
       category: form.get("category") ? String(form.get("category")) : undefined,
       difficulty: form.get("difficulty") ? String(form.get("difficulty")) : undefined,
@@ -901,6 +983,7 @@ authed.post("/courses/generate", async (c) => {
     learningGoal: parsedInput.learningGoal,
     misconceptions: parsedInput.misconceptions,
     language: resolvedLanguage,
+    voiceId: parsedInput.voiceId,
     depth: parsedInput.depth,
     preset: parsedInput.preset,
     category: parsedInput.category,
