@@ -16,6 +16,7 @@ import { runCourseGenerationJob } from "./pipeline.js";
 import { ensureLearnUser, oneRow } from "./service.js";
 import {
   ALL_LEARN_LANGUAGES,
+  KOKORO_BACKENDS,
   LEARN_AI_OBJECTIVES,
   LEARN_IMAGE_PROVIDERS,
   LEARN_LLM_PROVIDERS,
@@ -74,6 +75,7 @@ async function buildPayload() {
       imageProviders: LEARN_IMAGE_PROVIDERS,
       ttsProviders: LEARN_TTS_PROVIDERS,
       sttProviders: LEARN_STT_PROVIDERS,
+      kokoroBackends: KOKORO_BACKENDS,
       allLanguages: ALL_LEARN_LANGUAGES,
     },
   };
@@ -132,6 +134,9 @@ const putSchema = z.object({
   objectives: z.record(z.string(), objectiveSchema).optional(),
   activeLanguages: z.array(z.string().trim().min(1).max(60)).min(1).max(20).optional(),
   allowOpenSourceFallback: z.boolean().optional(),
+  kokoroBackend: z.enum(["railway", "cloudflare", "auto"]).optional(),
+  kokoroRailwayUrl: z.string().trim().max(300).optional(),
+  kokoroCloudflareUrl: z.string().trim().max(300).optional(),
   keys: z
     .object({
       gemini: z.string().max(300).nullable().optional(),
@@ -194,6 +199,9 @@ learningAiAdminRoutes.put("/admin/learning-ai", ...gate, async (c) => {
     ...(typeof data.allowOpenSourceFallback === "boolean"
       ? { allowOpenSourceFallback: data.allowOpenSourceFallback }
       : {}),
+    ...(data.kokoroBackend ? { kokoroBackend: data.kokoroBackend } : {}),
+    ...(data.kokoroRailwayUrl !== undefined ? { kokoroRailwayUrl: data.kokoroRailwayUrl } : {}),
+    ...(data.kokoroCloudflareUrl !== undefined ? { kokoroCloudflareUrl: data.kokoroCloudflareUrl } : {}),
   },beforeVersion);}catch(err){
     if(err instanceof LearnAiRouteConflict)return c.json({error:"learning_ai_config_changed",message:"Learning AI routes changed. Reload before saving."},409);
     throw err;
@@ -241,8 +249,8 @@ learningAiAdminRoutes.put("/admin/learning-ai", ...gate, async (c) => {
     action: "learning_ai.updated",
     entityType: "settings",
     summary: `Updated Learning AIs (${savedConfig.objectives.lesson_writing.provider}, ${savedConfig.activeLanguages.length} languages${updatedKeyLabels.length ? `, keys: ${updatedKeyLabels.join(", ")}` : ""})`,
-    before: { objectives: before.objectives, activeLanguages: before.activeLanguages,allowOpenSourceFallback:before.allowOpenSourceFallback },
-    after: { objectives: savedConfig.objectives, activeLanguages: savedConfig.activeLanguages,allowOpenSourceFallback:savedConfig.allowOpenSourceFallback },
+    before: { objectives: before.objectives, activeLanguages: before.activeLanguages, allowOpenSourceFallback: before.allowOpenSourceFallback, kokoroBackend: before.kokoroBackend },
+    after: { objectives: savedConfig.objectives, activeLanguages: savedConfig.activeLanguages, allowOpenSourceFallback: savedConfig.allowOpenSourceFallback, kokoroBackend: savedConfig.kokoroBackend },
     ip: clientIp(c),
   });
 
@@ -270,6 +278,54 @@ learningAiAdminRoutes.post("/admin/learning-ai/test-key", ...gate, async (c) => 
   }
   const res = await testLearnAiKey(kind, secret);
   return c.json(res);
+});
+
+const testKokoroSchema = z.object({
+  backend: z.enum(["railway", "cloudflare"]),
+  url: z.string().trim().max(300).optional(),
+});
+
+learningAiAdminRoutes.post("/admin/learning-ai/test-kokoro", ...gate, async (c) => {
+  const parsed = testKokoroSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ ok: false, detail: "Invalid Kokoro test request." }, 400);
+  }
+  const cfg = await getLearnAiConfigForAdmin();
+  const rawUrl = (
+    parsed.data.url?.trim() ||
+    (parsed.data.backend === "railway"
+      ? cfg.kokoroRailwayUrl || process.env.KOKORO_RAILWAY_URL
+      : cfg.kokoroCloudflareUrl || process.env.KOKORO_CLOUDFLARE_URL) ||
+    ""
+  ).trim();
+  if (!rawUrl) {
+    return c.json({
+      ok: false,
+      detail: `No ${parsed.data.backend === "railway" ? "Railway" : "Cloudflare"} Kokoro URL configured yet.`,
+    });
+  }
+  let healthUrl: string;
+  try {
+    const parsedUrl = new URL(rawUrl);
+    healthUrl = `${parsedUrl.origin}/health`;
+  } catch {
+    return c.json({ ok: false, detail: "Invalid URL format." });
+  }
+  const started = Date.now();
+  try {
+    const res = await fetch(healthUrl, { signal: AbortSignal.timeout(12_000) });
+    const ms = Date.now() - started;
+    if (res.ok) {
+      return c.json({ ok: true, detail: `Healthy (HTTP ${res.status}, ${ms} ms) via ${healthUrl}` });
+    }
+    return c.json({ ok: false, detail: `HTTP ${res.status} (${ms} ms) from ${healthUrl}` });
+  } catch (err) {
+    const ms = Date.now() - started;
+    return c.json({
+      ok: false,
+      detail: `${err instanceof Error ? err.message : "Network error"} (${ms} ms)`,
+    });
+  }
 });
 
 learningAiAdminRoutes.get("/admin/learning-ai/global-seeds", ...gate, async (c) => {

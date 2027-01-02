@@ -1,6 +1,6 @@
 import type { TTSResult, TTSService } from "@peebee/shared";
 import { getAiBinding, isAiConfigured } from "../../ai/binding.js";
-import { getLearnAiKeysDecrypted } from "../learning-ai-config.js";
+import { getLearnAiConfig, getLearnAiKeysDecrypted, type LearnAiConfig } from "../learning-ai-config.js";
 import { toSpokenNarration } from "./curriculum-fallback.js";
 import { findCachedMedia, saveMediaAsset, sha256Hex } from "./media-store.js";
 
@@ -22,15 +22,44 @@ export const TIER_MAX_CHUNK_CHARS: Readonly<Record<string, number>> = {
 const KOKORO_TIMEOUT_MS = 45_000;
 const KOKORO_RETRY_DELAY_MS = 2_500;
 
-export function kokoroConfig(): { url: string; apiKey: string; model: string } | null {
-  const base = (process.env.KOKORO_TTS_URL || process.env.KOKORO_API_URL || "").trim().replace(/\/+$/, "");
-  if (!base) return null;
-  const url = /\/v1\/audio\/speech$/.test(base) ? base : base + "/v1/audio/speech";
-  return {
-    url,
-    apiKey: (process.env.KOKORO_TTS_KEY || process.env.KOKORO_API_KEY || "").trim(),
-    model: (process.env.KOKORO_MODEL || "kokoro").trim(),
+export function resolveKokoroCandidates(
+  cfg?: Pick<LearnAiConfig, "kokoroBackend" | "kokoroRailwayUrl" | "kokoroCloudflareUrl"> | null,
+): Array<{ backend: string; url: string; apiKey: string; model: string }> {
+  const mode = cfg?.kokoroBackend ?? "railway";
+  const model = (process.env.KOKORO_MODEL || "kokoro").trim();
+  const toSpeechUrl = (raw: string) => {
+    const base = raw.trim().replace(/\/+$/, "");
+    if (!base) return "";
+    return /\/v1\/audio\/speech$/.test(base) ? base : `${base}/v1/audio/speech`;
   };
+  const railwayUrl = toSpeechUrl(cfg?.kokoroRailwayUrl || process.env.KOKORO_RAILWAY_URL || "");
+  const cloudflareUrl = toSpeechUrl(cfg?.kokoroCloudflareUrl || process.env.KOKORO_CLOUDFLARE_URL || "");
+  const legacyUrl = toSpeechUrl(process.env.KOKORO_TTS_URL || process.env.KOKORO_API_URL || "");
+  const railwayKey = (process.env.KOKORO_RAILWAY_KEY || process.env.KOKORO_TTS_KEY || process.env.KOKORO_API_KEY || "").trim();
+  const cloudflareKey = (process.env.KOKORO_CLOUDFLARE_KEY || process.env.KOKORO_TTS_KEY || process.env.KOKORO_API_KEY || "").trim();
+
+  const out: Array<{ backend: string; url: string; apiKey: string; model: string }> = [];
+  const push = (backend: string, url: string, apiKey: string) => {
+    if (url && !out.some((c) => c.url === url)) out.push({ backend, url, apiKey, model });
+  };
+
+  if (mode === "railway") {
+    push("railway", railwayUrl, railwayKey);
+    if (!railwayUrl) push("legacy", legacyUrl, railwayKey);
+  } else if (mode === "cloudflare") {
+    push("cloudflare", cloudflareUrl, cloudflareKey);
+    if (!cloudflareUrl) push("legacy", legacyUrl, cloudflareKey);
+  } else {
+    push("railway", railwayUrl, railwayKey);
+    push("cloudflare", cloudflareUrl, cloudflareKey);
+    push("legacy", legacyUrl, railwayKey || cloudflareKey);
+  }
+  return out;
+}
+
+export function kokoroConfig(): { url: string; apiKey: string; model: string } | null {
+  const first = resolveKokoroCandidates(null)[0];
+  return first ? { url: first.url, apiKey: first.apiKey, model: first.model } : null;
 }
 
 /** One request to the Kokoro server in its OpenAI-compatible shape (input, voice, lang_code, response_format). */
@@ -355,19 +384,36 @@ export class FourTierTTSService implements TTSService {
       }
 
       if (tier === "kokoro-onnx") {
-        const kokoro = kokoroConfig();
-        if (!kokoro) throw providerFailure("not configured (KOKORO_TTS_URL is not set)");
-        const headers: Record<string, string> = kokoro.apiKey ? { Authorization: "Bearer " + kokoro.apiKey } : {};
-        const call = () => fetchAudioEndpoint(kokoro.url, headers, kokoroRequestBody(text, kokoro.model), kokoroTimeout, controller.signal);
-        try {
-          return await call();
-        } catch (err) {
-          // A sleeping container answers 502/503 or drops the connection while it wakes: retry once.
-          const msg = err instanceof Error ? err.message : String(err);
-          if (/HTTP 401|HTTP 403|HTTP 4[0-9][0-9]/.test(msg) && !/HTTP 408|HTTP 429/.test(msg)) throw err;
-          await new Promise((r) => setTimeout(r, KOKORO_RETRY_DELAY_MS));
-          return call();
+        const cfg = await getLearnAiConfig().catch(() => null);
+        const candidates = resolveKokoroCandidates(cfg);
+        if (candidates.length === 0) {
+          throw providerFailure("not configured (no Kokoro Railway or Cloudflare URL set)");
         }
+        let lastErr: unknown = null;
+        for (const kokoro of candidates) {
+          const headers: Record<string, string> = kokoro.apiKey ? { Authorization: "Bearer " + kokoro.apiKey } : {};
+          const call = () => fetchAudioEndpoint(kokoro.url, headers, kokoroRequestBody(text, kokoro.model), kokoroTimeout, controller.signal);
+          try {
+            return await call();
+          } catch (err) {
+            lastErr = err;
+            // A sleeping container answers 502/503 or drops the connection while it wakes: retry once.
+            const msg = err instanceof Error ? err.message : String(err);
+            const isAuthOrClientErr = /HTTP 401|HTTP 403|HTTP 4[0-9][0-9]/.test(msg) && !/HTTP 408|HTTP 429/.test(msg);
+            if (!isAuthOrClientErr) {
+              try {
+                await new Promise((r) => setTimeout(r, KOKORO_RETRY_DELAY_MS));
+                return await call();
+              } catch (retryErr) {
+                lastErr = retryErr;
+              }
+            }
+            if (candidates.length > 1) {
+              console.warn(`Kokoro (${kokoro.backend}) failed, trying next configured backend:`, lastErr);
+            }
+          }
+        }
+        throw lastErr ?? providerFailure("all Kokoro backends failed");
       }
 
       if (tier === "kyutai-pocket") {
