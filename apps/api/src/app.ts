@@ -519,6 +519,8 @@ app.route("/api/learn", learnStudioRoutes);
 // apply requireAuth/adminGuard explicitly. Mount before orderRoutes' catch-all.
 app.route("/v1", paymentRoutes);
 app.route("/v1", practiceRoutes);
+app.route("/v1", imageProviderRoutes);
+app.route("/api", imageProviderRoutes);
 app.route("/v1", orderRoutes);
 app.route("/v1", relayRoutes);
 app.route("/v1", taxipressRoutes);
@@ -543,8 +545,6 @@ app.route("/v1", passengerRoutes);
 app.route("/v1", aiKeyRoutes);
 app.route("/v1", aiFeatureRoutes);
 app.route("/v1", learningAiAdminRoutes);
-app.route("/v1", imageProviderRoutes);
-app.route("/api", imageProviderRoutes);
 app.route("/v1", peebeeCourseStudioAdminRoutes);
 app.route("/v1/admin/learn-studio", adminProfessionalStudioRoutes);
 app.route("/v1/admin/learn-studio/media", videoMediaAdminRoutes);
