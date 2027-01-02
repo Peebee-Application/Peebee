@@ -34,6 +34,7 @@ import {
   isCustomerUiPractice,
 } from "../../lib/practice/mode";
 import {
+  isModuleOn,
   resolveHomeMenu,
   isPracticeMode,
   type HomeShortcut,
@@ -133,7 +134,12 @@ export function HomeSearch({ available }: { available: HomeShortcut[] }) {
     getCustomerSettingsSnapshot,
     () => null,
   )?.settings;
+  const world = isPracticeMode() ? "practice" : "live";
+  const spacesOn = isModuleOn("spaces", world, settings?.modules?.available);
+  const stayModuleOn = isModuleOn("spaces.stay", world, settings?.modules?.available);
   const stay =
+    spacesOn &&
+    stayModuleOn &&
     settings?.stay?.catalogueEnabled &&
     settings.spaces?.enabled &&
     resolveHomeMenu(settings.homeMenu).navigation.spacesEnabled &&
@@ -144,7 +150,7 @@ export function HomeSearch({ available }: { available: HomeShortcut[] }) {
     description: "Find verified doctors, clinics and book appointments",
     href: "/care",
     icon: "pill",
-    module: "buy.pharmacy",
+    module: "care",
   };
   const baseDirectory: HomeShortcut[] = stay
     ? [
@@ -155,13 +161,15 @@ export function HomeSearch({ available }: { available: HomeShortcut[] }) {
           description: "Browse hourly and overnight rooms",
           href: "/spaces/stay",
           icon: "store",
-          module: "spaces",
+          module: "spaces.stay",
         },
       ]
     : available;
-  const directory: HomeShortcut[] = baseDirectory.some((s) => s.href === "/care")
-    ? baseDirectory
-    : [...baseDirectory, careShortcut];
+  const directory: HomeShortcut[] =
+    isModuleOn("care", world, settings?.modules?.available) &&
+    !baseDirectory.some((s) => s.href === "/care")
+      ? [...baseDirectory, careShortcut]
+      : baseDirectory;
   const scope = "pb-search:" + isPracticeMode() + ":" + (user?.id ?? "guest");
   return (
     <Panel key={scope} scope={scope} remember={!!user} available={directory} />

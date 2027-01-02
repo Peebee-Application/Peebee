@@ -101,7 +101,7 @@ const originalMenu = (menu: HomeMenuSettings): MenuItem[] => [
   { id: "studio", label: "Studio", icon: Clapperboard, href: "/studio" },
   { id: "learn", label: menu.clusters.learn.label, icon: BookOpen, group: "learn", module: "learn" },
   { id: "hive", label: menu.clusters.hive.label, module: "hive", icon: BriefcaseBusiness, group: "hive" },
-  ...(menu.navigation.spacesEnabled ? [{ id: "spaces", label: menu.navigation.spacesLabel, icon: Building2, group: "spaces" as const }] : []),
+  ...(menu.navigation.spacesEnabled ? [{ id: "spaces", label: menu.navigation.spacesLabel, icon: Building2, group: "spaces" as const, module: "spaces" }] : []),
   { id: "care", label: "Care", icon: Stethoscope, group: "care" as const, module: "care" },
 ];
 
@@ -152,7 +152,7 @@ const staticSubmenuItems: Record<"shopping" | "food", MenuItem[]> = {
 const SPOTLIGHT_ICON: Record<SpotlightFilter, LucideIcon> = { foryou: Flame, following: Heart, creators: Clapperboard, market: Store, learn: GraduationCap, other: Compass };
 const spotlightItems = (menu: HomeMenuSettings): MenuItem[] => SPOTLIGHT_FILTERS.map((f) => ({ id: `sp-${f.id}`, label: f.id === "foryou" ? menu.navigation.exploreLabel : f.label, icon: SPOTLIGHT_ICON[f.id], href: "/spotlight", spotlight: f.id }));
 const SPACE_ICONS = [BedDouble, Home, Building2, Warehouse];
-const spaceItems: MenuItem[] = SPACE_PAGES.map((p, i) => ({ id: p.id, label: p.label, icon: SPACE_ICONS[i], href: `/spaces/${p.id}` }));
+const spaceItems: MenuItem[] = SPACE_PAGES.map((p, i) => ({ id: p.id, label: p.label, icon: SPACE_ICONS[i], href: `/spaces/${p.id}`, module: p.id === "stay" ? "spaces.stay" : "spaces" }));
 
 /** Learn's row. Levels (Sprouts, Basics, Academy, Campus, Skills) are chosen on Discover. */
 const learnItems: MenuItem[] = [
