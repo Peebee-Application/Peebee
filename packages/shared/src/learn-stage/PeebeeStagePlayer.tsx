@@ -481,7 +481,9 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       };
     }
 
-    if (!savedAudioUrl) {
+    const scriptText = currentSlide.audioScript?.trim() || "";
+    const isFrameOrCheckSlide = !currentSlide.lessonId && Boolean(scriptText);
+    if (!savedAudioUrl && !isFrameOrCheckSlide) {
       setIsPlaying(false);
       return;
     }
@@ -515,7 +517,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       if (cancelled) return;
       setAudioLoading(false);
       setIsPlaying(false);
-      showToast("Could not stream saved audio. Check your connection and try again.");
+      showToast("Could not stream audio. Check your connection and try again.");
     };
 
     audio.addEventListener("canplay", onCanPlay);
@@ -523,16 +525,37 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     audio.addEventListener("ended", onEnded);
     audio.addEventListener("error", onError);
 
-    void api.learnStudioAudioPlaybackUrl(savedAudioUrl,{courseId:course.id,lessonId:currentSlide.lessonId}).then(url=>{
+    const resolvePlayableUrl = async (): Promise<string | null> => {
+      if (savedAudioUrl) {
+        return api.learnStudioAudioPlaybackUrl(savedAudioUrl, {
+          courseId: course.id,
+          lessonId: currentSlide.lessonId,
+        });
+      }
+      const cacheKey = `${currentSlide.id}:${language}`;
+      const cachedUrl = ttsCacheRef.current.get(cacheKey);
+      if (cachedUrl) return cachedUrl;
+      const synth = await api.learnStudioSynthesizeTts({
+        text: scriptText.slice(0, 3800),
+        lang: language,
+      });
+      if (synth.audioUrl) {
+        ttsCacheRef.current.set(cacheKey, synth.audioUrl);
+        return synth.audioUrl;
+      }
+      return null;
+    };
+
+    void resolvePlayableUrl().then(url=>{
       if(cancelled)return;
-      if(!url)throw new Error("Saved audio is unavailable");
+      if(!url)throw new Error("Audio is unavailable");
       if (resuming && audio.getAttribute("src") === url && audio.paused && audio.currentTime > 0) {
         return audio.play();
       }
       audio.src=url;
       return audio.play();
     }).catch(()=>{
-      if(!cancelled){setAudioLoading(false);setIsPlaying(false);showToast("Saved audio access could not be verified. Check your connection and try again.");}
+      if(!cancelled){setAudioLoading(false);setIsPlaying(false);showToast("Audio could not be loaded. Check your connection and try again.");}
     });
 
     return () => {
@@ -549,7 +572,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       }
       stopPlaybackMedia();
     };
-  }, [isPlaying, currentSlide, voiceEngine, stopPlaybackMedia, showToast, silentCueIndex, course.id]);
+  }, [isPlaying, currentSlide, voiceEngine, stopPlaybackMedia, showToast, silentCueIndex, course.id, api, language]);
 
   const handleSelectQuizAnswer = (stageNumber: number, questionId: string, optionId: string) => {
     setAssessments((prev) => {
@@ -1320,6 +1343,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       {/* LESSON ROOM BOTTOM NAV: black Exit chevron + darker-gold section (Previous lesson · Play/Pause · Next lesson) */}
       {(() => {
         const hasSavedAudio = Boolean(currentSlide?.narrationPlayable !== false && currentSlide?.audioUrl);
+        const canSynthesizeFrameAudio = Boolean(!currentSlide?.lessonId && currentSlide?.audioScript?.trim());
         return (
           <LessonRoomNav
             exitHref={backHref}
@@ -1329,7 +1353,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
             nextDisabled={!hasNextLesson}
             playing={isPlaying}
             onTogglePlay={toggleNarration}
-            playDisabled={!hasSavedAudio}
+            playDisabled={!hasSavedAudio && !canSynthesizeFrameAudio}
             progress={shownNarrationProgress}
           />
         );
