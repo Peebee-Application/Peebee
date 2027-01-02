@@ -141,7 +141,7 @@ function renderSignatories(
   titleColor: string,
   fontBody: string,
 ): string {
-  const list = signatories.slice(0, 3);
+  const list = signatories.slice(0, 2);
   if (list.length === 0) return "";
   const span = endX - startX;
   const colW = span / list.length;

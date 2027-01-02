@@ -114,19 +114,28 @@ function qrAndIdBlock(
   ctx: ExtendedRenderContext,
   x: number,
   y: number,
-  align: "left" | "right" = "right",
-  size = 76,
+  align: "left" | "right" | "stacked" = "stacked",
+  size = 68,
 ): string {
-  const { config, certCode, verifyUrl, ink, muted, fonts, escapeXml, renderQrPlaceholder } = ctx;
+  const { config, certCode, verifyUrl, muted, fonts, escapeXml, renderQrPlaceholder } = ctx;
   if (!config.toggles.showQrCode && !config.toggles.showCertificateId) return "";
   const qr = config.toggles.showQrCode
     ? renderQrPlaceholder(x, y, size, certCode, "#141A24", "#FFFFFF", config.assets.qrDataUri)
     : "";
+  if (align === "stacked") {
+    const cx = x + size / 2;
+    const idY = config.toggles.showQrCode ? y + size + 16 : y + 14;
+    const idText = config.toggles.showCertificateId
+      ? `<text x="${cx}" y="${idY}" text-anchor="middle" fill="${muted}" font-family="${fonts.mono}" font-size="9.5" font-weight="700">${escapeXml(certCode)}</text>
+         <text x="${cx}" y="${idY + 13}" text-anchor="middle" fill="${muted}" font-family="${fonts.body}" font-size="8.2">${escapeXml(verifyUrl)}</text>`
+      : "";
+    return `${qr}${idText}`;
+  }
   const textX = align === "right" ? x - 14 : x + size + 14;
   const anchor = align === "right" ? "end" : "start";
   const idText = config.toggles.showCertificateId
-    ? `<text x="${textX}" y="${y + 30}" text-anchor="${anchor}" fill="${muted}" font-family="${fonts.mono}" font-size="11.5" font-weight="700">${escapeXml(certCode)}</text>
-       <text x="${textX}" y="${y + 48}" text-anchor="${anchor}" fill="${muted}" font-family="${fonts.body}" font-size="9.5">${escapeXml(verifyUrl)}</text>`
+    ? `<text x="${textX}" y="${y + 28}" text-anchor="${anchor}" fill="${muted}" font-family="${fonts.mono}" font-size="10.5" font-weight="700">${escapeXml(certCode)}</text>
+       <text x="${textX}" y="${y + 44}" text-anchor="${anchor}" fill="${muted}" font-family="${fonts.body}" font-size="9">${escapeXml(verifyUrl)}</text>`
     : "";
   return `${qr}${idText}`;
 }
@@ -216,8 +225,8 @@ export function renderExtendedCertificate(
             : ""}
         </g>
 
-        ${renderSignatories(config.signatories.slice(0, 2), 360, 990, 686, accent, primary, muted, fonts.body)}
-        ${qrAndIdBlock(ctx, W - 118, 696, "right", 68)}
+        ${renderSignatories(config.signatories.slice(0, 2), 340, 910, 686, accent, primary, muted, fonts.body)}
+        ${qrAndIdBlock(ctx, 1020, 626, "stacked", 68)}
       `,
     };
   }
@@ -257,18 +266,16 @@ export function renderExtendedCertificate(
         ${renderMultilineText(bodyLines, W / 2, 488, 25, `text-anchor="middle" fill="${muted}" font-family="${fonts.body}" font-size="16.5"`)}
         ${renderMultilineText(courseLines, W / 2, 542, 34, `text-anchor="middle" fill="${primary}" font-family="${fonts.display}" font-size="27" font-weight="700"`)}
 
-        ${renderSignatories(config.signatories.slice(0, 1), 150, 460, 676, muted, ink, muted, fonts.body)}
+        ${renderSignatories(config.signatories.slice(0, 1), 150, 440, 646, muted, ink, muted, fonts.body)}
         ${serratedBadge(W / 2, 668, 74, 62, 32, "#3B6CE3", "url(#na-gold)", "#003594", config.copy.badgeLabel || "PREMIUM", values.rating_label || "AWARD", "#141A24", escapeXml, "#0B46B5", "#E8C360")}
-        <g transform="translate(880, 676)">
-          <line x1="-110" y1="0" x2="110" y2="0" stroke="${muted}" stroke-width="1.4"/>
-          <text x="0" y="24" text-anchor="middle" fill="${ink}" font-family="${fonts.body}" font-size="14" font-weight="800" letter-spacing="1.2">${escapeXml(completionDate)}</text>
-          <text x="0" y="42" text-anchor="middle" fill="${muted}" font-family="${fonts.body}" font-size="11.5">DATE</text>
+        <g transform="translate(890, 646)">
+          ${config.signatories[1]
+            ? renderSignatories([config.signatories[1]], -140, 140, 0, muted, ink, muted, fonts.body)
+            : `<line x1="-110" y1="0" x2="110" y2="0" stroke="${muted}" stroke-width="1.4"/>
+               <text x="0" y="24" text-anchor="middle" fill="${ink}" font-family="${fonts.body}" font-size="14" font-weight="800" letter-spacing="1.2">${escapeXml(completionDate)}</text>
+               <text x="0" y="42" text-anchor="middle" fill="${muted}" font-family="${fonts.body}" font-size="11.5">DATE</text>`}
         </g>
-        ${config.toggles.showQrCode ? renderQrPlaceholder(42, 706, 70, ctx.certCode, "#0F172A", "#FFFFFF", config.assets.qrDataUri) : ""}
-        ${config.toggles.showCertificateId
-          ? `<text x="124" y="736" fill="${muted}" font-family="${fonts.mono}" font-size="11" font-weight="700">${escapeXml(ctx.certCode)}</text>
-             <text x="124" y="754" fill="${muted}" font-family="${fonts.body}" font-size="9.5">${escapeXml(ctx.verifyUrl)}</text>`
-          : ""}
+        ${qrAndIdBlock(ctx, 42, 722, "left", 62)}
       `,
     };
   }
@@ -312,8 +319,8 @@ export function renderExtendedCertificate(
         </g>
 
         ${serratedBadge(W / 2, 656, 58, 49, 32, "url(#gf-gold)", "url(#gf-gold)", "#8C6414", "", "", "#1F3643", escapeXml)}
-        ${renderSignatories(config.signatories.slice(0, 1), 760, 1020, 646, primary, ink, muted, fonts.body)}
-        ${config.toggles.showQrCode ? renderQrPlaceholder(W - 196, 672, 74, ctx.certCode, primary, "#FFFFFF", config.assets.qrDataUri) : ""}
+        ${renderSignatories(config.signatories.slice(0, 1), 710, 960, 646, primary, ink, muted, fonts.body)}
+        ${qrAndIdBlock(ctx, W - 210, 622, "stacked", 66)}
       `,
     };
   }
@@ -357,11 +364,11 @@ export function renderExtendedCertificate(
         ${renderMultilineText(bodyLines, W / 2, 558, 24, `text-anchor="middle" fill="${muted}" font-family="${fonts.body}" font-size="15.5"`)}
         ${renderMultilineText(courseLines, W / 2, 608, 32, `text-anchor="middle" fill="${primary}" font-family="${fonts.display}" font-size="24" font-weight="700"`)}
 
-        ${renderSignatories(config.signatories.slice(0, 2), 110, W - 110, 710, "#94A3B8", ink, muted, fonts.body)}
+        ${renderSignatories(config.signatories.slice(0, 2), 110, 930, 704, "#94A3B8", ink, muted, fonts.body)}
         ${config.toggles.showCertificateId
           ? `<text x="${W / 2}" y="${H - 16}" text-anchor="middle" fill="#FFFFFF" font-family="${fonts.mono}" font-size="11.5" font-weight="700" letter-spacing="1.4">${escapeXml(`${ctx.certCode}  •  ${ctx.verifyUrl}`)}</text>`
           : ""}
-        ${config.toggles.showQrCode ? renderQrPlaceholder(W - 118, 668, 72, ctx.certCode, primary, "#FFFFFF", config.assets.qrDataUri) : ""}
+        ${config.toggles.showQrCode ? renderQrPlaceholder(W - 134, 656, 74, ctx.certCode, primary, "#FFFFFF", config.assets.qrDataUri) : ""}
       `,
     };
   }
@@ -410,8 +417,9 @@ export function renderExtendedCertificate(
         ${renderMultilineText(courseLines, W / 2, 550, 36, `text-anchor="middle" fill="${primary}" font-family="${fonts.display}" font-size="27" font-weight="700"`)}
 
         ${serratedBadge(W / 2, 658, 60, 50, 22, primary, "url(#id-gold)", "#2A2620", "", "", primary, escapeXml, primary, accent)}
-        ${renderSignatories(config.signatories.slice(0, 2), 140, W - 140, 686, primary, ink, muted, fonts.display)}
-        ${qrAndIdBlock(ctx, W - 142, 616, "right", 68)}
+        ${renderSignatories(config.signatories.slice(0, 1), 130, 440, 686, primary, ink, muted, fonts.display)}
+        ${config.signatories[1] ? renderSignatories([config.signatories[1]], 690, 940, 686, primary, ink, muted, fonts.display) : ""}
+        ${qrAndIdBlock(ctx, 1004, 528, "stacked", 64)}
       `,
     };
   }
@@ -457,8 +465,9 @@ export function renderExtendedCertificate(
         ${renderMultilineText(courseLines, W / 2, 526, 36, `text-anchor="middle" fill="${primary}" font-family="${fonts.display}" font-size="27" font-weight="700"`)}
 
         ${serratedBadge(W / 2, 650, 56, 46, 26, "url(#cp-gold)", "url(#cp-gold)", "#8C6414", "", "", "#FFFFFF", escapeXml, "url(#cp-gold)", "#8C6414")}
-        ${renderSignatories(config.signatories.slice(0, 2), 140, W - 140, 672, primary, ink, muted, fonts.display)}
-        ${qrAndIdBlock(ctx, W - 154, 616, "right", 68)}
+        ${renderSignatories(config.signatories.slice(0, 1), 130, 440, 672, primary, ink, muted, fonts.display)}
+        ${config.signatories[1] ? renderSignatories([config.signatories[1]], 690, 940, 672, primary, ink, muted, fonts.display) : ""}
+        ${qrAndIdBlock(ctx, 1004, 610, "stacked", 64)}
       `,
     };
   }
@@ -573,8 +582,8 @@ export function renderExtendedCertificate(
         ${config.toggles.showScoreOrGrade && scoreLabel
           ? `<text x="${W / 2}" y="556" text-anchor="middle" fill="#D97706" font-family="${fonts.body}" font-size="15.5" font-weight="800">${escapeXml(`${scoreLabel}  •  ${completionDate}`)}</text>`
           : ""}
-        ${renderSignatories(config.signatories.slice(0, 1), 395, 795, 650, accent, ink, muted, fonts.body)}
-        ${qrAndIdBlock(ctx, 180, 624, "left", 68)}
+        ${renderSignatories(config.signatories.slice(0, 2), 310, 880, 650, accent, ink, muted, fonts.body)}
+        ${qrAndIdBlock(ctx, 182, 616, "stacked", 64)}
       `,
     };
   }
