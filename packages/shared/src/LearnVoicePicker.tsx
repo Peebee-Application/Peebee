@@ -12,6 +12,8 @@ export type LearnVoiceItem = {
   warmComment: string;
   sampleText: string;
   sampleUrl: string;
+  isCustom?: boolean;
+  engine?: "pocket-tts" | "elevenlabs";
 };
 
 const FALLBACK_VOICES: LearnVoiceItem[] = [
@@ -62,17 +64,20 @@ export function LearnVoicePicker({
   onChange,
   loadVoices,
   resolveUrl,
+  getAuthHeaders,
 }: {
   value: string;
   onChange: (voiceId: string) => void;
   loadVoices?: () => Promise<{ defaultVoiceId: string; voices: LearnVoiceItem[] }>;
   resolveUrl?: (path: string) => string;
+  getAuthHeaders?: () => Record<string, string>;
 }) {
   const [voices, setVoices] = useState<LearnVoiceItem[]>(FALLBACK_VOICES);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [sampleError, setSampleError] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!loadVoices) return;
@@ -102,6 +107,10 @@ export function LearnVoicePicker({
       audioRef.current.pause();
       audioRef.current = null;
     }
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
     setPlayingId(null);
     setLoadingId(null);
   };
@@ -114,7 +123,20 @@ export function LearnVoicePicker({
     }
     stopAudio();
     setLoadingId(voice.id);
-    const url = resolveUrl ? resolveUrl(voice.sampleUrl) : voice.sampleUrl;
+    let url = resolveUrl ? resolveUrl(voice.sampleUrl) : voice.sampleUrl;
+    if (voice.isCustom && getAuthHeaders) {
+      try {
+        const res = await fetch(url, { headers: getAuthHeaders() });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        url = URL.createObjectURL(blob);
+        blobUrlRef.current = url;
+      } catch {
+        stopAudio();
+        setSampleError(`Couldn't play ${voice.name}'s sample right now — try again in a moment.`);
+        return;
+      }
+    }
     const audio = new Audio(url);
     audioRef.current = audio;
 
@@ -182,9 +204,15 @@ export function LearnVoicePicker({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <span className="text-sm font-extrabold text-ink">{voice.name}</span>
-                    <span className="rounded-full bg-[rgb(var(--surface-muted))] px-2 py-0.5 text-[10px] font-bold text-ink-500">
-                      {voice.accent} · {voice.gender}
-                    </span>
+                    {voice.isCustom ? (
+                      <span className="rounded-full bg-gold/20 px-2 py-0.5 text-[10px] font-bold text-ink">
+                        {voice.engine === "elevenlabs" ? "ElevenLabs" : "Pocket Clone"}
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-[rgb(var(--surface-muted))] px-2 py-0.5 text-[10px] font-bold text-ink-500">
+                        {voice.accent} · {voice.gender}
+                      </span>
+                    )}
                   </div>
                   {selected && (
                     <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-gold text-ink-gold">

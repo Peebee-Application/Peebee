@@ -3,7 +3,7 @@
 import type { LearnStudioCourseDetail } from "@peebee/shared";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { LearnOneFormStudio } from "@peebee/shared/learn-one-form-studio";
-import { CourseCreationStudio } from "@peebee/shared/course-studio";
+import { CourseCreationStudio, VoiceCloningStudio } from "@peebee/shared/course-studio";
 import { learnCourseStudioAdapter } from "../../lib/course-studio-adapter";
 import { LearningCreator } from "@peebee/shared/learning-creator";
 import {
@@ -26,7 +26,13 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { PublishModal } from "../../components/learn-studio/PublishModal";
 import { ProfessionalProviderComposer, ProfessionalReviewPanel } from "../../components/learn-studio/ProfessionalProviderComposer";
 import { Chip, Notice, Skeleton, cardCls } from "../../components/ui";
-import { api, errorMessage } from "../../lib/api";
+import { api, errorMessage, getStoredToken } from "../../lib/api";
+
+const VOICE_API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000";
+const voiceAuthHeaders = (): Record<string, string> => {
+  const token = getStoredToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
 
 function StudioCourseEditor({ courseId }: { courseId: string }) {
   const [course, setCourse] = useState<LearnStudioCourseDetail | null>(null);
@@ -505,8 +511,50 @@ function CreateRouter() {
     return <StudioCourseEditor courseId={editCourseId} />;
   }
   const blueprintId=params.get("blueprint")||undefined;
+  const voicesMode = params.get("mode") === "voices" && providerHosted;
+  if (voicesMode) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-1.5 shadow-sm">
+          <Link
+            href="/create?studio=1"
+            className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-ink-500 transition hover:bg-[rgb(var(--surface-muted))] hover:text-ink"
+          >
+            Professional Studio
+          </Link>
+          <span className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2 text-xs font-bold text-ink shadow-sm">
+            <span>Voices</span>
+            <span className="rounded-full bg-black/15 px-1.5 py-0.5 text-[10px] font-bold text-ink">Pro</span>
+          </span>
+        </div>
+        <VoiceCloningStudio
+          apiBaseUrl={VOICE_API_BASE}
+          getAuthHeaders={voiceAuthHeaders}
+          mode="provider"
+        />
+      </div>
+    );
+  }
   if(blueprintId||params.get("studio")==="1"||(providerHosted&&params.get("explore")!=="1")){
-    return <ProfessionalProviderComposer initialTopic={params.get("topic")||""} draftId={blueprintId}/>;
+    return (
+      <div className="space-y-4">
+        {providerHosted && (
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-1.5 shadow-sm">
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2 text-xs font-bold text-ink shadow-sm">
+              Professional Studio
+            </span>
+            <Link
+              href="/create?mode=voices"
+              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-ink-500 transition hover:bg-[rgb(var(--surface-muted))] hover:text-ink"
+            >
+              <span>Voices</span>
+              <span className="rounded-full bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold">Pro</span>
+            </Link>
+          </div>
+        )}
+        <ProfessionalProviderComposer initialTopic={params.get("topic")||""} draftId={blueprintId}/>
+      </div>
+    );
   }
 
   return (
@@ -514,8 +562,26 @@ function CreateRouter() {
       adapter={learnCourseStudioAdapter}
       promptLabel="From Prompt"
       videoLabel="From Videos"
-      initialTab={params.get("mode") === "video" ? "video" : "prompt"}
+      initialTab={params.get("mode") === "video" ? "video" : params.get("mode") === "voices" && providerHosted ? "voices" : "prompt"}
       onCourseDraftReady={(id) => router.push(`/create?edit=${encodeURIComponent(id)}`)}
+      extraTabs={
+        providerHosted
+          ? [
+              {
+                id: "voices",
+                label: "Voices",
+                badge: "Pro",
+                render: () => (
+                  <VoiceCloningStudio
+                    apiBaseUrl={VOICE_API_BASE}
+                    getAuthHeaders={voiceAuthHeaders}
+                    mode="provider"
+                  />
+                ),
+              },
+            ]
+          : []
+      }
       promptTab={
         <>
           <Link className="mb-3 inline-flex min-h-10 items-center font-bold text-gold" href="/create?studio=1">

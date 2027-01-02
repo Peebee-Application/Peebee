@@ -13,6 +13,7 @@ import {
   GraduationCap,
   Layers,
   Loader2,
+  Mic,
   Play,
   RefreshCw,
   RotateCcw,
@@ -26,12 +27,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { SettingsPageShell } from "../../components/SettingsPageShell";
 import { Switch } from "../../components/ui/Switch";
 import { adminRequest, requestErrorMessage } from "../../lib/admin-request";
-import { VideoToCourseComposer } from "@peebee/shared/course-studio";
+import { getStoredToken } from "../../lib/api";
+import { VideoToCourseComposer, VoiceCloningStudio } from "@peebee/shared/course-studio";
 import { adminCourseStudioAdapter } from "../../lib/course-studio-adapter";
 import { ScheduledJobsTab } from "./ScheduledJobsTab";
 import { SchoolsTab } from "./SchoolsTab";
 
-type StudioTab = "courses" | "video" | "schools" | "jobs";
+const ADMIN_API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:10000";
+const adminVoiceAuthHeaders = (): Record<string, string> => {
+  const token = getStoredToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
+type StudioTab = "courses" | "video" | "voices" | "schools" | "jobs";
 type CourseDepth = "short" | "standard" | "deep";
 type MonetizationType = "free" | "paid" | "certificate_paid";
 
@@ -480,6 +488,7 @@ export default function PeebeeCourseStudioPage() {
             [
               { id: "courses", label: "Courses", icon: BookOpen },
               { id: "video", label: "From Videos", icon: Play },
+              { id: "voices", label: "Voices", icon: Mic },
               { id: "schools", label: "Schools", icon: GraduationCap },
               { id: "jobs", label: "Scheduled Jobs", icon: CalendarClock },
             ] as const
@@ -1062,6 +1071,14 @@ export default function PeebeeCourseStudioPage() {
             setActiveTab("courses");
             void loadAll(true);
           }}
+        />
+      )}
+
+      {activeTab === "voices" && (
+        <VoiceCloningStudio
+          apiBaseUrl={ADMIN_API_BASE}
+          getAuthHeaders={adminVoiceAuthHeaders}
+          mode="admin"
         />
       )}
 

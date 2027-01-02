@@ -34,6 +34,7 @@ import { studyRoutes } from "./study-routes.js";
 import { activeDeepPass, getDeepPassSettings, deepPassRoutes } from "./deep-pass.js";
 import { playCourseRoutes } from "./play-courses.js";
 import { videoToCourseRoutes } from "./video-to-course-routes.js";
+import { listAvailableCustomVoicesForUser, voiceCloningRoutes } from "./voice-cloning.js";
 import { visibleStudyLessons,studyRevision,lessonProgressPct } from "./study-plan.js";
 import {stageDraftSchema} from "./stage-draft-schema.js";
 import {
@@ -133,15 +134,21 @@ learnStudioRoutes.get("/config", async (c) => {
   });
 });
 
-// Curated narrator voices + permanently cached sample previews (public, CDN-cached).
-learnStudioRoutes.get("/voices", (c) => {
-  c.header("Cache-Control", "public, max-age=300");
+// Curated narrator voices + permanently cached sample previews.
+// Authenticated Learn Providers and Admins also receive their compiled custom cloned voices.
+learnStudioRoutes.get("/voices", async (c) => {
+  const viewer = await resolveOptionalAuth(c).catch(() => null);
+  const customVoices = viewer ? await listAvailableCustomVoicesForUser(viewer).catch(() => []) : [];
+  c.header("Cache-Control", viewer ? "private, max-age=60" : "public, max-age=300");
   return c.json({
     defaultVoiceId: DEFAULT_KOKORO_VOICE_ID,
-    voices: KOKORO_CURATED_VOICES.map((v) => ({
-      ...v,
-      sampleUrl: `/v1/learn/voices/${encodeURIComponent(v.id)}/sample`,
-    })),
+    voices: [
+      ...customVoices,
+      ...KOKORO_CURATED_VOICES.map((v) => ({
+        ...v,
+        sampleUrl: `/v1/learn/voices/${encodeURIComponent(v.id)}/sample`,
+      })),
+    ],
   });
 });
 
@@ -2424,6 +2431,8 @@ authed.post("/creator/payouts", async (c) => {
   return c.json(res, 201);
 });
 
+// Mount Voice Cloning Studio routes (/studio/voices/*) before /studio
+learnStudioRoutes.route("/studio/voices", voiceCloningRoutes);
 // Mount Professional Provider Studio routes (/studio/*)
 learnStudioRoutes.route("/studio", professionalStudioRoutes);
 // Mount Community, Feedback, Verified Reviews, Q&A, Shared Chat & Outcomes routes
