@@ -1,6 +1,8 @@
 import {
+  extractSubjectTerms,
   extractVisualQuery,
   isSafeHttpsUrl,
+  scoreVisualMatch,
   type ImageProviderAdapter,
   type ImageProviderCallOptions,
   type ImageProviderPayload,
@@ -16,12 +18,18 @@ export const smithsonianAdapter: ImageProviderAdapter = {
 
   async searchMedia(query: string, opts: ImageProviderCallOptions): Promise<ImageProviderPayload | null> {
     if (!opts.apiKey) return null;
-    const q = extractVisualQuery(query, 5);
+    const anchorTerms = extractSubjectTerms(opts.label || query);
+    const rawQuery = extractVisualQuery(query, 4);
+    const anchoredQuery =
+      anchorTerms.length > 0 && !anchorTerms.some((t) => rawQuery.toLowerCase().includes(t))
+        ? `${anchorTerms.slice(0, 2).join(" ")} ${rawQuery}`.trim()
+        : rawQuery;
+    const q = extractVisualQuery(anchoredQuery, 5);
     if (!q) return null;
     const params = new URLSearchParams({
       api_key: opts.apiKey,
       q: `${q} AND online_media_type:Images`,
-      rows: "8",
+      rows: "12",
     });
     const res = await fetch(`https://api.si.edu/openaccess/api/v1.0/search?${params.toString()}`, {
       signal: AbortSignal.timeout(opts.timeoutMs ?? 9_000),
@@ -47,27 +55,35 @@ export const smithsonianAdapter: ImageProviderAdapter = {
         }>;
       };
     };
-    for (const row of data.response?.rows ?? []) {
-      const desc = row.content?.descriptiveNonRepeating;
-      const media = desc?.online_media?.media?.find((m) => m.type === "Images" || m.thumbnail || m.content);
-      const url = media?.thumbnail || media?.content;
-      if (!url || !isSafeHttpsUrl(url) || opts.excludeUrls?.has(url)) continue;
-      return {
-        remoteUrl: url,
-        providerUsed: "smithsonian",
-        modelUsed: "smithsonian-openaccess-v1",
-        attribution: {
-          title: row.title || q,
-          author: row.content?.freetext?.name?.[0]?.content || desc?.data_source || "Smithsonian Institution",
-          date: row.content?.freetext?.date?.[0]?.content || null,
-          license: "CC0 Public Domain",
-          license_url: "https://creativecommons.org/publicdomain/zero/1.0/",
-          source_name: desc?.data_source ? `Smithsonian (${desc.data_source})` : "Smithsonian Open Access",
-          source_url: isSafeHttpsUrl(desc?.record_link) ? desc!.record_link! : "https://www.si.edu/openaccess",
-        },
-      };
-    }
-    return null;
+    const ranked = (data.response?.rows ?? [])
+      .map((row) => {
+        const desc = row.content?.descriptiveNonRepeating;
+        const media = desc?.online_media?.media?.find((m) => m.type === "Images" || m.thumbnail || m.content);
+        const url = media?.thumbnail || media?.content;
+        const score = scoreVisualMatch(`${row.title || ""} ${desc?.data_source || ""}`, anchorTerms);
+        return { row, desc, url, score };
+      })
+      .filter((entry) => Boolean(entry.url && isSafeHttpsUrl(entry.url) && !opts.excludeUrls?.has(entry.url!)))
+      .sort((a, b) => b.score - a.score);
+
+    const best = ranked[0];
+    if (!best || (anchorTerms.length > 0 && best.score === 0)) return null;
+
+    const { row, desc } = best;
+    return {
+      remoteUrl: best.url!,
+      providerUsed: "smithsonian",
+      modelUsed: "smithsonian-openaccess-v1",
+      attribution: {
+        title: row.title || q,
+        author: row.content?.freetext?.name?.[0]?.content || desc?.data_source || "Smithsonian Institution",
+        date: row.content?.freetext?.date?.[0]?.content || null,
+        license: "CC0 Public Domain",
+        license_url: "https://creativecommons.org/publicdomain/zero/1.0/",
+        source_name: desc?.data_source ? `Smithsonian (${desc.data_source})` : "Smithsonian Open Access",
+        source_url: isSafeHttpsUrl(desc?.record_link) ? desc!.record_link! : "https://www.si.edu/openaccess",
+      },
+    };
   },
 
   async testConnection(apiKey: string | null) {

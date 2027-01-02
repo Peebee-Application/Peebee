@@ -513,8 +513,29 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       setAudioLoading(false);
       setIsPlaying(false);
     };
+    const cacheKey = `${currentSlide.id}:${language}`;
+    let retriedExpiredCache = false;
+
     const onError = () => {
       if (cancelled) return;
+      if (!savedAudioUrl && !retriedExpiredCache && ttsCacheRef.current.has(cacheKey)) {
+        retriedExpiredCache = true;
+        ttsCacheRef.current.delete(cacheKey);
+        void resolvePlayableUrl(true)
+          .then((freshUrl) => {
+            if (cancelled || !freshUrl) throw new Error("Audio is unavailable");
+            audio.src = freshUrl;
+            return audio.play();
+          })
+          .catch(() => {
+            if (!cancelled) {
+              setAudioLoading(false);
+              setIsPlaying(false);
+              showToast("Could not stream audio. Check your connection and try again.");
+            }
+          });
+        return;
+      }
       setAudioLoading(false);
       setIsPlaying(false);
       showToast("Could not stream audio. Check your connection and try again.");
@@ -525,16 +546,17 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     audio.addEventListener("ended", onEnded);
     audio.addEventListener("error", onError);
 
-    const resolvePlayableUrl = async (): Promise<string | null> => {
+    const resolvePlayableUrl = async (forceRefresh = false): Promise<string | null> => {
       if (savedAudioUrl) {
         return api.learnStudioAudioPlaybackUrl(savedAudioUrl, {
           courseId: course.id,
           lessonId: currentSlide.lessonId,
         });
       }
-      const cacheKey = `${currentSlide.id}:${language}`;
-      const cachedUrl = ttsCacheRef.current.get(cacheKey);
-      if (cachedUrl) return cachedUrl;
+      if (!forceRefresh) {
+        const cachedUrl = ttsCacheRef.current.get(cacheKey);
+        if (cachedUrl) return cachedUrl;
+      }
       const synth = await api.learnStudioSynthesizeTts({
         text: scriptText.slice(0, 3800),
         lang: language,
@@ -554,8 +576,17 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       }
       audio.src=url;
       return audio.play();
-    }).catch(()=>{
-      if(!cancelled){setAudioLoading(false);setIsPlaying(false);showToast("Audio could not be loaded. Check your connection and try again.");}
+    }).catch((err: unknown)=>{
+      if(cancelled)return;
+      setAudioLoading(false);
+      const status = (err as { status?: number } | null)?.status;
+      if (status === 401 && !savedAudioUrl) {
+        setVoiceEngine("silent");
+        showToast("Sign in to hear voiced narration — showing synced captions.");
+        return;
+      }
+      setIsPlaying(false);
+      showToast("Audio could not be loaded. Check your connection and try again.");
     });
 
     return () => {

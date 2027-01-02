@@ -1,6 +1,8 @@
 import {
+  extractSubjectTerms,
   extractVisualQuery,
   isSafeHttpsUrl,
+  scoreVisualMatch,
   type ImageProviderAdapter,
   type ImageProviderCallOptions,
   type ImageProviderPayload,
@@ -16,11 +18,17 @@ export const openverseAdapter: ImageProviderAdapter = {
   mode: "archival",
 
   async searchMedia(query: string, opts: ImageProviderCallOptions): Promise<ImageProviderPayload | null> {
-    const q = extractVisualQuery(query, 5);
+    const anchorTerms = extractSubjectTerms(opts.label || query);
+    const rawQuery = extractVisualQuery(query, 4);
+    const anchoredQuery =
+      anchorTerms.length > 0 && !anchorTerms.some((t) => rawQuery.toLowerCase().includes(t))
+        ? `${anchorTerms.slice(0, 2).join(" ")} ${rawQuery}`.trim()
+        : rawQuery;
+    const q = extractVisualQuery(anchoredQuery, 5);
     if (!q) return null;
     const params = new URLSearchParams({
       q,
-      page_size: "8",
+      page_size: "12",
       license_type: "commercial",
     });
     const headers: Record<string, string> = {
@@ -49,25 +57,33 @@ export const openverseAdapter: ImageProviderAdapter = {
         foreign_landing_url?: string;
       }>;
     };
-    for (const item of data.results ?? []) {
-      const url = item.url || item.thumbnail;
-      if (!url || !isSafeHttpsUrl(url) || opts.excludeUrls?.has(url)) continue;
-      const license = [item.license?.toUpperCase(), item.license_version].filter(Boolean).join(" ") || "CC Commercial";
-      return {
-        remoteUrl: url,
-        providerUsed: "openverse",
-        modelUsed: "openverse-v1",
-        attribution: {
-          title: item.title || q,
-          author: item.creator || "Openverse Contributor",
-          license,
-          license_url: isSafeHttpsUrl(item.license_url) ? item.license_url : null,
-          source_name: item.source ? `Openverse (${item.source})` : "Openverse",
-          source_url: isSafeHttpsUrl(item.foreign_landing_url) ? item.foreign_landing_url : "https://openverse.org",
-        },
-      };
-    }
-    return null;
+    const ranked = (data.results ?? [])
+      .map((item) => {
+        const url = item.url || item.thumbnail;
+        const score = scoreVisualMatch(`${item.title || ""} ${item.foreign_landing_url || ""}`, anchorTerms);
+        return { item, url, score };
+      })
+      .filter((entry) => Boolean(entry.url && isSafeHttpsUrl(entry.url) && !opts.excludeUrls?.has(entry.url!)))
+      .sort((a, b) => b.score - a.score);
+
+    const best = ranked[0];
+    if (!best || (anchorTerms.length > 0 && best.score === 0)) return null;
+
+    const item = best.item;
+    const license = [item.license?.toUpperCase(), item.license_version].filter(Boolean).join(" ") || "CC Commercial";
+    return {
+      remoteUrl: best.url!,
+      providerUsed: "openverse",
+      modelUsed: "openverse-v1",
+      attribution: {
+        title: item.title || q,
+        author: item.creator || "Openverse Contributor",
+        license,
+        license_url: isSafeHttpsUrl(item.license_url) ? item.license_url : null,
+        source_name: item.source ? `Openverse (${item.source})` : "Openverse",
+        source_url: isSafeHttpsUrl(item.foreign_landing_url) ? item.foreign_landing_url : "https://openverse.org",
+      },
+    };
   },
 
   async testConnection(apiKey: string | null) {

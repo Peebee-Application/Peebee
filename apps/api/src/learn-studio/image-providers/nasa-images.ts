@@ -1,6 +1,8 @@
 import {
+  extractSubjectTerms,
   extractVisualQuery,
   isSafeHttpsUrl,
+  scoreVisualMatch,
   type ImageProviderAdapter,
   type ImageProviderCallOptions,
   type ImageProviderPayload,
@@ -16,12 +18,18 @@ export const nasaImagesAdapter: ImageProviderAdapter = {
   mode: "archival",
 
   async searchMedia(query: string, opts: ImageProviderCallOptions): Promise<ImageProviderPayload | null> {
-    const q = extractVisualQuery(query, 5);
+    const anchorTerms = extractSubjectTerms(opts.label || query);
+    const rawQuery = extractVisualQuery(query, 4);
+    const anchoredQuery =
+      anchorTerms.length > 0 && !anchorTerms.some((t) => rawQuery.toLowerCase().includes(t))
+        ? `${anchorTerms.slice(0, 2).join(" ")} ${rawQuery}`.trim()
+        : rawQuery;
+    const q = extractVisualQuery(anchoredQuery, 5);
     if (!q) return null;
     const params = new URLSearchParams({
       q,
       media_type: "image",
-      page_size: "6",
+      page_size: "10",
     });
     const res = await fetch(`https://images-api.nasa.gov/search?${params.toString()}`, {
       signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
@@ -36,34 +44,42 @@ export const nasaImagesAdapter: ImageProviderAdapter = {
             center?: string;
             date_created?: string;
             photographer?: string;
+            description?: string;
           }>;
           links?: Array<{ href?: string; rel?: string; render?: string }>;
         }>;
       };
     };
-    for (const item of data.collection?.items ?? []) {
-      const link = item.links?.find((l) => l.rel === "preview" && isSafeHttpsUrl(l.href));
-      const url = link?.href;
-      if (!url || opts.excludeUrls?.has(url)) continue;
-      const meta = item.data?.[0];
-      return {
-        remoteUrl: url,
-        providerUsed: "nasa_images",
-        modelUsed: "nasa-images-api",
-        attribution: {
-          title: meta?.title || q,
-          author: meta?.photographer || meta?.center || "NASA",
-          date: meta?.date_created?.slice(0, 10) || null,
-          license: "Public Domain (NASA)",
-          license_url: "https://www.nasa.gov/multimedia/guidelines/index.html",
-          source_name: "NASA Image Library",
-          source_url: meta?.nasa_id
-            ? `https://images.nasa.gov/details/${encodeURIComponent(meta.nasa_id)}`
-            : "https://images.nasa.gov",
-        },
-      };
-    }
-    return null;
+    const ranked = (data.collection?.items ?? [])
+      .map((item) => {
+        const link = item.links?.find((l) => l.rel === "preview" && isSafeHttpsUrl(l.href));
+        const meta = item.data?.[0];
+        const score = scoreVisualMatch(`${meta?.title || ""} ${meta?.description || ""}`, anchorTerms);
+        return { url: link?.href, meta, score };
+      })
+      .filter((entry) => Boolean(entry.url && !opts.excludeUrls?.has(entry.url!)))
+      .sort((a, b) => b.score - a.score);
+
+    const best = ranked[0];
+    if (!best || (anchorTerms.length > 0 && best.score === 0)) return null;
+
+    const meta = best.meta;
+    return {
+      remoteUrl: best.url!,
+      providerUsed: "nasa_images",
+      modelUsed: "nasa-images-api",
+      attribution: {
+        title: meta?.title || q,
+        author: meta?.photographer || meta?.center || "NASA",
+        date: meta?.date_created?.slice(0, 10) || null,
+        license: "Public Domain (NASA)",
+        license_url: "https://www.nasa.gov/multimedia/guidelines/index.html",
+        source_name: "NASA Image Library",
+        source_url: meta?.nasa_id
+          ? `https://images.nasa.gov/details/${encodeURIComponent(meta.nasa_id)}`
+          : "https://images.nasa.gov",
+      },
+    };
   },
 
   async testConnection() {

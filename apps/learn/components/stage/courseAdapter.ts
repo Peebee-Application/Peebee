@@ -100,6 +100,10 @@ function lessonSlideToV2(
   const resolvedUrl = resolveMediaUrl(rawImg);
 
   const photo=lesson.content.imageSources?.find(source=>source.url===rawImg);
+  const attr = lesson.mediaAttribution;
+  const formattedAttr = attr
+    ? `${attr.title}${attr.author ? ` — ${attr.author}` : ""}${attr.license ? ` (${attr.license})` : ""}${attr.source_name ? ` · ${attr.source_name}` : ""}`
+    : undefined;
   const media: MediaAsset | undefined = slide.media
     ? {
         ...slide.media,
@@ -107,13 +111,19 @@ function lessonSlideToV2(
       }
     : resolvedUrl
       ? {
-          kind: photo?"stock":"ai_generated",
+          kind: photo || attr ? "stock" : "ai_generated",
           url: resolvedUrl,
-          alt: photo?.alt||slide.visualPrompt || slide.heading || lesson.title,
+          alt: photo?.alt || attr?.title || slide.visualPrompt || slide.heading || lesson.title,
           focalPoint: { x: 50, y: 50 },
-          sourceProvider: photo?photo.id.startsWith("met-")?"met-open-access":"wikimedia":"studio-curated",
-          licenseUrl:photo?.licenseUrl,
-          attribution: photo?.attribution??(lesson.mediaProvider ? `Visual via ${lesson.mediaProvider}` : undefined),
+          sourceProvider: photo
+            ? photo.id.startsWith("met-")
+              ? "met-open-access"
+              : "wikimedia"
+            : attr?.source_name
+              ? (lesson.mediaProvider as MediaAsset["sourceProvider"]) || "studio-curated"
+              : "studio-curated",
+          licenseUrl: photo?.licenseUrl ?? attr?.license_url ?? undefined,
+          attribution: photo?.attribution ?? formattedAttr ?? (lesson.mediaProvider ? `Visual via ${lesson.mediaProvider}` : undefined),
         }
       : undefined;
 
@@ -246,15 +256,19 @@ export function courseDetailToStageData(
   const rawCover = detail.coverImageUrl || allLessons[0]?.mediaUrl;
   const coverPhoto = allLessons.flatMap(l=>l.content.imageSources??[]).find(source=>source.url===rawCover);
   const coverUrl = resolveMediaUrl(rawCover);
+  const coverAttr = detail.coverAttribution;
+  const formattedCoverAttr = coverAttr
+    ? `${coverAttr.title}${coverAttr.author ? ` — ${coverAttr.author}` : ""}${coverAttr.license ? ` (${coverAttr.license})` : ""}${coverAttr.source_name ? ` · ${coverAttr.source_name}` : ""}`
+    : undefined;
   const coverMedia: MediaAsset | undefined = coverUrl
     ? {
-        kind: coverPhoto ? "stock" : "ai_generated",
+        kind: coverPhoto || coverAttr ? "stock" : "ai_generated",
         url: coverUrl,
-        alt: coverPhoto?.alt || detail.title,
+        alt: coverPhoto?.alt || coverAttr?.title || detail.title,
         focalPoint: { x: 50, y: 45 },
         sourceProvider: coverPhoto ? (coverPhoto.id.startsWith("met-")?"met-open-access":"wikimedia") : "studio-curated",
-        attribution: coverPhoto?.attribution || (detail.coverProvider ? `Visual via ${detail.coverProvider}` : undefined),
-        licenseUrl: coverPhoto?.licenseUrl,
+        attribution: coverPhoto?.attribution || formattedCoverAttr || (detail.coverProvider ? `Visual via ${detail.coverProvider}` : undefined),
+        licenseUrl: coverPhoto?.licenseUrl ?? coverAttr?.license_url ?? undefined,
       }
     : undefined;
 

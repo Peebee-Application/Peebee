@@ -1,6 +1,8 @@
 import {
+  extractSubjectTerms,
   extractVisualQuery,
   isSafeHttpsUrl,
+  scoreVisualMatch,
   type ImageProviderAdapter,
   type ImageProviderCallOptions,
   type ImageProviderPayload,
@@ -13,12 +15,18 @@ export const pexelsAdapter: ImageProviderAdapter = {
 
   async searchMedia(query: string, opts: ImageProviderCallOptions): Promise<ImageProviderPayload | null> {
     if (!opts.apiKey) return null;
-    const q = extractVisualQuery(query, 5);
+    const anchorTerms = extractSubjectTerms(opts.label || query);
+    const rawQuery = extractVisualQuery(query, 4);
+    const anchoredQuery =
+      anchorTerms.length > 0 && !anchorTerms.some((t) => rawQuery.toLowerCase().includes(t))
+        ? `${anchorTerms.slice(0, 2).join(" ")} ${rawQuery}`.trim()
+        : rawQuery;
+    const q = extractVisualQuery(anchoredQuery, 5);
     if (!q) return null;
     const params = new URLSearchParams({
       query: q,
       orientation: "landscape",
-      per_page: "6",
+      per_page: "12",
     });
     const res = await fetch(`https://api.pexels.com/v1/search?${params.toString()}`, {
       headers: { Authorization: opts.apiKey },
@@ -34,24 +42,31 @@ export const pexelsAdapter: ImageProviderAdapter = {
         src?: { large?: string; large2x?: string; medium?: string };
       }>;
     };
-    for (const photo of data.photos ?? []) {
-      const url = photo.src?.large || photo.src?.medium;
-      if (!url || !isSafeHttpsUrl(url) || opts.excludeUrls?.has(url)) continue;
-      return {
-        remoteUrl: url,
-        providerUsed: "pexels",
-        modelUsed: "pexels-search-v1",
-        attribution: {
-          title: photo.alt || q,
-          author: photo.photographer || "Pexels Photographer",
-          license: "Pexels License",
-          license_url: "https://www.pexels.com/license/",
-          source_name: "Pexels",
-          source_url: photo.url || "https://www.pexels.com",
-        },
-      };
-    }
-    return null;
+    const ranked = (data.photos ?? [])
+      .map((photo) => {
+        const url = photo.src?.large || photo.src?.medium;
+        const score = scoreVisualMatch(`${photo.alt || ""} ${photo.url || ""}`, anchorTerms);
+        return { photo, url, score };
+      })
+      .filter((entry) => Boolean(entry.url && isSafeHttpsUrl(entry.url) && !opts.excludeUrls?.has(entry.url!)))
+      .sort((a, b) => b.score - a.score);
+
+    const best = ranked[0];
+    if (!best || (anchorTerms.length > 0 && best.score === 0)) return null;
+
+    return {
+      remoteUrl: best.url!,
+      providerUsed: "pexels",
+      modelUsed: "pexels-search-v1",
+      attribution: {
+        title: best.photo.alt || q,
+        author: best.photo.photographer || "Pexels Photographer",
+        license: "Pexels License",
+        license_url: "https://www.pexels.com/license/",
+        source_name: "Pexels",
+        source_url: best.photo.url || "https://www.pexels.com",
+      },
+    };
   },
 
   async testConnection(apiKey: string | null) {

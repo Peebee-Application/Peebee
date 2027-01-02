@@ -1,6 +1,8 @@
 import {
+  extractSubjectTerms,
   extractVisualQuery,
   isSafeHttpsUrl,
+  scoreVisualMatch,
   type ImageProviderAdapter,
   type ImageProviderCallOptions,
   type ImageProviderPayload,
@@ -17,7 +19,13 @@ export const europeanaAdapter: ImageProviderAdapter = {
 
   async searchMedia(query: string, opts: ImageProviderCallOptions): Promise<ImageProviderPayload | null> {
     if (!opts.apiKey) return null;
-    const q = extractVisualQuery(query, 5);
+    const anchorTerms = extractSubjectTerms(opts.label || query);
+    const rawQuery = extractVisualQuery(query, 4);
+    const anchoredQuery =
+      anchorTerms.length > 0 && !anchorTerms.some((t) => rawQuery.toLowerCase().includes(t))
+        ? `${anchorTerms.slice(0, 2).join(" ")} ${rawQuery}`.trim()
+        : rawQuery;
+    const q = extractVisualQuery(anchoredQuery, 5);
     if (!q) return null;
     const params = new URLSearchParams({
       wskey: opts.apiKey,
@@ -25,7 +33,7 @@ export const europeanaAdapter: ImageProviderAdapter = {
       media: "true",
       qf: "TYPE:IMAGE",
       reusability: "open",
-      rows: "8",
+      rows: "12",
     });
     const res = await fetch(`https://api.europeana.eu/record/v2/search.json?${params.toString()}`, {
       signal: AbortSignal.timeout(opts.timeoutMs ?? 9_000),
@@ -43,26 +51,34 @@ export const europeanaAdapter: ImageProviderAdapter = {
         guid?: string;
       }>;
     };
-    for (const item of data.items ?? []) {
-      const url = item.edmPreview?.[0] || item.edmIsShownBy?.[0];
-      if (!url || !isSafeHttpsUrl(url) || opts.excludeUrls?.has(url)) continue;
-      const rightsUrl = item.rights?.[0];
-      return {
-        remoteUrl: url,
-        providerUsed: "europeana",
-        modelUsed: "europeana-search-v2",
-        attribution: {
-          title: item.title?.[0] || q,
-          author: item.dcCreator?.[0] || item.dataProvider?.[0] || "Europeana Archive",
-          date: item.year?.[0] || null,
-          license: "Europeana Open Reuse",
-          license_url: isSafeHttpsUrl(rightsUrl) ? rightsUrl! : null,
-          source_name: item.dataProvider?.[0] ? `Europeana (${item.dataProvider[0]})` : "Europeana",
-          source_url: isSafeHttpsUrl(item.guid) ? item.guid! : "https://www.europeana.eu",
-        },
-      };
-    }
-    return null;
+    const ranked = (data.items ?? [])
+      .map((item) => {
+        const url = item.edmPreview?.[0] || item.edmIsShownBy?.[0];
+        const score = scoreVisualMatch(`${item.title?.[0] || ""} ${item.dcCreator?.[0] || ""}`, anchorTerms);
+        return { item, url, score };
+      })
+      .filter((entry) => Boolean(entry.url && isSafeHttpsUrl(entry.url) && !opts.excludeUrls?.has(entry.url!)))
+      .sort((a, b) => b.score - a.score);
+
+    const best = ranked[0];
+    if (!best || (anchorTerms.length > 0 && best.score === 0)) return null;
+
+    const item = best.item;
+    const rightsUrl = item.rights?.[0];
+    return {
+      remoteUrl: best.url!,
+      providerUsed: "europeana",
+      modelUsed: "europeana-search-v2",
+      attribution: {
+        title: item.title?.[0] || q,
+        author: item.dcCreator?.[0] || item.dataProvider?.[0] || "Europeana Archive",
+        date: item.year?.[0] || null,
+        license: "Europeana Open Reuse",
+        license_url: isSafeHttpsUrl(rightsUrl) ? rightsUrl! : null,
+        source_name: item.dataProvider?.[0] ? `Europeana (${item.dataProvider[0]})` : "Europeana",
+        source_url: isSafeHttpsUrl(item.guid) ? item.guid! : "https://www.europeana.eu",
+      },
+    };
   },
 
   async testConnection(apiKey: string | null) {
