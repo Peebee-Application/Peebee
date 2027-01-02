@@ -617,17 +617,17 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
                   )}
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase ${
-                      isNegative
-                        ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                        : isPositive
-                          ? "bg-[#1B7A4E]/15 text-[#1B7A4E] dark:text-[#3EC480]"
-                          : subtlePill
-                    }`}
-                  >
-                    {isNegative ? "✗ Myth" : isPositive ? "✓ Fact" : item.badge || `Point ${idx + 1}`}
-                  </span>
+                  {(isNegative || isPositive) && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase ${
+                        isNegative
+                          ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                          : "bg-[#1B7A4E]/15 text-[#1B7A4E] dark:text-[#3EC480]"
+                      }`}
+                    >
+                      {isNegative ? "✗ Myth" : "✓ Fact"}
+                    </span>
+                  )}
                   <h3 className="text-[15px] font-bold leading-snug">{item.title}</h3>
                   {item.subtitle && (
                     <p className={`text-[13px] leading-relaxed ${mutedText}`}>{item.subtitle}</p>
