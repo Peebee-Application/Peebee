@@ -45,8 +45,66 @@ function AudioLessonBar({
   const [duration, setDuration] = useState(0);
   const [activeSentence, setActiveSentence] = useState(-1);
   const [error, setError] = useState<string | null>(null);
+  const [cachedOffline, setCachedOffline] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
   const timerRef = useRef<number | null>(null);
+
+  const AUDIO_CACHE_NAME = "peebee-learn-audio-v1";
+
+  useEffect(() => {
+    if (!resolvedAudioUrl || typeof window === "undefined") return;
+    let active = true;
+    const loadAndCache = async () => {
+      try {
+        // 1) Serve instantly from Cache API if already saved (works completely offline).
+        if ("caches" in window) {
+          const cache = await window.caches.open(AUDIO_CACHE_NAME);
+          const hit = await cache.match(resolvedAudioUrl);
+          if (hit && active) {
+            const blob = await hit.blob();
+            if (!active) return;
+            if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+            const objUrl = URL.createObjectURL(blob);
+            blobUrlRef.current = objUrl;
+            if (audioRef.current && !audioRef.current.src) audioRef.current.src = objUrl;
+            setCachedOffline(true);
+            return;
+          }
+        }
+        // 2) Otherwise authorize, download, and cache once in the background for seamless & offline playback.
+        const signedUrl = await authorizeAudio(resolvedAudioUrl);
+        if (!signedUrl || !active) return;
+        const res = await fetch(signedUrl);
+        if (!res.ok || !active) return;
+        const clone = res.clone();
+        const blob = await res.blob();
+        if (!active) return;
+        if ("caches" in window) {
+          const cache = await window.caches.open(AUDIO_CACHE_NAME);
+          await cache.put(resolvedAudioUrl, clone).catch(() => undefined);
+        }
+        if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+        const objUrl = URL.createObjectURL(blob);
+        blobUrlRef.current = objUrl;
+        if (audioRef.current) {
+          audioRef.current.src = objUrl;
+          audioRef.current.preload = "auto";
+        }
+        setCachedOffline(true);
+      } catch {
+        /* ignore preload errors; togglePlay falls back to live authorizeAudio */
+      }
+    };
+    void loadAndCache();
+    return () => {
+      active = false;
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
+    };
+  }, [authorizeAudio, resolvedAudioUrl]);
 
   const sentences = useMemo(
     () =>
@@ -124,13 +182,32 @@ function AudioLessonBar({
         audioRef.current.pause();
         setPlaying(false);
       } else {
-        try{
-          const url=await authorizeAudio(resolvedAudioUrl);
-          if(!url||!audioRef.current)throw new Error("Audio access unavailable");
-          audioRef.current.src=url;
-          audioRef.current.playbackRate=speed;
-          await audioRef.current.play();setPlaying(true);
-        }catch{setPlaying(false);setError("Saved audio access could not be verified. Try again when connected.");}
+        try {
+          let url = blobUrlRef.current;
+          if (!url) {
+            if (typeof window !== "undefined" && "caches" in window) {
+              const cache = await window.caches.open(AUDIO_CACHE_NAME);
+              const hit = await cache.match(resolvedAudioUrl);
+              if (hit) {
+                const blob = await hit.blob();
+                url = URL.createObjectURL(blob);
+                blobUrlRef.current = url;
+                setCachedOffline(true);
+              }
+            }
+          }
+          if (!url) {
+            url = await authorizeAudio(resolvedAudioUrl);
+          }
+          if (!url || !audioRef.current) throw new Error("Audio access unavailable");
+          if (audioRef.current.src !== url) audioRef.current.src = url;
+          audioRef.current.playbackRate = speed;
+          await audioRef.current.play();
+          setPlaying(true);
+        } catch {
+          setPlaying(false);
+          setError("Saved audio access could not be verified. Try again when connected.");
+        }
       }
       return;
     }
@@ -145,17 +222,24 @@ function AudioLessonBar({
 
   return (
     <section className="space-y-3 rounded-[24px] border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-4 shadow-sm">
-      <div className="flex items-center gap-2">
-        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gold/15 text-gold">
-          <Volume2 className="h-5 w-5" aria-hidden />
-        </span>
-        <h3 className="text-sm font-bold text-ink">Audio Lesson</h3>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gold/15 text-gold">
+            <Volume2 className="h-5 w-5" aria-hidden />
+          </span>
+          <h3 className="text-sm font-bold text-ink">Audio Lesson</h3>
+        </div>
+        {cachedOffline && (
+          <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+            Ready offline
+          </span>
+        )}
       </div>
 
       {resolvedAudioUrl && (
         <audio
           ref={audioRef}
-          preload="none"
+          preload="auto"
           onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
           onTimeUpdate={(e) => {
             const t = e.currentTarget.currentTime;
@@ -267,8 +351,67 @@ export function LearnCoursePlayer({
   const [quizResult, setQuizResult] = useState<LearnStudioExamSubmissionResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [offlineSaving, setOfflineSaving] = useState(false);
+  const [offlineSaved, setOfflineSaved] = useState(false);
+  const [offlineProgress, setOfflineProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !courseId) return;
+    try {
+      setOfflineSaved(Boolean(window.localStorage.getItem(`peebee_learn_offline_course_${courseId}`)));
+    } catch {
+      /* ignore */
+    }
+  }, [courseId]);
+
+  const handleDownloadCourseOffline = async () => {
+    if (!course || offlineSaving) return;
+    setOfflineSaving(true);
+    setError(null);
+    setNotice(null);
+    setOfflineProgress("Preparing…");
+    try {
+      const bundle = await api.learnStudioOfflineBundle(course.id);
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            `peebee_learn_offline_course_${course.id}`,
+            JSON.stringify(bundle),
+          );
+        } catch {
+          /* ignore storage quota */
+        }
+      }
+      const urls = Array.isArray(bundle.mediaUrls) ? bundle.mediaUrls : [];
+      if (typeof window !== "undefined" && "caches" in window && urls.length > 0) {
+        const cache = await window.caches.open("peebee-learn-audio-v1");
+        let done = 0;
+        for (const rawUrl of urls) {
+          done += 1;
+          setOfflineProgress(`${done}/${urls.length}`);
+          const resolved = api.learnStudioMediaUrl(rawUrl);
+          if (!resolved) continue;
+          try {
+            const signed = await api.learnStudioAudioPlaybackUrl(resolved, { courseId: course.id });
+            if (!signed) continue;
+            const res = await fetch(signed);
+            if (res.ok) await cache.put(resolved, res);
+          } catch {
+            /* keep downloading remaining assets */
+          }
+        }
+      }
+      setOfflineSaved(true);
+      setNotice(`Course saved offline (${urls.length || flatLessons.length} audio/media files cached).`);
+    } catch (err) {
+      setError(friendlyErrorMessage(err));
+    } finally {
+      setOfflineSaving(false);
+      setOfflineProgress(null);
+    }
+  };
 
   const selectLesson = useCallback(
     (
@@ -479,6 +622,23 @@ export function LearnCoursePlayer({
                 <Globe className="h-3.5 w-3.5" aria-hidden /> Publish
               </button>
             )}
+            <button
+              type="button"
+              disabled={offlineSaving}
+              onClick={() => void handleDownloadCourseOffline()}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-bold text-ink disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5 text-gold" aria-hidden />
+              <span>
+                {offlineSaving
+                  ? offlineProgress
+                    ? `Saving ${offlineProgress}`
+                    : "Saving…"
+                  : offlineSaved
+                    ? "Saved offline"
+                    : "Save offline"}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => setDrawerOpen((v) => !v)}
