@@ -7,6 +7,8 @@ import {
   IMAGE_PROVIDER_BY_ID,
   IMAGE_PROVIDER_REGISTRY,
   buildFallbackWaterfall,
+  extractSubjectTerms,
+  scoreVisualMatch,
 } from "./index.js";
 
 describe("Learn Studio Image, Stock & Archival Media Engine", () => {
@@ -91,5 +93,24 @@ describe("Learn Studio Image, Stock & Archival Media Engine", () => {
     assert.equal(suggestsArchivalMode("History of the Buganda Kingdom and Colonial Treaties"), true);
     assert.equal(suggestsArchivalMode("Apollo 11 Spaceflight and NASA Missions"), true);
     assert.equal(suggestsArchivalMode("Modern Digital Marketing for Small Businesses"), false);
+  });
+
+  it("anchors stock/archival queries to subject nouns and rejects off-topic hits", () => {
+    const terms = extractSubjectTerms("Backyard Mushroom Cultivation");
+    assert.ok(terms.includes("mushroom"));
+    assert.equal(terms.includes("backyard"), false);
+    assert.equal(terms.includes("cultivation"), false);
+
+    assert.equal(
+      scoreVisualMatch("swimming-pool, pool, villa, garden, backyard, deck, blue, water", terms),
+      0,
+    );
+    assert.equal(
+      scoreVisualMatch("raindrop, rain, window, glass, condensation, moisture, humidity", terms),
+      0,
+    );
+    assert.ok(
+      scoreVisualMatch("mushroom, Panus conchatus, oysterling, forest floor, mycology", terms) >= 1,
+    );
   });
 });

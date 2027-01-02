@@ -1,6 +1,8 @@
 import {
+  extractSubjectTerms,
   extractVisualQuery,
   isSafeHttpsUrl,
+  scoreVisualMatch,
   stripHtml,
   type ImageProviderAdapter,
   type ImageProviderCallOptions,
@@ -17,7 +19,13 @@ export const wikimediaCommonsAdapter: ImageProviderAdapter = {
   mode: "archival",
 
   async searchMedia(query: string, opts: ImageProviderCallOptions): Promise<ImageProviderPayload | null> {
-    const q = extractVisualQuery(query, 5);
+    const anchorTerms = extractSubjectTerms(opts.label || query);
+    const rawQuery = extractVisualQuery(query, 4);
+    const anchoredQuery =
+      anchorTerms.length > 0 && !anchorTerms.some((t) => rawQuery.toLowerCase().includes(t))
+        ? `${anchorTerms.slice(0, 2).join(" ")} ${rawQuery}`.trim()
+        : rawQuery;
+    const q = extractVisualQuery(anchoredQuery, 5);
     if (!q) return null;
     const params = new URLSearchParams({
       action: "query",
@@ -65,6 +73,8 @@ export const wikimediaCommonsAdapter: ImageProviderAdapter = {
       };
     };
 
+    const candidates: Array<{ score: number; payload: ImageProviderPayload }> = [];
+
     for (const page of Object.values(data.query?.pages ?? {})) {
       const info = page.imageinfo?.[0];
       if (!info) continue;
@@ -86,22 +96,30 @@ export const wikimediaCommonsAdapter: ImageProviderAdapter = {
       const licenseUrl = isSafeHttpsUrl(meta.LicenseUrl?.value) ? meta.LicenseUrl?.value : null;
       const sourceUrl = isSafeHttpsUrl(info.descriptionurl) ? info.descriptionurl : "https://commons.wikimedia.org";
 
-      return {
-        remoteUrl: url,
-        providerUsed: "wikimedia_commons",
-        modelUsed: "commons-mediawiki-api",
-        attribution: {
-          title: cleanTitle,
-          author,
-          date,
-          license,
-          license_url: licenseUrl,
-          source_name: "Wikimedia Commons",
-          source_url: sourceUrl,
+      const score = scoreVisualMatch(`${page.title || ""} ${cleanTitle}`, anchorTerms);
+      candidates.push({
+        score,
+        payload: {
+          remoteUrl: url,
+          providerUsed: "wikimedia_commons",
+          modelUsed: "commons-mediawiki-api",
+          attribution: {
+            title: cleanTitle,
+            author,
+            date,
+            license,
+            license_url: licenseUrl,
+            source_name: "Wikimedia Commons",
+            source_url: sourceUrl,
+          },
         },
-      };
+      });
     }
-    return null;
+
+    candidates.sort((a, b) => b.score - a.score);
+    const best = candidates[0];
+    if (!best || (anchorTerms.length > 0 && best.score === 0)) return null;
+    return best.payload;
   },
 
   async testConnection() {

@@ -372,6 +372,48 @@ export function extractVisualQuery(raw: string, maxWords = 5): string {
     .trim();
 }
 
+const GENERIC_SCENE_WORDS = new Set([
+  "backyard", "outdoor", "indoor", "home", "garden", "nature", "environment", "environmental",
+  "factors", "conditions", "optimal", "assessing", "monitoring", "maintaining", "choosing",
+  "right", "understanding", "preparing", "selecting", "applying", "healthy", "modern",
+  "temperature", "humidity", "moisture", "sunlight", "light", "shade", "water", "soil",
+  "air", "warm", "cool", "humid", "dry", "wet", "fresh", "natural", "background", "close",
+  "step", "steps", "basic", "basics", "practical", "essential", "tips", "care", "growth",
+  "growing", "process", "system", "method", "methods", "technique", "techniques", "cultivation",
+  "management", "maintenance", "summary", "review", "practice", "introduction", "overview",
+]);
+
+/**
+ * Extracts high-signal subject terms from a course title or lesson label (e.g. "mushroom"
+ * from "Backyard Mushroom Cultivation") so stock/archival queries stay anchored on topic
+ * and never drift to swimming pools or raindrops on a window.
+ */
+export function extractSubjectTerms(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const cleaned = raw
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[^a-zA-Z0-9\s-]/g, " ")
+    .toLowerCase();
+  const tokens = cleaned
+    .split(/\s+/)
+    .map((t) => t.replace(/s$/, "")) // simple singularization for matching
+    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t) && !GENERIC_SCENE_WORDS.has(t));
+  return Array.from(new Set(tokens)).slice(0, 4);
+}
+
+/**
+ * Scores a stock/archival candidate's metadata text against the required subject terms.
+ */
+export function scoreVisualMatch(candidateText: string, anchorTerms: string[]): number {
+  if (anchorTerms.length === 0) return 1;
+  const hay = candidateText.toLowerCase();
+  let score = 0;
+  for (const term of anchorTerms) {
+    if (hay.includes(term)) score += 1;
+  }
+  return score;
+}
+
 export function stripHtml(input: string): string {
   return input
     .replace(/<[^>]*>/g, " ")
