@@ -1,4 +1,5 @@
 import {
+  buildCertificateVerifyUrl,
   certificateFontStack,
   getA4Viewbox,
   getCertificateRenderDimensions,
@@ -10,6 +11,7 @@ import {
   type CertificateRenderQuality,
   type CertificateTemplateId,
 } from "@peebee/shared";
+import { qrSvg } from "@peebee/shared/qr";
 import { renderExtendedCertificate } from "./certificate-templates-extended.js";
 
 function escapeXml(value: string): string {
@@ -88,7 +90,7 @@ function renderQrPlaceholder(
   x: number,
   y: number,
   size: number,
-  code: string,
+  payload: string,
   ink: string,
   bg: string,
   qrDataUri?: string,
@@ -100,34 +102,15 @@ function renderQrPlaceholder(
       <image href="${safeQr}" x="5" y="5" width="${size - 10}" height="${size - 10}" preserveAspectRatio="xMidYMid meet"/>
     </g>`;
   }
-  const cells = 9;
-  const pad = 8;
-  const cellSize = (size - pad * 2) / cells;
-  let hash = 2166136261;
-  for (let i = 0; i < code.length; i += 1) {
-    hash ^= code.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const rects: string[] = [];
-  for (let r = 0; r < cells; r += 1) {
-    for (let c = 0; c < cells; c += 1) {
-      const inFinder = (r < 3 && c < 3) || (r < 3 && c >= cells - 3) || (r >= cells - 3 && c < 3);
-      if (inFinder) continue;
-      hash = Math.imul(hash ^ (r * 31 + c * 17), 16777619);
-      if ((hash >>> 0) % 2 === 0) {
-        rects.push(`<rect x="${(pad + c * cellSize).toFixed(1)}" y="${(pad + r * cellSize).toFixed(1)}" width="${(cellSize - 0.6).toFixed(1)}" height="${(cellSize - 0.6).toFixed(1)}" fill="${ink}" rx="0.8"/>`);
-      }
-    }
-  }
-  const finder = (fx: number, fy: number) =>
-    `<rect x="${fx}" y="${fy}" width="${(cellSize * 2.7).toFixed(1)}" height="${(cellSize * 2.7).toFixed(1)}" fill="none" stroke="${ink}" stroke-width="2.2" rx="1.5"/>` +
-    `<rect x="${(fx + cellSize * 0.75).toFixed(1)}" y="${(fy + cellSize * 0.75).toFixed(1)}" width="${(cellSize * 1.2).toFixed(1)}" height="${(cellSize * 1.2).toFixed(1)}" fill="${ink}" rx="0.6"/>`;
+  // Standards-compliant QR using the exact same @peebee/shared/qr generator as LearnCourseExam.tsx.
+  const qr = qrSvg(payload);
+  const scale = (size - 4) / qr.size;
   return `<g transform="translate(${x}, ${y})">
-    <rect width="${size}" height="${size}" rx="6" fill="${bg}" stroke="${ink}" stroke-opacity="0.22" stroke-width="1.2"/>
-    ${finder(pad, pad)}
-    ${finder(size - pad - cellSize * 2.7, pad)}
-    ${finder(pad, size - pad - cellSize * 2.7)}
-    ${rects.join("")}
+    <rect width="${size}" height="${size}" rx="6" fill="${bg}" stroke="${ink}" stroke-opacity="0.2" stroke-width="1.2"/>
+    <g transform="translate(2, 2) scale(${scale.toFixed(4)})">
+      <rect width="${qr.size}" height="${qr.size}" fill="#FFFFFF"/>
+      <path d="${qr.path}" fill="${ink}" shape-rendering="crispEdges"/>
+    </g>
   </g>`;
 }
 
@@ -214,7 +197,8 @@ export function renderCertificateStudioSvg(options: RenderCertificateOptions): s
   const bodyLines = wrapText(bodyCopy, 74, 2);
   const logoHref = safeHref(config.assets.logoUrl);
   const partnerLogoHref = safeHref(config.assets.partnerLogoUrl);
-  const verifyUrl = `${config.copy.verifyBaseUrl.replace(/\/$/, "")}/${certCode}`;
+  const verifyUrl = buildCertificateVerifyUrl(certCode, config.copy.verifyBaseUrl);
+  const verifyDisplayUrl = verifyUrl.replace(/^https?:\/\//i, "");
   const studentFontSize = studentName.length > 28 ? 42 : studentName.length > 20 ? 50 : 58;
 
   const fallbackConfig =
@@ -241,7 +225,7 @@ export function renderCertificateStudioSvg(options: RenderCertificateOptions): s
     completionDate,
     certCode,
     scoreLabel,
-    verifyUrl,
+    verifyUrl: verifyDisplayUrl,
     logoHref,
     partnerLogoHref,
     includeHeavy: tier.includeHeavyDetails,
@@ -249,7 +233,8 @@ export function renderCertificateStudioSvg(options: RenderCertificateOptions): s
     safeHref,
     renderMultilineText,
     renderSignatories,
-    renderQrPlaceholder,
+    renderQrPlaceholder: (x, y, size, _code, qrInk, qrBg, qrDataUri) =>
+      renderQrPlaceholder(x, y, size, verifyUrl, qrInk, qrBg, qrDataUri),
   })!;
 
   return `<?xml version="1.0" encoding="UTF-8"?>

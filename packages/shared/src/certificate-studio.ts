@@ -204,7 +204,15 @@ const DEFAULT_TOGGLES: CertificateToggles = {
   watermarkPlacement: "footer_badge",
 };
 
-const DEFAULT_VERIFY_BASE_URL = "learn.peebee.online/verify";
+export const DEFAULT_CERTIFICATE_VERIFY_BASE_URL = "https://learn.peebee.online/verify";
+const DEFAULT_VERIFY_BASE_URL = DEFAULT_CERTIFICATE_VERIFY_BASE_URL;
+
+/** Canonical public verification URL encoded inside both Exam Results and Certificate QR codes. */
+export function buildCertificateVerifyUrl(code: string, baseUrl = DEFAULT_CERTIFICATE_VERIFY_BASE_URL): string {
+  const cleanBase = (baseUrl || DEFAULT_CERTIFICATE_VERIFY_BASE_URL).trim().replace(/\/+$/, "");
+  const absoluteBase = /^https?:\/\//i.test(cleanBase) ? cleanBase : `https://${cleanBase}`;
+  return `${absoluteBase}/${encodeURIComponent(code.trim().toUpperCase())}`;
+}
 
 export const STARTER_CERTIFICATE_TEMPLATES: readonly CertificateTemplatePreset[] = [
   {

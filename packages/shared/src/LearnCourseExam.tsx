@@ -4,6 +4,7 @@ import { Award, CheckCircle2, Clock, Download, ExternalLink, Printer, XCircle } 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QrCode } from "./QrCode.js";
+import { buildCertificateVerifyUrl } from "./certificate-studio.js";
 import type { LearnStudioCourseDetail, LearnStudioExamSubmissionResult } from "./ai/providers.js";
 import { friendlyErrorMessage } from "./api-client.js";
 import type { learnStudioMethods } from "./learn-studio-client.js";
@@ -161,9 +162,7 @@ export function LearnCourseExam({
   };
 
   const verifyUrl = cert
-    ? typeof window !== "undefined"
-      ? `${window.location.origin}${verifyHref(cert.verificationCode)}`
-      : verifyHref(cert.verificationCode)
+    ? buildCertificateVerifyUrl(cert.verificationCode)
     : "";
 
   return (

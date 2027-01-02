@@ -1,17 +1,18 @@
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "vitest";
 import {
   A4_LANDSCAPE_VIEWBOX,
   CERTIFICATE_RENDER_TIERS,
   STARTER_CERTIFICATE_TEMPLATES,
   buildA4LandscapePdfFromJpeg,
+  buildCertificateVerifyUrl,
   interpolateCertificateCopy,
 } from "@peebee/shared";
+import { codeFromScan, qrSvg } from "@peebee/shared/qr";
 import { buildCertificateSvg, renderCertificateStudioSvg } from "./certificate-svg.js";
 
 describe("certificate-svg A4 landscape engine", () => {
   it("renders all 9 starter templates with exact A4 viewBox and valid XML header", () => {
-    assert.equal(STARTER_CERTIFICATE_TEMPLATES.length, 9);
+    expect(STARTER_CERTIFICATE_TEMPLATES.length).toBe(9);
     for (const preset of STARTER_CERTIFICATE_TEMPLATES) {
       const svg = renderCertificateStudioSvg({
         config: preset.defaultConfig,
@@ -28,11 +29,11 @@ describe("certificate-svg A4 landscape engine", () => {
         },
         quality: "preview",
       });
-      assert.ok(svg.includes('<?xml version="1.0" encoding="UTF-8"?>'));
-      assert.ok(svg.includes(`viewBox="0 0 ${A4_LANDSCAPE_VIEWBOX.width} ${A4_LANDSCAPE_VIEWBOX.height}"`));
-      assert.ok(svg.includes(`width="${CERTIFICATE_RENDER_TIERS.preview.width}"`));
-      assert.ok(svg.includes(`height="${CERTIFICATE_RENDER_TIERS.preview.height}"`));
-      assert.ok(svg.includes("Jane Okello"));
+      expect(svg).toContain('<?xml version="1.0" encoding="UTF-8"?>');
+      expect(svg).toContain(`viewBox="0 0 ${A4_LANDSCAPE_VIEWBOX.width} ${A4_LANDSCAPE_VIEWBOX.height}"`);
+      expect(svg).toContain(`width="${CERTIFICATE_RENDER_TIERS.preview.width}"`);
+      expect(svg).toContain(`height="${CERTIFICATE_RENDER_TIERS.preview.height}"`);
+      expect(svg).toContain("Jane Okello");
     }
   });
 
@@ -49,8 +50,8 @@ describe("certificate-svg A4 landscape engine", () => {
       },
       quality: "4k",
     });
-    assert.ok(svg.includes('viewBox="0 0 842 1190"'));
-    assert.ok(svg.includes('width="2480" height="3508"'));
+    expect(svg).toContain('viewBox="0 0 842 1190"');
+    expect(svg).toContain('width="2480" height="3508"');
   });
 
   it("scales dimensions for 2K and 4K print downloads", () => {
@@ -78,8 +79,8 @@ describe("certificate-svg A4 landscape engine", () => {
       quality: "4k",
     });
 
-    assert.ok(render2k.includes('width="2480" height="1754"'));
-    assert.ok(render4k.includes('width="3508" height="2480"'));
+    expect(render2k).toContain('width="2480" height="1754"');
+    expect(render4k).toContain('width="3508" height="2480"');
   });
 
   it("escapes XML special characters and toggles PB watermark", () => {
@@ -97,8 +98,8 @@ describe("certificate-svg A4 landscape engine", () => {
         certificate_id: "PB-CERT-2027-000300",
       },
     });
-    assert.ok(svg.includes("O&apos;Brien &lt;Admin&gt; &amp; &quot;Lead&quot;"));
-    assert.ok(!svg.includes("POWERED BY PEEBEE LEARN"));
+    expect(svg).toContain("O&apos;Brien &lt;Admin&gt; &amp; &quot;Lead&quot;");
+    expect(svg).not.toContain("POWERED BY PEEBEE LEARN");
   });
 
   it("keeps legacy buildCertificateSvg backwards compatible", () => {
@@ -111,9 +112,9 @@ describe("certificate-svg A4 landscape engine", () => {
       issuedAt: "2027-01-02T00:00:00Z",
       verificationCode: "PB-TEST-1234",
     });
-    assert.ok(svg.includes("David S."));
-    assert.ok(svg.includes("PB-TEST-1234"));
-    assert.ok(svg.includes("MERIT"));
+    expect(svg).toContain("David S.");
+    expect(svg).toContain("PB-TEST-1234");
+    expect(svg).toContain("MERIT");
   });
 
   it("interpolates merge tokens cleanly", () => {
@@ -122,7 +123,7 @@ describe("certificate-svg A4 landscape engine", () => {
       course_title: "Python",
       hours_completed: "12h",
     });
-    assert.equal(text, "Awarded to Sarah for Python (12h)");
+    expect(text).toBe("Awarded to Sarah for Python (12h)");
   });
 
   it("builds a valid single-page A4 landscape PDF byte stream", () => {
@@ -130,9 +131,29 @@ describe("certificate-svg A4 landscape engine", () => {
     const pdf = buildA4LandscapePdfFromJpeg(fakeJpeg, 3508, 2480);
     const header = new TextDecoder().decode(pdf.slice(0, 8));
     const body = new TextDecoder().decode(pdf);
-    assert.equal(header, "%PDF-1.4");
-    assert.ok(body.includes("/MediaBox [0 0 841.89 595.28]"));
-    assert.ok(body.includes("/Width 3508 /Height 2480"));
-    assert.ok(body.includes("%%EOF"));
+    expect(header).toBe("%PDF-1.4");
+    expect(body).toContain("/MediaBox [0 0 841.89 595.28]");
+    expect(body).toContain("/Width 3508 /Height 2480");
+    expect(body).toContain("%%EOF");
+  });
+
+  it("embeds the exact same scannable QR path used on Exam Results", () => {
+    const code = "PB-CERT-2027-000999";
+    const verifyUrl = buildCertificateVerifyUrl(code);
+    expect(verifyUrl).toBe("https://learn.peebee.online/verify/PB-CERT-2027-000999");
+    expect(codeFromScan(verifyUrl)).toBe(code);
+
+    const expectedQr = qrSvg(verifyUrl);
+    const svg = buildCertificateSvg({
+      learnerName: "Grace N.",
+      courseTitle: "FinTech Security",
+      creatorName: "Peebee Academy",
+      scorePct: 92,
+      rating: "Distinction",
+      issuedAt: "2027-01-02T00:00:00Z",
+      verificationCode: code,
+    });
+    expect(svg).toContain(`d="${expectedQr.path}"`);
+    expect(svg).toContain('shape-rendering="crispEdges"');
   });
 });
