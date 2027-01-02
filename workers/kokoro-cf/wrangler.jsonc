@@ -1,0 +1,30 @@
+{
+  "name": "peebee-kokoro-cf",
+  "main": "src/index.ts",
+  "account_id": "5b3ae942adb5457f1fa4d7f5effbf3ff",
+  "compatibility_date": "2026-09-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "containers": [
+    {
+      "class_name": "KokoroContainer",
+      "image": "./Dockerfile",
+      "max_instances": 2,
+      "instance_type": "standard-2"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "KOKORO_CONTAINER",
+        "class_name": "KokoroContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["KokoroContainer"]
+    }
+  ]
+}

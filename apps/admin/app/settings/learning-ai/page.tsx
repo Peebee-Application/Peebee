@@ -28,12 +28,17 @@ type ProviderOption = {
 
 type RouteHistoryEntry={recordedAt:string;objectives:Record<string,{provider:string;language:string}>;activeLanguages:string[];allowOpenSourceFallback:boolean|null};
 
+type KokoroBackend = "railway" | "cloudflare" | "auto";
+
 type LearnAiPayload = {
   configVersion?:string;
   config: {
     objectives: Record<string, { provider: string; language: string }>;
     activeLanguages: string[];
     allowOpenSourceFallback: boolean;
+    kokoroBackend?: KokoroBackend;
+    kokoroRailwayUrl?: string;
+    kokoroCloudflareUrl?: string;
   };
   keys: Record<KeyKind, { configured: boolean; hint: string | null }>;
   encryptionConfigured: boolean;
@@ -121,6 +126,11 @@ export default function LearningAiSettingsPage() {
   const [objectives, setObjectives] = useState<Record<string, { provider: string; language: string }>>({});
   const [activeLanguages, setActiveLanguages] = useState<string[]>([]);
   const [allowOpenSourceFallback, setAllowOpenSourceFallback] = useState(true);
+  const [kokoroBackend, setKokoroBackend] = useState<KokoroBackend>("railway");
+  const [kokoroRailwayUrl, setKokoroRailwayUrl] = useState("");
+  const [kokoroCloudflareUrl, setKokoroCloudflareUrl] = useState("");
+  const [testingKokoro, setTestingKokoro] = useState<"railway" | "cloudflare" | null>(null);
+  const [kokoroTestResults, setKokoroTestResults] = useState<Partial<Record<"railway" | "cloudflare", { ok: boolean; detail: string }>>>({});
   const [studioSubRequired, setStudioSubRequired] = useState(false);
   const [studioSubPriceUgx, setStudioSubPriceUgx] = useState(50000);
   const [studioSubDays, setStudioSubDays] = useState(30);
@@ -142,6 +152,9 @@ export default function LearningAiSettingsPage() {
     setObjectives(res.config.objectives);
     setActiveLanguages(res.config.activeLanguages);
     setAllowOpenSourceFallback(res.config.allowOpenSourceFallback);
+    if (res.config.kokoroBackend) setKokoroBackend(res.config.kokoroBackend);
+    setKokoroRailwayUrl(res.config.kokoroRailwayUrl ?? "");
+    setKokoroCloudflareUrl(res.config.kokoroCloudflareUrl ?? "");
     if (res.providerStudioSubscription) {
       setStudioSubRequired(res.providerStudioSubscription.required);
       setStudioSubPriceUgx(res.providerStudioSubscription.priceUgx);
@@ -227,6 +240,9 @@ export default function LearningAiSettingsPage() {
           objectives,
           activeLanguages,
           allowOpenSourceFallback,
+          kokoroBackend,
+          kokoroRailwayUrl,
+          kokoroCloudflareUrl,
           providerStudioSubscription: {
             required: studioSubRequired,
             priceUgx: studioSubPriceUgx,
@@ -262,6 +278,23 @@ export default function LearningAiSettingsPage() {
       setTestResults((prev) => ({ ...prev, [kind]: { ok: false, detail: requestErrorMessage(e) } }));
     } finally {
       setTestingKey(null);
+    }
+  }
+
+  async function handleTestKokoro(backend: "railway" | "cloudflare") {
+    setTestingKokoro(backend);
+    setKokoroTestResults((prev) => ({ ...prev, [backend]: undefined }));
+    try {
+      const url = backend === "railway" ? kokoroRailwayUrl.trim() : kokoroCloudflareUrl.trim();
+      const res = await adminRequest<{ ok: boolean; detail: string }>("/admin/learning-ai/test-kokoro", {
+        method: "POST",
+        body: { backend, url: url || undefined },
+      });
+      setKokoroTestResults((prev) => ({ ...prev, [backend]: res }));
+    } catch (e) {
+      setKokoroTestResults((prev) => ({ ...prev, [backend]: { ok: false, detail: requestErrorMessage(e) } }));
+    } finally {
+      setTestingKokoro(null);
     }
   }
 
@@ -395,6 +428,122 @@ export default function LearningAiSettingsPage() {
                 onChange={(e) => setAllowOpenSourceFallback(e.target.checked)}
                 aria-label="Open-source safety fallback"
               />
+            </div>
+          </section>
+
+          {/* Kokoro Self-Host Backends (Railway & Cloudflare Containers) */}
+          <section className="admin-card space-y-4 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="flex items-center gap-2 text-base font-extrabold text-ink">
+                  <Zap className="h-4 w-4 text-gold" />
+                  Kokoro Self-Host Backends
+                </h2>
+                <p className="text-xs text-ink-500">
+                  Switch live between Railway (default, always-on) and Cloudflare Containers (scale-to-zero, same billing pool) whenever Voice Narration is set to <code>kokoro-onnx</code>.
+                </p>
+              </div>
+              <div className="inline-flex rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-1">
+                {(
+                  [
+                    { id: "railway", label: "Railway" },
+                    { id: "cloudflare", label: "Cloudflare" },
+                    { id: "auto", label: "Auto (Fallback)" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setKokoroBackend(opt.id)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      kokoroBackend === opt.id
+                        ? "bg-gold text-ink-gold shadow-sm"
+                        : "text-ink-500 hover:text-ink"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              {(
+                [
+                  {
+                    id: "railway" as const,
+                    title: "Railway Kokoro URL",
+                    placeholder: "https://kokoro-tts-production-c4f8e64f.up.railway.app",
+                    value: kokoroRailwayUrl,
+                    onChange: setKokoroRailwayUrl,
+                    hint: "Active by default. Always-on option with no cold start.",
+                  },
+                  {
+                    id: "cloudflare" as const,
+                    title: "Cloudflare Containers Kokoro URL",
+                    placeholder: "https://peebee-kokoro-cf.peebeeapp.workers.dev",
+                    value: kokoroCloudflareUrl,
+                    onChange: setKokoroCloudflareUrl,
+                    hint: "Included in Workers Paid ($5/mo). 6 GiB RAM, scales to zero after 5m idle.",
+                  },
+                ]
+              ).map((item) => {
+                const test = kokoroTestResults[item.id];
+                const isLive = kokoroBackend === item.id || (kokoroBackend === "auto" && item.id === "railway");
+                return (
+                  <div
+                    key={item.id}
+                    className="space-y-2.5 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))]/50 p-4"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-ink">{item.title}</span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          isLive
+                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : "bg-[rgb(var(--surface-muted))] text-ink-500"
+                        }`}
+                      >
+                        {isLive ? (kokoroBackend === "auto" ? "Primary (Auto)" : "Live") : kokoroBackend === "auto" ? "Fallback" : "Standby"}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-ink-500">{item.hint}</p>
+                    <input
+                      type="url"
+                      value={item.value}
+                      onChange={(e) => item.onChange(e.target.value)}
+                      placeholder={item.placeholder}
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 font-mono text-xs text-ink"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={testingKokoro === item.id}
+                        onClick={() => void handleTestKokoro(item.id)}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3 text-xs font-bold text-ink disabled:opacity-40"
+                      >
+                        {testingKokoro === item.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Zap className="h-3.5 w-3.5 text-gold" />
+                        )}
+                        <span>Test health</span>
+                      </button>
+                      {test && (
+                        <span
+                          className={`text-xs font-semibold ${
+                            test.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-600 dark:text-red-400"
+                          }`}
+                        >
+                          {test.detail}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </section>
 

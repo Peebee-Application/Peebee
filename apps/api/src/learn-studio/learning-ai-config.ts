@@ -99,6 +99,10 @@ export const ALL_LEARN_LANGUAGES = [
 
 export type LearnAiKeyKind = "gemini" | "groq" | "openai" | "anthropic" | "elevenlabs";
 
+export const KOKORO_BACKENDS = ["railway", "cloudflare", "auto"] as const;
+export type KokoroBackend = (typeof KOKORO_BACKENDS)[number];
+export const DEFAULT_KOKORO_RAILWAY_URL = "https://kokoro-tts-production-c4f8e64f.up.railway.app";
+
 export type LearnObjectiveConfig = {
   provider: string;
   /** "auto" matches the learner's chosen/prompt language; any explicit language overrides it for that objective. */
@@ -109,6 +113,10 @@ export type LearnAiConfig = {
   objectives: Record<LearnAiObjectiveId, LearnObjectiveConfig>;
   activeLanguages: string[];
   allowOpenSourceFallback: boolean;
+  /** Active self-hosted Kokoro backend: railway (default), cloudflare, or auto (Railway -> Cloudflare fallback). */
+  kokoroBackend: KokoroBackend;
+  kokoroRailwayUrl: string;
+  kokoroCloudflareUrl: string;
 };
 
 export type LearnAiKeysMasked = Record<
@@ -132,6 +140,9 @@ export const DEFAULT_LEARN_AI_CONFIG: LearnAiConfig = {
   },
   activeLanguages: ["English"],
   allowOpenSourceFallback: true,
+  kokoroBackend: "railway",
+  kokoroRailwayUrl: DEFAULT_KOKORO_RAILWAY_URL,
+  kokoroCloudflareUrl: "",
 };
 
 /**
@@ -203,6 +214,11 @@ function mergeConfig(raw: unknown): LearnAiConfig {
   const activeLanguages =
     rawLangs.length > 0 ? Array.from(new Set(rawLangs)) : [...DEFAULT_LEARN_AI_CONFIG.activeLanguages];
 
+  const kokoroBackend: KokoroBackend =
+    obj.kokoroBackend === "railway" || obj.kokoroBackend === "cloudflare" || obj.kokoroBackend === "auto"
+      ? obj.kokoroBackend
+      : DEFAULT_LEARN_AI_CONFIG.kokoroBackend;
+
   return {
     objectives,
     activeLanguages,
@@ -210,6 +226,15 @@ function mergeConfig(raw: unknown): LearnAiConfig {
       typeof obj.allowOpenSourceFallback === "boolean"
         ? obj.allowOpenSourceFallback
         : DEFAULT_LEARN_AI_CONFIG.allowOpenSourceFallback,
+    kokoroBackend,
+    kokoroRailwayUrl:
+      typeof obj.kokoroRailwayUrl === "string"
+        ? obj.kokoroRailwayUrl.trim()
+        : DEFAULT_LEARN_AI_CONFIG.kokoroRailwayUrl,
+    kokoroCloudflareUrl:
+      typeof obj.kokoroCloudflareUrl === "string"
+        ? obj.kokoroCloudflareUrl.trim()
+        : DEFAULT_LEARN_AI_CONFIG.kokoroCloudflareUrl,
   };
 }
 
