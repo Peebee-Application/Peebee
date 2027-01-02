@@ -1,0 +1,46 @@
+appId: online.peebee.customer
+name: Learn native Quick course and assessment
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Create a course"
+    timeout: 90000
+- assertVisible: "Practice mode"
+- assertVisible: "Quick Learn.*"
+- tapOn: "Learn now.*free"
+- extendedWaitUntil:
+    visible: "Bake a simple sponge cake"
+    timeout: 90000
+- assertVisible: "Practice mode"
+- takeScreenshot: learn-course
+- tapOn: "Next"
+- assertVisible: "What will you measure before starting?"
+- tapOn: "Only the flour"
+- tapOn: "Next"
+- assertVisible: "Ingredients for two layers"
+- tapOn: "200 g self-raising flour"
+- tapOn: "Lessons"
+- scrollUntilVisible:
+    element: ".*Gather and measure.*Check.*"
+    direction: DOWN
+    timeout: 15000
+- tapOn: ".*Gather and measure.*Check.*"
+- assertVisible: ".*Which flour is specified.*"
+- tapOn: ".*Maize flour.*"
+- tapOn: "Check Answers.*"
+- assertVisible: ".*Score:.*0.*"
+- takeScreenshot: learn-quiz-failed
+- tapOn: "Retry"
+- tapOn: ".*Self-raising flour.*"
+- tapOn: "Check Answers.*"
+- assertVisible: ".*Score:.*100.*"
+- takeScreenshot: learn-quiz-passed
+- tapOn: "Study plan & feedback"
+- scrollUntilVisible:
+    element: "Mark lesson studied"
+    direction: DOWN
+    timeout: 15000
+- tapOn: "Mark lesson studied"
+- assertVisible: ".*Lesson marked studied.*"
+- takeScreenshot: learn-study-progress
