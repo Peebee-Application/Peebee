@@ -5,10 +5,12 @@ import { LessonRoomNav } from "./LessonRoomNav.js";
 import { LessonDrawer } from "./LessonDrawer.js";
 import { ReviewFeedbackSheet } from "./ReviewFeedbackSheet.js";
 import { CourseCompleteFree } from "./CourseCompleteFree.js";
+import { AudioErrorLine, NarrationSlideDots, getSyncedCaptionPart } from "./NarrationPill.js";
 import { DEFAULT_PRO_CTA_ICON, DEFAULT_PRO_CTA_LABEL, resolveProCtaIcon } from "./proCtaIcon.js";
 import { LessonRoomActionProvider, LessonRoomStyles, type LessonRoomAction } from "../learn-templates/lesson-room.js";
 import {
   Award,
+  Captions,
   CheckCircle2,
   Columns2,
   Contrast,
@@ -227,6 +229,8 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
   const [activeHotspotIndex, setActiveHotspotIndex] = useState<number | null>(null);
   const [captionOverride, setCaptionOverride] = useState<string | null>(null);
   const [audioLoading, setAudioLoading] = useState<boolean>(false);
+  const [audioError, setAudioError] = useState<boolean>(false);
+  const [captionsEnabled, setCaptionsEnabled] = useState<boolean>(true);
 
   const formative=useFormativeState(formativeScope,course);
 
@@ -292,6 +296,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
       audioElRef.current.removeAttribute("src");audioElRef.current.load();
     }
     setAudioLoading(false);
+    setAudioError(false);
   }, []);
 
   useEffect(() => () => stopPlaybackMedia(), [stopPlaybackMedia]);
@@ -522,7 +527,10 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
     setAudioLoading(true);
 
     const onCanPlay = () => {
-      if (!cancelled) setAudioLoading(false);
+      if (!cancelled) {
+        setAudioLoading(false);
+        setAudioError(false);
+      }
     };
     const onTimeUpdate = () => {
       if (cancelled) return;
@@ -559,14 +567,14 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
             if (!cancelled) {
               setAudioLoading(false);
               setIsPlaying(false);
-              showToast("Could not stream audio. Check your connection and try again.");
+              setAudioError(true);
             }
           });
         return;
       }
       setAudioLoading(false);
       setIsPlaying(false);
-      showToast("Could not stream audio. Check your connection and try again.");
+      setAudioError(true);
     };
 
     audio.addEventListener("canplay", onCanPlay);
@@ -614,7 +622,7 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         return;
       }
       setIsPlaying(false);
-      showToast("Audio could not be loaded. Check your connection and try again.");
+      setAudioError(true);
     });
 
     return () => {
@@ -828,27 +836,13 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                   : `Lesson ${currentStage.stageNumber} of ${course.stages.length}`}
               </p>
               {currentStage.slides.length > 1 && (
-                <div
-                  className="flex items-center gap-1.5"
-                  aria-label={`Slide ${currentSlideIndex + 1} of ${currentStage.slides.length}`}
-                >
-                  {currentStage.slides.map((sl, i) => {
-                    const active = i === currentSlideIndex;
-                    return (
-                      <span
-                        key={sl.id}
-                        aria-hidden="true"
-                        className={`h-2 rounded-full transition-all ${
-                          active
-                            ? "w-[22px] bg-[#C9A227]"
-                            : isDaylight
-                              ? "w-2 bg-black/15"
-                              : "w-2 bg-white/20"
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
+                <NarrationSlideDots
+                  slides={currentStage.slides}
+                  activeIndex={currentSlideIndex}
+                  progress={shownNarrationProgress}
+                  loading={audioLoading}
+                  isDaylight={isDaylight}
+                />
               )}
             </div>
             <h2
@@ -907,41 +901,53 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
         </LessonRoomActionProvider>
         )}
 
-        {/* Bottom Blur-Fade Curtain (Content dissolves behind captions) */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col justify-end">
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 backdrop-blur-[6px]"
-            style={{
-              WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 52%, black 100%)",
-              maskImage: "linear-gradient(to bottom, transparent 0%, black 52%, black 100%)",
+        {/* Bottom Blur-Fade Curtain (2-line synced captions when enabled, or inline red audio error) */}
+        {audioError ? (
+          <AudioErrorLine
+            isDaylight={isDaylight}
+            onRetry={() => {
+              setAudioError(false);
+              setIsPlaying(true);
             }}
           />
-          <div
-            aria-hidden="true"
-            className={`absolute inset-0 bg-gradient-to-b ${
-              isDaylight
-                ? "from-transparent via-[#FBF9F4]/80 to-[#FBF9F4]"
-                : "from-transparent via-[#1E1E1E]/82 to-[#1E1E1E]"
-            }`}
-          />
-          <div
-            className={`relative px-6 flex items-center justify-center transition-all duration-200 ${
-              isPlaying || captionOverride ? "pt-8 pb-3 min-h-[76px]" : "h-12"
-            }`}
-          >
-            {(isPlaying || captionOverride) && (
-              <p
-                style={{ textWrap: "balance" }}
-                className="text-xs sm:text-[13px] leading-snug font-semibold text-center line-clamp-2 max-w-[38ch] opacity-95"
-              >
-                {audioLoading
-                  ? "Preparing voice…"
-                  : captionOverride || activeCue?.text || currentSlide.subtitle || currentSlide.title}
-              </p>
-            )}
+        ) : (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col justify-end">
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 backdrop-blur-[6px]"
+              style={{
+                WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 52%, black 100%)",
+                maskImage: "linear-gradient(to bottom, transparent 0%, black 52%, black 100%)",
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className={`absolute inset-0 bg-gradient-to-b ${
+                isDaylight
+                  ? "from-transparent via-[#FBF9F4]/80 to-[#FBF9F4]"
+                  : "from-transparent via-[#171717]/82 to-[#171717]"
+              }`}
+            />
+            <div
+              className={`relative px-6 flex items-center justify-center transition-all duration-200 ${
+                captionsEnabled && !audioLoading && (isPlaying || captionOverride) ? "pt-8 pb-3 min-h-[72px]" : "h-12"
+              }`}
+            >
+              {captionsEnabled && !audioLoading && (isPlaying || captionOverride) && (
+                <p
+                  data-testid="lesson-caption-text"
+                  style={{ textWrap: "balance" }}
+                  className="text-[13px] leading-snug font-bold text-center max-w-[38ch] min-h-[2.7em] flex items-center justify-center"
+                >
+                  {getSyncedCaptionPart(
+                    captionOverride || activeCue?.text || currentSlide.subtitle || currentSlide.title,
+                    shownNarrationProgress,
+                  )}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
@@ -1087,6 +1093,30 @@ export const PeebeeStagePlayer: React.FC<PeebeeStagePlayerProps> = ({
                     </span>
                     <span className="rounded-full bg-[#C9A227]/20 text-[#9A7815] dark:text-[#E0B93D] px-2.5 py-1 text-xs font-extrabold">
                       {voiceEngine === "silent" ? "Muted" : "Saved audio"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={captionsEnabled}
+                    onClick={() => setCaptionsEnabled((v) => !v)}
+                    className="w-full min-h-[48px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-[15px] font-bold transition"
+                  >
+                    <span className="inline-flex items-center gap-3 min-w-0">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[#9A7815] dark:text-[#E0B93D]">
+                        <Captions className="w-[18px] h-[18px]" />
+                      </span>
+                      <span>Captions</span>
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${
+                        captionsEnabled
+                          ? "bg-[#C9A227]/20 text-[#9A7815] dark:text-[#E0B93D]"
+                          : "bg-black/[0.06] dark:bg-white/[0.1] opacity-75"
+                      }`}
+                    >
+                      {captionsEnabled ? "On" : "Off"}
                     </span>
                   </button>
 

@@ -444,4 +444,5 @@ export type { CourseCompleteFreeProps } from "./CourseCompleteFree.js";
 export { CourseEntryScreen } from "./CourseEntryScreen.js";
 export type { CourseEntryScreenProps } from "./CourseEntryScreen.js";
 export { resolveProCtaIcon, DEFAULT_PRO_CTA_ICON, DEFAULT_PRO_CTA_LABEL } from "./proCtaIcon.js";
+export { NarrationSlideDots, AudioErrorLine, getSyncedCaptionPart, splitCaptionIntoParts } from "./NarrationPill.js";
 export { LessonRoomActionProvider, LessonRoomStyles, ImageSlot, MediaCard, FeatureSection, useLessonRoomAction, type LessonRoomAction } from "../learn-templates/lesson-room.js";

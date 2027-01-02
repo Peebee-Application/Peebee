@@ -46,7 +46,7 @@ export interface LessonRoomNavProps {
   onTogglePlay: () => void;
   /** No narration audio for this lesson: Play is shown disabled, layout unchanged. */
   playDisabled?: boolean;
-  /** Narration progress 0..1, shown as a thin gold line above the bar while playing. */
+  /** Slide narration progress (deprecated: now rendered inside the active slide indicator pill). */
   progress?: number;
   /** Optional template/quiz/upgrade action that takes the bright-gold tile in place of Play. */
   centerAction?: LessonRoomCenterAction | null;
@@ -78,7 +78,6 @@ export function LessonRoomNav({
   playing,
   onTogglePlay,
   playDisabled,
-  progress = 0,
   centerAction = null,
   nextOverride = null,
   singleGoldCta = null,
@@ -106,9 +105,7 @@ export function LessonRoomNav({
     onKeyUp: () => setHeld((h) => (h === which ? null : h)),
   });
 
-  const pct = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0)) * 100;
   const isWideAction = Boolean(centerAction?.wide);
-  const progressLeftClass = onOpenLessons ? "left-[125px]" : "left-[76px]";
   const CenterIcon = centerAction?.icon ?? null;
   const SingleIcon = singleGoldCta?.icon ?? Play;
 
@@ -121,15 +118,6 @@ export function LessonRoomNav({
         className="relative flex h-[84px] w-full max-w-[540px] items-stretch gap-[8px] rounded-[26px] bg-[#0A0A0A] p-[6px]"
         data-testid="lesson-room-nav"
       >
-        {playing && !playDisabled && !centerAction && !singleGoldCta ? (
-          <span
-            aria-hidden="true"
-            data-testid="lesson-room-progress"
-            className={`absolute ${progressLeftClass} right-[12px] top-[-9px] block h-[3px] overflow-hidden rounded-[3px] bg-[rgba(10,10,10,0.14)] [[data-theme=dark]_&]:bg-[rgba(255,255,255,0.16)]`}
-          >
-            <i className="block h-full rounded-[3px] bg-[#C9A227] transition-[width] duration-300" style={{ width: pct + "%" }} />
-          </span>
-        ) : null}
 
         <div className="flex shrink-0 items-center gap-[7px]">
           {onExit ? (
