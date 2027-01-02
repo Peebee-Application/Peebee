@@ -101,7 +101,7 @@ export function PersonalizedHome({ settings, config, urgent, children }: { setti
     {contextError && rules.historyEnabled && preferences.enabled && <div className="ph-context-error"><CloudOff size={20} aria-hidden /><span>Personal suggestions couldn’t load.</span><button type="button" onClick={() => { setLoading(true); setReload(v => v + 1); }}>Try again</button></div>}
     <section className="ph-services"><div className="ph-section-heading"><h2>Explore Peebee</h2><button type="button" aria-label="Personalize Home" onClick={() => setSheet(true)}><MoreHorizontal size={24} aria-hidden /></button></div>
       <div className="ph-service-grid">{services.map(({ id, label, href, Icon }) => <Link key={id} href={href}><span className="ph-icon-chip"><Icon size={28} strokeWidth={2} aria-hidden /></span><span>{id === "buy" ? menu.clusters.shopping.label : id === "eat" ? menu.clusters.food.label : id === "work" ? menu.clusters.hive.label : menu.clusters[id].label || label}</span></Link>)}
-        {menu.navigation.spacesEnabled && <Link href="/spaces"><span className="ph-icon-chip"><Building2 size={28} strokeWidth={2} aria-hidden /></span><span>{menu.navigation.spacesLabel}</span></Link>}
+        {menu.navigation.spacesEnabled && <Link href="/spaces" data-module="spaces"><span className="ph-icon-chip"><Building2 size={28} strokeWidth={2} aria-hidden /></span><span>{menu.navigation.spacesLabel}</span></Link>}
       </div>
     </section>
     {loading && rules.historyEnabled && preferences.enabled && <span className="sr-only" role="status">Loading your recent activity</span>}

@@ -82,9 +82,9 @@ export function drawerRooms({ labels, spaces, isEnabled }: DrawerRoomOptions): D
       ...STUDIO_TABS.map(tab => ({ id: tab.id, label: tab.label, href: tab.href, icon: studioIcons[tab.id] ?? "video" })),
       { id: "money", label: "Money", href: "/studio/money", icon: "coins", keywords: "earnings withdraw wallet payouts" },
     ] },
-    ...(spaces.enabled ? [{ id: "spaces" as const, label: spaces.label, href: "/spaces", icon: "building" as const, keywords: "spaces venue place", links: [
-      { id: "all", label: "All spaces", href: "/spaces", icon: "building" as const, keywords: "venue hall office" },
-      { id: "stay", label: "Stay", href: "/spaces/stay", icon: "bed" as const, keywords: "room hotel lodge accommodation overnight" },
+    ...(spaces.enabled ? [{ id: "spaces" as const, label: spaces.label, href: "/spaces", icon: "building" as const, module: "spaces", keywords: "spaces venue place", links: [
+      { id: "all", label: "All spaces", href: "/spaces", icon: "building" as const, module: "spaces", keywords: "venue hall office" },
+      { id: "stay", label: "Stay", href: "/spaces/stay", icon: "bed" as const, module: "spaces.stay", keywords: "room hotel lodge accommodation overnight" },
     ] }] : []),
     { id: "care", label: "Care", href: "/care", icon: "stethoscope", module: "care", keywords: "care doctor nurse clinic hospital appointment health medical checkup", links: [
       { id: "doctors", label: "Doctors", href: "/care/doctors", icon: "stethoscope", module: "care.appointments", keywords: "doctor specialist physician clinician" },
