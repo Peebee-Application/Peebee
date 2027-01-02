@@ -68,6 +68,8 @@
     "./learning-messages": "./src/LearningMessages.tsx",
     "./ai-providers": "./src/ai/providers.ts",
     "./learn-studio-client": "./src/learn-studio-client.ts",
+    "./certificate-studio": "./src/certificate-studio.ts",
+    "./certificate-export": "./src/certificate-export.ts",
     "./course-studio": "./src/course-studio/index.ts",
     "./video-chapter-player": "./src/VideoChapterPlayer.tsx",
     "./learn-play-course-checkout": "./src/LearnPlayCourseCheckout.tsx",
