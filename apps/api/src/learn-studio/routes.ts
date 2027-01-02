@@ -53,6 +53,7 @@ import {
   getCourseDetail,
   getCreatorEarnings,
   getGenerationJobStatus,
+  isCourseCertificateEligible,
   issueCertificateForEnrollment,
   learnStudioReady,
   mapCertificate,
@@ -943,6 +944,8 @@ authed.post("/courses/generate", async (c) => {
     runNonce,retryCount:0,requestFingerprint,durableQueued:defer, typedInput:!audioBytes?{...parsedInput,requestKey:undefined,wait:undefined,language:resolvedLanguage,includeAudio,requireCompleteNarration}:null,
     includeAudio,
     learnerMode: parsedInput.learnerMode,
+    paidViaDeepPass: parsedInput.learnerMode === "deep_paid",
+    awardCertificate: parsedInput.learnerMode === "deep_paid",
     priorKnowledge: parsedInput.priorKnowledge,
     curriculum: parsedInput.curriculum,
     studyTime: parsedInput.studyTime,
@@ -2032,10 +2035,13 @@ authed.post("/lessons/:id/complete", async (c) => {
   ]);
   if (!enrollment) {
     const eid = newId("lenr");
+    const detailCertEligible =
+      detail.certificateEligible ??
+      (await isCourseCertificateEligible(courseId, detail.monetizationType));
     await db.execute({
       sql: "INSERT OR IGNORE INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, ?, ?)",
       args: [eid, user.sub, courseId, detail.isOwner || detail.monetizationType !== "paid" || detail.priceAmount <= 0 ? 1 : 0,
-        detail.isOwner || detail.certificatePriceAmount <= 0 ? 1 : 0],
+        detailCertEligible && detail.certificatePriceAmount <= 0 ? 1 : 0],
     });
     enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE user_id=? AND course_id=?", [user.sub,courseId]);
   }
@@ -2135,10 +2141,13 @@ authed.post("/assessments/:id/submit", async (c) => {
   ]);
   if (!enrollment) {
     const eid = newId("lenr");
+    const enrollCertEligible =
+      courseDetail.certificateEligible ??
+      (await isCourseCertificateEligible(courseId, courseDetail.monetizationType));
     await db.execute({
       sql: "INSERT INTO learn_enrollments (id, user_id, course_id, progress_pct, has_paid_course, has_paid_certificate) VALUES (?, ?, ?, 0, ?, ?)",
       args: [eid, user.sub, courseId, courseDetail.isOwner || courseDetail.monetizationType !== "paid" || courseDetail.priceAmount <= 0 ? 1 : 0,
-        courseDetail.isOwner || courseDetail.certificatePriceAmount <= 0 ? 1 : 0],
+        enrollCertEligible && courseDetail.certificatePriceAmount <= 0 ? 1 : 0],
     });
     enrollment = await oneRow("SELECT * FROM learn_enrollments WHERE id = ?", [eid]);
   }
@@ -2236,6 +2245,9 @@ authed.post("/assessments/:id/submit", async (c) => {
 
   let certificate = null;
   let requiresCertificateCheckout = false;
+  const certEligible =
+    courseDetail.certificateEligible ??
+    (await isCourseCertificateEligible(courseId, courseDetail.monetizationType));
 
   if (String(assess.type) === "final_exam" && passed) {
     await db.execute({
@@ -2243,9 +2255,9 @@ authed.post("/assessments/:id/submit", async (c) => {
       args: [enrollmentId],
     });
     const canClaim =
-      courseDetail.isOwner ||
-      courseDetail.certificatePriceAmount <= 0 ||
-      Number(enrollment!.has_paid_certificate) === 1;
+      certEligible &&
+      (courseDetail.certificatePriceAmount <= 0 ||
+        Number(enrollment!.has_paid_certificate) === 1);
 
     if (canClaim) {
       certificate = await issueCertificateForEnrollment({
@@ -2255,7 +2267,7 @@ authed.post("/assessments/:id/submit", async (c) => {
         scorePct,
         rating: rating as Exclude<typeof rating, "Fail">,
       });
-    } else {
+    } else if (certEligible) {
       requiresCertificateCheckout = true;
     }
   }
@@ -2271,7 +2283,8 @@ authed.post("/assessments/:id/submit", async (c) => {
     feedback,
     certificate,
     requiresCertificateCheckout,
-    certificatePriceAmount: courseDetail.certificatePriceAmount,
+    certificateEligible: certEligible,
+    certificatePriceAmount: certEligible ? courseDetail.certificatePriceAmount : 0,
     currency: courseDetail.currency,
   });
 });

@@ -507,14 +507,24 @@ function StudioCourseEditor({ courseId }: { courseId: string }) {
         ))}
       </div>
 
-      {/* Shared studio sub-tabs (Lessons · Quick review · Final exam · Certificate) */}
+      {/* Shared studio sub-tabs (Lessons · Quick review · Final exam · Certificate for eligible paid courses) */}
       <div className="flex flex-wrap gap-2 overflow-x-auto pb-1">
         {(
           [
             { id: "lessons", label: "Lessons" },
             { id: "quick_review", label: "Quick review" },
-            { id: "final_exam", label: "Final exam" },
-            { id: "certificate", label: "Certificate" },
+            {
+              id: "final_exam",
+              label:
+                (course.certificateEligible ??
+                (course.monetizationType !== "free" || course.canClaimCertificate))
+                  ? "Final exam"
+                  : "Final check",
+            },
+            ...((course.certificateEligible ??
+            (course.monetizationType !== "free" || course.canClaimCertificate))
+              ? [{ id: "certificate", label: "Certificate" } as const]
+              : []),
           ] as const
         ).map((tab) => {
           const active = editorTab === tab.id;
@@ -550,7 +560,9 @@ function StudioCourseEditor({ courseId }: { courseId: string }) {
         />
       )}
 
-      {editorTab === "certificate" && (
+      {editorTab === "certificate" &&
+        (course.certificateEligible ??
+          (course.monetizationType !== "free" || course.canClaimCertificate)) && (
         <CertificatePreviewPanel
           courseTitle={course.title}
           creatorName={course.creatorName || "Course creator"}

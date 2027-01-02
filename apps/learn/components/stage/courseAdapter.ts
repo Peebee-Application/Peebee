@@ -474,8 +474,13 @@ export function courseDetailToStageData(
   }));
 
   const hasFinalExam = finalQuestions.length > 0;
+  const certEligible =
+    detail.certificateEligible ??
+    (detail.monetizationType !== "free" || detail.canClaimCertificate);
   const outroScript = hasFinalExam
-    ? `Congratulations on reaching the end of ${detail.title}! You have completed all ${detail.modules.length} ${detail.modules.length === 1 ? "module" : "modules"} and ${allLessons.length} ${allLessons.length === 1 ? "lesson" : "lessons"}. Review your key takeaways and sources below. When you are ready, tap Take Exam to complete your final assessment and earn your certificate.`
+    ? certEligible
+      ? `Congratulations on reaching the end of ${detail.title}! You have completed all ${detail.modules.length} ${detail.modules.length === 1 ? "module" : "modules"} and ${allLessons.length} ${allLessons.length === 1 ? "lesson" : "lessons"}. Review your key takeaways and sources below. When you are ready, tap Take Exam to complete your final assessment and earn your certificate.`
+      : `Congratulations on reaching the end of ${detail.title}! You have completed all ${detail.modules.length} ${detail.modules.length === 1 ? "module" : "modules"} and ${allLessons.length} ${allLessons.length === 1 ? "lesson" : "lessons"}. Review your key takeaways and sources below. When you are ready, tap Final Check to test what you learned.`
     : `Congratulations on completing ${detail.title}! You have worked through all ${detail.modules.length} ${detail.modules.length === 1 ? "module" : "modules"} and ${allLessons.length} ${allLessons.length === 1 ? "lesson" : "lessons"}. Review your key takeaways and sources below, and revisit anytime you need a refresher.`;
 
   stages.push({

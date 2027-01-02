@@ -124,7 +124,10 @@ export function LearnCourseExam({
   }
 
   const exam = course.finalExam;
-  const cert = result?.certificate ?? course.certificate;
+  const certEligible =
+    course.certificateEligible ??
+    (course.monetizationType !== "free" || course.canClaimCertificate);
+  const cert = certEligible ? (result?.certificate ?? course.certificate) : null;
   const detectedNet = phoneNumber ? detectMobileMoneyNetwork(phoneNumber) : null;
   const mins = Math.floor(secondsLeft / 60);
   const secs = secondsLeft % 60;
@@ -267,7 +270,7 @@ export function LearnCourseExam({
                 onClick={startExam}
                 className="inline-flex min-h-12 flex-1 items-center justify-center rounded-2xl bg-gold px-5 font-extrabold text-ink-gold"
               >
-                {cert ? "Retake Final Exam" : "Start Final Exam"}
+                {cert ? "Retake Final Exam" : certEligible ? "Start Final Exam" : "Start Final Check"}
               </button>
               <Link
                 href={playerHref(course.id)}
@@ -327,7 +330,7 @@ export function LearnCourseExam({
             onClick={() => void handleSubmitExam()}
             className="inline-flex min-h-14 w-full items-center justify-center rounded-2xl bg-gold px-6 text-base font-extrabold text-ink-gold disabled:opacity-50"
           >
-            {submitting ? "Grading…" : "Submit Final Exam"}
+            {submitting ? "Grading…" : certEligible ? "Submit Final Exam" : "Submit Final Check"}
           </button>
         </div>
       )}
@@ -345,7 +348,9 @@ export function LearnCourseExam({
             </h2>
             <p className="text-sm text-ink-500">
               {result.passed
-                ? "You passed the final exam."
+                ? certEligible
+                  ? "You passed the final exam."
+                  : "You passed the final check."
                 : `You need ${exam.passScorePct}% to pass. Review the topics below and retake any time.`}
             </p>
             {result.weakAreas.length > 0 && (
@@ -359,7 +364,7 @@ export function LearnCourseExam({
             )}
           </section>
 
-          {result.requiresCertificateCheckout && !cert && (
+          {certEligible && result.requiresCertificateCheckout && !cert && (
             <section className={`${cardCls} space-y-4 p-5`}>
               <div className="flex items-center gap-2">
                 <Award className="h-5 w-5 text-gold" aria-hidden />

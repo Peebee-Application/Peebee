@@ -792,6 +792,7 @@ export type LearnStudioCourseDetail = LearnStudioCourseSummary & {
   accessViaSchoolPass?: boolean;
   schoolPassExpiresAt?: string | null;
   canClaimCertificate: boolean;
+  certificateEligible?: boolean;
   modules: LearnStudioModule[];
   finalExam: LearnStudioAssessment | null;
   practicalTask?: PracticalTask | null;
@@ -840,6 +841,7 @@ export type LearnStudioExamSubmissionResult = {
   feedback: LearnStudioQuestionFeedback[];
   certificate: LearnStudioCertificate | null;
   requiresCertificateCheckout: boolean;
+  certificateEligible?: boolean;
   certificatePriceAmount: number;
   currency: string;
 };

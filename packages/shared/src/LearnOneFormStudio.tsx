@@ -662,12 +662,12 @@ export function LearnOneFormStudio({
               <span className="block font-bold">Quick Learn</span><span className="text-xs text-ink-500">Free · Get a useful answer now</span>
             </button>
             <button type="button" aria-pressed={learnerMode !== "quick"} disabled={deepTrialPerDay <= 0&&!pass?.generationEnabled} onClick={() => setLearnerMode(pass?.generationEnabled?"deep_paid":"deep_trial")} className="flex-1 rounded-xl px-3 py-3 text-left disabled:opacity-50">
-              <span className="block font-bold">Deep Learn</span><span className="text-xs text-ink-500">{pass?.generationEnabled?"Active pass · Tailored in-depth study":deepTrialPerDay > 0 ? "Free to try · Tailored study" : "Preview not available"}</span>
+              <span className="block font-bold">Deep Learn</span><span className="text-xs text-ink-500">{pass?.generationEnabled?"Active pass · Tailored study & certificate":deepTrialPerDay > 0 ? "Free to try · Tailored study" : "Preview not available"}</span>
             </button>
           </div>
           {webStorefront&&pass?.webCheckoutAvailable&&!pass.activePass&&<section className="rounded-2xl border border-[var(--border-faint)] p-3 space-y-2">
             <p className="text-sm font-bold">Deep Learn pass · UGX {pass.priceUgx.toLocaleString()} / {pass.durationDays} days</p>
-            <p className="text-xs text-ink-500">One-time wallet payment. No automatic renewal. Existing free courses remain available.</p>
+            <p className="text-xs text-ink-500">Includes verified certificates on completion. One-time wallet payment. No automatic renewal. Existing free courses remain available.</p>
             {!confirmPass?<button type="button" onClick={()=>setConfirmPass(true)} className="rounded-xl border px-3 py-2 text-sm font-bold">Review purchase</button>:<>
               <p className="text-sm">Confirm a single UGX {pass.priceUgx.toLocaleString()} debit from your Peebee wallet for {pass.durationDays} days.</p>
               <div className="flex gap-2"><button type="button" disabled={purchaseBusy} onClick={()=>void buyPass()} className="rounded-xl bg-gold px-3 py-2 font-bold text-ink-gold">{purchaseBusy?"Confirming…":"Confirm wallet payment"}</button>
@@ -713,7 +713,7 @@ export function LearnOneFormStudio({
 
           {learnerMode !== "quick" && <>
           <div className="space-y-3 rounded-2xl border border-[var(--border-faint)] p-3">
-            <p className="text-sm text-ink-500">{learnerMode==="deep_paid"?"Your active pass enables personalized study. No extra charge for generating within your allowance.":`Try a personalized study course. No payment or automatic subscription. Up to ${deepTrialPerDay} previews per day.`}</p>
+            <p className="text-sm text-ink-500">{learnerMode==="deep_paid"?"Your active pass enables personalized study with a verified certificate on completion. No extra charge for generating within your allowance.":`Try a personalized study course. No payment or automatic subscription. Up to ${deepTrialPerDay} previews per day.`}</p>
             <label className="block space-y-1"><span className="text-sm font-bold">What do you already know?</span>
               <textarea rows={2} maxLength={400} value={priorKnowledge} onChange={e => setPriorKnowledge(e.target.value)} placeholder="A little, already studied the basics, or starting from scratch" className="w-full rounded-xl px-3 py-2 text-sm" />
             </label>

@@ -580,3 +580,106 @@ test("Course generation handles no-photo case deterministically without failing 
   assert.equal(course.narration.phase, "ready_to_play");
   assert.equal(course.narration.canOpenCourse, true);
 });
+
+test("Free AI courses never award or sell certificates; deep_paid AI courses do", async (t) => {
+  const db = await freshDatabase();
+  const creatorToken = await addUser(db, "freecert_creator");
+  const learnerToken = await addUser(db, "freecert_learner");
+  clearMemoryMediaForTests();
+  process.env.AI_TEXT_PROVIDER = "mock";
+  process.env.AI_IMAGE_PROVIDER = "disabled";
+  process.env.AI_TTS_PRIMARY = "kokoro-onnx";
+  setLearnAiTestOverrides({
+    tts: async ({ tier }) =>
+      tier === "kokoro-onnx" ? { bytes: new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00]), mimeType: "audio/mpeg" } : null,
+  });
+  t.after(() => {
+    setLearnAiTestOverrides(null);
+    clearMemoryMediaForTests();
+    delete process.env.AI_TEXT_PROVIDER;
+    delete process.env.AI_IMAGE_PROVIDER;
+    delete process.env.AI_TTS_PRIMARY;
+  });
+
+  // 1. Free/quick AI course
+  const freeGen = await json(
+    await req("/v1/learn", creatorToken, "/courses/generate", "POST", {
+      topic: "Solar lantern maintenance basics",
+      language: "English",
+      depth: "short",
+      learnerMode: "quick",
+      includeImages: false,
+      includeAudio: false,
+      wait: true,
+    }),
+  );
+  const freeCourseId = freeGen.courseId as string;
+  const freeCourse = (await json(await req("/v1/learn", creatorToken, `/courses/${freeCourseId}`))).course;
+  assert.equal(freeCourse.certificateEligible, false);
+  assert.equal(freeCourse.canClaimCertificate, false);
+  assert.equal(freeCourse.certificate, null);
+
+  // Even the owner passing the final check gets no certificate
+  if (freeCourse.finalExam) {
+    const qRows = await db.execute({
+      sql: "SELECT id, correct_index FROM learn_questions WHERE assessment_id = ?",
+      args: [freeCourse.finalExam.id],
+    });
+    const freeAnswers: Record<string, number> = {};
+    for (const r of qRows.rows) freeAnswers[String(r.id)] = Number(r.correct_index);
+    const freeExamRes = await json(
+      await req("/v1/learn", creatorToken, `/assessments/${freeCourse.finalExam.id}/submit`, "POST", {
+        answers: freeAnswers,
+      }),
+    );
+    assert.equal(freeExamRes.passed, true);
+    assert.equal(freeExamRes.certificateEligible, false);
+    assert.equal(freeExamRes.certificate, null);
+    assert.equal(freeExamRes.requiresCertificateCheckout, false);
+  }
+  const certRows = await db.execute({
+    sql: "SELECT COUNT(*) AS cnt FROM learn_certificates WHERE course_id = ?",
+    args: [freeCourseId],
+  });
+  assert.equal(Number(certRows.rows[0]?.cnt ?? 0), 0);
+
+  // 2. Attempting to buy a certificate on a free course returns 400 certificate_not_available
+  await db.execute({
+    sql: "UPDATE learn_courses SET status = 'published', visibility = 'public' WHERE id = ?",
+    args: [freeCourseId],
+  });
+  await db.execute("UPDATE users SET wallet_balance = 50000 WHERE id = 'freecert_learner'");
+  const buyFreeCertRes = await req("/v1/learn", learnerToken, "/checkout", "POST", {
+    courseId: freeCourseId,
+    purchaseKind: "certificate",
+    paymentMethod: "wallet",
+    paymentRef: "pay_free_cert_reject",
+  });
+  assert.equal(buyFreeCertRes.status, 400);
+  const buyFreeCertBody = await json(buyFreeCertRes);
+  assert.equal(buyFreeCertBody.error, "certificate_not_available");
+
+  // 3. A course generated under a paid Deep Learn pass (learnerMode: "deep_paid") IS certificate-eligible
+  await db.execute({
+    sql: "UPDATE learn_generation_jobs SET job_payload_json = ? WHERE course_id = ?",
+    args: [JSON.stringify({ learnerMode: "deep_paid", paidViaDeepPass: true, awardCertificate: true }), freeCourseId],
+  });
+  const paidAiCourse = (await json(await req("/v1/learn", creatorToken, `/courses/${freeCourseId}`))).course;
+  assert.equal(paidAiCourse.certificateEligible, true);
+  if (paidAiCourse.finalExam) {
+    const qRows = await db.execute({
+      sql: "SELECT id, correct_index FROM learn_questions WHERE assessment_id = ?",
+      args: [paidAiCourse.finalExam.id],
+    });
+    const paidAnswers: Record<string, number> = {};
+    for (const r of qRows.rows) paidAnswers[String(r.id)] = Number(r.correct_index);
+    const paidExamRes = await json(
+      await req("/v1/learn", creatorToken, `/assessments/${paidAiCourse.finalExam.id}/submit`, "POST", {
+        answers: paidAnswers,
+      }),
+    );
+    assert.equal(paidExamRes.passed, true);
+    assert.equal(paidExamRes.certificateEligible, true);
+    assert.ok(paidExamRes.certificate?.verificationCode);
+  }
+});

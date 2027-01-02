@@ -717,6 +717,11 @@ export async function getCourseDetail(
     });
   }
 
+  const certificateEligible = await isCourseCertificateEligible(
+    courseId,
+    String(effectiveRow.monetization_type ?? "free"),
+  );
+
   return {
     ...(isOwner?summary:publicLearnSummary(summary)),
     viewerId:viewerUserId,
@@ -725,7 +730,8 @@ export async function getCourseDetail(
     hasAccess,
     accessViaSchoolPass,
     schoolPassExpiresAt: schoolPass?.expiresAt ?? null,
-    canClaimCertificate: hasPaidCertificate,
+    canClaimCertificate: certificateEligible && hasPaidCertificate,
+    certificateEligible,
     modules,
     finalExam,
     practicalTask:hasAccess?(liveSnapshot&&"practicalTask" in liveSnapshot?liveSnapshot.practicalTask as PracticalTask|null:practicalTask):null,
@@ -735,9 +741,49 @@ export async function getCourseDetail(
           teachingBrief: safeJsonParse<ProfessionalTeachingBrief | null>(courseRow.teaching_brief_json, null),
         }
       : {}),
-    certificate: certRow ? mapCertificate(certRow) : null,
+    certificate: certificateEligible && certRow ? mapCertificate(certRow) : null,
     pollResults,
   };
+}
+
+/**
+ * Only paid courses (`monetization_type` is "paid" or "certificate_paid") or
+ * AI courses generated under a paid Deep Learn pass / Pro entitlement
+ * (`learnerMode === "deep_paid"`) are eligible to award or display certificates.
+ */
+export async function isCourseCertificateEligible(
+  courseId: string,
+  monetizationType?: string | null,
+): Promise<boolean> {
+  const effectiveType =
+    monetizationType ??
+    String(
+      (await oneRow("SELECT monetization_type FROM learn_courses WHERE id = ? LIMIT 1", [courseId]))
+        ?.monetization_type ?? "free",
+    );
+  if (effectiveType === "paid" || effectiveType === "certificate_paid") {
+    return true;
+  }
+  if (!(await hasColumn("learn_generation_jobs", "job_payload_json"))) {
+    return false;
+  }
+  const job = await oneRow(
+    "SELECT job_payload_json FROM learn_generation_jobs WHERE course_id = ? ORDER BY created_at DESC LIMIT 1",
+    [courseId],
+  ).catch(() => null);
+  if (!job?.job_payload_json) return false;
+  try {
+    const payload = JSON.parse(String(job.job_payload_json)) as {
+      learnerMode?: string;
+      awardCertificate?: boolean;
+      paidViaDeepPass?: boolean;
+    };
+    if (payload.learnerMode === "deep_paid") return true;
+    if (payload.awardCertificate === true && payload.paidViaDeepPass === true) return true;
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 export async function issueCertificateForEnrollment(input: {
@@ -747,6 +793,25 @@ export async function issueCertificateForEnrollment(input: {
   scorePct: number;
   rating: Exclude<AssessmentRating, "Fail">;
 }): Promise<LearnStudioCertificate> {
+  const hasPeebeeCol = await hasColumn("learn_courses", "is_peebee_authored");
+  const course = await oneRow(
+    hasPeebeeCol
+      ? "SELECT c.title, c.slug, c.monetization_type, c.is_peebee_authored, u.name AS creator_name FROM learn_courses c JOIN learn_users u ON u.id = c.creator_id WHERE c.id = ?"
+      : "SELECT c.title, c.slug, c.monetization_type, u.name AS creator_name FROM learn_courses c JOIN learn_users u ON u.id = c.creator_id WHERE c.id = ?",
+    [input.courseId],
+  );
+  const eligible = await isCourseCertificateEligible(
+    input.courseId,
+    course ? String(course.monetization_type ?? "free") : undefined,
+  );
+  if (!eligible) {
+    throw new LearnStudioError(
+      400,
+      "certificate_not_available",
+      "Certificates are only available for paid courses or Peebee Learn Pro advanced courses.",
+    );
+  }
+
   const existing = await oneRow("SELECT * FROM learn_certificates WHERE enrollment_id = ? LIMIT 1", [input.enrollmentId]);
   if (existing) {
     if (Number(input.scorePct) > Number(existing.score_pct)) {
@@ -760,16 +825,7 @@ export async function issueCertificateForEnrollment(input: {
     return mapCertificate(existing);
   }
 
-  const hasPeebeeCol = await hasColumn("learn_courses", "is_peebee_authored");
-  const [learner, course] = await Promise.all([
-    ensureLearnUser(input.userId),
-    oneRow(
-      hasPeebeeCol
-        ? "SELECT c.title, c.slug, c.is_peebee_authored, u.name AS creator_name FROM learn_courses c JOIN learn_users u ON u.id = c.creator_id WHERE c.id = ?"
-        : "SELECT c.title, c.slug, u.name AS creator_name FROM learn_courses c JOIN learn_users u ON u.id = c.creator_id WHERE c.id = ?",
-      [input.courseId],
-    ),
-  ]);
+  const learner = await ensureLearnUser(input.userId);
   const code = generateVerificationCode();
   const id = newId("lcert");
   const svgUrl = `/v1/learn/certificates/${encodeURIComponent(code)}/svg`;
@@ -906,6 +962,16 @@ export async function processLearnCheckout(input: {
   }
   const isPeebeeCourse = isPeebeeAuthoredCourseRow(course);
   const effectiveOrigin = isPeebeeCourse ? "admin" : String(course.origin_mode || "explorer");
+  if (
+    input.purchaseKind === "certificate" &&
+    !(await isCourseCertificateEligible(input.courseId, String(course.monetization_type || "free")))
+  ) {
+    throw new LearnStudioError(
+      400,
+      "certificate_not_available",
+      "Certificates are not available for free courses.",
+    );
+  }
   if (effectiveOrigin === "explorer") {
     throw new LearnStudioError(
       403,

@@ -145,12 +145,17 @@ export default function FinalExamPage() {
   }
 
   const exam = course.finalExam;
+  const certEligible =
+    course.certificateEligible ??
+    (course.monetizationType !== "free" || course.canClaimCertificate);
   const detectedNet = phoneNumber ? detectMobileMoneyNetwork(phoneNumber) : null;
 
   return (
     <div className="mx-auto max-w-2xl space-y-5 pb-10">
       <header className={`${cardCls} space-y-2 p-5`}>
-        <p className="text-xs font-bold uppercase tracking-wider text-gold">Final Comprehensive Exam</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-gold">
+          {certEligible ? "Final Comprehensive Exam" : "Final Check"}
+        </p>
         <h1 className="text-2xl font-black text-ink">{course.title}</h1>
         <p className="text-sm text-ink-500">
           {exam.questions.length} questions · Pass score {exam.passScorePct}% · Grades: Pass, Merit, Distinction
@@ -165,7 +170,7 @@ export default function FinalExamPage() {
 
       {phase === "intro" && (
         <section className={`${cardCls} space-y-4 p-5`}>
-          {course.certificate && (
+          {certEligible && course.certificate && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-green/40 bg-green/10 p-4">
               <div>
                 <p className="text-sm font-extrabold text-green">
@@ -228,7 +233,7 @@ export default function FinalExamPage() {
               }}
               className="inline-flex min-h-12 flex-1 items-center justify-center rounded-2xl bg-gold px-5 text-base font-extrabold text-ink-gold"
             >
-              Start Final Exam
+              {certEligible ? "Start Final Exam" : "Start Final Check"}
             </button>
           </div>
         </section>
@@ -282,7 +287,7 @@ export default function FinalExamPage() {
             onClick={() => void handleSubmitExam()}
             className="inline-flex min-h-14 w-full items-center justify-center rounded-2xl bg-gold px-5 text-base font-extrabold text-ink-gold disabled:opacity-50"
           >
-            {submitting ? "Grading exam…" : "Submit Final Exam"}
+            {submitting ? "Grading…" : certEligible ? "Submit Final Exam" : "Submit Final Check"}
           </button>
         </div>
       )}
@@ -305,7 +310,7 @@ export default function FinalExamPage() {
               </p>
             </div>
 
-            {result.certificate && (
+            {certEligible && result.certificate && (
               <Link
                 href={`/verify/${encodeURIComponent(result.certificate.verificationCode)}`}
                 className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-gold px-6 text-base font-extrabold text-ink-gold"
@@ -315,7 +320,7 @@ export default function FinalExamPage() {
               </Link>
             )}
 
-            {result.requiresCertificateCheckout && !result.certificate && (
+            {certEligible && result.requiresCertificateCheckout && !result.certificate && (
               <div className="space-y-3 rounded-2xl border border-gold bg-gold/10 p-4 text-left">
                 <h3 className="text-base font-extrabold text-ink">
                   Unlock Your Verified Certificate · UGX {result.certificatePriceAmount.toLocaleString("en-UG")}
