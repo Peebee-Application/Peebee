@@ -68,6 +68,8 @@
     "./learning-messages": "./src/LearningMessages.tsx",
     "./ai-providers": "./src/ai/providers.ts",
     "./learn-studio-client": "./src/learn-studio-client.ts",
+    "./course-studio": "./src/course-studio/index.ts",
+    "./video-chapter-player": "./src/VideoChapterPlayer.tsx",
     "./learn-play-course-checkout": "./src/LearnPlayCourseCheckout.tsx",
     "./data-refresh": "./src/DataRefresh.tsx",
     "./colour-scenes.css": "./colour-scenes.css",

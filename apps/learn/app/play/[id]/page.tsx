@@ -14,6 +14,7 @@ import {
   revokeOfflineMedia,getOfflinePosition,saveOfflinePosition,clearOfflinePosition,
 } from "../../../components/learn-studio/OfflineCourseManager";
 import { PublishModal } from "../../../components/learn-studio/PublishModal";
+import { CourseVideoChaptersDialog } from "../../../components/learn-studio/CourseVideoChaptersDialog";
 import { PeebeeStagePlayer } from "../../../components/stage/PeebeeStagePlayer";
 import {
   buildCoursePatchFromStageData,
@@ -45,6 +46,7 @@ function CoursePlayerInner() {
   const [loading, setLoading] = useState(true);
   const [publishOpen, setPublishOpen] = useState(false);
   const [resourcesOpen,setResourcesOpen]=useState(false);
+  const [chaptersOpen, setChaptersOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(
@@ -362,6 +364,23 @@ function CoursePlayerInner() {
         formativeScope={course.viewerId&&course.hasAccess&&(!course.isOwner||course.originMode==="explorer")?{viewerId:course.viewerId,courseId:course.id,revision:studyRevision(course)}:null}
         studyTarget={offlineTarget??study.target} onStudyPosition={offlineUntil?p=>saveOfflinePosition(courseId,p):study.save}
       />
+
+      {course.hasAccess && course.modules.some((m) => m.lessons.some((l) => Boolean(l.sourceAssetId))) && (
+        <button
+          type="button"
+          onClick={() => setChaptersOpen(true)}
+          className="fixed bottom-32 right-4 z-50 rounded-full border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-4 py-2.5 text-xs font-black text-ink shadow-lg"
+        >
+          Video Chapters
+        </button>
+      )}
+      {chaptersOpen && (
+        <CourseVideoChaptersDialog
+          course={course}
+          onClose={() => setChaptersOpen(false)}
+          onUpdated={() => void load(true)}
+        />
+      )}
 
       {course.hasAccess && <button type="button" onClick={()=>setResourcesOpen(true)} className="fixed bottom-20 right-4 z-50 rounded-full bg-gold px-4 py-2.5 text-xs font-black text-ink-gold shadow-lg">Study plan & resources</button>}
       {resourcesOpen && <div role="dialog" aria-modal="true" aria-label="Lesson resources" className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"><div className="max-h-[88dvh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-3xl bg-[rgb(var(--surface-base))] p-4 shadow-2xl">

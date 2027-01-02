@@ -50,7 +50,7 @@ export default function LearnMediaSettingsPage() {
         migrationReady: boolean;
         storage: StorageStats;
         providers: ProviderHealth[];
-      }>("/v1/admin/learn-studio/media");
+      }>("/admin/learn-studio/media");
       setSettings(data.settings);
       setMigrationReady(data.migrationReady);
       setStorage(data.storage);
@@ -71,7 +71,7 @@ export default function LearnMediaSettingsPage() {
     setNotice(null);
     setError(null);
     try {
-      const res = await adminRequest<ProviderHealth>(`/v1/admin/learn-studio/media/health-check/${provider}`, {
+      const res = await adminRequest<ProviderHealth>(`/admin/learn-studio/media/health-check/${provider}`, {
         method: "POST",
       });
       setProviders((prev) => prev.map((p) => (p.provider === provider ? res : p)));
@@ -87,9 +87,9 @@ export default function LearnMediaSettingsPage() {
     setNotice(null);
     setError(null);
     try {
-      const res = await adminRequest<{ settings: MediaSettings }>("/v1/admin/learn-studio/media/settings", {
+      const res = await adminRequest<{ settings: MediaSettings }>("/admin/learn-studio/media/settings", {
         method: "PUT",
-        body: JSON.stringify(settings),
+        body: settings,
       });
       setSettings(res.settings);
       setNotice("Peebee Learn media settings saved.");

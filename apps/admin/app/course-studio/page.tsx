@@ -26,10 +26,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { SettingsPageShell } from "../../components/SettingsPageShell";
 import { Switch } from "../../components/ui/Switch";
 import { adminRequest, requestErrorMessage } from "../../lib/admin-request";
+import { VideoToCourseComposer } from "@peebee/shared/course-studio";
+import { adminCourseStudioAdapter } from "../../lib/course-studio-adapter";
 import { ScheduledJobsTab } from "./ScheduledJobsTab";
 import { SchoolsTab } from "./SchoolsTab";
 
-type StudioTab = "courses" | "schools" | "jobs";
+type StudioTab = "courses" | "video" | "schools" | "jobs";
 type CourseDepth = "short" | "standard" | "deep";
 type MonetizationType = "free" | "paid" | "certificate_paid";
 
@@ -477,6 +479,7 @@ export default function PeebeeCourseStudioPage() {
           {(
             [
               { id: "courses", label: "Courses", icon: BookOpen },
+              { id: "video", label: "From Videos", icon: Play },
               { id: "schools", label: "Schools", icon: GraduationCap },
               { id: "jobs", label: "Scheduled Jobs", icon: CalendarClock },
             ] as const
@@ -1049,6 +1052,17 @@ export default function PeebeeCourseStudioPage() {
             )}
           </section>
         </div>
+      )}
+
+      {activeTab === "video" && (
+        <VideoToCourseComposer
+          adapter={adminCourseStudioAdapter}
+          settingsHref="/settings/learn-media"
+          onCourseDraftReady={() => {
+            setActiveTab("courses");
+            void loadAll(true);
+          }}
+        />
       )}
 
       {overview && activeTab === "schools" && (

@@ -3,6 +3,8 @@
 import type { LearnStudioCourseDetail } from "@peebee/shared";
 import { providerHosted } from "@peebee/shared/provider-path";
 import { LearnOneFormStudio } from "@peebee/shared/learn-one-form-studio";
+import { CourseCreationStudio } from "@peebee/shared/course-studio";
+import { learnCourseStudioAdapter } from "../../lib/course-studio-adapter";
 import { LearningCreator } from "@peebee/shared/learning-creator";
 import {
   ArrowDown,
@@ -508,15 +510,29 @@ function CreateRouter() {
   }
 
   return (
-    <><Link className="mb-3 inline-flex min-h-10 items-center font-bold text-gold" href="/create?studio=1">Open Professional Provider Studio</Link><LearnOneFormStudio
-      api={api}
-      initialTopic={params.get("topic") || ""}
-      autoStart={params.get("auto") === "1"}
-      title="Create a course"
-      playHref={(id) => `/play/${encodeURIComponent(id)}`}
-      onBackground={() => router.push("/my-courses")}
-      onCourseReady={(id) => router.push(`/play/${encodeURIComponent(id)}`)}
-    /></>
+    <CourseCreationStudio
+      adapter={learnCourseStudioAdapter}
+      promptLabel="From Prompt"
+      videoLabel="From Videos"
+      initialTab={params.get("mode") === "video" ? "video" : "prompt"}
+      onCourseDraftReady={(id) => router.push(`/create?edit=${encodeURIComponent(id)}`)}
+      promptTab={
+        <>
+          <Link className="mb-3 inline-flex min-h-10 items-center font-bold text-gold" href="/create?studio=1">
+            Open Professional Provider Studio
+          </Link>
+          <LearnOneFormStudio
+            api={api}
+            initialTopic={params.get("topic") || ""}
+            autoStart={params.get("auto") === "1"}
+            title="Create a course"
+            playHref={(id) => `/play/${encodeURIComponent(id)}`}
+            onBackground={() => router.push("/my-courses")}
+            onCourseReady={(id) => router.push(`/play/${encodeURIComponent(id)}`)}
+          />
+        </>
+      }
+    />
   );
 }
 
