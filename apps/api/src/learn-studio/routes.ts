@@ -145,19 +145,29 @@ learnStudioRoutes.get("/voices", (c) => {
   });
 });
 
+async function readMediaBytes(id: string): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+  const media = await readMediaAsset(id).catch(() => null);
+  if (!media) return null;
+  const bytes =
+    media.body instanceof Uint8Array
+      ? media.body
+      : new Uint8Array(await new Response(media.body).arrayBuffer());
+  return bytes.byteLength > 0 ? { bytes, mimeType: media.mimeType || "audio/mpeg" } : null;
+}
+
 learnStudioRoutes.get("/voices/:voiceId/sample", async (c) => {
   const voice = findKokoroVoice(c.req.param("voiceId"));
   const cacheKey = await sha256Hex(`kokoro-voice-sample:v1:${voice.id}:${voice.sampleText}`);
   const cached = await findCachedMedia(cacheKey).catch(() => null);
   if (cached) {
-    const media = await readMediaAsset(cached.id).catch(() => null);
-    if (media && media.bytes.byteLength > 0) {
+    const media = await readMediaBytes(cached.id);
+    if (media) {
       const body = new Uint8Array(media.bytes.byteLength);
       body.set(media.bytes);
       return new Response(body.buffer, {
         status: 200,
         headers: {
-          "Content-Type": media.mimeType || "audio/mpeg",
+          "Content-Type": media.mimeType,
           "Cache-Control": "public, max-age=31536000, immutable",
           "Accept-Ranges": "bytes",
         },
@@ -177,18 +187,18 @@ learnStudioRoutes.get("/voices/:voiceId/sample", async (c) => {
   // If synthesizeSpeech returned a stored media URL, read its bytes and store permanently under voice sample key.
   const match = /\/learn\/media\/([^/?#]+)/i.exec(synth.audioUrl);
   if (match?.[1]) {
-    const media = await readMediaAsset(decodeURIComponent(match[1])).catch(() => null);
-    if (media && media.bytes.byteLength > 0) {
+    const media = await readMediaBytes(decodeURIComponent(match[1]));
+    if (media) {
       const cdn = await uploadAudioToActiveCdn({
         bytes: media.bytes,
-        mimeType: media.mimeType || "audio/mpeg",
+        mimeType: media.mimeType,
         publicId: `sample_${voice.id}`,
         folder: "voice-samples",
       });
       await saveMediaAsset({
         cacheKey,
         kind: "audio",
-        mimeType: media.mimeType || "audio/mpeg",
+        mimeType: media.mimeType,
         bytes: media.bytes,
         providerUsed: synth.providerUsed || "kokoro-onnx",
       }).catch(() => undefined);
@@ -200,7 +210,7 @@ learnStudioRoutes.get("/voices/:voiceId/sample", async (c) => {
       return new Response(body.buffer, {
         status: 200,
         headers: {
-          "Content-Type": media.mimeType || "audio/mpeg",
+          "Content-Type": media.mimeType,
           "Cache-Control": "public, max-age=31536000, immutable",
           "Accept-Ranges": "bytes",
         },
