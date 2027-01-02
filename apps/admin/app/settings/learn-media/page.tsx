@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, HardDrive, RefreshCw, Video } from "lucide-react";
 import { SettingsPageShell } from "../../../components/SettingsPageShell";
-import { api, errorMessage } from "../../../lib/api";
+import { adminRequest, requestErrorMessage } from "../../../lib/admin-request";
 
 type MediaSettings = {
   activeMediaProvider: "cloudinary" | "cloudflare_stream";
@@ -37,13 +37,15 @@ export default function LearnMediaSettingsPage() {
   const [providers, setProviders] = useState<ProviderHealth[]>([]);
   const [storage, setStorage] = useState<StorageStats | null>(null);
   const [migrationReady, setMigrationReady] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
-      const data = await api<{
+      const data = await adminRequest<{
         settings: MediaSettings;
         migrationReady: boolean;
         storage: StorageStats;
@@ -55,7 +57,9 @@ export default function LearnMediaSettingsPage() {
       setProviders(data.providers);
       setError(null);
     } catch (err) {
-      setError(errorMessage(err));
+      setError(requestErrorMessage(err));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -67,13 +71,13 @@ export default function LearnMediaSettingsPage() {
     setNotice(null);
     setError(null);
     try {
-      const res = await api<ProviderHealth>(`/v1/admin/learn-studio/media/health-check/${provider}`, {
+      const res = await adminRequest<ProviderHealth>(`/v1/admin/learn-studio/media/health-check/${provider}`, {
         method: "POST",
       });
       setProviders((prev) => prev.map((p) => (p.provider === provider ? res : p)));
       setNotice(res.ok ? `${provider} credentials verified.` : res.message ?? `${provider} check failed.`);
     } catch (err) {
-      setError(errorMessage(err));
+      setError(requestErrorMessage(err));
     }
   }
 
@@ -83,14 +87,14 @@ export default function LearnMediaSettingsPage() {
     setNotice(null);
     setError(null);
     try {
-      const res = await api<{ settings: MediaSettings }>("/v1/admin/learn-studio/media/settings", {
+      const res = await adminRequest<{ settings: MediaSettings }>("/v1/admin/learn-studio/media/settings", {
         method: "PUT",
         body: JSON.stringify(settings),
       });
       setSettings(res.settings);
       setNotice("Peebee Learn media settings saved.");
     } catch (err) {
-      setError(errorMessage(err));
+      setError(requestErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -99,7 +103,8 @@ export default function LearnMediaSettingsPage() {
   return (
     <SettingsPageShell
       title="Peebee Learn Video & Media Providers"
-      subtitle="Switch the active upload destination for new courses with zero breakage for existing lessons."
+      description="Switch the active upload destination for new courses with zero breakage for existing lessons."
+      loading={loading}
     >
       {!migrationReady && (
         <div className="mb-4 flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-medium text-amber-900">
