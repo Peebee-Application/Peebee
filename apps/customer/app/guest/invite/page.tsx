@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, CheckCircle2, ChevronLeft, Copy, Gift, LogIn, Ticket, UserPlus } from "lucide-react";
+import { ArrowRight, Check, CheckCircle2, ChevronLeft, Copy, Gift, LogIn, Ticket, UserPlus } from "lucide-react";
 import { isPracticeMode } from "@peebee/shared";
 import { isCustomerUiPractice } from "../../../lib/practice/mode";
 import { rememberReturnTo } from "../../../lib/return-to";
@@ -207,24 +207,36 @@ export default function InvitePage() {
             </Link>
           </div>
 
-          {/* Floating bottom pill dock */}
-          <div className="sticky bottom-0 mt-auto px-3 pb-[calc(10px+env(safe-area-inset-bottom))] pt-3">
-            <div className="mx-auto flex w-full max-w-[440px] items-center gap-1.5 rounded-full bg-[#0E0F12] p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.28)] ring-1 ring-white/10">
-              <button
-                type="button"
-                onClick={handleBack}
-                aria-label="Go back"
-                className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 active:scale-95"
-              >
-                <ChevronLeft size={21} strokeWidth={2.3} aria-hidden />
-              </button>
+          {/* Floating bottom dock matching BottomNav size, look, and style */}
+          <div className="sticky bottom-0 mt-auto px-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] pt-2">
+            <div className="customer-nav-shell flex w-full items-stretch">
+              <div className="customer-nav-anchor">
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  aria-label="Go back"
+                  className="customer-nav-anchor-button"
+                >
+                  <ChevronLeft aria-hidden />
+                  <span>Back</span>
+                </button>
+              </div>
               <Link
                 href={`/login?mode=signup&ref=${encodeURIComponent(code)}`}
                 onClick={() => rememberReturnTo("/account")}
-                className="flex h-[46px] flex-1 items-center justify-center gap-2 rounded-full bg-[#D9B03C] px-4 text-[14.5px] font-bold text-[#141414] transition-transform hover:brightness-105 active:scale-[0.98]"
+                aria-label="Create account with invite"
+                className="customer-nav-action"
               >
-                <UserPlus size={17} strokeWidth={2.3} aria-hidden />
-                Create account with invite
+                <span className="customer-nav-action-main">
+                  <UserPlus aria-hidden />
+                  <span className="customer-nav-action-label">
+                    <strong>Create account</strong>
+                    <span className="customer-nav-action-meta">With invite · {code}</span>
+                  </span>
+                </span>
+                <span className="customer-nav-action-arrow" aria-hidden>
+                  <ArrowRight />
+                </span>
               </Link>
             </div>
           </div>
@@ -245,22 +257,33 @@ export default function InvitePage() {
             </div>
           </div>
 
-          <div className="sticky bottom-0 mt-auto px-3 pb-[calc(10px+env(safe-area-inset-bottom))] pt-3">
-            <div className="mx-auto flex w-full max-w-[440px] items-center gap-1.5 rounded-full bg-[#0E0F12] p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.28)] ring-1 ring-white/10">
-              <button
-                type="button"
-                onClick={handleBack}
-                aria-label="Go back"
-                className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 active:scale-95"
-              >
-                <ChevronLeft size={21} strokeWidth={2.3} aria-hidden />
-              </button>
+          <div className="sticky bottom-0 mt-auto px-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] pt-2">
+            <div className="customer-nav-shell flex w-full items-stretch">
+              <div className="customer-nav-anchor">
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  aria-label="Go back"
+                  className="customer-nav-anchor-button"
+                >
+                  <ChevronLeft aria-hidden />
+                  <span>Back</span>
+                </button>
+              </div>
               <Link
                 href="/login"
                 onClick={() => rememberReturnTo("/account")}
-                className="flex h-[46px] flex-1 items-center justify-center gap-2 rounded-full bg-[#D9B03C] px-4 text-[14.5px] font-bold text-[#141414] transition-transform hover:brightness-105 active:scale-[0.98]"
+                className="customer-nav-action"
               >
-                Open Peebee
+                <span className="customer-nav-action-main">
+                  <UserPlus aria-hidden />
+                  <span className="customer-nav-action-label">
+                    <strong>Open Peebee</strong>
+                  </span>
+                </span>
+                <span className="customer-nav-action-arrow" aria-hidden>
+                  <ArrowRight />
+                </span>
               </Link>
             </div>
           </div>
