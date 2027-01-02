@@ -2,6 +2,7 @@ import type { TTSResult, TTSService } from "@peebee/shared";
 import { getAiBinding, isAiConfigured } from "../../ai/binding.js";
 import { getLearnAiConfig, getLearnAiKeysDecrypted, type LearnAiConfig } from "../learning-ai-config.js";
 import { DEFAULT_KOKORO_VOICE_ID, findKokoroVoice, kokoroLangCodeForVoice } from "../kokoro-voices.js";
+import { isCustomVoiceId, synthesizeWithCustomVoice } from "../voice-cloning.js";
 import { uploadAudioToActiveCdn } from "./audio-cdn.js";
 import { toSpokenNarration } from "./curriculum-fallback.js";
 import { findCachedMedia, saveMediaAsset, sha256Hex } from "./media-store.js";
@@ -16,8 +17,9 @@ const MAX_CHUNK_CHARS = 3200;
  */
 export const TIER_MAX_CHUNK_CHARS: Readonly<Record<string, number>> = {
   "deepgram-aura-cf": 1900,
-  // The Kokoro server (tts-server, OpenAI-style /v1/audio/speech) accepts at most 1,000 characters.
+  // The Kokoro / Pocket TTS server accepts at most 1,000 characters for Pocket TTS.
   "kokoro-onnx": 900,
+  "kyutai-pocket": 900,
 };
 
 /** Kokoro runs on a sleeping container: allow for a cold start and retry once, like the Keep Saying It app. */
@@ -349,8 +351,13 @@ export class FourTierTTSService implements TTSService {
 
     // Custom creator voice clone only if verified for this language
     if (voiceId && voiceId.trim()) {
-      if (this.primary === "elevenlabs") pushIfVerified("elevenlabs");
-      pushIfVerified("kyutai-pocket");
+      const cleanVoiceId = voiceId.trim();
+      if (cleanVoiceId.startsWith("el_") || this.primary === "elevenlabs") {
+        pushIfVerified("elevenlabs");
+      }
+      if (cleanVoiceId.startsWith("pocket-") || !cleanVoiceId.startsWith("el_")) {
+        pushIfVerified("kyutai-pocket");
+      }
     }
 
     // Prefer configured primary if it is verified for this language
@@ -422,6 +429,15 @@ export class FourTierTTSService implements TTSService {
 
       if (tier === "kyutai-pocket") {
         if (!voiceId?.trim()) return null;
+        if (voiceId.trim().startsWith("pocket-")) {
+          const custom = await synthesizeWithCustomVoice({
+            voiceId: voiceId.trim(),
+            text,
+            lang,
+            signal: controller.signal,
+          });
+          return custom ? { bytes: custom.bytes, mimeType: custom.mimeType } : null;
+        }
         const endpoint = process.env.KYUTAI_TTS_URL?.trim();
         if (!endpoint) return null;
         return fetchAudioEndpoint(
@@ -459,6 +475,15 @@ export class FourTierTTSService implements TTSService {
       }
 
       if (tier === "elevenlabs") {
+        if (voiceId?.trim() && isCustomVoiceId(voiceId) && voiceId.trim().startsWith("el_")) {
+          const custom = await synthesizeWithCustomVoice({
+            voiceId: voiceId.trim(),
+            text,
+            lang,
+            signal: controller.signal,
+          });
+          if (custom) return { bytes: custom.bytes, mimeType: custom.mimeType };
+        }
         const keys = await getLearnAiKeysDecrypted();
         const apiKey = (keys.elevenlabs || process.env.ELEVENLABS_API_KEY || "").trim();
         if (!apiKey) throw providerFailure("not configured (no ElevenLabs key)");

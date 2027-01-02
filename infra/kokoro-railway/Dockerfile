@@ -4,6 +4,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     KOKORO_MODEL_PATH=/app/models/kokoro-v1.0.int8.onnx \
     KOKORO_VOICES_PATH=/app/models/voices-v1.0.bin \
+    LOW_MEMORY_MODE=1 \
+    POCKET_TTS_QUANTIZE=1 \
+    MALLOC_ARENA_MAX=2 \
+    OMP_NUM_THREADS=1 \
     PORT=8880
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -11,6 +15,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+
+# Install CPU-only PyTorch first to keep the container image small.
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
