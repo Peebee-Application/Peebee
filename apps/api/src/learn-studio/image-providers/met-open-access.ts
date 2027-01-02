@@ -8,6 +8,7 @@ import {
 
 /**
  * Keyless Metropolitan Museum of Art Open Access API (CC0 Public Domain, 80 req/s).
+ * Uses the current paginated v1.1 search endpoint (/public/collection/v1.1/search).
  */
 export const metOpenAccessAdapter: ImageProviderAdapter = {
   id: "met_open_access",
@@ -19,12 +20,16 @@ export const metOpenAccessAdapter: ImageProviderAdapter = {
     if (!q) return null;
     const params = new URLSearchParams({
       hasImages: "true",
-      isPublicDomain: "true",
+      limit: "6",
+      offset: "0",
       q,
     });
     const searchRes = await fetch(
-      `https://collectionapi.metmuseum.org/public/collection/v1/search?${params.toString()}`,
-      { signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000) },
+      `https://collectionapi.metmuseum.org/public/collection/v1.1/search?${params.toString()}`,
+      {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
+      },
     );
     if (!searchRes.ok) return null;
     const searchData = (await searchRes.json()) as { objectIDs?: number[] | null };
@@ -68,10 +73,13 @@ export const metOpenAccessAdapter: ImageProviderAdapter = {
   async testConnection() {
     try {
       const res = await fetch(
-        "https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&isPublicDomain=true&q=egypt",
-        { signal: AbortSignal.timeout(8_000) },
+        "https://collectionapi.metmuseum.org/public/collection/v1.1/search?hasImages=true&limit=1&offset=0&q=egypt",
+        {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(8_000),
+        },
       );
-      if (res.ok) return { ok: true, detail: "Connected to Met Museum Open Access (keyless CC0)." };
+      if (res.ok) return { ok: true, detail: "Connected to Met Museum Open Access v1.1 (keyless CC0)." };
       return { ok: false, detail: `Met Museum API returned HTTP ${res.status}.` };
     } catch (err) {
       return { ok: false, detail: err instanceof Error ? err.message : "Network error." };

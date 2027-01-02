@@ -62,7 +62,7 @@ describe("Learn Studio Image, Stock & Archival Media Engine", () => {
   it("enforces defaults and safe fallback waterfalls with tier gating", () => {
     assert.deepEqual(DEFAULT_IMAGE_CONFIG.defaults, {
       stock: "pixabay",
-      archival: "openverse",
+      archival: "wikimedia_commons",
       ai_free: "cloudflare_ai",
       ai_paid: "gemini_nano_banana",
     });

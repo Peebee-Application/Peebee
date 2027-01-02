@@ -43,7 +43,7 @@ export const DEFAULT_IMAGE_CONFIG: LearnStudioImageConfig = {
   ) as Record<ImageProviderId, boolean>,
   defaults: {
     stock: "pixabay",
-    archival: "openverse",
+    archival: "wikimedia_commons",
     ai_free: "cloudflare_ai",
     ai_paid: "gemini_nano_banana",
   },

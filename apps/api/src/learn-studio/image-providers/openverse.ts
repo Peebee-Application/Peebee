@@ -81,7 +81,21 @@ export const openverseAdapter: ImageProviderAdapter = {
         "https://api.openverse.org/v1/images/?q=history&page_size=1&license_type=commercial",
         { headers, signal: AbortSignal.timeout(8_000) },
       );
-      if (res.ok) return { ok: true, detail: "Connected to Openverse API (commercial license filter active)." };
+      if (res.ok) {
+        return {
+          ok: true,
+          detail: apiKey
+            ? "Connected to Openverse API with token (commercial license filter active)."
+            : "Connected to Openverse API (anonymous, commercial license filter active).",
+        };
+      }
+      if (res.status === 429) {
+        return {
+          ok: false,
+          detail:
+            "Openverse rate-limited the shared Cloudflare Worker IP (HTTP 429). Add an optional Openverse API token above, or switch Default Archival to Wikimedia Commons / Met Museum / NASA.",
+        };
+      }
       return { ok: false, detail: `Openverse returned HTTP ${res.status}.` };
     } catch (err) {
       return { ok: false, detail: err instanceof Error ? err.message : "Network error." };

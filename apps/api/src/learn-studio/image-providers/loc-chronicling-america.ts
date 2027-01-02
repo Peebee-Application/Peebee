@@ -67,10 +67,20 @@ export const locChroniclingAmericaAdapter: ImageProviderAdapter = {
   async testConnection() {
     try {
       const res = await fetch("https://www.loc.gov/photos/?q=history&fo=json&c=1", {
-        headers: { "User-Agent": "PeebeeLearnStudio/1.0 (https://peebee.online)" },
+        headers: {
+          "User-Agent": "PeebeeLearnStudio/1.0 (https://peebee.online)",
+          Accept: "application/json",
+        },
         signal: AbortSignal.timeout(8_000),
       });
       if (res.ok) return { ok: true, detail: "Connected to Library of Congress API (keyless)." };
+      if (res.status === 403) {
+        return {
+          ok: false,
+          detail:
+            "Blocked by loc.gov anti-bot challenge (HTTP 403) for server-side Worker requests. Toggle OFF and use Wikimedia Commons, Met Museum, or NASA.",
+        };
+      }
       return { ok: false, detail: `Library of Congress returned HTTP ${res.status}.` };
     } catch (err) {
       return { ok: false, detail: err instanceof Error ? err.message : "Network error." };

@@ -429,14 +429,18 @@ export default function ImageProvidersSettingsPage() {
                       </p>
                     )}
 
-                    {/* API Key Input (omitted for keyless & native binding providers unless optional) */}
-                    {!provider.nativeBinding && !provider.keyless && (
+                    {/* API Key Input (shown for keyed providers and optional-key providers like Openverse) */}
+                    {!provider.nativeBinding && (!provider.keyless || provider.portalUrl) && (
                       <div className="space-y-1.5 pt-1">
                         <div className="flex items-center justify-between gap-2 text-[11px]">
                           <span className="font-bold text-ink">
-                            API Key{" "}
+                            {provider.keyless ? "Optional API Token " : "API Key "}
                             <span className="font-normal text-ink-500">
-                              {keyStatus.configured ? `(Saved: ${keyStatus.hint})` : "(Missing key)"}
+                              {keyStatus.configured
+                                ? `(Saved: ${keyStatus.hint})`
+                                : provider.keyless
+                                  ? "(Anonymous mode — add token to avoid 429)"
+                                  : "(Missing key)"}
                             </span>
                           </span>
                           {provider.portalUrl && (
@@ -446,7 +450,7 @@ export default function ImageProvidersSettingsPage() {
                               rel="noreferrer"
                               className="inline-flex items-center gap-1 font-bold text-gold hover:underline"
                             >
-                              Get API Key <ExternalLink className="h-3 w-3" />
+                              {provider.keyless ? "Get Token" : "Get API Key"} <ExternalLink className="h-3 w-3" />
                             </a>
                           )}
                         </div>
@@ -456,7 +460,13 @@ export default function ImageProvidersSettingsPage() {
                           onChange={(e) =>
                             setKeyDrafts((prev) => ({ ...prev, [provider.id]: e.target.value }))
                           }
-                          placeholder={keyStatus.configured ? "Paste new key to replace…" : "Enter API key…"}
+                          placeholder={
+                            keyStatus.configured
+                              ? "Paste new key to replace…"
+                              : provider.keyless
+                                ? "Optional Bearer token…"
+                                : "Enter API key…"
+                          }
                           autoComplete="off"
                           spellCheck={false}
                           className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 font-mono text-xs text-ink"

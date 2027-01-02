@@ -132,8 +132,8 @@ export const IMAGE_PROVIDER_REGISTRY: readonly ImageProviderSpec[] = [
     description: "Digitized historic newspaper pages (through 1963), maps, and archival photos.",
     portalUrl: null,
     keyless: true,
-    defaultEnabled: true,
-    note: "Keyless. Public Domain / No known copyright restrictions.",
+    defaultEnabled: false,
+    note: "Note: www.loc.gov currently gates server-side Worker requests with an anti-bot challenge (HTTP 403). Keep OFF unless whitelisted.",
   },
   {
     id: "europeana",
