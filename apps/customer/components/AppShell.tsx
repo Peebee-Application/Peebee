@@ -62,6 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isFoodDetail=/^\/restaurants\/[^/]+\/items\/[^/]+$/.test(pathname);
   // A shared channel, cause or post link: signed out, it is a clean public page with its own top bar.
   const isPublicChannelPage = !user && /^\/(c|give|post)\/[^/]+\/?$/.test(pathname);
+  const isGuestInvite = pathname === "/guest/invite" || pathname.startsWith("/guest/invite/");
   const isAuthPage = isPublicChannelPage || pathname === "/login" || pathname === "/activate" || pathname === "/forgot-password" || pathname.startsWith("/verify") || pathname.startsWith("/trip/") || pathname.startsWith("/guest/") || pathname.startsWith("/receipt/") || pathname.startsWith("/ticket/");
   // "/chat" itself is a normal list screen (conversations) with the usual
   // header + nav; a specific thread ("/chat/<counterpartId>" for order
@@ -82,7 +83,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isLearnStage = pathname.startsWith("/learn/play/") && !pathname.endsWith("/exam");
   const isImmersiveFullscreen = isSingleProduct || isGoLive || isLearnStage;
 
-  const showHeader = !isAuthPage && !isChatThread && !isFoodDetail && !isImmersiveFullscreen && !isSpotlight;
+  const showHeader = (!isAuthPage || isGuestInvite) && !isChatThread && !isFoodDetail && !isImmersiveFullscreen && !isSpotlight;
   const showNav = !isAuthPage && !isChatThread && !isFoodDetail && !navigationOverlayOpen && !isImmersiveFullscreen;
   const page = foodBusinessId ? <FoodBusinessTheme key={foodBusinessId} id={foodBusinessId}>{gated}</FoodBusinessTheme> : gated;
   const navigation = showNav && <BottomNav clarionWeb={mobileClarion} />;
