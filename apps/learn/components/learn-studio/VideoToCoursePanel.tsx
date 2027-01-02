@@ -11,6 +11,7 @@ type VideoStudioConfig = {
 };
 
 type Mode = "multi_video" | "single_long" | "youtube_embed";
+type StagedAsset = { id: string; label: string; provider: string };
 
 export function VideoToCoursePanel({
   apiBase = "",
@@ -26,7 +27,8 @@ export function VideoToCoursePanel({
   const [title, setTitle] = useState("");
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [transcriptText, setTranscriptText] = useState("");
-  const [assetIds, setAssetIds] = useState<string[]>([]);
+  const [rightsConfirmed, setRightsConfirmed] = useState(false);
+  const [assets, setAssets] = useState<StagedAsset[]>([]);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -37,13 +39,24 @@ export function VideoToCoursePanel({
 
   useEffect(() => {
     fetch(`${apiBase}/v1/learn-studio/video-studio/config`, { headers: headers() })
-      .then((r) => r.json())
-      .then((d) => setConfig(d as VideoStudioConfig))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        const cfg = d as VideoStudioConfig;
+        setConfig(cfg);
+        if (!cfg.allowYoutubeCuration) {
+          setMode((m) => (m === "youtube_embed" ? "single_long" : m));
+        }
+      })
       .catch(() => setConfig(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiBase, authToken]);
 
   async function registerYouTube() {
+    if (!rightsConfirmed) {
+      setStatusNote("Please confirm you have rights or permission to curate this video.");
+      return;
+    }
     setBusy(true);
     setStatusNote(null);
     try {
@@ -60,7 +73,8 @@ export function VideoToCoursePanel({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Could not add YouTube link.");
-      setAssetIds((prev) => [...prev, data.asset.id]);
+      setAssets((prev) => [...prev, { id: data.asset.id, label: data.asset.title || "YouTube video", provider: "youtube_embed" }]);
+      setYoutubeUrl("");
       setStatusNote(`Added YouTube video (${data.chunkCount} transcript chunks indexed).`);
     } catch (err) {
       setStatusNote(err instanceof Error ? err.message : "Failed to add YouTube video.");
@@ -71,6 +85,10 @@ export function VideoToCoursePanel({
 
   async function handleFileUpload(file: File | null) {
     if (!file) return;
+    if (!rightsConfirmed) {
+      setStatusNote("Please confirm you own or have rights to upload this video first.");
+      return;
+    }
     setBusy(true);
     setStatusNote("Starting provider upload session...");
     try {
@@ -98,20 +116,29 @@ export function VideoToCoursePanel({
       const upRes = await fetch(session.upload.uploadUrl, { method: session.upload.method || "POST", body: form });
       if (!upRes.ok) throw new Error("Direct upload to media provider failed.");
 
-      await fetch(`${apiBase}/v1/learn-studio/video-studio/uploads/${session.assetId}/finalize`, {
+      const finRes = await fetch(`${apiBase}/v1/learn-studio/video-studio/uploads/${session.assetId}/finalize`, {
         method: "POST",
         headers: headers(),
       });
+      const finData = await finRes.json().catch(() => ({}));
+      if (!finRes.ok) throw new Error(finData.message || "Could not finalize uploaded video.");
+      if (finData.asset?.status === "failed") {
+        throw new Error(finData.asset.error_message || "Uploaded video failed provider checks.");
+      }
 
       if (transcriptText.trim()) {
-        await fetch(`${apiBase}/v1/learn-studio/video-studio/uploads/${session.assetId}/captions`, {
+        const capRes = await fetch(`${apiBase}/v1/learn-studio/video-studio/uploads/${session.assetId}/captions`, {
           method: "POST",
           headers: headers(),
           body: JSON.stringify({ transcript: transcriptText, format: "auto" }),
         });
+        if (!capRes.ok) {
+          const capErr = await capRes.json().catch(() => ({}));
+          throw new Error(capErr.message || "Video uploaded, but transcript could not be saved.");
+        }
       }
 
-      setAssetIds((prev) => [...prev, session.assetId]);
+      setAssets((prev) => [...prev, { id: session.assetId, label: file.name, provider: session.provider }]);
       setStatusNote(`Uploaded "${file.name}" via ${session.provider}.`);
     } catch (err) {
       setStatusNote(err instanceof Error ? err.message : "Upload failed.");
@@ -120,8 +147,25 @@ export function VideoToCoursePanel({
     }
   }
 
+  async function pollJobUntilDone(jobId: string): Promise<string | null> {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      await new Promise((r) => setTimeout(r, 3000));
+      const res = await fetch(`${apiBase}/v1/learn-studio/video-studio/jobs/${encodeURIComponent(jobId)}`, {
+        headers: headers(),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const job = data.job;
+      if (!job) continue;
+      setStatusNote(`Drafting course (${job.stage} · ${job.progressPct}%)...`);
+      if (job.status === "completed") return job.courseId ?? null;
+      if (job.status === "failed") throw new Error(job.errorMessage || "Video-to-Course job failed.");
+    }
+    throw new Error("Course generation is still running in the background. Check My Courses shortly.");
+  }
+
   async function generateCourseDraft() {
-    if (!assetIds.length) {
+    if (!assets.length) {
       setStatusNote("Add or upload at least one video first.");
       return;
     }
@@ -133,15 +177,21 @@ export function VideoToCoursePanel({
         headers: headers(),
         body: JSON.stringify({
           mode,
-          assetIds,
+          assetIds: assets.map((a) => a.id),
           wait: true,
           options: { title: title || undefined },
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Could not generate course draft.");
+
+      let courseId: string | null = data.courseId ?? null;
+      if (res.status === 202 && data.jobId && !courseId) {
+        courseId = await pollJobUntilDone(data.jobId);
+      }
+
       setStatusNote("Course draft is ready for review.");
-      if (data.courseId) onCourseDraftReady?.(data.courseId);
+      if (courseId) onCourseDraftReady?.(courseId);
     } catch (err) {
       setStatusNote(err instanceof Error ? err.message : "Generation failed.");
     } finally {
@@ -204,6 +254,16 @@ export function VideoToCoursePanel({
           className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-amber-500"
         />
 
+        <label className="flex items-start gap-2 rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-700">
+          <input
+            type="checkbox"
+            checked={rightsConfirmed}
+            onChange={(e) => setRightsConfirmed(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0"
+          />
+          <span>I confirm that I own the rights or have explicit permission to use this video content in a Peebee Learn course.</span>
+        </label>
+
         {mode === "youtube_embed" ? (
           <div className="flex gap-2">
             <input
@@ -215,7 +275,7 @@ export function VideoToCoursePanel({
             />
             <button
               type="button"
-              disabled={busy || !youtubeUrl.trim()}
+              disabled={busy || !youtubeUrl.trim() || !rightsConfirmed}
               onClick={registerYouTube}
               className="rounded-xl bg-neutral-900 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
             >
@@ -223,24 +283,36 @@ export function VideoToCoursePanel({
             </button>
           </div>
         ) : (
-          <label className="block cursor-pointer rounded-xl border border-dashed border-neutral-300 p-4 text-center text-xs text-neutral-600 hover:bg-neutral-50">
+          <label className={`block cursor-pointer rounded-xl border border-dashed border-neutral-300 p-4 text-center text-xs text-neutral-600 ${rightsConfirmed ? "hover:bg-neutral-50" : "opacity-60"}`}>
             <span className="font-semibold text-neutral-900">Choose video file</span>{" "}
             <span>(routed to {config?.activeMediaProvider ?? "active provider"}, max {config?.maxVideoMinutesPerJob ?? 120} min)</span>
             <input
               type="file"
               accept="video/*"
               className="sr-only"
-              disabled={busy}
+              disabled={busy || !rightsConfirmed}
               onChange={(e) => handleFileUpload(e.target.files?.[0] ?? null)}
             />
           </label>
         )}
       </div>
 
-      {assetIds.length > 0 && (
-        <p className="text-xs font-semibold text-emerald-700">
-          {assetIds.length} video asset{assetIds.length === 1 ? "" : "s"} ready for course drafting.
-        </p>
+      {assets.length > 0 && (
+        <ul className="space-y-1.5">
+          {assets.map((a) => (
+            <li key={a.id} className="flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+              <span className="truncate font-semibold">{a.label} ({a.provider})</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setAssets((prev) => prev.filter((item) => item.id !== a.id))}
+                className="ml-2 font-bold text-emerald-700 hover:underline"
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
 
       {statusNote && (
@@ -249,7 +321,7 @@ export function VideoToCoursePanel({
 
       <button
         type="button"
-        disabled={busy || assetIds.length === 0}
+        disabled={busy || assets.length === 0}
         onClick={generateCourseDraft}
         className="w-full rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-white hover:bg-amber-600 disabled:opacity-50"
       >

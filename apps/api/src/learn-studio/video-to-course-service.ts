@@ -5,7 +5,8 @@ import { getPlatformEnvironment } from "../lib/settings.js";
 import { VIDEO_ADAPTERS } from "../video/adapters/index.js";
 import { loadCredentials, PLATFORM } from "../video/credentials.js";
 import { getVideoConfig } from "../video/settings.js";
-import { LearnStudioError } from "./service.js";
+import { isCourseStaff } from "./entitlements.js";
+import { LearnStudioError, oneRow } from "./service.js";
 import {
   getLearnMediaSettings,
   resolveUploadProvider,
@@ -131,6 +132,12 @@ export async function createVideoUploadSession(
   },
 ) {
   await requireVideoToCourseReady();
+  if (input.courseId) {
+    const course = await oneRow("SELECT * FROM learn_courses WHERE id = ?", [input.courseId]);
+    if (!course || !(await isCourseStaff(course, userId, false))) {
+      throw new LearnStudioError(403, "forbidden", "You do not have permission to upload videos to this course.");
+    }
+  }
   const settings = await getLearnMediaSettings();
   const capSeconds = settings.maxVideoMinutesPerJob * 60;
   const maxDurationSeconds = Math.min(input.maxDurationSeconds ?? capSeconds, capSeconds);
@@ -195,7 +202,18 @@ export async function finalizeVideoAsset(userId: string, assetId: string): Promi
   if (asset.provider === "youtube_embed") return asset;
 
   const creds = await loadCredentials(PLATFORM, asset.provider);
-  const info = await VIDEO_ADAPTERS[asset.provider].getAsset(creds, asset.provider_asset_id);
+  const adapter = VIDEO_ADAPTERS[asset.provider];
+  const info = await adapter.getAsset(creds, asset.provider_asset_id);
+  const settings = await getLearnMediaSettings();
+  const maxDurationSeconds = settings.maxVideoMinutesPerJob * 60;
+
+  let nextStatus = info.status;
+  let nextError = info.error ?? null;
+  if (nextStatus === "ready" && info.durationSeconds && info.durationSeconds > maxDurationSeconds) {
+    nextStatus = "failed";
+    nextError = `Video exceeds the maximum length of ${settings.maxVideoMinutesPerJob} minutes.`;
+    await adapter.deleteAsset(creds, asset.provider_asset_id).catch(() => {});
+  }
 
   await db.execute({
     sql: `UPDATE learn_video_assets
@@ -210,21 +228,26 @@ export async function finalizeVideoAsset(userId: string, assetId: string): Promi
               updated_at = datetime('now')
           WHERE id = ?`,
     args: [
-      info.status,
+      nextStatus,
       info.durationSeconds ?? null,
       info.width ?? null,
       info.height ?? null,
       info.posterUrl ?? null,
       info.hlsUrl ?? null,
       info.mp4Url ?? null,
-      info.error ?? null,
+      nextError,
       assetId,
     ],
   });
 
-  if (info.status === "ready" || info.status === "processing") {
+  if (nextStatus === "ready" || nextStatus === "processing") {
     await db.execute({
       sql: "UPDATE learn_video_upload_sessions SET status = 'completed' WHERE asset_id = ? AND status = 'active'",
+      args: [assetId],
+    });
+  } else if (nextStatus === "failed") {
+    await db.execute({
+      sql: "UPDATE learn_video_upload_sessions SET status = 'aborted' WHERE asset_id = ? AND status = 'active'",
       args: [assetId],
     });
   }
@@ -359,8 +382,11 @@ export async function resolveLessonVideoPlayback(
     throw new LearnStudioError(409, "video_not_ready", "This video is still being prepared.");
   }
 
-  const startSeconds = typeof opts.startSeconds === "number" ? opts.startSeconds : null;
-  const endSeconds = typeof opts.endSeconds === "number" ? opts.endSeconds : null;
+  const startSeconds = typeof opts.startSeconds === "number" && Number.isFinite(opts.startSeconds) ? Math.max(0, opts.startSeconds) : null;
+  const endSeconds =
+    typeof opts.endSeconds === "number" && Number.isFinite(opts.endSeconds)
+      ? Math.max(startSeconds ?? 0, opts.endSeconds)
+      : null;
 
   let transcriptSlice: TranscriptChunk[] = [];
   if (asset.transcript_r2_key) {

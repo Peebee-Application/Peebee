@@ -339,6 +339,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings/learn", label: "Schools & courses", icon: GraduationCap, hint: "Schools, educators and courses" },
       { href: "/settings/school-subscriptions", label: "School subscriptions", icon: GraduationCap, hint: "Institution-wide and per-student plans, custom school proposals", visible: can("settings.view") },
       { href: "/settings/learning-ai", label: "Learning AIs", icon: Sparkles, hint: "Course AI models, per-stage languages & dedicated Learn API keys", keywords: "learn ai course generator gemini llama flux tts stt languages keys isolated", visible: can("settings.manage") },
+      { href: "/settings/learn-media", label: "Learn Video & Media", icon: Video, hint: "Dual-provider upload routing (Cloudinary & Cloudflare Stream), YouTube curation & storage usage", keywords: "peebee learn video to course cloudinary cloudflare stream youtube virtual chaptering", visible: can("settings.manage") },
     ],
   },
   {

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { db } from "../db/client.js";
+import { consume, tooManyRequests } from "../lib/ratelimit.js";
 import { canDeferGeneration } from "./durable-generation.js";
 import { isCourseStaff } from "./entitlements.js";
 import { getLearnMediaSettings } from "./media-provider-settings.js";
@@ -52,14 +53,16 @@ const uploadSchema = z.object({
   protectedPlayback: z.boolean().optional(),
   fileSizeBytes: z.number().int().min(0).max(5 * 1024 * 1024 * 1024).optional(),
   maxDurationSeconds: z.number().min(10).max(14_400).optional(),
-  rightsConfirmed: z.boolean().optional(),
+  rightsConfirmed: z.literal(true),
 });
 
 videoToCourseRoutes.post("/video-studio/uploads", async (c) => {
   const user = c.get("user");
+  const quota = await consume(`learn-v2c-upload:${user.sub}`, 20, 86_400);
+  if (!quota.allowed) return tooManyRequests(c, quota, "Daily video upload limit reached. Try again tomorrow.");
   const parsed = uploadSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
-    return c.json({ error: "invalid_body", message: parsed.error.issues[0]?.message ?? "Invalid upload request." }, 400);
+    return c.json({ error: "invalid_body", message: parsed.error.issues[0]?.message ?? "Confirm rights and submit a valid upload request." }, 400);
   }
   const session = await createVideoUploadSession(user.sub, parsed.data);
   return c.json(session, 201);
@@ -143,21 +146,38 @@ const jobSchema = z.object({
 videoToCourseRoutes.post("/video-studio/jobs", async (c) => {
   await requireVideoToCourseReady();
   const user = c.get("user");
+  const quota = await consume(`learn-v2c-job:${user.sub}`, 15, 86_400);
+  if (!quota.allowed) return tooManyRequests(c, quota, "Daily Video-to-Course generation limit reached. Try again tomorrow.");
   const parsed = jobSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
     return c.json({ error: "invalid_body", message: parsed.error.issues[0]?.message ?? "Invalid job payload." }, 400);
   }
 
-  for (const id of parsed.data.assetIds) {
+  const settings = await getLearnMediaSettings();
+  const uniqueAssetIds = [...new Set(parsed.data.assetIds)];
+  let totalDurationSeconds = 0;
+  for (const id of uniqueAssetIds) {
     const asset = await getLearnVideoAsset(id);
     if (!asset || asset.owner_id !== user.sub) {
       return c.json({ error: "asset_not_found", message: `Video asset ${id} was not found.` }, 404);
     }
+    if (asset.status === "failed") {
+      return c.json({ error: "asset_failed", message: `Video asset ${id} failed processing.` }, 400);
+    }
+    if (asset.duration_seconds && asset.duration_seconds > 0) {
+      totalDurationSeconds += asset.duration_seconds;
+    }
+  }
+  if (totalDurationSeconds > settings.maxVideoMinutesPerJob * 60) {
+    return c.json(
+      { error: "duration_limit_exceeded", message: `Total video length exceeds the ${settings.maxVideoMinutesPerJob}-minute job cap.` },
+      400,
+    );
   }
 
   const jobId = await createVideoToCourseJob(user.sub, {
     mode: parsed.data.mode,
-    assetIds: parsed.data.assetIds,
+    assetIds: uniqueAssetIds,
     options: parsed.data.options,
   });
 
@@ -208,10 +228,12 @@ videoToCourseRoutes.get("/lessons/:lessonId/video-playback", async (c) => {
   const courseId = String(lesson.course_id);
   const detail = await getCourseDetail(courseId, user.sub, false, user.role);
   const foundLesson = detail.modules.flatMap((m) => m.lessons).find((l) => l.id === lessonId);
-  const cleared = Boolean(foundLesson && !foundLesson.isLocked);
+  if (!foundLesson || foundLesson.isLocked) {
+    return c.json({ error: "video_locked", message: "Enroll or purchase this course to watch this lesson." }, 403);
+  }
 
   const playback = await resolveLessonVideoPlayback(String(lesson.source_asset_id), {
-    cleared,
+    cleared: true,
     startSeconds: lesson.start_seconds === null || lesson.start_seconds === undefined ? null : Number(lesson.start_seconds),
     endSeconds: lesson.end_seconds === null || lesson.end_seconds === undefined ? null : Number(lesson.end_seconds),
   });

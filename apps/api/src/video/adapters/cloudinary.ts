@@ -30,9 +30,9 @@ function urlsFor(creds: VideoCredentials, publicId: string) {
   };
 }
 
-/** Cloudinary delivery URL signature: first 8 bytes of SHA-256(toSign + apiSecret) as URL-safe base64. */
+/** Cloudinary delivery URL signature: first 8 URL-safe base64 chars of SHA-1(toSign + apiSecret). */
 export function cloudinaryDeliverySignature(pathToSign: string, apiSecret: string): string {
-  const digest = createHash("sha256").update(pathToSign + apiSecret).digest("base64");
+  const digest = createHash("sha1").update(pathToSign + apiSecret).digest("base64");
   return digest.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "").slice(0, 8);
 }
 

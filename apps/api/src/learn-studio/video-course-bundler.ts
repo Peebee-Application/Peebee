@@ -90,7 +90,8 @@ async function ensureAssetTranscript(asset: LearnVideoAssetRow): Promise<Transcr
       );
       if (sources.mp4Url) {
         const resp = await fetch(sources.mp4Url, { signal: AbortSignal.timeout(25_000) });
-        if (resp.ok) {
+        const contentLen = Number(resp.headers.get("content-length") ?? "0");
+        if (resp.ok && contentLen <= MAX_STT_AUDIO_BYTES) {
           const buf = await resp.arrayBuffer();
           if (buf.byteLength > 0 && buf.byteLength <= MAX_STT_AUDIO_BYTES) {
             const stt = new SwappableSTTService({ provider: "whisper-cf" });
@@ -105,6 +106,8 @@ async function ensureAssetTranscript(asset: LearnVideoAssetRow): Promise<Transcr
               return chunks;
             }
           }
+        } else if (resp.body) {
+          await resp.body.cancel().catch(() => {});
         }
       }
     } catch {
@@ -268,9 +271,18 @@ export async function runVideoToCourseJob(jobId: string): Promise<{ ok: boolean;
 
   const userId = String(job.user_id);
   const mode = String(job.mode) as VideoToCourseMode;
-  const assetIds = JSON.parse(String(job.asset_ids_json ?? "[]")) as string[];
-  const options = JSON.parse(String(job.options_json ?? "{}")) as VideoJobOptions;
-  const stageLog: StageLogEntry[] = JSON.parse(String(job.stage_log_json ?? "[]"));
+  const safeParse = <T,>(raw: unknown, fallback: T): T => {
+    try {
+      const parsed = JSON.parse(String(raw ?? ""));
+      return parsed ?? fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const assetIds = safeParse<string[]>(job.asset_ids_json, []);
+  const options = safeParse<VideoJobOptions>(job.options_json, {});
+  const stageLog = safeParse<StageLogEntry[]>(job.stage_log_json, []);
+  let createdCourseId: string | null = null;
 
   const pushLog = (stage: string, label: string) => {
     stageLog.push({ stage, label, at: new Date().toISOString() });
@@ -317,6 +329,7 @@ export async function runVideoToCourseJob(jobId: string): Promise<{ ok: boolean;
 
     await ensureLearnUser(userId);
     const courseId = newId("crs");
+    createdCourseId = courseId;
     const moduleId = newId("mod");
     const courseTitle = options.title?.trim() || `${chapters[0]!.title.slice(0, 60)} — Course`;
     const slug = `${slugifyCourseTopic(courseTitle)}-${courseId.slice(-6)}`;
@@ -432,6 +445,9 @@ export async function runVideoToCourseJob(jobId: string): Promise<{ ok: boolean;
     await updateJob(jobId, { stage: "completed", progressPct: 100, status: "completed", courseId, errorMessage: null, stageLog });
     return { ok: true, courseId };
   } catch (err) {
+    if (createdCourseId) {
+      await db.execute({ sql: "DELETE FROM learn_courses WHERE id = ?", args: [createdCourseId] }).catch(() => {});
+    }
     const message = err instanceof Error ? err.message : "Video-to-Course generation failed.";
     pushLog("failed", message);
     await updateJob(jobId, { stage: "failed", status: "failed", errorMessage: message, stageLog });

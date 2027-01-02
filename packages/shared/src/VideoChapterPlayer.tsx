@@ -56,8 +56,10 @@ export function VideoChapterPlayer({
   const [readMode, setReadMode] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [chapterDone, setChapterDone] = useState(false);
+  const [playbackError, setPlaybackError] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const completedRef = useRef(false);
+  const soughtRef = useRef(false);
 
   const startSec = Math.max(0, playback.startSeconds ?? 0);
   const endSec = playback.endSeconds !== null && playback.endSeconds > startSec ? playback.endSeconds : null;
@@ -65,13 +67,16 @@ export function VideoChapterPlayer({
 
   useEffect(() => {
     completedRef.current = false;
+    soughtRef.current = false;
     setChapterDone(false);
+    setPlaybackError(false);
     setCurrentTime(0);
     if (videoRef.current && startSec > 0) {
       try {
         videoRef.current.currentTime = startSec;
+        soughtRef.current = true;
       } catch {
-        /* wait for loadedmetadata */
+        /* wait for loadedmetadata / canplay */
       }
     }
   }, [playback, startSec]);
@@ -93,9 +98,14 @@ export function VideoChapterPlayer({
     return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(playback.videoId)}?${params.toString()}`;
   }, [playback, startSec, endSec]);
 
-  const handleLoadedMetadata = () => {
-    if (videoRef.current && startSec > 0) {
-      videoRef.current.currentTime = startSec;
+  const ensureStartSeek = () => {
+    if (!soughtRef.current && videoRef.current && startSec > 0) {
+      try {
+        videoRef.current.currentTime = startSec;
+        soughtRef.current = true;
+      } catch {
+        /* browser not ready yet */
+      }
     }
   };
 
@@ -197,6 +207,18 @@ export function VideoChapterPlayer({
             </button>
           </div>
         </div>
+      ) : playbackError ? (
+        <div className="space-y-2 rounded-xl bg-amber-50 p-4 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          <p className="font-semibold">This video stream could not play on this browser.</p>
+          <p>Switch to Read &amp; Quiz mode to study the transcript and complete this chapter without losing progress.</p>
+          <button
+            type="button"
+            onClick={() => setReadMode(true)}
+            className="rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white"
+          >
+            Open Read &amp; Quiz
+          </button>
+        </div>
       ) : (
         <div className="space-y-2">
           <video
@@ -205,7 +227,9 @@ export function VideoChapterPlayer({
             playsInline
             poster={playback.posterUrl}
             src={playback.mp4Url ?? playback.hlsUrl}
-            onLoadedMetadata={handleLoadedMetadata}
+            onLoadedMetadata={ensureStartSeek}
+            onCanPlay={ensureStartSeek}
+            onError={() => setPlaybackError(true)}
             onTimeUpdate={handleTimeUpdate}
             onEnded={handleEnded}
             className="aspect-video w-full rounded-xl bg-black object-contain"

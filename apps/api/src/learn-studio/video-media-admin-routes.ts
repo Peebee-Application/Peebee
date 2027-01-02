@@ -40,7 +40,6 @@ const settingsPatchSchema = z.object({
   fallbackProvider: z.enum(["none", "cloudinary", "cloudflare_stream"]).optional(),
   allowYoutubeCuration: z.boolean().optional(),
   maxVideoMinutesPerJob: z.number().int().min(5).max(240).optional(),
-  skipHealthCheck: z.boolean().optional(),
 });
 
 videoMediaAdminRoutes.put("/settings", ...gate, async (c) => {
@@ -51,24 +50,22 @@ videoMediaAdminRoutes.put("/settings", ...gate, async (c) => {
   }
 
   const data = parsed.data;
-  if (!data.skipHealthCheck) {
-    const toCheck = new Set<LearnMediaProvider>();
-    if (data.activeMediaProvider) toCheck.add(data.activeMediaProvider);
-    if (data.paidCourseProviderOverride === "cloudflare_stream") toCheck.add("cloudflare_stream");
-    if (data.paidCourseProviderOverride === "cloudinary_authenticated") toCheck.add("cloudinary");
+  const toCheck = new Set<LearnMediaProvider>();
+  if (data.activeMediaProvider) toCheck.add(data.activeMediaProvider);
+  if (data.paidCourseProviderOverride === "cloudflare_stream") toCheck.add("cloudflare_stream");
+  if (data.paidCourseProviderOverride === "cloudinary_authenticated") toCheck.add("cloudinary");
 
-    for (const provider of toCheck) {
-      const health = await checkProviderHealth(provider);
-      if (!health.ok) {
-        return c.json(
-          {
-            error: "provider_unhealthy",
-            provider,
-            message: health.message ?? `${provider} failed credential health check.`,
-          },
-          400,
-        );
-      }
+  for (const provider of toCheck) {
+    const health = await checkProviderHealth(provider);
+    if (!health.ok) {
+      return c.json(
+        {
+          error: "provider_unhealthy",
+          provider,
+          message: health.message ?? `${provider} failed credential health check.`,
+        },
+        400,
+      );
     }
   }
 
