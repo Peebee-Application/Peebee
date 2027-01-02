@@ -93,6 +93,7 @@ export const MODULES: readonly ModuleDef[] = [
   m("buy.pharmacy", "buy", "Pharmacy", "Prescriptions and medicine orders.", { coverage: "full", has: ["pharmacies", "prescriptions", "quotes"] }, { parent: "buy", liveKey: "pharmacy_enabled", defaultOn: true }),
   m("buy.hardware", "buy", "Hardware", "Building materials, tools, garden, plumbing, electrical and paint.", { coverage: "full", has: ["hardware stores", "categories", "bulky delivery"] }, { parent: "buy", liveKey: "hardware_enabled", defaultOn: true }),
   m("buy.gas", "buy", "Fuel (Gas)", "Riders buy fuel vouchers redeemed at stations.", { coverage: "full", has: ["stations", "attendants", "vouchers", "dispenses"] }, { parent: "buy", liveKey: "service_gas_enabled", defaultOn: true }),
+  m("buy.wholesale", "buy", "Wholesale Marketplace", "Bulk lots, farm/distributor supply, Harvest Rescue, Pooled MOQs, and intercity relay.", { coverage: "none", has: [], missing: ["Use Live/staging D1 migration 0385"] }, { parent: "buy", liveKey: "wholesale_enabled", defaultOn: false }),
   m("buy.guest", "buy", "Guest checkout", "Order without an account through a shared link.", { coverage: "full", has: ["guest orders", "tracking codes", "status that moves on"] }, { parent: "buy", liveKey: "guest_checkout_enabled", defaultOn: true }),
 
   m("buy.marketplace.elite", "buy", "Merchant Elite", "Shopify-level tools for large stores: collections, discounts, inventory across outlets.", { coverage: "full", has: ["collections", "discounts"] }, { parent: "buy.marketplace", liveKey: "marketplace_elite_enabled", defaultOn: true }),
@@ -340,7 +341,7 @@ const SETTINGS_PATH: Record<string, string> = {
   "ride.for_other": "rideForOtherEnabled", "ride.bidding": "bidding.enabled",
   "ride.car": "car.enabled", "ride.car.ondemand": "car.onDemandEnabled", "ride.car.scheduled": "car.scheduled.enabled", "ride.car.carpool": "car.carpool.enabled",
   "ride.car.selfdrive": "car.selfDrive.enabled", "ride.car.deals": "car.deals.enabled",
-  "buy.marketplace": "marketplace.enabled", "buy.marketplace.live": "marketplace.liveEnabled", "buy.pharmacy": "pharmacy.enabled", "buy.gas": "gas.enabled",
+  "buy.marketplace": "marketplace.enabled", "buy.marketplace.live": "marketplace.liveEnabled", "buy.pharmacy": "pharmacy.enabled", "buy.gas": "gas.enabled", "buy.wholesale": "wholesale.enabled",
   "hive.work": "work.enabled", "money.pro": "proSubscriptionEnabled", "money.luganda_audio": "lugandaAudioEnabled",
 };
 

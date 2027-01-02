@@ -32,6 +32,7 @@ import { logActivity } from "../admin/activity.js";
 import { getWalletAlertSettings } from "../wallet/alerts.js";
 import { syncFixTradeServices } from "../work/fix.js";
 import { getWorkSettings, setWorkSettings, WORK_MATCHING_MODES, WORK_PRICING_MODES, WORK_PROVIDER_KINDS, WORK_SERVICE_TYPES } from "../work/settings.js";
+import { getWholesaleSettings, setWholesaleSettings } from "../wholesale/settings.js";
 import { hasPermission, requirePermission, requireSuperAdmin } from "../admin/permissions.js";
 import { financialAccessKey } from "../admin/financial-access.js";
 import { requireAuth, requireRole } from "../auth/middleware.js";
@@ -423,6 +424,7 @@ export async function fullSettings() {
     work: await getWorkSettings(),
     pharmacy: await getPharmacySettings(),
     marketplace: await getMarketplaceSettings(),
+    wholesale: await getWholesaleSettings(),
     ...delivery,
     // How delivery distances follow the road (the server address is removed for non-staff in GET /settings).
     ...(await getRoadSettings().then((road) => ({ roadDistanceFactor: road.factor, routingServerUrl: road.routingServerUrl ?? "" }))),
@@ -763,6 +765,25 @@ const updateSchema = z.object({
       pinMaxAttempts: z.number().int().min(3).max(20),
       withdrawalMinUgx: z.number().int().min(1000).max(100_000_000),
       voucherLookupsPer5Min: z.number().int().min(5).max(200),
+    }))
+    .optional(),
+  wholesale: patchSchema(z
+    .object({
+      enabled: z.boolean(),
+      featuredOnBuy: z.boolean(),
+      buyNavPriority: z.number().int().min(1).max(99),
+      acceptableVariancePct: z.number().min(0).max(25),
+      relayDwellHours: z.number().min(0).max(48),
+      certRenewalAlertDays: z.number().int().min(1).max(365),
+      defaultCommissionPct: z.number().min(0).max(30),
+      rescuePushEnabled: z.boolean(),
+      rescuePushRadiusKm: z.number().int().min(1).max(100),
+      poolingEnabled: z.boolean(),
+      poolWindowHours: z.number().int().min(1).max(168),
+      ussdVoicePostingEnabled: z.boolean(),
+      intercityBusRelayEnabled: z.boolean(),
+      relayPerLegSettlementEnabled: z.boolean(),
+      busDefaultDwellHours: z.number().min(0).max(48),
     }))
     .optional(),
   pharmacy: patchSchema(z
@@ -1174,6 +1195,7 @@ settingsRoutes.put(
     if (parsed.data.bidding) await setBiddingSettings(parsed.data.bidding);
     if (parsed.data.car) await setCarSettings(parsed.data.car);
     if (parsed.data.gas) await setGasSettings(parsed.data.gas);
+    if (parsed.data.wholesale) await setWholesaleSettings(parsed.data.wholesale);
     if (parsed.data.work?.fixTrades) {
       const tradeProblem = await syncFixTradeServices(parsed.data.work.fixTrades);
       if (tradeProblem) return c.json({ error: "invalid_trade", message: tradeProblem }, 400);

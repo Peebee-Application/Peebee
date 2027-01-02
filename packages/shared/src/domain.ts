@@ -2568,6 +2568,7 @@ export const PAYMENT_UNITS: readonly PaymentScopeDef[] = [
   { key: "buy.hardware", label: "Hardware", module: "buy" },
   { key: "buy.stores", label: "Stores", module: "buy" },
   { key: "buy.gas", label: "Gas", module: "buy" },
+  { key: "buy.wholesale", label: "Wholesale", module: "buy" },
   { key: "ride.boda", label: "Boda", module: "ride" },
   { key: "ride.car", label: "Car", module: "ride" },
   { key: "ride.carpool", label: "Carpool", module: "ride" },

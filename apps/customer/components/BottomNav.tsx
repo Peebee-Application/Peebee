@@ -288,6 +288,35 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
   const onHomeScreen = pathname === "/" && menuGroup === "original";
 
   const moduleOn = useModules();
+  const [wholesaleNav, setWholesaleNav] = useState<{ featuredOnBuy: boolean; buyNavPriority: number }>({
+    featuredOnBuy: false,
+    buyNavPriority: 6,
+  });
+  useEffect(() => {
+    if (!moduleOn("buy.wholesale")) return;
+    let active = true;
+    void fetch(`${process.env.NEXT_PUBLIC_API_URL ?? ""}/v1/wholesale/meta`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.settings) return;
+        setWholesaleNav({
+          featuredOnBuy: Boolean(data.settings.featuredOnBuy),
+          buyNavPriority: Number(data.settings.buyNavPriority ?? 6),
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [moduleOn]);
+  const shoppingWithWholesale = (() => {
+    const base = [...staticSubmenuItems.shopping];
+    if (!wholesaleNav.featuredOnBuy) return base;
+    const item: MenuItem = { id: "wholesale", label: "Wholesale", icon: Package, href: "/wholesale", module: "buy.wholesale" };
+    const idx = Math.max(0, Math.min(base.length, wholesaleNav.buyNavPriority - 1));
+    base.splice(idx, 0, item);
+    return base;
+  })();
   // A button whose module is switched off in Admin → Services is left out of every row, or kept greyed out (Admin chooses).
   const menuItems: MenuItem[] = filterByModule(
     menuGroup === "original" ? originalMenu(homeMenu)
@@ -305,6 +334,7 @@ export function BottomNav({ overlay = false, clarionWeb = false }: { overlay?: b
     : menuGroup === "spotlight" ? spotlightItems(homeMenu)
     : menuGroup === "spaces" ? (homeMenu.navigation.spacesEnabled ? spaceItems : [])
     : menuGroup === "wallet" ? []
+    : menuGroup === "shopping" ? shoppingWithWholesale
     : staticSubmenuItems[menuGroup], moduleOn);
   // Ride can grow to eight; past five the row scrolls sideways instead of squeezing the names.
   // Hire's people search lives under /services/hire/workers; with the separate Work shortcut off, it belongs to Hire.
