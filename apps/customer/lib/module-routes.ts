@@ -23,6 +23,7 @@ export const MODULE_ROUTES: ModuleRouteRule[] = [
   { prefix: "/store", module: "buy.marketplace", title: "Stores" },
   { prefix: "/pharmacy", module: "buy.pharmacy", title: "Pharmacy" },
   { prefix: "/hardware", module: "buy.hardware", title: "Hardware" },
+  { prefix: "/wholesale", module: "buy.wholesale", title: "Wholesale" },
   { prefix: "/food", module: "buy.food", title: "Food" },
   { prefix: "/restaurants", module: "buy.food", title: "Restaurants" },
   { prefix: "/kitchens", module: "buy.food", title: "Kitchens" },

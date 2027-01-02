@@ -267,6 +267,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings/shopping-features", label: "Shopping features", icon: Sparkles, hint: "Photo search, membership, in-store code and featured slides", visible: can("settings.manage") },
       { href: "/settings/shopping-units", label: "Shopping units", icon: Ruler, hint: "Measures and matching", visible: can("settings.manage") },
       { href: "/settings/product-variations", label: "Product variations", icon: Ruler, hint: "Colour, size and other options, and which open on Buy cards", keywords: "variant option colour color size swatch merchant product", visible: can("settings.manage") },
+      { href: "/wholesale", label: "Wholesale Marketplace", icon: Package, hint: "Bulk lots, MOQs, Harvest Rescue, pools, and bus relay corridors", keywords: "wholesale bulk moq rescue pool corridor", visible: can("settings.manage") },
     ],
   },
   {

@@ -1182,6 +1182,22 @@ const DEFAULTS = {
   services_platform_virtual_enabled: "1",
   /** Automated transaction receipts: JSON, Admin → Settings → Transaction receipts. See ../receipts/config.ts. */
   transaction_receipts: JSON.stringify({ enabled: true, successful: true, pending: false, abandoned: true, unsuccessful: true, pendingAfterMinutes: 5, abandonAfterMinutes: 60, lookbackHours: 6, includeSandbox: false }),
+  // Peebee Wholesale Marketplace (buy.wholesale) — Phases 1, 2 & 3 (all default-OFF)
+  wholesale_enabled: "0",
+  wholesale_featured_on_buy: "0",
+  wholesale_buy_nav_priority: "6",
+  wholesale_acceptable_variance_pct: "3",
+  wholesale_relay_dwell_hours: "2",
+  wholesale_cert_renewal_alert_days: "90",
+  wholesale_default_commission_pct: "5",
+  wholesale_rescue_push_enabled: "0",
+  wholesale_rescue_push_radius_km: "15",
+  wholesale_pooling_enabled: "0",
+  wholesale_pool_window_hours: "24",
+  wholesale_ussd_voice_posting_enabled: "0",
+  wholesale_intercity_bus_relay_enabled: "0",
+  wholesale_relay_per_leg_settlement_enabled: "0",
+  wholesale_bus_default_dwell_hours: "4",
 } as const;
 
 export type SettingKey = keyof typeof DEFAULTS;
