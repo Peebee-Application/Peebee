@@ -28,7 +28,11 @@ import { SettingsPageShell } from "../../components/SettingsPageShell";
 import { Switch } from "../../components/ui/Switch";
 import { adminRequest, requestErrorMessage } from "../../lib/admin-request";
 import { getStoredToken } from "../../lib/api";
-import { VideoToCourseComposer, VoiceCloningStudio } from "@peebee/shared/course-studio";
+import {
+  CourseCreationStudio,
+  StudioCourseCard,
+  VoiceCloningStudio,
+} from "@peebee/shared/course-studio";
 import { adminCourseStudioAdapter } from "../../lib/course-studio-adapter";
 import { ScheduledJobsTab } from "./ScheduledJobsTab";
 import { SchoolsTab } from "./SchoolsTab";
@@ -39,7 +43,8 @@ const adminVoiceAuthHeaders = (): Record<string, string> => {
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
-type StudioTab = "courses" | "video" | "voices" | "schools" | "jobs";
+type StudioTab = "prompt" | "video" | "courses";
+type DraftsSubTab = "courses" | "voices" | "schools" | "jobs";
 type CourseDepth = "short" | "standard" | "deep";
 type MonetizationType = "free" | "paid" | "certificate_paid";
 
@@ -223,6 +228,7 @@ function statusBadgeCls(status: string, visibility?: string): string {
 
 export default function PeebeeCourseStudioPage() {
   const [activeTab, setActiveTab] = useState<StudioTab>("courses");
+  const [draftsSubTab, setDraftsSubTab] = useState<DraftsSubTab>("courses");
   const [overview, setOverview] = useState<OverviewPayload | null>(null);
   const [courses, setCourses] = useState<StudioCourseItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -477,55 +483,6 @@ export default function PeebeeCourseStudioPage() {
       description='Generate unlimited courses in single, batch, or scheduled runs, review private drafts, organize Peebee Schools, and publish explicitly as "Course by Peebee".'
       loading={loading}
     >
-      {/* Top Tabs: Courses | Schools | Scheduled Jobs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="tablist"
-          aria-label="Peebee Course Studio sections"
-          className="inline-flex rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] p-1"
-        >
-          {(
-            [
-              { id: "courses", label: "Courses", icon: BookOpen },
-              { id: "video", label: "From Videos", icon: Play },
-              { id: "voices", label: "Voices", icon: Mic },
-              { id: "schools", label: "Schools", icon: GraduationCap },
-              { id: "jobs", label: "Scheduled Jobs", icon: CalendarClock },
-            ] as const
-          ).map((t) => {
-            const Icon = t.icon;
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveTab(t.id)}
-                className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-xs font-extrabold transition ${
-                  active
-                    ? "bg-gold text-ink-gold shadow-sm"
-                    : "text-ink-500 hover:text-ink"
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          disabled={refreshing}
-          onClick={() => void loadAll(true)}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3.5 text-xs font-bold text-ink disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-          <span>Refresh</span>
-        </button>
-      </div>
-
       {error && (
         <div className="flex items-start gap-2 rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-medium text-ink">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
@@ -540,8 +497,198 @@ export default function PeebeeCourseStudioPage() {
         </div>
       )}
 
-      {overview && activeTab === "courses" && (
-        <div className="space-y-6">
+      {overview && (
+        <CourseCreationStudio
+          adapter={adminCourseStudioAdapter}
+          activeTab={activeTab}
+          onTabChange={(id) => setActiveTab(id as StudioTab)}
+          settingsHref="/settings/learn-media"
+          headerAction={
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => void loadAll(true)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] px-3.5 text-xs font-bold text-ink disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              <span>Refresh</span>
+            </button>
+          }
+          onCourseDraftReady={() => {
+            setActiveTab("courses");
+            setDraftsSubTab("courses");
+            void loadAll(true);
+          }}
+          draftsTab={
+            <div className="space-y-4">
+              {/* Admin-only sub-tabs inside Drafts & Courses (Parity Screen 05) */}
+              <div className="flex flex-wrap items-center gap-4 border-b border-[var(--border-faint)]">
+                {(
+                  [
+                    { id: "courses", label: "Courses", icon: BookOpen },
+                    { id: "voices", label: "Voices", icon: Mic, adminBadge: true },
+                    { id: "schools", label: "Schools", icon: GraduationCap, adminBadge: true },
+                    { id: "jobs", label: "Scheduled jobs", icon: CalendarClock, adminBadge: true },
+                  ] as Array<{ id: DraftsSubTab; label: string; icon: typeof BookOpen; adminBadge?: boolean }>
+                ).map((sub) => {
+                  const Icon = sub.icon;
+                  const active = draftsSubTab === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setDraftsSubTab(sub.id)}
+                      className={`inline-flex items-center gap-1.5 border-b-2 px-1 py-2.5 text-xs font-extrabold transition sm:text-sm ${
+                        active
+                          ? "border-gold text-ink"
+                          : "border-transparent text-ink-500 hover:text-ink"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden />
+                      <span>{sub.label}</span>
+                      {sub.adminBadge && (
+                        <span className="rounded-md bg-gold/20 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#7A5E08] dark:text-[#F0CF65]">
+                          Admin
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {draftsSubTab === "voices" && (
+                <VoiceCloningStudio
+                  apiBaseUrl={ADMIN_API_BASE}
+                  getAuthHeaders={adminVoiceAuthHeaders}
+                  mode="admin"
+                />
+              )}
+
+              {draftsSubTab === "schools" && (
+                <SchoolsTab
+                  learnBaseUrl={learnBaseUrl()}
+                  courses={courses}
+                  onMutated={() => loadAll(true)}
+                  onError={setError}
+                  onNotice={setNotice}
+                />
+              )}
+
+              {draftsSubTab === "jobs" && (
+                <ScheduledJobsTab
+                  schools={overview.schools}
+                  languages={overview.options.languages}
+                  onMutated={() => loadAll(true)}
+                  onError={setError}
+                  onNotice={setNotice}
+                />
+              )}
+
+              {draftsSubTab === "courses" && (
+                <div className="space-y-4">
+                  <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-500" />
+                      <input
+                        type="search"
+                        value={courseSearch}
+                        onChange={(e) => setCourseSearch(e.target.value)}
+                        placeholder="Search courses"
+                        className="min-h-10 w-full rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] pl-9 pr-3 text-sm text-ink"
+                      />
+                    </div>
+                    <Select
+                      sizing="stretch"
+                      value={courseSchoolFilter}
+                      onValueChange={(__val) => setCourseSchoolFilter(__val)}
+                      className="min-h-10 rounded-xl border border-[var(--border-faint)] bg-[rgb(var(--surface-muted))] px-3 text-xs font-bold text-ink sm:w-44"
+                    >
+                      <option value="all">Visibility: All</option>
+                      <option value="standalone">Standalone only</option>
+                      {overview.schools.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { id: "all", label: "All", count: overview.stats.totalCourses },
+                        { id: "draft", label: "Draft", count: overview.stats.draftCount },
+                        { id: "published", label: "Published", count: overview.stats.publishedCount },
+                        { id: "failed", label: "Failed", count: overview.stats.failedCount },
+                      ] as const
+                    ).map((st) => {
+                      const active = courseStatusFilter === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => setCourseStatusFilter(st.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                            active
+                              ? "bg-[#0A0A0A] text-[#E6C554] dark:bg-gold dark:text-[#0A0A0A]"
+                              : "border border-[var(--border-faint)] bg-[rgb(var(--surface-card))] text-ink-500 hover:text-ink"
+                          }`}
+                        >
+                          <span>{st.label}</span>
+                          <span className="opacity-70">{st.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {courses.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-[var(--border-faint)] p-8 text-center text-sm text-ink-500">
+                      No Peebee courses match this filter yet.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                      {courses.map((course) => {
+                        const isPublished = course.status === "published" && course.visibility === "public";
+                        const auditParts = [
+                          course.audit.createdBy ? `Created · ${course.audit.createdBy.name}` : null,
+                          course.audit.editedBy ? `Edited · ${course.audit.editedBy.name}` : null,
+                          course.audit.approvedBy ? `Approved · ${course.audit.approvedBy.name}` : null,
+                        ].filter(Boolean);
+                        return (
+                          <StudioCourseCard
+                            key={course.id}
+                            id={course.id}
+                            title={course.title}
+                            status={isPublished ? "published" : course.status}
+                            visibility={course.visibility}
+                            sourceLabel="AI-generated"
+                            providerName={course.schoolName || course.creatorName}
+                            lessonCount={course.lessonCount}
+                            durationLabel={course.moduleCount ? `${course.moduleCount} modules` : null}
+                            auditLine={auditParts.join(" · ") || `Updated ${new Date(course.updatedAt).toLocaleDateString()}`}
+                            busy={actionBusyId?.startsWith(`${course.id}:`) ?? false}
+                            onClick={() => void openEditor(course.id)}
+                            onApprove={
+                              !course.audit.approvedBy && course.status !== "failed"
+                                ? () => void handleCourseAction(course.id, "approve")
+                                : undefined
+                            }
+                            onReject={
+                              isPublished
+                                ? () => void handleCourseAction(course.id, "unpublish")
+                                : undefined
+                            }
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          }
+          promptTab={
+            <div className="space-y-6">
           {/* KPI Summary Strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="admin-card p-4">
@@ -1061,44 +1208,7 @@ export default function PeebeeCourseStudioPage() {
             )}
           </section>
         </div>
-      )}
-
-      {activeTab === "video" && (
-        <VideoToCourseComposer
-          adapter={adminCourseStudioAdapter}
-          settingsHref="/settings/learn-media"
-          onCourseDraftReady={() => {
-            setActiveTab("courses");
-            void loadAll(true);
-          }}
-        />
-      )}
-
-      {activeTab === "voices" && (
-        <VoiceCloningStudio
-          apiBaseUrl={ADMIN_API_BASE}
-          getAuthHeaders={adminVoiceAuthHeaders}
-          mode="admin"
-        />
-      )}
-
-      {overview && activeTab === "schools" && (
-        <SchoolsTab
-          learnBaseUrl={learnBaseUrl()}
-          courses={courses}
-          onMutated={() => loadAll(true)}
-          onError={setError}
-          onNotice={setNotice}
-        />
-      )}
-
-      {overview && activeTab === "jobs" && (
-        <ScheduledJobsTab
-          schools={overview.schools}
-          languages={overview.options.languages}
-          onMutated={() => loadAll(true)}
-          onError={setError}
-          onNotice={setNotice}
+          }
         />
       )}
 
