@@ -102,6 +102,7 @@ export type LearnAiKeyKind = "gemini" | "groq" | "openai" | "anthropic" | "eleve
 export const KOKORO_BACKENDS = ["railway", "cloudflare", "auto"] as const;
 export type KokoroBackend = (typeof KOKORO_BACKENDS)[number];
 export const DEFAULT_KOKORO_RAILWAY_URL = "https://kokoro-tts-production-c4f8e64f.up.railway.app";
+export const DEFAULT_KOKORO_CLOUDFLARE_URL = "https://peebee-kokoro-cf.peebeeapp.workers.dev";
 
 export type LearnObjectiveConfig = {
   provider: string;
@@ -142,7 +143,7 @@ export const DEFAULT_LEARN_AI_CONFIG: LearnAiConfig = {
   allowOpenSourceFallback: true,
   kokoroBackend: "railway",
   kokoroRailwayUrl: DEFAULT_KOKORO_RAILWAY_URL,
-  kokoroCloudflareUrl: "",
+  kokoroCloudflareUrl: DEFAULT_KOKORO_CLOUDFLARE_URL,
 };
 
 /**
@@ -228,11 +229,11 @@ function mergeConfig(raw: unknown): LearnAiConfig {
         : DEFAULT_LEARN_AI_CONFIG.allowOpenSourceFallback,
     kokoroBackend,
     kokoroRailwayUrl:
-      typeof obj.kokoroRailwayUrl === "string"
+      typeof obj.kokoroRailwayUrl === "string" && obj.kokoroRailwayUrl.trim()
         ? obj.kokoroRailwayUrl.trim()
         : DEFAULT_LEARN_AI_CONFIG.kokoroRailwayUrl,
     kokoroCloudflareUrl:
-      typeof obj.kokoroCloudflareUrl === "string"
+      typeof obj.kokoroCloudflareUrl === "string" && obj.kokoroCloudflareUrl.trim()
         ? obj.kokoroCloudflareUrl.trim()
         : DEFAULT_LEARN_AI_CONFIG.kokoroCloudflareUrl,
   };

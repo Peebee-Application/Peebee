@@ -16,6 +16,8 @@ import { runCourseGenerationJob } from "./pipeline.js";
 import { ensureLearnUser, oneRow } from "./service.js";
 import {
   ALL_LEARN_LANGUAGES,
+  DEFAULT_KOKORO_CLOUDFLARE_URL,
+  DEFAULT_KOKORO_RAILWAY_URL,
   KOKORO_BACKENDS,
   LEARN_AI_OBJECTIVES,
   LEARN_IMAGE_PROVIDERS,
@@ -294,8 +296,8 @@ learningAiAdminRoutes.post("/admin/learning-ai/test-kokoro", ...gate, async (c) 
   const rawUrl = (
     parsed.data.url?.trim() ||
     (parsed.data.backend === "railway"
-      ? cfg.kokoroRailwayUrl || process.env.KOKORO_RAILWAY_URL
-      : cfg.kokoroCloudflareUrl || process.env.KOKORO_CLOUDFLARE_URL) ||
+      ? cfg.kokoroRailwayUrl || process.env.KOKORO_RAILWAY_URL || DEFAULT_KOKORO_RAILWAY_URL
+      : cfg.kokoroCloudflareUrl || process.env.KOKORO_CLOUDFLARE_URL || DEFAULT_KOKORO_CLOUDFLARE_URL) ||
     ""
   ).trim();
   if (!rawUrl) {
@@ -313,7 +315,11 @@ learningAiAdminRoutes.post("/admin/learning-ai/test-kokoro", ...gate, async (c) 
   }
   const started = Date.now();
   try {
-    const res = await fetch(healthUrl, { signal: AbortSignal.timeout(12_000) });
+    let res = await fetch(healthUrl, { signal: AbortSignal.timeout(25_000) });
+    if (res.status >= 500 && res.status <= 503) {
+      await new Promise((r) => setTimeout(r, 2_500));
+      res = await fetch(healthUrl, { signal: AbortSignal.timeout(25_000) });
+    }
     const ms = Date.now() - started;
     if (res.ok) {
       return c.json({ ok: true, detail: `Healthy (HTTP ${res.status}, ${ms} ms) via ${healthUrl}` });
