@@ -190,7 +190,13 @@ export default function WorkJobDetailPage() {
         <Row k="Price" v={ugx(job.priceUgx)} />
         <Row k="Call-out fee" v={ugx(job.calloutFeeUgx)} />
         <Row k="Held" v={ugx(job.heldUgx)} />
-        <Row k="Commission" v={`${job.commissionPercent}% · ${ugx(job.commissionUgx)}`} />
+        {job.laundry ? (
+          <>
+            <Row k="Configured commission rate" v={`${job.commissionPercent}%`} />
+            <Row k="Recorded settlement amount" v={ugx(job.commissionUgx)} />
+            <p className="text-xs text-ink-500">This stored amount may include fees and, on cancellation, recorded rider costs. It is not verified net Peebee revenue.</p>
+          </>
+        ) : <Row k="Commission" v={`${job.commissionPercent}% · ${ugx(job.commissionUgx)}`} />}
         {job.expiresAt && <Row k="Expires" v={when(job.expiresAt)} />}
         {job.confirmBy && <Row k="Auto-confirms" v={when(job.confirmBy)} />}
         {job.details && <p className="pt-1 text-sm text-ink">{job.details}</p>}

@@ -39,3 +39,13 @@ test("the three photos are different files", () => {
   const srcs = ["lp_single", "lp_couple", "lp_family"].map((id) => laundryPackagePhoto({ id, name: "" })?.src);
   assert.equal(new Set(srcs).size, 3);
 });
+
+import { laundryClosedStatus } from "./laundry-closed-status";
+
+test("closed laundry states take priority over logistics progress without asserting money arrived", () => {
+  assert.equal(laundryClosedStatus("cancelled")?.title, "Laundry order cancelled");
+  assert.equal(laundryClosedStatus("expired")?.title, "Laundry order expired");
+  assert.equal(laundryClosedStatus("refunded")?.title, "Laundry order marked refunded");
+  for (const status of ["cancelled", "expired", "refunded"]) assert.match(laundryClosedStatus(status)!.detail, /Check your Wallet/);
+  for (const status of ["booked", "in_progress", "completed", "settled", "disputed"]) assert.equal(laundryClosedStatus(status), null);
+});
