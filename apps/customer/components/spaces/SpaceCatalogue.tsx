@@ -21,6 +21,7 @@ import { SpaceFields } from "@peebee/shared/space-fields";
 import { FilterSearchBar, FilterSearchDock } from "../FilterSearchBar";
 import { api, errorMessage, getStoredToken } from "../../lib/api";
 import { useRegisterNavBack } from "../../lib/nav-primary-action";
+import { homeLeaseEstimate } from "../../lib/home-lease-estimate";
 import { SpacePhoto, upload } from "./SpaceMedia";
 import { Reservations } from "./Reservations";
 import "./spaces.css";
@@ -241,6 +242,9 @@ function Request({ row, done }: { row: Space; done: () => void }) {
   const intent = useRef<{ body: string; key: string } | null>(null);
   const d = row.data;
   const home = row.cluster === "homes";
+  const [units, setUnits] = useState(d.minimum_months ?? "1");
+  const lease = home && !view ? homeLeaseEstimate(d, units) : null;
+  const money = (value: number) => lease ? `${lease.currency} ${value.toLocaleString("en-UG")}` : "";
 
   return (
     <form
@@ -291,16 +295,41 @@ function Request({ row, done }: { row: Space; done: () => void }) {
         <input name="units" type="hidden" value="1" />
       ) : (
         <label className="sp-label">
-          Number of {(d.unit ?? "month").replaceAll("_", " ")} periods
+          {home ? "Months in your lease" : `Number of ${(d.unit ?? "month").replaceAll("_", " ")} periods`}
           <input
             required
             name="units"
             type="number"
             className="sp-field"
             min={d.minimum_months ?? 1}
-            defaultValue={d.minimum_months ?? 1}
+            value={units}
+            onChange={(e) => setUnits(e.target.value)}
           />
         </label>
+      )}
+      {home && !view && (
+        <div className="sp-card sp-card--pad sp-stack-sm" aria-live="polite">
+          <h3 className="text-sm font-bold">Estimated rent for your requested term</h3>
+          {lease ? (
+            <>
+              <dl className="sp-kv-list">
+                <div className="sp-kv-row"><dt>Monthly rent</dt><dd>{money(lease.monthlyRent)}</dd></div>
+                <div className="sp-kv-row"><dt>Refundable security deposit</dt><dd>{money(lease.deposit)}</dd></div>
+                <div className="sp-kv-row"><dt>First rent + deposit</dt><dd>{money(lease.firstPayment)}</dd></div>
+                <div className="sp-kv-row"><dt>Remaining rent ({lease.months - 1} {lease.months === 2 ? "month" : "months"})</dt><dd>{money(lease.remainingRent)}</dd></div>
+                <div className="sp-kv-row font-bold"><dt>Total rent + deposit for {lease.months} {lease.months === 1 ? "month" : "months"}</dt><dd>{money(lease.totalRentAndDeposit)}</dd></div>
+              </dl>
+              <p className="text-xs text-ink-500">
+                Only the first month’s rent and refundable deposit are included in the initial rent payment. Later rent is paid separately.
+                The total above includes the deposit, not any separately listed move-out fees, utilities or optional kit purchases.
+                {lease.currency === "USD" && " The final checkout amount uses the configured conversion rate for live bookings."}
+              </p>
+            </>
+          ) : (
+            <p className="text-xs text-ink-500">A lease estimate is unavailable. Check the number of months and listing terms before requesting.</p>
+          )}
+          <p className="text-xs text-ink-500">This is a listing estimate, not a confirmed booking or final invoice. Review the accepted terms in Bookings before paying.</p>
+        </div>
       )}
       {home && !view && d.furnishing !== "furnished" && (
         <label className="sp-label">
