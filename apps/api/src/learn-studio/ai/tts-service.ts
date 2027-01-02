@@ -1,6 +1,8 @@
 import type { TTSResult, TTSService } from "@peebee/shared";
 import { getAiBinding, isAiConfigured } from "../../ai/binding.js";
 import { getLearnAiConfig, getLearnAiKeysDecrypted, type LearnAiConfig } from "../learning-ai-config.js";
+import { DEFAULT_KOKORO_VOICE_ID, findKokoroVoice, kokoroLangCodeForVoice } from "../kokoro-voices.js";
+import { uploadAudioToActiveCdn } from "./audio-cdn.js";
 import { toSpokenNarration } from "./curriculum-fallback.js";
 import { findCachedMedia, saveMediaAsset, sha256Hex } from "./media-store.js";
 
@@ -63,8 +65,10 @@ export function kokoroConfig(): { url: string; apiKey: string; model: string } |
 }
 
 /** One request to the Kokoro server in its OpenAI-compatible shape (input, voice, lang_code, response_format). */
-export function kokoroRequestBody(text: string, model = "kokoro"): Record<string, unknown> {
-  return { model, input: text, voice: "af_heart", lang_code: "a", response_format: "mp3", speed: 1.0 };
+export function kokoroRequestBody(text: string, model = "kokoro", voiceId?: string): Record<string, unknown> {
+  const voice = voiceId?.trim() ? findKokoroVoice(voiceId).id : DEFAULT_KOKORO_VOICE_ID;
+  const lang_code = kokoroLangCodeForVoice(voice);
+  return { model, input: text, voice, lang_code, response_format: "mp3", speed: 1.0 };
 }
 
 export function maxChunkCharsForTier(tier: string): number {
@@ -392,7 +396,7 @@ export class FourTierTTSService implements TTSService {
         let lastErr: unknown = null;
         for (const kokoro of candidates) {
           const headers: Record<string, string> = kokoro.apiKey ? { Authorization: "Bearer " + kokoro.apiKey } : {};
-          const call = () => fetchAudioEndpoint(kokoro.url, headers, kokoroRequestBody(text, kokoro.model), kokoroTimeout, controller.signal);
+          const call = () => fetchAudioEndpoint(kokoro.url, headers, kokoroRequestBody(text, kokoro.model, voiceId), kokoroTimeout, controller.signal);
           try {
             return await call();
           } catch (err) {
@@ -663,6 +667,12 @@ export class FourTierTTSService implements TTSService {
 
         if (!tierFailed && renderedChunks.length === chunks.length) {
           const merged = concatAudioBuffers(renderedChunks, mimeType);
+          const cdnUpload = await uploadAudioToActiveCdn({
+            bytes: merged,
+            mimeType,
+            publicId: cacheKey.slice(0, 32),
+            folder: this.courseId ? `narration/${this.courseId}` : "narration",
+          });
           const saved = await saveMediaAsset({
             cacheKey,
             kind: "audio",
@@ -673,7 +683,7 @@ export class FourTierTTSService implements TTSService {
           });
           return {
             ok: true,
-            audioUrl: saved.url,
+            audioUrl: cdnUpload?.url ?? saved.url,
             assetId: saved.id,
             providerUsed: tier,
             languageCode: langCode,

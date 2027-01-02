@@ -568,6 +568,7 @@ export async function renderCourseNarration(input: {
   userId: string;
   onlyLessonIds?: string[];
   useVoiceClone?: boolean;
+  voiceId?: string;
   skipLease?: boolean;
 }): Promise<{ alreadyRunning: boolean; readiness: LearnCourseNarrationReadiness }> {
   const schema = await hasNarrationSchema();
@@ -605,7 +606,9 @@ export async function renderCourseNarration(input: {
     const ai = await createLearnAiSuite(input.courseId);
     const learnUser = await ensureLearnUser(input.userId).catch(() => null);
     const voiceId =
-      input.useVoiceClone && learnUser?.voiceSampleUrl ? learnUser.voiceSampleUrl : undefined;
+      input.useVoiceClone && learnUser?.voiceSampleUrl
+        ? learnUser.voiceSampleUrl
+        : input.voiceId?.trim() || undefined;
 
     const lessonsRes = await db.execute({
       sql: "SELECT * FROM learn_lessons WHERE course_id = ? ORDER BY order_index ASC",

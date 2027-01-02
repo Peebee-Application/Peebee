@@ -54,6 +54,7 @@ export type GenerationJobInput = {
   includeAudio: boolean;
   includeVideo: boolean;
   useVoiceClone: boolean;
+  voiceId?: string;
   audioBytes?: Uint8Array;
   audioMimeType?: string;
 };
@@ -612,6 +613,7 @@ export async function runCourseGenerationJob(input: GenerationJobInput): Promise
         jobId: input.jobId,
         userId: input.userId,
         useVoiceClone: input.useVoiceClone,
+        voiceId: input.voiceId,
         skipLease: true, // already holding lease for this job
       });
 
