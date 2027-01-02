@@ -385,15 +385,49 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           </div>
         )}
 
-        <div className="space-y-2.5">
-          {items.map((item, idx) =>
-            renderPeebeeItemRow(
-              item,
-              idx,
-              slide.template === "process_flow" ? String(idx + 1) : item.badge,
-            ),
-          )}
-        </div>
+        {slide.template === "pointers_grid" ? (
+          <div className="grid grid-cols-2 gap-2.5">
+            {items.map((item, idx) => (
+              <div
+                key={item.id ?? idx}
+                className={`flex flex-col gap-1.5 rounded-[20px] border p-3.5 ${cardSurface}`}
+              >
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-[#C9A227]/15 text-[11px] font-black text-[#9A7815] dark:text-[#E0B93D]">
+                  {item.badge || `0${idx + 1}`}
+                </span>
+                <p className="text-[13px] font-extrabold leading-snug">{item.title}</p>
+                {item.subtitle && (
+                  <p className="text-[11px] leading-snug opacity-75">{item.subtitle}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : slide.template === "process_flow" ? (
+          <div className="relative space-y-2.5 pl-4 before:absolute before:bottom-4 before:left-[15px] before:top-4 before:w-0.5 before:bg-[#C9A227]/40">
+            {items.map((item, idx) => (
+              <div key={item.id ?? idx} className="relative flex items-start gap-3">
+                <span className="relative z-10 -ml-4 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#C9A227] text-xs font-black text-black shadow-sm">
+                  {idx + 1}
+                </span>
+                <div className={`min-w-0 flex-1 rounded-[18px] border px-3.5 py-2.5 ${cardSurface}`}>
+                  <p className="text-[13px] font-extrabold leading-snug">{item.title}</p>
+                  {item.subtitle && (
+                    <p className="mt-0.5 text-[11px] leading-snug opacity-75">{item.subtitle}</p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="relative space-y-2.5 pl-5 before:absolute before:bottom-3 before:left-[7px] before:top-3 before:w-0.5 before:bg-[#C9A227]/35">
+            {items.map((item, idx) => (
+              <div key={item.id ?? idx} className="relative">
+                <span className="absolute -left-[18px] top-4 h-3 w-3 rounded-full border-2 border-[#C9A227] bg-[rgb(var(--surface-card,255_255_255))]" />
+                {renderPeebeeItemRow(item, idx, item.badge)}
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Optional Decision Card on Timeline / Deep Dive */}
         {slide.decision && (
@@ -481,27 +515,53 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
           </div>
         )}
 
-        {slide.statValue && (
-          <div className={`rounded-[24px] border p-6 text-center space-y-1.5 ${cardSurface}`}>
-            <div className="flex items-baseline justify-center gap-1.5">
-              <span className="text-5xl font-black tracking-tight text-[#C9A227] font-mono-tabular">
-                {slide.statValue}
-              </span>
-              {slide.statUnit && (
-                <span className="text-xl font-extrabold text-[#9A7815] dark:text-[#E0B93D]">
-                  {slide.statUnit}
+        {slide.statValue ? (
+          <>
+            <div className={`rounded-[24px] border p-6 text-center space-y-1.5 ${cardSurface}`}>
+              <div className="flex items-baseline justify-center gap-1.5">
+                <span className="text-5xl font-black tracking-tight text-[#C9A227] font-mono-tabular">
+                  {slide.statValue}
                 </span>
+                {slide.statUnit && (
+                  <span className="text-xl font-extrabold text-[#9A7815] dark:text-[#E0B93D]">
+                    {slide.statUnit}
+                  </span>
+                )}
+              </div>
+              {slide.statLabel && (
+                <p className={`text-sm font-semibold ${mutedText}`}>{slide.statLabel}</p>
               )}
             </div>
-            {slide.statLabel && (
-              <p className={`text-sm font-semibold ${mutedText}`}>{slide.statLabel}</p>
-            )}
+            <div className="space-y-2.5">
+              {items.map((item, idx) => renderPeebeeItemRow(item, idx))}
+            </div>
+          </>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5">
+            {items.slice(0, 4).map((item, idx) => {
+              const metricMatch = item.subtitle?.match(/(\d+(?:\s*[-–]\s*\d+)?\s*(?:%|°[CF]|x|hrs?|min|days?|weeks?|kg|g)?)/i);
+              const statHighlight = metricMatch?.[1]?.trim();
+              return (
+                <div
+                  key={item.id ?? idx}
+                  className={`rounded-[20px] border p-3.5 text-center space-y-1 ${cardSurface} ${
+                    idx === 2 && items.length === 3 ? "col-span-2" : ""
+                  }`}
+                >
+                  {statHighlight && (
+                    <div className="text-2xl font-black tracking-tight text-[#C9A227] font-mono-tabular">
+                      {statHighlight}
+                    </div>
+                  )}
+                  <p className="text-xs font-extrabold leading-snug">{item.title}</p>
+                  {item.subtitle && (
+                    <p className={`text-[11px] leading-snug ${mutedText}`}>{item.subtitle}</p>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
-
-        <div className="space-y-2.5">
-          {items.map((item, idx) => renderPeebeeItemRow(item, idx))}
-        </div>
       </div>
     );
   }

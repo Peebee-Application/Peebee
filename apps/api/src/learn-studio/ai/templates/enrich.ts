@@ -87,14 +87,20 @@ export async function enrichLessonsWithTemplates<L extends LessonLike>(lessons: 
         : opts.offline
           ? Promise.resolve(exampleTemplateBlock(templateId)).then((p) => (p ? { templateId, payload: p } : null))
           : opts.call
-            ? writeTemplateBlock({ templateId, ctx, call: opts.call, allowed }).catch(() => null)
+            ? writeTemplateBlock({ templateId, ctx, call: opts.call, allowed }).catch((err) => {
+                console.warn(`Learn Studio template enrich failed (${templateId}, "${lesson.title}"):`, err);
+                return null;
+              })
             : Promise.resolve(null);
       const checkP = !quizAllowed
         ? Promise.resolve(null)
         : opts.offline
           ? Promise.resolve({ quiz: exampleQuizCheck(lesson.title, seed) })
           : quizCaller
-            ? writeQuizCheck({ ctx, call: quizCaller, seed }).catch(() => null)
+            ? writeQuizCheck({ ctx, call: quizCaller, seed }).catch((err) => {
+                console.warn(`Learn Studio quiz check enrich failed ("${lesson.title}"):`, err);
+                return null;
+              })
             : Promise.resolve(null);
       const [block, check] = await Promise.all([blockP, checkP]);
       const slides: SlideLike[] = [...lesson.slides];
